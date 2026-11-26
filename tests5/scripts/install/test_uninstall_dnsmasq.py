@@ -1,6 +1,6 @@
 """dnsmasq при снятии установки (awg-bot.sh `cmd_post_uninstall`, установщик
 `wipe_previous`) и отметка «пакет dnsmasq поставил awg-bot» там, где продукт
-его ставит (install/awg-resolver-setup.sh, `restore_provision`).
+его ставит (install/awg-resolver-setup.sh).
 
 Правило: поставил продукт (отметка) и чужих настроек в dnsmasq нет — служба
 выключается и снимается с автозагрузки; чужие настройки есть — служба не
@@ -261,17 +261,3 @@ def test_the_mark_paths_agree():
     tail = _func(CLI, "cmd_post_uninstall")
     assert '"$ETC_DIR/dnsmasq.installed"' in tail and "/etc/awg-gw/dnsmasq.installed" in tail
     assert '"$ETC_DIR/dnsmasq.installed"' in _func(INSTALLER, "wipe_previous")
-
-
-@pytest.mark.parametrize("unit,marked", [(False, True), (True, False)], ids=["installed-here", "was-there"])
-def test_a_restore_that_installs_dnsmasq_marks_it(tmp_path, unit, marked):
-    etc = tmp_path / "etc"
-    etc.mkdir()
-    listed = 'echo "dnsmasq.service enabled"' if unit else ":"
-    prog = "\n".join(["set -euo pipefail", f'ETC_DIR="{etc}"; INSTALL_DIR="{tmp_path}"',
-                      f"systemctl() {{ {listed}; }}", "apt-get() { return 0; }", "sh() { return 0; }",
-                      'warn() { echo "WARN $*"; }', _func(flat(), "restore_provision"), "restore_provision"])
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
-                       env={"PATH": "/usr/bin:/bin"})
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (etc / "dnsmasq.installed").is_file() is marked

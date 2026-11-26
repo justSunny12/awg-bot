@@ -65,8 +65,8 @@ DNSMASQ_MARK = "отметка «пакет поставил awg-bot»"
 [scripts."awg-resolver-setup.sh".results]
 
 [scripts."awg-resolver-setup.sh".reached_by]
-status = "человек: awg-bot resolver status"
-plan = "человек: awg-bot resolver plan"
+status = "человек: скрипт напрямую; команды терминала нет"
+plan = "человек: скрипт напрямую; команды терминала нет"
 
 # ── сервер: резолвер администратора ──────────────────────────────────────────
 
@@ -99,9 +99,9 @@ LOCK = "файл замка"
 [scripts."awg-admin-dns-setup.sh".results]
 
 [scripts."awg-admin-dns-setup.sh".reached_by]
-plan = "человек: awg-bot resolver admin plan"
-status = "человек: awg-bot resolver admin status"
-remove = "человек: awg-bot resolver admin remove"
+plan = "человек: скрипт напрямую; команды терминала нет"
+status = "человек: скрипт напрямую; команды терминала нет"
+remove = "человек: скрипт напрямую; снятие установки убирает резолвер без скрипта"
 
 # ── сервер: линк пары серверов ───────────────────────────────────────────────
 
@@ -173,6 +173,8 @@ adopt = ["ok"]
 
 [scripts."reserve-pair-setup.sh".reached_by]
 "--rekey-revert" = "никто: в договоре службы хоста (PairMode) режима нет, человеку он не назван"
+"--adopt" = "никто: звало только восстановление из резервной копии терминалом, его больше нет"
+"--status" = "человек: скрипт напрямую; команды терминала нет"
 
 # ── сервер: линк слота до шлюза ──────────────────────────────────────────────
 
@@ -360,7 +362,9 @@ teardown = ["ok"]
 wipe = ["ok"]
 
 [scripts."reserve-zone-setup.sh".reached_by]
-"--restart-clone" = "человек: awg-bot reserve zone --restart-clone; в поставке вызова нет"
+"--restart-clone" = "человек: скрипт напрямую; команды терминала нет"
+"--selftest" = "человек: скрипт напрямую; команды терминала нет"
+"--status" = "человек: скрипт напрямую; команды терминала нет"
 
 # ── шлюз: линк к резерву ─────────────────────────────────────────────────────
 
@@ -549,8 +553,8 @@ DKMS_SRC_ROOT = "корень исходников DKMS"
 [scripts."awg-kernel-install.sh".results]
 
 [scripts."awg-kernel-install.sh".reached_by]
-status = "человек: awg-bot awg status"
-plan = "человек: awg-bot awg plan"
+status = "человек: скрипт напрямую; команды терминала нет"
+plan = "человек: скрипт напрямую; команды терминала нет"
 help = "человек: справка"
 "-h" = "человек: справка"
 "--help" = "человек: справка"
@@ -769,33 +773,21 @@ env = []
 # ── скрипты поставки ─────────────────────────────────────────────────────────
 
 [shell."awg-bot.sh"."awg-admin-dns-setup.sh"]
-who = "установщик (ensure_resolver); человек: awg-bot resolver admin <режим>"
+who = "установщик (ensure_resolver)"
 modes = ["install"]
-dynamic = ['"$sub"']
+dynamic = []
 env = ["ADMIN_ADDR"]
 
 [shell."awg-bot.sh"."awg-kernel-install.sh"]
-who = "установщик; человек: awg-bot awg <режим>"
+who = "установщик"
 modes = ["install", "reload"]
-dynamic = ['"$sub"']
+dynamic = []
 env = ["AWG_LOCK"]
 
-[shell."awg-bot.sh"."awg-lan-domain.sh"]
-who = "человек: awg-bot lan add|ru|del|list"
-modes = []
-dynamic = ['"$@"']
-env = []
-
-[shell."awg-bot.sh"."awg-lan-lists.sh"]
-who = "человек: awg-bot lan update"
-modes = [""]
-dynamic = []
-env = []
-
 [shell."awg-bot.sh"."awg-resolver-setup.sh"]
-who = "установщик (ensure_resolver); человек: awg-bot resolver <режим>"
+who = "установщик (ensure_resolver, adopt_resolver)"
 modes = ["install"]
-dynamic = ['"$mode"']
+dynamic = []
 env = []
 
 [shell."awg-bot.sh"."awg-server-init.sh"]
@@ -811,15 +803,15 @@ dynamic = []
 env = []
 
 [shell."awg-bot.sh"."reserve-pair-setup.sh"]
-who = "снятие установки; человек: awg-bot reserve status"
-modes = ["--down", "--status"]
+who = "снятие установки"
+modes = ["--down"]
 dynamic = []
 env = []
 
 [shell."awg-bot.sh"."reserve-zone-setup.sh"]
-who = "снятие установки; человек: awg-bot reserve status|plan|selftest|zone|teardown"
-modes = ["--plan", "--selftest", "--status", "--teardown", "--wipe"]
-dynamic = ['"$@"']
+who = "снятие установки"
+modes = ["--teardown", "--wipe"]
+dynamic = []
 env = []
 
 [shell."awg-bot.sh"."routing-gw-setup.sh"]
@@ -881,30 +873,6 @@ who = "возврат на прежнюю версию: зона снимает�
 modes = ["--teardown", "--wipe"]
 dynamic = []
 env = []
-
-[shell."install/lib/restore.sh"."awg-kernel-install.sh"]
-who = "восстановление из резервной копии"
-modes = ["install"]
-dynamic = []
-env = ["AWG_LOCK"]
-
-[shell."install/lib/restore.sh"."reserve-pair-setup.sh"]
-who = "восстановление из резервной копии"
-modes = ["--adopt"]
-dynamic = []
-env = ["PAIR_IF"]
-
-[shell."install/lib/restore.sh"."routing-host-setup.sh"]
-who = "восстановление из резервной копии"
-modes = ["--apply", "--install-unit"]
-dynamic = []
-env = []
-
-[shell."install/lib/restore.sh"."routing-link-setup.sh"]
-who = "восстановление из резервной копии"
-modes = ["--adopt"]
-dynamic = []
-env = ["LINK_IF"]
 
 [shell."install/lib/update.sh"."awg-kernel-install.sh"]
 who = "обновление"

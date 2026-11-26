@@ -48,7 +48,7 @@ def script() -> str:
 
 def _func(text: str, name: str) -> str:
     """Функция скрипта: многострочная (до `}` в первой колонке) или в строку
-    (`cmd_stop()    { …; }`)."""
+    (`cmd_admin()   { …; }`)."""
     import re
     m = re.search(rf"^{re.escape(name)}\(\)\s+\{{ [^\n]*\}}$", text, re.M)
     if m:
@@ -448,27 +448,6 @@ def test_exec_start_with_core_in_the_code_runs_python_m_awgbot_core(tmp_path, sc
     assert seen.read_text(encoding="utf-8").splitlines() == ["python -m awgbot core"], seen.read_text(encoding="utf-8")
 
 
-# ── start / stop / restart бота core не трогают ──────────────────────────────
-
-@pytest.mark.parametrize("verb, want", [("cmd_start", "systemctl start awg-bot"),
-                                        ("cmd_stop", "systemctl stop awg-bot"),
-                                        ("cmd_restart", "systemctl restart awg-bot")])
-def test_bot_start_stop_restart_do_not_touch_core(tmp_path, script, verb, want):
-    """`awg-bot start|stop|restart` — про бота: core живёт сам по себе, иначе
-    перезапуск бота ронял бы и сверку блокировок, и всё, что трогает хост."""
-    log = tmp_path / "calls"
-    prog = "\n".join([
-        "set -euo pipefail", "SERVICE=awg-bot", core_globals(tmp_path),
-        "require_root() { :; }; sleep() { :; }", 'ok() { :; }; warn() { :; }',
-        f'systemctl() {{ echo "systemctl $*" >> "{log}"; return 0; }}',
-        _func(script, "_svc_feedback"), _func(script, verb), verb])
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0, r.stderr
-    calls = log.read_text(encoding="utf-8").splitlines()
-    assert want in calls, calls
-    assert [c for c in calls if CORE in c] == [], f"{verb} тронул core: {calls}"
-
-
 def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes(script):
     """Сторож по тексту всего скрипта: systemctl с именем core — только в
     core_stop (стоп), install_unit (enable), снятии установки (disable --now),
@@ -486,10 +465,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                "core_start": ["start"],
                # возврат после перезагрузки посреди второй половины обновления — из ExecStartPre, как
                # сторож на старте: спрашивает, работает ли core, и останавливает его только через core_stop
-               "update_post_return": ["is-active"],
-               # восстановление после перехода на выпуск копии: блокировки бот накладывает через core,
-               # а он остановлен вместе со сменой кода — поднимается перед наложением (если он в коде есть)
-               "restore_blocks": ["start"]}
+               "update_post_return": ["is-active"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()
@@ -503,7 +479,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     assert {k: sorted(set(v)) for k, v in seen.items()} == allowed, seen
     # post_update_rescue — ловушка второй половины обновления: сбой мог случиться уже после запуска
     # сервиса, а прежний код возвращается и под core
-    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert", "cmd_restore",
+    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert",
                        "post_update_rescue", "cmd_rollback"}, callers
 
 

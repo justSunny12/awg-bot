@@ -590,7 +590,7 @@ def test_code_swaps_leave_the_snapshot_and_the_pair_alone(name):
     перечисленного: снимок и пара выпуска — не код."""
     src = flat()
     moves = re.findall(r'find "\$INSTALL_DIR" -mindepth 1 -maxdepth 1 [^\n]*\\\n[^\n]*', src)
-    assert len(moves) == 3, moves                           # update, возврат кода, переход на выпуск копии
+    assert len(moves) == 2, moves                           # update, возврат кода
     for line in moves:
         assert f"! -name {name}" in line, line
 

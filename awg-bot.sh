@@ -18,14 +18,15 @@
 # /run/awg-core/core.sock, состояние /var/lib/awg-core). Жизненные циклы раздельны: core со своей автозагрузкой и
 # Restart=always, бот его только хочет (Wants/After) — перезапуск и падение бота
 # core не трогают. core останавливается только там, где под ним меняется код
-# (update, откаты, восстановление с переходом на выпуск копии, uninstall), и
+# (update, откаты, uninstall), и
 # поднимается запуском бота. Юнит core на версии без core в коде выходит кодом
 # 78 без повторов. awg.conf_dir (раздел awg app.yaml), routing.dnsmasq_conf и
 # routing.dnsmasq_service идут в юнит core и проверяются по форме — не по
 # форме: отказ.
-# Обновление со сторожем и набором (update, __post_update, __update_*) и
-# бэкап с восстановлением (backup, restore, __restore_after_update) — частями
-# в install/lib (update.sh, restore.sh): скрипт читает их при разборе. Там же
+# Терминал — установка, снятие, обновление с возвратом версии и единицы аварийных
+# команд на случай, когда бот недоступен (admin code, repair); управление — в боте.
+# Обновление со сторожем и набором (update, __post_update, __update_*) — частью
+# в install/lib (update.sh): скрипт читает её при разборе. Там же
 # rollback.sh — снимок данных перед переходом через версию совместимости или
 # шагом схемы базы, `rollback`, уборка снимка по сроку и архив выпуска для набора шлюза — и
 # prevhost.sh: что возврат приводит в соответствие с возвращёнными данными
@@ -176,7 +177,7 @@
 #                          установка с ключами подписи без подписи откажет).
 #                          Идёт таймер отката файервола прежнего выпуска
 #                          (awg-bot-fw-rollback.timer) — отказ до остановки
-#                          сервиса: сначала firewall confirm или откат.
+#                          сервиса: сначала подтверждение проверки входа или откат.
 #                          Копии скриптов в /usr/local/sbin (у ВПС —
 #                          routing-host-setup.sh, routing-link-setup.sh,
 #                          reserve-pair-setup.sh; у шлюза — routing-gw-setup.sh,
@@ -376,78 +377,6 @@
 #                          Хвост — копия этого скрипта вместе с install/lib в
 #                          том же временном каталоге (AWG_UNINSTALL_DIR), каталог
 #                          убирается последним шагом.
-#   backup                 бэкап сервера AWG → $BACKUP_DIR/awg-bot-backup-main-*.tgz.enc
-#                          тем же составом, что копия из чата: сборщик
-#                          tools/snapshot.py (БД через backup API SQLite, conf,
-#                          env, конфиги awg-интерфейсов, линки слотов и выданные
-#                          шлюзовые стороны root/gw-*.conf, метка схемы 2 с
-#                          описью шлюзов). Только шифрованный ключевой фразой из
-#                          базы: без фразы — отказ, открытых бэкапов нет. На
-#                          шлюзе — отказ: его настройки в бэкапе сервера AWG.
-#   restore [--yes] [--release <архив>] [<файл>]
-#                          восстановить сервер AWG из шифрованного бэкапа (по
-#                          умолчанию — свежий в $BACKUP_DIR); открытый архив —
-#                          отказ. --yes — без вопроса (из чата: служба хоста
-#                          ставит его временным юнитом awg-bot-restore-<хвост>; план человек
-#                          видел в чате, его restore-pending.plan.json рядом с
-#                          файлом сверяется после остановки — иначе отказ). Безопасность — порядком, снимка «до» нет: всё,
-#                          что может отказать (расшифровка — фразой из базы для
-#                          файла из чата restore-pending.tgz.enc, иначе вопросом;
-#                          распаковка `tar xf`; сторож метки tools/check_backup
-#                          --meta --db: какая база в копии — по её заголовку,
-#                          версия не ниже COMPAT_FLOOR, поколение AmneziaWG;
-#                          копия выпуска 4.x не ниже BACKUP_FLOOR печатает
-#                          «step1» — её база переводится шагом схемы на месте
-#                          (tools/restore_merge --migrate), перехода на выпуск
-#                          4.x нет; версия бэкапа другая — его
-#                          выпуск (tools/restore_release: выпуск vV с GitHub,
-#                          sha256 = digest метки; --release — архив, уже
-#                          скачанный ботом, подпись — рядом, <архив>.sig; подпись
-#                          vV — модулем и ключами установленной поставки, как у
-#                          update, без обхода; схема базы vV не меньше, чем у
-#                          установленного кода) и сборка ядра vV; план — тот же текст,
-#                          что вопрос в чате, до «Продолжить?»), — до остановки
-#                          сервиса; последним перед остановкой — тот же сторож
-#                          резерва (reserve_busy_guard, «восстановление сейчас
-#                          невозможно: …»). После остановки — слияние с текущим
-#                          (tools/restore_merge --copy: читает живое, пишет
-#                          только в распакованное; отказ — ничего не изменилось,
-#                          сервис поднят), подготовка <имя>.restore-new рядом с
-#                          каждой целью, блокировки заблокированным (--apply-blocks)
-#                          до подъёма интерфейсов, замена переименованием через
-#                          <имя>.restore-old под ловушкой (отказ посреди замены
-#                          — прежнее на место, сервис поднят), подъём
-#                          изменившихся интерфейсов (конфиг с другими хуками
-#                          Pre/Post кладётся, но не поднимается), линки пустого
-#                          сервера — routing-link-setup.sh --adopt (обвязка
-#                          РФ-доступа из бэкапа, которой нет на хосте, —
-#                          routing-host-setup.sh до линков), блокировки ещё раз,
-#                          маркер итога $DATA_DIR/restore-done.json, старт.
-#                          Фазы ловушки: до остановки — ничего не тронуто;
-#                          остановлен — подготовленное прочь, сервис вверх;
-#                          замена — прежнее из .restore-old на место, сервис
-#                          вверх; после замены (точка невозврата, дубли
-#                          .restore-old удалены) — только сервис вверх. Откат
-#                          оставляет метку $DATA_DIR/.restore-prune (старт бота
-#                          снимет лишние блокировки), отказ восстановления из чата —
-#                          $DATA_DIR/restore-failed.json (причина словами и её код
-#                          из закрытого перечня; бот скажет администратору).
-#                          Временный каталог операции и файл из чата удаляются
-#                          при любом исходе. На шлюзе — отказ.
-#                          Переход на выпуск бэкапа: после остановки — код vV на
-#                          место (прежний в .prev-code), exec в скрипт vV
-#                          (__restore_after_update): окружение, юнит, conf, затем
-#                          слияние и замена кодом vV. Отказ до точки невозврата —
-#                          прежние код и окружение назад, сервис поднят
-#                          («ничего не изменилось, работает vC»); успех —
-#                          прежнее прочь сразу (сторожа нет), installed-digest =
-#                          версия и digest метки. Состояние операции скрипт vC
-#                          передаёт скрипту vV окружением (AWG_RESTORE_YES/TMP/
-#                          PENDING/PLAN_FILE и RESTORE_*) — договор между
-#                          версиями, имена не меняются. Восстановление берёт тот
-#                          же замок установки, что update и сторож (занят —
-#                          отказ до остановки), __restore_after_update наследует
-#                          его через exec.
 #   Служебные глаголы (руками не нужны): __post_update — вторая половина
 #                          update новым скриптом; __update_guard [--alive|--start]
 #                          — сторож (таймер awg-bot-update-guard, бот по отметке
@@ -456,8 +385,7 @@
 #                          обновлений (по просьбе бота — сервер AWG сам, шлюз
 #                          по команде сервера — их запускает служба хоста
 #                          временными юнитами awg-bot-update-commit-* и
-#                          awg-bot-update-revert-*, --check — обычным запуском); __restore_after_update — вторая
-#                          половина restore с переходом на выпуск бэкапа;
+#                          awg-bot-update-revert-*, --check — обычным запуском);
 #                          __prev_data_sweep — уборка снимка данных по сроку
 #                          (её раз в сутки зовёт задача бота через службу хоста;
 #                          срок проверяют и rollback, и следующее обновление): одной строкой в stdout, код 0 — none
@@ -465,79 +393,17 @@
 #                          зафиксировано), kept <версия> <до, секунды эпохи>,
 #                          dropped <версия> (убран: старше 7 дней), busy (замок
 #                          установки занят).
-#   reserve status|plan|selftest|zone --<режим>|teardown|tgpool show|refresh
-#                          сервер AWG, взаимный резерв: гостевая зона и процесс
-#                          открытия. status — линк пары и зона (reserve-pair-setup.sh
-#                          --status, reserve-zone-setup.sh --status) и РФ-доступ
-#                          через второй сервер: rfpeer=offer|slot|offer,slot|off
-#                          (файл согласия $DATA_DIR/reserve/rfpeer.json: даю шлюзы /
-#                          хожу через шлюзы второго / обе метки / нет) и allowed= (AllowedIPs
-#                          линка пары в ядре: у просящего — с 0.0.0.0/0); plan — что
-#                          умеет хост (хранилище в памяти, порт вебхука, dnsmasq,
-#                          conntrack, python);
-#                          selftest — механика зоны на модуле ядра (root);
-#                          zone --<режим> — скрипт зоны напрямую (root);
-#                          teardown — аварийно зона прочь: --teardown, затем
-#                          --wipe (root; пользователи основы на резерве обрываются,
-#                          бот резерва увидит пустую зону по состоянию);
-#                          tgpool show — файл пула адресов Telegram
-#                          $DATA_DIR/reserve/tg_pool.json (ядро — в коде, не в
-#                          файле); tgpool refresh — отметка
-#                          $DATA_DIR/reserve/tg_pool.refresh (root): её снимает
-#                          минутный такт бота резерва и обновляет анонсы вне
-#                          расписания.
-#                          uninstall снимает линк пары и зону без вопроса.
-#   firewall status|setup|confirm [--disable-ufw]|apply|allow <ip…>|deny <ip…>|off|rollback
-#                          файервол хоста (tools/firewall.py). На сервере AWG —
-#                          ходит к агенту: операции firewall.* по его сокету от
-#                          имени терминала (кто под sudo — в итогах и в чате);
-#                          базу и настройки не открывает, таблицу не ставит, в
-#                          Telegram не пишет (это делает процесс службы). Агент
-#                          не слушает — «[ОШИБКА]» и код 1, ничего не
-#                          поставлено; перед проверкой входа (setup, deny при
-#                          включённом фильтре) ждёт агента до 120 с. Агент
-#                          принял off и не ответил в срок — без повтора,
-#                          «[ОШИБКА]» с подсказкой остановить службу и повторить off.
-#   call <модуль.операция> [ключ=значение …] [--json]
-#                          операция агента от root (tools/call.py): сокет агента
-#                          /run/awg-agent/agent.sock (его поднимает служба сервера
-#                          AWG и шлюза; только root, процессам гостевой зоны резерва
-#                          закрыт), актор cli:root, права — по политике агента:
-#                          чтения открыты, из действий — код администратора,
-#                          выпуск/отзыв ключа API, подтверждение показа событий
-#                          (notify.eventq.ack), на сервере — действия
-#                          фильтра входа (firewall.*), на шлюзе — ответ на
-#                          вопрос и восстановление; остальные закрыты. Ответ —
-#                          JSON, отказ — код 1, не по форме — 2, агент не
-#                          принимает команды — 3 (те же коды у admin и apikey).
-#                          Действие — под ключом идемпотентности: обрыв после
-#                          отправки повторяется тем же ключом, агент второй раз
-#                          не исполняет; секрет (код, ключ) повтор не отдаёт.
 #   admin code [--add | --replace]
 #                          код администратора на 10 минут (tools/admin.py, через
 #                          сокет агента); печатается один раз, в журналы не идёт.
 #                          Без флага — только пока администратор не назначен;
 #                          --add и --replace — с набранным именем хоста, без
 #                          терминала — отказ, обхода нет.
-#   apikey issue <профиль> | revoke <id> | list
-#                          ключи API (tools/apikey.py, через сокет агента); ключ
-#                          печатается один раз.
-#   actions [--actor …] [--op …] [--since …] [--limit N]
-#                          журнал действий (tools/actions.py): база читается
-#                          напрямую соединением с запретом записи, сокет не нужен.
-#                          Аргументов действий в журнале нет; срок хранения —
-#                          history.action_log_days (app.yaml).
-#   events [--last N] [--area X] [--pending]
-#                          события установки (tools/events.py, через сокет
-#                          агента; сервер AWG и шлюз): последние N (по умолчанию
-#                          20) с адресатом и исходом доставки — ничего не
-#                          отмечают; --pending — ждущие администратора целиком:
-#                          показ в терминале (stdout — tty) подтверждает их
-#                          доставку подписчиком cli, как бот; без терминала —
-#                          показывает, не подтверждая.
+#   repair                 шлюз: восстановить обвязку (tools/repair.py, через сокет
+#                          агента шлюза) — то же, что «🚑 Восстановить» в чате бота
+#                          шлюза; на сервере AWG — отказ.
 #   status                 состояние сервиса и пути; строкой — состояние core и
 #                          команда его журнала (journalctl -u awg-core).
-#   logs                   журнал сервиса (follow, время journald со смещением).
 
 set -euo pipefail
 
@@ -547,7 +413,6 @@ ETC_DIR="/etc/awg-bot"
 CONF_DIR="$ETC_DIR/conf"
 ENV_FILE="$ETC_DIR/env"
 DATA_DIR="/var/lib/awg-bot"
-BACKUP_DIR="$DATA_DIR/backups"
 UNIT_PATH="/etc/systemd/system/awg-bot.service"
 SERVICE="awg-bot"
 # core — часть, которая одна трогает хост (ядро, файлы, программы); бот зовёт
@@ -1189,12 +1054,12 @@ optional_steps() {
         y|yes|д|да)
             [[ -n "$here" ]] || { warn "адрес подключения не определился (не SSH-сессия?) — пропускаю"; return 0; }
             allow="$here" ;;
-        ""|n|no|н|нет) log "файервол не трогаю: включить позже — в боте (⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи») или awg-bot firewall setup"; return 0 ;;
+        ""|n|no|н|нет) log "файервол не трогаю: включить позже — в боте (⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»)"; return 0 ;;
         *) allow="$ans" ;;
     esac
     # Срок проверки входа длиннее штатного: человек ещё в середине установки, и трёх
     # минут на «проверь вход новым подключением» ему мало.
-    cmd_firewall setup --allow "$allow" --yes --rollback-seconds 900 \
+    firewall_tool setup --allow "$allow" --yes --rollback-seconds 900 \
         || warn "файервол не включён — позже: в боте, ⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»"
 }
 
@@ -1205,7 +1070,7 @@ print_map() {  # print_map "active"|"failed"
         ok " awg-bot установлен и запущен."
     else
         warn " awg-bot установлен, но сервис НЕ ЗАПУСТИЛСЯ."
-        echo "   Диагностика:  awg-bot logs   (частая причина — неверный токен/конфиг)"
+        echo "   Диагностика:  journalctl -u $SERVICE -e -o short-iso   (частая причина — неверный токен/конфиг)"
         echo "   Исправить:    sudo awg-bot reconfigure"
     fi
     echo "   Код и venv:     $INSTALL_DIR"
@@ -1216,14 +1081,10 @@ print_map() {  # print_map "active"|"failed"
     echo
     echo "   Управление — команда awg-bot:"
     echo "     awg-bot status              состояние сервиса"
-    echo "     awg-bot logs                журнал (follow)"
     echo "     awg-bot reconfigure         перенастроить топологию/секреты"
     echo "     awg-bot update [tgz]        обновить код из архива"
-    echo "     awg-bot backup              шифрованный бэкап сервера AWG (нужна ключевая фраза)"
-    echo "     awg-bot restore [файл]      восстановить из бэкапа со слиянием"
+    echo "     awg-bot rollback            вернуть версию до обновления"
     echo "     awg-bot uninstall           снять сервис"
-    echo "     awg-bot awg status          версия AmneziaWG против манифеста поставки"
-    echo "     awg-bot first-device        конфигурация первого устройства в терминал"
     ok "══════════════════════════════════════════════════════════════════"
 }
 
@@ -1332,7 +1193,7 @@ cmd_reconfigure() {
             || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
         if [[ "$nobot" -eq 1 ]]; then
-            ok "Готово: шлюз без бота перенастроен — вопросы шлюза: sudo awg-bot ask"
+            ok "Готово: шлюз без бота перенастроен"
         else
             ok "Готово: бот шлюза напишет сам."
         fi
@@ -1380,7 +1241,7 @@ cmd_reconfigure() {
     fi
 }
 
-# ── update, сторож и набор обновлений; backup / restore — частями скрипта ────
+# ── update, сторож, набор обновлений и возврат версии — частями скрипта ──────
 # Части лежат в поставке рядом (install/lib) и читаются при разборе этого
 # файла: после подмены кода новый awg-bot.sh берёт и новые части (exec в
 # cmd_update). Сами по себе не запускаются.
@@ -1390,7 +1251,6 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/prevzone.sh"
 . "$SELF_DIR/install/lib/prevupd.sh"
-. "$SELF_DIR/install/lib/restore.sh"
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────
 ensure_host_autostart() {
@@ -1471,7 +1331,7 @@ ensure_awg_module_loaded() {
     [[ -n "$want" && -n "$have" && "$have" != "$want" ]] || return 0
     log "ядро AmneziaWG: работает модуль прежних исходников — подменяю (интерфейсы лягут на секунды)…"
     AWG_LOCK="$AWG_LOCK_FILE" bash "$INSTALL_DIR/install/awg-kernel-install.sh" reload \
-        || warn "модуль не подменён — применится после перезагрузки; awg-bot awg reload"
+        || warn "модуль не подменён — применится после перезагрузки"
 }
 
 ensure_awg_generation() {
@@ -1846,7 +1706,7 @@ cmd_post_uninstall() {
         systemctl daemon-reload 2>/dev/null || true
         ok "линк пары и гостевая зона резерва сняты"
     fi
-    # Firewall: снимаем ТОЛЬКО свою таблицу/файл (их создал awg-bot firewall setup).
+    # Firewall: снимаем ТОЛЬКО свою таблицу/файл (их ставит файервол продукта).
     # Снятие адресных drop'ов делает SSH снова открытым для всех — доступ к хосту
     # при этом НЕ теряется (мы только убираем ограничение, а не рвём established).
     # блокировки устройств и принятое состояние core — без бота блокировать
@@ -1910,16 +1770,18 @@ cmd_post_uninstall() {
     setsid sh -c "sleep 1; $self_rm" >/dev/null 2>&1 < /dev/null &
 }
 
-# ── status / logs ────────────────────────────────────────────────────────────
-cmd_firewall() {
+# ── инструменты поверх агента ────────────────────────────────────────────────
+# Файервол хоста из терминала — только шаг установки (optional_steps): дальше его
+# ведёт бот, отдельной команды человека нет.
+firewall_tool() {
     require_root
     ( cd "$INSTALL_DIR" \
         && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && exec ./venv/bin/python -m tools.firewall "$@" )
 }
 
-# call | admin | apikey | events | actions — команды поверх агента (tools/<имя>.py): первые
-# четыре зовут его по сокету от root, actions читает журнал действий из базы сам (только чтение)
+# admin | repair — аварийные команды поверх агента (tools/<имя>.py): зовут его по
+# сокету от root — на случай, когда бот недоступен
 agent_tool() {
     require_root
     local tool="$1"; shift
@@ -1927,64 +1789,14 @@ agent_tool() {
         && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && exec ./venv/bin/python -m "tools.$tool" "$@" )
 }
-cmd_call()    { agent_tool call "$@"; }
 cmd_admin()   { agent_tool admin "$@"; }
-cmd_apikey()  { agent_tool apikey "$@"; }
-cmd_actions() { agent_tool actions "$@"; }
-cmd_events()  { agent_tool events "$@"; }
-# ask | repair — команды шлюза поверх его агента: вопросы канала конфигурации и «🚑 Восстановить»;
-# у сервера AWG их нет — его вопросы задаются шлюзу, а не ему
+# repair — команда шлюза поверх его агента («🚑 Восстановить»); у сервера AWG её нет
 gateway_tool() {
     require_root
     is_gateway_role || die "awg-bot $1 — команда шлюза, а здесь сервер AWG"
     agent_tool "$@"
 }
-cmd_ask()     { gateway_tool ask "$@"; }
 cmd_repair()  { gateway_tool repair "$@"; }
-
-cmd_reserve() {  # reserve status | plan | selftest | zone | teardown | tgpool — взаимный резерв серверов
-    local sub="${1:-status}"; shift || true
-    local zone="$INSTALL_DIR/install/reserve-zone-setup.sh"
-    case "$sub" in
-        status)
-            require_installed
-            [[ -x /usr/local/sbin/reserve-pair-setup.sh ]] && sh /usr/local/sbin/reserve-pair-setup.sh --status 2>/dev/null || echo "pair=absent"
-            # РФ-доступ через второй сервер: файл согласия бота и AllowedIPs линка пары (рантайм)
-            if [[ -f "$DATA_DIR/reserve/rfpeer.json" ]]; then
-                local _rfp; _rfp="$(tr -d '\n ' < "$DATA_DIR/reserve/rfpeer.json")"
-                local _rfl=""
-                case "$_rfp" in *'"offer":true'*) _rfl="offer" ;; esac
-                case "$_rfp" in *'"slot":true'*) _rfl="${_rfl:+$_rfl,}slot" ;; esac
-                echo "rfpeer=${_rfl:-off}"
-            else
-                echo "rfpeer=off"
-            fi
-            command -v awg >/dev/null 2>&1 && echo "allowed=$(awg show awgpair allowed-ips 2>/dev/null | awk '{$1=""; print}' | tr -d '\n' | sed 's/^ //')"
-            bash "$zone" --status ;;
-        plan)     bash "$zone" --plan ;;
-        selftest) require_root; bash "$zone" --selftest ;;
-        zone)     require_root; bash "$zone" "$@" ;;
-        teardown)
-            # аварийно: зона и хранилище гостя прочь (пользователи основы у меня обрываются);
-            # бот резерва увидит пустую зону по состоянию
-            require_root; bash "$zone" --teardown || { echo "зона снята не полностью — хранилище всё равно стираю" >&2; true; }; bash "$zone" --wipe ;;
-        tgpool)
-            # пул адресов Telegram для порта вебхука: show — файл пула (ядро — в коде),
-            # refresh — отметка «обновить анонсы сейчас», её снимет такт бота
-            case "${1:-show}" in
-                show)    require_root; [[ -f "$DATA_DIR/reserve/tg_pool.json" ]] && cat "$DATA_DIR/reserve/tg_pool.json" || echo '{"pool": []}' ;;
-                refresh) require_root; mkdir -p "$DATA_DIR/reserve"; : > "$DATA_DIR/reserve/tg_pool.refresh"; echo "refresh: отметка поставлена" ;;
-                *) die "awg-bot reserve tgpool: show | refresh" ;;
-            esac ;;
-        *) die "awg-bot reserve: status | plan | selftest | zone --<режим> | teardown | tgpool show|refresh" ;;
-    esac
-}
-
-cmd_awg() {  # awg status | install | reload | plan — ядро по манифесту поставки
-    local sub="${1:-status}"
-    [[ "$sub" == "status" || "$sub" == "plan" ]] || require_root
-    AWG_LOCK="$INSTALL_DIR/install/awg.lock" exec bash "$INSTALL_DIR/install/awg-kernel-install.sh" "$sub"
-}
 
 ensure_awg_kernel() {  # первичная установка обеих ролей: AmneziaWG версии манифеста
     echo; log "─── AmneziaWG (версия прибита к поставке: install/awg.lock) ───"
@@ -2074,9 +1886,9 @@ ensure_resolver() {  # первая установка основного бот
         # резолвер админа (имена SMB локальных сетей шлюзов для устройств
         # админа в туннеле); не поднялся — поставит бот на старте
         ADMIN_ADDR="$(admin_dns_addr)" bash "$INSTALL_DIR/install/awg-admin-dns-setup.sh" install "$addr" \
-            || warn "резолвер админа не поднят — бот попробует на старте; awg-bot resolver admin status"
+            || warn "резолвер админа не поднят — бот попробует на старте"
     else
-        warn "резолвер не поднят — DNS пользователей остаётся публичным; позже: awg-bot resolver install"
+        warn "резолвер не поднят — DNS пользователей остаётся публичным"
     fi
 }
 
@@ -2094,51 +1906,14 @@ adopt_resolver() {  # обновление: dns1 уже <подсеть>.1 — �
         systemctl is-active --quiet dnsmasq && return 0
         warn "dnsmasq не активен при живом конфиге резолвера — переписываю конфиг"
         bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install "$addr" \
-            || warn "резолвер не поднят — awg-bot resolver install $addr; journalctl -u dnsmasq -o short-iso -e"
+            || warn "резолвер не поднят — journalctl -u dnsmasq -o short-iso -e"
         return 0
     fi
     dns1="$(yaml_get "$app" dns1)"
     [[ "$dns1" == "$addr" ]] || return 0
     log "dns1 = $addr — беру резолвер под опеку бота"
     bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install "$addr" \
-        || warn "резолвер не взят под опеку — позже: awg-bot resolver install $addr"
-}
-
-cmd_resolver() {  # awg-bot resolver status|install|add|remove [ADDR] | admin status|plan|install|remove
-    require_installed
-    local mode="${1:-status}" addr="${2:-}"
-    if [[ "$mode" == "admin" ]]; then
-        # резолвер админа: отдаёт остальное резолверу пользователей на <подсеть>.1
-        local sub="${2:-status}"
-        [[ "$sub" == "status" || "$sub" == "plan" ]] || require_root
-        if [[ "$sub" == "install" || "$sub" == "plan" ]]; then
-            ADMIN_ADDR="$(admin_dns_addr)" bash "$INSTALL_DIR/install/awg-admin-dns-setup.sh" "$sub" "$(resolver_addr)"
-        else
-            ADMIN_ADDR="$(admin_dns_addr)" bash "$INSTALL_DIR/install/awg-admin-dns-setup.sh" "$sub"
-        fi
-        return
-    fi
-    [[ "$mode" == "status" || "$mode" == "plan" ]] || require_root
-    [[ -n "$addr" ]] || addr="$(resolver_addr || true)"
-    bash "$INSTALL_DIR/install/awg-resolver-setup.sh" "$mode" "$addr"
-}
-
-cmd_lan() {
-    # VPN-транзит (локальная сеть без VPN) на шлюзе: личные
-    # списки и обновление фидов. Делегируем скриптам, которые кладёт обвязка
-    # шлюза (routing-gw-setup.sh) — источник истины один; глагол здесь ради
-    # находимости, как gw-kit. Только роль gateway с включённой функцией.
-    require_root
-    local dom="/usr/local/sbin/awg-lan-domain.sh" lists="/usr/local/sbin/awg-lan-lists.sh"
-    case "${1:-}" in
-        add|ru|del|list)
-            [[ -x "$dom" ]] || die "VPN-транзит на этом шлюзе не включён (нет $dom) — включи его в боте сервера AWG: «🛰 Шлюзы» → карточка шлюза → «☑️ VPN-транзит»"
-            exec "$dom" "$@" ;;
-        update)
-            [[ -x "$lists" ]] || die "VPN-транзит на этом шлюзе не включён (нет $lists)"
-            exec "$lists" ;;
-        *) die "usage: awg-bot lan add|ru|del <домен…> | list | update" ;;
-    esac
+        || warn "резолвер не взят под опеку"
 }
 
 cmd_status() {
@@ -2152,29 +1927,12 @@ cmd_status() {
         echo "core: $(systemctl is-active "$CORE_SERVICE" 2>/dev/null || true) — journalctl -u $CORE_SERVICE -e -o short-iso"
     fi
 }
-cmd_logs() { exec journalctl -u "$SERVICE" -n 200 -f -o short-iso; }   # время со смещением
-
-cmd_start()   { require_root; systemctl start "$SERVICE";   _svc_feedback "запущен"; }
-cmd_stop()    { require_root; systemctl stop "$SERVICE";    _svc_feedback "остановлен"; }
-cmd_restart() { require_root; systemctl restart "$SERVICE"; _svc_feedback "перезапущен"; }
-_svc_feedback() {  # короткий итог после start/stop/restart
-    sleep 1
-    if systemctl is-active --quiet "$SERVICE"; then
-        ok "$SERVICE $1 (active)."
-    else
-        [[ "$1" == "остановлен" ]] && ok "$SERVICE $1." \
-            || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
-    fi
-}
 
 usage() {
     cat <<EOF
 awg-bot — управление установленным ботом.
 
   awg-bot status             состояние сервиса
-  awg-bot start              запустить сервис
-  awg-bot stop               остановить сервис
-  awg-bot restart            перезапустить сервис
   awg-bot reconfigure        перенастроить топологию/секреты (wizard); шлюз без бота — без вопросов
                              о токене и администраторе
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
@@ -2193,55 +1951,11 @@ awg-bot — управление установленным ботом.
                              пока сервер занят резервом (свои пользователи у второго сервера или его
                              пользователи здесь) — отказ; rollback --force — откатить всё равно: скажет,
                              что сломается, и спросит вторую фразу
-  awg-bot backup             шифрованный бэкап сервера AWG (БД, конфиг, секреты, интерфейсы, шлюзы)
-  awg-bot restore [файл]     восстановить из бэкапа со слиянием (по умолч. — самый свежий);
-                             бэкап другой версии — сначала переход на его выпуск с GitHub
-  awg-bot logs               журнал сервиса (follow)
-  awg-bot firewall <cmd>     файервол хоста (единственная точка — таблица awg_bot_guard):
-                             status | setup | confirm [--disable-ufw] | apply |
-                             allow <ip…> | deny <ip…> | off | rollback
-                             (setup и deny — проверкой входа: confirm подтверждает,
-                             rollback откатывает сейчас, по сроку — откат сам;
-                             то же — кнопками под сообщением в чате бота;
-                             нужна работающая служба)
-  awg-bot call <модуль.операция> [ключ=значение …] [--json]
-                             вызвать операцию агента от root на сервере или шлюзе; ответ — JSON (значение
-                             аргумента — JSON, иначе строка); повтор после обрыва второй раз не исполняется;
-                             чтения — все, действия — только код администратора, ключи API и подтверждение
-                             показа событий (его зовёт events --pending), на сервере ещё
-                             действия фильтра входа (firewall.*), на шлюзе — ответ на вопрос и восстановление;
-                             здоровье шлюза — call gw.health
   awg-bot admin code [--add | --replace]
                              код администратора на 10 минут — прислать боту в Telegram; --add — ещё один
                              аккаунт, --replace — вместо всех прежних (оба — набрав имя сервера в терминале)
-  awg-bot apikey <cmd>       ключи API: issue <профиль> (ключ показан один раз) | revoke <id> | list
-  awg-bot actions [--actor …] [--op …] [--since ДД.ММ.ГГГГ[ ЧЧ:ММ]] [--limit N]
-                             журнал действий: кто, что и когда менял через агента (только чтение)
-  awg-bot events [--last N] [--area <область>] [--pending]
-                             события сервера AWG или шлюза: последние N (по умолчанию 20) — кому и дошло
-                             ли; --pending — непрочитанные уведомления администратора целиком, показ в
-                             терминале отмечает их прочитанными (из трубы и по расписанию — не отмечает)
-  awg-bot ask [accept|keep <раздел>]
-                             шлюз: вопросы канала конфигурации — что сервер AWG прислал другим, чем
-                             стоит на шлюзе; accept — принять (набрав имя шлюза в терминале), keep —
-                             оставить своё
   awg-bot repair             шлюз: восстановить обвязку — правила шлюза заново, линк переподнимается
                              (то же, что «🚑 Восстановить» в чате бота шлюза)
-  awg-bot lan <cmd>          шлюз, VPN-транзит: add|ru|del <домен…> — свои списки
-                             (в туннель / напрямую / убрать), list, update — обновить фиды
-  awg-bot awg <cmd>          ядро AmneziaWG по манифесту поставки (install/awg.lock):
-                             status | install | reload | prune | plan
-  awg-bot reserve <cmd>      взаимный резерв серверов: status — линк пары и гостевая зона;
-                             plan — что умеет хост (хранилище в памяти, порт вебхука, очередь);
-                             selftest — проверка механики зоны на модуле ядра;
-                             zone --<режим> — скрипт зоны напрямую;
-                             teardown — аварийно снять зону (пользователи второго сервера обрываются);
-                             tgpool show | refresh — пул адресов Telegram: показать / обновить анонсы
-  awg-bot resolver <cmd>     свой DNS-резолвер пользователей (dnsmasq на <подсеть>.1):
-                             status | install [addr] | add <addr> | remove <addr> | plan |
-                             dropin — обновить override юнита dnsmasq (на старте бота это делает служба хоста);
-                             admin status|plan|install|remove — резолвер админа (client_config.admin_dns;
-                             имена SMB локальных сетей шлюзов, «SMB в туннеле»)
   awg-bot uninstall          удалить приложение (опционально: данные приложения)
 EOF
 }
@@ -2250,8 +1964,6 @@ VERB="${1:-}"; shift || true
 case "$VERB" in
     reconfigure) cmd_reconfigure "$@" ;;
     update)      cmd_update "$@" ;;
-    backup)      cmd_backup ;;
-    restore)     cmd_restore "$@" ;;
     uninstall)   cmd_uninstall ;;
     __post_update)    cmd_post_update "${1:-0}" ;;
     # pid в update-running — пока процесс под замком работает; дальше он ничего не значит
@@ -2261,25 +1973,10 @@ case "$VERB" in
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     rollback)         cmd_rollback "$@" ;;
     __prev_data_sweep) cmd_prev_data_sweep ;;
-    __restore_after_update) cmd_restore_after_update ;;
     __post_uninstall) cmd_post_uninstall ;;
     status)      cmd_status ;;
-    start)       cmd_start ;;
-    stop)        cmd_stop ;;
-    restart)     cmd_restart ;;
-    logs)        cmd_logs ;;
-    firewall)    cmd_firewall "$@" ;;
-    call)        cmd_call "$@" ;;
     admin)       cmd_admin "$@" ;;
-    apikey)      cmd_apikey "$@" ;;
-    actions)     cmd_actions "$@" ;;
-    events)      cmd_events "$@" ;;
-    ask)         cmd_ask "$@" ;;
     repair)      cmd_repair "$@" ;;
-    lan)         cmd_lan "$@" ;;
-    awg)         cmd_awg "$@" ;;
-    reserve)     cmd_reserve "$@" ;;
-    resolver)    cmd_resolver "$@" ;;
     -h|--help|help|"") usage ;;
     *) usage; die "неизвестная команда: $VERB" ;;
 esac

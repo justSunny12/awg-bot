@@ -272,68 +272,29 @@ def test_remove_needs_root(host):
     assert r.returncode == 1 and host.conf() != ""
 
 
-# ── awg-bot resolver admin … ─────────────────────────────────────────────────
+# ── адрес резолвера администратора у установщика ─────────────────────────────
 
-def _cli_admin(tmp_path, *args, euid="0", admin_dns=None):
-    """cmd_resolver из awg-bot.sh (с настоящими yaml_get и admin_dns_addr):
-    скрипты резолверов подменены журналом «кто, ADMIN_ADDR, аргументы»."""
-    import tempfile
+def _admin_addr(tmp_path, admin_dns=None):
+    """admin_dns_addr из awg-bot.sh (с настоящим yaml_get): адрес, с которым
+    установщик поднимает резолвер администратора (ensure_resolver)."""
     from tests5.scripts.update.test_cli_script import _extract_func
     src = flat()
-    tmp = Path(tempfile.mkdtemp(dir=tmp_path))
-    inst = tmp / "inst"; (inst / "install").mkdir(parents=True)
-    conf = tmp / "conf"; conf.mkdir()
+    conf = tmp_path / "conf"; conf.mkdir()
     (conf / "app.yaml").write_text("client_config:\n  dns1: \"10.9.1.1\"\n"
                                    + (f'  admin_dns: "{admin_dns}"\n' if admin_dns is not None else ""),
                                    encoding="utf-8")
-    calls = tmp / "calls"
-    for name, who in (("awg-admin-dns-setup.sh", "admin"), ("awg-resolver-setup.sh", "client")):
-        (inst / "install" / name).write_text(f'echo "{who} [$ADMIN_ADDR] $*" >> "{calls}"\n', encoding="utf-8")
-    prog = "\n".join([
-        f'INSTALL_DIR="{inst}"', f'CONF_DIR="{conf}"',
-        'die() { echo "die: $*" >&2; exit 1; }',
-        "require_installed() { :; }",
-        'resolver_addr() { echo 10.9.1.1; }',
-        re.search(r"^require_root\(\).*$", src, re.M).group(0),
-        _extract_func(src, "yaml_get"),
-        _extract_func(src, "admin_dns_addr"),
-        _extract_func(src, "cmd_resolver"),
-        "cmd_resolver " + " ".join(args),
-    ])
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True,
-                       env={"PATH": "/usr/bin:/bin", "EUID": euid})
-    return r, (calls.read_text(encoding="utf-8") if calls.exists() else "")
-
-
-@pytest.mark.parametrize("args,want", [
-    (("admin", "plan"), "admin [10.255.53.53] plan 10.9.1.1\n"),
-    (("admin", "install"), "admin [10.255.53.53] install 10.9.1.1\n"),
-    (("admin", "status"), "admin [10.255.53.53] status\n"), (("admin",), "admin [10.255.53.53] status\n"),
-    (("admin", "remove"), "admin [10.255.53.53] remove\n")])
-def test_cli_admin_goes_to_the_admin_script_with_the_client_resolver_as_upstream(tmp_path, args, want):
-    """`awg-bot resolver admin …` — к своему скрипту, а не к резолверу пользователей:
-    перепутай — remove снял бы DNS всех пользователей."""
-    r, calls = _cli_admin(tmp_path, *args)
-    assert r.returncode == 0, r.stderr
-    assert calls == want, calls
+    prog = "\n".join([f'CONF_DIR="{conf}"', _extract_func(src, "yaml_get"), _extract_func(src, "admin_dns_addr"),
+                      "admin_dns_addr"])
+    return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
 
 
 @pytest.mark.parametrize("value,want", [("10.255.9.9", "10.255.9.9"), ("10.255.9", "10.255.53.53"),
-                                        ("", "10.255.53.53")])
-def test_cli_admin_takes_the_address_from_the_same_setting_as_the_bot(tmp_path, value, want):
+                                        ("", "10.255.53.53"), (None, "10.255.53.53")])
+def test_the_installer_takes_the_admin_address_from_the_same_setting_as_the_bot(tmp_path, value, want):
     """Адрес из client_config.admin_dns: иначе скрипт поднял бы резолвер на
     10.255.53.53, а бот раздал бы админу и вписал в nft другой адрес."""
-    r, calls = _cli_admin(tmp_path, "admin", "install", admin_dns=value)
-    assert r.returncode == 0 and calls == f"admin [{want}] install 10.9.1.1\n", (r.stderr, calls)
-
-
-def test_cli_admin_install_and_remove_need_root_but_plan_and_status_do_not(tmp_path):
-    for sub in ("install", "remove"):
-        r, calls = _cli_admin(tmp_path, "admin", sub, euid="1000")
-        assert r.returncode == 1 and "нужен root" in r.stderr and calls == "", (sub, r.stderr, calls)
-    for sub in ("plan", "status"):
-        r, calls = _cli_admin(tmp_path, "admin", sub, euid="1000")
-        assert r.returncode == 0 and calls.startswith(f"admin [10.255.53.53] {sub}"), (sub, r.stderr, calls)
+    r = _admin_addr(tmp_path, value)
+    assert r.returncode == 0 and r.stdout == want, (r.stderr, r.stdout)
 
 
 def test_uninstall_takes_the_admin_resolver_with_it():

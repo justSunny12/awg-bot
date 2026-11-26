@@ -1,7 +1,7 @@
 """
-tools/agentcli.py — общее у команд терминала, которые зовут агента по его сокету
-(`awg-bot call`, `admin`, `apikey`, `firewall`, `events`, на шлюзе `ask` и
-`repair`).
+tools/agentcli.py — общее у инструментов терминала, которые зовут агента по его
+сокету: аварийных команд `awg-bot admin` и (на шлюзе) `repair` и файервола хоста
+шагом установки.
 
 Команда не открывает базу сама: операцию исполняет процесс службы теми же
 объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
@@ -28,9 +28,7 @@ from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, ca
 from awgbot.agent.access.model import FENCED
 from awgbot.agent.gw import api as gw_api
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.serve import SOCK
-from awgbot.agent.users import api as users_api
 from awgbot.common import timeouts
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
@@ -42,7 +40,7 @@ ACTOR: Final = "cli:root"
 PART: Final = "cli"
 VIA: Final = "agent"
 SERVICE: Final = "awg-bot"                     # юнит процесса, который держит сокет агента
-DL_MS: Final = int(timeouts.LOCAL_CALL_MAX * 1000)   # `call` не знает класса операции: ждёт самый длинный
+DL_MS: Final = int(timeouts.LOCAL_CALL_MAX * 1000)   # класса операции инструмент не знает: ждёт самый длинный
 RETRIES: Final = 3                             # повторов действия с неизвестным исходом под тем же ключом
 BUSY_WAIT: Final = 1.0                         # с — пауза перед повтором, пока прежний запрос с ключом ещё исполняется
 
@@ -148,19 +146,9 @@ def identity(caller: Caller) -> identity_api.Api:
     return cast(identity_api.Api, _remote(identity_api.Api, "identity", caller))
 
 
-def users(caller: Caller) -> users_api.Api:
-    """Договор модуля users у агента — от имени терминала."""
-    return cast(users_api.Api, _remote(users_api.Api, "users", caller))
-
-
 def gw(caller: Caller) -> gw_api.Api:
     """Договор шлюза у агента шлюза — от имени терминала."""
     return cast(gw_api.Api, _remote(gw_api.Api, "gw", caller))
-
-
-def eventq(caller: Caller) -> eventq_api.Api:
-    """Очередь событий агента (сервера или шлюза) — от имени терминала."""
-    return cast(eventq_api.Api, _remote(eventq_api.Api, "notify.eventq", caller))
 
 
 # ── отказы словами ───────────────────────────────────────────────────────────
@@ -178,8 +166,7 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
         return f"{op}: такой операции у агента нет или терминалу она закрыта"
     if e.name == "failed" and why == "shown_once":
         return (f"{op}: секрет уже был выпущен этой командой, но ответ до терминала не дошёл — показать его "
-                "снова нельзя. Запусти команду заново: код администратора выпустится новый (прежний погаснет), "
-                "ключ API — отзови недошедший (awg-bot apikey list, revoke) и выпусти новый")
+                "снова нельзя. Запусти команду заново: код администратора выпустится новый (прежний погаснет)")
     if e.name == "invalid":
         return f"{op}: аргумент {e.data.get('path', '$')} не по форме ({why or 'invalid'})"
     if e.name == "failed" and why == "interrupted":

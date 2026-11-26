@@ -1,6 +1,6 @@
 """`awg-bot uninstall`: хвост (`__post_uninstall`) идёт копией скрипта из
 временного каталога, когда каталога установки уже нет. awg-bot.sh читает свои
-части при разборе (`. "$SELF_DIR/install/lib/update.sh"`, `restore.sh`), и
+части при разборе (`. "$SELF_DIR/install/lib/update.sh"`, `rollback.sh`), и
 копия обязана уехать вместе с ними: одинокая копия в /tmp падала на первой же
 строке чтения — хвост не выполнялся вовсе.
 
@@ -81,7 +81,7 @@ def test_the_tail_copy_runs_on_its_own_after_the_install_dir_is_gone(tmp_path):
     copy = Path(argv[1])
     assert copy.is_file() and copy.parent == Path(got["dir"]), got
     assert (copy.parent / "install" / "lib" / "update.sh").is_file()
-    assert (copy.parent / "install" / "lib" / "restore.sh").is_file()
+    assert (copy.parent / "install" / "lib" / "rollback.sh").is_file()
     assert got["zone"] and Path(got["zone"]).read_text(encoding="utf-8") == "# DUMMY zone script\n"
     assert Path(got["zone"]).parent == copy.parent, "копия зоны — в том же каталоге, уходит вместе с ним"
     # копия читает свои части при разборе: запуск из постороннего каталога

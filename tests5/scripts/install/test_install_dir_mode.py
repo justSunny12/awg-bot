@@ -75,7 +75,7 @@ def test_a_directory_that_can_not_be_opened_is_a_line_and_not_a_refusal(tmp_path
     assert r.returncode == 0 and "rc=0" in r.stdout and str(tmp_path / "none") in r.stdout, r.stdout + r.stderr
 
 
-@pytest.mark.parametrize("lib", ["update.sh", "restore.sh"])
+@pytest.mark.parametrize("lib", ["update.sh"])
 def test_every_copy_of_new_code_into_the_install_directory_opens_it(lib):
     text = (ROOT / "install" / "lib" / lib).read_text(encoding="utf-8")
     lines = text.splitlines()
