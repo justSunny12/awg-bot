@@ -72,7 +72,7 @@ def test_confirm_clears_auto_block(rig: Rig) -> None:
 
 @pytest.mark.parametrize("block", ["busy", "damper", "interval", "not_ready"])
 def test_confirm_blocked_no_decision(rig: Rig, block: str) -> None:
-    rig.fact(block=block)
+    rig.fact(block=block, own="see" if block in ("damper", "interval") else "uns")
     assert rig.tick(Confirm(NODES, n=1)) == "T07"
     d = rig.data()
     assert clean(d) and d.auto_block == block and d.manual is None
@@ -96,8 +96,8 @@ def test_confirm_blocked_same_reason_no_transition(rig: Rig) -> None:
     rig.fact(block="busy")
     assert rig.tick(Confirm(NODES, n=1)) == "T07"
     assert rig.tick(Confirm(NODES, n=2)) == ""
-    rig.fact(block="damper")
-    assert rig.tick(Confirm(NODES, n=3)) == "T07" and rig.data().auto_block == "damper"
+    rig.fact(block="not_ready")
+    assert rig.tick(Confirm(NODES, n=3)) == "T07" and rig.data().auto_block == "not_ready"
 
 
 # ── запись вручную ───────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ def test_manual_kept_while_majority_no(rig: Rig) -> None:
 def test_manual_kept_when_nobody_sees(rig: Rig) -> None:
     rig.fact(block="manual_dns")
     rig.tick(Confirm(NODES, n=1))
-    assert rig.tick(None, tally=Tally((), (), NODES), no_since=None) == ""
+    assert rig.tick(None, tally=Tally((), (), NODES), no_since=None) == "W20"   # не `T11`: окно кода — своё правило
     assert rig.data().manual is not None
 
 
@@ -342,7 +342,7 @@ def test_rel_kept_while_in_opening(rig: Rig) -> None:
 def test_rel_kept_when_opened() -> None:
     assert which(row(taken("opened")), ct(Rel(NODES)), snap()) == ""
     assert which(row(taken("opened")), ct(None), snap(own="see")) == ""
-    assert which(row(taken("opened")), qt(), snap(exists=False)) == ""
+    assert which(row(taken("opened")), qt(), snap(exists=False)) == "P18"      # не `T04`: строка выше не подошла
     assert which(row(taken("points")), ct(Rel(NODES)), snap()) == "T12"
 
 

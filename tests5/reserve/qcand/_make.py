@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+import sqlite3
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,16 +17,19 @@ from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.quorum.model import Confirm, Take, Tally, Timing
 from awgbot.agent.reserve.fsm import store as fsm_store
 from awgbot.agent.reserve.fsm.machines import Machines
-from awgbot.agent.reserve.fsm.table import Event, Next, Row
+from awgbot.agent.reserve.fsm.table import Event, MachineSpec, Next, Row, Transition
 from awgbot.agent.reserve.fsm.views import InView, Taking
+from awgbot.agent.reserve.pair.keys.model import GATEWAY_X0
 from awgbot.agent.reserve.quorum import cand_table
-from awgbot.agent.reserve.quorum.cand_model import CandData, CandFacts, CandTick, Took
+from awgbot.agent.reserve.quorum.cand_model import CandData, CandFacts, CandTick, OpenReady, PeerQ, ShareIn, Took
 from awgbot.agent.reserve.quorum.cand_moves import Snap
 from awgbot.agent.reserve.quorum.cand_table import KEY, TABLE
 from awgbot.agent.reserve.quorum.model import QuoTick
+from awgbot.agent.reserve.take.model import CodeIn
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.proto.types import Moment
 from tests5.kit import EventLog, FakeClock, kernel_db
+from tests5.reserve.fsm._make import Data, initial      # его импорт разрешает кодеку датаклассы стенда
 
 BLOCKED = "evt_reserveQuorum_take_blocked"
 NODES = ("a1", "a2")
@@ -47,15 +51,17 @@ def at(seconds: float = 0) -> Moment:
 NOW = at()
 
 
-def inn(state: str = "idle", epoch: int = 0) -> InView:
-    return InView(state=cast(Any, state), episode="", epoch=epoch, since=None, kind=None, by=None, due=None,
-                  relay_until=None, tg=None, keep=None, why=None)
+def inn(state: str = "idle", epoch: int = 0, kind: str | None = None) -> InView:
+    return InView(state=cast(Any, state), episode="", epoch=epoch, since=None, kind=cast(Any, kind), by=None,
+                  due=None, relay_until=None, tg=None, keep=None, why=None)
 
 
+PQ = PeerQ(q_gen=3, qf="dummyqf", thr=2, own=True, box=True)
 FACTS = CandFacts(paired=True, side="a", members=None, active=True, off=(), timing=Timing(), me_in=True, v=3,
                   inn=inn(), block=None, code_block=None, own="uns", blind=False, peer_alive=True, down_since=None,
                   code_box=True, exists=True, me="Alpha", peer="Beta", session_up=True, own_e=4, st_g=0, ask_s=10,
-                  peer_leaving=False)
+                  peer_leaving=False, peer_admin=True, same_admin=False, peer_admin_open=True, own_since=NOW,
+                  gw_sees=False, pq=PQ, pkg=True, gw_live=NODES)
 
 
 # ── правила прямым вызовом ───────────────────────────────────────────────────
@@ -126,6 +132,7 @@ class Rig:
     events: EventLog
     x: CandFacts
     engine: Any = None
+    opens: list[Any] = field(default_factory=list)      # тела `quorum:open`, дошедшие до автомата приёма
 
     def fact(self, **kw: Any) -> None:
         self.x = replace(self.x, **kw)
@@ -190,15 +197,56 @@ class Rig:
         assert self.tick(Confirm(NODES, n=7)) == "T06"
         return self
 
+    def to_points(self) -> "Rig":
+        """Подтверждений хватило, лидер не на связи: стадия точек."""
+        self.decided()
+        self.fact(peer_alive=False)
+        assert self.tick(Take(NODES), decided=True) == "T06t"
+        return self
+
+    def share(self, slot: int, x: int | None = None, **kw: Any) -> str:
+        """Точка шлюза основы: номер — по слоту, поколение и отпечаток — ключа её линии у этого сервера."""
+        q = self.x.pq
+        fields: dict[str, Any] = {"slot": slot, "x": slot + GATEWAY_X0 if x is None else x,
+                                  "q_gen": q.q_gen if q is not None else 0, "qf": q.qf if q is not None else ""}
+        fields.update(kw)
+        return self.send("gw:qshare", ShareIn(**fields))
+
+    def ready(self, oid: str = "ab12") -> str:
+        return self.send("take:input", OpenReady(oid=oid))
+
+    def code_in(self) -> str:
+        return self.send("button:code_in", CodeIn(oid="ab12", at=self.now()))
+
+    def link(self) -> str:
+        return self.send(TQ, QuoTick("code_link_watch"))
+
     def restart(self) -> "Rig":
         """Процесс перезапущен: новый движок над той же базой."""
         _engine(self)
         return self
 
 
+def _in_spec(rig: Rig) -> MachineSpec[object]:
+    """Игрушечный автомат приёма: принимает событие запуска и копит его тело."""
+
+    def launch(row: Row, ev: Event, f: object) -> Next:
+        rig.opens.append(ev.body)
+        assert isinstance(row.data, Data)
+        return Next(row=replace(row, data=replace(row.data, n=row.data.n + 1)))
+
+    def facts(cur: sqlite3.Cursor) -> object:
+        return {}
+
+    return MachineSpec(key="in", states=("idle",), events=("quorum:open",),
+                       table=(Transition("in.X1", (), "quorum:open", lambda row, ev, f: True, launch),),
+                       facts=facts, initial=initial("in", "idle"), data=Data)
+
+
 def _engine(rig: Rig) -> None:
     rig.engine = Machines(rig.kernel, rig.clock.clock, rig.events, lambda: "boot-1", monotonic=rig.clock.monotonic)
     rig.engine.register(cand_table.spec(_Reader(rig), rig.clock.clock), view=cand_table.view)
+    rig.engine.register(_in_spec(rig))
     rig.engine.start()
 
 
@@ -221,5 +269,5 @@ def make(tmp_path: Path) -> Rig:
     return rig
 
 
-__all__ = ["BLOCKED", "FACTS", "FORM", "NODES", "NOW", "Rig", "TALLY", "TC", "TQ", "WP", "asking", "at", "ct", "fire", "got",
+__all__ = ["BLOCKED", "FACTS", "FORM", "NODES", "NOW", "PQ", "Rig", "TALLY", "TC", "TQ", "WP", "asking", "at", "ct", "fire", "got",
            "inn", "make", "qt", "row", "snap", "taken", "which"]

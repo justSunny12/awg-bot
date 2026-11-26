@@ -9,7 +9,12 @@
 упавшая сессия пары не держат за собой следующие слова автомата (обязательство шлюза без `qrel` кончается его сроком,
 эпоху лидеру возвращает его `qstate`; просьбу без ответа сменяют точки по сроку `ask_s`).
 
-Решение держится (`kept`), когда процесс открытия уже запущен либо приём идёт: его закрывает только исход приёма.
+Решение держится (`kept`), когда процесс открытия уже запущен, аварийный код введён либо приём идёт: его закрывает
+только исход приёма. Решение, которое ждёт паузу автоматического переезда (`paused`), машина кандидата не ведёт:
+«в машине его нет» к нему не относится — его снимают свои правила (`cand_code.py`).
+
+Снятие решения шагом машины и вернувшимся своим взглядом закрывает и окно аварийного кода, открытое по голосам:
+«нет» ушло — код не нужен. Перезапуск и потеря машины окно не трогают: его ведут правила окна по голосам.
 """
 from __future__ import annotations
 
@@ -17,10 +22,11 @@ from dataclasses import replace
 from typing import Final, Iterable
 
 from awgbot.agent.quorum.model import Confirm, Rel, Take
-from awgbot.agent.reserve.fsm.table import Effect, Event, GwSay, Next, PairSay, Row
+from awgbot.agent.reserve.fsm.table import Effect, Emit, Event, GwSay, Next, PairSay, Row
 from awgbot.agent.reserve.fsm.views import Taking
 from awgbot.agent.reserve.move.table_model import EPH_WAIT_S, PKG_WAIT_S
 from awgbot.agent.reserve.quorum import cand_moves as m
+from awgbot.agent.reserve.quorum import cand_win as w
 from awgbot.agent.reserve.quorum.cand_model import ASK_BUSY_MAX, CandData, CandFacts, Manual, TakeReply, Took
 from awgbot.agent.wire.pair.words import Ask, AskNo
 from awgbot.agent.wire.quorum.nodes import parse_node
@@ -38,8 +44,9 @@ def free(x: CandFacts) -> bool:
 
 
 def kept(d: CandData, x: CandFacts) -> bool:
-    """Решение держится: открытие запущено либо приём уже идёт — закрывает его только исход приёма."""
-    return (d.taking is not None and d.taking.stage == "opened") or x.inn.state != "idle"
+    """Решение держится: открытие запущено, код введён (исход процесса впереди) либо приём уже идёт — закрывает
+    его только исход приёма."""
+    return (d.taking is not None and d.taking.stage == "opened") or d.code.pending or x.inn.state != "idle"
 
 
 def stage(d: CandData, name: str) -> bool:
@@ -51,7 +58,7 @@ def _taking(d: CandData) -> Taking:
     return d.taking
 
 
-def _slot(node: str) -> int:
+def slot_of(node: str) -> int:
     """Слот узла-шлюза; сервер и имя не по форме — 0: слова ему нет."""
     try:
         return parse_node(node)[1]
@@ -60,20 +67,27 @@ def _slot(node: str) -> int:
 
 
 def _dropped(d: CandData) -> CandData:
+    # номера точек — тоже часть решения: следующему решению они не годятся
     return replace(d, taking=None, took=None, stage_at=None, need_at=None, agreed_at=None, no_since=None,
-                   asked=False, own_uns=False)
+                   asked=False, own_uns=False, points=())
 
 
-def released(row: Row, x: CandFacts, extra: Iterable[str] = ()) -> Next:
+def released(row: Row, x: CandFacts, extra: Iterable[str] = (), *, shut: Moment | None = None) -> Next:
     """Снять решение: `qrel` каждому шлюзу, кому уходил `qtake` (и названным шагом машины), по возрастанию имени;
-    обязательства не записаны — слов нет."""
+    обязательства не записаны — слов нет. `shut` — момент снятия, когда вместе с решением уходит и «нет»: окно
+    кода, открытое по голосам, закрывается; не назван — окно не трогается."""
     d = m.data(row)
     effects: tuple[Effect, ...] = ()
     if d.took is not None:
         word = QRel(l=d.took.l, e=d.took.e)
-        slots = [_slot(node) for node in sorted({*d.took.nodes, *extra})]
+        slots = [slot_of(node) for node in sorted({*d.took.nodes, *extra})]
         effects = tuple(GwSay(slot, word, mine=False, once=True) for slot in slots if slot)
-    return Next(row=m.to(row, _dropped(d)), effects=effects)
+    new = _dropped(d)
+    emits: tuple[Emit, ...] = ()
+    if shut is not None and d.code.open and d.code.by == "quorum":
+        win, emits = w.closed(d, x, shut, "quorum")
+        new = replace(new, code=win)
+    return Next(row=m.to(row, new), effects=effects, emits=emits)
 
 
 def _ask(d: CandData, now: Moment) -> PairSay:
@@ -94,23 +108,23 @@ def g_rel(row: Row, ev: Event, f: object) -> bool:
 def rel(row: Row, ev: Event, f: object) -> Next:
     t = m.tick(ev)
     assert t is not None and isinstance(t.step, Rel)
-    return released(row, m.fx(f).base, t.step.nodes)
+    return released(row, m.fx(f).base, t.step.nodes, shut=m.fx(f).now)
 
 
-def _confirm(ev: Event) -> Confirm | None:
+def confirm_of(ev: Event) -> Confirm | None:
     t = m.tick(ev)
     return t.step if t is not None and isinstance(t.step, Confirm) else None
 
 
 def g_decide(row: Row, ev: Event, f: object) -> bool:
     x = m.fx(f).base
-    return _confirm(ev) is not None and m.data(row).taking is None and free(x) and x.side is not None
+    return confirm_of(ev) is not None and m.data(row).taking is None and free(x) and x.side is not None
 
 
 def decide(row: Row, ev: Event, f: object) -> Next:
     """Первое подтверждение машины: решение и обязательства шлюзов — в строку раньше слов `qtake`. Эпоха решения —
     эпоха своего голосующего в этот миг: повторы круга идут под ней же."""
-    s, d, t, step = m.fx(f), m.data(row), m.tick(ev), _confirm(ev)
+    s, d, t, step = m.fx(f), m.data(row), m.tick(ev), confirm_of(ev)
     x = s.base
     assert t is not None and step is not None and x.own_e is not None and x.side is not None
     taking = Taking(e=x.own_e, nodes=step.nodes, stage="confirm", paused=False, busy=0, ok=(), n=step.n)
@@ -119,12 +133,12 @@ def decide(row: Row, ev: Event, f: object) -> Next:
 
 
 def g_again(row: Row, ev: Event, f: object) -> bool:
-    return _confirm(ev) is not None and stage(m.data(row), "confirm")
+    return confirm_of(ev) is not None and stage(m.data(row), "confirm")
 
 
 def again(row: Row, ev: Event, f: object) -> Next:
     """Повтор круга: новый номер и узлы, которым `qtake` ещё не уходил, — им тоже пойдёт `qrel`."""
-    d, step = m.data(row), _confirm(ev)
+    d, step = m.data(row), confirm_of(ev)
     assert step is not None
     was = _taking(d)
     nodes = was.nodes + tuple(n for n in step.nodes if n not in was.nodes)
@@ -135,7 +149,7 @@ def again(row: Row, ev: Event, f: object) -> Next:
 
 def g_manual(row: Row, ev: Event, f: object) -> bool:
     d = m.data(row)
-    return (_confirm(ev) is not None and d.taking is None and m.fx(f).base.block == "manual_dns"
+    return (confirm_of(ev) is not None and d.taking is None and m.fx(f).base.block == "manual_dns"
             and (d.manual is None or not d.manual.told))
 
 
@@ -153,7 +167,7 @@ def manual(row: Row, ev: Event, f: object) -> Next:
 
 def g_blocked(row: Row, ev: Event, f: object) -> bool:
     x, d = m.fx(f).base, m.data(row)
-    return _confirm(ev) is not None and d.taking is None and x.block is not None and x.block != d.auto_block
+    return confirm_of(ev) is not None and d.taking is None and x.block is not None and x.block != d.auto_block
 
 
 def blocked(row: Row, ev: Event, f: object) -> Next:
@@ -185,7 +199,8 @@ def _settle(row: Row, ev: Event, f: object) -> bool:
 def g_lost(row: Row, ev: Event, f: object) -> bool:
     """В строке решение есть, а в машине его нет: процесс перезапущен либо машина создана заново."""
     t = m.tick(ev)
-    return _settle(row, ev, f) and t is not None and not t.confirming and not t.decided
+    return (_settle(row, ev, f) and t is not None and not t.confirming and not t.decided
+            and not _taking(m.data(row)).paused)
 
 
 def g_own_back(row: Row, ev: Event, f: object) -> bool:
@@ -195,6 +210,10 @@ def g_own_back(row: Row, ev: Event, f: object) -> bool:
 
 def drop(row: Row, ev: Event, f: object) -> Next:
     return released(row, m.fx(f).base)
+
+
+def own_back(row: Row, ev: Event, f: object) -> Next:
+    return released(row, m.fx(f).base, shut=m.fx(f).now)
 
 
 def g_manual_over(row: Row, ev: Event, f: object) -> bool:
@@ -324,8 +343,8 @@ def g_block_moved(row: Row, ev: Event, f: object) -> bool:
     return m.refresh(ev) and d.auto_block is not None and d.taking is None and x.block != d.auto_block
 
 
-__all__ = ["HOSTED", "TAKE_BLOCKED", "again", "agreed", "ask_busy", "ask_due", "ask_quorum", "blocked", "decide",
-           "drop", "free", "g_again", "g_agreed", "g_agreed_over", "g_ask_due", "g_ask_no", "g_block_moved",
+__all__ = ["HOSTED", "TAKE_BLOCKED", "again", "agreed", "ask_busy", "ask_due", "ask_quorum", "blocked", "confirm_of",
+           "decide", "drop", "free", "g_again", "g_agreed", "g_agreed_over", "g_ask_due", "g_ask_no", "g_block_moved",
            "g_blocked", "g_bound", "g_decide", "g_hosted", "g_lost", "g_manual", "g_manual_over", "g_no_machine",
-           "g_own_back", "g_rel", "g_take", "g_take_no", "g_take_ok", "kept", "manual", "manual_over", "rel",
-           "released", "served", "stage", "take", "take_no", "take_ok", "to_points"]
+           "g_own_back", "g_rel", "g_take", "g_take_no", "g_take_ok", "kept", "manual", "manual_over", "own_back",
+           "rel", "released", "served", "slot_of", "stage", "take", "take_no", "take_ok", "to_points"]

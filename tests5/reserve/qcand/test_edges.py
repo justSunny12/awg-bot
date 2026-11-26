@@ -93,9 +93,10 @@ def test_ask_terms_only_in_ask_stage(stage: str) -> None:
     """Срок ответа на просьбу, согласие лидера и его срок — правила стадии просьбы: в прочих стадиях отметка начала
     стадии им не срок."""
     late = snap(now=at(3600))
-    assert which(row(taken(stage)), qt(), late) == ""
-    assert which(row(taken(stage, asked=True)), qt(), replace(late, base=replace(late.base, peer_leaving=True))) == ""
-    assert which(row(taken(stage, asked=True, agreed_at=NOW)), qt(), late) == ""
+    own = {"points": "P16", "opened": "P18"}.get(stage, "")         # правила самой стадии — ниже правил просьбы
+    assert which(row(taken(stage)), qt(), late) == own
+    assert which(row(taken(stage, asked=True)), qt(), replace(late, base=replace(late.base, peer_leaving=True))) == own
+    assert which(row(taken(stage, asked=True, agreed_at=NOW)), qt(), late) == own
     assert which(row(taken("ask")), qt(), late) == "T16c"
 
 

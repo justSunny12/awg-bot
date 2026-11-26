@@ -19,8 +19,12 @@ from awgbot.agent.wire.pair.words import AskNo
 from awgbot.agent.wire.quorum.words import QMemOk
 from tests5.reserve.qcand._make import FACTS, FORM, NODES, NOW, TALLY, TC, TQ, WP, Rig, at, make, row
 
-NEW = ("T01a", "Q01", "T06r", "T07m", "T12r", "G01", "G02", "I01", "I02f", "I02i", "T35")
-CHG = ("T06", "T06t", "T12", "T04", "T16a", "T16b", "T16c", "T38b", "T38q", "T50")
+NEW = ("T01a", "Q01", "T06r", "T07m", "T12r", "G01", "G02", "I01", "I02f", "I02i", "T35", "T08r", "W22", "W12p", "T30",
+       "T31i", "P16", "P40")
+CHG = ("T06", "T06t", "T12", "T04", "T16a", "T16b", "T16c", "T38b", "T38q", "T50", "T29", "T31", "T32", "T33s", "T33l",
+       "T33b", "T34", "P39")
+REFRESH = ["T02", "W35", "W35p", "T30", "T35", "T04", "T16a", "T16b", "T16c", "P16", "P17c", "P17", "P18", "T01a", "T09"]
+LINK = ["T34", "T33s", "T33l", "T32", "T33b"]
 
 
 def ids(event: str | None = None) -> list[str]:
@@ -46,15 +50,16 @@ def test_events_cover_table() -> None:
 
 
 def test_tick_order() -> None:
-    assert ids(TC) == ["T12", "T06", "T06r", "T07m", "T07", "T06t", "T12r", "T12o", "T11"]
+    assert ids(TC) == ["T12", "T08r", "T06", "T06r", "T08", "T07m", "T07", "T06t", "T12r", "T12o", "W22", "W12p",
+                       "T11", "W21", "W20"]
 
 
 def test_refresh_order() -> None:
-    assert ids(TQ) == ["T02", "T35", "T04", "T16a", "T16b", "T16c", "T01a", "T09"]
+    assert ids(TQ) == REFRESH + LINK                                # шаг сверки, затем шаг сигнала по линку
 
 
 def test_table_order_and_notes() -> None:
-    assert ids() == (["T50", "T01", "Q01"] + ids(TC) + ["G01", "G02", "T38b", "T38q", "I01", "I02f", "I02i"]
+    assert ids() == (["T50", "T01", "Q01"] + ids(TC) + ["G01", "G02", "T38b", "T38q", "P39", "P40", "T29", "I01", "T31", "I02f", "T31i", "I02i"]
                      + ids(TQ))
     notes = {t.id.rsplit(".", 1)[-1]: t.note for t in TABLE}
     assert {n for n, note in notes.items() if note == "new"} == set(NEW)
@@ -107,7 +112,7 @@ def test_foreign_body_no_transition(rig: Rig) -> None:
     assert rig.rules() == ["T06", "T06t"] and replace(rig.data(), taking=before.taking, asked=False) == before
 
 
-def test_events_outside_this_table_no_transition(rig: Rig) -> None:
+def test_points_and_code_events_without_body_no_transition(rig: Rig) -> None:
     rig.decided()
     for kind in ("gw:qshare", "take:input", "button:code_in"):
         assert rig.send(kind) == ""

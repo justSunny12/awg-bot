@@ -57,7 +57,7 @@ def test_ask_timeout_goes_points(rig: Rig) -> None:
     assert rig.refresh() == "T16c"
     d = rig.data()
     assert (d.taking.stage, d.stage_at) == ("points", at(10)) and len(rig.said("Ask")) == 1
-    assert rig.refresh() == ""
+    assert rig.refresh() == "P16"
 
 
 def test_ask_before_timeout_no_transition(rig: Rig) -> None:
