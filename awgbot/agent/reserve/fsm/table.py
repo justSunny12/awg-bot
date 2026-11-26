@@ -17,7 +17,7 @@ from awgbot.agent.wire.pair.words import Word
 from awgbot.proto.types import Moment
 
 MachineKey = Literal["out", "back", "in", "right", "record", "pair", "session", "peer_admin",
-                     "quorum_lead", "quorum_cand", "jrn_meta", "guest"]
+                     "quorum_lead", "quorum_cand", "quorum_back", "jrn_meta", "guest"]
 
 
 @dataclass(frozen=True)

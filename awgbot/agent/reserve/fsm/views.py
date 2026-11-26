@@ -1,4 +1,4 @@
-"""views.py — каркас двенадцати автоматов резерва: перечни состояний, проекции строки для соседей (`View` — чистая
+"""views.py — каркас тринадцати автоматов резерва: перечни состояний, проекции строки для соседей (`View` — чистая
 функция владельца над `Row`; что соседи вправе знать) и события, которые автомат принимает от соседей (`Send`).
 События слов, тактов и кнопок называет таблица автомата. Состояния — перечни ниже.
 
@@ -166,7 +166,7 @@ class SessionView:
     line_peer: str
 
 
-# ── quorum_lead (`quorum/lead`), quorum_cand (`quorum/cand`) ─────────────────
+# ── quorum_lead (`quorum/lead`), quorum_cand (`quorum/cand`), quorum_back (`quorum/qback`) ──
 LeadState = Literal["off", "leading", "fenced", "tie"]
 LeadEvent = Literal["out:leaving", "out:home", "back:stuck_home", "guest:takeover_rearm", "jrn:passed"]
 
@@ -217,6 +217,22 @@ class CandView:
     code_since: Moment | None
     code_by: Literal["quorum", "link", "tie"] | None
     tries_left: int
+
+
+# кандидат своей линии в отъезде: `away` — мои пользователи у второго сервера (`OutView.state` — `away`), иначе `off`.
+# Решение лежит в данных строки, состояние от него не зависит: смена состояния сняла бы ждущие слова `qrel` прежнего
+# решения. Событий соседей автомат не принимает: исход возврата он читает сверкой такта по `OutView` и `BackView`.
+QBackState = Literal["off", "away"]
+
+
+@dataclass(frozen=True)
+class QBackView:
+    """Что соседи вправе знать о решении «забираю своих» в отъезде. `taking` — то же `Taking`, что у `quorum_cand`,
+    стадий две: `confirm` (жду подтверждений своих шлюзов) и `opened` (событие `quorum:back` ушло автомату `back`:
+    решение закрывает только исход возврата). Автомат `back` берёт из него эпоху решения: свои шлюзы подняты до
+    `taking.e + 1`, и право записи при возврате по кворуму берётся под эпохой не ниже неё."""
+    state: QBackState
+    taking: Taking | None
 
 
 # ── jrn_meta (`journal`) ─────────────────────────────────────────────────────
@@ -289,5 +305,6 @@ __all__ = ["BackEvent", "BackState", "BackView", "CandEvent", "CandState", "Cand
            "GuestHostView", "GuestInView", "GuestReading", "InEvent", "InState", "InView", "JrnEvent", "JrnState",
            "JrnView",
            "LeadEvent", "LeadState", "LeadView", "OutEvent", "OutState", "OutStep", "OutView", "PairEvent",
-           "PairState", "PairView", "PeerAdminState", "PeerAdminView", "RecordEvent", "RecordState", "RecordStep",
+           "PairState", "PairView", "PeerAdminState", "PeerAdminView", "QBackState", "QBackView", "RecordEvent",
+           "RecordState", "RecordStep",
            "RecordView", "RightEvent", "RightState", "RightView", "SessionState", "SessionView", "Taking"]

@@ -22,7 +22,8 @@
 `tick:out` — событиями соседей (`views.OutEvent`, `views.BackEvent`) и сроком строки (`due`, срок другой загрузки
 хоста — событие движка `host_rebooted`), исходы прежнего порта канала (`effect:release_build`, `effect:set_poll`,
 `seed:rsv_update`, `effect:tg_taken_mark`, `effect:stuck_home`, `effect:take`) — события `right:*`, аварийный возврат
-по кворуму (`tick:quorum_back`) — `quorum:back`, конец возврата для `out` (`out.T25`) — `back:home`. Строки, которые в
+по кворуму (`back.T02b`; было `tick:quorum_back`) — событие `quorum:back` автомата `quorum_back`, конец возврата для
+`out` (`out.T25`) — `back:home`. Строки, которые в
 итог не идут: `out.T24a`, `T24b` (начальная строка при сопряжении — строки автоматов уже начальные после удаления
 пары), `out.T24c`, `back.T23` (удаление пары — событие движка `unpair`), `back.T21` (число непереданного хвоста — у
 журнала, `word:released_jrn` автомату `jrn_meta`). Перечни автоматов для движка — `get_args(OutTableEvent) +
@@ -328,8 +329,12 @@ EV_RESTART: Final = "effect:restart"
 # ── тела событий соседей автомату `back` (`views.BackEvent`) ─────────────────
 @dataclass(frozen=True)
 class QuorumBack:
-    """Тело `quorum:back` (шлёт `quorum_lead` в отъезде): бот у второго сервера не видят больше половины дольше
-    `T_up` — видят `y` из `v`."""
+    """Тело `quorum:back` (шлёт `quorum_back` — кандидат своей линии в отъезде): бот у второго сервера не видят
+    больше половины дольше `T_up`, и свои шлюзы подтвердили «забираю» — видят `y` из `v`. Слова `qtake` своим шлюзам
+    уже ушли, `qrel` при срыве шлёт тот же автомат: строка `back` их не шлёт. Событие идёт той же транзакцией и
+    только при `out` — `away` и `back` — `idle`; условий «не на связи 10 минут» и слова Telegram у него нет. Эпоха
+    решения — `views.QBackView.taking.e`: свои шлюзы подняты до e + 1, право записи возврат берёт под эпохой не ниже
+    e + 1. Возврат не пошёл и строка вернулась в `idle` при `out` — `away` — `quorum_back` снимает решение сам."""
     y: Annotated[int, Min(0)]
     v: Annotated[int, Min(0)]
 
