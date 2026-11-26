@@ -14,7 +14,8 @@
 Эпоха своего голосующего о её линии держится теми же сверками: не ниже известной эпохи линии; поднята, пока решение
 исполняется (открытие запущено либо код введён и исход процесса впереди: слово шлюзам по коду ставит сам переход, а
 своего голосующего держит сверка); назад к факту, когда решения в строке не осталось — обязательства шлюзов пишутся
-и снимаются только вместе с ним. Отметка «поднимал» — память процесса.
+и снимаются только вместе с ним. Отметка «поднимал» — память процесса. Сами правила эпохи и «диск до слова» — общие с
+кандидатом своей линии в отъезде (`cand_epoch`).
 
 Замка здесь нет: входы зовёт сторона под своим замком входов. Сеть — только слова гостевого канала и опрос его живости,
 вне замка машины.
@@ -22,7 +23,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from typing import Callable, Final, Iterable
 
 from awgbot.agent.kernel.clock import Clock
@@ -31,7 +31,9 @@ from awgbot.agent.quorum.model import Ask, Confirm, Off, Rel, Take, Tie
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.quorum.cand_blind import OwnEye
+from awgbot.agent.reserve.quorum.cand_epoch import DiskFirst, OwnEpoch
 from awgbot.agent.reserve.quorum.cand_facts import CandCore, off_of
+from awgbot.agent.reserve.quorum.cand_hold import wall_of
 from awgbot.agent.reserve.quorum.cand_machine import CandMachine
 from awgbot.agent.reserve.quorum.cand_model import CandData
 from awgbot.agent.reserve.quorum.cand_needs import OwnEpochs
@@ -44,7 +46,6 @@ from awgbot.agent.reserve.session.api import GuestLink
 from awgbot.agent.wire.pair.guest import GwWord
 from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.agent.wire.quorum.words import QAsk, QTake
-from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.reserve")
 
@@ -52,15 +53,6 @@ SAYS: Final = ("T06", "T06r", "T08r")    # строки, после которы
 # коды строк журнала — первым аргументом записи
 LOG_DISK: Final = "qcand_disk_failed"
 LOG_TIMING: Final = "qcand_timing"
-
-
-def wall_of(clock: Clock, now: float) -> Callable[[float], Moment]:
-    """Момент машины (монотонные часы) — часами стены: «сейчас» минус возраст момента."""
-    base = clock.now()
-
-    def wall(at: float) -> Moment:
-        return clock.moment(base - timedelta(seconds=max(0.0, now - at)))
-    return wall
 
 
 def _slots(d: CandData) -> tuple[int, ...]:
@@ -87,7 +79,6 @@ class CandTurn:
                  machine: CandMachine, core: Callable[[], CandCore], eye: OwnEye, guest: GuestLink,
                  own: OwnEpochs) -> None:
         self._engine: Final = engine
-        self._kernel: Final = kernel
         self._clock: Final = clock
         self._mono: Final = mono
         self._machine: Final = machine
@@ -95,9 +86,9 @@ class CandTurn:
         self._eye: Final = eye
         self._guest: Final = guest
         self._own: Final = own
+        self._epoch: Final = OwnEpoch(own)
+        self._disk: Final = DiskFirst(kernel, LOG_DISK)
         self._c: CandCore | None = None          # снимок последней сверки
-        self._raised = False                     # своего голосующего поднимало своё «забираю»
-        self._unsynced = False                   # запись строки зафиксирована, но ещё не на диске
         self._hosted: str | None = None          # последнее состояние приёма, пока он шёл
         self._digits: object | None = None       # о каких её цифрах сказано в журнале
 
@@ -128,20 +119,10 @@ class CandTurn:
         return c
 
     def _epochs(self, c: CandCore, side: Side, epoch: int | None) -> None:
-        name = probe_iface(side, "h")
-        d, known = c.d, _line_epoch(c)
-        # поднятая своим «забираю» эпоха, сравнявшаяся с известной, — уже факт: иначе откат ниже увёл бы под неё
-        if epoch is not None and (epoch < known or (self._raised and epoch == known)):
-            self._own.epoch_in(name, known)
-        t = d.taking
+        d, t = c.d, c.d.taking
         # исполняется: открытие запущено либо код введён — событие ввода кода приходит автомату мимо стороны
         running = t is not None and (t.stage == "opened" or d.code.pending)
-        if t is not None and running and not self._raised:
-            # процесс перезапущен посреди открытия; голосующего ещё нет — повторит следующая сверка
-            self._raised = bool(self._own.raise_to(name, t.e + 1))
-        if t is None and self._raised:
-            self._own.rollback(name)
-            self._raised = False
+        self._epoch.settle(probe_iface(side, "h"), epoch, _line_epoch(c), t.e if t is not None else None, running)
 
     def _returned(self, c: CandCore, side: Side) -> None:
         state = c.inn.state
@@ -164,7 +145,9 @@ class CandTurn:
 
     def forget(self) -> None:
         """Пары больше нет: отметки памяти сняты."""
-        self._c, self._raised, self._unsynced, self._hosted, self._digits = None, False, False, None, None
+        self._c, self._hosted, self._digits = None, None, None
+        self._epoch.forget()
+        self._disk.forget()
 
     # ── оборот ───────────────────────────────────────────────────────────────
     def turn(self, *, settle: bool = False) -> None:
@@ -195,8 +178,8 @@ class CandTurn:
         try:
             rule = rid(self._engine.send(KEY, Event(TC, body)))
             if isinstance(step, Confirm) and rule in SAYS:
-                self._unsynced = True
-                if self.flush():
+                self._disk.written()
+                if self._disk.flush():
                     self._take(step)
         finally:
             self.sync()
@@ -207,8 +190,7 @@ class CandTurn:
         t, side = d.taking, self._c.side if self._c is not None else None
         if t is None or side is None:
             return
-        if self._own.raise_to(probe_iface(side, "h"), t.e + 1):
-            self._raised = True
+        self._epoch.lift(probe_iface(side, "h"), t.e)
         self.say_gw(step.nodes, QTake(l=side, e=t.e, n=step.n, how="vote"))
 
     def _ask(self, step: Ask) -> None:
@@ -229,19 +211,11 @@ class CandTurn:
     # ── диск и слова ─────────────────────────────────────────────────────────
     def written(self) -> None:
         """Запись строки, которую ждёт слово, зафиксирована: до диска слова нет."""
-        self._unsynced = True
+        self._disk.written()
 
     def flush(self) -> bool:
         """Записанное — на диск. Не вышло — слова нет, отметка остаётся: следующий повод пробует снова."""
-        if not self._unsynced:
-            return True
-        try:
-            self._kernel.to_disk()
-        except Exception as e:                       # noqa: BLE001 — отказ диска оборота не роняет
-            log.warning("%s err=%s", LOG_DISK, type(e).__name__)
-            return False
-        self._unsynced = False
-        return True
+        return self._disk.flush()
 
     def say_gw(self, nodes: Iterable[Node], word: GwWord) -> None:
         """Слово шлюзам основы по гостевому каналу; сервер и узел без канала пропускаются молча."""
