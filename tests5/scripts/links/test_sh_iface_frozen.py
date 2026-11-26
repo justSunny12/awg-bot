@@ -152,12 +152,12 @@ def _core_rel(path: Path) -> str:
 
 
 def test_every_host_service_module_naming_a_script_is_described():
-    """Модуль службы хоста, в котором появилось имя скрипта (новая операция, новый
-    вызывающий), обязан быть в данных: иначе его режимы и окружение никто не сверяет
-    со скриптом."""
+    """Модуль службы хоста, в котором появилось имя скрипта или вызов помощника скрипта
+    (новая операция, новый вызывающий), обязан быть в данных: иначе его режимы и
+    окружение никто не сверяет со скриптом."""
     got = set()
     for path in _core_files():
-        if S.script_names_in(path, BASES) or S.mentions(path, BASES):
+        if S.script_names_in(path, BASES) or S.mentions(path, BASES) or S.helper_scripts(path, BASES, STYLES):
             got.add(_core_rel(path))
     assert got == set(CORE), _diff("модули службы хоста со скриптами", got, set(CORE))
 

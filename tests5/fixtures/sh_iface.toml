@@ -24,6 +24,8 @@
 # Раздел [core.<модуль>] — модуль службы хоста, который зовёт скрипты: по скрипту режимы и
 # ключи окружения ровно как в модуле; modes_from — режимы перечнем договора (`f"--{mode}"`), literal — его значения,
 # env_from — перечень ключей модуля → его ключи, how_from — слова итога, которые модуль ищет в выводе.
+# Режим аргументом помощника (`self._run(link, "--stage", …)`, `self._script.ran("--take", …)` у метода
+# класса из другого модуля) записан у вызывающего модуля; у помощника — только его окружение.
 #
 # Раздел [shell.<файл>.<скрипт>] — вызовы в скриптах поставки: литеральные режимы, режимы из
 # переменных как написаны (dynamic), переменные перед вызовом (env).
@@ -659,7 +661,7 @@ modes = ["install"]
 env = ["ADMIN_ADDR", "ADMIN_DIR"]
 
 [core."awgbot/core/dns/setup.py".calls."awg-resolver-setup.sh"]
-modes = []
+modes = ["add", "dropin", "install", "remove"]
 env = ["RESOLVER_CONF"]
 
 [core."awgbot/core/host/_res.py"]
@@ -706,7 +708,7 @@ env = ["AWG_GW_LOCK_HELD", "HOST_CONF_DIR", "IFACE_NETS", "JOIN_FINISH", "LINK_C
        "UPLINK_IF"]
 
 [core."awgbot/core/link/pair.py".calls."reserve-pair-setup.sh"]
-modes = []
+modes = ["--join", "--rekey-commit", "--rekey-drop", "--rekey-stage", "--rollback", "--set-endpoint", "--set-peer", "--stage"]
 env = ["CONF_DIR", "PAIR_CIDR", "PAIR_ENDPOINT", "PAIR_ID", "PAIR_IF", "PAIR_PEER_PUB", "PAIR_PORT", "PAIR_PRIV", "PAIR_PSK"]
 
 [core."awgbot/core/link/rsv.py".calls."reserve-gw-setup.sh"]
@@ -716,7 +718,11 @@ literal = ["close", "down", "open", "remove"]
 env = ["ADMIN_IPS", "TG_CGROUP"]
 
 [core."awgbot/core/link/slot.py".calls."routing-link-setup.sh"]
-modes = []
+modes = ["--join-drop", "--join-revert", "--join-stage", "--rekey", "--rekey-commit", "--rekey-drop", "--rekey-revert",
+         "--rekey-stage", "--rollback"]
+# Slot.put: режим из словаря шага ({"reassert": "--reassert", "adopt": "--adopt"}.get(step)) — перечнем шага
+modes_from = "awgbot.core.link.model:SlotPutStep"
+literal = ["adopt", "reassert"]
 env = ["CONF_DIR", "ENDPOINT_HOST", "JOIN_ID", "JOIN_PREV", "LINK_CIDR", "LINK_I1", "LINK_IF", "LINK_KEEPALIVE", "LINK_PORT",
        "PEER_LAN_NETS"]
 
@@ -745,8 +751,20 @@ modes = []
 env = ["RF_TABLE", "RSV_LINKS_DIR", "RSV_RUN", "RSV_STATE_DIR", "RSV_VAR", "RSV_ZONE", "ZONE_CIDR", "ZONE_POOL", "ZONE_RF_CIDR",
        "ZONE_TG_CIDR"]
 
-[core."awgbot/core/zone/state.py"]
-registry = "имя скрипта зоны — в строках исхода; режим --plan зовёт через script.py"
+[core."awgbot/core/zone/ops.py"]
+default = "reserve-zone-setup.sh"
+foreign_env = ["DEBIAN_FRONTEND"]     # apt-get установки программ зоны, не скрипт
+
+[core."awgbot/core/zone/ops.py".calls."reserve-zone-setup.sh"]
+modes = ["--guest-mem", "--relay", "--relay-flush", "--serve", "--shell", "--store", "--store-fresh", "--take", "--teardown",
+         "--wipe"]
+env = ["GUEST_ADDR", "GUEST_ADMIN", "GUEST_CHANNEL_PORT", "GUEST_DNS", "GUEST_EXTRA", "GUEST_IF", "GUEST_MEMORY_MB",
+       "GUEST_PROBE_ADDR", "GUEST_PROBE_NET", "GUEST_PROBE_PORT", "GUEST_STORE_MB", "GUEST_UPSTREAMS", "RELAY_TO",
+       "WEBHOOK_PORT"]
+
+[core."awgbot/core/zone/state.py".calls."reserve-zone-setup.sh"]
+modes = ["--plan"]
+env = []
 
 # ── скрипты поставки ─────────────────────────────────────────────────────────
 

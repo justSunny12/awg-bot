@@ -19,6 +19,8 @@ import typing
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tests5.kit import shhelpers as H
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests5" / "fixtures" / "sh_iface.toml"
 
@@ -333,7 +335,7 @@ def unit_modes(text: str) -> set[str]:
 def script_text(spec: dict[str, typing.Any]) -> str:
     """Текст скрипта: файл поставки или тело heredoc в другом скрипте (помощники
     локальной сети шлюза кладёт генератор обвязки)."""
-    src = (ROOT / spec["source"]).read_text(encoding="utf-8")
+    src: str = (ROOT / spec["source"]).read_text(encoding="utf-8")
     tag = spec.get("heredoc")
     if not tag:
         return src
@@ -510,9 +512,12 @@ def core_uses(path: Path, scripts: dict[str, str], styles: dict[str, str], defau
     списках аргументов) и ключи окружения (ключи словарей и `env["X"] = …`).
 
     Привязка к скрипту: список, чей первый элемент ссылается на имя скрипта, —
-    к нему; иначе — к скрипту, на который ссылается функция; функция без ссылок —
-    к скриптам функций, которые её зовут; никто — к `default` модуля. Списки,
-    начатые строкой-программой (`["apt-get", …]`), — не вызов скрипта.
+    к нему; иначе — к скрипту, на который ссылается функция (или помощник скрипта,
+    которого она зовёт); функция без ссылок — к скриптам функций, которые её зовут;
+    никто — к `default` модуля. Списки, начатые строкой-программой (`["apt-get", …]`), —
+    не вызов скрипта. Режим аргументом помощника (`shhelpers`) — у вызывающего: литерал
+    на месте параметра, который помощник кладёт в список вызова, или перечень значений
+    переменной там (аннотация `Literal`, проверка в функции); не узнать — `unresolved`.
     `styles`: ключ скрипта → `dash` (режимы `--x` в любом месте списка), `word`
     (режим — второй элемент после пути), `none` (режимов нет: аргумент — данные).
     """
@@ -523,11 +528,13 @@ def core_uses(path: Path, scripts: dict[str, str], styles: dict[str, str], defau
     # функции модуля и методы классов; вложенные (`def work()` внутри метода) — частью своего метода
     funcs = [n for top in tree.body for n in ([top] if not isinstance(top, ast.ClassDef) else top.body)
              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    helpers = H.scan(tree, refs, styles, _imported(tree), ROOT, lambda p: script_names_in(p, scripts))
 
     def names_in(node: ast.AST) -> set[str]:
-        return {refs[n.id] for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in refs}
+        return H.names_in(node, refs)
 
-    own: dict[str, set[str]] = {f.name: names_in(f) for f in funcs}
+    # зовущая помощника скрипта ссылается на этот скрипт, как если бы назвала его сама
+    own: dict[str, set[str]] = {f.name: names_in(f) | {p.script for _, p in helpers.sites[id(f)]} for f in funcs}
     calls: dict[str, set[str]] = {f.name: set() for f in funcs}     # кто зовёт f
     for f in funcs:
         for n in ast.walk(f):
@@ -553,12 +560,8 @@ def core_uses(path: Path, scripts: dict[str, str], styles: dict[str, str], defau
 
     for f in funcs:
         targets = bound[f.name] or ({default} if default else set())
-        local_ref: dict[str, set[str]] = {}
-        for n in ast.walk(f):
-            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
-                got = names_in(n.value)
-                if got and not isinstance(n.value, ast.List):
-                    local_ref[n.targets[0].id] = got
+        local_ref = H.local_refs(f, refs)
+        passed = {p.name for p in helpers.params[id(f)]}
         for n in ast.walk(f):
             # окружение
             keys: list[str] = []
@@ -574,7 +577,7 @@ def core_uses(path: Path, scripts: dict[str, str], styles: dict[str, str], defau
             keys = [k for k in keys if re.fullmatch(UPPER, k) and k not in foreign_env]
             if keys:
                 if len(targets) != 1:
-                    raise AssertionError(f"{rel}:{n.lineno}: окружение {keys} — к какому скрипту, не понять ({targets})")
+                    raise AssertionError(f"{rel}:{getattr(n, 'lineno', 0)}: окружение {keys} — к какому скрипту, не понять ({targets})")
                 use(next(iter(targets))).env |= set(keys)
             if not isinstance(n, ast.List) or not n.elts:
                 continue
@@ -603,31 +606,134 @@ def core_uses(path: Path, scripts: dict[str, str], styles: dict[str, str], defau
                     u.modes.add("")
                 continue
             if style == "word":
-                if not rest:
-                    u.modes.add("")
-                    continue
-                e = rest[0]
-                if isinstance(e, ast.Constant) and isinstance(e.value, str):
-                    u.modes.add(e.value)
-                else:
-                    vals = _resolve_in(module, e, f)
-                    if vals is None:
-                        u.unresolved.append(n.lineno)
-                    else:
-                        u.modes |= vals
-                continue
-            found = False
-            for e in rest:
-                for c in ast.walk(e):
-                    if _dash_const(c):
-                        u.modes.add(typing.cast(ast.Constant, c).value)
-                        found = True
-                    elif _dash_fstr(c):
-                        u.unresolved.append(n.lineno)
-                        found = True
-            if not found and head and not rest:
-                u.modes.add("")
+                _word_mode(module, f, rest, u, n.lineno, passed)
+            else:
+                _dash_modes(rest, u, n.lineno, bool(head))
+    for f in funcs:
+        passed = {p.name for p in helpers.params[id(f)]}
+        for call, p in helpers.sites[id(f)]:
+            a = H.arg_of(call, p)
+            if a is None or isinstance(a, ast.Name) and a.id in passed:
+                continue                                    # умолчание или передан дальше: режим у зовущих эту функцию
+            _helper_arg(module, f, a, p, styles[p.script], use(p.script), call.lineno, passed)
     return out
+
+
+def _word_mode(module: str, f: H.Func, rest: list[ast.expr], u: CoreUse, line: int, passed: set[str]) -> None:
+    """Режим скрипта `word` — первое слово хвоста; распакованный список, собранный в той же
+    функции, — своими элементами; параметр помощника (`passed`) — у вызывающего."""
+    if not rest:
+        u.modes.add("")
+        return
+    e = rest[0]
+    if isinstance(e, ast.Starred) and isinstance(e.value, ast.Name) and e.value.id not in passed:
+        listed = _local_list(f, e.value.id)
+        if listed is not None:
+            _word_mode(module, f, listed + rest[1:], u, line, passed)
+            return
+    if isinstance(e, ast.Constant) and isinstance(e.value, str):
+        u.modes.add(e.value)
+        return
+    vals = _resolve_in(module, e, f)
+    if vals is not None:
+        u.modes |= vals
+    elif _name_of(e) not in passed:
+        u.unresolved.append(line)
+
+
+def _name_of(e: ast.expr) -> str | None:
+    v = e.value if isinstance(e, ast.Starred) else e
+    return v.id if isinstance(v, ast.Name) else None
+
+
+def _dash_modes(rest: list[ast.expr], u: CoreUse, line: int, head: bool) -> None:
+    found = False
+    for e in rest:
+        for c in ast.walk(e):
+            if _dash_const(c):
+                u.modes.add(str(typing.cast(ast.Constant, c).value))
+                found = True
+            elif _dash_fstr(c):
+                u.unresolved.append(line)
+                found = True
+    if not found and head and not rest:
+        u.modes.add("")
+
+
+def _helper_arg(module: str, f: H.Func, a: ast.expr, p: H.Param, style: str, u: CoreUse, line: int,
+                passed: set[str]) -> None:
+    """Аргумент вызывающего на месте параметра-режима помощника. У `dash` режим — только
+    то, что похоже на режим (`--x`, `f"--x-{v}"`): строка на этом месте у скриптов с `--`
+    бывает и данными; у `word` — любая строка."""
+    if p.starred:
+        listed = a.elts if isinstance(a, ast.List) else _local_list(f, a.id) if isinstance(a, ast.Name) else None
+        if listed is None:
+            u.unresolved.append(line)
+        elif style == "word":
+            _word_mode(module, f, listed, u, line, passed)
+        elif style == "dash":
+            _dash_modes(listed, u, line, True)
+        return
+    if style == "none":
+        return
+    if isinstance(a, ast.Constant) and isinstance(a.value, str):
+        if style == "word" or _dash_const(a):
+            u.modes.add(a.value)
+        return
+    if isinstance(a, ast.JoinedStr):
+        if style == "dash" and not _dash_fstr(a):
+            return
+        got = _fstr_values(module, f, a)
+    else:
+        got = _arg_values(module, f, a)
+    if got is None:
+        u.unresolved.append(line)
+    else:
+        u.modes |= got
+
+
+def _local_list(f: ast.AST, name: str) -> list[ast.expr] | None:
+    """Элементы списка, который присвоен имени в функции один раз (`args = ["add", x]`)."""
+    got = [n.value.elts for n in ast.walk(f) if isinstance(n, ast.Assign) and len(n.targets) == 1
+           and isinstance(n.targets[0], ast.Name) and n.targets[0].id == name and isinstance(n.value, ast.List)]
+    return got[0] if len(got) == 1 else None
+
+
+def _arg_values(module: str, f: H.Func, e: ast.expr) -> set[str] | None:
+    """Значения переменной на месте режима: `Literal` аннотации параметра — договор шага,
+    он полнее проверки в теле (`step == "stage"` и `step in ("revert", "drop")` — два
+    сравнения, `_resolve_in` увидит одно); нет аннотации — перечень проверки."""
+    if isinstance(e, ast.Name):
+        mod = importlib.import_module(module)
+        for a in f.args.posonlyargs + f.args.args + f.args.kwonlyargs:
+            if a.arg == e.id and isinstance(a.annotation, ast.Name) and hasattr(mod, a.annotation.id):
+                args = typing.get_args(getattr(mod, a.annotation.id))
+                if args and all(isinstance(v, str) for v in args):
+                    return set(args)
+    return _resolve_in(module, e, f)
+
+
+def _fstr_values(module: str, f: H.Func, e: ast.JoinedStr) -> set[str] | None:
+    """`f"--join-{step}"` с перечнем значений `step` — его режимы; иной вид — не узнать."""
+    parts = e.values
+    if not (2 <= len(parts) <= 3 and isinstance(parts[0], ast.Constant) and isinstance(parts[1], ast.FormattedValue)
+            and parts[1].conversion == -1 and parts[1].format_spec is None
+            and (len(parts) == 2 or isinstance(parts[2], ast.Constant))):
+        return None
+    vals = _arg_values(module, f, parts[1].value)
+    if vals is None:
+        return None
+    tail = str(typing.cast(ast.Constant, parts[2]).value) if len(parts) == 3 else ""
+    return {f"{str(parts[0].value)}{v}{tail}" for v in vals}
+
+
+def helper_scripts(path: Path, scripts: dict[str, str], styles: dict[str, str]) -> set[str]:
+    """Скрипты, которые модуль зовёт через помощника — свой метод, функцию модуля или метод
+    класса, импортированного из модуля службы хоста (`self._script.ran("--take", …)`)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    got = H.scan(tree, script_names_in(path, scripts), styles, _imported(tree), ROOT,
+                 lambda p: script_names_in(p, scripts))
+    return {p.script for sites in got.sites.values() for _, p in sites}
 
 
 def _dash_fstr(e: ast.AST) -> bool:
