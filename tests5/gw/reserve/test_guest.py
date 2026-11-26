@@ -158,7 +158,7 @@ def test_qask_while_not_seeing_is_answered_with_uns_at_once(rig):
     rig.probes()
     unseen(rig)
     rsv.sync()
-    rsv.say(QAsk(l="a", g=M.G, n=1))
+    rsv.say(QAsk(l="a", g=M.G, e=M.E, n=1))
     words = rsv.sync()
     views = [w for w in words if isinstance(w, QView)]
     assert views and views[-1].w == "uns"

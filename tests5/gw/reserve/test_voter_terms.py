@@ -119,7 +119,7 @@ def test_the_pledge_holds_the_probes_for_its_term_from_the_last_no(rig, again):
     assert asdict(rig.votes().pledges[H]) == {"e": M.E}, "запись обязательства — только эпоха"
     if again:
         d.run(20)
-        rsv.say(QAsk(l="a", g=M.G, n=5))
+        rsv.say(QAsk(l="a", g=M.G, e=M.E, n=5))
         assert [(w.w, w.n) for w in _views_to(rsv) if w.n is not None] == [("uns", 5)]
     else:
         d.run(2)
@@ -145,7 +145,7 @@ def test_a_repeated_no_under_the_same_epoch_commits_nothing(rig):
     heard(rsv)
     commits: list[object] = []
     rig.st.kernel.on_commit(commits.append)
-    rsv.say(QAsk(l="a", g=M.G, n=6))
+    rsv.say(QAsk(l="a", g=M.G, e=M.E, n=6))
     assert [w.w for w in _views_to(rsv)] == ["uns"]
     assert commits == [], "повторное «нет» под той же эпохой переписало запись"
 
@@ -216,7 +216,7 @@ def test_a_section_without_the_digits_of_the_leader_is_taken_but_the_gateway_doe
     vote = rig.api.vote()
     assert (vote.voting, vote.view, vote.since) == (False, "new", None)
     assert rig.api.snapshot()[1].w == "", "взгляд в снимке не пуст"
-    rsv.say(QAsk(l="a", g=M.G, n=1))
+    rsv.say(QAsk(l="a", g=M.G, e=M.E, n=1))
     rsv.say(QTake(l="a", e=M.E, n=2, how="vote"))
     got = [w for w in rsv.sync() if isinstance(w, (QView, QTakeOk, QTakeNo))]
     assert got == [QTakeNo(l="a", e=M.E, n=2, why="lapsed")], "на опрос — молчание, на «забираю» — отказ"

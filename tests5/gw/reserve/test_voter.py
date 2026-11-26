@@ -302,7 +302,7 @@ def test_qask_of_the_own_server_is_answered_with_the_view_of_its_clone(rig):
     for _ in range(12):
         rig.qtick(5)
     before = len(_qviews(rig))
-    rig.word("qask", g=M.G, n=4)
+    rig.word("qask", g=M.G, e=M.E, n=4)
     views = _qviews(rig)[before:]
     assert views and (views[-1]["w"], views[-1]["target"]) == ("uns", "r") and "le" not in views[-1]
     assert not [w for w in rsv.sync() if isinstance(w, QView) and w.t == "r"], "взгляд на клон ушёл резерву"

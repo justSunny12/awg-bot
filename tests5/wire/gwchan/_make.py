@@ -143,7 +143,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "upd_revert": lambda: {"id": UPD_ID, "to": "v5.0.0"},
         "upd_ack": lambda: {"id": UPD_ID, "state": "refused", "step": "v5.0.1", "version": "5.0.0",
                     "why": reasons.pack_reason("upd", reasons.Reason("older", k="5.0.2"))},
-        "qask": lambda: qw.encode(qw.QAsk(l="a", g=2, n=7)),
+        "qask": lambda: qw.encode(qw.QAsk(l="a", g=2, e=4, n=7)),
         "qtake": lambda: qw.encode(qw.QTake(l="a", e=5, n=7, how="vote")),
         "qtake_ok": lambda: qw.encode(qw.QTakeOk(l="a", e=5, n=7)),
         "qtake_no": lambda: qw.encode(qw.QTakeNo(l="a", e=5, n=7, why="lapsed")),

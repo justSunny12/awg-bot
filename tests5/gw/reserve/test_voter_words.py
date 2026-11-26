@@ -73,7 +73,7 @@ def test_qask_is_answered_at_once_with_the_view_as_it_is(rig, view):
     d.bring(view).dead()
     heard(rsv)
     probes, to_server = len(d.d.sent), len(qviews(rig))
-    got = _said(rsv, QAsk(l="a", g=M.G, n=41))
+    got = _said(rsv, QAsk(l="a", g=M.G, e=M.E, n=41))
     assert [(w.w, w.n, w.t) for w in got] == [(view, 41, "h")]
     assert len(qviews(rig)) == to_server, "ответ на круг резерва ушёл и своему серверу"
     rig.turn()
@@ -83,15 +83,78 @@ def test_qask_is_answered_at_once_with_the_view_as_it_is(rig, view):
 def test_qask_of_the_own_server_is_answered_about_its_clone_by_the_config_channel_only(rig):
     rsv = _away(rig)
     before = len(qviews(rig))
-    rig.word("qask", g=M.G, n=9)
+    rig.word("qask", g=M.G, e=M.E, n=9)
     assert [(v["w"], v["target"], v["n"]) for v in qviews(rig)[before:]] == [("uns", "r", 9)]
     assert not [w for w in heard(rsv) if isinstance(w, QView)], "ответ своему серверу ушёл и резерву"
 
 
 def test_qask_without_a_voter_is_not_answered(rig):
     rsv = _bare(rig)
-    assert _said(rsv, QAsk(l="a", g=M.G, n=3)) == []
+    assert _said(rsv, QAsk(l="a", g=M.G, e=M.E, n=3)) == []
     assert qviews(rig) == []
+
+
+# ── эпоха в опросе ───────────────────────────────────────────────────────────
+def test_the_epoch_of_the_round_is_taken_as_a_fact_before_the_answer(rig):
+    """Кандидат решает под эпохой, которую назвал лидеру сам, а лидер умер, не донеся её до шлюза: `qtake` под ней
+    встречает обязательство под прежней. Эпоха круга больше известной — факт до ответа: «нет» этого ответа —
+    обязательство уже под ней, `qtake` под ней подтверждается, откат по `qrel` ниже неё не уходит."""
+    rsv, _d = _pledged(rig)
+    assert rig.votes().pledges[H].e == M.E
+    assert _said(rsv, _take(1, e=M.E + 2)) == [QTakeNo(l="a", e=M.E + 2, n=1, why="lapsed")]
+    got = _said(rsv, QAsk(l="a", g=M.G, e=M.E + 2, n=2))
+    assert [(w.w, w.e, w.n) for w in got] == [("uns", M.E + 2, 2)], "ответ ушёл под прежней эпохой"
+    assert rig.votes().e_known == M.E + 2, "эпоха круга не легла в запись фактом"
+    assert rig.votes().pledges[H].e == M.E + 2, "«нет» ответа легло обязательством под прежней эпохой"
+    assert _said(rsv, _take(3, e=M.E + 2)) == [QTakeOk(l="a", e=M.E + 2, n=3)]
+    rsv.say(QRel(l="a", e=M.E + 2))
+    rsv.sync()
+    assert rig.api.vote().epoch == M.E + 2, "откат ушёл ниже эпохи, принятой из опроса"
+
+
+@pytest.mark.parametrize("e", [0, M.E - 1, M.E])
+def test_an_epoch_of_the_round_not_above_the_known_changes_nothing(rig, e):
+    rsv, _d = _pledged(rig)
+    commits: list[object] = []
+    rig.st.kernel.on_commit(commits.append)
+    got = _said(rsv, QAsk(l="a", g=M.G, e=e, n=4))
+    assert [(w.w, w.e, w.n) for w in got] == [("uns", M.E, 4)]
+    assert rig.api.vote().epoch == M.E and rig.votes().pledges[H].e == M.E
+    assert commits == [], "круг опроса с известной эпохой переписал запись"
+
+
+def test_an_epoch_of_the_round_too_far_ahead_is_not_taken_and_the_answer_goes(rig):
+    rsv, _d = _pledged(rig)
+    got = _said(rsv, QAsk(l="a", g=M.G, e=M.E + 1001, n=5))
+    assert [(w.w, w.e, w.n) for w in got] == [("uns", M.E, 5)]
+    assert rig.votes().e_known <= M.E and rig.votes().pledges[H].e == M.E
+
+
+def test_the_epoch_of_the_round_reaches_the_voter_that_sees_the_server(rig):
+    """Видящий лидера голосующий эпоху круга тоже принимает: ответ `see` несёт её, пробы идут под ней."""
+    rsv, d = stage(rig)
+    d.bring("see").dead()
+    heard(rsv)
+    got = _said(rsv, QAsk(l="a", g=M.G, e=M.E + 1, n=6))
+    assert [(w.w, w.e, w.n) for w in got] == [("see", M.E + 1, 6)]
+    assert H not in rig.votes().pledges, "«вижу» оставило обязательство"
+
+
+def test_the_epoch_of_the_round_without_a_voter_goes_to_the_record(rig):
+    """Голосующего ещё нет: ответа нет, а эпоха круга в записи — голосующий, созданный тактом, знает её."""
+    rsv = _bare(rig)
+    assert _said(rsv, QAsk(l="a", g=M.G, e=M.E + 3, n=3)) == []
+    assert rig.votes().e_known == M.E + 3
+    rig.qtick()
+    assert rig.api.vote().epoch == M.E + 3
+
+
+def test_the_epoch_of_the_round_of_the_own_server_is_taken_too(rig):
+    """Опрос своего сервера о клоне (канал конфигурации) несёт эпоху тем же правилом."""
+    _away(rig)
+    known = qviews(rig)[-1]["e"]
+    rig.word("qask", g=M.G, e=known + 2, n=9)
+    assert [(v["w"], v["target"], v["e"], v["n"]) for v in qviews(rig)[-1:]] == [("uns", "r", known + 2, 9)]
 
 
 # ── «забираю» по голосам ─────────────────────────────────────────────────────

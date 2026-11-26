@@ -206,6 +206,47 @@ def test_epoch_returned_by_candidate_word_keeps_one_writer(seed: int, v: int) ->
     assert w.adopts[-1] >= w.takes[-1]
 
 
+def _epoch_named_and_leader_dead(w: World) -> None:
+    """Лидер отрезан — решение; сеть починена — лидер принимает поднятую эпоху, решение снято; кандидат называет
+    лидеру эпоху линии, и лидер умирает, едва взяв её: шлюзы о ней от него не слышали ни разу."""
+    for n in ("b",) + w.gws:
+        w.cut_link(n)
+    _until(w, lambda: w.takes, 400.0, "первое решение")
+    back = w._back
+
+    def back_and_die(e: int, *, fenced: bool) -> None:
+        back(e, fenced=fenced)
+        w.kill_leader()
+    w._back = back_and_die                                # type: ignore[method-assign]
+    w.mend_all()
+    _until(w, lambda: w.returns, w.t + 500.0, "эпоха названа лидеру")
+    assert not w.alive["a"] and not w.took, w.report("подготовка: лидер жив либо решение в силе")
+
+
+@pytest.mark.parametrize("v", (3, 4, 5))
+@pytest.mark.parametrize("seed", range(6))
+def test_leader_dead_with_the_epoch_just_named_to_it_is_taken(seed: int, v: int) -> None:
+    """Кандидат решает под эпохой, которую назвал лидеру сам, а шлюзы знают прежнюю: круг опроса несёт им эпоху
+    линии, их «нет» ложится обязательством под ней — подтверждения собираются, решение есть."""
+    w = World(7900 + 10 * v + seed, v)
+    w.run(100.0 + seed)
+    _epoch_named_and_leader_dead(w)
+    n = len(w.takes)
+    _until(w, lambda: len(w.takes) > n, w.t + 300.0, "решение после смерти лидера")
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_round_without_the_epoch_never_takes_the_dead_leader(seed: int) -> None:
+    """Прежнее слово опроса (без эпохи): обязательства шлюзов — под прежней эпохой, `qtake` под названной лидеру
+    подтверждений не собирает — автоматического решения нет, сколько ни ждать."""
+    w = World(7900 + 30 + seed, 3, rule="ask_bare")
+    w.run(100.0 + seed)
+    _epoch_named_and_leader_dead(w)
+    n = len(w.takes)
+    w.run(w.t + 600.0)
+    assert len(w.takes) == n, w.report("решение собралось без эпохи в опросе — мир случая не воспроизводит")
+
+
 @pytest.mark.parametrize("seed", range(SEEDS))
 def test_random_schedule_with_launched_take_never_has_two_writers(seed: int) -> None:
     """Те же случайные расписания, решение необратимо после запуска открытия (сразу либо через несколько секунд):

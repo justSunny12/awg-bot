@@ -119,7 +119,7 @@ def guest_words() -> dict[str, Any]:
         "pong": g.GwPong(n=H16),
         "addr": g.GwAddr(ip="203.0.113.9"),
         "qview": q.QView(l="a", g=2, w="see", since=AT, e=4, n=7),
-        "qask": q.QAsk(l="a", g=2, n=7),
+        "qask": q.QAsk(l="a", g=2, e=4, n=7),
         "qtake": q.QTake(l="a", e=5, n=7, how="vote"),
         "qtake_ok": q.QTakeOk(l="a", e=5, n=7),
         "qtake_no": q.QTakeNo(l="a", e=5, n=7, why="seen"),
