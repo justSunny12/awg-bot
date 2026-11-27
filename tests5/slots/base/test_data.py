@@ -47,6 +47,5 @@ def test_the_line_key_goes_into_the_backup_as_current_and_the_proven_address_sta
     assert REG["state"]["st_slots"]["backup"] == {"gw_removed": "current", "gwlink_own_lists": "copy"}
 
 
-
 def test_the_feeds_file_belongs_to_the_slots():
     assert REG["file"]["/var/lib/awg-bot/lan-feeds.json"]["owner"] == "agent.slots"

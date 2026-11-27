@@ -67,7 +67,7 @@ def _host(tmp_path, *, run: dict) -> _Net:
     у прежнего кода — шов состояния ядра агента."""
     host = _Net(tmp_path)
     db = host.data / "bot.db"
-    _database(db, pair=False)
+    _database(db)
     _put(db, "st_updates", update_pending="v5.0.1", fleet_target=run)
     old = host.inst / ".prev-code" / "awgbot"
     (old / "agent" / "kernel").mkdir(parents=True)

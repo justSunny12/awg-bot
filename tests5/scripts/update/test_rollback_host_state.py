@@ -6,8 +6,8 @@
 она нашла бы в конфиге как «неизвестный пир», линк шлюза принимала бы на ключах,
 которых у шлюза уже нет, фильтр SSH-доступа построила бы по порту, который sshd
 не слушает. Поэтому в снимок идут конфиги AWG и выданные стороны шлюзов, снимок
-помнит юниты интерфейсов, а возврат приводит к ним хост, пишет в настройки
-фактический порт sshd и чистит в базе отметки пары серверов.
+помнит юниты интерфейсов, а возврат приводит к ним хост и пишет в настройки
+фактический порт sshd.
 
 Цена ошибки: возврат, который убрал конфиги и не положил прежние, — хост без
 VPN; остановленный юнит интерфейса, работавшего на момент снимка, — то же самое;
@@ -86,21 +86,13 @@ def set_value(key, value):
     with open(os.environ["CALLS"], "a", encoding="utf-8") as f:
         f.write(f"settings.set_value {key} {value}\\n")
 '''
-STRIP_STUB = '''import os
-def _strip_foreign_share(con):
-    if os.environ.get("STRIP_FAIL"):
-        raise RuntimeError("DUMMY")
-    con.execute("DELETE FROM server_state WHERE key LIKE 'rsv_%'")
-    con.commit()
-'''
 
 
 class _Net(_Cross):
     """Сервер после первой половины обновления через версию совместимости: в
     каталоге конфигов AWG — интерфейс с пользователями и линк шлюза (оба юнита
     включены и работают), у администратора лежит выданная сторона шлюза. Прежний
-    код — с модулем настроек и входом чистки базы, окружение прежней версии — с
-    настоящим Python."""
+    код — с модулем настроек, окружение прежней версии — с настоящим Python."""
 
     def __init__(self, tmp: Path, *, port: int = 22):
         # каталоги хоста — до обвязки-родителя: она снимает исходное состояние через state()
@@ -114,10 +106,10 @@ class _Net(_Cross):
         self.conf_put("awg0", AWG0); self.conf_put("awglink", LINK)
         (self.root / "gw-awglink.conf").write_text(SIDE, encoding="utf-8")
         (self.root / "notes.txt").write_text("DUMMY own file of the administrator\n", encoding="utf-8")
-        # база — настоящая (её откроет Python прежнего окружения), без пары серверов
+        # база — настоящая (её откроет Python прежнего окружения)
         for tail in ("-wal", "-shm"):
             (self.data / f"bot.db{tail}").unlink()
-        _database(self.data / "bot.db", pair=False)
+        _database(self.data / "bot.db")
         for unit, iface in ((QUICK, "awg0"), (LINK_UNIT, "awglink")):
             self.unit_set(unit, enabled=True, active=True)
             (self.sd / "links" / iface).write_text("", encoding="utf-8")
@@ -127,8 +119,6 @@ class _Net(_Cross):
         self.sshd_listens(port)
         old = self.inst / ".prev-code" / "awgbot"
         (old / "core" / "settings.py").write_text(SETTINGS, encoding="utf-8")
-        (old / "domain" / "backup").mkdir(parents=True)
-        (old / "domain" / "backup" / "archive.py").write_text(STRIP_STUB, encoding="utf-8")
         (self.env_old / "bin").mkdir()
         _exe(self.env_old / "bin" / "python", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         self.before = self.state(self.inst / ".prev-code", self.env_old)
@@ -518,25 +508,14 @@ def test_a_gateway_is_not_asked_about_the_port(tmp_path):
     assert r.returncode == 0 and host.state() == host.before and "sshd" not in r.stderr, r.stdout + r.stderr
 
 
-# ── отметки пары серверов ────────────────────────────────────────────────────
-PAIR_KEYS = ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys",
-             "rsv_qlog", "rsv_rfpeer")
-JRN_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen")
-
-
-def _database(path: Path, *, pair: bool) -> None:
-    """База прежней версии: отметки пары, снимки списков, журнал данных, чужие ключи."""
+# ── база прежней версии ──────────────────────────────────────────────────────
+def _database(path: Path) -> None:
+    """База прежней версии: таблица состояния со снимком списка и линией схемы."""
     path.unlink(missing_ok=True)
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT)")
-    con.execute("CREATE TABLE reserve_peer (id INTEGER PRIMARY KEY, name TEXT)")
-    for table in JRN_TABLES:
-        con.execute(f"CREATE TABLE {table} (n INTEGER)")
-        con.execute(f"INSERT INTO {table} VALUES (1)")
-    for key in (*PAIR_KEYS, "rsv_view", "list_snap:7:1", "schema_line"):
+    for key in ("list_snap:7:1", "schema_line"):
         con.execute("INSERT INTO server_state VALUES (?, ?)", (key, "DUMMY"))
-    if pair:
-        con.execute("INSERT INTO reserve_peer VALUES (1, 'Beta')")
     con.commit(); con.close()
 
 

@@ -29,8 +29,8 @@ def _server(core_system, peers=(P1,), **kw):
     return mk.server(core_system, text=mk.conf_text(peers=peers, **kw))
 
 
-def _model_pubs(agent):
-    return sorted(p.pub for p in agent.call("iface.image", iface="awg0").peers)
+def _model_pubs(system, agent):
+    return sorted(p.pub for p in mk.model(system, agent).peers)
 
 
 def _no_key_in_argv(system):
@@ -44,7 +44,7 @@ def test_a_new_peer_lands_in_the_model_the_file_and_the_kernel_with_its_shared_k
     k = _server(core_system)
     agent = core_as("agent")
     assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32")) is True
-    assert _model_pubs(agent) == sorted([mk.key(1), mk.key(2)])
+    assert _model_pubs(core_system, agent) == sorted([mk.key(1), mk.key(2)])
     assert mk.key(2) in mk.conf(core_system)
     live = k.peers("awg0")[mk.key(2)]
     assert (live["allowed"], live["psk"]) == (["192.0.2.3/32"], mk.PSK), live
@@ -92,7 +92,7 @@ def test_a_peer_not_by_rule_is_invalid_and_nothing_changes(core_system, core_as,
     assert err.name == "invalid", err
     assert core_system.read(CONF) == before and k.peers("awg0") == live
     assert len(core_system.calls("awg")) == calls, "пир не по правилу дошёл до ядра"
-    assert _model_pubs(agent) == [mk.key(1)]
+    assert _model_pubs(core_system, agent) == [mk.key(1)]
 
 
 def test_a_peer_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(core_system, core_as):
@@ -106,7 +106,7 @@ def test_a_peer_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(co
     assert err.name == "failed", err
     assert mk.PSK not in repr(err.data), "общий ключ в данных отказа"
     assert core_system.read(CONF) == before, "файл не возвращён после отказа ядра"
-    assert _model_pubs(agent) == [mk.key(1)], "модель не возвращена после отказа ядра"
+    assert _model_pubs(core_system, agent) == [mk.key(1)], "модель не возвращена после отказа ядра"
 
 
 def test_a_peer_put_on_an_interface_without_config_is_invalid_unknown(core_system, core_as):
@@ -130,7 +130,7 @@ def test_peer_del_takes_the_peer_out_of_the_model_the_file_and_the_kernel(core_s
     k = _server(core_system, peers=(P1, P2))
     agent = core_as("agent")
     assert agent.call("iface.peer_del", iface="awg0", pub=mk.key(1)) is True
-    assert _model_pubs(agent) == [mk.key(2)]
+    assert _model_pubs(core_system, agent) == [mk.key(2)]
     assert mk.key(1) not in mk.conf(core_system) and mk.key(2) in mk.conf(core_system)
     assert set(k.peers("awg0")) == {mk.key(2)}
 
@@ -157,14 +157,14 @@ def test_rebuild_returns_a_peer_erased_by_hand_to_the_file_and_the_kernel(core_s
     assert mk.key(1) in mk.conf(core_system)
     assert k.peers("awg0")[mk.key(1)]["allowed"] == ["192.0.2.2/32"], "стёртый пир не вернулся в ядро"
     assert k.quick() == [], "возврат пира перезапустил интерфейс"
-    assert _model_pubs(agent) == sorted([mk.key(1), mk.key(2)])
+    assert _model_pubs(core_system, agent) == sorted([mk.key(1), mk.key(2)])
 
 
 def test_rebuild_puts_a_peer_missing_from_the_model_into_it(core_system, core_as):
     k = _server(core_system)
     agent = core_as("agent")
     assert agent.call("iface.rebuild", iface="awg0", back=(mk.peer(3, "192.0.2.4/32"),)) is True
-    assert _model_pubs(agent) == sorted([mk.key(1), mk.key(3)])
+    assert _model_pubs(core_system, agent) == sorted([mk.key(1), mk.key(3)])
     assert mk.key(3) in mk.conf(core_system) and mk.key(3) in k.peers("awg0")
 
 
@@ -197,7 +197,7 @@ def test_rebuild_with_a_peer_not_by_rule_is_invalid_and_changes_nothing(core_sys
     err = agent.refused("iface.rebuild", iface="awg0",
                         back=(mk.peer(3, "192.0.2.4/32"), Peer(pub=mk.key(4), psk=None, ips=("192.0.2.0/28",))))
     assert err.name == "invalid", err
-    assert core_system.read(CONF) == before and k.peers("awg0") == live and _model_pubs(agent) == [mk.key(1)]
+    assert core_system.read(CONF) == before and k.peers("awg0") == live and _model_pubs(core_system, agent) == [mk.key(1)]
 
 
 def test_rebuild_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(core_system, core_as):
@@ -209,7 +209,7 @@ def test_rebuild_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(c
         k.fail(verb)
     err = agent.refused("iface.rebuild", iface="awg0", back=(mk.peer(3, "192.0.2.4/32"),))
     assert err.name == "failed", err
-    assert core_system.read(CONF) == before and _model_pubs(agent) == [mk.key(1)]
+    assert core_system.read(CONF) == before and _model_pubs(core_system, agent) == [mk.key(1)]
 
 
 def test_rebuild_of_an_unknown_interface_is_invalid_unknown(core_system, core_as):

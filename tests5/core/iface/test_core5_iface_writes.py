@@ -34,8 +34,8 @@ def _started(core_system, core_as):
     return k, agent
 
 
-def _model_pubs(agent):
-    return sorted(p.pub for p in agent.call("iface.image", iface="awg0").peers)
+def _model_pubs(system, agent):
+    return sorted(p.pub for p in mk.model(system, agent).peers)
 
 
 # ── отказ записи ─────────────────────────────────────────────────────────────
@@ -47,7 +47,7 @@ def test_a_model_that_cannot_be_written_leaves_the_file_and_the_kernel(core_syst
     outcome.assert_refusal(err, "failed", "write", path=MODEL)
     assert core_system.read(CONF) == before and k.peers("awg0") == live
     core_system.remove(staged)
-    assert _model_pubs(agent) == [mk.key(1)], "модель изменилась при отказе её записи"
+    assert _model_pubs(core_system, agent) == [mk.key(1)], "модель изменилась при отказе её записи"
 
 
 def test_a_config_that_cannot_be_written_puts_the_model_back(core_system, core_as):
@@ -58,7 +58,7 @@ def test_a_config_that_cannot_be_written_puts_the_model_back(core_system, core_a
     outcome.assert_refusal(err, "failed", "write", path=CONF)
     assert core_system.read(CONF) == before and k.peers("awg0") == live
     core_system.remove(staged)
-    assert _model_pubs(agent) == [mk.key(1)], "модель осталась новой при отказе записи конфига"
+    assert _model_pubs(core_system, agent) == [mk.key(1)], "модель осталась новой при отказе записи конфига"
     assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32")) is True, \
         "после отказа записи повтор не прошёл"
 

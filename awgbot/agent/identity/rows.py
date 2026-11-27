@@ -10,9 +10,8 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
 # строка базы — в слово договора: поставщика или роли, которых договор не знает,
-# наружу не отдать (провод их не пропустит), их запись пропускается
+# наружу не отдать (провод их не пропустит), их запись пропускается; хранимая роль одна — `admin`
 PROVIDERS: Final[Mapping[str, Provider]] = {"telegram": "telegram", "cli": "cli"}
-ROLES: Final[Mapping[str, Role]] = {"admin": "admin"}
 
 
 def _moment(value: object) -> Moment | None:
@@ -41,7 +40,7 @@ def participant(store: Store, pid: int | None) -> Participant | None:
     row = store.participant(pid)
     if row is None:
         return None
-    roles = [r for r in (ROLES.get(x) for x in store.roles(pid)) if r is not None]
+    roles: list[Role] = ["admin"] if "admin" in store.roles(pid) else []
     found = bindings(store, pid)
     chat = next((b for b in found if b.provider in CHAT), None)
     return Participant(id=int(row["id"]), name=str(row["name"]), roles=roles, bindings=found, chat=chat)

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Final, Protocol
 
-from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT as VIA_CHAT, EVERYONE, TERMINAL, ParticipantId,
+from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT as VIA_CHAT, HANDS, TERMINAL, ParticipantId,
                                        internal, rule)
 from awgbot.agent.identity.model import (Adapter, AdminMode, BindingRef, Bindings, Claimed, Code, Handle, Issued, Label,
                                          Participant, Provider, StaleLimit, Subject, TargetId, TargetPurpose)
@@ -181,7 +181,7 @@ class Api(Protocol):
         (`admin_code` → `claim`)."""
 
     @act
-    @rule(EVERYONE | ADAPTERS, via=VIA_CHAT)
+    @rule(HANDS | ADAPTERS, via=VIA_CHAT)
     def seen(self, provider: Provider, subject: Subject, label: Label, handle: Handle, adapter: Adapter) -> bool:
         """Аккаунт написал адаптеру `adapter` (или адаптер доставил ему сообщение): имя привязки —
         как его называет поставщик сейчас, момент и адаптер — отметкой привязки («диалог открыт»

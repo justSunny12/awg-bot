@@ -45,7 +45,7 @@ BACKUP_OUT: tuple[str, ...] = (
 # Места, где ключ приходит параметром и разбор его не видит: «файл::функция». Новое такое место
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
-UNSEEN_MAX = 45
+UNSEEN_MAX = 44
 # Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (code — ключ
 # без записи; dead — запись без ключа в коде). Закрыт по каждому виду в обе стороны и несёт потолок.
 GAPS = HERE / "owners_gaps.txt"
@@ -141,10 +141,10 @@ def test_every_table_of_the_schema_has_an_owner_and_no_record_is_left_without_a_
 
 
 def test_every_table_record_says_backup(reg):
-    bad = [rec.name for rec in reg.of_kind("db") if rec.data.get("backup") not in ("in", "out")]
+    bad = [rec.name for rec in reg.of_kind("db") if rec.backup not in ("in", "out")]
     assert not bad, f"записи таблиц без backup: {bad}"
     # вне копии — только то, что о живом процессе
-    assert reg.tables("backup", "out") == BACKUP_OUT
+    assert reg.tables(backup="out") == BACKUP_OUT
 
 
 def test_history_tables_are_those_named_histories(reg):
@@ -310,3 +310,11 @@ def test_nobody_writes_a_retired_key(reg, uses):
     written = sorted({f"{k} ({u.where}:{u.line})" for u in uses if u.write for k in u.keys
                       if (rec := find(reg, k)) is not None and rec.retired})
     assert not written, f"снятый ключ пишется — у него есть владелец, место ему в записи state: {written}"
+
+
+def test_the_data_keys_of_the_state_are_exactly_these_eight():
+    """Ключи-данные (поле `data` записей `state`): их запись шов отмечает видом транзакции «данные».
+    Перечень закреплён: новый ключ-данные или снятый — правка реестра вместе с этим тестом."""
+    assert owners.load().state_forms(data=True) == (
+        "email_check", "email_login", "email_password", "migration_state", "migration_ready_announced",
+        "private_dns_decision", "routing_active_gateway", "routing_manual_hold")

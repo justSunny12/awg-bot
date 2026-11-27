@@ -50,7 +50,7 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.iface.model import (CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, WATCH_MAX, ConfChange,
-                                     ConfHead, ConfPeer, ConfRev, ConfStage, Defined, Endpoint, Handshake, IfaceImage, LinkAddrs, Params, Peer,
+                                     ConfHead, ConfPeer, ConfRev, ConfStage, Defined, Endpoint, Handshake, LinkAddrs, Params, Peer,
                                      PeerState, SubnetPrefix)
 from awgbot.core.job.model import JobId, Started
 from awgbot.proto.ops import act, read
@@ -148,13 +148,6 @@ class Api(Protocol):
         «файла нет», правка мимо службы хоста; интерфейса ни с конфигом, ни с моделью
         нет — `invalid{why: unknown}`. Ждущий вызов занимает поток исполнителя класса: у вызывающего один на
         процесс, по отдельному соединению клиента."""
-
-    @read(time="apply", secret=True)
-    def image(self, iface: IfName) -> IfaceImage:
-        """Интерфейс сервера параметрами, с закрытым ключом и общими ключами пиров — для
-        пакета резерва; из модели (пиры не по правилу в неё не попадают). Модели не
-        принять — `failed{why: read, path}`; интерфейса нет — `invalid{why: unknown}`;
-        пиров больше предела — `limit{why: peers}`."""
 
     @act
     def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:

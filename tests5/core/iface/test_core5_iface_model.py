@@ -3,7 +3,7 @@
 Любая запись (`peer_put`, `peer_del`, `rebuild`, `addr_put`, `addr_del`) пишет файл целиком из
 модели; строки вне модели после записи исчезают; секция `[Interface]` файла — истина: её
 значения, правленые мимо службы хоста, переносятся в модель (на старте и при чтении модели),
-файл ими не переписывается; `params`, `addrs`, `heads`, `image` отвечают из модели,
+файл ими не переписывается; `params`, `addrs`, `heads` отвечают из модели,
 `conf_peers` и `allowed` — из файла. Перед `restart` и на старте файл пересобирается; на старте
 пир файла, которого нет в модели, принимается в модель; пир не по правилу (`/32` из сетей
 интерфейса) — нет. Модели нет — она принимается из файла целиком, с пирами; без закрытого
@@ -138,7 +138,7 @@ def test_two_parallel_puts_on_one_interface_lose_no_peer(core_system, core_as):
     assert not errors, errors
     text = mk.conf(core_system)
     assert mk.key(3) in text and mk.key(4) in text, "одна из параллельных записей потерялась"
-    assert {mk.key(3), mk.key(4)} <= {p.pub for p in agent.call("iface.image", iface="awg0").peers}
+    assert {mk.key(3), mk.key(4)} <= {p.pub for p in mk.model(core_system, agent).peers}
 
 
 # ── чтения: из модели и из файла ─────────────────────────────────────────────
@@ -155,7 +155,7 @@ def test_reads_of_the_model_follow_a_hand_edit_of_the_interface_section_and_read
     assert agent.call("iface.addrs", iface="awg0") == ("192.0.2.1/25",)
     [head] = [h for h in agent.call("iface.heads") if h.name == "awg0"]
     assert (head.port, head.addrs, head.table_off, head.joining) == (40999, ("192.0.2.1/25",), False, False), head
-    image = agent.call("iface.image", iface="awg0")
+    image = mk.model(core_system, agent)
     assert image.port == 40999 and mk.key(7) not in _pubs(image.peers), "пиры ведёт модель, не ручная правка"
 
     assert _pubs(agent.call("iface.conf_peers", iface="awg0")) == sorted([mk.key(1), mk.key(7)]), \
@@ -175,7 +175,7 @@ def test_params_carry_the_public_key_port_and_protocol_values_with_commented_one
 
 def test_image_is_the_interface_with_its_keys_from_the_model(core_system, core_as):
     _start(core_system, peers=(P1, P2))
-    img = core_as("agent").call("iface.image", iface="awg0")
+    img = mk.model(core_system, core_as("agent"))
     assert (img.name, img.addr, img.port, img.priv) == ("awg0", "192.0.2.1/24", 40000, mk.SERVER_PRIV), img
     assert {(p.pub, p.psk, p.ip) for p in img.peers} == {(mk.key(1), mk.PSK, "192.0.2.2"),
                                                          (mk.key(2), None, "192.0.2.3")}
@@ -219,7 +219,7 @@ def test_restart_of_an_interface_without_config_is_invalid_before_any_program(co
 # ── старт службы хоста ───────────────────────────────────────────────────────
 def test_without_a_model_the_service_takes_it_from_the_file(core_system, core_as):
     _start(core_system, peers=(P1, P2))
-    img = core_as("agent").call("iface.image", iface="awg0")
+    img = mk.model(core_system, core_as("agent"))
     assert _pubs(img.peers) == sorted([mk.key(1), mk.key(2)])
 
 
@@ -234,7 +234,7 @@ def test_the_start_takes_a_peer_written_while_it_stood_into_the_model(core_syste
     k.up("awg0", peers={mk.key(1): {"allowed": ["192.0.2.2/32"]}, mk.key(7): {"allowed": ["192.0.2.77/32"]}})
     new, agent = mk.start(core_env)
     try:
-        assert mk.key(7) in _pubs(agent.call("iface.image", iface="awg0").peers), "чужой пир не принят в модель"
+        assert mk.key(7) in _pubs(mk.model(core_system, agent).peers), "чужой пир не принят в модель"
         assert mk.key(7) in mk.conf(core_system), "чужой пир выброшен из файла стартом"
         assert mk.key(7) in k.peers("awg0"), "чужой пир снят с ядра стартом"
     finally:
@@ -252,7 +252,7 @@ def test_the_start_rebuilds_the_file_and_leaves_a_peer_out_of_rule_and_hand_line
     caplog.set_level("DEBUG")
     new, agent = mk.start(core_env)
     try:
-        img = agent.call("iface.image", iface="awg0")
+        img = mk.model(core_system, agent)
         assert _pubs(img.peers) == [mk.key(1)], "пир не по правилу /32 принят в модель"
         after = mk.conf(core_system)
         assert "PostUp" not in after and not any(pub in after for pub, _ in bad), after
@@ -272,7 +272,7 @@ def test_a_restored_config_replaces_the_model_when_the_model_was_taken_off(core_
     mk.drop_models(core_system)
     new, agent = mk.start(core_env)
     try:
-        img = agent.call("iface.image", iface="awg0")
+        img = mk.model(core_system, agent)
         assert img.port == 41111 and _pubs(img.peers) == [mk.key(2)], img
     finally:
         new.close()
@@ -285,21 +285,20 @@ def test_a_config_without_a_private_key_has_no_model_and_is_not_touched(core_sys
     outcome.assert_refusal(err, "failed", "read")
     assert core_system.logical(err.data.get("path", "")) == CONF, err
     assert core_system.read(CONF) == before, "файл без модели тронут"
-    for op, kw in (("iface.params", {"iface": "awg0"}), ("iface.image", {"iface": "awg0"})):
-        outcome.assert_refusal(core_as("agent").refused(op, **kw), "failed", "read")
+    outcome.assert_refusal(core_as("agent").refused("iface.params", iface="awg0"), "failed", "read")
 
 
 def test_a_config_without_a_first_address_has_no_model(core_system, core_as):
     _start(core_system, text=mk.conf_text(addrs=(), peers=[P1]))
-    outcome.assert_refusal(core_as("agent").refused("iface.image", iface="awg0"), "failed", "read")
+    outcome.assert_refusal(core_as("agent").refused("iface.params", iface="awg0"), "failed", "read")
 
 
 def test_the_model_is_taken_at_the_next_operation_once_the_file_is_fixed(core_system, core_as):
     _start(core_system, text=mk.conf_text(priv_key=None, peers=[P1]))
     agent = core_as("agent")
-    agent.refused("iface.image", iface="awg0")
+    agent.refused("iface.params", iface="awg0")
     core_system.file(CONF, mk.conf_text(peers=[P1]), 0o600)
-    assert agent.call("iface.image", iface="awg0").priv == mk.SERVER_PRIV
+    assert mk.model(core_system, agent).priv == mk.SERVER_PRIV
 
 
 # ── адреса ───────────────────────────────────────────────────────────────────
@@ -358,7 +357,7 @@ def _holds_the_file_key(core_system, k, agent):
     assert (live["priv"], live["port"]) == (OTHER_PRIV, 41111), "ядро получило ключ или порт модели"
     got = agent.call("iface.params", iface="awg0")
     assert (got.pub, got.port) == (mk.pub_of(OTHER_PRIV), 41111), "params отдаёт ключ модели, а не файла"
-    assert agent.call("iface.image", iface="awg0").priv == OTHER_PRIV
+    assert mk.model(core_system, agent).priv == OTHER_PRIV
 
 
 def test_a_config_put_past_the_service_with_its_model_keeps_its_key_and_port_after_the_start(core_system,
@@ -402,7 +401,7 @@ def test_without_a_model_a_put_config_becomes_the_model_whole_with_its_peers(cor
     mk.drop_models(core_system)
     new, agent = mk.start(core_env)
     try:
-        img = agent.call("iface.image", iface="awg0")
+        img = mk.model(core_system, agent)
         assert (img.priv, img.port, _pubs(img.peers)) == (OTHER_PRIV, 41111, sorted([mk.key(2), mk.key(5)])), img
         assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(6, "192.0.2.7/32")) is True
         text = mk.conf(core_system)

@@ -34,7 +34,7 @@ def new_admin(store: Store, clock: Clock) -> int:
     её первый администратор."""
     at = clock.moment()
     pid = store.participant_new(at)
-    store.grant(pid, "admin")
+    store.appoint(pid)
     if not store.subject_taken(*ROOT):
         store.bind(pid, *ROOT, at)
     return pid
@@ -58,7 +58,7 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, *, label: s
           handle: str = "") -> Claimed:
     """Код администратора от `telegram:<subject>`. `label`, `handle` — имя и короткое имя новой
     привязки."""
-    admin = store.holder("admin")
+    admin = store.admin()
     named = appointed(store, admin)
     if mode == "first" and named:
         raise rows.failed(ADMIN_EXISTS)
@@ -96,7 +96,7 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, *, label: s
 
 def ensure(store: Store, clock: Clock) -> tuple[Participant, bool]:
     """Участник с ролью `admin`: есть — он; нет — заводится участник установки. Второе — заведён ли."""
-    admin = store.holder("admin")
+    admin = store.admin()
     if admin is not None:
         return rows.must(store, admin), False
     pid = new_admin(store, clock)
@@ -120,7 +120,7 @@ def put(store: Store, clock: Clock, bindings: list[BindingRef]) -> Participant:
     refs = _refs_of(bindings)
     if sum(1 for r in refs if r.provider == "telegram") > TELEGRAM_MAX:
         raise rows.full()
-    admin = store.holder("admin")
+    admin = store.admin()
     for ref in refs:
         owner = store.owner(ref.provider, ref.subject)
         if owner is not None and owner != admin:

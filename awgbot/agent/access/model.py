@@ -38,10 +38,9 @@ RoleName = Literal["admin", "user", "holder", "adapter"]
 Roles = frozenset[RoleName]
 
 NOBODY: Final[Roles] = frozenset()                                  # никому с провода
-EVERYONE: Final[Roles] = frozenset({"admin", "user", "holder"})     # любой, у кого есть участник
 ADMINS: Final[Roles] = frozenset({"admin"})
 USERS: Final[Roles] = frozenset({"admin", "user"})                  # администратор и владелец профиля
-HANDS: Final[Roles] = frozenset({"admin", "user", "holder"})        # и держатель переданного устройства
+HANDS: Final[Roles] = frozenset({"admin", "user", "holder"})        # любой с участником, и держатель переданного устройства
 ADAPTERS: Final[Roles] = frozenset({"adapter"})                     # цикл интерфейса (актор `adapter:<имя>`)
 
 # ── поставщики (вход операции) ───────────────────────────────────────────────
@@ -198,7 +197,7 @@ ROLE: Final = "role"                     # нет нужной роли
 VIA: Final = "via"                       # операция доступна через другого поставщика
 OWNER: Final = "owner"                   # цель чужая, несуществующая или не названа — одним словом
 
-__all__ = ["ADAPTERS", "ADMINS", "ANY", "CHAT", "DeviceId", "DeviceSet", "Denied", "EVERYONE",
+__all__ = ["ADAPTERS", "ADMINS", "ANY", "CHAT", "DeviceId", "DeviceSet", "Denied",
            "HANDS", "HeldRef", "NOBODY", "NO_RULE", "Name", "ON_HOST", "OWNER", "Owning",
            "ParticipantId", "ProfileId", "ROLE", "RoleName", "Roles", "Rule", "RuleMissing", "RuleWrong",
            "Standing", "StoredRole", "TERMINAL", "TargetKind", "USERS", "VIA", "Via", "Vias",

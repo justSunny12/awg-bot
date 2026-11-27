@@ -17,7 +17,7 @@ import functools
 from pathlib import Path
 from typing import Any, Mapping
 
-from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT, EVERYONE, HANDS, ON_HOST, TERMINAL, USERS,
+from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT, HANDS, ON_HOST, TERMINAL, USERS,
                                        DeviceId, ProfileId, Rule, internal, rule, table)
 from awgbot.proto.dispatch import Dispatcher, Op, Session
 from awgbot.proto.ops import act, read
@@ -30,7 +30,7 @@ class Toy:
     """Игрушечный договор: по операции на вид правила."""
 
     @read
-    @rule(EVERYONE)
+    @rule(HANDS)
     def everyone_read(self) -> int: ...
 
     @read

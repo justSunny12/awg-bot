@@ -49,10 +49,9 @@ def test_the_agent_wire_knows_the_terminal_and_the_bot_only():
     assert set().union(*serve.VIA_CLASSES.values()) <= serve.CLASSES
 
 
-def test_the_actor_shape_takes_people_and_the_agent_but_no_third_part():
+def test_the_actor_shape_takes_people_the_terminal_and_the_agent():
     ok = SHAPES[Actor]
     assert all(ok(a) for a in ("telegram:100200300", "cli:root", "adapter:telegram", "system:sched"))
-    assert not any(ok(a) for a in ("open:reserve", "guest:main", "guest:1"))
 
 
 def test_no_request_letter_and_no_settings_row_for_a_third_part():

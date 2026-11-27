@@ -176,10 +176,3 @@ def test_after_actions_the_gateways_hear_at_once(tmp_path):
     st.act_as(CHAT)
     st.api.allow_add(["198.51.100.7"])
     assert "channel_touch" in w.slots.ops(), "шлюзы не узнали о новом списке сразу"
-
-
-def test_the_table_contract_has_no_reserve_reads():
-    """Пересылки хвоста гостевой зоны нет: чтение, которому нечего читать, на проводе не стоит."""
-    from awgbot.agent.firewall import api as firewall_api
-    assert "relay" not in firewall_api.SERVED["server"]
-    assert not hasattr(firewall_api.Table, "relay")

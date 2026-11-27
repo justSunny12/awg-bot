@@ -148,7 +148,7 @@ FailedWhy = Literal[
 InvalidWhy = Literal[
     "shape", "unknown", "twice", "duplicate", "empty", "enum", "extra", "missing", "required", "range",
     "absent", "in_use", "ips", "link", "mismatch", "name", "names", "set", "domain", "whitelist",
-    "no_accepted", "no_exec", "privileged", "readonly",
+    "no_accepted", "no_exec", "readonly",
     "fd_kind",        # дескриптор не обычного файла (канал, сокет, устройство: чтение могло бы не кончиться)
 ]
 # denied — класс клиента или состояние не дают права

@@ -56,7 +56,7 @@ class Identity:
 
     def admin(self) -> Participant | None:
         with self._store.snapshot():
-            return rows.participant(self._store, self._store.holder("admin"))
+            return rows.participant(self._store, self._store.admin())
 
     def stale(self, provider: Provider, before: Moment, limit: StaleLimit = 100) -> list[BindingRef]:
         return marks.stale(self._store, self._clock, provider, str(before), int(limit))
@@ -103,7 +103,7 @@ class Identity:
 
     def admin_code(self, mode: AdminMode) -> Issued:
         with self._store.tx(immediate=True):
-            named = admins.appointed(self._store, self._store.holder("admin"))
+            named = admins.appointed(self._store, self._store.admin())
             if mode == "first" and named:
                 raise rows.failed(ADMIN_EXISTS)
             if mode != "first" and not named:

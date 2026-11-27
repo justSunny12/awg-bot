@@ -62,7 +62,7 @@ def test_open_of_what_is_not_a_copy_is_no_file(ready, name):
     assert why(e) == ("failed", "no_file")
 
 
-def test_the_export_asks_the_main_interface_and_no_pair_when_there_is_none(ready):
+def test_the_export_asks_the_main_interface_and_no_links_when_there_are_none(ready):
     ready.api.make()
     calls = ready.w.host.calls_of("files.export")
     assert len(calls) == 1, "выгрузка файлов хоста — не один раз на копию"

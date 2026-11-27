@@ -5,15 +5,14 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.core.job.model import Started
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Min, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import Bytes, IfAddr4, IfName, Max, Min, Net4, Port, WgKey, WgPriv
 
 PEER_NETS: Final = 16                    # разрешённых адресов у одного пира
 OPT_VALUE: Final = 8192                  # знаков в значении параметра протокола (`I1` — длинная строка байтов)
 LINE_VALUE: Final = 1024                 # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
 LINKS: Final = 256                       # интерфейсов хоста с адресами IPv4, отдаваемых за один вопрос
 ENDPOINT: Final = 64                     # знаков в адресе второй стороны «хост:порт»
-OPTS: Final = 16                         # параметров протокола в образе интерфейса
-IMAGE_PEERS: Final = 4096                # пиров в образе интерфейса (как предел клона зоны)
+IMAGE_PEERS: Final = 4096                # пиров интерфейса в одной пересборке (`rebuild`)
 # Пределы — с запасом над живыми хостами (интерфейс сервера, второй под переезд, линки слотов,
 # линк пары и к резерву); больше — отказ `limit`, а не обрезка: обрезанный перечень собрал бы
 # таблицу файервола без портов отрезанных интерфейсов
@@ -112,30 +111,9 @@ class Defined:
     port: Port
 
 
-@dataclass(frozen=True)
-class IfacePeer:
-    """Пир интерфейса целиком, с общим ключом — для образа интерфейса."""
-    pub: WgKey
-    psk: WgPriv | None
-    ip: Addr4                                      # ровно один адрес (/32)
-
-
-@dataclass(frozen=True)
-class IfaceImage:
-    """Интерфейс сервера параметрами, с ключами: то, из чего второй сервер поднимает клон.
-    Секрет."""
-    name: IfName
-    addr: IfAddr4
-    port: Port
-    priv: WgPriv
-    mtu: Mtu | None
-    opts: Annotated[tuple[Opt, ...], Max(OPTS)]
-    peers: Annotated[tuple[IfacePeer, ...], Max(IMAGE_PEERS)]
-
-
 DefineHow = Literal["created", "exists"]
 
-__all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "LINKS", "ENDPOINT", "OPTS", "IMAGE_PEERS", "CONFS",
+__all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "LINKS", "ENDPOINT", "IMAGE_PEERS", "CONFS",
            "WATCH_MAX", "QUIET_S", "DEFINE_S", "Endpoint", "SubnetPrefix", "ConfStage", "ConfRev",
            "Mtu", "ConfHead", "Handshake", "LinkAddrs", "PeerState", "Peer", "ConfPeer", "Opt", "Params",
-           "ConfChange", "Defined", "IfacePeer", "IfaceImage", "DefineHow", "Started"]
+           "ConfChange", "Defined", "DefineHow", "Started"]

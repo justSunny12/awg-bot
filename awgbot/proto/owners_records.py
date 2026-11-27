@@ -16,7 +16,7 @@ PARTS: Final = ("agent", "core", "bot")
 EXTERNAL: Final = "external"
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
-    "db": frozenset({"owner", "reads", "backup", "id", "refs", "history", "not_refs"}),
+    "db": frozenset({"owner", "reads", "backup", "refs", "history", "not_refs"}),
     "state": frozenset({"owner", "keys", "backup", "data", "secret"}),
     "conf": frozenset({"owner", "reads"}),
     "file": frozenset({"owner", "reads", "writes"}),
@@ -72,9 +72,7 @@ class Ref:
 
 @dataclass(frozen=True)
 class DbFacts:
-    """Что записано о строках таблицы базы (поля `id`, `refs`, `history`, `not_refs`; шапка `owners.toml`)."""
-    id_column: str = ""                                     # своя колонка номера; пусто — своего номера нет
-    id_order: int = 0                                       # порядок переноса: родитель — меньшим числом
+    """Что записано о строках таблицы базы (поля `refs`, `history`, `not_refs`; шапка `owners.toml`)."""
     refs: tuple[Ref, ...] = ()
     history_at: str = ""                                    # колонка момента архивации; пусто — не история
     not_refs: tuple[str, ...] = ()
@@ -87,7 +85,7 @@ class Record:
     owner: str                                              # у `tool` — часть
     reads: tuple[str, ...] = ()
     clients: frozenset[str] = frozenset()                   # op: классы клиентов
-    data: Mapping[str, Any] = field(default_factory=dict)   # db, state: backup — как записано
+    backup: str | Mapping[str, Any] | None = None           # db, state: поле `backup` как записано; нет — None
     writes: tuple[str, ...] = ()                            # file: кто ещё пишет (установщик, переходный пакет)
     facts: DbFacts = field(default_factory=DbFacts)         # db: строки таблицы
 
@@ -149,12 +147,6 @@ def _ref(where: str, column: str, spec: object) -> Ref:
 
 def db_facts(where: str, body: Mapping[str, Any]) -> DbFacts:
     """Поля строк таблицы базы; не по форме — `OwnersError` с местом."""
-    id_spec = body.get("id", {})
-    if not isinstance(id_spec, dict) or (id_spec and (
-            set(id_spec) != {"column", "order"} or not isinstance(id_spec["column"], str)
-            or _COLUMN.fullmatch(id_spec["column"]) is None or not isinstance(id_spec["order"], int)
-            or isinstance(id_spec["order"], bool))):
-        raise OwnersError(f"{where}.id: {{ column = …, order = N }}")
     refs: list[Ref] = []
     raw_refs = body.get("refs", {})
     if not isinstance(raw_refs, dict):
@@ -170,7 +162,7 @@ def db_facts(where: str, body: Mapping[str, Any]) -> DbFacts:
                                                       or _COLUMN.fullmatch(history["at"]) is None)):
         raise OwnersError(f"{where}.history: {{ at = колонка }}")
     return DbFacts(
-        id_column=str(id_spec.get("column", "")), id_order=int(id_spec.get("order", 0)), refs=tuple(refs),
+        refs=tuple(refs),
         history_at=str(history.get("at", "")),
         not_refs=names(body.get("not_refs", []), f"{where}.not_refs", _COLUMN))
 

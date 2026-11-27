@@ -35,7 +35,7 @@ class Welcome:
     v: str                         # версия исполнителя
     build: str                     # отпечаток его поставки
     part: str                      # его часть: core, agent, bot
-    caps: tuple[str, ...] = ()     # возможности набора роли: migration, backups, reserve, slots, gateway, guest
+    caps: tuple[str, ...] = ()     # возможности набора роли: migration, backups, slots, gateway
 
 
 @functools.lru_cache(maxsize=4)

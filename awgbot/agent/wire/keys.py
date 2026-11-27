@@ -2,8 +2,7 @@
 каналу не ездят.
 
 Ключ канала конфигурации шлюза и подписи токена `GW1` (`gwchan/sign.py`) — из закрытого ключа линка слота
-(прежняя строка персонализации BLAKE2b); ключ канала пары — из закрытого ключа линка пары; ключ гостевого
-канала — из PSK линка шлюза к резерву. Строки доменов не меняются с 4.2.0 (эталоны провода сверяют).
+(прежняя строка персонализации BLAKE2b); ключ канала пары — из закрытого ключа линка пары. Строки доменов не меняются с 4.2.0 (эталоны провода сверяют).
 Генерации пар ключей, PSK и обфускации здесь нет — это не провод (её делают скрипты поставки через службу
 хоста и владельцы устройств). Ключ не по форме (не base64 от 32 байт) — `ValueError`.
 """
@@ -20,7 +19,6 @@ from nacl.public import PrivateKey
 KEY_BYTES: Final = 32
 PERSON_LINK: Final = b"awg-gw-bundle-v1"         # канал конфигурации шлюза
 TAG_PAIR: Final = b"awgbot-pair-v1"              # канал пары серверов
-TAG_GUEST: Final = b"awgbot-rsvlink-v1"          # гостевой канал (шлюз ↔ резерв)
 
 
 def derive_key(link_privkey_b64: str) -> bytes:
@@ -35,11 +33,6 @@ def derive_key(link_privkey_b64: str) -> bytes:
 def pair_key(pair_privkey_b64: str) -> bytes:
     """Ключ канала пары из закрытого ключа линка пары."""
     return hashlib.sha256(TAG_PAIR + derive_key(pair_privkey_b64)).digest()
-
-
-def guest_key(link_psk_b64: str) -> bytes:
-    """Ключ гостевого канала из PSK линка шлюза к резерву."""
-    return hashlib.sha256(TAG_GUEST + derive_key(link_psk_b64)).digest()
 
 
 def read_privkey(conf_lines: object) -> str:

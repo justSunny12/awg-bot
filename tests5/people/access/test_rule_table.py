@@ -13,7 +13,7 @@ import pytest
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.access import model as access_model
-from awgbot.agent.access.model import ADAPTERS, ADMINS, ANY, CHAT, EVERYONE, TERMINAL, Rule, table
+from awgbot.agent.access.model import ADAPTERS, ADMINS, ANY, CHAT, HANDS, TERMINAL, Rule, table
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity import model as identity_model
 from awgbot.agent.roles import ORDER
@@ -124,7 +124,7 @@ def test_a_code_is_presented_by_anyone_from_the_chat(server):
 
 
 def test_the_seen_mark_is_put_by_people_and_by_the_adapter_from_the_chat(server):
-    assert server["identity.seen"] == Rule(roles=EVERYONE | ADAPTERS, via=CHAT)
+    assert server["identity.seen"] == Rule(roles=HANDS | ADAPTERS, via=CHAT)
 
 
 def test_the_label_refresh_is_for_the_adapter_from_the_chat(server):
@@ -146,5 +146,5 @@ def test_identity_serves_everything_in_every_role():
 
 
 def test_the_adapter_role_is_not_among_the_roles_of_people():
-    assert "adapter" not in EVERYONE, "роль цикла интерфейса досталась бы человеку"
+    assert "adapter" not in HANDS, "роль цикла интерфейса досталась бы человеку"
     assert ADAPTERS == frozenset({"adapter"})

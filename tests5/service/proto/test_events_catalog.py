@@ -161,7 +161,7 @@ def test_the_shipped_records_named_in_the_header_use_these_kinds():
 
 
 def test_an_optional_part_of_a_record_may_be_absent():
-    assert events_types.fits("gw_doc_note", {"code": "reserve_link_failed"}) is True
+    assert events_types.fits("gw_doc_note", {"code": "uplink_recover_failed"}) is True
     assert events_types.fits("binding", {"provider": "telegram", "subject": "1", "name": "x"}) is True
 
 

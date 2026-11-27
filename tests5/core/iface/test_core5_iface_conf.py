@@ -171,21 +171,5 @@ def test_psk_not_in_key_shape_is_failed_read_without_the_value(core_system, core
 
 
 def test_psk_is_marked_secret_by_the_contract():
-    assert contract.secret("iface.psk") and contract.secret("iface.image")
+    assert contract.secret("iface.psk")
 
-
-# ── image: отказы ────────────────────────────────────────────────────────────
-def test_image_of_an_unknown_interface_is_invalid_unknown(core_system, core_as):
-    mk.Kernel(core_system)
-    outcome.assert_refusal(core_as("agent").refused("iface.image", iface="awg0"), "invalid", "unknown")
-
-
-def test_image_over_the_peer_limit_is_limit_peers(core_system, core_as):
-    from awgbot.core.iface.model import IMAGE_PEERS
-    # пиров сверх предела: адреса частной сети /16 интерфейса (в документационные /24 не влезают),
-    # ключи — сборкой в коде
-    import base64
-    peers = [(base64.b64encode(n.to_bytes(4, "big") * 8).decode(), None, f"10.9.{n // 250}.{n % 250 + 2}/32")
-             for n in range(IMAGE_PEERS + 1)]
-    mk.server(core_system, text=mk.conf_text(addrs=("10.9.0.1/16",), peers=peers), up=False)
-    outcome.assert_refusal(core_as("agent").refused("iface.image", iface="awg0"), "limit", "peers")

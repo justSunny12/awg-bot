@@ -11,7 +11,7 @@ from typing import Protocol
 
 import pytest
 
-from awgbot.agent.access.model import (ADMINS, ANY, CHAT, EVERYONE, ON_HOST, TERMINAL, USERS, DeviceId, ProfileId,
+from awgbot.agent.access.model import (ADMINS, ANY, CHAT, HANDS, ON_HOST, TERMINAL, USERS, DeviceId, ProfileId,
                                        Rule, RuleMissing, RuleWrong, internal, rule, rule_of, table)
 from awgbot.proto.ops import act, read
 
@@ -161,7 +161,7 @@ def test_unclaimed_on_a_read_through_anyone_is_right():
 def test_a_read_with_an_empty_entry_and_a_target_is_right():
     class Api(Protocol):
         @read
-        @rule(EVERYONE, owning="self", arg="profile")
+        @rule(HANDS, owning="self", arg="profile")
         def get(self, profile: ProfileId) -> int: ...
 
     assert table({"toy": Api})["toy.get"].via == ANY

@@ -40,8 +40,6 @@
 #
 # ── таблица базы `[db.<таблица>]` ───────────────────────────────────────────
 #   backup     "in" — строки входят в резервную копию; "out" — в копии строк нет (о живом процессе).
-#   id         своя колонка номера строки и порядок переноса: `{ column = "id", order = 20 }` — родитель
-#              переносится раньше ребёнка (меньший `order`); без `id` у таблицы своего номера нет.
 #   refs       колонки-ссылки: «колонка = таблица-родитель» либо
 #              `{ table = "clients", when = { purpose = "profile" } }` — ссылка по условию другой колонки, либо
 #              перечень таких условных ссылок, когда родитель зависит от значения: `target_id = [{ table = "clients",
@@ -80,7 +78,6 @@
 # ПОРЯДОК записей state и ключей в них значим: перечни, которые из него выводятся, идут в порядке записи.
 #
 # Сторожа реестра: ресурс без записи у модуля — провал; запись без ресурса — провал;
-# колонка-ссылка вне `refs` и `not_refs` — провал;
 # ключ состояния без формы в `keys` своей таблицы — провал (строгий режим шва).
 
 # ── идентичность ────────────────────────────────────────────────────────────
@@ -88,7 +85,6 @@
 [db.participants]
 owner = "agent.identity"
 backup = "in"
-id = { column = "id", order = 10 }
 
 [db.participant_roles]
 owner = "agent.identity"
@@ -100,7 +96,6 @@ refs = { participant_id = "participants" }
 [db.identities]
 owner = "agent.identity"
 backup = "in"
-id = { column = "id", order = 40 }
 refs = { participant_id = "participants" }
 
 # приглашение, выпущенное или принятое у гостя, обязано дойти до основы; код администратора живёт десять минут и
@@ -117,7 +112,6 @@ refs = { target_id = [{ table = "clients", when = { purpose = "profile" } },
 [db.clients]
 owner = "agent.users"
 backup = "in"
-id = { column = "id", order = 20 }
 refs = { participant_id = "participants" }
 
 [db.clients_histories]
@@ -134,7 +128,6 @@ refs = { client_id = "clients" }        # номер снятого профил
 [db.devices]
 owner = "agent.devices"
 backup = "in"
-id = { column = "id", order = 30 }
 refs = { client_id = "clients", holder_client_id = "clients", twin_of = "devices" }
 
 [db.device_friend_histories]

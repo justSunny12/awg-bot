@@ -75,19 +75,6 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # пояснение итога документа конфигурации (`gw.cfg.model.DocNote`), текст системы и о чём пояснение — имена
     # через запятую (строки настроек обвязки, которые не применились: данные, не слова)
     "gw_doc_note": {"code": "reason_code", "os": "os_text?", "names": "str?"},
-    # строка сводки переноса хвоста: kind — вид спорного (column | delete | unique | gone | failed); won — чьё значение
-    # осталось (holder | tail); table — таблица записи (clients | devices | claims | …); col — спорная колонка;
-    # secret — значение секретное (не показывается); tail, kept — значения хвоста и держателя, как в базе (данные
-    # человека; секретные — пусто); profile — профиль строки; device — устройство (у строки устройства); name — имя
-    # записи, если профиля нет; taken_device, taken_profile — кто занял уникальное. Слова строки —
-    # `render/reserve/tail.py` по этим полям
-    "tail_row": {"kind": "reason_code", "won": "reason_code", "table": "reason_code", "col": "reason_code?",
-                 "secret": "bool?", "tail": "str?", "kept": "str?", "profile": "profile?", "device": "device?",
-                 "name": "str?", "taken_device": "device?", "taken_profile": "profile?"},
-    # строка основы, не вставшая при слиянии возврата (`backups.model.LostRow`): kind — conflict | orphan; table; id;
-    # name; col — колонка конфликта; value — значение, как его записала база; owner — имя профиля (пусто — не известно)
-    "lost_row": {"kind": "reason_code", "table": "reason_code", "id": "int", "name": "str", "col": "reason_code?",
-                 "value": "str?", "owner": "str?"},
 }
 
 TYPES: Final = SCALARS + REFS + tuple(RECORDS)
@@ -119,11 +106,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "drift_item": {"kind": "env", "key": "lan_subnets", "mine": "192.0.2.0/24", "theirs": "198.51.100.0/24"},
     "join_host": {"addr": "203.0.113.7", "host": "gw-one"},
     "gw_check": {"code": "chains", "note": "missing", "names": "gw_fwd, gw_nat"},
-    "gw_doc_note": {"code": "uplink_failed", "os": "link_down"},
-    "tail_row": {"kind": "column", "won": "holder", "table": "devices", "col": "name", "tail": "Ноутбук",
-                 "kept": "Планшет", "profile": {"id": 12, "name": "Проба"}, "device": {"id": 40, "name": "Ноутбук"}},
-    "lost_row": {"kind": "conflict", "table": "devices", "id": 40, "name": "Ноутбук", "col": "address",
-                 "value": "198.51.100.7", "owner": "Проба"},
+    "gw_doc_note": {"code": "uplink_recover_failed", "os": "link_down"},
 }
 
 # виды, которым нельзя стоять в шаблоне ключа (`thread`, `dedup`, `live`)

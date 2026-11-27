@@ -104,6 +104,14 @@ def test_the_admin_passes_terminal_actions_from_the_terminal_and_chat_actions_fr
     check(g, "cli", "cli:root", "admin_read")                             # чтение без входа — любому входу
 
 
+def test_the_admin_passes_an_action_on_the_host_from_the_terminal(world):
+    check(world, "cli", "cli:root", "host_act")
+
+
+def test_a_user_passes_a_read_open_to_anyone_with_a_participant(world):
+    check(world, "bot", "telegram:500", "everyone_read")
+
+
 def test_a_user_passes_a_chat_action_open_to_users_and_not_a_read_of_the_admin(world):
     g = world
     check(g, "bot", "telegram:500", "chat_act")

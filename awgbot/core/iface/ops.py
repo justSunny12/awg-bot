@@ -18,15 +18,15 @@ from awgbot.core.iface import conf, life, store
 from awgbot.core.iface._res import PSK_NAME, WORDS
 from awgbot.core.iface.access import READ_S, Confs
 from awgbot.core.iface.edit import Edit
-from awgbot.core.iface.model import (CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, OPT_VALUE, OPTS, ConfChange, ConfHead,
-                                     ConfPeer, ConfRev, ConfStage, Defined, Handshake, IfaceImage, IfacePeer, LinkAddrs,
+from awgbot.core.iface.model import (CONFS, LINE_VALUE, LINKS, OPT_VALUE, ConfChange, ConfHead,
+                                     ConfPeer, ConfRev, ConfStage, Defined, Handshake, LinkAddrs,
                                      Opt, Params, Peer, PeerState)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.os import awgdump as dump
 from awgbot.core.os.host import Host, read_failed, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import SHAPES, Addr4, IfAddr4, IfName, Port, WgKey, WgPriv
+from awgbot.proto.types import SHAPES, IfAddr4, IfName, Port, WgKey, WgPriv
 
 # адрес второй стороны пира: адрес IPv4 с портом или IPv6 в скобках с портом. Имя здесь не годится:
 # ядро разрешило бы его само один раз — а операция для того и есть, чтобы ставить новый адрес за именем
@@ -155,23 +155,6 @@ class Iface:
         if not SHAPES[WgPriv](text):
             raise read_failed(path, _EINVAL)
         return WgPriv(text)
-
-    def image(self, iface: IfName) -> IfaceImage:
-        model = self._c.model(iface)
-        if model is None:
-            raise invalid("iface", "unknown")
-        first = ipaddress.IPv4Interface(model.addrs[0].split("#", 1)[0].split(",")[0].strip())
-        if model.port is None:
-            raise read_failed(self._c.path(iface), _EINVAL)        # интерфейс сервера без порта клоном не поднять
-        opts = tuple(Opt(o.key, o.value) for o in model.opts if not o.commented)
-        if len(opts) > OPTS or any(len(o.value) > OPT_VALUE for o in opts):
-            raise ApiError("limit", {"why": "opt_value", "max": OPT_VALUE if len(opts) <= OPTS else OPTS})
-        if len(model.peers) > IMAGE_PEERS:
-            raise ApiError("limit", {"why": "peers", "max": IMAGE_PEERS})
-        return IfaceImage(name=iface, addr=IfAddr4(str(first)), port=Port(model.port), priv=WgPriv(model.priv),
-                          mtu=model.mtu, opts=opts,
-                          peers=tuple(IfacePeer(WgKey(p.pub), WgPriv(p.psk) if p.psk else None, Addr4(p.ip))
-                                      for p in model.peers))
 
     def conf_wait(self, iface: IfName, seen: ConfRev | None, seconds: int) -> ConfChange:
         if iface in WORDS or not self._c.known(iface):

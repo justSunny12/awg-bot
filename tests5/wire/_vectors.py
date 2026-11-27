@@ -13,7 +13,6 @@ import base64
 
 # ── входы (заглушки) ─────────────────────────────────────────────────────────
 LINK_PRIV = base64.b64encode(b"DUMMY-WIRE-LINK-PRIVATE-KEY-32B!").decode()
-LINK_PSK = base64.b64encode(b"DUMMY-WIRE-LINK-PRESHARED-32B!!!").decode()
 NOW = 1_700_000_000
 GW_NONCE = bytes(range(16))                       # нонс шлюза (первым словом)
 SRV_NONCE = bytes(range(16, 32))                  # нонс сервера — им подписаны слова шлюза после первого
@@ -33,8 +32,6 @@ DERIVE_KEY = "6ca156e2202a15f23510964c2017d9d85f5daa26fefa89209b6492d2d6e455f2"
 CHANNEL_KEY = "71abeb765354b28ef614b37786d2c11a1207a0a3df3fa8ad313075aede4efa9a"
 # util/pairproto.pair_key(LINK_PRIV)
 PAIR_KEY = "6b19a1e88bc460506b7abc5f2ddba1b7c5298c984b581f1856f2de00208127dd"
-# util/pairproto.guest_key(LINK_PSK)
-GUEST_KEY = "f0436395345a039a569d2779e7bf55ae58ce7d111339fe8ae666032a5cf64022"
 # util/wgkeys.pubkey_of(LINK_PRIV)
 PUBKEY_OF_LINK_PRIV = base64.b64encode(bytes.fromhex("5db80dbed7ade9153f2faf24753b5f25dad8eb5be453e3e28e9a02d32e9d2d21")).decode()
 

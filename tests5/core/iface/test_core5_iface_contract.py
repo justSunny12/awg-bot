@@ -22,7 +22,7 @@ TABLE = {
     "addr_del": ("act", "apply", False), "addr_put": ("act", "apply", False), "addrs": ("read", "read", False),
     "addrs_all": ("read", "read", False), "allowed": ("read", "read", False), "conf_peers": ("read", "read", False),
     "conf_wait": ("read", "apply", False), "define": ("act", "apply", False), "define_result": ("read", "read", False),
-    "handshake": ("read", "apply", False), "heads": ("read", "read", False), "image": ("read", "apply", True),
+    "handshake": ("read", "apply", False), "heads": ("read", "read", False),
     "live_addrs": ("read", "read", False), "names": ("read", "read", False), "params": ("read", "read", False),
     "peer_del": ("act", "apply", False),
     "peer_endpoint_live": ("act", "apply", False), "peer_put": ("act", "apply", False), "psk": ("read", "read", True),

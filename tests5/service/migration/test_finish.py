@@ -182,12 +182,15 @@ def test_a_refused_restart_is_ordered_again_by_the_next_tick(w):
     _moving(w)
     _admin(w, w.migration.finish)
     w.host.reset("unit.restart").refuse("unit.restart", "failed", why="restart", detail="DUMMY")
+    again = ("after", "migration.restart", 60, 0)
+    ordered = w.sched("migration").requests.count(again)
     for _ in range(2):
         try:
             w.tick("migration.restart")
         except Exception:                                # отказ такта — строка журнала планировщика
             pass
     assert len(w.host.calls_of("unit.restart")) == 2, "непринятый приказ перезапуска не повторён"
+    assert w.sched("migration").requests.count(again) == ordered + 2, "после отказа перезапуск не назначен снова"
 
 
 def test_after_the_restart_the_promoted_interface_is_told_once(w):

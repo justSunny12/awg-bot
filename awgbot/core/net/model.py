@@ -1,13 +1,11 @@
 """model.py — типы договора модуля net."""
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import Literal
 
 # Назначение сокета — закрытый перечень: пространство, вид сокета и что из адреса, порта и
 # интерфейса вызывающий называет сам, задаёт назначение, а не вызывающий.
 #   uplink_dns     UDP в пространстве хоста, привязан к интерфейсу AWG аплинка шлюза; без адреса
 Purpose = Literal["uplink_dns"]
 
-PORT_FLOOR: Final = 1024        # порт ниже — привилегированный: процессу без прав служба хоста его не открывает
-
-__all__ = ["Purpose", "PORT_FLOOR"]
+__all__ = ["Purpose"]

@@ -1,7 +1,6 @@
 # Места, где ключ состояния приходит параметром и разбор его не видит: «файл::функция».
 # Перечень закрыт в обе стороны и только убывает (test_owners.py).
 awgbot/agent/backups/_wholedb.py::get
-awgbot/agent/backups/_wholedb.py::put
 awgbot/agent/backups/store.py::drop
 awgbot/agent/backups/store.py::get
 awgbot/agent/backups/store.py::put

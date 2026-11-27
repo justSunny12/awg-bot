@@ -65,22 +65,19 @@ class Store:
         return [str(r["role"]) for r in self._q(
             "SELECT role FROM participant_roles WHERE participant_id = ? ORDER BY role", (pid,))]
 
-    def holder(self, role: str) -> int | None:
-        """Носитель роли; у `admin` он один."""
-        row = self._q("SELECT participant_id FROM participant_roles WHERE role = ? ORDER BY participant_id LIMIT 1",
-                      (role,)).fetchone()
+    def admin(self) -> int | None:
+        """Участник с ролью `admin`; он один."""
+        row = self._q("SELECT participant_id FROM participant_roles WHERE role = 'admin' ORDER BY participant_id "
+                      "LIMIT 1").fetchone()
         return None if row is None else int(row["participant_id"])
 
-    def grant(self, pid: int, role: str) -> None:
-        if role == "admin":
-            other = self._q("SELECT participant_id FROM participant_roles WHERE role = 'admin' "
-                            "AND participant_id != ? LIMIT 1", (pid,)).fetchone()
-            if other is not None:
-                raise AdminTaken(f"роль admin уже у участника {int(other['participant_id'])}")
-        self._q("INSERT OR IGNORE INTO participant_roles (participant_id, role) VALUES (?, ?)", (pid, role))
-
-    def ungrant(self, pid: int, role: str) -> None:
-        self._q("DELETE FROM participant_roles WHERE participant_id = ? AND role = ?", (pid, role))
+    def appoint(self, pid: int) -> None:
+        """Роль `admin` — участнику; она уже у другого — `AdminTaken`."""
+        other = self._q("SELECT participant_id FROM participant_roles WHERE role = 'admin' "
+                        "AND participant_id != ? LIMIT 1", (pid,)).fetchone()
+        if other is not None:
+            raise AdminTaken(f"роль admin уже у участника {int(other['participant_id'])}")
+        self._q("INSERT OR IGNORE INTO participant_roles (participant_id, role) VALUES (?, 'admin')", (pid,))
 
     # ── привязки ─────────────────────────────────────────────────────────────
 

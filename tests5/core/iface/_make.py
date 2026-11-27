@@ -31,7 +31,9 @@
 """
 from __future__ import annotations
 
+import json
 import os
+from types import SimpleNamespace
 from typing import Any, Sequence
 
 from tests5.core.iface._kernel import (AWG_DIR, CORE_STATE, PSK, SERVER_INIT, SERVER_PRIV, _load, _save, key,
@@ -136,6 +138,17 @@ def server(system: Any, name: str = "awg0", *, text: str | None = None, up: bool
     return kernel
 
 
+def model(system: Any, caller: Any, name: str = "awg0") -> SimpleNamespace:
+    """Модель интерфейса сервера — файл каталога состояния службы хоста после чтения `addrs` (оно
+    принимает модель из конфига, если её нет, и переносит в неё секцию `[Interface]` файла).
+    Поля: `name`, `addr` (первая `Address`), `addrs`, `port`, `priv`, `mtu`, `peers` (`pub`, `psk`, `ip`)."""
+    caller.call("iface.addrs", iface=name)
+    raw = json.loads(system.read(f"{CORE_STATE}/iface/{name}.json"))
+    return SimpleNamespace(name=name, addr=raw["addrs"][0], addrs=tuple(raw["addrs"]), port=raw["port"],
+                           priv=raw["priv"], mtu=raw["mtu"],
+                           peers=tuple(SimpleNamespace(pub=p, psk=s, ip=i) for p, s, i in raw["peers"]))
+
+
 def conf(system: Any, name: str = "awg0") -> str:
     data: bytes = system.read(f"{AWG_DIR}/{name}.conf")
     return data.decode("utf-8")
@@ -213,5 +226,5 @@ def stop_writes(system: Any, logical: str) -> str:
 
 
 __all__ = ["AWG_DIR", "CORE_STATE", "PSK", "SERVER_INIT", "SERVER_PRIV", "H", "key", "priv", "pub_of", "parse_conf",
-           "conf_text", "Kernel", "server", "conf", "peer", "boot", "start", "values", "drop_models",
+           "conf_text", "Kernel", "server", "model", "conf", "peer", "boot", "start", "values", "drop_models",
            "install_server_init", "stop_writes"]

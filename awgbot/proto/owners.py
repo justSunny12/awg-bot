@@ -59,18 +59,17 @@ def _record(kind: str, name: str, body: object) -> Record:
         raise OwnersError(f"{where}.clients: класса {sorted(clients & NO_CLASSES)[0]!r} не бывает")
     if kind == "op" and (not clients or _OP.fullmatch(name) is None):
         raise OwnersError(f"{where}: операции нужны имя «модуль.метод» и clients")
-    data = {key: body[key] for key in ("backup",) if key in body}
-    for key, value in data.items():
-        if not isinstance(value, (str, dict)):
-            raise OwnersError(f"{where}.{key}: строка или таблица")
+    backup = body.get("backup")
+    if backup is not None and not isinstance(backup, (str, dict)):
+        raise OwnersError(f"{where}.backup: строка или таблица")
     facts = DbFacts()
     if kind == "db":
-        if data.get("backup", "in") not in ("in", "out"):
+        if (backup if backup is not None else "in") not in ("in", "out"):
             raise OwnersError(f"{where}.backup: in | out")
         facts = db_facts(where, body)
     if kind == "state" and _ST_TABLE.fullmatch(name) is None:
         raise OwnersError(f"{where}: имя — таблица состояния (st_<модуль>)")
-    return Record(kind, name, owner, reads, clients, data, writes, facts)
+    return Record(kind, name, owner, reads, clients, backup, writes, facts)
 
 
 def _by_form(body: Mapping[str, object], fld: str, forms: tuple[str, ...], where: str) -> dict[str, str]:
@@ -226,9 +225,9 @@ class Registry:
         """Запись таблицы базы."""
         return self._index.get(("db", table))
 
-    def tables(self, fld: str, value: str) -> tuple[str, ...]:
-        """Таблицы базы, у которых поле равно `value`, по порядку записи."""
-        return tuple(rec.name for rec in self.of_kind("db") if rec.data.get(fld) == value)
+    def tables(self, *, backup: str) -> tuple[str, ...]:
+        """Таблицы базы с полем `backup`, равным названному, по порядку записи."""
+        return tuple(rec.name for rec in self.of_kind("db") if rec.backup == backup)
 
 
 def parse(text: str) -> Registry:

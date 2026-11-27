@@ -19,7 +19,6 @@ from tests5.wire import _vectors as V
 def test_domain_strings_are_the_42_strings():
     assert keys.PERSON_LINK == b"awg-gw-bundle-v1"
     assert keys.TAG_PAIR == b"awgbot-pair-v1"
-    assert keys.TAG_GUEST == b"awgbot-rsvlink-v1"
     assert keys.KEY_BYTES == 32
 
 
@@ -31,10 +30,6 @@ def test_pair_key_is_the_42_pair_key():
     assert keys.pair_key(V.LINK_PRIV).hex() == V.PAIR_KEY, "разошёлся с util/pairproto.pair_key 4.2.0"
 
 
-def test_guest_key_is_the_42_guest_key():
-    assert keys.guest_key(V.LINK_PSK).hex() == V.GUEST_KEY, "разошёлся с util/pairproto.guest_key 4.2.0"
-
-
 def test_both_ends_of_a_link_derive_one_key():
     """Сервер держит закрытый ключ шлюзовой стороны в её конфиге, шлюз — в своём: одна строка — один ключ,
     в том числе с пробелами и переводом строки по краям, как её читают из файла."""
@@ -42,15 +37,13 @@ def test_both_ends_of_a_link_derive_one_key():
     b = keys.derive_key(" " + V.LINK_PRIV + "\n")
     assert a == b and len(a) == 32
     assert keys.pair_key(V.LINK_PRIV) == keys.pair_key(V.LINK_PRIV + "\n")
-    assert keys.guest_key(V.LINK_PSK) == keys.guest_key(V.LINK_PSK)
 
 
 def test_different_domains_give_different_keys_of_one_secret():
-    """Тот же секрет под разными доменами — разные ключи: канал шлюза, пара, гостевой канал, конверт, `GW1`."""
+    """Тот же секрет под разными доменами — разные ключи: канал шлюза, пара, конверт, `GW1`."""
     got = {
         "derive": keys.derive_key(V.LINK_PRIV),
         "pair": keys.pair_key(V.LINK_PRIV),
-        "guest": keys.guest_key(V.LINK_PRIV),
         "channel": envelope.channel_key(V.LINK_PRIV),
     }
     assert len(set(got.values())) == len(got), f"два канала с одним ключом: {got}"
@@ -67,12 +60,11 @@ def test_different_link_keys_give_different_channel_keys():
     other = base64.b64encode(b"DUMMY-OTHER-LINK-PRIVATE-KEY-32!").decode()
     assert keys.derive_key(other) != keys.derive_key(V.LINK_PRIV)
     assert keys.pair_key(other) != keys.pair_key(V.LINK_PRIV)
-    assert keys.guest_key(other) != keys.guest_key(V.LINK_PRIV)
 
 
 @pytest.mark.parametrize("bad", ["", "not-base64!", base64.b64encode(b"\x01" * 31).decode(),
                                  base64.b64encode(b"\x01" * 33).decode()])
-@pytest.mark.parametrize("fn", [keys.derive_key, keys.pair_key, keys.guest_key], ids=["derive", "pair", "guest"])
+@pytest.mark.parametrize("fn", [keys.derive_key, keys.pair_key], ids=["derive", "pair"])
 def test_a_key_not_of_the_form_is_a_value_error(fn, bad):
     with pytest.raises(ValueError):
         fn(bad)
