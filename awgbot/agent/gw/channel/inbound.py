@@ -125,13 +125,21 @@ class Inbound:
         server = None
         if msg.kind == "role":
             server = self._role(msg.body, opened=True)
-        with live.lock:
+        # `snap_lock` — снаружи `live.lock` (во всём канале только так): снимок, положенный, пока сессию открывают
+        # (такт `gw.mon`, который будит сам коммит `role`), ждёт, пока её первые слова не встанут в очередь
+        with live.snap_lock, live.lock:
             # подключения остановили (`hold`) или клиента погасили, пока шла попытка: сессия не начинается — иначе
             # остановка, пришедшая между проверкой попытки и записью сессии, не закрыла бы её
             held = live.idle() or live.stopping
             if not held:
-                live.sess, live.since = sess, ctx.clock.moment()
                 live.snap_sent, live.rev = None, 0
+                if not sess.joining:
+                    # слова, которые обязаны дойти, и снимок целиком — в очередь раньше, чем сессию видно: иначе
+                    # чужой снимок в этом окне ушёл бы раньше них, а за ним — второй снимок целиком (поток отправки
+                    # ещё не запущен — слова только встают в очередь)
+                    sess.put_flush()                      # ответ на документ — раньше снимка с прежними отпечатками
+                    push.snapshot(ctx, sess, full=True)
+                live.sess, live.since = sess, ctx.clock.moment()
         if held:
             log.info("канал линка: подключения остановлены — сессия не начата")
             sess.close()
@@ -143,16 +151,12 @@ class Inbound:
                 handler = table.handlers.get(msg.kind)
                 if handler is not None:
                     handle(msg.kind, handler, msg.body)
-            else:
-                sess.put_flush()                          # ответ на документ — раньше снимка с прежними отпечатками
-                with live.snap_lock:
-                    push.snapshot(ctx, sess, full=True)
-                if server is not None:
-                    for part in table.parts:
-                        try:
-                            part.opened(server)
-                        except Exception as e:            # noqa: BLE001 — часть не роняет сессию
-                            log.warning("канал линка: часть %s на открытии сессии: %s", part.name(), e)
+            elif server is not None:
+                for part in table.parts:
+                    try:
+                        part.opened(server)
+                    except Exception as e:                # noqa: BLE001 — часть не роняет сессию
+                        log.warning("канал линка: часть %s на открытии сессии: %s", part.name(), e)
             self._loop(sess, table)
         finally:
             self._end(sess, table)

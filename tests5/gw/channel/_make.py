@@ -267,11 +267,14 @@ class Ch:
         return self.srv
 
     def open(self, srv: dict[str, Any] | None = None, **role: Any) -> Srv:
-        """Обычная сессия: соединение, `hello` шлюза, `role` сервера; ждём, пока шлюз разобрал `role`."""
+        """Обычная сессия: соединение, `hello` шлюза, `role` сервера; ждём, пока шлюз разобрал `role` и открытие
+        отработало целиком (части сказали своё из `opened`, шлюз стоит в чтении): `online` поднимается раньше —
+        слова теста, отправленные сразу по нему, обгоняли бы слова открытия."""
         s = self.accept(**(srv or {}))
         s.hello()
         s.role(**role)
         assert wait(lambda: self.api.state().online), "шлюз не открыл сессию после role"
+        assert s.peer.wait_idle(), "шлюз не дошёл до чтения после role"
         return s
 
     def advance(self, seconds: float) -> None:
