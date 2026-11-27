@@ -58,6 +58,8 @@ UFW_BESIDE: Final = ("ufw активен рядом с таблицей awg_bot_
 FIREWALLD_BESIDE: Final = ("firewalld активен рядом с таблицей awg_bot_guard — два владельца "
                            "правил; порт SSH и порты awg открывай и в нём или выключи его")
 CONF_MISSING: Final = "файла нет"
+NO_SERVER_HOST: Final = ("адрес сервера для конфигов устройств не задан — устройства с новым конфигом не "
+                         "подключатся; укажи его в `server_host` файла `agent/network.yaml`")
 
 
 def ssh_unresolved(names: Iterable[str]) -> str:

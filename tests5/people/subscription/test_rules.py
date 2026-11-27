@@ -164,15 +164,23 @@ def test_the_resume_code_length(code, ok):
 def test_the_settings_and_their_defaults():
     by = {s.key: s.default for s in sub_model.SETTINGS}
     assert by == {"subscription.period_choices": ["day", "week", "month", "year", "never"],
-                  "subscription.period_labels": {}, "subscription.notify_thresholds_minutes": [],
+                  "subscription.period_labels": {}, "subscription.notify_thresholds_minutes": STEPS,
                   "grace.grace_days": 14, "pause.pause_max_total_days": 28, "pause.monthly_pause_days": 2,
                   "email.resume_code_len": 8, "email.poll_interval_sec": 60,
                   "notifications.client_events.grace": True, "app.scheduler.expiry_check_minutes": 60}
 
 
+STEPS = [(43200, "30 дней"), (20160, "14 дней"), (10080, "7 дней"), (1440, "1 день"), (120, "2 часа")]
+
+
 def test_there_are_no_words_in_the_defaults():
-    """Подписи периодов и порогов — значения, какими их записал человек: в коде умолчаний-слов нет."""
-    assert sub_model.KIND_LABELS.default == {} and sub_model.THRESHOLDS.default == []
+    """Подписи периодов — значения, какими их записал человек: в коде умолчаний-слов нет."""
+    assert sub_model.KIND_LABELS.default == {}
+
+
+def test_the_thresholds_default_to_the_shipped_template():
+    """Убранный из файла ключ не оставляет пользователей без предупреждений о конце: умолчание — шаблон поставки."""
+    assert sub_model.THRESHOLDS.default == STEPS
 
 
 # ── события ──────────────────────────────────────────────────────────────────

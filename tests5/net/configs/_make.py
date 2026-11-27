@@ -85,14 +85,15 @@ class Ports:
 
 def configs_stand(tmp_path: str | Path, *, ports: Ports | None = None, settings: dict[str, object] | None = None,
                   role: str = "server", clock: FakeClock | None = None,
-                  admin_profile: int | None = None) -> tuple[Stand, Ports]:
-    """Модуль configs своей сборкой над подставными соседями; `admin_profile` — номер профиля администратора."""
+                  admin_profile: int | None = None, host: str | None = HOST) -> tuple[Stand, Ports]:
+    """Модуль configs своей сборкой над подставными соседями; `admin_profile` — номер профиля администратора;
+    `host=None` — ключа адреса сервера в настройках нет."""
     from awgbot.agent.configs import build as configs_build
     ports = ports or Ports()
     if admin_profile is not None:
         ports.users.reset("get").answer_with(
             "get", lambda profile: a_profile(profile, admin=profile == admin_profile))
-    conf = {"app.network.server_host": HOST, **(settings or {})}
+    conf = {**({} if host is None else {"app.network.server_host": host}), **(settings or {})}
     Path(tmp_path).mkdir(parents=True, exist_ok=True)          # стенды одного теста — в своих подкаталогах
     st = stand(configs_build.build, "configs", tmp_path, role=role, settings=conf, clock=clock,  # type: ignore[arg-type]
                devices=ports.devices, users=ports.users, peers=ports.peers, resolver=ports.resolver,

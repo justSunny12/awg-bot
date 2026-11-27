@@ -181,7 +181,8 @@ class Debt:
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # Подписи периодов и порогов — значения настроек, какими их записал человек (в коде умолчаний-слов нет: пусто —
-# слова подставляет показ).
+# слова подставляет показ). Пороги — исключение: их умолчание равно шаблону поставки, чтобы убранный из файла ключ
+# не оставлял пользователей без предупреждений о конце подписки.
 _SUB: Final = "agent/subscription.yaml"
 KINDS: Final = Setting("subscription.period_choices", ["day", "week", "month", "year", "never"], Limits("list"), _SUB,
                        hot=False)
@@ -189,8 +190,10 @@ KIND_LABELS: Final[Setting[dict[str, str]]] = Setting("subscription.period_label
 # пороги предупреждения о скором конце: пары [минуты, подпись]; шлются только пороги короче периода. В файле настроек —
 # список пар (списки YAML `[минуты, подпись]`); к `list[tuple[int, str]]` их приводит разбор настройки (`settings`, вид
 # `list`): модуль получает уже кортежи
-THRESHOLDS: Final[Setting[list[tuple[int, str]]]] = Setting("subscription.notify_thresholds_minutes", [],
-                                                     Limits("list"), _SUB, hot=False)
+THRESHOLDS: Final[Setting[list[tuple[int, str]]]] = Setting(
+    "subscription.notify_thresholds_minutes",
+    [(43200, "30 дней"), (20160, "14 дней"), (10080, "7 дней"), (1440, "1 день"), (120, "2 часа")],
+    Limits("list"), _SUB, hot=False)
 GRACE_DAYS: Final = Setting("grace.grace_days", 14, Limits("int", 1, 365, unit="d"), "agent/grace.yaml", screen=True)
 PAUSE_YEAR: Final = Setting("pause.pause_max_total_days", 28, Limits("int", 1, 365, unit="d"), "agent/pause.yaml",
                             screen=True)
