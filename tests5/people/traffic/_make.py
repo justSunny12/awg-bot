@@ -43,7 +43,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, Live
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.core.fw.model import AcctImage
-from awgbot.proto.types import Addr4, Bytes, IfName, Moment, Net4, WgKey
+from awgbot.proto.types import Bytes, IfName, Moment, Net4, WgKey
 from tests5.kit import DictConf, EventLog, FakeClock, FakeHost, ManualSched, fake, kernel_db, module_def
 from tests5.kit.clock import T0
 
@@ -189,7 +189,7 @@ class Area(People):
 
         from ..blocks import _make as blocks_make
         from ..devices import _make as devices_make
-        from ..users._make import InvitesStandIn, users_profiled
+        from ..users._make import InvitesStandIn
         if "traffic" in self.names:
             self._put("traffic", _own(build_traffic(self)))
         if "subscription" in self.names:
@@ -205,7 +205,6 @@ class Area(People):
             b["identity.completes.profile"].put(people_make.invites(self.people))
         else:
             b["identity.completes.profile"].put(InvitesStandIn(self.users))
-        b["identity.profiled"].put(users_profiled(self.users))
         dependents: list[Any] = []
         devices_make.seal_devices(self, dependents)
         blocks_make.seal_blocks(self, dependents)

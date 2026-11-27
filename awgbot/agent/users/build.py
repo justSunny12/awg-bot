@@ -6,7 +6,6 @@
     dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
                     traffic_serves.Dependents(traffic.api), subscription_serves.Dependents(subscription.api),
                     routing_serves.Dependents(routing.api)))  # в порядке слоёв
-    profiled.put(users_serves.Profiled(users.api))             # порт `identity.Profiled`
 
 Что сборка обязана дать (договор сборки сверх `api.py`):
 - `identity` — договор идентичности: кто администратор (`admin`), участник и его привязки (`get`),

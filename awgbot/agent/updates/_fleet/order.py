@@ -20,7 +20,7 @@ from awgbot.agent.updates._fleet.common import (DONE, FAILURES, GW_STEP_MAX_S, I
                                                 ROLLING_BACK, RUNNING, Out, Rec, Send, new_id, now_iso, since,
                                                 started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
-from awgbot.agent.updates.github.release import Release, parse_version
+from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
 from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto.release import VERSION

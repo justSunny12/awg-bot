@@ -49,12 +49,12 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.iface.model import (ALLOWED_LIVE, CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, WATCH_MAX, ConfChange,
+from awgbot.core.iface.model import (CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, WATCH_MAX, ConfChange,
                                      ConfHead, ConfPeer, ConfRev, ConfStage, Defined, Endpoint, Handshake, IfaceImage, LinkAddrs, Params, Peer,
                                      PeerState, SubnetPrefix)
 from awgbot.core.job.model import JobId, Started
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfAddr4, IfName, Max, Min, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import IfAddr4, IfName, Max, Min, Port, WgKey, WgPriv
 
 
 class Api(Protocol):
@@ -187,15 +187,6 @@ class Api(Protocol):
         ничего не меняется; ядро не приняло — модель и файл прежние, `failed`. Моделей нет
         (шлюз, сборка для зоны): пиры `back`, которых нет в файле, дописываются в файл, которых
         нет в ядре, — ставятся в ядро."""
-
-    @act
-    def peer_allowed_live(self, iface: IfName, pub: WgKey, allowed: Annotated[tuple[Net4, ...], Max(ALLOWED_LIVE)]) -> None:
-        """`AllowedIPs` пира — в ядре, не в конфиге (`awg set`): линк пары серверов
-        на время транзита расширяется до всего интернета, а в конфиге без
-        `Table = off` такой пир увёл бы маршрут по умолчанию в линк. Интерфейса
-        без своего конфига — `invalid`; программа отказала (интерфейс опущен) —
-        `failed` без ключей; ключ, которого у интерфейса не было, программа заводит
-        пиром — вызывающий передаёт ключ стоящего пира."""
 
     @act
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: Endpoint) -> None:

@@ -26,7 +26,7 @@ import pytest
 
 from awgbot.agent.kernel import schema
 from awgbot.proto import owners
-from tests5.kit.arch import ROOT, closed_list_problems, data_lines, module_name, statekeys
+from tests5.kit.arch import ROOT, data_lines, module_name, statekeys
 
 
 HERE = Path(__file__).resolve().parent

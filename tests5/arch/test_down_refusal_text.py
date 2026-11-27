@@ -46,7 +46,7 @@ DETAIL_TEXTS = 6                                       # `detail=str(…)` и `v
 # литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 1, "awgbot/agent/access": 7, "awgbot/agent/backups": 5,
                     "awgbot/agent/blocks": 1, "awgbot/agent/devices": 4, "awgbot/agent/firewall": 2,
-                    "awgbot/agent/gw": 14, "awgbot/agent/identity": 2, "awgbot/agent/kernel": 59,
+                    "awgbot/agent/gw": 14, "awgbot/agent/identity": 2, "awgbot/agent/kernel": 58,
                     "awgbot/agent/routing": 4, "awgbot/agent/settings": 1,
                     "awgbot/agent/slots": 11, "awgbot/agent/subscription": 1, "awgbot/agent/updates": 25,
                     "awgbot/agent/users": 1}

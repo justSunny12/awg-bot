@@ -9,8 +9,7 @@
 
 Что взято из договора: `users/api.py` (порт `Dependents` — перечень исполнений `Bind[tuple[Dependents, ...]]`
 в порядке слоёв), нужды `users` от нижних (`identity.code_issue`, `code_drop`, `participant_drop`, `admin`,
-`get`; `access.changed`), шаг старта `users.admin_profile`, исполнение порта
-`identity.Profiled` — `users/serves.py::Profiled`.
+`get`; `access.changed`), шаг старта `users.admin_profile`.
 
 По докстрокам `build.py` модулей: стенд, как настоящая сборка, после постановки портов исполняет шаги
 старта модулей стека (обход ядра `kernel.starts.run`, порядок слоёв): служебный профиль заводит шаг
@@ -18,7 +17,6 @@
 
 Догадки (сверены с `build.py` на стыке):
 - `users/build.py::build(base, *, access, identity, dependents) -> Built[Api]`; `dependents` — `Bind`;
-- `users/serves.py::Profiled(users_api)` — конструктор берёт исполнителя `Api` модуля;
 - достройщик кода приглашения (`people/serves.py::Invites`, верхний модуль) на стенде заменён
   `InvitesStandIn`: профиль активируется `users.activate(target, participant)`, как его зовёт сценарий;
 - без модуля `devices` порт `access.Owners` исполняет `ProfilesOnly` — профиль участника по
@@ -188,8 +186,7 @@ class People:
         self._put("access", _own(access))
         identity = identity_build.build(self.base("identity"), access=self.access,
                                         completes={"profile": self.bind("identity.completes.profile"),
-                                                   "holder": self.bind("identity.completes.holder")},
-                                        profiled=self.bind("identity.profiled"))
+                                                   "holder": self.bind("identity.completes.holder")})
         self._put("identity", _own(identity))
         self._put("users", _own(build_users(self)))
         if "devices" in self.names:
@@ -209,7 +206,6 @@ class People:
         b = self.binds
         b["access.actors"].put(identity_serves.Actors(self.identity))
         b["identity.completes.profile"].put(InvitesStandIn(self.users))
-        b["identity.profiled"].put(users_profiled(self.users))
         dependents: list[Any] = []
         if "devices" in self.names:
             from tests5.people.devices import _make as devices_make
@@ -307,12 +303,6 @@ def build_users(stack: People) -> Any:
                              dependents=stack.bind("users.dependents"))
 
 
-def users_profiled(users: Any) -> Any:
-    """Догадка: исполнение `identity.Profiled` — `users/serves.py::Profiled(users_api)`."""
-    from awgbot.agent.users import serves as users_serves
-    return users_serves.Profiled(users)
-
-
 def refused(fn: Callable[[], Any]) -> tuple[str, object]:
     """Отказ операции кодом и причиной (без `pytest.raises` в местах, где он неудобен)."""
     try:
@@ -324,5 +314,6 @@ def refused(fn: Callable[[], Any]) -> tuple[str, object]:
 
 _ = (access_api, identity_api)
 
+
 __all__ = ["InvitesStandIn", "Journal", "PSK", "People", "ProfilesOnly", "build_users", "dependents_journal", "key",
-           "ref", "refused", "users_profiled", "why"]
+           "ref", "refused", "why"]

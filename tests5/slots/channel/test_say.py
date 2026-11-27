@@ -13,7 +13,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.slots import model as m
-from awgbot.agent.wire.gwchan import forms
 from awgbot.proto.errors import ApiError
 from tests5.slots._make import why
 from tests5.wire.gwchan import _make as words

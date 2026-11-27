@@ -1,5 +1,5 @@
 """`iface`: чтения и правки со слов ядра — `names`, `show`, `handshake`, `live_addrs`, `addrs_all`,
-`peer_allowed_live`, `peer_endpoint_live`; гостевая сборка над исполнителем зоны.
+`peer_endpoint_live`; гостевая сборка над исполнителем зоны.
 
 Правило «не узнать ≠ нет»: программа отказала, не ответила в срок или её нет — отказ с кодом
 (`unavailable{program}`, `failed{spawn | timeout | exit}`), а не пустой ответ.
@@ -181,31 +181,7 @@ def test_addrs_all_that_cannot_be_read_is_a_refusal_not_no_interfaces(core_syste
     assert err.name == "failed", err
 
 
-# ── peer_allowed_live, peer_endpoint_live ────────────────────────────────────
-def test_allowed_live_goes_to_the_kernel_and_not_to_the_config(core_system, core_as):
-    k = mk.server(core_system, "awgpair0", peers=[(mk.key(5), None, "198.51.100.2/32")])
-    before = mk.conf(core_system, "awgpair0")
-    core_as("agent").call("iface.peer_allowed_live", iface="awgpair0", pub=mk.key(5),
-                          allowed=("0.0.0.0/0",))
-    assert k.peers("awgpair0")[mk.key(5)]["allowed"] == ["0.0.0.0/0"]
-    assert mk.conf(core_system, "awgpair0") == before, "расширение транзита записалось в конфиг"
-
-
-def test_allowed_live_of_an_interface_without_its_config_is_invalid(core_system, core_as):
-    mk.Kernel(core_system).up("awgpair0")
-    err = core_as("agent").refused("iface.peer_allowed_live", iface="awgpair0", pub=mk.key(5), allowed=())
-    assert err.name == "invalid", err
-
-
-def test_allowed_live_refused_by_the_program_is_failed_without_keys(core_system, core_as):
-    k = mk.server(core_system, "awgpair0", peers=[(mk.key(5), mk.PSK, "198.51.100.2/32")])
-    k.fail("set", err=f"awg: interface down {mk.PSK}\n")
-    err = core_as("agent").refused("iface.peer_allowed_live", iface="awgpair0", pub=mk.key(5),
-                                   allowed=("0.0.0.0/0",))
-    assert err.name == "failed", err
-    _secrets_absent(err.data)
-
-
+# ── peer_endpoint_live ────────────────────────────────────────────────────
 @pytest.mark.parametrize("endpoint", ["203.0.113.7:51820", "[2001:db8::7]:51820"])
 def test_endpoint_goes_to_the_kernel_and_not_to_the_config(core_system, core_as, endpoint):
     k = mk.server(core_system, "awglink1", peers=[(mk.key(6), None, "198.51.100.2/32")])

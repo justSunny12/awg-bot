@@ -20,7 +20,7 @@ from awgbot.agent.identity import admin as admins
 from awgbot.agent.identity import claim as claims
 from awgbot.agent.identity import codes, rows, seen as marks
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Completes, Profiled
+from awgbot.agent.identity.api import Completes
 from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST_CODE_S, NO_ADMIN, NO_PARTICIPANT,
                                          Adapter, AdminMode, BindingRef, Bindings, Claimed, Code, Handle, Issued,
                                          Label, Participant, Provider, Purpose, StaleLimit, Subject, TargetId,
@@ -35,12 +35,11 @@ log = logging.getLogger("awgbot.agent")
 
 class Identity:
     def __init__(self, store: Store, *, clock: Clock, actor: Callable[[], str | None], say: Say,
-                 completes: Mapping[TargetPurpose, Bind[Completes]], profiled: Bind[Profiled]) -> None:
+                 completes: Mapping[TargetPurpose, Bind[Completes]]) -> None:
         self._store: Final = store
         self._clock: Final = clock
         self._actor: Final = actor
         self._say: Final = say
-        self._profiled: Final = profiled
         self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes), say=say)
 
     # ── кто это ──────────────────────────────────────────────────────────────

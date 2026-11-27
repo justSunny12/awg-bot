@@ -124,25 +124,6 @@ class LimitSet:
 
 
 @dataclass(frozen=True)
-class Delta:
-    """Прирост счётчиков записи за опрос и её отметка связи — что едет второму серверу пары."""
-    device: DeviceId
-    rx: Bytes
-    tx: Bytes
-    rf_rx: Bytes
-    rf_tx: Bytes
-    handshake: Moment | None
-
-
-Deltas = Annotated[list[Delta], Max(8192)]
-
-
-@dataclass(frozen=True)
-class DeltasApplied:
-    rows: Annotated[int, Min(0)]                         # записей, к которым прирост приложен (остальных уже нет)
-
-
-@dataclass(frozen=True)
 class Live:
     """Свежая справка «на связи» — пробе кворума: по опросу интерфейсов сейчас, без записи."""
     online: Annotated[int, Min(0)]                       # записей устройств на связи
@@ -203,8 +184,8 @@ RESET_HOUR: Final = Setting("app.scheduler.monthly_reset_hour", 0, Limits("int",
 SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AFTER, POLL_MINUTES, RESET_DAY,
                    RESET_HOUR)
 
-__all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind", "BonusText", "Delta", "Deltas",
-           "DeltasApplied", "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "Live", "NO_DEVICE", "NO_PROFILE",
+__all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind", "BonusText",
+           "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "Live", "NO_DEVICE", "NO_PROFILE",
            "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "Polled", "ProfileMonth", "RESET_DAY",
            "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfShown", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

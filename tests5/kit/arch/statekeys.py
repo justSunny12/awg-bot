@@ -48,7 +48,7 @@ SEAM_STATE = "awgbot.agent.kernel.state"
 WRAP_RECEIVER = "state"
 WRAP_WRITES = frozenset({"put", "put_json", "drop"})
 # функции шва по соединению с одним ключом → место ключа среди аргументов
-SEAM_KEY_ARG = {"get": 1, "has": 1, "put": 1, "add": 1, "change": 1, "delete": 1, "value_sql": 0}
+SEAM_KEY_ARG = {"get": 1, "has": 1, "put": 1, "add": 1, "change": 1, "delete": 1}
 # номер слота в образце собранного ключа: шаблон `_N` реестра ловит любой номер
 SLOT_SAMPLE = "1"
 

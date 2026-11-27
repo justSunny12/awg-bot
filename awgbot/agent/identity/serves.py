@@ -4,13 +4,12 @@
 - `Actors` — участник актора для проверок прав: над своими чтениями привязок и ролей (`of_binding`,
   `admin`); зовётся под снимком проверки — чтения идут в нём же;
 - `NoCompletes` — шлюз: кодов с целью там не выпускают, предъявленный такой код достраивать некому
-  (`failed{target_gone}`, предъявление откатывается);
-- `NoProfiles` — профилей нет ни у кого.
+  (`failed{target_gone}`, предъявление откатывается).
 """
 from __future__ import annotations
 
 from awgbot.agent.access.api import Seen
-from awgbot.agent.access.model import ParticipantId, Via
+from awgbot.agent.access.model import Via
 from awgbot.agent.identity import rows
 from awgbot.agent.identity.api import Api
 from awgbot.agent.identity.model import TARGET_GONE, Claimed
@@ -35,9 +34,4 @@ class NoCompletes:
         raise rows.failed(TARGET_GONE)
 
 
-class NoProfiles:
-    def __call__(self, participant: ParticipantId) -> bool:
-        return False
-
-
-__all__ = ["Actors", "NoCompletes", "NoProfiles"]
+__all__ = ["Actors", "NoCompletes"]

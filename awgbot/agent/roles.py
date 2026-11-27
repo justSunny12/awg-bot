@@ -228,9 +228,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     access = access_build.build(base, rules=rules, actors=actors, owners=access_owners)
     invites: Bind[identity_api.Completes] = Bind("identity.completes.profile")
     handovers: Bind[identity_api.Completes] = Bind("identity.completes.holder")
-    profiled: Bind[identity_api.Profiled] = Bind("identity.profiled")
-    identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers},
-                                    profiled=profiled)
+    identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers})
     owners: Bind[settings_api.Owners] = Bind("settings.owners")
     settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=site.conf_dir, changed=site.setting_changed)
@@ -276,7 +274,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     access_owners.put(access_serves.NoOwners())
     invites.put(identity_serves.NoCompletes())
     handovers.put(identity_serves.NoCompletes())
-    profiled.put(identity_serves.NoProfiles())
     mailer.put(mail_serves.Mailer(mail.api, egress, None))
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))

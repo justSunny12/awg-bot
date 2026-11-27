@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.channel.model import RETRY_AFTER_S
-from awgbot.agent.kernel.wiring import Bind
 from tests5.kit import bound
 
 

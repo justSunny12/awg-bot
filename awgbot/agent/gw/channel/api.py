@@ -40,7 +40,7 @@ from awgbot.agent.gw.channel.model import Broken, Delivery, Server, State, Traff
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd, Max, Min, Moment, Port
+from awgbot.proto.types import Fd, Max, Min, Port
 
 Handler = Callable[[Body], None]
 

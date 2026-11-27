@@ -20,7 +20,6 @@ IMAP4_SSL, aiohttp.ClientTimeout, curl) числовой предел долже
 from __future__ import annotations
 
 import ast
-import inspect
 import pathlib
 import re
 import shlex

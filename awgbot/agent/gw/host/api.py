@@ -20,10 +20,10 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
-                                        Reasserted, Recovered, Stale, Uplink, UplinkPeer, UplinkPut)
+                                        Reasserted, Recovered, Stale, Uplink, UplinkPut)
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port
+from awgbot.proto.types import Bytes, Max, Min, Moment, Port
 
 
 class Api(Protocol):
@@ -88,18 +88,7 @@ class Api(Protocol):
         """Пир линка в ядре сейчас (`iface.show`); `None` — интерфейса линка в ядре нет (`iface.show` отвечает
         `failed`) или пиров не один. Служба хоста не ответила или отказала иначе — отказ общей формы: «не узнать» —
         не «интерфейса нет» и не «сервер не виден». `alive` — по порогу этого модуля
-        (`app.gateway.handshake_max_age`, читается на каждом вызове). Зовут поиск
-        рабочего конфига (`gw.rekey`) и адрес сервера SSH-доступа (`gw.sshaccess`). Хост."""
-
-    @read(time="script")
-    @internal
-    def uplink_peer(self) -> UplinkPeer | None:
-        """Рукопожатие аплинка в ядре сейчас (`iface.handshake` интерфейса аплинка) — живое чтение, а не факт такта
-        монитора (такт идёт раз в минуты: возраст рукопожатия в нём застыл). Интерфейс аплинка — заданный настройкой
-        `app.gateway.uplink_interface`, иначе тот, что назвал скрипт обвязки при применении, иначе тем же правилом,
-        что обход; аплинка нет — `None`; назван, а в ядре его
-        нет — `absent` (не «аплинка нет»). Служба хоста не ответила (имя аплинка или рукопожатие не прочитаны) —
-        отказ общей формы: «не узнать» — не «аплинка нет». Хост."""
+        (`app.gateway.handshake_max_age`, читается на каждом вызове). Хост."""
 
     @read(time="script")
     @internal
@@ -193,12 +182,6 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def link_peer_put(self, addr: Addr4, port: Port) -> bool:
-        """Адрес второй стороны линка в ядре без перезапуска (`iface.peer_endpoint_live`); конфиг не трогается.
-        Подсказка адреса сервера. Пира нет — `failed{why: no_peer}`. Ответ — встал ли. Хост."""
-
-    @act(time="script")
-    @internal
     def uplink_follow(self) -> Followed:
         """Перерезолв аплинка (такт): рукопожатие старше `UPLINK_STALE_S` — имя Endpoint разрешается заново
         (≤ 3 с), адрес другой — ставится в ядро без перезапуска. `skip{no_uplink}` — интерфейса аплинка нет (или его
@@ -231,7 +214,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "env", "link_conf", "uplink_conf",
-                         "link_peer", "uplink_peer", "claim", "observed", "heal", "reassert", "apply", "uplink_put",
-                         "uplink_keys_put", "uplink_recover", "link_switch", "link_peer_put", "uplink_follow",
+                         "link_peer", "claim", "observed", "heal", "reassert", "apply", "uplink_put",
+                         "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})
 SERVED: Final = {"gateway": _ALL}

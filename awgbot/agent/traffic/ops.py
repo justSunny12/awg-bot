@@ -11,9 +11,9 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
-from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf, _time, _view
+from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
 from awgbot.agent.traffic._ctx import Ctx
-from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage,
+from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, DeviceUsage,
                                         Handshake, LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total,
                                         Usage, Ym)
 from awgbot.agent.users.model import Leaving, ProfileSet
@@ -102,37 +102,6 @@ class Traffic:
 
     def recheck(self, profiles: ProfileSet) -> None:
         _limits.tick(self._ctx, True, profiles)
-
-    def deltas_apply(self, batch: Deltas, month: Ym) -> DeltasApplied:
-        """Приросты, пришедшие журналом: месяц пачки не старше месяца счётчиков — как их записал бы свой
-        опрос; старше — в архив того месяца и в период (дельта, снятая до сброса, не ложится в счётчики
-        после него: сброс бывает и не 1-го числа). Записи, которой здесь уже нет, — мимо."""
-        ctx = self._ctx
-        owner = {int(w.device): int(w.profile) for w in ctx.devices.wire()}
-        rows = [d for d in batch if int(d.device) in owner]
-        if not rows:
-            return DeltasApplied(rows=0)
-        current = ctx.store.state(_reset.LAST) or _time.month_of(ctx.clock, ctx.conf)
-        with ctx.store.tx():
-            flows = [(int(d.device), int(d.rx), int(d.tx)) for d in rows if d.rx or d.tx]
-            if str(month) < current:
-                ctx.store.period_add(flows)
-                ctx.store.month_archive_add(str(month), [
-                    (int(d.device), owner[int(d.device)], int(d.rx), int(d.tx), int(d.rf_rx), int(d.rf_tx))
-                    for d in rows], ctx.clock.moment())
-            else:
-                ctx.store.add(flows)
-                ctx.store.rf_add([(int(d.device), int(d.rf_rx), int(d.rf_tx)) for d in rows if d.rf_rx or d.rf_tx])
-            ctx.store.handshakes_raise([(int(d.device), int(ctx.clock.parse(d.handshake).timestamp()))
-                                        for d in rows if d.handshake])
-            ctx.store.counted()
-        return DeltasApplied(rows=len(rows))
-
-    def month_replay(self, month: Ym) -> None:
-        _reset.run(self._ctx, month, force=False, quiet=True)
-
-    def period_replay(self, profile: ProfileId) -> None:
-        self._period_zero(profile)
 
     # ── закрытое: исполнения портов нижних и такты ───────────────────────────
     def _period_zero(self, profile: ProfileId) -> None:

@@ -54,7 +54,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.fw.host import render as table
 from awgbot.core.fw.host.kernel import TRIAL_CHAIN, HostTable, has_chain, trial_text
 from awgbot.core.fw.host.parts import SpecError
-from awgbot.core.fw.model import TABLE_TEXT, TRY_MAX, TRY_MIN, Counted, HostPut, HostSpec, HostState, SetLive
+from awgbot.core.fw.model import TABLE_TEXT, TRY_MAX, TRY_MIN, HostPut, HostSpec, HostState, SetLive
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
@@ -211,11 +211,6 @@ class Guard:
         if name not in table.SETS:
             raise invalid("name", "unknown")
         return self._k.live(name)
-
-    def counters(self, name: str) -> tuple[Counted, ...]:
-        if name not in table.SETS:
-            raise invalid("name", "unknown")
-        return self._k.counters(name)
 
     # ── старт и такт ─────────────────────────────────────────────────────────
     def restore(self) -> None:

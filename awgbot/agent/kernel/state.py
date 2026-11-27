@@ -6,22 +6,19 @@
 не запишет никто, кто знает строку ключа. Ключ без записи реестра — `UnownedKeyError` в
 строгом режиме (`Base.strict`), иначе строка ошибки журнала и таблица ядра.
 
-Функции по соединению (`get(con, …)`, `select`, `keep_only`, `tables()`, `value_sql`,
-`event_table`, `StateTable`) остаются — **только** операторам всей базы (журнал резерва, пакет
-реплики, слияние копий, шаг схемы 5.x); закрытый перечень их файлов держит сторож
-`tests/unit/test_arch_state_seam.py`. Чтений базы прежней раскладки среди них нет: базу прежней
+Функции по соединению (`get(con, …)`, `select`, `tables()`, `StateTable`) — **только** операторам
+всей базы (резервная копия базы целиком); закрытый перечень их файлов держит сторож
+`tests5/arch/test_state_seam.py`. Чтений базы прежней раскладки среди них нет: базу прежней
 линии ядро не открывает. Короткое имя ключа бывает у нескольких таблиц (`seen` у модулей шлюза):
 функции по соединению такой ключ без таблицы не разбирают (`OwnersError`) — им нужны ключи
 сервера, где имена единственны.
 
-Где ключ лежит: строка — ключ, значение и время последней записи (`updated_at` ставит шов; в
-журнал резерва оно не идёт). Ключ и значение — дословно те, что называет вызывающий.
+Где ключ лежит: строка — ключ, значение и время последней записи (`updated_at` ставит шов). Ключ и значение — дословно те, что называет вызывающий.
 """
 from __future__ import annotations
 
 import functools
 import logging
-import re
 import sqlite3
 from dataclasses import dataclass
 from typing import Final, Iterable, Sequence
@@ -203,10 +200,6 @@ class State:
 
 # ── операторам всей базы: функции по соединению ──────────────────────────────
 
-# Имя состояния в ФОРМАТАХ: поле `t` события журнала резерва на проводе и строка отчёта слияния —
-# имя общей таблицы состояния прежних выпусков; от таблиц базы оно не зависит: смена хранилища
-# провода не меняет.
-WIRE: Final = "server_state"
 # Таблица ключей без своей: ключ без записи реестра (вне строгого режима), снятый.
 FALLBACK: Final = "st_kernel"
 
@@ -215,10 +208,9 @@ Con = sqlite3.Connection | sqlite3.Cursor
 
 @dataclass(frozen=True)
 class StateTable:
-    """Одна таблица состояния и её ключи — для тех, кто работает с базой целиком (триггеры
-    журнала, реплика, слияние): им нужен перечень «таблица → чьи ключи», а не один ключ."""
+    """Одна таблица состояния и её ключи — для тех, кто работает с базой целиком: им нужен перечень
+    «таблица → чьи ключи», а не один ключ."""
     name: str                                   # таблица базы
-    tag: str                                    # её имя в именах триггеров журнала (`jrn_deny_<tag>_i`)
     forms: tuple[str, ...] = ()                 # формы ключей реестра
 
     def holds(self, key: str) -> bool:
@@ -236,7 +228,7 @@ class StateTable:
 def tables() -> tuple[StateTable, ...]:
     """Таблицы состояния базы — записи `state` реестра владения, по порядку записи."""
     reg = owners.load()
-    out = tuple(StateTable(rec.name, rec.name, reg.state_forms(table=rec.name)) for rec in reg.of_kind("state"))
+    out = tuple(StateTable(rec.name, reg.state_forms(table=rec.name)) for rec in reg.of_kind("state"))
     if FALLBACK not in {t.name for t in out}:
         raise owners.OwnersError(f"в реестре нет записи [state.{FALLBACK}] — ключам без своей таблицы некуда лечь")
     return out
@@ -282,15 +274,6 @@ def _tables_of_prefix(prefix: str) -> tuple[StateTable, ...]:
     return tuple(t for t in tables() if t.name == FALLBACK or any(may_start(f, prefix) for f in t.forms))
 
 
-def event_table(wire_table: str, row_key: dict[str, object]) -> str:
-    """Таблица базы для события журнала резерва: у события состояния (`t` равно `WIRE`) — таблица
-    его ключа, у прочих — та, что названа в событии."""
-    if wire_table != WIRE:
-        return wire_table
-    key = row_key.get("key")
-    return _home(key) if isinstance(key, str) else FALLBACK
-
-
 def present(names: Iterable[str]) -> bool:
     """Есть ли среди таблиц базы все таблицы состояния."""
     have = set(names)
@@ -318,7 +301,7 @@ def check(key: str) -> None:
         _unowned(key)
 
 
-def check_prefix(prefix: str) -> None:
+def _check_prefix(prefix: str) -> None:
     """Начало ключей: в реестре есть форма с таким началом."""
     if not any(may_start(k.form, prefix) for k in owners.load().state):
         _unowned(prefix + "*")
@@ -370,15 +353,6 @@ def delete(con: Con, key: str, *, schema: str = "") -> None:
     con.execute(f"DELETE FROM {_table(key).ref(schema)} WHERE key = ?", (key,))
 
 
-def value_sql(key: str, *, schema: str = "") -> str:
-    """Подзапрос «значение ключа» для вставки в чужой SQL (NULL — ключа нет). Ключ — только имя из
-    кода: в текст запроса идёт литералом."""
-    check(key)
-    if re.fullmatch(r"[a-z][a-z0-9_:]*", key) is None:
-        raise ValueError(f"ключ состояния {key!r} литералом в SQL не пишется")
-    return f"(SELECT value FROM {_table(key).ref(schema)} WHERE key = '{key}')"
-
-
 def _by_table(keys: Iterable[str]) -> list[tuple[StateTable, list[str]]]:
     out: dict[str, tuple[StateTable, list[str]]] = {}
     for key in keys:
@@ -386,20 +360,6 @@ def _by_table(keys: Iterable[str]) -> list[tuple[StateTable, list[str]]]:
         t = _table(key)
         out.setdefault(t.name, (t, []))[1].append(key)
     return list(out.values())
-
-
-def change_many(con: Con, pairs: Sequence[tuple[str, str]], *, schema: str = "") -> None:
-    """Заменить значения существующих ключей: [(ключ, значение)]."""
-    by_key = dict(pairs)
-    now = _now()
-    for t, keys in _by_table(by_key):
-        con.executemany(f"UPDATE {t.ref(schema)} SET value = ?, updated_at = ? WHERE key = ?",
-                        [(by_key[k], now, k) for k in keys])
-
-
-def delete_many(con: Con, keys: Iterable[str], *, schema: str = "") -> None:
-    for t, mine in _by_table(keys):
-        con.executemany(f"DELETE FROM {t.ref(schema)} WHERE key = ?", [(k,) for k in mine])
 
 
 def select(con: Con, *, keys: Sequence[str] | None = None, prefix: str | None = None, where: str = "",
@@ -416,7 +376,7 @@ def select(con: Con, *, keys: Sequence[str] | None = None, prefix: str | None = 
                 f"SELECT key, value FROM {t.ref(schema)} WHERE key IN ({marks}){more}", (*mine, *args))]
         return out
     if prefix is not None:
-        check_prefix(prefix)
+        _check_prefix(prefix)
         for t in _tables_of_prefix(prefix):
             out += [(r[0], r[1]) for r in con.execute(
                 f"SELECT key, value FROM {t.ref(schema)} WHERE substr(key, 1, {len(prefix)}) = ?{more}",
@@ -428,27 +388,13 @@ def select(con: Con, *, keys: Sequence[str] | None = None, prefix: str | None = 
     return out
 
 
-def all_keys(con: Con, *, schema: str = "") -> list[str]:
-    """Все ключи базы — для сторожей состава (реплика)."""
-    return [r[0] for t in tables() for r in con.execute(f"SELECT key FROM {t.ref(schema)}")]
-
-
 def delete_prefix(con: Con, prefix: str, *, schema: str = "") -> None:
     """Убрать все ключи с таким началом (сравнение дословное)."""
-    check_prefix(prefix)
+    _check_prefix(prefix)
     for t in _tables_of_prefix(prefix):
         con.execute(f"DELETE FROM {t.ref(schema)} WHERE substr(key, 1, {len(prefix)}) = ?", (prefix,))
 
 
-def keep_only(con: Con, keys: Sequence[str], *, schema: str = "") -> None:
-    """Оставить в базе только названные ключи — остальное состояние прочь (реплика пакета)."""
-    for t in tables():
-        mine = t.keys_of(keys)
-        marks = ",".join("?" * len(mine))
-        con.execute(f"DELETE FROM {t.ref(schema)} WHERE key NOT IN ({marks})", mine)
-
-
-__all__ = ["Con", "FALLBACK", "ForeignKeyError", "State", "StateTable", "UnownedKeyError", "WIRE", "add", "all_keys",
-           "change", "change_many", "check", "check_prefix", "delete", "delete_many", "delete_prefix", "event_table",
-           "get", "has", "keep_only", "may_start", "present", "probe", "put", "select", "table_names", "tables",
-           "value_sql"]
+__all__ = ["Con", "FALLBACK", "ForeignKeyError", "State", "StateTable", "UnownedKeyError", "add", "change", "check",
+           "delete", "delete_prefix", "get", "has", "may_start", "present", "probe", "put", "select", "table_names",
+           "tables"]

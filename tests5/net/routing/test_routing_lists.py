@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.kernel.sched import Every, Period
-from awgbot.proto.errors import ApiError
 
 from ._make import LIST_A, LIST_B, World, slot
 

@@ -24,7 +24,6 @@ import pytest
 
 from tests5.scripts.update.test_rollback_host_state import _database, _Net
 from tests5.scripts.update.test_update_guard import _exe
-from tests5.scripts.update.test_update_prev_data import _held  # noqa: F401 — та же обвязка удержания
 
 pytestmark = pytest.mark.unit
 

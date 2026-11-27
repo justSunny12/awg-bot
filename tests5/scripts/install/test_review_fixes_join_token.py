@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import flat
 
 pytestmark = pytest.mark.unit
 

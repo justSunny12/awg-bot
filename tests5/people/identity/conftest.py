@@ -1,6 +1,6 @@
 """Стенд identity с готовыми людьми: всё состояние заводится только операциями договора.
 
-`w.user(700)` — участник со своим профилем (принят код приглашения, `Profiled` о нём — «есть профиль»);
+`w.user(700)` — участник со своим профилем (принят код приглашения);
 `w.appoint([tg(1)])` — назначенный администратор (`admin_put`, как у сопряжения шлюза: на сервере так же
 назначил бы код); `w.claim(code, as_=…)` — предъявить код от имени аккаунта Telegram.
 """
@@ -18,8 +18,6 @@ PROFILE_BASE = 1000                                       # номера про�
 class World:
     def __init__(self, tmp_path: Any, role: str = "server") -> None:
         self.ports = Ports()
-        self.with_profile: set[int] = set()
-        self.ports.profiled.answer_with(lambda participant: participant in self.with_profile)
         self.ports.profile.answer(None)
         self.ports.holder.answer(None)
         self.st, _ = identity_stand(tmp_path, ports=self.ports, role=role)
@@ -41,7 +39,6 @@ class World:
         self._target += 1
         issued = self.api.code_issue("profile", self._target)
         got = self.claim(issued.code, subject, label)
-        self.with_profile.add(got.participant)
         return int(got.participant)
 
     def appoint(self, bindings: list[Any] | None = None) -> int:

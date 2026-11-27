@@ -123,13 +123,6 @@ class SetLive:
     elems: Annotated[tuple[NetAny, ...], Max(SET_ELEMS)] = ()
 
 
-@dataclass(frozen=True)
-class Counted:
-    """Элемент динамического набора и сколько пакетов на нём насчитано."""
-    addr: NetAny
-    packets: int
-
-
 # ── сторона шлюза ────────────────────────────────────────────────────────────
 # Таблицу защиты шлюза `inet awg_gw_guard` рендерит скрипт обвязки (`link`, `routing-gw-setup.sh`); служба хоста
 # её читает и держит наборы с динамикой. Вход на sshd шлюза:
@@ -259,7 +252,7 @@ AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]
 
 __all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "TRY_MIN", "TRY_MAX", "DROP_MAX", "TABLE_TEXT",
            "SET_ELEMS", "NetAny", "PortOrNone", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
-           "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "Counted", "GW_SETS",
+           "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "GW_SETS",
            "GW_ELEMS", "GwElem", "GwDynSet", "GwChain", "ForwardPolicy", "GwSet", "GwPort", "GwTable", "GwCount",
            "GwLanTable", "ForwardAccept", "Forward", "GwLocal", "ACCT_UP", "ACCT_DN",
            "ACCT_RULES", "ACCT_SUBNETS", "ACCT_DEVICES", "ACCT_NAMES", "ACCT_NAME", "AcctName",

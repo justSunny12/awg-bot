@@ -224,7 +224,6 @@ awgbot/agent/updates/_fleet/actions.py → awgbot.agent.updates._self.apply (н�
 awgbot/agent/updates/_fleet/actions.py → awgbot.agent.updates._self.target (не договор)
 awgbot/agent/updates/_fleet/actions.py → awgbot.agent.updates.github.release.parse_version (не договор)
 awgbot/agent/updates/_fleet/order.py → awgbot.agent.updates.github.release.Release (не договор)
-awgbot/agent/updates/_fleet/order.py → awgbot.agent.updates.github.release.parse_version (не договор)
 awgbot/agent/updates/_fleet/outside.py → awgbot.agent.updates.github.release.parse_version (не договор)
 awgbot/agent/updates/_fleet/outside.py → awgbot.agent.updates.github.release.plain (не договор)
 awgbot/agent/updates/_fleet/plan.py → awgbot.agent.updates._self.cache (не договор)

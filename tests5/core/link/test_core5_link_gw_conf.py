@@ -16,6 +16,7 @@ import pytest
 
 from awgbot.core.link.model import UplinkKeys
 
+from tests5.kit.core.system import AWG_DIR
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
 
@@ -41,7 +42,7 @@ def _lines(conf):
 # ── gw_link_get ──────────────────────────────────────────────────────────────
 def test_the_standing_link_config_is_given_by_lines_with_its_keys_and_stamp(scripts, core_as):
     scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
-    scripts.file(f"{mk.AWG_DIR}/awglink1.conf", LINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awglink1.conf", LINK_TEXT, 0o600)
     got = core_as("agent").call("link.gw_link_get", kind="link")
     assert (got.kind, got.stamp) == ("link", "7"), got
     lines = _lines(got)
@@ -50,14 +51,14 @@ def test_the_standing_link_config_is_given_by_lines_with_its_keys_and_stamp(scri
 
 
 def test_without_the_unit_the_link_config_is_the_default_one(scripts, core_as):
-    scripts.file(f"{mk.AWG_DIR}/awglink.conf", LINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awglink.conf", LINK_TEXT, 0o600)
     got = core_as("agent").call("link.gw_link_get", kind="link")
     assert got is not None and _lines(got)[("Interface", "Address")] == "198.51.100.2/30"
 
 
 def test_the_uplink_config_comes_without_the_policy_lines_the_script_adds(scripts, core_as):
     scripts.file(mk.GW_STATUS, mk.gw_status(GW_STATUS="confirmed", UPLINK_IF="awg5", ROUTER="192.0.2.254"))
-    scripts.file(f"{mk.AWG_DIR}/awg5.conf", UPLINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awg5.conf", UPLINK_TEXT, 0o600)
     got = core_as("agent").call("link.gw_link_get", kind="uplink")
     lines = _lines(got)
     assert lines[("Interface", "Table")] == "off" and lines[("Peer", "AllowedIPs")] == "0.0.0.0/0"
@@ -75,8 +76,8 @@ def test_without_the_uplink_in_the_status_it_is_the_interface_to_the_same_server
     """Итог обвязки аплинк не назвал (обвязка прежнего образца, файл ещё не дописан): аплинк —
     интерфейс, чей Endpoint — тот же сервер, что у линка, а не конфиг по умолчанию."""
     scripts.file(mk.GW_STATUS, mk.gw_status(GW_STATUS="confirmed", ROUTER="192.0.2.254"))
-    scripts.file(f"{mk.AWG_DIR}/awg7.conf", UPLINK_TEXT, 0o600)
-    scripts.file(f"{mk.AWG_DIR}/awg0.conf", LINK_TEXT.replace("198.51.100.2/30", "198.51.100.10/30"), 0o600)
+    scripts.file(f"{AWG_DIR}/awg7.conf", UPLINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awg0.conf", LINK_TEXT.replace("198.51.100.2/30", "198.51.100.10/30"), 0o600)
     _kernel_interfaces(scripts, {"awglink": "203.0.113.1:51001", "wgother": "198.51.100.77:51820",
                                  "awg7": "203.0.113.1:51820"})
     got = core_as("agent").call("link.gw_link_get", kind="uplink")
@@ -85,7 +86,7 @@ def test_without_the_uplink_in_the_status_it_is_the_interface_to_the_same_server
 
 def test_without_a_status_file_the_only_other_interface_is_the_uplink(scripts, core_as):
     """Файла итога ещё нет: единственный интерфейс AWG, кроме линка и линка к резерву прежних выпусков, — аплинк."""
-    scripts.file(f"{mk.AWG_DIR}/awg3.conf", UPLINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awg3.conf", UPLINK_TEXT, 0o600)
     _kernel_interfaces(scripts, {"awglink": "203.0.113.1:51001", "awgrsv": "198.51.100.1:51820",
                                  "awg3": "203.0.113.9:51820"})
     got = core_as("agent").call("link.gw_link_get", kind="uplink")
@@ -95,21 +96,21 @@ def test_without_a_status_file_the_only_other_interface_is_the_uplink(scripts, c
 def test_when_the_kernel_does_not_say_the_uplink_config_is_the_default_one(scripts, core_as):
     """Ядро не ответило (или кандидатов несколько с разными серверами) — конфиг по умолчанию,
     как и прежде."""
-    scripts.file(f"{mk.AWG_DIR}/awg0.conf", UPLINK_TEXT, 0o600)
+    scripts.file(f"{AWG_DIR}/awg0.conf", UPLINK_TEXT, 0o600)
     scripts.program("awg", code=1, err="DUMMY: Unable to access interface\n")
     got = core_as("agent").call("link.gw_link_get", kind="uplink")
     assert got is not None and _lines(got)[("Interface", "Address")] == "198.51.100.6/30", got
 
 
 def test_a_standing_config_with_a_line_outside_the_allow_list_is_failed_read(scripts, core_as):
-    scripts.file(f"{mk.AWG_DIR}/awglink.conf", LINK_TEXT.replace("[Peer]", "DNS = 192.0.2.53\n\n[Peer]"), 0o600)
+    scripts.file(f"{AWG_DIR}/awglink.conf", LINK_TEXT.replace("[Peer]", "DNS = 192.0.2.53\n\n[Peer]"), 0o600)
     err = core_as("agent").refused("link.gw_link_get", kind="link")
     outcome.assert_refusal(err, "failed", "read")
     mk.secrets_absent(err.data)
 
 
 def test_an_unreadable_standing_config_is_failed_read(scripts, core_as):
-    scripts.unreadable(f"{mk.AWG_DIR}/awglink.conf")
+    scripts.unreadable(f"{AWG_DIR}/awglink.conf")
     outcome.assert_refusal(core_as("agent").refused("link.gw_link_get", kind="link"), "failed", "read")
 
 

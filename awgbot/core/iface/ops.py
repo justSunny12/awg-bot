@@ -26,7 +26,7 @@ from awgbot.core.os import awgdump as dump
 from awgbot.core.os.host import Host, read_failed, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import SHAPES, Addr4, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import SHAPES, Addr4, IfAddr4, IfName, Port, WgKey, WgPriv
 
 # адрес второй стороны пира: адрес IPv4 с портом или IPv6 в скобках с портом. Имя здесь не годится:
 # ядро разрешило бы его само один раз — а операция для того и есть, чтобы ставить новый адрес за именем
@@ -193,11 +193,6 @@ class Iface:
 
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         return self._edit.peer_del(iface, pub)
-
-    def peer_allowed_live(self, iface: IfName, pub: WgKey, allowed: tuple[Net4, ...]) -> None:
-        if not self._c.host.exists(self._c.path(iface)):
-            raise invalid("iface", "unknown")
-        self._c.secret(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)], READ_S)   # пусто — снять все
 
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: str) -> None:
         if not _endpoint_ok(endpoint):

@@ -1,22 +1,21 @@
 """Постановки под замком применения вне документа: конфиг линка как есть (`link_switch`), линк сопряжения с карантином
-(`quarantine_put`), полная обвязка после сопряжения (`install`), адрес второй стороны линка (`link_peer_put`).
+(`quarantine_put`), полная обвязка после сопряжения (`install`).
 
 Цена ошибки: смена ключей линка посреди применения документа — линк на смеси двух конфигов; сопряжение, ставящее
 окружение из несуществующего юнита, — линк не поднимется; полная обвязка, ждущая задание вечно, — `awg-bot join`
-висит; подсказка адреса, переписавшая конфиг, — после перезагрузки линк на непроверенном адресе.
+висит.
 """
 from __future__ import annotations
 
-import pytest
 
-from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, NO_PEER
+from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.kernel.host.job import SLACK_S
 from awgbot.core.job.model import WAIT_MAX
 from tests5.kit import refused
 
-from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_IF, LINK_KA, LINK_NET, LINK_TEXT, MOVED_IP, PEER_LAN, SRV_PUB,
-                    Scene, behind, env_put, host_stand, link_conf, overtaken, ran, refusal)
+from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_KA, LINK_NET, LINK_TEXT, PEER_LAN, Scene, behind, env_put,
+                    host_stand, link_conf, overtaken, ran, refusal)
 
 
 def _busy(e):
@@ -150,19 +149,3 @@ def test_an_install_given_up_waiting_is_retry_and_a_repeat_while_the_job_runs_is
     _busy(refused(st.api.install, CHANNEL_PORT, env_put()))
     assert len(scene.calls("link.gw_join_finish")) == 2 and scene.job_running
 
-
-# ── link_peer_put ────────────────────────────────────────────────────────────
-def test_the_server_address_goes_into_the_kernel_without_touching_the_conf(tmp_path):
-    st, scene = host_stand(tmp_path)
-    assert st.api.link_peer_put(MOVED_IP, 51821) is True
-    assert scene.peer_sets == [(LINK_IF, SRV_PUB, f"{MOVED_IP}:51821")]
-    assert scene.link_text == LINK_TEXT
-    assert not {"link.gw_link_apply", "iface.restart", "link.gw_reassert"} & set(scene.ops())
-
-
-@pytest.mark.parametrize("peers", [0, 2])
-def test_no_single_peer_is_no_peer_and_nothing_is_set(tmp_path, peers):
-    st, scene = host_stand(tmp_path, Scene(link_peers=peers))
-    e = refused(st.api.link_peer_put, MOVED_IP, 51821)
-    assert (e.name, e.data.get("why")) == ("failed", NO_PEER)
-    assert scene.peer_sets == []

@@ -81,10 +81,6 @@ class Prober:
         env = reads.env(self._host)
         return reads.uplink_if(self._host, reads.state(self._host), reads.link_if(env))
 
-    def uplink_if_strict(self) -> str:
-        """Интерфейс аплинка; аплинка нет — пусто, не узнать — отказ службы хоста (`reads.uplink_if_strict`)."""
-        return reads.uplink_if_strict(self._host, self.uplink_named())
-
     # ── обход ───────────────────────────────────────────────────────────────
     def probe(self) -> Probe:
         host = self._host

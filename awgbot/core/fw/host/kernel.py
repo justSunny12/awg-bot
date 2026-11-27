@@ -13,7 +13,7 @@ from typing import Any, Final
 from awgbot.common import timeouts
 from awgbot.core.fw._res import MAIN_CONF, NFT_UNIT, RULES_FILE
 from awgbot.core.fw.host import render as table
-from awgbot.core.fw.model import Counted, SetLive
+from awgbot.core.fw.model import SetLive
 from awgbot.core.fw.nftjson import elem_str, listing, sets_of
 from awgbot.core.os.host import Host, tail
 from awgbot.proto.errors import ApiError
@@ -68,18 +68,6 @@ class HostTable:
         if doc is None:
             return SetLive(False)
         return SetLive(True, tuple(sorted({elem_str(el) for s in sets_of(doc) for el in s.get("elem", []) or []} - {""})))
-
-    def counters(self, name: str) -> tuple[Counted, ...]:
-        doc = self.doc("set", table.FAMILY, table.NAME, name)
-        out: dict[str, int] = {}
-        for s in sets_of(doc or []):
-            for el in s.get("elem", []) or []:
-                addr, packets = elem_str(el), 0
-                if isinstance(el, dict) and isinstance(el.get("elem"), dict) and isinstance(el["elem"].get("counter"), dict):
-                    packets = int(el["elem"]["counter"].get("packets") or 0)
-                if addr:
-                    out[addr] = max(out.get(addr, 0), packets)
-        return tuple(Counted(addr, out[addr]) for addr in sorted(out))
 
     @staticmethod
     def nat(doc: list[Any] | None) -> bool:

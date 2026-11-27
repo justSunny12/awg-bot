@@ -23,9 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import flat
 
-from awgbot.common import wgconf
 from tests5.kit.shell import SH, fake_cmd
 from tests5.scripts.links._gw_setup_common import _helpers
 

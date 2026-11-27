@@ -10,7 +10,6 @@ from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Min, Net4, Po
 PEER_NETS: Final = 16                    # разрешённых адресов у одного пира
 OPT_VALUE: Final = 8192                  # знаков в значении параметра протокола (`I1` — длинная строка байтов)
 LINE_VALUE: Final = 1024                 # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
-ALLOWED_LIVE: Final = 16                 # сетей в `AllowedIPs` пира, которые ставятся в ядро одной командой
 LINKS: Final = 256                       # интерфейсов хоста с адресами IPv4, отдаваемых за один вопрос
 ENDPOINT: Final = 64                     # знаков в адресе второй стороны «хост:порт»
 OPTS: Final = 16                         # параметров протокола в образе интерфейса
@@ -136,7 +135,7 @@ class IfaceImage:
 
 DefineHow = Literal["created", "exists"]
 
-__all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "ALLOWED_LIVE", "LINKS", "ENDPOINT", "OPTS", "IMAGE_PEERS", "CONFS",
+__all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "LINKS", "ENDPOINT", "OPTS", "IMAGE_PEERS", "CONFS",
            "WATCH_MAX", "QUIET_S", "DEFINE_S", "Endpoint", "SubnetPrefix", "ConfStage", "ConfRev",
            "Mtu", "ConfHead", "Handshake", "LinkAddrs", "PeerState", "Peer", "ConfPeer", "Opt", "Params",
            "ConfChange", "Defined", "IfacePeer", "IfaceImage", "DefineHow", "Started"]

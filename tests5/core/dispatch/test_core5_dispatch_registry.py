@@ -17,7 +17,7 @@ CORE = {op: rec for op, rec in REG.items() if str(rec.get("owner", "")).startswi
 
 # чтения и действия, открытые терминалу (аварийный путь при остановленном агенте и шаг S8 переходного пакета)
 CLI_OPS = {
-    "fw.host_state", "fw.host_set", "fw.host_counters", "fw.host_accepted", "fw.drop_get", "fw.drop_live",
+    "fw.host_state", "fw.host_set", "fw.host_accepted", "fw.drop_get", "fw.drop_live",
     "fw.gw_table", "fw.gw_forward", "fw.gw_local",
     "route.state", "dns.intercept_present", "unit.state", "unit.iface_state", "job.running", "update.state",
 }

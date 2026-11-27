@@ -30,7 +30,7 @@ CONTRACT = frozenset({"api", "model", "needs"})
 # подпакет без договора `api` по устройству → модули, которые соседям отданы договором
 OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {}
 LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 255                                           # строк перечня
+CEILING = 254                                           # строк перечня
 
 
 def _private(name: str) -> bool:

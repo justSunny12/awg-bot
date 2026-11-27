@@ -13,9 +13,8 @@ from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
-from awgbot.agent.gw.host.model import (NO_PEER, UPLINK_STALE_S, Applied, Env, Followed, Healed, Link, LinkPeer,
-                                        Plumbing, Probe, ReassertWhy, Reasserted, Recovered, Stale, Uplink, UplinkPeer,
-                                        UplinkPut)
+from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
+                                        Reasserted, Recovered, Stale, Uplink, UplinkPut)
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.txn import envmap
@@ -27,8 +26,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.common import srvaddr
-from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Port, Seconds, WgKey
+from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port, WgKey
 
 
 class GwHost:
@@ -100,19 +98,6 @@ class GwHost:
                         port=Port(port) if addr and port else None,
                         handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
 
-    def uplink_peer(self) -> UplinkPeer | None:
-        iface = self._prober.uplink_if_strict()            # не узнать — отказ: «аплинка нет» решило бы за аплинк
-        if not iface:
-            return None
-        got = self._host.handshake(iface)                  # не ответила служба хоста — отказ общей формы
-        if not got.present:
-            return UplinkPeer(iface=IfName(iface), handshake="absent", age=None)
-        if got.at is None:
-            return UplinkPeer(iface=IfName(iface), handshake="never", age=None)
-        age = Seconds(max(0, int(self._clock.now().timestamp()) - int(got.at)))
-        # «свежее» — тем же порогом, что аплинк такта (`reads.uplink`)
-        return UplinkPeer(iface=IfName(iface), handshake="fresh" if age <= UPLINK_STALE_S else "stale", age=age)
-
     def claim(self) -> Annotated[str, Max(1024)] | None:
         return self._issued.claim()
 
@@ -142,17 +127,6 @@ class GwHost:
 
     def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
         return self._switch.link_switch(conf, joining)
-
-    def link_peer_put(self, addr: Addr4, port: Port) -> bool:
-        link_if = self._prober.link_if()
-        peers = self._host.show(link_if)               # не ответила служба хоста — отказ общей формы
-        if len(peers) != 1:
-            raise ApiError("failed", {"why": NO_PEER})
-        try:
-            self._host.peer_endpoint_live(link_if, str(peers[0].pub), f"{addr}:{int(port)}")
-        except HostRefused:
-            return False
-        return True
 
     def uplink_follow(self) -> Followed:
         return self._follower.follow()

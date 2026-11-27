@@ -45,13 +45,6 @@ def test_the_uplink_transaction_goes_on_the_named_interface(tmp_path):
     assert scene.calls("link.gw_uplink_begin")[0]["uplink_if"] == NAMED
 
 
-def test_the_live_uplink_peer_takes_the_setting_without_reading_the_interfaces(tmp_path):
-    st, scene = _named(tmp_path)
-    got = st.api.uplink_peer()
-    assert got is not None and got.iface == NAMED
-    assert "iface.names" not in scene.ops() and "link.gw_state" not in scene.ops()
-
-
 def test_the_owner_check_takes_an_interface_name_or_nothing(tmp_path):
     st, _ = host_stand(tmp_path)
     check = st.built.setting_checks[KEY]

@@ -2,16 +2,16 @@
 
 Что взято из договора: `identity/build.py::build(base, …) -> Built[Api]`; нижний сосед — `access.Api`
 (`access.changed`); порты у себя — `Completes` (место на каждое назначение кода, «`Mapping[TargetPurpose,
-Bind[Completes]]` конструктора»), `Profiled`; исполнение порта `access.Actors` —
-`identity/serves.py::Actors`; исполнения «соседа нет» — `identity/serves.py::NoCompletes`, `NoProfiles`.
+Bind[Completes]]` конструктора»); исполнение порта `access.Actors` —
+`identity/serves.py::Actors`; исполнения «соседа нет» — `identity/serves.py::NoCompletes`.
 
 Догадки (правятся здесь на стыке):
-- имена аргументов `build`: `access`, `completes`, `profiled`; места портов — `Bind`;
-- `serves.Actors(identity_api)` — конструктор берёт исполнителя `Api` модуля; `NoCompletes()`, `NoProfiles()` —
+- имена аргументов `build`: `access`, `completes`; места портов — `Bind`;
+- `serves.Actors(identity_api)` — конструктор берёт исполнителя `Api` модуля; `NoCompletes()` —
   без аргументов;
 - «перезапуск» — повторная сборка модуля над той же базой (новый исполнитель, то же ядро).
 
-Порты `Completes`, `Profiled` — вызываемые протоколы (`__call__`): их подставляет
+Порт `Completes` — вызываемый протокол (`__call__`): его подставляет
 `tests5.kit.neighbour.fake_call` (исходы по порядку, последний остаётся, незаданный — провал, `reset()`).
 """
 from __future__ import annotations
@@ -35,7 +35,6 @@ class Ports:
         self.access.answer("changed", None)
         self.profile = fake_call(identity_api.Completes, "identity.Completes[profile]")
         self.holder = fake_call(identity_api.Completes, "identity.Completes[holder]")
-        self.profiled = fake_call(identity_api.Profiled)
 
     def changed(self) -> list[Mapping[str, Any]]:
         """Вызовы `access.changed` по порядку."""
@@ -47,12 +46,10 @@ def _deps(ports: Ports, role: str) -> dict[str, Any]:
     if role == "gateway":
         return {"access": ports.access,
                 "completes": {"profile": bound(identity_serves.NoCompletes(), "identity.completes.profile"),
-                              "holder": bound(identity_serves.NoCompletes(), "identity.completes.holder")},
-                "profiled": bound(identity_serves.NoProfiles(), "identity.profiled")}
+                              "holder": bound(identity_serves.NoCompletes(), "identity.completes.holder")}}
     return {"access": ports.access,
             "completes": {"profile": bound(ports.profile, "identity.completes.profile"),
-                          "holder": bound(ports.holder, "identity.completes.holder")},
-            "profiled": bound(ports.profiled, "identity.profiled")}
+                          "holder": bound(ports.holder, "identity.completes.holder")}}
 
 
 def identity_stand(tmp_path: str | Path, *, ports: Ports | None = None, role: str = "server") -> tuple[Stand, Ports]:

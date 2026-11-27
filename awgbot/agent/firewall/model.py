@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Net4, Port, Seconds
+from awgbot.proto.types import Addr4, Max, Min, Moment, Net4, Port, Seconds
 
 TRY_MIN: Final = 30                                      # срок пробы, с — пределы службы хоста (сверяет тест договора)
 TRY_MAX: Final = 900

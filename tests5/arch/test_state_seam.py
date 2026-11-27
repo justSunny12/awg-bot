@@ -2,7 +2,7 @@
 
 Что проверяется:
 - имя таблицы состояния строкой кода стоит только в закрытом перечне файлов:
-  имя состояния на проводе журнала — в шве; таблиц владельцев — в шве и в тех,
+  имя таблицы ядра — в шве; таблиц владельцев — в шве и в тех,
   кто называет их по праву; перечень закрыт в обе стороны — новый файл с именем
   таблицы и файл перечня, переставший его называть, одинаково провал; константу
   имени таблицы ядра из шва никто наружу не берёт;
@@ -29,10 +29,10 @@ from awgbot.proto import owners
 from tests5.kit.arch import ROOT, data_lines
 
 SEAM = "awgbot/agent/kernel/state.py"
-FORMER = state.WIRE                     # имя состояния на проводе журнала: в базе такой таблицы нет
+FORMER = "server_state"                 # общая таблица состояния прежних выпусков: в базе её нет
 # файл → почему имя таблицы состояния стоит в нём строкой
 NAMED_IN: dict[str, str] = {
-    SEAM: "шов: имя состояния на проводе журнала и таблица ключей без своей",
+    SEAM: "шов: таблица ключей без своей таблицы владельца",
     **{f: "перечень state_seam.txt" for f in data_lines(Path(__file__).resolve().parent / "state_seam.txt")},
 }
 _OWNER_TABLE = re.compile(r"\b(" + "|".join(sorted(state.table_names())) + r")\b")
@@ -99,19 +99,10 @@ def test_nobody_takes_the_table_name_out_of_the_seam():
     ('from awgbot.agent.kernel import state as _s\ncon.execute(f"SELECT 1 FROM {_s.FALLBACK}")\n', False, True),
     ('from awgbot.agent.kernel.state import FALLBACK\n', False, True),
     ('import awgbot.agent.kernel.state\nawgbot.agent.kernel.state.FALLBACK\n', False, True),
-    ('from awgbot.agent.kernel import state as _s\n_s.get(con, "db_line")\nev.t == _s.WIRE\n', False, False),
+    ('from awgbot.agent.kernel import state as _s\n_s.get(con, "db_line")\n', False, False),
 ])
 def test_the_scan_sees_the_name_in_code_and_not_in_prose(code, named, taken):
     assert (bool(names_the_table(code)), bool(takes_the_table_name(code))) == (named, taken), code
-
-
-def test_the_wire_name_of_state_is_not_a_table():
-    """Имя на проводе — формат пары: его читает вторая сторона, со сменой хранилища оно не меняется."""
-    assert state.WIRE == "server_state" and state.WIRE not in state.table_names()
-    key = owners.load().state_forms(data=True, retired=False)[0]
-    table = owners.load().find_state(key).table
-    assert state.event_table(state.WIRE, {"key": key}) == table
-    assert state.event_table("devices", {"id": 1}) == "devices"
 
 
 # ── функции шва по соединению ────────────────────────────────────────────────
@@ -126,7 +117,8 @@ def con():
 
 def _raw(c, key: str, value: str) -> None:
     """Строка мимо шва — в таблицу, куда шов кладёт такой ключ."""
-    table = state.event_table(state.WIRE, {"key": key})
+    rec = owners.load().find_state(key)
+    table = rec.table if rec is not None and rec.table else state.FALLBACK
     c.execute(f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, '')", (key, value))
 
 
@@ -158,7 +150,7 @@ def test_every_form_of_the_registry_is_kept_in_the_table_of_its_owner(con):
         state.put(con, key, "v")
         assert _where(con, key) == [rec.table], f"{key}: лежит в {_where(con, key)}, владелец — {rec.table}"
         assert state.get(con, key) == "v" and state.has(con, key)
-    assert sorted(state.all_keys(con)) == sorted(k.sample() for k in forms)
+    assert sorted(k for k, _ in state.select(con)) == sorted(k.sample() for k in forms)
     assert {st.name for st in state.tables()} == {r.name for r in owners.load().of_kind("state")}
 
 
@@ -186,10 +178,12 @@ def test_the_seam_stamps_the_time_of_every_write(con, monkeypatch):
     assert at("db_line") == "2026-11-11T10:00:02+03:00"
     state.add(con, "zz_one", "1")
     assert at("zz_one") == "2026-11-11T10:00:03+03:00"
-    state.change_many(con, [("db_line", "d"), ("zz_one", "2")])
-    assert at("db_line") == at("zz_one") == "2026-11-11T10:00:04+03:00"
+    state.change(con, "zz_one", "2")
+    assert at("zz_one") == "2026-11-11T10:00:04+03:00"
+    state.put(con, "db_line", "d")
+    assert at("db_line") == "2026-11-11T10:00:05+03:00"
     assert state.put(con, "db_line", "d", skip_same=True) is False            # то же значение — и время прежнее
-    assert at("db_line") == "2026-11-11T10:00:04+03:00"
+    assert at("db_line") == "2026-11-11T10:00:05+03:00"
     assert sorted(state.select(con)) == [("db_line", "d"), ("zz_one", "2")]   # наружу — ключ и значение
 
 
@@ -229,14 +223,9 @@ def test_many_keys_by_list_and_by_prefix(con):
     assert sorted(state.select(con, keys=["db_line", "zz_join_1", "zz_none"])) == [("db_line", "d"), ("zz_join_1", "a")]
     # начало — дословно: «_» не подстановка (LIKE взял бы и zzXjoin_3)
     assert sorted(state.select(con, prefix="zz_join_")) == [("zz_join_1", "a"), ("zz_join_22", "b")]
-    assert len(state.select(con)) == 4 and sorted(state.all_keys(con))[0] == "db_line"
-    state.change_many(con, [("zz_join_1", "A"), ("zz_join_9", "нет такого")])
-    assert state.get(con, "zz_join_1") == "A" and state.get(con, "zz_join_9") is None
-    state.delete_many(con, ["zz_join_1", "zz_join_9"])
-    assert sorted(state.all_keys(con)) == ["db_line", "zzXjoin_3", "zz_join_22"]
+    assert len(state.select(con)) == 4
     state.delete_prefix(con, "zz_join_")
-    state.keep_only(con, ["db_line", "zz_none"])
-    assert state.all_keys(con) == ["db_line"]
+    assert sorted(k for k, _ in state.select(con)) == ["db_line", "zzXjoin_3"]
 
 
 def test_an_attached_base_is_named_by_its_schema(con, tmp_path):
@@ -252,12 +241,6 @@ def test_an_attached_base_is_named_by_its_schema(con, tmp_path):
     state.delete(con, "db_line", schema="rep")
     assert state.select(con, schema="rep") == [] and state.get(con, "db_line") == "main"
     state.probe(con, schema="rep")
-
-
-def test_a_key_value_as_a_subquery(con):
-    state.put(con, "db_line", "2026-10")
-    assert con.execute(f"SELECT COALESCE({state.value_sql('db_line')}, 'нет')").fetchone()[0] == "2026-10"
-    assert con.execute(f"SELECT COALESCE({state.value_sql('zz_none')}, 'нет')").fetchone()[0] == "нет"
 
 
 def test_a_base_without_state_tables_is_told_apart():

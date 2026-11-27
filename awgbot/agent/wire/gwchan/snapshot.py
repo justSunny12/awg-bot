@@ -160,8 +160,6 @@ def pack(snap: Mapping[str, Json]) -> dict[str, Json]:
 
 _LAN_ADDR: Final = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}\Z")
 _HANDLE: Final = re.compile(r"[A-Za-z0-9_]{1,32}")          # короткое имя бота — и только оно идёт в ссылку
-_HEX16: Final = re.compile(r"[0-9a-f]{16}")
-_DIGITS: Final = re.compile(r"[0-9]{1,18}")
 _ADAPTERS_MAX: Final = 4
 
 

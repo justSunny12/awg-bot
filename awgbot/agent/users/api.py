@@ -63,8 +63,7 @@ class Api(Protocol):
     @read
     @internal
     def of_participant(self, participant: ParticipantId) -> Owned:
-        """Профиль участника — проверке прав (`devices/serves.py::Owners`) и «есть ли профиль»
-        идентичности (`users/serves.py::Profiled`)."""
+        """Профиль участника — проверке прав (`devices/serves.py::Owners`)."""
 
     @read
     @rule(ADMINS)

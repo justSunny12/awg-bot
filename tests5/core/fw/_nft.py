@@ -268,20 +268,6 @@ class Nft:
         with _locked(self.state) as w:
             w["tables"][key]["counters"][name] += add
 
-    def set_rule_counter(self, key: str, chain: str, needle: str, packets: int) -> None:
-        """Правило цепочки, содержащее `needle`, насчитало `packets` (счётчик `counter`)."""
-        with _locked(self.state) as w:
-            rules = w["tables"][key]["chains"][chain]["rules"]
-            for i, r in enumerate(rules):
-                if needle in r:
-                    head, sep, _tail = r.partition("counter")
-                    tail = _tail
-                    if tail.strip().startswith("packets"):
-                        tail = " " + " ".join(tail.split()[4:])
-                    rules[i] = f"{head}counter packets {packets} bytes {packets * 100}{tail}" if sep else r
-                    return
-            raise AssertionError(f"в цепочке {key} {chain} нет правила с {needle!r}: {rules}")
-
     def fail(self, when: str = "load", *, match: str = "", code: int = 1,
              err: str = "Error: Could not process rule: Operation not permitted\n", times: int | None = None) -> None:
         """Ядро отказывает: `when` — `check` (`-c`), `load` (постановка), `list` (чтение) или `any`."""

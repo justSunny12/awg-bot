@@ -17,13 +17,13 @@
 Исходы одной операции берутся по порядку, последний остаётся на следующие вызовы; `reset(op)` —
 забыть заданные исходы и задать новые (сменить ответ посреди теста).
 
-Порт из одного `__call__` (достройщик, «есть ли профиль») методов без «_» не имеет — для него
+Порт из одного `__call__` (достройщик) методов без «_» не имеет — для него
 `fake_call(Протокол)`: тот же сценарий без имени операции, вызов сверяется с подписью `__call__`.
 
-    profiled = fake_call(identity_api.Profiled)
-    profiled.answer_with(lambda participant: participant == 7)
+    completes = fake_call(identity_api.Completes)
+    completes.answer_with(lambda claimed: None)
     …
-    assert profiled.calls == [(7,)]
+    assert completes.calls == [(claimed,)]
 """
 from __future__ import annotations
 

@@ -20,7 +20,6 @@ from awgbot.agent.firewall.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import HostSpec

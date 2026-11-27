@@ -39,7 +39,7 @@ from typing import Any, Sequence
 
 from awgbot.core.link.model import Conf, ConfLine, Obf, SlotLink
 
-from tests5.kit.core.system import AWG_DIR, SCRIPTS  # noqa: F401 — каталог AWG тестам модуля
+from tests5.kit.core.system import SCRIPTS
 
 REPO = Path(__file__).resolve().parents[3]
 SLOT = "routing-link-setup.sh"

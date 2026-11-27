@@ -116,13 +116,6 @@ def test_the_owner_without_limits_of_his_own_hears_nothing(w):
     assert {t.role for e in w.events("traffic").of(RESET) for t in e.to} == {"holder"}
 
 
-def test_the_replayed_month_resets_without_words(w):
-    _, d = _closed_device(w)
-    w.traffic.month_replay("2026-02")
-    assert w.month(d) == (0, 0) and w.reasons(d) == []
-    assert w.events("traffic").of(RESET) == [], "сброс, пришедший журналом пары, сказан людям второй раз"
-
-
 # ── такты ────────────────────────────────────────────────────────────────────
 
 def test_the_poll_job_runs_every_poll_period_at_start_without_jitter(make):

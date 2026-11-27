@@ -2,19 +2,16 @@
 
 Цена ошибки: удаление устройства или профиля отказывает из-за предела и счётчиков (в 4.2.0 оно проходило
 всегда) либо оставляет их — новое устройство на том же номере наследует чужой расход и предел; перевод
-устройства теряет его расход за месяц; продление не обнуляет период или обнуляет месяц; приросты,
-пришедшие журналом пары, ложатся дважды или на снятую запись; слияние двойника теряет его трафик.
+устройства теряет его расход за месяц; продление не обнуляет период или обнуляет месяц; слияние двойника
+теряет его трафик.
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.traffic.model import Delta
 from awgbot.proto.errors import ApiError
 
-from ._make import GB, moment
-
-NOW_MONTH = "2026-01"                                     # месяц часов стенда (`T0`)
+from ._make import GB
 
 
 def test_a_removed_device_takes_its_counters_and_limit_with_it(w):
@@ -79,15 +76,7 @@ def test_the_period_reset_zeroes_the_period_and_keeps_the_month(w):
     assert (u.period.rx, u.month.rx) == (0, 900)
 
 
-def test_the_replayed_period_reset_zeroes_the_period(w):
-    p = w.user(700)
-    d = w.dev(p)
-    w.use(d, 900)
-    w.traffic.period_replay(p)
-    assert w.traffic.of_device(d).period.rx == 0
-
-
-# ── слияние, журнал пары, сверка ─────────────────────────────────────────────
+# ── слияние, сверка ─────────────────────────────────────────────
 
 def test_merge_puts_the_source_counters_into_the_target(w):
     p = w.user(700)
@@ -98,24 +87,13 @@ def test_merge_puts_the_source_counters_into_the_target(w):
     assert w.month(b) == (500, 0), "трафик двойника потерян при слиянии"
 
 
-def test_journal_deltas_land_as_a_poll_would_and_skip_gone_records(w):
-    p = w.user(700)
-    d = w.dev(p)
-    hs = moment(w.clock.now())
-    got = w.traffic.deltas_apply([Delta(device=d, rx=100, tx=40, rf_rx=0, rf_tx=0, handshake=hs),
-                                  Delta(device=999, rx=5, tx=5, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
-    assert got.rows == 1, "прирост снятой записи посчитан приложенным"
-    u = w.traffic.of_device(d)
-    assert (u.month.rx, u.month.tx, u.period.rx, u.last_handshake) == (100, 40, 100, hs)
-
-
 def test_recheck_sets_the_reason_from_the_counters_without_words(w):
     w.tick("traffic.month_catchup")                       # как на старте: месяц счётчиков зафиксирован
     p = w.user(700)
     d = w.dev(p)
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.traffic.deltas_apply([Delta(device=d, rx=GB, tx=0, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
+    w.use(d, GB)
     w.traffic.recheck([p])
     assert w.reasons(d) == ["traffic_device"]
     assert w.events("traffic").of("evt_traffic_quota_exceeded") == []
@@ -128,7 +106,7 @@ def test_recheck_opens_a_device_whose_counters_fell_below_the_limit(w):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
     w.traffic.limits_tick()
-    w.traffic.month_replay("2026-02")
+    w.traffic.month_reset("2026-02")
     w.traffic.recheck([p])
     assert w.reasons(d) == []
 

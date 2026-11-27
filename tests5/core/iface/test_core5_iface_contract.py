@@ -24,7 +24,7 @@ TABLE = {
     "conf_wait": ("read", "apply", False), "define": ("act", "apply", False), "define_result": ("read", "read", False),
     "handshake": ("read", "apply", False), "heads": ("read", "read", False), "image": ("read", "apply", True),
     "live_addrs": ("read", "read", False), "names": ("read", "read", False), "params": ("read", "read", False),
-    "peer_allowed_live": ("act", "apply", False), "peer_del": ("act", "apply", False),
+    "peer_del": ("act", "apply", False),
     "peer_endpoint_live": ("act", "apply", False), "peer_put": ("act", "apply", False), "psk": ("read", "read", True),
     "rebuild": ("act", "apply", False), "restart": ("act", "script", False), "retire": ("act", "apply", False),
     "show": ("read", "read", False),

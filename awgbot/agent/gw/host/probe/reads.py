@@ -210,32 +210,6 @@ def uplink_if(host: Host, st: GwState | None, link: str, named: str = "") -> str
     return ""
 
 
-def uplink_if_strict(host: Host, named: str = "") -> str:
-    """Интерфейс аплинка тем же правилом, что `uplink_if`, но «не узнать» — отказ, а не пусто: живое чтение для
-    решения, где пусто значит «аплинка нет». Задан настройкой (`named`) — он, без чтений. Итог прогона не прочитан,
-    а перебор интерфейсов аплинка не нашёл — отказ того чтения; интерфейсы не прочитаны — их отказ."""
-    if named:
-        return named
-    try:
-        st: GwState | None = host.gw_state()
-        refused: HostRefused | None = None
-    except HostRefused as e:
-        st, refused = None, e
-    if st is not None and st.uplink_if:
-        return str(st.uplink_if)
-    link = link_if(env(host))
-    names = [str(n) for n in host.names() if str(n) not in (link, RSV_IF)]   # не ответила — отказ общей формы
-    link_host = endpoint_host(host, link)
-    same = [n for n in names if link_host and endpoint_host(host, n) == link_host]
-    if len(same) == 1:
-        return same[0]
-    if len(names) == 1:
-        return names[0]
-    if refused is not None:
-        raise refused
-    return ""
-
-
 def conf_endpoint(conf: Conf | None) -> tuple[str, int]:
     """(хост, порт) строки `Endpoint` пира конфига; нет или не разобрать — ("", 0)."""
     if conf is None:
@@ -320,4 +294,4 @@ def uplink(host: Host, iface: str, clock: Clock) -> Uplink:
 __all__ = ["CHAINS", "LINK_IF", "LinkFacts", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE", "conf_endpoint",
            "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts", "link_if",
            "moment_of", "plumbing", "set_items", "state", "table", "table_of", "token", "unit", "unit_state",
-           "uplink", "uplink_conf", "uplink_if", "uplink_if_strict", "uplink_named"]
+           "uplink", "uplink_conf", "uplink_if", "uplink_named"]

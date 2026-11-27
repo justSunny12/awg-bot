@@ -11,7 +11,7 @@
 портам — отказ; фильтр входа и его список это множество только расширяют.
 
 Классы: все операции — `agent`; чтения состояния при остановленном агенте — ещё и `cli`:
-`host_state`, `host_set`, `host_counters`, `host_accepted` (готовность правила входа из
+`host_state`, `host_set`, `host_accepted` (готовность правила входа из
 туннеля для шага S8 переходного пакета), `drop_get`, `drop_live`, `gw_table`, `gw_forward`,
 `gw_local`.
 """
@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, SET_ELEMS, TABLE_TEXT, TRY_MAX, TRY_MIN, AcctDevices, AcctImage,
-                                  AcctLinks, AcctSubnets, Counted, DropImage, Forward, GwDynSet, GwLanTable, GwLocal,
-                                  GwTable, HostPut, HostSet, HostSpec, HostState, NetAny, SetLive)
+from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, TABLE_TEXT, TRY_MAX, TRY_MIN, AcctDevices, AcctImage, AcctLinks,
+                                  AcctSubnets, DropImage, Forward, GwDynSet, GwLanTable, GwLocal, GwTable, HostPut,
+                                  HostSet, HostSpec, HostState, NetAny, SetLive)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Applied, Max, Min
 
@@ -80,10 +80,6 @@ class Api(Protocol):
     @read
     def host_set(self, name: HostSet) -> SetLive:
         """Состав набора таблицы в ядре; таблицы или набора нет — `present=False`."""
-
-    @read
-    def host_counters(self, name: HostSet) -> Annotated[tuple[Counted, ...], Max(SET_ELEMS)]:
-        """Элементы динамического набора со счётчиками пакетов."""
 
     @read
     def host_accepted(self) -> HostSpec | None:

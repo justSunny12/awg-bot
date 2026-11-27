@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import SCRIPT, core_globals, flat
+from tests5.kit.shell import SCRIPT, core_globals
 from tests5.scripts._parts import CLI, INSTALLER, _func, _Host, _rooted
 from tests5.scripts.install import test_resolver_script as _resolver
 

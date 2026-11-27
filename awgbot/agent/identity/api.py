@@ -19,7 +19,7 @@
 Отказ записи решения, когда решения этой базы пишет второй сервер пары, — общий отказ ядра
 (`kernel.errors.WriteHeld` → `failed{why: away, peer}`): модуль его не ловит и кодом не называет.
 Роли без порта — исполнения «соседа нет» `identity/serves.py` (`NoCompletes` у шлюза: кодов с целью
-там не выпускают; `NoProfiles` — профилей нет).
+там не выпускают).
 """
 from __future__ import annotations
 
@@ -41,13 +41,6 @@ class Completes(Protocol):
     def __call__(self, claimed: Claimed) -> None:
         """Довести код до дела в транзакции `claim`. Нельзя — `ApiError` (`failed{has_access}`,
         `failed{target_gone}` и отказы владельца цели): `claim` откатывается целиком."""
-
-
-class Profiled(Protocol):
-    """Есть ли у участника профиль — порт к модулю профилей. Исполнение —
-    `users/serves.py::Profiled` (над `users.of_participant`)."""
-
-    def __call__(self, participant: ParticipantId) -> bool: ...
 
 
 class Api(Protocol):
@@ -214,4 +207,4 @@ _ALL: Final = frozenset({"of_binding", "get", "admin", "stale", "label_refresh",
                          "seen", "participant_drop"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
-__all__ = ["Api", "Completes", "Profiled", "SERVED"]
+__all__ = ["Api", "Completes", "SERVED"]

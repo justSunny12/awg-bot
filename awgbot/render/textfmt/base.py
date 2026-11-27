@@ -12,8 +12,7 @@ import re
 from datetime import datetime
 from typing import Any, Iterable
 
-from awgbot.render.units import (_BYTES_PER_GB, _BYTES_PER_TB, _num, _updown, amount,  # noqa: F401  — прежние имена
-                                 plural_ru, unit_for, volume)
+from awgbot.render.units import _BYTES_PER_GB, _num, amount, plural_ru, unit_for, volume
 from awgbot.render import timeutil
 from awgbot.render import screen as _screen
 from awgbot.render.words import days as _render_days

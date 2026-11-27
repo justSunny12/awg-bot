@@ -1,5 +1,5 @@
 """Таблица файервола хоста `inet awg_bot_guard`: принятая постановка (`host_put`), проба
-(`host_try`, `host_try_end`), чтения (`host_state`, `host_set`, `host_counters`,
+(`host_try`, `host_try_end`), чтения (`host_state`, `host_set`,
 `host_accepted`) и предпросмотр (`host_render`).
 
 Цена ошибки — запертый сервер или фильтр, который тихо не стоит: текст, ушедший в ядро без
@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import pytest
 
-from awgbot.core.fw.model import TRY_MAX, TRY_MIN, Counted, HostNote, HostPut, HostState, SetLive
+from awgbot.core.fw.model import TRY_MAX, TRY_MIN, HostNote, HostPut, HostState, SetLive
 
 from tests5.core.fw import _make
 from tests5.core.fw import _nftscript as S
@@ -285,7 +285,7 @@ def test_a_kernel_that_cannot_be_read_is_failed_not_no_table(core_system, core_a
     assert core_as("agent").refused("fw.host_state").name == "failed"
 
 
-# ── host_set / host_counters ─────────────────────────────────────────────────
+# ── host_set ───────────────────────────────────────────────────────────────────
 def test_a_set_is_read_from_the_kernel(core_system, core_as, accepted):
     got = core_as("agent").call("fw.host_set", name="tunnel_nets4")
     assert got.present is True and _norm(got.elems) == ["10.8.1.0/24"], got
@@ -302,15 +302,6 @@ def test_a_set_name_outside_the_list_is_refused_by_the_wire(core_system, core_as
     with pytest.raises(Exception) as e:
         core_as("agent").raw("fw.host_set", {"name": "blocked4"})
     assert getattr(e.value, "name", None) == "invalid", e.value
-
-
-def test_counters_of_a_dynamic_set_come_with_their_packets(core_system, core_as, nft):
-    nft.load("table inet awg_bot_guard {\n set link_peers4 {\n type ipv4_addr\n flags dynamic,timeout\n timeout 10m\n"
-             " }\n}\n")
-    nft.count(GUARD, "link_peers4", "192.0.2.10", 7)
-    nft.count(GUARD, "link_peers4", "192.0.2.11", 0)
-    got = core_as("cli").call("fw.host_counters", name="link_peers4")
-    assert sorted(got, key=lambda c: c.addr) == [Counted("192.0.2.10", 7), Counted("192.0.2.11", 0)], got
 
 
 def test_the_table_has_no_prerouting_and_only_its_own_chains(core_system, core_as, nft):

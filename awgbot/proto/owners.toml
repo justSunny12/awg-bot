@@ -932,10 +932,6 @@ clients = ["agent", "cli"]
 owner = "core.fw"
 clients = ["agent", "cli"]
 
-[op."fw.host_counters"]
-owner = "core.fw"
-clients = ["agent", "cli"]
-
 # готовность постоянного правила входа из туннеля: прежние ворота SSH снимаются, только когда принятая
 # спецификация есть и несёт правило (`host_accepted()` не `None`, `tunnel_nets4` не пуст)
 [op."fw.host_accepted"]

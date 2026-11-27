@@ -9,7 +9,7 @@ from awgbot.core.fw.drop import Drop
 from awgbot.core.fw.gw.local import GwLocalFile
 from awgbot.core.fw.gw.tables import GwTables
 from awgbot.core.fw.host.guard import Guard
-from awgbot.core.fw.model import (AcctDevices, AcctImage, AcctLinks, AcctSubnets, Counted, DropImage, Forward,
+from awgbot.core.fw.model import (AcctDevices, AcctImage, AcctLinks, AcctSubnets, DropImage, Forward,
                                   GwDynSet, GwLanTable, GwLocal, GwTable, HostPut, HostSet, HostSpec, HostState,
                                   NetAny, SetLive)
 from awgbot.core.os.host import Host
@@ -50,9 +50,6 @@ class Fw:
 
     def host_set(self, name: HostSet) -> SetLive:
         return self.host.live(name)
-
-    def host_counters(self, name: HostSet) -> tuple[Counted, ...]:
-        return self.host.counters(name)
 
     def host_accepted(self) -> HostSpec | None:
         return self.host.accepted()

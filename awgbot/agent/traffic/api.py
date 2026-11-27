@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
-from awgbot.agent.traffic.model import (Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage, Handshake,
+from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, Handshake,
                                         LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
@@ -187,35 +187,12 @@ class Api(Protocol):
     @internal
     def recheck(self, profiles: ProfileSet) -> None:
         """Сверить причины по трафику у профилей с их счётчиками и пределами — без слов и отметок
-        сказанного (после слияния копий и переноса хвоста журнала пары); правило — `limits_tick(
-        quiet=True)` по этим профилям."""
-
-    @act
-    @internal
-    def deltas_apply(self, batch: Deltas, month: Ym) -> DeltasApplied:
-        """Приложить приросты, пришедшие журналом пары: `month` — месяц сброса, которым их пометила
-        вторая сторона. Месяц не старше месяца счётчиков здесь (отметка `last_monthly_reset`, нет её —
-        календарный месяц в поясе показа) — в месяц и период, как их записал бы свой опрос; месяц
-        старше (пачка снята до сброса, а доехала после) — в архив того месяца (строка устройства и
-        месяца дописывается, нет её — заводится с владельцем устройства) и в период: месячный сброс
-        период не трогает. Отметка связи — только позже записанной (опоздавшая пачка её не
-        откатывает). Записи, которой здесь уже нет, — мимо; нулевой прирост архивной строки не
-        заводит. В транзакции вызывающего."""
-
-    @act
-    @internal
-    def month_replay(self, month: Ym) -> None:
-        """Месячный сброс, пришедший журналом пары: как `month_reset`, без слов."""
-
-    @act
-    @internal
-    def period_replay(self, profile: ProfileId) -> None:
-        """Сброс счётчиков периода, пришедший журналом пары."""
+        сказанного; правило — `limits_tick(quiet=True)` по этим профилям. Вызывающего нет; назначение —
+        переналожение после восстановления."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
-                         "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck",
-                         "deltas_apply", "month_replay", "period_replay"})
+                         "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "Links", "SERVED"]
