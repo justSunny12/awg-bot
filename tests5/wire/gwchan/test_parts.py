@@ -21,9 +21,9 @@ from tests5.wire.gwchan import _make as M
 
 def test_fields_closed_list():
     assert snapshot.FIELDS == ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation",
-                               "adapters", "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "rsv",
-                               "quo", "attn", "srv_ep")
-    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "bot", "admin", "server", "reserve", "quorum")
+                               "adapters", "cfg", "peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
+                               "srv_ep")
+    assert snapshot.CFG_PRINTS == ("env", "link", "uplink", "mail", "bot", "admin", "server")
 
 
 def test_sanitize_keeps_only_fields():
@@ -74,20 +74,6 @@ def test_of_types_the_stored_snapshot_and_none_means_not_named():
     assert s.cfg is None and s.lan_addr is None and s.srv_ep is None and s.attn is None, "не названное — «не знаю»"
     no_bot = snapshot.of(snapshot.sanitize({"adapters": []}))
     assert no_bot.adapters == (), "пустой перечень — бота нет, а не «не знаю»"
-
-
-def test_rsv_seen_values():
-    assert snapshot.RSV_SEEN == ("ok", "suspect", "down", "absent")
-
-
-def test_quo_view_word_comes_from_the_quorum_words():
-    from awgbot.agent.wire.quorum import words as qw
-    raw = {"quo": {"w": "see", "since": M.MOMENT, "g": 2, "e": 4, "q": 1, "qf": "", "pg": ""}}
-    s = snapshot.of(snapshot.sanitize(raw))
-    assert s.quo is not None and s.quo.w in qw.VIEWS
-    bad = snapshot.of(snapshot.sanitize({"quo": {"w": "zz", "since": M.MOMENT, "g": 2, "e": 4, "q": 1}})).quo
-    assert bad is not None and bad.w == "", "слово взгляда вне перечня принято (вне перечня — пусто: взгляда нет)"
-    assert (bad.g, bad.e, bad.q) == (2, 4, 1), "негодное слово взгляда утащило соседние поля"
 
 
 # ── части передачи копии ─────────────────────────────────────────────────────

@@ -28,7 +28,6 @@ CREATE TABLE st_gw_lan (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TE
 CREATE TABLE st_gw_mon (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw_own (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw_rekey (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE st_gw_reserve (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw_sshaccess (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw_svc (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw_upd (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);

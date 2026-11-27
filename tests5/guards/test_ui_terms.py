@@ -237,7 +237,7 @@ def test_hardware_and_household_words_are_absent_from_living_docs_and_code():
     прежние имена гостя (§6g): «бот основы на резерве» и «переехавший инстанс»
     (слово «инстанс» само по себе живёт у записей mDNS)."""
     files = _hardware_files()
-    assert len(files) >= 1000, "обход видит подозрительно мало файлов"
+    assert len(files) >= 1460, "обход видит подозрительно мало файлов"
     found = [f"{p.relative_to(REPO)}:{n}" for p in files for n in _banned_in(p.read_text(encoding="utf-8"))]
     assert found == [], found
 

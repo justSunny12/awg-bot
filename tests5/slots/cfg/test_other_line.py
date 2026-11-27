@@ -26,7 +26,6 @@ def test_ticks_do_not_build_the_document_of_another_line(w):
     w.tick("slots.deliver")
     w.tick("slots.drift")
     assert _built_for(w, device) == [], "документ собирался шлюзу другой линии"
-    assert 2 not in [a["slot"] for a in w.trail.of("sections.of")]
 
 
 def test_channel_touch_skips_the_slot_of_another_line(w):
@@ -34,7 +33,6 @@ def test_channel_touch_skips_the_slot_of_another_line(w):
     w.slots.channel_touch(2)
     w.slots.channel_touch()
     assert _built_for(w, device) == []
-    assert 2 not in [a["slot"] for a in w.trail.of("sections.of")]
 
 
 def test_cfg_and_drift_of_the_card_read_without_refusal(w):

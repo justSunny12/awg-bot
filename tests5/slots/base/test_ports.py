@@ -35,24 +35,19 @@ def _methods(proto: type) -> dict[str, list[str]]:
                        "closed": ["slot"]}),
 ])
 def test_port_composition(proto, want):
-    """Возможностей шлюза в портах нет (`Sections.of(slot)`, `Rider.opened(slot, version)`); у `Filter` нет
+    """Возможностей шлюза в портах нет (`Rider.opened(slot, version)`); у `Filter` нет
     `allow`."""
     assert _methods(proto) == want, f"порт {proto.__name__} не по договору"
 
 
-def test_the_rider_families_are_upd_quorum_restore():
+def test_the_rider_families_are_upd_restore():
     hints = typing.get_type_hints(slots_api.Rider)
-    assert set(typing.get_args(hints["family"])) == {"upd", "quorum", "restore"}
+    assert set(typing.get_args(hints["family"])) == {"upd", "restore"}
 
 
 def test_the_traffic_port_answers_a_slot_or_none():
     hints = typing.get_type_hints(slots_api.Traffic.active)
     assert set(typing.get_args(hints["return"])) >= {type(None)}
-
-
-def test_the_sections_answer_a_body_and_its_print_by_section_name():
-    hints = typing.get_type_hints(slots_api.Sections.of)
-    assert "Mapping" in str(hints["return"]) and "tuple" in str(hints["return"])
 
 
 # ── исполнения портов нижних (`slots/serves.py`) ─────────────────────────────

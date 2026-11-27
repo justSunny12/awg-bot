@@ -2,13 +2,4 @@
 # evt_…» (шаблон события, которое выпускает срез резерва). Сторож — tests5/arch/test_plugin_render.py.
 # Перечень только убывает: место снято — строка снимается, потолок CEILING в стороже опускается тем же коммитом.
 awgbot/render/backup.py → слово «пара серверов»
-awgbot/render/digest.py → слово «кворум»
-awgbot/render/digest.py → слово «резерв»
-awgbot/render/gateway/doc.py → слово «к резерву»
-awgbot/render/gateway/doc.py → слово «кворум»
-awgbot/render/gateway/doc.py → слово «резерв»
-awgbot/render/gateway/doc.py → слово «🛟»
-awgbot/render/gateway/own.py → событие evt_gateway_reserve_move_failed
-awgbot/render/gateway/own.py → событие evt_gateway_tg_via_reserve
-awgbot/render/gateway/own.py → событие evt_gateway_users_moved_to_reserve
 awgbot/render/regional.py → слово «запасной РФ-доступ»

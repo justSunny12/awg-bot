@@ -9,12 +9,10 @@ awgbot.agent.gw.host.api
 awgbot.agent.gw.host.model
 awgbot.agent.gw.lan.api
 awgbot.agent.gw.own.api
-awgbot.agent.gw.reserve.api
 awgbot.agent.gw.sshaccess.api
 awgbot.agent.gw.svc.api
 awgbot.agent.gw.upd.api
 awgbot.agent.gw.upd.model
-awgbot.agent.quorum.api
 awgbot.agent.routing.api
 awgbot.agent.settings.api
 awgbot.agent.settings.model

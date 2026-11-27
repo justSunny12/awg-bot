@@ -1,20 +1,21 @@
 """Когда документ уходит шлюзу и как растёт его поколение (`slots.md` II.3 `cfg`, `channel_touch`; правила 19, 20,
 25): документ — по расхождению отпечатков снимка с желаемым, один раз за сессию на отпечаток; поколение — только
 при смене отпечатка; состояние документа пересчитывают действия и такт, чтение не пишет; вход документа у модулей
-выше слотов (резерв, маршрутизация) меняется вызовом `channel_touch`.
+выше слотов и у нижних меняется вызовом `channel_touch`.
 
 Цена ошибки: документ уходит на каждом снимке (шлюз переприменяет обвязку и рвёт локальную сеть) или не уходит
-вовсе после правки; «конфигурация №18» превращается в «№4000» от открытия карточки; смена раздела резерва не
-доезжает до шлюза, и кворум голосует по старому составу.
+вовсе после правки; «конфигурация №18» превращается в «№4000» от открытия карточки; смена входа документа без
+действия слотов не доезжает до шлюза.
 """
 from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.wire.gwchan import doc
 from awgbot.proto.errors import ApiError
 
 from .._make import TOKEN, TOKEN_2, why
-from ._make import Sess, doc_of, first_doc, reserve_section, settled
+from ._make import Sess, doc_of, first_doc, settled
 
 
 def _cfgs(words):
@@ -114,26 +115,11 @@ def test_reading_cfg_writes_nothing(w):
 
 # ── вход документа у модулей выше слотов ─────────────────────────────────────
 
-def test_a_reserve_change_reaches_the_document_by_channel_touch(w):
-    """Смену раздела сообщает резерв вызовом `channel_touch(slot)`: без него документ прежний, с ним — новый."""
-    w.usable_slot(1)
-    body, pr, _ = reserve_section("idle")
-    w.up.set("sections.of", lambda slot: {"reserve": (body, pr)})
-    w.slots.channel_touch(1)
-    g0 = w.slots.cfg(1).gen
-    body2, pr2, _ = reserve_section("away")
-    w.up.set("sections.of", lambda slot: {"reserve": (body2, pr2)})
-    assert w.slots.cfg(1).gen == g0, "чтение пересобрало документ"
-    w.slots.channel_touch(1)
-    assert w.slots.cfg(1).gen == g0 + 1
-
-
 def test_channel_touch_without_a_slot_recomputes_every_usable_slot(w):
     w.usable_slot(1)
     w.usable_slot(2)
     before = {n: w.slots.cfg(n).gen for n in (1, 2)}
-    body, pr, _ = reserve_section("away")
-    w.up.set("sections.of", lambda slot: {"reserve": (body, pr)})
+    w.dns.host = "srv-two"                       # имя хоста сервера — вход раздела `server`, не действие слотов
     w.slots.channel_touch()
     assert {n: w.slots.cfg(n).gen for n in (1, 2)} == {n: g + 1 for n, g in before.items()}
 
@@ -144,12 +130,11 @@ def test_channel_touch_delivers_the_new_document_to_a_gateway_on_line(w):
     s = Sess(w, 1)
     d = first_doc(s)
     settled(s, d)
-    body, pr, sec = reserve_section("away")
-    w.up.set("sections.of", lambda slot: {"reserve": (body, pr)})
+    w.dns.host = "srv-two"
     start = len(s.got)
     w.slots.channel_touch(1)
     got = _cfgs(s.got[start:] + s.settle())
-    assert got and doc_of(got[-1]).reserve == sec, "новый раздел резерва не доехал до шлюза на связи"
+    assert got and doc_of(got[-1]).server == doc.ServerSec(name="srv-two"), "новый документ не доехал до шлюза на связи"
 
 
 def test_channel_touch_sends_the_role_when_the_active_slot_changed(w):

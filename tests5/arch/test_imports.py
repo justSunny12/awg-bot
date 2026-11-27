@@ -88,7 +88,7 @@ def test_the_walk_sees_the_whole_package():
     """Сторож не зелёный по пустоте: обход видит пакет целиком, и подложенное нарушение в
     настоящем файле части ловится."""
     files = _sources()
-    assert len(files) >= 1000, f"обход видит {len(files)} файлов пакета"
+    assert len(files) >= 800, f"обход видит {len(files)} файлов пакета"
     sample = next(p for p in files if module_name(p).startswith("awgbot.proto."))
     src = sample.read_text(encoding="utf-8") + "\nfrom awgbot.agent.kernel import db\n"
     assert any(breaks(module_name(sample), i.target) for i in imports(sample, src))

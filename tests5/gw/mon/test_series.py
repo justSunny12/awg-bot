@@ -291,17 +291,16 @@ def test_not_checked_is_no_alarm_whatever_its_group_or_heal_mark(tmp_path):
     scene.svc_checks = (chk("smb_own", None, "svc"),)
     scene.own_checks = (chk("own_lists", None, "own"),)
     scene.lan_checks = (chk("transit", None, "lan", note=Note("first_tick")),)
-    scene.rsv_checks = (chk("rsv_link", None, "rsv"),)
     ticks(st, scene, 4)
     assert st.events.kinds() == [], "«не проверено» подняло тревогу"
 
 
-@pytest.mark.parametrize("group, code", [("svc", "smb_own"), ("own", "own_lists"), ("rsv", "rsv_link")])
+@pytest.mark.parametrize("group, code", [("svc", "smb_own"), ("own", "own_lists")])
 def test_a_broken_soft_group_without_a_series_raises_nothing(tmp_path, group, code):
     st, scene = mon_stand(tmp_path)
     scene.streak = 1
     warm(st, scene)
-    setattr(scene, {"svc": "svc_checks", "own": "own_checks", "rsv": "rsv_checks"}[group], (chk(code, False, group),))
+    setattr(scene, {"svc": "svc_checks", "own": "own_checks"}[group], (chk(code, False, group),))
     ticks(st, scene, 4)
     assert st.events.kinds() == [], f"мягкая группа {group} подняла тревогу"
 

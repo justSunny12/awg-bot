@@ -30,7 +30,7 @@ REASON_LIST = Path(__file__).resolve().parent / "down_event_reason_text.txt"
 
 REASON_FIELDS = 0                                       # строк перечня полей причины без кода — только вниз
 MARKED_FIELDS = 0                                       # полей готовой разметки в каталоге — только вниз
-FREE_STRING_FIELDS = 67                                  # полей `str` и `list<str>` в каталоге — только вниз
+FREE_STRING_FIELDS = 40                                  # полей `str` и `list<str>` в каталоге — только вниз
 
 
 def reason_text_fields(catalog: Catalog) -> list[str]:

@@ -163,17 +163,6 @@ def test_erased_peers_are_returned_before_strangers_are_judged(tmp_path):
     assert got.back and got.taken, "сверка не вернула стёртое или не сняла чужое"
 
 
-def test_a_probe_peer_of_the_quorum_is_not_a_device_and_not_a_stranger(tmp_path):
-    box = _make.main_box()
-    probe = _make.key(0x50)
-    box.file[probe] = ("169.254.88.10/32",)
-    box.kernel.add(probe)
-    st, ports = _make.peers_stand(tmp_path, box, devices=[])
-    got = st.api.sweep()
-    assert got.unknown == [] and got.taken == [], "зонд кворума принят за чужой пир"
-    assert ports.scene.writes() == [] and st.events.kinds() == [], "зонд кворума тронут сверкой"
-
-
 def test_a_block_peer_that_routes_something_else_too_is_a_stranger(tmp_path):
     box = _make.main_box()
     odd = _make.key(0x51)

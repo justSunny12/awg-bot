@@ -92,5 +92,5 @@ def test_the_scan_does_not_take_words_or_other_options_for_hits():
 def test_the_walk_sees_the_whole_code():
     """Сторож не зелёный по пустоте: обход видит `awgbot/` и `tools/`, а дом службы хоста в нём найден."""
     files = sorted((ROOT / "awgbot").rglob("*.py")) + sorted((ROOT / "tools").rglob("*.py"))
-    assert len(files) >= 1000, f"обход видит {len(files)} файлов"
+    assert len(files) >= 800, f"обход видит {len(files)} файлов"
     assert HOME in _scan()

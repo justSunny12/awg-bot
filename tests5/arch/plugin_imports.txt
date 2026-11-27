@@ -2,24 +2,7 @@
 # «(прежний слой)». Корни среза, каталоги его тестов и постоянные места с причиной (SHARED) — tests5/kit/plugin.py;
 # сторож — tests5/arch/test_plugin_imports.py. Перечень только убывает: импорт снят — строка снимается, потолок
 # CEILING в стороже опускается тем же коммитом.
-awgbot/agent/gw/cfg/build.py → awgbot.agent.gw.reserve.api
-awgbot/agent/gw/cfg/ctx.py → awgbot.agent.gw.reserve.api
-awgbot/agent/gw/cfg/sections.py → awgbot.agent.gw.reserve.model
-awgbot/agent/gw/mon/build.py → awgbot.agent.gw.reserve.api
-awgbot/agent/gw/mon/ctx.py → awgbot.agent.gw.reserve.api
 awgbot/agent/kernel/host/client.py → awgbot.core.guest
-awgbot/agent/peers/facts.py → awgbot.agent.wire.quorum.addrs
-awgbot/agent/peers/lanes.py → awgbot.agent.quorum.model
-awgbot/agent/peers/sweep.py → awgbot.agent.quorum.model
-awgbot/agent/roles.py → awgbot.agent.gw.reserve._host
-awgbot/agent/roles.py → awgbot.agent.gw.reserve.api
-awgbot/agent/roles.py → awgbot.agent.gw.reserve.build
-awgbot/agent/roles.py → awgbot.agent.gw.reserve.events
-awgbot/agent/roles.py → awgbot.agent.gw.reserve.model
-awgbot/agent/roles.py → awgbot.agent.gw.reserve.serves
-awgbot/agent/wire/gwchan/check_conf.py → awgbot.agent.wire.quorum.addrs
-awgbot/agent/wire/gwchan/check_conf.py → awgbot.agent.wire.quorum.timing
-awgbot/agent/wire/gwchan/snapshot.py → awgbot.agent.wire.quorum.words
 awgbot/core/link/build.py → awgbot.core.link.pair
 awgbot/core/link/build.py → awgbot.core.link.rsv
 awgbot/core/link/ops.py → awgbot.core.link.pair
@@ -29,21 +12,6 @@ awgbot/core/route/build.py → awgbot.core.route.zonelists
 awgbot/core/route/lists.py → awgbot.core.guest
 awgbot/core/route/lists.py → awgbot.core.route.zonelists
 awgbot/core/server.py → awgbot.core.zone.build
-awgbot/render/events.py → awgbot.render.reserve.events.channel
-awgbot/render/events.py → awgbot.render.reserve.events.pair
-awgbot/render/events.py → awgbot.render.reserve.events.switch
-awgbot/render/events.py → awgbot.render.reserve.events_journal
-awgbot/render/events.py → awgbot.render.reserve.events_quorum
-awgbot/render/gateway/own.py → awgbot.render.reserve.gw
 tests5/core/iface/test_core5_iface_contract.py → awgbot.core.guest
-tests5/gw/cfg/_make.py → awgbot.agent.gw.reserve.api
-tests5/gw/cfg/_make.py → awgbot.agent.gw.reserve.model
-tests5/gw/cfg/test_apply.py → awgbot.agent.gw.reserve.model
-tests5/gw/channel/test_words.py → awgbot.agent.wire.quorum.words
-tests5/gw/host/test_follow_unknown.py → awgbot.agent.gw.reserve.tgvia
-tests5/gw/mon/_make.py → awgbot.agent.gw.reserve.api
 tests5/kit/core/assembly.py → awgbot.core.guest
 tests5/kit/core/zone.py → awgbot.core.guest
-tests5/wire/gwchan/_make.py → awgbot.agent.wire.quorum.words
-tests5/wire/gwchan/test_parts.py → awgbot.agent.wire.quorum.words
-tests5/wire/gwchan/test_quorum_in_channel.py → awgbot.agent.wire.quorum.words

@@ -17,7 +17,7 @@ from ._make import chk, mon_stand, tick
 def _problems(tmp_path, **groups) -> int:
     st, scene = mon_stand(tmp_path)
     scene.checks = (chk("guard", True),)
-    scene.ssh_checks = scene.lan_checks = scene.svc_checks = scene.own_checks = scene.rsv_checks = ()
+    scene.ssh_checks = scene.lan_checks = scene.svc_checks = scene.own_checks = ()
     for name, checks in groups.items():
         setattr(scene, name, checks)
     tick(st, scene)
@@ -53,10 +53,9 @@ def test_not_checked_with_the_heal_mark_is_not_a_problem(tmp_path):
 
 
 @pytest.mark.parametrize("field, check", [("checks", chk("chains", None, note=Note("unread"))),
-                                          ("lan_checks", chk("resolver", None, "lan")),
-                                          ("rsv_checks", chk("rsv_link", None, "rsv"))])
+                                          ("lan_checks", chk("resolver", None, "lan"))])
 def test_not_checked_outside_the_quiet_groups_is_a_problem(tmp_path, field, check):
-    """Обвязку, транзит или резерв проверить нечем — человеку есть что делать: это проблема на панели (тревоги нет —
+    """Обвязку или транзит проверить нечем — человеку есть что делать: это проблема на панели (тревоги нет —
     её дают только непрошедшие)."""
     assert _problems(tmp_path, **{field: (check,)}) == 1
 
@@ -69,7 +68,7 @@ def test_a_switched_off_function_is_not_a_problem_even_failed(tmp_path):
 def test_soft_groups_still_count_their_failed_checks(tmp_path):
     """Мягкая группа — не авария обвязки, но её поломка на панели — проблема."""
     assert _problems(tmp_path, lan_checks=(chk("transit", False, "lan"),), svc_checks=(chk("smb_peers", False, "svc"),),
-                     own_checks=(chk("own_lists", False, "own"),), rsv_checks=(chk("rsv_link", False, "rsv"),)) == 4
+                     own_checks=(chk("own_lists", False, "own"),)) == 3
 
 
 def test_the_checks_are_shown_with_their_groups_and_notes_as_the_modules_gave_them(tmp_path):

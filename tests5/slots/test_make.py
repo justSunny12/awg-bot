@@ -205,8 +205,8 @@ def test_the_upper_ports_share_one_ordered_journal():
     up = Upper(trail)
     up.traffic.release(2)
     up.policy.put(m.SlotRoute(slot=2, link=IfName(link_name(2))))
-    up.rider("quorum").closed(2)
-    assert trail.names() == ["traffic.release", "policy.put", "rider.quorum.closed"]
+    up.rider("restore").closed(2)
+    assert trail.names() == ["traffic.release", "policy.put", "rider.restore.closed"]
     assert trail.index("policy.put") == 1
     with pytest.raises(AssertionError):
         trail.index("filter.refresh")

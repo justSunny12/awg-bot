@@ -70,9 +70,6 @@ ALLOWED_PY: dict[tuple[str, str, str], str] = {
     # найдено при переносе сторожа
     ("awgbot/agent/gw/mon/build.py", "create_connection", "timeout=timeout"):
         "параметр без умолчания: предел называет вызывающий, разбор его не видит",
-    # найдено при переносе сторожа
-    ("awgbot/agent/gw/reserve/_net.py", "create_connection", "timeout=timeout_s"):
-        "параметр без умолчания: предел называет вызывающий, разбор его не видит",
 }
 # (файл, кусок строки) → почему это не вызов curl
 ALLOWED_SH: dict[tuple[str, str], str] = {
@@ -215,7 +212,7 @@ def _py_allowed(rel: str, name: str, line: str) -> bool:
 
 def test_the_walk_sees_the_files_and_the_calls():
     """Сторож не зелёный по пустоте: файлов — сотни, вызовов наружу среди них — десятки."""
-    assert len(PY_FILES) >= 1000 and len(SH_FILES) >= 10, (len(PY_FILES), len(SH_FILES))
+    assert len(PY_FILES) >= 800 and len(SH_FILES) >= 10, (len(PY_FILES), len(SH_FILES))
     calls = sum(1 for p in PY_FILES for c, _ in _calls(ast.parse(p.read_text(encoding="utf-8")))
                 if _callee(c) in NET_CALLS)
     assert calls >= 10, f"вызовов наружу в обходе {calls}"

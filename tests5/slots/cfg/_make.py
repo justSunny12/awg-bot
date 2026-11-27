@@ -8,7 +8,6 @@
 - нужды от нижних (`slots.md` II.5.1): `configs.of_gateway(device)` (текст уже в форме аплинка),
   `configs.own_host/server_name/keepalive`, `resolver.users()`, `peers.params(iface)`, `peers.ifaces()`,
   `identity.admin()`, `notify.mail.secret()`, `devices.admin_addresses()`;
-- разделы резерва — порт `Sections.of(slot)` (тело по форме `doc`, отпечаток — от резерва);
 - снимок — слова `snap`/`delta` (`snapshot.sanitize`: `null` — «поле исчезло»), разрыв нумерации — `ask{snap}`;
 - копия настроек — поля `keep_*` в `hello`, слова `keep`, `keep_ok`, `keep_none`, `keep_back`; свои списки —
   `own_ev`/`own_set`; службы — `svc`/`peer_svc`; фиды — `lists`, `lists_part`, `lists_ok` (`link.feeds_hash`).
@@ -239,9 +238,8 @@ def doc_of(msg: kinds.Message) -> doc.Doc:
     return doc.parse(msg.body)
 
 
-def section_prints(d: doc.Doc, given: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Отпечатки разделов документа так, как их считает шлюз после применения (`prints`); `given` — отпечатки
-    разделов резерва, которые назвал порт `Sections` (их тело шлюз отпечатком не пересчитывает)."""
+def section_prints(d: doc.Doc) -> dict[str, str]:
+    """Отпечатки разделов документа так, как их считает шлюз после применения (`prints`)."""
     out: dict[str, str] = {}
     if d.server is not None:
         out["server"] = prints.server_print(d.server.name)
@@ -257,16 +255,12 @@ def section_prints(d: doc.Doc, given: Mapping[str, str] | None = None) -> dict[s
         out["bot"] = prints.bot_print(d.bot)
     if d.uplink is not None:
         out["uplink"] = prints.uplink_print(d.uplink)
-    if d.reserve is not None:
-        out["reserve"] = (given or {}).get("reserve") or prints.reserve_print(d.reserve)
-    if d.quorum is not None:
-        out["quorum"] = (given or {}).get("quorum") or prints.quorum_print(d.quorum)
     return out
 
 
-def applied_cfg(d: doc.Doc, given: Mapping[str, str] | None = None) -> dict[str, Any]:
+def applied_cfg(d: doc.Doc) -> dict[str, Any]:
     """Поле `cfg` снимка шлюза, у которого стоит ровно документ `d`."""
-    return {"gen": d.gen, **section_prints(d, given)}
+    return {"gen": d.gen, **section_prints(d)}
 
 
 def bundle_of(d: doc.Doc) -> dict[str, str]:
@@ -282,22 +276,11 @@ def first_doc(s: Sess) -> doc.Doc:
     return doc_of(s.until("cfg"))
 
 
-def settled(s: Sess, d: doc.Doc, given: Mapping[str, str] | None = None, **fields: Any) -> None:
+def settled(s: Sess, d: doc.Doc, **fields: Any) -> None:
     """Шлюз применил документ `d`: ответ «применено» и снимок с его отпечатками."""
     s.ack(d, applied=[name for name in doc.SECTIONS if getattr(d, name) is not None])
-    s.delta(cfg=applied_cfg(d, given), **fields)
+    s.delta(cfg=applied_cfg(d), **fields)
     s.settle()
-
-
-def reserve_section(state: str = "idle") -> tuple[dict[str, Any], str, doc.ReserveSection]:
-    """Раздел `reserve` от резерва: тело по форме `doc`, его отпечаток и он же типом."""
-    from tests5.wire.gwchan import _make as words
-    base = words.full_doc().reserve
-    assert base is not None
-    sec = dataclasses.replace(base, state=state)
-    body = doc.build(doc.Doc(gen=0, hash="", reserve=sec))["reserve"]
-    assert isinstance(body, dict)
-    return body, prints.reserve_print(sec), sec
 
 
 def zblob_of(z: str) -> dict[str, str]:
@@ -315,4 +298,4 @@ def mail_on(w: Slots) -> None:
 
 __all__ = ["ADAPTERS", "BARRIER", "CLIENT_SUBNET", "MAIL", "OWN_RESOLVER", "Sess", "Stand", "applied_cfg",
            "bundle_of", "device_priv", "device_pub", "doc_of", "first_doc", "knock", "mail_on", "program_lower",
-           "reserve_section", "section_prints", "settled", "uplink_text", "zblob_of"]
+           "section_prints", "settled", "uplink_text", "zblob_of"]

@@ -340,7 +340,7 @@ def test_every_rider_hears_the_opening_with_the_gateway_version(w):
     gw = w.usable_slot(1)
     w.listen()
     w.session(1)
-    for family in ("upd", "quorum", "restore"):
+    for family in ("upd", "restore"):
         # верхние слышат открытие последними, после слов частей: ждать факта, а не читать сразу за `session`
         assert until(lambda: w.trail.of(f"rider.{family}.opened") == [{"slot": 1, "version": gw.agent}]), family
 
@@ -363,7 +363,7 @@ def test_a_rider_answer_goes_back_in_the_same_session(w):
     assert msg.body == {"id": words.UPD_ID}
     heard = w.trail.of("rider.upd.word")
     assert [a["msg"].kind for a in heard] == ["upd_ack"], "слово семейства upd ушло не своему модулю"
-    assert w.trail.of("rider.quorum.word") == [] and w.trail.of("rider.restore.word") == []
+    assert w.trail.of("rider.restore.word") == []
 
 
 def test_every_rider_gets_each_snapshot(w):
@@ -371,7 +371,7 @@ def test_every_rider_gets_each_snapshot(w):
     w.listen()
     conn, _ = w.session(1)
     conn.send(gw.snap())
-    for family in ("upd", "quorum", "restore"):
+    for family in ("upd", "restore"):
         assert until(lambda: [a["slot"] for a in w.trail.of(f"rider.{family}.snapshot")] == [1]), family
 
 
@@ -380,7 +380,7 @@ def test_every_rider_hears_the_close(w):
     w.listen()
     conn, _ = w.session(1)
     conn.close()
-    for family in ("upd", "quorum", "restore"):
+    for family in ("upd", "restore"):
         assert until(lambda: [a["slot"] for a in w.trail.of(f"rider.{family}.closed")] == [1]), family
 
 

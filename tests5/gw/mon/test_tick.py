@@ -18,7 +18,7 @@ from awgbot.agent.gw.mon.model import Health, Hardware, Note
 from ._db import neighbour_write, other_write, scratch
 from ._make import MODULE_TAG, PERIOD_MIN, STATIC_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
 
-OBSERVES = ("gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.reserve.observe")
+OBSERVES = ("gw.lan.observe", "gw.svc.observe", "gw.own.observe")
 
 
 # ── порядок ──────────────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
 
 
 STEPS = (("gw.host", "probe"), ("gw.host", "observed"), ("gw.sshaccess", "follow"), ("gw.lan", "observe"),
-         ("gw.svc", "observe"), ("gw.own", "observe"), ("gw.reserve", "observe"), ("health", "hardware"),
+         ("gw.svc", "observe"), ("gw.own", "observe"), ("health", "hardware"),
          ("gw.host", "heal"), ("gw.own", "tick"), ("gw.cfg", "tick"), ("gw.keep", "tick"))
 
 
@@ -80,7 +80,7 @@ def test_no_step_of_the_tick_runs_inside_a_transaction(tmp_path):
 
 
 @pytest.mark.parametrize("who, op", [("gw.sshaccess", "follow"), ("gw.lan", "observe"), ("gw.svc", "observe"),
-                                     ("gw.own", "observe"), ("gw.reserve", "observe"), ("health", "hardware"),
+                                     ("gw.own", "observe"), ("health", "hardware"),
                                      ("gw.host", "heal"), ("gw.own", "tick"), ("gw.cfg", "tick")])
 def test_another_thread_writes_while_a_step_waits_for_the_host(tmp_path, who, op):
     """`gw.host.observed` уже записал факты такта; пока следующий шаг ждёт службу хоста (перевыставление обвязки до
@@ -197,14 +197,13 @@ def test_a_failure_inside_the_tick_writes_nothing_and_the_next_tick_goes(tmp_pat
 
 # ── сбой соседа не роняет такт ───────────────────────────────────────────────
 
-OTHERS = {"gw.sshaccess": "ssh_port", "gw.lan": "transit", "gw.svc": "smb_own", "gw.own": "own_lists",
-          "gw.reserve": "rsv_link"}
+OTHERS = {"gw.sshaccess": "ssh_port", "gw.lan": "transit", "gw.svc": "smb_own", "gw.own": "own_lists"}
 
 
 def _break(scene, who: str, how: str) -> None:
     f, op = {"gw.sshaccess": (scene.sshaccess, "follow"), "gw.lan": (scene.lan, "observe"),
              "gw.svc": (scene.svc, "observe"), "gw.own": (scene.own, "observe"),
-             "gw.reserve": (scene.reserve, "observe"), "health": (scene.health, "hardware")}[who]
+             "health": (scene.health, "hardware")}[who]
     f.reset(op)
     if how == "host":
         f.raises(op, refusal(op))
@@ -213,7 +212,7 @@ def _break(scene, who: str, how: str) -> None:
 
 
 @pytest.mark.parametrize("how", ["host", "api"])
-@pytest.mark.parametrize("who", ["gw.sshaccess", "gw.lan", "gw.svc", "gw.own", "gw.reserve", "health"])
+@pytest.mark.parametrize("who", ["gw.sshaccess", "gw.lan", "gw.svc", "gw.own", "health"])
 def test_one_silent_neighbour_does_not_drop_the_tick_nor_the_other_checks(tmp_path, who, how):
     st, scene = mon_stand(tmp_path)
     _break(scene, who, how)
@@ -247,7 +246,7 @@ def test_state_after_a_tick_carries_the_checks_of_every_module_and_the_egress(tm
     scene.clear()
     got = st.api.state()
     assert got.fresh is True and got.at == scene.clock.moment()
-    assert {"guard", "chains", "ip_forward", "ssh_port", "transit", "smb_own", "own_lists", "rsv_link",
+    assert {"guard", "chains", "ip_forward", "ssh_port", "transit", "smb_own", "own_lists",
             "egress"} <= set(codes(got.checks))
     assert got.egress_ok is True and got.problems == 0
     assert "gw.host.probe" not in scene.ops(), "чтение свежего такта пошло к хосту"

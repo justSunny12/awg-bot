@@ -148,7 +148,7 @@ WANT = {
     "params": Want("read", secret=True),
     "package_image": Want("read", secret=True),
     **{op: Want("act") for op in ("addr_put", "addr_drop", "iface_define", "iface_promote", "iface_retire", "put",
-                                  "drop", "sweep", "probe_put", "link_allowed_put")},
+                                  "drop", "sweep", "link_allowed_put")},
 }
 
 
@@ -162,13 +162,8 @@ def test_each_role_serves_exactly_its_operations():
     assert peers_api.SERVED == {
         "server": ifaces | service,
         "gateway": service,
-        "guest": (ifaces - {"iface_define", "iface_promote", "iface_retire", "package_image", "probe_put"})
+        "guest": (ifaces - {"iface_define", "iface_promote", "iface_retire", "package_image"})
                  | {"alive", "alive_refresh"},
-    }, "роль исполняет не то: гостю — без перезапуска, без заведения интерфейсов и без кладки пиров-зондов"
+    }, "роль исполняет не то: гостю — без перезапуска, без заведения интерфейсов"
 
 
-def test_probe_peers_are_put_by_the_server_only():
-    """Цена ошибки: гость кладёт пир-зонд своей кладкой поверх того, что приехал ему пакетом резерва."""
-    assert "probe_put" in peers_api.SERVED["server"]
-    assert "probe_put" not in peers_api.SERVED["guest"] and "probe_put" not in peers_api.SERVED["gateway"]
-    assert {"put", "drop", "sweep"} <= peers_api.SERVED["guest"], "вместе с кладкой зондов ушла кладка устройств"

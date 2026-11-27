@@ -88,7 +88,7 @@ def test_the_walk_sees_every_part_and_would_catch_a_planted_loader():
     """Сторож не зелёный по пустоте: обход видит файлы всех частей, и загрузка по строке,
     вписанная в настоящий файл без исключения, ловится."""
     files = _in_parts()
-    assert len(files) >= 1000, f"обход видит {len(files)} файлов частей"
+    assert len(files) >= 790, f"обход видит {len(files)} файлов частей"
     assert {part_of(module_name(p)) for p in files} == set(RULES)
     allowed = parse_exceptions(data_lines(LIST))
     sample = next(p for p in files if p.relative_to(ROOT).as_posix() not in allowed and module_name(p).startswith("awgbot.proto."))

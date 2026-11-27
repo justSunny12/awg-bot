@@ -94,7 +94,7 @@ def test_snapshots_read_what_was_put():
     scene = Scene(FakeClock())
     snap = Snapshot(bundle=None, link_contract=None, mark_status="confirmed", agent_version=None, awg_generation=None,
                     adapters=(), cfg=None, peer_nets=None, egress_ok=True, lan_addr="", boot_id=None, ts=None,
-                    rev=None, rsv=None, quo=None, attn=None, srv_ep=None)
+                    rev=None, attn=None, srv_ep=None)
     assert scene.channel.snapshot_put(snapshot=snap) is True
     assert scene.snapshots() == [snap]
 

@@ -14,18 +14,17 @@ from awgbot.agent.wire.gwchan.check import CfgRefused
 from tests5.kit import FakeClock
 
 from ._make import (ADMIN, DEV_PUB, ENV, MOVED_UPLINK, STANDING_UPLINK, TOKEN, TWIN_PUB, Scene, body_of, checked,
-                    document, draft_of, link_conf, mail, quorum_sec, reserve_sec, uplink)
+                    document, draft_of, link_conf, mail, uplink)
 
 
 def _full() -> doc.Doc:
     return document(server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
-                    mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK,
-                    reserve=reserve_sec(), quorum=quorum_sec())
+                    mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK)
 
 
 def test_a_full_sample_document_passes_the_gateway_check():
     got = checked(_full())
-    assert got.gen == 7 and got.server is not None and got.uplink is not None and got.quorum is not None
+    assert got.gen == 7 and got.server is not None and got.uplink is not None
 
 
 @pytest.mark.parametrize("up", [STANDING_UPLINK, MOVED_UPLINK, uplink(prev=uplink(twin=True).pubkey),
@@ -64,9 +63,7 @@ def test_the_scene_remembers_what_its_actions_wrote():
     assert s.mail.secret().login == "box@example.org"
     s.gwhost.uplink_put(up=MOVED_UPLINK)
     assert s.gwhost.uplink_conf() == MOVED_UPLINK
-    s.reserve.section_put(section=reserve_sec())
-    assert s.reserve.prints()[0] == prints.reserve_print(reserve_sec())
-    assert s.writes() == ["gwhost.apply", "mail.put", "gwhost.uplink_put", "reserve.section_put"]
+    assert s.writes() == ["gwhost.apply", "mail.put", "gwhost.uplink_put"]
 
 
 def test_the_scene_parses_queued_acks_with_the_wire_functions():
@@ -85,11 +82,9 @@ def test_the_admin_of_the_scene_keeps_the_terminal_binding_and_follows_admin_put
     assert [(b.provider, b.subject) for b in got.bindings] == [("cli", "root"), ("telegram", "100000002")]
 
 
-def test_the_loose_neighbours_take_the_env_and_quorum_maps_the_codec_does_not():
-    """`gw.host.apply(env)` и `gw.reserve.quorum_put(section)` несут словарь с ключом-литералом: подставной сосед
-    обязан принять их по подписи, а вызов не по подписи — отвергнуть."""
+def test_the_loose_neighbour_takes_the_env_map_the_codec_does_not():
+    """`gw.host.apply(env)` несёт словарь с ключом-литералом: подставной сосед обязан принять его по подписи, а вызов
+    не по подписи — отвергнуть."""
     s = Scene(FakeClock())
-    s.reserve.quorum_put(section=quorum_sec())
-    assert s.reserve.prints()[1] == prints.quorum_print(quorum_sec())
     with pytest.raises(AssertionError):
         s.gwhost.apply(env=ENV, link=None, extra=1)

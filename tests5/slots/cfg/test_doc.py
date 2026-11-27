@@ -1,7 +1,7 @@
 """Сборка документа конфигурации шлюза (`slots.md` I.5, II.5.1, II.5.2; правила 3, 19, 22): что сервер кладёт в
 каждый раздел `doc.SECTIONS` и откуда берёт — `configs` (имя сервера, собственный адрес, keepalive, конфиг устройства
 слота уже в форме аплинка), `peers.ifaces` (подсеть пользователей), `devices.admin_addresses`, `resolver.users`,
-`identity.admin`, `notify.mail.secret`, секрет токена бота шлюза, порт `Sections.of` для разделов резерва.
+`identity.admin`, `notify.mail.secret`, секрет токена бота шлюза.
 
 Документ смотрится так, как его видит шлюз: слово `cfg` разбирает `doc.parse`, проверяет проверка самого шлюза
 (`check_conf.check_doc`).
@@ -16,8 +16,8 @@ from __future__ import annotations
 from awgbot.agent.wire.gwchan import check_conf, doc, prints, wgconf
 
 from .._make import SERVER_HOST, TOKEN, link_of
-from ._make import (CLIENT_SUBNET, MAIL, Sess, device_pub, first_doc, mail_on, reserve_section,
-                    section_prints, uplink_text)
+from ._make import (CLIENT_SUBNET, MAIL, Sess, device_pub, first_doc, mail_on, section_prints,
+                    uplink_text)
 
 
 def _doc(w, n=1, **slot):
@@ -167,23 +167,6 @@ def test_no_bot_goes_as_the_empty_provider(w):
         w.slots.bot_off(1)
     d = first_doc(Sess(w, 1))
     assert d.bot == doc.BotSec(p="")
-
-
-def test_the_reserve_sections_are_carried_as_the_reserve_gave_them(w):
-    """Разделы `reserve` и `quorum` — тело и отпечаток от порта `Sections.of(slot)`: слоты их не пересобирают, и
-    отпечаток документа считается с отпечатком, который назвал резерв."""
-    body, pr, sec = reserve_section()
-    w.up.set("sections.of", lambda slot: {"reserve": (body, pr)})
-    d = _doc(w)
-    assert d.reserve == sec
-    assert d.quorum is None, "раздел, которого резерв не дал, уехал"
-    assert {"slot": 1} in w.trail.of("sections.of")
-    assert d.hash == prints.doc_print(section_prints(d, {"reserve": pr}))
-
-
-def test_without_the_reserve_sections_they_do_not_go(w):
-    d = _doc(w)
-    assert d.reserve is None and d.quorum is None
 
 
 def test_the_document_print_is_the_print_of_its_sections(w):

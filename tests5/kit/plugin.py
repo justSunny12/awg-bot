@@ -23,13 +23,9 @@ class Root(NamedTuple):
 
 
 CODE: Final[tuple[Root, ...]] = (
-    Root("agent", "awgbot/agent/gw/reserve/", HERE, "шлюз"),
-    Root("agent", "awgbot/agent/quorum/", HERE, "правила кворума обеих ролей"),
     Root("roles", "awgbot/agent/roles/gw_reserve.py", LATER),
     Root("roles", "awgbot/agent/roles/reserve.py", LATER),
     Root("roles", "awgbot/agent/roles/guest.py", LATER),
-    Root("wire", "awgbot/agent/wire/pair/", HERE),
-    Root("wire", "awgbot/agent/wire/quorum/", HERE, "сюда же формы разделов и блоков резерва канала шлюза"),
     Root("core", "awgbot/core/zone/", HERE),
     Root("core", "awgbot/core/pair/", LATER),
     Root("core", "awgbot/core/link/pair.py", HERE, "уходит в core/pair/"),
@@ -39,7 +35,6 @@ CODE: Final[tuple[Root, ...]] = (
     Root("core", "awgbot/core/route/zonelists.py", HERE),
     Root("core", "awgbot/core/fw/host/rsv.py", LATER),
     Root("registry", "awgbot/proto/reserve/", LATER),
-    Root("render", "awgbot/render/reserve/", HERE),
     Root("bot", "awgbot/bot/reserve/", LATER),
 )
 
@@ -54,26 +49,16 @@ SCRIPTS: Final[tuple[Root, ...]] = (
 
 # Тесты среза: каталоги (на «/») и отдельные файлы в общих каталогах, которые проверяют только корни среза.
 TESTS: Final[tuple[str, ...]] = (
-    "tests5/gw/reserve/", "tests5/core/zone/", "tests5/wire/pair/", "tests5/wire/quorum/",
-    "tests5/core/guest/", "tests5/core/os/test_core5_os_zonehost.py", "tests5/core/os/test_core5_os_guestfs.py",
+    "tests5/core/zone/", "tests5/core/guest/", "tests5/core/os/test_core5_os_zonehost.py", "tests5/core/os/test_core5_os_guestfs.py",
 )
 
 # Прежний слой снесён целиком: пометку «(прежний слой)» сторожа ставят по этому перечню, и пустой он
 # не даёт пометить ничего. Имя остаётся — сторожа и их самопроверки читают его.
 LEGACY: Final[tuple[str, ...]] = ()
 
-# Место привязки → единственный модуль исполнений, который ему можно брать: исполнения части ставит
-# только её привязка, иначе часть нельзя ни снять, ни заменить одним местом.
-ATTACH: Final[Mapping[str, str]] = {
-    "awgbot/agent/roles/gw_reserve.py": "awgbot.agent.gw.reserve.serves",
-}
-
 # Постоянные импорты корня среза вне среза — «файл → модуль цели» с причиной. Их нет в убывающем перечне:
 # перечень уходит в ноль, а эти места остаются; сторож держит таблицу закрытой в обе стороны.
-SHARED: Final[Mapping[str, str]] = {
-    "awgbot/agent/wire/gwchan/forms.py → awgbot.agent.wire.quorum.words":
-        "форма слов семейства quorum: словарь канала шлюза — один на поставку",
-}
+SHARED: Final[Mapping[str, str]] = {}
 
 
 def _under(name: str, base: str) -> bool:

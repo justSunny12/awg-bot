@@ -101,14 +101,6 @@ def test_the_link_stays_open_without_transit(w):
     assert w.slots.channel_ports().port is not None
 
 
-def test_the_sections_are_not_asked_for_the_slot(w):
-    """Разделы резерва зовутся только для пригодного слота."""
-    _card(w)
-    w.slots.channel_touch()
-    asked = [a["slot"] for a in w.trail.of("sections.of")]
-    assert 2 not in asked, "резерв собирал разделы шлюзу другой линии"
-
-
 # ── решения записываются ─────────────────────────────────────────────────────
 
 def test_label_and_prefer_are_written(w):

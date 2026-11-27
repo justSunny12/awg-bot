@@ -54,8 +54,9 @@ def test_the_questions_and_memos_are_kept_for_uplink_admin_and_mail_only():
 
 def test_the_section_states_and_doc_notes_are_closed_lists():
     assert set(get_args(model.SectionState)) == {"applied", "waiting", "declined", "failed"}
-    assert {"mail_ok", "mail_check_failed", "uplink_emergency", "uplink_emergency_same", "reserve_up",
-            "reserve_removed", "reserve_link_failed", "quorum_failed"} <= set(get_args(model.DocNote))
+    notes = set(get_args(model.DocNote))
+    assert {"mail_ok", "mail_check_failed", "uplink_emergency", "uplink_emergency_same"} <= notes
+    assert not {n for n in notes if n.startswith(("reserve_", "quorum_"))}, "пояснения резерва и кворума остались"
 
 
 def test_the_emergency_rule_waits_ten_minutes_of_silence_and_repeats_not_more_often():

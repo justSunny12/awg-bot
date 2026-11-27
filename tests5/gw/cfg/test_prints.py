@@ -9,20 +9,18 @@ from __future__ import annotations
 
 from awgbot.agent.wire.gwchan import doc, prints
 
-from ._make import ADMIN, ENV, STANDING_UPLINK, document, draft_of, link_conf, mail, reserve_sec
+from ._make import ADMIN, ENV, STANDING_UPLINK, document, draft_of, link_conf, mail
 
 
 def test_the_prints_describe_what_stands_on_the_gateway(rig):
     s = rig.scene
     s.box = draft_of(mail())
-    s.rsv_prints = (prints.reserve_print(reserve_sec()), "")
     got = rig.api.prints().prints
     assert got.get("env") == prints.env_print(ENV), got
     assert got.get("link") == prints.link_print(link_conf()), got
     assert got.get("uplink") == prints.uplink_print(STANDING_UPLINK), got
     assert got.get("mail") == prints.mail_print(mail()), got
     assert got.get("admin") == prints.admin_print(ADMIN), got
-    assert got.get("reserve") == prints.reserve_print(reserve_sec()), got
 
 
 def test_a_stub_has_an_empty_print(rig):

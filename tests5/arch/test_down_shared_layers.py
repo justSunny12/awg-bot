@@ -45,7 +45,7 @@ READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 
 KERNEL_CEILING = 28                                     # файлов ядра вне шагов схемы — новых не появляется
 SUBJECT_CEILING = 1                                     # из них предметных (строки с пояснением) — только вниз
-COMMON_CEILING = 23                                     # модулей common, взятых меньше чем двумя частями
+COMMON_CEILING = 22                                     # модулей common, взятых меньше чем двумя частями
 READS_CEILING = 43                                      # пар «ресурс ← читатель» — только вниз
 
 _STEP = re.compile(r"s\d{3}(\.py)?$")
@@ -257,5 +257,5 @@ def test_the_walk_sees_the_kernel_the_common_modules_and_the_reads():
     trees = product_trees()
     assert len(kernel_files(trees)) >= 20
     users = common_users(trees)
-    assert len(users) >= 29 and sum(len(p) >= 2 for p in users.values()) >= 5
+    assert len(users) >= 20 and sum(len(p) >= 2 for p in users.values()) >= 5
     assert len(read_pairs(owners.load())) >= 20

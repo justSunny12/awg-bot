@@ -59,8 +59,8 @@ def test_kinds_by_side_split_the_dictionary():
     gw, srv = set(kinds.kinds("gateway")), set(kinds.kinds("server"))
     assert gw | srv == set(kinds.WORDS) and not gw & srv
     assert gw == {k for k, w in kinds.WORDS.items() if w.side == "gateway"}
-    assert {"hello", "snap", "delta", "cfg_ack", "qview", "rst_part", "claim"} <= gw
-    assert {"role", "need_release", "cfg", "join_eph", "join_refused", "qask"} <= srv
+    assert {"hello", "snap", "delta", "cfg_ack", "rst_part", "claim"} <= gw
+    assert {"role", "need_release", "cfg", "join_eph", "join_refused"} <= srv
 
 
 @pytest.mark.parametrize("kind", ALL)
@@ -68,9 +68,9 @@ def test_family_of_every_kind(kind):
     assert kinds.family(kind) == kinds.WORDS[kind].family
 
 
-def test_padding_of_snapshot_document_and_view():
+def test_padding_of_snapshot_and_document():
     assert kinds.WORDS["snap"].pad == 512 and kinds.WORDS["cfg"].pad == 512
-    assert kinds.WORDS["delta"].pad == 256 and kinds.WORDS["qview"].pad == 256
+    assert kinds.WORDS["delta"].pad == 256
 
 
 def test_first_words_of_the_sides():

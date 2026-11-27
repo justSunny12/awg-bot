@@ -94,14 +94,14 @@ def test_terms_of_the_monitor_are_the_contract_ones():
 
 def test_soft_groups_and_quiet_unknown_groups():
     """Мягкие группы — не авария обвязки; «не проверено» тихих групп — не проблема."""
-    assert set(m.SOFT_GROUPS) == {"lan", "svc", "own", "rsv"}
+    assert set(m.SOFT_GROUPS) == {"lan", "svc", "own"}
     assert set(m.QUIET_UNKNOWN) == {"svc", "own", "ssh"}
-    assert set(get_args(m.Group)) == {"", "lan", "svc", "own", "rsv", "ssh"}
+    assert set(get_args(m.Group)) == {"", "lan", "svc", "own", "ssh"}
 
 
 def test_check_codes_name_ip_forward_and_egress_and_series_are_seven():
     codes = set(get_args(m.CheckCode))
-    assert {"ip_forward", "egress", "link", "rsv_link", "module", "transit", "ssh_port", "smb_own",
+    assert {"ip_forward", "egress", "link", "module", "transit", "ssh_port", "smb_own",
             "own_lists"} <= codes
     assert set(get_args(m.Series)) == {"link", "egress", "plumbing", "lan", "kernels", "power", "temp"}
     assert set(get_args(m.EgressBy)) == {"traffic", "probe", "cache"}

@@ -1,6 +1,6 @@
 """`say(slot, kind, body)` — слово верхнего модуля в канал слота (`slots.md` II.3, II.5.2 `Rider`): шлюз на связи —
 слово ушло в его сессию по словарю провода; не на связи — `False`, без очереди; вид не из семейств верхних (`upd`,
-`quorum`, `restore`) или тело не по форме — `invalid`.
+`restore`) или тело не по форме — `invalid`.
 
 Слот чужой линии (`say` → `False`) покрыт `base/test_bare_card.py`.
 
@@ -23,7 +23,7 @@ from ._make import until
 OTHER_ID = "44556677"
 
 
-@pytest.mark.parametrize("kind", ["upd", "qask", "rst_done"])
+@pytest.mark.parametrize("kind", ["upd", "rst_done"])
 def test_a_word_of_an_upper_family_reaches_a_gateway_on_line(w, kind):
     w.usable_slot(1)
     w.listen()

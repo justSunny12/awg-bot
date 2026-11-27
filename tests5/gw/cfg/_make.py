@@ -6,13 +6,13 @@
 - часть канала (`gw/cfg/serves.py::Part`): входящее `cfg`, ответ `cfg_ack` — в очередь канала (`gw.channel.queue`),
   полей `hello` нет; порт вопросов `gw.ask.Asker` (`gw/cfg/serves.py`) для разделов `uplink`, `admin`, `mail`;
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink`, `uplink_conf`, `link_conf`,
-  `env`, `reassert("first_uplink")`), `gw.reserve` (`section_put`, `quorum_put`, `prints`), `gw.join` (`phase`,
+  `env`, `reassert("first_uplink")`), `gw.join` (`phase`,
   `fresh_uplink`, `doc_applied`), `gw.ask`, `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
   `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_put`, `adapter_off`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
 
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
-1. `build(base, *, host, reserve, join, ask, channel, identity, mail, telegram[, monotonic]) -> Built[Api]`; стенд
+1. `build(base, *, host, join, ask, channel, identity, mail, telegram[, monotonic]) -> Built[Api]`; стенд
    отдаёт сборке только те аргументы, что есть в её подписи (`_deps`).
 2. Порты — `gw/cfg/serves.py::Part(api)` и `serves.Asker(api)` над исполнителем модуля (`st.api`); обработчику слова
    `cfg` отдаётся тело, как его разобрал словарь (`kinds.parse`).
@@ -29,8 +29,8 @@
    раздела; проба `probe(token)` называет номер бота, он обязан совпасть с номером в токене; env — `gw.host.env()`.
 7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), соседи те же.
 8. Порядок действий снимается журналом вызовов соседей (`Scene.journal`): запись — «сосед.операция».
-9. `gw.host.apply` и приём разделов резерва (`gw.reserve.section_put`/`quorum_put`) сравнивают со стоящим сами и
-   зовутся на каждом документе; сцена отвечает «без изменений», если стоящее то же.
+9. `gw.host.apply` сравнивает со стоящим сам и зовётся на каждом документе; сцена отвечает «без изменений»,
+   если стоящее то же.
 
 Образцы (ключи, разделы, документ, факты такта) — `_docs.py`, отсюда же и реэкспорт для тестов.
 """
@@ -68,8 +68,8 @@ from tests5.kit.stand import _order
 
 from ._docs import (ADMIN, ADMIN2, DEAD, DEV_PUB, ENV, LINK_ADDR, LINK_PRIV, MAIL_PASSWORD, MOVED_UPLINK, NEW_BOT,
                     OLD_BOT, OTHER_PUB, STANDING_UPLINK, THIRD_BOT, TOKEN, TOKEN2, TWIN_PUB, UNKNOWN, body_of,
-                    checked, document, draft_of, env_fact, link_conf, link_fact, mail, note_codes, quorum_sec,
-                    refusal, reserve_sec, section_prints, uplink, uplink_conf, uplink_fact)
+                    checked, document, draft_of, env_fact, link_conf, link_fact, mail, note_codes,
+                    refusal, section_prints, uplink, uplink_conf, uplink_fact)
 
 MODULE = "gw.cfg"
 ACK_NOTE = "gw.cfg.token_note_shown"
@@ -84,7 +84,7 @@ ROLLBACK_FAILED = "evt_gateway_uplink_rollback_failed"
 
 # ── соседи ────────────────────────────────────────────────────────────────────
 class Scene:
-    """Шлюз вокруг `gw.cfg`: стоящее (env, линк, аплинк, почта, администратор, бот, резерв) и соседи по договорам.
+    """Шлюз вокруг `gw.cfg`: стоящее (env, линк, аплинк, почта, администратор, бот) и соседи по договорам.
     Каждый вызов, меняющий мир, ложится в `journal` строкой «сосед.операция» — по нему сверяется порядок."""
 
     def __init__(self, clock: FakeClock) -> None:
@@ -102,7 +102,6 @@ class Scene:
         self.box: Draft | None = None
         self.admin_subjects: tuple[str, ...] = ("100000001",)
         self.adapter = Adapter(on=True, number=OLD_BOT, handle="gw_old_bot", name="Old")
-        self.rsv_prints: tuple[str, str] = ("", "")
         self.phase: str | None = None
         self.fresh = False
         self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
@@ -248,8 +247,7 @@ class Scene:
     def writes(self) -> list[str]:
         """Действия, меняющие шлюз (без чтений и без вопросов/ответов серверу)."""
         keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "mail.put",
-                "identity.admin_put", "telegram.adapter_put", "telegram.adapter_off", "reserve.section_put",
-                "reserve.quorum_put"}
+                "identity.admin_put", "telegram.adapter_put", "telegram.adapter_off"}
         return [n for n in self.journal if n in keep]
 
 
@@ -365,4 +363,4 @@ __all__ = ["LINK_PRIV", "ACK_NOTE", "ADMIN", "ADMIN2", "APPLIED", "DEAD", "DEV_P
            "MOVED_UPLINK", "NEW_BOT", "OLD_BOT", "OTHER_PUB", "REJECTED", "ROLLBACK_FAILED", "ROLLED_BACK", "Rig",
            "STANDING_UPLINK", "SWITCHED", "Scene", "THIRD_BOT", "TOKEN", "TOKEN2", "TWIN_PUB", "UNKNOWN", "UP_FAILED", "body_of",
            "checked", "document", "draft_of", "env_fact", "in_tx", "plumbing_fact", "link_conf", "link_fact", "mail", "note_codes",
-           "quorum_sec", "refusal", "reserve_sec", "section_prints", "uplink", "uplink_conf", "uplink_fact"]
+           "refusal", "section_prints", "uplink", "uplink_conf", "uplink_fact"]

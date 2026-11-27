@@ -17,7 +17,6 @@ from awgbot.proto.eventq import To
 from . import _make
 
 MOVED = "evt_migration_device_moved"             # пользователю
-CODE = "evt_reserveQuorum_code_wrong"            # администратору и администратору второго сервера
 ALARM = "evt_gateway_uplink_down"
 CALM = "evt_interface_service_down"
 DEVICE = {"id": 40, "name": "Ноутбук"}
@@ -108,13 +107,6 @@ def test_a_row_to_a_role_is_given_when_any_holder_has_the_mark(st):
     assert held not in st.seqs(), "строка роли отдана, хотя ни один держатель не открыл диалог"
     st.people.add(_make.participant(1, None, _make.ADAPTER, roles=("admin",)), admin=True)
     assert held in st.seqs()
-
-
-def test_the_rule_of_another_role_is_its_own_holders(st):
-    st.people.add(_make.participant(9, None, roles=("peer_admin",)), peer_admin=True)
-    mine, theirs = st.emit(CODE, "", {"left": 2}, to=[To("admin"), To("peer_admin")])
-    got = st.seqs()
-    assert mine in got and theirs not in got, "правило роли посчитано по чужим держателям"
 
 
 def test_without_an_adapter_the_rule_does_not_apply(st):

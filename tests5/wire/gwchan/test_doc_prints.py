@@ -16,7 +16,7 @@ from tests5.wire.gwchan import _make as M
 
 
 def test_sections_order_and_lists():
-    assert doc.SECTIONS == ("server", "env", "link", "mail", "admin", "bot", "uplink", "reserve", "quorum")
+    assert doc.SECTIONS == ("server", "env", "link", "mail", "admin", "bot", "uplink")
     assert doc.SECTIONS.index("admin") < doc.SECTIONS.index("bot"), "администратор применяется раньше бота"
     assert doc.QUESTION_SECTIONS == ("uplink", "admin", "mail", "keep")
     assert doc.ENV_KEYS == ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
@@ -135,14 +135,10 @@ def test_link_print_ignores_stamp_and_comments_and_is_empty_for_garbage():
     assert prints.link_print("not a conf") == "", "не разбирается — пусто («стоит не наш»)"
 
 
-def test_uplink_reserve_quorum_server_prints():
+def test_uplink_and_server_prints():
     d = M.full_doc()
     assert _hex16(prints.uplink_print(d.uplink)) and _hex16(prints.server_print("srv-one"))
     assert prints.uplink_print(dataclasses.replace(d.uplink, prev_pubkey=M.WG_PUB)) != prints.uplink_print(d.uplink)
-    assert prints.reserve_print(None) == "" and prints.quorum_print(None) == ""
-    assert _hex16(prints.reserve_print(d.reserve)) and _hex16(prints.quorum_print(d.quorum))
-    moved = dataclasses.replace(d.quorum, e=d.quorum.e + 1)
-    assert prints.quorum_print(moved) != prints.quorum_print(d.quorum), "смена эпохи не видна по отпечатку"
 
 
 def test_key_fp_for_the_eyes():

@@ -97,7 +97,7 @@ def test_every_line_says_why():
 
 def test_the_walk_sees_the_kernel_opening_the_base():
     """Сторож не зелёный по пустоте: обход видит весь код, и ядро агента в нём базу открывает."""
-    assert len(_files()) >= 1000
+    assert len(_files()) >= 800
     kernel = _scan().get("awgbot/agent/kernel/db.py")
     assert kernel and kernel[1], "ядро агента базу не открывает — сторож смотрит не туда"
 

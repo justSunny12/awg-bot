@@ -51,7 +51,7 @@ STATE_TABLES: tuple[str, ...] = (
     "st_identity", "st_devices", "st_blocks", "st_traffic", "st_subscription", "st_kernel", "st_mail",
     "st_channel_telegram", "st_backups", "st_updates", "st_migration", "st_health", "st_peers", "st_resolver",
     "st_routing", "st_sshaccess", "st_firewall", "st_slots", "st_gw_host", "st_gw_channel", "st_gw_sshaccess",
-    "st_gw_lan", "st_gw_own", "st_gw_svc", "st_gw_reserve", "st_gw_rekey", "st_gw_join", "st_gw_cfg", "st_gw_keep",
+    "st_gw_lan", "st_gw_own", "st_gw_svc", "st_gw_rekey", "st_gw_join", "st_gw_cfg", "st_gw_keep",
     "st_gw_upd", "st_gw_mon")
 # вне копии — только то, что о живом процессе
 BACKUP_OUT: tuple[str, ...] = (
@@ -60,7 +60,7 @@ BACKUP_OUT: tuple[str, ...] = (
 # Места, где ключ приходит параметром и разбор его не видит: «файл::функция». Новое такое место
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
-UNSEEN_MAX = 46
+UNSEEN_MAX = 45
 # Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (code — ключ
 # без записи; dead — запись без ключа в коде). Закрыт по каждому виду в обе стороны и несёт потолок.
 GAPS = HERE / "owners_gaps.txt"

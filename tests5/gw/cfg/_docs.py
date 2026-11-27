@@ -13,7 +13,6 @@ from awgbot.agent.wire.gwchan import doc, kinds, prints
 from awgbot.agent.wire.gwchan.check_conf import check_doc
 from awgbot.agent.wire.keys import pubkey_of
 from tests5.kit import FakeClock
-from tests5.wire.gwchan._make import PROBE_CONF, RSV_CONF
 
 
 # ── заглушки ключей (сборкой в коде) и адреса из документационных диапазонов ───
@@ -90,18 +89,6 @@ def draft_of(sec: doc.MailSec) -> Draft:
                  smtp_host=sec.smtp_host, smtp_port=sec.smtp_port)                                         # type: ignore[arg-type]
 
 
-def reserve_sec(**over: Any) -> doc.ReserveSection:
-    base = doc.ReserveSection(self="203.0.113.10", state="idle", move=0, name="Alpha", slot=3,
-                              record="vpn.example.org", peer_host="203.0.113.9", chan=8788, tg=True,
-                              peer_name="Beta", link=doc.LinkConf(conf=RSV_CONF))
-    return replace(base, **over)
-
-
-def quorum_sec() -> doc.QuorumSection:
-    return doc.QuorumSection(l="a", g=2, members=("a", "b", "a3"), t=2, port=8789, e=4, probes={"h": PROBE_CONF},
-                             point=doc.QuorumPoint(x=3, y="ab" * 16, q_gen=1, qf="0123456789abcdef"), timing={})
-
-
 def section_prints(d: doc.Doc) -> dict[str, str]:
     """Отпечатки разделов документа функциями провода (как их считает сервер)."""
     out: dict[str, str] = {}
@@ -119,10 +106,6 @@ def section_prints(d: doc.Doc) -> dict[str, str]:
         out["bot"] = prints.bot_print(d.bot)
     if d.uplink is not None:
         out["uplink"] = prints.uplink_print(d.uplink)
-    if d.reserve is not None:
-        out["reserve"] = prints.reserve_print(d.reserve)
-    if d.quorum is not None:
-        out["quorum"] = prints.quorum_print(d.quorum)
     return out
 
 

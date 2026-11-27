@@ -163,4 +163,4 @@ def test_reading_the_loaded_modules_is_not_a_swap():
 def test_the_walk_sees_the_whole_product():
     """Сторож не зелёный по пустоте: файлов продукта — сотни, ключи в чужом `__dict__` находятся."""
     trees = product_trees()
-    assert len(trees) >= 1000, f"файлов в обходе {len(trees)} — сторож смотрит не туда"
+    assert len(trees) >= 800, f"файлов в обходе {len(trees)} — сторож смотрит не туда"

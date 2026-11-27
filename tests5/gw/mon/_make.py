@@ -10,15 +10,14 @@
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)` / `forget_static()`,
-  `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.reserve.observe()` / `snapshot()`, `gw.cfg.tick()` /
-  `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
+  `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля);
 - порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
 - `gw.mon.build.build(base, **соседи)`: имена аргументов — `gwhost`, `channel`, `sshaccess`, `lan`, `own`, `svc`,
-  `reserve`, `cfg`, `keep`, `health`, `updates`, `identity`, `eventq`, `telegram` (договоры соседей), `host` (сторона
+  `cfg`, `keep`, `health`, `updates`, `identity`, `eventq`, `telegram` (договоры соседей), `host` (сторона
   хоста `gw.mon._host.core.Core(client)`), `dial` (шов пробы выхода наружу), `monotonic` (монотонные часы),
   `hostname` (имя машины), `spread` (сдвиг срока зонда в простое, вид `common.backoff.jitter`). Стенд передаёт только
   те из них, что названы в подписи `build` (лишние соседи не мешают; недостающий обязательный — отказ сборки);

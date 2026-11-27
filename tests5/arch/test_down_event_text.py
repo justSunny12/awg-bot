@@ -283,8 +283,8 @@ def test_the_walk_sees_the_emit_sites_of_the_agent():
     """Сторож не зелёный по пустоте: файлов, выпускающих события, в агенте — сотни."""
     trees = product_trees()
     files = _emitters(trees)
-    assert len(files) >= 65, f"файлов с выпуском событий найдено {len(files)} — сторож смотрит не туда"
-    assert sum(len(emits(trees, rel)) for rel in files) >= 153
+    assert len(files) >= 50, f"файлов с выпуском событий найдено {len(files)} — сторож смотрит не туда"
+    assert sum(len(emits(trees, rel)) for rel in files) >= 120
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────

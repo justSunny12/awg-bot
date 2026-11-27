@@ -1,5 +1,5 @@
 """Снимок серверу (такт `gw.mon.push`): собран только из локального, по форме провода; `srv_ep` — адрес сервера при
-свежем рукопожатии; резерв и кворум — от `gw.reserve`; `attn` — только у шлюза с ботом до /start; будится коммитами
+свежем рукопожатии; `attn` — только у шлюза с ботом до /start; будится коммитами
 нижних.
 
 Цена ошибки: снимок, который ходит к хосту или наружу, — такт снимка становится маячком и тормозит канал; `srv_ep`
@@ -35,11 +35,9 @@ def _raw(snap: Snapshot) -> dict:
         raw["adapters"] = [dataclasses.asdict(a) for a in snap.adapters]
     if snap.cfg is not None:
         raw["cfg"] = {"gen": snap.cfg.gen, **dict(snap.cfg.prints)}
-    for key in ("rsv", "quo", "peer_nets"):
-        if raw.get(key) is not None:
-            raw[key] = dataclasses.asdict(raw[key])
-            if key == "peer_nets":
-                raw[key]["missing"] = list(raw[key]["missing"])
+    if raw.get("peer_nets") is not None:
+        raw["peer_nets"] = dataclasses.asdict(raw["peer_nets"])
+        raw["peer_nets"]["missing"] = list(raw["peer_nets"]["missing"])
     if snap.bundle is not None:
         raw["bundle"] = dict(snap.bundle)
     return raw
@@ -61,12 +59,11 @@ def test_the_snapshot_carries_the_last_tick_and_the_local_facts(tmp_path):
 def test_the_snapshot_keeps_the_form_of_the_wire(tmp_path):
     """То, что монитор кладёт в канал, проходит приём сервера без потерь в полях, которые сервер сверяет."""
     st, scene = mon_stand(tmp_path)
-    scene.rsv, scene.quo = RSV, QUO
     scene.seen_by = None
     tick(st, scene)
     snap = _push(st, scene)
     back = wsnap.of(wsnap.sanitize(_raw(snap)))
-    for name in ("egress_ok", "srv_ep", "attn", "mark_status", "lan_addr", "adapters", "rsv", "quo", "cfg"):
+    for name in ("egress_ok", "srv_ep", "attn", "mark_status", "lan_addr", "adapters", "cfg"):
         assert getattr(back, name) == getattr(snap, name), f"поле {name} не пережило приём сервера"
 
 
@@ -84,24 +81,12 @@ def test_a_dead_link_gives_no_server_address(tmp_path):
     assert _push(st, scene).srv_ep is None
 
 
-def test_reserve_and_quorum_blocks_come_from_the_reserve(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    scene.rsv, scene.quo = RSV, QUO
-    tick(st, scene)
-    snap = _push(st, scene)
-    assert (snap.rsv, snap.quo) == (RSV, QUO)
-    scene.rsv = scene.quo = None
-    snap = _push(st, scene)
-    assert (snap.rsv, snap.quo) == (None, None), "раздел резерва снят, а блок остался"
-
-
 def test_the_snapshot_is_taken_only_from_local_facts(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     _push(st, scene)                                     # журнал и шов сети — с чистого листа
     ops = set(scene.ops())
-    assert not ops & {"gw.host.probe", "gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.reserve.observe",
-                      "gw.sshaccess.follow", "health.hardware", "gw.host.heal", "gw.host.reassert"}, \
+    assert not ops & {"gw.host.probe", "gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.sshaccess.follow", "health.hardware", "gw.host.heal", "gw.host.reassert"}, \
         f"снимок ходил к хосту: {sorted(ops)}"
     assert scene.net.rounds() == 0, "снимок ходил наружу"
 
@@ -228,17 +213,6 @@ def test_a_commit_of_the_channel_puts_a_fresh_snapshot(tmp_path):
     st.commit_of("gw.channel")
     assert PUSH in st.sched.run_woken()
     assert [s.attn for s in scene.snapshots()] == [3]
-
-
-def test_a_commit_of_the_reserve_puts_its_new_block(tmp_path):
-    st, scene = mon_stand(tmp_path)
-    tick(st, scene)
-    st.tick(PUSH)
-    scene.clear()
-    scene.rsv = RSV
-    st.commit_of("gw.reserve")
-    st.sched.run_woken()
-    assert [s.rsv for s in scene.snapshots()] == [RSV], "свежий блок резерва не доехал после его коммита"
 
 
 def test_a_commit_of_an_unrelated_module_does_not_wake_the_snapshot(tmp_path):

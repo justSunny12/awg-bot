@@ -18,7 +18,6 @@ from . import _make
 
 ALARM = "evt_gateway_uplink_down"           # тревога: срочное, без срока, нить, письмо через 15 мин и «сразу»
 RESULT = "evt_gateway_link_keys_failed"     # итог: сутки
-INFO = "evt_reserveSwitch_primary_back"     # справка: 6 часов
 CALM = "evt_interface_service_down"         # несрочное без срока
 
 
@@ -115,27 +114,11 @@ def test_a_result_waits_a_day(st):
     assert seq not in st.seqs(), "итог ждал дольше суток"
 
 
-def test_an_information_waits_six_hours(st):
-    seq, = st.emit(INFO, "auto")
-    st.clock.shift(hours=5, minutes=59)
-    assert seq in st.seqs()
-    st.clock.shift(minutes=2)
-    assert seq not in st.seqs(), "справка ждала дольше шести часов"
-
-
 def test_a_row_past_its_term_is_not_given_even_if_not_taken_off_yet(st):
     seq, = st.emit(RESULT)
     st.clock.shift(days=2)
     assert st.api.wait("telegram", timeout_s=0).events == ()
     assert st.api.ack("telegram", [seq]) == 0, "подтверждено то, чей срок вышел"
-
-
-def test_a_network_failure_of_a_row_past_its_term_mails_nothing(st):
-    """Срочное с письмом «сразу» и сроком в сутки: сбой канала по вышедшей строке письма не зовёт."""
-    seq, = st.emit("evt_reserveSwitch_rf_transit_lost", "", {"peer": "Beta", "reason": "timeout"})
-    st.clock.shift(days=2)
-    assert st.api.ack("telegram", [seq], "failed_network") == 0
-    assert st.letters.sent == []
 
 
 # ── нить и повтор тревоги ────────────────────────────────────────────────────

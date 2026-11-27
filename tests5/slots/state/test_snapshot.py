@@ -92,12 +92,12 @@ def test_a_full_snapshot_replaces_the_former_one(w):
 
 
 def test_every_rider_gets_each_snapshot(w):
-    """Каждый принятый снимок — каждому семейству `Rider` (резерв берёт `rsv`, `quo`, `srv_ep`)."""
+    """Каждый принятый снимок — каждому семейству `Rider`."""
     s = _session(w)
     s.snap(egress_ok=True)
     s.delta(egress_ok=False)
     s.settle()
-    for family in ("upd", "quorum", "restore"):
+    for family in ("upd", "restore"):
         got = w.trail.of(f"rider.{family}.snapshot")
         assert [a["slot"] for a in got] == [1, 1], f"{family}: снимки не дошли"
         assert got[-1]["snap"].egress_ok is False, f"{family}: отдан снимок до дельты"

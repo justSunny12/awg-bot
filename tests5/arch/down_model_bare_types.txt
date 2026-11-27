@@ -4,7 +4,6 @@
 # таких полей — строка снимается. Новых строк не появляется.
 awgbot/agent/access/model.py 1
 awgbot/agent/gw/cfg/model.py 1
-awgbot/agent/gw/model.py 61
-awgbot/agent/quorum/model.py 1
+awgbot/agent/gw/model.py 51
 awgbot/agent/routing/model.py 2
 awgbot/agent/settings/model.py 3

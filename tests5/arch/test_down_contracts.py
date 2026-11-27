@@ -211,7 +211,7 @@ def test_the_walk_sees_the_assemblies_and_the_ports_of_the_agent():
     """Сторож не зелёный по пустоте: сборок модулей и протоколов портов в агенте — десятки."""
     trees = product_trees()
     seats, _ = built_seats(trees)
-    assert len(seats) >= 40, f"сборок модулей найдено {len(seats)} — сторож смотрит не туда"
+    assert len(seats) >= 30, f"сборок модулей найдено {len(seats)} — сторож смотрит не туда"
     ports = [n for rel, t in trees.items() if rel.startswith(AGENT) and not rel.endswith("/api.py")
              for n in ast.walk(t) if isinstance(n, ast.ClassDef) and any(_base_tail(b) == "Protocol" for b in n.bases)]
     assert len(ports) >= 50, f"протоколов портов найдено {len(ports)} — сторож смотрит не туда"

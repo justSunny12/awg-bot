@@ -19,16 +19,11 @@ WIRE = ROOT / "awgbot" / "agent" / "wire"
 
 FILES = {
     "envelope.py", "token.py", "ident.py", "keys.py", "sas.py",
-    "_shape.py",                     # общий строгий перевод «тело слова ↔ датакласс» словарей пары и кворума
     "gwchan/link.py", "gwchan/wgconf.py", "gwchan/sign.py", "gwchan/jointoken.py", "gwchan/relay.py",
     "gwchan/kinds.py", "gwchan/forms.py", "gwchan/reasons.py", "gwchan/doc.py", "gwchan/check.py",
     "gwchan/check_conf.py", "gwchan/prints.py", "gwchan/snapshot.py", "gwchan/keep.py", "gwchan/ownlists.py",
     "gwchan/services.py",
-    "pair/__init__.py", "pair/words.py", "pair/st.py", "pair/jrn.py", "pair/guest.py", "pair/invite.py",
-    "pair/pairing.py", "pair/pkg.py",
-    "quorum/__init__.py", "quorum/words.py", "quorum/probe.py", "quorum/nodes.py", "quorum/members.py",
-    "quorum/timing.py", "quorum/addrs.py",
-    "live/__init__.py", "live/liveness.py", "live/evidence.py",
+    "live/__init__.py", "live/evidence.py",
 }
 CYR = re.compile(r"[А-Яа-яЁё]")
 FORBIDDEN_STD = {"time", "socket", "sqlite3", "subprocess", "asyncio", "urllib", "http", "selectors"}
@@ -66,15 +61,15 @@ def test_closed_list_of_files():
     assert set(_files()) == FILES, f"лишние: {set(_files()) - FILES}; нет: {FILES - set(_files())}"
 
 
-@pytest.mark.parametrize("rel", sorted(f for f in FILES if f.split("/")[0] in ("pair", "quorum", "live")))
-def test_reserve_wire_imports_only_proto_types_wire_and_stdlib(rel):
+@pytest.mark.parametrize("rel", sorted(f for f in FILES if f.split("/")[0] == "live"))
+def test_live_wire_imports_only_proto_types_wire_and_stdlib(rel):
     for mod in _imports(WIRE / rel):
         top = mod.split(".")[0]
         if top == "awgbot":
             assert mod == "awgbot.proto.types" or mod.startswith("awgbot.agent.wire"), f"{rel}: импорт {mod}"
         else:
             assert top in sys.stdlib_module_names, f"{rel}: импорт не из стандартной библиотеки {mod}"
-            assert top not in FORBIDDEN_STD, f"{rel}: {mod} — часы, сеть, база или процессы в проводе резерва"
+            assert top not in FORBIDDEN_STD, f"{rel}: {mod} — часы, сеть, база или процессы в проводе живости"
 
 
 @pytest.mark.parametrize("rel", sorted(FILES))

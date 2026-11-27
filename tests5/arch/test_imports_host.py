@@ -131,7 +131,7 @@ def test_the_host_scan_has_modules_to_check():
     """Сторож не зелёный по пустоте: модулей частей много, и средство, вписанное в один из
     них, ловится."""
     files = _in_parts()
-    assert len(files) >= 1000, f"обход видит {len(files)} файлов частей"
+    assert len(files) >= 790, f"обход видит {len(files)} файлов частей"
     sample = next(p for p in files if module_name(p).startswith("awgbot.proto."))
     src = sample.read_text(encoding="utf-8") + "\nimport subprocess\n"
     assert host_problems(module_name(sample), src)

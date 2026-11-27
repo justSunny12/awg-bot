@@ -42,10 +42,9 @@ def test_every_record_is_the_server_side_for_the_admin(cat, name):
     assert cat.audience(name) == ("admin",), f"{name}: адресат не администратор"
 
 
-@pytest.mark.parametrize("gone", ["evt_dns_admin_resolver_down", "evt_dns_admin_resolver_restored",
-                                  "evt_reservePair_own_address_differs"])
-def test_resolver_alarms_and_the_address_change_are_not_the_slots(cat, gone):
-    """Тревогу резолвера администратора говорит `resolver`, «адрес сервера сменился» — резерв по снимку."""
+@pytest.mark.parametrize("gone", ["evt_dns_admin_resolver_down", "evt_dns_admin_resolver_restored"])
+def test_resolver_alarms_are_not_the_slots(cat, gone):
+    """Тревогу резолвера администратора говорит `resolver`."""
     assert not cat.has(gone) or cat.owner(gone) != "agent.slots", f"{gone} снова у слотов"
 
 

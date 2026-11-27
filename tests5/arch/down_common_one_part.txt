@@ -24,5 +24,4 @@ awgbot/common/wgconf.py: render
 awgbot/common/compat.py: никто
 awgbot/common/config.py: никто
 awgbot/common/gwlink.py: render
-awgbot/common/listlink.py: render
 awgbot/common/settings.py: никто

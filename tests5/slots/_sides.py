@@ -112,7 +112,7 @@ class RiderStub:
 
 class Upper:
     """Записывающие исполнения портов слотов к верхним (в сборке их ставят `routing`, `firewall`, `updates`,
-    `reserve`, `backups`; поставщики чужой формы — переходный пакет). Ответ метода — `values["порт.метод"]`
+    `backups`; поставщики чужой формы — переходный пакет). Ответ метода — `values["порт.метод"]`
     (функция — зовётся аргументами вызова); отказ — `errors["порт.метод"]`."""
 
     def __init__(self, trail: Trail) -> None:
@@ -120,14 +120,13 @@ class Upper:
         self.values: dict[str, Any] = {
             "traffic.active": None, "traffic.release": None, "traffic.mark": 1, "traffic.on": True, "policy.put": None, "filter.refresh": None,
             "filter.enabled": True, "releases.running": False, "releases.in_flight": False,
-            "releases.for_join": m.JoinRelease(version=VERSION, kit=False), "sections.of": {}}
+            "releases.for_join": m.JoinRelease(version=VERSION, kit=False)}
         self.errors: dict[str, BaseException] = {}
         self.traffic = self._port(slots_api.Traffic, "traffic", ("active", "release", "mark", "on"))
         self.policy = self._port(slots_api.Policy, "policy", ("put",))
         self.filter = self._port(slots_api.Filter, "filter", ("refresh", "enabled"))
         self.releases = self._port(slots_api.Releases, "releases", ("running", "in_flight", "for_join"))
-        self.sections = self._port(slots_api.Sections, "sections", ("of",))
-        self.riders = tuple(RiderStub(f, trail) for f in ("upd", "quorum", "restore"))
+        self.riders = tuple(RiderStub(f, trail) for f in ("upd", "restore"))
 
     def _port(self, proto: type, name: str, methods: Sequence[str]) -> Any:
         f = fake(proto, name)

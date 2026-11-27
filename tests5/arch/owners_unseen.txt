@@ -27,7 +27,6 @@ awgbot/agent/gw/own/store.py::put_text
 awgbot/agent/gw/own/store.py::text
 awgbot/agent/gw/rekey/store.py::put_text
 awgbot/agent/gw/rekey/store.py::text
-awgbot/agent/gw/reserve/store.py::drop
 awgbot/agent/gw/svc/store.py::_raw
 awgbot/agent/gw/svc/store.py::put
 awgbot/agent/health/store.py::_put

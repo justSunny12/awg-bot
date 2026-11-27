@@ -1,6 +1,6 @@
 """Применение документа сервера на шлюзе (`gw.md` §11 «Правила»; `gw/cfg/model.py`): проверка целиком до первого
 действия, порядок разделов, транзакция env + link и её временные отказы, ответ `cfg_ack` очередью канала, тот же
-документ — один раз, разделы резерва вне своей транзакции, памятка документа.
+документ — один раз, памятка документа.
 
 Цена ошибки: документ, применённый наполовину, — подсети соседей в юните и без них в линке («зелёная сверка при
 неработающем доступе»); ответ, ушедший мимо очереди, пропадает с обрывом сессии — сервер шлёт документ без конца или
@@ -18,7 +18,7 @@ from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
 from ._make import (ADMIN, APPLIED, ENV, LINK_PRIV, MOVED_UPLINK, NEW_BOT, REJECTED, STANDING_UPLINK, TOKEN, Rig, document,
-                    link_conf, mail, note_codes, quorum_sec, reserve_sec, section_prints, uplink)
+                    link_conf, mail, note_codes, section_prints, uplink)
 
 
 def _no_writes(rig: Rig) -> None:
@@ -28,11 +28,11 @@ def _no_writes(rig: Rig) -> None:
 # ── проверка целиком до первого действия ─────────────────────────────────────
 
 def test_one_bad_value_rejects_the_whole_document_and_touches_nothing(rig):
-    """Плохое значение env — ни линк, ни почта, ни бот, ни аплинк, ни резерв не тронуты; серверу — отказ документа
+    """Плохое значение env — ни линк, ни почта, ни бот, ни аплинк не тронуты; серверу — отказ документа
     целиком («*») с кодом проверки; человеку — событие отказа с кодом и разделом."""
     d = document(env={**ENV, "LAN_MODE": "2"}, server=doc.ServerSec(name="srv-one"),
                  link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")), mail=mail(),
-                 bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK, reserve=reserve_sec())
+                 bot=doc.BotSec(p="telegram", token=TOKEN), uplink=MOVED_UPLINK)
     ack = rig.send(d)
     _no_writes(rig)
     assert ack is not None, "на отвергнутый документ сервер не получил ответа"
@@ -66,17 +66,16 @@ def test_a_rejected_document_is_not_remembered_as_applied(rig):
 # ── порядок разделов ─────────────────────────────────────────────────────────
 
 def test_sections_are_applied_in_the_order_of_the_contract(rig):
-    """Имя сервера → env + link → почта → администратор → бот → аплинк → резерв → кворум (`doc.SECTIONS`)."""
+    """Имя сервера → env + link → почта → администратор → бот → аплинк (`doc.SECTIONS`)."""
     rig.scene.box = None                                   # ящик не задан — почта молча
     d = document(server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
                  mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN),
-                 uplink=uplink(prev=uplink(twin=True).pubkey), reserve=reserve_sec(), quorum=quorum_sec())
+                 uplink=uplink(prev=uplink(twin=True).pubkey))
     ack = rig.send(d)
-    want = ["gwhost.apply", "mail.put", "telegram.adapter_put", "gwhost.uplink_keys_put", "reserve.section_put",
-            "reserve.quorum_put"]
+    want = ["gwhost.apply", "mail.put", "telegram.adapter_put", "gwhost.uplink_keys_put"]
     got = [w for w in rig.scene.writes() if w in want]
     assert got == want, f"порядок разделов нарушен: {got}"
-    assert ack is not None and set(ack.applied) >= {"env", "link", "mail", "bot", "uplink", "reserve", "quorum"}, ack
+    assert ack is not None and set(ack.applied) >= {"env", "link", "mail", "bot", "uplink"}, ack
 
 
 def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token(rig):
@@ -184,12 +183,11 @@ def test_the_answer_goes_through_the_channel_queue_with_the_generation_and_print
 
 
 def test_the_same_document_twice_is_applied_once(rig):
-    """Повтор доставки (сессия умерла до ответа) — нечего менять. Сравнение со стоящим у транзакции env + link и у
-    приёма разделов резерва — дело `gw.host` и `gw.reserve` (их зовут на каждом документе, они отвечают «без
-    изменений»); сам модуль второй раз ничего не ставит и ни о чём не говорит."""
+    """Повтор доставки (сессия умерла до ответа) — нечего менять. Сравнение со стоящим у транзакции env + link — дело
+    `gw.host` (его зовут на каждом документе, он отвечает «без изменений»); сам модуль второй раз ничего не ставит и ни о чём не говорит."""
     d = document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")), mail=mail())
     first = rig.send(d)
-    compared = {"gwhost.apply", "reserve.section_put", "reserve.quorum_put"}
+    compared = {"gwhost.apply"}
     writes, told = list(rig.scene.writes()), list(rig.events.kinds())
     again = rig.send(d)
     extra = [w for w in rig.scene.writes()[len(writes):] if w not in compared]
@@ -251,20 +249,6 @@ def test_a_failed_environment_names_the_settings_that_did_not_apply(rig):
                                                             "DUMMY nft said no")
 
 
-@pytest.mark.parametrize("before,section,note,code", [
-    ("", True, "up", "quorum_up"),
-    ("x", False, "removed", "quorum_removed"),
-])
-def test_quorum_switched_on_or_off_is_a_note_of_the_document(rig, before, section, note, code):
-    """«Кворум включён» и «кворум снят» — отдельными пояснениями итога (человек видел их и раньше)."""
-    if before:
-        rig.scene.rsv_prints = ("", prints.quorum_print(quorum_sec()))
-    rig.scene.put_quo = Put(changed=True, note=note)            # type: ignore[arg-type]
-    rig.send(document(quorum=quorum_sec()) if section else document())
-    [ev] = rig.events.of(APPLIED)
-    assert code in note_codes(ev.fields) and "quorum" in ev.fields["sections"], ev.fields
-
-
 # ── памятка документа ────────────────────────────────────────────────────────
 
 def test_before_any_document_the_memo_is_empty(rig):
@@ -292,38 +276,6 @@ def test_the_server_name_comes_from_the_setting_then_from_the_document(make_rig)
     empty = make_rig()
     empty.send(document())
     assert empty.api.document().server_name == "", "имя для показа выдумано модулем — слово ставит показ"
-
-
-# ── резерв и кворум ──────────────────────────────────────────────────────────
-
-def test_the_reserve_and_quorum_sections_go_to_gw_reserve_outside_the_module_transaction(rig):
-    """Подъём линка к резерву — до 120 с скриптом: внутри транзакции базы модуля он держал бы замок записи."""
-    rig.send(document(reserve=reserve_sec(), quorum=quorum_sec()))
-    [r] = rig.scene.calls("reserve.section_put")
-    [q] = rig.scene.calls("reserve.quorum_put")
-    assert prints.reserve_print(r["section"]) == prints.reserve_print(reserve_sec())
-    assert prints.quorum_print(q["section"]) == prints.quorum_print(quorum_sec())
-    assert rig.scene.txn_seen["reserve.section_put"] is False, "section_put позван внутри транзакции модуля"
-    assert rig.scene.txn_seen["reserve.quorum_put"] is False, "quorum_put позван внутри транзакции модуля"
-
-
-def test_a_document_without_the_reserve_section_takes_the_link_to_the_reserve_away(rig):
-    """Пары больше нет (раздела `reserve` у сервера нет), а линк к резерву стоит — `section_put(None)`."""
-    rig.scene.rsv_prints = (prints.reserve_print(reserve_sec()), "")
-    rig.send(document(server=doc.ServerSec(name="srv-one")))
-    assert [a["section"] for a in rig.scene.calls("reserve.section_put")] == [None], rig.scene.journal
-    [ev] = rig.events.of(APPLIED)
-    assert "reserve_removed" in note_codes(ev.fields), ev.fields
-
-
-@pytest.mark.parametrize("note,code", [("up", "reserve_up"), ("reup", "reserve_reup"),
-                                       ("link_failed", "reserve_link_failed")])
-def test_the_outcome_of_the_reserve_section_is_a_note_of_the_document(rig, note, code):
-    rig.scene.put_rsv = Put(changed=True, note=note, detail="DUMMY" if note == "link_failed" else "")  # type: ignore[arg-type]
-    ack = rig.send(document(reserve=reserve_sec()))
-    [ev] = rig.events.of(APPLIED)
-    assert code in note_codes(ev.fields), ev.fields
-    assert ack is not None and "reserve" in ack.applied, "отказ подъёма линка отверг раздел — повтор идёт тактом"
 
 
 # ── сопряжение и шлюз без бота ───────────────────────────────────────────────

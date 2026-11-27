@@ -106,7 +106,7 @@ def test_the_kernel_port_says_the_gateway_writes_alone(rig):
 def test_channel_parts_come_in_layer_order_with_one_owner_per_word(rig):
     parts = _place(rig, "gw.channel.parts").get()
     names = [p.name() for p in parts]
-    want = ["gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd"]
+    want = ["gw.lan", "gw.own", "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd"]
     assert names == want, "части канала — не модули выше канала в порядке слоёв"
     owners: dict[str, list[str]] = {}
     for p in parts:

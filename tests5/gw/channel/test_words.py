@@ -1,9 +1,10 @@
-"""Слова сервера → части шлюза: одно слово — одна часть, ответы частей — в ту же сессию, слова кворума — мимо
-очереди обработки, незнакомое — пропущено, исключение части сессию не рвёт, порча провода — рвёт.
+"""Слова сервера → части шлюза: одно слово — одна часть, ответы частей — в ту же сессию, слова, которые часть
+назвала срочными, — мимо очереди обработки, незнакомое — пропущено, исключение части сессию не рвёт, порча провода —
+рвёт.
 
-Цена ошибки: документ, пришедший перед обрывом, не применяется (прочитанное потеряно); голос шлюза в кворуме ждёт,
-пока применится документ (до двух минут аплинка), — переезд решается без него; шлюз более нового выпуска той же
-линии теряет слово кворума с лишним полем; одна сломанная часть рвёт канал всем; записанная чужая строка или
+Цена ошибки: документ, пришедший перед обрывом, не применяется (прочитанное потеряно); срочное слово ждёт, пока
+применится документ (до двух минут аплинка); шлюз более нового выпуска той же линии теряет слово с лишним полем;
+одна сломанная часть рвёт канал всем; записанная чужая строка или
 строка с чужим ключом принимается за слово сервера.
 """
 from __future__ import annotations
@@ -84,9 +85,9 @@ def test_a_part_answers_into_the_same_session(ch):
 def test_a_part_may_send_its_first_word_from_opened(ch):
     """Часть шлёт своё первое слово из `opened` — оно уходит в эту сессию."""
     ch.scene.part("gw.cfg", ["cfg"])
-    ch.scene.part("gw.reserve", ["qask"], on_open=lambda server: ch.api.send("qview", words.body("qview")))
+    ch.scene.part("gw.own", ["own_set"], on_open=lambda server: ch.api.send("own_ev", words.body("own_ev")))
     srv = ch.open()
-    assert srv.take("qview").body == words.body("qview")
+    assert srv.take("own_ev").body == words.body("own_ev")
 
 
 # ── прочитанное дообрабатывается, исключение не рвёт ─────────────────────────
@@ -128,7 +129,7 @@ def test_a_known_kind_no_part_claims_is_skipped(ch):
     """Слово словаря, которое не назвала ни одна часть, — как незнакомый вид."""
     ch.scene.part("gw.lan", ["lists_ok"])
     srv = ch.open()
-    srv.say("qask", words.body("qask"))
+    srv.say("upd", words.body("upd"))
     srv.say("lists_ok", _lists(2))
     assert wait(lambda: ch.scene.words())
     assert not srv.peer.closed
@@ -154,41 +155,40 @@ def test_a_word_with_a_broken_required_field_is_dropped_whole_and_the_session_li
     assert not srv.peer.closed
 
 
-# ── слова кворума ────────────────────────────────────────────────────────────
+# ── слова мимо очереди ───────────────────────────────────────────────────────
 
-def test_a_quorum_word_is_handled_while_a_document_is_being_applied(ch):
-    """Слово кворума не ждёт документа в работе: обработчик `cfg` висит, а `qstate` уже разобран."""
+def test_an_urgent_word_is_handled_while_a_document_is_being_applied(ch):
+    """Слово мимо очереди (`urgent`) не ждёт документа в работе: обработчик `cfg` висит, а `upd` уже разобран."""
     release = threading.Event()
     in_cfg = threading.Event()
 
     def slow(kind, body):
         in_cfg.set()
         release.wait(10)
-    ch.scene.part("gw.reserve", ["qask", "qtake", "qrel", "qneed", "qpause", "qstate"],
-                  urgent=["qask", "qtake", "qrel", "qneed", "qpause", "qstate"])
+    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
     ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
     srv = ch.open()
     try:
         srv.say("cfg", words.body("cfg"))
         assert in_cfg.wait(5), "обработчик документа не начался"
-        srv.say("qstate", words.body("qstate"))
-        assert wait(lambda: ch.scene.words("gw.reserve")), "слово кворума ждёт документа в работе"
+        srv.say("upd", words.body("upd"))
+        assert wait(lambda: ch.scene.words("gw.upd")), "слово мимо очереди ждёт документа в работе"
     finally:
         release.set()
 
 
-def test_a_quorum_word_with_an_unknown_field_still_reaches_its_part(ch):
-    """Сторона более нового выпуска той же линии добавила поле — голос не теряется."""
-    ch.scene.part("gw.reserve", ["qstate"], urgent=["qstate"])
+def test_an_urgent_word_with_an_unknown_field_still_reaches_its_part(ch):
+    """Сторона более нового выпуска той же линии добавила поле — слово не теряется."""
+    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
     srv = ch.open()
-    srv.raw_word("qstate", {**qw.encode(qw.QState(l="a", e=5, holder="self", r="holder")), "zz_future": [1, 2]})
-    assert wait(lambda: ch.scene.words("gw.reserve")), "слово кворума с незнакомым полем потеряно"
-    (_, body), = ch.scene.words("gw.reserve")
-    assert "zz_future" not in body and body["e"] == 5
+    srv.raw_word("upd", {**words.body("upd"), "zz_future": [1, 2]})
+    assert wait(lambda: ch.scene.words("gw.upd")), "слово с незнакомым полем потеряно"
+    (_, body), = ch.scene.words("gw.upd")
+    assert "zz_future" not in body and body["id"] == words.UPD_ID
 
 
 def test_an_ordinary_word_is_not_urgent(ch):
-    """Без `urgent` слова идут по очереди: второе — только после первого. Слово кворума, пришедшее за ним, уже
+    """Без `urgent` слова идут по очереди: второе — только после первого. Слово мимо очереди, пришедшее за ним, уже
     разобрано (значит, второе прочитано), а второе всё ещё ждёт документа."""
     release = threading.Event()
     in_cfg = threading.Event()
@@ -201,14 +201,14 @@ def test_an_ordinary_word_is_not_urgent(ch):
             release.wait(10)
     ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
     ch.scene.part("gw.lan", ["lists_ok"], on_word=slow)
-    ch.scene.part("gw.reserve", ["qstate"], urgent=["qstate"])
+    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
     srv = ch.open()
     try:
         srv.say("cfg", words.body("cfg"))
         assert in_cfg.wait(5), "обработчик документа не начался"
         srv.say("lists_ok", _lists(5))
-        srv.say("qstate", words.body("qstate"))
-        assert wait(lambda: ch.scene.words("gw.reserve")), "слово кворума не разобрано"
+        srv.say("upd", words.body("upd"))
+        assert wait(lambda: ch.scene.words("gw.upd")), "слово мимо очереди не разобрано"
         assert order == ["cfg"], "обычное слово обогнало документ в работе"
     finally:
         release.set()

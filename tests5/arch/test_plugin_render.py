@@ -24,7 +24,7 @@ from tests5.kit.arch import ROOT, closed_list_problems, planted, product_trees
 from tests5.kit.events import Catalog, shipped
 
 LIST = ROOT / "tests5" / "arch" / "plugin_render.txt"
-CEILING = 11                                            # строк перечня
+CEILING = 2                                            # строк перечня
 RENDER = "awgbot/render/"
 OWN = "awgbot/render/reserve/"
 
@@ -95,7 +95,7 @@ _PHRASES = {
     "к резерву": "Подключение к резерву", "с резерва": "Вернуть с резерва", "на резерв": "Работает на резерве",
     "запасной РФ-доступ": "Запасной РФ-доступ",
 }
-_CATALOG = Catalog.parse('[evt_pair_x]\nowner = "agent.gw.reserve"\n[evt_users_y]\nowner = "agent.users"\n')
+_CATALOG = Catalog.parse('[evt_pair_x]\nowner = "core.zone"\n[evt_users_y]\nowner = "agent.users"\n')
 
 
 def test_every_word_of_the_dictionary_is_caught_on_its_own():
@@ -125,9 +125,5 @@ def test_shared_texts_docstrings_and_the_own_folder_are_left_alone():
 
 
 def test_the_guard_is_not_green_by_emptiness():
-    """Словарь находит слова в большей части файлов `render/reserve/`, и у среза есть события."""
-    trees = product_trees()
-    own = [rel for rel in trees if rel.startswith(OWN)]
-    worded = [rel for rel in own if any(" → слово " in ln for ln in file_lines(rel, trees[rel], frozenset()))]
-    assert own and len(worded) * 2 >= len(own), f"слова найдены в {len(worded)} из {len(own)} файлов render/reserve"
-    assert slice_events(shipped()), "в каталоге нет событий среза"
+    """Тот же разбор находит слова словаря на настоящем дереве: перечень держат живые места, а не пустой обход."""
+    assert render_lines(product_trees(), frozenset()), "словарь не нашёл в render ни одного слова"

@@ -1,6 +1,6 @@
 """Самопроверка дополнений стенда документа и состояния шлюза (`tests5/slots/cfg/_make.py`) и его умолчаний в общем
 стенде: ответы нижних по их договорам, конфиг аплинка на ключе устройства слота, который примет проверка шлюза,
-порт сети сборки, раздел резерва туда и обратно, отпечатки «как у шлюза», место стыка транспорта.
+порт сети сборки, отпечатки «как у шлюза», место стыка транспорта.
 
 Цена ошибки: тесты документа сверяют сервер с отпечатками, которые шлюз посчитал бы иначе, — и падают на стенде,
 или, хуже, проходят на документе, который настоящий шлюз отвергнет; ответ подставного нижнего не по его договору —
@@ -18,8 +18,7 @@ from awgbot.agent.wire.gwchan import check_conf, doc, prints
 from tests5.wire.gwchan import _make as words
 
 from .._make import Lower, RiderStub, Trail
-from ._make import (Sess, applied_cfg, bundle_of, device_pub, program_lower, reserve_section, section_prints,
-                    uplink_text)
+from ._make import (Sess, applied_cfg, bundle_of, device_pub, program_lower, section_prints, uplink_text)
 
 
 def _with_lower():
@@ -46,13 +45,6 @@ def test_the_lower_answers_follow_their_contracts():
     assert params.port == 51820
 
 
-def test_the_reserve_section_goes_there_and_back():
-    body, pr, sec = reserve_section("away")
-    assert doc.parse({"gen": 1, "hash": "0" * 16, "reserve": body}).reserve == sec
-    assert pr == prints.reserve_print(sec) and len(pr) == 16
-    check_conf.check_reserve(sec)
-
-
 def test_the_prints_of_a_full_document_are_those_of_the_gateway():
     d = words.full_doc()
     got = section_prints(d)
@@ -60,11 +52,6 @@ def test_the_prints_of_a_full_document_are_those_of_the_gateway():
     assert got["bot"] == prints.bot_print(d.bot) and got["env"] == prints.env_print(d.env)
     assert applied_cfg(d)["gen"] == d.gen
     assert bundle_of(d)["lan_mode"] == d.env["LAN_MODE"]
-
-
-def test_the_given_reserve_print_wins_over_a_recount():
-    d = words.full_doc()
-    assert section_prints(d, {"reserve": "f" * 16})["reserve"] == "f" * 16
 
 
 def test_a_session_without_the_transport_fails_by_the_stitch_not_silently():

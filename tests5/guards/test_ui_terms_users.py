@@ -246,7 +246,7 @@ def test_the_client_scan_reads_terminal_lines_of_scripts(tmp_path):
     assert any(p.parent.name == "lib" for p in SCRIPTS), "install/lib выпал из скана"
     assert any(p.parent.name == "tools" for p in PY_FILES), "tools/ выпал из скана"
     assert any(p.name == "README.md" for p in TEXTS) and any(p.suffix == ".yaml" for p in TEXTS)
-    assert sum(1 for _ in PY_FILES) >= 1000, "обход видит подозрительно мало файлов"
+    assert sum(1 for _ in PY_FILES) >= 800, "обход видит подозрительно мало файлов"
     assert any(_is_sql(p) for p in PY_FILES), "схемы хранилищ выпали из скана"
     md = tmp_path / "probe.md"
     md.write_text("# заголовок\n\nклиенты в тексте\n  # client_subnet: x   # подсеть клиентов\n", encoding="utf-8")

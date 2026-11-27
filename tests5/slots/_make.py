@@ -3,13 +3,13 @@
 Стенд — модуль `slots` над настоящими нижними области людей (`access`, `identity`, `users`, `devices` — строка
 слота ссылается на запись устройства: `gateways.device_id → devices`, без каскада, а уход записи доходит до
 слотов портом `devices.Lifecycle`), подставной службой хоста и нижними вне области людей (`_sides.py`), записывающими
-портами верхних (`Traffic`, `Policy`, `Filter`, `Releases`, `Sections`, `Rider` трёх семейств и, по слову теста), подставным шлюзом
+портами верхних (`Traffic`, `Policy`, `Filter`, `Releases`, `Rider` двух семейств и, по слову теста), подставным шлюзом
 `Gw` (`_gw.py`) — вторым концом канала над настоящим проводом — и транспортом канала в памяти (`_pipe.py`).
 
 Что из договора (`agent/slots/api.py`, `model/**`, `build.py`; соседи — `devices/api.py`, `devices/build.py`,
 `configs/build.py`; служба хоста — `core/link/api.py`, `core/route/api.py`, `core/update/api.py`):
 - подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, telegram, health,
-  users, devices, peers, resolver, configs, traffic, policy, filter, releases, sections, riders,
+  users, devices, peers, resolver, configs, traffic, policy, filter, releases, riders,
   monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
   — `Bind`, поставщики чужой формы без пакета — не поставлены;
 - исполнения портов нижних — `slots/serves.py` над `Api` этой сборки: `Lifecycle`, `Reserved`, `Lan`;
@@ -216,7 +216,6 @@ class Slots(LinkFacts, People):
         b["slots.policy"].put(self.up.policy)
         b["slots.filter"].put(self.up.filter)
         b["slots.releases"].put(self.up.releases)
-        b["slots.sections"].put(self.up.sections)
         b["slots.riders"].put(self.up.riders)
 
     def restart(self) -> "Slots":
@@ -429,7 +428,7 @@ def _assemble(w: Slots) -> Any:
         telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
         resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
-        sections=w.bind("slots.sections"), riders=w.bind("slots.riders"),
+        riders=w.bind("slots.riders"),
         monotonic=w.clock.monotonic, feeds_path=w.feeds_path(), transport=w.transport(), names=w.dns)
 
 
