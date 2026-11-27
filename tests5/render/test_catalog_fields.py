@@ -12,7 +12,6 @@ from typing import get_args
 import pytest
 
 from awgbot.agent.backups.model import RestoreCode
-from awgbot.agent.routing.model import NoBackupCode
 from awgbot.agent.sshaccess.model import OwnerKind
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
@@ -138,25 +137,6 @@ def test_every_drift_key_of_the_agent_has_a_name():
 
 
 # ── РФ-доступ ────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("code", get_args(NoBackupCode))
-def test_the_missing_spare_reason_reads_as_words(code):
-    fields = {"slot": SLOT, "backup_why": code, "peer": "Beta"}
-    _reads_only_catalog(ev.evt_regionalRouting_unavailable, "no_path", fields)
-    got = _shown(ev.evt_regionalRouting_unavailable, "no_path", fields)
-    why = regional.no_backup_why(code, "Beta")
-    assert why and got == regional.gw_no_path(ref("slot", 3, "Дача"), peer="Beta", peer_why=why)
-
-
-def test_a_spare_slot_reads_as_the_gateways_of_the_peer():
-    slot = {"id": 9, "name": "шлюзы «Beta»"}
-    fields = {"slot": slot, "spare": True, "also": [SLOT]}
-    _reads_only_catalog(ev.evt_regionalRouting_unavailable, "gateway_down", fields)
-    got = _shown(ev.evt_regionalRouting_unavailable, "gateway_down", fields)
-    assert got == regional.gw_down(ref("slot", 9, "шлюзы «Beta»"), virtual_name="шлюзы «Beta»",
-                                   also=[ref("slot", 3, "Дача")])
-    assert regional.no_backup_why("", "Beta") == ""
-
 
 @pytest.mark.parametrize("variant, body", [("down", regional.SRC_DOWN), ("gone", regional.SRC_GONE)])
 @pytest.mark.parametrize("os", ["connect: timed out", None])

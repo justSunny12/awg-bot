@@ -11,11 +11,10 @@ from typing import Final
 from awgbot.agent.peers.alive import Liveness
 from awgbot.agent.peers.facts import Facts
 from awgbot.agent.peers.lanes import Lanes
-from awgbot.agent.peers.model import (Alive, Defined, Head, Iface, IfaceImage, LinkLive, Live, Params, SubnetPrefix,
-                                      Swept)
+from awgbot.agent.peers.model import Alive, Defined, Head, Iface, LinkLive, Live, Params, SubnetPrefix, Swept
 from awgbot.agent.peers.sweep import Sweeper
 from awgbot.agent.peers.window import Window
-from awgbot.proto.types import Addr4, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import Addr4, IfAddr4, IfName, Port, WgKey, WgPriv
 
 
 class Peers:
@@ -66,9 +65,6 @@ class Peers:
     def iface_retire(self, iface: IfName) -> bool:
         return self._window.retire(iface)
 
-    def package_image(self) -> list[IfaceImage]:
-        return self._facts.package_image()
-
     # ── пиры устройств ───────────────────────────────────────────────────────
 
     def put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
@@ -94,9 +90,6 @@ class Peers:
 
     def link_live(self, iface: IfName) -> LinkLive:
         return self._facts.link_live(iface)
-
-    def link_allowed_put(self, iface: IfName, nets: list[Net4]) -> None:
-        self._facts.link_allowed_put(iface, nets)
 
 
 __all__ = ["Peers"]

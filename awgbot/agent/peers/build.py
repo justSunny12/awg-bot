@@ -1,20 +1,17 @@
 """build.py — сборка модуля peers (сервер; на шлюзе договор `Service` исполняет
 `gw.host`).
 
-    peers_following: Bind[peers_api.Following] = Bind("peers.following")
     peers_window: Bind[peers_api.Window] = Bind("peers.window")
-    peers = peers_build.build(base, host=peers_core.Core(host), devices=devices.api,
-                              following=peers_following, window=peers_window)
+    peers = peers_build.build(base, host=peers_core.Core(host), devices=devices.api, window=peers_window)
     …
     peering.put(peers_serves.Peering(peers.api))                  # порт `devices.Peering`
-    peers_following.put(reserve_serves.Following(reserve.api))     # гость — peers_serves.Leading()
     peers_window.put(migration_serves.Window(migration.api))
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу
   `_host.Host`; у `Core` есть `monotonic` — часы срока ожидания задания заведения интерфейса);
 - `devices` — договор `devices` (`wire`, `secret`, `quarantine`);
-- `following`, `window` — места своих портов (берутся в сверке и в замере, не при сборке).
+- `window` — место своего порта (берётся в замере, не при сборке).
 
 Модуль объявляет ядру:
 - долгую задачу `peers.watch` (`Task`: длинное чтение `iface.conf_wait` по `watch.WATCH_S` подряд по
@@ -38,7 +35,7 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
 from awgbot.agent.peers import remarks as peers_remarks
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.alive import Liveness
-from awgbot.agent.peers.api import Api, Following, Window
+from awgbot.agent.peers.api import Api, Window
 from awgbot.agent.peers.events import ONCE
 from awgbot.agent.peers.facts import Facts
 from awgbot.agent.peers.lanes import Lanes
@@ -53,13 +50,12 @@ WATCH_TASK = "peers.watch"
 ALIVE_JOB = "peers.alive"
 
 
-def build(base: Base, *, host: Host, devices: devices_api.Api, following: Bind[Following],
-          window: Bind[Window]) -> Built[Api]:
+def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Window]) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     lanes = Lanes(store=store, host=host, conf=base.conf, clock=base.clock)
     liveness = Liveness(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock, events=base.events,
                         window=window)
-    sweeper = Sweeper(store=store, lanes=lanes, host=host, devices=devices, following=following, events=base.events)
+    sweeper = Sweeper(store=store, lanes=lanes, host=host, devices=devices, events=base.events)
     frame = WindowOps(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock)
     ops = Peers(liveness=liveness, lanes=lanes, facts=Facts(lanes=lanes, host=host, clock=base.clock), window=frame,
                 sweeper=sweeper)

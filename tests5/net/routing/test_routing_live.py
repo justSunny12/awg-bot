@@ -318,7 +318,7 @@ def test_a_probe_now_measures_the_carrying_slot_by_the_users_path(make):
     w = _two(make)
     with w.as_(1):
         got = w.rt.probe()
-    assert got is not None and (got.verdict, got.slot, got.spare) == ("ok", 1, False)
+    assert got is not None and (got.verdict, got.slot) == ("ok", 1)
     marks = [a["mark"] for op, a in w.route.journal if op == "route.probe"]
     assert marks[-1] == 1, "замер «сейчас» шёл не меткой доступа"
 

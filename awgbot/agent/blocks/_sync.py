@@ -2,8 +2,7 @@
 — открыт адрес записи без причин.
 
 Чего сверка не трогает: адреса, которых в базе нет (их ставил не этот модуль), и устройства в слотах
-шлюзов. Под следованием за вторым сервером пары база устарела — закрыто то, что закрыто у держателя
-данных (`Following`). Ядро не прочиталось — только наложить: без того, что стоит, нечего снимать.
+шлюзов. Ядро не прочиталось — только наложить: без того, что стоит, нечего снимать.
 Хост перезагружался с прошлой сверки (номер загрузки не тот, что в отметке) — список отдаётся заново
 целиком, даже если он тот же.
 
@@ -36,11 +35,7 @@ def sync(core: Core, prune: bool) -> int:
     masks = core.store.devices()
     known = {str(d.address) for d in records}
     skip = {str(d.address) for d in records if d.gateway}
-    held = core.following.get().blocks()
-    if held is not None:
-        wanted = {str(a) for a in held}                  # в следовании — блокировки держателя данных
-    else:
-        wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.id), 0)}
+    wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.id), 0)}
     wanted -= skip
     if prune:
         try:

@@ -135,7 +135,7 @@ class GwPolicy:
     route: bool
 
 
-PolicyPart = Literal["rule", "route", "slot_rule", "slot_route", "rfpeer"]
+PolicyPart = Literal["rule", "route", "slot_rule", "slot_route"]
 PolicyMissWhy = Literal["no_link", "failed"]     # no_link — линка нет: маршрут в него не ставится
 
 
@@ -169,7 +169,6 @@ class PolicyState:
     rule: bool                                     # правило «метка → таблица фичи» стоит
     route: IfName | None                           # линк маршрута по умолчанию таблицы фичи; None — маршрута нет
     slots: tuple[SlotState, ...]
-    rfpeer: Addr4 | None                           # адрес второй стороны, чьё правило линка пары стоит; нет — None
 
 
 @dataclass(frozen=True)

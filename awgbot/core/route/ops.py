@@ -121,9 +121,6 @@ class Route:
     def slot_drop(self, table: int, slot: int) -> PolicyResult:
         return self._policy.slot_drop(table, slot)
 
-    def rfpeer_put(self, table: int, peer4: Addr4 | None) -> PolicyResult:
-        return self._policy.rfpeer_put(table, peer4)
-
     def lanmap_put(self, entries: tuple[LanEntry, ...], space: Net4, prefixes: tuple[LanPrefix, ...]) -> bool:
         return self._lanmap.put(entries, space, prefixes)
 

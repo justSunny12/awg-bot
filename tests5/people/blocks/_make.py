@@ -1,15 +1,14 @@
 """Догадки о сборке модуля blocks и подставной список блокировок службы хоста — в одном месте.
 
-Что взято из договора: `blocks/api.py` — порт `Following` (что решает второй сервер пары; ролям без пары —
-`blocks/serves.py::NotFollowing`), исполнения портов нижних `devices.Lifecycle` и `users.Dependents` —
+Что взято из договора: исполнения портов нижних `devices.Lifecycle` и `users.Dependents` —
 `blocks/serves.py`; нужды от нижних — `users`, `devices`, `health.boot`, `access.whoami`;
 сторона хоста — `fw.drop_get`, `fw.drop_put(addrs, gen)` (поколение не новее принятого — `stale`: перечитать и
 повторить следующим), `fw.drop_live`; такт `blocks.sync` периода `monitor`.
 
 Догадки (правятся здесь на стыке):
-- `blocks/build.py::build(base, *, access, users, devices, health, host, following)`; `following` — `Bind`;
+- `blocks/build.py::build(base, *, access, users, devices, health, host)`;
 - сторона хоста — `blocks/_host/core.py::Core(host_client)` (как у прочих модулей с `_host`);
-- `blocks/serves.py`: `Lifecycle(blocks_api)`, `Dependents(blocks_api)`, `NotFollowing()`.
+- `blocks/serves.py`: `Lifecycle(blocks_api)`, `Dependents(blocks_api)`.
 
 `Drops` — подставное ядро за `fw.drop_*`: принятый список и поколение; `drop_put` с поколением не новее
 принятого при другом списке — `stale`, как у службы хоста; `drop_live` — что стоит в ядре (по умолчанию —
@@ -19,7 +18,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
 from awgbot.core.fw.model import DropImage
@@ -88,27 +86,23 @@ class Health:
         self.n += 1
 
 
-def ports(stack: Any) -> tuple[Drops, Health, Any]:
+def ports(stack: Any) -> tuple[Drops, Health]:
     drops = stack.ports.setdefault("drops", Drops())
     health = stack.ports.setdefault("health", Health())
-    following = stack.ports.get("following")
-    return drops, health, following
+    return drops, health
 
 
 def build_blocks(stack: Any) -> Any:
     """Догадка: подпись сборки `blocks`."""
     from awgbot.agent.blocks import build as blocks_build
     from awgbot.agent.blocks._host import core as blocks_host
-    drops, health, _ = ports(stack)
+    drops, health = ports(stack)
     return blocks_build.build(stack.base("blocks"), access=stack.access, users=stack.users, devices=stack.devices,
-                              health=health.api, host=blocks_host.Core(drops.host),
-                              following=stack.bind("blocks.following"))
+                              health=health.api, host=blocks_host.Core(drops.host))
 
 
 def seal_blocks(stack: Any, dependents: list[Any]) -> None:
     from awgbot.agent.blocks import serves as blocks_serves
-    following = stack.ports.get("following")
-    stack.binds["blocks.following"].put(following if following is not None else blocks_serves.NotFollowing())
     dependents.append(blocks_serves.Dependents(stack.blocks))
 
 
@@ -117,11 +111,4 @@ def blocks_lifecycle(stack: Any) -> Any:
     return blocks_serves.Lifecycle(stack.blocks)
 
 
-def following(addrs: list[str] | None) -> Any:
-    """Порт `Following`: `None` — сервер не следует; список — адреса, закрытые у держателя данных."""
-    f = fake(blocks_api.Following, "Following")
-    f.answer("blocks", addrs)
-    return f
-
-
-__all__ = ["Drops", "Health", "blocks_lifecycle", "build_blocks", "following", "ports", "seal_blocks"]
+__all__ = ["Drops", "Health", "blocks_lifecycle", "build_blocks", "ports", "seal_blocks"]

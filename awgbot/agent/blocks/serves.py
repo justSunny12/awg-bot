@@ -5,9 +5,6 @@
 - `Dependents` — `users.Dependents`: эпизод блокировки уходящего профиля — в историю, причины прочь.
 Не отказывают из-за своих данных — убирают их. Строятся над `Api`, который отдала `blocks/build.py`:
 тела — части исполнителя этого модуля (запись, адрес после коммита).
-
-Свой порт «соседа нет»: `NotFollowing` — роль без пары серверов: сервер никогда не следует за вторым,
-ядро сверяется с базой.
 """
 from __future__ import annotations
 
@@ -19,7 +16,6 @@ from awgbot.agent.blocks.ops import Blocks
 from awgbot.agent.devices.model import Moving
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.users.model import Leaving
-from awgbot.proto.types import Addr4
 
 
 def _core(api: Api) -> Core:
@@ -50,9 +46,4 @@ class Dependents:
         _life.profile_leaving(self._core, profile, why)
 
 
-class NotFollowing:
-    def blocks(self) -> list[Addr4] | None:
-        return None
-
-
-__all__ = ["Dependents", "Lifecycle", "NotFollowing"]
+__all__ = ["Dependents", "Lifecycle"]

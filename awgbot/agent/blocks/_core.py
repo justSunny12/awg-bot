@@ -15,14 +15,12 @@ from awgbot.agent.blocks._bits import ALL, BITS, PAUSED, mask_of, reasons_of
 from awgbot.agent.blocks._gate import Gate
 from awgbot.agent.blocks._host import Host
 from awgbot.agent.blocks._say import Say
-from awgbot.agent.blocks.api import Following
 from awgbot.agent.blocks.model import FROM_OWNER, HIDDEN, NO_DEVICE, NO_PROFILE, Closure, Reason
 from awgbot.agent.blocks.store import Store
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.proto.errors import ApiError
@@ -56,7 +54,6 @@ class Core:
     host: Host
     gate: Gate
     say: Say
-    following: Bind[Following]
     actor: Callable[[], str | None]
 
     # ── цели ─────────────────────────────────────────────────────────────────

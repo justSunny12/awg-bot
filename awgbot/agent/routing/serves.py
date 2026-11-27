@@ -1,7 +1,7 @@
 """serves.py — исполнения портов, которые модуль routing ставит нижним, и свои порты «соседа в роли нет».
 
 Порты нижних (строятся над `Api`, который отдала `routing/build.py`; `AssemblyError` иначе):
-- `Traffic` — `slots.Traffic`: какой слот шлюза несёт трафик (запасной — `None`: он не слот), слот уходит;
+- `Traffic` — `slots.Traffic`: какой слот шлюза несёт трафик, слот уходит;
 - `Policy` — `slots.Policy`: таблица и правило слота;
 - `Dependents` — `users.Dependents`: уходящий профиль — его личный список и разрешение наследнику (дубли не
   задваиваются), а нет наследника — прочь; в транзакции снятия, удаление не отказывает;
@@ -11,7 +11,6 @@
   владельца — ничего (значение решает разрешение нового владельца);
 - `Links` — `traffic.Links`: состав учёта трафика через шлюзы.
 
-Свои порты: `NoSpare` — «запасных нет» (роль без пары).
 """
 from __future__ import annotations
 
@@ -22,11 +21,10 @@ from awgbot.agent.devices.model import Moving
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.api import Api
-from awgbot.agent.routing.model import NoBackupCode, PairHop, PeerName, SpareRoute, Verdict
 from awgbot.agent.routing.ops import Routing
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.agent.users.model import Leaving
-from awgbot.proto.types import Addr4, IfName, Net4
+from awgbot.proto.types import IfName, Net4
 
 
 def _core(api: Api) -> Core:
@@ -41,8 +39,7 @@ class Traffic:
         _core(routing)
 
     def active(self) -> SlotId | None:
-        got = self._api.active()
-        return None if got.spare else got.slot
+        return self._api.active().slot
 
     def release(self, slot: SlotId) -> None:
         self._api.release(slot)
@@ -112,9 +109,6 @@ class Links:
         base = c.slots.base_link()
         if base is not None:
             out.insert(0, IfName(str(base)))
-        pair = c.spare.get().pair()
-        if pair is not None:
-            out.append(IfName(str(pair.link)))
         return list(dict.fromkeys(out))
 
     def rf_on(self) -> bool:
@@ -124,21 +118,4 @@ class Links:
         return [Net4(str(i.subnet)) for i in self._core.peers.ifaces()]
 
 
-class NoSpare:
-    def slots(self) -> list[SpareRoute]:
-        return []
-
-    def verdict(self, slot: SlotId, active: bool) -> Verdict:
-        return "down"
-
-    def yields(self, active: SlotId | None, stable: list[SlotId]) -> bool:
-        return False
-
-    def absent(self) -> tuple[NoBackupCode, PeerName] | None:
-        return None
-
-    def pair(self) -> PairHop | None:
-        return None
-
-
-__all__ = ["Dependents", "Lifecycle", "Links", "NoSpare", "Policy", "Traffic"]
+__all__ = ["Dependents", "Lifecycle", "Links", "Policy", "Traffic"]

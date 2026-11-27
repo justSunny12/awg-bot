@@ -6,13 +6,12 @@ from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.iface import api as iface_api
-from awgbot.core.iface.model import (DEFINE_S, ConfChange, ConfHead, ConfPeer, Defined, IfaceImage, Params, Peer,
-                                     PeerState)
+from awgbot.core.iface.model import DEFINE_S, ConfChange, ConfHead, ConfPeer, Defined, Params, Peer, PeerState
 from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.types import IfAddr4, IfName, Net4, Port, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Port, WgKey
 
 
 class Core:
@@ -50,9 +49,6 @@ class Core:
     def conf_wait(self, iface: str, seen: str | None, seconds: int) -> ConfChange:
         return self._wait.conf_wait(IfName(iface), seen, seconds)
 
-    def image(self, iface: str) -> IfaceImage:
-        return self._iface.image(IfName(iface))
-
     def addr_put(self, iface: str, cidr: str) -> bool:
         return bool(self._iface.addr_put(IfName(iface), IfAddr4(cidr)))
 
@@ -64,9 +60,6 @@ class Core:
 
     def rebuild(self, iface: str, back: Sequence[Peer]) -> bool:
         return bool(self._iface.rebuild(IfName(iface), tuple(back)))
-
-    def peer_allowed_live(self, iface: str, pub: str, allowed: Sequence[str]) -> None:
-        self._iface.peer_allowed_live(IfName(iface), WgKey(pub), tuple(Net4(n) for n in allowed))
 
     def peer_del(self, iface: str, pub: str) -> bool:
         return bool(self._iface.peer_del(IfName(iface), WgKey(pub)))

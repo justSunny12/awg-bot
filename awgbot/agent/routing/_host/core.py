@@ -61,9 +61,6 @@ class Core:
     def slot_drop(self, table: int, slot: int) -> PolicyResult:
         return self._route.slot_drop(int(table), int(slot))
 
-    def rfpeer_put(self, table: int, peer4: str | None) -> PolicyResult:
-        return self._route.rfpeer_put(int(table), None if peer4 is None else Addr4(peer4))
-
     def policy_state(self) -> PolicyState:
         return self._route.policy_state()
 

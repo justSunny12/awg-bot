@@ -83,7 +83,7 @@ class Live:
 
 @dataclass(frozen=True)
 class LinkLive:
-    """Линк с одним пиром (линк пары серверов) со слов ядра: рукопожатие, счётчики, адрес второй стороны.
+    """Линк с одним пиром со слов ядра: рукопожатие, счётчики, адрес второй стороны.
     Пира нет — всё пусто и нули."""
     handshake: Moment | None
     rx: Bytes
@@ -96,27 +96,6 @@ class Defined:
     """Интерфейс окна переезда заведён: `created` — конфиг создан этим вызовом (нет — он уже был и не тронут)."""
     iface: Iface
     created: bool
-
-
-@dataclass(frozen=True)
-class ImagePeer:
-    """Пир интерфейса целиком, с общим ключом — для образа интерфейса."""
-    pub: WgKey
-    psk: WgPriv | None
-    ip: Addr4
-
-
-@dataclass(frozen=True)
-class IfaceImage:
-    """Интерфейс сервера параметрами, с закрытым ключом и пирами: из него второй сервер пары поднимает клон в
-    гостевой зоне. Секрет."""
-    name: IfName
-    addr: IfAddr4
-    port: Port
-    priv: WgPriv
-    mtu: Mtu | None
-    opts: tuple[Opt, ...]
-    peers: Annotated[tuple[ImagePeer, ...], Max(IMAGE_PEERS)]
 
 
 @dataclass(frozen=True)
@@ -159,12 +138,11 @@ class Taken:
 class Swept:
     """Исход сверки. `back` — пиры устройств, возвращённые этой сверкой; `unknown` — чужие пиры, поставленные в
     карантин; `taken` — чужие пиры с адресом устройства, снятые; `unread` — интерфейсы, конфиг которых не прочитан
-    (о них сверка ничего не решала); `following` — сервер следует за вторым сервером пары: сверка не шла."""
+    (о них сверка ничего не решала)."""
     back: list[Back]
     unknown: list[Unknown]
     taken: list[Taken]
     unread: list[IfName]
-    following: bool
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
@@ -178,7 +156,6 @@ ADDRESS: Final = "address"                               # адрес пира �
 MAIN: Final = "main"                                     # основной интерфейс так не трогается (`data.iface`)
 SCRIPT: Final = "script"                                 # заведение интерфейса не удалось: `data.end`, `data.ran_why`
                                                          # (`core.model.Why`), `data.detail` (SysText)
-NO_PEER: Final = "no_peer"                               # у линка нет пира — ставить разрешённые адреса некому
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «занято тем же заданием» —
 # её `busy{why: job}` как есть
 

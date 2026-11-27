@@ -23,7 +23,7 @@ from typing import Any, Final
 from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.domains.parse import domain_list
-from awgbot.agent.routing.model import LISTS_EXPORT_MAX, LISTS_KIND, Lists, Source, SourceBad
+from awgbot.agent.routing.model import Lists, Source, SourceBad
 from awgbot.agent.routing.store import LISTS_AT, LISTS_CACHE, LISTS_NEXT, SourceRow
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
@@ -131,13 +131,6 @@ def lists(c: Core) -> Lists:
     return Lists(count=len(c.lists_held() or []), updated_at=at, sources=sources)
 
 
-def export(c: Core) -> dict[str, list[str]]:
-    """Последний сохранённый общий список — резерву в пакет: вид → строки (пустых нет), не больше потолка; списка
-    ещё не было или он пуст — пусто."""
-    held = [ln for ln in (c.lists_held() or []) if ln]
-    return {LISTS_KIND: held[:LISTS_EXPORT_MAX]} if held else {}
-
-
 def refresh(c: Core) -> Lists:
     """Обновить сейчас, без срока — и при выключенном доступе."""
     update(c, force=True)
@@ -145,4 +138,4 @@ def refresh(c: Core) -> Lists:
     return lists(c)
 
 
-__all__ = ["RETRY_S", "TRIES", "export", "lists", "note", "refresh", "tick", "told", "update"]
+__all__ = ["RETRY_S", "TRIES", "lists", "note", "refresh", "tick", "told", "update"]

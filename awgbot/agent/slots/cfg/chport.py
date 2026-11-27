@@ -38,11 +38,6 @@ def _prev(ctx: Ctx, cur: int) -> tuple[int, bool] | None:
     return int(port), expired
 
 
-def port(ctx: Ctx) -> Port:
-    """Настроенный порт канала — и без своих развёрнутых слотов (резерву: гостевой канал для шлюзов основы)."""
-    return Port(_cur(ctx))
-
-
 def ports(ctx: Ctx) -> ChannelPorts:
     """Нынешний порт (слоты не развёрнуты — `None`) и прежний, пока не отслужил неделю."""
     if _slot.base_link(ctx) is None:
@@ -72,4 +67,4 @@ def tick(ctx: Ctx) -> bool:
     return changed
 
 
-__all__ = ["PREV_DAYS", "port", "ports", "tick"]
+__all__ = ["PREV_DAYS", "ports", "tick"]

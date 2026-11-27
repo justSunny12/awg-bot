@@ -1,6 +1,6 @@
 """_core.py — общее исполнителя модуля routing: соседи, память процесса, замки, настройки.
 
-Память процесса (`Memory`) в базу не пишется: окно замеров слотов, память зондов запасных и улики
+Память процесса (`Memory`) в базу не пишется: окно замеров слотов, память зондов резервных слотов и улики
 несущего трафик, кэш общих списков, номер такта живости и прошлый вердикт, вердикт самопроверки обвязки.
 Писать их каждый такт незачем, а после перезапуска они набираются заново: пустой кэш списков открывает
 поход за ними первым же тактом.
@@ -29,7 +29,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
-from awgbot.agent.routing.api import Nat, Spare
+from awgbot.agent.routing.api import Nat
 from awgbot.agent.routing.model import (DENYLIST, ENABLED, FAILOVER, FWMARK, LISTS_HOURS, LISTS_URLS, MIN_AVAIL,
                                         MIN_INTERVAL, PROBE_IDLE, PROBE_PORT, PROBE_SECONDS, PROBE_TARGETS,
                                         STANDBY_PROBE, TABLE, WINDOW)
@@ -51,7 +51,6 @@ class Memory:
     carried: int | None = None                                            # несущий трафик по прошлому такту
     last_verdict: str | None = None                                       # вердикт несущего прошлого такта
     selfcheck: tuple[tuple[bool, Any, Any], float, int] | None = None    # вердикт, момент, отказов подряд
-    rfpeer: tuple[bool, str | None] = (False, None)                       # правило линка пары: (поставлено, адрес)
     provisioned: bool = False                                             # развёрнута этим процессом
 
 
@@ -72,7 +71,6 @@ class Core:
     configs: configs_api.Api
     health: health_api.Api
     mail: mail_api.Api
-    spare: Bind[Spare]
     nat: Bind[Nat]
     net: Net
     monotonic: Callable[[], float] = time.monotonic

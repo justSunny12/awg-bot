@@ -52,13 +52,12 @@ def _set(c: Core, g: Cand, found: list[Cand]) -> None:
 
 def start(c: Core) -> None:
     found = act_mod.cands(c)
-    gws = [g for g in found if not g.spare]
-    if not gws:
+    if not found:
         return
     saved = act_mod.active(c, found)
-    preferred = next((g for g in gws if g.preferred), None)
-    if saved is None or saved.spare:
-        saved = preferred or gws[0]
+    preferred = next((g for g in found if g.preferred), None)
+    if saved is None:
+        saved = preferred or found[0]
     if not cold(c):
         return
     policy(c, found, saved)
@@ -68,7 +67,7 @@ def start(c: Core) -> None:
         _set(c, preferred, found)
         return
     order = [preferred] + [g for g in (saved,) if g.slot != preferred.slot] + \
-        [g for g in gws if g.slot not in (preferred.slot, saved.slot)]
+        [g for g in found if g.slot not in (preferred.slot, saved.slot)]
     for g in order:
         if probes.slot_probe(c, g, active=False) == "ok":
             _set(c, g, found)

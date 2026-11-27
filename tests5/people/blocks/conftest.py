@@ -15,15 +15,13 @@ from ._make import Drops, Health
 
 
 class World(People):
-    def __init__(self, tmp_path: Any, *, following: Any = None) -> None:
+    def __init__(self, tmp_path: Any) -> None:
         self.wires, self.window, self.drops, self.health = Wires(), Window(), Drops(), Health()
         _, deps = dependents_journal(("traffic", "subscription", "routing"))
         from ..devices._make import lifecycle_journal
         _, life = lifecycle_journal(("traffic", "routing", "slots"))
         ports: dict[str, Any] = {"wires": self.wires, "window": self.window, "drops": self.drops,
                                  "health": self.health}
-        if following is not None:
-            ports["following"] = following
         super().__init__(tmp_path, upto="blocks", dependents=deps, lifecycle=life, **ports)
 
     def dev(self, profile: Any, name: str = "Phone", *, as_: Any = None) -> Any:

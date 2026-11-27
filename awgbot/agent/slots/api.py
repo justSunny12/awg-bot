@@ -44,7 +44,7 @@ from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, CanAdd, 
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, Port, WgKey
+from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
 
 
 # ── порты к модулям выше слотов (исполнения — классы `serves.py` верхних, привязка `Bind` в сборке) ──
@@ -485,13 +485,6 @@ class Api(Protocol):
 
     @read
     @internal
-    def channel_port(self) -> Port:
-        """Настроенный порт канала конфигурации (`app.routing.link_channel_port`) — всегда, и без своих развёрнутых
-        слотов (у `channel_ports` тогда `port = None`): его слушает гостевой экземпляр резерва для шлюзов основы.
-        Мгновенная."""
-
-    @read
-    @internal
     def trusted_addresses(self) -> builtins.list[Addr4]:
         """Адреса устройств администратора, которым сейчас доверяют шлюзы (по их снимкам): освободившийся
         адрес не отдаётся другому устройству, пока он здесь (исполнение порта `devices.Reserved`)."""
@@ -502,7 +495,7 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "channel_alive", "lan", "lan_space", "lan_twins", "peers", "peer_nets", "feeds",
                            "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join", "join_wait",
                            "join_command", "join_peek", "candidates", "bot", "token_slots", "old_uplink", "fw_links",
-                           "channel_ports", "channel_port", "trusted_addresses"})
+                           "channel_ports", "trusted_addresses"})
 _ACTS: Final = frozenset({"prefer", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
                           "say", "lan_nets", "lan_mode", "feeds_put", "smb_tunnel_put", "smb_sync",
                           "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put",

@@ -13,9 +13,7 @@
 удаляют. Чужой пир с адресом устройства базы в карантин не встаёт (адрес занят): он снимается из конфига и ядра,
 тревога та же. Возвращённые разбираются раньше чужих: пир устройства забирает свой адрес в ядре до того, как сверка
 решает о чужом. Интерфейс, конфиг которого не прочитан, — «не знаю», а не «пиров нет»: по нему сверка ничего не
-решает. Пир с адресами только из блока зондов кворума — не устройство (`quorum.model.is_probe_peer`). Пока сервер
-следует за вторым сервером пары (порт `Following`), устройства решает тот: сверка ничего не возвращает, не заводит и
-не снимает.
+решает. Пир с адресами только из блока зондов кворума — не устройство (`quorum.model.is_probe_peer`).
 
 Конфиг интерфейса сервера — производное. Файл пишет только служба хоста, и всегда целиком — из параметров
 интерфейса (ключ, адреса, порт, MTU, параметры протокола) и пиров, поставленных `put` и не снятых `drop`, — при
@@ -50,18 +48,9 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, HANDS, ON_HOST, internal, rule
-from awgbot.agent.peers.model import (Alive, Defined, Head, Iface, IfaceImage, LinkLive, Live, Params, SubnetPrefix,
-                                      Swept)
+from awgbot.agent.peers.model import Alive, Defined, Head, Iface, LinkLive, Live, Params, SubnetPrefix, Swept
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
-
-
-class Following(Protocol):
-    """Порт у peers; привязка — `reserve` (`standing().writes == "peer"`). Решение нужно до первого шага сверки —
-    событием не снять. Роль без резерва (гостевой экземпляр) — исполнение «не следует» (`peers/serves.py::Leading`)."""
-
-    def following(self) -> bool:
-        """Сервер следует: устройства решает второй сервер пары."""
+from awgbot.proto.types import Addr4, IfAddr4, IfName, Port, WgKey, WgPriv
 
 
 class Window(Protocol):
@@ -158,12 +147,6 @@ class Ifaces(Protocol):
         """Погасить интерфейс окна (`iface.retire`) и снять его с автозагрузки; конфиг остаётся на диске, строка
         `peer_iface` убирается. `False` — в ядре его не было. Основной — `failed{why: main}`."""
 
-    @read(time="apply", secret=True)
-    @internal
-    def package_image(self) -> list[IfaceImage]:
-        """Образы интерфейсов сервера (`iface.image`) — для пакета резерва: основной первым. Пир не по форме или
-        пиров больше предела — отказ службы хоста всего чтения (образ без них выглядел бы полным)."""
-
     # ── пиры устройств ───────────────────────────────────────────────────────
     @act
     @internal
@@ -212,13 +195,8 @@ class Ifaces(Protocol):
     @read
     @internal
     def link_live(self, iface: IfName) -> LinkLive:
-        """Линк с одним пиром (линк пары) со слов ядра — сессии пары и РФ-доступу через второй сервер."""
-
-    @act
-    @internal
-    def link_allowed_put(self, iface: IfName, nets: list[Net4]) -> None:
-        """Разрешённые адреса пира линка — в ядре, не в конфиге (`iface.peer_allowed_live`): транзит через линк
-        пары. Пира у линка нет — `failed{why: no_peer}`."""
+        """Линк с одним пиром со слов ядра: рукопожатие и счётчики единственного пира (линк обвязки доступа через
+        шлюзы — диагностике `routing`)."""
 
 
 class Api(Service, Ifaces, Protocol):
@@ -227,7 +205,7 @@ class Api(Service, Ifaces, Protocol):
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
 _IFACES: Final = frozenset({"ifaces", "params", "occupied", "addrs", "addr_put", "addr_drop", "iface_define",
-                            "iface_promote", "iface_retire", "package_image", "put", "drop", "sweep",
-                            "heads", "show", "live_addrs", "link_live", "link_allowed_put"})
+                            "iface_promote", "iface_retire", "put", "drop", "sweep",
+                            "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE}

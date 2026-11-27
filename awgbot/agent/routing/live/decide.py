@@ -2,8 +2,7 @@
 транзакцией под замком переключения.
 
 Переключение: несущий трафик слот недоступен, есть кандидат (серия хороших), интервал с прошлого
-автоматического прошёл, автопереключение включено, удержания нет. Запасной слот не липкий: стабильно живой
-слот шлюза его вытесняет (`Spare.yields`). Несущий трафик слот стал чужой линии — трафик уходит с него
+автоматического прошёл, автопереключение включено, удержания нет. Несущий трафик слот стал чужой линии — трафик уходит с него
 этим же тактом на живой пригодный, без интервала и без выключателя автомата (`reason: line`); живого нет —
 рубильник гаснет.
 """
@@ -49,8 +48,6 @@ def _switch(c: Core, r: Round, cand: Cand, why: SwitchWhy, old: int | None) -> N
         c.store.slot_put(old, announced=True)
         window.reset(c, old)
         act_mod.forget(c, old)
-    if r.prev is not None and r.prev.slot == act_mod.PEER_SLOT:
-        c.store.slot_put(cand.slot, announced=False)     # возврат со «шлюзов второго сервера» объявляет резерв
     # с чистого листа: у нового несущего в окне могли остаться неудачи со времён резерва
     window.reset(c, cand.slot)
     act_mod.forget(c, cand.slot)
@@ -98,17 +95,12 @@ def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) 
             c.store.put(HOLD, "")                        # ожил — удержание снято
             hold = ""
         unavailable = window.unavailable(c, r.act)
-        stable = [g.slot for g in r.found if not g.spare and r.ups.get(g.slot, 0) >= UP_STREAK]
-        yields = r.act.spare and c.spare.get().yields(akey, stable)
-        if yields:
-            unavailable = True                           # запасной слот не липкий: слот шлюза ожил
         if (len(r.found) > 1 and unavailable and not hand_moved and c.failover() and hold != str(akey)):
             cand = next((g for g in r.found if g.slot != akey and r.ups.get(g.slot, 0) >= UP_STREAK), None)
             if cand is not None:
                 if window.interval_ok(c):
                     old_verdict = r.verdict
-                    _switch(c, r, cand, "preferred" if yields else ("path" if old_verdict == "path" else "down"),
-                            akey)
+                    _switch(c, r, cand, "path" if old_verdict == "path" else "down", akey)
                     unavailable = False
                     a_up = r.ups.get(cand.slot, 0)
                 else:

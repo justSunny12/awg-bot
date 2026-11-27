@@ -15,7 +15,7 @@ from typing import Final
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes, if_addrs, values
-from awgbot.agent.peers.model import (ADDRESS, NO_PEER, Head, IfaceImage, ImagePeer, LinkLive, Live, Opt)
+from awgbot.agent.peers.model import ADDRESS, Head, LinkLive, Live
 
 from awgbot.core.iface.model import Peer, PeerState
 from awgbot.proto.errors import ApiError
@@ -118,22 +118,6 @@ class Facts:
         p = peers[0]
         return LinkLive(handshake=self._moment(p.handshake), rx=Bytes(int(p.rx)), tx=Bytes(int(p.tx)),
                         endpoint=p.endpoint)
-
-    def link_allowed_put(self, iface: IfName, nets: list[Net4]) -> None:
-        peers = list(self._host.show(iface))
-        if not peers:
-            raise ApiError("failed", {"why": NO_PEER})
-        # ключ стоящего пира: ключ, которого у интерфейса не было, программа завела бы новым пиром
-        self._host.peer_allowed_live(iface, peers[0].pub, [str(n) for n in nets])
-
-    def package_image(self) -> list[IfaceImage]:
-        out: list[IfaceImage] = []
-        for lane in self._lanes.lanes():
-            img = self._host.image(lane.name)
-            out.append(IfaceImage(name=img.name, addr=img.addr, port=img.port, priv=img.priv, mtu=img.mtu,
-                                  opts=tuple(Opt(key=o.key, value=o.value) for o in img.opts),
-                                  peers=tuple(ImagePeer(pub=p.pub, psk=p.psk, ip=p.ip) for p in img.peers)))
-        return out
 
 
 __all__ = ["Facts"]

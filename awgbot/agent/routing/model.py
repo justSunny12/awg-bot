@@ -2,9 +2,8 @@
 
 В выбор слота, несущего трафик, входят только пригодные слоты — шлюз своей линии выпуска (признак слота у `slots`);
 слот чужой линии («голая карточка») не мерится, трафик не несёт и в живости не числится, а его линк и выход наружу
-держат `slots`, `peers` и `firewall` как у любого слота. Слоты как линки, канал и «предпочтительный» — у `slots`; адреса локальных сетей в туннеле — у `slots`; РФ-доступ
-через второй сервер и запасной слот зоны — у `reserve` (порт `Spare`); учёт РФ-трафика — у `traffic` (порт
-`traffic.Links` исполняет этот модуль); имена слотов и профилей для человека — у бота.
+держат `slots`, `peers` и `firewall` как у любого слота. Слоты как линки, канал и «предпочтительный» — у `slots`; адреса локальных сетей в туннеле — у `slots`; учёт
+РФ-трафика — у `traffic` (порт `traffic.Links` исполняет этот модуль); имена слотов и профилей для человека — у бота.
 """
 from __future__ import annotations
 
@@ -14,14 +13,12 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
-from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Net4, Seconds
+from awgbot.proto.types import Max, Min, Moment, Net4, Seconds
 
 Domain = Annotated[str, Min(1), Max(253)]
 Entry = Annotated[str, Min(1), Max(253)]                 # запись личного списка, как ввёл человек (до разбора)
 SourceUrl = Annotated[str, Min(1), Max(2048)]
 Count = Annotated[int, Min(0)]
-Mark = Annotated[int, Min(1), Max(0x7FFFFFFF)]           # метка пакетов (таблица запасного слота)
-PeerName = Annotated[str, Max(64)]                       # имя второго сервера пары; пусто — пары нет
 
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
 Standing = Literal["alive", "unavailable", "dead", "unknown"]
@@ -41,8 +38,6 @@ SelfcheckCode = Literal["no_ip", "no_table", "no_dnsmasq", "no_nftset", "no_link
 SwitchWhy = Literal["manual", "down", "path", "preferred", "cold_start", "released", "line"]
 SourceBad = Literal["down", "gone", "empty"]
 DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
-# почему запасного доступа через второй сервер нет (порт `Spare.absent`, исполняет резерв)
-NoBackupCode = Literal["off", "no_gw", "rt_off", "down", "peer", "wait"]
 
 
 @dataclass(frozen=True)
@@ -63,11 +58,9 @@ class Engine:
 
 @dataclass(frozen=True)
 class Active:
-    """Слот, несущий трафик (`None` — никто); `spare` — трафик несёт запасной слот (у такого слота строки в
-    `slots` нет); `switched_at` — когда переложен в последний раз; `hold` — слот, на который переключили рукой при
-    отказе (автомат его не трогает)."""
+    """Слот, несущий трафик (`None` — никто); `switched_at` — когда переложен в последний раз; `hold` — слот, на
+    который переключили рукой при отказе (автомат его не трогает)."""
     slot: SlotId | None
-    spare: bool
     switched_at: Moment | None
     hold: SlotId | None
 
@@ -77,7 +70,6 @@ class SlotHealth:
     """Живость слота выбора по замерам такта: `bad_for` — сколько длится недоступность (0 — доступен) и с какого
     момента (`down_since`); `up_streak` — хороших замеров подряд; `stable` — набрал серию «стабильно жив»."""
     slot: SlotId
-    spare: bool
     standing: Standing
     verdict: Verdict | None
     bad_for: Seconds
@@ -91,7 +83,6 @@ class Probe:
     """Замер слота, несущего трафик, сейчас: вердикт и задержка (`None` — соединения не было)."""
     verdict: Verdict
     slot: SlotId | None
-    spare: bool
     ms: Count | None
 
 
@@ -191,22 +182,6 @@ class Monitor:
     idle_probe: Seconds
 
 
-@dataclass(frozen=True)
-class SpareRoute:
-    """Запасной слот выбора (порт `Spare`): номер (вне номеров слотов шлюзов), линк и шлюз маршрута его таблицы
-    (`via` — у линка не «точка-точка»: veth гостевой зоны; `None` — линк «точка-точка»)."""
-    slot: SlotId
-    link: IfName
-    via: Addr4 | None
-
-
-@dataclass(frozen=True)
-class PairHop:
-    """Линк пары серверов и адрес второй стороны в нём — учёту РФ-трафика через второй сервер."""
-    link: IfName
-    peer4: Addr4
-
-
 # ── диагностика тракта (`doctor`) ────────────────────────────────────────────
 # Проверки снизу вверх — первая упавшая и есть место ремонта; ничего не чинит и не меняет, только читает. Ключи
 # данных: числа — `Check.nums`, имена и коды — `Check.names`.
@@ -263,9 +238,8 @@ class Doctor:
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
 # routing_down: обвязка не работает (данные: `layer`, `net`); active_down: слот, несущий трафик, не отвечает
-# (`slot`) — замером, не памятью прошлого процесса; standby_down: запасной не отвечает (`slot`); no_backup:
-# запасного РФ-доступа нет (`code` — NoBackupCode)
-RemarkCode = Literal["routing_down", "active_down", "standby_down", "no_backup"]
+# (`slot`) — замером, не памятью прошлого процесса; standby_down: запасной не отвечает (`slot`)
+RemarkCode = Literal["routing_down", "active_down", "standby_down"]
 
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NO_SLOT: Final = "no_slot"
@@ -281,10 +255,6 @@ SCRIPT: Final = "script"                                 # развёртыва�
 UP_STREAK: Final = 3                                     # хороших замеров подряд: «стабильно жив»
 PROBE_TRY_S: Final = 4                                   # с на попытку замера (две попытки укладываются в 10 с)
 LISTS_FETCH_S: Final = 10                                # с на запрос к источнику; соединение — 5 с
-# выгрузка общего списка резерву (`lists_export`): вид — имя, под которым список едет в пакете второму серверу и
-# под которым его ждёт гостевой экземпляр; строк одного вида — не больше потолка части пакета
-LISTS_KIND: Final = "tun_domains"
-LISTS_EXPORT_MAX: Final = 200_000
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # Линк обвязки (`app.routing.gw_interface`) объявляет `slots`. Реакция на `enabled` — `Built.setting_reacts`

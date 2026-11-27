@@ -5,9 +5,8 @@
 значило бы менять один отказ на другой. Рука переключила, пока шли зонды, — решение по прежнему несущему
 устарело: этим тактом автомат не переключает, решение, рубильник и слова — по несущему после зондов.
 Политика слотов (таблицы и правила слотов, правило метки, маршрут таблицы доступа, подрезка MSS) — на
-первом такте до зондов (без правила по метке зонд запасного ушёл бы основной таблицей и «прошёл» бы за
-мёртвый линк), при смене вердикта и каждый 10-й такт; правило линка пары (РФ-доступ через второй сервер:
-адрес второй стороны — порт `Spare.pair`) — тем же ритмом и сразу, как пара сменилась.
+первом такте до зондов (без правила по метке зонд резервного слота ушёл бы основной таблицей и «прошёл» бы за
+мёртвый линк), при смене вердикта и каждый 10-й такт.
 
 Рубильник — переходы маркировки по подсетям пользователей (основной и окна переезда — оба). Частично
 поставленные переходы — «не поставлен». Включение ставит только то, без чего метка никуда не ведёт: правило
@@ -53,22 +52,9 @@ def policy(c: Core, found: list[Cand], act: Cand | None) -> None:
     if act is not None:
         _step("маршрут таблицы доступа", lambda: c.host.active_put(table, act.link))
     for g in found:
-        _step(f"политика слота {g.slot}", partial(c.host.slot_put, table, g.slot, g.link, g.via))
+        _step(f"политика слота {g.slot}", partial(c.host.slot_put, table, g.slot, g.link, None))
         _step(f"подрезка MSS на {g.link}", partial(c.host.clamp_add, g.link))
     _step("правило метки", lambda: c.host.rule_put(table, c.fwmark()))
-
-
-def rfpeer(c: Core, *, force: bool) -> None:
-    pair = c.spare.get().pair()
-    want = None if pair is None else str(pair.peer4)
-    done, had = c.mem.rfpeer
-    if not force and done and had == want:
-        return
-    try:
-        act_mod.missed("правило линка пары", c.host.rfpeer_put(c.table(), want))
-        c.mem.rfpeer = (True, want)
-    except HostRefused as e:
-        log.warning("routing: правило линка пары: %s", e)
 
 
 def marking(c: Core, on: bool, act: Cand | None) -> None:
@@ -106,8 +92,6 @@ def tick(c: Core) -> Moment | None:
     beat = c.mem.tick % POLICY_EVERY == 0
     if engaged and found and not first and (verdict != last or beat):
         policy(c, found, act)
-    if engaged:
-        rfpeer(c, force=first or beat)
     was_on = c.store.get(LINK_OK) == "1"
     with c.switch:
         raw_now = c.store.get(ACTIVE)
@@ -143,4 +127,4 @@ def tick(c: Core) -> Moment | None:
     return None
 
 
-__all__ = ["marking", "policy", "rfpeer", "tick"]
+__all__ = ["marking", "policy", "tick"]

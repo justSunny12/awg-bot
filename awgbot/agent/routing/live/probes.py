@@ -5,9 +5,8 @@
 чинить, уточняет рукопожатие линка: свежее — шлюз отвечает, а наружу нет (`path`), иначе — молчит.
 
 Несущий трафик слот сначала судится уликами (вернувшийся через линк трафик пользователей сильнее зонда),
-между зондами — свежестью рукопожатия; запасной — редким зондом со сдвигом (строго периодический коннект с
-адреса шлюза — сигнатура) и свежестью рукопожатия между зондами. Запасные слоты порта `Spare` мерит резерв.
-Все слоты — разом: зонды независимы.
+между зондами — свежестью рукопожатия; резервный — редким зондом со сдвигом (строго периодический коннект с
+адреса шлюза — сигнатура) и свежестью рукопожатия между зондами. Все слоты — разом: зонды независимы.
 """
 from __future__ import annotations
 
@@ -23,11 +22,11 @@ from awgbot.agent.routing.model import PROBE_TRY_S, Verdict
 from awgbot.agent.wire.live.evidence import EvidenceProbe
 from awgbot.core.route.model import PROBE_TARGETS, ProbeTarget
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, Port
+from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.routing")
 
-STANDBY_TRY_S: Final = 2                 # с на попытку зонда запасного: он трафик не держит
+STANDBY_TRY_S: Final = 2                 # с на попытку зонда резервного слота: он трафик не держит
 HANDSHAKE_MAX_S: Final = 180             # свежесть рукопожатия линка (keepalive 25–35 с)
 RETURN_BYTES: Final = 4096               # рост приёма за такт, который служебным трафиком не подделать
 ATTEMPTS: Final = 2
@@ -44,21 +43,10 @@ def _age(c: Core, handshake: str | None) -> float | None:
 
 def link_age(c: Core, cand: Cand) -> float | None:
     """Возраст рукопожатия линка слота, с; не узнать или его не было — `None`."""
-    if cand.spare:
-        return link_live_age(c, cand.link)
     try:
         return _age(c, c.slots.link_state(cand.slot).handshake)
     except (HostRefused, ApiError) as e:
         log.info("routing: рукопожатие линка %s не узнано: %s", cand.link, e)
-        return None
-
-
-def link_live_age(c: Core, link: str) -> float | None:
-    """Возраст рукопожатия линка с одним пиром (линки запасных слотов) со слов ядра."""
-    try:
-        return _age(c, c.peers.link_live(IfName(link)).handshake)
-    except (HostRefused, ApiError) as e:
-        log.info("routing: рукопожатие линка %s не узнано: %s", link, e)
         return None
 
 
@@ -86,7 +74,7 @@ def probe(c: Core, mark: int, timeout: int, age: Callable[[], float | None]) -> 
 
 
 def slot_probe(c: Core, cand: Cand, *, active: bool) -> Verdict:
-    """Слот шлюза: несущий — путём пользователей (метка доступа), запасной — через таблицу своего слота."""
+    """Слот шлюза: несущий — путём пользователей (метка доступа), резервный — через таблицу своего слота."""
     mark, timeout = (c.fwmark(), PROBE_TRY_S) if active else (cand.mark, STANDBY_TRY_S)
     return probe(c, mark, timeout, lambda: link_age(c, cand))[0]
 
@@ -130,8 +118,6 @@ def carrying(c: Core, cand: Cand) -> Verdict:
 def all_slots(c: Core, found: list[Cand], act: Cand | None) -> dict[int, Verdict]:
     def one(g: Cand) -> Verdict:
         is_active = act is not None and act.slot == g.slot
-        if g.spare:
-            return c.spare.get().verdict(g.slot, is_active)
         return carrying(c, g) if is_active else standby(c, g)
     if len(found) == 1:
         return {found[0].slot: one(found[0])}
@@ -140,5 +126,5 @@ def all_slots(c: Core, found: list[Cand], act: Cand | None) -> dict[int, Verdict
         return {sid: f.result() for sid, f in futs.items()}
 
 
-__all__ = ["HANDSHAKE_MAX_S", "STANDBY_TRY_S", "all_slots", "carrying", "link_age", "link_live_age", "probe",
-           "slot_probe", "standby", "tcp"]
+__all__ = ["HANDSHAKE_MAX_S", "STANDBY_TRY_S", "all_slots", "carrying", "link_age", "probe", "slot_probe", "standby",
+           "tcp"]

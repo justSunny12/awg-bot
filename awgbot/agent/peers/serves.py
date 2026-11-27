@@ -1,9 +1,7 @@
-"""serves.py — исполнения портов, которые модуль peers ставит нижним и своим местам портов.
+"""serves.py — исполнения портов, которые модуль peers ставит нижним.
 
 - `Peering` — порт `devices.Peering` над операциями `peers`: интерфейсы устройств (`lanes` из
   `ifaces()`), общий ключ интерфейса новому пиру, занятые адреса, поставить и снять пир.
-- `Leading` — исполнение своего порта `Following` «не следует» для роли без резерва (гостевой
-  экземпляр): устройства решает этот процесс.
 """
 from __future__ import annotations
 
@@ -41,9 +39,4 @@ class Peering:
         return self._peers.drop(iface, pub)
 
 
-class Leading:
-    def following(self) -> bool:
-        return False
-
-
-__all__ = ["Leading", "Peering"]
+__all__ = ["Peering"]

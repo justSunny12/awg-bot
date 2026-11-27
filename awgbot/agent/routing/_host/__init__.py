@@ -4,8 +4,7 @@
 Служба хоста держит образ таблицы транзита и политики целиком и после каждой правки приводит к нему ядро
 одной операцией; правка, не меняющая образ, хост не трогает. Что из образа политики не встало (линк слота
 лежит), служба хоста доставляет своим тактом — ответ это называет (`PolicyResult.missed`). Отказ службы
-хоста — `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом службы хоста (одно на
-все роли: гостевому экземпляру подменяется служба хоста зоны). Чтение таблицы учёта трафика через шлюзы
+хоста — `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом службы хоста. Чтение таблицы учёта трафика через шлюзы
 (`fw.acct_get`) — только диагностике тракта: таблицу ведёт `traffic`, здесь она не пишется.
 """
 from __future__ import annotations
@@ -49,8 +48,6 @@ class Host(Protocol):
     def slot_put(self, table: int, slot: int, link: str, via: str | None) -> PolicyResult: ...
 
     def slot_drop(self, table: int, slot: int) -> PolicyResult: ...
-
-    def rfpeer_put(self, table: int, peer4: str | None) -> PolicyResult: ...
 
     def policy_state(self) -> PolicyState: ...
 

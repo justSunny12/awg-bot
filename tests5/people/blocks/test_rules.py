@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import inspect
 import typing
 
 import pytest
@@ -65,10 +64,8 @@ def test_there_are_no_bits_masks_or_neighbour_ports_in_the_contract():
     """Как лежат причины в базе, договор не говорит; приостановку и срок `blocks` не спрашивает."""
     for name in ("BITS", "mask_of", "reasons_of"):
         assert not hasattr(blocks_model, name), f"{name} вернулся в договор"
-    for name in ("Pauses", "Standing", "Tell"):
+    for name in ("Pauses", "Standing", "Tell", "Following"):
         assert not hasattr(blocks_api, name) and not hasattr(blocks_model, name)
-    methods = [n for n, _ in inspect.getmembers(blocks_api.Following, inspect.isfunction) if not n.startswith("_")]
-    assert methods == ["blocks"]
 
 
 def test_failure_codes():

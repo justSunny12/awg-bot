@@ -4,8 +4,7 @@
 
 Слова те же, что у прежних функций текста (`agent/routing/_texts`,
 `render/routing`): там они теперь берутся отсюда. Имя шлюза — меткой ссылки на
-карточку слота (у слота без карточки — «шлюзы второго сервера», запасной зоны —
-интерфейс ставит текст); в событии имя слота — как на экранах: имя и подпись.
+карточку слота; в событии имя слота — как на экранах: имя и подпись.
 """
 from __future__ import annotations
 
@@ -68,59 +67,32 @@ def effect_line() -> str:
             "шло мимо шлюза — на него это не влияет")
 
 
-def no_backup_why(code: str, peer: str) -> str:
-    """Почему запасного РФ-доступа нет (`routing.model.NoBackupCode`) словами; имя второго сервера — в
-    кавычках; кода нет — пусто."""
-    if not code:
-        return ""
-    words = {"off": "его администратор выключил «Шлюзы для резерва»", "no_gw": f"у «{peer}» нет шлюзов",
-             "rt_off": f"у «{peer}» не задействован РФ-доступ", "down": f"шлюз «{peer}» сейчас не отвечает",
-             "peer": f"«{peer}» сам ходит в РФ через шлюзы этого сервера"}
-    return words.get(code, f"«{peer}» пока не ответил")
-
-
-def rfpeer_tail(peer: str, why: str) -> str:
-    """Почему запасного РФ-доступа через второй сервер нет (пара есть, согласия нет).
-    Строка эффекта перед хвостом — в середине сообщения, с точкой (правило многострочных:
-    без точки только заголовки); без хвоста она последняя — без точки."""
-    if not why:
-        return ""
-    return f".\nЗапасного РФ-доступа через шлюзы «{esc(peer)}» нет: {esc(why)}"
-
-
 def standby_also_down(links: Sequence[str]) -> str:
     return f"Резервный {', '.join(links)} тоже не отвечает."
 
 
-def gw_down(link: str | None, *, virtual_name: str | None = None, also: Sequence[str] = (), peer: str = "",
-            peer_why: str = "") -> str:
+def gw_down(link: str | None, *, also: Sequence[str] = ()) -> str:
     """Активный шлюз не отвечает. `link` — его имя готовой разметкой (`None` — не
-    назван); `virtual_name` — имя слота без карточки («шлюзы «Beta»»): тогда «не
-    отвечают»; `also` — резервные, которые тоже лежат: их строка идёт сразу за
+    назван); `also` — резервные, которые тоже лежат: их строка идёт сразу за
     первой фразой, до объяснения эффекта."""
+    who = f" {link}" if link is not None else ""
     tail = (" " + standby_also_down(also)) if also else ""
-    if virtual_name is not None:
-        head = f"🔴 {virtual_name[:1].upper() + virtual_name[1:]} не отвечают.{tail}\n"   # «Шлюзы «Beta» не отвечают»
-    else:
-        who = f" {link}" if link is not None else ""
-        head = f"🔴 Шлюз{who} не отвечает.{tail}\n"
-    return head + effect_line() + rfpeer_tail(peer, peer_why)
+    return f"🔴 Шлюз{who} не отвечает.{tail}\n" + effect_line()
 
 
-def gw_no_path(link: str | None, *, also: Sequence[str] = (), peer: str = "", peer_why: str = "") -> str:
+def gw_no_path(link: str | None, *, also: Sequence[str] = ()) -> str:
     who = f" {link}" if link is not None else ""
     tail = (" " + standby_also_down(also)) if also else ""
     return (f"🔴 Шлюз{who} отвечает, но интернета за ним нет "
-            f"— проверь аплинк и NAT на самом шлюзе.{tail}\n" + effect_line() + rfpeer_tail(peer, peer_why))
+            f"— проверь аплинк и NAT на самом шлюзе.{tail}\n" + effect_line())
 
 
-def gw_line(link: str | None, *, also: Sequence[str] = (), peer: str = "", peer_why: str = "") -> str:
+def gw_line(link: str | None, *, also: Sequence[str] = ()) -> str:
     """Несущий трафик шлюз стал другой линии выпусков, живого пригодного нет — маркировка погашена.
     `also` — прочие слоты чужой линии."""
     who = f" {link}" if link is not None else ""
     tail = (f" Резервный {', '.join(also)} тоже на выпуске другой линии.") if also else ""
-    return (f"🔴 Шлюз{who} — на выпуске другой линии, трафик через него не идёт.{tail}\n" + effect_line()
-            + rfpeer_tail(peer, peer_why))
+    return f"🔴 Шлюз{who} — на выпуске другой линии, трафик через него не идёт.{tail}\n" + effect_line()
 
 
 def gw_up(link: str | None) -> str:
@@ -186,27 +158,19 @@ def _named(value: Any) -> str | None:
     return _link(value) if entity(value)[0] else None
 
 
-def _why(s: Shown) -> str:
-    return no_backup_why(text(s, "backup_why"), text(s, "peer"))
-
-
 @template(ev.evt_regionalRouting_unavailable, variants=["gateway_down"])
 def _down(s: Shown) -> str:
-    slot = s.get("slot")
-    return gw_down(_named(slot), virtual_name=_name(slot) if s.get("spare") else None,
-                   also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"), peer_why=_why(s))
+    return gw_down(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")])
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["no_path"])
 def _no_path(s: Shown) -> str:
-    return gw_no_path(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
-                      peer_why=_why(s))
+    return gw_no_path(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")])
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["line"])
 def _line(s: Shown) -> str:
-    return gw_line(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
-                   peer_why=_why(s))
+    return gw_line(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")])
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["switch_refused"])

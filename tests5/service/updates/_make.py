@@ -178,7 +178,7 @@ class Fleet:
         self.slots.answer_with("rekey_state", lambda slot: self._link(slot).rekey)
         self.slots.answer_with("say", self._say)
         self.routing = fake(routing_api.Api, "routing.Api")
-        self.routing.answer_with("active", lambda: Active(slot=self.active, spare=False, switched_at=None, hold=None))
+        self.routing.answer_with("active", lambda: Active(slot=self.active, switched_at=None, hold=None))
 
     def add(self, *gws: Gw) -> "Fleet":
         for g in gws:

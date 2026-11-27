@@ -1,10 +1,7 @@
 """build.py — сборка модуля blocks.
 
-    following: Bind[blocks_api.Following] = Bind("blocks.following")
     blocks = blocks_build.build(base, host=blocks_host.Core(host), users=users.api, devices=devices.api,
-                                health=health.api, access=access.api, following=following)
-    …                                                          # верхние модули
-    following.put(reserve_serves.Following(reserve.api))       # роль без пары: blocks_serves.NotFollowing()
+                                health=health.api, access=access.api)
     # в перечне `devices.Lifecycle` — первым: blocks_serves.Lifecycle(blocks.api)
     # в перечне `users.Dependents` — за devices: blocks_serves.Dependents(blocks.api)
 
@@ -18,13 +15,12 @@
 - `health` — номер загрузки хоста (`boot`) для сверки после перезагрузки;
 - `access` — кто действует (`whoami`) в ручных блокировках; вызов без актора — свой процесс, как
   администратор, `whoami` тогда не зовётся;
-- `following` — место порта `Following`; берётся при каждой сверке, `put` — до первого такта;
 - из `base` модуль берёт ядро (таблицы `store/schema.py`, ключ состояния `st_blocks` — отметку
   загрузки при последней сверке), часы (моменты историй), выпуск событий своих записей каталога и
   актора вызова;
 - база роли несёт таблицы профилей и устройств (`clients`, `devices` — внешние ключи строк причин).
 
-Такт — `blocks.sync` периодом монитора, сверка с `prune` (`acts` нет: идёт и под следованием).
+Такт — `blocks.sync` периодом монитора, сверка с `prune`.
 Исполнения `serves.py` (`Lifecycle`, `Dependents`) строятся только над `Api`, который отдала эта
 `build` (`AssemblyError` иначе). Шагов старта нет.
 """
@@ -35,23 +31,22 @@ from awgbot.agent.blocks._core import Core
 from awgbot.agent.blocks._gate import Gate
 from awgbot.agent.blocks._host import Host
 from awgbot.agent.blocks._say import Say
-from awgbot.agent.blocks.api import Api, Following
+from awgbot.agent.blocks.api import Api
 from awgbot.agent.blocks.ops import Blocks
 from awgbot.agent.blocks.store import MODULE, Store
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.sched import Job, Period
-from awgbot.agent.kernel.wiring import Base, Bind, Built
+from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.users import api as users_api
 from awgbot.proto.types import Moment
 
 
 def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, health: health_api.Api,
-          access: access_api.Api, following: Bind[Following]) -> Built[Api]:
+          access: access_api.Api) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     core = Core(store=store, clock=base.clock, users=users, devices=devices, health=health, access=access, host=host,
-                gate=Gate(base.kernel, store, host), say=Say(events=base.events, users=users), following=following,
-                actor=base.actor)
+                gate=Gate(base.kernel, store, host), say=Say(events=base.events, users=users), actor=base.actor)
     api = Blocks(core)
 
     def tick() -> Moment | None:

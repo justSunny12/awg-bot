@@ -11,8 +11,7 @@
 ближайшим тактом `routing.liveness` (переложить на живой пригодный — `reason: line`, такого нет — погасить: трафик
 пользователей идёт с адреса сервера, событие `evt_regionalRouting_unavailable · line`). Автомат перекладывает трафик на живой слот по окну замеров (зонды — вне замка и транзакции;
 рука переключила во время замера — автомат этим тактом не переключает), человек — операцией `switch` (интервал
-автомата на руку не действует). Запасные слоты (шлюзы второго сервера, слот гостевой зоны) участвуют в выборе
-наравне со слотами шлюзов через порт `Spare` и уступают стабильно живому слоту шлюза.
+автомата на руку не действует).
 
 Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «не узнать» отрицательным фактом не
 становится.
@@ -27,41 +26,14 @@
 """
 from __future__ import annotations
 
-from typing import Final, Mapping, Protocol, Sequence
+from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
 from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Doctor, Domain, DomainsAdded, Engine, Entry,
-                                        Grant, Lists, Mark, Monitor, NoBackupCode, PairHop, PeerName, Probe,
-                                        SlotHealth, SpareRoute, Subject, Switch, Verdict)
+                                        Grant, Lists, Monitor, Probe, SlotHealth, Subject, Switch)
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfName, Net4
-
-
-class Spare(Protocol):
-    """Порт у routing; привязка — `reserve` (`rfpeer`, `zone/rfzone`). Запасной РФ-доступ: шлюзы второго сервера
-    (слот 29, линк пары) и слот гостевой зоны (30). Вердикт запасного нужен в том же такте, что и решение о
-    переключении, — событием не снять. Роль без пары — исполнение «запасных нет» (`routing/serves.py::NoSpare`)."""
-
-    def slots(self) -> list[SpareRoute]:
-        """Запасные слоты, которые сейчас участвуют в выборе активного (резерв согласен их дать)."""
-
-    def verdict(self, slot: SlotId, active: bool) -> Verdict:
-        """Замер запасного слота — своим путём резерва (`routing.probe_via` не чаще своего срока, между замерами —
-        последний вердикт)."""
-
-    def yields(self, active: SlotId | None, stable: list[SlotId]) -> bool:
-        """Запасной слот, несущий трафик, уступает: есть стабильно живой слот шлюза."""
-
-    def absent(self) -> tuple[NoBackupCode, PeerName] | None:
-        """Почему запасного доступа через второй сервер нет, и имя второго сервера — событию «доступ через шлюзы
-        недоступен» и замечанию при запуске; `None` — запасной есть или пары нет."""
-
-    def pair(self) -> PairHop | None:
-        """Пара даёт шлюзы этому серверу: линк пары и адрес второй стороны в нём — правилу линка пары
-        (`route.rfpeer_put`: трафик второго сервера через шлюзы этого) и учёту РФ-трафика через второй сервер
-        (`traffic.Links`). Согласие решает резерв: пары нет или шлюзы не даются — `None` (правило линка пары
-        снимается тем же ритмом)."""
+from awgbot.proto.types import Net4
 
 
 class Nat(Protocol):
@@ -95,7 +67,7 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def slots(self) -> list[SlotHealth]:
-        """Живость всех слотов выбора (пригодные слоты шлюзов и запасные), активный первым."""
+        """Живость всех слотов выбора (пригодные слоты шлюзов), активный первым."""
 
     @read
     @rule(ADMINS)
@@ -150,18 +122,11 @@ class Api(Protocol):
         """Таблица и правило слота (путь зонда через его линк; `route.slot_put`). Идемпотентно. Часть политики не
         встала — строка журнала, повтор — тактом. Зовёт порт `slots.Policy.put`."""
 
-    @read(time="apply")
-    @internal
-    def probe_via(self, link: IfName, mark: Mark | None, standby: bool) -> Verdict:
-        """Замер через таблицу запасного слота тем же зондом, что у слотов шлюзов: `mark` — метка его таблицы
-        (`None` — метка доступа: путь трафика пользователей); `standby` — короткий срок замера запасного. Зовёт
-        резерв, исполняя порт `Spare.verdict`."""
-
     @read
     @internal
     def table(self) -> int:
-        """Номер таблицы маршрутизации доступа через шлюзы — своя настройка `app.routing.table` (таблицы слотов и
-        запасных — от неё плюс номер слота). Резерву: подсети гостевой зоны на каждый вызов. Мгновенная."""
+        """Номер таблицы маршрутизации доступа через шлюзы — своя настройка `app.routing.table` (таблицы слотов —
+        от неё плюс номер слота). Мгновенная."""
 
     # ── разрешение и устройства ──────────────────────────────────────────────
     @read
@@ -238,16 +203,9 @@ class Api(Protocol):
     def lists_refresh(self) -> Lists:
         """Обновить общие списки сейчас, без срока (и при выключенном доступе). Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
 
-    @read
-    @internal
-    def lists_export(self) -> Mapping[str, Sequence[str]]:
-        """Последний сохранённый общий список по видам — резерву, в пакет второму серверу (у гостевого экземпляра
-        источники списков недоступны): вид `LISTS_KIND` → строки, как лежат в кэше, не больше `LISTS_EXPORT_MAX`.
-        Списка ещё не было — пусто. Без сети и без записи."""
-
 
 _ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "doctor", "provision", "enabled_put", "probe",
-                         "switch", "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put",
+                         "switch", "release", "slot_policy_put", "grants", "grant", "grants_put",
                          "subject", "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
-                         "domains_clear", "lists", "lists_refresh", "table", "lists_export"})
+                         "domains_clear", "lists", "lists_refresh", "table"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

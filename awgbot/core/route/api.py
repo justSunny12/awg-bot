@@ -88,12 +88,6 @@ class Api(Protocol):
         было — ядро всё равно проверяется, образ не меняется."""
 
     @act
-    def rfpeer_put(self, table: Table, peer4: Addr4 | None) -> PolicyResult:
-        """Правило линка пары: трафик с адреса второй стороны из линка пары — в
-        таблицу фичи `table` (РФ-доступ через второй сервер). None — правила
-        нет. Образа политики ещё нет — заводится с одним этим правилом."""
-
-    @act
     def lanmap_put(self, entries: Annotated[tuple[LanEntry, ...], Max(LAN_ENTRIES)], space: Net4,
                    prefixes: Annotated[tuple[LanPrefix, ...], Max(LAN_SLOT_MAX)]) -> bool:
         """Таблица адресов в туннеле локальных сетей шлюзов (`inet awg_lan_map`)

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final, Mapping, Sequence
+from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import STORE_TZ
@@ -17,12 +17,12 @@ from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes, window
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.model import (ENABLED, LINE, NO_SLOT, PROBE_TRY_S, UP_STREAK, Active, Changed, DeviceSwitch,
-                                        Doctor, Domain, DomainsAdded, Engine, Entry, Grant, Lists, Mark, Monitor,
-                                        Probe, SlotHealth, Standing, Subject, Switch, Verdict)
+                                        Doctor, Domain, DomainsAdded, Engine, Entry, Grant, Lists, Monitor, Probe,
+                                        SlotHealth, Standing, Subject, Switch, Verdict)
 from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot, SlotId, SlotRoute
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, Moment, Seconds
+from awgbot.proto.types import Moment, Seconds
 
 _VERDICTS: Final[tuple[Verdict, ...]] = ("ok", "path", "down")
 
@@ -55,7 +55,7 @@ class Routing:
             standing = "alive" if row.up >= UP_STREAK else "unknown"
         got = c.mem.verdicts.get(g.slot)
         verdict: Verdict | None = next((v for v in _VERDICTS if v == got), None)
-        return SlotHealth(slot=SlotId(g.slot), spare=g.spare, standing=standing, verdict=verdict,
+        return SlotHealth(slot=SlotId(g.slot), standing=standing, verdict=verdict,
                           bad_for=Seconds(window.bad_ticks(c, g) * c.probe_seconds()),
                           down_since=_moment(row.down_since), up_streak=row.up, stable=row.up >= UP_STREAK)
 
@@ -81,8 +81,7 @@ class Routing:
         slot = int(carried.id) if carried is not None else (act.slot if act is not None else None)
         hold = c.store.get(HOLD)
         switched = c.store.get(SWITCHED)
-        spare = carried is None and act is not None and act.spare
-        return Active(slot=None if slot is None else SlotId(slot), spare=spare,
+        return Active(slot=None if slot is None else SlotId(slot),
                       switched_at=Moment(switched) if switched else None,
                       hold=SlotId(int(hold)) if hold.isdigit() else None)
 
@@ -120,7 +119,7 @@ class Routing:
         if act is None:
             return None
         verdict, ms = probes.probe(c, c.fwmark(), PROBE_TRY_S, lambda: probes.link_age(c, act))
-        return Probe(verdict=verdict, slot=SlotId(act.slot), spare=act.spare, ms=ms)
+        return Probe(verdict=verdict, slot=SlotId(act.slot), ms=ms)
 
     def switch(self, slot: SlotId) -> None:
         c = self._core
@@ -141,12 +140,6 @@ class Routing:
 
     def table(self) -> int:
         return self._core.table()
-
-    def probe_via(self, link: IfName, mark: Mark | None, standby: bool) -> Verdict:
-        c = self._core
-        timeout = probes.STANDBY_TRY_S if standby else PROBE_TRY_S
-        return probes.probe(c, c.fwmark() if mark is None else int(mark), timeout,
-                            lambda: probes.link_live_age(c, str(link)))[0]
 
     # ── разрешение и устройства ──────────────────────────────────────────────
     def grants(self) -> list[Grant]:
@@ -189,9 +182,6 @@ class Routing:
 
     def lists_refresh(self) -> Lists:
         return lists.refresh(self._core)
-
-    def lists_export(self) -> Mapping[str, Sequence[str]]:
-        return lists.export(self._core)
 
 
 __all__ = ["Routing"]

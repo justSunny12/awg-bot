@@ -26,7 +26,7 @@ def test_all_in_place_is_nothing_to_do(tmp_path):
     a, b = Dev(1, "10.8.1.2"), Dev(2, "10.8.1.3")
     st, ports = _make.peers_stand(tmp_path, _make.placed(_make.main_box(), a, b), devices=[a, b])
     got = st.api.sweep()
-    assert (got.back, got.unknown, got.taken, got.unread, got.following) == ([], [], [], [], False)
+    assert (got.back, got.unknown, got.taken, got.unread) == ([], [], [], [])
     assert ports.scene.writes() == [], "сверка без расхождений писала в конфиг"
     assert st.events.kinds() == [], "сверка без расхождений сказала что-то"
 
@@ -191,19 +191,6 @@ def test_one_unread_interface_does_not_stop_the_other(tmp_path):
     got = st.api.sweep()
     assert got.unread == [MAIN]
     assert [c["iface"] for c in ports.scene.calls("iface.rebuild")] == [MOVING], "второй интерфейс не сверен"
-
-
-def test_while_following_the_pair_the_sweep_returns_adds_and_drops_nothing(tmp_path):
-    a = Dev(1, "10.8.1.2")
-    box = _make.main_box()
-    stranger = _make.key(0x36)
-    box.file[stranger] = ("10.8.1.70/32",)
-    st, ports = _make.peers_stand(tmp_path, box, devices=[a])
-    ports.following.reset("following").answer("following", True)
-    got = st.api.sweep()
-    assert got.following is True
-    assert (got.back, got.unknown, got.taken) == ([], [], []), "при следовании сверка решала об устройствах"
-    assert ports.scene.writes() == [] and st.events.kinds() == [], "при следовании сверка писала или говорила"
 
 
 def test_the_startup_step_sweeps_and_says_restored_only_when_it_returned_peers(tmp_path):

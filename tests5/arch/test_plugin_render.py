@@ -24,7 +24,7 @@ from tests5.kit.arch import ROOT, closed_list_problems, planted, product_trees
 from tests5.kit.events import Catalog, shipped
 
 LIST = ROOT / "tests5" / "arch" / "plugin_render.txt"
-CEILING = 2                                            # строк перечня
+CEILING = 1                                            # строк перечня
 RENDER = "awgbot/render/"
 OWN = "awgbot/render/reserve/"
 

@@ -31,9 +31,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Wire
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.api import Following
 from awgbot.agent.peers.lanes import Lanes
 from awgbot.agent.peers.model import Back, Swept, Taken, Unknown
 from awgbot.agent.peers.store import Store
@@ -64,13 +62,11 @@ def _peer_ip(allowed: list[str]) -> Addr4 | None:
 
 
 class Sweeper:
-    def __init__(self, *, store: Store, lanes: Lanes, host: Host, devices: devices_api.Api,
-                 following: Bind[Following], events: Emitter) -> None:
+    def __init__(self, *, store: Store, lanes: Lanes, host: Host, devices: devices_api.Api, events: Emitter) -> None:
         self._store: Final = store
         self._lanes: Final = lanes
         self._host: Final = host
         self._devices: Final = devices
-        self._following: Final = following
         self._events: Final = events
         self._lock: Final = threading.Lock()
         self._retry = False
@@ -141,10 +137,6 @@ class Sweeper:
         return backs
 
     def _sweep(self, noted: IfName | None) -> Swept:
-        if self._following.get().following():
-            # устройства решает второй сервер пары: сверка ничего не возвращает, не заводит и не снимает
-            self._pending_put(False)
-            return Swept(back=[], unknown=[], taken=[], unread=[], following=True)
         wires = self._devices.wire()
         plans, unread = self._plans(wires)
         failed = False
@@ -182,7 +174,7 @@ class Sweeper:
                     self._events.emit(ev.evt_interface_config_edited, "noted", {"iface": str(noted)})
         self._pending_put(failed)
         return Swept(back=[b for backs in restored.values() for b in backs], unknown=unknown, taken=taken,
-                     unread=unread, following=False)
+                     unread=unread)
 
     def _foreign(self, iface: IfName, pub: WgKey, ip: Addr4, psk: WgPriv, wires: list[Wire],
                  unknown: list[Unknown], taken: list[Taken]) -> bool:

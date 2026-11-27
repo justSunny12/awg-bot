@@ -20,7 +20,6 @@
 - `device_leaving` — причины записи в историю (`device_block_histories`) и прочь; адрес
   открывается после коммита (осиротевшая блокировка закрыла бы будущего владельца адреса);
 - `profile_leaving` — открытый эпизод блокировки профиля в историю, причины прочь.
-Роли без пары серверов — `blocks/serves.py::NotFollowing` (порт `Following` всегда «не следует»).
 """
 from __future__ import annotations
 
@@ -31,14 +30,6 @@ from awgbot.agent.blocks.model import (Blocked, Closure, DeviceClosure, ManualDe
                                        ManualProfiles, ProfileClosure, Reason)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4
-
-
-class Following(Protocol):
-    """Что решает второй сервер пары — порт к резерву (исполнение — `reserve/serves.py` над
-    блокировками держателя данных)."""
-
-    def blocks(self) -> list[Addr4] | None:
-        """Адреса, закрытые у держателя данных; `None` — сервер не следует, брать из базы."""
 
 
 class Api(Protocol):
@@ -135,12 +126,9 @@ class Api(Protocol):
     def sync(self, prune: bool = False) -> int:
         """Сверить ядро с причинами: закрыт каждый адрес, у записи которого есть причина; с
         `prune` — открыт адрес записи без причин. Адреса, которых в базе нет, и устройства в
-        слотах не трогаются. Под следованием за вторым сервером пары (`Following`) — только список
-        держателя данных: свои причины поверх него не накладываются (`prune` снимает и их). Ядро не
-        прочитано (отказ `fw.drop_live`) — только наложить, ничего не снимая. Хост перезагружался с прошлой
+        слотах не трогаются. Ядро не прочитано (отказ `fw.drop_live`) — только наложить, ничего не снимая. Хост перезагружался с прошлой
         сверки (`health.boot().id` не тот, что в отметке `blocks_boot`) — список ставится заново
-        целиком. Ответ — число исправлений. Зовут: такт `blocks.sync`; журнал резерва — после
-        применения событий следования (вызов вниз, вместо `wake`). Ходит к службе хоста."""
+        целиком. Ответ — число исправлений. Зовёт такт `blocks.sync`. Ходит к службе хоста."""
 
     @act
     @internal
@@ -155,4 +143,4 @@ _ALL: Final = frozenset({"device", "devices", "held", "profile", "profiles", "cl
                          "profile_block", "profile_unblock", "device_put", "profile_put", "sync", "merge"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
-__all__ = ["Api", "Following", "SERVED"]
+__all__ = ["Api", "SERVED"]

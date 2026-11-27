@@ -5,13 +5,13 @@
 конфига не получает — ответы типами. Длинное чтение правки конфига (`conf_wait`) идёт отдельным
 соединением клиента: у процесса один такой вызов за раз (его держит долгая задача `peers.watch`).
 Отказ службы хоста — `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом
-службы хоста (одно на все роли: гостевому экземпляру подменяется служба хоста).
+службы хоста.
 """
 from __future__ import annotations
 
 from typing import Protocol, Sequence
 
-from awgbot.core.iface.model import (ConfChange, ConfHead, ConfPeer, Defined, IfaceImage, Params, Peer, PeerState)
+from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Defined, Params, Peer, PeerState
 from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
@@ -38,8 +38,6 @@ class Host(Protocol):
         """Длинное чтение «жди правки конфига» — по отдельному соединению."""
         ...
 
-    def image(self, iface: str) -> IfaceImage: ...
-
     def addr_put(self, iface: str, cidr: str) -> bool: ...
 
     def addr_del(self, iface: str, cidr: str) -> bool: ...
@@ -47,8 +45,6 @@ class Host(Protocol):
     def peer_put(self, iface: str, peer: Peer) -> bool: ...
 
     def rebuild(self, iface: str, back: Sequence[Peer]) -> bool: ...
-
-    def peer_allowed_live(self, iface: str, pub: str, allowed: Sequence[str]) -> None: ...
 
     def peer_del(self, iface: str, pub: str) -> bool: ...
 

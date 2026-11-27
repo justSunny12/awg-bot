@@ -3,15 +3,13 @@
 
 Переложили на запасной путь — люди с российским адресом, это не авария; критичны только отказы, оставившие
 людей без доступа (`unavailable`). Разные причины — разный ремонт: «шлюз молчит» чинят на линке, «за шлюзом
-нет интернета» — на самом шлюзе. Слот «шлюзы второго сервера» объявляет сам резерв (переход на него и
-возврат с него): обычных слов о нём нет. Слот, несущий трафик, стал чужой линии, а живого пригодного нет —
+нет интернета» — на самом шлюзе. Слот, несущий трафик, стал чужой линии, а живого пригодного нет —
 `unavailable · line` (слот — нёсший трафик, `also` — прочие слоты чужой линии), раз на эпизод.
 
 Моменты (как в 4.2.0): `gateway_switched` — тем тактом, что переложил (причина — вердикт прежнего несущего:
-зонд наружу не прошёл, а рукопожатие линка свежее — `path`, молчит и линк — `down`; уступил запасной —
-`preferred`); `unavailable · gateway_down / no_path` — несущий недоступен по окну и переложить некуда (тот же
+зонд наружу не прошёл, а рукопожатие линка свежее — `path`, молчит и линк — `down`); `unavailable · gateway_down / no_path` — несущий недоступен по окну и переложить некуда (тот же
 вердикт), `switch_refused` — некуда по интервалу автомата; `restored · gateway_up` — сказанный недоступным
-несущий снова проходит; `standby_down` — запасной слот молчит всё окно замеров (окно заполнено, ни одного
+несущий снова проходит; `standby_down` — резервный слот молчит всё окно замеров (окно заполнено, ни одного
 хорошего), `standby_up` — сказанный молчащим набрал серию хороших (`UP_STREAK`). Каждое — раз на эпизод:
 отметка `routing_slot.announced` снимается возвратом.
 """
@@ -46,14 +44,6 @@ def _down(c: Core, act: Cand, why: str, dead: list[Cand]) -> dict[str, Any]:
         return fields
     if dead:
         fields["also"] = [act_mod.ref(g) for g in dead]
-    if why == "gateway_down" and act.spare:
-        fields["spare"] = True
-    absent = c.spare.get().absent()
-    if absent is not None:
-        code, peer = absent
-        fields["backup_why"] = code
-        if peer:
-            fields["peer"] = str(peer)
     return fields
 
 
@@ -85,23 +75,16 @@ def announce(c: Core, r: Round, raw_active: str, rows: list[Slot]) -> None:
     announced = c.store.slot(akey).announced
     others = [g for g in found if g.slot != akey]
     if r.switched_to is not None:
-        peer_slot = r.switched_to.slot == act_mod.PEER_SLOT or (r.prev is not None
-                                                                and r.prev.slot == act_mod.PEER_SLOT)
-        if not peer_slot or r.why == "line":
-            fields: dict[str, Any] = {"to": act_mod.ref(r.switched_to), "reason": r.why or "down"}
-            src = r.prev if r.why != "line" else next((act_mod.cand_of(s) for s in rows
-                                                       if int(s.id) == r.line), None)
-            if src is not None:
-                fields["from"] = act_mod.ref(src)
-            c.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
+        fields: dict[str, Any] = {"to": act_mod.ref(r.switched_to), "reason": r.why or "down"}
+        src = r.prev if r.why != "line" else next((act_mod.cand_of(s) for s in rows if int(s.id) == r.line), None)
+        if src is not None:
+            fields["from"] = act_mod.ref(src)
+        c.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
     elif r.ok:
         if announced:
-            # «шлюзы второго сервера» пропали этим тактом: возврат на свой объявляет резерв
-            peer_gone = raw_active == str(act_mod.PEER_SLOT) and akey != act_mod.PEER_SLOT
             with c.store.tx():
                 c.store.slot_put(akey, announced=False)
-                if not peer_gone:
-                    c.events.emit(ev.evt_regionalRouting_restored, "gateway_up", {"slot": act_mod.ref(act)})
+                c.events.emit(ev.evt_regionalRouting_restored, "gateway_up", {"slot": act_mod.ref(act)})
     elif not announced and window.unavailable(c, act):
         dead: list[Cand] = []
         if r.refused:
@@ -113,14 +96,10 @@ def announce(c: Core, r: Round, raw_active: str, rows: list[Slot]) -> None:
         with c.store.tx():
             c.store.slot_put(akey, announced=True)
             c.events.emit(ev.evt_regionalRouting_unavailable, why, fields)
-    # запасные: молчит всё окно — без звука; ожил — «остаётся в резерве»
+    # резервные: молчит всё окно — без звука; ожил — «остаётся в резерве»
     for g in others:
-        if g.slot == act_mod.PEER_SLOT:
-            continue                                     # «шлюзы второго сервера» не отвечают — строка карточки
         row = c.store.slot(g.slot)
         if row.announced and r.ups.get(g.slot, 0) >= UP_STREAK:
-            if akey == act_mod.PEER_SLOT:
-                continue                                 # на шлюзах второго сервера: свой ожил — ждём интервал молча
             with c.store.tx():
                 c.store.slot_put(g.slot, announced=False)
                 c.events.emit(ev.evt_regionalRouting_standby_up, "", {"slot": act_mod.ref(g),

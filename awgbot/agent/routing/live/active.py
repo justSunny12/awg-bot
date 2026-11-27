@@ -1,9 +1,7 @@
 """active.py — слоты выбора и слот, несущий трафик: состав, переключение рукой и автоматом, уход слота.
 
 Слоты выбора — пригодные слоты шлюзов (`Slot.usable`: шлюз своей линии выпуска) в порядке `slots.list()`
-(предпочтительный первым, затем номер) и последними — запасные (порт `Spare`: шлюзы второго сервера, слот
-гостевой зоны), только когда слоты шлюзов есть: запасной — последний кандидат, не липкий. Слот чужой линии
-в выбор не входит.
+(предпочтительный первым, затем номер). Слот чужой линии в выбор не входит.
 
 Переключение — одна правка образа политики (маршрут таблицы доступа — в линк слота), маркировка не
 снимается ни на такт; под замком переключения, общим с тактом: кто активный, маршрут и запись активного —
@@ -28,7 +26,6 @@ from awgbot.proto.errors import ApiError
 log = logging.getLogger("awgbot.agent.routing")
 
 SWITCH_WAIT_S: Final = 2.0                # сколько рука ждёт замок переключения, занятый автоматом
-PEER_SLOT: Final = 29                     # запасной слот «шлюзы второго сервера»: возврат с него объявляет резерв
 
 
 def label(slot: Slot) -> str:
@@ -45,17 +42,13 @@ def slot_ref(slot: Slot) -> dict[str, object]:
 
 
 def cand_of(slot: Slot) -> Cand:
-    return Cand(slot=int(slot.id), link=str(slot.link), spare=False, preferred=bool(slot.preferred),
-                replacing=bool(slot.replacing), via=None, name=label(slot))
+    return Cand(slot=int(slot.id), link=str(slot.link), preferred=bool(slot.preferred),
+                replacing=bool(slot.replacing), name=label(slot))
 
 
 def cands(c: Core, rows: list[Slot] | None = None) -> list[Cand]:
     rows = c.slots.list() if rows is None else rows
-    out = [cand_of(s) for s in rows if s.usable]
-    if out:
-        out += [Cand(slot=int(r.slot), link=str(r.link), spare=True, preferred=False, replacing=False,
-                     via=None if r.via is None else str(r.via), name="") for r in c.spare.get().slots()]
-    return out
+    return [cand_of(s) for s in rows if s.usable]
 
 
 def active(c: Core, found: list[Cand]) -> Cand | None:
@@ -74,7 +67,7 @@ def missed(what: str, got: PolicyResult) -> None:
 
 
 def forget(c: Core, slot: int) -> None:
-    """Память зондов слота — и запасная, и несущего: после смены роли кэш вердикта и база счётчиков сняты
+    """Память зондов слота — и резервного, и несущего: после смены роли кэш вердикта и база счётчиков сняты
     для прежней."""
     c.mem.standby_next.pop(slot, None)
     c.mem.standby_last.pop(slot, None)
@@ -145,5 +138,5 @@ def release(c: Core, slot: int) -> None:
             log.warning("routing: ушёл последний слот, а функция не выключена: %s", e)
 
 
-__all__ = ["PEER_SLOT", "SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "ref",
+__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "ref",
            "release", "slot_ref", "switch", "switch_now"]

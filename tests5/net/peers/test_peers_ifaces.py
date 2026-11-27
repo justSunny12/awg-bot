@@ -248,28 +248,6 @@ def test_show_of_an_interface_not_in_the_kernel_is_a_refusal_not_no_peers(tmp_pa
     refused(st.api.show, MAIN)
 
 
-def test_link_allowed_put_without_a_peer_is_failed_no_peer(tmp_path):
-    box = _make.Box(name="awgpair0", addrs=("10.99.0.1/30",))
-    st, ports = _make.peers_stand(tmp_path, _make.main_box(), box)
-    ports.scene.host.answer("iface.peer_allowed_live", None)
-    with pytest.raises(ApiError) as e:
-        st.api.link_allowed_put("awgpair0", ["0.0.0.0/0"])
-    assert _why(e) == ("failed", peers_model.NO_PEER)
-    assert ports.scene.host.calls_of("iface.peer_allowed_live") == []
-
-
-def test_link_allowed_put_sets_the_nets_on_the_standing_peer_in_the_kernel(tmp_path):
-    box = _make.Box(name="awgpair0", addrs=("10.99.0.1/30",))
-    pair = _make.key(0x70)
-    box.file[pair] = ("10.99.0.2/32",)
-    box.kernel.add(pair)
-    st, ports = _make.peers_stand(tmp_path, _make.main_box(), box)
-    ports.scene.host.answer("iface.peer_allowed_live", None)
-    st.api.link_allowed_put("awgpair0", ["0.0.0.0/0"])
-    assert ports.scene.host.calls_of("iface.peer_allowed_live") == [
-        {"iface": "awgpair0", "pub": pair, "allowed": ("0.0.0.0/0",)}], "разрешённые адреса не стоящему пиру линка"
-
-
 def test_link_live_without_a_peer_is_empty_and_zeros(tmp_path):
     box = _make.Box(name="awgpair0", addrs=("10.99.0.1/30",))
     st, _ = _make.peers_stand(tmp_path, _make.main_box(), box)

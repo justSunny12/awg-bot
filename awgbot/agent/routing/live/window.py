@@ -15,14 +15,11 @@ from awgbot.agent.routing.store import SWITCHED
 
 @dataclass(frozen=True)
 class Cand:
-    """Слот выбора: слот шлюза своей линии либо запасной (порт `Spare`). `mark` — бит метки его таблицы
-    (путь зонда через его линк); `via` — шлюз маршрута у линка не «точка-точка»."""
+    """Слот выбора: слот шлюза своей линии. `mark` — бит метки его таблицы (путь зонда через его линк)."""
     slot: int
     link: str
-    spare: bool
     preferred: bool
     replacing: bool
-    via: str | None
     name: str
 
     @property

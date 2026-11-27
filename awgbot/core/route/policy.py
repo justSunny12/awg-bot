@@ -32,11 +32,9 @@ from awgbot.core.desired import Desired
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
-from awgbot.core.route._res import PAIR_LINK
 from awgbot.core.route.model import (MISS_TEXT, SLOT_MAX, SLOT_MIN, PolicyMiss, PolicyMissWhy, PolicyPart,
                                      PolicyResult, PolicyState, SlotState)
-from awgbot.core.route.rules import (Image, del_argv, dev_of, is_shape, mark_rule, marked, matches, pair_rule, part_of,
-                                     rule_argv)
+from awgbot.core.route.rules import Image, del_argv, dev_of, is_shape, mark_rule, marked, matches, part_of, rule_argv
 from awgbot.proto.errors import ApiError, clip, invalid
 from awgbot.proto.types import Addr4, IfName
 
@@ -133,24 +131,19 @@ class PolicyOps:
                 return PolicyResult(False, tuple(out.missed))
         return self._edit(lambda img: replace(img, slots=tuple(s for s in img.slots if s[0] != slot)))
 
-    def rfpeer_put(self, table: int, peer4: str | None) -> PolicyResult:
-        return self._edit(lambda before: replace(self._based(before, table), rfpeer=peer4))
-
     def policy_state(self) -> PolicyState:
         with self._lock.within(gate.READ):
             image = self._accepted()
             if image.table == 0:
-                return PolicyState(False, None, (), None)
+                return PolicyState(False, None, ())
             budget = _Budget(READ_S, self._clock)
             have = self._rules(budget)
             rule = image.mark is not None and any(matches(mark_rule(image.mark, image.table), r) for r in have)
-            rfpeer = image.rfpeer if image.rfpeer is not None \
-                and any(matches(pair_rule(image.rfpeer, image.table), r) for r in have) else None
             route = self._route(image.table, budget)
             slots = tuple(SlotState(s, any(matches(mark_rule(1 << s, image.table + s), r) for r in have),
                                     dev_of(self._route(image.table + s, budget)))
                           for s, _link, _via in image.slots)
-            return PolicyState(rule, dev_of(route), slots, Addr4(rfpeer) if rfpeer is not None else None)
+            return PolicyState(rule, dev_of(route), slots)
 
     # ── старт, такт ──────────────────────────────────────────────────────────
     def restore(self) -> None:
@@ -201,8 +194,7 @@ class PolicyOps:
     def _adopt(self, table: int) -> Image:
         """Первый образ — из того, что уже стоит в ядре нашей формы: правило фичи
         (его метка), маршрут таблицы фичи, слоты с правилом и маршрутом (линк и
-        шлюз маршрута — из ядра), правило линка пары. Иначе первая правка после
-        потери образа (и после перезапуска гостя, у которого образ в памяти)
+        шлюз маршрута — из ядра). Иначе первая правка после потери образа
         сочла бы стоящее лишним и сняла его, чтобы следующим шагом поставить
         заново, — окно без пути зонда и адресов в туннеле. Ядро не читается —
         образ пустой: правка поставит своё, остальное вернёт такт."""
@@ -224,11 +216,9 @@ class PolicyOps:
                     gateway = (route or {}).get("gateway")
                     slots.append((s, str(link),
                                   str(gateway) if isinstance(gateway, str) and is_shape(Addr4, gateway) else None))
-        pair = next((str(r["src"]) for r in have if r.get("iif") == PAIR_LINK and str(r.get("table")) == str(table)
-                     and is_shape(Addr4, r.get("src"))), None)
         active = dev_of(self._route_quiet(table, budget))
         mark = next(iter(sorted(marks))) if len(marks) == 1 else None
-        return Image(table, mark, str(active) if active is not None else None, tuple(slots), pair)
+        return Image(table, mark, str(active) if active is not None else None, tuple(slots))
 
     def _route_quiet(self, table: int, budget: _Budget) -> dict[str, Any] | None:
         try:

@@ -136,10 +136,6 @@ class UsersDns:
         log.info("переезд: резолвер пользователей слушает %s", addr)
         return addr
 
-    def moving_addr(self) -> Addr4 | None:
-        addr = str(self._conf.get(MOVING_DNS) or "").strip()
-        return Addr4(addr) if addr else None
-
     def moving_promote(self, old: IfName) -> Addr4 | None:
         addr = str(self._conf.get(MOVING_DNS) or "").strip()
         if not addr:

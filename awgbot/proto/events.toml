@@ -1225,7 +1225,7 @@ active = "slot?"
 [evt_regionalRouting_standby_up.sample]
 active = { id = 2, name = "Активный" }
 
-# `backup_why` — почему запасного нет, кодом; вариант `line` — несущий трафик слот стал чужой линии выпуска, а живого пригодного нет: маркировка погашена,
+# вариант `line` — несущий трафик слот стал чужой линии выпуска, а живого пригодного нет: маркировка погашена,
 # российский трафик идёт с адреса сервера (`slot` — слот, нёсший трафик; `also` — прочие слоты чужой линии)
 [evt_regionalRouting_unavailable]
 owner = "agent.routing"
@@ -1238,15 +1238,10 @@ mail_now = true
 [evt_regionalRouting_unavailable.fields]
 slot = "slot"
 also = "list<slot>?"
-spare = "bool?"
-peer = "server?"
-backup_why = "reason_code?"             # routing.model.NoBackupCode
 [evt_regionalRouting_unavailable.variant.switch_refused]
 fields = { minutes = "int" }
 [evt_regionalRouting_unavailable.sample]
 also = [{ id = 2, name = "Резерв" }]
-spare = false
-backup_why = "down"
 
 [evt_dns_admin_resolver_down]
 owner = "agent.resolver"

@@ -1,6 +1,5 @@
 """Политика маршрутизации транзита: правило фичи (`rule_put`), активный линк (`active_put`),
-слоты шлюзов (`slot_put`, `slot_drop`), правило линка пары (`rfpeer_put`) и чтение ядра
-(`policy_state`).
+слоты шлюзов (`slot_put`, `slot_drop`) и чтение ядра (`policy_state`).
 
 Цена ошибки: смена линка, снимающая маркировку хоть на такт, — трафик пользователей к
 доменам транзита на это время уходит мимо шлюза; правило слота на чужую таблицу — зонд
@@ -98,15 +97,15 @@ def test_dropping_a_slot_that_was_not_in_the_image_still_cleans_the_kernel(core_
     assert not [r for r in ip.rules() if r.get("table") == str(T + 4)] and not ip.table_routes(T + 4)
 
 
-def test_the_pair_link_rule_comes_and_goes(core_system, core_as, ip):
+def test_a_rule_from_a_link_into_the_feature_table_is_not_ours(core_system, core_as, core_tick, ip):
+    # правило по входному линку в таблицу фичи ставил не образ: ни правка, ни такт его не снимают
+    ip.rule(priority=151, src="169.254.99.2", iif="awgpair", table=str(T))
     agent = core_as("agent")
-    got = agent.call("route.rfpeer_put", table=T, peer4="169.254.99.2")
-    assert got.changed is True and got.missed == (), "образ политики заводится этим одним правилом"
-    assert any(r.get("src") == "169.254.99.2" and r.get("table") == str(T) for r in ip.rules()), ip.rules()
-    assert agent.call("route.policy_state").rfpeer == "169.254.99.2"
-    assert agent.call("route.rfpeer_put", table=T, peer4=None).changed is True
-    assert not any(r.get("src") == "169.254.99.2" for r in ip.rules())
-    assert agent.call("route.policy_state").rfpeer is None
+    agent.call("route.rule_put", table=T, mark=MARK)
+    agent.call("route.active_put", table=T, link="awggw1")
+    core_tick()
+    assert [r for r in ip.rules() if r.get("iif") == "awgpair"] == [
+        {"priority": 151, "src": "169.254.99.2", "iif": "awgpair", "table": str(T)}], ip.rules()
 
 
 def test_a_refusing_program_is_a_missed_part_not_a_refusal(core_system, core_as, ip):
@@ -120,7 +119,7 @@ def test_a_refusing_program_is_a_missed_part_not_a_refusal(core_system, core_as,
 
 def test_the_policy_state_without_an_image_is_empty(core_system, core_as, ip):
     got = core_as("agent").call("route.policy_state")
-    assert (got.rule, got.route, got.slots, got.rfpeer) == (False, None, (), None), got
+    assert (got.rule, got.route, got.slots) == (False, None, ()), got
 
 
 def test_the_policy_state_is_the_kernel_s_word(core_system, core_as, ip):

@@ -21,6 +21,3 @@ LEARNED: Final = "route-learned.json"
 # скрипты поставки развёртывания обвязки
 HOST_SCRIPT: Final = "routing-host-setup.sh"
 LINK_SCRIPT: Final = "routing-link-setup.sh"
-
-# линк пары серверов: правило с него — в таблицу фичи (интерфейс ведёт `link`)
-PAIR_LINK: Final = "awgpair"

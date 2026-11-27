@@ -10,7 +10,7 @@ import pytest
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.fw import api as fw_api
 
-from ._make import Drops, Health, following
+from ._make import Drops, Health
 
 
 def _fw(d: Drops):
@@ -43,10 +43,9 @@ def test_drops_live_differs_from_accepted_and_refuse_until_healed():
     assert fw.drop_live() == ("192.0.2.5",)
 
 
-def test_health_boot_changes_only_on_reboot_and_following_answers():
+def test_health_boot_changes_only_on_reboot():
     h = Health()
     first = h.api.boot().id
     assert h.api.boot().id == first
     h.reboot()
     assert h.api.boot().id != first
-    assert following(None).blocks() is None and following(["192.0.2.3"]).blocks() == ["192.0.2.3"]

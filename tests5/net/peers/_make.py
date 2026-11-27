@@ -1,12 +1,12 @@
 """Как тесты поднимают модуль `peers` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора: `peers/build.py::build(base, …) -> Built[Api]`; нужды — `devices.Api` (`wire`, `secret`,
-`quarantine`); порты у себя — `Following` (резерв), `Window` (переезд); служба хоста —
+`quarantine`); порт у себя — `Window` (переезд); служба хоста —
 операции `iface.*`, `unit.iface_state`, `job.wait`; долгая задача `peers.watch`, такт `peers.alive`, шаг
 старта `peers.sweep`; интерфейс окна — строка `peer_iface`, основной — настройкой `app.awg.interface`.
 
 Догадки (на стыке правится только этот файл):
-- `peers.build.build(base, *, host, devices, following, window)` (докстрока `build.py`); места портов — `Bind`;
+- `peers.build.build(base, *, host, devices, window)` (докстрока `build.py`); место порта — `Bind`;
 - сторона хоста — `peers._host.core.Core(host_client)`;
 - сверка узнаёт файл интерфейса через `iface.conf_peers` / `iface.allowed`, модель — через `iface.addrs`,
   `iface.params`, общий ключ — `iface.psk`, ядро — `iface.show` / `iface.names`; подставная служба хоста
@@ -218,8 +218,6 @@ class Ports:
         self.devices.answer_with("secret", self._secret)
         self.next_quarantine = 900
         self.devices.answer_with("quarantine", self._quarantine)
-        self.following = fake(peers_api.Following)
-        self.following.answer("following", False)
         self.window = fake(peers_api.Window)
         self.window.answer("restart_pending", False)
 
@@ -258,7 +256,7 @@ def placed(box: Box, *devs: Dev) -> Box:
 def _deps(ports: Ports) -> dict[str, Any]:
     from awgbot.agent.peers._host import core as peers_host
     return {"host": peers_host.Core(ports.scene.host), "devices": ports.devices,
-            "following": bound(ports.following, "peers.following"), "window": bound(ports.window, "peers.window")}
+            "window": bound(ports.window, "peers.window")}
 
 
 def peers_stand(tmp_path: str | Path, *boxes: Box, devices: list[Dev] | None = None,

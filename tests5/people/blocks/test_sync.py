@@ -2,14 +2,12 @@
 
 Цена ошибки: после перезапуска службы хоста или перезагрузки заблокированное устройство снова в сети;
 сверка снимает чужие адреса списка (их поставил не этот модуль) или закрывает линк шлюза; при отказе
-чтения ядра сверка «открывает» всё, что не прочла; под следованием за вторым сервером пары действуют
-не его блокировки; после восстановления копии устройство теряет причины своего профиля.
+чтения ядра сверка «открывает» всё, что не прочла; после восстановления копии устройство теряет причины
+своего профиля.
 """
 from __future__ import annotations
 
 from awgbot.agent.kernel.sched import Period
-
-from ._make import following
 
 
 def _closed_device(w, tg=700, reason="user"):
@@ -84,16 +82,6 @@ def test_after_a_reboot_the_whole_list_is_put_again(w):
     after = w.drops.puts()[before:]
     assert after and w.addr(d) in after[-1]["addrs"], "после перезагрузки список не поставлен заново целиком"
     assert w.closed() == {w.addr(d)}
-
-
-def test_under_following_the_holder_list_rules(make):
-    w = make(following=following(["192.0.2.3"]))
-    p = w.user(700)
-    a, b = w.dev(p, "a"), w.dev(p, "b")
-    w.blocks.device_put(a, "user", True)
-    w.blocks.sync(prune=True)
-    assert w.addr(b) in w.closed(), "под следованием действуют не блокировки держателя данных"
-    assert w.addr(a) not in w.closed(), "под следованием наложена своя блокировка поверх списка держателя"
 
 
 def test_the_monitor_tick_syncs_with_prune(w):

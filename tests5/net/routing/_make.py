@@ -5,7 +5,7 @@ devices`, `routing_domain.profile_id → clients`), поэтому стенд �
 `identity`, `users`, `devices` — их сборками, `tests5/people/users/_make.py::People`) и `routing` над той же базой.
 Профили и устройства заводятся операциями договоров людей; прочие соседи — подставные по `Protocol`.
 
-Что взято из договора: `routing/api.py` — 25 операций, порты у себя `Spare` (резерв) и `Nat` (firewall), исполнения
+Что взято из договора: `routing/api.py` — 26 операций, порт у себя `Nat` (firewall), исполнения
 портов нижних в `routing/serves.py` (`slots.Traffic`, `slots.Policy`, `users.Dependents`, `devices.Lifecycle`,
 `traffic.Links`); нужды (`net.md` §5.5): `health.boot`, `users`, `devices`, `slots.list/get/base_link/link_state/
 feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs.server_host`, `notify.mail.box`;
@@ -13,8 +13,8 @@ feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs
 шаг старта `routing.cold_start`; списки и фиды качаются из процесса агента.
 
 Догадки (на стыке правится только этот файл):
-- `routing/build.py::build(base, *, users, devices, health, slots, resolver, peers, configs, mail, host, spare, nat,
-  net, sleep)` (докстрока сборки); места портов `spare`, `nat` — `Bind`; `sleep` — пауза диагностики, у стенда — без
+- `routing/build.py::build(base, *, users, devices, health, slots, resolver, peers, configs, mail, host, nat, net,
+  sleep)` (докстрока сборки); место порта `nat` — `Bind`; `sleep` — пауза диагностики, у стенда — без
   ожидания по часам (`World.naps`, `World.on_nap`);
 - сторона хоста — `routing._host.core.Core(host_client)`;
 - сеть наружу — порт сети модуля (аргумент сборки `net`, протокол `routing/_net.py::Net`): `fetch(url) -> (тело
@@ -99,7 +99,7 @@ class RouteHost:
             "route.clamp_add": self._clamp_add, "route.domains_put": self._domains_put,
             "route.rule_put": self._rule_put,
             "route.active_put": self._active_put, "route.slot_put": self._slot_put,
-            "route.slot_drop": self._slot_drop, "route.rfpeer_put": lambda table, peer4: PolicyResult(False, ()),
+            "route.slot_drop": self._slot_drop,
             "route.probe": self._probe, "route.facts": self._facts, "route.policy_state": self._policy,
             "route.state": self._state, "route.members": self._members,
             "route.provision": lambda: Started(job=JOB), "route.provision_result": self._provisioned,
@@ -199,8 +199,7 @@ class RouteHost:
 
     def _policy(self) -> PolicyState:
         return PolicyState(rule=self.rule, route=self.route,
-                           slots=tuple(SlotState(slot=s, rule=True, route=link) for s, link in self.slot_routes.items()),
-                           rfpeer=None)
+                           slots=tuple(SlotState(slot=s, rule=True, route=link) for s, link in self.slot_routes.items()))
 
     def _state(self) -> State:
         sets = tuple(SetState(name=n, count=len(a), learned=False) for n, a in self.src.items()) + \
@@ -345,12 +344,6 @@ class World(People):
         self.configs.answer("server_host", "vpn.example.org")
         self.mail = fake(mail_api.Api)
         self.mail.answer("box", None)
-        self.spare = fake(routing_api.Spare)
-        self.spare.answer("slots", [])
-        self.spare.answer("verdict", "down")
-        self.spare.answer("yields", False)
-        self.spare.answer("absent", None)
-        self.spare.answer("pair", None)
         self.nat = fake(routing_api.Nat)
         self.nat.answer("covers", True)
 
@@ -361,7 +354,7 @@ class World(People):
         return LinkState(handshake=self.clock.now().isoformat() if alive else None, rx=0, tx=0)
 
     def _link_live(self, iface: str) -> LinkLive:
-        """Линк с одним пиром (линк обвязки, линки запасных): рукопожатие `link_shake` секунд назад (`None` — его
+        """Линк с одним пиром (линк обвязки): рукопожатие `link_shake` секунд назад (`None` — его
         не было)."""
         age = self.link_shake
         at = None if age is None else (self.clock.now() - timedelta(seconds=age)).isoformat()
@@ -388,7 +381,6 @@ class World(People):
         made = routing_build.build(self.base("routing"), users=self.users, devices=self.devices, health=self.health,
                                    slots=self.slots, resolver=self.resolver, peers=self.peers, configs=self.configs,
                                    mail=self.mail, host=routing_host.Core(self.route.host),
-                                   spare=self._place("routing.spare", self.spare),
                                    nat=self._place("routing.nat", self.nat), net=self.web, sleep=self._nap)
         own: Built[Any] = made[0] if isinstance(made, tuple) else made
         assert own.name == "routing", f"сборка отдала {own.name!r}"

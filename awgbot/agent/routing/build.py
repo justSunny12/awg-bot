@@ -1,19 +1,15 @@
 """build.py — сборка модуля routing (сервер; шлюз модуль не собирает).
 
-    routing_spare: Bind[routing_api.Spare] = Bind("routing.spare")
     routing_nat: Bind[routing_api.Nat] = Bind("routing.nat")
     routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
                                   slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
-                                  health=health.api, mail=mail.api, spare=routing_spare, nat=routing_nat,
-                                  net=routing_net.Web())
+                                  health=health.api, mail=mail.api, nat=routing_nat, net=routing_net.Web())
     …
     slots_traffic.put(routing_serves.Traffic(routing.api))            # порт `slots.Traffic`
     slots_policy.put(routing_serves.Policy(routing.api))              # порт `slots.Policy`
     traffic_links.put(routing_serves.Links(routing.api))              # порт `traffic.Links`
     # перечни `devices.Lifecycle`, `users.Dependents` — routing_serves.Lifecycle, routing_serves.Dependents
     routing_nat.put(firewall_serves.Nat(firewall.api))              
-    routing_spare.put(reserve_serves.Spare(reserve.api))              # роль без пары — routing_serves.NoSpare()
-
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `route.*`, ожидание задания
   развёртывания и чтение таблицы учёта `fw.acct_get` диагностике; у `Core` есть `monotonic`; тестам — по
@@ -24,15 +20,15 @@
 - `slots` — слоты (`list`: линк, предпочтительный, замена, пригодность, VPN-транзит), линк обвязки
   (`base_link`), рукопожатие и счётчики линка слота (`link_state`), фиды (`feeds`, `feeds_put`);
 - `resolver` — адреса своего резолвера пользователей (`users().listen`) — досеву;
-- `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линков запасных слотов и линка обвязки
-  (`link_live`), адреса линка обвязки диагностике (`live_addrs`);
+- `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линка обвязки (`link_live`), адреса
+  линка обвязки диагностике (`live_addrs`);
 - `configs`, `mail` — адрес сервера и почтовые хосты в запретном списке (`server_host`, `box`);
 - `health` — номер загрузки хоста (`boot`) — холодному старту;
-- `spare`, `nat` — места своих портов: берутся в такте и операциях, не при сборке;
+- `nat` — место своего порта: берётся в такте и операциях, не при сборке;
 - `net` — порт сети (`_net.Web()`; тестам — по протоколу `_net.Net`): `fetch(url) -> (тело | None, текст
   ошибки, код HTTP; 0 — ответа не было)`, `ask(server, domain, timeout) -> bool` (A-запрос досева: в ответе
   есть адреса);
-- `monotonic` — монотонные часы (окно досева, сроки зондов запасных, улики); `spread` — разброс сроков
+- `monotonic` — монотонные часы (окно досева, сроки зондов резервных слотов, улики); `spread` — разброс сроков
   (`common.backoff.jitter`; тестам — свой); `sleep` — пауза диагностики между двумя чтениями учёта трафика
   (`model.DOCTOR_PAUSE_S`; тестам — своя, без ожидания по часам).
 
@@ -67,7 +63,7 @@ from awgbot.agent.routing import feeds, lists, remarks as rt_remarks, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
-from awgbot.agent.routing.api import Api, Nat, Spare
+from awgbot.agent.routing.api import Api, Nat
 from awgbot.agent.routing.events import ONCE
 from awgbot.agent.routing.live import coldstart
 from awgbot.agent.routing.live import tick as live_tick
@@ -95,14 +91,13 @@ FEEDS_JITTER_S: Final = 60
 
 def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, slots: slots_api.Api,
           resolver: resolver_api.Api, peers: peers_api.Ifaces, configs: configs_api.Api, health: health_api.Api,
-          mail: mail_api.Api, spare: Bind[Spare], nat: Bind[Nat], net: Net,
+          mail: mail_api.Api, nat: Bind[Nat], net: Net,
           monotonic: Callable[[], float] = time.monotonic,
           spread: Callable[[float], float] = jitter,
           sleep: Callable[[float], None] = time.sleep) -> Built[Api]:
     core = Core(conf=base.conf, store=Store(base.kernel, strict=base.strict), host=host, clock=base.clock,
                 events=base.events, timer=base.timer, role=base.role, users=users, devices=devices, slots=slots,
-                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, spare=spare, nat=nat,
-                net=net, monotonic=monotonic, spread=spread, sleep=sleep)
+                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, nat=nat, net=net, monotonic=monotonic, spread=spread, sleep=sleep)
     ops = Routing(core)
 
     def guarded(what: str, fn: Callable[[], object]) -> Callable[[], Moment | None]:
