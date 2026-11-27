@@ -147,18 +147,18 @@ def test_an_own_contract_is_its_named_modules_only(monkeypatch):
         awgbot__agent__gw__api="", awgbot__agent__gw__fsm____init__="",
         awgbot__agent__gw__fsm__table="", awgbot__agent__gw__fsm__engine="",
         awgbot__agent__gw__fsm__views="", awgbot__agent__gw__fsm__store="",
-        awgbot__agent__gw__fsm__codec="", awgbot__agent__gw__pair__table="",
-        awgbot__agent__gw__quorum__a="from awgbot.agent.gw.fsm.table import Table, _hidden\n"
+        awgbot__agent__gw__fsm__codec="", awgbot__agent__gw__lane__table="",
+        awgbot__agent__gw__probe__a="from awgbot.agent.gw.fsm.table import Table, _hidden\n"
                                      "from awgbot.agent.gw.fsm import engine, views\n"
                                      "from awgbot.agent.gw.fsm.views import View\n"
                                      "from awgbot.agent.gw.fsm.store import Store\n"
                                      "from awgbot.agent.gw.fsm import codec\n"
-                                     "from awgbot.agent.gw.pair.table import Rows\n")
+                                     "from awgbot.agent.gw.lane.table import Rows\n")
     assert sorted(nested_lines(nested_imports(trees))) == [
-        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.codec (не договор)",
-        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.store.Store (не договор)",
-        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.table._hidden (закрытое)",
-        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.pair.table.Rows (не договор)"]
+        "awgbot/agent/gw/probe/a.py → awgbot.agent.gw.fsm.codec (не договор)",
+        "awgbot/agent/gw/probe/a.py → awgbot.agent.gw.fsm.store.Store (не договор)",
+        "awgbot/agent/gw/probe/a.py → awgbot.agent.gw.fsm.table._hidden (закрытое)",
+        "awgbot/agent/gw/probe/a.py → awgbot.agent.gw.lane.table.Rows (не договор)"]
 
 
 def test_the_guard_judges_every_compound_module():

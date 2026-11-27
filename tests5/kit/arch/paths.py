@@ -73,7 +73,7 @@ def _package_of(rel: str) -> str:
     return mod if rel.endswith("__init__.py") else mod.rpartition(".")[0]
 
 def group_of(rel: str, depth: int = 3) -> str:
-    """Подпакет файла глубиной `depth` (`awgbot/agent/reserve`); файл прямо в пакете —
+    """Подпакет файла глубиной `depth` (`awgbot/agent/gw`); файл прямо в пакете —
     `…/(корень)`."""
     bits = rel.split("/")
     return "/".join(bits[:depth]) if len(bits) > depth else "/".join(bits[:depth - 1]) + "/(корень)"

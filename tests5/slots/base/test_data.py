@@ -1,5 +1,5 @@
 """Данные модуля slots в реестре владения (`proto/owners.toml`): таблица слотов, ключи состояния, файл фидов —
-что у слотов, с какими правилами копии и реплики, и чего у них больше нет.
+что у слотов, с какими правилами копии, и чего у них больше нет.
 
 Цена ошибки: строка слота снова уходит каскадом базы вместе с устройством, а линк и токен остаются (новый шлюз
 под тем же номером получает токен прежнего); ключ «чужая линия» не едет в копию или, наоборот, восстановление
@@ -21,8 +21,7 @@ def test_the_gateways_table_is_the_slots_with_a_reference_and_no_cascade():
     t = REG["db"]["gateways"]
     assert t["owner"] == "agent.slots"
     assert t["refs"] == {"device_id": "devices"}, "ссылка на устройство не та или с каскадом"
-    assert t["trim"] == {"lan_subnets": "", "label": "", "lan_mode": 0}, "реплика несёт подсети, подписи или транзит"
-    assert t["replica"] == {"pkg": "in", "merge": "cur"} and t["jrn"] == "хост"
+    assert t["backup"] == "in"
 
 
 def test_the_slot_keys_are_the_contract_list():
@@ -47,10 +46,6 @@ def test_the_line_key_goes_into_the_backup_as_current_and_the_proven_address_sta
     assert REG["stateprefix"]["gw_join_"] == {"backup": "current"}
     assert REG["state"]["st_slots"]["backup"] == {"gw_removed": "current", "gwlink_own_lists": "copy"}
 
-
-@pytest.mark.parametrize("prefix", ["gw_", "gwcfg_", "gwlink_"])
-def test_slot_key_families_never_replicate(prefix):
-    assert REG["stateprefix"][prefix] == {"replica": "never"}
 
 
 def test_the_feeds_file_belongs_to_the_slots():

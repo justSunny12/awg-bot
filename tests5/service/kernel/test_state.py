@@ -2,8 +2,8 @@
 
 Цена ошибки: модуль, который знает строку чужого ключа, читает и переписывает чужое состояние (отметка
 «сказано» одного модуля гасит уведомление другого); ключ без владельца в реестре не едет в копию и
-реплику и не попадает ни в чей перечень; ключ, который едет второму серверу, пишется транзакцией
-«счётчики» — пакет реплики его не замечает.
+не попадает ни в чей перечень; ключ-данные, записанный транзакцией «счётчики», не будит такты, которые
+ждут изменений его владельца.
 """
 from __future__ import annotations
 
@@ -73,8 +73,8 @@ def test_a_key_without_an_owner_is_refused_in_strict_mode(k):
     assert e.value.key == "zz_not_registered"
 
 
-def test_outside_a_transaction_the_write_is_its_owners_and_its_kind_follows_the_replica(k):
-    """Ключ, который едет второму серверу (`replica = "in"`), — «данные»; прочие — «счётчики»."""
+def test_outside_a_transaction_the_write_is_its_owners_and_its_kind_follows_the_data_mark(k):
+    """Ключ-данные записи реестра (`data = [...]`) — «данные»; прочие — «счётчики»."""
     got: list[Commit] = []
     k.on_commit(got.append)
     health(k).put("host_metrics", "x")

@@ -1,18 +1,17 @@
 # Реестр владения — шапка: формат записи. Записи идут группами по областям модулей-владельцев: люди, сервис, сеть,
-# слоты, шлюз, резерв, служба хоста, бот, программа переноса; внутри группы — в порядке записей.
+# слоты, шлюз, служба хоста, бот, программа переноса; внутри группы — в порядке записей.
 #
 # У каждого ресурса один владелец — модуль, который его пишет. Читают: сторожа (литерал имени ресурса
 # встречается только у владельца и у названных в `reads`/`writes`), служба хоста (какому классу клиента
-# какая операция открыта), диспетчер агента и операторы всей базы — журнал данных резерва, реплика пакета,
-# слияние копий, шаг схемы, сбор схемы ядра (`kernel/schema.collect`): перечни таблиц, ключей, ссылок и
-# правил колонок они берут ОТСЮДА, рукописных перечней у них нет. Раскладку 4.2.x реестр не описывает: её знает
+# какая операция открыта), диспетчер агента и операторы всей базы — снимок базы для копии, шов состояния,
+# шаг схемы, сбор схемы ядра (`kernel/schema.collect`): перечни таблиц, ключей и ссылок они берут ОТСЮДА,
+# рукописных перечней у них нет. Раскладку 4.2.x реестр не описывает: её знает
 # программа переноса (`awgbot/upgrade42/`).
 #
 # Запись — таблица `[вид."имя"]`. Виды и их поля:
-#   db         таблица базы            owner, reads, jrn, backup, replica, rows, id, refs, unique, quiet,
-#                                      hidden, sole_child, trim, tail, counter, history
-#   state      ключи состояния         owner, keys, jrn, backup, replica, secret
-#   stateprefix семейство ключей       replica, backup
+#   db         таблица базы            owner, reads, backup, id, refs, history, not_refs
+#   state      ключи состояния         owner, keys, backup, data, secret
+#   stateprefix семейство ключей       backup
 #   conf       файл каталога части     owner, reads
 #   file       файл на хосте           owner, reads, writes
 #   sock       локальный сокет         owner, reads
@@ -40,13 +39,7 @@
 # есть, а в записи «откуда» его нет, данные переносит шаг схемы 5.x. В 5.0.0 переездов нет (как и `retired.state`).
 #
 # ── таблица базы `[db.<таблица>]` ───────────────────────────────────────────
-#   jrn        класс данных для журнала резерва: строкой на всю таблицу или таблицей «колонка = класс» с
-#              умолчанием "*". Классы: решение, маска, секрет, счётчик, история, хост, местное.
 #   backup     "in" — строки входят в резервную копию; "out" — в копии строк нет (о живом процессе).
-#   replica    pkg — едет ли в реплику пакета: "in", "out" (строки стираются), "keys" (по ключам);
-#              merge — что берёт слияние при возврате с резерва: "rows" (по колонкам), "cur" (целиком основы),
-#              "rep" (целиком реплики), "append" (строки реплики дописываются), "keys" (по ключам).
-#   rows       какие строки общие для пары: «колонка = [значения]»; не записано — общие все строки.
 #   id         своя колонка номера строки и порядок переноса: `{ column = "id", order = 20 }` — родитель
 #              переносится раньше ребёнка (меньший `order`); без `id` у таблицы своего номера нет.
 #   refs       колонки-ссылки: «колонка = таблица-родитель» либо
@@ -54,34 +47,24 @@
 #              перечень таких условных ссылок, когда родитель зависит от значения: `target_id = [{ table = "clients",
 #              when = { purpose = "profile" } }, { table = "devices", when = { purpose = "holder" } }]`.
 #              Каждая колонка, чьё имя оканчивается на `_id`, названа здесь либо в `[db.*].not_refs`.
-#   unique     наборы колонок, за которые спорят строки сторон: `[["profile_id", "name"]]`; последняя колонка
-#              набора называет спор в отчёте.
-#   quiet      служебные колонки: расхождение по ним — не спор (`["updated_at"]`).
-#   hidden     колонки, чьи значения не идут в отчёт спорного (ключи, адреса устройств).
-#   sole_child таблица-ребёнок, ради строки которой перенос хвоста заводит её родителя: `"devices"`.
-#   trim       колонки данных хоста, которые второй стороне не едут, и значение в реплике: `{ col = "" }`.
-#   tail       `false` — таблица в хвост старой эпохи не идёт (по умолчанию `true`).
-#   counter    у таблицы класса «счётчик» — модуль, исполняющий порт дельт журнала (`"agent.traffic"`);
-#              сторож: таблица класса «счётчик» без `counter` и `counter` без привязанного порта — провал.
 #   history    таблица истории: `{ at = "archived_at" }` — колонка момента; её чистит суточный такт ядра
-#              `kernel.history_purge` по настройкам `app.history.*` (класс журнала таких таблиц — «история»).
+#              `kernel.history_purge` по настройкам `app.history.*`.
 #   not_refs   колонки `*_id`, которые ссылками не являются (номер у поставщика, внешний номер).
 #
 # ── таблица состояния `[state.st_<модуль>]` ─────────────────────────────────
 # Имя записи — таблица базы «ключ → строка» модуля-владельца (шов `kernel.state.State`), `keys` — формы её
 # ключей (`N` — номер слота или чата, `*` в конце — любой хвост). Отдельной записи `db` у такой таблицы нет.
 # Поля — строкой на все ключи записи или таблицей «ключ = значение» с умолчанием "*":
-#   jrn        "местное" | "решение" | "хост"
 #   backup     что делает восстановление копии: "line" (на той же линии базы — текущий, на другой — из копии),
 #              "copy" (из копии и на той же линии), "reset" (сбрасывается), "current" (текущий на любой линии),
 #              "phrase" (фраза копий: заданная сейчас остаётся), "out" (в копию не идёт).
-#   replica    "out" | "in" — едет ли ключ в реплику пакета; вид транзакции записи ключа шов ставит по нему:
-#              "in" — данные, прочие — счётчики.
-#   secret     ключи-секреты: `["email_password"]` — значение не идёт в журнал действий, данные отказа,
-#              отчёты слияния и строки журнала процесса; в копии — шифрованным, как всё.
+#   data       ключи-данные: `["private_dns_decision"]` — их запись шов отмечает видом транзакции «данные»
+#              (она будит такты, ждущие изменений владельца); запись прочих ключей — «счётчики».
+#   secret     ключи-секреты: `["email_password"]` — значение не идёт в журнал действий, данные отказа
+#              и строки журнала процесса; в копии — шифрованным, как всё.
 #
-# `[stateprefix."начало"]` — правило на всё семейство ключей с таким началом: `replica = "never"` (ключ в
-# реплике — ошибка сборки пакета), `backup = "current"` или `backup = "out"`.
+# `[stateprefix."начало"]` — правило копии на всё семейство ключей с таким началом: `backup = "current"` или
+# `backup = "out"`.
 #
 # ── ресурсы хоста ───────────────────────────────────────────────────────────
 # Ресурс хоста (`file`, `sock`, `unit`, `nft`, `iface`, `netns`, `user`) объявляет модуль-владелец службы
@@ -94,98 +77,69 @@
 # Только операции службы хоста и особые классы слушателя агента: `clients` — все классы клиентов, которым
 # операция открыта, включая `agent` (`["agent", "cli"]` — агенту и терминалу при неотвечающем агенте). Правила операций агента — пометки `@rule` в договорах модулей, не здесь.
 #
-# ПОРЯДОК записей state и ключей в них значим: перечни, которые из него выводятся (ключи реплики, ключи-
-# решения, списки слияния копий), идут в порядке записи — сторож сверяет их с эталоном.
+# ПОРЯДОК записей state и ключей в них значим: перечни, которые из него выводятся, идут в порядке записи.
 #
-# Сторожа реестра: ресурс без записи у модуля — провал; запись без ресурса — провал; таблица без класса
-# журнала у колонки — провал (`unclassified`); колонка-ссылка вне `refs` и `not_refs` — провал;
+# Сторожа реестра: ресурс без записи у модуля — провал; запись без ресурса — провал;
+# колонка-ссылка вне `refs` и `not_refs` — провал;
 # ключ состояния без формы в `keys` своей таблицы — провал (строгий режим шва).
 
 # ── идентичность ────────────────────────────────────────────────────────────
 
-# участник, ради единственной привязки которого перенос хвоста его заводит: не встала привязка — не встаёт и он
 [db.participants]
 owner = "agent.identity"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 id = { column = "id", order = 10 }
-sole_child = "identities"
 
 [db.participant_roles]
 owner = "agent.identity"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { participant_id = "participants" }
 
 # гостю едут только привязки Telegram: `cli:root` на втором сервере — его root, а не администратор этого. Имя у
 # поставщика и отметки «написал» пишет тот, кто видел человека последним — не спор
 [db.identities]
 owner = "agent.identity"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
-rows = { provider = ["telegram"] }
 id = { column = "id", order = 40 }
 refs = { participant_id = "participants" }
-unique = [["provider", "subject"]]
-quiet = ["label", "handle", "seen_at", "seen_by"]
 
 # приглашение, выпущенное или принятое у гостя, обязано дойти до основы; код администратора живёт десять минут и
 # только на своём сервере. Цель кода — профиль или устройство, смотря по назначению
 [db.claims]
 owner = "agent.identity"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
-rows = { purpose = ["profile", "holder"] }
 refs = { target_id = [{ table = "clients", when = { purpose = "profile" } },
                       { table = "devices", when = { purpose = "holder" } }] }
-unique = [["purpose", "target_id"]]
-hidden = ["code_sha256"]
 
 # ── профили ─────────────────────────────────────────────────────────────────
 
 # причины блокировки — в `block_profile`, разрешение VPN-транзита — в таблицах `routing`
 [db.clients]
 owner = "agent.users"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 id = { column = "id", order = 20 }
 refs = { participant_id = "participants" }
-unique = [["participant_id"]]
 
 [db.clients_histories]
 owner = "agent.users"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }        # номер снятого профиля: внешнего ключа нет, строка истории переживает родителя
 
 # ── устройства ──────────────────────────────────────────────────────────────
 
-# закрытый ключ устройства от основы к резерву не едет: в реплике он пуст. `is_gateway` — действующий
+# `is_gateway` — действующий
 # признак слота (пишет `devices.gateway_put`); внешние ключи `client_id`, `holder_client_id` — без каскада: связанное
 # убирают исполнения `users.Dependents`, `devices.Lifecycle` (удаление проходит всегда)
 [db.devices]
 owner = "agent.devices"
-jrn = { private_key = "секрет", "*" = "решение" }
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 id = { column = "id", order = 30 }
 refs = { client_id = "clients", holder_client_id = "clients", twin_of = "devices" }
-unique = [["address"], ["public_key"]]
-hidden = ["private_key", "preshared_key"]
-trim = { private_key = "" }
 
 [db.device_friend_histories]
 owner = "agent.devices"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
 
@@ -193,9 +147,7 @@ refs = { device_id = "devices", client_id = "clients" }
 # (`device_block_histories`), `traffic` (`device_quota_histories`)
 [db.devices_histories]
 owner = "agent.devices"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
 
@@ -205,32 +157,24 @@ refs = { device_id = "devices", client_id = "clients" }
 # сливается только `reasons`
 [db.block_profile]
 owner = "agent.blocks"
-jrn = { reasons = "маска", "*" = "решение" }
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { profile_id = "clients" }
 
 [db.block_device]
 owner = "agent.blocks"
-jrn = { reasons = "маска", "*" = "решение" }
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { device_id = "devices" }
 
 [db.client_block_histories]
 owner = "agent.blocks"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }
 
 # причины устройства на момент снятия записи
 [db.device_block_histories]
 owner = "agent.blocks"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
 
@@ -242,121 +186,85 @@ refs = { device_id = "devices", client_id = "clients" }
 # бывшей основы)
 [db.device_traffic]
 owner = "agent.traffic"
-jrn = { traffic_limit = "решение", "*" = "счётчик" }
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { device_id = "devices" }
-counter = "agent.traffic"
 
 # строка ленивая
 [db.client_quota]
 owner = "agent.traffic"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { client_id = "clients" }
-quiet = ["traffic_notified", "bonus_granted_month"]
 
 # база дельты опроса; колонка `public_key` — с какого ключа пира снята база (ключ другой — база нулевая).
 # Местная: внешний ключ на `devices(id)` — `ON DELETE CASCADE` (журнал пары её не возит)
 [db.traffic_samples]
 owner = "agent.traffic"
-jrn = "местное"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 refs = { device_id = "devices" }
 
 # местная, как `traffic_samples`: внешний ключ на `devices(id)` — `ON DELETE CASCADE`
 [db.rf_samples]
 owner = "agent.traffic"
-jrn = "местное"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 refs = { device_id = "devices" }
 
 [db.client_quota_histories]
 owner = "agent.traffic"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }
 
 [db.device_quota_histories]
 owner = "agent.traffic"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
 
-# архивы месяца в хвост старой эпохи не идут: их пишет сброс месяца, а сброс из хвоста не переносится
 [db.traffic_monthly]
 owner = "agent.traffic"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
-tail = false
 
 [db.server_traffic_monthly]
 owner = "agent.traffic"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
-tail = false
 
 # ── подписка ────────────────────────────────────────────────────────────────
 
 # строка срока ленивая (нет строки — без срока)
 [db.client_subscription]
 owner = "agent.subscription"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { client_id = "clients" }
-quiet = ["notified_thresholds"]
 
 [db.client_grace]
 owner = "agent.subscription"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { client_id = "clients" }
-quiet = ["grace_pending_cut"]
 
 # код выхода письмом в отчёт не идёт
 [db.client_pause]
 owner = "agent.subscription"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { client_id = "clients" }
-hidden = ["resume_code"]
 
 [db.client_pause_histories]
 owner = "agent.subscription"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }
 
 [db.client_grace_histories]
 owner = "agent.subscription"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }
 
 [db.client_subscription_histories]
 owner = "agent.subscription"
-jrn = "история"
 backup = "in"
-replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { client_id = "clients" }
 
@@ -375,14 +283,10 @@ backup = "current"
 owner = "agent.devices"
 keys = ["admin_bootstrap_device"]
 
-[stateprefix."admin_bootstrap_device"]
-replica = "never"
-
 # номер загрузки хоста при последней сверке блокировок ядра (`health.boot().id`) — факт этого хоста
 [state.st_blocks]
 owner = "agent.blocks"
 keys = ["blocks_boot"]
-jrn = "хост"
 backup = "reset"
 
 # учёт трафика и онлайна пишет опрос трафика; `online_polled_at` — опорный момент «на связи»; `rf_acct_error` —
@@ -396,7 +300,6 @@ keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_
 [state.st_subscription]
 owner = "agent.subscription"
 keys = ["days_grant"]
-jrn = "местное"
 backup = "reset"
 
 # ── таблицы базы ────────────────────────────────────────────────────────────
@@ -405,32 +308,24 @@ backup = "reset"
 # внешнего ключа: удаление устройства проходит всегда; журнал резерва переносит выпадение как следствие строки `devices`
 [db.migration_cohort]
 owner = "agent.migration"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { device_id = "devices" }
 
 # журнал действий — о своём хосте: у гостя он свой
 [db.action_log]
 owner = "agent.kernel"
-jrn = "местное"
 backup = "in"
-replica = { pkg = "out", merge = "cur" }
 
 # исходы действий живут сутки и нужны только процессу, который их записал
 [db.kernel_idem]
 owner = "agent.kernel"
-jrn = "местное"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 
 # очередь событий — о своём хосте и для своих интерфейсов: ни в копию, ни второму серверу. Есть колонки
 # `live` (ключ обновляемого сообщения) и `live_end`; сигналы в таблицу не ложатся
 [db.ev_outbox]
 owner = "agent.kernel"
-jrn = "местное"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 
 # ── таблицы состояния ───────────────────────────────────────────────────────
 
@@ -443,9 +338,8 @@ keys = ["db_line"]
 [state.st_mail]
 owner = "agent.notify.mail"
 keys = ["email_check", "email_login", "email_password"]
-jrn = { email_check = "местное", "*" = "решение" }
 backup = { email_check = "reset", "*" = "copy" }
-replica = "in"
+data = ["email_check", "email_login", "email_password"]
 secret = ["email_password"]
 
 # кто бот установки и включён ли адаптер (адаптера может не быть — шлюз «без бота», сервер «настроить позже»);
@@ -479,8 +373,7 @@ backup = { updates_muted = "current", fleet_target = "current", fleet_release = 
 owner = "agent.migration"
 keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed",
         "migration_restart_at"]
-jrn = { migration_state = "решение", migration_ready_announced = "решение" }
-replica = { migration_state = "in", migration_ready_announced = "in" }
+data = ["migration_state", "migration_ready_announced"]
 
 # ── файлы каталога данных агента ────────────────────────────────────────────
 
@@ -558,60 +451,44 @@ reads = ["agent.slots"]
 [conf."agent/*.yaml"]
 owner = "agent.settings"
 
-
 # ── таблицы базы ────────────────────────────────────────────────────────────
 
 # интерфейс окна переезда (основной — настройкой `app.awg.interface`): факт этого хоста
 [db.peer_iface]
 owner = "agent.peers"
-jrn = "хост"
 backup = "in"
-replica = { pkg = "out", merge = "cur" }
 
 # разрешение администратора профилю; строку уходящего профиля переносит наследнику
 # либо убирает исполнение `users.Dependents.profile_leaving` (так же — `routing_domain`)
 [db.routing_grant]
 owner = "agent.routing"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { profile_id = "clients" }
-quiet = ["granted_at"]
 
 # переключатель устройства; строку нового устройства заводит сверка такта, строку
 # уходящего убирает исполнение `devices.Lifecycle.device_leaving`
 [db.routing_device]
 owner = "agent.routing"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { device_id = "devices" }
 
 # личный список адресов профиля
 [db.routing_domain]
 owner = "agent.routing"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
 refs = { profile_id = "clients" }
-unique = [["profile_id", "domain"]]
-quiet = ["added_at"]
 
 # живость слота, переживающая перезапуск; запасные слоты (29, 30) строки в
 # `gateways` не имеют — номер не ссылка
 [db.routing_slot]
 owner = "agent.routing"
-jrn = "хост"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 not_refs = ["slot_id"]
 
 # источник общих списков
 [db.routing_source]
 owner = "agent.routing"
-jrn = "хост"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 
 # ── таблицы состояния ───────────────────────────────────────────────────────
 
@@ -629,9 +506,8 @@ keys = ["last_server_ok", "alive_at", "service_down_since", "service_alert_sent"
 [state.st_resolver]
 owner = "agent.resolver"
 keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once", "admin_dns_alert", "admin_dns_failed_once"]
-jrn = { private_dns_decision = "решение" }
 backup = { private_dns_decision = "copy" }
-replica = { private_dns_decision = "in" }
+data = ["private_dns_decision"]
 
 # выбор слота шлюзов меняет живость шлюзов самого хоста: в реплику он едет, но у следующего остаётся своим
 [state.st_routing]
@@ -644,7 +520,7 @@ keys = [
     "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",
 ]
 backup = { routing_host_boot_id = "current", routing_lists_cache = "out" }
-replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
+data = ["routing_active_gateway", "routing_manual_hold"]
 
 [state.st_sshaccess]
 owner = "agent.sshaccess"
@@ -657,25 +533,15 @@ owner = "agent.firewall"
 keys = ["fw_trial", "fw_trial_last", "ssh_open_unresolved_seen"]
 backup = { fw_trial = "current", fw_trial_last = "current" }
 
-# ── семейства ключей ────────────────────────────────────────────────────────
-[stateprefix."host_boot_id"]
-replica = "never"
-
-
 # ── таблица базы ────────────────────────────────────────────────────────────
 
 # признак «устройство — шлюз» пишут слоты операцией `devices.gateway_put`; ссылка `device_id` без каскада — строку
 # слота по уходящему устройству убирают сами слоты в той же транзакции (исполнение порта `devices.Lifecycle.device_leaving`,
-# `slots/serves.py`), ссылка остаётся сторожем порядка; подсети, подписи и VPN-транзит в реплике обрезаны (`trim`)
-# данные хоста в хвост старой эпохи не идут: держатель их не захватывает — обратно они не вернулись бы
+# `slots/serves.py`), ссылка остаётся сторожем порядка
 [db.gateways]
 owner = "agent.slots"
-jrn = "хост"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 refs = { device_id = "devices" }
-trim = { lan_subnets = "", label = "", lan_mode = 0 }
-tail = false
 
 # ── ключи состояния ─────────────────────────────────────────────────────────
 
@@ -701,16 +567,6 @@ keys = [
 backup = { gw_removed = "current", gwlink_own_lists = "copy" }
 
 # ── семейства ключей ────────────────────────────────────────────────────────
-# (`gw_`, `gwcfg_`, `gwlink_` — общие ключам слотов на сервере и состоянию шлюза `st_gw`: одно правило на семейство)
-[stateprefix."gw_"]
-replica = "never"
-
-[stateprefix."gwcfg_"]
-replica = "never"
-
-[stateprefix."gwlink_"]
-replica = "never"
-
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём — тоже
 [stateprefix."gw_join_"]
 backup = "current"
@@ -740,9 +596,7 @@ owner = "agent.slots"
 [state.st_gw_host]
 owner = "agent.gw.host"
 keys = ["seen", "month", "month_got", "issued_at", "uplink_txn"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 secret = ["uplink_txn"]
 
 # ── gw.channel ──────────────────────────────────────────────────────────────
@@ -751,49 +605,37 @@ secret = ["uplink_txn"]
 [state.st_gw_channel]
 owner = "agent.gw.channel"
 keys = ["server", "queue", "retry"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.sshaccess ────────────────────────────────────────────────────────────
 [state.st_gw_sshaccess]
 owner = "agent.gw.sshaccess"
 keys = ["port_seen"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.lan ──────────────────────────────────────────────────────────────────
 [state.st_gw_lan]
 owner = "agent.gw.lan"
 keys = ["seen", "counters", "lists_fails", "feeds"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.own ──────────────────────────────────────────────────────────────────
 [state.st_gw_own]
 owner = "agent.gw.own"
 keys = ["base", "pending", "files_print", "error", "rejected", "deferred", "seen"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.svc ──────────────────────────────────────────────────────────────────
 [state.st_gw_svc]
 owner = "agent.gw.svc"
 keys = ["local", "peer", "error", "pending", "seen"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.rekey ────────────────────────────────────────────────────────────────
 [state.st_gw_rekey]
 owner = "agent.gw.rekey"
 keys = ["state", "next", "prev"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 secret = ["next", "prev"]
 
 # ── gw.join ─────────────────────────────────────────────────────────────────
@@ -801,9 +643,7 @@ secret = ["next", "prev"]
 [state.st_gw_join]
 owner = "agent.gw.join"
 keys = ["join", "first_start", "installed_sent"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 secret = ["join"]
 
 # ── gw.cfg ──────────────────────────────────────────────────────────────────
@@ -813,47 +653,29 @@ secret = ["join"]
 [state.st_gw_cfg]
 owner = "agent.gw.cfg"
 keys = ["doc", "declined", "pending", "wait", "token_note"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 secret = ["pending"]
 
 # ── gw.keep ─────────────────────────────────────────────────────────────────
 [state.st_gw_keep]
 owner = "agent.gw.keep"
 keys = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 secret = ["base", "ask"]
 
 # ── gw.upd ──────────────────────────────────────────────────────────────────
 [state.st_gw_upd]
 owner = "agent.gw.upd"
 keys = ["cmd"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
 # ── gw.mon ──────────────────────────────────────────────────────────────────
 # health, hardware — факты последнего такта; series:<серия> — счётчики серии и «взведено»
 [state.st_gw_mon]
 owner = "agent.gw.mon"
 keys = ["health", "hardware", "series:*"]
-jrn = "местное"
 backup = "out"
-replica = "out"
 
-# ── состояние ───────────────────────────────────────────────────────────────
-
-[stateprefix."rsv_"]
-replica = "never"
-
-# ── инструменты ─────────────────────────────────────────────────────────────
-
-# сторож обновления, восстановления и отката внутри 5.x при неотвечающем агенте: строки автоматов и хвост журнала
-# только на чтение, тот же разбор, что `reserve.away_guard` (функция `reserve/move/away.py`); правила кода 3 и
-# `AWG_RESERVE_IGNORE_WAIT` — у установщика
 [sock."/run/awg-core/core.sock"]
 owner = "core"
 reads = ["agent.kernel"]

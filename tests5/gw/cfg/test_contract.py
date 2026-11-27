@@ -98,7 +98,7 @@ def test_the_state_of_the_module_is_local_and_the_pending_value_is_secret():
     rec = _owners()["state"]["st_gw_cfg"]
     assert rec["owner"] == "agent.gw.cfg"
     assert set(rec["keys"]) == {"doc", "declined", "pending", "wait", "token_note"}
-    assert rec["backup"] == "out" and rec["replica"] == "out" and "pending" in rec["secret"]
+    assert rec["backup"] == "out" and "pending" in rec["secret"]
 
 
 def test_the_module_sits_above_join_and_below_keep_in_the_gateway_order():

@@ -75,7 +75,7 @@ def test_the_state_table_is_the_modules_and_stays_on_the_gateway():
     owners = tomllib.loads((Path(proto.__file__).with_name("owners.toml")).read_text(encoding="utf-8"))
     rec = owners["state"]["st_gw_channel"]
     assert rec["owner"] == "agent.gw.channel" and rec["keys"] == ["server", "queue", "retry"]
-    assert rec["backup"] == "out" and rec["replica"] == "out", "состояние канала уехало в копию сервера"
+    assert rec["backup"] == "out", "состояние канала уехало в копию сервера"
 
 
 def test_the_module_has_no_events_and_no_settings():

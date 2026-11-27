@@ -75,8 +75,8 @@ def _now() -> str:
 class State:
     """Таблица состояния одного владельца. Транзакций не ведёт: пишет в транзакции
     вызывающего, а вне её — открывает свою под именем владельца таблицы (`Kernel.tx(owner=…)`).
-    Вид транзакции ставит сам: ключ, который едет второму серверу (`replica = "in"` записи
-    реестра), — «данные», прочие — «счётчики».
+    Вид транзакции ставит сам: ключ-данные записи реестра (`data = [...]`) — «данные»,
+    прочие — «счётчики».
     Ключ-секрет записи реестра (`secret = [...]`) в строки журнала не попадает."""
 
     def __init__(self, kernel: Kernel, table: str, *, owner: str, strict: bool = False,
@@ -98,11 +98,11 @@ class State:
     # ── ключ ─────────────────────────────────────────────────────────────────
 
     def _home(self, key: str) -> tuple[str, bool]:
-        """Таблица ключа и едет ли он в реплику; чужой — `ForeignKeyError`, без записи — по режиму."""
+        """Таблица ключа и ключ ли это данных; чужой — `ForeignKeyError`, без записи — по режиму."""
         reg = owners.load()
         rec = reg.find_state(key, table=self._table)
         if rec is not None:
-            return self._table, rec.replica == "in"
+            return self._table, rec.data
         try:
             other = reg.find_state(key)
         except owners.OwnersError:                     # записан у нескольких чужих таблиц
@@ -129,10 +129,10 @@ class State:
             raise UnownedKeyError(prefix + "*")
         return FALLBACK
 
-    def _write(self, replica: bool) -> None:
-        """Вид транзакции записи ключа: едет в реплику — данные; прочее — счётчики, только в своей
+    def _write(self, data: bool) -> None:
+        """Вид транзакции записи ключа: ключ данных — данные; прочее — счётчики, только в своей
         транзакции (в транзакции вызывающего её вид решает он)."""
-        if replica:
+        if data:
             self._kernel.note(DATA)
 
     # ── чтение ───────────────────────────────────────────────────────────────
@@ -156,50 +156,49 @@ class State:
 
     # ── запись ───────────────────────────────────────────────────────────────
 
-    def _exec(self, replica: bool, statement: str, args: tuple[object, ...]) -> int:
+    def _exec(self, data: bool, statement: str, args: tuple[object, ...]) -> int:
         own = not self._kernel.conn().in_transaction
         with self._kernel.tx(owner=self._owner) as cur:
             cur.execute(statement, args)
             changed = int(cur.rowcount)
-            self._write(replica)
-            if own and not replica and changed > 0:
+            self._write(data)
+            if own and not data and changed > 0:
                 self._kernel.note(COUNTERS)
         return changed
 
     def put(self, key: str, value: str, *, skip_same: bool = False) -> bool:
         """Записать; ответ — была ли запись (`skip_same` — то же значение не пишется: запись того же —
         это всё равно страница на диск и событие для триггеров)."""
-        table, replica = self._home(key)
+        table, data = self._home(key)
         if skip_same:
             row = self._kernel.conn().execute(f"SELECT value FROM {table} WHERE key = ?", (key,)).fetchone()
             if row is not None and row[0] == value:
                 return False
-        self._exec(replica, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) "
+        self._exec(data, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) "
                             "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                    (key, value, self._stamp()))
         return True
 
     def add(self, key: str, value: str) -> None:
         """Записать новый ключ; занят — `sqlite3.IntegrityError` (жребий «кто первый»)."""
-        table, replica = self._home(key)
-        self._exec(replica, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?)",
+        table, data = self._home(key)
+        self._exec(data, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?)",
                    (key, value, self._stamp()))
 
     def change(self, key: str, value: str) -> bool:
         """Переписать, только если ключ есть; ответ — был ли."""
-        table, replica = self._home(key)
-        return self._exec(replica, f"UPDATE {table} SET value = ?, updated_at = ? WHERE key = ?",
+        table, data = self._home(key)
+        return self._exec(data, f"UPDATE {table} SET value = ?, updated_at = ? WHERE key = ?",
                           (value, self._stamp(), key)) > 0
 
     def delete(self, key: str) -> None:
-        table, replica = self._home(key)
-        self._exec(replica, f"DELETE FROM {table} WHERE key = ?", (key,))
+        table, data = self._home(key)
+        self._exec(data, f"DELETE FROM {table} WHERE key = ?", (key,))
 
     def delete_prefix(self, prefix: str) -> None:
         table = self._prefix_home(prefix)
-        replica = any(k.replica == "in" for k in owners.load().state
-                      if k.table == table and may_start(k.form, prefix))
-        self._exec(replica, f"DELETE FROM {table} WHERE substr(key, 1, {len(prefix)}) = ?", (prefix,))
+        data = any(k.data for k in owners.load().state if k.table == table and may_start(k.form, prefix))
+        self._exec(data, f"DELETE FROM {table} WHERE substr(key, 1, {len(prefix)}) = ?", (prefix,))
 
 
 # ── операторам всей базы: функции по соединению ──────────────────────────────

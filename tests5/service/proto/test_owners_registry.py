@@ -68,26 +68,22 @@ GOOD = '''
 [db.widgets]
 owner = "agent.health"
 reads = ["agent.peers", "bot"]
-jrn = "местное"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 refs = { target_id = [{ table = "widgets", when = { purpose = "copy" } },
                       { table = "gadgets", when = { purpose = "part" } }] }
 
 [db.gadgets]
 owner = "agent.health"
-jrn = "местное"
 backup = "out"
-replica = { pkg = "out", merge = "cur" }
 
 [state.st_health]
 owner = "agent.health"
 keys = ["probe_at", "probe_N", "probe_seen_*"]
-replica = { probe_at = "in" }
+data = ["probe_at"]
 secret = ["probe_at"]
 
 [stateprefix."probe_seen_"]
-replica = "never"
+backup = "out"
 
 [conf."agent/health.yaml"]
 owner = "agent.settings"
@@ -129,16 +125,16 @@ def test_retired_keys_are_accepted_without_a_writer():
     (GOOD.replace('backup = "out"\n', 'backup = "out"\ncolour = "red"\n', 1), "лишнее поле"),
     (GOOD.replace('owner = "agent.health"', 'owner = "Agent.Health"', 1), "владелец не по форме"),
     (GOOD.replace('owner = "agent.health"', 'owner = "agent"', 1), "владелец без модуля"),
-    (GOOD.replace('jrn = "местное"', 'jrn = "важное"'), "класс журнала не из перечня"),
+    (GOOD.replace('backup = "out"', 'backup = "copy"', 1), "правило копии таблицы не из перечня"),
     (GOOD.replace('"probe_seen_*"', '"Probe-Seen"'), "ключ состояния не по форме"),
     (GOOD.replace('[state.st_health]', '[state.health]'), "таблица состояния не st_<модуль>"),
-    (GOOD.replace('replica = "never"', 'replica = "always"'), "правило семейства не из перечня"),
+    (GOOD.replace('backup = "out"\n\n[conf', 'backup = "never"\n\n[conf'), "правило семейства не из перечня"),
+    (GOOD.replace('data = ["probe_at"]', 'data = ["probe_x"]'), "ключ данных не из keys"),
     (GOOD.replace('part = "agent"', 'part = "agentx"'), "часть инструмента не из частей"),
     (GOOD.replace('part = "agent"', 'part = "cli"'), "класс клиента — не часть поставки"),
     (GOOD.replace('owner = "agent.settings"', 'owner = "external"'), "external не у юнита"),
     (GOOD.replace('reads = ["core.lan"]', 'reads = ["external"]'), "external — не читатель"),
     (GOOD.replace('{ table = "gadgets", when = { purpose = "part" } }', '"gadgets"'), "в перечне — не условная ссылка"),
-    (GOOD.replace('[stateprefix."probe_seen_"]', '[stateprefix."probe_"]'), "ключ в реплике у семейства «никогда»"),
     (GOOD.replace('clients = ["agent", "cli"]', 'clients = ["server"]'), "server — не класс клиента"),
     (GOOD.replace('[conf."agent/health.yaml"]', '[conf.""]'), "пустое имя ресурса"),
     (GOOD.replace('[db.widgets]\n', '[db.widgets]\nkeys = ["x"]\n'), "поле другого вида"),

@@ -1,11 +1,10 @@
 """Сторож реестра владения: таблицы базы и ключи состояния (`awgbot/proto/owners.toml`).
 
 Что проверяется:
-- у каждой таблицы свежей схемы (сервера и шлюза) есть запись `db` с владельцем,
-  классом журнала и правилами копии и реплики (у таблицы состояния — запись `state`);
-  записи без таблицы нет;
-- перечень, выведенный из реестра (таблицы истории), сходится с реестром;
-- каждый ключ состояния находит запись `state`: ключи резерва и каждый ключ, который
+- у каждой таблицы свежей схемы (сервера и шлюза) есть запись `db` с владельцем и
+  правилом копии (у таблицы состояния — запись `state`); записи без таблицы нет;
+- таблицы истории — те, что названы историями, и только они;
+- каждый ключ состояния находит запись `state`: каждый ключ, который
   разбор видит в коде (собранный из литерального начала и номера — по шаблону `имя_N`);
   место, где ключ приходит параметром, — в перечне `UNSEEN`;
 - запись, которой нет в коде, — провал: реестр не копит мёртвое; снятый ключ никто не
@@ -15,31 +14,19 @@
 тестов, этот сторож съёмок прежних баз не читает.
 
 Цена ошибки: ключ без владельца при раскладке состояния по таблицам — ключ в таблице
-ядра мимо правил владельца (реплика, копия); ключ, лишний в реплике, — данные хоста
-основы у гостя.
+ядра мимо правил владельца (копия, вид транзакции записи).
 """
 from __future__ import annotations
 
-import ast
 import importlib
 import sqlite3
 from pathlib import Path
 
 import pytest
 
-from awgbot.agent.kernel import dbnames, schema
+from awgbot.agent.kernel import schema
 from awgbot.proto import owners
 from tests5.kit.arch import ROOT, closed_list_problems, data_lines, module_name, statekeys
-
-
-def _literal_keys(path: Path, name: str) -> tuple[str, ...]:
-    """Перечень ключей литералом модуля — разбором текста: код резерва — подключаемая часть, сторож
-    вне её среза его не импортирует."""
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and name in {
-                t.id for t in (node.targets if isinstance(node, ast.Assign) else [node.target]) if isinstance(t, ast.Name)}:
-            return tuple(ast.literal_eval(node.value)) if node.value is not None else ()
-    return ()
 
 
 HERE = Path(__file__).resolve().parent
@@ -153,23 +140,18 @@ def test_every_table_of_the_schema_has_an_owner_and_no_record_is_left_without_a_
     assert recorded - tables == set(), f"записи [db.*] и [state.*] без таблицы в схеме: {sorted(recorded - tables)}"
 
 
-def test_every_table_record_says_journal_class_backup_and_replica(reg):
-    bad = []
-    for rec in reg.of_kind("db"):
-        replica = rec.data.get("replica")
-        if "jrn" not in rec.data or rec.data.get("backup") not in ("in", "out") or not isinstance(replica, dict) \
-                or replica.get("pkg") not in ("in", "out") \
-                or replica.get("merge") not in ("rows", "cur", "rep", "append") or set(replica) != {"pkg", "merge"}:
-            bad.append(rec.name)
-    assert not bad, f"записи таблиц без jrn, backup или replica {{pkg, merge}}: {bad}"
-    # вне копии — только то, что о живом процессе; такая таблица не едет и в реплику
+def test_every_table_record_says_backup(reg):
+    bad = [rec.name for rec in reg.of_kind("db") if rec.data.get("backup") not in ("in", "out")]
+    assert not bad, f"записи таблиц без backup: {bad}"
+    # вне копии — только то, что о живом процессе
     assert reg.tables("backup", "out") == BACKUP_OUT
-    assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
 
 
-def test_history_tables_are_those_of_the_history_class(reg):
-    assert tuple(reg.tables("jrn", "история")) == tuple(dbnames.HISTORY_TABLES)
-    assert dbnames.HISTORY_TABLES, "таблиц истории нет — сторож пуст"
+def test_history_tables_are_those_named_histories(reg):
+    """Момент архивации записан ровно у таблиц истории: без него суточная уборка истории таблицу не видит."""
+    history = [r.name for r in reg.of_kind("db") if r.facts.history_at]
+    named = [r.name for r in reg.of_kind("db") if r.name.endswith(("_histories", "_monthly"))]
+    assert history and history == named
 
 
 # ── ключи состояния: каждый находит запись ──────────────────────────────────

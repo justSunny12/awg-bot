@@ -1,8 +1,8 @@
 """owners.py — загрузчик реестра владения (`owners.toml`).
 
 Один источник для сторожей, прав классов клиентов службы хоста, диспетчера агента и
-операторов всей базы (журнал резерва, реплика пакета, слияние копий, шаг схемы, сбор схемы
-ядра): перечни таблиц, ключей, ссылок и правил колонок они берут отсюда. Формат — шапка
+операторов всей базы (снимок базы для копии, шов состояния, шаг схемы, сбор схемы ядра):
+перечни таблиц, ключей и ссылок они берут отсюда. Формат — шапка
 самого `owners.toml`; он проверяется при загрузке целиком: неизвестный вид, лишнее поле, имя
 владельца не по форме, значение не из перечня — `OwnersError` с местом.
 
@@ -10,12 +10,8 @@
 `N` в ней — номер (цифры), `*` в конце — любой хвост. Форма одна на таблицу: у разных таблиц
 короткие имена ключей могут совпадать (`seen` у нескольких модулей шлюза) — ключ ищется в своей
 таблице (`find_state(key, table=…)`); без таблицы ключ, записанный у нескольких, — `OwnersError`.
-Поля `jrn`, `backup`, `replica` — строкой на все ключи записи или таблицей «форма = значение» с
-умолчанием `"*"`; уточнение стоит только у точного имени: по нему пишутся условия SQL.
-
-Поле `rows` таблицы базы — какие её строки общие для пары серверов: «колонка = [значения]». Из
-него строят условие строки и SQL (триггеры журнала, очистка реплики) — поэтому имя колонки и
-значения проверяются по форме здесь: в текст запроса они идут литералами.
+Поле `backup` — строкой на все ключи записи или таблицей «форма = значение» с умолчанием `"*"`;
+уточнение стоит только у точного имени. Поля `data` и `secret` — перечни точных форм ключей записи.
 """
 from __future__ import annotations
 
@@ -25,8 +21,8 @@ import tomllib
 from pathlib import Path
 from typing import Final, Mapping
 
-from awgbot.proto.owners_records import (_CLASS, _COLUMN, _FORM, _MODULE, _OP, _PREFIX, _ROW_VALUE, _ST_TABLE,
-                                         EXTERNAL, JRN, KINDS, NO_CLASSES, PARTS, PREFIX_FIELDS, RULES, STATE_FIELDS,
+from awgbot.proto.owners_records import (_CLASS, _FORM, _MODULE, _OP, _PREFIX, _ST_TABLE,
+                                         EXTERNAL, KINDS, NO_CLASSES, PARTS, PREFIX_FIELDS, RULES, STATE_FIELDS,
                                          DbFacts, OwnersError, Prefix, Record, Ref, StateKey, db_facts, names)
 
 PATH: Final[Path] = Path(__file__).with_name("owners.toml")
@@ -49,7 +45,7 @@ def _record(kind: str, name: str, body: object) -> Record:
         return Record(kind, name, str(part), reads)
     owner = body.get("owner")
     if not isinstance(owner, str) or _MODULE.fullmatch(owner) is None:
-        raise OwnersError(f"{where}: owner — модуль с частью впереди (agent.reserve), installer, upgrade42, "
+        raise OwnersError(f"{where}: owner — модуль с частью впереди (agent.backups), installer, upgrade42, "
                           "tool.<имя> или external")
     if owner in reads:
         raise OwnersError(f"{where}.reads: владелец читает и так")
@@ -63,47 +59,18 @@ def _record(kind: str, name: str, body: object) -> Record:
         raise OwnersError(f"{where}.clients: класса {sorted(clients & NO_CLASSES)[0]!r} не бывает")
     if kind == "op" and (not clients or _OP.fullmatch(name) is None):
         raise OwnersError(f"{where}: операции нужны имя «модуль.метод» и clients")
-    data = {key: body[key] for key in ("jrn", "backup", "replica") if key in body}
+    data = {key: body[key] for key in ("backup",) if key in body}
     for key, value in data.items():
         if not isinstance(value, (str, dict)):
             raise OwnersError(f"{where}.{key}: строка или таблица")
     facts = DbFacts()
     if kind == "db":
-        _db_fields(where, data)
+        if data.get("backup", "in") not in ("in", "out"):
+            raise OwnersError(f"{where}.backup: in | out")
         facts = db_facts(where, body)
     if kind == "state" and _ST_TABLE.fullmatch(name) is None:
-        raise OwnersError(f"{where}: имя — таблица состояния (st_reserve)")
-    return Record(kind, name, owner, reads, clients, data, _rows(body.get("rows", {}), where), writes, facts)
-
-
-def _db_fields(where: str, data: Mapping[str, object]) -> None:
-    """Поля журнала, копии и реплики таблицы базы — значения из перечней шапки."""
-    jrn = data.get("jrn")
-    if jrn is not None and any(cls not in JRN for cls in (jrn.values() if isinstance(jrn, dict) else (jrn,))):
-        raise OwnersError(f"{where}.jrn: класс — один из {', '.join(JRN)}")
-    backup = data.get("backup")
-    if backup is not None and backup not in ("in", "out"):
-        raise OwnersError(f"{where}.backup: in | out")
-    replica = data.get("replica")
-    if replica is not None:
-        allowed = {"pkg": ("in", "out", "keys"), "merge": ("rows", "cur", "rep", "append", "keys")}
-        if not isinstance(replica, dict) or set(replica) - set(allowed) or any(
-                replica[k] not in allowed[k] for k in replica):
-            raise OwnersError(f"{where}.replica: {{ pkg = in | out | keys, merge = rows | cur | rep | append | keys }}")
-
-
-def _rows(value: object, where: str) -> dict[str, tuple[str, ...]]:
-    """Условие общих строк таблицы: колонка → непустой перечень значений."""
-    if not isinstance(value, dict):
-        raise OwnersError(f"{where}.rows: таблица «колонка = [значения]»")
-    out: dict[str, tuple[str, ...]] = {}
-    for column, values in value.items():
-        if _COLUMN.fullmatch(column) is None:
-            raise OwnersError(f"{where}.rows: имя колонки {column!r}")
-        if not isinstance(values, list) or not values:
-            raise OwnersError(f"{where}.rows.{column}: нужен непустой список значений")
-        out[column] = names(values, f"{where}.rows.{column}", _ROW_VALUE)
-    return out
+        raise OwnersError(f"{where}: имя — таблица состояния (st_<модуль>)")
+    return Record(kind, name, owner, reads, clients, data, writes, facts)
 
 
 def _by_form(body: Mapping[str, object], fld: str, forms: tuple[str, ...], where: str) -> dict[str, str]:
@@ -133,12 +100,13 @@ def _state_keys(where: str, body: Mapping[str, object], table: str, owner: str) 
         raise OwnersError(f"{where}.keys: нужен непустой список форм ключей")
     forms = names(value, f"{where}.keys", _FORM)
     cols = {fld: _by_form(body, fld, forms, where) for fld in STATE_FIELDS}
-    secret = names(body.get("secret", []), f"{where}.secret", _FORM)
-    stray = [s for s in secret if s not in forms]
-    if stray:
-        raise OwnersError(f"{where}.secret: ключа {stray[0]!r} нет в keys")
-    return [StateKey(f, table, owner, cols["jrn"][f], cols["backup"][f], cols["replica"][f], retired=not owner,
-                     secret=f in secret) for f in forms]
+    marked = {fld: names(body.get(fld, []), f"{where}.{fld}", _FORM) for fld in ("data", "secret")}
+    for fld, listed in marked.items():
+        stray = [s for s in listed if s not in forms]
+        if stray:
+            raise OwnersError(f"{where}.{fld}: ключа {stray[0]!r} нет в keys")
+    return [StateKey(f, table, owner, cols["backup"][f], data=f in marked["data"], retired=not owner,
+                     secret=f in marked["secret"]) for f in forms]
 
 
 def _rules(kind: str, items: Mapping[str, object]) -> tuple[list[StateKey], list[Prefix]]:
@@ -161,7 +129,7 @@ def _rules(kind: str, items: Mapping[str, object]) -> tuple[list[StateKey], list
         for fld, value in body.items():
             if value not in PREFIX_FIELDS[fld]:
                 raise OwnersError(f"{where}.{fld}: значение — одно из {', '.join(PREFIX_FIELDS[fld])}")
-        prefixes.append(Prefix(name, str(body.get("backup", "")), str(body.get("replica", ""))))
+        prefixes.append(Prefix(name, str(body.get("backup", ""))))
     return keys, prefixes
 
 
@@ -192,20 +160,15 @@ class Registry:
         for key in state:
             if self.find_state(key.sample(), table=key.table) is not key:
                 raise OwnersError(f"форма ключа состояния {key.form!r} пересекается с другой в {key.table}")
-            barred = [p.name for p in prefixes if p.replica == "never" and key.sample().startswith(p.name)]
-            if barred and key.replica == "in":
-                raise OwnersError(f"ключ состояния {key.form!r} едет в реплику, а начало {barred[0]!r} не едет никогда")
         for rec in self.of_kind("db"):
             self._db_links(rec)
 
     def _db_links(self, rec: Record) -> None:
-        """Ссылки и ребёнок записи `db` называют таблицы реестра."""
+        """Ссылки записи `db` называют таблицы реестра."""
         where = f'[db."{rec.name}"]'
         for ref in rec.facts.refs:
             if ("db", ref.table) not in self._index:
                 raise OwnersError(f"{where}.refs.{ref.column}: таблицы {ref.table!r} нет в реестре")
-        if rec.facts.sole_child and ("db", rec.facts.sole_child) not in self._index:
-            raise OwnersError(f"{where}.sole_child: таблицы {rec.facts.sole_child!r} нет в реестре")
 
     def of_kind(self, kind: str) -> tuple[Record, ...]:
         return tuple(r for r in self.records if r.kind == kind)
@@ -247,39 +210,25 @@ class Registry:
                 "назови таблицу")
         return found[0] if found else None
 
-    def state_forms(self, *, jrn: str | None = None, backup: str | None = None, replica: str | None = None,
-                    table: str | None = None, retired: bool | None = None,
-                    secret: bool | None = None) -> tuple[str, ...]:
+    def state_forms(self, *, backup: str | None = None, data: bool | None = None, table: str | None = None,
+                    retired: bool | None = None, secret: bool | None = None) -> tuple[str, ...]:
         """Формы ключей состояния по полям, по порядку записи; без условий — все, со снятыми."""
         return tuple(k.form for k in self.state
-                     if (jrn is None or k.jrn == jrn) and (backup is None or k.backup == backup)
-                     and (replica is None or k.replica == replica) and (table is None or k.table == table)
+                     if (backup is None or k.backup == backup) and (data is None or k.data == data)
+                     and (table is None or k.table == table)
                      and (retired is None or k.retired == retired) and (secret is None or k.secret == secret))
 
-    def state_prefixes(self, *, backup: str | None = None, replica: str | None = None) -> tuple[str, ...]:
+    def state_prefixes(self, *, backup: str | None = None) -> tuple[str, ...]:
         """Начала ключей состояния с правилом на семейство, по порядку записи."""
-        return tuple(p.name for p in self.prefixes
-                     if (backup is None or p.backup == backup) and (replica is None or p.replica == replica))
-
-    def rows(self, table: str) -> Mapping[str, tuple[str, ...]]:
-        """Условие общих строк таблицы базы: колонка → значения; пусто — общие все строки."""
-        rec = self._index.get(("db", table))
-        return rec.rows if rec is not None else {}
+        return tuple(p.name for p in self.prefixes if backup is None or p.backup == backup)
 
     def db(self, table: str) -> Record | None:
         """Запись таблицы базы."""
         return self._index.get(("db", table))
 
-    def tables(self, fld: str, value: str, part: str | None = None) -> tuple[str, ...]:
-        """Таблицы базы, у которых поле (при `part` — часть поля-таблицы) равно `value`, по порядку записи."""
-        out: list[str] = []
-        for rec in self.of_kind("db"):
-            got = rec.data.get(fld)
-            if part is not None:
-                got = got.get(part) if isinstance(got, Mapping) else None
-            if got == value:
-                out.append(rec.name)
-        return tuple(out)
+    def tables(self, fld: str, value: str) -> tuple[str, ...]:
+        """Таблицы базы, у которых поле равно `value`, по порядку записи."""
+        return tuple(rec.name for rec in self.of_kind("db") if rec.data.get(fld) == value)
 
 
 def parse(text: str) -> Registry:
@@ -314,5 +263,5 @@ def load() -> Registry:
     return parse(PATH.read_text(encoding="utf-8"))
 
 
-__all__ = ["DbFacts", "JRN", "KINDS", "OwnersError", "PATH", "PARTS", "Prefix", "Record", "Ref", "Registry", "StateKey",
+__all__ = ["DbFacts", "KINDS", "OwnersError", "PATH", "PARTS", "Prefix", "Record", "Ref", "Registry", "StateKey",
            "load", "parse"]

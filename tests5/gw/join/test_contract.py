@@ -61,7 +61,7 @@ def test_the_record_of_the_pairing_is_a_secret_and_out_of_backups():
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_join"]
     assert rec["owner"] == "agent.gw.join"
     assert set(rec["keys"]) == {"join", "first_start", "installed_sent"} and set(rec["secret"]) == {"join"}
-    assert (rec["backup"], rec["replica"]) == ("out", "out")
+    assert rec["backup"] == "out"
 
 
 def test_the_module_owns_no_events():

@@ -41,7 +41,7 @@ def store_files(pkg: Path = PKG) -> list[Path]:
 
 
 def owner_module(path: Path, root: Path = ROOT) -> str:
-    """Модуль-хозяин хранилища именем реестра: `awgbot/agent/reserve/pair/store.py` → `agent.reserve.pair`."""
+    """Модуль-хозяин хранилища именем реестра: `awgbot/agent/gw/host/store.py` → `agent.gw.host`."""
     bits = module_name(path, root).split(".")[1:]
     return ".".join(bits[:bits.index("store", 2)])
 
@@ -198,28 +198,20 @@ def test_the_base_has_no_logic_of_its_own():
 REGISTRY = owners.parse('''
 [db.things]
 owner = "agent.zzthings"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 
 [db.thing_notes]
 owner = "agent.zzthings"
-jrn = "местное"
 backup = "in"
-replica = { pkg = "out", merge = "cur" }
 
 [db.clients]
 owner = "agent.users"
 reads = ["agent.zzthings"]
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 
 [db.devices]
 owner = "agent.devices"
-jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
 ''')
 
 OWN = '''

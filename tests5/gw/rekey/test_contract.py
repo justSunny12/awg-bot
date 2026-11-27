@@ -74,7 +74,7 @@ def test_the_state_record_keeps_both_configs_as_secrets_out_of_backups():
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_rekey"]
     assert rec["owner"] == "agent.gw.rekey"
     assert set(rec["keys"]) == {"state", "next", "prev"} and set(rec["secret"]) == {"next", "prev"}
-    assert (rec["backup"], rec["replica"]) == ("out", "out")
+    assert rec["backup"] == "out"
 
 
 def test_the_wire_words_of_the_change_and_their_codes():

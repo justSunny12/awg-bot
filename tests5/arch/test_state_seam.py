@@ -108,7 +108,7 @@ def test_the_scan_sees_the_name_in_code_and_not_in_prose(code, named, taken):
 def test_the_wire_name_of_state_is_not_a_table():
     """Имя на проводе — формат пары: его читает вторая сторона, со сменой хранилища оно не меняется."""
     assert state.WIRE == "server_state" and state.WIRE not in state.table_names()
-    key = owners.load().state_forms(replica="in", retired=False)[0]
+    key = owners.load().state_forms(data=True, retired=False)[0]
     table = owners.load().find_state(key).table
     assert state.event_table(state.WIRE, {"key": key}) == table
     assert state.event_table("devices", {"id": 1}) == "devices"

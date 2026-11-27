@@ -2,7 +2,7 @@
 
 Разбирает файл `owners.py`; здесь — что о записи знают её читатели (сторожа, служба хоста, операторы
 всей базы, сбор схемы ядра) и разбор полей таблицы базы, которые описывают её строки (номер, ссылки,
-уникальность, служебные колонки, данные хоста, история).
+история).
 """
 from __future__ import annotations
 
@@ -16,9 +16,8 @@ PARTS: Final = ("agent", "core", "bot")
 EXTERNAL: Final = "external"
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
-    "db": frozenset({"owner", "reads", "jrn", "backup", "replica", "rows", "id", "refs", "unique", "quiet", "hidden",
-                     "sole_child", "trim", "tail", "counter", "history", "not_refs"}),
-    "state": frozenset({"owner", "keys", "jrn", "backup", "replica", "secret"}),
+    "db": frozenset({"owner", "reads", "backup", "id", "refs", "history", "not_refs"}),
+    "state": frozenset({"owner", "keys", "backup", "data", "secret"}),
     "conf": frozenset({"owner", "reads"}),
     "file": frozenset({"owner", "reads", "writes"}),
     "sock": frozenset({"owner", "reads"}),
@@ -32,20 +31,16 @@ KINDS: Final[dict[str, frozenset[str]]] = {
 }
 # записи без владельца: начала ключей состояния с правилом на всё семейство и снятые ключи
 RULES: Final[dict[str, frozenset[str]]] = {
-    "stateprefix": frozenset({"backup", "replica"}),
+    "stateprefix": frozenset({"backup"}),
     "retired": frozenset({"keys", "backup"}),
 }
-# классы данных журнала резерва — те же слова, что в классах журнала резерва
-JRN: Final = ("решение", "маска", "секрет", "счётчик", "история", "хост", "местное")
 # поле ключа состояния → значения; первое — когда поле не записано
 STATE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
-    "jrn": ("местное", "решение", "хост"),
     # восстановление копии: по линии базы / из копии / сбросить / текущее на любой линии / фраза;
     # out — в копию ключ не идёт вовсе: снимок базы для копии его вырезает
     "backup": ("line", "copy", "reset", "current", "phrase", "out"),
-    "replica": ("out", "in"),
 }
-PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current", "out"), "replica": ("never",)}
+PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current", "out")}
 # класса «сервер по каналу» нет: сервер для шлюза не клиент API, канал конфигурации — не транспорт
 NO_CLASSES: Final = frozenset({"server", "link"})
 # владелец и читатель: модуль с частью впереди, скрипты поставки, инструмент, переходный пакет,
@@ -60,7 +55,6 @@ _PREFIX: Final = re.compile(r"[a-z][a-z0-9_:]*")
 _COLUMN: Final = re.compile(r"[a-z][a-z0-9_]*")
 _ROW_VALUE: Final = re.compile(r"[a-z][a-z0-9_]*")
 _TABLE: Final = re.compile(r"[a-z][a-z0-9_]*")
-_COUNTER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
 
 
 class OwnersError(ValueError):
@@ -78,18 +72,10 @@ class Ref:
 
 @dataclass(frozen=True)
 class DbFacts:
-    """Что записано о строках таблицы базы (поля `id`, `refs`, `unique`, `quiet`, `hidden`,
-    `sole_child`, `trim`, `tail`, `counter`, `history`, `not_refs`; шапка `owners.toml`)."""
+    """Что записано о строках таблицы базы (поля `id`, `refs`, `history`, `not_refs`; шапка `owners.toml`)."""
     id_column: str = ""                                     # своя колонка номера; пусто — своего номера нет
     id_order: int = 0                                       # порядок переноса: родитель — меньшим числом
     refs: tuple[Ref, ...] = ()
-    unique: tuple[tuple[str, ...], ...] = ()
-    quiet: tuple[str, ...] = ()
-    hidden: tuple[str, ...] = ()
-    sole_child: str = ""
-    trim: Mapping[str, object] = field(default_factory=dict)
-    tail: bool = True
-    counter: str = ""
     history_at: str = ""                                    # колонка момента архивации; пусто — не история
     not_refs: tuple[str, ...] = ()
 
@@ -101,8 +87,7 @@ class Record:
     owner: str                                              # у `tool` — часть
     reads: tuple[str, ...] = ()
     clients: frozenset[str] = frozenset()                   # op: классы клиентов
-    data: Mapping[str, Any] = field(default_factory=dict)   # db, state: jrn, backup, replica — как записаны
-    rows: Mapping[str, tuple[str, ...]] = field(default_factory=dict)     # db: колонка → значения общих строк
+    data: Mapping[str, Any] = field(default_factory=dict)   # db, state: backup — как записано
     writes: tuple[str, ...] = ()                            # file: кто ещё пишет (установщик, переходный пакет)
     facts: DbFacts = field(default_factory=DbFacts)         # db: строки таблицы
 
@@ -113,13 +98,12 @@ class Record:
 
 @dataclass(frozen=True)
 class StateKey:
-    """Форма ключа состояния: чья и что с ней делают журнал, копия и реплика."""
+    """Форма ключа состояния: чья и что с ней делают копия и шов состояния."""
     form: str
     table: str                                              # таблица владельца; у снятого — ""
     owner: str                                              # у снятого — ""
-    jrn: str
     backup: str
-    replica: str
+    data: bool = False                                      # запись — вид транзакции «данные», а не «счётчики»
     retired: bool = False                                   # писателя нет: ключ лежит только в старых базах
     secret: bool = False                                    # значение не идёт в журнал, отказы и отчёты
 
@@ -142,7 +126,6 @@ class Prefix:
     """Начало ключей состояния с правилом на всё семейство, включая ещё не заведённые ключи."""
     name: str
     backup: str = ""
-    replica: str = ""
 
 
 def names(value: object, where: str, pattern: re.Pattern[str]) -> tuple[str, ...]:
@@ -182,36 +165,15 @@ def db_facts(where: str, body: Mapping[str, Any]) -> DbFacts:
         # колонка, ссылающаяся по условию на разных родителей, — перечнем ссылок с условиями
         specs = spec if isinstance(spec, list) and spec and all(isinstance(s, dict) for s in spec) else [spec]
         refs += [_ref(where, column, one) for one in specs]
-    unique = body.get("unique", [])
-    if not isinstance(unique, list):
-        raise OwnersError(f"{where}.unique: перечень наборов колонок")
-    sets = tuple(names(one, f"{where}.unique", _COLUMN) for one in unique)
-    if any(not one for one in sets):
-        raise OwnersError(f"{where}.unique: пустой набор колонок")
-    trim = body.get("trim", {})
-    if not isinstance(trim, dict) or any(_COLUMN.fullmatch(k) is None or isinstance(v, (dict, list))
-                                         for k, v in trim.items()):
-        raise OwnersError(f"{where}.trim: таблица «колонка = значение»")
     history = body.get("history", {})
     if not isinstance(history, dict) or (history and (set(history) != {"at"} or not isinstance(history["at"], str)
                                                       or _COLUMN.fullmatch(history["at"]) is None)):
         raise OwnersError(f"{where}.history: {{ at = колонка }}")
-    tail = body.get("tail", True)
-    sole = body.get("sole_child", "")
-    counter = body.get("counter", "")
-    if not isinstance(tail, bool):
-        raise OwnersError(f"{where}.tail: true | false")
-    if not isinstance(sole, str) or (sole and _TABLE.fullmatch(sole) is None):
-        raise OwnersError(f"{where}.sole_child: имя таблицы")
-    if not isinstance(counter, str) or (counter and _COUNTER.fullmatch(counter) is None):
-        raise OwnersError(f"{where}.counter: модуль агента (agent.traffic)")
     return DbFacts(
         id_column=str(id_spec.get("column", "")), id_order=int(id_spec.get("order", 0)), refs=tuple(refs),
-        unique=sets, quiet=names(body.get("quiet", []), f"{where}.quiet", _COLUMN),
-        hidden=names(body.get("hidden", []), f"{where}.hidden", _COLUMN), sole_child=sole, trim=dict(trim),
-        tail=tail, counter=counter, history_at=str(history.get("at", "")),
+        history_at=str(history.get("at", "")),
         not_refs=names(body.get("not_refs", []), f"{where}.not_refs", _COLUMN))
 
 
-__all__ = ["DbFacts", "EXTERNAL", "JRN", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix",
+__all__ = ["DbFacts", "EXTERNAL", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix",
            "RULES", "Record", "Ref", "STATE_FIELDS", "StateKey", "db_facts", "names"]

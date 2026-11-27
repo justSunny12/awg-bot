@@ -69,7 +69,7 @@ def test_the_state_of_the_module_is_local_and_the_block_with_the_password_is_sec
     rec = reg["state"]["st_gw_keep"]
     assert rec["owner"] == "agent.gw.keep"
     assert set(rec["keys"]) == {"base", "synced", "acked", "ask", "answered", "sent", "fw_pending"}
-    assert rec["backup"] == "out" and rec["replica"] == "out"
+    assert rec["backup"] == "out"
     assert {"base", "ask"} <= set(rec["secret"])
 
 

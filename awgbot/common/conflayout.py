@@ -73,12 +73,11 @@ ROWS: Final[tuple[Row, ...]] = (
     ("app", "scheduler", _SCH, "scheduler"),
     ("app", "misfire_grace", _SCH, "misfire_grace"),
     ("app", "history", _SCH, "history"),
-    # файлы бизнес-правил, резерва и обновлений — как есть
+    # файлы бизнес-правил и обновлений — как есть
     ("subscription", "", "agent/subscription.yaml", ""),
     ("limits", "", "agent/limits.yaml", ""),
     ("grace", "", "agent/grace.yaml", ""),
     ("pause", "", "agent/pause.yaml", ""),
-    ("reserve", "", "agent/reserve.yaml", ""),
     ("updates", "", "agent/updates.yaml", ""),
     ("resource_alerts", "", "agent/resource_alerts.yaml", ""),
     ("email", "", "agent/mail.yaml", ""),

@@ -9,7 +9,6 @@ awgbot/agent/kernel/actor.py
 awgbot/agent/kernel/clock.py
 awgbot/agent/kernel/conf.py
 awgbot/agent/kernel/db.py
-awgbot/agent/kernel/dbnames.py
 awgbot/agent/kernel/errors.py
 awgbot/agent/kernel/events/__init__.py
 awgbot/agent/kernel/events/items.py

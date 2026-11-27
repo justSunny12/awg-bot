@@ -157,7 +157,7 @@ def test_the_state_record_of_the_registry_is_local_and_out_of_backups():
     rec = reg["state"]["st_gw_mon"]
     assert rec["owner"] == OWNER
     assert set(rec["keys"]) == {"health", "hardware", "series:*"}
-    assert (rec["jrn"], rec["backup"], rec["replica"]) == ("местное", "out", "out")
+    assert rec["backup"] == "out"
 
 
 def test_every_wake_name_of_the_push_tick_is_below_the_monitor():

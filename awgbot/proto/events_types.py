@@ -119,7 +119,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "drift_item": {"kind": "env", "key": "lan_subnets", "mine": "192.0.2.0/24", "theirs": "198.51.100.0/24"},
     "join_host": {"addr": "203.0.113.7", "host": "gw-one"},
     "gw_check": {"code": "chains", "note": "missing", "names": "gw_fwd, gw_nat"},
-    "gw_doc_note": {"code": "reserve_link_failed", "os": "link_down"},
+    "gw_doc_note": {"code": "uplink_failed", "os": "link_down"},
     "tail_row": {"kind": "column", "won": "holder", "table": "devices", "col": "name", "tail": "Ноутбук",
                  "kept": "Планшет", "profile": {"id": 12, "name": "Проба"}, "device": {"id": 40, "name": "Ноутбук"}},
     "lost_row": {"kind": "conflict", "table": "devices", "id": 40, "name": "Ноутбук", "col": "address",

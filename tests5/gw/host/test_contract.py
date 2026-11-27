@@ -93,13 +93,13 @@ def test_the_explicit_uplink_setting_is_empty_by_default_and_lies_with_the_gatew
     assert conflayout.locate(s.key)[0] == s.file, "ключ лежит не в файле, который называет объявление"
 
 
-def test_the_state_record_names_the_secret_keys_and_nothing_goes_to_backup_or_replica():
+def test_the_state_record_names_the_secret_keys_and_nothing_goes_to_backup():
     """Журнал транзакции аплинка и прежний конфиг линка несут ключи: без пометки секрета они попали бы в журнал."""
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_host"]
     assert rec["owner"] == "agent.gw.host"
     assert set(rec["keys"]) == {"seen", "month", "month_got", "issued_at", "uplink_txn"}
     assert set(rec["secret"]) == {"uplink_txn"}
-    assert (rec["backup"], rec["replica"]) == ("out", "out")
+    assert rec["backup"] == "out"
 
 
 def test_the_module_owns_no_events():

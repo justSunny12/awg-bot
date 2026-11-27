@@ -55,7 +55,7 @@ def test_the_module_owns_the_failure_and_the_revert_events_and_not_the_update_on
 def test_the_command_record_is_local_and_out_of_backups():
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_upd"]
     assert rec["owner"] == "agent.gw.upd" and rec["keys"] == ["cmd"]
-    assert (rec["backup"], rec["replica"]) == ("out", "out")
+    assert rec["backup"] == "out"
 
 
 def test_the_wire_words_of_the_command():
