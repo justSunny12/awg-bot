@@ -93,7 +93,7 @@ build_bot() {
     install -m 0644 "$ROOT/install/awg.lock" "$s/install/"
     install -m 0644 "$ROOT/install/gw-wg-allow.list" "$s/install/"   # белые списки конфигов канала: читают wgconf и скрипт обвязки
     install -m 0755 "$ROOT/awg-bot.sh" "$s/"                        # единый инструмент — в корне
-    cp "$ROOT/requirements.txt" "$ROOT/.env.example" "$s/"         # юнит пишет install_unit, файла в поставке нет
+    cp "$ROOT/requirements.txt" "$s/"
     cp "$ROOT/docs/README-bot.md" "$s/README.md"
     _targz "$s" "$OUT/awg-bot.tgz"; rm -rf "$s"
     log "awg-bot.tgz: $(_count "$OUT/awg-bot.tgz") файлов (установщик внутри: install/awg-bot-install.sh)"

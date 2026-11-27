@@ -182,8 +182,8 @@ def test_seed_conf_leaves_the_files_that_are_there(tmp_path):
 # ── первый прогон сервера ────────────────────────────────────────────────────
 
 _INIT = "#!/bin/sh\necho CREATED=1\necho LISTEN_PORT=51820\necho SUBNET_PREFIX=192.0.2\necho SERVER_ADDR=192.0.2.1\necho AWG_IF=awg0\n"
-_STEPS = ("require_root", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python", "ensure_ping", "build_venv",
-          "ensure_resolver", "configure_topology_auto", "optional_steps", "print_map", "cleanup_delivery")
+_STEPS = ("require_root", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "ensure_ping",
+          "build_venv", "ensure_resolver", "configure_topology_auto", "optional_steps", "print_map", "cleanup_delivery")
 
 
 def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path):

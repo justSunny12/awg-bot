@@ -412,12 +412,16 @@ confirm() {  # confirm "prompt" "default(y/n)" → 0/1  (Enter = default; без
 require_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root: sudo awg-bot ${VERB:-}"; }
 require_installed() { [[ -x "$INSTALL_DIR/venv/bin/python" ]] || die "awg-bot не установлен в $INSTALL_DIR (сначала внешний установщик)"; }
 
-# Заменить значение КОНКРЕТНОГО ключа yaml, сохранив отступ (хвостовой комментарий строки уходит).
+# Заменить значение КОНКРЕТНОГО ключа yaml, сохранив отступ и хвостовой комментарий строки:
+# в шаблонах настроек он объясняет ключ человеку, который откроет файл руками.
+# Комментарий — « #…» после значения без «#»; значение с «#» (адрес с фрагментом)
+# правится второй заменой целиком, комментарий такой строки уходит, как прежде.
 yaml_set() {  # yaml_set FILE KEY VALUE
     local file="$1" key="$2" val="$3"
     grep -qE "^[[:space:]]*${key}:" "$file" || die "в $file нет ключа '$key' — шаблон конфига не тот?"
     local esc="${val//\\/\\\\}"; esc="${esc//&/\\&}"; esc="${esc//|/\\|}"   # «|» — разделитель s|…|…|
-    sed -i -E "s|^([[:space:]]*)${key}:.*|\1${key}: ${esc}|" "$file"
+    sed -i -E -e "s|^([[:space:]]*)${key}:([^#]*[^[:space:]#])?([[:space:]]+#.*)$|\1${key}: ${esc}\3|" -e t \
+        -e "s|^([[:space:]]*)${key}:.*|\1${key}: ${esc}|" "$file"
 }
 yaml_get() {  # yaml_get FILE KEY → печатает значение (снимает кавычки и хвостовой # коммент)
     local file="$1" key="$2" line
@@ -767,11 +771,16 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
     chmod 0644 "$CORE_UNIT_PATH"
+    # ConditionPathExists: файл окружения с токеном пишет служба хоста шагом установки, а
+    # бот на автозагрузке с первого прогона. Без файла EnvironmentFile валит запуск, и
+    # Restart= крутит отказ каждые RestartSec после каждой перезагрузки; условие — тихий
+    # пропуск, а появившийся файл служба хоста запускает сама
     cat > "$UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG Telegram bot
 After=network-online.target${link_after} $CORE_SERVICE.service
 Wants=network-online.target${link_want} $CORE_SERVICE.service
+ConditionPathExists=$BOT_ENV
 
 [Service]
 Type=simple
@@ -953,7 +962,12 @@ optional_steps() {
     [[ -n "$here" ]] || here="$(awk '{print $1}' <<<"${SSH_CLIENT:-}")"
     local prompt="Ограничить доступ по SSH"
     [[ -n "$here" ]] && prompt="$prompt адресом, с которого вы сейчас подключены ($here)"
-    read -r -p "$(printf '%s [y / свой список адресов / N]: ' "$prompt")" ans < /dev/tty || ans=""
+    # без терминала (труба кита, ssh без -t) — ответ по умолчанию молча: открытие /dev/tty
+    # без него печатало бы «No such device or address» посреди журнала установки
+    ans=""
+    if { : < /dev/tty; } 2>/dev/null; then
+        read -r -p "$(printf '%s [y / свой список адресов / N]: ' "$prompt")" ans < /dev/tty || ans=""
+    fi
     case "${ans,,}" in
         y|yes|д|да)
             [[ -n "$here" ]] || { warn "адрес подключения не определился (не SSH-сессия?) — пропускаю"; return 0; }
@@ -1084,6 +1098,7 @@ cmd_reconfigure() {
         ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_awg_kernel
         ensure_python
+        ensure_venv_ready                  # Debian 13 без python3-venv: без модуля окружение не собрать
         ensure_ping
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
@@ -1733,7 +1748,8 @@ cmd_status() {
     local st rc=0 n=0 line
     st="$(systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null)" || rc=$?
     [[ -z "$st" ]] || while [[ $n -lt 12 ]] && IFS= read -r line; do printf '%s\n' "$line"; n=$((n + 1)); done <<<"$st"
-    [[ $rc -eq 0 ]] || warn "юнит $SERVICE не найден"
+    # 3 — юнит стоит, но не запущен (бот без токена до шага установки); «не найден» — только 4
+    [[ $rc -ne 4 ]] || warn "юнит $SERVICE не найден"
     if [[ -f "$CORE_UNIT_PATH" ]]; then
         echo "core: $(systemctl is-active "$CORE_SERVICE" 2>/dev/null || true) — journalctl -u $CORE_SERVICE -e -o short-iso"
     fi
