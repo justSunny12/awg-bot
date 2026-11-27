@@ -34,7 +34,7 @@ SCRIPT = ROOT / "awg-bot.sh"
 
 _HEAVY = ("ensure_python", "ensure_ping", "build_venv", "install_unit", "ensure_host_autostart",
           "ensure_awg_module_loaded", "ensure_awg_generation", "adopt_resolver", "seed_conf",
-          "validate_config")
+          "validate_config", "update_signature_gate")   # подпись — test_update_signature.py
 
 
 def _exe(path: Path, body: str) -> None:
@@ -47,7 +47,7 @@ def _tree(root: Path, version: str, floor: str, tag: str) -> None:
     подставная сборка ядра (уборку только отмечает)."""
     (root / "awgbot" / "core").mkdir(parents=True, exist_ok=True)
     (root / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (root / "awgbot" / "core" / "compat.py").write_text(f'COMPAT_FLOOR = "{floor}"\n', encoding="utf-8")
+    (root / "awgbot" / "core" / "compat.py").write_text(f'COMPAT_FLOOR = "{floor}"\nSCHEMA_STEP = 0\n', encoding="utf-8")
     (root / "whose").write_text(tag, encoding="utf-8")
     (root / "awgbot" / "__main__.py").write_text("# main\n", encoding="utf-8")   # полная поставка: откат её примет
     (root / "awg-bot.sh").write_text("# script\n", encoding="utf-8")

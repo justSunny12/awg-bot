@@ -247,11 +247,6 @@
 #                   при LAN_MODE=1 — и маскарад их трафика к роутеру (п.2)
 #   LINK_CHANNEL_PORT  порт канала на адресе ВПС в /30 линка (8787); канал
 #                   обязателен — агент держит его, пока есть конфиг линка
-#   BUNDLE_ISSUED_AT   метка выпуска файла конфигурации прежних выпусков
-#                   (unix-время; новых файлов нет — шлюз подключается командой) —
-#                   ТОЛЬКО при применении файла, в юнит не закрепляется: файл старее
-#                   применённого (/etc/awg-gw/issued_at) — отказ, код 3, до
-#                   первого шага; AWG_GW_ALLOW_OLD=1 — применить всё равно
 #   JOIN_FINISH     1 — этот --apply завершает подключение командой (core по
 #                   просьбе агента после смены ключей по коду — link.gw_join_finish;
 #                   переменную ставит core): карантинная
@@ -356,7 +351,6 @@ case "$CLIENT_SUBNET" in
     [0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) ;;
     *) printf '%s\n' "ОШИБКА: CLIENT_SUBNET не подсеть: $CLIENT_SUBNET"; exit 1 ;;
 esac
-FWD_CHAIN="AWGLINK_FWD"                  # прежняя цепочка iptables — только снятие
 UNIT="/etc/systemd/system/awg-link-gw.service"
 SYSCTL_CONF="/etc/sysctl.d/99-awgbot-gw.conf"
 NETWORKD_UNMANAGED="/etc/systemd/network/99-awg-gw-unmanaged.network"   # networkd не трогает awg*
@@ -498,42 +492,6 @@ iface_by_pubkey() {            # $1 = ключ УСТРОЙСТВА; печат�
     # set -e присваивание из этой функции роняло скрипт, когда аплинк есть, а ключ не совпал, —
     # до веток «слот помечен другому устройству» и «устройство ещё на прежнем ключе» дело не доходило
     return 0
-}
-
-# Прежняя обвязка в iptables: снимаем идемпотентно и при --apply (переезд на
-# таблицу), и при --rollback. Чужих правил (прежняя схема) не касаемся.
-legacy_cleanup() {
-    # в режиме показа циклы «пока правило есть — снимай» не сходятся: -D не
-    # исполняется. Показ — одной строкой.
-    if [ "$MODE" = "plan" ]; then
-        printf '  would: снять прежние правила iptables (%s, MASQUERADE, метки Telegram), если есть\n' "$FWD_CHAIN"
-        return 0
-    fi
-    while iptables -C FORWARD -i "$LINK_IF" -j "$FWD_CHAIN" 2>/dev/null; do
-        run iptables -D FORWARD -i "$LINK_IF" -j "$FWD_CHAIN"
-    done
-    while iptables -C FORWARD -o "$LINK_IF" -m state --state RELATED,ESTABLISHED \
-          -j ACCEPT 2>/dev/null; do
-        run iptables -D FORWARD -o "$LINK_IF" -m state --state RELATED,ESTABLISHED -j ACCEPT
-    done
-    while iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$WAN_IF" \
-          -j MASQUERADE 2>/dev/null; do
-        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$WAN_IF" -j MASQUERADE
-    done
-    while [ -n "${LINK_CIDR:-}" ] && iptables -t nat -C POSTROUTING -s "$LINK_CIDR" -o "$WAN_IF" \
-          -j MASQUERADE 2>/dev/null; do
-        run iptables -t nat -D POSTROUTING -s "$LINK_CIDR" -o "$WAN_IF" -j MASQUERADE
-    done
-    if iptables -S "$FWD_CHAIN" >/dev/null 2>&1; then
-        # два шага: под set -e (снятие зовут вне условий) отказ первой роняет прогон — вторая не исполняется
-        show "iptables -F $FWD_CHAIN && iptables -X $FWD_CHAIN"
-        [ "$MODE" = "plan" ] || { iptables -F "$FWD_CHAIN"; iptables -X "$FWD_CHAIN"; }
-    fi
-    for n in $TG_NETS; do
-        while iptables -t mangle -C OUTPUT -d "$n" -j MARK --set-mark "$TG_MARK" 2>/dev/null; do
-            run iptables -t mangle -D OUTPUT -d "$n" -j MARK --set-mark "$TG_MARK"
-        done
-    done
 }
 
 # ACCEPT в чужой ip filter FORWARD (п.3a) — с меткой FWD_TAG: откат снимает
@@ -1927,7 +1885,6 @@ if [ "$MODE" = "rollback" ]; then
     # подсеть линка — пока интерфейс ещё жив (до down он выше уже снят, но
     # адрес мог остаться в старом iptables-правиле — снимаем по нему)
     LINK_CIDR="${LINK_CIDR_PRE:-$(link_cidr_of "$LINK_IF")}"
-    legacy_cleanup
     lan_remove
     _up_if="$(sed -n 's/^UPLINK_IF=//p' "$GW_STATUS_FILE" 2>/dev/null | head -n1 | tr -cd 'A-Za-z0-9_.-')"
     fwd_rollback "$LINK_IF" "$_up_if" "$(printf '%s' "${RSV_IF:-awgrsv}" | tr -cd 'A-Za-z0-9_.-')"
@@ -1956,7 +1913,6 @@ if [ "$MODE" = "plan" ]; then
     say "     пользователей от приватных сетей, метки Telegram и GitHub → аплинк, защита шлюза от туннеля"
     say "     (с туннеля на шлюз: сервер AWG по линку; полный доступ — ADMIN_IPS=${ADMIN_IPS:-—})"
     say "     SSH снаружи (порт $SSH_PORT): фильтр $([ "$SSH_FILTER" = 1 ] && echo включён || echo выключен); адреса: ${SSH_ALLOW:-—}"
-    say "  3. снятие прежних правил iptables ($FWD_CHAIN, MASQUERADE, метки)"
     say "  0. шлюзовое устройство: ${GATEWAY_PUBKEY:+помечен, конфиг аплинка ставится устройству с тем же ключом}${GATEWAY_PUBKEY:-не помечен}"
     say "  4. юнит awg-link-gw.service"
     say "  5. VPN-транзит: ${LAN_MODE:-0} (подсети: ${LAN_SUBNETS:-—}; резолвер: ${RESOLVER:-запасной через аплинк})"
@@ -1973,41 +1929,6 @@ fi
 # ставим ТОЛЬКО машине с тем же ключом (или со старым ключом пары в окне
 # переезда): чужая машина шлюзом не становится, пока основной бот её не
 # пометит, — она попросит переслать сообщение и линк не поднимет.
-# Файл конфигурации прежних выпусков не старее применённого. Старый файл из
-# загрузок, запущенный руками мимо агента, вернул бы ключи линка до их смены —
-# и линк лёг бы. Новых файлов нет: шлюзы подключаются командой из бота.
-# Метку выпуска файл передаёт окружением (BUNDLE_ISSUED_AT); применённую
-# хранит $ISSUED_FILE — её же сдвигает агент, когда линк закреплён на новых
-# ключах. Прогоны юнита и агента без файла метки не несут — сверять нечего.
-ISSUED_FILE="$GW_ETC/issued_at"
-_bundle_issued="$(printf '%s' "${BUNDLE_ISSUED_AT:-}" | tr -cd '0-9')"
-# Время для человека — с меткой системного пояса (скрипт идёт в терминале хоста):
-# +0300 → UTC+3, +0530 → UTC+5:30, -0330 → UTC-3:30, +0000 → UTC.
-tz_label() {
-    case "$1" in
-        [+-]0000|"") printf 'UTC' ;;
-        *) printf 'UTC%s' "$(printf '%s' "$1" | sed -E 's/^([+-])0?([0-9]+)([0-9]{2})$/\1\2:\3/; s/:00$//')" ;;
-    esac
-}
-issued_when() {
-    _iw_z="$(date -d "@$1" +%z 2>/dev/null)" \
-        && date -d "@$1" "+%d.%m.%y %H:%M ($(tz_label "$_iw_z"))" 2>/dev/null || printf '%s' "$1"
-}
-issued_check() {     # 1 — файл старее применённого (и не велено применять всё равно)
-    [ -n "$_bundle_issued" ] && [ "${AWG_GW_ALLOW_OLD:-}" != "1" ] || return 0
-    _have="$(tr -cd '0-9' < "$ISSUED_FILE" 2>/dev/null || true)"
-    [ -n "$_have" ] && [ "$_bundle_issued" -lt "$_have" ] || return 0
-    say "ОТКАЗ: файл конфигурации выпущен $(issued_when "$_bundle_issued"), текущая конфигурация от $(issued_when "$_have")"
-    say "Файлы конфигурации шлюза больше не нужны: настройки приходят от сервера AWG по каналу конфигурации, неполадки закрывает «🚑 Восстановить» в чате бота шлюза, новое устройство подключается командой из бота сервера AWG; всё равно применить этот: sudo AWG_GW_ALLOW_OLD=1 sh <файл>"
-    return 1
-}
-issued_record() {    # применённое — не старее метки этого файла
-    [ -n "$_bundle_issued" ] || return 0
-    _have="$(tr -cd '0-9' < "$ISSUED_FILE" 2>/dev/null || true)"
-    [ -n "$_have" ] && [ "$_have" -gt "$_bundle_issued" ] && return 0
-    printf '%s\n' "$_bundle_issued" > "$ISSUED_FILE"
-}
-issued_check || exit 3
 
 step "0. Шлюзовое устройство"
 mkdir -p "$GW_ETC"
@@ -2439,11 +2360,6 @@ if [ -f "$GW_ETC/join.nft" ] || nft list table $JOIN_TABLE >/dev/null 2>&1; then
 fi
 fi
 
-# ── 3. прежняя обвязка в iptables — снять ────────────────────────────────────
-step "3. Снятие прежних правил iptables"
-say "  Таблица держит то же самое; два владельца одних правил не нужны."
-legacy_cleanup
-
 LAN_IF_PRE=""
 if [ "$LAN_MODE" = "1" ] && [ -n "${LAN_SUBNETS%% *}" ]; then
     _r="$(lan_iface_for "${LAN_SUBNETS%% *}")"; LAN_IF_PRE="${_r%% *}"
@@ -2782,7 +2698,6 @@ if [ -n "${LAN_SUBNETS:-}" ] && systemctl is-active --quiet avahi-daemon 2>/dev/
 fi
 
 write_status "up"
-issued_record
 step "Проверка"
 say "  awg show $LINK_IF                            # есть ли хендшейк"
 say "  ip -br addr show $LINK_IF"

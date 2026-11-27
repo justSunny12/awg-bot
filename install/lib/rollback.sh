@@ -60,9 +60,7 @@
 # юниты приложения и daemon-reload — последним шагом (иначе ждавший запуска бот
 # прежней версии стартовал бы посреди возврата). Гостевой экземпляр и зону
 # резерва пути возврата снимают раньше, до подмены кода (prev_zone_drop).
-# Подробности и доводы — в соседних частях prevhost.sh и prevzone.sh. Перевод остального
-# состояния к виду версии без службы хоста (таблицы, журнал транзакции аплинка
-# шлюза, каталог состояния службы хоста) — core_state_to_legacy в update.sh.
+# Подробности и доводы — в соседних частях prevhost.sh и prevzone.sh.
 #
 # Снимок с meta и без code/ — «ждёт фиксации»: его данные возвращают сторож
 # обновления и откат набора. С code/ — «зафиксирован»: хранится
@@ -186,7 +184,8 @@ prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY, UPDATE_DATA_NODB; �
     # wipe: данных после обновления не будет — шаг схемы не повод их снимать
     [[ "${1:-0}" -ne 1 ]] || return 0
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
-    step="$(schema_step)"
+    step="$(schema_step)" \
+        || die "схема базы $DATA_DIR/bot.db не прочитана ($(schema_step_why)) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
     (( step > 0 )) || return 0
     # Базы нет — первый старт создаст её сразу новой схемы, и прежний код её уже
     # не прочтёт: снимок нужен и тут (раздел базы в нём пуст) — возврат уберёт
@@ -266,6 +265,8 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
     PD_BAD=""
     local line sum f got
     if [[ ! -f "$PREV_DATA/meta" ]]; then PD_BAD="meta"; return 1; fi
+    # каталог конфигов AWG пишет в meta каждый снимок 5.x: его нет — meta не та
+    if [[ -z "$(prev_data_get AWGDIR)" ]]; then PD_BAD="meta"; return 1; fi
     while IFS= read -r line; do
         case "$line" in SHA=*) ;; *) continue ;; esac
         line="${line#SHA=}"; sum="${line%% *}"; f="${line#* }"
@@ -274,7 +275,7 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
     done < "$PREV_DATA/meta"
     # Возврат убирает из каталога конфигов AWG всё, чего нет в снимке: снимок,
     # назвавший каталог и потерявший свою копию, оставил бы хост без конфигов
-    if [[ -n "$(prev_data_get AWGDIR)" && ! -d "$PREV_DATA/awg" ]]; then PD_BAD="awg"; return 1; fi
+    if [[ ! -d "$PREV_DATA/awg" ]]; then PD_BAD="awg"; return 1; fi
     if [[ "$(prev_data_get GWSIDES)" == "1" && ! -d "$PREV_DATA/gw" ]]; then PD_BAD="gw"; return 1; fi
     prev_host_verify
 }
@@ -293,7 +294,7 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     PD_STAGE_DB=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
     awg="$(prev_data_get AWGDIR)"; sides="$(prev_data_get GWSIDES)"
     # Каталог назван в meta, а sha256 её не покрывает: не по форме — конфиги AWG не трогаем вовсе
-    if [[ -n "$awg" ]] && ! prev_data_dir_ok "$awg"; then
+    if ! prev_data_dir_ok "$awg"; then
         warn "каталог конфигов AWG в снимке данных не по форме ($awg) — конфиги AWG не возвращены"
         awg=""; PD_STAGE_RC=1
     fi
@@ -584,24 +585,9 @@ cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; �
 # и его подпись (если она была и принята) остаются в $RELEASE_DIR; tools/gwkit.py
 # берёт пару, когда версия архива — версия сервера. Прежняя пара заменяется.
 release_keep() {  # конец второй половины обновления; отказ сохранить — не помеха обновлению
-    local tgz="${AWG_UPDATE_TGZ:-}" sig="" out="" new="$RELEASE_DIR.new"
+    local tgz="${AWG_UPDATE_TGZ:-}" sig="" new="$RELEASE_DIR.new"
     if is_gateway_role; then rm -rf "$RELEASE_DIR"; return 0; fi   # наборы собирает сервер AWG
-    if [[ -n "$tgz" ]]; then
-        if [[ "${AWG_UPDATE_SIG:-0}" == "1" && -f "$tgz.sig" ]]; then sig="$tgz.sig"; fi
-    else
-        # Первая половина шла прежним скриптом и пути не передала: архив — по
-        # тому, что просили убрать после обновления (файл либо каталог с ним).
-        # Подпись такого архива прежний скрипт не проверял — проверяется здесь.
-        if [[ -n "${AWG_UPDATE_CLEANUP:-}" && -f "$AWG_UPDATE_CLEANUP" ]]; then
-            tgz="$AWG_UPDATE_CLEANUP"
-        elif [[ -n "${AWG_UPDATE_CLEANUP:-}" && -f "$AWG_UPDATE_CLEANUP/awg-bot.tgz" ]]; then
-            tgz="$AWG_UPDATE_CLEANUP/awg-bot.tgz"
-        fi
-        if [[ -n "$tgz" && -f "$tgz.sig" && -f "$INSTALL_DIR/awgbot/core/keys/main.pub" \
-              && -f "$INSTALL_DIR/awgbot/core/verify.py" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
-            if out="$(release_verify_run "$tgz" "$tgz.sig")" && [[ "$out" =~ ^ok\ [0-9] ]]; then sig="$tgz.sig"; fi
-        fi
-    fi
+    if [[ -n "$tgz" && "${AWG_UPDATE_SIG:-0}" == "1" && -f "$tgz.sig" ]]; then sig="$tgz.sig"; fi
     if [[ -z "$tgz" || ! -f "$tgz" ]]; then
         rm -rf "$RELEASE_DIR"              # архива этой версии нет — пара прежней версии набору не годится
         return 0

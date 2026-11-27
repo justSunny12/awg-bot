@@ -23,8 +23,8 @@
 #      живом хосте её ставит и core (--dns-table): при своём старте, если её
 #      нет (первый старт после обновления — без перезагрузки), и тактом сверки,
 #      если её снесли, — только пока обвязка закреплена юнитом
-#      awg-bot-routing.service; прежние правила iptables (DNAT, RETURN,
-#      REJECT 853) снимаются после того, как таблица встала;
+#      awg-bot-routing.service; прежнее правило iptables отказа DoT
+#      (REJECT 853) снимается после того, как таблица встала;
 #   4) разрешения INPUT (:53) и FORWARD для подсети пользователей — правилами
 #      iptables: это уживание с чужой политикой DROP (ufw, Docker), а отменить
 #      чужой отказ можно только разрешением в ЕГО цепочке; FORWARD — с меткой
@@ -284,22 +284,6 @@ table $DNS_TABLE {
 }
 EOF
 }
-# Прежний перехват :53 правилами iptables — прочь, на ЛЮБОЙ адрес: адрес резолвера
-# с тех пор мог смениться (dummy → резолвер бота), и правило на прежний уводило бы
-# запросы туда, где никто не слушает. Чужие правила (другая подсеть, другой порт)
-# не трогаются.
-drop_old_intercept() {
-    for _p in udp tcp; do
-        drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN
-        for _to in $(iptables -t nat -S PREROUTING 2>/dev/null \
-                     | awk -v net="$CLIENT_SUBNET" -v proto="$_p" '
-                           # подсеть сравнивается полем, а не подставляется в шаблон: значение — не программа
-                           $1 == "-A" && $2 == "PREROUTING" && $3 == "-s" && $4 == net && $5 == "-p" && $6 == proto \
-                               && / --dport 53 -j DNAT --to-destination [0-9.]+:53$/ { last = NF; print $last }' | sort -u); do
-            drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -p "$_p" --dport 53 -j DNAT --to-destination "$_to"
-        done
-    done
-}
 dns_table_apply() {
     if [ "$MODE" != "apply" ]; then
         say "  would: nft -f - (таблица $DNS_TABLE: перехват :53 на $DNS_ADDR, мимо $ADMIN_DNS; отказ DoT)"
@@ -307,10 +291,6 @@ dns_table_apply() {
     fi
     printf '  $ nft -f - (таблица %s)\n' "$DNS_TABLE"
     dns_table_text | nft -f - || { echo "nft отверг таблицу $DNS_TABLE — перехват DNS не поставлен" >&2; return 1; }
-    # прежние правила iptables — после таблицы. Перехват снимается на ЛЮБОЙ адрес:
-    # адрес резолвера с тех пор мог смениться (dummy → резолвер бота), и правило
-    # на прежний уводило бы запросы туда, где никто не слушает
-    drop_old_intercept
     drop_rule filter FORWARD -s "$CLIENT_SUBNET" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
 }
 
@@ -397,7 +377,6 @@ fi
 
 if [ "$MODE" = "rollback" ]; then
     step "Откат"
-    drop_old_intercept
     drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
     drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
     if [ -n "$CLIENT_DNS_FACADE" ]; then

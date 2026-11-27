@@ -1,11 +1,9 @@
 """
-`awg-bot update`, версия совместимости и минимум обновления: поставка ниже
-COMPAT_FLOOR установленного кода — отказ до остановки сервиса («откат ниже
-3.4.0 невозможен: путь назад — awg-bot rollback…»); установка ниже UPDATE_FROM новой
-поставки — отказ там же («обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до
-v4.0.0»): шагов перехода с версий ниже минимума в поставке нет, и прыжок
-оставил бы хост на conf и обвязке прежней раскладки без единой ошибки; выше
-— как раньше.
+`awg-bot update` и версия совместимости: поставка ниже COMPAT_FLOOR
+установленного кода — отказ до остановки сервиса («откат ниже 3.4.0
+невозможен: путь назад — awg-bot rollback…»); выше — как раньше. Минимума
+обновления и проверки таймера файервола прежних выпусков у скрипта нет:
+обновление скриптом идёт только между выпусками 5.x.
 
 Прогоняется настоящая cmd_update из awg-bot.sh до остановки сервиса:
 подставной systemctl на `stop` завершает прогон — дальше подмена кода,
@@ -26,7 +24,7 @@ from tests5.scripts.update.test_cli_script import _extract_func
 
 pytestmark = pytest.mark.unit
 
-FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt", "update_first_exit",
+FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "update_first_exit",
          "update_sig_drop", "cmd_update")
 
 
@@ -93,25 +91,12 @@ def test_a_hotfix_of_the_floor_is_not_below_it(tmp_path):
     assert r.returncode == 0 and calls == ["systemctl stop awg-bot"], r.stderr
 
 
-# ── минимум обновления новой поставки ────────────────────────────────────────
+# ── снятое: прежних выпусков скрипт не знает ─────────────────────────────────
 
-
-# ── проверка входа файервола прежней версии ──────────────────────────────────
-
-def test_a_running_firewall_check_of_the_old_version_refuses_before_the_service_stops(tmp_path):
-    """Таймер отката прежней версии ещё идёт: после смены кода его команда
-    позвала бы новую версию, которая об этой проверке не знает, — и
-    неподтверждённая таблица осталась бы принятой. Отказ — до остановки
-    сервиса, распакованное убрано."""
-    r, calls = _run(tmp_path, "4.1.0", installed="4.0.2", timer=True)
-    assert r.returncode == 1, r.stderr
-    assert "идёт проверка входа файервола" in r.stderr and "awg-bot firewall confirm" in r.stderr, r.stderr
-    assert calls == [], "сервис тронут до отказа"
-    assert list((tmp_path / "tmpdir").iterdir()) == [], "распакованный архив остался во временном каталоге"
-
-
-def test_without_the_old_timer_the_update_goes_on_and_asks_about_it(tmp_path):
-    r, calls = _run(tmp_path, "4.1.0", installed="4.0.2")
+def test_no_old_timer_is_asked_and_no_minimum_is_read(tmp_path):
+    r, calls = _run(tmp_path, "4.1.0", installed="3.4.0", update_from="4.0.0")
     assert r.returncode == 0 and calls == ["systemctl stop awg-bot"], r.stderr
-    asked = (tmp_path / "asked").read_text(encoding="utf-8").split()
-    assert "awg-bot-fw-rollback.timer" in asked, "таймер прежней версии не спрошен"
+    asked = (tmp_path / "asked").read_text(encoding="utf-8").split() if (tmp_path / "asked").exists() else []
+    assert "awg-bot-fw-rollback.timer" not in asked
+    body = _extract_func(flat(), "cmd_update")
+    assert "UPDATE_FROM" not in body and "fw-rollback" not in body

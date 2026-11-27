@@ -17,7 +17,6 @@
   "  $ rm -f <R>/etc/awg-gw/join.nft",
   "  $ systemctl disable --now awg-link-gw.service 2>/dev/null || true",
   "  $ <T>/fake/awg-quick down awglink 2>/dev/null || true",
-  "  $ iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o eth0 -j MASQUERADE",
   "  $ iptables -w -D FORWARD -i awglink -m comment --comment awg-bot -j ACCEPT",
   "  $ iptables -w -D FORWARD -o awg0 -j ACCEPT",
   "  в ip filter FORWARD остались ACCEPT без метки (eth9) — их ставил прежний выпуск или чужой файервол; не нужны — сними руками",
@@ -68,66 +67,6 @@
    "cmd": "awg-quick down awglink",
    "conf": "d6e0ed7d814d7f7f",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -C FORWARD -i awglink -j AWGLINK_FWD",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -C FORWARD -o awglink -m state --state RELATED,ESTABLISHED -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o eth0 -j MASQUERADE",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o eth0 -j MASQUERADE",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o eth0 -j MASQUERADE",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.99.99.0/30 -o eth0 -j MASQUERADE",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -S AWGLINK_FWD",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.4.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.8.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.12.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.16.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.20.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.56.0/22 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 149.154.160.0/20 -j MARK --set-mark 0x1",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t mangle -C OUTPUT -d 185.76.151.0/24 -j MARK --set-mark 0x1",
-   "rc": 1
   },
   {
    "cmd": "nft list table inet awg_lan",

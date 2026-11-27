@@ -19,8 +19,7 @@
 # Restart=always, бот его только хочет (Wants/After) — перезапуск и падение бота
 # core не трогают. core останавливается только там, где под ним меняется код
 # (update, откаты, uninstall), и
-# поднимается запуском бота. Юнит core на версии без core в коде выходит кодом
-# 78 без повторов. awg.conf_dir (раздел awg app.yaml), routing.dnsmasq_conf и
+# поднимается запуском бота. awg.conf_dir (раздел awg app.yaml), routing.dnsmasq_conf и
 # routing.dnsmasq_service идут в юнит core и проверяются по форме — не по
 # форме: отказ.
 # Терминал — установка, снятие, обновление с возвратом версии и единицы аварийных
@@ -106,17 +105,15 @@
 #                          — AWG_BOT_SIGNED=main|spare и AWG_BOT_VERIFIED_SHA256,
 #                          равный sha256 архива (не равен — проверка как у
 #                          ручного запуска). Окружения нет или модуль не
-#                          запустился — отказ «подпись не проверить». Файла
-#                          main.pub или самого verify.py в установленной
-#                          поставке нет — переходное состояние: «подпись выпуска
-#                          не проверяется: в установленной поставке нет ключей»,
-#                          дальше как прежде.
+#                          запустился — отказ «подпись не проверить»; ключей
+#                          подписи в установленной поставке нет — отказ словами
+#                          модуля.
 #                          Из установщика (пункт «обновить» поверх установки):
 #                          AWG_UPDATE_KEEP=1 — вопрос об удалении данных не
 #                          задаётся; AWG_UPDATE_THEN_JOIN=<токен> — шлюзу после
 #                          обновления подключиться командой новым кодом
 #                          (`awg-bot join`, токен — в AWG_JOIN_TOKEN).
-#                          При паре резерва после проверки архива и минимума,
+#                          При паре резерва после проверки архива,
 #                          до остановки сервиса — сторож reserve_busy_guard
 #                          (tools/rsvbusy.py, только чтение базы) — код 3 и
 #                          отказ с причиной («обновление сейчас невозможно: …»):
@@ -155,7 +152,7 @@
 #                          Поставка ниже версии совместимости установленного
 #                          кода (COMPAT_FLOOR, awgbot/core/compat.py) — отказ до
 #                          остановки сервиса и до вопроса об удалении данных
-#                          (порядок: распаковка → версия → минимум → digest →
+#                          (порядок: распаковка → версия → digest →
 #                          вопрос → Python → ядро): «откат ниже X невозможен:
 #                          путь назад — awg-bot rollback» (со снимком данных —
 #                          его версия и время; без снимка — «остаётся чистая
@@ -164,20 +161,8 @@
 #                          user_version), — отказ там же: «откат на vX
 #                          невозможен, база новее поставки (схема базы N,
 #                          поставка знает M): путь назад — awg-bot rollback…»;
-#                          схема не прочиталась — тоже отказ, без догадки.
-#                          Установка ниже минимума обновления новой
-#                          поставки (UPDATE_FROM там же) — отказ там же:
-#                          «обновиться с vA сразу до vB нельзя — сначала обнови
-#                          до vMIN, архивом с подписью awg-bot.tgz.sig рядом:»
-#                          и строкой ниже команда: curl … vMIN/awg-bot.tgz, затем
-#                          curl … vMIN/awg-bot.tgz.sig (нет её у выпуска — прежний
-#                          /tmp/awg-bot.tgz.sig убирается) и sudo awg-bot update
-#                          /tmp/awg-bot.tgz (репозиторий — repo из updates.yaml;
-#                          шагов перехода с версий ниже минимума в поставке нет;
-#                          установка с ключами подписи без подписи откажет).
-#                          Идёт таймер отката файервола прежнего выпуска
-#                          (awg-bot-fw-rollback.timer) — отказ до остановки
-#                          сервиса: сначала подтверждение проверки входа или откат.
+#                          схема (базы или номер поставки) не прочиталась —
+#                          тоже отказ, без догадки.
 #                          Копии скриптов в /usr/local/sbin (у ВПС —
 #                          routing-host-setup.sh, routing-link-setup.sh,
 #                          reserve-pair-setup.sh; у шлюза — routing-gw-setup.sh,
@@ -421,7 +406,6 @@ SERVICE="awg-bot"
 CORE_UNIT_PATH="/etc/systemd/system/awg-core.service"
 CORE_SERVICE="awg-core"
 CORE_STATE_DIR="/var/lib/awg-core"      # принятое состояние хоста (списки, поколения)
-CORE_MARK="awgbot/core/main.py"         # по этому файлу видно, что в установленном коде core есть
 CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
 CORE_ROUTE_TABLE="inet awg_bot_route"   # VPN-транзит: наборы адресов и правила маркировки
 CORE_DNS_TABLE="inet awg_bot_dns"       # перехват DNS пользователей и отказ DoT (ставит генератор обвязки)
@@ -686,11 +670,6 @@ venv_switch() {  # venv_switch DIR — ссылка venv на DIR; прежня�
     local dir="$1" link="$INSTALL_DIR/venv" prev=""
     if [[ -L "$link" ]]; then
         prev="$(readlink -f "$link")"
-    elif [[ -d "$link" ]]; then
-        # venv — каталог (ручная установка, README §12, или установка до 3.3.0).
-        # Отодвигается как есть: интерпретатор и пакеты работают и с нового
-        # места, откат вернёт его обратно
-        prev="$INSTALL_DIR/.venvs/legacy"; rm -rf "$prev"; mv "$link" "$prev"
     fi
     printf '%s\n' "$prev" > "$INSTALL_DIR/.venvs/.prev"
     ln -sfn "$dir" "$link"                 # сервис в этот момент стоит: атомарность не нужна
@@ -718,11 +697,7 @@ venv_rollback() {  # ссылка venv — обратно на прежнее о
     if [[ -n "$prev" && -d "$prev" ]] && ! venv_path_ok "$prev"; then
         warn "прежнее окружение $prev — не из каталога окружений установки ($INSTALL_DIR/.venvs): ссылка venv не тронута"
     elif [[ -n "$prev" && -d "$prev" ]]; then
-        if [[ "$prev" == "$INSTALL_DIR/.venvs/legacy" ]]; then
-            rm -f "$link"; mv "$prev" "$link"
-        else
-            ln -sfn "$prev" "$link"
-        fi
+        ln -sfn "$prev" "$link"
     fi
     rm -f "$INSTALL_DIR/.venvs/.prev"
 }
@@ -777,9 +752,6 @@ install_unit() {
     # отпечаток поставки).
     # Сторож обновления — первым и здесь: откат до старта должен случиться
     # раньше, чем core поднимется на коде, который сейчас уберут.
-    # Откат на версию без core оставляет этот юнит на диске, а та версия на
-    # «python -m awgbot core» подняла бы второго бота: запуск проверяет, что
-    # core в коде есть, и без него выходит кодом 78 — без отказа и повторов.
     # каталог конфигов AWG — тот же, что у бота (app.yaml: awg.conf_dir; у шлюза есть свой
     # gateway.conf_dir — это другой каталог, поэтому читается именно раздел awg)
     local awg_dir; awg_dir="$(yaml_get_in "$CONF_DIR/app.yaml" awg conf_dir)"; awg_dir="${awg_dir:-/etc/amnezia/amneziawg}"
@@ -799,9 +771,6 @@ install_unit() {
         || die "routing.dnsmasq_service в $CONF_DIR/app.yaml не по форме — ожидается имя службы systemd"
     local core_unit_was=""
     [[ -f "$CORE_UNIT_PATH" ]] && core_unit_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
-    # Без core в коде (откат на версию без него) запуск выходит кодом 78 и убирает
-    # пустой каталог состояния: systemd создаёт его (StateDirectory) перед каждым
-    # запуском, и после возврата из ExecStartPre — уже после того, как возврат его снял
     cat > "$CORE_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: host core
@@ -824,9 +793,7 @@ StateDirectory=$CORE_SERVICE
 StateDirectoryMode=0700
 LimitNOFILE=4096
 ExecStartPre=-$INSTALL_DIR/awg-bot.sh __update_guard --start
-ExecStart=/bin/sh -c '[ -f "$INSTALL_DIR/$CORE_MARK" ] || { rmdir "$CORE_STATE_DIR" 2>/dev/null; exit 78; }; exec "$INSTALL_DIR/venv/bin/python" -m awgbot core'
-SuccessExitStatus=78
-RestartPreventExitStatus=78
+ExecStart="$INSTALL_DIR/venv/bin/python" -m awgbot core
 Restart=always
 RestartSec=5
 
@@ -1937,7 +1904,7 @@ awg-bot — управление установленным ботом.
                              о токене и администраторе
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
                              подпись выпуска — файл <tgz>.sig рядом с архивом: нет её или неверна — отказ
-                             до остановки сервиса (пока в установленной поставке нет ключей — не проверяется);
+                             до остановки сервиса;
                              update --unsigned <tgz> — без подписи: только из терминала, набрав номер версии;
                              обновление с версии ниже версии совместимости новой или с переделкой базы
                              сначала сохраняет снимок данных (база, настройки, юниты, конфиги AWG, настройки

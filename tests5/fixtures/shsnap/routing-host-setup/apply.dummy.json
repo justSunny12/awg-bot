@@ -33,8 +33,6 @@
   "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный",
   "  адрес, имя резолвит заранее и нашего отказа не увидит.",
   "  $ nft -f - (таблица inet awg_bot_dns)",
-  "  $ iptables -t nat -D PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p udp --dport 53 -j RETURN",
-  "  $ iptables -t nat -D PREROUTING -s 10.8.1.0/24 -p udp --dport 53 -j DNAT --to-destination 10.255.53.1:53",
   "  $ iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
   "  $ iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
   "",
@@ -150,42 +148,6 @@
     "}",
     ""
    ],
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p udp --dport 53 -j RETURN",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -D PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p udp --dport 53 -j RETURN",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p udp --dport 53 -j RETURN",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -S PREROUTING",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -p udp --dport 53 -j DNAT --to-destination 10.255.53.1:53",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -D PREROUTING -s 10.8.1.0/24 -p udp --dport 53 -j DNAT --to-destination 10.255.53.1:53",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -p udp --dport 53 -j DNAT --to-destination 10.255.53.1:53",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p tcp --dport 53 -j RETURN",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -S PREROUTING",
    "rc": 0
   },
   {

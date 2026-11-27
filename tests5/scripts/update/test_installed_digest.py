@@ -215,7 +215,7 @@ def test_update_without_a_match_leaves_no_file_not_even_a_stale_one(tmp_path, cu
     assert "архив не сверен с выпуском v3.4.0" in r.stdout
 
 
-def test_update_from_the_piped_installer_does_not_ask_github_again(tmp_path):
+def test_an_update_by_the_piped_installer_does_not_ask_github_again(tmp_path):
     """Установщик из трубы уже сверил этот архив (AWG_BOT_VERIFIED_SHA256
     доходит до `awg-bot update` через exec): второго запроса к API нет."""
     r, text, _ = _update(tmp_path, "down", env={"AWG_BOT_VERIFIED_SHA256": _HEX})

@@ -22,16 +22,16 @@
 #           отката и откаченными шагами шлюзов): прежний процесс доводит его до
 #           итога сам, как без снимка.
 #
-# Пишет вход возвращённого кода — его хранилище состояния (у кода с агентом — шов
-# состояния ядра агента, у кода до него — запись состояния слияния резервной
-# копии): таблицы и их вид — его, ключи — те же у всех выпусков. Ход нынешней базы
-# читает нынешний код до подмены кода (prev_data_carry_take), причины — его словами:
-# слова прежний код показывает как есть, код с агентом отдаёт их договору кодом по
-# тем же словам. Не вышло — строка предупреждения, возврат идёт дальше.
+# Пишет вход возвращённого кода — шов состояния ядра агента
+# (awgbot.agent.kernel.state): таблицы и их вид — его, ключи — те же у всех
+# выпусков 5.x. Ход нынешней базы читает нынешний код до подмены кода
+# (prev_data_carry_take) и переносит в возвращённую базу таким, как он хранится:
+# причины у 5.x — кодом с данными, слова строит показывающий. Не вышло — строка
+# предупреждения, возврат идёт дальше.
 
 PD_CARRY=""                                      # ход набора нынешней базы — для возвращённой (prev_data_carry_take)
 
-prev_data_carry_take() {  # откат набора, до подмены кода: ход набора нынешней базы → PD_CARRY (JSON, причины словами); нет — пусто
+prev_data_carry_take() {  # откат набора, до подмены кода: ход набора нынешней базы → PD_CARRY (JSON, как хранится); нет — пусто
     PD_CARRY=""
     [[ -f "$DATA_DIR/bot.db" ]] || return 0
     local out rc=0
@@ -46,11 +46,6 @@ finally:
 run = json.loads(raw) if raw else None
 if not isinstance(run, dict) or not run:
     sys.exit(3)
-from awgbot.domain.fleet.words import Words
-words = Words()
-for key in ("reason", "reason_main"):
-    if isinstance(run.get(key), dict):
-        run[key] = words.stored(run[key])
 print(json.dumps(run, ensure_ascii=False))' "$DATA_DIR/bot.db" 2>/dev/null)" || rc=$?
     if [[ "$rc" -eq 0 && "$out" == "{"* ]]; then
         PD_CARRY="$out"
@@ -67,14 +62,9 @@ prev_data_updates_settle() {  # prev_data_updates_settle none|pending|carry — 
 how, carry = sys.argv[2], sys.argv[3]
 con = sqlite3.connect(sys.argv[1], timeout=5)
 try:
-    try:
-        from awgbot.agent.kernel import state
-        get = lambda key: state.get(con, key)
-        put = lambda key, value: state.put(con, key, value)
-    except ImportError:
-        from awgbot.domain.backup.merge import data
-        get = lambda key: data._state_get(con, key)
-        put = lambda key, value: data._state_put(con, key, value)
+    from awgbot.agent.kernel import state
+    get = lambda key: state.get(con, key)
+    put = lambda key, value: state.put(con, key, value)
     done = []
     if get("update_pending"):
         put("update_pending", "")

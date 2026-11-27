@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import ast
+import re
 
 import pytest
 
@@ -61,3 +62,34 @@ def test_a_planted_import_or_expression_is_caught():
 
 def test_a_clean_beacon_passes():
     assert problems('"""маяк"""\nCOMPAT_FLOOR = "5.0.0"\nUPDATE_FROM = "4.2.0"\nSCHEMA_STEP = 1\n') == []
+
+
+# ── строка-замок для установщика выпуска 4.2.0 ───────────────────────────────
+
+_LOCK_SED = re.compile(r'^UPDATE_FROM *= *"([0-9][0-9.]*)".*')     # выражение sed установщика 4.2.0
+
+
+def test_the_lock_line_parses_as_the_old_installer_reads_it_and_equals_the_floor():
+    """Установщик 4.2.0 читает строку из compat.py новой поставки своим sed и по ней
+    отказывает установке ниже до остановки службы: строка обязана разбираться тем же
+    выражением и равняться линии совместимости."""
+    text = (ROOT / "awgbot" / "core" / "compat.py").read_text(encoding="utf-8")
+    got = [m.group(1) for ln in text.splitlines() if (m := _LOCK_SED.match(ln))]
+    floor = [m.group(1) for ln in text.splitlines() if (m := re.match(r'^COMPAT_FLOOR *= *"([0-9][0-9.]*)"', ln))]
+    assert got == floor and len(got) == 1, (got, floor)
+
+
+# докстрока договора линии называет строку маяка; читать её никто, кроме маяка, не вправе
+_LOCK_MENTIONS = {"awgbot/core/compat.py", "awgbot/proto/release.py"}
+
+
+def test_nobody_but_the_beacon_names_the_lock_line():
+    """Скрипты и код 5.x строку не читают: её имя вне маяка — чтение, которое ожило бы
+    на пороге, известном только установщику 4.2.0."""
+    files = [ROOT / "awg-bot.sh", *(ROOT / "install").rglob("*"), *(ROOT / "tools").rglob("*"),
+             *(ROOT / "awgbot").rglob("*")]
+    seen = sorted(str(p.relative_to(ROOT)) for p in files
+                  if p.is_file() and p.suffix in ("", ".sh", ".py", ".toml")
+                  and "UPDATE_FROM" in p.read_text(encoding="utf-8", errors="replace"))
+    assert set(seen) - _LOCK_MENTIONS == set(), seen
+    assert "awgbot/core/compat.py" in seen

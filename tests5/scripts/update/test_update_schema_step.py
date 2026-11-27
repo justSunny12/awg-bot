@@ -175,13 +175,13 @@ def _archive(path: Path, version: str, step: int | None = None) -> Path:
 
 @pytest.mark.parametrize("snapshot", [True, False])
 def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snapshot):
-    """Версия не ниже версии совместимости, но строки номера у поставки нет (0), а база —
+    """Версия не ниже версии совместимости, но номер схемы у поставки 0, а база —
     уже 1: отказ до остановки сервиса с путём назад, как у понижения ниже линии."""
     host = _Step(tmp_path).sealed()
     if not snapshot:
         assert host.run("rollback", "--forget", typed="forget").returncode == 0
     host.calls.write_text("", encoding="utf-8")
-    r = host.run("update", str(_archive(tmp_path / "older.tgz", "5.0.0.1")),
+    r = host.run("update", str(_archive(tmp_path / "older.tgz", "5.0.0.1", 0)),
                  env={"AWG_UPDATE_KEEP": "1", "TMPDIR": str(tmp_path)})
     assert r.returncode == 1, r.stdout + r.stderr
     head = r"откат на v5\.0\.0\.1 невозможен, база новее поставки \(схема базы 1, поставка знает 0\): путь назад — awg-bot rollback"
@@ -193,7 +193,7 @@ def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snaps
     assert host.whose() == "new" and not [c for c in host.log() if c.startswith("systemctl stop")]
 
 
-FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt", "schema_step", "db_schema_read",
+FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "schema_step", "db_schema_read",
          "schema_back_why", "cmd_update")
 
 
@@ -226,16 +226,21 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
     return r, (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
 
 
-@pytest.mark.parametrize("archive_step, db", [(1, 1), (2, 1), (1, None), (None, None)],
-                         ids=["same-step", "newer-step", "no-base", "no-step-line-no-base"])
+@pytest.mark.parametrize("archive_step, db", [(1, 1), (2, 1), (1, None)],
+                         ids=["same-step", "newer-step", "no-base"])
 def test_an_archive_that_reads_the_base_goes_on(tmp_path, archive_step, db):
     r, calls = _first_half(tmp_path, archive_step=archive_step, db=db)
     assert r.returncode == 0 and calls == ["systemctl stop awg-bot"], r.stdout + r.stderr
 
 
-def test_a_step_line_missing_from_the_archive_reads_as_zero(tmp_path):
-    r, calls = _first_half(tmp_path, archive_step=None, db=1)
-    assert r.returncode == 1 and "(схема базы 1, поставка знает 0)" in r.stderr, r.stderr
+@pytest.mark.parametrize("db", [1, None], ids=["base", "no-base"])
+def test_a_step_line_missing_from_the_archive_is_refused_not_read_as_zero(tmp_path, db):
+    """Строку номера несёт каждая поставка 5.x: её нет — номер не прочитан, и это
+    отказ до остановки сервиса тем же путём, что непрочитанная база, а не «0»."""
+    r, calls = _first_half(tmp_path, archive_step=None, db=db)
+    assert r.returncode == 1, r.stderr
+    assert re.search(r"DIE схема базы .+/data/bot\.db не прочитана \(номер схемы базы поставки не прочитан: "
+                     r".+/awgbot/core/compat\.py\) — не узнать, прочтёт ли её v5\.0\.2", r.stderr), r.stderr
     assert calls == [], "сервис тронут до отказа"
 
 
@@ -261,13 +266,14 @@ def _sh(tmp_path: Path, body: str, *, python: bool = True) -> subprocess.Complet
                           env={"PATH": "/usr/bin:/bin"})
 
 
-def test_the_step_is_read_from_the_real_beacon_and_a_missing_line_is_zero(tmp_path):
+def test_the_step_is_read_from_the_real_beacon_and_a_missing_line_is_code_1(tmp_path):
     from awgbot.agent.kernel import migrate
     plain = tmp_path / "plain" / "awgbot" / "core"; plain.mkdir(parents=True)
-    (plain / "compat.py").write_text('COMPAT_FLOOR = "4.2.0"\n', encoding="utf-8")
-    r = _sh(tmp_path, f'schema_step "{ROOT}"; echo; schema_step "{tmp_path / "plain"}"; echo; '
-                      f'schema_step "{tmp_path / "nowhere"}"; echo')
-    assert r.returncode == 0 and r.stdout.split() == [str(migrate.latest()), "0", "0"], r.stdout + r.stderr
+    (plain / "compat.py").write_text('COMPAT_FLOOR = "5.0.0"\nSCHEMA_STEP = x\n', encoding="utf-8")
+    r = _sh(tmp_path, f'schema_step "{ROOT}"; echo; for d in "{tmp_path / "plain"}" "{tmp_path / "nowhere"}"; do '
+                      'rc=0; out="$(schema_step "$d")" || rc=$?; echo "rc=$rc out=[$out]"; done')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.splitlines() == [str(migrate.latest()), "rc=1 out=[]", "rc=1 out=[]"], r.stdout
 
 
 def test_the_base_number_is_read_read_only(tmp_path):

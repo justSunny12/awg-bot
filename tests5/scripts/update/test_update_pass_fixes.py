@@ -109,23 +109,12 @@ def test_the_date_of_the_snapshot_names_the_year_only_when_it_is_not_this_one(tm
     assert _when(tmp_path, at, at + 60 * 86400) == "11.11.26 15:44", "год сменился — год называется"
 
 
-# ── служба хоста без своего кода ─────────────────────────────────────────────
+# ── служба хоста: запуск не трогает свой каталог состояния ─────────────────
 
-@pytest.mark.parametrize("filled", [False, True], ids=["empty", "filled"])
-def test_the_core_start_without_core_in_the_code_takes_away_an_empty_state_dir(tmp_path, filled):
+def test_the_core_start_keeps_the_state_dir(tmp_path):
     from tests5.scripts.update.test_core_unit_script import _exec_start
     state = tmp_path / "state"; state.mkdir()
-    if filled:
-        (state / "desired").mkdir()
-    r, _seen = _exec_start(tmp_path, flat(), mark=False)
-    assert r.returncode == 78, r.stderr
-    assert state.exists() is filled, "каталог состояния: пустой — прочь, с содержимым — не трогать"
-
-
-def test_the_core_start_with_core_in_the_code_keeps_the_state_dir(tmp_path):
-    from tests5.scripts.update.test_core_unit_script import _exec_start
-    state = tmp_path / "state"; state.mkdir()
-    r, _seen = _exec_start(tmp_path, flat(), mark=True)
+    r, _seen = _exec_start(tmp_path, flat())
     assert r.returncode == 0 and state.is_dir(), r.stderr
 
 

@@ -148,22 +148,6 @@
    "rc": 0
   },
   {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p udp --dport 53 -j RETURN",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -S PREROUTING",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C PREROUTING -s 10.8.1.0/24 -d 10.255.53.53 -p tcp --dport 53 -j RETURN",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -S PREROUTING",
-   "rc": 0
-  },
-  {
    "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
    "rc": 1
   },

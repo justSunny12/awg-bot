@@ -53,7 +53,7 @@ def test_the_rollback_takes_the_quarantine_away(tmp_path):
     prog = (_helpers(script)
             + f'\nrun() {{ echo "run $*" >> {log}; case "$*" in "nft "*|"rm -f {etc}/"*) sh -c "$*" ;; esac; }}\n'
             + 'run_t() { shift; run "$@"; }\n'
-            + "link_cidr_of() { :; }; legacy_cleanup() { :; }; lan_remove() { :; }\n"
+            + "link_cidr_of() { :; }; lan_remove() { :; }\n"
             + f'MODE=rollback; GW_ETC="{etc}"; JOIN_TABLE="inet awg_gw_join"; GUARD_TABLE="inet awg_gw_guard"\n'
             + f'LINK_IF=awglink; AWG_QUICK=awg-quick; FW_ENV="{etc}/firewall.env"; GUARD_FILE="{etc}/guard.nft"\n'
             + f'GW_STATUS_FILE="{etc}/status"; HOST_CONF_DIR="{tmp_path}/amnezia"; UNIT="{tmp_path}/u.service"\n'

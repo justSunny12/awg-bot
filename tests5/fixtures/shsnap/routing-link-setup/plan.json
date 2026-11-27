@@ -20,7 +20,7 @@
   "  1. awg genkey ×2 + genpsk, случайная обфускация",
   "  2. записать <R>/etc/amnezia/amneziawg/awglink.conf (Table = off!) и поднять awg-quick up awglink",
   "  3. проверить исключение 10.8.1.0/24 → awglink из маскарада (таблица awg_bot_guard бота)",
-  "  4. юнит awg-link.service + enable",
+  "  4. юнит awg-link@awglink.service + enable",
   "  5. записать конфигурацию шлюза в <R>/root/gw-awglink.conf",
   ""
  ],

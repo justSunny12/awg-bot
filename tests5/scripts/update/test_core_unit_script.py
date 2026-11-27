@@ -5,9 +5,8 @@ Core — часть, которая одна трогает хост; бот з�
 только хочет (Wants и порядок After), ни одна из частей не тянет другую за
 собой при остановке, перезапуске и падении. Останавливает core только
 core_stop — там, где под ним меняется код: обновление, откат сторожем, откат
-набора, восстановление с переходом на выпуск копии. Откат на версию без core
-возвращает её блокировки правилами iptables (core_state_to_legacy); снятие
-установки снимает и core целиком.
+набора, восстановление с переходом на выпуск копии. Снятие установки снимает и
+core целиком.
 
 Цена ошибки: связанный жизненный цикл — перезапуск бота (каждое обновление
 настроек) роняет core, и вместе с ним сверку блокировок и всё, что трогает
@@ -352,17 +351,19 @@ def test_the_first_install_does_not_restart_core(units):
     assert _restarts(units) == [], units.calls()
 
 
-def test_the_core_unit_runs_the_update_guard_first_and_78_is_a_quiet_stop(units):
+def test_the_core_unit_runs_the_update_guard_first_and_then_python_directly(units):
     """Сторож обновления — до запуска (с «-»: его отказ старт не срывает), а
-    код 78 (core в коде нет — откат на версию без него) — успешная остановка
-    без повторов: иначе Restart=always крутил бы его каждые 5 секунд."""
+    запуск — сам python окружения, без обёртки оболочки и без «тихих» кодов
+    выхода: core есть в коде каждой версии, между которыми ходят обновление и
+    откат, и любой его выход — повод для Restart=always."""
     lines = units.lines("core")
     pre = [ln for ln in lines if ln.startswith("ExecStartPre=")]
     assert pre == ["ExecStartPre=-/opt/awg-bot/awg-bot.sh __update_guard --start"], pre
     start = [i for i, ln in enumerate(lines) if ln.startswith("ExecStart=")]
     assert len(start) == 1 and lines.index(pre[0]) < start[0], lines
-    assert units.values("core", "SuccessExitStatus") == ["78"]
-    assert units.values("core", "RestartPreventExitStatus") == ["78"]
+    assert lines[start[0]] == 'ExecStart="/opt/awg-bot/venv/bin/python" -m awgbot core', lines[start[0]]
+    assert units.values("core", "SuccessExitStatus") == []
+    assert units.values("core", "RestartPreventExitStatus") == []
 
 
 def test_the_core_unit_orders_after_the_gateway_plumbing_only_on_a_gateway(units):
@@ -412,14 +413,11 @@ def test_unit_files_are_world_readable_not_writable(units):
 
 # ── ExecStart: исполненный как есть ──────────────────────────────────────────
 
-def _exec_start(tmp_path: Path, script: str, *, mark: bool) -> tuple[subprocess.CompletedProcess, Path]:
+def _exec_start(tmp_path: Path, script: str) -> tuple[subprocess.CompletedProcess, Path]:
     inst = tmp_path / "opt" / "awg-bot"
     inst.mkdir(parents=True)
     seen = tmp_path / "python.log"
     _exe(inst / "venv" / "bin" / "python", f'#!/bin/sh\necho "python $*" >> "{seen}"\nexit 0\n')
-    if mark:
-        (inst / core_value("CORE_MARK")).parent.mkdir(parents=True)
-        (inst / core_value("CORE_MARK")).write_text("# core\n", encoding="utf-8")
     u = _Units(tmp_path, script, inst=inst, state=tmp_path / "state")
     assert u.run.returncode == 0, u.run.stderr
     line = u.values("core", "ExecStart")
@@ -433,17 +431,8 @@ def _exec_start(tmp_path: Path, script: str, *, mark: bool) -> tuple[subprocess.
     return r, seen
 
 
-def test_exec_start_without_core_in_the_code_exits_78_and_runs_no_python(tmp_path, script):
-    """Откат на версию без core оставляет его юнит на диске: та версия на
-    `python -m awgbot core` подняла бы второго бота. Без файла core в коде
-    строка запуска выходит кодом 78 и python не зовёт."""
-    r, seen = _exec_start(tmp_path, script, mark=False)
-    assert r.returncode == 78, (r.returncode, r.stderr)
-    assert not seen.exists(), f"python запущен без core в коде: {seen.read_text(encoding='utf-8')}"
-
-
 def test_exec_start_with_core_in_the_code_runs_python_m_awgbot_core(tmp_path, script):
-    r, seen = _exec_start(tmp_path, script, mark=True)
+    r, seen = _exec_start(tmp_path, script)
     assert r.returncode == 0, r.stderr
     assert seen.read_text(encoding="utf-8").splitlines() == ["python -m awgbot core"], seen.read_text(encoding="utf-8")
 
@@ -591,31 +580,13 @@ def test_guard_rollback_stops_core_before_the_old_code_returns(tmp_path):
     assert len(ins) == 2 and core < min(ins) and max(ins) < drop < start, log
 
 
-def test_guard_rollback_before_start_with_a_running_core_stops_it_first(tmp_path):
+def test_guard_rollback_before_start_with_a_running_core_stops_it_and_brings_it_back(tmp_path):
     """nostart из ExecStartPre бота, когда core уже работает (бот перезапущен
     сам, сторож потерян): код сменится и под core — он останавливается на
-    новом коде до возврата прежнего, и только потом его таблица уходит в
-    правила. В прежнем коде core нет — заново его не поднимают; бота не
-    трогают (он запускается сам)."""
+    новом коде до возврата прежнего, а после отката поднимается заново, не
+    дожидаясь (`--no-block` — из запуска бота ждать нельзя), уже на прежнем
+    коде; его состояние в ядре не трогается, бота не трогают (он запускается сам)."""
     host = _guarded(tmp_path)
-    host.guard("--start", run_rc=1, core_rc=0)
-    log = host.log()
-    assert host.whose() == "old", "откат nostart не вернул прежний код"
-    stop = _at(log, f"systemctl stop {CORE} [")
-    assert log[stop].endswith("[new]"), _sys(log)
-    assert stop < _at(log, f"nft delete table {TABLE}"), log
-    assert not [c for c in _sys(log) if c.startswith("systemctl start") and CORE in c], _sys(log)
-    assert not [c for c in _sys(log) if c.startswith(("systemctl stop awg-bot ", "systemctl start awg-bot "))], \
-        _sys(log)
-
-
-def test_guard_rollback_before_start_brings_core_back_where_the_old_code_has_it(tmp_path):
-    """То же, но в прежнем коде core есть: после отката он поднимается заново,
-    не дожидаясь (`--no-block` — из запуска бота ждать нельзя), уже на прежнем
-    коде; его состояние в ядре не трогается."""
-    host = _guarded(tmp_path)
-    mark = host.inst / ".prev-code" / core_value("CORE_MARK")
-    mark.write_text("# core\n", encoding="utf-8")
     host.guard("--start", run_rc=1, core_rc=0)
     log = host.log()
     assert host.whose() == "old", "откат nostart не вернул прежний код"
@@ -623,6 +594,8 @@ def test_guard_rollback_before_start_brings_core_back_where_the_old_code_has_it(
     start = _at(log, f"systemctl start --no-block {CORE} [")
     assert stop < start and log[stop].endswith("[new]") and log[start].endswith("[old]"), _sys(log)
     assert not [c for c in log if c.startswith(("nft delete table", "iptables "))], log
+    assert not [c for c in _sys(log) if c.startswith(("systemctl stop awg-bot ", "systemctl start awg-bot "))], \
+        _sys(log)
 
 
 def test_guard_rollback_from_exec_start_pre_does_not_stop_core(tmp_path):
@@ -658,349 +631,6 @@ def test_fleet_revert_stops_core_before_the_code_returns(tmp_path):
     bot, core = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {CORE} [")
     assert bot < core and log[core].endswith("[mid]"), _sys(log)
     assert _at(log, "systemctl start awg-bot [old]") > core, _sys(log)
-
-
-# ── core_state_to_legacy ─────────────────────────────────────────────────────
-
-class _Legacy:
-    """Настоящая core_state_to_legacy под set -euo pipefail; nft и iptables —
-    заглушки в PATH (или их нет вовсе)."""
-
-    def __init__(self, tmp: Path, script: str, *, nft: bool = True, **kernel):
-        self.tmp = tmp
-        self.bin = tmp / "bin"; self.bin.mkdir()
-        self.calls = tmp / "calls"; self.calls.write_text("", encoding="utf-8")
-        self.kernel = tmp / "kernel"
-        _legacy_kernel(self.bin, self.kernel, **kernel)
-        if not nft:
-            (self.bin / "nft").unlink()
-        self.state = tmp / core_value("CORE_STATE_DIR").lstrip("/")
-        (self.state / "desired").mkdir(parents=True)
-        (self.state / "desired" / "fw.drop.json").write_text("{}", encoding="utf-8")
-        (self.state / "other").write_text("keep", encoding="utf-8")
-        (self.state / "route-learned.json").write_text('{"at": 1, "sets": {}}', encoding="utf-8")
-        prog = "\n".join(["set -euo pipefail", core_globals(tmp),
-                          'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
-                          _func(script, "uplink_txn_to_legacy"),
-                          _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
-        self.r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
-                                env={"PATH": f"{self.bin}:/usr/bin:/bin", "CALLS": str(self.calls)})
-
-    def log(self) -> list[str]:
-        return self.calls.read_text(encoding="utf-8").splitlines()
-
-    def rules(self) -> list[str]:
-        return (self.kernel / "rules").read_text(encoding="utf-8").split()
-
-    def table(self) -> bool:
-        return (self.kernel / "table").exists()
-
-    def route(self) -> bool:
-        return (self.kernel / "route").exists()
-
-
-def test_set_addresses_become_rules_and_only_then_the_table_goes(tmp_path, script):
-    """Каждый адрес набора — правилом в начало FORWARD, и только потом таблица
-    снимается: окна без блокировок нет. Каталог принятого состояния core —
-    прочь, остальное в каталоге core не трогается."""
-    h = _Legacy(tmp_path, script, blocked="elements = { 10.8.1.5, 10.8.1.7 }\n")
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    log = h.log()
-    ins = [i for i, c in enumerate(log) if c.startswith("iptables -w 5 -I FORWARD 1 -s ")]
-    assert [log[i] for i in ins] == ["iptables -w 5 -I FORWARD 1 -s 10.8.1.5/32 -j DROP",
-                                     "iptables -w 5 -I FORWARD 1 -s 10.8.1.7/32 -j DROP"], log
-    assert max(ins) < log.index(f"nft delete table {TABLE}"), f"таблица снята раньше правил: {log}"
-    assert sorted(h.rules()) == ["10.8.1.5", "10.8.1.7"] and not h.table()
-    assert not (h.state / "desired").exists(), "принятое состояние core осталось"
-    # каталог состояния уходит целиком, как при uninstall, — и только он
-    assert not h.state.exists() and h.state.parent.is_dir(), "каталог состояния core остался или снято больше него"
-
-
-def test_an_address_whose_rule_already_stands_is_not_inserted_twice(tmp_path, script):
-    """`-C` ответил 0 — правило уже стоит (прежняя версия или руками): второй
-    дубль не ставится — её разблокировка сняла бы один и оставила адрес закрытым."""
-    h = _Legacy(tmp_path, script, blocked="elements = { 10.8.1.5, 10.8.1.7 }\n", present=("10.8.1.5",))
-    assert h.r.returncode == 0, h.r.stderr
-    ins = [c for c in h.log() if " -I " in c]
-    assert ins == ["iptables -w 5 -I FORWARD 1 -s 10.8.1.7/32 -j DROP"], h.log()
-    assert sorted(h.rules()) == ["10.8.1.5", "10.8.1.7"], h.rules()
-
-
-@pytest.mark.parametrize("nft, table", [(True, False), (False, False)], ids=["no-table", "no-nft"])
-def test_without_the_table_or_nft_iptables_is_not_called_and_desired_still_goes(tmp_path, script, nft, table):
-    h = _Legacy(tmp_path, script, nft=nft, table=table)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
-    assert not [c for c in h.log() if c.startswith("nft delete")], h.log()
-    assert not (h.state / "desired").exists(), "принятое состояние core осталось без таблицы"
-
-
-def test_one_refused_insert_warns_with_the_address_and_the_rest_still_go(tmp_path, script):
-    """Вставка одного адреса отказала — предупреждение с этим адресом, прочие
-    вставлены, таблица снята (прежняя версия её не знает и не снимет никогда),
-    функция не обрывает откат."""
-    h = _Legacy(tmp_path, script, blocked="elements = { 10.8.1.5, 10.8.1.6, 10.8.1.7 }\n", refuse=("10.8.1.6",))
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert "10.8.1.6" in h.r.stderr and "WARN" in h.r.stderr, h.r.stderr
-    assert "10.8.1.5" not in h.r.stderr and "10.8.1.7" not in h.r.stderr, h.r.stderr
-    assert sorted(h.rules()) == ["10.8.1.5", "10.8.1.7"], h.rules()
-    assert not h.table(), "таблица core осталась после частичного отказа"
-
-
-def test_the_set_text_with_several_addresses_per_line_and_wrapping_is_read_whole(tmp_path, script):
-    """`nft list set` выводит набор целиком таблицей, по нескольку адресов в
-    строке с переносами: ни один адрес не теряется, повтор — один раз."""
-    text = ("table inet awg_bot_drop {\n"
-            "\tset blocked4 {\n"
-            "\t\ttype ipv4_addr\n"
-            "\t\telements = { 10.8.1.5, 10.8.1.17, 10.8.1.200,\n"
-            "\t\t\t     10.8.2.3, 10.8.1.5,\n"
-            "\t\t\t     192.168.77.1 }\n"
-            "\t}\n"
-            "}\n")
-    h = _Legacy(tmp_path, script, blocked=text)
-    assert h.r.returncode == 0, h.r.stderr
-    assert sorted(h.rules()) == sorted(["10.8.1.5", "10.8.1.17", "10.8.1.200", "10.8.2.3", "192.168.77.1"]), \
-        h.rules()
-    assert len([c for c in h.log() if " -I " in c]) == 5, h.log()
-
-
-def test_an_empty_set_only_takes_the_table_down(tmp_path, script):
-    h = _Legacy(tmp_path, script, blocked="table inet awg_bot_drop {\n\tset blocked4 {\n\t\ttype ipv4_addr\n\t}\n}\n")
-    assert h.r.returncode == 0, h.r.stderr
-    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
-    assert not h.table()
-
-
-ROUTE = core_value("CORE_ROUTE_TABLE")
-
-
-def test_the_transit_table_goes_down_after_the_blocks_moved_to_rules(tmp_path, script):
-    """Откат на версию без core: таблица VPN-транзита снята — прежняя версия её
-    не знает и не снимет никогда, а оставшись, она метила бы трафик устройств, у
-    которых транзит с тех пор выключили. Блокировки при этом идут прежним
-    порядком: адреса правилами, затем таблица блокировок; снимок наученных
-    адресов core — прочь вместе с принятым состоянием."""
-    h = _Legacy(tmp_path, script, blocked="elements = { 10.8.1.5 }\n", route=True)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    log = h.log()
-    assert not h.route(), f"таблица VPN-транзита осталась после отката: {log}"
-    assert f"nft delete table {ROUTE}" in log, log
-    ins = _at(log, "iptables -w 5 -I FORWARD 1 -s 10.8.1.5/32")
-    assert ins < log.index(f"nft delete table {TABLE}") < log.index(f"nft delete table {ROUTE}"), \
-        f"порядок блокировок сломан или транзит снят раньше них: {log}"
-    assert sorted(h.rules()) == ["10.8.1.5"] and not h.table()
-    assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core пережил откат"
-    # каталог состояния уходит целиком, как при uninstall, — и только он
-    assert not h.state.exists() and h.state.parent.is_dir(), "каталог состояния core остался или снято больше него"
-
-
-def test_the_transit_table_goes_down_even_without_the_drop_table(tmp_path, script):
-    """Блокировок у core не было (таблицы нет), а транзит стоит — он снимается
-    сам по себе, iptables при этом не зовётся вовсе."""
-    h = _Legacy(tmp_path, script, table=False, route=True)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert not h.route(), h.log()
-    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
-    assert not [c for c in h.log() if c == f"nft delete table {TABLE}"], h.log()
-
-
-@pytest.mark.parametrize("nft", [True, False], ids=["no-route-table", "no-nft"])
-def test_without_the_transit_table_nothing_is_deleted_and_the_learned_file_still_goes(tmp_path, script, nft):
-    """Таблицы транзита нет (или нет nft) — снимать нечего и откат не
-    обрывается под `set -e`; снимок наученных адресов всё равно удаляется:
-    к следующему обновлению он устарел бы и вернул в наборы чужие адреса."""
-    h = _Legacy(tmp_path, script, nft=nft, table=False, route=False)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert not [c for c in h.log() if c.startswith("nft delete")], h.log()
-    assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core остался"
-    assert not (h.state / "desired").exists()
-
-
-# ── откат на версию без core: перехват DNS ───────────────────────────────────
-DNS_TABLE = core_value("CORE_DNS_TABLE")
-SUBNET, RESOLVER, ADMIN = "10.8.1.0/24", "10.8.1.1", "10.255.53.53"
-
-
-def _dns_table_text(subnet=SUBNET, to=RESOLVER, admin=ADMIN) -> str:
-    """Таблица перехвата так, как её печатает `nft list table`."""
-    lines = ["table inet awg_bot_dns {", "\tchain dns_intercept {",
-             "\t\ttype nat hook prerouting priority dstnat; policy accept;"]
-    if admin:
-        lines.append(f"\t\tip saddr {subnet} ip daddr {admin} return")
-    lines += [f"\t\tip saddr {subnet} meta l4proto {{ tcp, udp }} th dport 53 dnat ip to {to}:53", "\t}",
-              "\tchain dot_reject {", "\t\ttype filter hook forward priority filter - 5; policy accept;",
-              f"\t\tip saddr {subnet} tcp dport 853 reject with tcp reset", "\t}", "}"]
-    return "\n".join(lines) + "\n"
-
-
-class _DnsLegacy:
-    """Настоящая core_state_to_legacy над ядром, где стоит (или нет) таблица
-    перехвата DNS core. iptables — цепочки файлами `<таблица>.<цепочка>`:
-    `-C` ищет правило, `-I [n]` вставляет на место n (по умолчанию первым),
-    как настоящий; `refuse` — вставка отказывает."""
-
-    def __init__(self, tmp: Path, script: str, *, table: str | None, present=(), refuse=False):
-        self.bin = tmp / "bin"; self.bin.mkdir()
-        self.calls = tmp / "calls"; self.calls.write_text("", encoding="utf-8")
-        self.k = tmp / "kernel"; self.k.mkdir()
-        if table is not None:
-            (self.k / "dns.txt").write_text(table, encoding="utf-8")
-        for t_ch, rule in present:
-            with open(self.k / t_ch, "a", encoding="utf-8") as f:
-                f.write(rule + "\n")
-        _exe(self.bin / "nft",
-             '#!/bin/sh\necho "nft $*" >> "$CALLS"\n'
-             f'K="{self.k}"\n'
-             '[ "$4" = awg_bot_dns ] || exit 1\n'
-             'case "$1 $2" in\n'
-             '  "list table") [ -f "$K/dns.txt" ] && cat "$K/dns.txt" ;;\n'
-             '  "delete table") [ -f "$K/dns.txt" ] && rm -f "$K/dns.txt" ;;\n'
-             '  *) exit 1 ;;\nesac\n')
-        _exe(self.bin / "iptables",
-             '#!/bin/sh\necho "iptables $*" >> "$CALLS"\n'
-             f'K="{self.k}"\n'
-             '[ "$1" = -w ] && shift 2\n'
-             't=filter; [ "$1" = -t ] && { t="$2"; shift 2; }\n'
-             'op="$1"; ch="$2"; shift 2; R="$K/$t.$ch"; touch "$R"\n'
-             'case "$op" in\n'
-             '  -C) grep -qxF -- "$*" "$R"; exit $? ;;\n'
-             + ('  -I) exit 1 ;;\n' if refuse else
-                '  -I) n=1; case "$1" in [0-9]*) n="$1"; shift ;; esac\n'
-                '      awk -v r="$*" -v n="$n" \'NR == n {print r; done = 1} {print} END {if (!done) print r}\' "$R" > "$R.t"\n'
-                '      mv "$R.t" "$R"; exit 0 ;;\n')
-             + 'esac\nexit 2\n')
-        self.state = tmp / core_value("CORE_STATE_DIR").lstrip("/")
-        (self.state / "desired").mkdir(parents=True)
-        prog = "\n".join(["set -euo pipefail", core_globals(tmp),
-                          'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
-                          _func(script, "uplink_txn_to_legacy"),
-                          _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
-        self.r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
-                                env={"PATH": f"{self.bin}:/usr/bin:/bin", "CALLS": str(self.calls)})
-
-    def log(self) -> list[str]:
-        return self.calls.read_text(encoding="utf-8").splitlines()
-
-    def chain(self, name: str) -> list[str]:
-        f = self.k / name
-        return [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln] if f.exists() else []
-
-    def table(self) -> bool:
-        return (self.k / "dns.txt").exists()
-
-
-def _old_release_rules(addr=RESOLVER, admin=ADMIN):
-    """Правила перехвата так, как их ставил и снимает выпуск без core."""
-    from tests5.scripts._parts import _legacy_rules
-    rules = _legacy_rules(addr)
-    nat = [r for r in rules["nat.PREROUTING"] if admin in r or "DNAT" in r]
-    return nat, rules["filter.FORWARD"]
-
-
-def test_rollback_to_a_version_without_core_brings_the_dns_interception_back_as_rules(tmp_path, script):
-    """Откат на версию без core: перехват DNS пользователей возвращается
-    правилами iptables в том виде, в каком их ставила та версия (её откат
-    обвязки и смена адреса резолвера снимают их по совпадению), и только
-    потом таблица core снимается — окна без перехвата нет. Иначе таблица
-    осталась бы, а та версия её не знает: при смене адреса резолвера или
-    откате обвязки запросы :53 уходили бы туда, где никто не слушает — DNS
-    пропал бы у всех до перезагрузки."""
-    h = _DnsLegacy(tmp_path, script, table=_dns_table_text())
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    nat, fwd = _old_release_rules()
-    assert sorted(h.chain("nat.PREROUTING")) == sorted(nat), h.chain("nat.PREROUTING")
-    assert h.chain("filter.FORWARD") == fwd, h.chain("filter.FORWARD")
-    pre = h.chain("nat.PREROUTING")
-    last_return = max(i for i, r in enumerate(pre) if r.endswith("-j RETURN"))
-    first_dnat = min(i for i, r in enumerate(pre) if "-j DNAT" in r)
-    assert last_return < first_dnat, f"исключение резолвера админа ниже перехвата: {pre}"
-    assert not h.table(), "таблица перехвата core пережила откат"
-    log = h.log()
-    inserts = [i for i, c in enumerate(log) if " -I " in c]
-    assert inserts and max(inserts) < log.index(f"nft delete table {DNS_TABLE}"), \
-        f"таблица снята раньше, чем встали правила: {log}"
-    assert "перехват DNS" in h.r.stdout, h.r.stdout
-
-
-def test_rollback_without_the_admin_resolver_rule_puts_only_the_interception(tmp_path, script):
-    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(admin=None, to="10.255.53.1"))
-    assert h.r.returncode == 0, h.r.stderr
-    pre = h.chain("nat.PREROUTING")
-    assert sorted(pre) == sorted(f"-s {SUBNET} -p {p} --dport 53 -j DNAT --to-destination 10.255.53.1:53"
-                                 for p in ("udp", "tcp")), pre
-    assert not h.table()
-
-
-def test_rules_already_standing_are_not_inserted_twice(tmp_path, script):
-    """Правила уже стоят (прежняя версия или руками) — дубля нет: её откат
-    обвязки снимает по одному совпадению, и дубль держал бы перехват дальше."""
-    nat, fwd = _old_release_rules()
-    present = [("nat.PREROUTING", r) for r in nat] + [("filter.FORWARD", r) for r in fwd]
-    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(), present=present)
-    assert h.r.returncode == 0, h.r.stderr
-    assert sorted(h.chain("nat.PREROUTING")) == sorted(nat) and h.chain("filter.FORWARD") == fwd
-    assert not [c for c in h.log() if " -I " in c], h.log()
-
-
-def test_an_unparsed_dns_table_is_taken_down_with_a_warning_and_no_rules(tmp_path, script):
-    """Текст таблицы не разобрался (другая версия nft печатает иначе) —
-    правила не ставятся наугад, таблица всё равно снимается (прежняя версия
-    её не знает), строка предупреждения; откат не обрывается."""
-    h = _DnsLegacy(tmp_path, script, table="table inet awg_bot_dns {\n\tchain dns_intercept {\n\t}\n}\n")
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
-    assert not h.table() and "WARN" in h.r.stderr and "перехвата DNS" in h.r.stderr, h.r.stderr
-
-
-def test_without_the_dns_table_nothing_is_put_or_deleted(tmp_path, script):
-    h = _DnsLegacy(tmp_path, script, table=None)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
-    assert f"nft delete table {DNS_TABLE}" not in h.log()
-
-
-def test_a_refused_interception_rule_warns_and_the_rollback_goes_on(tmp_path, script):
-    """iptables отказал во вставке перехвата — предупреждение (проверить после
-    отката), откат не обрывается под `set -e`."""
-    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(), refuse=True)
-    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
-    assert "WARN" in h.r.stderr and "перехват DNS" in h.r.stderr, h.r.stderr
-
-
-def _prev_code(tmp_path: Path, script: str, *, with_core: bool) -> list[str]:
-    """Настоящая restore_prev_code: прежний код (с core или без) на место
-    нового; core_state_to_legacy — журналом."""
-    inst = tmp_path / "opt"; inst.mkdir(parents=True)
-    (inst / "awgbot").mkdir(); (inst / "awg-bot.sh").write_text("new", encoding="utf-8")
-    (inst / core_value("CORE_MARK")).parent.mkdir(parents=True)
-    (inst / core_value("CORE_MARK")).write_text("# core\n", encoding="utf-8")
-    prev = tmp_path / "prev"
-    (prev / "awgbot").mkdir(parents=True)
-    (prev / "awgbot" / "__main__.py").write_text("# old\n", encoding="utf-8")
-    (prev / "awg-bot.sh").write_text("old", encoding="utf-8")
-    if with_core:
-        (prev / core_value("CORE_MARK")).parent.mkdir(parents=True)
-        (prev / core_value("CORE_MARK")).write_text("# core\n", encoding="utf-8")
-    log = tmp_path / "calls"
-    prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"', core_globals(tmp_path),
-                      'warn() { echo "WARN $*" >&2; }', "sbin_copies() { :; }",
-                      "prev_units_restore() { :; }",      # юниты рядом с кодом — test_update_units_back.py
-                      f'core_state_to_legacy() {{ echo "legacy $(cat "$INSTALL_DIR/awg-bot.sh")" >> "{log}"; }}',
-                      _func(script, "restore_prev_code"), f'restore_prev_code "{prev}"'])
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
-                       env={"PATH": "/usr/bin:/bin"})
-    assert r.returncode == 0, r.stderr
-    assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old"
-    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-
-
-def test_restore_prev_code_returns_core_state_only_to_a_version_without_core(tmp_path, script):
-    """Вернулась версия без core — её состояние в прежний вид, уже на
-    вернувшемся коде; вернулась версия с core — она сама примет то, что в
-    ядре, и снимать таблицу нельзя."""
-    assert _prev_code(tmp_path / "a", script, with_core=False) == ["legacy old"]
-    assert _prev_code(tmp_path / "b", script, with_core=True) == []
 
 
 # ── удаление ─────────────────────────────────────────────────────────────────

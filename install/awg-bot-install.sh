@@ -16,19 +16,18 @@
 #   1) обновить до версии поставки, сохранив данные и настройки — только если
 #      версия на хосте МЕНЬШЕ версии в поставке, иначе пункт говорит «обновление
 #      не нужно». Зовёт `awg-bot update <архив>` с AWG_UPDATE_KEEP=1 (вопроса
-#      об удалении данных нет). Установка ниже минимума обновления поставки
-#      (UPDATE_FROM в awgbot/core/compat.py — src_update_from/update_from_why)
-#      видит «Обновиться с … сразу до … нельзя — сначала обнови до …, архивом с
-#      подписью awg-bot.tgz.sig рядом» с командой (скачать поставку минимума и её
-#      подпись, затем `awg-bot update` ею), выбор пункта — отказ
-#      той же причиной и командой; шлюз с командой подключения (--join) меню не
-#      видит — см. «ШЛЮЗ ОДНОЙ КОМАНДОЙ» ниже;
+#      об удалении данных нет). Установка ниже линии совместимости поставки
+#      (COMPAT_FLOOR в awgbot/core/compat.py — src_compat_floor/compat_floor_why)
+#      пункта обновления не получает: он говорит «Обновление невозможно:
+#      установлена v…, а поставка v… обновляет установки не ниже v…», выбор
+#      пункта — отказ той же причиной; шлюз с командой подключения (--join) меню
+#      не видит, отказ той же причиной — см. «ШЛЮЗ ОДНОЙ КОМАНДОЙ» ниже;
 #   2) удалить прошлую установку вместе с данными и настройками, затем чистая
 #      установка (второе подтверждение): код, /etc/awg-bot, /var/lib/awg-bot,
 #      юнит core с его состоянием (/var/lib/awg-core) и таблица блокировок
 #      устройств inet awg_bot_drop, таблица VPN-транзита inet awg_bot_route; у
 #      шлюза — ещё `routing-gw-setup.sh --rollback`, /etc/awg-gw, /var/lib/awg-gw,
-#      /opt/awg-gw (остаток прежних выпусков) и скрипты в /usr/local/sbin (аплинк НЕ трогается; вместе с
+#      и скрипты в /usr/local/sbin (аплинк НЕ трогается; вместе с
 #      аплинком шлюз снимает только `awg-bot uninstall` с удалением данных); у ВПС — ВСЁ, что поставил бот: линки до шлюзов и
 #      обвязка условной маршрутизации (их же --rollback), резолвер пользователей и
 #      резолвер админа, взаимный резерв (гостевая зона — её же скриптом
@@ -403,30 +402,24 @@ ver_lt() {   # $1 < $2 по X.Y.Z.P
     [[ -n "$1" && -n "$2" && "$1" != "$2" ]] && low="$(printf '%s\n%s\n' "$1" "$2" | sort -V)" \
         && [[ "${low%%$'\n'*}" == "$1" ]]
 }
-# Минимум обновления поставки (UPDATE_FROM в awgbot/core/compat.py, читается так же, как её
-# версия): установка ниже сначала обновляется на него — шагов перехода с версий ниже в
-# поставке нет. Тот же отказ даст и `awg-bot update`; здесь он раньше, в меню.
-src_update_from() {
-    local from
+# Линия совместимости поставки (COMPAT_FLOOR в awgbot/core/compat.py, читается так же, как
+# её версия): обновление скриптом идёт только между выпусками одной линии, установку ниже
+# неё эта поставка не обновляет. Отказ — здесь, до `awg-bot update` и до остановки службы.
+src_compat_floor() {
+    local floor
     if [[ -n "${SRC_ROOT:-}" ]]; then
-        from="$(sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p' "$SRC_ROOT/awgbot/core/compat.py" 2>/dev/null)" || return
+        floor="$(sed -nE 's/^COMPAT_FLOOR *= *"([0-9][0-9.]*)".*/\1/p' "$SRC_ROOT/awgbot/core/compat.py" 2>/dev/null)" || return
     else
-        from="$(tar -xzOf "$TGZ" --wildcards '*awgbot/core/compat.py' 2>/dev/null \
-            | sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p')" || return
+        floor="$(tar -xzOf "$TGZ" --wildcards '*awgbot/core/compat.py' 2>/dev/null \
+            | sed -nE 's/^COMPAT_FLOOR *= *"([0-9][0-9.]*)".*/\1/p')" || return
     fi
-    [[ -z "$from" ]] || printf '%s\n' "${from%%$'\n'*}"
+    [[ -z "$floor" ]] || printf '%s\n' "${floor%%$'\n'*}"
 }
-update_from_why() {   # update_from_why HAVE NEW — причина отказа, если установка HAVE ниже минимума поставки NEW; иначе пусто
-    local from; from="$(src_update_from)"
-    if [[ -n "$1" && -n "$from" ]] && ver_lt "$1" "$from"; then
-        printf 'с v%s сразу до v%s нельзя — сначала обнови до v%s, архивом с подписью awg-bot.tgz.sig рядом' "$1" "$2" "$from"
+compat_floor_why() {   # compat_floor_why HAVE NEW — причина отказа, если установка HAVE ниже линии поставки NEW; иначе пусто
+    local floor; floor="$(src_compat_floor)"
+    if [[ -n "$1" && -n "$floor" ]] && ver_lt "$1" "$floor"; then
+        printf 'установлена v%s, а поставка v%s обновляет установки не ниже v%s' "$1" "$2" "$floor"
     fi
-}
-update_from_cmd() {   # update_from_cmd — команда человеку: скачать поставку выпуска-минимума с подписью и обновиться ею
-    # Подпись — рядом с архивом: установка с ключами подписи без неё откажет. У выпуска без
-    # подписи файла нет — тогда прежний /tmp/awg-bot.tgz.sig прочь, чтобы он не лёг рядом с чужим архивом.
-    local rel; rel="https://github.com/${REPO:-${AWG_BOT_REPO:-justSunny12/awg-bot}}/releases/download/v$(src_update_from)"
-    printf 'curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz %s/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig %s/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz' "$rel" "$rel"
 }
 tgz_out_of_src() {   # архив из временного каталога поставки — в свой каталог (тот сейчас уберут); подпись выпуска, если есть, — рядом
     local sig="$TGZ.sig"
@@ -464,10 +457,7 @@ wipe_previous() {
         rm -f /usr/local/sbin/reserve-gw-setup.sh
         [[ -x /usr/local/sbin/routing-gw-setup.sh ]] \
             && sh /usr/local/sbin/routing-gw-setup.sh --rollback >/dev/null 2>&1 || true
-        # /opt/awg-gw — остаток прежних выпусков: там лежали скрипт обвязки и
-        # link.conf с приватным ключом линка (теперь файл раскладывается во
-        # временный каталог); без него «снесено с настройками» было бы неправдой
-        rm -rf /etc/awg-gw /var/lib/awg-gw /opt/awg-gw
+        rm -rf /etc/awg-gw /var/lib/awg-gw
         rm -f /usr/local/sbin/routing-gw-setup.sh /usr/local/sbin/awg-lan-lists.sh \
               /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
     else
@@ -592,9 +582,9 @@ if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
         trap - EXIT
         exec "$INSTALL_DIR/awg-bot.sh" join                # токен — в AWG_JOIN_TOKEN
     fi
-    # агент ниже минимума поставки — сначала выпуск-минимум (пока поставка ещё на месте)
-    why="$(update_from_why "$have_ver" "$JOIN_VER")"
-    [[ -z "$why" ]] || die "обновиться $why:"$'\n'"$(update_from_cmd)"
+    # агент ниже линии поставки — этой поставкой он не обновляется (пока поставка ещё на месте)
+    why="$(compat_floor_why "$have_ver" "$JOIN_VER")"
+    [[ -z "$why" ]] || die "$why"
     if [[ -z "$TGZ" ]]; then
         TGZ="$(mktemp -d)/awg-bot.tgz"
         tar czf "$TGZ" -C "$SRC_ROOT" .
@@ -630,12 +620,12 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
         new_ver="${new_ver%%$'\n'*}"
     fi
     newer=0; ver_lt "$have_ver" "$new_ver" && newer=1
-    # установка ниже минимума поставки — пункт 1 говорит, какой выпуск нужен сначала
-    from_why=""; [[ "$newer" -eq 1 ]] && from_why="$(update_from_why "$have_ver" "$new_ver")"
+    # установка ниже линии поставки — пункт 1 говорит, почему обновления нет
+    floor_why=""; [[ "$newer" -eq 1 ]] && floor_why="$(compat_floor_why "$have_ver" "$new_ver")"
     printf '\n%s[install]%s awg-bot уже установлен в %s: версия %s, в поставке %s. Что делаем?\n' \
         "$c_info" "$c_off" "$INSTALL_DIR" "${have_ver:-?}" "${new_ver:-?}" >&2
-    if [[ -n "$from_why" ]]; then
-        printf '  1) Обновиться %s (%s)\n' "$from_why" "$(update_from_cmd)" >&2
+    if [[ -n "$floor_why" ]]; then
+        printf '  1) Обновление невозможно: %s\n' "$floor_why" >&2
     elif [[ "$newer" -eq 1 ]]; then
         printf '  1) Обновить до %s, сохранив данные и настройки\n' "$new_ver" >&2
     else
@@ -654,7 +644,7 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
                 [[ "$inst_role" == "gateway" ]] && hint=". Настройки установленному агенту присылает сервер AWG по каналу конфигурации"
                 die "обновление не требуется: установлена ${have_ver:-?}, в поставке ${new_ver:-?}$hint"
             fi
-            [[ -z "$from_why" ]] || die "обновиться $from_why:"$'\n'"$(update_from_cmd)"
+            [[ -z "$floor_why" ]] || die "$floor_why"
             if [[ -z "$TGZ" ]]; then
                 # поставка распакована, архива рядом нет — awg-bot update ждёт архив
                 TGZ="$(mktemp -d)/awg-bot.tgz"
@@ -675,7 +665,7 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
         2)
             printf '%s[install:!]%s Будут удалены: код, /etc/awg-bot (секреты и конфиг), /var/lib/awg-bot (БД, копии)' "$c_err" "$c_off" >&2
             if [[ "$inst_role" == "gateway" ]]; then
-                printf ', линк до сервера AWG, юнит и таблицы обвязки, /etc/awg-gw, /var/lib/awg-gw, /opt/awg-gw. Аплинк остаётся.\n' >&2
+                printf ', линк до сервера AWG, юнит и таблицы обвязки, /etc/awg-gw, /var/lib/awg-gw. Аплинк остаётся.\n' >&2
             else
                 printf ',\n  ЛИНКИ ДО ШЛЮЗОВ, обвязка условной маршрутизации, резолвер пользователей, ИНТЕРФЕЙСЫ AWG СО ВСЕМИ ПИРАМИ.\n' >&2
                 printf '  Пользователи останутся БЕЗ ДОСТУПА. Чтобы вернуть его, придётся заново добавить всех в бота\n' >&2

@@ -1,8 +1,8 @@
 """
 `awg-bot update <архив>` и подпись выпуска: архив принимает код УСТАНОВЛЕННОЙ
 поставки (`awgbot/core/verify.py`, ключи `awgbot/core/keys/*.pub`) — до
-распаковки и до остановки сервиса. Ключей в установке нет — переходное
-состояние, всё как прежде; ключи есть — подпись рядом с архивом (`<архив>.sig`),
+распаковки и до остановки сервиса. Ключей или модуля проверки в установке нет —
+отказ, как у непроверенной подписи; иначе — подпись рядом с архивом (`<архив>.sig`),
 отметка службы хоста (`AWG_BOT_SIGNED` + `AWG_BOT_VERIFIED_SHA256`) или явное
 `--unsigned` с набранным номером версии в терминале.
 
@@ -36,11 +36,10 @@ from tools import release_sign
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
-FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt",
+FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt",
          "update_stdin_tty", "release_verify_run", "release_describe", "release_key_note",
          "update_signature_gate", "journal_line", "update_first_exit", "update_sig_drop", "cmd_update")
 VERSION = "5.0.1"
-NO_KEYS = "LOG подпись выпуска не проверяется: в установленной поставке нет ключей"
 
 
 def _release(path: Path, version: str = VERSION, salt: bytes = b"") -> str:
@@ -159,7 +158,7 @@ def test_a_valid_signature_of_the_main_key_is_accepted(tmp_path, monkeypatch):
     lines = r.stdout.splitlines()
     assert f"LOG подпись выпуска v{VERSION} верна: ключ основной" in lines, r.stdout + r.stderr
     assert lines.index(f"LOG подпись выпуска v{VERSION} верна: ключ основной") < lines.index("LOG распаковываю новый код…")
-    assert "WARN" not in r.stderr and NO_KEYS not in lines
+    assert "WARN" not in r.stderr
 
 
 def test_a_spare_key_signature_is_accepted_with_a_loud_warning(tmp_path, monkeypatch):
@@ -351,6 +350,26 @@ def test_the_sha_alone_or_an_unknown_role_is_not_a_signature(tmp_path, env):
 
 
 # ── проверить нечем — отказ, а не пропуск ────────────────────────────────────
+
+@pytest.mark.parametrize("args", [(), ("--unsigned",)], ids=["signature", "unsigned"])
+def test_without_keys_in_the_installation_the_update_is_refused(tmp_path, monkeypatch, args):
+    """Ключей подписи в установленной поставке нет: проверять нечем — отказ словами
+    модуля, а не пропуск проверки; `--unsigned` его не обходит."""
+    st = Stage(tmp_path, keys=False)
+    if not args:
+        st.sign(monkeypatch)
+    r = st.run(*args, typed=VERSION if args else None)
+    st.untouched(r)
+    assert "DIE подпись выпуска не принята: в установленной поставке нет ключей подписи" in r.stderr, r.stderr
+
+
+def test_without_the_module_in_the_installation_the_update_is_refused(tmp_path, monkeypatch):
+    st = Stage(tmp_path, module=False)
+    st.sign(monkeypatch)
+    r = st.run()
+    st.untouched(r)
+    assert "DIE подпись не проверить: модуль проверки установленной поставки не запустился" in r.stderr, r.stderr
+
 
 def test_keys_without_the_environment_refuse(tmp_path, monkeypatch):
     st = Stage(tmp_path, venv=False)

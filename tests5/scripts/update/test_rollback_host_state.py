@@ -401,22 +401,18 @@ def test_a_snapshot_that_lost_its_configs_is_refused_before_anything_is_touched(
     assert host.state() == was and host.did() == []
 
 
-def test_a_snapshot_taken_before_these_rules_leaves_configs_and_units_alone(tmp_path):
-    """Снимок без каталога конфигов в meta: возврат базы и настроек как прежде,
-    конфиги AWG, стороны шлюзов и юниты интерфейсов не трогаются."""
+def test_a_snapshot_without_the_config_dir_in_its_meta_is_refused(tmp_path):
+    """Каталог конфигов AWG пишет в meta каждый снимок 5.x: meta без него — не та,
+    откат отказывает до остановки служб, ничего не трогая."""
     host = _Net(tmp_path).updated()
     _after_update(host)
     was = host.state()
     meta = host.snap / "meta"
     meta.write_text("".join(ln + "\n" for ln in meta.read_text(encoding="utf-8").splitlines()
-                            if not ln.startswith(("AWGDIR=", "GWSIDES=", "UNIT=")) and " awg/" not in ln and " gw/" not in ln),
-                    encoding="utf-8")
-    shutil.rmtree(host.snap / "awg"); shutil.rmtree(host.snap / "gw")
+                            if not ln.startswith("AWGDIR=")), encoding="utf-8")
     r = host.rollback()
-    assert r.returncode == 0, r.stdout + r.stderr
-    now = host.state()
-    assert now["awg"] == was["awg"] and now["root"] == was["root"] and now["db"] == host.before["db"]
-    assert not [c for c in host.did() if c.startswith(("awg", "systemctl disable --now awg-", "systemctl restart awg-"))]
+    assert r.returncode == 1 and "снимок данных повреждён (не сошёлся с записанным sha256: meta)" in r.stderr, r.stderr
+    assert host.state() == was
 
 
 def test_without_the_list_of_units_nothing_is_stopped(tmp_path):

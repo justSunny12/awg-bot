@@ -48,9 +48,9 @@ def _left(tgz: Path) -> tuple[bool, bool]:
 
 def test_a_first_half_refused_before_the_stop_drops_the_signature_only(tmp_path, drop):
     stage = sig.Stage(tmp_path, keys=False)
-    stage.tgz = drop                                       # архив не распаковывается — отказ до остановки
+    stage.tgz = drop                                       # подпись не проверить (ключей нет) — отказ до остановки
     r = stage.run(env={"AWG_UPDATE_CLEANUP": str(drop)})
-    assert r.returncode == 1 and "DIE архив не распаковался" in r.stderr, r.stdout + r.stderr
+    assert r.returncode == 1 and "DIE подпись выпуска не принята" in r.stderr, r.stdout + r.stderr
     assert stage.stopped() == []
     assert _left(drop) == (True, False)
 

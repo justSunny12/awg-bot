@@ -162,9 +162,6 @@ CASES = [
                f"{GWE}/dnsmasq.installed": "", "/usr/local/sbin/awg-lan-lists.sh": ("#!/bin/sh\n", 0o755)},
          links=("awg0", "awglink", "eth0"),
          rules=(rule("nft list table inet awg_lan"), *HOST)),
-    # файл конфигурации старее применённого — отказ кодом 3
-    Case(S, "apply.old-bundle", ("--apply", IN), env={**UNIT_ENV, "BUNDLE_ISSUED_AT": "1700000000"},
-         seed={IN: link_conf(), f"{GWE}/issued_at": "1799990000\n"}, rules=HOST),
     Case(S, "apply.lock-busy", ("--apply", IN), env=UNIT_ENV, seed={IN: link_conf()},
          rules=(rule("flock -w 300 7", rc=1), *HOST)),
     Case(S, "rollback", ("--rollback",),

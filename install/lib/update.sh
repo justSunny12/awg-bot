@@ -18,7 +18,8 @@
 # последним, после «Обновление завершено» (reserve_after_late).
 #
 # Номер схемы базы. Маяк awgbot/core/compat.py несёт номер схемы, к которому
-# приводит поставка (SCHEMA_STEP; строки нет — 0), у базы он в PRAGMA
+# приводит поставка (SCHEMA_STEP; строки нет или она не число — номер не
+# прочитан, и это отказ, а не 0), у базы он в PRAGMA
 # user_version (db_schema_read: только на чтение, Python окружения установки).
 # Поставка с номером больше, чем у базы, — повод для снимка (вторая половина);
 # с номером меньше — отказ `update` до остановки сервиса тем же правилом, что
@@ -40,20 +41,9 @@
 #
 # core (юнит awg-core) останавливается везде, где под ним меняется код:
 # обновление (после остановки бота), ловушка второй половины, откат сторожем,
-# откат набора; поднимает его запуск бота (Wants). Откат на версию без core
-# (core_state_to_legacy) возвращает его состояние в прежний вид: блокировки из
-# набора inet awg_bot_drop — правилами iptables FORWARD, перехват DNS и отказ
-# DoT из inet awg_bot_dns — правилами iptables, таблица VPN-транзита
-# inet awg_bot_route снимается (прежняя версия ставит свою маркировку при
-# сверке, наученные адреса набираются заново); таблицы — только после того, как
-# правила встали; каталог состояния core — прочь целиком (как при uninstall);
-# на шлюзе журнал транзакции аплинка переписывается в вид прежней версии
-# (uplink_txn_to_legacy), временные копии конфигов обвязки убираются.
-#
-# Пока идёт проверка входа файервола прежнего выпуска (его таймер отката
-# awg-bot-fw-rollback.timer), update отказывает до остановки сервиса: сначала
-# awg-bot firewall confirm или дождаться отката. С 5.0.0 проверку входа держит
-# core, таймера нет — проверка снимается при UPDATE_FROM ≥ 5.0.0.
+# откат набора; поднимает его запуск бота (Wants). Обновление и откат
+# скриптами — только между выпусками 5.x: служба хоста есть в коде по обе
+# стороны, и её состояние возвращать в вид другой версии не нужно.
 #
 # Окно сторожа — настройка (conf/updates.yaml в каталоге настроек установки):
 # guard_minutes — за сколько минут новая версия должна выйти на связь (2…60,
@@ -277,14 +267,10 @@ cmd_update() {
     log "обновление из: $tgz"
 
     # Подпись выпуска — первой, до распаковки: архив, который не принят, не
-    # читает даже tar. Ключей в установленной поставке нет (или нет самого
-    # модуля проверки) — переходное состояние: проверять нечем, всё как прежде.
+    # читает даже tar. Ключи и модуль проверки есть у каждой поставки 5.x: нет
+    # их — проверять нечем, и это отказ ворот, а не пропуск проверки.
     SIG_KEPT=0
-    if [[ -f "$INSTALL_DIR/awgbot/core/keys/main.pub" && -f "$INSTALL_DIR/awgbot/core/verify.py" ]]; then
-        update_signature_gate "$tgz" "$unsigned"
-    else
-        log "подпись выпуска не проверяется: в установленной поставке нет ключей"
-    fi
+    update_signature_gate "$tgz" "$unsigned"
 
     # Всё, что может отказать, — ДО остановки сервиса: распаковка, проверка
     # состава, сборка ядра. Пока это идёт, работает прежний код, и любой отказ
@@ -329,25 +315,6 @@ cmd_update() {
         fi
         die "$back: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет — остаётся чистая установка"
     fi
-    # Минимум обновления новой поставки (UPDATE_FROM там же): установка ниже
-    # сначала идёт на него — шагов перехода с версий ниже в поставке нет, и
-    # прыжок через минимум оставил бы conf и обвязку прежней раскладки без
-    # единой ошибки. Сторож — здесь, прежним скриптом: вторая половина
-    # исполняется уже новым кодом, когда прежний уже отодвинут.
-    local have from
-    have="$(tree_version "$INSTALL_DIR")"; from="$(update_from "$src")"
-    if [[ -n "$have" && -n "$from" ]] && version_lt "$have" "$from"; then
-        rm -rf "$tmp"
-        local repo; repo="$(yaml_get "$CONF_DIR/updates.yaml" repo)"
-        [[ -n "$repo" ]] || repo="$(yaml_get "$INSTALL_DIR/conf/updates.yaml" repo)"
-        [[ -n "$repo" ]] || repo="justSunny12/awg-bot"
-        # Подпись выпуска — рядом с архивом: установка с ключами подписи без неё
-        # откажет. У выпуска без подписи файла нет — тогда прежний
-        # /tmp/awg-bot.tgz.sig прочь, чтобы он не лёг рядом с чужим архивом.
-        local rel="https://github.com/${repo// /}/releases/download/v$from"
-        die "обновиться с v$have сразу до v$newver нельзя — сначала обнови до v$from, архивом с подписью awg-bot.tgz.sig рядом:
-curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz $rel/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig $rel/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz"
-    fi
     note_installed_digest "$tgz" "$newver"     # архив из выпуска — бэкапы будут знать выпуск
     if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "обновление"; fi
     # Пара серверов: после обновления она останется, а резерв может перестать работать
@@ -380,16 +347,6 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
         fi
     fi
 
-    # Проверка входа файервола прежней версии ещё идёт (её таймер отката): после смены кода
-    # его команда позвала бы уже новую версию, а та об этой проверке не знает — и
-    # неподтверждённая таблица осталась бы принятой. Сначала её закончить.
-    # (Проверку входа этой версии обновление заканчивает само: срок держит core, его
-    # остановка ниже возвращает принятую таблицу, в чат приходит «прервано другим действием».)
-    if systemctl is-active --quiet awg-bot-fw-rollback.timer 2>/dev/null; then
-        rm -rf "$tmp"
-        die "идёт проверка входа файервола — подтверди её (awg-bot firewall confirm) или дождись отката, затем повтори обновление"
-    fi
-
     # Сторож прошлого обновления, если ещё стоит, — прочь: его прежний код
     # уходит ниже, откат теперь — на версию, работающую сейчас
     update_guard_disarm
@@ -410,10 +367,6 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "новый код лёг не полностью — возвращаю прежний"
     trap - EXIT
-    # Поставлена версия без core (понижение): его таблицы и принятое состояние ей
-    # незнакомы — блокировки она не сняла бы, транзит метил бы выключенных. В прежний
-    # вид — здесь: дальше работает скрипт той версии, а он о core не знает.
-    [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
     # прежний код остаётся в .prev-code до конца второй половины: её отказ
     # вернёт и его, и окружение (post_update_rescue)
     rm -rf "$tmp"
@@ -484,20 +437,17 @@ compat_floor() {  # compat_floor [DIR] — версия совместимост
     return "$rc"
 }
 
-update_from() {  # update_from [DIR] — минимум обновления кода в DIR (UPDATE_FROM: с какой версии на него прыгают); пусто — не прочитан
-    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
-    v="$(sed -n 's/^UPDATE_FROM *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || rc=$?
-    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
-    return "$rc"
-}
-
-schema_step() {  # schema_step [DIR] — номер схемы базы, к которому приводит код в DIR (SCHEMA_STEP); строки нет — 0
-    # Поставка без строки — до первого шага схемы: её код базу не переделывает
+schema_step() {  # schema_step [DIR] — номер схемы базы, к которому приводит код в DIR (SCHEMA_STEP); строки нет или она не число — код 1, вывода нет
+    # Строку несёт каждая поставка 5.x: её нет — маяк не прочитан, а по догадке
+    # «0» решались бы снимок данных и отказ понижения
     local n
     n="$(sed -n 's/^SCHEMA_STEP *= *\([0-9][0-9]*\) *$/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || n=""
     n="${n%%$'\n'*}"
-    [[ "$n" =~ ^[0-9]{1,9}$ ]] || n=0
+    [[ "$n" =~ ^[0-9]{1,9}$ ]] || return 1
     printf '%s' "$((10#$n))"
+}
+schema_step_why() {  # schema_step_why [DIR] — причина «номер схемы поставки в DIR не прочитан» словами
+    printf '%s' "номер схемы базы поставки не прочитан: ${1:-$INSTALL_DIR}/awgbot/core/compat.py"
 }
 
 DB_SCHEMA=0; DB_SCHEMA_WHY=""; DB_TABLES=0
@@ -535,14 +485,14 @@ except Exception as e:
 }
 
 SCHEMA_BACK=""
-schema_back_why() {  # schema_back_why DIR ВЕРСИЯ — поставка в DIR не прочтёт базу (её схема новее) → SCHEMA_BACK; база не прочитана — 1
+schema_back_why() {  # schema_back_why DIR ВЕРСИЯ — поставка в DIR не прочтёт базу (её схема новее) → SCHEMA_BACK; база или номер поставки не прочитаны — 1 (причина в DB_SCHEMA_WHY)
     # Половина правила понижения (вторая — версия совместимости, в cmd_update):
     # шаги схемы односторонние, и код с меньшим номером переделанную базу не
     # прочтёт — назад только вместе с данными на момент обновления.
     local step
     SCHEMA_BACK=""
     db_schema_read || return 1
-    step="$(schema_step "$1")"
+    step="$(schema_step "$1")" || { DB_SCHEMA_WHY="$(schema_step_why "$1")"; return 1; }
     if (( step < DB_SCHEMA )); then
         SCHEMA_BACK="откат на v$2 невозможен, база новее поставки (схема базы $DB_SCHEMA, поставка знает $step)"
     fi
@@ -574,144 +524,6 @@ update_rescue() {  # ловушка первой половины обновле
     update_mark_clear                             # установщик кончился здесь: второй половины не будет
     update_sig_drop                               # подпись рядом с архивом — прочь; архив остаётся, как прежде
 }
-core_state_to_legacy() {  # откат на версию без core: её состояние — в прежний вид
-    # Блокировки устройств core держит набором nft; прежняя версия знает только
-    # правила iptables и набор не снимет: адрес, разблокированный после отката,
-    # остался бы закрыт. Поэтому адреса набора — правилами в начало FORWARD (как
-    # ставила прежняя версия), и только потом таблица снимается: окна без
-    # блокировок нет. Принятое состояние core — прочь: к следующему обновлению
-    # оно устареет, а core, не найдя его, примет исходным то, что стоит в ядре.
-    # core к этому моменту остановлен (core_stop) либо ещё не запущен.
-    local a
-    if command -v nft >/dev/null 2>&1 && nft list table $CORE_DROP_TABLE >/dev/null 2>&1; then
-        for a in $(nft list set $CORE_DROP_TABLE blocked4 2>/dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u); do
-            iptables -w 5 -C FORWARD -s "$a/32" -j DROP 2>/dev/null \
-                || iptables -w 5 -I FORWARD 1 -s "$a/32" -j DROP 2>/dev/null \
-                || warn "блокировка $a не вернулась правилом iptables — проверьте после отката"
-        done
-        nft delete table $CORE_DROP_TABLE 2>/dev/null || true
-        log "блокировки устройств возвращены правилами iptables"
-    fi
-    # Маркировка VPN-транзита: прежняя версия ставит свою (ipset и iptables) с нуля при
-    # первой же сверке, а таблицу core не знает — оставшись, та метила бы трафик устройств,
-    # у которых транзит с тех пор выключили. Наученные адреса с ней теряются: прежняя версия
-    # учит свои наборы заново по мере запросов (первое время часть сайтов идёт мимо шлюза).
-    if command -v nft >/dev/null 2>&1 && nft list table $CORE_ROUTE_TABLE >/dev/null 2>&1; then
-        nft delete table $CORE_ROUTE_TABLE 2>/dev/null || true
-        log "таблица VPN-транзита снята — прежняя версия поставит свою маркировку при сверке"
-    fi
-    # Перехват DNS пользователей: прежние правила iptables сняты, когда встала таблица, а
-    # прежняя версия таблицу не знает — не поправит её при смене адреса резолвера и не снимет
-    # при откате обвязки (запросы уходили бы на адрес, где никто не слушает). Поэтому перехват
-    # возвращается правилами в том же виде, что ставила прежняя версия, — по тому, что стоит
-    # в таблице, — и только потом таблица снимается.
-    if command -v nft >/dev/null 2>&1 && nft list table $CORE_DNS_TABLE >/dev/null 2>&1; then
-        local dns_text net adm to p
-        dns_text="$(nft list table $CORE_DNS_TABLE 2>/dev/null || true)"
-        net="$(sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\1/p' <<<"$dns_text")"; net="${net%%$'\n'*}"
-        to="$(sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\2/p' <<<"$dns_text")"; to="${to%%$'\n'*}"
-        adm="$(sed -nE 's/^[[:space:]]*ip saddr [0-9./]+ ip daddr ([0-9.]+) return.*$/\1/p' <<<"$dns_text")"; adm="${adm%%$'\n'*}"
-        if [[ "$net" =~ ^[0-9.]+/[0-9]+$ && "$to" =~ ^[0-9.]+$ ]]; then
-            for p in udp tcp; do
-                iptables -w 5 -t nat -C PREROUTING -s "$net" -p "$p" --dport 53 -j DNAT --to-destination "$to:53" 2>/dev/null \
-                    || iptables -w 5 -t nat -I PREROUTING -s "$net" -p "$p" --dport 53 -j DNAT --to-destination "$to:53" 2>/dev/null \
-                    || warn "перехват DNS ($p) не вернулся правилом iptables — проверьте после отката"
-            done
-            if [[ "$adm" =~ ^[0-9.]+$ ]]; then          # исключение резолвера админа — выше перехвата: вставляется позже
-                for p in udp tcp; do
-                    iptables -w 5 -t nat -C PREROUTING -s "$net" -d "$adm" -p "$p" --dport 53 -j RETURN 2>/dev/null \
-                        || iptables -w 5 -t nat -I PREROUTING -s "$net" -d "$adm" -p "$p" --dport 53 -j RETURN 2>/dev/null || true
-                done
-            fi
-            iptables -w 5 -C FORWARD -s "$net" -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null \
-                || iptables -w 5 -I FORWARD 1 -s "$net" -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-            log "перехват DNS пользователей возвращён правилами iptables"
-        else
-            warn "таблица перехвата DNS не разобрана — снимаю её; перехват вернёт обвязка при загрузке"
-        fi
-        nft delete table $CORE_DNS_TABLE 2>/dev/null || true
-    fi
-    # Каталог состояния — целиком, как при uninstall: прежняя версия его не знает, а к
-    # следующему обновлению всё в нём (принятое состояние, наученные адреса, задания) устареет
-    rm -rf "$CORE_STATE_DIR"
-    # Шлюз: журнал транзакции аплинка — в вид прежней версии; временные копии конфигов
-    # обвязки (в них ключи) убирала служба хоста при старте — больше некому
-    uplink_txn_to_legacy
-    rm -f "$GW_ETC_DIR"/.conf-in.* 2>/dev/null || true
-}
-
-uplink_txn_to_legacy() {  # журнал транзакции аплинка шлюза — в вид версии без службы хоста; не разобран — прочь
-    # Новая версия пишет в поле unit журнала прежние значения двух строк юнита
-    # обвязки (словарь; строки не было — null), прежняя ждёт там текст юнита и
-    # возвращает его целиком: на словаре она падала бы каждый такт. Поэтому в
-    # журнал кладётся текст юнита, каким он был бы до транзакции: нынешний текст
-    # с прежними значениями этих строк (строки не было — её нет). Прежняя версия
-    # на старте сама доведёт откат транзакции. Сломанный журнал хуже
-    # отсутствующего: не разобран — убирается.
-    local txn="$GW_ETC_DIR/uplink.txn" name unit py rc=0
-    [[ -f "$txn" ]] || return 0
-    name="$(yaml_get_in "$CONF_DIR/app.yaml" gateway unit)"
-    [[ "$name" =~ ^[A-Za-z0-9@_.-]+\.service$ ]] || name="awg-link-gw.service"
-    unit="$(dirname "$UNIT_PATH")/$name"
-    # только стандартная библиотека: годится Python любого окружения установки
-    py="$(command -v python3 2>/dev/null || true)"
-    if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then py="$INSTALL_DIR/venv/bin/python"; fi
-    if [[ -z "$py" ]]; then
-        rc=1
-    else
-        "$py" -I - "$txn" "$unit" <<'UPLINK_TXN_PY' || rc=$?
-import json, os, re, sys
-
-txn, unit = sys.argv[1], sys.argv[2]
-try:
-    with open(txn, encoding="utf-8") as f:
-        data = json.load(f)
-    if not isinstance(data, dict):
-        raise ValueError("journal")
-    before = data.get("unit")
-    if isinstance(before, str):
-        sys.exit(3)                                   # уже вид прежней версии
-    if not isinstance(before, dict):
-        raise ValueError("unit")
-    with open(unit, encoding="utf-8") as f:
-        text = f.read()
-    for key in ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY"):
-        if key not in before:
-            continue
-        val = before[key]
-        line_re = re.compile(r'^Environment="?%s=[^\n]*(\n|$)' % key, re.M)
-        if val is None:
-            text = line_re.sub("", text)
-            continue
-        if not isinstance(val, str) or not re.fullmatch(r"(?:[A-Za-z0-9+/]{43}=)?", val):
-            raise ValueError(key)
-        line = 'Environment="%s=%s"\n' % (key, val)
-        if line_re.search(text):
-            text = line_re.sub(lambda m: line, text, count=1)
-        else:
-            anchor = re.search(r"^(EnvironmentFile=|ExecStart=)", text, re.M)
-            if anchor is None:
-                raise ValueError("anchor")
-            text = text[:anchor.start()] + line + text[anchor.start():]
-    out = {"iface": str(data.get("iface") or ""), "unit": text, "at": data.get("at")}
-    tmp = txn + ".legacy"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False)
-    os.replace(tmp, txn)
-except (OSError, ValueError):
-    sys.exit(1)
-UPLINK_TXN_PY
-    fi
-    case "$rc" in
-        0) log "журнал транзакции аплинка переписан в вид прежней версии — она доведёт откат транзакции на старте" ;;
-        3) ;;
-        *) rm -f "$txn" "$txn.legacy"
-           warn "журнал транзакции аплинка не разобран — убран: проверь после запуска, что аплинк шлюза поднят" ;;
-    esac
-    return 0
-}
-
 restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний код из DIR на место нового (окружение не трогает); 1 — неполон
     # Единая точка всех откатов кода (ловушка второй половины, сторож, откат
     # набора, несостоявшийся переход на выпуск копии). Юниты приложения,
@@ -744,8 +556,6 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
         rm -rf "$INSTALL_DIR/.release"
     fi
     [[ "$_kernel" -eq 1 ]] && warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"
-    # Вернулась версия без core — то, что core держал в ядре, ей незнакомо
-    [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
     # Копии скриптов в /usr/local/sbin — тоже код: ensure_host_autostart уже
     # могла положить скрипты новой версии, и прежний бот остался бы при чужой
     # обвязке (её выполняют юниты при загрузке)
@@ -792,7 +602,8 @@ post_update_rescue() {  # ловушка второй половины обно�
     # отказ ниже (нет сети для pip, битый конфиг, systemd) оставлял бы НОВЫЙ код
     # на диске и ОСТАНОВЛЕННЫЙ сервис, причём молча: апдейтер запущен из
     # systemd-run с выводом в /dev/null. Поэтому: поднять сервис на том, что
-    # есть, и сказать админу в чат.
+    # есть, и оставить агенту метку итога (update_aborted_mark) — слова о нём
+    # строит тот, кто показывает.
     local rc=$? back=0 data=0
     [[ "$rc" -eq 0 ]] && return 0
     # Сбой мог случиться и после запуска сервиса (последние шаги второй половины): код под
@@ -839,19 +650,26 @@ post_update_rescue() {  # ловушка второй половины обно�
     update_guard_disarm                    # сторож этого прогона, если успел встать: откат уже здесь
     rm -f "$DATA_DIR/update-running" "$UPDATE_POST"
     update_sig_drop                        # подпись рядом с архивом — прочь; архив остаётся, как прежде
+    # метка — до запуска: агент читает и снимает её на старте
+    local variant=partial
+    [[ "$back" -eq 1 ]] && variant=reverted
+    [[ "$data" -eq 1 ]] && variant=reverted_with_data
+    update_aborted_mark "$variant"
     systemctl start "$SERVICE" 2>/dev/null || true
-    local what='Код уже подменён, но довести установку не удалось. Сервис поднят на том, что есть.'
-    [[ "$back" -eq 1 ]] && what='Довести установку не удалось — вернул прежнюю версию: и код, и окружение. Сервис поднят.'
-    [[ "$data" -eq 1 ]] && what='Довести установку не удалось — вернул прежнюю версию: код, окружение, юниты и данные на момент обновления. Сервис поднят.'
-    ( cd "$INSTALL_DIR" 2>/dev/null \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" AWG_WHAT="$what" \
-        && ./venv/bin/python -c "
-import os
-from awgbot.infra import tgsend
-tgsend.send('⚠️ <b>Обновление прервалось.</b>\n\n' + os.environ['AWG_WHAT'] + '\n\n'
-            'Посмотреть причину: <code>journalctl -u awg-bot -e -o short-iso</code>, '
-            'повторить: <code>sudo awg-bot update &lt;архив&gt;</code>.')
-" >/dev/null 2>&1 ) || true
+}
+update_aborted_mark() {  # update_aborted_mark ИСХОД — итог оборванной второй половины меткой для агента: partial | reverted | reverted_with_data; не легла — предупреждение
+    # partial — прежняя версия не возвращена; reverted — возвращены код и
+    # окружение; reverted_with_data — и данные на момент обновления. Метка ложится
+    # целиком (временный файл того же каталога и переименование): половину метки
+    # агент прочёл бы как испорченную. Отказ записи запуск службы не отменяет.
+    if ( umask 077
+         tmp="$(mktemp "$DATA_DIR/.update-aborted.XXXXXX")" || exit 1
+         { printf '{"variant": "%s"}\n' "$1" > "$tmp" && mv -f "$tmp" "$UPDATE_ABORTED"; } || { rm -f "$tmp"; exit 1; }
+       ) 2>/dev/null; then
+        return 0
+    fi
+    warn "метка итога обновления не записана ($UPDATE_ABORTED) — агент не узнает, что обновление прервалось"
+    return 0
 }
 update_done() {  # обновление доведено: прежние код и окружение больше не нужны
     rm -f "$DATA_DIR/update-running"       # апдейтер отработал — pid в файле больше ничего не значит
@@ -975,21 +793,6 @@ update_first_exit() {  # update_first_exit КОД — выход первой п
     update_sig_drop
 }
 
-# ── вторая половина прежнего выпуска: снимок и пара — не код ─────────────────
-prev_nested_pull() {  # снимок и пара выпуска, унесённые первой половиной в каталог прежнего кода, — на место
-    # Первая половина выпуска, не знавшего снимков (4.2.0), отодвигает в
-    # .prev-code всё, кроме окружений и кода удержания, — и снимок данных, и
-    # пару выпуска. Внутри прежнего кода они уехали бы в следующий снимок (место
-    # вдвое, секреты прошлого снимка — в новом) и мешали бы возврату кода.
-    local code="${AWG_UPDATE_PREV:-}" n
-    [[ -n "$code" && -d "$code" ]] || return 0
-    for n in .prev-data .release; do
-        [[ -e "$code/$n" ]] || continue
-        if [[ -e "$INSTALL_DIR/$n" ]]; then rm -rf "${code:?}/$n"; else mv "$code/$n" "$INSTALL_DIR/$n"; fi
-    done
-    return 0
-}
-
 # ── сторож обновления: прежняя версия живёт, пока новая не вышла на связь ─────
 # После старта нового сервиса прежние код (.prev-code), окружение (.venvs/.prev)
 # и сборка ядра не снимаются сразу: сторож —
@@ -1008,6 +811,7 @@ prev_nested_pull() {  # снимок и пара выпуска, унесённ�
 UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
+UPDATE_ABORTED="$DATA_DIR/update-aborted"        # итог оборванной второй половины (JSON) — прочтёт и снимет агент на старте
 UPDATE_GUARD_UNIT="awg-bot-update-guard"
 UPDATE_GUARD_UNIT_AGAIN="awg-bot-update-guard-again"   # второе имя таймера: перевзвод из самого сторожа (update_guard_arm)
 UPDATE_GUARD_MIN_DEF=10                         # окно сторожа по умолчанию, минут (guard_minutes)
@@ -1190,7 +994,7 @@ update_guard_held() {  # update_guard_held VERSION [nostart] — 0: сервер
 }
 
 core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
-    [[ "${1:-0}" == "1" && -f "$INSTALL_DIR/$CORE_MARK" ]] || return 0
+    [[ "${1:-0}" == "1" ]] || return 0
     systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
 }
 
@@ -1582,30 +1386,6 @@ update_env_steps() {  # окружение новой версии: вторая
     ensure_host_autostart
 }
 
-# Копия раздела reserve в app.yaml — след выпуска 4.2.0: он перенёс раздел в
-# reserve.yaml, а в app.yaml оставил копию для отката на выпуск ниже (тот читал
-# только app.yaml). Код её больше не читает, а откат ниже версии совместимости
-# идёт только со снимком данных, снятым до этого шага, — снимок вернёт app.yaml
-# целиком. Сама копия с хостов не уйдёт: её снимает этот шаг — модулем настроек
-# нового кода (файл остаётся таким, каким его пишет он сам) вместе с
-# комментарием, который 4.2.0 поставил над разделом.
-conf_drop_moved_copy() {  # копия раздела reserve — прочь из живого app.yaml; отказ — предупреждение, обновление идёт дальше
-    # правило — общее с восстановлением копии 4.x (awgbot/common/movedconf.py): раздел и комментарий 4.2.0 над ним
-    local app="$CONF_DIR/app.yaml" out="" rc=0
-    { [[ -f "$app" ]] && grep -q '^reserve:' "$app" 2>/dev/null; } || return 0
-    out="$(prev_code_py -c 'import sys
-from pathlib import Path
-from awgbot.common import movedconf
-if movedconf.drop_reserve_copy(Path(sys.argv[1]) / "app.yaml"):
-    print("dropped")' "$CONF_DIR" 2>/dev/null)" || rc=$?
-    if [[ "$rc" -ne 0 ]]; then
-        warn "копия раздела reserve в $app не убрана — она ни на что не влияет (настройки резерва читаются из reserve.yaml), убрать её можно руками"
-    elif [[ "$out" == "dropped" ]]; then
-        log "копия раздела reserve убрана из $app — настройки резерва читаются из reserve.yaml"
-    fi
-    return 0
-}
-
 cmd_post_update() {
     # Вторая половина обновления, исполняется УЖЕ НОВЫМ скриптом (см. cmd_update).
     require_root
@@ -1615,7 +1395,6 @@ cmd_post_update() {
     # Отметка «вторая половина идёт» — раньше первого необратимого шага: перезагрузка
     # до сторожа возвращает прежнюю версию на старте службы (update_post_return)
     update_post_mark
-    prev_nested_pull                       # снимок и пара, унесённые первой половиной 4.2.0, — на место
     # Снимок данных — первым делом: до него на хосте менялись только код и
     # (позже) ссылка venv, и ловушка возвращает их без потерь. Всё ниже
     # (юниты, досев настроек, запуск с переписью базы) прежняя версия сама
@@ -1647,7 +1426,6 @@ cmd_post_update() {
         trap - EXIT                            # это итог по запросу, не отказ: ловушке нечего спасать
         die "запусти: sudo awg-bot reconfigure"
     fi
-    conf_drop_moved_copy                   # после снимка: откат через него вернёт и копию
     # окружение уже новое, служба ещё не стартовала: база — прежней схемы, инструмент читает её
     if declare -F reserve_after_late >/dev/null 2>&1; then reserve_after_late; fi
 

@@ -25,8 +25,7 @@
 #   4) пишет конфиг шлюзовой стороны ($GW_CONF_OUT, 0600). Файла конфигурации
 #      для шлюза (прежний режим --bundle, awg-bot gw-bundle) с 3.4.0 нет: шлюз
 #      подключается командой из бота сервера AWG (токен строит бот из этого
-#      конфига, режим --join-stage ниже), прежний файл /root/awg-gw-bundle*.sh
-#      снимается вместе с линком;
+#      конфига, режим --join-stage ниже);
 #   5) обфускация линка — S2 переизбирается, пока S1 + 56 = S2 (длины init и
 #      response совпали бы, рукопожатие не разбиралось).
 #
@@ -195,22 +194,13 @@ gw_allowed_ips() {             # подсеть пользователей, /30 
     for _n in $PEER_LAN_NETS; do _a="$_a, $_n"; done
     printf '%s' "$_a"
 }
-# Прежний файл конфигурации шлюза (выпуски до 3.4.0) — только чтобы снять его
-# вместе с линком: внутри ключи. Новых файлов скрипт не собирает.
-if [ "$LINK_IF" = "awglink" ]; then
-    GW_BUNDLE_OUT="${GW_BUNDLE_OUT:-/root/awg-gw-bundle.sh}"
-else
-    GW_BUNDLE_OUT="${GW_BUNDLE_OUT:-/root/awg-gw-bundle-$LINK_IF.sh}"
-fi
 # Юнит — ШАБЛОН по интерфейсу (awg-link@awglink, awg-link@awglink2): линков
-# может быть несколько, по одному на слот шлюза. Прежний awg-link.service
-# переезжает на шаблон при первом --reassert (см. migrate_unit).
+# может быть несколько, по одному на слот шлюза.
 UNIT_TEMPLATE="${UNIT_TEMPLATE:-/etc/systemd/system/awg-link@.service}"
 UNIT_INSTANCE="awg-link@$LINK_IF.service"
-for _p in "$CONF_DIR" "$GW_CONF_OUT" "$GW_BUNDLE_OUT" "$UNIT_TEMPLATE"; do
+for _p in "$CONF_DIR" "$GW_CONF_OUT" "$UNIT_TEMPLATE"; do
     is_path "$_p" || bad_value "путь ($_p)"
 done
-LEGACY_UNIT="/etc/systemd/system/awg-link.service"
 
 # Версия КОНТРАКТА ЛИНКА: формат конфига шлюза плюс набор обфускации, который
 # обе стороны обязаны понимать одинаково. Бампается, когда меняется генерация
@@ -294,28 +284,6 @@ install_self() {
         printf '  $ install -m 0755 %s %s\n' "$_src" "$_dst" >&2
     fi
     printf '%s' "$_dst"          # только путь в stdout — его подхватит SELF
-}
-
-# Переезд первого линка с awg-link.service на шаблон: интерфейс не трогаем (он
-# поднят), меняется только то, что его поднимает после ребута. Идемпотентно.
-migrate_unit() {
-    # Шаблон с прежним ExecStop (абсолютный путь к awg-quick) — переписать:
-    # иначе перезапуск юнита не опускает линк, и смена порта не применяется.
-    if [ -f "$UNIT_TEMPLATE" ] && ! grep -q -- '--down' "$UNIT_TEMPLATE"; then
-        SELF="$(install_self)"
-        write_unit_template
-        run systemctl daemon-reload
-        say "  шаблон юнита обновлён: остановка через $SELF --down"
-    fi
-    [ -f "$LEGACY_UNIT" ] || return 0
-    [ "$LINK_IF" = "awglink" ] || return 0
-    SELF="$(install_self)"
-    [ -f "$UNIT_TEMPLATE" ] || write_unit_template
-    run_quiet systemctl disable awg-link.service
-    run rm -f "$LEGACY_UNIT"
-    run systemctl daemon-reload
-    run systemctl enable "$UNIT_INSTANCE"
-    say "  юнит переведён на шаблон: $UNIT_INSTANCE"
 }
 
 # Шаблон юнита: один файл на все линки, экземпляр — по имени интерфейса.
@@ -578,7 +546,6 @@ fi
 
 if [ "$MODE" = "reassert" ]; then
     [ -f "$CONF" ] || { say "линк не настроен ($CONF нет) — нечего поднимать"; exit 0; }
-    migrate_unit
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
         # Поднятый линк переподнимаем только если ядро разошлось с конфигом:
         # порт сменили руками в conf — перезапуск юнита обязан это применить,
@@ -601,14 +568,10 @@ fi
 if [ "$MODE" = "rollback" ]; then
     step "Снятие линка $LINK_IF"
     run_quiet systemctl disable --now "$UNIT_INSTANCE"
-    if [ "$LINK_IF" = "awglink" ]; then
-        run_quiet systemctl disable --now awg-link.service
-        run rm -f "$LEGACY_UNIT"
-    fi
     run_quiet awg-quick down "$LINK_IF"
     # с линком — и прежние ключи замены (.join-prev) и перехода (.next/.prev):
     # снятому слоту ключи прежнего устройства ни к чему
-    run rm -f "$CONF" "$GW_CONF_OUT" "$GW_BUNDLE_OUT" "$CONF.join-prev" "$GW_CONF_OUT.join-prev" \
+    run rm -f "$CONF" "$GW_CONF_OUT" "$CONF.join-prev" "$GW_CONF_OUT.join-prev" \
         "$CONF.next" "$CONF.prev" "$GW_CONF_OUT.next" "$GW_CONF_OUT.prev"
     # шаблон юнита общий на все линки: снимаем, только если экземпляров не осталось
     if ! ls /etc/systemd/system/multi-user.target.wants/awg-link@*.service >/dev/null 2>&1; then
@@ -704,7 +667,7 @@ if [ "$MODE" = "plan" ]; then
     say "  1. awg genkey ×2 + genpsk, случайная обфускация"
     say "  2. записать $CONF (Table = off!) и поднять awg-quick up $LINK_IF"
     say "  3. проверить исключение $CLIENT_SUBNET → $LINK_IF из маскарада (таблица awg_bot_guard бота)"
-    say "  4. юнит awg-link.service + enable"
+    say "  4. юнит $UNIT_INSTANCE + enable"
     say "  5. записать конфигурацию шлюза в $GW_CONF_OUT"
     exit 0
 fi
@@ -733,10 +696,6 @@ nat_exempt_check
 step "4. Автозапуск"
 SELF="$(install_self)"
 write_unit_template
-if [ -f "$LEGACY_UNIT" ] && [ "$LINK_IF" = "awglink" ]; then
-    run_quiet systemctl disable awg-link.service
-    run rm -f "$LEGACY_UNIT"
-fi
 run systemctl daemon-reload
 run systemctl enable "$UNIT_INSTANCE"
 

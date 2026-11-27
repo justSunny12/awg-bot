@@ -8,7 +8,6 @@ S = "routing-link-setup.sh"
 CONF = "/etc/amnezia/amneziawg/awglink.conf"
 GW = "/root/gw-awglink.conf"
 TPL = "/etc/systemd/system/awg-link@.service"
-LEGACY = "/etc/systemd/system/awg-link.service"
 APP = "/etc/awg-bot/conf/app.yaml"
 ENV = {"ENDPOINT_HOST": "203.0.113.10", "LINK_PORT": "443"}
 
@@ -26,7 +25,6 @@ def gw_conf(tag: str = "old") -> str:
 
 
 TPL_NEW = "[Service]\nExecStart=/usr/local/sbin/routing-link-setup.sh --reassert\nExecStop=/usr/local/sbin/routing-link-setup.sh --down\n"
-TPL_OLD = "[Service]\nExecStart=/usr/local/sbin/routing-link-setup.sh --reassert\nExecStop=/usr/bin/awg-quick down %i\n"
 LIVE = {CONF: (vps_conf(), 0o600), GW: (gw_conf(), 0o600), TPL: TPL_NEW}
 STAGED = {**LIVE, f"{CONF}.next": (vps_conf("new"), 0o600), f"{GW}.next": (gw_conf("new"), 0o600)}
 EXEMPT = rule("nft list table inet awg_bot_guard",
@@ -47,7 +45,7 @@ CASES = [
     Case(S, "apply.no-awg-quick", ("--apply",), env=ENV, absent=("awg-quick",)),
     Case(S, "plan", (), env=ENV),
     # новые ключи при живом линке: прежний конфиг прочь, всё заново
-    Case(S, "rekey", ("--rekey",), env=ENV, seed={**LIVE, LEGACY: "[Service]\n"}, links=("awglink",)),
+    Case(S, "rekey", ("--rekey",), env=ENV, seed=LIVE, links=("awglink",)),
     Case(S, "reassert.same", ("--reassert",), seed=LIVE, links=("awglink",),
          rules=(rule("awg show awglink listen-port", out="443\n"), EXEMPT)),
     # порт сменили в конфиге руками — линк переподнимается; прежнее правило iptables снимается
@@ -56,9 +54,6 @@ CASES = [
          rules=(rule("awg show awglink listen-port", out="443\n"),
                 rule("iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT", times=2))),
     Case(S, "reassert.down", ("--reassert",), seed=LIVE),
-    # прежний юнит awg-link.service и шаблон с ExecStop мимо скрипта — переезд на шаблон
-    Case(S, "reassert.legacy-unit", ("--reassert",),
-         seed={CONF: (vps_conf(), 0o600), TPL: TPL_OLD, LEGACY: "[Service]\n"}, links=("awglink",)),
     Case(S, "reassert.no-conf", ("--reassert",)),
     Case(S, "adopt", ("--adopt",), seed={CONF: (vps_conf(), 0o600)}),
     Case(S, "adopt.no-conf", ("--adopt",)),
@@ -90,7 +85,7 @@ CASES = [
     Case(S, "down", ("--down",), seed=LIVE, links=("awglink",)),
     Case(S, "down.not-up", ("--down",), seed=LIVE),
     Case(S, "rollback", ("--rollback",),
-         seed={**STAGED, LEGACY: "[Service]\n", "/root/awg-gw-bundle.sh": ("#!/bin/sh\n", 0o600)},
+         seed=STAGED,
          links=("awglink",),
          rules=(rule("iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT", times=1),)),
     # второй линк: шаблон общий и ещё нужен первому — остаётся
