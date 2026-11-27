@@ -255,7 +255,7 @@ def plumbing_fact(lan_nets: tuple[str, ...] | None, *, link_print: str | None = 
     """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`, отпечаток стоящего
     конфига линка — `link_print` (`None` — обход его не прочитал)."""
     return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",   # type: ignore[arg-type]
-                    router="192.168.50.1", current=True, installed=True, lan_nets=lan_nets,  # type: ignore[arg-type]
+                    router="192.168.50.1", installed=True, lan_nets=lan_nets,  # type: ignore[arg-type]
                     link_print=link_print)
 
 

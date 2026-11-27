@@ -213,7 +213,7 @@ class Scene:
                     month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())  # type: ignore[arg-type]
         up = Uplink(iface=None, handshake="absent", age=None, endpoint="", endpoint_is_ip=False, device="",
                     rule=None, route=None)
-        plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None, current=False,
+        plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None,
                          installed=False)
         return Probe(link=link, uplink=up, table=None, plumbing=plumb, checks=(), stale=Stale())
 

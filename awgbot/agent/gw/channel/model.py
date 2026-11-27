@@ -60,16 +60,15 @@ MSG_OVERHEAD: Final = 200
 # отказы `backup_relay`: failed{why}. offline — сессии нет; cut — связь оборвалась посреди передачи (ушло не всё);
 # no_answer — все части ушли, а ответа сервера нет (срок `RELAY_WAIT_S` вышел или сессия кончилась): сервер мог
 # успеть принять копию и задать вопрос в чате своего бота; big — больше 20 МБ; empty — файл пуст; refused — сервер
-# отказал (`data.code` — его код `wire.gwchan.reasons.RstWhy`); gw_backup — резервная копия шлюза прежних версий;
-# gw_bundle — файл конфигурации шлюза (конфигурацию шлюз получает только каналом); foreign — не наш файл (бот молчит)
-RelayWhy = Literal["offline", "cut", "no_answer", "big", "empty", "refused", "gw_backup", "gw_bundle", "foreign"]
+# отказал (`data.code` — его код `wire.gwchan.reasons.RstWhy`); foreign — не наш файл (бот молчит)
+RelayWhy = Literal["offline", "cut", "no_answer", "big", "empty", "refused", "foreign"]
 RELAY: Final = "relay"                           # busy{why}: одна передача за раз
 
 # доставки сервера, которые можно просить повторить: свои списки и записи сервисов соседей (фиды VPN-транзита — нет:
 # слова, которым шлюз попросил бы их снова, в проводе нет; фиды доезжают со следующей сверкой сервера)
 Delivery = Literal["own", "peer_svc"]
 # поломка на шлюзе при применении присланного: нет места / диск только для чтения / ошибка ввода-вывода / обвязка
-# старого образца / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
+# выставлена не целиком / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
 Broken = Literal["", "no_space", "read_only", "io", "old_plumbing", "no_helper"]
 
 RELAY_MAX: Final = 20 * 1024 * 1024              # файл резервной копии: предел Bot API (= `wire.gwchan.relay.MAX_BYTES`)

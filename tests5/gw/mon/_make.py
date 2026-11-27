@@ -251,7 +251,7 @@ class Scene:
 
     def plumbing(self) -> Plumbing:
         return Plumbing(unit="active", enabled=True, mark=self.mark, lan_addr=self.lan_addr,             # type: ignore[arg-type]
-                        router="192.168.50.1", current=True, installed=True, contract=self.contract)  # type: ignore[arg-type]
+                        router="192.168.50.1", installed=True, contract=self.contract)  # type: ignore[arg-type]
 
     def probe(self) -> Probe:
         return Probe(link=self.link(), uplink=self.uplink(), table=self.table, plumbing=self.plumbing(),

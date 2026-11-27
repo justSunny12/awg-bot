@@ -113,7 +113,6 @@ class Plumbing:
     mark: Mark
     lan_addr: Addr4 | None
     router: Addr4 | None
-    current: bool
     installed: bool
     lan_if: IfName | None = None
     lan_fail: Annotated[str, Max(32)] | None = None

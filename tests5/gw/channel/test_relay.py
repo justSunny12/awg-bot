@@ -2,7 +2,7 @@
 `rst_done`, одна передача за раз, отказы — кодами.
 
 Цена ошибки: копия сервера (с ключами) не доходит, а администратору сказано «принято»; две передачи перемешивают
-части и сервер собирает мусор; чужой файл или файл конфигурации шлюза уходит серверу как копия; копия крупнее
+части и сервер собирает мусор; чужой файл уходит серверу как копия; копия крупнее
 предела Bot API забивает канал.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import os
 import threading
 from typing import Any
 
-
+import pytest
 
 from awgbot.agent.gw.channel.model import RELAY_MAX, RELAY_WAIT_S
 from awgbot.agent.wire.gwchan import reasons, relay
@@ -113,6 +113,29 @@ def test_a_foreign_file_is_refused_and_nothing_goes(ch, tmp_path):
     ch.open()
     e = refused(ch.api.backup_relay, _file(tmp_path, "notes.txt", b"DUMMY plain text, not a backup\n" * 100),
                 "notes.txt")
+    assert _why(e) == ("failed", "foreign"), e
+    assert [m.kind for m in ch.mark()] == []
+
+
+def test_a_copy_named_as_a_gateway_copy_goes_like_a_server_copy(ch, tmp_path):
+    """Вида копии по имени нет: файл с подписью копии уходит серверу частями, что в нём — решает сервер."""
+    srv = ch.open()
+    name = "awg-bot-backup-gw-20260115_120000.tgz.enc"
+    blob = _blob()
+    r = Relay(ch, _file(tmp_path, name, blob), name)
+    asm, parts = srv.relay_parts()
+    assert asm.blob() == blob and asm.name == name and len(parts) == 2
+    srv.say("rst_done", {"id": parts[0]["id"], "ok": True})
+    assert r.done() and r.error == [] and r.result == [None], (r.result, r.error)
+
+
+@pytest.mark.parametrize("name, data", [
+    ("awg-gw-bundle.sh", b"#!/bin/sh\n# awg-gw-bundle DUMMY\n" * 50),
+    ("x.bin", b"AWGGWB1\n" + b"\x5a" * 600),
+], ids=["bundle-name", "bundle-head"])
+def test_a_gateway_configuration_file_is_foreign_and_nothing_goes(ch, tmp_path, name, data):
+    ch.open()
+    e = refused(ch.api.backup_relay, _file(tmp_path, "h.bin", data), name)
     assert _why(e) == ("failed", "foreign"), e
     assert [m.kind for m in ch.mark()] == []
 

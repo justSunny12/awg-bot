@@ -15,6 +15,7 @@ import urllib.error
 import pytest
 
 from awgbot.agent.slots.model import Channel, Link, Slot
+from awgbot.agent.updates.github import meta as release_meta
 from awgbot.common import net4
 from awgbot.proto import release
 
@@ -41,7 +42,7 @@ def test_the_release_description_names_the_line_and_minimums():
     gh.add(NEWER, requires=VERSION, gw_requires=None)
     meta = next(a for a in gh.releases[0]["assets"] if a["name"] == META)
     doc = json.loads(gh.urlopen(meta["url"]).read())
-    assert doc == {"schema": 1, "version": NEWER, "awg_gen": 1, "compat_floor": release.LINE,
+    assert doc == {"schema": release_meta.SCHEMA, "version": NEWER, "awg_gen": 1, "compat_floor": release.LINE,
                    "roles": {"main": {"requires": VERSION}}}
     gh.add(OTHER_LINE, line=None)
     meta = next(a for a in gh.releases[1]["assets"] if a["name"] == META)

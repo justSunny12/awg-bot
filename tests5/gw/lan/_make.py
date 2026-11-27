@@ -139,7 +139,7 @@ class Scene:
         g.answer_with("env", self._env)
         g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
                                                    lan_addr=LAN_ADDR, router="192.168.50.1",          # type: ignore[arg-type]
-                                                   current=True, installed=True))
+                                                   installed=True))
         g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
         self.channel = fake(channel_api.Api)
         c = self.channel
@@ -227,7 +227,7 @@ def probe(*, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
     uplink = Uplink(iface="awg0", handshake="fresh", age=5, endpoint="vpn.example.org",                 # type: ignore[arg-type]
                     endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
     plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
-                        router="192.168.50.1", current=True, installed=True, lan_if=lan_if,          # type: ignore[arg-type]
+                        router="192.168.50.1", installed=True, lan_if=lan_if,          # type: ignore[arg-type]
                         lan_fail=lan_fail)
     return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale())
 

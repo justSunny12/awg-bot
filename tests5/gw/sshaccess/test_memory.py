@@ -22,10 +22,9 @@ def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
 
 # ── обвязка нового образца — по цепочкам таблицы последнего обхода ───────────
 
-def test_the_filter_goes_on_by_the_chains_of_the_last_walk_not_by_the_run_record(tmp_path):
-    """Итог прогона скрипта не прочитан (`Plumbing.current` ложно), а таблица последнего обхода цепочку несёт —
-    фильтр включается."""
-    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}, current=False))
+def test_the_filter_goes_on_by_the_chains_of_the_last_walk(tmp_path):
+    """Таблица последнего обхода цепочку фильтра несёт — фильтр включается."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
     walk(st, scene, NEW_CHAINS)
     fw(st).enable()
     assert scene.file.get("ssh_filter") is True and "ssh_filter" in scene.reasserted()
@@ -49,7 +48,7 @@ def test_an_unread_table_of_the_last_walk_is_unknown_not_old(tmp_path):
 
 
 def test_old_chains_of_the_last_walk_are_old_plumbing(tmp_path):
-    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}, current=True))
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
     walk(st, scene, OLD_CHAINS)
     with pytest.raises(ApiError) as e:
         fw(st).enable()
@@ -66,7 +65,7 @@ def test_a_table_read_and_absent_is_old_plumbing_not_unknown(tmp_path):
 
 
 def test_always_names_the_new_plumbing_by_the_chains_of_the_last_walk(tmp_path):
-    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, current=False))
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
     walk(st, scene, NEW_CHAINS)
     assert st.api.always().current is True
     walk(st, scene, OLD_CHAINS)

@@ -1,10 +1,9 @@
 """_accept.py — правило приёма присланной копии.
 
 Копии 5.x, и только они. Нижняя граница — своя линия (`proto.release.LINE`): копия, снятая ниже, —
-`too_old` (копии 4.x не принимаются; разбора прежней формы — случайного ключа, копии шлюза, базы 4.x —
-нет). Восстановление выпуск сервера не меняет: копию, снятую на выпуске не новее установленного,
-восстанавливает установленный код (шаги схемы 5.x доводят её базу); копия с выпуска новее — `newer`
-(сначала обновиться до её выпуска).
+`too_old`, какой бы ни была её форма. Восстановление выпуск сервера не меняет: копию, снятую на
+выпуске не новее установленного, восстанавливает установленный код (шаги схемы 5.x доводят её базу);
+копия с выпуска новее — `newer` (сначала обновиться до её выпуска).
 
 Какая база в копии, говорит сама база: номер схемы и редакция в заголовке `state/bot.db`; метка
 повторяет их полями `db_step`/`db_rev` — для того, кто держит только метку (копия без базы). Номер
@@ -20,15 +19,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from awgbot.agent.backups import model as m
 from awgbot.agent.backups._label import SCHEMA
 from awgbot.agent.kernel import migrate
 from awgbot.common import version as _version
 from awgbot.proto.release import LINE
-
-GW_ROLE: Final = "gw"                       # копии шлюза бывали только у выпусков 4.x
 
 
 @dataclass(frozen=True)
@@ -78,7 +75,7 @@ def decide(label: Mapping[str, Any] | None, *, db_head: tuple[int, int] | None, 
     if not label:
         return Verdict(m.NOT_BACKUP)
     ver = str(label.get("version") or "")
-    if str(label.get("role") or "") == GW_ROLE or label.get("schema") != SCHEMA:
+    if label.get("schema") != SCHEMA:
         return Verdict(m.TOO_OLD, version=ver)
     got, line = _version.parse(ver), _version.parse(LINE)
     if got is None or line is None or got < line:

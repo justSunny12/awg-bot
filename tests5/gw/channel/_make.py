@@ -110,7 +110,7 @@ class Scene:
             contract, print_ = "", ""
         else:
             contract, print_ = "1", prints.link_print(self.conf)
-        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=None, router=None, current=True,
+        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=None, router=None,
                         installed=True, contract=contract, link_print=print_)
 
     def log(self, *entry: Any) -> None:

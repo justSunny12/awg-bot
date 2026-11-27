@@ -2452,8 +2452,9 @@ systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable 
 # цепочки. Метка — та же, что у агента: смысл один («в аплинк»), правило и
 # маршрут уже ставит PostUp аплинка, а чинит агент.
 step "5. VPN-транзит"
-LAN_ERROR=""
-lan_fail() { LAN_ERROR="$1"; say "  ОШИБКА: $1"; return 1; }
+LAN_ERROR=""; LAN_ERROR_TEXT=""
+# $1 — код причины для файла итога (его читает агент: перечень LanFail), $2 — фраза человеку в вывод скрипта
+lan_fail() { LAN_ERROR="$1"; LAN_ERROR_TEXT="$2"; say "  ОШИБКА: $2"; return 1; }
 lan_apply() {                  # отказ — return 1 с LAN_ERROR: юнит уже включён, ронять скрипт нельзя
     # Под lists.lock: скрипт фидов и свои списки пишут те же файлы и
     # перезапускают dnsmasq — выключение режима посреди скачивания иначе
@@ -2464,7 +2465,7 @@ lan_apply() {                  # отказ — return 1 с LAN_ERROR: юнит 
         exec 8>"$LAN_DUMP/lists.lock"
         if flock -w 120 8; then _lan_lock=1; else
             exec 8>&-
-            lan_fail "списки локальной сети ещё обновляются — не дождался за 2 минуты"; return 1
+            lan_fail lan_busy "списки локальной сети ещё обновляются — не дождался за 2 минуты"; return 1
         fi
     fi
     _lan_apply_locked; _rc=$?
@@ -2473,16 +2474,16 @@ lan_apply() {                  # отказ — return 1 с LAN_ERROR: юнит 
 }
 _lan_apply_locked() {
     _net="${LAN_SUBNETS%% *}"
-    [ -n "$_net" ] || { lan_fail "LAN_MODE=1 без локальной подсети — задай её в боте сервера AWG: «🗺 Подсети» в карточке шлюза"; return 1; }
+    [ -n "$_net" ] || { lan_fail lan_no_subnet "LAN_MODE=1 без локальной подсети — задай её в боте сервера AWG: «🗺 Подсети» в карточке шлюза"; return 1; }
     _r="$(lan_iface_for "$_net")"; LAN_IF="${_r%% *}"; LAN_ADDR="${_r#* }"; [ "$LAN_ADDR" = "$_r" ] && LAN_ADDR=""
-    [ -n "$LAN_IF" ] || { lan_fail "на этом устройстве нет адреса из подсети $_net — не та подсеть или не то устройство"; return 1; }
+    [ -n "$LAN_IF" ] || { lan_fail lan_no_addr "на этом устройстве нет адреса из подсети $_net — не та подсеть или не то устройство"; return 1; }
     say "  локальная сеть $_net: интерфейс $LAN_IF, адрес шлюза $LAN_ADDR"
-    [ -n "$UPLINK_IF" ] || { lan_fail "аплинк не известен — VPN-транзит без него не работает"; return 1; }
+    [ -n "$UPLINK_IF" ] || { lan_fail lan_no_uplink "аплинк не известен — VPN-транзит без него не работает"; return 1; }
     # :53 занят кем-то, кроме dnsmasq (systemd-resolved на 0.0.0.0, Pi-hole,
     # второй dnsmasq)? Честный отказ ДО установки пакета: postinst dnsmasq
     # стартует демон, тот не сможет забиндить порт, и apt-get упадёт посреди дела.
     _busy="$(port53_busy)"
-    [ -z "$_busy" ] || { lan_fail "порт 53 занят: $_busy — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз"; return 1; }
+    [ -z "$_busy" ] || { lan_fail lan_port53 "порт 53 занят: $_busy — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз"; return 1; }
     _upstream="${RESOLVER:-1.1.1.1}"
     [ -n "$RESOLVER" ] || say "  резолвера сервера AWG нет — апстрим 1.1.1.1 через аплинк (без защиты от DoH и общего кэша)"
     # Имена Endpoint аплинка и линка — через DNS роутера, мимо туннеля: DNS
@@ -2591,7 +2592,7 @@ DOHEOF
         # (юнит его не даёт); Lock::Timeout — OMV мог держать dpkg своим apt
         show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils"
         [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils \
-            || { lan_fail "dnsmasq не установился — смотри вывод apt выше"; return 1; }
+            || { lan_fail pkg_install "dnsmasq не установился — смотри вывод apt выше"; return 1; }
         # метка «dnsmasq ставили мы» — только если его не было: ставили один
         # dnsutils ради dig — выключение режима иначе гасило бы чужой dnsmasq
         [ "$_had_dnsmasq" = "1" ] || run touch "$DNSMASQ_MARK"
@@ -2637,9 +2638,9 @@ add rule $LAN_TABLE postrouting ip saddr $_net oifname "$LAN_IF" masquerade
 LANEOF
     } > "$LAN_FILE.tmp"
     chmod 0644 "$LAN_FILE.tmp"
-    nft -c -f "$LAN_FILE.tmp" || { lan_fail "nft отклонил таблицу локальной сети — $LAN_FILE.tmp"; return 1; }
+    nft -c -f "$LAN_FILE.tmp" || { lan_fail nft_rejected "nft отклонил таблицу локальной сети — $LAN_FILE.tmp"; return 1; }
     mv "$LAN_FILE.tmp" "$LAN_FILE"
-    run nft -f "$LAN_FILE" || { lan_fail "таблица локальной сети не применилась"; return 1; }
+    run nft -f "$LAN_FILE" || { lan_fail lan_table "таблица локальной сети не применилась"; return 1; }
     # слепки наборов — до фидов: первая минута после загрузки не остаётся без списков
     for _s in lan_vpn4 lan_vpn_nets4; do
         [ -s "$LAN_DUMP/$_s.nft" ] || continue
@@ -2659,7 +2660,7 @@ LANEOF
     fi
     if [ "$_dn_changed" = "1" ] || ! systemctl is-active --quiet dnsmasq; then
         run_t '2>/dev/null || true' systemctl enable dnsmasq 2>/dev/null || true
-        run systemctl restart dnsmasq || { lan_fail "dnsmasq не запустился: journalctl -u dnsmasq -o short-iso -e"; return 1; }
+        run systemctl restart dnsmasq || { lan_fail dnsmasq_down "dnsmasq не запустился: journalctl -u dnsmasq -o short-iso -e"; return 1; }
     else
         say "  dnsmasq: конфиги не изменились"
     fi
@@ -2671,7 +2672,7 @@ if [ "$LAN_MODE" = "1" ]; then
     # последствиями сам решает, продолжать ли (|| return 1). Отказ — в статус,
     # его покажет агент; остальная обвязка стоит, юнит не уходит в цикл рестартов.
     if lan_apply; then :; else
-        say "  VPN-транзит НЕ применён: ${LAN_ERROR:-см. выше}"
+        say "  VPN-транзит НЕ применён: ${LAN_ERROR_TEXT:-см. выше}"
     fi
 else
     if [ -f "$LAN_FILE" ] || [ -f "$DNSMASQ_D/awg-gw-base.conf" ]; then

@@ -44,7 +44,7 @@ def jobs(conf: Conf, *, check: Callable[[], None], check_start: Callable[[], Non
         sch = str(conf.get(POLL_SCHEDULE)).lower()
         if sch == "week":
             return Weekly(0, hour, minute)
-        if sch in ("month", "never"):
+        if sch == "month":
             return Monthly(1, hour, minute)
         return Daily(hour, minute)
 

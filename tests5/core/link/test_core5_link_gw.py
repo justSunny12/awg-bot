@@ -132,7 +132,7 @@ def test_issued_put_of_the_same_moment_leaves_the_file(scripts, core_as):
 # ── gw_state ─────────────────────────────────────────────────────────────────
 def test_gw_state_without_a_summary_is_not_applied(scripts, core_as):
     got = core_as("agent").call("link.gw_state")
-    assert (got.installed, got.applied, got.current) == (False, False, False), got
+    assert (got.installed, got.applied) == (False, False), got
 
 
 def test_gw_state_reads_the_summary_file(scripts, core_as):
@@ -140,15 +140,9 @@ def test_gw_state_reads_the_summary_file(scripts, core_as):
     scripts.file(mk.GW_STATUS, mk.gw_status(GW_STATUS="confirmed", GATEWAY_PUBKEY=mk.PEER_PUB, UPLINK="installed",
                                             UPLINK_IF="awg0", LINK="up", SSH_PORT="2222", ROUTER="192.0.2.254"))
     got = core_as("agent").call("link.gw_state")
-    assert (got.installed, got.applied, got.current) == (True, True, True), got
+    assert (got.installed, got.applied) == (True, True), got
     assert (got.mark, got.gateway_pubkey, got.uplink, got.uplink_if, got.ssh_port, got.router) == \
         ("confirmed", mk.PEER_PUB, "installed", "awg0", 2222, "192.0.2.254"), got
-
-
-def test_a_summary_of_an_older_sample_without_the_router_line_is_not_current(scripts, core_as):
-    scripts.file(mk.GW_STATUS, mk.gw_status(GW_STATUS="confirmed", LINK="up"))
-    got = core_as("agent").call("link.gw_state")
-    assert (got.applied, got.current) == (True, False), got
 
 
 def test_gw_state_of_an_unreadable_summary_is_failed_read(scripts, core_as):

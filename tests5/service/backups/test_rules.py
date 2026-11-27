@@ -18,6 +18,7 @@ import pytest
 
 import awgbot.proto as proto_pkg
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, Rule, table
+from awgbot.agent.backups import _accept, _crypto
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups import model as m
 from awgbot.proto.ops import kind_of, ops_of, time_ms
@@ -132,6 +133,8 @@ def test_codes_of_former_copies_are_gone():
     for name in ("CopyFact", "CopyFactKind", "MarkAt", "WaitFact", "WaitKind", "Prepared", "RestoreDone",
                  "MergeMark", "PerTable", "ReleaseKind", "ReleaseStep"):
         assert not hasattr(m, name), f"снятый тип {name} вернулся в договор"
+    assert not hasattr(_accept, "GW_ROLE"), "правило приёма снова узнаёт копию шлюза"
+    assert get_args(_crypto.Mode) == ("passphrase", "other"), "режим файла копии снова узнаёт прежний вид"
 
 
 def test_the_inspection_codes_are_named():

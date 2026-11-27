@@ -487,7 +487,7 @@
   },
   "<R>/etc/awg-gw/gateway.status": {
    "mode": "0644",
-   "sha256": "a7271148db85936bc388af4f7dcc9a2604e65dab2f4c29e0ffbe57772da79eb3",
+   "sha256": "33de8d121a09d556e1bb0ac335bf5ca2dd885199aea9975288d80b95978bfd1d",
    "text": [
     "GW_STATUS=confirmed",
     "GATEWAY_PUBKEY=<DUMMY-devpub>",
@@ -497,7 +497,7 @@
     "LAN=1",
     "LAN_IF=eth0",
     "LAN_ADDR=192.168.1.10",
-    "LAN_ERROR=порт 53 занят: UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:((\"resolved\",pid=9,fd=7)) — освободи его (systemd-resolved на 0.0.0.0, Pi-hole?) и примени ещё раз",
+    "LAN_ERROR=lan_port53",
     "SSH_PORT=22",
     "SSH_FILTER=0",
     "SSH_ALLOW_COUNT=0",

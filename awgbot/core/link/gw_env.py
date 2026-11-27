@@ -148,12 +148,6 @@ class GwEnvFile:
         put: dict[str, str | None] = {KEYS[n]: text_of(n, v) for n, v in named.items()}
         put.update({KEYS[n]: None for n in drop})
         new = rewrite(text, put)
-        legacy_tmp = PATH.rsplit(".", 1)[0] + ".tmp"     # остаток прерванной записи прежних выпусков (с текстом юнита)
-        if self._host.exists(legacy_tmp):
-            try:
-                self._host.remove(legacy_tmp)
-            except OSError:
-                pass
         result = GwEnvPut(new != text, replace(GwEnv(), **prev), tuple(dropped))
         if new == text:
             return result

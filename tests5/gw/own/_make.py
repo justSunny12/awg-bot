@@ -6,7 +6,7 @@
 - часть канала (`gw.channel.Part`): исходящее `own_ev` (`run` — запуск шлюза, `ev` — `[номер, домен, vpn|ru|del,
   init?]`), входящее `own_set` (канон применяется, только когда все свои правки в нём учтены — `upto`), ответ
   `own_ack` (причина — `reasons.OwnWhy`), поле `hello.own_hash` (отпечаток `ownlists.digest`);
-- нужды: `gw.host.reassert("own_lists", throttled)`, `env().lan_mode`, `plumbing().current`; `gw.channel` (`state`,
+- нужды: `gw.host.reassert("own_lists", throttled)`, `env().lan_mode`; `gw.channel` (`state`,
   `server().standby`, `send`, `retry_note`, `retry_due`); сторона хоста — `lan.domain_edit` → `job.wait` →
   `lan.domain_result`, `lan.domain_list`, `lan.domain_sync`, `lan.domain_fill`, `lan.domain_print`,
   `lan.lists_state`.
@@ -110,7 +110,7 @@ class Scene:
         g.answer_with("env", self.env)
         g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
                                                    lan_addr="192.168.50.2", router="192.168.50.1",    # type: ignore[arg-type]
-                                                   current=True, installed=True))
+                                                   installed=True))
         g.answer_with("reassert", self._logged("gw.host.reassert",
                                                lambda why, throttled=False: Reasserted(state="done")))
         self.channel = fake(channel_api.Api)

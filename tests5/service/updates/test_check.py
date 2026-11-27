@@ -118,6 +118,14 @@ def test_a_release_without_a_line_is_broken_metadata(u):
     assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, "meta_bad")]
 
 
+def test_a_release_with_a_description_of_the_former_form_is_broken_metadata(u):
+    """Описание формы 1 (выпуски до 5.0.0) не разбирается: выпуск новее установленного не рассматривается."""
+    _own(u)
+    u.p.gh.add(NEWER, schema=1)
+    assert u.api.check().target is None
+    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, "meta_bad")]
+
+
 def test_a_failed_check_keeps_the_previous_target(u):
     _own(u, NEWER)
     first = u.api.check()
@@ -186,20 +194,15 @@ def test_the_check_schedule_follows_the_settings(make, schedule, want):
     assert u.st.sched.when("updates.check") == want
 
 
-def test_never_in_the_schedule_file_reads_as_a_month(u):
+@pytest.mark.parametrize("word", ["never", "hourly"])
+def test_a_word_outside_the_schedule_list_is_refused_and_mutes_nothing(u, word):
+    """Расписания «никогда» нет: «never» — неизвестное слово, как любое другое."""
     check = u.st.built.setting_checks["updates.poll_schedule"]
-    assert check("never") == "month"
-
-
-def test_never_mutes_the_release_news_by_the_same_action(u):
-    """Как в 4.2.0: прежнее «никогда» — это «месяц» и выключенные уведомления о выпусках (проверка идёт всегда)."""
-    check = u.st.built.setting_checks["updates.poll_schedule"]
-    assert u.api.state().muted is False
-    assert check("week") == "week" and u.api.state().muted is False, "другое расписание заглушило уведомления"
-    assert check("never") == "month"
-    assert u.api.state().muted is True, "«никогда» не выключило уведомления о выпусках"
-    with pytest.raises(ApiError):
-        check("hourly")
+    assert check("week") == "week"
+    with pytest.raises(ApiError) as e:
+        check(word)
+    assert (e.value.name, e.value.data.get("why")) == ("failed", "format"), e.value.data
+    assert u.api.state().muted is False, "слово расписания заглушило уведомления о выпусках"
 
 
 def test_the_start_check_goes_once_after_start_with_its_jitter(u):

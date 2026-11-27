@@ -4,7 +4,7 @@
 - модуль исполняет три договора — свой `gw.sshaccess.Api`, `sshaccess.Api` целиком и `firewall.Inbound`; сборка
   отдаёт кортеж из трёх `Built` (свой первым, затем `sshaccess`, затем `firewall`);
 - нужды: `gw.host.reassert(why, throttled)` (единственный путь к рестарту юнита), `gw.host.env()`,
-  `gw.host.plumbing()` (`current`; подсети локальной сети `lan_nets`, `lan_nets6` — обход того же такта); сторона
+  `gw.host.plumbing()` (подсети локальной сети `lan_nets`, `lan_nets6` — обход того же такта); сторона
   хоста — `fw.gw_local`, `fw.gw_local_put` (файл `firewall.env`), `fw.gw_set_put` (наборы с динамикой),
   `host.sshd_listening`,
   `sshd_effective`, `sshd_owner`, `port_busy`, `omv_firewall_rules`, `fw_rivals`, `sshd_port_put`,
@@ -96,7 +96,7 @@ class Scene:
 
     def __init__(self, *, file: dict[str, Any] | None = None, listening: tuple[int, ...] | None = (22,),
                  owner: str = "", lan4: tuple[str, ...] | None = (LAN4,), lan6: tuple[str, ...] | None = (LAN6,),
-                 sets_absent: bool = False, current: bool = True) -> None:
+                 sets_absent: bool = False) -> None:
         self.host = FakeHost()
         self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
         self.listening = listening                            # None — служба хоста отказывает (не узнать)
@@ -118,7 +118,6 @@ class Scene:
         self.env = Env(client_subnet=CLIENT_SUBNET, link_if="awg-gw", admin_ips=(ADMIN,), lan_mode=True,   # type: ignore[arg-type]
                        lan_subnets=(LAN4,), peer_lan_nets=(PEER_NET,), resolver="10.8.0.1",                # type: ignore[arg-type]
                        channel_port=8787)                                                                    # type: ignore[arg-type]
-        self.current = current
         self.link_host: str | None = SERVER                   # `Plumbing.link_host`: None — обход конфиг не прочитал
         h = self.host
         for op, fn in {
@@ -219,7 +218,7 @@ class Scene:
 
     def _plumbing(self) -> Plumbing:
         return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",           # type: ignore[arg-type]
-                        router="192.168.50.1", current=self.current, installed=True,                       # type: ignore[arg-type]
+                        router="192.168.50.1", installed=True,                       # type: ignore[arg-type]
                         lan_if=LAN_IF, lan_fail="", lan_nets=self.lan4, lan_nets6=self.lan6,               # type: ignore[arg-type]
                         link_host=self.link_host)
 

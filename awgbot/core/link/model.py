@@ -215,7 +215,6 @@ class GwState:
     применении (файл итога скрипта обвязки)."""
     installed: bool                               # юнит обвязки на месте
     applied: bool                                 # обвязка хоть раз применялась (итог записан)
-    current: bool                                 # итог записан прогоном нынешнего образца (в нём есть строка роутера)
     mark: GwMark
     gateway_pubkey: WgKey | None
     uplink: GwUplinkState

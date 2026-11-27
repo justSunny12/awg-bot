@@ -115,7 +115,7 @@ def check_recent(c: Ctx) -> bool:
     if at is None:
         return False
     sch = str(c.conf.get(POLL_SCHEDULE)).lower()
-    interval = CHECK_INTERVAL_S.get("month" if sch == "never" else sch, CHECK_INTERVAL_S["day"])
+    interval = CHECK_INTERVAL_S.get(sch, CHECK_INTERVAL_S["day"])
     return 0 <= int(c.clock.now().timestamp()) - at < interval
 
 

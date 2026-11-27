@@ -341,7 +341,6 @@ ARCHIVE: Final = "archive"               # архив не принят служ
 FETCH_FAILED: Final = "fetch_failed"     # архив не скачался или sha256 не совпал
 
 # ── настройки ────────────────────────────────────────────────────────────────
-# «never» в файле расписания читается как `month` (проверка владельца ключа)
 _UPD: Final = "agent/updates.yaml"
 POLL_SCHEDULE: Final = Setting("updates.poll_schedule", "day", Limits("custom", choices=("day", "week", "month")), _UPD,
                                screen=True)

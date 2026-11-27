@@ -8,8 +8,11 @@
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from awgbot.agent.backups import _crypto, _label
 from awgbot.proto.errors import ApiError
 
 from ._make import OTHER_TG, PHRASE, RELEASE, export_tar, held, participant, plain_tar, sealed, why
@@ -125,6 +128,22 @@ def test_a_copy_made_below_the_own_line_is_too_old(make):
         new.api.inspect(new.blob(data), "a")
     assert why(e) == ("failed", "too_old")
     assert e.value.data.get("version") == "4.9.0", "отказ не называет выпуск копии"
+
+
+@pytest.mark.parametrize("kind", ["label-4.2.0", "gateway-label", "random-key"])
+def test_any_copy_of_4x_is_one_too_old_whatever_its_form(ready, kind):
+    """Вида прежней копии не узнают: метка формы 4.2.0, метка шлюза, файл другого режима шифрования — один ответ."""
+    if kind == "random-key":
+        data = _crypto.MAGIC + b"R" + b"\x5a" * 200
+    else:
+        label = ({"schema": 2, "version": "4.2.0"} if kind == "label-4.2.0"
+                 else {"schema": _label.SCHEMA, "role": "gw", "version": "4.2.0"})
+        data = sealed(plain_tar({_label.NAME: json.dumps(label).encode()}), PHRASE)
+    before = ready.files()
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(data), "awg-bot-backup-20260115_120000.tgz.enc")
+    assert why(e) == ("failed", "too_old"), e.value.data
+    assert ready.files() == before, "отвергнутая копия тронула хранилище копий"
 
 
 def test_a_copy_made_on_a_newer_release_is_refused_newer(make):

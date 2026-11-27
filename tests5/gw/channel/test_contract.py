@@ -64,8 +64,7 @@ def test_the_limits_and_terms():
 
 
 def test_the_relay_refusals_and_the_breaks():
-    assert set(model.RelayWhy.__args__) == {"offline", "cut", "no_answer", "big", "empty", "refused", "gw_backup",
-                                            "gw_bundle", "foreign"}
+    assert set(model.RelayWhy.__args__) == {"offline", "cut", "no_answer", "big", "empty", "refused", "foreign"}
     assert model.RELAY == "relay"
     assert set(model.Broken.__args__) == {"", "no_space", "read_only", "io", "old_plumbing", "no_helper"}
     assert set(model.Delivery.__args__) == {"own", "peer_svc"}, \

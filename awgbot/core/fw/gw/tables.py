@@ -11,7 +11,7 @@
 (nft отвергает их в наборе с `flags interval`), имён в составе нет — только
 сети и адреса семейства набора. Тот же состав — ядро не трогается.
 Чужая цепочка `ip filter FORWARD` — факт для вывода «чужой файервол режет
-пересылку» и перечень наших разрешений в ней (прежняя обвязка iptables); там же —
+пересылку» и перечень наших разрешений в ней (их ставит скрипт обвязки меткой `awg-bot`); там же —
 включена ли пересылка IPv4 в ядре (`ip_forward`).
 """
 from __future__ import annotations
@@ -184,7 +184,7 @@ class GwTables:
         table = self.table()
         live = next((s for s in table.sets if s.name == name), None)
         if not table.present or live is None:
-            raise invalid("name", "absent")              # таблицы или набора нет (обвязка прежнего вида)
+            raise invalid("name", "absent")              # таблицы или набора нет (обвязка выставлена не целиком)
         if name == TUNNEL_SSH:
             inside(want, next((s.elems for s in table.sets if s.name == TUNNEL_NETS), ()), "elems")
         if {norm_elem(e) for e in live.elems} == want:

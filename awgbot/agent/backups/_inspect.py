@@ -120,14 +120,14 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
     """Осмотр байтов копии (пару проверяет вызывающий); годится — отложена под отпечатком.
 
     «Не копия» — двумя кодами по тому, где файл споткнулся: `open` — файл не зашифрован как копия (нет
-    заголовка шифрованной копии или режим в нём не наш: открытый архив, мусор, пустой файл); `not_backup` —
+    заголовка шифрованной копии: открытый архив, мусор, пустой файл); `not_backup` —
     расшифрован своей фразой, а внутри не копия сервера AWG (нет метки, база не 5.x)."""
     try:
         mode = _crypto.mode(raw)
     except _crypto.NotCopy:
         _restore.failed(OPEN)
     if mode != "passphrase":
-        _restore.failed(TOO_OLD, version="")             # случайным ключом шифровали только копии 4.x
+        _restore.failed(TOO_OLD, version="")             # другой режим бывал только у копий до 5.0.0
     phrase = ctx.store.get(PHRASE)
     if not phrase:
         _restore.failed(NO_PHRASE)

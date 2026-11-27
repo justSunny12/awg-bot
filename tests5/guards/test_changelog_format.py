@@ -145,7 +145,8 @@ def test_every_metadata_file_is_valid_and_named_by_its_version():
 # ── сторож сторожа: подложенные записи ───────────────────────────────────────
 
 def _m(version: str, roles: dict, **extra) -> dict:
-    return {"schema": 1, "version": version, "awg_gen": 1, "compat_floor": "5.0.0", "roles": roles, **extra}
+    return {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "compat_floor": "5.0.0", "roles": roles,
+            **extra}
 
 
 def test_the_body_checker_catches_machine_lines_and_conditions():

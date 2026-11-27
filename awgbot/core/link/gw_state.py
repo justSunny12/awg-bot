@@ -3,7 +3,7 @@
 Файл итога (`gateway.status`) скрипт обвязки пишет при каждом применении строками
 `КЛЮЧ=значение`: что он решил о помеченном устройстве, аплинк, линк, локальная сеть, порт и
 фильтр sshd, роутер. Причина, по которой не встала локальная сеть, — кодом (`LAN_ERROR`);
-фраза прежнего образца скрипта кода не несёт — поле пусто, строка в журнал.
+значение не из перечня — поле пусто, строка в журнал.
 
 Метка выпуска (`issued_at`) — секунды эпохи строкой; наружу — моментом.
 """
@@ -47,7 +47,7 @@ def status_of(text: str, installed: bool) -> GwState:
     port = got.get("SSH_PORT", "")
     allowed = got.get("SSH_ALLOW_COUNT", "")
     return GwState(
-        installed=installed, applied=True, current="ROUTER" in got,
+        installed=installed, applied=True,
         mark=cast(GwMark, mark if mark in MARKS else "unmarked"),
         gateway_pubkey=WgKey(pub) if SHAPES[WgKey](pub) else None,
         uplink=cast(GwUplinkState, uplink if uplink in UPLINKS else ""),
@@ -73,7 +73,7 @@ class GwStateFiles:
         try:
             text = self._host.read(GW_STATUS).decode("utf-8", "replace")
         except FileNotFoundError:
-            return GwState(installed, False, False, "unmarked", None, "", None, False, False, None, None, "", None,
+            return GwState(installed, False, "unmarked", None, "", None, False, False, None, None, "", None,
                            False, 0, None)
         except OSError as e:
             raise read_failed(GW_STATUS, e) from None

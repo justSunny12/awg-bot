@@ -47,7 +47,7 @@ def test_enable_writes_the_file_then_reasserts_the_filter(tmp_path):
 
 
 def test_enable_on_the_old_plumbing_is_refused_by_its_code(tmp_path):
-    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_allow": ("192.0.2.10",)}, current=False))
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_allow": ("192.0.2.10",)}))
     walk(st, scene, OLD_CHAINS)
     with pytest.raises(ApiError) as e:
         fw(st).enable()

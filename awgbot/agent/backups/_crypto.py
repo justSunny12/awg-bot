@@ -11,8 +11,8 @@
     MAGIC(6) + режим(1) + [соль(16) при режиме 'P'] + SecretBox.encrypt(...)
 
 `SecretBox.encrypt` уже несёт nonce(24) + шифротекст + метку (XSalsa20-Poly1305). Режим 'P' — ключ из
-фразы (argon2id, соль в файле: та же фраза даёт тот же ключ где угодно); 'R' — случайный ключ копий
-прежних выпусков: такие копии этот модуль не снимает и не принимает.
+фразы (argon2id, соль в файле: та же фраза даёт тот же ключ где угодно); другого режима этот модуль не
+снимает и не принимает.
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from nacl import pwhash, secret, utils
 
 MAGIC: Final = b"AWGBK1"                   # копия awg-bot, формат 1
 _PASSPHRASE: Final = b"P"
-_RANDOM: Final = b"R"
 _SALT: Final = pwhash.argon2id.SALTBYTES   # 16
 _KEY: Final = secret.SecretBox.KEY_SIZE    # 32
 # argon2id «moderate»: сотни миллисекунд и ≈ 256 МБ — разумно для разовых операций (копия раз в месяц,
@@ -30,11 +29,11 @@ _KEY: Final = secret.SecretBox.KEY_SIZE    # 32
 _OPS: Final = pwhash.argon2id.OPSLIMIT_MODERATE
 _MEM: Final = pwhash.argon2id.MEMLIMIT_MODERATE
 
-Mode = Literal["passphrase", "random"]
+Mode = Literal["passphrase", "other"]
 
 
 class NotCopy(ValueError):
-    """Не наш формат (нет подписи) или неизвестный режим в заголовке."""
+    """Не наш формат: нет подписи."""
 
 
 def _key(phrase: str, salt: bytes) -> bytes:
@@ -55,15 +54,10 @@ def encrypt(raw: bytes, phrase: str) -> bytes:
 
 
 def mode(blob: bytes) -> Mode:
-    """Режим шифрованного файла; не наш формат — `NotCopy`."""
+    """Режим шифрованного файла: фраза или любой другой; подписи нет — `NotCopy`."""
     if not blob.startswith(MAGIC):
         raise NotCopy("нет подписи")
-    got = blob[len(MAGIC):len(MAGIC) + 1]
-    if got == _PASSPHRASE:
-        return "passphrase"
-    if got == _RANDOM:
-        return "random"
-    raise NotCopy("неизвестный режим")
+    return "passphrase" if blob[len(MAGIC):len(MAGIC) + 1] == _PASSPHRASE else "other"
 
 
 def decrypt(blob: bytes, phrase: str) -> bytes:

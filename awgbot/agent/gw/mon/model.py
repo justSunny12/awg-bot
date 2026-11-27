@@ -51,7 +51,7 @@ NoteCode = Literal[
     "disabled",          # автозапуск юнита выключен (names — юнит)
     "no_uplink",         # аплинка нет
     "other_iface",       # маскарад пользователей не на интерфейсе маршрута по умолчанию (names — интерфейс)
-    "unconfirmed", "old_plumbing", "no_default_route", "no_gateway", "rule_extra", "outside_lan", "moved", "no_rule",
+    "unconfirmed", "no_default_route", "no_gateway", "rule_extra", "outside_lan", "moved", "no_rule",
                          # маскарад к роутеру (names — адрес; moved — было, стало)
     "handshake",         # рукопожатие старше порога (number — возраст, с)
     "down", "never",     # линк опущен / рукопожатия не было

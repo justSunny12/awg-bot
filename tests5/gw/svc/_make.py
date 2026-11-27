@@ -89,7 +89,7 @@ class Scene:
                                          channel_port=8787))                                              # type: ignore[arg-type]
         g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
                                                    lan_addr="192.168.50.2", router="192.168.50.1",    # type: ignore[arg-type]
-                                                   current=True, installed=True))
+                                                   installed=True))
         g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
         self.channel = fake(channel_api.Api)
         c = self.channel

@@ -29,9 +29,8 @@ CHANNELS: dict[str, tuple[str, str]] = {
 
 
 def channel_words(channel: object) -> tuple[str, str] | None:
-    """Слова канала. Ключ ищется без учёта регистра: в записях прежних выпусков
-    канал терминала написан как «SSH». Канала нет в таблице — None."""
-    return CHANNELS.get(str(channel or "").strip().lower())
+    """Слова канала. Канала нет в таблице — None."""
+    return CHANNELS.get(str(channel or "").strip())
 
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
@@ -86,8 +85,8 @@ def returned(was: list[object] | None) -> str:
 
 
 def cancelled(channel: object) -> str:
-    """Откуда пришла отмена: «отмена из бота». Кто отменил, не назван (итог
-    записан прежним выпуском) или канал не из таблицы — просто «отмена»."""
+    """Откуда пришла отмена: «отмена из бота». Кто отменил, не назван или канал
+    не из таблицы — просто «отмена»."""
     words = channel_words(channel)
     return f"отмена из {words[1]}" if words else "отмена"
 

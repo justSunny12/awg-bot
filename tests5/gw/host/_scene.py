@@ -166,7 +166,7 @@ class Scene:
     unit_file: str = "enabled"
     unit_seq: list[str] = field(default_factory=list)          # следующие ответы `unit.state` (потом — `unit`)
     state: GwState = field(default_factory=lambda: GwState(
-        installed=True, applied=True, current=True, mark="confirmed", gateway_pubkey=UPLINK_PUB,  # type: ignore[arg-type]
+        installed=True, applied=True, mark="confirmed", gateway_pubkey=UPLINK_PUB,  # type: ignore[arg-type]
         uplink="unchanged", uplink_if=UPLINK_IF, link_up=True, lan_mode=True, lan_if=LAN_IF,
         lan_addr=LAN_ADDR, lan_fail="", ssh_port=22, ssh_filter=False, ssh_allow_count=0, router=ROUTER))
     env: GwEnv = field(default_factory=lambda: GwEnv(

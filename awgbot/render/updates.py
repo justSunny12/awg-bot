@@ -43,8 +43,7 @@ def changelog_block(body: str, header: str, tag: str = "", repo: str = "") -> st
     Тело экранируем целиком ДО обрезки (рвать нечего — тегов внутри нет), режем
     по границам строк под остаток бюджета. Обрезали — честный хвост. Возвращает
     готовую цитату (или пустую строку, если тела нет)."""
-    # строки «#requires_…» и «#awg_genN» — адресация обновления, человеку не нужна
-    body = "\n".join(ln for ln in (body or "").splitlines() if not ln.lstrip().startswith("#")).strip()
+    body = (body or "").strip()
     if not body:
         return ""
     tail = "\n…\n" + changelog_link(tag, repo)

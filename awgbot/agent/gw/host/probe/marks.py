@@ -5,7 +5,7 @@
 значит пропала (или устарела) вся она.
 
 Пояснения проверок (`Note`): `missing` с `number` — сколько диапазонов нет, с `names` — каких подсетей нет;
-маскарад к роутеру — `unconfirmed`, `old_plumbing`, `no_default_route`, `no_gateway`, `rule_extra` (`names` —
+маскарад к роутеру — `unconfirmed`, `no_default_route`, `no_gateway`, `rule_extra` (`names` —
 лишнее правило), `outside_lan` (`names` — роутер и, если есть, лишнее правило), `moved` (`names` — было, стало),
 `no_rule` (`names` — роутер).
 """
@@ -91,8 +91,8 @@ def router_check(tab: Table | None, st: GwState | None, env: GwEnv | None,
                  route: DefaultRoute | None) -> tuple[Check | None, bool]:
     """Маскарад соседей к роутеру (VPN-транзит и подсети других шлюзов): адрес в правиле таблицы против роутера
     сейчас — шлюза маршрута по умолчанию внутри своих подсетей, как его берёт скрипт. Разошлись (DHCP шлюза сменил
-    адрес роутера, роутер ушёл из сети) — флаг такту: перевыставить обвязку, скрипт возьмёт адрес заново. Итог
-    записан прогоном до нынешнего образца (в нём нет строки роутера) — тот же флаг. Шлюз слота не подтверждён или
+    адрес роутера, роутер ушёл из сети) — флаг такту: перевыставить обвязку, скрипт возьмёт адрес заново. Шлюз слота
+    не подтверждён или
     маршрута по умолчанию нет — «не проверено». Без VPN-транзита или соседей проверки нет. Группа `svc` —
     соседи — не авария обвязки. Ответ — (проверка или `None`, нужен ли перевыставление)."""
     if tab is None or env is None or not env.lan_mode or not env.peer_lan_nets:
@@ -102,10 +102,8 @@ def router_check(tab: Table | None, st: GwState | None, env: GwEnv | None,
         return Check("router_masq", ok, group="svc", heal=stale, note=note), stale
     if st is not None and st.applied and st.mark in ("foreign", "unconfirmed"):
         return check(None, Note("unconfirmed"))
-    if st is None or not st.current:
-        if st is None:
-            return check(None, Note("unread"))
-        return check(False, Note("old_plumbing"), True)
+    if st is None:
+        return check(None, Note("unread"))
     if route is None:
         return check(None, Note("unread"))
     if not route.present:

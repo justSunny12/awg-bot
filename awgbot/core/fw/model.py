@@ -230,7 +230,7 @@ class GwLanTable:
 
 @dataclass(frozen=True)
 class ForwardAccept:
-    """Наше разрешение в чужой цепочке FORWARD (прежняя обвязка iptables): направление и интерфейс."""
+    """Наше разрешение в чужой цепочке FORWARD (ставит скрипт обвязки меткой `awg-bot`): направление и интерфейс."""
     dir: Literal["in", "out"]
     iface: IfName
 

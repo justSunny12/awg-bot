@@ -28,8 +28,6 @@ GW_GUARD_SCRIPT_FAILED: Final = ("скрипт обвязки (awg-link-gw) не
 GW_GUARD_NOT_STARTED: Final = ("обвязка не выставлена — автозапуск обвязки (awg-link-gw) не запущен, таблицы "
                                "awg_gw_guard нет: шлюз открыт пользователям туннеля; включи его "
                                "(systemctl enable --now awg-link-gw)")
-GW_GUARD_LEGACY: Final = ("таблицы awg_gw_guard нет — обвязка старого образца (iptables): "
-                          "шлюз открыт пользователям туннеля; «🚑 Восстановить» в панели агента")
 
 
 def gw_no_link_conf(path: str) -> str:

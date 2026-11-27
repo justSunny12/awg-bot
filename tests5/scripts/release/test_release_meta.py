@@ -1,4 +1,4 @@
-"""Метаданные релиза (awg-bot-release.json, схема 1): что боты принимают и что
+"""Метаданные релиза (awg-bot-release.json, форма `meta.SCHEMA`): что боты принимают и что
 отвергают, и инструмент выпуска tools/release_meta.py — строит то же из
 аргументов, awgbot/__version__.py и install/awg.lock."""
 from __future__ import annotations
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _meta(version="3.3.1", roles=None, **over):
-    data = {"schema": 1, "version": version, "awg_gen": 1, "compat_floor": "5.0.0",
+    data = {"schema": m.SCHEMA, "version": version, "awg_gen": 1, "compat_floor": "5.0.0",
             "roles": roles if roles is not None else {
                 "main": {"requires": "3.3.0"},
                 "gw": {"requires": "3.3.0"}}}
@@ -44,7 +44,7 @@ def test_unknown_keys_and_roles_are_skipped_new_fields_come_with_the_same_schema
 @pytest.mark.parametrize("why, meta, tag", [
     ("нет requires у роли", _meta(roles={"main": {}}), "v3.3.1"),
     ("версия не тег", _meta("3.3.2"), "v3.3.1"),
-    ("неизвестная схема", _meta(schema=2), "v3.3.1"),
+    ("неизвестная схема", _meta(schema=1), "v3.3.1"),
     ("нет поколения", _meta(awg_gen=None), "v3.3.1"),
     ("нет линии совместимости", _meta(compat_floor=None), "v3.3.1"),
     ("линия не версия в три цифры", _meta(compat_floor="5.0"), "v3.3.1"),
@@ -55,6 +55,23 @@ def test_unknown_keys_and_roles_are_skipped_new_fields_come_with_the_same_schema
 def test_broken_metadata_is_refused(why, meta, tag):
     with pytest.raises(m.MetaError):
         m.check(meta, tag)
+
+
+def test_the_description_of_release_4_2_0_is_refused():
+    with pytest.raises(m.MetaError):
+        m.parse((ROOT / "docs" / "releases" / "v4.2.0.json").read_bytes(), "v4.2.0")
+
+
+@pytest.mark.parametrize("schema, ok", [(1, False), (2, True)])
+def test_the_former_form_is_refused_by_its_number_alone(schema, ok):
+    """То же описание 4.2.0 с линией и версией под тег: решает только номер формы."""
+    doc = json.loads((ROOT / "docs" / "releases" / "v4.2.0.json").read_text(encoding="utf-8"))
+    doc.update(schema=schema, version="5.0.0", compat_floor="5.0.0")
+    if ok:
+        assert m.check(doc, "v5.0.0") is doc
+    else:
+        with pytest.raises(m.MetaError):
+            m.check(doc, "v5.0.0")
 
 
 def test_garbage_and_oversize_are_refused():
@@ -69,7 +86,7 @@ def test_the_tool_builds_the_same_from_arguments_version_and_lock():
     ver, gen = tool.installed_version(), tool.awg_generation()
     meta = tool.build(ver, gen, main="3.2.0", gw="3.2.0")
     floor = tool.compat_floor()                                # линия совместимости — из кода сборки
-    assert meta == {"schema": 1, "version": ver, "awg_gen": gen, "compat_floor": floor,
+    assert meta == {"schema": m.SCHEMA, "version": ver, "awg_gen": gen, "compat_floor": floor,
                     "roles": {"main": {"requires": "3.2.0"}, "gw": {"requires": "3.2.0"}}}
     meta = tool.build("3.3.1", 1, main="3.3.0", gw="3.3.0")
     assert meta == _meta(compat_floor=floor)

@@ -72,7 +72,7 @@ def compat_floor() -> str:
 
 
 def build(version: str, gen: int, main: str | None = None, gw: str | None = None) -> dict:
-    """Метаданные схемы 1 (проверенные). Адресаты — те роли, чей минимум задан;
+    """Метаданные выпуска (проверенные). Адресаты — те роли, чей минимум задан;
     линия совместимости — из кода, из которого собирается выпуск."""
     m = _schema()
     roles: dict = {}
@@ -106,16 +106,13 @@ def main(argv: list[str]) -> int:
         if args.check:
             path = Path(args.check)
             meta = m.parse(path.read_bytes(), path.stem)  # как читает бот: предел, UTF-8, схема
-            if "compat_floor" in meta and not m.compat_floor(meta):   # бот такое поле молча пропустит — выпуск нет
-                raise m.MetaError("compat_floor — версия в три цифры")
             if args.expect_version:
                 if meta["version"] != args.expect_version:
                     raise m.MetaError(f"версия {meta['version']}, а собирается {args.expect_version}")
                 gen = awg_generation()
                 if meta["awg_gen"] != gen:
                     raise m.MetaError(f"поколение ядра {meta['awg_gen']}, а в install/awg.lock — {gen}")
-                # поля нет — файл записан до его появления: линия цели у бота останется неизвестной
-                if "compat_floor" in meta and meta["compat_floor"] != compat_floor():
+                if meta["compat_floor"] != compat_floor():
                     raise m.MetaError(f"линия совместимости {meta['compat_floor']!r}, а в awgbot/core/compat.py — "
                                       f"{compat_floor()}")
             return 0
