@@ -13,4 +13,3 @@ awgbot/common/smbdns.py: core
 awgbot/common/srvaddr.py: agent
 # без потребителя или с одной частью
 awgbot/common/config.py: никто
-awgbot/common/settings.py: никто

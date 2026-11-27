@@ -54,7 +54,7 @@ def test_conf_dir_env_var_is_spelled_the_way_config_reads_it(script):
     known = set(re.findall(r'_resolve_dir\("([A-Z_]+)"', src))
     assert known, "не нашли имён переменных в config.py — тест устарел"
 
-    used = set(re.findall(r"\b(AWG[A-Z_]*_(?:CONF|DATA)_DIR)\b", script))
+    used = set(re.findall(r"\b(AWG[A-Z_]*_(?:ETC|DATA)_DIR)\b", script))
     unknown = used - known
     assert not unknown, (
         f"awg-bot.sh задаёт переменные, которых config.py не читает: {sorted(unknown)}. "

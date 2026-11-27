@@ -16,15 +16,15 @@ RULES: dict[str, frozenset[str]] = {
     "core": frozenset({"proto", "common", "core"}),
     "agent": frozenset({"proto", "common", "render", "agent"}),
 }
-# сторонние пакеты: в proto — ни одного, в common — только YAML, в core — только PyNaCl
+# сторонние пакеты: в proto и common — ни одного, в core — только PyNaCl
 # (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет)
 THIRD_PARTY: dict[str, frozenset[str] | None] = {
-    "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset({"yaml", "ruamel"}),
+    "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset(),
 }
 STDLIB = frozenset(sys.stdlib_module_names)
-# модули common, которые при импорте читают окружение и YAML установки:
+# модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя
-HEAVY_COMMON = ("awgbot.common.config", "awgbot.common.settings")
+HEAVY_COMMON = ("awgbot.common.config",)
 NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
 
 

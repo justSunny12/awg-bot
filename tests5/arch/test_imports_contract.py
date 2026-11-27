@@ -102,7 +102,6 @@ _FAKE = {
             import aiogram
         X = __import__('awgfake.agent.users.store')
         from awgfake.common import config
-        from awgfake.common.settings import get_bool
         from awgfake.common import log
         def f():
             import sqlite3
@@ -136,7 +135,7 @@ def test_the_contract_scan_allows_the_contract_and_catches_the_rest(fake_tree):
     hits = [h.split(": ")[1] for h in contract_imports(bad, root=root, prefix="awgfake")]
     assert hits == ["yaml", "awgfake.agent.users.store", "awgfake.agent.kernel.db",
                     "awgfake.agent.kernel.db", "aiogram", "awgfake.agent.users.store",
-                    "awgfake.common.config", "awgfake.common.settings"], hits
+                    "awgfake.common.config"], hits
 
 
 def test_an_agent_contract_itself_does_not_take_core_contracts():

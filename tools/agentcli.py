@@ -180,10 +180,10 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
 
 def where() -> str:
     """Чей терминал — для слов отказа: «шлюза» на установке роли шлюза, иначе «сервера».
-    Настройки не прочитались — «сервера», как было до шлюза."""
+    Роль не узнать (файла окружения службы хоста нет или он не прочёлся) — «сервера», как было до шлюза."""
     try:
         from awgbot.common import config
-        return "шлюза" if config.ROLE == "gateway" else "сервера"
+        return "шлюза" if config.role() == "gateway" else "сервера"
     except Exception:                                    # noqa: BLE001 — слово отказа не роняет команду
         return "сервера"
 
