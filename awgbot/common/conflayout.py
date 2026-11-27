@@ -36,7 +36,7 @@ _RT: Final = "agent/routing.yaml"
 _GW: Final = "agent/gateways.yaml"
 _SCH: Final = "agent/schedule.yaml"
 
-ROUTING_RF: Final = ("enabled", "gw_interface", "client_subnet", "table", "fwmark", "lists_home_urls",
+ROUTING_RF: Final = ("enabled", "gw_interface", "table", "fwmark", "lists_home_urls",
                      "lists_refresh_hours", "user_domains_max", "denylist")
 ROUTING_GW: Final = ("probe_targets", "probe_port", "probe_seconds", "probe_idle_multiplier", "failover",
                      "link_ports", "link_cidrs", "gateways_max", "lan_space", "link_channel_port", "smb_tunnel")

@@ -94,19 +94,6 @@ class AdminDns:
                 raise ApiError("failed", {"why": NOT_INSTALLED}) from None
             raise
 
-    def intercept_refresh(self) -> bool:
-        """Таблицу перехвата `:53` пользователей — заново: адрес резолвера пользователей мог смениться, а
-        таблица называет его прямо (и выводит адрес резолвера администратора из-под перехвата). Где
-        обвязка маршрутизации не закреплена, перехвата и не должно быть — `False`."""
-        try:
-            ran = self._host.intercept_apply()
-        except HostRefused as e:
-            if e.refusal.code == "unavailable" and e.refusal.why == "not_deployed":
-                return False
-            raise
-        _common.ran_ok(ran)
-        return True
-
     def tick(self) -> None:
         installed = self._installed()
         if installed is None:

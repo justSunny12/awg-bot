@@ -26,7 +26,7 @@ from typing import Final, Mapping, Sequence, TypeVar
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots._ctx import Ctx, main_subnet
 from awgbot.agent.slots.model import CHANNEL_PORT, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
@@ -65,7 +65,7 @@ def admin_ips(ctx: Ctx) -> list[str]:
 
 
 def _client_subnet(ctx: Ctx) -> str:
-    return next((str(i.subnet) for i in ctx.peers.ifaces() if i.role == "main"), "")
+    return main_subnet(ctx) or ""
 
 
 def issued(ctx: Ctx, row: SlotRow) -> dict[EnvKey, str]:

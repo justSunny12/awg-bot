@@ -8,8 +8,8 @@ from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.model import AcctImage
 from awgbot.core.route import api as route_api
-from awgbot.core.route.model import (PROVISION_S, DomainList, Facts, PolicyResult, PolicyState, Probe, ProbeTarget,
-                                     Provisioned, Rule, State)
+from awgbot.core.route.model import (PROVISION_S, DomainList, Facts, HostParams, PolicyResult, PolicyState, Probe,
+                                     ProbeTarget, Provisioned, Rule, State)
 from awgbot.proto.types import Addr4, IfName, Net4
 
 
@@ -73,8 +73,11 @@ class Core:
     def acct(self) -> AcctImage | None:
         return self._fw.acct_get()
 
-    def provision(self) -> Provisioned:
-        started = self._route.provision()
+    def host_put(self, params: HostParams) -> bool:
+        return bool(self._route.host_put(params))
+
+    def provision(self, keepalive: str) -> Provisioned:
+        started = self._route.provision(keepalive)
         wait(self._client, started, PROVISION_S, monotonic=self._monotonic)
         return self._route.provision_result(started.job)
 

@@ -1,0 +1,16 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--install-unit",
+ "env": {},
+ "rc": 3,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "routing-host-setup.sh: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю (значения даёт служба хоста; руками — из <R>/etc/awg-bot/core/routing.env)",
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

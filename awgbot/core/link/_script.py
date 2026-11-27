@@ -40,6 +40,16 @@ def link_net(path: str, net: str) -> str:
     return net
 
 
+def net(path: str, value: str) -> str:
+    """Сеть IPv4 в записи CIDR без битов хоста — одной строкой в `AllowedIPs` шлюзовой стороны."""
+    try:
+        if str(ipaddress.IPv4Network(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise invalid(path, "shape")
+
+
 def host_name(path: str, value: str) -> str:
     if _HOST.fullmatch(value) is None:
         raise invalid(path, "shape")

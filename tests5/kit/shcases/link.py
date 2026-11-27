@@ -1,15 +1,14 @@
 """Случаи install/routing-link-setup.sh: линк слота шлюза на стороне сервера AWG."""
 from __future__ import annotations
 
-from tests5.kit.shcases._common import APP_YAML, OBF, key
+from tests5.kit.shcases._common import OBF, key
 from tests5.kit.shkit import Case, rule
 
 S = "routing-link-setup.sh"
 CONF = "/etc/amnezia/amneziawg/awglink.conf"
 GW = "/root/gw-awglink.conf"
 TPL = "/etc/systemd/system/awg-link@.service"
-APP = "/etc/awg-bot/conf/app.yaml"
-ENV = {"ENDPOINT_HOST": "203.0.113.10", "LINK_PORT": "443"}
+ENV = {"ENDPOINT_HOST": "203.0.113.10", "LINK_PORT": "443", "CLIENT_SUBNET": "10.8.1.0/24"}
 
 
 def vps_conf(tag: str = "old", port: int = 443) -> str:
@@ -31,10 +30,9 @@ EXEMPT = rule("nft list table inet awg_bot_guard",
               out='table inet awg_bot_guard {\n  chain postrouting {\n    oifname != { "awg0", "awglink" } masquerade\n  }\n}\n')
 
 CASES = [
-    Case(S, "apply.fresh", ("--apply",), env={**ENV, "PEER_LAN_NETS": "192.168.50.0/24 bad 10.20.0.0/16"},
-         seed={APP: APP_YAML}),
+    Case(S, "apply.fresh", ("--apply",), env={**ENV, "PEER_LAN_NETS": "192.168.50.0/24 bad 10.20.0.0/16", "LINK_KEEPALIVE": "20-30"}),
     # внешний адрес не задан — первый глобальный IPv4 хоста
-    Case(S, "apply.endpoint-detected", ("--apply",), env={"LINK_IF": "awglink2", "LINK_CIDR": "10.99.99.4/30"},
+    Case(S, "apply.endpoint-detected", ("--apply",), env={"LINK_IF": "awglink2", "LINK_CIDR": "10.99.99.4/30", "CLIENT_SUBNET": "10.8.1.0/24"},
          rules=(rule("ip -4 addr show scope global", out="2: eth0    inet 198.51.100.7/24 brd 198.51.100.255 scope global eth0\n"),)),
     Case(S, "apply.configured-up", ("--apply",), env=ENV, seed=LIVE, links=("awglink",)),
     Case(S, "apply.configured-down", ("--apply",), env=ENV, seed=LIVE),
@@ -48,18 +46,19 @@ CASES = [
     Case(S, "rekey", ("--rekey",), env=ENV, seed=LIVE, links=("awglink",)),
     Case(S, "reassert.same", ("--reassert",), seed=LIVE, links=("awglink",),
          rules=(rule("awg show awglink listen-port", out="443\n"), EXEMPT)),
-    # порт сменили в конфиге руками — линк переподнимается; прежнее правило iptables снимается
+    # порт сменили в конфиге руками — линк переподнимается
     Case(S, "reassert.port-drift", ("--reassert",), seed={**LIVE, CONF: (vps_conf(port=8443), 0o600)},
-         links=("awglink",),
-         rules=(rule("awg show awglink listen-port", out="443\n"),
-                rule("iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT", times=2))),
+         links=("awglink",), rules=(rule("awg show awglink listen-port", out="443\n"),)),
     Case(S, "reassert.down", ("--reassert",), seed=LIVE),
     Case(S, "reassert.no-conf", ("--reassert",)),
     Case(S, "adopt", ("--adopt",), seed={CONF: (vps_conf(), 0o600)}),
     Case(S, "adopt.no-conf", ("--adopt",)),
-    Case(S, "rekey-stage", ("--rekey-stage",), env={"ENDPOINT_HOST": "vpn.example.org", "LINK_I1": "<b 0xc0ffee>"},
+    Case(S, "rekey-stage", ("--rekey-stage",), env={**ENV, "ENDPOINT_HOST": "vpn.example.org", "LINK_I1": "<b 0xc0ffee>"},
          seed=LIVE, links=("awglink",)),
-    Case(S, "rekey-stage.not-configured", ("--rekey-stage",)),
+    Case(S, "rekey-stage.not-configured", ("--rekey-stage",), env=ENV),
+    # без подсети пользователей шлюзовую сторону не написать — отказ до любых действий
+    Case(S, "rekey-stage.no-values", ("--rekey-stage",), env={"ENDPOINT_HOST": "vpn.example.org"},
+         seed=LIVE, links=("awglink",)),
     Case(S, "rekey-commit", ("--rekey-commit",), seed=STAGED, links=("awglink",)),
     # новые ключи не подняли линк — прежние назад, линк на них
     Case(S, "rekey-commit.up-fails", ("--rekey-commit",), seed=STAGED, links=("awglink",),
@@ -84,10 +83,7 @@ CASES = [
          seed={**LIVE, f"{CONF}.join-prev": (vps_conf("prev"), 0o600), f"{GW}.join-prev": (gw_conf("prev"), 0o600)}),
     Case(S, "down", ("--down",), seed=LIVE, links=("awglink",)),
     Case(S, "down.not-up", ("--down",), seed=LIVE),
-    Case(S, "rollback", ("--rollback",),
-         seed=STAGED,
-         links=("awglink",),
-         rules=(rule("iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT", times=1),)),
+    Case(S, "rollback", ("--rollback",), seed=STAGED, links=("awglink",)),
     # второй линк: шаблон общий и ещё нужен первому — остаётся
     Case(S, "rollback.second-link", ("--rollback",), env={"LINK_IF": "awglink2"},
          seed={"/etc/amnezia/amneziawg/awglink2.conf": (vps_conf(), 0o600), TPL: TPL_NEW,

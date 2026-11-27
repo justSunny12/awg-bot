@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "--install-unit",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 0,
  "stdout": [
   "Параметры:",
@@ -37,13 +43,9 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/systemd/system/awg-bot-routing.service": {
    "mode": "0644",
-   "sha256": "edc2e7bf4a90fc37f13bf553dea999f483628488318c4d4711d1497d408e4434",
+   "sha256": "03df9946391ffdd1a88e3598f033c47d330e83195cd07359eb5a76fb59a99e4e",
    "text": [
     "[Unit]",
     "Description=awg-bot: обвяз условной маршрутизации (хост)",
@@ -53,10 +55,14 @@
     "[Service]",
     "Type=oneshot",
     "RemainAfterExit=yes",
+    "# значения обвязки — от core (файл пишет и сверяет служба хоста); без них скрипт",
+    "# откажет кодом 3, и повторять такой отказ незачем",
+    "EnvironmentFile=-<R>/etc/awg-bot/core/routing.env",
     "ExecStart=/bin/sh -c '<R>/usr/local/sbin/routing-host-setup.sh --apply'",
     "# при долгом старте хоста даём повторить",
     "Restart=on-failure",
     "RestartSec=10",
+    "RestartPreventExitStatus=3",
     "",
     "[Install]",
     "WantedBy=multi-user.target",

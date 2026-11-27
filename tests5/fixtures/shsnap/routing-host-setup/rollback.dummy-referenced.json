@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "--rollback",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "10.255.53.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 0,
  "stdout": [
   "Параметры:",
@@ -12,7 +18,7 @@
   "",
   "── Откат",
   "  $ rm -rf <R>/etc/systemd/system/dnsmasq.service.d/ipset.conf",
-  "  10.255.53.1 указан в dns1/dns2 app.yaml — awgdns0 и конфиг dnsmasq",
+  "  10.255.53.1 указан в адресах DNS конфигов устройств — awgdns0 и конфиг dnsmasq",
   "  оставлены: снять их значит оставить пользователей без DNS. Снимет переезд.",
   "  $ systemctl daemon-reload",
   "  $ systemctl restart dnsmasq 2>/dev/null || true",
@@ -45,14 +51,6 @@
    "rc": 1
   },
   {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -j MASQUERADE",
-   "rc": 1
-  },
-  {
    "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
    "rc": 1
   },
@@ -82,10 +80,6 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/dnsmasq.d/awgbot-base.conf": {
    "mode": "0644",
    "text": "seed"

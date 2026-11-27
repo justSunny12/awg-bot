@@ -80,4 +80,9 @@ class Ctx:
     parts: Parts
 
 
-__all__ = ["Ctx", "Parts"]
+def main_subnet(ctx: Ctx) -> str | None:
+    """Подсеть пользователей — основного интерфейса (`peers`); его нет — `None`."""
+    return next((str(i.subnet) for i in ctx.peers.ifaces() if i.role == "main"), None)
+
+
+__all__ = ["Ctx", "Parts", "main_subnet"]

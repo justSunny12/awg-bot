@@ -7,8 +7,6 @@
   "  порт линка в конфиге 8443, в ядре 443 — переподнимаю",
   "  $ awg-quick down awglink",
   "  $ awg-quick up awglink",
-  "  $ iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-  "  $ iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
   "  исключение из маскарада поставит сверка бота (таблица awg_bot_guard)",
   ""
  ],
@@ -37,26 +35,6 @@
    "cmd": "awg-quick up awglink",
    "conf": "7b66959d9ae5987b",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
   },
   {
    "cmd": "nft list table inet awg_bot_guard",

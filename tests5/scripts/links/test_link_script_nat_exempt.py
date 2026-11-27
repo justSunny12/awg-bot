@@ -3,15 +3,12 @@
 
 Исключение держит таблица бота `inet awg_bot_guard` (её собирает бот и ставит
 core): `oifname != { …, "<линк>" } … masquerade`. Скрипт исключение не ставит,
-а прежнее правило iptables той же цели (`-o <линк> -j ACCEPT` в nat
-POSTROUTING) снимает: над таблицей оно ничего не решает, а «две точки правды»
-расходятся при первой правке.
+и правил iptables не трогает вовсе: прежнее правило той же цели (`-o <линк> -j
+ACCEPT` в nat POSTROUTING) из старых выпусков убирает перенос установки, а не
+каждый прогон скрипта.
 
 Цена ошибки: скрипт снова вставляет `iptables -t nat -I` — две точки правды, и
-при снятии линка из бота правило iptables остаётся; цикл снятия без предела —
-`--reassert` из юнита при загрузке висит вечно на iptables, который на `-C`
-всегда отвечает 0 (обёртки iptables-nft на части систем), и линк не
-поднимается вовсе; ненулевой код проверки — юнит линка «упал», хотя линк
+при снятии линка из бота правило iptables остаётся; ненулевой код проверки — юнит линка «упал», хотя линк
 поднят. Сообщение «исключение есть» при исключении для соседнего линка
 (`awglink22` вместо `awglink2`) — человек не ищет, почему шлюз видит адрес ВПС.
 
@@ -97,9 +94,8 @@ class _Vps:
     def run(self, mode: str) -> subprocess.CompletedProcess:
         self.log.write_text("", encoding="utf-8")
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LINK_IF": LINK, "LINK_CIDR": "10.99.99.4/30",
-               "LINK_PORT": "8443", "CONF_DIR": str(self.conf_dir), "UNIT_TEMPLATE": str(self.unit),
-               "GW_CONF_OUT": str(self.tmp / f"gw-{LINK}.conf"), "_APP_YAML": str(self.tmp / "нет.yaml"),
-               "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
+               "LINK_PORT": "8443", "AWG_CONF_DIR": str(self.conf_dir), "UNIT_TEMPLATE": str(self.unit),
+               "GW_CONF_OUT": str(self.tmp / f"gw-{LINK}.conf"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
         return subprocess.run([SH, str(SCRIPT), mode], capture_output=True, text=True, env=env, timeout=30)
 
     def calls(self) -> list[str]:
@@ -151,25 +147,13 @@ def test_a_bot_table_without_masquerade_for_the_link_is_not_an_exemption(vps, mo
 
 
 @MODES
-def test_the_former_iptables_exemption_is_dropped_with_every_copy(vps, mode):
+def test_iptables_is_not_touched_even_with_a_former_rule_in_place(vps, mode):
     foreign = "-s 172.17.0.0/16 ! -o docker0 -j MASQUERADE"
-    vps.rules(OLD, foreign, OLD)
+    vps.rules(OLD, foreign)
     r = vps.run(mode)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert vps.chain_now() == [foreign], vps.chain_now()
-    assert [c for c in vps.calls() if c.startswith("iptables -t nat -D")] == [f"iptables -t nat -D POSTROUTING {OLD}"] * 2
-
-
-@MODES
-def test_an_iptables_that_always_says_present_does_not_spin(vps, mode):
-    """`-C` всегда 0, `-D` ничего не снимает: снятие обрывается пределом, а
-    скрипт кончается кодом 0 — юнит линка при загрузке не висит."""
-    vps.always_there()
-    r = vps.run(mode)
-    assert r.returncode == 0, r.stdout + r.stderr
-    dels = [c for c in vps.calls() if c.startswith("iptables -t nat -D")]
-    assert 1 <= len(dels) <= 8, len(dels)
-    assert WILL in r.stdout
+    assert vps.chain_now() == [OLD, foreign], vps.chain_now()
+    assert not [c for c in vps.calls() if c.startswith("iptables")], vps.calls()
 
 
 def test_a_missing_nft_is_still_exit_0(vps):
@@ -182,9 +166,8 @@ def test_the_plan_names_the_check_not_an_iptables_insert(vps):
     """План нового линка (без --apply) обещает проверку исключения, а не
     вставку правила iptables, и ничего не запускает."""
     env = {"PATH": f"{vps.bin}:/usr/bin:/bin", "LINK_IF": "awglink3", "LINK_CIDR": "10.99.99.8/30",
-           "LINK_PORT": "8443", "CONF_DIR": str(vps.conf_dir), "UNIT_TEMPLATE": str(vps.unit),
-           "GW_CONF_OUT": str(vps.tmp / "gw-awglink3.conf"), "_APP_YAML": str(vps.tmp / "нет.yaml"),
-           "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35", "ENDPOINT_HOST": "vps.example.org"}
+           "LINK_PORT": "8443", "AWG_CONF_DIR": str(vps.conf_dir), "UNIT_TEMPLATE": str(vps.unit),
+           "GW_CONF_OUT": str(vps.tmp / "gw-awglink3.conf"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35", "ENDPOINT_HOST": "vps.example.org"}
     r = subprocess.run([SH, str(SCRIPT)], capture_output=True, text=True, timeout=30, env=env)
     assert "iptables -t nat -I" not in r.stdout, r.stdout
     assert "проверить исключение 10.8.1.0/24 → awglink3 из маскарада" in r.stdout, r.stdout + r.stderr

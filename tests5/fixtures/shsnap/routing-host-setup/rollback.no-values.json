@@ -1,0 +1,77 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--rollback",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: ",
+  "  awg-интерфейс        : ",
+  "  dnsmasq              : 10.255.53.1 на awgdns0",
+  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "",
+  "── Откат",
+  "  подсеть пользователей не задана — её разрешения iptables (INPUT :53, FORWARD) не сняты",
+  "  $ rm -rf <R>/etc/systemd/system/dnsmasq.service.d/ipset.conf",
+  "  адреса DNS конфигов устройств не заданы — awgdns0 и конфиг dnsmasq оставлены",
+  "  $ systemctl daemon-reload",
+  "  $ systemctl restart dnsmasq 2>/dev/null || true",
+  "  $ systemctl disable --now awg-bot-routing.service 2>/dev/null || true",
+  "  $ rm -f <R>/etc/systemd/system/awg-bot-routing.service",
+  "  $ systemctl daemon-reload",
+  "  $ nft delete table inet awg_bot_dns 2>/dev/null || true",
+  "",
+  "Готово, кроме названного выше (линк-туннель не трогался). Значения обвязки — в <R>/etc/awg-bot/core/routing.env, откат с ними:",
+  "  sudo env $(grep -v '^#' <R>/etc/awg-bot/core/routing.env) <R>/usr/local/sbin/routing-host-setup.sh --rollback",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awg-bot-routing.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "nft delete table inet awg_bot_dns",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-bot-routing.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": [
+  "<R>/etc/systemd/system/awg-bot-routing.service"
+ ]
+}

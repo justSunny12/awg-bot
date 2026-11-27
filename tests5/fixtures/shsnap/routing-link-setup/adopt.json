@@ -27,10 +27,6 @@
    "rc": 0
   },
   {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
-  },
-  {
    "cmd": "nft list table inet awg_bot_guard",
    "rc": 1
   }

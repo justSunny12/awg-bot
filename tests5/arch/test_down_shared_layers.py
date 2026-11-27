@@ -46,7 +46,7 @@ READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 KERNEL_CEILING = 27                                     # файлов ядра вне шагов схемы — новых не появляется
 SUBJECT_CEILING = 1                                     # из них предметных (строки с пояснением) — только вниз
 COMMON_CEILING = 9                                     # модулей common, взятых меньше чем двумя частями
-READS_CEILING = 35                                      # пар «ресурс ← читатель» — только вниз
+READS_CEILING = 36                                      # пар «ресурс ← читатель» — только вниз
 # (+2 — core/core.env: файл окружения службы хоста пишет установщик, читатели — в down_reads.txt)
 
 _STEP = re.compile(r"s\d{3}(\.py)?$")

@@ -19,10 +19,12 @@
   зовётся и в транзакции рождения двойника из исполнения `Lifecycle`);
 - `slots` — слоты (`list`: линк, предпочтительный, замена, пригодность, VPN-транзит), линк обвязки
   (`base_link`), рукопожатие и счётчики линка слота (`link_state`), фиды (`feeds`, `feeds_put`);
-- `resolver` — адреса своего резолвера пользователей (`users().listen`) — досеву;
+- `resolver` — адреса своего резолвера пользователей (`users().listen`) — досеву; выдаваемые адреса DNS
+  (`users().dns1`, `dns2`) и адрес резолвера администратора (`admin_addr`) — значениям обвязки хоста;
 - `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линка обвязки (`link_live`), адреса
   линка обвязки диагностике (`live_addrs`);
-- `configs`, `mail` — адрес сервера и почтовые хосты в запретном списке (`server_host`, `box`);
+- `configs`, `mail` — адрес сервера и почтовые хосты в запретном списке (`server_host`, `box`); период
+  поддержания связи линка развёртыванию (`configs.keepalive`);
 - `health` — номер загрузки хоста (`boot`) — холодному старту;
 - `nat` — место своего порта: берётся в такте и операциях, не при сборке;
 - `net` — порт сети (`_net.Web()`; тестам — по протоколу `_net.Net`): `fetch(url) -> (тело | None, текст
@@ -37,7 +39,8 @@
 этот такт), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
 по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
 60 с; будится коммитом `slots`), `routing.sync` (период `monitor`; будится коммитами `users`, `devices`,
-`slots`); шаг старта `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
+`slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
+обвязки хоста — `route.host_put`); шаги старта `routing.host` (то же) и `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
 реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
 `clients`, `devices`: внешние ключи); ключи — `st_routing`.
 
@@ -59,7 +62,7 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.routing import feeds, lists, remarks as rt_remarks, sync
+from awgbot.agent.routing import engine, feeds, lists, remarks as rt_remarks, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
@@ -83,6 +86,7 @@ LIVENESS_JOB: Final = "routing.liveness"
 LISTS_JOB: Final = "routing.lists"
 FEEDS_JOB: Final = "routing.feeds"
 SYNC_JOB: Final = "routing.sync"
+HOST_JOB: Final = "routing.host"
 LIVENESS_JITTER_S: Final = 9             # 30 % наименьшего периода замера (30 с)
 LISTS_EVERY_S: Final = 900
 LISTS_JITTER_S: Final = 180              # 20 %
@@ -124,6 +128,11 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
     def remarks() -> tuple[Remark, ...]:
         return rt_remarks.remarks(core)
 
+    put_host = guarded("значения обвязки", lambda: engine.host_put(core))
+
+    def host_start() -> None:
+        put_host()
+
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(LIVENESS_JOB, every, liveness, network=True, jitter=LIVENESS_JITTER_S,
                                 rethink=(PROBE_SECONDS,), wake=("slots",)),
@@ -132,9 +141,12 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
                             Job(FEEDS_JOB, Period("monitor"), guarded("фиды", lambda: feeds.tick(core)),
                                 network=True, jitter=FEEDS_JITTER_S, wake=("slots",)),
                             Job(SYNC_JOB, Period("monitor"), guarded("сверка", lambda: sync.tick(core)),
-                                wake=("users", "devices", "slots"))),
-                      starts=(Start("routing.cold_start", lambda: coldstart.start(core)),),
+                                wake=("users", "devices", "slots")),
+                            Job(HOST_JOB, Period("monitor"), put_host,
+                                wake=("peers", "resolver"))),
+                      starts=(Start(HOST_JOB, host_start),
+                              Start("routing.cold_start", lambda: coldstart.start(core))),
                       remarks=remarks, once=ONCE, setting_reacts={ENABLED.key: react})
 
 
-__all__ = ["FEEDS_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "SYNC_JOB", "build"]
+__all__ = ["FEEDS_JOB", "HOST_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "SYNC_JOB", "build"]

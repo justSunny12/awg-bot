@@ -15,7 +15,7 @@ import ipaddress
 import re
 from typing import Final, Sequence
 
-from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots._ctx import Ctx, main_subnet
 from awgbot.core.link.model import SlotLink
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Net4, Port
@@ -48,10 +48,12 @@ def slot_link(ctx: Ctx, slot: int, link_if: str, port: int, cidr: str, peer_nets
         raise _bad(slot)
     host = str(ctx.configs.own_host() or "").strip()
     keepalive = str(ctx.configs.keepalive() or "").strip()
+    subnet = main_subnet(ctx)
     return SlotLink(iface=IfName(link_if), port=Port(int(port)), net=Net4(str(net)),
                     endpoint_host=host if host and len(host) <= _HOST_MAX else None,
                     keepalive=keepalive if _KEEPALIVE.fullmatch(keepalive) else None,
-                    peer_lan_nets=tuple(Net4(str(n)) for n in peer_nets))
+                    peer_lan_nets=tuple(Net4(str(n)) for n in peer_nets),
+                    client_subnet=None if subnet is None else Net4(subnet))
 
 
 __all__ = ["sides", "slot_link"]

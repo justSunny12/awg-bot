@@ -1,0 +1,118 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--dns-table",
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  dnsmasq              : 10.255.53.1 на awgdns0",
+  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "",
+  "── Перехват DNS пользователей и отказ DoT (таблица nftables)",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+  "  $ nft -f - (таблица inet awg_bot_dns)",
+  "  $ iptables -t filter -D INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ iptables -t filter -D INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 9",
+   "rc": 0
+  },
+  {
+   "cmd": "nft list table inet awg_bot_dns",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f -",
+   "stdin": [
+    "add table inet awg_bot_dns",
+    "delete table inet awg_bot_dns",
+    "table inet awg_bot_dns {",
+    "    chain dns_intercept {",
+    "        type nat hook prerouting priority dstnat; policy accept;",
+    "        ip saddr 10.8.1.0/24 ip daddr 10.255.53.53 return",
+    "        ip saddr 10.8.1.0/24 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.255.53.1:53",
+    "    }",
+    "    chain dot_reject {",
+    "        type filter hook forward priority filter - 5; policy accept;",
+    "        ip saddr 10.8.1.0/24 tcp dport 853 reject with tcp reset",
+    "    }",
+    "}",
+    ""
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -D INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -D INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.7.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  }
+ ],
+ "tree": {
+  "<R>/etc/systemd/system/awg-bot-routing.service": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-bot-routing.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

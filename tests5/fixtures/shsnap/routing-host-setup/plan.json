@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 0,
  "stdout": [
   "Параметры:",
@@ -42,9 +48,6 @@
   "",
   "── 4. MASQUERADE и FORWARD для 10.8.1.0/24",
   "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю",
-  "  would: iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -j MASQUERADE",
-  "  would: iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awg0 -j ACCEPT",
-  "  would: iptables -t nat -D POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
   "  would: iptables -t filter -I FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
   "  would: iptables -t filter -I FORWARD -d 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
   "",
@@ -82,8 +85,7 @@
   "грузится с таблицей awg_bot_guard из <R>/etc/nftables.d, таблицы транзита и",
   "перехвата DNS возвращает core при старте и тактом.",
   "",
-  "Дальше: линк-туннель до шлюза + routing.gw_interface в conf/app.yaml.",
-  "Пока ключ пуст, бот фичу не поднимает.",
+  "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания.",
   ""
  ],
  "stderr": [
@@ -119,22 +121,6 @@
    "rc": 1
   },
   {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -j MASQUERADE",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awg0 -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awgmig -j ACCEPT",
-   "rc": 1
-  },
-  {
    "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
    "rc": 1
   },
@@ -147,11 +133,6 @@
    "rc": 0
   }
  ],
- "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  }
- },
+ "tree": {},
  "gone": []
 }

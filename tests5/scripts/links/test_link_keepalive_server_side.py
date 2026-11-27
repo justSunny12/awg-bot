@@ -29,21 +29,18 @@ def _peer_section(text: str) -> list[str]:
 # ── шаблон: новый линк ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("mode, env", [("--apply", {}), ("--join-stage", {"JOIN_ID": "0123456789abcdef"})])
-def test_a_new_link_conf_of_the_server_side_keeps_alive_with_the_client_range(tmp_path, mode, env):
+def test_a_new_link_conf_of_the_server_side_keeps_alive_with_the_given_range(tmp_path, mode, env):
     vps = _Vps(tmp_path, live=False)
-    app = tmp_path / "app.yaml"
-    app.write_text('client_config:\n  keepalive_seconds: "20-40"\n', encoding="utf-8")
-    r = vps.run(mode, _APP_YAML=str(app), LINK_KEEPALIVE="", **env)
+    r = vps.run(mode, LINK_KEEPALIVE="20-40", **env)
     assert r.returncode == 0, r.stdout + r.stderr
     peer = _peer_section(vps.conf.read_text(encoding="utf-8"))
     assert "PersistentKeepalive = 20-40" in peer, f"в [Peer] стороны сервера нет keepalive: {peer}"
     assert sum(ln.startswith("PersistentKeepalive") for ln in vps.conf.read_text(encoding="utf-8").splitlines()) == 1
 
 
-def test_a_broken_range_in_settings_gives_the_default_on_the_server_side(tmp_path):
+@pytest.mark.parametrize("value", ["", "много"], ids=["none", "broken"])
+def test_without_a_range_or_with_a_broken_one_the_server_side_takes_the_default(tmp_path, value):
     vps = _Vps(tmp_path, live=False)
-    app = tmp_path / "app.yaml"
-    app.write_text('client_config:\n  keepalive_seconds: "много"\n', encoding="utf-8")
-    r = vps.run("--apply", _APP_YAML=str(app), LINK_KEEPALIVE="")
+    r = vps.run("--apply", LINK_KEEPALIVE=value)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "PersistentKeepalive = 25-35" in _peer_section(vps.conf.read_text(encoding="utf-8"))

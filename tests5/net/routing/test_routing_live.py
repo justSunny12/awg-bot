@@ -16,7 +16,10 @@ from awgbot.agent.slots.model import SlotRoute
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import ON, World, slot, two as _two, seen as _seen
+from awgbot.agent.peers.model import Iface
+from tests5.people.devices._make import MAIN
+
+from ._make import ADMIN_ADDR, ON, SUBNET, World, slot, two as _two, seen as _seen
 
 SWITCHED, DOWN = "evt_regionalRouting_gateway_switched", "evt_regionalRouting_unavailable"
 APPLY_FAILED, APPLY_BACK = "evt_regionalRouting_apply_failed", "evt_regionalRouting_apply_restored"
@@ -29,12 +32,13 @@ def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
 def test_the_ticks_of_the_module(make):
     w = make()
     jobs = {j.name: j for j in w.built.jobs}
-    assert set(jobs) == {"routing.liveness", "routing.sync", "routing.lists", "routing.feeds"}
+    assert set(jobs) == {"routing.liveness", "routing.sync", "routing.lists", "routing.feeds", "routing.host"}
     assert set(jobs["routing.liveness"].wake) == {"slots"}
     sync = jobs["routing.sync"]
     assert (sync.when() if callable(sync.when) else sync.when) == Period("monitor")
     assert set(sync.wake) == {"users", "devices", "slots"}
-    assert [s.name for s in w.built.starts] == ["routing.cold_start"]
+    assert set(jobs["routing.host"].wake) == {"peers", "resolver"}
+    assert [s.name for s in w.built.starts] == ["routing.host", "routing.cold_start"]
 
 
 def test_the_liveness_period_follows_its_setting(make):
@@ -434,3 +438,46 @@ def test_without_usable_slots_the_tick_sets_up_no_policy_image(make):
     assert (w.route.rule, w.route.route, w.route.slot_routes, w.route.hooks) == (False, None, {}, ())
     w.serves("Policy").put(SlotRoute(slot=1, link="awg-gw1"))
     assert w.route.slot_routes == {1: "awg-gw1"}, "правка слота не завела образ"
+
+
+# ── значения обвязки хоста ───────────────────────────────────────────────────
+
+def _host_puts(w):
+    return [args["params"] for op, args in w.route.journal if op == "route.host_put"]
+
+
+def test_the_start_gives_the_host_the_values_of_their_owners(make):
+    """Подсеть и имя — основного интерфейса `peers`, адреса DNS — `resolver.dns_for()` основного интерфейса, адрес резолвера
+    администратора — проверенный `admin_addr()`, а не сырое значение настройки."""
+    w = make()
+    w.run_start()
+    (p,) = _host_puts(w)
+    assert (str(p.subnet), str(p.iface), str(p.dns1), p.dns2, str(p.admin_dns)) == \
+        (str(SUBNET), MAIN, "192.0.2.1", None, ADMIN_ADDR), p
+
+
+def test_a_changed_subnet_or_address_reaches_the_host_by_the_tick(make):
+    w = make()
+    w.run_start()
+    w.ifaces = [Iface(name="awg1", role="main", subnet="10.9.1.0/24", port=51820, declared=None)]
+    w.admin_addr = "10.255.53.54"       # настройка негодна — резолвер стоит на умолчании
+    w.tick("routing.host")
+    p = _host_puts(w)[-1]
+    assert (str(p.subnet), str(p.iface), str(p.admin_dns)) == ("10.9.1.0/24", "awg1", "10.255.53.54"), p
+
+
+def test_without_a_main_interface_nothing_is_sent(make):
+    w = make()
+    w.ifaces = []
+    w.run_start()
+    assert _host_puts(w) == []
+
+
+def test_provision_sends_the_values_first_and_the_keepalive_of_the_configs(make):
+    w = make()
+    w.keepalive = "20-40"
+    with w.as_(1):
+        w.rt.provision()
+    ops = [(op, args) for op, args in w.route.journal if op in ("route.host_put", "route.provision")]
+    assert [op for op, _ in ops] == ["route.host_put", "route.provision"], ops
+    assert ops[1][1] == {"keepalive": "20-40"}, ops

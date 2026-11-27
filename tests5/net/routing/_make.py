@@ -40,7 +40,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, LinkLive
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Users
+from awgbot.agent.resolver.model import Dns, Users
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import FeedsHeld, LinkState, Slot
@@ -69,6 +69,8 @@ def slot(id_: int, *, device: int = 900, usable: bool = True, preferred: bool = 
 
 # ── служба хоста за `route.*` ────────────────────────────────────────────────
 
+ADMIN_ADDR = "10.255.53.53"                         # проверенный адрес резолвера администратора (`admin_addr`)
+
 class RouteHost:
     """Транзит со слов ядра: наборы, правила, рубильник, списки резолвера, политика слотов, зонды."""
 
@@ -93,6 +95,7 @@ class RouteHost:
         self.dst_count: dict[str, int] = {}             # набор назначений → сколько адресов выучил резолвер
         self.ms = 20                                    # задержка прошедшего зонда
         self.journal: list[tuple[str, dict[str, Any]]] = []
+        self.host_params: Any = None                    # принятые значения обвязки (`route.host_put`)
         for op, fn in {
             "route.dst_ensure": self._dst_ensure, "route.src_put": self._src_put, "route.set_del": self._set_del,
             "route.rules_put": self._rules_put, "route.hooks_put": self._hooks_put,
@@ -102,7 +105,7 @@ class RouteHost:
             "route.slot_drop": self._slot_drop,
             "route.probe": self._probe, "route.facts": self._facts, "route.policy_state": self._policy,
             "route.state": self._state, "route.members": self._members,
-            "route.provision": lambda: Started(job=JOB), "route.provision_result": self._provisioned,
+            "route.host_put": self._host_put, "route.provision": lambda keepalive: Started(job=JOB), "route.provision_result": self._provisioned,
             "job.wait": self._wait, "fw.acct_get": lambda: self.acct,
         }.items():
             self.host.answer_with(op, self._logged(op, fn))
@@ -158,6 +161,10 @@ class RouteHost:
         had = link in self.clamps
         self.clamps.add(link)
         return not had
+
+    def _host_put(self, params: Any) -> bool:
+        changed, self.host_params = self.host_params != params, params
+        return changed
 
     def _rule_put(self, table: int, mark: int) -> PolicyResult:
         changed, self.rule = not self.rule, True
@@ -336,12 +343,19 @@ class World(People):
         self.resolver = fake(resolver_api.Api)
         self.resolver.answer("users", Users(dns1="192.0.2.1", dns2=None, own="192.0.2.1", mode="private",
                                             decision="none", installed=True, listen=["192.0.2.1"], active=True))
+        self.dns = Dns(dns1="192.0.2.1", dns2=None)     # что отвечает `resolver.dns_for()`
+        self.resolver.answer_with("dns_for", lambda iface: self.dns)
+        self.admin_addr = ADMIN_ADDR                    # что отвечает `resolver.admin_addr()`
+        self.resolver.answer_with("admin_addr", lambda: self.admin_addr)
         self.peers = fake(peers_api.Api)
-        self.peers.answer("ifaces", [Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)])
+        self.ifaces = [Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)]
+        self.peers.answer_with("ifaces", lambda: list(self.ifaces))
         self.peers.answer("live_addrs", [])
         self.peers.answer_with("link_live", self._link_live)
         self.configs = fake(configs_api.Api)
         self.configs.answer("server_host", "vpn.example.org")
+        self.keepalive = "25-35"
+        self.configs.answer_with("keepalive", lambda: self.keepalive)
         self.mail = fake(mail_api.Api)
         self.mail.answer("box", None)
         self.nat = fake(routing_api.Nat)

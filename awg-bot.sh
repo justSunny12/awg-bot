@@ -1344,6 +1344,11 @@ cmd_post_uninstall() {
     if [[ -n "$up_unknown" ]]; then
         warn "Аплинк шлюза не узнан: в статусе обвязки его имени нет, а $up_unknown. Аплинк не трогается — убери его руками: systemctl disable --now awg-quick@<имя>, удали /etc/amnezia/amneziawg/<имя>.conf (в нём ключ устройства), оверрайд /etc/systemd/system/awg-quick@<имя>.service.d и правило метки из PostUp конфига (ip rule del fwmark <метка> lookup <таблица>)"
     fi
+    # значения обвязки маршрутизации (файл пишет core) — скрипту отката обвязки ниже: своих умолчаний у
+    # него нет, а каталог настроек к тому моменту может быть уже удалён
+    local routing_env=""
+    [[ -f "$ETC_DIR/core/routing.env" ]] \
+        && routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' "$ETC_DIR/core/routing.env" 2>/dev/null || true)"
     warn "ДАННЫЕ: в $DATA_DIR — БД с приватными ключами устройств; в $ETC_DIR — секреты."
     confirm "Удалить $ETC_DIR (секреты + конфиг)?" n && { rm -rf "$ETC_DIR"; ok "удалён $ETC_DIR"; }
     if [[ -n "$up_conf" ]]; then
@@ -1432,8 +1437,9 @@ cmd_post_uninstall() {
                     [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
                         && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
                 done
+                # shellcheck disable=SC2086 # строки KEY=значение без пробелов (отобраны выше) — по слову на строку
                 [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
-                    && sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
+                    && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
                 rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
                 # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
                 # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту;

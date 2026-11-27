@@ -39,14 +39,13 @@
 # пира ВПС), LINK_I1 (только --rekey-stage: строка I1 интерфейса AWG
 # сервера, её даёт бот), JOIN_ID (только --join-stage: id подключения, 16 hex,
 # без него — отказ; идёт в штамп) и JOIN_PREV (--join-stage: 1 — замена
-# устройства, прежние конфиги в .join-prev), CONF_DIR, GW_CONF_OUT. Из конфига бота (_APP_YAML,
-# /etc/awg-bot/conf/app.yaml) и перечитываются при каждой сборке конфига шлюза:
-# CLIENT_SUBNET (network.subnet_cidr) и LINK_KEEPALIVE
-# (client_config.keepalive_seconds) — PersistentKeepalive линка (с 4.0.0 — у
-# обеих сторон, и в $CONF стороны ВПС) идёт в ритме пиров устройств,
-# «25-35» или одиночное число; непонятное значение откатывается к «25-35». Любую переменную можно переопределить окружением;
-# бот так и делает с LINK_KEEPALIVE — читает YAML целиком, а awk здесь видит
-# только значение в двойных кавычках.
+# устройства, прежние конфиги в .join-prev), AWG_CONF_DIR, GW_CONF_OUT,
+# CLIENT_SUBNET — подсеть пользователей в AllowedIPs шлюзовой стороны (без неё
+# режимы, которые пишут шлюзовую сторону, отказывают: код 3), LINK_KEEPALIVE —
+# PersistentKeepalive линка (с 4.0.0 — у обеих сторон, и в $CONF стороны ВПС)
+# в ритме пиров устройств, «25-35» или одиночное число; пусто или непонятное
+# значение — «25-35». Значения даёт core окружением, своих источников у
+# скрипта нет.
 # GW_CONF_OUT (/root/gw-<линк>.conf) — источник и для документа конфигурации,
 # который основной бот шлёт агенту по каналу конфигурации (domain/services/gwchannel/
 # cfg.py): бот читает его сам и делает те же поправки Endpoint, AllowedIPs и
@@ -62,7 +61,7 @@
 # --rekey-*, --join-*, --rollback), запускает по его просьбе core (link.slot_run,
 # awgbot/core/link/slot.py) копией из каталога поставки: режим — из закрытого
 # перечня, окружение — только ключи этого скрипта и только по форме значения
-# (окружение бота не наследуется), CONF_DIR называет core; срок — 110 с вместе с
+# (окружение бота не наследуется), AWG_CONF_DIR называет core; срок — 110 с вместе с
 # ожиданием замка линка (два прогона по одному линку разом не идут). --apply
 # при развёртывании — заданием core route.provision. Юнит awg-link@<if> и
 # человек запускают копию в /usr/local/sbin сами.
@@ -103,10 +102,10 @@
 #                   срок вышел, код не подтверждён) — «join: reverted»; нечего — «join: nothing»
 #   --join-drop     убрать .join-prev (верный код) — «join: dropped»
 # ФОРМА ЗНАЧЕНИЙ. LINK_IF, LINK_PORT (1–65535), LINK_CIDR, адреса сторон в /30,
-# CLIENT_SUBNET (из окружения или network.subnet_cidr), ENDPOINT_HOST (имя или
+# CLIENT_SUBNET, ENDPOINT_HOST (имя или
 # адрес IPv4), ROUTING_TABLE (число) и пути конфигов и шаблона юнита
 # (абсолютные, без «..» и знаков оболочки) проверяются до любых действий:
-# значение не по форме не исправляется — отказ, код 2, ничего не меняется.
+# значение не по форме не исправляется — отказ, код 3, ничего не меняется.
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -e
@@ -139,7 +138,7 @@ is_host() {     # имя или адрес IPv4 сервера: буквы, ци
 is_path() {     # абсолютный путь без «..» и без знаков, значимых для оболочки
     printf '%s\n' "$1" | awk 'NR > 1 || $0 !~ /^\/[A-Za-z0-9\/._+@-]*$/ || $0 ~ /(^|\/)\.\.(\/|$)/ { bad = 1 } END { exit (bad || NR != 1) }'
 }
-bad_value() { echo "routing-link-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 2; }
+bad_value() { echo "routing-link-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 3; }
 
 LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
 case "$LINK_IF" in ""|[!A-Za-z0-9]*) bad_value "имя интерфейса линка (LINK_IF)" ;; esac
@@ -158,30 +157,26 @@ _cidr_last="${_cidr_base##*.}"
 _cidr_head="${_cidr_base%.*}"
 LINK_VPS_ADDR="${LINK_VPS_ADDR:-$_cidr_head.$(( _cidr_last + 1 ))}"
 LINK_GW_ADDR="${LINK_GW_ADDR:-$_cidr_head.$(( _cidr_last + 2 ))}"
-# Из конфига бота, не из хардкода: юнит зовёт --reassert без окружения, и
-# подсеть пользователей нужна ему для уборки прежних правил iptables.
-_APP_YAML="${_APP_YAML:-/etc/awg-bot/conf/app.yaml}"
-_cfg_subnet="$(awk -F'"' '/^  subnet_cidr:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
-CLIENT_SUBNET="${CLIENT_SUBNET:-${_cfg_subnet:-10.8.1.0/24}}"
-is_net4 "$CLIENT_SUBNET" || bad_value "подсеть пользователей (network.subnet_cidr / CLIENT_SUBNET)"
+# Подсеть пользователей — от core окружением: идёт только в AllowedIPs шлюзовой
+# стороны; её наличие и форма проверяются после разбора режима.
+CLIENT_SUBNET="${CLIENT_SUBNET:-}"
 is_ip4 "$LINK_VPS_ADDR"  || bad_value "адрес сервера в линке (LINK_VPS_ADDR)"
 is_ip4 "$LINK_GW_ADDR"   || bad_value "адрес шлюза в линке (LINK_GW_ADDR)"
 [ -z "${ENDPOINT_HOST:-}" ] || is_host "$ENDPOINT_HOST" || bad_value "внешний адрес сервера (ENDPOINT_HOST)"
 [ -z "${ROUTING_TABLE:-}" ] || is_num "${ROUTING_TABLE:-}" 4294967295 || bad_value "номер таблицы маршрутов (ROUTING_TABLE)"
-# PersistentKeepalive линка — ИЗ ТОГО ЖЕ КЛЮЧА, что у пиров устройств
-# (client_config.keepalive_seconds). Прибитые 25 секунд — метроном ванильного
+# PersistentKeepalive линка — в том же ритме, что у пиров устройств (значение
+# даёт core). Прибитые 25 секунд — метроном ванильного
 # WireGuard: на простаивающем туннеле он виден без всякой расшифровки, а линк
 # простаивает ровно тогда, когда за ним никто не ходит. Диапазон разбирают
 # тулзы AmneziaWG 3.x (u16_range_from_string) — их поставка и ставит обеим
 # сторонам. Одиночное число тут законно: его ставят ради пользователей
 # дореформенного поколения, и линк тогда честно повторяет их ритм.
-_cfg_keepalive="$(awk -F'"' '/^  keepalive_seconds:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
-LINK_KEEPALIVE="${LINK_KEEPALIVE:-${_cfg_keepalive:-25-35}}"
+LINK_KEEPALIVE="${LINK_KEEPALIVE:-25-35}"
 case "$LINK_KEEPALIVE" in
     ''|*[!0-9-]*|-*|*-|*-*-*) LINK_KEEPALIVE="25-35" ;;
 esac
-CONF_DIR="${CONF_DIR:-/etc/amnezia/amneziawg}"
-CONF="$CONF_DIR/$LINK_IF.conf"
+AWG_CONF_DIR="${AWG_CONF_DIR:-/etc/amnezia/amneziawg}"
+CONF="$AWG_CONF_DIR/$LINK_IF.conf"
 GW_CONF_OUT="${GW_CONF_OUT:-/root/gw-$LINK_IF.conf}"
 # Подсети за другими шлюзами: в AllowedIPs
 # пира ВПС в конфиге шлюза — тогда awg-quick сам ставит маршруты в них через
@@ -197,7 +192,7 @@ gw_allowed_ips() {             # подсеть пользователей, /30 
 # может быть несколько, по одному на слот шлюза.
 UNIT_TEMPLATE="${UNIT_TEMPLATE:-/etc/systemd/system/awg-link@.service}"
 UNIT_INSTANCE="awg-link@$LINK_IF.service"
-for _p in "$CONF_DIR" "$GW_CONF_OUT" "$UNIT_TEMPLATE"; do
+for _p in "$AWG_CONF_DIR" "$GW_CONF_OUT" "$UNIT_TEMPLATE"; do
     is_path "$_p" || bad_value "путь ($_p)"
 done
 
@@ -244,6 +239,15 @@ case "${1:-}" in
     ""|--plan)  MODE="plan" ;;
     -h|--help)  awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
     *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
+esac
+# Подсеть пользователей нужна только режимам, которые пишут шлюзовую сторону
+# (AllowedIPs): юнит (--reassert, --down), откат и приём конфига зовут скрипт без неё.
+[ -z "$CLIENT_SUBNET" ] || is_net4 "$CLIENT_SUBNET" || bad_value "подсеть пользователей (CLIENT_SUBNET)"
+case "$MODE" in apply|rekey-stage)
+    [ -n "$CLIENT_SUBNET" ] || {
+        echo "routing-link-setup.sh: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю" \
+             "(значение даёт служба хоста; руками — из /etc/awg-bot/core/routing.env)" >&2
+        exit 3; } ;;
 esac
 
 [ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
@@ -316,14 +320,8 @@ UNITEOF
 # исключения — шлюз увидит адрес ВПС вместо адреса пользователя, его собственный
 # маскарад по подсети пользователей не сработает, и трафик молча перестанет
 # ходить. Сразу после --apply исключения ещё нет: его ставит сверка бота после
-# скрипта, и это не отказ. Прежнее правило iptables той же цели, если осталось
-# от прошлых выпусков, снимается: над таблицей оно ничего не решает.
+# скрипта, и это не отказ.
 nat_exempt_check() {
-    _n=0   # дублей правила больше горстки не бывает; в плане run ничего не снимает — без предела цикл был бы вечным
-    while [ "$_n" -lt 8 ] && iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT 2>/dev/null; do
-        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT
-        _n=$((_n + 1))
-    done
     if nft list table inet awg_bot_guard 2>/dev/null | grep -Eq "oifname != .*\"$LINK_IF\".*masquerade"; then
         say "  исключение из маскарада есть (таблица awg_bot_guard)"
     else
@@ -577,10 +575,6 @@ if [ "$MODE" = "rollback" ]; then
         run rm -f "$UNIT_TEMPLATE"
     fi
     run systemctl daemon-reload
-    while iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" \
-          -j ACCEPT 2>/dev/null; do
-        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT
-    done
     say ""
     say "Готово. Туннель шлюза и обвязка хоста не тронуты."
     exit 0
@@ -681,7 +675,7 @@ say "  ключи сгенерированы, обфускация своя (н�
 step "2. Конфиг $CONF и подъём интерфейса"
 say "  Table = off — иначе AllowedIPs=0.0.0.0/0 у пира увёл бы весь трафик сервера AWG"
 say "  в шлюз вместе с этой SSH-сессией"
-mkdir -p "$CONF_DIR"
+mkdir -p "$AWG_CONF_DIR"
 write_vps_conf "$CONF"
 run awg-quick up "$LINK_IF"
 
@@ -712,7 +706,4 @@ if [ "$JOIN" = "1" ]; then
     exit 0
 fi
 say ""
-if [ "$LINK_IF" = "awglink" ]; then
-    say "Затем на сервере AWG в conf/app.yaml:  routing.gw_interface: \"$LINK_IF\""
-    say "и перезапустить бота. До этого фича спит."
-fi
+say "Линк обвязки маршрутизации: $LINK_IF"

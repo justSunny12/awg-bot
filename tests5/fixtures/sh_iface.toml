@@ -137,23 +137,23 @@ LINK_PORT = "ListenPort стороны сервера"
 LINK_CIDR = "/30 линка"
 LINK_VPS_ADDR = "адрес сервера в линке"
 LINK_GW_ADDR = "адрес шлюза в линке"
-CLIENT_SUBNET = "подсеть пользователей; без значения — из настроек установки"
+CLIENT_SUBNET = "подсеть пользователей — в AllowedIPs шлюзовой стороны; без значения режимы, пишущие её, отказывают (код 3)"
 ENDPOINT_HOST = "собственный адрес сервера — в Endpoint шлюзовой стороны"
 ROUTING_TABLE = "таблица маршрутов транзита"
-LINK_KEEPALIVE = "PersistentKeepalive; без значения — из настроек установки"
-CONF_DIR = "каталог конфигов AWG"
+LINK_KEEPALIVE = "PersistentKeepalive; без значения или не по форме — 25-35"
+AWG_CONF_DIR = "каталог конфигов AWG"
 GW_CONF_OUT = "куда положить конфиг шлюзовой стороны"
 PEER_LAN_NETS = "подсети соседей — в AllowedIPs шлюзовой стороны"
 UNIT_TEMPLATE = "путь шаблона юнита awg-link@"
 JOIN_ID = "id сопряжения — в штамп конфига"
 JOIN_PREV = "замена устройства: прежние конфиги в .join-prev"
 LINK_I1 = "строка I1 шлюзовой стороне (--rekey-stage)"
-_APP_YAML = "файл настроек установки"
 
 [scripts."routing-link-setup.sh".exits]
 "0" = "сделано"
 "1" = "ошибка"
 "2" = "неверный вызов"
+"3" = "нет значения или значение не по форме"
 
 [scripts."routing-link-setup.sh".results]
 rekey = ["committed", "dropped", "reverted", "staged"]
@@ -185,25 +185,24 @@ self = []
 "--dns-table" = "только таблица перехвата DNS"
 
 [scripts."routing-host-setup.sh".env]
-CLIENT_SUBNET = "подсеть пользователей; без значения — из настроек установки"
+CLIENT_SUBNET = "подсеть пользователей; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
 DNS_IF = "интерфейс адреса перехвата DNS"
 DNS_ADDR = "адрес перехвата DNS"
-CLIENT_DNS_ADDR = "DNS из конфигов устройств; без значения — из настроек установки"
+CLIENT_DNS_ADDR = "DNS из конфигов устройств; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
+CLIENT_DNS2_ADDR = "второй DNS из конфигов устройств; от службы хоста, без значения — его нет"
 RESOLVER_CONF = "конфиг резолвера пользователей"
-ADMIN_DNS = "адрес резолвера администратора; без значения — из настроек установки"
+ADMIN_DNS = "адрес резолвера администратора; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
 DNSMASQ_SERVICE = "юнит dnsmasq"
-UPSTREAM1 = "вышестоящий DNS; без значения — из настроек установки"
-UPSTREAM2 = "вышестоящий DNS; без значения — из настроек установки"
-AWG_IF = "интерфейс AWG; без значения — из настроек установки"
-LINK_IF = "интерфейс линка; без значения — из настроек установки"
-MIGRATION_IF = "интерфейс переезда профилей; без значения — из настроек установки"
+UPSTREAM1 = "вышестоящий DNS; из окружения"
+UPSTREAM2 = "вышестоящий DNS; из окружения"
+AWG_IF = "интерфейс AWG; от службы хоста, без значения --apply, --install-unit, --dns-table отказывают (код 3)"
 AWG_ROUTING_LOCK_WAIT = "срок ожидания замка обвязки, с"
-_APP_YAML = "файл настроек установки"
 
 [scripts."routing-host-setup.sh".exits]
 "0" = "сделано"
 "1" = "ошибка, замок занят"
-"2" = "неверный вызов или значение"
+"2" = "неверный вызов"
+"3" = "нет значения или значение не по форме (юнит закрепления его не повторяет)"
 
 [scripts."routing-host-setup.sh".results]
 
@@ -453,6 +452,8 @@ registry = "имена скриптов модуля dns (обвязка хос�
 [core."awgbot/core/dns/ops.py".calls."routing-host-setup.sh"]
 modes = ["--dns-table"]
 env = ["AWG_ROUTING_LOCK_WAIT"]
+# значения обвязки — разворотом принятого route.host
+env_from = {"awgbot.core.route.hostenv:ENV_NAMES" = ["ADMIN_DNS", "AWG_IF", "CLIENT_DNS2_ADDR", "CLIENT_DNS_ADDR", "CLIENT_SUBNET"]}
 
 [core."awgbot/core/dns/setup.py".calls."awg-admin-dns-setup.sh"]
 modes = ["install"]
@@ -511,8 +512,8 @@ modes = ["--join-drop", "--join-revert", "--join-stage", "--rekey", "--rekey-com
 # Slot.put: режим из словаря шага ({"reassert": "--reassert", "adopt": "--adopt"}.get(step)) — перечнем шага
 modes_from = "awgbot.core.link.model:SlotPutStep"
 literal = ["adopt", "reassert"]
-env = ["CONF_DIR", "ENDPOINT_HOST", "JOIN_ID", "JOIN_PREV", "LINK_CIDR", "LINK_I1", "LINK_IF", "LINK_KEEPALIVE", "LINK_PORT",
-       "PEER_LAN_NETS"]
+env = ["AWG_CONF_DIR", "CLIENT_SUBNET", "ENDPOINT_HOST", "JOIN_ID", "JOIN_PREV", "LINK_CIDR", "LINK_I1", "LINK_IF",
+       "LINK_KEEPALIVE", "LINK_PORT", "PEER_LAN_NETS"]
 
 [core."awgbot/core/os/programs.py"]
 registry = "пути помощников локальной сети — перечень того, что хост вправе запускать; вызывает lan/ops.py"
@@ -523,10 +524,12 @@ registry = "имена скриптов обвязки хоста и линка 
 [core."awgbot/core/route/provision.py".calls."routing-host-setup.sh"]
 modes = ["--apply", "--install-unit"]
 env = []
+# значения обвязки — окружением из принятого route.host
+env_from = {"awgbot.core.route.hostenv:ENV_NAMES" = ["ADMIN_DNS", "AWG_IF", "CLIENT_DNS2_ADDR", "CLIENT_DNS_ADDR", "CLIENT_SUBNET"]}
 
 [core."awgbot/core/route/provision.py".calls."routing-link-setup.sh"]
 modes = ["--apply"]
-env = []
+env = ["AWG_CONF_DIR", "CLIENT_SUBNET", "LINK_KEEPALIVE"]
 
 [shell."awg-bot.sh"."awg-admin-dns-setup.sh"]
 who = "установщик (ensure_resolver)"
@@ -562,6 +565,7 @@ env = []
 who = "снятие установки сервера"
 modes = ["--rollback"]
 dynamic = []
+# значения обвязки — строками routing.env через env, если файл есть
 env = []
 
 [shell."awg-bot.sh"."routing-link-setup.sh"]
@@ -580,6 +584,7 @@ env = []
 who = "установщик curl'ом: снятие прежней установки"
 modes = ["--rollback"]
 dynamic = []
+# значения обвязки — строками routing.env через env, если файл есть
 env = []
 
 [shell."install/awg-bot-install.sh"."routing-link-setup.sh"]

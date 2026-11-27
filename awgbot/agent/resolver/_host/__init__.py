@@ -2,7 +2,7 @@
 
 Действия над резолвером пользователей — заданиями службы хоста (`dns.users_*`): сторона хоста
 ставит задание и ждёт его итога (`job.wait` до `dns.model.USERS_DNS_S`), отвечает исходом `Ran`.
-Резолвер администратора и перехват — исполнителем (`Ran` сразу). Отказ службы хоста —
+Резолвер администратора — исполнителем (`Ran` сразу). Отказ службы хоста —
 `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом службы хоста (одно на все
 роли).
 """
@@ -31,8 +31,6 @@ class Host(Protocol):
     def admin_ensure(self, upstream: str, addr: str) -> Ran[AdminHow]: ...
 
     def records_put(self, services: Sequence[SmbService], nets: Sequence[str], digest: str) -> bool: ...
-
-    def intercept_apply(self) -> Ran[AdminHow]: ...
 
 
 __all__ = ["Host"]

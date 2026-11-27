@@ -2,7 +2,12 @@
  "script": "install/routing-host-setup.sh",
  "argv": "--dns-table",
  "env": {
-  "AWG_ROUTING_LOCK_WAIT": "x"
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "AWG_ROUTING_LOCK_WAIT": "x",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
  },
  "rc": 1,
  "stdout": [
@@ -28,10 +33,6 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/systemd/system/awg-bot-routing.service": {
    "mode": "0644",
    "text": "seed"

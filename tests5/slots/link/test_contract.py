@@ -61,7 +61,7 @@ def test_the_slot_link_carries_no_keys():
     """Ключи линка создаёт служба хоста: агент называет интерфейс, порт, подсеть, адрес сервера, keepalive и подсети
     соседей — и ничего секретного."""
     assert list(_fields(link_model.SlotLink)) == ["iface", "port", "net", "endpoint_host", "keepalive",
-                                                  "peer_lan_nets"]
+                                                  "peer_lan_nets", "client_subnet"]
     assert link_model.SlotPutStep.__args__ == ("reassert", "adopt")  # type: ignore[attr-defined]
 
 

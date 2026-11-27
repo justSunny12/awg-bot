@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
@@ -25,12 +26,15 @@ from awgbot.agent.routing.live import window
 from awgbot.agent.routing.model import ENABLED, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
 from awgbot.agent.routing.store import LINK_OK
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Net4, Seconds, sys_text
+from awgbot.core.route.model import HostParams
+from awgbot.proto.types import Addr4, IfName, Net4, Seconds, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
 
 BAD_TTL_S: Final = 60.0                  # первая перепроверка отрицательного вердикта
 BAD_TTL_MAX_S: Final = 300.0             # потолок отступа
+KEEPALIVE_DEFAULT: Final = "25-35"
+_KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 
 Verdict = tuple[bool, SelfcheckCode | None, Net4 | None]
 
@@ -136,7 +140,11 @@ def engine(c: Core) -> Engine:
 def provision(c: Core) -> None:
     """Развернуть обвязку заданием службы хоста; удачно — доступ включается (иначе кнопка назначения шлюза
     осталась бы спрятанной, а до назначения включённый доступ ничего не меняет: метить некуда)."""
-    got = c.host.provision()
+    host_put(c)
+    # настройка не по форме (правили руками) — ритм по умолчанию, как у линка слота и у 4.2.0: отказ
+    # развёртывания из-за неё был бы непоследователен — смена ключей при той же настройке проходит
+    keepalive = str(c.configs.keepalive() or "").strip()
+    got = c.host.provision(keepalive if _KEEPALIVE.fullmatch(keepalive) else KEEPALIVE_DEFAULT)
     if got.ran.end != "ok":
         raise ApiError("failed", {"why": SCRIPT, "step": got.step, "end": got.ran.end, "ran_why": got.ran.why,
                                   "detail": sys_text(got.ran.text) if got.ran.text else ""})
@@ -146,10 +154,39 @@ def provision(c: Core) -> None:
     log.info("routing: обвязка развёрнута")
 
 
+def host_params(c: Core) -> HostParams | None:
+    """Значения обвязки хоста — чтением договоров владельцев: подсеть и имя основного интерфейса (`peers`),
+    адреса DNS в конфигах его устройств (`resolver.dns_for` — без похода к службе хоста) и адрес резолвера
+    администратора (`resolver`). Адрес администратора —
+    проверенный (`admin_addr`: частный и вне подсетей пользователей, иначе умолчание), а не сырой из
+    настройки: из-под перехвата выводится тот адрес, на котором резолвер стоит. Основного интерфейса нет —
+    `None`."""
+    main = next((i for i in c.peers.ifaces() if i.role == "main"), None)
+    if main is None:
+        return None
+    dns = c.resolver.dns_for(IfName(str(main.name)))
+    return HostParams(subnet=Net4(str(main.subnet)), dns1=str(dns.dns1),
+                      dns2=None if dns.dns2 is None else str(dns.dns2),
+                      admin_dns=Addr4(str(c.resolver.admin_addr())), iface=IfName(str(main.name)))
+
+
+def host_put(c: Core) -> bool:
+    """Значения обвязки — службе хоста (`route.host_put`): тот же образ хост не трогает, поэтому слать можно
+    на каждом поводе. Узнать нечего — `False` без похода."""
+    params = host_params(c)
+    if params is None:
+        if not c.mem.no_main:                      # раз на пропажу интерфейса, а не каждый такт
+            log.warning("routing: основного интерфейса нет — значения обвязки службе хоста не отправлены")
+        c.mem.no_main = True
+        return False
+    c.mem.no_main = False
+    return c.host.host_put(params)
+
+
 def monitor(c: Core) -> Monitor:
     return Monitor(probe=Seconds(c.probe_seconds()), window=c.window_size(), need=window.fail_need(c),
                    auto=c.failover(), min_interval=Seconds(60 * c.min_interval()),
                    standby_probe=Seconds(60 * c.standby_minutes()), idle_probe=Seconds(int(c.idle_seconds())))
 
 
-__all__ = ["available", "engine", "invalidate", "monitor", "provision", "selfcheck"]
+__all__ = ["available", "engine", "host_params", "host_put", "invalidate", "monitor", "provision", "selfcheck"]

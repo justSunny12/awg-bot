@@ -71,9 +71,10 @@ def test_the_apply_events_are_said_once_by_one_logical_name():
     assert raw["evt_regionalRouting_apply_restored"]["once"] == "routing.apply_told"
 
 
-def test_seventeen_settings_and_none_of_them_is_the_link_of_the_slots():
+def test_sixteen_settings_and_none_of_them_is_the_link_of_the_slots():
     keys = [s.key for s in routing_model.SETTINGS]
-    assert len(keys) == 17 and len(set(keys)) == 17
+    assert len(keys) == 16 and len(set(keys)) == 16
+    assert "app.routing.client_subnet" not in keys, "подсеть пользователей — у peers, а не настройкой маршрутизации"
     assert "app.routing.gw_interface" not in keys, "линк обвязки — настройка слотов, а не маршрутизации"
 
 

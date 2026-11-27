@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from awgbot.core.dns import api
 from awgbot.core.dns._res import RECORDS_MARK
-from awgbot.core.dns.ops import Dns
+from awgbot.core.dns.ops import Dns, Values
 from awgbot.core.dns.records import Records
 from awgbot.core.dns.setup import Setup
 from awgbot.core.dns.state import Resolvers
@@ -22,11 +22,12 @@ from awgbot.core.os.base import Base, Built
 from awgbot.core.os.gate import Gate
 
 
-def build(base: Base) -> Built:
+def build(base: Base, *, values: Values | None = None) -> Built:
+    """`values` — принятые значения обвязки хоста (их держит `route`; отдаёт сборка службы хоста)."""
     p = base.paths
     mark = None if p.state is None else f"{str(p.state).rstrip('/')}/{RECORDS_MARK}"
     admin = Gate("dns.admin")                    # ожидание называет каждый ход сам (`within`)
     dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts, admin_lock=admin, scale=base.scale),
               records=Records(base.host, base.desired, mark=mark, lock=admin, scale=base.scale),
-              resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit))
+              resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit), values=values)
     return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check)

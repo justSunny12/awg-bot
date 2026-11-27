@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "--apply",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "10.66.66.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 0,
  "stdout": [
   "Параметры:",
@@ -79,8 +85,7 @@
   "грузится с таблицей awg_bot_guard из <R>/etc/nftables.d, таблицы транзита и",
   "перехвата DNS возвращает core при старте и тактом.",
   "",
-  "Дальше: линк-туннель до шлюза + routing.gw_interface в conf/app.yaml.",
-  "Пока ключ пуст, бот фичу не поднимает.",
+  "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания.",
   ""
  ],
  "stderr": [
@@ -148,10 +153,6 @@
    "rc": 0
   },
   {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 1
-  },
-  {
    "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
    "rc": 1
   },
@@ -188,22 +189,6 @@
    "rc": 1
   },
   {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -j MASQUERADE",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awg0 -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awgmig -j ACCEPT",
-   "rc": 1
-  },
-  {
    "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
    "rc": 1
   },
@@ -229,16 +214,12 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/dnsmasq.d/awgbot-base.conf": {
    "mode": "0644",
-   "sha256": "c2d9a0045d1d64b914b5c373c6b2c7c31c4a3c66f86d37f61c71721dd6d0164f",
+   "sha256": "8990ced2d4a00011fed4520f33e8fdc2a0f11ae27d146a6f6c0ce70d9ce1ef00",
    "text": [
     "# Сгенерировано routing-host-setup.sh. Базовая часть; списки доменов бот пишет",
-    "# отдельным файлом (см. conf/app.yaml → routing.dnsmasq_conf).",
+    "# отдельным файлом (его ведёт core).",
     "bind-interfaces",
     "listen-address=10.255.53.1",
     "listen-address=10.66.66.1",

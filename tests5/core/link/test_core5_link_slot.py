@@ -258,3 +258,21 @@ def test_slot_ping_of_a_name_not_of_a_slot_link_is_invalid(core_system, core_as,
     kernel.Kernel(core_system)
     assert core_as("agent").refused("link.slot_ping", iface=iface).name == "invalid"
     assert core_system.calls("ping") == []
+
+
+def test_the_users_subnet_and_the_conf_dir_go_by_the_environment(scripts, core_as):
+    import dataclasses
+    mk.answer(scripts, mk.SLOT, out="rekey: staged\n")
+    core_as("agent").call("link.slot_rekey", link=dataclasses.replace(mk.slot(), client_subnet="10.8.1.0/24"),
+                          step="stage", i1="<b 0xc0ffee>")
+    [call] = scripts.calls(mk.SLOT)
+    env = dict(call.env)
+    assert env.get("CLIENT_SUBNET") == "10.8.1.0/24", env
+    assert str(env.get("AWG_CONF_DIR", "")).startswith("/"), env
+
+
+def test_a_users_subnet_with_host_bits_is_invalid_before_the_script(scripts, core_as):
+    import dataclasses
+    link = dataclasses.replace(mk.slot(), client_subnet="10.8.1.1/24")
+    assert core_as("agent").refused("link.slot_put", link=link, step="reassert").name == "invalid"
+    assert scripts.calls(mk.SLOT) == []

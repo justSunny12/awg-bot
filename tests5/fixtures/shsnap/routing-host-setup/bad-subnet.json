@@ -2,14 +2,18 @@
  "script": "install/routing-host-setup.sh",
  "argv": "--apply",
  "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
   "CLIENT_SUBNET": "10.8.1.0/24;id"
  },
- "rc": 2,
+ "rc": 3,
  "stdout": [
   ""
  ],
  "stderr": [
-  "routing-host-setup.sh: подсеть пользователей (network.subnet_cidr / CLIENT_SUBNET) не по форме — ничего не меняю",
+  "routing-host-setup.sh: подсеть пользователей (CLIENT_SUBNET) не по форме — ничего не меняю",
   ""
  ],
  "calls": [],

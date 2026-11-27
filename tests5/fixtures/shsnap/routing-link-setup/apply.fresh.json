@@ -2,7 +2,9 @@
  "script": "install/routing-link-setup.sh",
  "argv": "--apply",
  "env": {
+  "CLIENT_SUBNET": "10.8.1.0/24",
   "ENDPOINT_HOST": "203.0.113.10",
+  "LINK_KEEPALIVE": "20-30",
   "LINK_PORT": "443",
   "PEER_LAN_NETS": "192.168.50.0/24 bad 10.20.0.0/16"
  },
@@ -39,8 +41,7 @@
   "  awg show awglink",
   "  ip -br addr show awglink",
   "",
-  "Затем на сервере AWG в conf/app.yaml:  routing.gw_interface: \"awglink\"",
-  "и перезапустить бота. До этого фича спит.",
+  "Линк обвязки маршрутизации: awglink",
   ""
  ],
  "stderr": [
@@ -152,10 +153,6 @@
    "rc": 0
   },
   {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
-  },
-  {
    "cmd": "nft list table inet awg_bot_guard",
    "rc": 1
   },
@@ -199,10 +196,6 @@
     "PersistentKeepalive = 20-30",
     ""
    ]
-  },
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
   },
   "<R>/etc/systemd/system/awg-link@.service": {
    "mode": "0600",

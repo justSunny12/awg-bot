@@ -885,12 +885,6 @@ owner = "core.iface"
 [iface."awglink*"]
 owner = "core.link"
 
-[iface."awgpair"]
-owner = "core.link"
-
-[iface."awgrsv"]
-owner = "core.link"
-
 # ── файлы конфигурации частей ───────────────────────────────────────────────
 
 # токен адаптера Telegram — файл окружения юнита части бота в каталоге настроек службы хоста
@@ -914,6 +908,15 @@ reads = ["bot", "core.files"]
 [conf."core/core.env"]
 owner = "installer"
 reads = ["core", "tool.agentcli"]
+
+# значения обвязки маршрутизации хоста — файл окружения юнита awg-bot-routing.service в том же каталоге
+# (root, 0600): производное принятого образа `route.host`, пишет и тактом возвращает служба хоста; читают
+# systemd от root при загрузке (`EnvironmentFile=`) и установщик — значения скрипту отката обвязки при удалении
+# (`awg-bot.sh`) и сносе (`awg-bot-install.sh`); таблица перехвата DNS получает значения вызываемым из сборки
+# службы хоста, файла не читает
+[conf."core/routing.env"]
+owner = "core.route"
+reads = ["installer"]
 
 # ── операции с классами сверх `agent` ───────────────────────────────────────
 # Без записи операция открыта только классу `agent`. Класс `cli` — root из терминала и скрипты

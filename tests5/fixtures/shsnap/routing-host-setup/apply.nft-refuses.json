@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "--apply",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 1,
  "stdout": [
   "Параметры:",
@@ -103,16 +109,12 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/dnsmasq.d/awgbot-base.conf": {
    "mode": "0644",
-   "sha256": "6cd7df635d789b5af3c9fa6201fd652843ea523b001440d32cbc2546752dde84",
+   "sha256": "41f67f084b1238d3d6c5fb5b920f03a04a51b3d735a96beca55ecf444a16c941",
    "text": [
     "# Сгенерировано routing-host-setup.sh. Базовая часть; списки доменов бот пишет",
-    "# отдельным файлом (см. conf/app.yaml → routing.dnsmasq_conf).",
+    "# отдельным файлом (его ведёт core).",
     "bind-interfaces",
     "listen-address=10.255.53.1",
     "no-resolv",

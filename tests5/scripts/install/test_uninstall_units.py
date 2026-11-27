@@ -114,3 +114,18 @@ def test_units_that_are_not_there_are_not_touched(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert not [c for c in h.calls() if c.startswith("systemctl disable --now awg-bot-routing")
                 or c.startswith("systemctl disable --now awg-link")], h.calls()
+
+
+def test_the_routing_values_reach_the_rollback_although_the_settings_go_first(tmp_path):
+    """Каталог настроек удаляется по согласию раньше, чем снимается обвязка: значения из
+    routing.env читаются до удаления и доходят до отката (своих умолчаний у скрипта нет)."""
+    h = _Host(tmp_path)
+    got = tmp_path / "got"
+    h.put("/usr/local/sbin/routing-host-setup.sh", f'echo "${{CLIENT_SUBNET:-}} ${{AWG_IF:-}} $*" > "{got}"\n', exe=True)
+    h.put(UNIT_DIR + "awg-bot-routing.service", "[Unit]\n")
+    core = Path(h.tmp) / "etc-awg-bot" / "core"
+    core.mkdir(parents=True)
+    (core / "routing.env").write_text("# шапка\nCLIENT_SUBNET=10.8.1.0/24\nAWG_IF=awg0\nBAD=a;b\n", encoding="utf-8")
+    r = _post(h, "server", yes=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert got.read_text(encoding="utf-8").split() == ["10.8.1.0/24", "awg0", "--rollback"], r.stdout + r.stderr

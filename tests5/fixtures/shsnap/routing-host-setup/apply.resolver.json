@@ -1,7 +1,13 @@
 {
  "script": "install/routing-host-setup.sh",
  "argv": "--apply",
- "env": {},
+ "env": {
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
+ },
  "rc": 0,
  "stdout": [
   "Параметры:",
@@ -69,8 +75,7 @@
   "грузится с таблицей awg_bot_guard из <R>/etc/nftables.d, таблицы транзита и",
   "перехвата DNS возвращает core при старте и тактом.",
   "",
-  "Дальше: линк-туннель до шлюза + routing.gw_interface в conf/app.yaml.",
-  "Пока ключ пуст, бот фичу не поднимает.",
+  "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания.",
   ""
  ],
  "stderr": [
@@ -118,10 +123,6 @@
    "rc": 0
   },
   {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 1
-  },
-  {
    "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.8.1.1 -p udp --dport 53 -j ACCEPT",
    "rc": 0
   },
@@ -136,22 +137,6 @@
   {
    "cmd": "nft -j list table inet awg_bot_guard",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -j MASQUERADE",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awg0 -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awgmig -j ACCEPT",
-   "rc": 1
   },
   {
    "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -m comment --comment awg-bot -j ACCEPT",
@@ -175,17 +160,13 @@
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/dnsmasq.d/awgbot-base.conf": {
    "mode": "0644",
-   "sha256": "fee29b7a0f7f51640d95f4aa71557fea39bbb255ba825f38a96e7aa517a7205c",
+   "sha256": "64e9ad10e57f54bd12572e42a3e004b8e4cdc8eefee1a0ccfa33eff003f9b494",
    "text": [
     "# Сгенерировано routing-host-setup.sh. Апстримы и защиты — в",
     "# awgbot-resolver.conf (резолвер бота); списки доменов бот пишет",
-    "# отдельным файлом (conf/app.yaml → routing.dnsmasq_conf).",
+    "# отдельным файлом (его ведёт core).",
     ""
    ]
   },

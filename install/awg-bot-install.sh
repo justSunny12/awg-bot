@@ -482,8 +482,12 @@ wipe_previous() {
             [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
                 && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
         done
+        # значения обвязки (файл пишет core) — скрипту отката: своих умолчаний у него нет
+        local routing_env
+        routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' /etc/awg-bot/core/routing.env 2>/dev/null || true)"
+        # shellcheck disable=SC2086 # строки KEY=значение без пробелов — по слову на строку
         [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
-            && sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
+            && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
         rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
         rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
         # резолвер админа («SMB в туннеле») — второй dnsmasq со своим юнитом

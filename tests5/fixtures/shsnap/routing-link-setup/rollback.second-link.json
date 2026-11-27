@@ -36,10 +36,6 @@
   {
    "cmd": "systemctl daemon-reload",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink2 -j ACCEPT",
-   "rc": 1
   }
  ],
  "tree": {

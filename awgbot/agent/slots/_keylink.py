@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
-from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots._ctx import Ctx, main_subnet
 from awgbot.agent.slots._host import ran_refused
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import envelope, keys
@@ -34,6 +34,7 @@ def slot_link(ctx: Ctx, slot: int, iface: str, port: int, cidr: str, *, peers: b
     строкой журнала: смена ключей важнее)."""
     host = str(ctx.configs.own_host() or "").strip() or None
     keepalive = str(ctx.configs.keepalive() or "").strip() or None
+    subnet = main_subnet(ctx)
     nets: tuple[Net4, ...] = ()
     if peers:
         try:
@@ -42,7 +43,7 @@ def slot_link(ctx: Ctx, slot: int, iface: str, port: int, cidr: str, *, peers: b
         except Exception as e:                            # noqa: BLE001 — соседей не узнать: линк без них
             log.warning("slots: подсети соседей слота %s для смены ключей не прочитаны: %s", slot, e)
     return SlotLink(iface=IfName(iface), port=Port(int(port)), net=Net4(cidr), endpoint_host=host, keepalive=keepalive,
-                    peer_lan_nets=nets)
+                    peer_lan_nets=nets, client_subnet=None if subnet is None else Net4(subnet))
 
 
 def ran_ok(op: str, ran: Ran[Any]) -> None:

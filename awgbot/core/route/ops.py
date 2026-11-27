@@ -29,9 +29,10 @@ from awgbot.core.os.nftread import listed
 from awgbot.core.route import table
 from awgbot.core.route._res import FAMILY, TABLE
 from awgbot.core.route.gw import GwRoute
+from awgbot.core.route.hostenv import HostEnv
 from awgbot.core.route.lanmap import Lanmap
 from awgbot.core.route.lists import Lists
-from awgbot.core.route.model import (SETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry, LanPrefix, Members,
+from awgbot.core.route.model import (SETS, DefaultRoute, DomainList, Facts, GwPolicy, HostParams, LanEntry, LanPrefix, Members,
                                      Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule, SetName,
                                      SetState, State)
 from awgbot.core.route.policy import PolicyOps
@@ -56,10 +57,12 @@ LEARNED_BYTES: Final = 8 << 20                  # предел чтения сн
 
 class Route:
     def __init__(self, host: Host, desired: Desired, *, learned: str | None, lists: Lists, provision: Provision,
-                 clock: Callable[[], float] = time.time) -> None:
+                 hostenv: HostEnv, clock: Callable[[], float] = time.time) -> None:
         """`learned` — путь хоста снимка наученных адресов (`None` — снимок в памяти процесса);
-        `lists` — конфиг резолвера «домен → наборы»; `provision` — развёртывание обвязки заданием."""
+        `lists` — конфиг резолвера «домен → наборы»; `provision` — развёртывание обвязки заданием;
+        `hostenv` — значения обвязки хоста и файл окружения её юнита."""
         self._provision: Final = provision
+        self._hostenv: Final = hostenv
         self._lists: Final = lists
         self._policy: Final = PolicyOps(host, desired)                                     # правила и маршруты таблиц
         self._lanmap: Final = Lanmap(host, desired)                                        # адреса в туннеле
@@ -171,8 +174,11 @@ class Route:
             return ()
         return tuple(Members(name, tuple(Addr4(a) for a in view.sets[name])) for name in names if name in view.sets)
 
-    def provision(self) -> Started:
-        return self._provision.start()
+    def host_put(self, params: HostParams) -> bool:
+        return self._hostenv.put(params)
+
+    def provision(self, keepalive: str) -> Started:
+        return self._provision.start(keepalive)
 
     def provision_result(self, job: JobId) -> Provisioned:
         return self._provision.result(job)
@@ -194,10 +200,10 @@ class Route:
 
     def check(self) -> None:
         """Такт: ядро разошлось с образом — вернуть; наученное — на диск; политика —
-        недостающее поставить; таблицу адресов в туннеле и файл списков резолвера — вернуть,
-        если их сняли или правили. Отказ одной части не отменяет остальные; первый
-        поднимается, когда отработали все."""
-        _each(self._check_table, self._policy.check, self._lanmap.check, self._lists.check)
+        недостающее поставить; таблицу адресов в туннеле, файл списков резолвера и файл окружения
+        обвязки — вернуть, если их сняли или правили. Отказ одной части не отменяет остальные;
+        первый поднимается, когда отработали все."""
+        _each(self._check_table, self._policy.check, self._lanmap.check, self._lists.check, self._hostenv.check)
 
     def _check_table(self) -> None:
         with self._lock.idle() as free:

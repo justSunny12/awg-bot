@@ -182,6 +182,22 @@ class State:
 
 
 ProvStep = Literal["unit", "apt", "host", "pin", "link"]   # шаги развёртывания по порядку
+LinkKeepalive = Annotated[str, Max(11)]         # период поддержания связи линка: «25-35» или одно число
+# адрес DNS в конфигах устройств — любого семейства: настройка принимает и IPv6, а скрипт обвязки лишь
+# сравнивает его со своими адресами (в команды он идёт, только когда это фасад 10.* на этом хосте)
+DnsAddr = Annotated[str, Max(39)]
+
+
+@dataclass(frozen=True)
+class HostParams:
+    """Значения обвязки маршрутизации хоста: подсеть пользователей основного интерфейса, адреса DNS в
+    конфигах его устройств (`dns2` пуст — `None`), адрес резолвера администратора (мимо перехвата) и
+    имя основного интерфейса AWG."""
+    subnet: Net4
+    dns1: DnsAddr
+    dns2: DnsAddr | None
+    admin_dns: Addr4
+    iface: IfName
 
 
 @dataclass(frozen=True)

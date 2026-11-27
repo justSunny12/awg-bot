@@ -12,7 +12,7 @@ commit переключает ВПС, revert возвращает прежние
 
 Скрипт гоняется целиком под sh: `id`, `awg`, `awg-quick`, `ip`, `iptables` —
 подставные команды, которые пишут вызовы в журнал; файлы — во временном
-каталоге (CONF_DIR, GW_CONF_OUT). Ключи — заглушки DUMMY-…, по счётчику.
+каталоге (AWG_CONF_DIR, GW_CONF_OUT). Ключи — заглушки DUMMY-…, по счётчику.
 """
 from __future__ import annotations
 
@@ -114,8 +114,8 @@ class _Vps:
 
     def run(self, mode: str, **env) -> subprocess.CompletedProcess:
         base = {"PATH": f"{self.bin}:/usr/bin:/bin", "LINK_IF": "awglink", "LINK_CIDR": "10.99.99.0/30",
-                "LINK_PORT": "51821", "CONF_DIR": str(self.conf_dir), "GW_CONF_OUT": str(self.gw),
-                "_APP_YAML": str(self.tmp / "нет.yaml"), "CLIENT_SUBNET": "10.8.1.0/24",
+                "LINK_PORT": "51821", "AWG_CONF_DIR": str(self.conf_dir), "GW_CONF_OUT": str(self.gw),
+                "CLIENT_SUBNET": "10.8.1.0/24",
                 "LINK_KEEPALIVE": "25-35"}
         base.update(env)
         self.log.write_text("", encoding="utf-8")

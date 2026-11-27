@@ -17,12 +17,15 @@
 ключей (скрипт линка печатает строки конфига, когда программа их не приняла).
 Прошли все — исход последнего шага.
 
-Скрипты читают настройки установки сами; окружение — только хоста (свой
-`PATH`, локаль `C`): от запускающего им ничего не достаётся.
+Значения скриптам — окружением из принятого `route.host` (подсеть, адреса DNS, резолвер
+администратора, интерфейс AWG) и, линку, период поддержания связи и каталог конфигов AWG;
+своих умолчаний у скриптов нет. Остальное окружение — только хоста (свой `PATH`, локаль
+`C`): от запускающего ничего не достаётся.
 """
 from __future__ import annotations
 
-from typing import Final, Literal, Mapping, Sequence
+import re
+from typing import Callable, Final, Literal, Mapping, Sequence
 
 from awgbot.core.job.model import JobHow, JobId, Started
 from awgbot.core.model import Ran, Why
@@ -31,9 +34,10 @@ from awgbot.core.os.host import Done, Host
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE, RESOLVER_UNIT
 from awgbot.core.route.model import ProvStep, Provisioned
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, invalid
 
 JOB: Final = "routeprov"
+_KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 UNIT_S: Final = 30.0                     # вопрос systemd о файле юнита
 STEP_S: Final = 600.0                    # пакет и каждый прогон скрипта
 TOTAL_S: Final = UNIT_S + 4 * STEP_S     # все шаги подряд: столько ждёт итога вызывающий (`PROVISION_S` с запасом)
@@ -43,20 +47,30 @@ Step = Ran[Literal["done"]]                # исход шага: `how` у уд�
 
 
 class Provision:
-    def __init__(self, host: Host, jobs: Jobs, scripts: str | None) -> None:
+    def __init__(self, host: Host, jobs: Jobs, scripts: str | None, *,
+                 values: Callable[[], Mapping[str, str] | None], awg_dir: str) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        развёртывать нечем."""
+        развёртывать нечем. `values` — окружение скриптов из принятых значений обвязки (не
+        принимали — `None`); `awg_dir` — каталог конфигов AWG (скрипту линка)."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._scripts: Final = scripts
+        self._values: Final = values
+        self._awg_dir: Final = awg_dir.rstrip("/")
 
-    def start(self) -> Started:
-        # каталог проверяется до задания: внутри него отказ запуска стал бы исходом шага, а
-        # «каталога скриптов нет» — отказ операции (развёртывание не начиналось)
+    def start(self, keepalive: str) -> Started:
+        # каталог и значения проверяются до задания: внутри него отказ стал бы исходом шага, а
+        # «развёртывать нечем» — отказ операции (развёртывание не начиналось)
         if self._scripts is None or not self._host.exists(self._scripts.rstrip("/")):
             raise ApiError("unavailable", {"why": "scripts"})
+        if not isinstance(keepalive, str) or _KEEPALIVE.fullmatch(keepalive) is None:
+            raise invalid("keepalive", "shape")
+        values = self._values()
+        if values is None:
+            raise ApiError("unavailable", {"why": "params"})
+        host_env = dict(values)
         folder = self._scripts
-        return Started(self._jobs.start(JOB, lambda: self._work(folder)))
+        return Started(self._jobs.start(JOB, lambda: self._work(folder, host_env, keepalive)))
 
     def result(self, job: JobId) -> Provisioned:
         done = self._jobs.result(job, JOB)
@@ -66,7 +80,12 @@ class Provision:
         ran = done.ran
         return Provisioned(None, Ran(ran.end, how="done" if ran.end == "ok" else None, why=ran.why, text=ran.text))
 
-    def _work(self, folder: str) -> Outcome[Provisioned]:
+    def _link_step(self, folder: str, subnet: str, keepalive: str) -> tuple[ProvStep, list[str], Mapping[str, str]]:
+        # подсеть пользователей идёт в AllowedIPs шлюзовой стороны; период и каталог конфигов — как в 4.2.0
+        return ("link", [folder + LINK_SCRIPT, "--apply"],
+                {"CLIENT_SUBNET": subnet, "LINK_KEEPALIVE": keepalive, "AWG_CONF_DIR": self._awg_dir})
+
+    def _work(self, folder: str, host_env: Mapping[str, str], keepalive: str) -> Outcome[Provisioned]:
         listed = self._step(["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)
         if isinstance(listed, Ran):
             return _end("unit", listed)
@@ -74,9 +93,9 @@ class Provision:
         # код 0 и имя в выводе — юнит есть; иной код — systemd такого не знает
         if listed.code != 0 or RESOLVER_UNIT not in listed.out:
             steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends", RESOLVER_PACKAGE], APT_ENV))
-        steps += [("host", [folder + HOST_SCRIPT, "--apply"], {}),
-                  ("pin", [folder + HOST_SCRIPT, "--install-unit"], {}),
-                  ("link", [folder + LINK_SCRIPT, "--apply"], {})]
+        steps += [("host", [folder + HOST_SCRIPT, "--apply"], host_env),
+                  ("pin", [folder + HOST_SCRIPT, "--install-unit"], host_env)]
+        steps.append(self._link_step(folder, host_env["CLIENT_SUBNET"], keepalive))
         last: Step = scriptout.ok("done")
         for name, argv, env in steps:
             done = self._step(argv, STEP_S, env)

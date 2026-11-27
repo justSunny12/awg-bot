@@ -2,6 +2,7 @@
  "script": "install/routing-link-setup.sh",
  "argv": "--apply",
  "env": {
+  "CLIENT_SUBNET": "10.8.1.0/24",
   "LINK_CIDR": "10.99.99.4/30",
   "LINK_IF": "awglink2"
  },
@@ -38,6 +39,7 @@
   "  awg show awglink2",
   "  ip -br addr show awglink2",
   "",
+  "Линк обвязки маршрутизации: awglink2",
   ""
  ],
  "stderr": [
@@ -151,10 +153,6 @@
    "cmd": "awg-quick up awglink2",
    "conf": "fba43102957daae1",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink2 -j ACCEPT",
-   "rc": 1
   },
   {
    "cmd": "nft list table inet awg_bot_guard",

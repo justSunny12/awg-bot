@@ -185,7 +185,6 @@ class Lower:
         self.resolver.answer_with("admin_addr", lambda: self.admin_resolver.addr)
         self.resolver.answer("admin_ensure", True)
         self.resolver.answer("admin_records_put", True)
-        self.resolver.answer("intercept_refresh", True)
         self.configs = fake(configs_api.Api, "configs.Api")
         self.configs.answer_with("own_host", lambda: self.own_host)
         self.configs.answer("server_name", SERVER_NAME)

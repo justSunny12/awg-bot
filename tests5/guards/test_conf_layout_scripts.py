@@ -26,12 +26,8 @@ OLD_LAYOUT = re.compile(
     r"app\.yaml|ENV_FILE|\bCONF_DIR\b|AWG_BOT_CONF_DIR|AWG_BOT_ENV|validate_config|config\.validate"
     r"|ADMIN_ID|BOT_TOKEN|setup_secrets|pair_admin|awgbot\.core import settings|common import settings")
 
-# Только вниз: файл → потолок строк с прежней раскладкой. Обвязка хоста и линков читает
-# прежний файл настроек сама — её перевод на каталог агента идёт отдельно от оболочки.
-PENDING: dict[str, int] = {
-    "install/routing-host-setup.sh": 10,
-    "install/routing-link-setup.sh": 9,
-}
+# Только вниз: файл → потолок строк с прежней раскладкой.
+PENDING: dict[str, int] = {}
 
 
 def _scripts() -> list[Path]:

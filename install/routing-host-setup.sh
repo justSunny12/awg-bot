@@ -17,20 +17,18 @@
 #      своём адресе (0.0.0.0 перекрыл бы 127.0.0.53 systemd-resolved);
 #   3) перехват :53 подсети пользователей на dnsmasq — чтобы выданные конфиги
 #      с DNS=1.1.1.1 продолжали работать без перевыпуска ссылок; адрес резолвера
-#      админа (ADMIN_DNS, из app.client_config.admin_dns, умолчание
-#      10.255.53.53) — мимо перехвата; отказ DoT (tcp/853). Всё это — своя
+#      администратора (ADMIN_DNS) — мимо перехвата; отказ DoT (tcp/853). Всё это — своя
 #      таблица nftables `inet awg_bot_dns`, целиком одной операцией ядра. На
 #      живом хосте её ставит и core (--dns-table): при своём старте, если её
 #      нет (первый старт после обновления — без перезагрузки), и тактом сверки,
 #      если её снесли, — только пока обвязка закреплена юнитом
-#      awg-bot-routing.service; прежнее правило iptables отказа DoT
-#      (REJECT 853) снимается после того, как таблица встала;
+#      awg-bot-routing.service;
 #   4) разрешения INPUT (:53) и FORWARD для подсети пользователей — правилами
 #      iptables: это уживание с чужой политикой DROP (ufw, Docker), а отменить
 #      чужой отказ можно только разрешением в ЕГО цепочке; FORWARD — с меткой
 #      -m comment awg-bot, откат снимает только свои; MASQUERADE подсети и
 #      исключения из него скрипт не ставит — их ведёт бот nft-таблицей
-#      awg_bot_guard (см. README §6b), а правила прежней схемы снимает;
+#      awg_bot_guard (см. README §6b);
 #   5) снимает чужой via-маршрут до подсети пользователей: она connected через
 #      awg-интерфейс, и любой маршрут поверх уводил бы ответы в никуда.
 #
@@ -38,9 +36,10 @@
 # настройки на обеих сторонах).
 #
 # КТО ЗАПУСКАЕТ. Кнопкой «🚀 Развернуть» в разделе условной маршрутизации
-# (services.routing_provision): --apply и --install-unit по просьбе бота
+# (агент, модуль routing): --apply и --install-unit по его просьбе
 # запускает core одним заданием (route.provision, awgbot/core/route/provision.py)
-# копией из каталога поставки; окружение бота скрипту не наследуется.
+# копией из каталога поставки; окружение — только значения обвязки от core
+# (окружение бота не наследуется).
 # --dns-table зовёт сам core (свой старт, такт). Руками — для разбора и отката.
 #
 # ЗАПУСК:
@@ -49,9 +48,13 @@
 #   sudo sh routing-host-setup.sh --install-unit  # закрепить от ребута (systemd)
 #   sudo sh routing-host-setup.sh --dns-table     # только таблица перехвата DNS и отказа DoT
 #   sudo sh routing-host-setup.sh --rollback      # откатить всё, что поставил
+#   sudo env $(grep -v '^#' /etc/awg-bot/core/routing.env) sh routing-host-setup.sh --rollback
+#                    # откат руками — со значениями обвязки из файла службы хоста: без них
+#                    # разрешения по подсети, dummy и конфиг dnsmasq остаются (скрипт их назовёт)
 #
-# --dns-table — только таблица п.3: dnsmasq, dummy, разрешения и маршруты не
-# трогаются. Нет юнита /etc/systemd/system/awg-bot-routing.service (обвязку не
+# --dns-table — только таблица п.3 и разрешение входа :53 для её подсети (перехват
+# и его разрешение — одной парой; разрешение прежней подсети снимается):
+# dnsmasq, dummy, прочие правила и маршруты не трогаются. Нет юнита /etc/systemd/system/awg-bot-routing.service (обвязку не
 # разворачивали или откатили) — таблица не ставится, выход 0 со строкой об этом.
 # --dns-table и --rollback идут под замком /run/awg-bot-routing.lock (ждут до
 # 120 с, не дождались — код 1): откат снимает юнит и только потом таблицу, и
@@ -59,12 +62,19 @@
 # срок ожидания замка от вызывающего: core даёт генератору таблицы меньше
 # своего срока снятия программы; не число или пусто — 120 с.
 #
-# ФОРМА ЗНАЧЕНИЙ. Подсеть пользователей, адреса перехвата и резолвера
-# администратора, вышестоящие DNS, имена интерфейсов (DNS_IF, AWG_IF, LINK_IF,
-# MIGRATION_IF) и службы резолвера (DNSMASQ_SERVICE) — из настроек бота и
-# окружения — проверяются до любых действий; значение не по форме не
-# исправляется: отказ, код 2, ничего не меняется. Неизвестный аргумент — тоже
-# код 2.
+# ЗНАЧЕНИЯ ОБВЯЗКИ — только окружением, своих умолчаний нет: CLIENT_SUBNET
+# (подсеть пользователей), CLIENT_DNS_ADDR и CLIENT_DNS2_ADDR (адреса DNS в
+# конфигах устройств), ADMIN_DNS (резолвер администратора), AWG_IF (интерфейс
+# AWG). Их даёт core: развёртыванию и --dns-table — окружением, юниту — файлом
+# /etc/awg-bot/core/routing.env (EnvironmentFile=). Без них --apply,
+# --install-unit и --dns-table отказывают: код 3, ничего не меняется; откат,
+# показ плана и справка идут и без них.
+#
+# ФОРМА ЗНАЧЕНИЙ. Значения обвязки и прочее окружение (DNS_IF, DNS_ADDR,
+# UPSTREAM1/2, DNSMASQ_SERVICE) проверяются до любых действий; значение не по
+# форме не исправляется: отказ, код 3, ничего не меняется. Неизвестный
+# аргумент — код 2. Код 3 свой: под set -e упавшая программа (ip, nft) выходит
+# своим кодом, и юнит закрепления не должен принять её отказ за «нет значений».
 #
 # Идемпотентно: повторный --apply ничего не дублирует.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -75,22 +85,21 @@ set -e
 case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
 
 # ── параметры ────────────────────────────────────────────────────────────────
-# Подсеть пользователей и фасадный DNS-адрес читаются ИЗ КОНФИГА БОТА, а не из
-# хардкода. Юнит автоприменения зовёт этот скрипт без переменных окружения, и
-# после смены подсети пользователей (переезд профилей) реассерт по ребуту обязан
-# ставить правила для новой: захардкоженный дефолт вернул бы старую, а новую
-# оставил бы без DNS и NAT — молча, до первого ребута незаметно.
-_APP_YAML="${_APP_YAML:-/etc/awg-bot/conf/app.yaml}"
-_cfg_subnet="$(awk -F'"' '/^  subnet_cidr:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
-CLIENT_SUBNET="${CLIENT_SUBNET:-${_cfg_subnet:-10.8.1.0/24}}"
+# Значения обвязки — от core, а не из хардкода: после смены подсети
+# пользователей (переезд профилей) реассерт по ребуту обязан ставить правила
+# для новой, а умолчание вернуло бы старую и оставило бы новую без DNS и NAT —
+# молча, до первого ребута незаметно.
+CLIENT_SUBNET="${CLIENT_SUBNET:-}"
+AWG_IF="${AWG_IF:-}"                 # отличить connected-маршрут подсети от чужого (шаг 5)
+ROUTING_ENV="/etc/awg-bot/core/routing.env"   # значения юниту: пишет и сверяет core
 DNS_IF="${DNS_IF:-awgdns0}"          # dummy-интерфейс под dnsmasq
 DNS_ADDR="${DNS_ADDR:-10.255.53.1}"  # адрес на нём; DNAT ведёт сюда
 # Фасадный резолвер — адрес, который конфиги устройств называют в поле DNS
-# НАПРЯМУЮ (client_config.dns1). Публичный (1.1.1.1) обслуживается перехватом
+# НАПРЯМУЮ (CLIENT_DNS_ADDR). Публичный (1.1.1.1) обслуживается перехватом
 # DNAT и фасада не требует; приватный обязан существовать на этом хосте и
 # слушаться dnsmasq — иначе конфиги указывают на адрес, где никто не отвечает.
-_cfg_dns1="$(awk -F'"' '/^  dns1:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
-CLIENT_DNS_ADDR="${CLIENT_DNS_ADDR:-$_cfg_dns1}"
+CLIENT_DNS_ADDR="${CLIENT_DNS_ADDR:-}"
+_cfg_dns1="$CLIENT_DNS_ADDR"
 CLIENT_DNS_FACADE=""
 case "${CLIENT_DNS_ADDR:-}" in
     10.*) [ "$CLIENT_DNS_ADDR" != "$DNS_ADDR" ] && CLIENT_DNS_FACADE=1 ;;
@@ -104,16 +113,16 @@ RESOLVER_ADDR=""
 if [ -f "$RESOLVER_CONF" ]; then
     RESOLVER_ADDR="$(sed -nE 's/^listen-address=([0-9.]+)$/\1/p' "$RESOLVER_CONF" | head -n1)"
 fi
-# Адреса dnsmasq, вшитые в конфиги пользователей (dns1/dns2 в app.yaml). Пока хоть
+# Адреса dnsmasq, вшитые в конфиги пользователей (CLIENT_DNS_ADDR, CLIENT_DNS2_ADDR). Пока хоть
 # один из них — адрес dummy или фасад на нём, dummy обязан жить: снять его
 # значит оставить людей с мёртвым DNS до перевыпуска конфигов. Их перепишет
 # только переезд профилей — он же и уронит dummy.
-_cfg_dns2="$(awk -F'"' '/^  dns2:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
-# Резолвер админа («SMB в туннеле», install/awg-admin-dns-setup.sh): его адрес
-# выводится из-под перехвата :53 (шаг 3) — иначе запросы устройств админа к
-# нему DNAT уводил бы на резолвер пользователей, где записей awg.internal нет.
-ADMIN_DNS="${ADMIN_DNS:-$(awk -F'"' '/^  admin_dns:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)}"
-ADMIN_DNS="${ADMIN_DNS:-10.255.53.53}"
+_cfg_dns2="${CLIENT_DNS2_ADDR:-}"
+# Резолвер администратора («SMB в туннеле», install/awg-admin-dns-setup.sh): его
+# адрес выводится из-под перехвата :53 (шаг 3) — иначе запросы устройств
+# администратора к нему DNAT уводил бы на резолвер пользователей, где записей
+# awg.internal нет.
+ADMIN_DNS="${ADMIN_DNS:-}"
 DUMMY_REFERENCED=""
 for _d in "$_cfg_dns1" "$_cfg_dns2"; do
     [ -n "$_d" ] || continue
@@ -157,19 +166,12 @@ is_ifname() {   # имя интерфейса: с буквы или цифры, 
 is_unit() {     # имя службы systemd без суффикса
     printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 64 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
 }
-bad_value() { echo "routing-host-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 2; }
-is_net4 "$CLIENT_SUBNET"      || bad_value "подсеть пользователей (network.subnet_cidr / CLIENT_SUBNET)"
+bad_value() { echo "routing-host-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 3; }
 is_ip4 "$DNS_ADDR"            || bad_value "адрес перехвата DNS (DNS_ADDR / адрес резолвера)"
-is_ip4 "$ADMIN_DNS"           || bad_value "адрес резолвера администратора (client_config.admin_dns / ADMIN_DNS)"
 is_ip4 "$UPSTREAM1"           || bad_value "вышестоящий DNS (UPSTREAM1)"
 is_ip4 "$UPSTREAM2"           || bad_value "вышестоящий DNS (UPSTREAM2)"
 is_ifname "$DNS_IF"           || bad_value "имя интерфейса перехвата (DNS_IF)"
 is_unit "$DNSMASQ_SERVICE"    || bad_value "имя службы резолвера (DNSMASQ_SERVICE)"
-# Адрес DNS из конфигов устройств идёт в команды, только когда он — фасад на
-# этом хосте (10.*): тогда это обязан быть адрес IPv4. Прочие значения (публичный
-# адрес, два адреса через запятую, IPv6) скрипт лишь сравнивает со своими — их
-# форму он не судит, иначе обвязка отказывала бы на законных настройках.
-[ -z "$CLIENT_DNS_FACADE" ] || is_ip4 "$CLIENT_DNS_ADDR" || bad_value "адрес DNS из конфигов устройств (client_config.dns1)"
 MODE="plan"
 case "${1:-}" in
     --apply)        MODE="apply" ;;
@@ -179,6 +181,26 @@ case "${1:-}" in
     ""|--plan)      MODE="plan" ;;
     -h|--help)      awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
     *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
+esac
+# Значения обвязки — после разбора режима: откат, показ плана и справка идут и
+# без них (откат снимает то, что найдёт), а режимы, которые пишут правила и
+# таблицы, без них отказывают — умолчание поставило бы правила не для той подсети.
+[ -z "$CLIENT_SUBNET" ] || is_net4 "$CLIENT_SUBNET" || bad_value "подсеть пользователей (CLIENT_SUBNET)"
+[ -z "$ADMIN_DNS" ] || is_ip4 "$ADMIN_DNS" || bad_value "адрес резолвера администратора (ADMIN_DNS)"
+[ -z "$AWG_IF" ] || is_ifname "$AWG_IF" || bad_value "имя интерфейса AWG (AWG_IF)"
+# Адрес DNS из конфигов устройств идёт в команды, только когда он — фасад на
+# этом хосте (10.*): тогда это обязан быть адрес IPv4. Прочие значения (публичный
+# адрес, IPv6) скрипт лишь сравнивает со своими — их форму он не судит.
+[ -z "$CLIENT_DNS_FACADE" ] || is_ip4 "$CLIENT_DNS_ADDR" || bad_value "адрес DNS из конфигов устройств (CLIENT_DNS_ADDR)"
+no_value() {
+    echo "routing-host-setup.sh: нет значения: $1 — ничего не меняю (значения даёт служба хоста; руками — из $ROUTING_ENV)" >&2
+    exit 3
+}
+case "$MODE" in apply|unit|dns)
+    [ -n "$CLIENT_SUBNET" ]   || no_value "подсеть пользователей (CLIENT_SUBNET)"
+    [ -n "$CLIENT_DNS_ADDR" ] || no_value "адрес DNS из конфигов устройств (CLIENT_DNS_ADDR)"
+    [ -n "$ADMIN_DNS" ]       || no_value "адрес резолвера администратора (ADMIN_DNS)"
+    [ -n "$AWG_IF" ]          || no_value "имя интерфейса AWG (AWG_IF)" ;;
 esac
 
 [ "$(id -u)" = "0" ] || { echo "нужен root"; exit 1; }
@@ -264,8 +286,6 @@ top_rule() {      # $1 = таблица, $2... = спецификация пра
 #   dot_reject — DoT (tcp/853): отказ сбросом, а не молчанием — клиент сразу
 #     откатывается на :53, а не ждёт срока на каждом запросе. Отказ в своей
 #     таблице окончателен, какие бы разрешения ни стояли в чужих.
-# Прежде это были правила iptables (DNAT и RETURN в nat PREROUTING, REJECT в
-# filter FORWARD) — они снимаются, как только таблица встала: после, не до.
 DNS_TABLE="inet awg_bot_dns"
 dns_table_text() {
     cat <<EOF
@@ -291,21 +311,8 @@ dns_table_apply() {
     fi
     printf '  $ nft -f - (таблица %s)\n' "$DNS_TABLE"
     dns_table_text | nft -f - || { echo "nft отверг таблицу $DNS_TABLE — перехват DNS не поставлен" >&2; return 1; }
-    drop_rule filter FORWARD -s "$CLIENT_SUBNET" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
 }
 
-# Имя awg-интерфейса нужно, чтобы отличить connected-маршрут от чужого.
-# `|| true` у чтений app.yaml: без него set -e уносил весь скрипт, когда
-# конфига бота на машине нет вовсе, — и первым это ловил `--help`, прочитанный
-# ДО установки: справка молча не печаталась, код возврата 2.
-AWG_IF="${AWG_IF:-$(awk -F'"' '/^  interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
-AWG_IF="${AWG_IF:-awg0}"
-is_ifname "$AWG_IF" || bad_value "имя интерфейса AWG (awg.interface / AWG_IF)"
-# Линк до шлюза и интерфейс переезда — чтобы НЕ маскарадить трафик в них (ниже).
-LINK_IF="${LINK_IF:-$(awk -F'"' '/^  gw_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
-MIGRATION_IF="${MIGRATION_IF:-$(awk -F'"' '/^  migration_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
-[ -z "$LINK_IF" ] || is_ifname "$LINK_IF" || bad_value "имя линка шлюза (routing.gw_interface / LINK_IF)"
-[ -z "$MIGRATION_IF" ] || is_ifname "$MIGRATION_IF" || bad_value "имя интерфейса переезда (awg.migration_interface / MIGRATION_IF)"
 say "Параметры:"
 say "  подсеть пользователей: $CLIENT_SUBNET"
 say "  awg-интерфейс        : $AWG_IF"
@@ -331,10 +338,14 @@ $UNIT_DEPS
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# значения обвязки — от core (файл пишет и сверяет служба хоста); без них скрипт
+# откажет кодом 3, и повторять такой отказ незачем
+EnvironmentFile=-$ROUTING_ENV
 ExecStart=/bin/sh -c '$SELF --apply'
 # при долгом старте хоста даём повторить
 Restart=on-failure
 RestartSec=10
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=multi-user.target
@@ -371,30 +382,54 @@ if [ "$MODE" = "dns" ]; then
     fi
     MODE="apply"
     step "Перехват DNS пользователей и отказ DoT (таблица nftables)"
+    # Перехват и его разрешение — одной парой: после DNAT пакет идёт в INPUT, и при
+    # чужой политике DROP (ufw) подсеть без разрешения осталась бы без DNS до
+    # следующего --apply. Прежние подсеть и адрес называет таблица, что стоит
+    # сейчас: их разрешение снимается после замены таблицы, не раньше.
+    # shellcheck disable=SC2086 # $DNS_TABLE — семейство и имя таблицы двумя словами
+    _prev="$(nft list table $DNS_TABLE 2>/dev/null \
+        | sed -nE 's/.*ip saddr ([0-9./]+) .*dnat ip to ([0-9.]+):53.*/\1 \2/p' | head -n1)"
+    ensure_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
+    ensure_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
     dns_table_apply || exit 1
+    _prev_net="${_prev% *}"; _prev_addr="${_prev#* }"
+    if [ -n "$_prev" ] && is_net4 "$_prev_net" && is_ip4 "$_prev_addr" \
+            && { [ "$_prev_net" != "$CLIENT_SUBNET" ] || [ "$_prev_addr" != "$DNS_ADDR" ]; }; then
+        drop_rule filter INPUT -s "$_prev_net" -d "$_prev_addr" -p udp --dport 53 -j ACCEPT
+        drop_rule filter INPUT -s "$_prev_net" -d "$_prev_addr" -p tcp --dport 53 -j ACCEPT
+    fi
     exit 0
 fi
 
 if [ "$MODE" = "rollback" ]; then
     step "Откат"
-    drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
-    drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
-    if [ -n "$CLIENT_DNS_FACADE" ]; then
-        drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p udp --dport 53 -j ACCEPT
-        drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p tcp --dport 53 -j ACCEPT
+    _left=""                     # снято не всё: значений не хватило — «Готово» скажет об этом
+    if [ -n "$CLIENT_SUBNET" ]; then
+        drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
+        drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
+        if [ -n "$CLIENT_DNS_FACADE" ]; then
+            drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p udp --dport 53 -j ACCEPT
+            drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$CLIENT_DNS_ADDR" -p tcp --dport 53 -j ACCEPT
+        fi
+        # только свои, с меткой: те же разрешения без неё ставит и AmneziaWG
+        drop_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
+        drop_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
+    else
+        # без подсети правил по ней не найти: `-s ''` ничего не снимает
+        say "  подсеть пользователей не задана — её разрешения iptables (INPUT :53, FORWARD) не сняты"
+        _left=1
     fi
-    drop_rule filter FORWARD -s "$CLIENT_SUBNET" -p tcp --dport 853 \
-              -j REJECT --reject-with tcp-reset
-    drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE
-    # только свои, с меткой: те же разрешения без неё ставит и AmneziaWG
-    drop_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
-    drop_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
     run rm -rf "/etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf"
-    if [ -n "$DUMMY_REFERENCED" ]; then
+    if [ -z "$_cfg_dns1" ] && [ -z "$_cfg_dns2" ]; then
+        # адресов DNS конфигов нет — не узнать, вшит ли в них адрес dummy: снять его
+        # значило бы рискнуть DNS пользователей, а оставить — безопасно
+        say "  адреса DNS конфигов устройств не заданы — $DNS_IF и конфиг dnsmasq оставлены"
+        DUMMY_REFERENCED=1; _left=1
+    elif [ -n "$DUMMY_REFERENCED" ]; then
         # Адрес dummy вшит в конфиги пользователей: dnsmasq на нём и сам интерфейс
         # остаются — иначе у людей мёртвый DNS до перевыпуска. Уронит их
-        # переезд профилей, когда перепишет dns1/dns2.
-        say "  $DNS_ADDR указан в dns1/dns2 app.yaml — $DNS_IF и конфиг dnsmasq"
+        # переезд профилей, когда сменит адреса DNS конфигов.
+        say "  $DNS_ADDR указан в адресах DNS конфигов устройств — $DNS_IF и конфиг dnsmasq"
         say "  оставлены: снять их значит оставить пользователей без DNS. Снимет переезд."
     else
         run rm -f "$DNSMASQ_CONF"
@@ -413,7 +448,12 @@ if [ "$MODE" = "rollback" ]; then
     # shellcheck disable=SC2086
     run_quiet nft delete table $DNS_TABLE
     say ""
-    say "Готово. Обвяз снят (линк-туннель не трогался)."
+    if [ -n "$_left" ]; then
+        say "Готово, кроме названного выше (линк-туннель не трогался). Значения обвязки — в $ROUTING_ENV, откат с ними:"
+        say "  sudo env \$(grep -v '^#' $ROUTING_ENV) /usr/local/sbin/routing-host-setup.sh --rollback"
+    else
+        say "Готово. Обвяз снят (линк-туннель не трогался)."
+    fi
     exit 0
 fi
 
@@ -455,7 +495,7 @@ if [ -n "$RESOLVER_ADDR" ]; then
         {
             echo "# Сгенерировано routing-host-setup.sh. Апстримы и защиты — в"
             echo "# awgbot-resolver.conf (резолвер бота); списки доменов бот пишет"
-            echo "# отдельным файлом (conf/app.yaml → routing.dnsmasq_conf)."
+            echo "# отдельным файлом (его ведёт core)."
             [ -n "$USE_DUMMY" ] && echo "listen-address=$DNS_ADDR"
             # фасад — только если его не слушает сам резолвер: один адрес в одном файле
             if [ -n "$CLIENT_DNS_FACADE" ] && ! grep -qx "listen-address=$CLIENT_DNS_ADDR" "$RESOLVER_CONF"; then
@@ -475,7 +515,7 @@ say "  указывающий на приватный адрес, и уедет 
 if [ "$MODE" = "apply" ]; then
     cat > "$DNSMASQ_CONF" <<CONF
 # Сгенерировано routing-host-setup.sh. Базовая часть; списки доменов бот пишет
-# отдельным файлом (см. conf/app.yaml → routing.dnsmasq_conf).
+# отдельным файлом (его ведёт core).
 bind-interfaces
 listen-address=$DNS_ADDR$( [ -n "$CLIENT_DNS_FACADE" ] && printf '\nlisten-address=%s' "$CLIENT_DNS_ADDR" )
 no-resolv
@@ -596,14 +636,6 @@ if guard_masquerades; then
 else
     say "  MASQUERADE поставит бот таблицей awg_bot_guard при запуске службы — свои правила не ставлю"
 fi
-# Правила прежней схемы (до таблицы бота): маскарад подсети и исключения из него.
-# Маскарад стоял ВЫШЕ исключения для линка: пользователи уходили к шлюзу с адресом
-# ВПС, и файервол шлюза не узнавал устройства администратора (на ВПС 30.09.2026:
-# 139 226 пакетов на нём при нуле на исключении). Снимаем всё своё.
-drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE
-drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -o "$AWG_IF" -j ACCEPT
-[ -n "$LINK_IF" ] && drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT
-[ -n "$MIGRATION_IF" ] && drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -o "$MIGRATION_IF" -j ACCEPT
 # Разрешения FORWARD — с меткой: такие же правила часто ставит сам AmneziaWG
 # (PostUp конфига интерфейса), и откат снимает только свои. Правила прежних
 # версий без метки остаются как есть — отличить их от чужих нечем
@@ -664,5 +696,4 @@ say "перезагрузки юнит awg-bot-routing.service (--install-unit).
 say "грузится с таблицей awg_bot_guard из /etc/nftables.d, таблицы транзита и"
 say "перехвата DNS возвращает core при старте и тактом."
 say ""
-say "Дальше: линк-туннель до шлюза + routing.gw_interface в conf/app.yaml."
-say "Пока ключ пуст, бот фичу не поднимает."
+say "Дальше: линк-туннель до шлюза — его ставит следующий шаг развёртывания."

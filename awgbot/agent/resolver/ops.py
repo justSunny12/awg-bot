@@ -67,8 +67,5 @@ class Resolver:
     def admin_records_put(self, records: Records, nets: list[Net4], digest: Digest) -> bool:
         return self._admin.records_put(list(records), nets, digest)
 
-    def intercept_refresh(self) -> bool:
-        return self._admin.intercept_refresh()
-
 
 __all__ = ["Resolver"]

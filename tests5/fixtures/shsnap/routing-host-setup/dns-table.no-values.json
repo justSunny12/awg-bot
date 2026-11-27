@@ -1,0 +1,21 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--dns-table",
+ "env": {},
+ "rc": 3,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "routing-host-setup.sh: нет значения: подсеть пользователей (CLIENT_SUBNET) — ничего не меняю (значения даёт служба хоста; руками — из <R>/etc/awg-bot/core/routing.env)",
+  ""
+ ],
+ "calls": [],
+ "tree": {
+  "<R>/etc/systemd/system/awg-bot-routing.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

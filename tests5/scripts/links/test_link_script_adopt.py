@@ -37,9 +37,8 @@ class Vps:
     def run(self) -> subprocess.CompletedProcess:
         self.log.write_text("", encoding="utf-8")
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LINK_IF": "awglink2", "LINK_CIDR": "10.99.99.4/30",
-               "LINK_PORT": "8443", "CONF_DIR": str(self.conf_dir), "UNIT_TEMPLATE": str(self.unit),
-               "GW_CONF_OUT": str(self.tmp / "gw-awglink2.conf"), "_APP_YAML": str(self.tmp / "нет.yaml"),
-               "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
+               "LINK_PORT": "8443", "AWG_CONF_DIR": str(self.conf_dir), "UNIT_TEMPLATE": str(self.unit),
+               "GW_CONF_OUT": str(self.tmp / "gw-awglink2.conf"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
         return subprocess.run([SH, str(SCRIPT), "--adopt"], capture_output=True, text=True, env=env, timeout=30)
 
     def calls(self) -> list[str]:
@@ -87,9 +86,8 @@ def test_apply_over_a_restored_link_config_keeps_its_keys(tmp_path):
     conf.write_text(VPS_LIVE, encoding="utf-8")
     vps.log.write_text("", encoding="utf-8")
     env = {"PATH": f"{vps.bin}:/usr/bin:/bin", "LINK_IF": "awglink2", "LINK_CIDR": "10.99.99.4/30",
-           "LINK_PORT": "8443", "CONF_DIR": str(vps.conf_dir), "UNIT_TEMPLATE": str(vps.unit),
-           "GW_CONF_OUT": str(tmp_path / "gw-awglink2.conf"), "_APP_YAML": str(tmp_path / "нет.yaml"),
-           "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
+           "LINK_PORT": "8443", "AWG_CONF_DIR": str(vps.conf_dir), "UNIT_TEMPLATE": str(vps.unit),
+           "GW_CONF_OUT": str(tmp_path / "gw-awglink2.conf"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35"}
     r = subprocess.run([SH, str(SCRIPT), "--apply"], capture_output=True, text=True, env=env, timeout=30)
     assert "Линк уже настроен" in r.stdout, r.stdout + r.stderr
     assert not any("genkey" in x or "genpsk" in x for x in vps.calls()), vps.calls()

@@ -2,6 +2,7 @@
  "script": "install/routing-link-setup.sh",
  "argv": "--join-stage",
  "env": {
+  "CLIENT_SUBNET": "10.8.1.0/24",
   "ENDPOINT_HOST": "203.0.113.10",
   "JOIN_ID": "0123456789abcdef",
   "JOIN_PREV": "1",
@@ -158,10 +159,6 @@
    "cmd": "awg-quick up awglink",
    "conf": "dc08525968449aa4",
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink -j ACCEPT",
-   "rc": 1
   },
   {
    "cmd": "nft list table inet awg_bot_guard",

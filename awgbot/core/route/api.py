@@ -15,8 +15,8 @@ from typing import Annotated, Protocol
 
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
-                                     LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry,
-                                     LanPrefix, Mark, Members, Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule,
+                                     LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, HostParams,
+                                     LanEntry, LanPrefix, LinkKeepalive, Mark, Members, Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule,
                                      SetName, Slot, State, Table)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4
@@ -170,15 +170,25 @@ class Api(Protocol):
         """Состав названных наборов в ядре; набора нет — в ответе его нет."""
 
     # ── развёртывание обвязки ────────────────────────────────────────────────
+    @act(time="script")
+    def host_put(self, params: HostParams) -> bool:
+        """Значения обвязки хоста — целиком (образ `route.host`): по ним идут развёртывание, юнит
+        закрепления и таблица перехвата DNS. Служба хоста пишет из образа файл окружения юнита
+        закрепления и тактом возвращает его, если файл правили или подменили. Тот же образ — `false`,
+        хост не трогается. Новый — файл переписан, таблица перехвата поставлена заново там, где обвязка
+        закреплена; правила обвязки (`--apply`) не трогаются до перезагрузки или нового развёртывания.
+        Значение не по форме — `invalid`."""
+
     @act
-    def provision(self) -> Started:
+    def provision(self, keepalive: LinkKeepalive) -> Started:
         """Развернуть обвязку условной маршрутизации на хосте и поднять линк до шлюза —
         заданием `routeprov` (до `PROVISION_S`): юнит резолвера (нет — пакет `dnsmasq`),
         обвязка хоста, её закрепление от перезагрузки, линк. Шаги идут подряд, отказавший
-        останавливает остальные. Исход — `provision_result`. Настройки скрипты читают сами:
-        параметров у операции нет, окружение вызывающего им не достаётся. Каталога
-        скриптов поставки нет — `unavailable{why: scripts}`; развёртывание уже идёт —
-        `busy{why: job}`."""
+        останавливает остальные. Исход — `provision_result`. Значения скриптам — из принятого
+        `host_put`; `keepalive` — период поддержания связи линка (как у пиров устройств). Окружение
+        вызывающего скриптам не достаётся. Каталога скриптов поставки нет — `unavailable{why:
+        scripts}`; значений обвязки не принимали — `unavailable{why: params}`; `keepalive` не по
+        форме — `invalid`; развёртывание уже идёт — `busy{why: job}`."""
 
     @read
     def provision_result(self, job: JobId) -> Provisioned:

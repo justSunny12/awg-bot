@@ -4,6 +4,9 @@
 (`os/base.py`), сборка зовёт их по порядку и отдаёт собранное диспетчеру (`dispatch.py`).
 Порядок — порядок шагов жизни процесса: принятое состояние файервола встаёт раньше транзита,
 транзит — раньше резолверов; остановка идёт в обратном порядке.
+
+Значения обвязки маршрутизации хоста держит `route`, а таблицу перехвата DNS по ним ставит `dns`:
+сборка заводит их одни и отдаёт обоим — тела модулей друг друга не импортируют.
 """
 from __future__ import annotations
 
@@ -31,5 +34,7 @@ ORDER: Final[tuple[Build, ...]] = (iface.build, files.build, fw.build, route.bui
 
 def build(base: Base) -> Core:
     """Служба хоста над `base`: все модули."""
-    return assemble([make(base) for make in ORDER])
-
+    values = route.hostenv(base)
+    shared: dict[Build, Build] = {route.build: lambda b: route.build(b, values=values),
+                                  dns.build: lambda b: dns.build(b, values=values)}
+    return assemble([shared.get(make, make)(base) for make in ORDER])

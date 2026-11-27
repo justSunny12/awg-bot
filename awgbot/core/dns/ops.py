@@ -14,11 +14,16 @@
 ставится и не возвращается. Своя отметка «перехват заказан» здесь была бы
 вторым источником истины: откат обвязки скриптом о ней не знает, и служба хоста
 вернула бы перехват на адрес, где резолвера уже нет, — DNS пропал бы у всех.
+
+Значения таблицы (подсеть пользователей, адреса DNS, резолвер администратора) генератору
+идут окружением из принятых значений обвязки хоста (их держит `route`, сборка службы хоста
+отдаёт их сюда портом `Values`). Не принимали — генератор не запускается: своих умолчаний у
+него нет. Новые значения — таблица ставится заново сразу; не встала — тактом.
 """
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import Callable, Final, Mapping, Protocol
 
 from awgbot.common import timeouts
 from awgbot.core.dns._res import DNS_TABLE, FAMILY, HOST_SCRIPT, ROUTING_PINNED
@@ -43,16 +48,34 @@ SCRIPT_S: Final = timeouts.LOCAL_SCRIPT / 2
 LOCK_WAIT_S: Final = SCRIPT_S / 3            # из срока генератора — на ожидание его замка
 
 
+class Values(Protocol):
+    """Принятые значения обвязки хоста — порт к их владельцу."""
+    def env(self) -> Mapping[str, str] | None:
+        """Окружение генератора; не принимали — `None`."""
+        ...
+
+    def listen(self, fn: Callable[[], None]) -> None:
+        """`fn` — после принятия новых значений."""
+        ...
+
+
 class Dns:
-    def __init__(self, host: Host, *, setup: Setup, records: Records, resolvers: Resolvers) -> None:
+    def __init__(self, host: Host, *, setup: Setup, records: Records, resolvers: Resolvers,
+                 values: Values | None = None) -> None:
         """`setup` — резолверы хоста скриптами поставки; `records` — файл записей резолвера
-        администратора; `resolvers` — чтения конфигов резолверов и их служб."""
+        администратора; `resolvers` — чтения конфигов резолверов и их служб; `values` — значения
+        обвязки хоста (нет — генератору нечего дать, таблица не ставится)."""
         self._host: Final = host
         self._setup: Final = setup
         self._records: Final = records
         self._resolvers: Final = resolvers
+        self._values: Final = values
         self._local: Final = Local(host)
         self._lock: Final = Gate("dns", gate.SCRIPT)   # ожидание 40 с + генератор до 64 с — в классе «скрипт»
+        self._stale = False                            # новые значения приняты, а таблица по ним не встала
+        self._unvalued = False                         # «значений не принимала» уже сказано — до их появления
+        if values is not None:
+            values.listen(self._changed)
 
     # ── перехват DNS пользователей ───────────────────────────────────────────
     def intercept_present(self) -> bool:
@@ -62,7 +85,28 @@ class Dns:
         with self._lock:
             if not self._host.exists(ROUTING_PINNED):
                 raise ApiError("unavailable", {"why": "not_deployed"})
-            return self._generate()
+            env = self._env()
+            if env is None:
+                raise ApiError("unavailable", {"why": "params"})
+            return self._generate(env)
+
+    def _changed(self) -> None:
+        """Приняты новые значения обвязки: таблица называет подсеть и адреса прямо — поставить
+        заново, где обвязка закреплена. Не встала — `_stale`, повторит такт."""
+        # отметка — до замка: замок занят или генератор упал — исключение уйдёт вызывающему, а такт
+        # всё равно поставит таблицу по новым значениям (иначе прежняя таблица стояла бы до загрузки)
+        self._stale = True
+        with self._lock:
+            if not self._host.exists(ROUTING_PINNED):
+                self._stale = False                    # обвязки нет — таблицу поставит её развёртывание
+                return
+            env = self._env()
+            if env is None:
+                return
+            ran = self._generate(env)
+            self._stale = ran.end != "ok"
+            if self._stale:
+                log.warning("таблица перехвата DNS по новым значениям не поставлена: %s %s", ran.end, ran.why or "")
 
     # ── записи резолвера администратора ──────────────────────────────────────
     def records_put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
@@ -108,25 +152,41 @@ class Dns:
     def settle(self) -> None:
         """После открытия сокета: таблица, если ей положено стоять, а её нет
         (первый старт после обновления, перезагрузка). До сокета генератор не
-        запускается — он идёт до минуты, а агент ждёт службу хоста секунды."""
+        запускается — он идёт до минуты, а агент ждёт службу хоста секунды. Где обвязка закреплена,
+        таблица ставится заново один раз и при стоящей: с какими значениями она встала, в памяти прежнего
+        процесса осталось, а значения могли смениться, пока его слушатель не дождался замка."""
+        self._stale = True
         self.check()
 
     def check(self) -> None:
-        """Обвязка закреплена, а таблицы нет — поставить; файл записей
-        резолвера администратора разошёлся с принятым — вернуть."""
+        """Обвязка закреплена, а таблицы нет (или она не встала по новым значениям) — поставить;
+        файл записей резолвера администратора разошёлся с принятым — вернуть."""
         self._records.check()
         with self._lock.idle() as free:              # занят командой — она и ставит таблицу
-            if not free or not self._host.exists(ROUTING_PINNED) or self.intercept_present():
+            if not free or not self._host.exists(ROUTING_PINNED):
                 return
+            if not self._stale and self.intercept_present():
+                return
+            env = self._env()
+            if env is None:
+                if not self._unvalued:                 # раз до появления значений, а не каждый такт
+                    log.warning("значений обвязки маршрутизации служба хоста не принимала — таблицу перехвата DNS не ставлю")
+                self._unvalued = True
+                return
+            self._unvalued = False
             # штатно на каждой загрузке (таблица в ядре не живёт между ними) — не предупреждение
-            log.info("таблицы перехвата DNS в ядре нет — ставлю")
-            ran = self._generate()
-            if ran.end != "ok":
+            log.info("таблица перехвата DNS — ставлю")
+            ran = self._generate(env)
+            self._stale = ran.end != "ok"
+            if self._stale:
                 log.warning("таблица перехвата DNS не поставлена: %s %s", ran.end, ran.why or "")
 
     # ── хост ─────────────────────────────────────────────────────────────────
-    def _generate(self) -> Ran[AdminHow]:
+    def _env(self) -> Mapping[str, str] | None:
+        return None if self._values is None else self._values.env()
+
+    def _generate(self, env: Mapping[str, str]) -> Ran[AdminHow]:
         # свой замок генератор ждёт не дольше, чем ему отведено здесь: иначе служба хоста сняла бы его
         # посреди ожидания чужого прогона, а чистый отказ «замок занят» не дошёл бы
         return run_script(self._host, [self._setup.path(HOST_SCRIPT), "--dns-table"], "done",
-                          env={"AWG_ROUTING_LOCK_WAIT": str(int(LOCK_WAIT_S))}, timeout=SCRIPT_S)
+                          env={**env, "AWG_ROUTING_LOCK_WAIT": str(int(LOCK_WAIT_S))}, timeout=SCRIPT_S)

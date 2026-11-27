@@ -40,7 +40,7 @@ _REKEY_HOWS: Final[tuple[SlotRekeyHow, ...]] = ("staged", "committed", "reverted
 class Slot:
     def __init__(self, host: Host, *, scripts: str | None, conf_dir: str, scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `CONF_DIR`. `scale` —
+        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `AWG_CONF_DIR`. `scale` —
         множитель ожидания замка линка."""
         self._host: Final = host
         self._scripts: Final = scripts
@@ -100,11 +100,13 @@ class Slot:
     def _env(self, link: SlotLink) -> dict[str, str]:
         """Окружение скрипта из `SlotLink`; значение не по форме — `invalid` до замка и до запуска."""
         env = {"LINK_IF": str(link.iface), "LINK_PORT": str(int(link.port)),
-               "LINK_CIDR": S.link_net("link.net", str(link.net)), "CONF_DIR": self._conf_dir}
+               "LINK_CIDR": S.link_net("link.net", str(link.net)), "AWG_CONF_DIR": self._conf_dir}
         if link.endpoint_host is not None:
             env["ENDPOINT_HOST"] = S.host_name("link.endpoint_host", link.endpoint_host)
         if link.keepalive is not None:
             env["LINK_KEEPALIVE"] = S.keepalive("link.keepalive", link.keepalive)
+        if link.client_subnet is not None:
+            env["CLIENT_SUBNET"] = S.net("link.client_subnet", str(link.client_subnet))
         if link.peer_lan_nets:
             env["PEER_LAN_NETS"] = " ".join(str(n) for n in link.peer_lan_nets)
         return env

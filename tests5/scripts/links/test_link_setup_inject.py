@@ -29,8 +29,8 @@ pytestmark = pytest.mark.unit
 
 def _run(vps: _Vps, mode: str | None, **env) -> subprocess.CompletedProcess:
     base = {"PATH": f"{vps.bin}:/usr/bin:/bin", "LINK_IF": "awglink", "LINK_CIDR": "10.99.99.0/30",
-            "LINK_PORT": "51821", "CONF_DIR": str(vps.conf_dir), "GW_CONF_OUT": str(vps.gw),
-            "_APP_YAML": str(vps.tmp / "app.yaml"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35",
+            "LINK_PORT": "51821", "AWG_CONF_DIR": str(vps.conf_dir), "GW_CONF_OUT": str(vps.gw),
+            "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35",
             "ENDPOINT_HOST": "vps.example.org",
             "UNIT_TEMPLATE": str(vps.tmp / "awg-link@.service")}
     base.update(env)
@@ -50,7 +50,7 @@ def _snapshot(vps) -> dict:
 
 
 def _refused(vps, r, before):
-    assert r.returncode == 2, f"код {r.returncode}\n{r.stdout}{r.stderr}"
+    assert r.returncode == 3, f"код {r.returncode}\n{r.stdout}{r.stderr}"
     assert "не по форме — ничего не меняю" in r.stderr, r.stderr
     assert vps.calls() == [], f"до отказа запущены программы: {vps.calls()}"
     assert _snapshot(vps) == before, "до отказа тронуты файлы"
@@ -81,10 +81,10 @@ BAD = [
     ("ROUTING_TABLE", "100;touch pwn"),
     ("ROUTING_TABLE", "x"),
     ("ROUTING_TABLE", "99999999999"),
-    ("CONF_DIR", "/etc/amnezia/x';touch pwn;'"),
-    ("CONF_DIR", "/etc/amnezia/../x"),
-    ("CONF_DIR", "/etc/amnezia/a b"),
-    ("CONF_DIR", "etc/amnezia"),
+    ("AWG_CONF_DIR", "/etc/amnezia/x';touch pwn;'"),
+    ("AWG_CONF_DIR", "/etc/amnezia/../x"),
+    ("AWG_CONF_DIR", "/etc/amnezia/a b"),
+    ("AWG_CONF_DIR", "etc/amnezia"),
     ("GW_CONF_OUT", "/root/gw.conf;touch pwn"),
     ("GW_CONF_OUT", "/root/$(touch pwn)"),
     ("UNIT_TEMPLATE", "/etc/systemd/system/awg link@.service"),
@@ -101,15 +101,22 @@ def test_a_value_out_of_shape_is_exit_2_before_anything(vps, mode, key, value):
     _refused(vps, _run(vps, mode, **{key: value}), before)
 
 
-@pytest.mark.parametrize("value", ["10.8.1.0/24;touch pwn", "10.8.1.0/24 -o x"])
-def test_the_client_subnet_from_the_settings_file_is_checked_too(vps, value):
-    """Подсеть пользователей из app.yaml (окружение её не называет) — та же
-    проверка: файл настроек пишет бот."""
-    (vps.tmp / "app.yaml").write_text(f'network:\n  subnet_cidr: "{value}"\n', encoding="utf-8")
+@pytest.mark.parametrize("mode", ["--apply", "--rekey", "--join-stage", "--rekey-stage"])
+def test_without_the_client_subnet_the_modes_writing_the_gateway_side_refuse(vps, mode):
+    """Подсеть пользователей идёт в AllowedIPs шлюзовой стороны: своего умолчания у скрипта нет."""
     before = _snapshot(vps)
-    env = {"PATH": f"{vps.bin}:/usr/bin:/bin"}
-    r = _run(vps, "--reassert", CLIENT_SUBNET="", **env)
-    _refused(vps, r, before)
+    r = _run(vps, mode, CLIENT_SUBNET="", JOIN_ID="0123456789abcdef")
+    assert r.returncode == 3, f"код {r.returncode}\n{r.stdout}{r.stderr}"
+    assert "CLIENT_SUBNET" in r.stderr, r.stderr
+    assert vps.calls() == [], f"до отказа запущены программы: {vps.calls()}"
+    assert _snapshot(vps) == before, "до отказа тронуты файлы"
+
+
+@pytest.mark.parametrize("mode", [None, "--reassert", "--down", "--rollback", "--adopt"])
+def test_without_the_client_subnet_the_other_modes_do_not_refuse(vps, mode):
+    """Юнит линка, откат и приём конфига зовут скрипт без подсети пользователей."""
+    r = _run(vps, mode, CLIENT_SUBNET="")
+    assert r.returncode != 3 and "CLIENT_SUBNET" not in r.stderr, r.stdout + r.stderr
 
 
 GOOD = [
@@ -128,9 +135,3 @@ def test_values_in_shape_still_go_through_the_plan(vps, env):
     r = _run(vps, None, **env)
     assert r.returncode == 0, f"{env} отвергнуто: {r.stdout}{r.stderr}"
     assert "не по форме" not in r.stderr, r.stderr
-
-
-def test_the_client_subnet_from_the_settings_file_in_shape_is_taken(vps):
-    (vps.tmp / "app.yaml").write_text('network:\n  subnet_cidr: "10.9.1.0/24"\n', encoding="utf-8")
-    r = _run(vps, None, CLIENT_SUBNET="")
-    assert r.returncode == 0 and "10.9.1.0/24" in r.stdout, r.stdout + r.stderr

@@ -2,8 +2,10 @@
  "script": "install/routing-link-setup.sh",
  "argv": "--rekey-stage",
  "env": {
+  "CLIENT_SUBNET": "10.8.1.0/24",
   "ENDPOINT_HOST": "vpn.example.org",
-  "LINK_I1": "<b 0xc0ffee>"
+  "LINK_I1": "<b 0xc0ffee>",
+  "LINK_PORT": "443"
  },
  "rc": 0,
  "stdout": [

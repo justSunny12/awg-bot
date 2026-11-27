@@ -56,7 +56,7 @@ def test_helpers_run_the_arguments_not_a_string():
 
 def test_no_call_passes_a_whole_command_as_one_string():
     calls = re.findall(r'(?<![\w-])run(?:_quiet)?\s+(\S.*)', TEXT)
-    assert len(calls) >= 21, "вызовов run подозрительно мало — разбор сломался"
+    assert len(calls) >= 18, "вызовов run подозрительно мало — разбор сломался"
     single = [c for c in calls if re.match(r'"[^"]*\s', c)]
     assert single == [], f"команда строкой в одном аргументе: {single}"
 
@@ -133,7 +133,8 @@ def test_rollback_goes_on_past_a_unit_and_link_that_are_already_gone(tmp_path):
 
 def test_join_stage_replaces_a_link_whose_interface_is_already_down(tmp_path):
     case = Case(S, "join-stage.down-fails", ("--join-stage",),
-                env={"ENDPOINT_HOST": "203.0.113.10", "JOIN_ID": "0123456789abcdef", "JOIN_PREV": "1"},
+                env={"ENDPOINT_HOST": "203.0.113.10", "JOIN_ID": "0123456789abcdef", "JOIN_PREV": "1",
+                     "CLIENT_SUBNET": "10.8.1.0/24"},
                 seed=LIVE, rules=(rule("awg-quick down awglink", rc=1, err="not up\n"),))
     snap = run_case(case, tmp_path)
     assert snap["rc"] == 0, snap

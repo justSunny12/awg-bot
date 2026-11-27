@@ -2,7 +2,12 @@
  "script": "install/routing-host-setup.sh",
  "argv": "--dns-table",
  "env": {
-  "AWG_ROUTING_LOCK_WAIT": "30"
+  "ADMIN_DNS": "10.255.53.53",
+  "AWG_IF": "awg0",
+  "AWG_ROUTING_LOCK_WAIT": "30",
+  "CLIENT_DNS2_ADDR": "9.9.9.9",
+  "CLIENT_DNS_ADDR": "1.1.1.1",
+  "CLIENT_SUBNET": "10.8.1.0/24"
  },
  "rc": 0,
  "stdout": [
@@ -13,9 +18,9 @@
   "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
   "",
   "── Перехват DNS пользователей и отказ DoT (таблица nftables)",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+  "  $ iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
   "  $ nft -f - (таблица inet awg_bot_dns)",
-  "  $ iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-  "  $ iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
   ""
  ],
  "stderr": [
@@ -28,6 +33,26 @@
   },
   {
    "cmd": "flock -w 30 9",
+   "rc": 0
+  },
+  {
+   "cmd": "nft list table inet awg_bot_dns",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p udp --dport 53 -j ACCEPT",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -t filter -C INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t filter -I INPUT -s 10.8.1.0/24 -d 10.255.53.1 -p tcp --dport 53 -j ACCEPT",
    "rc": 0
   },
   {
@@ -49,33 +74,9 @@
     ""
    ],
    "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -D FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 0
-  },
-  {
-   "cmd": "iptables -t filter -C FORWARD -s 10.8.1.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
-   "rc": 1
   }
  ],
  "tree": {
-  "<R>/etc/awg-bot/conf/app.yaml": {
-   "mode": "0644",
-   "text": "seed"
-  },
   "<R>/etc/systemd/system/awg-bot-routing.service": {
    "mode": "0644",
    "text": "seed"

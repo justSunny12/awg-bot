@@ -85,7 +85,7 @@ def test_version_order_is_numeric_and_four_digit(a, b, lt):
 _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
     "/etc/nftables.d/", "/etc/amnezia/amneziawg", "/etc/dnsmasq.d/",
-    "/root/",
+    "/root/", "/etc/awg-bot/core/routing.env",
     # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
     "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
     "/run/log/journal/",
@@ -771,3 +771,19 @@ def test_post_update_with_wiped_data_does_not_join(tmp_path):
     r = pu.run(None, wipe="1", join="AWGJ1.DUMMYTOKEN")
     assert r.returncode != 0 and "DIE запусти: sudo awg-bot reconfigure" in r.stdout, r.stdout
     assert pu.calls() == []
+
+
+def test_wipe_hands_the_routing_values_to_the_rollback(host):
+    """Снос установщиком отдаёт откату обвязки значения из routing.env (своих умолчаний у скрипта нет), в
+    том числе адрес IPv6; строка не по форме до окружения не доходит."""
+    host.installed("2.25.2", "server")
+    (host.etc / "core").mkdir(exist_ok=True)
+    (host.etc / "core" / "routing.env").write_text(
+        "# шапка\nCLIENT_SUBNET=10.8.1.0/24\nCLIENT_DNS_ADDR=2001:db8::53\nBAD=a;b\n", encoding="utf-8")
+    script = host.sbin / "routing-host-setup.sh"
+    script.write_text('#!/bin/sh\necho "routing-host-setup.sh NET=${CLIENT_SUBNET-} DNS=${CLIENT_DNS_ADDR-} '
+                      'BAD=${BAD-} $*" >> "$CALLS"\n', encoding="utf-8")
+    script.chmod(0o755)
+    r = host.run(["2", "y", "УДАЛИТЬ"], tgz=host.archive("3.0.0"))
+    assert r.returncode == 0, r.stderr
+    assert "routing-host-setup.sh NET=10.8.1.0/24 DNS=2001:db8::53 BAD= --rollback" in host.calls(), host.calls()

@@ -263,7 +263,6 @@ _GW: Final = "agent/gateways.yaml"
 _HOME_LISTS: Final = ("https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Russia/outside-dnsmasq-ipset.lst",
                       "https://raw.githubusercontent.com/UnRKN/ru-blocklist/main/ru-blocklist.txt")
 ENABLED: Final = Setting("app.routing.enabled", False, Limits("bool"), _RT, screen=True)
-CLIENT_SUBNET: Final = Setting("app.routing.client_subnet", "", Limits("str", form="net4"), _RT, hot=False)
 TABLE: Final = Setting("app.routing.table", 100, Limits("int", 1, 0xFFFF - 30), _RT, hot=False)
 FWMARK: Final = Setting("app.routing.fwmark", 1, Limits("int", 1, 0x7FFFFFFF), _RT, hot=False)
 LISTS_URLS: Final = Setting("app.routing.lists_home_urls", _HOME_LISTS, Limits("list"), _RT, hot=False)
@@ -283,5 +282,5 @@ MIN_AVAIL: Final = Setting("app.routing.failover.min_availability", 50, Limits("
 MIN_INTERVAL: Final = Setting("app.routing.failover.min_interval_minutes", 10, Limits("int", 1, 1440, unit="min"), _GW)
 STANDBY_PROBE: Final = Setting("app.routing.failover.standby_probe_minutes", 5, Limits("int", 0, 1440, unit="min"),
                                _GW)
-SETTINGS: Final = (ENABLED, CLIENT_SUBNET, TABLE, FWMARK, LISTS_URLS, LISTS_HOURS, DOMAINS_MAX, DENYLIST, PROBE_TARGETS,
+SETTINGS: Final = (ENABLED, TABLE, FWMARK, LISTS_URLS, LISTS_HOURS, DOMAINS_MAX, DENYLIST, PROBE_TARGETS,
                    PROBE_PORT, PROBE_SECONDS, PROBE_IDLE, FAILOVER, WINDOW, MIN_AVAIL, MIN_INTERVAL, STANDBY_PROBE)

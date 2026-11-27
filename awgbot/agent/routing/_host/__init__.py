@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Protocol, Sequence
 
 from awgbot.core.fw.model import AcctImage
-from awgbot.core.route.model import (DomainList, Facts, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned,
-                                     Rule, State)
+from awgbot.core.route.model import (DomainList, Facts, HostParams, PolicyResult, PolicyState, Probe, ProbeTarget,
+                                     Provisioned, Rule, State)
 
 
 class Host(Protocol):
@@ -62,8 +62,13 @@ class Host(Protocol):
         ...
 
     # ── развёртывание ────────────────────────────────────────────────────────
-    def provision(self) -> Provisioned:
-        """Развернуть обвязку заданием и дождаться итога (до `route.model.PROVISION_S` с запасом)."""
+    def host_put(self, params: HostParams) -> bool:
+        """Значения обвязки хоста целиком (`route.host_put`); `False` — те же."""
+        ...
+
+    def provision(self, keepalive: str) -> Provisioned:
+        """Развернуть обвязку заданием и дождаться итога (до `route.model.PROVISION_S` с запасом); `keepalive` —
+        период поддержания связи линка."""
         ...
 
 

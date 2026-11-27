@@ -48,8 +48,5 @@ class Core:
     def records_put(self, services: Sequence[SmbService], nets: Sequence[str], digest: str) -> bool:
         return bool(self._dns.records_put(tuple(services), tuple(Net4(n) for n in nets), digest))
 
-    def intercept_apply(self) -> Ran[AdminHow]:
-        return self._dns.intercept_apply()
-
 
 __all__ = ["Core"]

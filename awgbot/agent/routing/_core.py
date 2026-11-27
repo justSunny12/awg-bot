@@ -52,6 +52,7 @@ class Memory:
     last_verdict: str | None = None                                       # вердикт несущего прошлого такта
     selfcheck: tuple[tuple[bool, Any, Any], float, int] | None = None    # вердикт, момент, отказов подряд
     provisioned: bool = False                                             # развёрнута этим процессом
+    no_main: bool = False                                                 # «основного интерфейса нет» сказано
 
 
 @dataclass

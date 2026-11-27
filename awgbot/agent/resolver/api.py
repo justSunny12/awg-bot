@@ -8,7 +8,7 @@
 процесса агента (без службы хоста): `PROBE_S` × `PROBE_TRIES`.
 
 Действия над резолверами хоста — заданиями службы хоста (`dns.users_*`, итог — `job.wait`) либо исполнителем
-(`dns.admin_ensure`, `dns.intercept_apply` → `Ran`); исполнитель отказал — `failed{why: script, end, ran_why,
+(`dns.admin_ensure` → `Ran`); исполнитель отказал — `failed{why: script, end, ran_why,
 detail}`; служба хоста отказала — общей формы `unavailable{via: core, …}`.
 
 Модуль объявляет ядру (`resolver/build.py` → `Built`): такт `resolver.watch` (период `monitor`: резолвер
@@ -103,16 +103,8 @@ class Api(Protocol):
         которых ищут домены обзора. `False` — те же записи. Резолвера нет — `failed{why: not_installed}`; запись
         не по форме — `failed{why: record}`."""
 
-    @act(time="script")
-    @internal
-    def intercept_refresh(self) -> bool:
-        """Таблицу перехвата DNS пользователей — заново, по нынешним адресам (`dns.intercept_apply`). `False` —
-        обвязка маршрутизации не развёрнута: служба хоста отвечает `unavailable{why: not_deployed}` и таблицу не
-        ставит (перехвата там нет). Наличие таблицы в ядре (`dns.intercept_present`) повода не отменяет: таблицы
-        может не быть как раз потому, что её пора поставить заново."""
-
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
                          "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure",
-                         "admin_records_put", "intercept_refresh"})
+                         "admin_records_put"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

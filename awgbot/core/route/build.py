@@ -1,29 +1,40 @@
 """build.py — сборка модуля route: таблица транзита, политика маршрутизации, списки доменов
-резолвера, адреса в туннеле, зонды, маршруты шлюза, развёртывание обвязки заданием.
+резолвера, адреса в туннеле, зонды, маршруты шлюза, значения обвязки хоста, развёртывание
+обвязки заданием.
 
 Что сборка берёт из `Base`: хост, хранилище принятых образов (`route.table`, `route.policy`,
-`route.domains`, `route.lanmap`), реестр заданий (развёртывание — заданием `routeprov`),
-пути (`paths.state` — снимок наученных адресов транзита; нет каталога — снимок в памяти процесса;
-`paths.dnsmasq_conf`, `paths.dnsmasq_unit` — файл списков и служба резолвера пользователей;
-`paths.scripts` — скрипты развёртывания). Шаги жизни:
-`restore` — принятые таблица, политика и адреса в туннеле в ядро, наученное — в наборы;
-`check` — сверка ядра и файла списков с принятым, снимок наученного; `stop` — снимок
-наученного.
+`route.domains`, `route.lanmap`, `route.host`), реестр заданий (развёртывание — заданием
+`routeprov`), пути (`paths.state` — снимок наученных адресов транзита; нет каталога — снимок в
+памяти процесса; `paths.dnsmasq_conf`, `paths.dnsmasq_unit` — файл списков и служба резолвера
+пользователей; `paths.scripts` — скрипты развёртывания; `paths.core_conf` — каталог файла
+окружения юнита закрепления обвязки; `paths.awg_dir` — каталог конфигов AWG скрипту линка).
+Значения обвязки (`hostenv`) сборка службы хоста заводит одни на `route` и `dns`: таблицу
+перехвата DNS ставит `dns` по ним же. Шаги жизни: `restore` — принятые таблица, политика и адреса
+в туннеле в ядро, наученное — в наборы; `check` — сверка ядра, файла списков и файла окружения
+обвязки с принятым, снимок наученного; `stop` — снимок наученного.
 """
 from __future__ import annotations
 
 from awgbot.core.os.base import Base, Built
 from awgbot.core.route import api
 from awgbot.core.route._res import LEARNED
+from awgbot.core.route.hostenv import ENV_FILE, HostEnv
 from awgbot.core.route.lists import Lists
 from awgbot.core.route.ops import Route
 from awgbot.core.route.provision import Provision
 
 
-def build(base: Base) -> Built:
+def hostenv(base: Base) -> HostEnv:
+    """Значения обвязки хоста над `base`: образ `route.host` и файл окружения в `paths.core_conf`."""
+    return HostEnv(base.host, base.desired, path=f"{str(base.paths.core_conf).rstrip('/')}/{ENV_FILE}")
+
+
+def build(base: Base, *, values: HostEnv | None = None) -> Built:
+    """`values` — значения обвязки, общие с `dns` (нет — свои над `base`)."""
     p = base.paths
+    env = values if values is not None else hostenv(base)
     lists = Lists(base.host, base.desired, conf=p.dnsmasq_conf, unit=p.dnsmasq_unit)
     learned = None if p.state is None else f"{str(p.state).rstrip('/')}/{LEARNED}"
-    route = Route(base.host, base.desired, learned=learned, lists=lists,
-                  provision=Provision(base.host, base.jobs, p.scripts))
+    route = Route(base.host, base.desired, learned=learned, lists=lists, hostenv=env,
+                  provision=Provision(base.host, base.jobs, p.scripts, values=env.env, awg_dir=p.awg_dir))
     return Built("route", api.Api, route, restore=route.restore, check=route.check, stop=route.stop)

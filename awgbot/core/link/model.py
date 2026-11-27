@@ -94,6 +94,7 @@ class SlotLink:
     endpoint_host: HostName | None = None         # адрес сервера в Endpoint шлюзовой стороны; нет — первый глобальный адрес
     keepalive: Keepalive | None = None            # нет — умолчание скрипта
     peer_lan_nets: Annotated[tuple[Net4, ...], Max(NEIGHBOURS)] = ()   # подсети соседей — в AllowedIPs шлюзовой стороны
+    client_subnet: Net4 | None = None             # подсеть пользователей — в AllowedIPs шлюзовой стороны
 
 
 @dataclass(frozen=True)
