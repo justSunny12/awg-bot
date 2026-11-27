@@ -76,9 +76,10 @@ class _Broken(RuntimeError):
     pass
 
 
-def test_a_failure_while_the_opening_words_are_queued_publishes_nothing_and_frees_the_locks(ch, monkeypatch):
-    # снимок открытия не собрался под замками открытия: сессию не видно, частям не сказано ни об открытии, ни о
-    # закрытии, замки отпущены (следующий снимок не ждёт), соединение закрыто, сбой выходит из задачи наружу
+def test_a_snapshot_failure_while_the_opening_words_are_queued_keeps_the_session_and_frees_the_locks(ch, monkeypatch):
+    """Сбой снимка не рвёт сессию: снимок открытия не собрался под замками открытия — сессия опубликована и читает,
+    частям сказано об открытии (о закрытии — нет), задача жива, замки отпущены (следующий снимок не ждёт и уходит
+    целиком — в этой сессии снимка ещё не было)."""
     ch.scene.part("p")
     real = push.snapshot
     failed: list[bool] = []
@@ -91,19 +92,20 @@ def test_a_failure_while_the_opening_words_are_queued_publishes_nothing_and_free
     monkeypatch.setattr(push, "snapshot", broken_once)
     ch.run()
     ch.api.snapshot_put(snap(egress_ok=True))
-    s = ch.accept()
-    s.hello()
-    s.role()
-    assert wait(lambda: not ch.runner.thread.is_alive()), "задача сессии не кончилась на сбое открытия"
-    assert failed == [True] and isinstance(ch.runner.error, _Broken), (failed, ch.runner.error)
-    assert s.peer.wait_closed(FACT_S), "соединение не закрыто"
-    assert ch.api.state().online is False
-    assert ch.scene.entries("opened") == [] and ch.scene.entries("closed") == [], ch.scene.journal
+    ch.open()
+    assert failed == [True], failed
+    assert ch.runner.thread.is_alive() and ch.runner.error is None, ch.runner.error
+    assert [e[1] for e in ch.scene.entries("opened")] == ["p"] and ch.scene.entries("closed") == [], ch.scene.journal
+    assert [m.kind for m in ch.mark()] == [], "снимок открытия ушёл, хотя не собрался"
     put: list[bool] = []
     t = threading.Thread(target=lambda: put.append(ch.api.snapshot_put(snap(egress_ok=False))), daemon=True)
     t.start()
     t.join(FACT_S)
-    assert not t.is_alive() and put == [False], "снимок после сбоя открытия ждёт замка"
+    assert not t.is_alive() and put == [True], "снимок после сбоя открытия ждёт замка или не ушёл"
+    got = ch.mark()
+    assert [m.kind for m in got] == ["snap"], [m.kind for m in got]
+    assert got[0].body["rev"] == 1 and got[0].body["egress_ok"] is False, got[0].body
+    assert ch.api.state().online is True
 
 
 def test_the_opening_barrier_fails_when_the_connection_ends_before_the_gateway_reads_again(ch):

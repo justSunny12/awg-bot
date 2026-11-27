@@ -138,7 +138,7 @@ class Inbound:
                     # чужой снимок в этом окне ушёл бы раньше них, а за ним — второй снимок целиком (поток отправки
                     # ещё не запущен — слова только встают в очередь)
                     sess.put_flush()                      # ответ на документ — раньше снимка с прежними отпечатками
-                    push.snapshot(ctx, sess, full=True)
+                    push.guarded(ctx, sess, full=True)    # не собран — сессия живёт, следующий уйдёт целиком
                 live.sess, live.since = sess, ctx.clock.moment()
         if held:
             log.info("канал линка: подключения остановлены — сессия не начата")
@@ -208,7 +208,7 @@ class Inbound:
             if msg.body.get("what") == "snap":
                 self._ctx.store.turn()                    # коммит будит такт снимка `gw.mon`: он положит свежий
                 with self._ctx.live.snap_lock:
-                    push.snapshot(self._ctx, sess, full=True)
+                    push.guarded(self._ctx, sess, full=True)
             return
         if kind == "rst_done":
             self._relay.answered(msg.body)

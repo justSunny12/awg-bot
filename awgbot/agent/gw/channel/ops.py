@@ -41,6 +41,7 @@ class Channel:
     def __init__(self, ctx: Ctx, relay: Relay) -> None:
         self._ctx: Final = ctx
         self._relay: Final = relay
+        self._told: str | None = None                     # причина последнего отказа снимка (под `snap_lock`)
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def state(self) -> State:
@@ -85,6 +86,15 @@ class Channel:
         live = self._ctx.live
         cur = to_wire(snapshot)
         with live.snap_lock:
+            # снимок не по словарю не запоминается: иначе его сборка рвала бы каждую следующую сессию; строка
+            # журнала — раз на причину подряд, а не каждым тактом монитора
+            bad = push.unfit(cur)
+            if bad is not None:
+                if bad != self._told:
+                    log.warning("канал линка: снимок не собран: %s", bad)
+                self._told = bad
+                return False
+            self._told = None
             live.snap = cur
             sess = live.sess
             if sess is None:

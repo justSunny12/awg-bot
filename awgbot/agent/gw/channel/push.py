@@ -5,18 +5,25 @@
 одному под замком `Live.snap_lock` (его берёт вызывающий): два снимка вперемешку завершались бы в обратном порядке, и
 сервер держал бы устаревшее до следующего.
 
+Снимок не собран (поле не по словарю) — строка журнала, и только: снимок, положенный монитором, проверяется до того,
+как канал его запомнит (прежний хороший остаётся), а сбой сборки в сессии (открытие, просьба сервера) не рвёт её —
+иначе плохой снимок рвал бы каждую следующую сессию, и шлюз «мигал» бы, пока монитор не соберёт другой.
+
 Слова, которые обязаны дойти. Поток отправки берёт их из базы по одному, по порядку постановки: ушло — снято;
 сессия кончилась — оставшиеся ждут первых слов новой сессии.
 """
 from __future__ import annotations
 
-from typing import cast
+import logging
+from typing import Mapping, cast
 
 from awgbot.agent.gw.channel import snap
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.session import Sess
 from awgbot.agent.wire.gwchan import kinds
-from awgbot.agent.wire.gwchan.kinds import Kind
+from awgbot.agent.wire.gwchan.kinds import Json, Kind
+
+log = logging.getLogger("awgbot.agent.gw.channel")
 
 
 def gateway_kind(text: str) -> Kind | None:
@@ -47,6 +54,32 @@ def snapshot(ctx: Ctx, sess: Sess, *, full: bool) -> bool:
     return True
 
 
+def why(e: Exception) -> str:
+    """Причина отказа сборки — для строки журнала: путь поля и код (как у отказа `checked`), иначе вид исключения."""
+    if isinstance(e, kinds.WordError):
+        return f"{f'body.{e.field}' if e.field else 'body'} ({e.why})"
+    return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+
+
+def unfit(cur: Mapping[str, Json]) -> str | None:
+    """Снимок по словарю (та же сборка, что у снимка целиком): `None` — годен, иначе причина отказа."""
+    try:
+        kinds.build("snap", {**cur, "rev": 1})
+    except Exception as e:                                # noqa: BLE001 — любой сбой сборки — снимок не годен
+        return why(e)
+    return None
+
+
+def guarded(ctx: Ctx, sess: Sess, *, full: bool) -> bool:
+    """`snapshot` в местах сессии (открытие, просьба сервера): сбой сборки — строка журнала, сессия живёт без
+    снимка (как часть, упавшая на открытии)."""
+    try:
+        return snapshot(ctx, sess, full=full)
+    except Exception as e:                                # noqa: BLE001 — сбой снимка не рвёт сессию
+        log.warning("канал линка: снимок не собран: %s", why(e))
+        return False
+
+
 def flush(ctx: Ctx, sess: Sess) -> None:
     """Слова, которые обязаны дойти, — по одному (только поток отправки сессии)."""
     while sess.alive:
@@ -62,4 +95,4 @@ def flush(ctx: Ctx, sess: Sess) -> None:
         ctx.store.queue_pop(head.n)
 
 
-__all__ = ["flush", "gateway_kind", "snapshot"]
+__all__ = ["flush", "gateway_kind", "guarded", "snapshot", "unfit", "why"]
