@@ -12,12 +12,10 @@ from typing import Callable, Final, ParamSpec, TypeVar
 
 from awgbot.agent.channels.telegram._host import Refused, Settle
 from awgbot.agent.kernel.host import HostClient, HostRefused, api_error
-from awgbot.core.fw import api as fw_api
 from awgbot.core.unit import api as unit_api
 from awgbot.proto.types import Fd
 
 ADAPTER: Final = "telegram"
-SEEN_SET: Final = "tg_seen4"
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -37,7 +35,6 @@ def _refused(fn: Callable[P, R]) -> Callable[P, R]:
 class Core:
     def __init__(self, host: HostClient) -> None:
         self._unit: Final = host.of("unit", unit_api.Api)
-        self._fw: Final = host.of("fw", fw_api.Api)
 
     @_refused
     def adapter_put(self, token: str) -> bool:
@@ -55,10 +52,6 @@ class Core:
     @_refused
     def adapter_off(self) -> bool:
         return bool(self._unit.adapter_off(ADAPTER))
-
-    @_refused
-    def seen(self) -> tuple[tuple[str, int], ...]:
-        return tuple((str(c.addr), int(c.packets)) for c in self._fw.host_counters(SEEN_SET))
 
 
 __all__ = ["Core"]

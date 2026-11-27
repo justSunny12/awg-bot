@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.channels.telegram import model as telegram_model
 from awgbot.agent.settings import model as settings_model
 from awgbot.proto.errors import ApiError
 
@@ -23,13 +22,13 @@ TZ = settings_model.TIMEZONE
 
 def test_get_answers_in_the_order_asked_and_as_the_values_lie_in_the_files(tmp_path):
     st = _make.stand(tmp_path, values={MON: 5, _make.FLAG: True, _make.MODE: "slow",
-                                        telegram_model.POOL_ASNS: [62041, 62014]})
-    got = st.api.get([_make.MODE.key, MON.key, _make.FLAG.key, telegram_model.POOL_ASNS.key, _make.STEP.key])
-    assert [v.key for v in got] == [_make.MODE.key, MON.key, _make.FLAG.key, telegram_model.POOL_ASNS.key,
+                                        _make.LIST: [64496, 64497]})
+    got = st.api.get([_make.MODE.key, MON.key, _make.FLAG.key, _make.LIST.key, _make.STEP.key])
+    assert [v.key for v in got] == [_make.MODE.key, MON.key, _make.FLAG.key, _make.LIST.key,
                                     _make.STEP.key], "ответ не в порядке запроса"
     kinds = [(v.kind, v.text) for v in got]
     assert kinds[:3] == [("str", "slow"), ("int", "5"), ("bool", "true")]
-    assert kinds[3][0] == "json" and kinds[3][1].replace(" ", "") == "[62041,62014]"
+    assert kinds[3][0] == "json" and kinds[3][1].replace(" ", "") == "[64496,64497]"
     assert kinds[4] == ("absent", ""), "ключа в файле нет, а экран получил умолчание как записанное"
 
 

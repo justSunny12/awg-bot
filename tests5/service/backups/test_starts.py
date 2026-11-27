@@ -130,7 +130,7 @@ def test_the_interface_traces_of_the_restored_copy_go_to_the_bot(b):
     _done_with_slots(b)
     run_step(b)
     puts = b.w.telegram.calls_of("ui_put")
-    assert len(puts) == 1 and puts[0]["scope"] == "all", "следы интерфейса восстановленной копии не отданы боту"
+    assert len(puts) == 1, "следы интерфейса восстановленной копии не отданы боту"
     assert b.w.ui_got == b'{"DUMMY": 1}', "боту отданы не те байты"
     assert not (b.data / "restore-ui.json").exists(), "отданный боту файл следов остался"
 

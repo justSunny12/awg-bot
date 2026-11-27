@@ -53,25 +53,18 @@ class Adapters:
         self._cond: Final = threading.Condition()
         self._put_lock: Final = threading.Lock()
         self._gen = 0                                  # сколько раз бот называл себя за процесс
-        self._connects = 0                             # сколько раз интерфейс подключался к процессу
         self._named: AdapterInfo | None = None         # что он ответил в последний раз
 
     # ── кто бот ──────────────────────────────────────────────────────────────
 
     def adapter(self) -> Adapter:
         got = self._store.get(BOT)
-        with self._cond:
-            connects = self._connects
         if not got.get("on"):
-            return Adapter(on=False, connects=connects)
+            return Adapter(on=False)
         return Adapter(on=True, number=max(0, _int(got.get("number"))), handle=str(got.get("handle") or "")[:64],
-                       name=str(got.get("name") or "")[:128], connects=connects)
+                       name=str(got.get("name") or "")[:128])
 
     def adapter_up(self) -> None:
-        # интерфейс подключился — счёт растёт, назвал он себя или нет: по смене счёта соседи узнают, что интерфейс
-        # перезапущен отдельно от агента
-        with self._cond:
-            self._connects += 1
         try:
             info = self._ui.get().identity()
         except ApiError as e:

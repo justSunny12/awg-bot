@@ -230,21 +230,6 @@ def test_adapter_up_of_a_silent_bot_keeps_the_previous_record(tmp_path):
     assert st.api.adapter().number == BOT_ID, "молчащий бот стёр запись о себе"
 
 
-def test_each_connection_of_the_interface_is_counted_in_the_adapter(tmp_path):
-    """Счёт подключений интерфейса к процессу агента: растёт на каждом `adapter_up`, назвал бот себя или нет, — по его
-    смене соседи узнают, что интерфейс перезапущен отдельно от агента."""
-    ui = fake(telegram_api.Ui)
-    ui.answer("identity", info(BOT_ID))
-    ui.refuse("identity", "unavailable", {"via": "bot"})
-    st = _make.stand_tg(tmp_path, ui=ui)
-    assert st.api.adapter().connects == 0
-    st.api.adapter_up()
-    assert st.api.adapter().connects == 1
-    st.api.adapter_up()
-    got = st.api.adapter()
-    assert (got.connects, got.number) == (2, BOT_ID), "молчащий бот не посчитан подключением"
-
-
 def test_adapter_off_switches_off_and_says_if_it_was_on(tmp_path, host):
     host.answer("unit.adapter_off", True)
     st = _make.stand_tg(tmp_path, host=host, ui=bot(info(BOT_ID)))

@@ -1616,32 +1616,6 @@ profiles_total = 14
 devices_done = 30
 devices_total = 33
 
-[evt_channel_pool_core_lost]
-owner = "agent.channels.telegram"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-[evt_channel_pool_core_lost.fields]
-prefix = "net"
-[evt_channel_pool_core_lost.sample]
-prefix = "203.0.113.0/24"
-
-[evt_channel_pool_ok]
-owner = "agent.channels.telegram"
-audience = ["admin"]
-urgency = "silent"
-thread = "channel_pool"
-clears = true
-
-[evt_channel_pool_stale]
-owner = "agent.channels.telegram"
-audience = ["admin"]
-urgency = "silent"
-ttl = "none"
-thread = "channel_pool"
-[evt_channel_pool_stale.fields]
-since = "moment?"
-
 # выпускает `health` в сборке шлюза: слова шлюза — без порога, действие «после доставки» — своё
 [evt_health_gateway_load_high]
 owner = "agent.health"
@@ -1828,7 +1802,3 @@ actor = "actor?"
 owner = "agent.settings"
 [sig_settings_changed.fields]
 keys = "list<str>"
-
-# желаемое Telegram изменилось — интерфейс перечитывает `channels.telegram.want()`
-[sig_telegram_want_changed]
-owner = "agent.channels.telegram"

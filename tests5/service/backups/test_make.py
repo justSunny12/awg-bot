@@ -41,7 +41,7 @@ def test_the_world_changes_on_the_word_of_the_test(tmp_path):
     assert w.updates.install().busy is True
     w.ui_ok = False
     with pytest.raises(ApiError) as e:
-        w.telegram.ui_export("all")
+        w.telegram.ui_export()
     assert e.value.data["why"] == "no_adapter"
 
 
@@ -58,7 +58,7 @@ def test_the_export_is_a_tar_of_files_with_mode_0600(tmp_path):
 
 def test_the_ui_export_gives_its_bytes_by_descriptor(tmp_path):
     w = _make.World(tmp_path)
-    assert _make.read_fd(w.telegram.ui_export("all")) == _make.UI_BYTES
+    assert _make.read_fd(w.telegram.ui_export()) == _make.UI_BYTES
 
 
 def test_release_as_patches_the_release_module(monkeypatch):

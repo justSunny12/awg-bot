@@ -70,9 +70,9 @@ def test_the_export_asks_the_main_interface_and_no_pair_when_there_is_none(ready
     assert tuple(calls[0]["links"]) == () and set(calls[0]) == {"kind", "main", "links"}
 
 
-def test_the_interface_traces_are_asked_from_the_bot_for_all(ready):
+def test_the_interface_traces_are_asked_from_the_bot_once(ready):
     ready.api.make()
-    assert ready.w.telegram.calls_of("ui_export") == [{"scope": "all"}]
+    assert ready.w.telegram.calls_of("ui_export") == [{}]
 
 
 def test_without_the_bot_the_copy_is_made_whole_without_traces(ready):

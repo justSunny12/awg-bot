@@ -135,7 +135,6 @@ def load() -> None:
             from awgbot.render.gateway import join  # noqa: F401
             from awgbot.render import fleet  # noqa: F401
             from awgbot.render import remarks  # noqa: F401
-            from awgbot.render import telegram  # noqa: F401
         except BaseException:
             _stale.update(set(_REGISTRY) - keys)
             raise

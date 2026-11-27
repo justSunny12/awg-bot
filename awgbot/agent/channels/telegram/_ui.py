@@ -1,10 +1,9 @@
-"""_ui.py — часть интерфейса, ждущая бота: из пакета резерва, из снимка гостевого экземпляра при
-возврате, из восстановленной копии.
+"""_ui.py — часть интерфейса, ждущая бота: из восстановленной копии.
 
 Содержимое части — формат бота: агент его не читает и не разбирает, только держит файлом своего
 каталога (`ui-wait/<отпечаток>`, `0600`), отдаёт боту дескриптором и убирает, когда бот её принял
 или отверг. Хранилище бота пишет только бот. Отпечаток — от содержимого: им бот подтверждает приём.
-Прежняя ждущая часть того же вида заменяется. Бот на связи — часть отдаётся ему сразу.
+Прежняя ждущая часть заменяется. Бот на связи — часть отдаётся ему сразу.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, Print, UiLoaded, UiPart, UiScope
+from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, Print, UiLoaded, UiPart
 from awgbot.agent.channels.telegram.store import UI, Store
 from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.errors import ApiError
@@ -26,7 +25,6 @@ log = logging.getLogger("awgbot.agent.telegram")
 
 PART_MAX: Final = 64 * 1024 * 1024
 PRINT_LEN: Final = 32
-SCOPES: Final[tuple[UiScope, ...]] = ("menus", "all")
 
 
 def read_fd(fd: int, limit: int = PART_MAX) -> bytes:
@@ -61,13 +59,12 @@ class Parts:
         out: list[UiPart] = []
         raw = self._store.get(UI).get("parts")
         for one in raw if isinstance(raw, list) else []:
-            if isinstance(one, dict) and one.get("scope") in SCOPES and isinstance(one.get("print"), str):
-                scope: UiScope = "menus" if one["scope"] == "menus" else "all"
-                out.append(UiPart(scope=scope, print=Print(str(one["print"]))))
+            if isinstance(one, dict) and isinstance(one.get("print"), str):
+                out.append(UiPart(print=Print(str(one["print"]))))
         return out
 
     def _keep(self, parts: list[UiPart]) -> None:
-        self._store.put(UI, {"parts": [{"scope": p.scope, "print": p.print} for p in parts]})
+        self._store.put(UI, {"parts": [{"print": p.print} for p in parts]})
 
     def _path(self, print: str) -> Path | None:
         return None if self._root is None else self._root / print
@@ -92,49 +89,49 @@ class Parts:
             log.warning("часть интерфейса %s отвергнута ботом (%s) — убрана", print, loaded.why)
         self._drop(print)
 
-    def put(self, scope: UiScope, part: Fd) -> UiPart:
+    def put(self, part: Fd) -> UiPart:
         data = read_fd(part)
         print = Print(hashlib.sha256(data).hexdigest()[:PRINT_LEN])
-        got = UiPart(scope=scope, print=print)
-        if self._import(data, scope):
-            # бот взял часть сразу: прежние ждущие части того же вида сняты — иначе после перезапуска бот
-            # накатил бы более старую поверх этой
-            old = [p for p in self._parts() if p.scope == scope]
+        got = UiPart(print=print)
+        if self._import(data):
+            # бот взял часть сразу: прежние ждущие части сняты — иначе после перезапуска бот накатил бы более старую
+            # поверх этой
+            old = self._parts()
             if old:
-                self._keep([p for p in self._parts() if p.scope != scope])
+                self._keep([])
                 for p in old:
                     self._unlink(p.print)
             return got
         if self._root is None:
             raise ApiError("failed", {"why": NO_PART})
         self._write(print, data)
-        old = [p for p in self._parts() if p.scope == scope and p.print != print]
-        self._keep([p for p in self._parts() if p.scope != scope] + [got])
+        old = [p for p in self._parts() if p.print != print]
+        self._keep([got])
         for p in old:
             self._unlink(p.print)
         return got
 
-    def export(self, scope: UiScope, adapter_on: bool) -> Fd:
+    def export(self, adapter_on: bool) -> Fd:
         if not adapter_on:
             raise ApiError("failed", {"why": NO_ADAPTER})
         try:
-            return self._ui.get().ui_export(scope)
+            return self._ui.get().ui_export()
         except ApiError:
             raise ApiError("failed", {"why": NO_ADAPTER}) from None
 
     # ── файлы ────────────────────────────────────────────────────────────────
 
-    def _import(self, data: bytes, scope: UiScope) -> bool:
+    def _import(self, data: bytes) -> bool:
         """Бот на связи — отдать сразу; не принял или его нет — часть ждёт."""
         fd = fd_of(data)
         try:
-            loaded = self._ui.get().ui_import(fd, scope)
+            loaded = self._ui.get().ui_import(fd)
         except ApiError:
             return False
         finally:
             os.close(fd)
         if loaded.why:
-            log.warning("часть интерфейса (%s) отвергнута ботом (%s)", scope, loaded.why)
+            log.warning("часть интерфейса отвергнута ботом (%s)", loaded.why)
         return True
 
     def _write(self, print: str, data: bytes) -> None:

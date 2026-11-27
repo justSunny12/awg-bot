@@ -274,12 +274,12 @@ class World:
             raise ApiError("failed", {"why": "send", "check": "unreachable", "detail": "DUMMY"})
         return True
 
-    def _ui_put(self, scope: str, part: Fd) -> UiPart:
+    def _ui_put(self, part: Fd) -> UiPart:
         """Принявший закрывает дескриптор сам (договор `ui_put`)."""
         self.ui_got = read_fd(part)
-        return UiPart(scope=scope, print="DUMMYPRINT")       # type: ignore[arg-type]
+        return UiPart(print="DUMMYPRINT")
 
-    def _ui_export(self, scope: str) -> Fd:
+    def _ui_export(self) -> Fd:
         if not self.ui_ok:
             raise ApiError("failed", {"why": "no_adapter"})
         return fd_of(UI_BYTES, self.tmp / "ui", "ui")

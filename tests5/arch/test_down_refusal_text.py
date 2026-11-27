@@ -41,7 +41,7 @@ DECISIONS_LIST = ROOT / "tests5" / "arch" / "down_text_decisions.txt"
 NOTE = "  # "
 
 DECISIONS_CEILING = 3                                   # строк перечня без пояснения — только вниз
-EXCUSED_CEILING = 4                                    # строк с пояснением (ложные срабатывания) — только вниз
+EXCUSED_CEILING = 3                                    # строк с пояснением (ложные срабатывания) — только вниз
 DETAIL_TEXTS = 6                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
 # литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 1, "awgbot/agent/access": 7, "awgbot/agent/backups": 5,

@@ -181,11 +181,6 @@ evt_migration_needed: Final = "evt_migration_needed"
 evt_migration_promoted: Final = "evt_migration_promoted"
 evt_migration_ready: Final = "evt_migration_ready"
 
-# ── channel ───────────────────────────────────────────────────────────────────
-evt_channel_pool_core_lost: Final = "evt_channel_pool_core_lost"
-evt_channel_pool_ok: Final = "evt_channel_pool_ok"
-evt_channel_pool_stale: Final = "evt_channel_pool_stale"
-
 # ── health ────────────────────────────────────────────────────────────────────
 evt_health_gateway_load_high: Final = "evt_health_gateway_load_high"
 evt_health_gateway_load_recovered: Final = "evt_health_gateway_load_recovered"
@@ -209,9 +204,6 @@ sig_access_changed: Final = "sig_access_changed"
 
 # ── сигналы: settings ─────────────────────────────────────────────────────────
 sig_settings_changed: Final = "sig_settings_changed"
-
-# ── сигналы: telegram ─────────────────────────────────────────────────────────
-sig_telegram_want_changed: Final = "sig_telegram_want_changed"
 
 # имя события → его варианты (пусто — вариантов нет); сигналов здесь нет
 CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
@@ -332,9 +324,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_migration_needed: ("interface_pending", "ready"),
     evt_migration_promoted: (),
     evt_migration_ready: (),
-    evt_channel_pool_core_lost: (),
-    evt_channel_pool_ok: (),
-    evt_channel_pool_stale: (),
     evt_health_gateway_load_high: ("cpu", "ram", "disk"),
     evt_health_gateway_load_recovered: ("cpu", "ram", "disk"),
     evt_health_host_rebooted: ("server", "gateway"),

@@ -6,7 +6,7 @@
 - `state/backup-meta.json` — метка (`_label`): выпуск, линия и шаг схемы базы, опись шлюзов;
 - `state/bot.db` — снимок базы агента (`Kernel.copy_to`) без того, что в копию не идёт по реестру
   владения; снимок не снялся — базы в копии нет, копия частичная (и в метке, и в имени файла);
-- `state/ui.json` — следы интерфейса бота байтами от бота (`channels.telegram.ui_export("all")`), без
+- `state/ui.json` — следы интерфейса бота байтами от бота (`channels.telegram.ui_export()`), без
   разбора; бота нет или не ответил — копия без этого файла (не частичная и не отказ);
 - файлы настроек агента под их именем в каталоге частей (`agent/<файл>.yaml`, файл секретов агента);
 - файлы набора `backup` службы хоста под их именами (`awg/<интерфейс>.conf`, `root/gw-<линк>.conf`,
@@ -125,7 +125,7 @@ def _snapshot(ctx: Ctx) -> Snap:
 
 def _ui(ctx: Ctx) -> bytes | None:
     try:
-        fd = ctx.telegram.ui_export("all")
+        fd = ctx.telegram.ui_export()
     except ApiError as e:
         log.info("копия: следов интерфейса бота нет (%s) — копия без них", e.data.get("why") or e.name)
         return None

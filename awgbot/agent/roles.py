@@ -7,11 +7,11 @@
 
 Аргументы `build` модуля — только: `base`; `host` (исполнение протокола `Host` своего `_host`
 над `HostClient` — одно на все роли); договоры нижних (`<сосед>.api.Api`); `Bind[<свой порт>]`
-и `Plug[<свой порт>]`; своя «сеть наружу» (`net`), если модуль ходит в сеть сам (почта, GitHub,
-RIPEstat), `SecretFile` владельцу секрета и то, что есть только у процесса, — полями `Site` (очередь событий
+и `Plug[<свой порт>]`; своя «сеть наружу» (`net`), если модуль ходит в сеть сам (почта, GitHub),
+`SecretFile` владельцу секрета и то, что есть только у процесса, — полями `Site` (очередь событий
 целиком, файлы настроек, каталоги, побудка планировщика, признак свежей установки). Ни прежнего
 объекта, ни `Any`, ни вписываемых имён.
-Исполнение «соседа в роли нет» (`NoExec`, `NoOwners`) лежит у владельца порта, а не
+Исполнение «соседа в роли нет» (`NoUi`, `NoOwners`) лежит у владельца порта, а не
 в сборке.
 
 Здесь договорная часть файла: порядок модулей ролей (его читают сторожа и ядро), форма собранной
@@ -28,10 +28,9 @@ from awgbot.agent.access import api as access_api, build as access_build, events
 from awgbot.agent.access import model as access_model, serves as access_serves
 from awgbot.agent.access.model import Rule
 from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
-from awgbot.agent.channels.telegram import events as telegram_events, model as telegram_model
+from awgbot.agent.channels.telegram import model as telegram_model
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.channels.telegram._host import core as telegram_core
-from awgbot.agent.channels.telegram._net import Ripe
 from awgbot.agent.firewall import api as firewall_api, model as firewall_model
 from awgbot.agent.gw.ask import api as ask_api, build as ask_build, events as ask_events, model as ask_model
 from awgbot.agent.gw.cfg import api as cfg_api, build as cfg_build, events as cfg_events, model as cfg_model
@@ -114,7 +113,7 @@ _SHARED: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("settings", settings_model, settings_api, None, settings_events),
     ModuleDef("notify.eventq", eventq_model, eventq_api),
     ModuleDef("notify.mail", mail_model, mail_api),
-    ModuleDef("channels.telegram", telegram_model, telegram_api, None, telegram_events),
+    ModuleDef("channels.telegram", telegram_model, telegram_api),
     ModuleDef("health", health_model, health_api, None, health_events),
     ModuleDef("updates", updates_model, updates_api, None, updates_events),
 )}
@@ -242,11 +241,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
                                 identity=identity.api)
     egress: Bind[mail_api.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=Smtp(), egress=egress, words=None)
-    tg: Plug[telegram_api.TgExec] = Plug(telegram_serves.NoExec())
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
-    tg_pair: Bind[telegram_api.Pair] = Bind("channels.telegram.pair")
-    telegram = telegram_build.build(base, host=telegram_core.Core(host), tg=tg, ui=ui, pair=tg_pair, net=Ripe(),
-                                    ui_dir=site.ui_dir)
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
     updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
@@ -285,7 +281,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
-    tg_pair.put(telegram_serves.NoPair())
     askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))

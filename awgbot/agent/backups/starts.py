@@ -8,7 +8,7 @@
   `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы;
 - `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния, затем
   ожидание шлюзов (`_wait.start`); файл следов интерфейса восстановленной копии (`restore-ui.json`,
-  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put("all")`), тот отдаст его боту.
+  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put`), тот отдаст его боту.
 """
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ class Steps:
             log.warning("следы интерфейса восстановленной копии не прочитаны: %s", e)
             return
         try:
-            ctx.telegram.ui_put("all", Fd(fd))                 # дескриптор закрывает принявший
+            ctx.telegram.ui_put(Fd(fd))                 # дескриптор закрывает принявший
         except ApiError as e:
             log.warning("следы интерфейса восстановленной копии не переданы: %s", e.data.get("why") or e.name)
             return

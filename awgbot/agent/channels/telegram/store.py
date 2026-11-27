@@ -1,9 +1,7 @@
 """store.py — хранилище модуля channels.telegram: ключи состояния модуля, значения — JSON.
 
-`bot_identity` — кто бот установки и включён ли адаптер; `tg_pool` — выученные адреса Telegram,
-кэш анонсов по AS, момент удачного обновления, код неудачи, отметки сказанного; `tg_want` —
-последнее названное желаемое Telegram; `tg_ui` — ждущие части интерфейса (вид и отпечаток; сама
-часть — файлом каталога `ui-wait/`). Ключ не разобран — как ключа нет: значение — производное, его
+`bot_identity` — кто бот установки и включён ли адаптер; `tg_ui` — ждущие части интерфейса
+(отпечаток; сама часть — файлом каталога `ui-wait/`). Ключ не разобран — как ключа нет: значение — производное, его
 перепишет следующая запись.
 """
 from __future__ import annotations
@@ -21,8 +19,6 @@ log = logging.getLogger("awgbot.agent.telegram")
 OWNER: Final = "agent.channels.telegram"
 MODULE: Final = "channels.telegram"
 BOT: Final = "bot_identity"
-POOL: Final = "tg_pool"
-WANT: Final = "tg_want"
 UI: Final = "tg_ui"
 
 
@@ -51,4 +47,4 @@ class Store:
         return self._state.put(key, json.dumps(value, ensure_ascii=False, sort_keys=True), skip_same=True)
 
 
-__all__ = ["BOT", "MODULE", "OWNER", "POOL", "Store", "UI", "WANT", "table_of"]
+__all__ = ["BOT", "MODULE", "OWNER", "Store", "UI", "table_of"]

@@ -70,7 +70,7 @@ def listener(built: Assembled, queue: Events, path: str = SOCK) -> object:
     """Слушатель сокета агента над `dispatcher`. Привет принят — готовность (слушатель
     поднимается после шагов схемы и шагов старта без `after_listen`): на это опирается
     `tools/agentcli.ensure()`. Подключился бот — провод ставит заглушки портов, которые он
-    исполняет (`Plug` модулей: `channels.telegram.TgExec`, `channels.telegram.Ui`), и зовёт
+    исполняет (`Plug` модуля: `channels.telegram.Ui`), и зовёт
     `channels.telegram.adapter_up`; соединение пропало — снимает."""
     ...
 

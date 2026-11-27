@@ -21,7 +21,7 @@ SET_ELEMS: Final = 65536                 # элементов набора в о
 NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4; для списков входа сервера и шлюза — и IPv6) записью CIDR; форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
 # наборы таблицы хоста, которые читаются по имени
-HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4", "tg_pool4", "tg_seen4", "tg_out4"]
+HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4"]
 Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
 Addrs = Annotated[tuple[Addr4, ...], Max(HOST_NETS)]
 Ifs = Annotated[tuple[IfName, ...], Max(HOST_IFS)]

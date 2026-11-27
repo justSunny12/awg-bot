@@ -4,7 +4,6 @@
 # строки без пояснения. Перечень только убывает: условие переведено на код отказа — строка
 # снимается, потолок в тесте опускается.
 awgbot/agent/backups/plan.py :: 'no such table' in str(e)
-awgbot/agent/channels/telegram/_pool.py :: 'fetch' in errors  # errors — список кодов отказа, не текст
 awgbot/agent/notify/mail/_net.py :: "b'" in text
 awgbot/agent/notify/mail/_net.py :: text.startswith('(')
 awgbot/agent/resolver/checks.py :: '%' in text  # text — введённый адрес, зона IPv6

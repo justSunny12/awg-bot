@@ -23,13 +23,9 @@ SET_ALLOW6: Final = "ssh_allow6"
 SET_TUNNEL_NETS: Final = "tunnel_nets4"
 SET_TUNNEL_ADMIN: Final = "tunnel_admin4"
 SET_LINK_PEERS: Final = "link_peers4"          # адреса шлюзов в линках: им и только им открыт порт канала
-SET_TG_POOL: Final = "tg_pool4"                # наборы Telegram: читаются по имени
-SET_TG_SEEN: Final = "tg_seen4"
-SET_TG_OUT: Final = "tg_out4"
 SET_TUNNEL_SSH: Final = "tunnel_ssh4"          # туннельные адреса списка входа: к sshd из туннеля
 # наборы, которые читаются по имени (`HostSet`)
-SETS: Final = (SET_ALLOW4, SET_ALLOW6, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS, SET_TG_POOL, SET_TG_SEEN,
-               SET_TG_OUT)
+SETS: Final = (SET_ALLOW4, SET_ALLOW6, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS)
 # Частные адреса (RFC 1918): из туннеля к провайдеру они не уходят.
 PRIVATE4: Final = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 NOTE_MARK: Final = "# ssh_allow: "             # строка-комментарий файла: имя вайтлиста и его адреса

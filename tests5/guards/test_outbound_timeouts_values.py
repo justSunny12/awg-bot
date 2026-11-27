@@ -16,14 +16,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_the_module_constants_for_outbound_requests_are_ten_seconds():
-    """GitHub, пул адресов Telegram, почта и IPv4-опенер — по 10 с, соединение — 5 с: иначе
+    """GitHub, почта и IPv4-опенер — по 10 с, соединение — 5 с: иначе
     проверка обновлений или опрос ящика держит такт дольше правила."""
-    from awgbot.agent.channels.telegram import _net as tgnet
     from awgbot.agent.notify.mail import _net as mailnet
     from awgbot.agent.updates import _net as github
     from awgbot.common import net4
     assert github.TIMEOUT_S == LIMIT, "запрос к GitHub дольше 10 с"
-    assert tgnet.FETCH_TIMEOUT == LIMIT, "скачивание пула адресов дольше 10 с"
     assert mailnet.TIMEOUT_S == LIMIT, "запрос к почтовому серверу дольше 10 с"
     assert net4.TIMEOUT_S == LIMIT and net4.CONNECT_S <= 5, "IPv4-опенер дольше правила"
 

@@ -305,11 +305,11 @@ def test_a_set_name_outside_the_list_is_refused_by_the_wire(core_system, core_as
 
 
 def test_counters_of_a_dynamic_set_come_with_their_packets(core_system, core_as, nft):
-    nft.load("table inet awg_bot_guard {\n set tg_seen4 {\n type ipv4_addr\n flags dynamic,timeout\n timeout 10m\n"
+    nft.load("table inet awg_bot_guard {\n set link_peers4 {\n type ipv4_addr\n flags dynamic,timeout\n timeout 10m\n"
              " }\n}\n")
-    nft.count(GUARD, "tg_seen4", "192.0.2.10", 7)
-    nft.count(GUARD, "tg_seen4", "192.0.2.11", 0)
-    got = core_as("cli").call("fw.host_counters", name="tg_seen4")
+    nft.count(GUARD, "link_peers4", "192.0.2.10", 7)
+    nft.count(GUARD, "link_peers4", "192.0.2.11", 0)
+    got = core_as("cli").call("fw.host_counters", name="link_peers4")
     assert sorted(got, key=lambda c: c.addr) == [Counted("192.0.2.10", 7), Counted("192.0.2.11", 0)], got
 
 

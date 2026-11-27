@@ -46,17 +46,17 @@ TARGET = Setting("app.health.target", "", Limits("str", form="host", max=64), _H
 LABEL = Setting("app.health.label", "", Limits("str", max=8), _H, screen=True)
 COLD = Setting("app.health.cold", 4, Limits("int", 0, 23), _H, screen=True, hot=False)
 TOKEN = Setting("app.health.token", "", Limits("str"), "agent/secrets.env", secret=True)
-TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN)
+LIST = Setting("app.health.list", (64496, 64497), Limits("list"), _H)               # список: в файле — JSON
+TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN, LIST)
 
 
 def declared() -> tuple[Setting[Any], ...]:
     """Таблица роли для тестов: объявления области «сервис» (как их собрала бы сборка) и игрушки."""
-    from awgbot.agent.channels.telegram import model as telegram_model
     from awgbot.agent.notify.eventq import model as eventq_model
     from awgbot.agent.notify.mail import model as mail_model
     from awgbot.agent.settings import model as settings_model
     return (tuple(settings_model.KERNEL_SETTINGS) + tuple(eventq_model.SETTINGS) + tuple(mail_model.SETTINGS)
-            + tuple(telegram_model.SETTINGS) + TOYS)
+            + TOYS)
 
 
 # ── файлы каталога части ──────────────────────────────────────────────────────────────────────────
@@ -274,5 +274,5 @@ def owners_of(built: Sequence[Built[Any]]) -> Any:
 
 
 __all__ = ["CHANGED", "COLD", "COUNT", "FLAG", "LABEL", "LOAD", "MODE", "PEER", "RATIO", "REFUSED", "STEP",
-           "SettingsStand", "TARGET", "TOKEN", "TOYS", "WATCH", "declared", "items", "owners_fake", "owners_of",
+           "SettingsStand", "TARGET", "TOKEN", "TOYS", "LIST", "WATCH", "declared", "items", "owners_fake", "owners_of",
            "path_of", "stand", "tree_of", "write"]
