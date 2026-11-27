@@ -116,7 +116,9 @@
 #      списки при снятии уходят в /var/lib/awg-gw/restore, и следующее
 #      включение берёт их оттуда; нет — пустые заготовки. Занят :53
 #      не-dnsmasq — честный отказ ДО
-#      apt, причина в статусе; остальная обвязка при этом стоит. Юниту
+#      apt, код причины в статусе (LAN_ERROR=<код> из перечня LanFail
+#      агента), фраза человеку — только в выводе; остальная обвязка при
+#      этом стоит. Юниту
 #      dnsmasq — оверрайд dnsmasq.service.d/awg-gw.conf: Restart=on-failure и
 #      выключенный хук resolvconf Debian (если он в юните); БЕЗ After/Wants
 #      awg-quick@<аплинк> — у dnsmasq Before=nss-lookup.target, у awg-quick@
