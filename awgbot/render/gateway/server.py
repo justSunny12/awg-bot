@@ -31,11 +31,6 @@ def caught_up(gw: str, tag: str) -> str:
     return f"✅ {gw} вышел на связь и обновлён до {esc_q(ver(tag))}"
 
 
-def followed_down(gw: str, tag: str) -> str:
-    """После понижения: агент новее выпуска набора вернулся к нему."""
-    return f"✅ {gw} вернулся к {esc_q(ver(tag))} вслед за сервером AWG"
-
-
 def followed_up(gw: str, tag: str) -> str:
     """Следование вверх: сервер AWG обновили мимо кнопки — шлюз за ним."""
     return f"✅ {gw} обновлён до {esc_q(ver(tag))} вслед за сервером AWG"
@@ -219,11 +214,6 @@ def _caught_up(s: Shown) -> str:
 @template(ev.evt_gateway_followed, variants=["up"])
 def _followed_up(s: Shown) -> str:
     return followed_up(_gw(s), text(s, "version"))
-
-
-@template(ev.evt_gateway_followed, variants=["down"])
-def _followed_down(s: Shown) -> str:
-    return followed_down(_gw(s), text(s, "version"))
 
 
 @template(ev.evt_gateway_catchup_failed, variants=["retry"])

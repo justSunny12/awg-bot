@@ -13,9 +13,19 @@ from typing import Any, Callable, Final, Sequence
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
-from awgbot.render.words import entity, esc_blank as esc, items, nth, text
+from awgbot.render.words import entity, esc_blank as esc, items
 
 DRIFT_MAX_LINES: Final = 20                  # строк на группу устройств в уведомлении; дальше «…и ещё N»
+
+# ключ обвязки элемента `env` → (ключ обвязки, имя для человека); `contract` — конфиг линка
+ENV_KEYS: Final = {
+    "admin_ips": ("ADMIN_IPS", "устройства администратора"),
+    "lan_subnets": ("LAN_SUBNETS", "локальные подсети"),
+    "lan_mode": ("LAN_MODE", "VPN-транзит"),
+    "resolver": ("RESOLVER", "резолвер"),
+    "peer_lan_nets": ("PEER_LAN_NETS", "локальные подсети других шлюзов"),
+}
+LINK_ROW: Final = ("link", "конфиг линка", "", "")
 
 # группы устройств администратора: (одно, несколько)
 ADMIN_MISSING: Final = ("На шлюзе не помечено как устройство администратора:",
@@ -86,19 +96,30 @@ def drift_text(link: str, rows: Sequence[Any], why: str, admin: Sequence[str], w
 
 # ── шаблон ───────────────────────────────────────────────────────────────────
 
+def _rows(found: Sequence[dict[str, Any]]) -> list[tuple[str, str, str, str]]:
+    """Строки расхождения (ключ, имя, у сервера, на шлюзе) из элементов `env` и `contract` по порядку."""
+    rows = []
+    for item in found:
+        if item.get("kind") == "env" and str(item.get("key") or "") in ENV_KEYS:
+            key, human = ENV_KEYS[str(item["key"])]
+            rows.append((key, human, str(item.get("mine") or ""), str(item.get("theirs") or "")))
+        elif item.get("kind") == "contract":
+            rows.append(LINK_ROW)
+    return rows
+
+
 @template(ev.evt_gateway_config_drift)
 def _drift(s: Shown) -> str:
     slot, name = entity(s.get("slot"))
-    keys, server, gateway = items(s, "keys"), items(s, "server"), items(s, "gateway")
-    rows = [(str(nth(keys, i)), str(human), str(nth(server, i)), str(nth(gateway, i)))
-            for i, human in enumerate(items(s, "changed"))]
+    found = [i for i in items(s, "items") if isinstance(i, dict)]
 
     def more(n: int) -> str:
         return ref("drift", slot, f"и ещё {n}")
     admin: list[str] = []
     for group, words in (("admin_missing", ADMIN_MISSING), ("admin_alien", ADMIN_ALIEN), ("admin_gone", ADMIN_GONE)):
-        addrs = [str(a) for a in items(s, group)]
-        names = {a: str(nth(items(s, group + "_names"), i)) for i, a in enumerate(addrs)}
-        admin += admin_group(addrs, names, words, DRIFT_MAX_LINES, more)
-    return drift_text(ref("slot", slot, esc(name)), rows, text(s, "reason"), admin,
+        # адрес — там, где он есть: у сервера (`mine`) у недостающих, на шлюзе (`theirs`) у лишних; имён
+        # устройств в событии нет — строка называет адрес
+        addrs = [str(i.get("mine") or i.get("theirs") or "") for i in found if i.get("kind") == group]
+        admin += admin_group(addrs, {}, words, DRIFT_MAX_LINES, more)
+    return drift_text(ref("slot", slot, esc(name)), _rows(found), "", admin,
                       ref("drift", slot, "весь список") if s.get("cut") else "")

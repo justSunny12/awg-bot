@@ -14,7 +14,7 @@ from typing import Any, Final, Sequence
 from awgbot.proto import events as ev
 from awgbot.render import routing as _access
 from awgbot.render.events import Shown, ref, template
-from awgbot.render.words import entity, esc_blank as esc, esc_q, items, text
+from awgbot.render.words import entity, esc_blank as esc, esc_q, items, os_line, text
 
 # вердикт замера «шлюз отвечает, наружу не пройти» — слово фасада зондов
 PROBE_NO_PATH: Final = "path"
@@ -39,14 +39,14 @@ SRC_STALE: Final = (
     "в него уже не попадут. Проверь, не переехал ли файл")
 SRC_DOWN: Final = (
     "⚠️ Источник списков маршрутизации не отвечает:\n<code>{url}</code>\n\n"
-    "<code>{err}</code>\n\n"
+    "{err}"
     "Так ответили все {tries} попытки подряд. Файл может быть цел — до него не "
     "дошли мы. Прежний список продолжает работать, но обновляться перестал: "
     "новые заблокированные ресурсы в него уже не попадут. Лимит запросов и "
     "таймаут обычно проходят сами; скажу, когда источник ответит снова")
 SRC_GONE: Final = (
     "⚠️ Источника списков маршрутизации нет по адресу:\n<code>{url}</code>\n\n"
-    "<code>{err}</code>\n\n"
+    "{err}"
     "Так ответили все {tries} попытки подряд — файл переехал или удалён, само "
     "это не пройдёт. Прежний список продолжает работать, но обновляться "
     "перестал: новые заблокированные ресурсы в него уже не попадут. Новый адрес "
@@ -66,6 +66,17 @@ def effect_line() -> str:
     return ("РФ-доступ недоступен: российские сервисы временно "
             "открываются с зарубежного адреса и могут ругаться. Всё остальное и так "
             "шло мимо шлюза — на него это не влияет")
+
+
+def no_backup_why(code: str, peer: str) -> str:
+    """Почему запасного РФ-доступа нет (`routing.model.NoBackupCode`) словами; имя второго сервера — в
+    кавычках; кода нет — пусто."""
+    if not code:
+        return ""
+    words = {"off": "его администратор выключил «Шлюзы для резерва»", "no_gw": f"у «{peer}» нет шлюзов",
+             "rt_off": f"у «{peer}» не задействован РФ-доступ", "down": f"шлюз «{peer}» сейчас не отвечает",
+             "peer": f"«{peer}» сам ходит в РФ через шлюзы этого сервера"}
+    return words.get(code, f"«{peer}» пока не ответил")
 
 
 def rfpeer_tail(peer: str, why: str) -> str:
@@ -166,17 +177,21 @@ def _named(value: Any) -> str | None:
     return _link(value) if entity(value)[0] else None
 
 
+def _why(s: Shown) -> str:
+    return no_backup_why(text(s, "backup_why"), text(s, "peer"))
+
+
 @template(ev.evt_regionalRouting_unavailable, variants=["gateway_down"])
 def _down(s: Shown) -> str:
     slot = s.get("slot")
-    return gw_down(_named(slot), virtual_name=_name(slot) if s.get("virtual") else None,
-                   also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"), peer_why=text(s, "peer_why"))
+    return gw_down(_named(slot), virtual_name=_name(slot) if s.get("spare") else None,
+                   also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"), peer_why=_why(s))
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["no_path"])
 def _no_path(s: Shown) -> str:
     return gw_no_path(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
-                      peer_why=text(s, "peer_why"))
+                      peer_why=_why(s))
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["switch_refused"])
@@ -229,7 +244,9 @@ def _count(s: Shown) -> str:
 
 
 def _err(s: Shown) -> str:
-    return _e(text(s, "reason") or "?")
+    """Текст системы отдельной строкой и пустая строка за ней; текста нет — абзаца нет."""
+    line = os_line(s)
+    return line + "\n\n" if line else ""
 
 
 @template(ev.evt_regionalRouting_lists_source_restored)
@@ -255,10 +272,10 @@ def _src_stale(s: Shown) -> str:
 # ── шаблоны: доступ выдан и отозван ──────────────────────────────────────────
 
 def _donor(s: Shown) -> str:
-    """Владелец устройств — ссылкой на человека (имя его Telegram-аккаунта, пока нет —
+    """Владелец устройств — ссылкой на человека (имя его Telegram-аккаунта из `owner`, пока нет —
     профильное)."""
     ident, name = entity(s.get("profile"))
-    return ref("profile_tg", ident, esc_q(text(s, "owner_name") or name or "профиль"))
+    return ref("profile_tg", ident, esc_q(entity(s.get("owner"))[1] or name or "профиль"))
 
 
 @template(ev.evt_regionalRouting_access_granted, roles=["user"])

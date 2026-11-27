@@ -1,12 +1,14 @@
 """Реестр шаблонов событий: загрузка целиком и шаблоны смены предела трафика и дат периода.
 
 Цена ошибки: `load()` падает на первом же шаблоне, названном не по каталогу, — бот не находит
-ни одного шаблона, и каждое уведомление уходит запасной строкой с именем события; смена предела
+ни одного шаблона, и каждое уведомление уходит запасной строкой с именем события (а без отката
+реестра повтор загрузки падает уже на «назван дважды» навсегда); смена предела
 трафика или дат подписки, выпущенная своим событием, без шаблона доходит до владельца той же
 запасной строкой вместо прежних слов.
 """
 from __future__ import annotations
 
+import sys
 from datetime import timedelta, timezone
 
 import pytest
@@ -28,12 +30,44 @@ def _registered(kind: str) -> Template:
     return events._REGISTRY[(kind, "", "user")]
 
 
-@pytest.mark.xfail(strict=True, raises=(TemplateError, AttributeError),
-                   reason="шаблоны device, firewall, interface, service, restore, gateway.server названы не по "
-                          "каталогу событий")
 def test_all_template_modules_load_against_the_catalog():
     events.load()
+    events.load()
     assert set(events.registered()) <= set(events.triples())
+
+
+@pytest.fixture
+def fresh(monkeypatch):
+    """Реестр и модули шаблонов как до первой загрузки; после теста — прежние объекты на месте."""
+    events.load()
+    whole = dict(events._REGISTRY)
+    monkeypatch.setattr(events, "_REGISTRY", {})
+    monkeypatch.setattr(events, "_loaded", [])
+    monkeypatch.setattr(events, "_stale", set())
+    names = [n for n in sys.modules if n.startswith("awgbot.render.") and n != "awgbot.render.events"]
+    for name in sorted(names, reverse=True):                 # вложенные — раньше своего пакета
+        parent, _, leaf = name.rpartition(".")
+        monkeypatch.delattr(sys.modules[parent], leaf, raising=False)
+        monkeypatch.delitem(sys.modules, name)
+    return whole
+
+
+def test_a_failed_load_leaves_no_half_registry_and_repeats_with_the_same_refusal(fresh, monkeypatch):
+    """Модуль, упавший на середине, уже назвал первые тройки: повтор не спотыкается о них «дважды»."""
+    removed = ev.evt_device_removed
+    monkeypatch.setattr(ev, "evt_device_removed", "evt_absent_from_catalog")
+    for _ in range(2):
+        with pytest.raises(TemplateError, match="имени нет"):
+            events.load()
+        assert not events._loaded
+    with pytest.raises(TemplateError, match="имени нет"):
+        events.registered()                                  # половину реестра не отдаёт
+    assert events._REGISTRY, "модуль до упавшего уже назвал свои тройки — повтор их переназывает"
+    monkeypatch.setattr(ev, "evt_device_removed", removed)
+    events.load()
+    assert set(events.registered()) == set(fresh)
+    with pytest.raises(TemplateError, match="дважды"):          # настоящий дубль после загрузки — отказ
+        events.template(ev.evt_device_removed, variants=["by_owner"], roles=["holder"])(lambda s: "")
 
 
 @pytest.mark.parametrize("before, after", [(0, 100 * _BYTES_PER_GB), (50 * _BYTES_PER_GB, 0),

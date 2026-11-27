@@ -2,8 +2,8 @@
 восстановления (итог по шлюзам и устройства, которые не встали) и отказ.
 
 Слова те же, что у прежних функций текста (`domain/notices/backup`,
-`domain/notices/fleet`, `bot/texts/settings/backup`): там они теперь берутся
-отсюда. Шлюз — «имя» (подпись), имя — меткой ссылки на карточку слота, снятый
+`bot/texts/settings/backup`) и причин отказа сценария восстановления: там они
+теперь берутся отсюда. Восстановление выпуск не меняет — строки версии нет. Шлюз — «имя» (подпись), имя — меткой ссылки на карточку слота, снятый
 — без ссылки; профиль — меткой ссылки на его карточку.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, Final, Sequence
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.moment import iso_dt
-from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, text, ver
+from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, os_line, text
 
 LOST_SHOWN: Final = 5
 LOST_TITLE: Final = "⚠️ Не восстановлено из резервной копии"
@@ -31,20 +31,36 @@ DONE_CASE: Final = {
 
 # ── отказ ────────────────────────────────────────────────────────────────────
 
-def failed_text(reason: str) -> str:
-    """Восстановление из чата не прошло — ничего не изменилось."""
-    return f"⚠️ Восстановление из резервной копии не удалось: {esc_q(reason)}"
+# причина отказа (`backups.model.RestoreCode`) → слова; до остановки службы ничего не изменилось, после —
+# изменения отменены и служба поднята
+RESTORE_WHY: Final = {
+    "installing": "уже идёт обновление, фиксация или откат — ничего не изменилось",
+    "open": "резервная копия не зашифрована — восстанавливаются только шифрованные резервные копии (.tgz.enc)",
+    "decrypt": "не расшифровалась — ключевая фраза некорректна или файл повреждён",
+    "unpack": "не удалось распаковать резервную копию",
+    "not_backup": "указанный файл не похож на резервную копию",
+    "label": "метка резервной копии не прошла проверку",
+    "newer": ("резервная копия снята на более новой версии — сначала обнови сервер AWG кнопкой «⬆️ Обновить», "
+              "затем восстанови резервную копию"),
+    "plan": "план восстановления не построен — ничего не изменилось",
+    "awg_dir": "каталог конфигов AWG в резервной копии не по форме — ничего не изменилось",
+    "reserve_busy": "сервер AWG занят обменом данными с другим сервером — ничего не изменилось",
+    "stop": "служба не остановилась — ничего не изменилось",
+    "copy_lost": "распакованная резервная копия потерялась по дороге",
+    "merge": "слияние не прошло — изменения отменены, сервис поднят",
+    "prepare": "подготовка не прошла — изменения не применены, сервис поднят",
+    "blocks": "DROP заблокированным не наложен — ничего не изменилось, сервис поднят",
+    "swap": "замена не прошла — вернул прежнее, сервис поднят",
+    "aborted": "операция прервана",
+}
+WHY_UNNAMED: Final = "причина не названа"
 
 
-def version_failed_text(version: str, reason: str, cur: str) -> str:
-    """Отказ перехода на выпуск копии (новым процессом, прежняя версия)."""
-    return (f"⚠️ Переход на {esc_q(ver(version))} не удался: {esc_q(reason)} — ничего не изменилось, работает "
-            f"{esc_q(ver(cur))}")
-
-
-def version_done_line(version: str) -> str:
-    """Строка в отчёте после восстановления с переходом."""
-    return f"Версия: {esc_q(ver(version))} — как в резервной копии"
+def failed_text(reason: str, os: str = "") -> str:
+    """Восстановление из чата не прошло: `reason` — слова причины, `os` — строка текста системы
+    готовой разметкой (пусто — без неё)."""
+    head = f"⚠️ Восстановление из резервной копии не удалось: {esc_q(reason)}"
+    return head + ("\n" + os if os else "")
 
 
 # ── отчёт ────────────────────────────────────────────────────────────────────
@@ -84,17 +100,9 @@ def report(when: str, slots: Sequence[tuple[str, str, str]], rows: Sequence[str]
     return "\n\n".join(parts)
 
 
-def with_version(text_: str, version: str) -> str:
-    """Отчёт с переходом на выпуск копии: строка версии — сразу под заголовком."""
-    if not version:
-        return text_
-    head, _, tail = text_.partition("\n")
-    return head + "\n" + version_done_line(version) + ("\n" + tail if tail else "")
-
-
 def done_text(at_iso: str, slots: Sequence[tuple[str, str, str]], rows: Sequence[str], total: int, *,
-              tz: tzinfo, ref_at: datetime | None, more: str = "", version: str = "") -> str:
-    return with_version(report(iso_dt(at_iso, tz, ref_at, "?"), slots, rows, total, more), version)
+              tz: tzinfo, ref_at: datetime | None, more: str = "") -> str:
+    return report(iso_dt(at_iso, tz, ref_at, "?"), slots, rows, total, more)
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
@@ -121,15 +129,9 @@ def _rows(s: Shown) -> list[str]:
 
 @template(ev.evt_backup_restore_done)
 def _done(s: Shown) -> str:
-    return done_text(text(s, "at"), _slots(s), _rows(s), len(items(s, "lost_devices")), tz=s.tz, ref_at=now(s.tz),
-                     version=text(s, "version"))
+    return done_text(text(s, "at"), _slots(s), _rows(s), len(items(s, "lost_devices")), tz=s.tz, ref_at=now(s.tz))
 
 
-@template(ev.evt_backup_restore_failed, variants=["plain"])
+@template(ev.evt_backup_restore_failed)
 def _failed(s: Shown) -> str:
-    return failed_text(text(s, "reason"))
-
-
-@template(ev.evt_backup_restore_failed, variants=["version_switch"])
-def _version_failed(s: Shown) -> str:
-    return version_failed_text(text(s, "version"), text(s, "reason"), text(s, "prev"))
+    return failed_text(RESTORE_WHY.get(text(s, "reason"), WHY_UNNAMED), os_line(s))

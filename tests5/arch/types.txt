@@ -2,5 +2,3 @@
 # убывает; исправленный файл уходит из перечня (test_types.py).
 awgbot/agent/serve.py 1
 awgbot/render/clock.py 9
-awgbot/render/device.py 1
-awgbot/render/interface.py 2

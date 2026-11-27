@@ -142,16 +142,17 @@ def open_to_all(bad: list[str]) -> str:
             "Проверь DNS сервера или добавь адрес: ⚙️ Настройки → 🛡 SSH-доступ → «➕ Адрес»")
 
 
-# кто сменил порт sshd на шлюзе: OMV, другая программа, правка мимо бота; не узнать — никого
-GW_OWNER_OMV, GW_OWNER_OTHER, GW_OWNER_MANUAL = "omv", "other", "manual"
+# кто владеет конфигом sshd на шлюзе (`OwnerKind`): у конфига без владельца порт сменили правкой мимо бота,
+# у чужого — его программа; владелец не назван или незнаком — никого
+GW_WHO: dict[str, str] = {
+    "none": " — <code>sshd_config</code> правили мимо бота",
+    "omv": " (задал OMV)",
+    "generator": " (задал другой процесс)",
+}
 
 
-def gateway_who(owner: str | None) -> str:
-    if owner is None:
-        return ""
-    if owner == GW_OWNER_MANUAL:
-        return " — <code>sshd_config</code> правили мимо бота"
-    return f" (задал {'OMV' if owner == GW_OWNER_OMV else 'другой процесс'})"
+def gateway_who(owner: object) -> str:
+    return GW_WHO.get(str(owner), "") if owner is not None else ""
 
 
 def gateway_port_followed(cur: object, port: object, who: str, ok: bool) -> str:
@@ -203,18 +204,14 @@ def _port_followed_server(s: Shown) -> str:
     return server_port_followed(num(s, "before"), num(s, "after"), text(s, "owner"))
 
 
-@template(ev.evt_firewall_ssh_port_followed, variants=["gateway"])
+@template(ev.evt_gateway_ssh_port_followed, variants=["followed"])
 def _port_followed_gateway(s: Shown) -> str:
-    owner = s.get("owner")
-    return gateway_port_followed(num(s, "before"), num(s, "after"), gateway_who(None if owner is None else str(owner)),
-                                 True)
+    return gateway_port_followed(num(s, "before"), num(s, "after"), gateway_who(s.get("owner")), True)
 
 
-@template(ev.evt_firewall_ssh_port_followed, variants=["reassert_failed"])
+@template(ev.evt_gateway_ssh_port_followed, variants=["reassert_failed"])
 def _port_followed_failed(s: Shown) -> str:
-    owner = s.get("owner")
-    return gateway_port_followed(num(s, "before"), num(s, "after"), gateway_who(None if owner is None else str(owner)),
-                                 False)
+    return gateway_port_followed(num(s, "before"), num(s, "after"), gateway_who(s.get("owner")), False)
 
 
 @template(ev.evt_firewall_ssh_port_locked)

@@ -5,9 +5,8 @@
 `bot/texts/client/friends`): там они теперь берутся отсюда. Имя человека —
 ссылкой на его Telegram, имя устройства — текстом в кавычках-ёлочках.
 
-Первое устройство администратора после установки — два сообщения: пояснение
-(событие и его шаблон) и конфиг VPN; конфиг — секрет, событием не едет и уходит
-прямой отправкой интерфейса.
+Первое устройство администратора — ответ операции, а не событие: пояснение
+(`admin_bootstrap`) и конфиг VPN показывает интерфейс, который её позвал.
 """
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.profile import account_link, n_devices
 from awgbot.render.units import plural_ru
-from awgbot.render.words import esc_q, name_of, num, text
+from awgbot.render.words import esc_q, name_of, num
 
 
 def slots_phrase(count: int, limit: int) -> str:
@@ -151,8 +150,3 @@ def _removed_by_admin(s: Shown) -> str:
 @template(ev.evt_device_removed, variants=["by_owner"], roles=["holder"])
 def _removed_by_owner(s: Shown) -> str:
     return lent_device_deleted_by_owner_notice(account_link("profile_tg", s.fields["owner"]), _device(s))
-
-
-@template(ev.evt_device_admin_bootstrap)
-def _admin_bootstrap(s: Shown) -> str:
-    return admin_bootstrap(text(s, "address"))

@@ -90,6 +90,19 @@ def at_of(s: Shown) -> datetime:
     return when(s, "at")
 
 
+OS_SHOWN: Final = 200                    # знаков текста системы в строке уведомления
+
+
+def os_line(s: Shown, name: str = "os") -> str:
+    """Текст ошибки системы (поле вида `os_text`) — отдельной моноширинной строкой, обрезанной до
+    `OS_SHOWN` знаков; поля нет — пусто."""
+    value = text(s, name).strip()
+    if not value:
+        return ""
+    cut = value if len(value) <= OS_SHOWN else value[:OS_SHOWN - 1] + "…"
+    return f"<code>{html.escape(cut, quote=False)}</code>"
+
+
 def esc_blank(s: Any) -> str:
     """Подстановка в размеченный текст: пусто и отсутствующее — пусто, кавычки как есть."""
     return html.escape(str(s or ""), quote=False)

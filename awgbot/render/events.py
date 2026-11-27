@@ -73,6 +73,7 @@ _REGISTRY: dict[tuple[str, str, str], Template] = {}
 _loaded: list[bool] = []
 _loading: list[bool] = []                 # импорт шаблонов идёт (в этой же нити — повторный вход из импорта)
 _LOAD_LOCK = threading.RLock()
+_stale: set[tuple[str, str, str]] = set()   # тройки сорванной загрузки: модуль назовёт их ещё раз при повторе
 
 
 class TemplateError(ValueError):
@@ -98,7 +99,7 @@ def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterabl
                 if role not in audience:
                     raise TemplateError(f"шаблон события {kind}.{variant}: роли {role!r} нет среди адресатов")
                 key = (kind, variant, role)
-                if key in _REGISTRY:
+                if key in _REGISTRY and key not in _stale:
                     raise TemplateError(f"шаблон тройки {key} назван дважды")
                 _REGISTRY[key] = Template(kind, variant, role, fn, plain_fn)
         return fn
@@ -108,13 +109,20 @@ def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterabl
 def load() -> None:
     """Импортировать модули шаблонов (один раз на процесс). Отметка «загружено» ставится после
     импортов и под замком: вторая нить, пришедшая за шаблоном, пока первая импортирует, ждёт
-    полного реестра, а не получает «шаблона нет» (человеку ушла бы запасная строка с именем)."""
+    полного реестра, а не получает «шаблона нет» (человеку ушла бы запасная строка с именем).
+
+    Всё или ничего: пока загрузка не дошла до конца, `find` и `registered` отказывают тем же
+    отказом, а не отдают половину реестра. Модуль, упавший на середине, уже назвал свои первые
+    тройки и при повторе импортируется заново: эти тройки помечены как оставшиеся от сорванной
+    попытки и называются ещё раз без отказа «назван дважды» — иначе отказ стал бы вечным и
+    заслонил настоящую причину."""
     if _loaded:
         return
     with _LOAD_LOCK:
         if _loaded or _loading:           # уже загружено; или повторный вход из самого импорта
             return
         _loading.append(True)
+        keys = set(_REGISTRY)
         try:
             from awgbot.render import backup  # noqa: F401 — модуль называет свои шаблоны при импорте
             from awgbot.render import (device, dns, firewall, health, interface, migration, profile,  # noqa: F401
@@ -126,8 +134,12 @@ def load() -> None:
             from awgbot.render.gateway import doc, own  # noqa: F401
             from awgbot.render import remarks  # noqa: F401
             from awgbot.render import telegram  # noqa: F401
+        except BaseException:
+            _stale.update(set(_REGISTRY) - keys)
+            raise
         finally:
             _loading.clear()
+        _stale.clear()
         _loaded.append(True)
 
 
