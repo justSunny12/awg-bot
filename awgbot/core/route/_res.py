@@ -15,10 +15,6 @@ PINNED: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка
 RESOLVER_UNIT: Final = "dnsmasq.service"
 RESOLVER_PACKAGE: Final = "dnsmasq"
 
-# резолвер гостевой зоны: копию списков, с которыми он поднят, кладёт юнит перезапуска зоны
-# (root) под этим именем в каталог состояния зоны (`Paths.dns_applied`) — гостю он только на чтение
-ZONE_APPLIED: Final = "dnsmasq-rf.applied"
-
 # снимок наученных адресов транзита в каталоге состояния службы хоста
 LEARNED: Final = "route-learned.json"
 

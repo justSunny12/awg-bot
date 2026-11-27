@@ -26,11 +26,9 @@ REPO: Final = Path(__file__).resolve().parents[3]
 OWNERS: Final = REPO / "awgbot/proto/owners.toml"
 
 # модули службы хоста с договором (`awgbot/core/<модуль>/api.py`); у `os` договора нет
-MODULES: Final = ("link", "iface", "files", "fw", "route", "dns", "lan", "zone", "unit", "host", "net", "job",
-                  "update")
-CLASSES: Final = ("agent", "open", "cli")      # классы клиентов службы хоста (`guest` снят, бот класса нет)
+MODULES: Final = ("link", "iface", "files", "fw", "route", "dns", "lan", "unit", "host", "net", "job", "update")
+CLASSES: Final = ("agent", "cli")              # классы клиентов службы хоста (бот класса нет)
 PRIMARY: Final = frozenset({"agent"})          # кому операция открыта без записи в реестре
-OPEN_UNIT_PREFIX: Final = "awg-bot-rsvopen"    # юнит процесса открытия резерва — класс `open`
 
 
 def api(module: str) -> type:
@@ -209,6 +207,6 @@ def scratch_fd(data: bytes = b"DUMMY\n") -> int:
     return fd
 
 
-__all__ = ["MODULES", "CLASSES", "PRIMARY", "OPEN_UNIT_PREFIX", "api", "ops", "all_ops", "op_fn", "kind",
+__all__ = ["MODULES", "CLASSES", "PRIMARY", "api", "ops", "all_ops", "op_fn", "kind",
            "time_class", "secret", "registry_ops", "clients", "closed_to", "KEY", "sample", "params",
            "sample_args", "fd_params", "returns_fd", "scratch_fd"]

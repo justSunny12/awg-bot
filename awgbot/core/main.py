@@ -14,7 +14,6 @@
     AWG_CORE_BOT_CONF      каталог части бота                     /etc/awg-bot/bot
     AWG_CORE_AGENT_UID     пользователь агента                    uid пользователя awg-agent
     AWG_CORE_SOCK_GID      группа файла сокета (группа агента)    группа процесса
-    RSV_ZONE, QUO_NS       сетевые пространства зоны резерва и зондов кворума  awg-guest, awg-quo
     AWG_CORE_ROLE          роль хоста: server | gateway           (обязательна)
     AWG_CORE_ROOT          корень хоста (стенды и тесты)          /
     AWG_CORE_TIME_SCALE    множитель сроков (стенды и тесты)      1
@@ -78,7 +77,6 @@ from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.core")
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
-_NETNS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")           # имя сетевого пространства
 AGENT_USER = "awg-agent"
 SCALE_MIN = 0.01                                                  # множитель сроков: не меньше, иначе сроки — доли мс
 
@@ -136,12 +134,9 @@ def settings(env: Mapping[str, str]) -> Settings:
                   awg_bot=path("AWG_CORE_AWG_BOT", d.awg_bot).rstrip("/"),
                   agent_conf=path("AWG_CORE_AGENT_CONF", d.agent_conf).rstrip("/"),
                   agent_data=path("AWG_CORE_AGENT_DATA", d.agent_data).rstrip("/"),
-                  bot_conf=path("AWG_CORE_BOT_CONF", d.bot_conf).rstrip("/"),
-                  zone_ns=name("RSV_ZONE", d.zone_ns, _NETNS, "пространства"),
-                  quo_ns=name("QUO_NS", d.quo_ns, _NETNS, "пространства"))
+                  bot_conf=path("AWG_CORE_BOT_CONF", d.bot_conf).rstrip("/"))
     sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
-    run = os.path.dirname(sock)                                  # каталог сокета — в памяти (RuntimeDirectory)
-    paths = replace(paths, run_dir=run, open_dir=run + "/rsvopen", keys_dir=_keys(env.get("AWG_CORE_KEYS"), root))
+    paths = replace(paths, keys_dir=_keys(env.get("AWG_CORE_KEYS"), root))
     return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths,
                     role=_role(env.get("AWG_CORE_ROLE")), root=root, scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
 

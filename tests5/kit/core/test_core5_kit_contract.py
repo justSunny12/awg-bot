@@ -55,13 +55,12 @@ def test_given_arguments_override_the_sample_and_unknown_ones_are_a_test_error()
 
 def test_an_operation_without_a_registry_record_is_the_agents_only():
     assert contract.clients("host.boot") == frozenset({"agent"})
-    assert contract.closed_to("host.boot") == ["open", "cli"]
+    assert contract.closed_to("host.boot") == ["cli"]
 
 
 def test_registry_records_give_the_named_classes():
-    assert contract.clients("job.wait") == frozenset({"agent", "open"})
     assert contract.clients("unit.state") == frozenset({"agent", "cli"})
-    assert contract.closed_to("job.running") == ["open"]
+    assert contract.closed_to("job.running") == []
 
 
 def test_kind_time_and_secret_come_from_the_contract_marks():
@@ -88,7 +87,7 @@ def test_well_formed_outcomes_pass(ran):
 
 @pytest.mark.parametrize("ran", [Ran("ok"), Ran("ok", "done", why="usage"), Ran("refused"),
                                  Ran("refused", "done", why="usage"), Ran("timeout", "done"),
-                                 Ran("timeout", why="usage"), Ran("refused", why="usage", warns=("dns_down",)),
+                                 Ran("timeout", why="usage"), Ran("refused", why="usage", warns=("dkms_remove",)),
                                  Ran("refused", why="no_such_code"), Ran("ok", "done", warns=("no_such",)),
                                  Ran("ok", "done", text="x" * 1001)])
 def test_broken_outcomes_fail_the_check(ran):

@@ -22,7 +22,7 @@ from awgbot.proto.types import SYS_TEXT_MAX
 
 REPO = Path(__file__).resolve().parents[3]
 CONTRACT_FILES = sorted([*(REPO / "awgbot/core").glob("*/api.py"), *(REPO / "awgbot/core").glob("*/model.py"),
-                         REPO / "awgbot/core/model.py", REPO / "awgbot/core/guest.py"])
+                         REPO / "awgbot/core/model.py"])
 H = M.Ran[Literal["done", "same"]]
 
 
@@ -36,10 +36,10 @@ H = M.Ran[Literal["done", "same"]]
     (M.Ran("ok", "done", why="usage"), "ran_ok"),
     (M.Ran("refused"), "ran_refused"),
     (M.Ran("refused", "done", why="usage"), "ran_refused"),
-    (M.Ran("refused", why="usage", warns=("dns_down",)), "ran_warns"),
+    (M.Ran("refused", why="usage", warns=("dkms_remove",)), "ran_warns"),
     (M.Ran("timeout", "done"), "ran_timeout"),
     (M.Ran("timeout", why="usage"), "ran_timeout"),
-    (M.Ran("timeout", warns=("dns_down",)), "ran_warns"),
+    (M.Ran("timeout", warns=("dkms_remove",)), "ran_warns"),
 ])
 def test_each_end_carries_exactly_its_fields(ran, problem):
     """`ok` — назван `how`, нет `why`; `refused` — назван `why`, нет `how`; `timeout` — ни того,
@@ -71,8 +71,8 @@ def test_the_wire_takes_only_codes_of_the_lists(field, value):
 
 def test_warnings_are_capped_and_the_text_is_system_text():
     with pytest.raises(ApiError):
-        codec.encode(H, M.Ran("ok", "done", warns=("dns_down",) * (M.WARNS + 1)))
-    codec.encode(H, M.Ran("ok", "done", warns=("dns_down",) * M.WARNS))
+        codec.encode(H, M.Ran("ok", "done", warns=("dkms_remove",) * (M.WARNS + 1)))
+    codec.encode(H, M.Ran("ok", "done", warns=("dkms_remove",) * M.WARNS))
     with pytest.raises(ApiError):
         codec.encode(H, M.Ran("ok", "done", text="x" * (SYS_TEXT_MAX + 1)))
 
@@ -119,7 +119,7 @@ def test_the_installation_lock_is_named_installing_and_the_downgrade_older():
 def test_the_busy_reasons_keep_job_and_update_apart_from_denied_installing():
     """`busy{why: update}` — идёт другая установка (повтор имеет смысл), `busy{why: job}` —
     задание того же вида; оба — занятость, не запрет."""
-    assert {"job", "update", "lock", "guest"} <= set(get_args(M.BusyWhy))
+    assert {"job", "update", "lock"} <= set(get_args(M.BusyWhy))
 
 
 def test_the_limit_reasons_name_peers_and_stale_has_no_list():

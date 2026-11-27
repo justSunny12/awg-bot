@@ -30,7 +30,7 @@ def test_nothing_runs_on_a_fresh_host_service(core_as):
     assert core_as("agent").call("job.running") == ()
 
 
-@pytest.mark.parametrize("cls", ["agent", "open"])
+@pytest.mark.parametrize("cls", ["agent"])
 def test_an_unknown_number_is_invalid_with_its_place(core_as, cls):
     err = core_as(cls).refused("job.wait", id="0" * JOB_ID, seconds=0)
     outcome.assert_refusal(err, "invalid", "unknown")

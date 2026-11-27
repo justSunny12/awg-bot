@@ -1,7 +1,6 @@
 """api.py — договор модуля link: жизненные циклы линков, которые ведут скрипты поставки.
 
-Линк слота до шлюза и линк пары на сервере; линк, аплинк, полная обвязка и линк к
-резерву на шлюзе. Агент называет действие и его данные типами; режим скрипта, имена и
+Линк слота до шлюза на сервере; линк, аплинк и полная обвязка на шлюзе. Агент называет действие и его данные типами; режим скрипта, имена и
 формы переменных окружения, строки итога — закрытое службы хоста. Действия модуля —
 исполнение на хосте: ответ — `Ran` (отказ скрипта — `end="refused"` с кодом причины,
 снятие по сроку — `end="timeout"`), а отказ операции — только когда прогон не начат:
@@ -10,8 +9,7 @@
 Ключи идут скрипту окружением, не аргументами; окружение вызывающего скрипту не
 достаётся.
 
-Классы клиентов: все операции — `agent`; `pair_state` — ещё и `cli` (аварийный путь
-резерва при остановленном агенте). Операции с ответом-секретом помечены `secret=True`.
+Классы клиентов: все операции — `agent`. Операции с ответом-секретом помечены `secret=True`.
 """
 from __future__ import annotations
 
@@ -19,15 +17,14 @@ from typing import Annotated, Protocol
 
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.job.model import Started
-from awgbot.core.link.model import (ADMIN_IPS, IFACE_NETS, PING_COUNT, PING_COUNT_MAX, SOURCES, UPLINK_WAIT_MAX, Conf,
-                                    ConfKind, Endpoint, GwApplyHow, GwEnv, GwEnvKey, GwEnvPut, GwJoinHow, GwLinkHow, GwState, GwUplinkBeginHow, GwUplinkEndHow, I1, JoinId, Obf, PairJoinHow,
-                                    PairLink, PairPeerHow, PairRekeyHow, PairRekeyStep, PairRollbackHow, PairSecret,
-                                    PairStaged, PairState, RsvPutHow, RsvPutStep, RsvReassertHow, RsvState, RsvTgHow,
-                                    RsvUpHow, SlotJoinHow, SlotJoinStep, SlotLink, SlotPing, SlotPutHow, SlotPutStep,
-                                    SlotRekeyHow, SlotRekeyStep, SlotResetHow, SlotRollbackHow, Transfer, UplinkKeys)
+from awgbot.core.link.model import (IFACE_NETS, PING_COUNT, PING_COUNT_MAX, UPLINK_WAIT_MAX, Conf, ConfKind, GwApplyHow,
+                                    GwEnv, GwEnvKey, GwEnvPut, GwJoinHow, GwLinkHow, GwState, GwUplinkBeginHow,
+                                    GwUplinkEndHow, I1, JoinId, SlotJoinHow, SlotJoinStep, SlotLink, SlotPing,
+                                    SlotPutHow, SlotPutStep, SlotRekeyHow, SlotRekeyStep, SlotResetHow,
+                                    SlotRollbackHow, UplinkKeys)
 from awgbot.core.model import Ran
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import IfName, Max, Min, Moment, Net4, Port
 
 
 class Api(Protocol):
@@ -87,61 +84,6 @@ class Api(Protocol):
         запросов по `PING_WAIT_S` с на ответ; ответ — медиана. Линка нет, адрес не /30 или
         шлюз не ответил — `ms=None`. Имя не по форме линка слота — `invalid`. Наружу с адреса
         шлюза ничего не уходит."""
-
-    # ── линк пары серверов ───────────────────────────────────────────────────
-    @act(time="script", secret=True)
-    def pair_stage(self, link: PairLink) -> PairStaged:
-        """Линк приглашения: ключи обеих сторон и обфускация создаются здесь, линк поднят,
-        юнит заведён; `link.pair_id` обязателен. Ответ несёт ключи второй стороны — их везёт
-        приглашение. Отказы исполнителя: `arg_missing`, `tool_missing`, `link_down`,
-        `self_install`; после отказа конфиг со штампом мог лечь — снимает `pair_rollback`."""
-
-    @act(time="script")
-    def pair_join(self, link: PairLink, priv: WgPriv, peer_pub: WgKey, endpoint: Endpoint, obf: Obf) -> Ran[PairJoinHow]:
-        """Линк принявшего на ключах приглашения: свой закрытый ключ, открытый ключ и адрес
-        пригласившего, его обфускация; `link.pair_id` обязателен. Отказы исполнителя:
-        `arg_missing`, `arg_shape` (второй рубеж скрипта), `link_down`, `self_install`."""
-
-    @act(time="script")
-    def pair_peer_put(self, link: PairLink, priv: WgPriv, peer_pub: WgKey, psk: WgPriv | None,
-                      obf: Obf) -> Ran[PairPeerHow]:
-        """Ключи линка после кода — у принявшего: адреса и Endpoint остаются из живого
-        конфига. Линк на новых ключах не поднялся — прежние возвращены
-        (`link_down_reverted`); значения не прошли второй рубеж — файлы как были
-        (`arg_shape`). `no_conf` — линка пары нет."""
-
-    @act(time="script")
-    def pair_endpoint_put(self, link: PairLink, endpoint: Endpoint) -> Ran[PairPeerHow]:
-        """Адрес второй стороны — в конфиг, интерфейс не трогается (ядро уже на этом
-        адресе). Всё, кроме Endpoint, — из живого конфига. Идёт смена ключей —
-        `rekey_running` (новые ключи легли бы поверх с прежним адресом: вызывающий
-        повторяет после смены); `write` — конфиг не записался, живой не тронут."""
-
-    @act(time="script", secret=True)
-    def pair_rekey_stage(self, link: PairLink) -> PairStaged:
-        """Новые ключи, PSK и обфускация линка пары — рядом с живым конфигом, линк не
-        трогается. Ответ несёт ключи второй стороны и PSK. `no_conf` — линка пары нет."""
-
-    @act(time="script")
-    def pair_rekey(self, link: PairLink, step: PairRekeyStep) -> Ran[PairRekeyHow]:
-        """`commit` — линк на новые ключи; не поднялся — прежние возвращены
-        (`link_down_reverted`); новых нет — `no_next`. `drop` — новые и отложенные прежние
-        прочь."""
-
-    @act(time="script")
-    def pair_rollback(self, link: PairLink) -> Ran[PairRollbackHow]:
-        """Линк пары снят: юнит, интерфейс, конфиг и отложенные ключи. Идемпотентно."""
-
-    @read
-    def pair_state(self, iface: IfName) -> PairState:
-        """Линк пары со слов хоста: конфиг, интерфейс, штамп, Endpoint как записан, идёт ли
-        смена ключей. Конфиг есть, а не прочитан — `failed{why: read}`. Классы `agent`,
-        `cli`."""
-
-    @read(secret=True)
-    def pair_keys(self, iface: IfName) -> PairSecret:
-        """Общий и закрытый ключи линка пары — из них агент выводит ключ канала пары.
-        Конфига нет — `invalid{why: unknown}`; не прочитан — `failed{why: read}`."""
 
     # ── сторона шлюза: линк, аплинк, полная обвязка ──────────────────────────
     @read
@@ -228,43 +170,3 @@ class Api(Protocol):
         `no_bundle`, `iface_down`, `subnet_unknown`, `lan_*`, `pkg_install`,
         `nft_rejected`, `dnsmasq_down`); предупреждения — `slot_foreign`, `uplink_unseen`."""
 
-    # ── линк шлюза к резерву ─────────────────────────────────────────────────
-    @read
-    def gw_rsv_state(self) -> RsvState:
-        """Линк к резерву со слов хоста — без запуска скрипта: конфиг, интерфейс, открыта ли
-        пересылка и для кого, включён ли выход Bot API. Файл состояния не прочитан —
-        `failed{why: read}`."""
-
-    @read
-    def gw_rsv_transfer(self) -> Transfer:
-        """Счётчики линка к резерву со слов ядра (ключей в выводе нет); линка нет —
-        `present=False`."""
-
-    @act(time="script")
-    def gw_rsv_up(self, conf: Conf, admin_ips: Annotated[tuple[Addr4, ...], Max(ADMIN_IPS)]) -> Ran[RsvUpHow]:
-        """Линк шлюза к резерву: конфиг строками вида `rsvlink`, адреса устройств
-        администратора. Тот же конфиг — `how="same"`, линк не трогается (обвязка
-        перевыставляется). Отказы исполнителя: `conf_rejected`, `no_space`, `read`,
-        `self_install`, `link_down`, `nft_rejected`."""
-
-    @act(time="script")
-    def gw_rsv_put(self, step: RsvPutStep,
-                   sources: Annotated[tuple[Net4, ...], Max(SOURCES)] = ()) -> Ran[RsvPutHow]:
-        """`open` — пересылка через линк для источников `sources` (пусто — `invalid{why:
-        empty}`: закрыть — это `close`); `close` — пересылка закрыта; `down` — линк опущен,
-        конфиг остаётся; `remove` — линк, юнит, конфиг и таблица сняты. У шагов, кроме
-        `open`, `sources` не называют — иначе `invalid{why: extra}`. Отказ исполнителя
-        `no_sources`."""
-
-    @act(time="script")
-    def gw_rsv_reassert(self) -> Ran[RsvReassertHow]:
-        """Линк к резерву переподнят по своему конфигу; конфига нет — `how="no_conf"`."""
-
-    @act(time="script")
-    def gw_rsv_tg(self, on: bool) -> Ran[RsvTgHow]:
-        """Выход Bot API через линк к резерву — метка сокетам процессов юнита части бота
-        (`awg-bot.service`: Bot API говорит только бот) к набору сетей Telegram и правило
-        маршрута по метке. Включён, но блок правил ещё не стоит, — `on_pending_link`
-        (встанет вместе с линком) либо `on_pending_unit` (юнита части бота ещё нет:
-        встанет следующим включением). Предупреждение `tg_block_dropped` — таблица с
-        блоком не принята, обход снят."""

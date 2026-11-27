@@ -66,11 +66,6 @@ Why = Literal[
     "nets_absent", "nets_fetch", "nets_untouched",
     # интерфейс сервера и модуль ядра
     "module", "iface_down_removed", "no_manifest", "awg_untagged", "awg_tag_mismatch", "awg_old_loaded",
-    # гостевая зона резерва
-    "no_user", "no_python", "guest_put", "guest_hand", "code_dir", "netns", "veth", "iface_create",
-    "awg_set", "iface_move", "store_mount", "store_umount", "guest_busy", "no_unit", "mem_write",
-    "dns_restart", "mark_write", "no_shell", "no_clone", "clone_no_key", "clone_shape", "clone_read",
-    "clone_rejected", "clone_down",
     # порт sshd (задание `sshdport`; данные причины — `host.port_put_result`)
     "sshd_read", "sshd_listen", "sshd_write", "sshd_check", "sshd_effective", "sshd_restart", "sshd_silent",
     "sshd_slow", "sshd_program",
@@ -80,12 +75,6 @@ Why = Literal[
 
 # Предупреждение удавшегося исполнения: дело сделано, но не всё. Перечень закрыт.
 Warn = Literal[
-    # гостевая зона резерва
-    "netmap_rejected", "netmap_partial", "pool_unparsed", "tg_veth", "side_kept", "side_create", "side_rejected",
-    "low_ports", "store_resize", "dns_lists_rejected", "dns_down", "dns_watch", "guest_env", "extra_shape",
-    "extra_no_conf", "extra_conf_shape", "extra_down", "probe_addr", "no_conntrack",
-    # линк шлюза к резерву
-    "tg_block_dropped",
     # обвязка шлюза
     "slot_foreign", "uplink_unseen",
     # модуль ядра
@@ -129,7 +118,6 @@ BusyWhy = Literal[
     "ours",       # своя транзакция аплинка уже идёт или ещё начинается
     "job",        # идёт задание того же вида (`data.kind` — `job.model.JobKind`)
     "update",     # идёт установка, фиксация, откат или восстановление (замок установки занят — `update.state`)
-    "guest",      # гостевой экземпляр работает — его хранилище не трогается
     "xtables",    # замок xtables занят
 ]
 # unavailable — подсистемы на этом хосте нет; повтор без вмешательства не поможет
@@ -165,8 +153,7 @@ InvalidWhy = Literal[
 ]
 # denied — класс клиента или состояние не дают права
 DeniedWhy = Literal[
-    "class",                              # операция или значение аргумента закрыты классу клиента
-                                          # (в сборке для зоны — операции нет в её перечне)
+    "class",                              # операция закрыта классу клиента
     "actor",                              # в запросе назван актор: служба хоста акторов не принимает
     "part",                               # привет назвал часть, которой классу клиента называться нельзя
     "hello",                              # вызов до привета или второй привет в том же соединении

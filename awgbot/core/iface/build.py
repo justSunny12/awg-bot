@@ -20,7 +20,7 @@ from awgbot.core.os.base import Base, Built
 
 
 def build(base: Base) -> Built:
-    served = base.role == "server" and not base.zone and base.paths.state is not None
+    served = base.role == "server" and base.paths.state is not None
     models = Store(base.host, str(base.paths.state)) if served else None
     impl = Iface(base.host, base.paths.awg_dir, models=models, jobs=base.jobs, scripts=base.paths.scripts,
                  watch_dir=base.real(base.paths.awg_dir), scale=base.scale)

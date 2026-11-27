@@ -15,18 +15,17 @@
 | `contract.py` | модули и операции договора, классы клиентов по реестру `[op.*]`, вид и класс времени, образцы аргументов по сигнатуре |
 | `outcome.py` | сверка ответа с типами договора, исхода `Ran[H]` и отказов с перечнями `core/model.py` |
 | `client.py` | `CoreCaller(dispatcher, cls)`: `call`, `refused`, `raw`; вызов, не вернувшийся за потолок класса времени, — провал `Hung` |
-| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), шаги старта процесса `start` (`restore`, `settle`), такт сверки `tick` (`check`), сборка гостя `guest_host`; сборки модулей `BUILDS` (модуль без `build.py` — `AssemblyError`, заместителей нет) |
-| `zone.py` | `FakeZoneRunner` — исполнитель программ зоны для `core/guest.py::build` |
-| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_gateway`, `core_fast`, `core_faster`, `core_built`, `core_tick`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
+| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), шаги старта процесса `start` (`restore`, `settle`), такт сверки `tick` (`check`); сборки модулей `BUILDS` (модуль без `build.py` — `AssemblyError`, заместителей нет) |
+| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_gateway`, `core_fast`, `core_faster`, `core_built`, `core_tick`, `core_dispatcher`, `core_as` |
 
 Подключение в `conftest.py` каталога тестов:
 
 ```python
 from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_faster,
-                                      core_gateway, core_guest, core_system, core_tick, core_zone)
+                                      core_gateway, core_system, core_tick)
 
 __all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_faster", "core_built", "core_tick",
-           "core_dispatcher", "core_as", "core_zone", "core_guest"]
+           "core_dispatcher", "core_as"]
 ```
 
 ## Как служба хоста видит подставную систему

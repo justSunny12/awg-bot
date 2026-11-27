@@ -6,8 +6,7 @@
 исполнителя.
 
 Цена ошибки: служба хоста — единственная часть с правами root. Операция, дошедшая до
-исполнителя от чужого класса, — команда root от процесса открытия или из терминала мимо
-агента; от гостевого экземпляра — чужие данные над хостом.
+исполнителя от чужого класса, — команда root из терминала мимо агента.
 """
 from __future__ import annotations
 
@@ -57,11 +56,6 @@ def test_reads_open_to_the_terminal_reach_the_executor(core_system, core_as, op)
     outcome.check_answer(op, got)
 
 
-def test_the_opening_process_reaches_job_wait(core_as):
-    """Процессу открытия `job.wait` открыт: незнакомый номер — отказ разбора номера, а не класса."""
-    err = core_as("open").refused("job.wait", id="0" * 16, seconds=0)
-    outcome.assert_refusal(err, "invalid", "unknown")
-
 
 @pytest.mark.parametrize("cls", ["guest", "bot", "root"])
 def test_a_class_outside_the_host_service_gets_nothing(core_system, core_dispatcher, cls):
@@ -102,7 +96,7 @@ def test_an_actor_in_a_host_service_call_is_denied(core_system, core_as, actor):
     assert _untouched(core_system) == before
 
 
-@pytest.mark.parametrize("cls", ["open", "cli"])
+@pytest.mark.parametrize("cls", ["cli"])
 def test_a_descriptor_sent_with_a_closed_operation_reaches_nothing_and_is_closed(core_system, core_as, cls):
     """Операцию видит каждый класс, а пускает — её класс: дескриптор, присланный к закрытой
     классу операции, до исполнителя не доходит."""

@@ -2,16 +2,3 @@
 # «(прежний слой)». Корни среза, каталоги его тестов и постоянные места с причиной (SHARED) — tests5/kit/plugin.py;
 # сторож — tests5/arch/test_plugin_imports.py. Перечень только убывает: импорт снят — строка снимается, потолок
 # CEILING в стороже опускается тем же коммитом.
-awgbot/agent/kernel/host/client.py → awgbot.core.guest
-awgbot/core/link/build.py → awgbot.core.link.pair
-awgbot/core/link/build.py → awgbot.core.link.rsv
-awgbot/core/link/ops.py → awgbot.core.link.pair
-awgbot/core/link/ops.py → awgbot.core.link.rsv
-awgbot/core/os/base.py → awgbot.core.guest
-awgbot/core/route/build.py → awgbot.core.route.zonelists
-awgbot/core/route/lists.py → awgbot.core.guest
-awgbot/core/route/lists.py → awgbot.core.route.zonelists
-awgbot/core/server.py → awgbot.core.zone.build
-tests5/core/iface/test_core5_iface_contract.py → awgbot.core.guest
-tests5/kit/core/assembly.py → awgbot.core.guest
-tests5/kit/core/zone.py → awgbot.core.guest

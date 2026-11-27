@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Iterable
 
 ALLOW_LIST = Path(__file__).resolve().parents[2] / "install" / "gw-wg-allow.list"   # awgbot/common → корень репозитория
-KINDS = ("link", "uplink", "rsvlink")
+KINDS = ("link", "uplink")
 SECTIONS = ("Interface", "Peer")
 STAMP_RE = re.compile(r"^#\s*awg-bot:\s*контракт линка\s+(\d+)\s*$")
 _KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")

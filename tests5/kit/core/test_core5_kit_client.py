@@ -107,7 +107,7 @@ def test_a_descriptor_answer_is_handed_to_the_test():
     def give(request, fds):
         return 0, [contract.scratch_fd(b"tar")]
     stub = Stub({"net.socket": give})
-    fd = CoreCaller(stub, "agent").call("net.socket", purpose="guest_channel", port=40000)
+    fd = CoreCaller(stub, "agent").call("net.socket", purpose="uplink_dns", iface="awg0")
     try:
         assert os.read(fd, 10) == b"tar"
     finally:

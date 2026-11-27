@@ -8,12 +8,10 @@ conf core/bot.env* ← bot
 conf core/bot.env* ← core.files
 file /etc/amnezia/amneziawg/* ← core.files
 file /etc/amnezia/amneziawg/* ← core.link
-file /etc/amnezia/amneziawg/* ← core.zone
 file /etc/awg-bot/awg.state ← installer
 file /root/gw-* ← core.files
 file /run/awg-bot-guest/* ← agent.reserve.guest
 file /usr/local/bin/awg-bot ← core.update
-file /usr/local/bin/awg-bot ← core.zone
 file /var/lib/awg-bot-guest/* ← agent.reserve.guest
 file /var/lib/awg-bot/backups/* ← core.update
 file /var/lib/awg-bot/backups/* ← installer

@@ -92,8 +92,7 @@
 #
 # ── операция `[op."<модуль>.<операция>"]` ───────────────────────────────────
 # Только операции службы хоста и особые классы слушателя агента: `clients` — все классы клиентов, которым
-# операция открыта, включая `agent` (`["agent", "cli"]` — агенту и терминалу при неотвечающем агенте; `["open"]` —
-# только процессу открытия резерва). Правила операций агента — пометки `@rule` в договорах модулей, не здесь.
+# операция открыта, включая `agent` (`["agent", "cli"]` — агенту и терминалу при неотвечающем агенте). Правила операций агента — пометки `@rule` в договорах модулей, не здесь.
 #
 # ПОРЯДОК записей state и ключей в них значим: перечни, которые из него выводятся (ключи реплики, ключи-
 # решения, списки слияния копий), идут в порядке записи — сторож сверяет их с эталоном.
@@ -858,10 +857,6 @@ replica = "never"
 # сторож обновления, восстановления и отката внутри 5.x при неотвечающем агенте: строки автоматов и хвост журнала
 # только на чтение, тот же разбор, что `reserve.away_guard` (функция `reserve/move/away.py`); правила кода 3 и
 # `AWG_RESERVE_IGNORE_WAIT` — у установщика
-[tool.rsvbusy]
-part = "agent"
-reads = ["agent.reserve.fsm", "agent.reserve.journal"]
-
 [sock."/run/awg-core/core.sock"]
 owner = "core"
 reads = ["agent.kernel"]
@@ -876,15 +871,10 @@ reads = ["agent.kernel"]
 [file."/var/lib/awg-core/*"]
 owner = "core"
 
-# вход процесса открытия резерва и его вторая строка (секреты): каталог службы хоста в памяти,
-# файлы 0600 — процесс читает и удаляет; там же временные файлы сертификата вебхука гостя
-[file."/run/awg-core/rsvopen/*"]
-owner = "core.zone"
-
 # конфиги интерфейсов AWG, их отложенные копии, общий ключ сервера
 [file."/etc/amnezia/amneziawg/*"]
 owner = "core.iface"
-reads = ["core.link", "core.files", "core.zone"]
+reads = ["core.link", "core.files"]
 
 # выданные шлюзовые стороны линков слотов (пишет скрипт линка)
 [file."/root/gw-*"]
@@ -913,8 +903,7 @@ owner = "core.dns"
 [file."/etc/dnsmasq.d/awg-gw-*"]
 owner = "core.lan"
 
-# каталог обвязки шлюза: итог скрипта обвязки, конфиги линка и аплинка, линк к резерву, метка
-# выпуска
+# каталог обвязки шлюза: итог скрипта обвязки, конфиги линка и аплинка, метка выпуска
 [file."/etc/awg-gw/*"]
 owner = "core.link"
 
@@ -925,12 +914,6 @@ owner = "core.fw"
 # итог помощника списков, фиды, свои файлы помощников
 [file."/var/lib/awg-gw/*"]
 owner = "core.lan"
-
-[file."/var/lib/awg-gw/rsv.status"]
-owner = "core.link"
-
-[file."/var/lib/awg-gw/quorum/*"]
-owner = "core.zone"
 
 # замок обвязки шлюза: тот же flock берёт скрипт обвязки
 [file."/run/awg-gw-apply.lock"]
@@ -943,7 +926,7 @@ owner = "core.lan"
 # установщик поставки: служба хоста запускает его команды временными юнитами
 [file."/usr/local/bin/awg-bot"]
 owner = "installer"
-reads = ["core.update", "core.zone"]
+reads = ["core.update"]
 
 # поколение AmneziaWG хоста: пишут установщик (`awg-kernel-install.sh`) и финал переезда
 # профилей (`host.awg_gen_put`), читает агент операцией `host.awg_gen`
@@ -980,22 +963,6 @@ owner = "core.host"
 [file."/lib/modules/*"]
 owner = "core.host"
 
-# состояние зоны (итог скрипта зоны `state.json`, stderr процесса открытия `rsvopen.err`): каталог
-# службы хоста в её каталоге времени работы (root, 0700) — ни агент, ни гость туда не пишут; служба
-# хоста читает файлы без следования ссылкам и только обычными
-[file."/run/awg-core/zone/*"]
-owner = "core.zone"
-
-# хранилище и диск гостя
-
-[file."/run/awg-bot-guest/*"]
-owner = "core.zone"
-reads = ["agent.reserve.guest"]
-
-[file."/var/lib/awg-bot-guest/*"]
-owner = "core.zone"
-reads = ["agent.reserve.guest"]
-
 # ── таблицы nftables ────────────────────────────────────────────────────────
 [nft."inet awg_bot_guard"]
 owner = "core.fw"
@@ -1028,15 +995,6 @@ reads = ["core.fw"]
 [nft."inet awg_gw_join"]
 owner = "core.link"
 
-[nft."inet awg_rsv_guard"]
-owner = "core.link"
-
-[nft."inet awg_guest"]
-owner = "core.zone"
-
-[nft."inet awg_quo"]
-owner = "core.zone"
-
 # ── юниты systemd ───────────────────────────────────────────────────────────
 
 # временный юнит восстановления из резервной копии: ставит служба хоста (операция update.restore),
@@ -1055,12 +1013,6 @@ owner = "core.update"
 
 [unit."awg-bot-update-revert-*"]
 owner = "core.update"
-
-# временный юнит процесса открытия резерва: ставит, читает и останавливает служба хоста (операции
-# zone.open_*), агент называет только вход; по имени юнита служба хоста и слушатель агента дают
-# процессу класс `open`
-[unit."awg-bot-rsvopen*"]
-owner = "core.zone"
 
 # юниты трёх частей — ставит установщик; служба хоста отвечает о состоянии агента и бота и
 # перезапускает их по слову агента (unit.state, unit.restart)
@@ -1083,15 +1035,7 @@ reads = ["core.unit"]
 owner = "core.link"
 reads = ["core.unit"]
 
-[unit."awg-pair.service"]
-owner = "core.link"
-reads = ["core.unit"]
-
 [unit."awg-link-gw.service"]
-owner = "core.link"
-reads = ["core.unit"]
-
-[unit."awg-rsv-gw.service"]
 owner = "core.link"
 reads = ["core.unit"]
 
@@ -1102,10 +1046,6 @@ reads = ["core.unit", "core.dns"]
 [unit."awgbot-admin-dns.service"]
 owner = "core.dns"
 reads = ["core.unit"]
-
-# юниты гостевого экземпляра, его резолвера и наблюдения за списками резолвера зоны
-[unit."awg-bot-guest*"]
-owner = "core.zone"
 
 # чужие службы: служба хоста только отвечает о состоянии (sshd — перезапуск при смене порта)
 [unit."dnsmasq.service"]
@@ -1141,19 +1081,6 @@ owner = "core.link"
 [iface."awgrsv"]
 owner = "core.link"
 
-[iface."awgq*"]
-owner = "core.zone"
-
-# пространства зондов кворума и гостевой зоны резерва: поднимают и снимают скрипты модуля zone;
-# сокеты в них процессу агента открывает служба хоста (net.socket)
-[netns."awg-quo"]
-owner = "core.zone"
-reads = ["core.net"]
-
-[netns."awg-guest"]
-owner = "core.zone"
-reads = ["core.net"]
-
 # ── файлы конфигурации частей ───────────────────────────────────────────────
 
 # токен адаптера Telegram — файл окружения юнита части бота в каталоге настроек службы хоста
@@ -1170,79 +1097,12 @@ reads = ["core.net"]
 owner = "core.unit"
 reads = ["bot", "core.files"]
 
-# ── пользователи системы ────────────────────────────────────────────────────
-
-# пользователь и группа гостевого экземпляра: заводит скрипт зоны, снимают удаление и снос
-# установщиком; его каталоги служба хоста пишет только закладкой
-[user."awg-guest"]
-owner = "core.zone"
-
 # ── операции с классами сверх `agent` ───────────────────────────────────────
-# Без записи операция открыта только классу `agent`. Класс `open` — процесс открытия резерва,
-# класс `cli` — root из терминала и скрипты установщика: чтения состояния хоста (аварийный путь
-# при остановленном агенте, занятость установки, готовность таблиц службы хоста) и действия
-# снятия резервной зоны и её прямого открытия.
-[op."job.wait"]
-owner = "core.job"
-clients = ["agent", "open"]
-
+# Без записи операция открыта только классу `agent`. Класс `cli` — root из терминала и скрипты
+# установщика: чтения состояния хоста (аварийный путь при остановленном агенте, занятость установки,
+# готовность таблиц службы хоста).
 [op."job.running"]
 owner = "core.job"
-clients = ["agent", "cli"]
-
-[op."zone.store_mount"]
-owner = "core.zone"
-clients = ["agent", "open"]
-
-[op."zone.take"]
-owner = "core.zone"
-clients = ["agent", "open"]
-
-[op."zone.webhook_cert"]
-owner = "core.zone"
-clients = ["agent", "open"]
-
-# процессу открытия — только `name = "tg_take"` (права класса на значение аргумента)
-[op."zone.guest_put"]
-owner = "core.zone"
-clients = ["agent", "open"]
-
-[op."zone.plan"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.state"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.live"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.teardown"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.wipe"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-# прямая форма `awg-bot reserve open --direct` при неподнявшемся агенте: юнит
-# процесса открытия ставит служба хоста тем же образом, что по слову агента
-[op."zone.open_start"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.open_state"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."zone.open_stop"]
-owner = "core.zone"
-clients = ["agent", "cli"]
-
-[op."link.pair_state"]
-owner = "core.link"
 clients = ["agent", "cli"]
 
 [op."fw.host_state"]
@@ -1307,16 +1167,10 @@ clients = ["agent", "cli"]
 
 # ── инструменты класса `cli` ────────────────────────────────────────────────
 
-# снятие зоны перед возвратом на прежний выпуск 5.x со снимком данных (`awg-bot rollback`, сторож
-# обновления, откат набора, ловушка второй половины — install/lib/prevzone.sh): zone.teardown, zone.wipe
-[tool.rsvzonedrop]
-part = "core"
-
 # хранилище бота (`bot/store`): живое меню чатов, служебные сообщения, история меню, снимки списков и записи их
 # сообщений, отметки сообщений (`live:*`, `report:*`, `restart`, `secret:*`), кому бот уже отвечал, аккаунты
 # администратора, последнее желаемое Telegram и пояс показа. Пишет и читает только процесс бота (пользователь
-# `awg-bot`, каталог 0700); у гостевого экземпляра — свой бот и свой файл под хранилищем зоны (`core.zone`,
-# `/var/lib/awg-bot-guest/*`). В резервную копию — не файлом базы, а частью `state/ui.json` (`Ui.ui_export("all")`)
+# `awg-bot`, каталог 0700). В резервную копию — не файлом базы, а частью `state/ui.json` (`Ui.ui_export("all")`)
 [file."/var/lib/awg-bot-ui/ui.db"]
 owner = "bot"
 

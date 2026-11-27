@@ -84,7 +84,7 @@ def test_without_the_uplink_in_the_status_it_is_the_interface_to_the_same_server
 
 
 def test_without_a_status_file_the_only_other_interface_is_the_uplink(scripts, core_as):
-    """Файла итога ещё нет: единственный интерфейс AWG, кроме линка и линка к резерву, — аплинк."""
+    """Файла итога ещё нет: единственный интерфейс AWG, кроме линка и линка к резерву прежних выпусков, — аплинк."""
     scripts.file(f"{mk.AWG_DIR}/awg3.conf", UPLINK_TEXT, 0o600)
     _kernel_interfaces(scripts, {"awglink": "203.0.113.1:51001", "awgrsv": "198.51.100.1:51820",
                                  "awg3": "203.0.113.9:51820"})
@@ -116,8 +116,7 @@ def test_an_unreadable_standing_config_is_failed_read(scripts, core_as):
 # ── вид конфига у шага ───────────────────────────────────────────────────────
 @pytest.mark.parametrize("op, kind, args", [
     ("link.gw_uplink_begin", "link", {"uplink_if": "awg0", "keys": UplinkKeys(pub=None, prev_pub=None), "wait": 0}),
-    ("link.gw_join", "uplink", {"channel_port": None}),
-    ("link.gw_rsv_up", "link", {"admin_ips": ()})])
+    ("link.gw_join", "uplink", {"channel_port": None})])
 def test_a_conf_of_another_kind_than_the_step_is_invalid_before_any_run(scripts, core_as, op, kind, args):
     before = len(scripts.calls())
     err = core_as("agent").refused(op, conf=mk.conf(kind), **args)

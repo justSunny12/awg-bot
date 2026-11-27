@@ -13,11 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.proto.errors import ApiError
-from awgbot.proto.ops import time_ms
-
 from tests5.core.iface import _make as mk
-from tests5.kit.core import contract, outcome
+from tests5.kit.core import outcome
 from tests5.kit.core.system import alive
 
 
@@ -248,34 +245,3 @@ def test_the_same_endpoint_twice_is_harmless(core_system, core_as):
         core_as("agent").call("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6),
                               endpoint="203.0.113.7:51820")
     assert k.peers("awglink1")[mk.key(6)]["endpoint"] == "203.0.113.7:51820"
-
-
-# ── гостевая сборка ──────────────────────────────────────────────────────────
-def test_the_guest_show_of_a_program_that_does_not_answer_in_time_is_failed_timeout(core_system, core_guest,
-                                                                                     core_zone):
-    """В зоне `awg` идёт через исполнитель зоны; не уложилась в срок — тот же отказ по сроку,
-    что на хосте, а не пустой перечень пиров клона."""
-    core_system.program("awg", hang=True, install=False)
-    with pytest.raises(ApiError) as e:
-        core_guest.iface.show(iface="awgc0")
-    outcome.assert_refusal(e.value, "failed", "timeout", program="awg")
-    ceiling = time_ms(contract.op_fn("iface.show")) / 1000
-    assert core_zone.timeouts and all(t <= ceiling for t in core_zone.timeouts), \
-        f"срок программы чтения в зоне — в пределах класса времени операции: {core_zone.timeouts}"
-
-
-def test_the_guest_show_reads_the_clone_peers_through_the_zone(core_system, core_guest):
-    dump = (f"{mk.SERVER_PRIV}\t{mk.pub_of(mk.SERVER_PRIV)}\t40000\toff\n"
-            f"{mk.key(1)}\t(none)\t(none)\t192.0.2.2/32\t1700000000\t10\t20\toff\n")
-    core_system.program("awg", out=dump, install=False)
-    got = core_guest.iface.show(iface="awgc0")
-    assert [(p.pub, p.rx, p.tx) for p in got] == [(mk.key(1), 10, 20)]
-    assert all(c.cwd == "zone" for c in core_system.calls()), "гость запускал программы мимо зоны"
-    _secrets_absent(got)
-
-
-def test_the_guest_cannot_restart_or_define_interfaces(core_guest):
-    for name, kw in (("restart", {"iface": "awgc0"}), ("names", {})):
-        with pytest.raises(ApiError) as e:
-            getattr(core_guest.iface, name)(**kw)
-        outcome.assert_refusal(e.value, "denied", "class")

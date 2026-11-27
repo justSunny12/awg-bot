@@ -26,8 +26,8 @@ def _classify(system, cred):
 
 
 @pytest.mark.parametrize("unit, uid, want", [
-    ("awg-bot-rsvopen-ab12.service", 0, "open"),        # процесс открытия — при любом uid
-    ("awg-bot-rsvopen-ab12.service", AGENT, "open"),
+    ("awg-bot-rsvopen-ab12.service", 0, None),          # класса процесса открытия у службы хоста нет
+    ("awg-bot-rsvopen-ab12.service", AGENT, None),
     ("awg-bot-guest.service", AGENT, None),               # гостевой экземпляр — без класса и с uid агента
     ("awg-bot-guest-dns.service", 0, None),
     ("awg-bot.service", 4200, None),                       # процесс части бота — без класса

@@ -4,18 +4,9 @@
 # Снимок данных при переходе через версию совместимости и при шаге схемы базы,
 # `rollback` и архив выпуска для набора шлюза — в соседней части rollback.sh;
 # приведение хоста к возвращённым данным — в prevhost.sh (конфиги AWG, юниты
-# интерфейсов, порт sshd, отметки пары), prevetc.sh (файлы настроек хоста
-# продукта) и prevzone.sh (гостевой экземпляр и зона резерва — пути возврата со
-# снимком снимают их до подмены кода). Копию юнитов приложения в каталог
+# интерфейсов, порт sshd) и prevetc.sh (файлы настроек хоста продукта). Копию юнитов приложения в каталог
 # прежнего кода (.prev-units, prev_units_save) вторая половина кладёт при
 # каждом обновлении: откат кода без снимка возвращает её вместе с кодом.
-#
-# Пара серверов. До остановки сервиса update зовёт сторож занятости резерва
-# (reserve_busy_guard, tools/rsvbusy.py) и предупреждение о паре после смены
-# выпуска (reserve_after_gate, tools/rsvafter.py). Первая половина этой версии
-# отмечает для второй, что предупреждение уже было (AWG_UPDATE_PAIR_SAID=1); без
-# отметки вторая половина печатает его строкой до старта службы и повторяет
-# последним, после «Обновление завершено» (reserve_after_late).
 #
 # Номер схемы базы. Маяк awgbot/core/compat.py несёт номер схемы, к которому
 # приводит поставка (SCHEMA_STEP; строки нет или она не число — номер не
@@ -76,83 +67,6 @@ locate_tgz() {  # locate_tgz DEFAULT_NAME EXPLICIT → печатает путь
     for d in "$(pwd)" "$SELF_DIR"; do
         [[ -f "$d/$name" ]] && { echo "$d/$name"; return; }
     done
-    return 0
-}
-RSV_BUSY_KIND=""; RSV_BUSY_WHY=""
-reserve_busy_guard() {  # reserve_busy_guard ДЕЙСТВИЕ [ask [nowait]] — отказ, пока свои пользователи у резерва, здесь пользователи резерва или ждём правки журнала (tools/rsvbusy.py: причины, AWG_RESERVE_IGNORE_WAIT)
-    # ask — не отказывать, а отдать вызвавшему вид причины и её слова
-    # (RSV_BUSY_KIND: away | guest | wait, RSV_BUSY_WHY; свободен — оба пусты): rollback решает сам.
-    # nowait — не ждать состояния второго сервера (`rollback --force`): сторож иначе ждёт его до 20 с,
-    # если агент после старта или потери связи его ещё не получил
-    RSV_BUSY_KIND=""; RSV_BUSY_WHY=""
-    declare -F bot_tool >/dev/null 2>&1 || return 0
-    local why rc=0 err line
-    err="$(mktemp 2>/dev/null)" || err=""                     # временных файлов нет — сторож без его stderr
-    if [[ "${2:-}" == "ask" && "${3:-}" == "nowait" ]]; then
-        why="$(bot_tool tools.rsvbusy "$1" --kind --no-wait 2>"${err:-/dev/null}")" || rc=$?
-    elif [[ "${2:-}" == "ask" ]]; then
-        why="$(bot_tool tools.rsvbusy "$1" --kind 2>"${err:-/dev/null}")" || rc=$?
-    else
-        why="$(bot_tool tools.rsvbusy "$1" 2>"${err:-/dev/null}")" || rc=$?   # прочий код (нет инструмента, упал) — не помеха
-    fi
-    if [[ -n "$err" ]]; then
-        # stderr сторожа — человеку: «база не прочитана — проверку резерва пропускаю», обход по AWG_RESERVE_IGNORE_WAIT;
-        # «состояние второго сервера не получено …» — ещё и в системный журнал: решение принято без него
-        if [[ $rc -eq 0 || $rc -eq 3 ]] && [[ -s "$err" ]]; then
-            cat "$err" >&2
-            line="$(grep -m1 '^состояние второго сервера не получено' "$err" 2>/dev/null)" || line=""
-            if [[ -n "$line" ]] && command -v logger >/dev/null 2>&1; then logger -t awg-bot "$line" 2>/dev/null || true; fi
-        fi
-        rm -f "$err"
-    fi
-    if [[ $rc -eq 3 && "${2:-}" == "ask" ]]; then
-        RSV_BUSY_KIND="${why%%$'\n'*}"; RSV_BUSY_WHY="${why#*$'\n'}"
-        return 0
-    fi
-    if [[ $rc -eq 3 ]]; then die "$1 сейчас невозможно: $why"; fi
-    return 0
-}
-RSV_AFTER=""
-reserve_after_note() {  # reserve_after_note ВЕРСИЯ ЛИНИЯ → RSV_AFTER: что перестанет работать в паре серверов после смены выпуска (tools/rsvafter.py); пусто — ничего
-    # Пара после обновления или отката остаётся, а направления резерва могут
-    # выключиться (выпуск принимающего не младше, линия совместимости одна).
-    # Инструмента нет или упал — пусто: предупреждение действию не помеха.
-    RSV_AFTER=""
-    declare -F bot_tool >/dev/null 2>&1 || return 0
-    [[ -n "${1:-}" ]] || return 0
-    RSV_AFTER="$(bot_tool tools.rsvafter "$1" "${2:-}" 2>/dev/null)" || RSV_AFTER=""
-    return 0
-}
-reserve_after_gate() {  # reserve_after_gate ВЕРСИЯ ЛИНИЯ — предупредить о паре и спросить человека; 1 — он отказался
-    # Вопрос — только человеку за терминалом (как у --unsigned: stdin). Без
-    # терминала (обновление из чата службой хоста — там об этом сказал диалог;
-    # установщик из трубы) — строка в вывод и дальше.
-    reserve_after_note "$@"
-    [[ -n "$RSV_AFTER" ]] || return 0
-    warn "$RSV_AFTER"
-    update_stdin_tty || return 0
-    local a=""
-    read -r -p "Продолжить обновление? [y/N]: " a || a=""
-    [[ "$a" == [yY] ]]
-}
-RSV_AFTER_LATE=""
-reserve_after_late() {  # вторая половина: первая (версией без предупреждения о паре) его не дала — строкой → RSV_AFTER_LATE
-    # Первая половина этой версии отмечает себя для второй (AWG_UPDATE_PAIR_SAID=1):
-    # предупреждение уже прозвучало до остановки сервиса, второй раз — нет. Отметки нет —
-    # первую исполнил прежний установленный код, а он о паре не говорил. Спрашивать уже
-    # поздно (служба стоит, код подменён) — только строка сейчас и в конце вывода.
-    # «Откуда» — прежняя версия, а не установленная: установлен уже новый код.
-    RSV_AFTER_LATE=""
-    [[ "${AWG_UPDATE_PAIR_SAID:-0}" != "1" ]] || return 0
-    [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
-    declare -F bot_tool >/dev/null 2>&1 || return 0
-    if is_gateway_role; then return 0; fi             # пара — у серверов AWG
-    local new prev
-    new="$(tree_version "$INSTALL_DIR")"; prev="$(tree_version "$AWG_UPDATE_PREV")"
-    [[ -n "$new" && -n "$prev" ]] || return 0
-    RSV_AFTER_LATE="$(bot_tool tools.rsvafter "$new" "$(compat_floor)" "$prev" "$(compat_floor "$AWG_UPDATE_PREV")" 2>/dev/null)" \
-        || RSV_AFTER_LATE=""
-    if [[ -n "$RSV_AFTER_LATE" ]]; then warn "$RSV_AFTER_LATE"; fi
     return 0
 }
 
@@ -313,12 +227,6 @@ cmd_update() {
         die "$back: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет — остаётся чистая установка"
     fi
     note_installed_digest "$tgz" "$newver"     # архив из выпуска — бэкапы будут знать выпуск
-    if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "обновление"; fi
-    # Пара серверов: после обновления она останется, а резерв может перестать работать
-    if declare -F reserve_after_gate >/dev/null 2>&1 && ! reserve_after_gate "$newver" "$(compat_floor "$src")"; then
-        log "обновление отменено: код не подменён, сервис не трогали"
-        exit 0                                  # распакованное убирает ловушка
-    fi
 
     local wipe=0
     # AWG_UPDATE_KEEP=1 — установщик уже выбрал «обновить, сохранив данные»:
@@ -371,8 +279,6 @@ cmd_update() {
     # архив и принятая подпись — второй половине: она сохранит пару для набора шлюза
     case "$tgz" in /*) ;; *) tgz="$PWD/$tgz" ;; esac
     export AWG_UPDATE_TGZ="$tgz" AWG_UPDATE_SIG="${SIG_KEPT:-0}"
-    # предупреждение о паре прозвучало здесь (reserve_after_gate): второй половине его не повторять
-    export AWG_UPDATE_PAIR_SAID=1
 
     # Дальше — руками НОВОГО скрипта, а не этого.
     #
@@ -573,9 +479,9 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
 # обвязка шлюза сама.
 sbin_copies() {  # имена копий этой роли (роль — из app.yaml), по строке
     if is_gateway_role; then
-        printf '%s\n' routing-gw-setup.sh reserve-gw-setup.sh
+        printf '%s\n' routing-gw-setup.sh
     else
-        printf '%s\n' routing-host-setup.sh routing-link-setup.sh reserve-pair-setup.sh
+        printf '%s\n' routing-host-setup.sh routing-link-setup.sh
     fi
 }
 # Копия /usr/local/sbin/ИМЯ — по поставке в $INSTALL_DIR/install, если копия
@@ -630,7 +536,6 @@ post_update_rescue() {  # ловушка второй половины обно�
             local units=""                 # снимок этого прогона вернёт юниты сам (ниже)
             if [[ "$data_back" -eq 1 ]]; then
                 units="nounits"
-                prev_zone_drop "$AWG_UPDATE_PREV"   # данные вернутся на момент обновления — без гостя
             fi
             if restore_prev_code "$AWG_UPDATE_PREV" "$units"; then back=1; else prev_data_unstage; fi
         else
@@ -737,7 +642,6 @@ update_post_return() {  # старт службы с отметкой второ
     fi
     # из ExecStartPre: юнит, которого у прежней версии не было, — только с автозагрузки (как у сторожа)
     PREV_UNITS_KEEP=1
-    if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
     if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
     venv_rollback
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
@@ -802,8 +706,6 @@ update_first_exit() {  # update_first_exit КОД — выход первой п
 # больше, чем у базы) сторож прикрывает только со снимком данных прежней версии
 # (install/lib/rollback.sh): откат возвращает и данные с юнитами из снимка;
 # снимка нет — сторожа нет, прежнее снимается сразу после старта.
-# Сервер, занятый резервом, сторож не откатывает: взводится заново, пока резерв
-# не освободится (update_guard_held); откат набора в том же случае отказывает.
 UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
@@ -912,9 +814,9 @@ update_guard_write() {  # update_guard_write — до старта сервис�
 update_guard_arm() {  # update_guard_arm [МИНУТ] — таймер сторожа; отказ systemd-run — 1
     # RemainAfterElapse=no и --collect: отработавший таймер и его служба
     # выгружаются — следующее обновление взводит сторожа под тем же именем.
-    # Второе имя — для перевзвода из самого сторожа (сервер занят резервом,
-    # update_guard_held): пока его служба исполняется, юнит с её именем занят и
-    # systemd-run под ним отказывает; следующий перевзвод вернётся к первому.
+    # Второе имя — для перевзвода из самого сторожа: пока его служба исполняется,
+    # юнит с её именем занят и systemd-run под ним отказывает; следующий перевзвод
+    # вернётся к первому.
     local u
     for u in "$UPDATE_GUARD_UNIT" "$UPDATE_GUARD_UNIT_AGAIN"; do
         if systemd-run --quiet --collect --unit="$u" --on-active="${1:-$UPDATE_GUARD_MIN}min" \
@@ -942,51 +844,6 @@ update_guard_disarm() {  # снять сторожа: таймер и его с�
     systemctl reset-failed "$UPDATE_GUARD_UNIT.timer" "$UPDATE_GUARD_UNIT.service" \
         "$UPDATE_GUARD_UNIT_AGAIN.timer" "$UPDATE_GUARD_UNIT_AGAIN.service" 2>/dev/null || true
     rm -f "$UPDATE_GUARD"
-}
-
-update_guard_held() {  # update_guard_held VERSION [nostart] — 0: сервер занят резервом, возврат отложен; 1 — свободен, решать как обычно
-    # Автоматический возврат занятого резервом сервера никто не решал: со
-    # снимком данных он снял бы гостевой экземпляр и зону (пользователи второго
-    # сервера остались бы без связи), без снимка — подменил бы код под
-    # работающим гостем; при своих пользователях у второго сервера возвращённая
-    # база считала бы их здешними. Человеку `awg-bot rollback` в этих случаях
-    # отказывает без --force и отдельной фразы — сторож за него не решает, а
-    # ждёт: перевзводится на следующее окно, пока резерв не освободится, и тогда
-    # решает как обычно (отметка жизни — фиксация, нет — откат). Ожидание правок
-    # журнала (wait) возврату не мешает: оно про обновление вперёд.
-    # Уведомления нет: доставить его мог бы только бот, который и молчит.
-    # Сторож не ответил (нет инструмента, упал) — свободен: версия, на которой
-    # не исполняется и он, гостя не обслуживает.
-    local ver="$1" how="${2:-}" n hint line
-    reserve_busy_guard "откат" ask
-    [[ "$RSV_BUSY_KIND" == "away" || "$RSV_BUSY_KIND" == "guest" ]] || return 1
-    n="$(guard_get DEFER)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
-    n=$(( n + 1 ))
-    # счёт отложенных решений — в состоянии сторожа: переживает перезагрузку
-    ( umask 077
-      { grep -v '^DEFER=' "$UPDATE_GUARD" || true; printf 'DEFER=%s\n' "$n"; } > "$UPDATE_GUARD.tmp" ) \
-        && mv -f "$UPDATE_GUARD.tmp" "$UPDATE_GUARD" || rm -f "$UPDATE_GUARD.tmp"
-    if [[ -f "$PREV_DATA/meta" ]]; then
-        hint="вернуть прежнюю версию, не дожидаясь, — awg-bot rollback --force (скажет, что при этом сломается)"
-    else
-        hint="прежняя версия вернётся сама, когда резерв освободится"
-    fi
-    line="v$ver не вышла на связь за $(minutes_ru "$UPDATE_GUARD_MIN"), но сервер занят резервом: $RSV_BUSY_WHY. Откат отложен (раз подряд: $n)"
-    if [[ "$how" == "nostart" ]]; then
-        # таймер взвести нечем (поэтому решали на старте): состояние сторожа
-        # остаётся — проверит следующий старт службы
-        warn "$line — сторож проверит снова при следующем старте службы; $hint"
-        return 0
-    fi
-    if update_guard_arm; then
-        line="$line — сторож проверит снова через $(minutes_ru "$UPDATE_GUARD_MIN"); $hint"
-    else
-        line="$line, а таймер сторожа не взведён заново (systemd-run) — проверит следующий старт службы; $hint"
-        n=0                                # без таймера — всегда предупреждением
-    fi
-    # каждое пятое подряд — предупреждением: сервер давно на версии, которая молчит
-    if (( n % 5 == 0 )); then warn "$line"; else log "$line"; fi
-    return 0
 }
 
 core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
@@ -1037,15 +894,11 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         return 1
     fi
     warn "$silent — возвращаю v$prev"
-    # Со снимком данных база вернётся на момент обновления, гостей в ней нет —
-    # гость и зона резерва снимаются до подмены кода, пока служба хоста жива
     if [[ "$how" == "nostart" ]]; then
         PREV_UNITS_KEEP=1
-        if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
     else
         systemctl stop "$SERVICE" 2>/dev/null || true
-        if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         core_stop
     fi
     local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
@@ -1150,11 +1003,9 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
             log "сторож обновления потерян (перезагрузка) — взвожу заново на $(( (left + 59) / 60 )) мин"
             update_guard_arm $(( (left + 59) / 60 )) && return 0
             warn "сторож обновления не взведён заново (systemd-run) — решаю сейчас"
-            update_guard_held "$ver" nostart && return 0
             update_guard_rollback "$ver" "$prev" nostart || true
             return 0 ;;
     esac
-    update_guard_held "$ver" && return 0
     update_guard_rollback "$ver" "$prev"
 }
 
@@ -1266,16 +1117,6 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     [[ "${1:-}" == "--check" ]] && return 0
     update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
-    # Сервер занят резервом — отказ до остановки сервиса, по той же причине, что
-    # у сторожа (update_guard_held): откат набора никто из людей на этом сервере
-    # не подтверждал фразой. Бот отказывает раньше и называет причину в итоге
-    # набора (fleet_server_act) — здесь второй рубеж на случай, если состояние
-    # пары сменилось, пока команда шла.
-    reserve_busy_guard "откат" ask
-    if [[ "$RSV_BUSY_KIND" == "away" || "$RSV_BUSY_KIND" == "guest" ]]; then
-        warn "откат набора не выполнен — сервер занят резервом: $RSV_BUSY_WHY. Ничего не менялось"
-        return 3
-    fi
     update_guard_timer_stop
     systemctl stop "$SERVICE" 2>/dev/null || true
     core_stop
@@ -1309,7 +1150,6 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
     if [[ "$data" -eq 1 ]]; then
         units="nounits"
-        prev_zone_drop "$src"              # служба хоста уже стоит — скриптом зоны
     fi
     if ! restore_prev_code "$src" "$units"; then
         prev_data_unstage
@@ -1394,7 +1234,6 @@ cmd_post_update() {
         die "запусти: sudo awg-bot reconfigure"
     fi
     # окружение уже новое, служба ещё не стартовала: база — прежней схемы, инструмент читает её
-    if declare -F reserve_after_late >/dev/null 2>&1; then reserve_after_late; fi
 
     # Сторож — до старта: отметка жизни прошлых запусков стирается, таймер
     # взведён раньше, чем новый процесс может её написать. Не взвёлся — как
@@ -1435,8 +1274,6 @@ cmd_post_update() {
     # сохранить пару — не повод откатывать состоявшееся обновление
     release_keep || true
     ok "Обновление завершено."
-    # итог, который человек видит последним: предупреждение второй половины — ещё раз
-    if [[ -n "${RSV_AFTER_LATE:-}" ]]; then warn "$RSV_AFTER_LATE"; fi
     # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем;
     # архив файлом (самообновление из чата) — вместе с принятой подписью рядом
     case "${AWG_UPDATE_CLEANUP:-}" in

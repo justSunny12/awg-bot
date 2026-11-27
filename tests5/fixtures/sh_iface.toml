@@ -105,79 +105,6 @@ remove = "человек: скрипт напрямую; снятие устан
 
 # ── сервер: линк пары серверов ───────────────────────────────────────────────
 
-[scripts."reserve-pair-setup.sh"]
-source = "install/reserve-pair-setup.sh"
-dispatch = '"$mode"'
-style = "dash"
-units = ["--reassert", "--down"]
-self = []
-
-[scripts."reserve-pair-setup.sh".modes]
-"--stage" = "приглашение: ключи обеих сторон, конфиг, линк, юнит; ключи — строками КЛЮЧ=значение"
-"--join" = "принятие: конфиг по ключам приглашения, линк, юнит"
-"--rekey-stage" = "новые ключи и PSK в .next, живые не тронуты"
-"--rekey-commit" = "живые → .prev, .next → живые, линк переподнят"
-"--rekey-revert" = "прежние ключи назад"
-"--rekey-drop" = ".prev и .next прочь"
-"--set-peer" = "адрес второй стороны в живой конфиг"
-"--set-endpoint" = "новый адрес второй стороны в живой конфиг, линк не переподнят"
-"--rollback" = "линк пары снят целиком"
-"--adopt" = "конфиг уже лежит (восстановление): юнит и подъём"
-"--reassert" = "ExecStart юнита: поднять, если не поднят"
-"--down" = "ExecStop юнита: опустить"
-"--status" = "conf= stamp= link="
-
-[scripts."reserve-pair-setup.sh".env]
-PAIR_IF = "имя интерфейса линка пары"
-PAIR_CIDR = "/30 линка пары"
-PAIR_PORT = "свой ListenPort"
-PAIR_ID = "id приглашения — в штамп конфига"
-PAIR_PRIV = "закрытый ключ своей стороны (принявший)"
-PAIR_PEER_PUB = "открытый ключ второй стороны"
-PAIR_PSK = "общий ключ"
-PAIR_ENDPOINT = "адрес второго сервера хост:порт"
-PAIR_PEER_ADDR = "адрес второй стороны в линке"
-PAIR_SELF_ADDR = "свой адрес в линке"
-PAIR_KEEPALIVE = "PersistentKeepalive; без значения — из настроек установки"
-CONF_DIR = "каталог конфигов AWG"
-UNIT = "путь файла юнита"
-SELF_PATH = "постоянный путь скрипта (ExecStart юнита)"
-_APP_YAML = "файл настроек установки"
-
-[scripts."reserve-pair-setup.sh".env_indirect]
-JC = "обфускация (--join)"
-JMIN = "обфускация (--join)"
-JMAX = "обфускация (--join)"
-S1 = "обфускация (--join)"
-S2 = "обфускация (--join)"
-S3 = "обфускация (--join)"
-S4 = "обфускация (--join)"
-H1 = "обфускация (--join)"
-H2 = "обфускация (--join)"
-H3 = "обфускация (--join)"
-H4 = "обфускация (--join)"
-
-[scripts."reserve-pair-setup.sh".exits]
-"0" = "сделано"
-"1" = "отказ (die)"
-"2" = "неверный вызов"
-
-[scripts."reserve-pair-setup.sh".results]
-stage = ["ok"]
-join = ["ok"]
-rekey = ["committed", "dropped", "reverted", "staged"]
-peer = ["set"]
-endpoint = ["set"]
-rollback = ["ok"]
-adopt = ["ok"]
-
-[scripts."reserve-pair-setup.sh".reached_by]
-"--rekey-revert" = "никто: в договоре службы хоста (PairMode) режима нет, человеку он не назван"
-"--adopt" = "никто: звало только восстановление из резервной копии терминалом, его больше нет"
-"--status" = "человек: скрипт напрямую; команды терминала нет"
-
-# ── сервер: линк слота до шлюза ──────────────────────────────────────────────
-
 [scripts."routing-link-setup.sh"]
 source = "install/routing-link-setup.sh"
 dispatch = '"${1:-}"'
@@ -287,134 +214,6 @@ _APP_YAML = "файл настроек установки"
 "--help" = "человек: справка"
 
 # ── сервер: гостевая зона резерва ────────────────────────────────────────────
-
-[scripts."reserve-zone-setup.sh"]
-source = "install/reserve-zone-setup.sh"
-dispatch = '"${1:-}"'
-style = "dash"
-units = ["--dns-apply"]
-self = []
-
-[scripts."reserve-zone-setup.sh".modes]
-"--plan" = "что сделал бы скрипт (key=value)"
-"--selftest" = "проверка «сокет у хоста» на модуле ядра"
-"--shell" = "оболочка зоны: пространство, veth, стороны линков шлюзов"
-"--store" = "хранилище гостя в памяти"
-"--store-fresh" = "хранилище гостя заново пустым"
-"--dns-apply" = "проверенные списки резолвера зоны — в работу"
-"--take" = "приём: клоны, резолвер зоны, юниты гостя"
-"--serve" = "гостевой экземпляр — в работу (порт вебхука)"
-"--restart-clone" = "перезапуск клона"
-"--guest-mem" = "потолок памяти юнита гостя"
-"--relay" = "пересылка к основе"
-"--relay-flush" = "сброс conntrack по портам пересылки"
-"--teardown" = "зона снята"
-"--wipe" = "хранилище и следы зоны стёрты"
-"--status" = "key=value: store, guest, rep, …"
-
-[scripts."reserve-zone-setup.sh".env]
-RSV_ZONE = "имя пространства"
-ZONE_CIDR = "veth гостя"
-ZONE_RF_CIDR = "veth РФ-трафика"
-ZONE_TG_CIDR = "veth выхода в Telegram"
-ZONE_POOL = "пул NETMAP клонов"
-RF_TABLE = "таблица РФ-доступа хоста"
-TG_TABLE = "таблица маршрутов выхода в Telegram"
-INSTALL_DIR = "каталог кода (ExecStart юнита гостя)"
-RSV_RUN = "хранилище гостя в памяти"
-RSV_VAR = "диск гостя"
-RSV_STATE_DIR = "состояние зоны"
-RSV_LINKS_DIR = "конфиги сторон постоянных линков"
-RSV_SELFTEST_PORT = "порт пробы --selftest"
-GUEST_IF = "имя клона (--take)"
-GUEST_ADDR = "адрес клона (--take)"
-GUEST_DNS = "адреса резолвера зоны (--take)"
-GUEST_UPSTREAMS = "вышестоящие DNS резолвера зоны (--take)"
-GUEST_ADMIN = "адреса устройств администратора (--take)"
-GUEST_EXTRA = "дополнительные клоны имя=cidr (--take)"
-GUEST_CHANNEL_PORT = "гостевой канал с линков шлюзов (--take, --shell)"
-GUEST_MEMORY_MB = "потолок памяти гостя, МБ (--take, --guest-mem)"
-GUEST_STORE_MB = "размер хранилища гостя, МБ (--take, --store, --store-fresh)"
-GUEST_PROBE_ADDR = "адрес ответчика кворума в зоне (--take)"
-GUEST_PROBE_NET = "подсеть ответчика кворума (--take)"
-GUEST_PROBE_PORT = "порт ответчика кворума (--take)"
-WEBHOOK_PORT = "порт вебхука гостя (--serve)"
-RELAY_TO = "адрес:порт основы (--relay)"
-
-[scripts."reserve-zone-setup.sh".exits]
-"0" = "сделано"
-"1" = "отказ (die)"
-"2" = "неверный вызов или значение"
-
-[scripts."reserve-zone-setup.sh".results]
-shell = ["ok"]
-store = ["…"]
-store-fresh = ["…"]
-dns-apply = ["ok"]
-take = ["ok"]
-serve = ["ok"]
-clone = ["restarted"]
-guest-mem = ["…"]
-relay = ["ok"]
-relay-flush = ["ok"]
-teardown = ["ok"]
-wipe = ["ok"]
-
-[scripts."reserve-zone-setup.sh".reached_by]
-"--restart-clone" = "человек: скрипт напрямую; команды терминала нет"
-"--selftest" = "человек: скрипт напрямую; команды терминала нет"
-"--status" = "человек: скрипт напрямую; команды терминала нет"
-
-# ── шлюз: линк к резерву ─────────────────────────────────────────────────────
-
-[scripts."reserve-gw-setup.sh"]
-source = "install/reserve-gw-setup.sh"
-dispatch = '"${1:-}"'
-style = "dash"
-units = ["--reassert", "--down"]
-self = []
-
-[scripts."reserve-gw-setup.sh".modes]
-"--up" = "линк к резерву по конфигу, юнит"
-"--reassert" = "ExecStart юнита: поднять по стоящему конфигу"
-"--open" = "пустить источники через линк"
-"--close" = "закрыть пересылку"
-"--down" = "ExecStop юнита: опустить"
-"--remove" = "линк к резерву снят целиком"
-"--tg" = "выход агента в Telegram через резерв: on|off"
-
-[scripts."reserve-gw-setup.sh".env]
-RSV_IF = "имя интерфейса"
-RSV_CONF_DIR = "каталог конфига"
-RSV_STATE = "файл состояния"
-RSV_MARK = "метка пересылки"
-RSV_TABLE = "таблица маршрутов"
-TG_MARK = "метка выхода в Telegram"
-TG_CGROUP = "cgroup агента"
-SSH_PORT = "порт sshd; без значения — из статуса обвязки"
-ADMIN_IPS = "адреса устройств администратора"
-GW_STATUS = "файл статуса обвязки шлюза"
-UNIT = "путь файла юнита"
-SELF_PATH = "постоянный путь скрипта (ExecStart юнита)"
-
-[scripts."reserve-gw-setup.sh".exits]
-"0" = "сделано"
-"1" = "отказ (die)"
-"2" = "неверный вызов"
-"143" = "снят сигналом (ловушка)"
-
-[scripts."reserve-gw-setup.sh".results]
-up = ["ok", "same"]
-reassert = ["ok", "…"]
-open = ["…"]
-close = ["ok"]
-down = ["ok"]
-remove = ["ok"]
-tg = ["off", "on"]
-
-[scripts."reserve-gw-setup.sh".reached_by]
-
-# ── шлюз: генератор обвязки ──────────────────────────────────────────────────
 
 [scripts."routing-gw-setup.sh"]
 source = "install/routing-gw-setup.sh"
@@ -696,7 +495,7 @@ env = []
 registry = "есть ли помощники на диске и метка полного списка в шапке — чтением файла; скрипты не зовёт"
 
 [core."awgbot/core/link/_res.py"]
-registry = "имена скриптов линков и обвязки шлюза; зовут slot.py, pair.py, gw.py, rsv.py"
+registry = "имена скриптов линков и обвязки шлюза; зовут slot.py, gw.py"
 
 [core."awgbot/core/link/gw.py"]
 default = "routing-gw-setup.sh"
@@ -705,16 +504,6 @@ default = "routing-gw-setup.sh"
 modes = ["--apply", "--join", "--link-apply", "--uplink", "--uplink-commit", "--uplink-revert"]
 env = ["AWG_GW_LOCK_HELD", "HOST_CONF_DIR", "IFACE_NETS", "JOIN_FINISH", "LINK_CHANNEL_PORT", "LINK_CHECK_KIND", "LINK_IF",
        "UPLINK_IF"]
-
-[core."awgbot/core/link/pair.py".calls."reserve-pair-setup.sh"]
-modes = ["--join", "--rekey-commit", "--rekey-drop", "--rekey-stage", "--rollback", "--set-endpoint", "--set-peer", "--stage"]
-env = ["CONF_DIR", "PAIR_CIDR", "PAIR_ENDPOINT", "PAIR_ID", "PAIR_IF", "PAIR_PEER_PUB", "PAIR_PORT", "PAIR_PRIV", "PAIR_PSK"]
-
-[core."awgbot/core/link/rsv.py".calls."reserve-gw-setup.sh"]
-modes = ["--open", "--reassert", "--tg", "--up"]
-modes_from = "awgbot.core.link.api:Api.gw_rsv_put:step"
-literal = ["close", "down", "open", "remove"]
-env = ["ADMIN_IPS", "TG_CGROUP"]
 
 [core."awgbot/core/link/slot.py".calls."routing-link-setup.sh"]
 modes = ["--join-drop", "--join-revert", "--join-stage", "--rekey", "--rekey-commit", "--rekey-drop", "--rekey-revert",
@@ -738,34 +527,6 @@ env = []
 [core."awgbot/core/route/provision.py".calls."routing-link-setup.sh"]
 modes = ["--apply"]
 env = []
-
-[core."awgbot/core/zone/_res.py"]
-registry = "имя скрипта зоны резерва и её каталоги; зовёт script.py"
-
-[core."awgbot/core/zone/script.py"]
-default = "reserve-zone-setup.sh"
-
-[core."awgbot/core/zone/script.py".calls."reserve-zone-setup.sh"]
-modes = []
-env = ["RF_TABLE", "RSV_LINKS_DIR", "RSV_RUN", "RSV_STATE_DIR", "RSV_VAR", "RSV_ZONE", "ZONE_CIDR", "ZONE_POOL", "ZONE_RF_CIDR",
-       "ZONE_TG_CIDR"]
-
-[core."awgbot/core/zone/ops.py"]
-default = "reserve-zone-setup.sh"
-foreign_env = ["DEBIAN_FRONTEND"]     # apt-get установки программ зоны, не скрипт
-
-[core."awgbot/core/zone/ops.py".calls."reserve-zone-setup.sh"]
-modes = ["--guest-mem", "--relay", "--relay-flush", "--serve", "--shell", "--store", "--store-fresh", "--take", "--teardown",
-         "--wipe"]
-env = ["GUEST_ADDR", "GUEST_ADMIN", "GUEST_CHANNEL_PORT", "GUEST_DNS", "GUEST_EXTRA", "GUEST_IF", "GUEST_MEMORY_MB",
-       "GUEST_PROBE_ADDR", "GUEST_PROBE_NET", "GUEST_PROBE_PORT", "GUEST_STORE_MB", "GUEST_UPSTREAMS", "RELAY_TO",
-       "WEBHOOK_PORT"]
-
-[core."awgbot/core/zone/state.py".calls."reserve-zone-setup.sh"]
-modes = ["--plan"]
-env = []
-
-# ── скрипты поставки ─────────────────────────────────────────────────────────
 
 [shell."awg-bot.sh"."awg-admin-dns-setup.sh"]
 who = "установщик (ensure_resolver)"
@@ -862,12 +623,6 @@ who = "установщик curl'ом: снятие прежней устано�
 modes = ["--rollback"]
 dynamic = []
 env = ["LINK_IF"]
-
-[shell."install/lib/prevzone.sh"."reserve-zone-setup.sh"]
-who = "возврат на прежнюю версию: зона снимается без службы хоста"
-modes = ["--teardown", "--wipe"]
-dynamic = []
-env = []
 
 [shell."install/lib/update.sh"."awg-kernel-install.sh"]
 who = "обновление"

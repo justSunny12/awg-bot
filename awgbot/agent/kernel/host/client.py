@@ -3,9 +3,7 @@
 Берут клиента только стороны хоста модулей (`agent/<модуль>/_host/core.py`; сторож — закрытый
 перечень импортёров `kernel.host`). Агент импортирует из службы хоста только договоры
 `awgbot.core.<модуль>.api`, `.model`, общий `awgbot/core/model.py` (исход `Ran[H]`: агент решает по
-`end`, `how`, `why`, `warns`, вывод не разбирает) и — только вход процесса `agent/main.py` —
-`awgbot/core/guest.py` (сборка службы хоста для зоны). Модульного глобала, `use()` и чтения
-`config.GUEST` нет: подставной клиент тестам — аргументом (`tests/corekit.core_over`).
+`end`, `how`, `why`, `warns`, вывод не разбирает). Модульного глобала и `use()` нет: подставной клиент тестам — аргументом (`tests/corekit.core_over`).
 """
 from __future__ import annotations
 
@@ -13,20 +11,17 @@ import functools
 import os
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Final, Mapping, Sequence, TypeVar, cast
+from typing import Any, Callable, Final, Mapping, Sequence, TypeVar, cast
 
 from awgbot.common import callers
 from awgbot.proto.client import remote
-from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
 from awgbot.proto.transport.patient import Patient
 from awgbot.proto.transport.pool import Pool
 from awgbot.proto.transport.sync import SyncClient
 
 from .errors import HostRefused, refusal
-
-if TYPE_CHECKING:
-    from awgbot.core.guest import GuestHost
 
 T = TypeVar("T")
 
@@ -36,7 +31,6 @@ LONG_CONNECTIONS: Final = 2           # соединений длинного ч
 JOB_WAIT: Final = "job.wait"
 VIA: Final = "core"
 OWN_PARTS: Final = frozenset({"open"})   # классы службы хоста по юниту, которые здороваются своей частью
-GUEST_MODULES: Final = ("iface", "fw", "route", "host")     # модули сборки службы хоста для зоны
 
 
 def own_part(pid: int | None = None) -> str:
@@ -67,22 +61,6 @@ class _Refusing:
                 return attr(*args, **kwargs)
             except RemoteError as e:
                 raise HostRefused(refusal(op, e)) from None
-            except ApiError as e:                       # исполнитель зоны в процессе отвечает отказом провода
-                raise HostRefused(refusal(op, RemoteError.of(e, VIA))) from None
-        return call
-
-
-class _Absent:
-    """Модуль службы хоста, которого нет в сборке зоны: любой вызов — `denied{why: class}`."""
-
-    def __init__(self, module: str) -> None:
-        self._module: Final = module
-
-    def __getattr__(self, name: str) -> Any:
-        op = f"{self._module}.{name}"
-
-        def call(*args: Any, **kwargs: Any) -> Any:
-            raise HostRefused(refusal(op, RemoteError("denied", {"why": "class"}, via=VIA)))
         return call
 
 
@@ -131,7 +109,7 @@ class HostClient:
     классу процесса по его юниту (класс `agent`)."""
 
     def __init__(self, make: Callable[[str, type[Any], bool], object], close: Callable[[], None]) -> None:
-        """Собирают `connect` и `local`: `make(модуль, Api, длинное)` — исполнитель договора."""
+        """Собирает `connect`: `make(модуль, Api, длинное)` — исполнитель договора."""
         self._make: Final = make
         self._close: Final = close
         self._lock: Final = threading.Lock()
@@ -169,19 +147,9 @@ class HostClient:
                         pass
         return cls(make, close)
 
-    @classmethod
-    def local(cls, guest: "GuestHost") -> "HostClient":
-        """Над сборкой службы хоста для зоны — гостевой экземпляр (`core/guest.py::build`): те
-        же договоры `iface`, `fw`, `host`, `route` в своём процессе, без сокета. Модуля службы
-        хоста нет в сборке зоны — `HostRefused(denied{why: class})`. Сторона хоста модуля агента
-        у гостя та же, что у сервера."""
-        def make(module: str, api: type[Any], waiting: bool) -> object:
-            return getattr(guest, module) if module in GUEST_MODULES else _Absent(module)
-        return cls(make, lambda: None)
-
     def of(self, module: str, api: Callable[..., T]) -> T:
-        """Договор модуля службы хоста (`awgbot.core.<модуль>.api.Api`): заглушка по сокету
-        либо исполнитель сборки зоны. Отказ любого вызова — `HostRefused`. `api` — класс-протокол
+        """Договор модуля службы хоста (`awgbot.core.<модуль>.api.Api`): заглушка по сокету.
+        Отказ любого вызова — `HostRefused`. `api` — класс-протокол
         договора как есть (`client.of("iface", iface_api.Api)`): ответ — объект этого протокола.
         Параметр назван вызываемым, а не `type[T]`: протокол — не конкретный класс, и проверка
         типов отвергла бы такой вызов на каждой стороне хоста; создавать его клиент не станет."""

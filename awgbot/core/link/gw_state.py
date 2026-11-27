@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Final, cast, get_args
 
 from awgbot.core.link import allow
-from awgbot.core.link._res import GW_ETC, GW_STATUS, ISSUED, LINK_IF, RSV_CONF, RSV_IF, UPLINK_IF
+from awgbot.core.link._res import GW_ETC, GW_STATUS, ISSUED, LINK_IF, RSV_IF, UPLINK_IF
 from awgbot.core.link.gw_env import PATH as UNIT_PATH
 from awgbot.core.link.gw_env import GwEnvFile
 from awgbot.core.link.model import Conf, ConfKind, GwMark, GwState, GwUplinkState, LanFail
@@ -80,8 +80,6 @@ class GwStateFiles:
         return status_of(text, installed)
 
     def conf_path(self, kind: ConfKind) -> str:
-        if kind == "rsvlink":
-            return RSV_CONF
         if kind == "link":
             return f"{self._conf_dir}/{self._env.get().link_if or LINK_IF}.conf"
         uplink = self.state().uplink_if if self._host.exists(GW_STATUS) else None
@@ -90,7 +88,7 @@ class GwStateFiles:
     def _uplink_guess(self) -> str | None:
         """Аплинк, когда итог обвязки его не назвал (файла итога ещё нет, в нём нет `UPLINK_IF`):
         интерфейс AWG, чей Endpoint — тот же хост, что у линка (тот же сервер), иначе
-        единственный интерфейс, кроме линка и линка к резерву. Не узнать — `None` (умолчание).
+        единственный интерфейс, кроме линка и линка к резерву прежних выпусков. Не узнать — `None` (умолчание).
         Знаний агента не нужно — только ядро."""
         link = self._env.get().link_if or LINK_IF
         names = [n for n in self._awg(["show", "interfaces"]).split()
@@ -118,7 +116,7 @@ class GwStateFiles:
         return done.out if done.code == 0 else ""
 
     def link_get(self, kind: ConfKind) -> Conf | None:
-        if kind not in ("link", "uplink", "rsvlink"):
+        if kind not in ("link", "uplink"):
             raise invalid("kind", "enum")
         path = self.conf_path(kind)
         try:

@@ -12,7 +12,6 @@ import os
 
 import pytest
 
-from awgbot.core import guest
 
 from tests5.kit.core import contract, outcome
 
@@ -50,7 +49,7 @@ def test_every_operation_is_open_to_the_agent_only(name):
     assert contract.clients(f"iface.{name}") == {"agent"}
 
 
-@pytest.mark.parametrize("op, cls", [(f"iface.{n}", c) for n in OPS for c in ("open", "cli")])
+@pytest.mark.parametrize("op, cls", [(f"iface.{n}", c) for n in OPS for c in ("cli",)])
 def test_a_closed_class_is_denied_before_anything_runs(core_system, core_as, op, cls):
     opened: list[int] = []
 
@@ -79,12 +78,3 @@ def test_the_agent_reaches_the_executor(core_as, name):
         assert (getattr(e, "name", None), getattr(e, "data", {}).get("why")) != ("denied", "class"), e
     else:
         outcome.check_answer(op, got)
-
-
-def test_the_guest_build_runs_the_peer_and_address_operations_and_rebuild():
-    """В зоне — пиры, адреса, чтения конфига клона, слежение и `rebuild`; заведение,
-    перезапуск, гашение интерфейса и образ для пакета — нет."""
-    assert guest.GUEST_OPS["iface"] == {"show", "params", "conf_peers", "allowed", "addrs", "heads", "psk",
-                                        "live_addrs", "peer_put", "peer_del", "rebuild", "peer_allowed_live",
-                                        "addr_put", "addr_del", "conf_wait"}
-

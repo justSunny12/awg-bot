@@ -20,9 +20,6 @@
 Такт возвращает файл, если его правили руками или сняли, — но только на
 хосте, где обвязка транзита закреплена своим юнитом (тот же признак, что у
 перехвата DNS): после её отката резолвера может не быть вовсе.
-
-В гостевой зоне (`reload="watch"`) резолвер перезапускает не служба хоста, а юнит
-наблюдения за файлом: запись ждёт факта перезапуска (`zonelists.py`).
 """
 from __future__ import annotations
 
@@ -33,13 +30,11 @@ from typing import Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
-from awgbot.core.guest import DnsReload
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
 from awgbot.core.route import table
 from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
-from awgbot.core.route.zonelists import ZoneApply
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
@@ -118,20 +113,14 @@ def render(body: Sequence[Sequence[object]]) -> str:
 
 
 class Lists:
-    def __init__(self, host: Host, desired: Desired, *, conf: str, unit: str, reload: DnsReload = "unit",
-                 zone: ZoneApply | None = None) -> None:
-        """`conf` — файл списков в конфиге резолвера, `unit` — его служба; `reload` — как
-        применяются списки: перезапуском юнита (хост) или наблюдением за файлом (`zone` — запись
-        с ожиданием факта перезапуска резолвера зоны)."""
+    def __init__(self, host: Host, desired: Desired, *, conf: str, unit: str) -> None:
+        """`conf` — файл списков в конфиге резолвера, `unit` — его служба."""
         if _UNIT.fullmatch(unit) is None:
             raise ValueError("имя службы резолвера не по форме")
-        if reload == "watch" and zone is None:
-            raise ValueError("списки зоны применяются наблюдением за файлом — нужен его исполнитель")
         self._host: Final = host
         self._desired: Final = desired
         self._conf: Final = conf
         self._unit: Final = unit
-        self._zone: Final = zone if reload == "watch" else None
         # постановка — до 90 с (проверка, рестарт, рестарт при откате): ожиданию остаётся 20 с класса «скрипт»
         self._lock: Final = Gate("lists", 20.0)
 
@@ -185,9 +174,6 @@ class Lists:
             raise read_failed(self._conf, e) from None
 
     def _apply(self, text: str) -> None:
-        if self._zone is not None:
-            self._zone.apply(text)
-            return
         old = self._read()
         if old == text:
             return                                   # рестарт без смены содержимого только уронил бы кэш имён

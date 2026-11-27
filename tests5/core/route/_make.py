@@ -12,8 +12,6 @@
   `routing-host-setup.sh --apply`, закрепление — `routing-host-setup.sh --install-unit`, линк
   — `routing-link-setup.sh --apply`;
 - пинг — программа `ping`, вывод как у iputils (`time=… ms`);
-- отметка применённых списков резолвера гостевой зоны — файл `ZONE_MARK` в каталоге отметки
-  (имя — по скрипту зоны `reserve-zone-setup.sh`);
 - «обвязка транзита закреплена на хосте» — юнит `PINNED` в каталоге systemd (по нему такт
   возвращает файл списков резолвера, правленный руками).
 Перезапуск службы хоста — новая сборка над тем же окружением (`LazyCore`).
@@ -34,7 +32,6 @@ LINKS = ("awggw1", "awggw2", "awgpair", "awglink")
 HOST_SCRIPT = "routing-host-setup.sh"
 LINK_SCRIPT = "routing-link-setup.sh"
 STEP_PROGRAMS = {"unit": "systemctl", "apt": "apt-get", "host": HOST_SCRIPT, "pin": HOST_SCRIPT, "link": LINK_SCRIPT}
-ZONE_MARK = "dnsmasq-rf.applied"
 PINNED = "/etc/systemd/system/awg-bot-routing.service"
 DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
                   "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
@@ -82,5 +79,5 @@ def changed_files(before: dict[str, bytes], after: dict[str, bytes]) -> dict[str
     return out
 
 
-__all__ = ["LANMAP", "T", "MARK", "LINKS", "HOST_SCRIPT", "LINK_SCRIPT", "STEP_PROGRAMS", "ZONE_MARK", "PINNED",
+__all__ = ["LANMAP", "T", "MARK", "LINKS", "HOST_SCRIPT", "LINK_SCRIPT", "STEP_PROGRAMS", "PINNED",
            "DNSMASQ_NFTSET", "host", "transit", "restarted", "finish", "changed_files"]

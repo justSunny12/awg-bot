@@ -9,7 +9,7 @@ SECRET_MAX: Final = 256                  # байт токена адаптер�
 # (`awg-quick@<интерфейс>`) — `iface_state`. Юниты частей — агент и бот; юнит самой службы хоста здесь не
 # назван: о себе она не отвечает.
 UnitName = Literal["awg-agent.service", "awg-bot.service", "awg-link-gw.service", "awg-bot-routing.service",
-                   "awgbot-admin-dns.service", "awg-pair.service", "awg-rsv-gw.service", "nftables.service",
+                   "awgbot-admin-dns.service", "nftables.service",
                    "dnsmasq.service", "avahi-daemon.service", "firewalld.service"]
 # юниты частей: только их перезапускают по слову агента (`restart`)
 Restartable = Literal["awg-agent.service", "awg-bot.service"]

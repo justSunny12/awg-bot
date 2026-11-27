@@ -82,10 +82,8 @@ def test_a_failed_update_brings_back_the_plumbing_copy(script, tmp_path, trap):
 
 
 @pytest.mark.parametrize("role,name", [
-    ("gateway", "reserve-gw-setup.sh"),
     ("client", "routing-host-setup.sh"),
     ("client", "routing-link-setup.sh"),
-    ("client", "reserve-pair-setup.sh"),
 ])
 def test_a_failed_update_brings_back_every_script_copy_of_the_role(script, tmp_path, role, name):
     """Откат возвращал только копию обвязки шлюза: копии обвязки и линков ВПС

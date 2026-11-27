@@ -151,7 +151,7 @@ def test_gw_state_of_an_unreadable_summary_is_failed_read(scripts, core_as):
 
 
 # ── gw_link_get ──────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("kind", ["link", "uplink", "rsvlink"])
+@pytest.mark.parametrize("kind", ["link", "uplink"])
 def test_gw_link_get_without_a_standing_config_is_none(scripts, core_as, kind):
     assert core_as("agent").call("link.gw_link_get", kind=kind) is None
 

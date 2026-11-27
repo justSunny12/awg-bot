@@ -49,7 +49,7 @@ def test_kind_and_time_class_are_those_of_the_table_and_only_the_agent_calls(nam
     assert contract.clients(op) == {"agent"}
 
 
-@pytest.mark.parametrize("op, cls", [(f"lan.{n}", c) for n in OPS for c in ("open", "cli")])
+@pytest.mark.parametrize("op, cls", [(f"lan.{n}", c) for n in OPS for c in ("cli",)])
 def test_a_closed_class_is_denied_and_nothing_runs(core_system, core_as, op, cls):
     opened: list[int] = []
 

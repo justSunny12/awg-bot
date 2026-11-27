@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 # файл поставки: awgbot/core/link → корень поставки → install/
 ALLOW_PATH: Final = Path(__file__).resolve().parents[3] / "install" / "gw-wg-allow.list"
-KINDS: Final = ("link", "uplink", "rsvlink")
+KINDS: Final = ("link", "uplink")
 SECTIONS: Final = ("Interface", "Peer")
 STAMP_RE: Final = re.compile(r"^#\s*awg-bot:\s*контракт линка\s+(\d+)\s*$")
 STAMP_LINE: Final = "# awg-bot: контракт линка {}\n"

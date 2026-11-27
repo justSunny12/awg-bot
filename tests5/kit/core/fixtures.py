@@ -14,7 +14,6 @@ import pytest
 from tests5.kit.core import assembly
 from tests5.kit.core.client import CoreCaller
 from tests5.kit.core.system import FakeSystem
-from tests5.kit.core.zone import FakeZoneRunner
 
 
 @pytest.fixture()
@@ -141,17 +140,6 @@ def core_as(core_dispatcher: Any) -> Callable[[str], CoreCaller]:
     return caller
 
 
-@pytest.fixture()
-def core_zone(core_system: FakeSystem) -> FakeZoneRunner:
-    return FakeZoneRunner(core_system)
-
-
-@pytest.fixture()
-def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
-    """Служба хоста гостя (`core/guest.py::build`) над подставным исполнителем зоны."""
-    return assembly.guest_host(core_system, core_zone)
-
-
 __all__ = ["LazyCore", "FAST", "FASTER", "core_system", "core_env", "core_gateway", "core_fast", "core_faster",
            "core_built", "core_tick",
-           "core_dispatcher", "core_as", "core_zone", "core_guest"]
+           "core_dispatcher", "core_as"]

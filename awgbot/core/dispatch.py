@@ -4,14 +4,11 @@
 конце сокета, `SO_PEERCRED`, а не по словам клиента):
 - `agent` — процесс агента (его пользователь, `AWG_CORE_AGENT_UID`): все операции, кроме
   закрытых ему реестром;
-- `open` — процесс открытия резерва (юнит `awg-bot-rsvopen*` при любом uid; юнит проверяется
-  раньше uid): только операции подъёма зоны, у `zone.guest_put` — только отметка `tg_take`
-  (права класса на значение аргумента — `CLASS_ARGS`);
 - `cli` — root из терминала и скрипты установщика вне юнитов частей: чтения состояния хоста
-  (аварийный путь при остановленном агенте, занятость установки, готовность таблиц), снятие
-  резервной зоны и её прямое открытие. Всё, что меняет хост, терминал зовёт у агента.
-Гостевой экземпляр и часть бота класса не получают вовсе: их процессам на сокете службы хоста
-делать нечего (каталог сокета им закрыт и юнитом — здесь второй рубеж).
+  (аварийный путь при остановленном агенте, занятость установки, готовность таблиц). Всё, что
+  меняет хост, терминал зовёт у агента.
+Часть бота класса не получает вовсе: её процессу на сокете службы хоста делать нечего
+(каталог сокета ей закрыт и юнитом — здесь второй рубеж).
 
 Какому классу открыта операция — запись `[op."модуль.метод"] clients` реестра владения
 (`proto/owners.toml`); без записи — только классу `agent`. Закрытая классу операция —
@@ -28,7 +25,7 @@ from __future__ import annotations
 import io
 import os
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Mapping, Sequence
+from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.common import callers
 from awgbot.core.os.base import Built, Step
@@ -40,14 +37,10 @@ from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import ops_of
 from awgbot.proto.transport.fds import Cred
 
-CLASSES: Final = frozenset({"agent", "open", "cli"})
+CLASSES: Final = frozenset({"agent", "cli"})
 PRIMARY: Final = frozenset({"agent"})                 # кому операция открыта без записи в реестре
-PARTS: Final = {"agent": frozenset({"agent"}), "open": frozenset({"open"}), "cli": frozenset({"cli"})}
-SHARES: Final = {"agent": 8, "open": 1, "cli": 1}     # потоков исполнителя на класс
-
-# Аргументы, открытые классу уже внутри открытой ему операции: процесс открытия кладёт гостю только
-# отметку «ставь вебхук» (`tg_take`, после факта записи DNS); снимок реплики и пул Telegram — только агенту
-CLASS_ARGS: Final = {("open", "zone.guest_put"): ("name", frozenset({"tg_take"}))}
+PARTS: Final = {"agent": frozenset({"agent"}), "cli": frozenset({"cli"})}
+SHARES: Final = {"agent": 8, "cli": 1}                # потоков исполнителя на класс
 
 
 @dataclass(frozen=True)
@@ -68,7 +61,7 @@ def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None)
     reg = registry if registry is not None else owners.load()
     granted: dict[str, frozenset[str]] = {}
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None,
-                     authorize=by_class(granted), authorize_args=by_args)
+                     authorize=by_class(granted))
     present: dict[str, frozenset[str]] = {}
     for one in built:
         if one.module in present:
@@ -108,14 +101,6 @@ def by_class(granted: Mapping[str, frozenset[str]]) -> Callable[[Session, str | 
     return check
 
 
-def by_args(session: Session, actor: str | None, op: Op, args: Mapping[str, Any]) -> None:
-    """Права класса на значение аргумента (`CLASS_ARGS`); иное — `denied{why: class}`
-    до исполнения (дескриптор закрывает диспетчер)."""
-    rule = CLASS_ARGS.get((session.client, op.name))
-    if rule is not None and args.get(rule[0]) not in rule[1]:
-        raise ApiError("denied", {"why": "class"})
-
-
 UNREAD: Final = "?"                     # процесс назван, а его контрольная группа не прочитана
 
 
@@ -137,8 +122,8 @@ def unit_of(pid: int, *, root: str = "/") -> str | None:
 def classify(agent_uid: int | None, *,
              unit: Callable[[int], str | None] = unit_of) -> Callable[[Cred], str | None]:
     """Класс клиента по тому, кого назвало ядро. Юнит решает раньше uid: процессу из чужого
-    юнита (гостевой экземпляр) класс не выдаётся вовсе, процесс открытия резерва — `open`
-    при любом uid, юнит, который называет класс другой части (бот), — тоже без класса.
+    юнита класс не выдаётся вовсе, юнит, который называет класс, которого у службы хоста нет, —
+    тоже без класса.
     Дальше по uid: пользователь агента — `agent`, root — `cli`, прочие — без класса.
     Процесс назван, а его юнит не узнать (`UNREAD`: ушёл до проверки) — без класса.
     `agent_uid` — `None`: пользователя агента на хосте нет, класса `agent` нет."""
@@ -183,5 +168,5 @@ def _each(*steps: Step | None) -> Step:
     return run
 
 
-__all__ = ["CLASSES", "PRIMARY", "PARTS", "SHARES", "CLASS_ARGS", "Core", "assemble", "by_class", "by_args",
+__all__ = ["CLASSES", "PRIMARY", "PARTS", "SHARES", "Core", "assemble", "by_class",
            "UNREAD", "unit_of", "classify"]

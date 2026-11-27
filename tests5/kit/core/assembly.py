@@ -14,22 +14,16 @@
 ничем не подменяет — его нет, и это ошибка сборки стенда (`AssemblyError` при загрузке
 обвязки), как у процесса — отказ старта. Иначе договорные тесты модуля, потерявшего сборку при
 делении, оставались бы зелёными, а исполнения в сборке не было бы вовсе.
-
-Сборка для зоны — договор `core/guest.py::build` над подставным исполнителем зоны.
 """
 from __future__ import annotations
 
 import importlib
 import logging
-from pathlib import Path
 from typing import Any, Collection, Final, Mapping
 
-from awgbot.core import guest as core_guest
 from awgbot.proto.dispatch import Dispatcher
 
 from tests5.kit.core import contract
-from tests5.kit.core.system import FakeSystem
-from tests5.kit.core.zone import FakeZoneRunner
 
 ENTRY: Final = "awgbot.core.main:assemble"
 log = logging.getLogger("awgbot.core")
@@ -115,25 +109,4 @@ def close(core: Any) -> None:
             log.exception("остановка службы хоста: отказ")
 
 
-ZONE_LISTS: Final = "/var/lib/awg-bot-guest/dnsmasq/lists.conf"   # файл списков резолвера зоны (пишет гость)
-ZONE_APPLIED_DIR: Final = "/run/awg-bot/rsv"                        # каталог отметки применённых списков (пишет юнит зоны)
-
-
-def guest_host(system: FakeSystem, runner: FakeZoneRunner, *, state: Path | None = None,
-               dns_reload: core_guest.DnsReload = "watch", applied: bool = False,
-               scale: float = 1.0) -> core_guest.GuestHost:
-    """Сборка службы хоста для зоны над `runner`: каталоги клона и списков — под корнем системы
-    (настоящими путями: гость работает в своём процессе без корня хоста). Каталог отметки
-    применённых списков называется всегда, а заводится только при `applied` — зона с юнитом
-    перезапуска резолвера (без каталога запись списков отказывает сразу, не дожидаясь срока);
-    `scale` — множитель сроков процесса гостя (`fixtures.FAST` — тестам срока)."""
-    conf_dir = system.dir("/var/lib/awg-bot-guest/awg", 0o700)
-    dnsmasq = system.file(ZONE_LISTS, b"", 0o644)
-    if applied:
-        system.dir(ZONE_APPLIED_DIR, 0o755)
-    return core_guest.build(runner, conf_dir=str(conf_dir), state=state, dnsmasq_conf=str(dnsmasq),
-                            dns_applied=str(system.path(ZONE_APPLIED_DIR)), dns_reload=dns_reload, scale=scale)
-
-
-__all__ = ["ENTRY", "AssemblyError", "builds", "BUILDS", "assemble", "start", "tick", "dispatcher_of", "close",
-           "ZONE_LISTS", "ZONE_APPLIED_DIR", "guest_host"]
+__all__ = ["ENTRY", "AssemblyError", "builds", "BUILDS", "assemble", "start", "tick", "dispatcher_of", "close"]

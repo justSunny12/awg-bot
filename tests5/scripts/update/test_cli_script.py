@@ -273,8 +273,8 @@ _DELIVERY_HOST = "#!/bin/sh\n# обвязка ВПС из поставки\n"
 _OLD = 1_600_000_000            # заведомо прошлое время правки копии
 
 
-_SBIN_COPIES = {"gateway": ("routing-gw-setup.sh", "reserve-gw-setup.sh"),
-                "client": ("routing-host-setup.sh", "routing-link-setup.sh", "reserve-pair-setup.sh")}
+_SBIN_COPIES = {"gateway": ("routing-gw-setup.sh",),
+                "client": ("routing-host-setup.sh", "routing-link-setup.sh")}
 
 
 def _delivery(name: str) -> str:

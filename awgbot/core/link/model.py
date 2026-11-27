@@ -11,16 +11,14 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.core.iface.model import ConfStage
-from awgbot.core.model import Ran
-from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port, WgKey
 
 CONF_LINES: Final = 64                   # строк конфига интерфейса
 NEIGHBOURS: Final = 64                   # подсетей соседей у одного слота
-SOURCES: Final = 64                      # источников пересылки линка к резерву
 ADMIN_IPS: Final = 64                    # адресов устройств администратора
 IFACE_NETS: Final = 16                   # подсетей интерфейса шлюза, которые сверяет скрипт обвязки
 SCRIPT_S: Final = 110                    # с — срок скрипту линка стороны сервера (класс операции — 120)
-GW_SCRIPT_S: Final = 90                  # с — срок скрипту обвязки и линка к резерву на шлюзе
+GW_SCRIPT_S: Final = 90                  # с — срок скрипту обвязки на шлюзе
 JOIN_FINISH_S: Final = 1200              # с — задание полной обвязки `gwjoin`: замок до 300 и прогон до 900
 UPLINK_WAIT_MAX: Final = 20              # с — дольше начало транзакции аплинка замка не ждёт
 PING_COUNT: Final = 3                    # пингов по умолчанию у `slot_ping`
@@ -30,14 +28,14 @@ PING_WAIT_S: Final = 2                   # с — ожидание ответа 
 HostName = Annotated[str, Min(1), Max(253)]      # имя или адрес IPv4 без порта; форму проверяет служба хоста
 Endpoint = Annotated[str, Min(3), Max(259)]      # «хост:порт»
 Keepalive = Annotated[str, Min(1), Max(11)]      # PersistentKeepalive: число или диапазон «25-35»
-JoinId = Annotated[str, Min(16), Max(16)]        # id сопряжения или приглашения: 16 знаков hex
+JoinId = Annotated[str, Min(16), Max(16)]        # id сопряжения: 16 знаков hex
 I1 = Annotated[str, Min(1), Max(8192)]           # строка I1 интерфейса сервера: печатные знаки ASCII, одна строка
 ObfValue = Annotated[str, Min(1), Max(21)]       # параметр обфускации: число или диапазон «a-b»
 ConfValue = Annotated[str, Max(1024)]            # значение строки конфига; у ключей — секрет (журнал чистит)
 Stamp = Annotated[str, Max(32)]                  # номер контракта линка в первой строке конфига
 
 # ── виды конфига и белый список ключей (граница «что вправе лечь в конфиг awg-quick») ──
-ConfKind = Literal["link", "uplink", "rsvlink"]
+ConfKind = Literal["link", "uplink"]
 ConfSection = Literal["Interface", "Peer"]
 ALLOW_LIST: Final = "gw-wg-allow.list"           # файл каталога скриптов поставки: его же читает второй рубеж в sh
 
@@ -114,58 +112,6 @@ SlotResetHow = Literal["done"]
 SlotRollbackHow = Literal["done"]
 
 
-# ── линк пары серверов ───────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class PairLink:
-    iface: IfName
-    net: Net4                                     # подсеть линка пары, не уже /30
-    port: Port                                    # свой ListenPort
-    pair_id: JoinId | None = None                 # id приглашения — в штамп конфига; нужен `pair_stage` и `pair_join`
-
-
-@dataclass(frozen=True)
-class PairKeys:
-    """Что служба хоста создала для второй стороны. Закрытый ключ своей стороны агенту не
-    отдаётся. `peer_priv` и `psk` — секреты: в журнал и в данные отказа не идут."""
-    self_pub: WgKey                               # открытый ключ своей стороны
-    peer_pub: WgKey                               # открытый ключ второй стороны
-    peer_priv: WgPriv                             # закрытый ключ второй стороны — везёт агент
-    psk: WgPriv | None                            # общий ключ; у приглашения его нет
-    obf: Obf
-
-
-@dataclass(frozen=True)
-class PairStaged:
-    """Исход шага, создающего ключи. `keys` — только при `ran.end == "ok"`: отказ на полпути
-    ключей не отдаёт."""
-    ran: Ran[Literal["staged"]]
-    keys: PairKeys | None
-
-
-@dataclass(frozen=True)
-class PairSecret:
-    """Из чего агент выводит ключ канала пары: общий ключ линка, а нет его — закрытый своей стороны."""
-    psk: WgPriv | None
-    priv: WgPriv
-
-
-@dataclass(frozen=True)
-class PairState:
-    """Линк пары со слов хоста — без ключей."""
-    conf: bool                                    # конфиг на диске
-    up: bool                                      # интерфейс в ядре
-    stamp: JoinId | None                          # штамп приглашения в конфиге; после смены ключей его нет
-    endpoint: Endpoint | None                     # Endpoint как записан
-    rekey: bool                                   # лежат новые ключи до смены (`.next`)
-
-
-PairJoinHow = Literal["joined"]
-PairPeerHow = Literal["set"]
-PairRekeyStep = Literal["commit", "drop"]
-PairRekeyHow = Literal["committed", "dropped"]
-PairRollbackHow = Literal["done"]
-
-
 # ── сторона шлюза ────────────────────────────────────────────────────────────
 GwMark = Literal["unmarked", "confirmed", "foreign", "unconfirmed"]   # что обвязка решила о помеченном устройстве
 GwUplinkState = Literal["", "unchanged", "installed", "refused"]
@@ -237,40 +183,11 @@ GwJoinHow = Literal["linked"]
 GwApplyHow = Literal["done"]
 
 
-# ── линк шлюза к резерву ─────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class RsvState:
-    """Линк шлюза к резерву со слов хоста — без запуска скрипта."""
-    conf: bool                                    # конфиг на диске
-    up: bool                                      # интерфейс в ядре
-    open: bool                                    # пересылка открыта
-    sources: Annotated[tuple[Net4, ...], Max(SOURCES)]   # для каких источников
-    tg: bool                                      # выход Bot API части бота через линк включён
-
-
-@dataclass(frozen=True)
-class Transfer:
-    """Счётчики линка: байт принято и отправлено по всем пирам; линка нет — `present=False`."""
-    present: bool
-    rx: Bytes
-    tx: Bytes
-
-
-RsvUpHow = Literal["up", "same"]                  # same — конфиг тот же: линк не трогался
-RsvPutStep = Literal["open", "close", "down", "remove"]
-RsvPutHow = Literal["opened", "closed", "down", "removed"]
-RsvReassertHow = Literal["done", "no_conf"]       # no_conf — линк не настроен: поднимать нечего
-# выход Bot API через линк: выключен; включён; включён, но блок встанет вместе с линком; включён,
-# но юнита части бота ещё нет — блок встанет следующим включением
-RsvTgHow = Literal["off", "on", "on_pending_link", "on_pending_unit"]
-
-__all__ = ["CONF_LINES", "NEIGHBOURS", "SOURCES", "ADMIN_IPS", "IFACE_NETS", "SCRIPT_S", "GW_SCRIPT_S",
+__all__ = ["CONF_LINES", "NEIGHBOURS", "ADMIN_IPS", "IFACE_NETS", "SCRIPT_S", "GW_SCRIPT_S",
            "JOIN_FINISH_S", "UPLINK_WAIT_MAX", "PING_COUNT", "PING_COUNT_MAX", "PING_WAIT_S", "HostName",
            "Endpoint", "Keepalive", "JoinId", "I1", "ObfValue", "ConfValue", "Stamp", "ConfKind", "ConfSection",
            "ConfStage", "ALLOW_LIST", "ConfLine", "Conf", "conf_check", "Obf", "SlotLink", "SlotPing",
            "SlotPutStep", "SlotJoinStep", "SlotRekeyStep", "SlotPutHow", "SlotJoinHow", "SlotRekeyHow",
-           "SlotResetHow", "SlotRollbackHow", "PairLink", "PairKeys", "PairStaged", "PairSecret", "PairState",
-           "PairJoinHow", "PairPeerHow", "PairRekeyStep", "PairRekeyHow", "PairRollbackHow", "GwMark",
+           "SlotResetHow", "SlotRollbackHow", "GwMark",
            "GwUplinkState", "LanFail", "GwEnvKey", "GwEnv", "GwEnvPut", "UplinkKeys", "GwState",
-           "GwLinkHow", "GwUplinkBeginHow", "GwUplinkEndHow", "GwJoinHow", "GwApplyHow", "RsvState", "Transfer",
-           "RsvUpHow", "RsvPutStep", "RsvPutHow", "RsvReassertHow", "RsvTgHow"]
+           "GwLinkHow", "GwUplinkBeginHow", "GwUplinkEndHow", "GwJoinHow", "GwApplyHow"]
