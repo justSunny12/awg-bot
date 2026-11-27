@@ -1,7 +1,7 @@
 """ops.py — исполнитель договора модуля backups.
 
 Тела — частями пакета: копия и доставка — `_copy`, архив — `_archive`, осмотр присланной — `_inspect`,
-отложенная копия и запуск восстановления — `_restore`, слияние возврата — `merge`. Публичных методов вне
+отложенная копия и запуск восстановления — `_restore`. Публичных методов вне
 `Api` нет; такты зовут закрытые `_monthly`, `_catchup`, `_event`, `_wait`, `_sweep`, действия «после
 доставки» — `_acked`, `_missed_told`, исполнение порта слотов (`serves.Rider`) — `_relay`.
 """
@@ -12,11 +12,11 @@ import os
 from fnmatch import fnmatchcase
 from typing import Final
 
-from awgbot.agent.backups import _archive, _copy, _crypto, _inspect, _mail, _restore, _slots, _wait, merge
+from awgbot.agent.backups import _archive, _copy, _crypto, _inspect, _mail, _restore, _slots, _wait
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._relay import Relay
-from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, DbPath, Episode, FileName,
-                                        Fingerprint, Inspection, Made, MergeReport, Phrase, RestoreReady)
+from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, FileName, Fingerprint,
+                                        Inspection, Made, Phrase, RestoreReady)
 from awgbot.agent.backups.store import EVENT, MONTH, PHRASE
 from awgbot.agent.kernel.events import Row
 from awgbot.proto.types import Fd, Moment
@@ -78,17 +78,6 @@ class Backups:
 
     def restore_drop(self, fp: Fingerprint) -> None:
         _restore.drop(self._ctx, fp)
-
-    # ── резерву ──────────────────────────────────────────────────────────────
-    def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
-                     episode: Episode | None = None) -> MergeReport:
-        return merge.merge_return(self._ctx, cur, base, rep, no_delete, episode)
-
-    def merged(self) -> Episode | None:
-        return merge.merged(self._ctx)
-
-    def merged_forget(self) -> None:
-        merge.merged_forget(self._ctx)
 
     # ── такты, действия «после доставки», порт слотов ────────────────────────
     def _monthly(self) -> None:

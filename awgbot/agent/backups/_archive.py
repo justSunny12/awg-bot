@@ -70,8 +70,7 @@ def _main_iface(ctx: Ctx) -> str:
 
 def host_files(ctx: Ctx, links: list[str]) -> list[tuple[str, bytes]]:
     """Файлы набора `backup` по порядку выгрузки; отказ службы хоста — `HostRefused` как есть."""
-    pair = ctx.pair.get().link()
-    fd = ctx.host.export(_main_iface(ctx), links, str(pair) if pair else None)
+    fd = ctx.host.export(_main_iface(ctx), links)
     out: list[tuple[str, bytes]] = []
     # потоком: дескриптор бывает трубой, по которой назад не прочесть
     with os.fdopen(fd, "rb") as f, tarfile.open(fileobj=f, mode="r|") as tar:

@@ -1,10 +1,9 @@
-"""_slots.py — шлюзы глазами копии: кто держит копию (подключение шлюза командой, смена ключей линка,
-приглашение пары), что сказать в подписи копии (шлюзы, кто не на связи, событие копии) и строки раздела
+"""_slots.py — шлюзы глазами копии: кто держит копию (подключение шлюза командой, смена ключей линка),
+что сказать в подписи копии (шлюзы, кто не на связи, событие копии) и строки раздела
 копий по слотам.
 
 Копия ждёт факта — фиксации или возврата: при подключении линк стоит на ключах токена, при смене ключей
-на диске промежуточные ключи и шлюз может быть уже на новых, при приглашении пары ключ стороны
-принявшего ещё в базе. Подпись копии — фактами: текст и ссылки на экраны строит тот, кто показывает.
+на диске промежуточные ключи и шлюз может быть уже на новых. Подпись копии — фактами: текст и ссылки на экраны строит тот, кто показывает.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from awgbot.agent.slots.model import Channel, Slot
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
-_EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chport", "host", "reserve", "keep"))
+_EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chport", "host", "keep"))
 
 
 def busy(ctx: Ctx) -> Busy | None:
@@ -24,8 +23,6 @@ def busy(ctx: Ctx) -> Busy | None:
     joins = ctx.slots.joins()
     if joins:
         return Busy(kind="join", slot=joins[0].slot)
-    if ctx.pair.get().invite_live():
-        return Busy(kind="pair", slot=None)
     for s in ctx.slots.list():
         try:
             if ctx.slots.rekey_state(s.id).busy:

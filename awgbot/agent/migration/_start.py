@@ -20,7 +20,7 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import Names, failed, handshakes, hold, live, migratable, pairs, window
+from awgbot.agent.migration._view import Names, failed, handshakes, live, migratable, pairs, window
 from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, DeviceName, Started, StartPreview
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
@@ -73,7 +73,6 @@ def _aim_generation(c: Ctx) -> None:
 
 
 def start(c: Ctx) -> Started:
-    hold(c)
     with c.lever("starting"):
         win = window(c)
         if win is None:

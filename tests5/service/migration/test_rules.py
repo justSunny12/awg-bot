@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import inspect
-from typing import get_args
 
 import pytest
 
@@ -66,20 +65,15 @@ def test_prepare_takes_an_optional_port_and_a_subnet_prefix():
     assert inspect.signature(migration_api.Api.prepare_preview).parameters["port"].default is None
 
 
-def test_the_ports_hold_and_restarts():
-    def names(proto: type) -> list[str]:
-        return sorted(n for n, _ in inspect.getmembers(proto, inspect.isfunction) if not n.startswith("_"))
-    assert names(migration_api.Hold) == ["held"]
-    assert names(migration_api.Restarts) == ["ahead", "cancelled"]
+def test_no_port_asks_about_a_pair_of_servers():
+    assert not hasattr(migration_api, "Hold") and not hasattr(migration_api, "Restarts")
 
 
 # ── коды и типы ──────────────────────────────────────────────────────────────
 
-def test_the_pair_hold_has_no_journal_wait():
-    """Ожидания журнала переезд не проверяет — у его порта нет `reserve_waiting` и поля `wait`."""
-    assert set(get_args(migration_model.HeldWhy)) == {"away", "reserve_hosting", "reserve_busy"}
-    assert set(migration_model.Held.__dataclass_fields__) == {"why", "peer", "busy"}
-    assert migration_model.AWAY == "away"
+def test_the_reasons_of_the_pair_are_gone():
+    for name in ("Held", "HeldWhy", "AWAY", "HOSTING", "RESERVE_BUSY", "PeerName"):
+        assert not hasattr(migration_model, name), f"тип или код пары {name} вернулся в договор переезда"
 
 
 def test_the_state_names_the_window_interface_and_the_restart():
@@ -100,8 +94,7 @@ def test_the_restart_comes_a_minute_after_the_finish():
 @pytest.mark.parametrize("name, value", [("BLOCKED", "blocked"), ("NOT_PREPARED", "not_prepared"),
                                          ("NOT_RUNNING", "not_running"), ("PORT", "port"), ("SUBNET", "subnet"),
                                          ("SCRIPT", "script"), ("BUSY", "busy"), ("RESOLVER", "resolver"),
-                                         ("NO_NAME", "no_name"), ("RESERVE_BUSY", "reserve_busy"),
-                                         ("HOSTING", "reserve_hosting")])
+                                         ("NO_NAME", "no_name")])
 def test_the_refusal_codes(name, value):
     assert getattr(migration_model, name) == value
 

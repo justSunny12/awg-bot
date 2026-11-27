@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.migration.model import Held
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
@@ -164,19 +163,6 @@ def test_a_twin_that_is_not_born_is_named(w):
 def test_an_empty_composition_is_complete(w):
     w.started()
     assert w.migration.progress().complete is True, "пустой состав — не завершённость"
-
-
-@pytest.mark.parametrize("op", ["prepare", "start", "cancel", "finish"])
-@pytest.mark.parametrize("held", [Held(why="away", peer="Beta"), Held(why="reserve_hosting", peer="Beta"),
-                                  Held(why="reserve_busy", peer="Beta", busy="returning")])
-def test_the_pair_holds_the_lever(w, op, held):
-    w.hold.reset("held").answer("held", held)
-    args = (None, "") if op == "prepare" else ()
-    e = refused(_admin, w, getattr(w.migration, op), *args)
-    assert (e.name, e.data["why"], e.data["peer"]) == ("failed", held.why, "Beta")
-    if held.busy:
-        assert e.data["busy"] == held.busy
-    assert w.peers.api.calls_of("iface_define") == [] and len(w.devices.all()) == 0
 
 
 def test_a_second_start_during_the_first_is_busy(w):

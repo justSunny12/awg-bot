@@ -1,7 +1,6 @@
 """Договор backups без исполнения: состав операций, правила, роли, порты, коды, настройки, каталог, реестр.
 
-Цена ошибки: восстановление открывается с терминала или чужой роли мимо чата; слияние возврата зовут с
-провода — живая база переписывается чужой командой; копия попадает в сборку шлюза; гостевой экземпляр снимает
+Цена ошибки: восстановление открывается с терминала или чужой роли мимо чата; копия попадает в сборку шлюза; гостевой экземпляр снимает
 и восстанавливает копии сервера, которого у него нет; возвращаются коды разбора копий 4.x и перехода на выпуск
 копии (путь понижения через восстановление); фраза копий уходит в журнал или в реплику; событие копий
 выпускает не тот модуль — очередь отвергает его в работе.
@@ -25,9 +24,8 @@ from awgbot.proto.ops import kind_of, ops_of, time_ms
 from awgbot.common import timeouts
 from tests5.kit.events import shipped
 
-OPS = {"state", "open", "restore_ready", "phrase_set", "make", "delivered", "inspect", "restore", "restore_drop",
-       "merge_return", "merged", "merged_forget"}
-READS = {"state", "open", "restore_ready", "merged"}
+OPS = {"state", "open", "restore_ready", "phrase_set", "make", "delivered", "inspect", "restore", "restore_drop"}
+READS = {"state", "open", "restore_ready"}
 
 
 @pytest.fixture(scope="module")
@@ -35,7 +33,7 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"backups": backups_api.Api}).items()}
 
 
-def test_the_contract_has_exactly_the_twelve_operations():
+def test_the_contract_has_exactly_the_nine_operations():
     ops = ops_of(backups_api.Api, "backups")
     assert set(ops) == OPS, "состав операций копий не тот, что в договоре"
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -63,41 +61,32 @@ def test_delivery_is_closed_by_the_admin_or_the_interface_cycle(rules):
     assert rules["delivered"] == Rule(roles=ADMINS | ADAPTERS, via=CHAT)
 
 
-@pytest.mark.parametrize("op", ["merge_return", "merged", "merged_forget"])
-def test_the_merge_of_the_return_is_for_modules_only(rules, op):
-    """Слияние реплики в живую базу с провода — переписанная чужой командой база."""
-    assert rules[op] == Rule(), f"backups.{op} открыта с провода"
-
-
-@pytest.mark.parametrize("op", ["make", "inspect", "restore", "merge_return"])
+@pytest.mark.parametrize("op", ["make", "inspect", "restore"])
 def test_long_operations_are_of_the_script_class(op):
-    """Снятие, осмотр, запуск и слияние ходят к службе хоста и на диск — потолок класса «скрипт»."""
+    """Снятие, осмотр и запуск ходят к службе хоста и на диск — потолок класса «скрипт»."""
     fn = ops_of(backups_api.Api, "backups")[op]
     assert time_ms(fn) == timeouts.CLASS_MS["script"], f"backups.{op}: класс времени не «скрипт»"
 
 
-@pytest.mark.parametrize("op", ["phrase_set", "delivered", "restore_drop", "merged_forget"])
+@pytest.mark.parametrize("op", ["phrase_set", "delivered", "restore_drop"])
 def test_instant_actions_are_not_of_the_script_class(op):
     fn = ops_of(backups_api.Api, "backups")[op]
     assert time_ms(fn) != timeouts.CLASS_MS["script"], f"backups.{op}: мгновенная операция в классе «скрипт»"
 
 
 def test_signatures_carry_no_release_switch_and_no_marks():
-    """Восстановление выпуск не меняет: ни аргумента выпуска у `restore`, ни отметки-ключа у слияния."""
+    """Восстановление выпуск не меняет: аргумента выпуска у `restore` нет."""
     sig = {n: list(inspect.signature(f).parameters)[1:] for n, f in ops_of(backups_api.Api, "backups").items()}
     assert sig["restore"] == ["fp"] and sig["restore_ready"] == ["fp"] and sig["restore_drop"] == ["fp"]
     assert sig["delivered"] == ["made_at", "refused"]
     assert sig["inspect"] == ["blob", "filename"]
-    assert sig["merge_return"] == ["cur", "base", "rep", "no_delete", "episode"]
     assert sig["make"] == [] and sig["phrase_set"] == ["phrase"]
     assert inspect.signature(backups_api.Api.delivered).parameters["refused"].default is False
-    assert inspect.signature(backups_api.Api.merge_return).parameters["episode"].default is None
 
 
-def test_the_ports_are_hold_and_pair():
-    methods = lambda p: sorted(n for n, _ in inspect.getmembers(p, inspect.isfunction) if not n.startswith("_"))  # noqa: E731
-    assert methods(backups_api.Hold) == ["held"]
-    assert methods(backups_api.Pair) == ["invite_live", "link", "print"]
+def test_no_port_asks_about_a_pair_of_servers():
+    """Без пары вопрос «мешает ли пара» всегда отвечается «нет» — вопроса и порта нет."""
+    assert not hasattr(backups_api, "Hold") and not hasattr(backups_api, "Pair")
 
 
 # ── типы и коды ──────────────────────────────────────────────────────────────
@@ -106,21 +95,23 @@ def test_the_phrase_is_at_least_eight_characters():
     assert m.PHRASE_MIN == 8
 
 
-def test_held_carries_the_four_reasons_with_reserve_busy():
-    assert set(get_args(m.HeldWhy)) == {"away", "reserve_hosting", "reserve_waiting", "reserve_busy"}
-    assert (m.AWAY, m.HOSTING, m.WAITING, m.RESERVE_BUSY) == ("away", "reserve_hosting", "reserve_waiting",
-                                                              "reserve_busy")
-    assert [f.name for f in dataclasses.fields(m.Held)] == ["why", "peer", "wait", "busy"]
-    busy = dataclasses.fields(m.Held)[3].type
-    assert "leaving" in str(busy) and "releasing" in str(busy)
+def test_the_pair_and_the_merge_of_the_return_are_gone():
+    for name in ("Held", "HeldWhy", "AWAY", "HOSTING", "WAITING", "RESERVE_BUSY", "MergeReport", "LostRow",
+                 "UNRULED", "ORPHANS", "Episode", "DbPath", "PeerName"):
+        assert not hasattr(m, name), f"тип или код пары {name} вернулся в договор копий"
+    assert get_args(m.BusyKind) == ("join", "rekey"), "копия снова ждёт приглашения пары"
+    assert "reserve" not in get_args(m.EventKind), "событие копии о ключах пары вернулось"
 
 
 def test_the_restore_codes_know_newer_and_no_release_switch():
     """Перехода на выпуск копии нет: ни `step_failed`, ни кодов скачивания выпуска; копия новее — `newer`."""
     codes = set(get_args(m.RestoreCode))
-    assert "newer" in codes and "reserve_busy" in codes and "installing" in codes
+    assert "newer" in codes and "installing" in codes
     assert not codes & {"step_failed", "release", "github_down", "no_release", "kernel", "code_swap",
                         "fetch_failed"}, "вернулись коды перехода на выпуск копии"
+    assert codes == {"", "installing", "open", "decrypt", "unpack", "not_backup", "label", "newer", "plan", "awg_dir",
+                     "stop", "copy_lost", "merge", "prepare", "blocks", "swap", "aborted"}, \
+        "состав кодов восстановления не тот (код занятости парой вернулся?)"
 
 
 def test_codes_of_former_copies_are_gone():
@@ -141,8 +132,8 @@ def test_the_inspection_codes_are_named():
             m.BUILD_COPY, m.SCHEMA_NEWER, m.DB_UNREADABLE) == (
         "open", "not_backup", "wrong_phrase", "too_old", "newer", "copy_generation", "other_admin", "build_copy",
         "schema_newer", "db_unreadable")
-    assert (m.NO_PHRASE, m.SHORT, m.NO_FILE, m.RUNNING, m.INSTALLING, m.HOST, m.LAUNCH, m.UNRULED, m.ORPHANS) == (
-        "no_phrase", "short", "no_file", "running", "installing", "host", "launch", "unruled", "orphans")
+    assert (m.NO_PHRASE, m.SHORT, m.NO_FILE, m.RUNNING, m.INSTALLING, m.HOST, m.LAUNCH) == (
+        "no_phrase", "short", "no_file", "running", "installing", "host", "launch")
 
 
 def test_the_plan_names_the_release_of_the_copy_and_the_report_has_no_switch():
@@ -151,11 +142,6 @@ def test_the_plan_names_the_release_of_the_copy_and_the_report_has_no_switch():
     assert "version" not in m.RestoreReport.__dataclass_fields__
     assert [f.name for f in dataclasses.fields(m.RestoreFailed)] == ["code", "detail", "version", "installed"]
     assert "blocked" in m.RestoreMerge.__dataclass_fields__
-
-
-def test_the_merge_report_is_typed_not_counts_per_table():
-    assert [f.name for f in dataclasses.fields(m.MergeReport)] == ["profiles", "devices", "extensions", "blocks",
-                                                                   "lost", "month_archived"]
 
 
 def test_made_carries_the_mail_outcome():
@@ -169,7 +155,7 @@ def test_made_carries_the_mail_outcome():
 def test_slot_rows_and_busy_carry_numbers_not_names():
     assert [f.name for f in dataclasses.fields(m.SlotRow)] == ["slot", "state", "keep_at"]
     assert [f.name for f in dataclasses.fields(m.Busy)] == ["kind", "slot"]
-    assert set(get_args(m.BusyKind)) == {"join", "rekey", "pair"}
+    assert set(get_args(m.BusyKind)) == {"join", "rekey"}
     assert set(get_args(m.SlotState)) == {"outdated", "waiting", "offline"}
 
 
@@ -261,9 +247,10 @@ def test_the_phrase_and_the_key_are_secrets_and_kept_on_restore():
     assert set(st["secret"]) == {"backup_passphrase", "backup_key"}
     assert st["backup"]["backup_passphrase"] == st["backup"]["backup_key"] == "phrase", \
         "восстановление перетирает заданную сейчас фразу"
-    assert st["backup"]["backup_prints"] == st["backup"]["merge_episode"] == "out", \
-        "отпечатки живого сервера и эпизод возврата уходят в копию"
-    assert {"backup_prints", "merge_episode"} <= set(st["keys"])
+    assert st["backup"]["backup_prints"] == "out", "отпечатки живого сервера уходят в копию"
+    assert set(st["keys"]) == {"restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase",
+                               "backup_key", "last_backup", "backup_nokey_noticed", "backup_prints"}, \
+        "ключи состояния копий не те (отметка слитого эпизода вернулась?)"
 
 
 def test_the_catalog_and_the_markers_are_the_modules_files():

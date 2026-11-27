@@ -5,11 +5,6 @@
 установка идёт (`update.state().busy`) или идут первые `SPAWN_GRACE_S` после запуска; новый процесс — пока сторож
 обновления взведён. Факт — установленная версия: ожидаемая — шаг сделан; другая или `STEP_MAX_S` без конца — шаг
 не удался (ступень — откат набора, откат — сервер не вернулся).
-
-Откат сервера не делается, пока сервер занят резервом: откат вернул бы код, а со снимком данных и базу на момент
-обновления — гостевой экземпляр снялся бы, пользователи второго сервера остались бы без связи; свои у второго
-сервера по возвращённой базе стали бы здешними. Сервер остаётся на новой версии (сервер не вернулся, с причиной),
-шлюзы откатываются своим порядком.
 """
 from __future__ import annotations
 
@@ -68,18 +63,6 @@ def wait(c: Ctx, r: Rec, out: Out) -> bool:
     return True
 
 
-def held(c: Ctx) -> Reason | None:
-    """Сервер занят резервом — причина кодом; `None` — свободен."""
-    h = c.hold.get().held()
-    if h is None:
-        return None
-    if h.why == "away" or (h.why == "reserve_busy" and h.busy in ("leaving", "returning")):
-        return Reason(why="server_held_away", peer=h.peer)
-    if h.why == "reserve_hosting" or (h.why == "reserve_busy" and h.busy in ("taking", "releasing")):
-        return Reason(why="server_held_guest", peer=h.peer)
-    return None
-
-
 def act(c: Ctx, out: Out) -> Out:
     """Исполнить `out.server` (после того, как слово хода показало шаг). Отказ — следующий такт."""
     if out.server == "apply":
@@ -101,9 +84,6 @@ def act(c: Ctx, out: Out) -> Out:
             log.warning("набор: фиксация сервера не запущена: %s", e)
         return Out()
     if out.server == "revert":
-        why = held(c)
-        if why is not None:
-            return revert_failed(c, why)
         try:
             ready = c.host.revert_ready()
         except HostRefused:
@@ -129,8 +109,7 @@ def _refusal(e: Exception) -> tuple[str, Rec]:
 
 
 def failed(c: Ctx, reason: Reason, data: Rec | None = None) -> Out:
-    """Ступень сервера не запустилась — сервер на прежнем: шаг снимается, откат того, что успели (пауза пары,
-    попрошенная под ступень, снята самой ступенью)."""
+    """Ступень сервера не запустилась — сервер на прежнем: шаг снимается, откат того, что успели."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") != RUNNING:
@@ -161,4 +140,4 @@ def _revert_failed_run(c: Ctx, r: Rec, reason: Reason) -> Out:
     return rollback.backward(c, r, Out(live=True))
 
 
-__all__ = ["act", "failed", "held", "mark", "revert_failed", "settled", "wait"]
+__all__ = ["act", "failed", "mark", "revert_failed", "settled", "wait"]

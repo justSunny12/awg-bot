@@ -38,7 +38,6 @@ SigText = Annotated[str, Max(1024)]                      # текст файла
 RunId = Annotated[str, Max(16)]                          # номер хода набора или команды шлюзу
 Count = Annotated[int, Min(0)]
 GuardMinutes = Annotated[int, Min(2), Max(60)]           # окно сторожа обновления
-PeerName = Annotated[str, Max(64)]                       # имя второго сервера пары — как его назвала пара
 # кто подтвердил жизнь нового процесса: telegram — первый ответ Telegram интерфейсу; channel — первое подписанное
 # слово сервера (шлюз); agent — служба агента поднялась и открыла сокет, а адаптера Telegram у установки нет
 # (сервер «настроить позже»: ждать ответа Telegram не от кого)
@@ -134,27 +133,6 @@ class Rolled:
     at: Moment | None
 
 
-# ── пара серверов ────────────────────────────────────────────────────────────
-# away — мои пользователи у второго сервера (решения пишет он): код тот же, что у отказа записи
-# `kernel.errors.WriteHeld`; reserve_hosting — у меня пользователи второго;
-# reserve_waiting — ждём правки журнала (`wait`: tail — мои правки ещё переносятся, journal — жду
-# его журнал после потери связи); reserve_busy — ход резерва идёт прямо сейчас (отъезд, возврат, приём,
-# отпуск пользователей)
-HeldWhy = Literal["away", "reserve_hosting", "reserve_waiting", "reserve_busy"]
-
-
-@dataclass(frozen=True)
-class Held:
-    """Пара мешает действию над хостом (ответ порта `api.Hold`): операция отдаёт его как есть —
-    `failed{why, peer, wait, busy}`. Причин несколько — одна, по порядку: `reserve_busy` (ход идёт
-    прямо сейчас; `busy` — какой) первой при любом `why`, затем `away`, `reserve_hosting`, `reserve_waiting`."""
-    why: HeldWhy
-    peer: PeerName
-    wait: Literal["", "tail", "journal"] = ""
-    # у `reserve_busy` — какой ход идёт: отъезд или возврат моих пользователей; приём или отпуск его пользователей
-    busy: Literal["", "leaving", "returning", "taking", "releasing"] = ""
-
-
 # ── цель ступени ─────────────────────────────────────────────────────────────
 # line — выпуск другой линии, чем своя (`need` — его линия): ход набора идёт только внутри линии;
 # older — выпуск старше установленного (`need` — установленный): обновление только вперёд;
@@ -183,8 +161,6 @@ FleetWhy = Literal[
     "server_apply_failed",   # ступень сервера не запустилась: `code` — код отказа `apply`
     "server_not_back",       # прежняя версия сервера AWG не вернулась
     "server_no_prev",        # прежней версии сервера AWG нет — откатывать некуда
-    "server_held_away",      # мои пользователи у второго сервера `peer` — откат после их возврата
-    "server_held_guest",     # у меня пользователи второго сервера `peer` — откат после их возврата
 ]
 
 
@@ -197,7 +173,6 @@ class Reason:
     code: Annotated[str, Max(32)] = ""
     detail: SysText = ""
     minutes: GuardMinutes | None = None
-    peer: PeerName = ""
 
 
 # ── набор: ход и шлюзы ───────────────────────────────────────────────────────
@@ -317,10 +292,6 @@ class Plan:
 
 
 # ── причины отказа `failed` (`data.why`) ─────────────────────────────────────
-AWAY: Final = "away"                     # мои пользователи у второго сервера (`data.peer`) — до их возврата
-HOSTING: Final = "reserve_hosting"       # у меня пользователи второго сервера (`data.peer`) — до их возврата
-WAITING: Final = "reserve_waiting"       # ждём правки журнала (`data.wait`, `data.peer`)
-RESERVE_BUSY: Final = "reserve_busy"     # ход резерва идёт прямо сейчас (`data.peer`, `data.busy`) — после его конца
 GENERATION: Final = "migration_generation"   # идёт переезд профилей, выпуск несёт другое поколение ядра
 RUNNING: Final = "running"               # ход набора уже идёт
 NOTHING: Final = "nothing"               # обновлять или повторять нечего

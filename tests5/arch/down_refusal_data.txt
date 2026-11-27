@@ -3,9 +3,7 @@
 # убывают: отказ назван кодом, слова собирает тот, кто показывает, — число опускается, файл без
 # таких мест — строка снимается. Новых строк не появляется.
 awgbot/agent/backups/_copy.py 1
-awgbot/agent/backups/_inspect.py 2
-awgbot/agent/backups/_restore.py 1
-awgbot/agent/backups/merge/__init__.py 2
+awgbot/agent/backups/_inspect.py 1
 awgbot/agent/firewall/ops.py 1
 awgbot/agent/firewall/trial/end.py 1
 awgbot/agent/gw/cfg/answer.py 1
@@ -14,7 +12,6 @@ awgbot/agent/gw/sshaccess/ops.py 1
 awgbot/agent/gw/sshaccess/port.py 2
 awgbot/agent/kernel/host/errors.py 1
 awgbot/agent/migration/_start.py 2
-awgbot/agent/migration/_view.py 1
 awgbot/agent/migration/ops.py 1
 awgbot/agent/peers/facts.py 1
 awgbot/agent/settings/ops.py 2
@@ -22,7 +19,6 @@ awgbot/agent/slots/channel/__init__.py 2
 awgbot/agent/slots/join/_issue.py 1
 awgbot/agent/slots/lanmap/acts.py 1
 awgbot/agent/sshaccess/ops.py 1
-awgbot/agent/updates/_self/apply.py 1
 awgbot/agent/updates/ops.py 1
 awgbot/core/os/host.py 2
 awgbot/core/unit/adapter.py 1

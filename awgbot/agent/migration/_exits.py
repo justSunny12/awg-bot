@@ -1,7 +1,7 @@
 """_exits.py — выходы переезда: отмена и завершение (смена основного интерфейса — `_promote`).
 
 Отмена безопасна в любой момент: это путь отката всей затеи и страховка первого включения, когда администратор
-проверяет переезд на себе, — но не поверх идущего включения или завершения (рычаг) и не пока пара мешает.
+проверяет переезд на себе, — но не поверх идущего включения или завершения (рычаг).
 Переезд, затеянный сменой ядра, не отменяется. Связь двойников отмена не роняет: люди на них сидят прямо сейчас,
 и рвать связь ради отката — ровно тот вред, которого отмена должна избежать. Двойники и их пиры остаются, выдача
 возвращается к старым записям (окно закрыто — `devices` показывает людям первую запись пары), невыбранный код
@@ -30,7 +30,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _promote, _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._start import birth
-from awgbot.agent.migration._view import Names, Pairs, failed, handshakes, hold, migratable, pairs, window
+from awgbot.agent.migration._view import Names, Pairs, failed, handshakes, migratable, pairs, window
 from awgbot.agent.migration.model import (BLOCKED, NOT_RUNNING, DeviceName, Finished, FinishPreview, Orphan)
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
@@ -40,7 +40,6 @@ log = logging.getLogger("awgbot.agent.migration")
 
 
 def cancel(c: Ctx) -> int:
-    hold(c)
     target = _state.driven(c)
     if target is not None:
         raise failed(BLOCKED, blocked="generation", generation=target)
@@ -112,7 +111,6 @@ def _close(c: Ctx, old: Device, twin: Device, keys: dict[int, WgKey]) -> None:
 
 
 def finish(c: Ctx) -> Finished:
-    hold(c)
     if not _state.running(c):
         raise failed(NOT_RUNNING)
     with c.lever("finishing"):

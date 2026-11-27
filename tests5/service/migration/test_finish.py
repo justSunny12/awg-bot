@@ -169,25 +169,25 @@ def test_a_slot_whose_pair_did_not_close_returns_to_the_old_record(w):
 
 # ── перезапуск после завершения ──────────────────────────────────────────────
 
-def test_the_restart_tick_pauses_the_pair_then_restarts_the_agent(w):
+def test_the_restart_tick_restarts_the_agent(w):
     _moving(w)
     _admin(w, w.migration.finish)
     order: list[str] = []
-    w.restarts.reset("ahead").answer_with("ahead", lambda: order.append("pause"))
     w.host.reset("unit.restart").answer_with("unit.restart", lambda name: order.append(name))
     w.tick("migration.restart")
-    assert order == ["pause", "awg-agent.service"], "перезапуск без паузы кворума"
+    assert order == ["awg-agent.service"], "такт перезапуска не приказал перезапуск службе хоста"
 
 
-def test_a_refused_restart_lifts_the_pause(w):
+def test_a_refused_restart_is_ordered_again_by_the_next_tick(w):
     _moving(w)
     _admin(w, w.migration.finish)
     w.host.reset("unit.restart").refuse("unit.restart", "failed", why="restart", detail="DUMMY")
-    try:
-        w.tick("migration.restart")
-    except Exception:                                    # отказ такта — строка журнала планировщика
-        pass
-    assert len(w.restarts.calls_of("cancelled")) == 1, "приказ не принят, а пауза кворума осталась"
+    for _ in range(2):
+        try:
+            w.tick("migration.restart")
+        except Exception:                                # отказ такта — строка журнала планировщика
+            pass
+    assert len(w.host.calls_of("unit.restart")) == 2, "непринятый приказ перезапуска не повторён"
 
 
 def test_after_the_restart_the_promoted_interface_is_told_once(w):

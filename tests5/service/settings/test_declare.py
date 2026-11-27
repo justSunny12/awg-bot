@@ -72,15 +72,12 @@ def test_kept_and_kept_put_are_not_seen_from_the_wire():
 
 
 def test_every_role_serves_all_settings_operations():
-    """Выгрузку файлов настроек (`files`, `broken`) для частей пакета второму серверу исполняет только сервер."""
-    assert settings_api.SERVED["gateway"] == {"get", "rules", "zone", "set", "kept", "kept_put"}
-    assert settings_api.SERVED["server"] == {"get", "rules", "zone", "set", "kept", "kept_put", "files", "broken"}
+    ops = {"get", "rules", "zone", "set", "kept", "kept_put"}
+    assert settings_api.SERVED["gateway"] == ops and settings_api.SERVED["server"] == ops
 
 
-def test_the_package_reads_are_not_seen_from_the_wire():
-    for op in (settings_api.Api.files, settings_api.Api.broken):
-        r = rule_of(op)
-        assert r is not None and r.roles == frozenset() and not r.anyone, f"{op.__name__} виден с провода"
+def test_there_is_no_export_of_the_files_for_a_second_server():
+    assert not hasattr(settings_api.Api, "files") and not hasattr(settings_api.Api, "broken")
 
 
 # ── порт Owners над Built модулей ────────────────────────────────────────────

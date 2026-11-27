@@ -14,7 +14,6 @@ import logging
 import os
 import tarfile
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final, Mapping, cast
 
@@ -101,23 +100,15 @@ def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> 
                           host_copy=host_copy, host_cur=str(host_cur))
 
 
-def held(ctx: Ctx) -> None:
-    """Пара мешает — отказ до чтения и расшифровки: `failed{why, peer, wait, busy}` как есть."""
-    got = ctx.hold.get().held()
-    if got is not None:
-        raise ApiError("failed", asdict(got))
-
-
 def inspect(ctx: Ctx, blob: Fd, filename: str) -> Inspection:
     """Файл — из дескриптора (он закрывается здесь и при отказе)."""
     with os.fdopen(blob, "rb") as f:
-        held(ctx)
         raw = f.read()
     return inspect_raw(ctx, raw, filename)
 
 
 def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
-    """Осмотр байтов копии (пару проверяет вызывающий); годится — отложена под отпечатком.
+    """Осмотр байтов копии; годится — отложена под отпечатком.
 
     «Не копия» — двумя кодами по тому, где файл споткнулся: `open` — файл не зашифрован как копия (нет
     заголовка шифрованной копии: открытый архив, мусор, пустой файл); `not_backup` —
@@ -158,4 +149,4 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
     return Inspection(fp=fp, created_at=created_at[:40], plan=contract_plan(p))
 
 
-__all__ = ["conf_host", "contract_plan", "current_pubs", "fingerprint", "held", "inspect", "inspect_raw", "member"]
+__all__ = ["conf_host", "contract_plan", "current_pubs", "fingerprint", "inspect", "inspect_raw", "member"]

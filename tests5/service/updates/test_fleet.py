@@ -13,7 +13,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.slots.model import JoinRelease
-from awgbot.agent.updates.model import Held
 from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
@@ -139,16 +138,6 @@ def test_installation_state_unknown_is_a_refusal_not_free(make):
     u.p.host.reset("update.state").refuse("update.state", "failed", why="exit")
     e = refused(u.api.fleet_start, "v" + NEWER)
     assert (e.name, e.data["via"], e.data["op"]) == ("unavailable", "core", "update.state")
-    assert u.api.run() is None
-
-
-@pytest.mark.parametrize("held", [Held(why="away", peer="Beta"), Held(why="reserve_busy", peer="Beta", busy="taking"),
-                                  Held(why="reserve_waiting", peer="Beta", wait="tail")])
-def test_the_pair_holds_the_start(make, held):
-    u = _fleet(make, Gw(1))
-    u.p.hold.reset("held").answer("held", held)
-    e = refused(u.api.fleet_start, "v" + NEWER)
-    assert (e.data["why"], e.data["peer"]) == (held.why, "Beta")
     assert u.api.run() is None
 
 

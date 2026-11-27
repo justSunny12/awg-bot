@@ -67,13 +67,7 @@ def test_the_export_asks_the_main_interface_and_no_pair_when_there_is_none(ready
     calls = ready.w.host.calls_of("files.export")
     assert len(calls) == 1, "выгрузка файлов хоста — не один раз на копию"
     assert calls[0]["kind"] == "backup" and calls[0]["main"] == MAIN
-    assert tuple(calls[0]["links"]) == () and calls[0]["extra"] is None
-
-
-def test_the_link_of_the_pair_goes_into_the_export(ready):
-    ready.w.pair_link = "awgpair0"
-    ready.api.make()
-    assert ready.w.host.calls_of("files.export")[0]["extra"] == "awgpair0", "конфиг линка пары не в копии"
+    assert tuple(calls[0]["links"]) == () and set(calls[0]) == {"kind", "main", "links"}
 
 
 def test_the_interface_traces_are_asked_from_the_bot_for_all(ready):
@@ -213,9 +207,3 @@ def test_the_state_names_the_channel_and_no_gateways(make):
     assert (s.channel, s.has_slots, s.slots, s.busy) == ("telegram", False, [], None)
     assert s.last_month == "" and s.event_at is None, "свежий сервер говорит о месячной копии или изменении"
 
-
-def test_the_state_names_the_pair_invitation_as_busy(b):
-    b.w.invite_live = True
-    s = b.api.state()
-    assert s.busy is not None and (s.busy.kind, s.busy.slot) == ("pair", None), \
-        "копия при живом приглашении пары не ждёт"

@@ -29,7 +29,6 @@ MONTH: Final = "last_backup"               # «ГГГГ-ММ» последне�
 NOKEY: Final = "backup_nokey_noticed"      # «ГГГГ-ММ» пропущенной копии, о которой сказано
 WAIT: Final = "restore_wait"               # {"at", "empty", "slots": {номер: {name, label, link_if}}}
 PRINTS: Final = "backup_prints"            # {"copy": отпечатки последней полной копии, "seen": последние увиденные}
-EPISODE: Final = "merge_episode"           # номер последнего слитого эпизода возврата
 
 
 def table_of(owner: str) -> str:
@@ -78,5 +77,5 @@ class Store:
             self.put(key, json.dumps(value, ensure_ascii=False, sort_keys=True))
 
 
-__all__ = ["EPISODE", "EVENT", "EVENT_FILE", "MODULE", "MONTH", "NOKEY", "OWNER", "PHRASE", "PRINTS", "Store", "WAIT",
+__all__ = ["EVENT", "EVENT_FILE", "MODULE", "MONTH", "NOKEY", "OWNER", "PHRASE", "PRINTS", "Store", "WAIT",
            "table_of"]

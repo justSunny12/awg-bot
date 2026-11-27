@@ -2,7 +2,7 @@
 
 Копия «по событию» нужна, когда изменилось то, без чего прежняя копия негодна: ключи линка слота,
 устройство слота (замена), слот заведён или снят, токен бота шлюза, первый блок настроек от нового
-устройства слота, порт канала конфигурации, адрес сервера, ключи пары серверов. Модуль не ждёт, что об
+устройства слота, порт канала конфигурации, адрес сервера. Модуль не ждёт, что об
 этом скажут: такт `backups.event` сверяет нынешние отпечатки с теми, что видел прошлый раз, и с теми,
 что легли в последнюю полную копию.
 
@@ -48,8 +48,7 @@ def current(ctx: Ctx) -> Prints:
     slots = {str(int(s.id)): _slot(ctx, s) for s in ctx.slots.list()}
     port = ctx.slots.channel_ports().port
     host = ctx.configs.server_host() if ctx.configs is not None else ""
-    return {"slots": slots, "chport": int(port) if port is not None else None, "host": str(host),
-            "pair": str(ctx.pair.get().print())}
+    return {"slots": slots, "chport": int(port) if port is not None else None, "host": str(host)}
 
 
 def _token_changed(old: str, new: str) -> bool:
@@ -90,8 +89,6 @@ def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, An
         out.append({"kind": "chport"})
     if old.get("host") != new.get("host"):
         out.append({"kind": "host"})
-    if old.get("pair") != new.get("pair"):
-        out.append({"kind": "reserve"})
     return out
 
 

@@ -22,7 +22,6 @@ from awgbot.proto.types import IfName, Max, Min, Moment, Port
 
 Name = Annotated[str, Max(64)]
 Count = Annotated[int, Min(0)]
-PeerName = Annotated[str, Max(64)]
 
 # off — второго интерфейса нет; prepared — он поднят, переезд не включён; running — переезд идёт
 Stage = Literal["off", "prepared", "running"]
@@ -199,28 +198,9 @@ class Orphan:
     name: Name
 
 
-# ── пара серверов ────────────────────────────────────────────────────────────
-# «пользователи не на своём сервере» и «ход резерва идёт прямо сейчас»; ожидания журнала переезд не проверяет
-HeldWhy = Literal["away", "reserve_hosting", "reserve_busy"]
-
-
-@dataclass(frozen=True)
-class Held:
-    """Пара мешает действию над хостом (ответ порта `api.Hold`): операция отдаёт его как есть —
-    `failed{why, peer, busy}`. Причин несколько — одна, по порядку: `reserve_busy` (ход идёт
-    прямо сейчас; `busy` — какой) первой при любом `why`, затем `away`, `reserve_hosting`."""
-    why: HeldWhy
-    peer: PeerName
-    # у `reserve_busy` — какой ход идёт: отъезд или возврат моих пользователей; приём или отпуск его пользователей
-    busy: Literal["", "leaving", "returning", "taking", "releasing"] = ""
-
-
 RESTART_AFTER_S: Final = 60                              # перезапуск службы — через столько секунд после завершения
 
 # Причины отказа `failed` (`data.why`)
-AWAY: Final = "away"                                     # пользователи у второго сервера пары — действие отложено до возврата
-HOSTING: Final = "reserve_hosting"                       # у сервера пользователи второго — сначала их возврат
-RESERVE_BUSY: Final = "reserve_busy"                     # ход резерва идёт прямо сейчас (`data.peer`, `data.busy`)
 BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked`: generation, running, prepared)
 NOT_PREPARED: Final = "not_prepared"                     # второго интерфейса нет: сначала `prepare`
 NOT_RUNNING: Final = "not_running"                       # переезд не идёт

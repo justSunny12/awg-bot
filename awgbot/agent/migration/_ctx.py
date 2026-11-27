@@ -20,9 +20,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
-from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.migration._host import Host
-from awgbot.agent.migration.api import Hold, Restarts
 from awgbot.agent.migration.model import BUSY
 from awgbot.agent.migration.store import Store
 from awgbot.agent.peers import api as peers_api
@@ -61,8 +59,6 @@ class Ctx:
     events: Emitter
     timer: Timer
     host: Host
-    hold: Bind[Hold]
-    restarts: Bind[Restarts]
     peers: peers_api.Api
     devices: devices_api.Api
     users: users_api.Api

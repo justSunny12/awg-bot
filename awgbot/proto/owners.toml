@@ -458,13 +458,12 @@ keys = ["bot_identity", "tg_pool", "tg_want", "tg_ui"]
 backup = { bot_identity = "current", "*" = "out" }
 
 # `backup_prints` — отпечатки того, что лежит в последней полной копии (по слоту: ключи линка, устройство, токен,
-# момент настроек; порт канала; адрес сервера; пара) — о живом сервере, в копию не идёт; `merge_episode` — последний
-# слитый эпизод возврата (пишет `merge_return`; ключ ветки сборки `st_reserve.rsv_merged_gen` в 5.0.0 не живёт)
+# момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт
 [state.st_backups]
 owner = "agent.backups"
 keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase", "backup_key",
-        "last_backup", "backup_nokey_noticed", "backup_prints", "merge_episode"]
-backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase", backup_prints = "out", merge_episode = "out" }
+        "last_backup", "backup_nokey_noticed", "backup_prints"]
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase", backup_prints = "out" }
 secret = ["backup_passphrase", "backup_key"]
 
 # gwupd_N снимается со слотом — сверкой ключей набора со `slots.list()` в такте `updates.fleet`;

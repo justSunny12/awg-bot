@@ -70,15 +70,6 @@ def test_a_running_restore_refuses_the_relayed_copy_and_asks_nothing(ready):
     assert ready.events.of(RELAYED) == [], "посреди восстановления задан вопрос о новой копии"
 
 
-def test_the_pair_refuses_the_relayed_copy_before_decryption(ready):
-    from ._make import held
-    data = copy_of(ready)
-    ready.w.held = held("reserve_busy", busy="taking")
-    words = send(ready, data)
-    assert words[0][1]["ok"] is False and words[0][1]["why"]["k"] == "reserve_busy"
-    assert ready.events.of(RELAYED) == []
-
-
 def test_a_second_copy_from_the_same_slot_waits_its_rate(ready):
     """Осмотр — расшифровка ключевой фразой: по слоту не чаще раза в минуту."""
     send(ready, copy_of(ready))

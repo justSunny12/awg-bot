@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.migration.model import MigrationState
-from awgbot.agent.updates.model import Held, ReleaseRef
+from awgbot.agent.updates.model import ReleaseRef
 from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
@@ -108,22 +108,6 @@ def test_another_installation_in_progress_is_the_host_refusal_as_is(u):
     assert (e.name, e.data["via"], e.data["code"], e.data["why"]) == ("unavailable", "core", "busy", "update")
 
 
-@pytest.mark.parametrize("held", [Held(why="away", peer="Beta"), Held(why="reserve_hosting", peer="Beta"),
-                                  Held(why="reserve_waiting", peer="Beta", wait="journal"),
-                                  Held(why="reserve_busy", peer="Beta", busy="leaving")])
-def test_the_pair_holds_the_installation_and_nothing_is_fetched(u, held):
-    t = _target(u)
-    n = len(u.p.gh.asked)
-    u.p.hold.reset("held").answer("held", held)
-    e = refused(u.api.apply, t)
-    assert (e.name, e.data["why"], e.data["peer"]) == ("failed", held.why, "Beta")
-    if held.wait:
-        assert e.data["wait"] == held.wait
-    if held.busy:
-        assert e.data["busy"] == held.busy
-    assert len(u.p.gh.asked) == n and "update.apply" not in u.p.host.ops()
-
-
 def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
     """Как в 4.2.0: мешает только поколение дальше цели идущего переезда (ниже или то же — не мешает)."""
     u.p.migration.reset("state").answer("state", MigrationState(stage="running", blocked="generation", generation=2))
@@ -204,21 +188,17 @@ def test_no_result_is_told_without_a_pending_update(u):
 
 # ── перезапуск службы кнопкой ────────────────────────────────────────────────
 
-def test_restart_pauses_the_pair_before_ordering_the_host_service(u):
+def test_restart_orders_the_host_service(u):
     order: list[str] = []
-    u.p.restarts.reset("ahead").answer_with("ahead", lambda: order.append("pause"))
     u.p.host.answer_with("unit.restart", lambda name: order.append(f"restart:{name}"))
     u.api.restart()
-    assert order == ["pause", "restart:awg-agent.service"], "перезапуск до паузы кворума"
-    assert u.p.restarts.calls_of("cancelled") == []
+    assert order == ["restart:awg-agent.service"], "перезапуск не приказан службе хоста"
 
 
-def test_a_refused_restart_lifts_the_pause_and_refuses(u):
+def test_a_refused_restart_refuses(u):
     u.p.host.refuse("unit.restart", "failed", why="restart", detail="DUMMY")
     e = refused(u.api.restart)
     assert (e.name, e.data["via"], e.data["op"]) == ("unavailable", "core", "unit.restart")
-    assert len(u.p.restarts.calls_of("ahead")) == 1 and len(u.p.restarts.calls_of("cancelled")) == 1, \
-        "приказ не принят, а пауза кворума осталась"
 
 
 # ── занятость установщика ────────────────────────────────────────────────────

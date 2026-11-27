@@ -91,11 +91,9 @@ def test_apply_takes_a_release_an_optional_step_of_the_fleet_and_an_optional_goa
     assert sig.parameters["hold"].default == "" and sig.parameters["goal"].default == ""
 
 
-def test_the_ports_hold_and_restarts():
-    def names(proto: type) -> list[str]:
-        return sorted(n for n, _ in inspect.getmembers(proto, inspect.isfunction) if not n.startswith("_"))
-    assert names(updates_api.Hold) == ["held"]
-    assert names(updates_api.Restarts) == ["ahead", "cancelled"]
+def test_no_port_asks_about_a_pair_of_servers():
+    """Без пары «мешает ли пара» и «пауза пары перед перезапуском» — вопросов и портов нет."""
+    assert not hasattr(updates_api, "Hold") and not hasattr(updates_api, "Restarts")
 
 
 # ── коды и типы ──────────────────────────────────────────────────────────────
@@ -107,15 +105,18 @@ def test_the_gate_names_five_reasons_and_no_version_of_the_other_role():
     assert not {"needs_gw", "needs_gw_ver"} & set(updates_model.Plan.__dataclass_fields__)
 
 
-def test_the_pair_hold_reasons_and_their_order_fields():
-    assert set(get_args(updates_model.HeldWhy)) == {"away", "reserve_hosting", "reserve_waiting", "reserve_busy"}
-    assert set(updates_model.Held.__dataclass_fields__) == {"why", "peer", "wait", "busy"}
-    assert updates_model.AWAY == "away", "отказ «пары» назван не так, как отказ записи `WriteHeld`"
+def test_the_reasons_of_the_pair_are_gone():
+    for name in ("Held", "HeldWhy", "AWAY", "HOSTING", "WAITING", "RESERVE_BUSY", "PeerName"):
+        assert not hasattr(updates_model, name), f"тип или код пары {name} вернулся в договор обновлений"
+    assert set(get_args(updates_model.FleetWhy)) == {
+        "gw_no_answer", "gw_revert_no_answer", "gateway", "server_step_late", "server_step_not_applied",
+        "server_silent", "server_apply_failed", "server_not_back", "server_no_prev"}, "откат снова ждёт пары"
+    assert "peer" not in updates_model.Reason.__dataclass_fields__
 
 
 @pytest.mark.parametrize("name, value", [("INSTALLING", "installing"), ("OLDER", "older"), ("LINE", "line"),
                                          ("CHECK", "check"), ("NO_PREV", "no_prev"), ("ARCHIVE", "archive"),
-                                         ("RESERVE_BUSY", "reserve_busy"), ("FETCH_FAILED", "fetch_failed"),
+                                         ("FETCH_FAILED", "fetch_failed"),
                                          ("RUNNING", "running"), ("NOTHING", "nothing"), ("CHANGED", "changed"),
                                          ("LINKS", "links"), ("GENERATION", "migration_generation")])
 def test_the_refusal_codes(name, value):

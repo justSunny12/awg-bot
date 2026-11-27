@@ -31,16 +31,6 @@ def raise_failed(why: str, **data: object) -> NoReturn:
     raise failed(why, **data)
 
 
-def hold(c: Ctx) -> None:
-    """Пара мешает действию над хостом — отказ её кодом как есть (`why`, `peer`, `busy`)."""
-    held = c.hold.get().held()
-    if held is not None:
-        data: dict[str, object] = {"peer": held.peer}
-        if held.busy:
-            data["busy"] = held.busy
-        raise failed(held.why, **data)
-
-
 # ── интерфейсы ───────────────────────────────────────────────────────────────
 
 def main(c: Ctx) -> Iface:
@@ -142,5 +132,5 @@ class Names:
         return DeviceName(profile=self.profile(int(d.profile)), device=str(d.name))
 
 
-__all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "hold", "live", "main",
+__all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "live", "main",
            "migratable", "moved", "pairs", "prefix_of", "raise_failed", "seen_ts", "window"]

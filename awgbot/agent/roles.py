@@ -11,7 +11,7 @@
 RIPEstat), `SecretFile` владельцу секрета и то, что есть только у процесса, — полями `Site` (очередь событий
 целиком, файлы настроек, каталоги, побудка планировщика, признак свежей установки). Ни прежнего
 объекта, ни `Any`, ни вписываемых имён.
-Исполнение «соседа в роли нет» (`NoPair`, `NoRestarts`, `NoHold`) лежит у владельца порта, а не
+Исполнение «соседа в роли нет» (`NoExec`, `NoFence`, `NoPeer`) лежит у владельца порта, а не
 в сборке.
 
 Здесь договорная часть файла: порядок модулей ролей (его читают сторожа и ядро), форма собранной
@@ -82,7 +82,7 @@ from awgbot.agent.settings import model as settings_model, serves as settings_se
 from awgbot.agent.settings._files import Files as SettingFiles
 from awgbot.agent.sshaccess import api as sshaccess_api, model as sshaccess_model
 from awgbot.agent.updates import api as updates_api, build as updates_build, events as updates_events
-from awgbot.agent.updates import model as updates_model, serves as updates_serves
+from awgbot.agent.updates import model as updates_model
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.common import dnsauth
 
@@ -250,10 +250,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     telegram = telegram_build.build(base, host=telegram_core.Core(host), tg=tg, ui=ui, pair=tg_pair, net=Ripe(),
                                     ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
-    upd_hold: Bind[updates_api.Hold] = Bind("updates.hold")
-    restarts: Bind[updates_api.Restarts] = Bind("updates.restarts")
-    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), hold=upd_hold, restarts=restarts,
-                                  telegram=telegram.api)
+    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
     askers: Bind[tuple[ask_api.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(base, askers=askers, queue=site.queue)
@@ -293,8 +290,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
     tg_pair.put(telegram_serves.NoPair())
-    upd_hold.put(updates_serves.NoHold())
-    restarts.put(updates_serves.NoRestarts())
     askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))

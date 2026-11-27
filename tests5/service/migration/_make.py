@@ -7,8 +7,8 @@
 (рукопожатия, слияние счётчиков), `resolver` (резолвер окна), `slots` (устройство слота), `health` (модуль ядра).
 
 Что взято из договора (`service.md` §8, `migration/api.py`, `migration/model.py`, докстрока `migration/build.py`):
-- сборка: `build(base, *, host, hold, restarts, peers, devices, users, traffic, resolver, configs, slots, identity,
-  health, lock)`; `hold`, `restarts` — места своих портов (`Bind`); `configs` — `protocol_put` (финал переезда сменой
+- сборка: `build(base, *, host, peers, devices, users, traffic, resolver, configs, slots, identity,
+  health, lock)`; `configs` — `protocol_put` (финал переезда сменой
   ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
   `supply=`, `None` — манифеста нет); сторона хоста — `migration/_host/core.py::Core` над клиентом службы хоста
   (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`; `HostGen` — файл поколения: читается то,
@@ -43,7 +43,6 @@ from typing import Any
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
-from awgbot.agent.migration import api as migration_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Defined, Head, Iface
 from awgbot.agent.resolver import api as resolver_api
@@ -199,8 +198,8 @@ def host_fake(applied: int = 1, target: int | None = None) -> HostGen:
 class Mig(People):
     """Стек области «люди» и модуль переезда над одной базой и одними часами.
 
-    `w.migration` — исполнитель модуля; `w.peers`, `w.traffic`, `w.resolver`, `w.slots`, `w.health`, `w.host`,
-    `w.hold`, `w.restarts` — соседи и служба хоста; `w.wires` — пиры конфигов (порт `Peering` у `devices`)."""
+    `w.migration` — исполнитель модуля; `w.peers`, `w.traffic`, `w.resolver`, `w.slots`, `w.health`, `w.host` —
+    соседи и служба хоста; `w.wires` — пиры конфигов (порт `Peering` у `devices`)."""
 
     def __init__(self, tmp_path: str | Path, *, host: FakeHost | None = None,
                  settings: dict[str, object] | None = None, supply: tuple[int, str] | None = None) -> None:
@@ -223,11 +222,6 @@ class Mig(People):
         self.listeners.answer("port_busy", None)
         self.health.answer("awg_module", AwgModule(version="1.0.0", srcversion="DUMMY"))
         self.host = host or host_fake()
-        self.hold = fake(migration_api.Hold, "migration.Hold")
-        self.hold.answer("held", None)
-        self.restarts = fake(migration_api.Restarts, "migration.Restarts")
-        self.restarts.answer("ahead", None)
-        self.restarts.answer("cancelled", None)
         # как стенд области (`People.__init__`), но схема базы — и модуля переезда
         self.names = STACK + ("migration",)
         self.role = "server"
@@ -312,11 +306,7 @@ def build_migration(w: Mig) -> Any:
     """Сборка `migration` по §1.4 договора области."""
     from awgbot.agent.migration import build as migration_build
     from awgbot.agent.migration._host import core as migration_host
-    hold = w.bind("migration.hold")
-    hold.put(w.hold)
-    restarts = w.bind("migration.restarts")
-    restarts.put(w.restarts)
-    return migration_build.build(w.base("migration"), host=migration_host.Core(w.host), hold=hold, restarts=restarts,
+    return migration_build.build(w.base("migration"), host=migration_host.Core(w.host),
                                  peers=w.peers.api, devices=w.devices, users=w.users, traffic=w.traffic.api,
                                  resolver=w.resolver, configs=w.configs, slots=w.slots, health=w.health,
                                  identity=w.identity, lock=w.lock, sshaccess=w.listeners)
@@ -354,12 +344,8 @@ def over_devices(w: Mig, devices: Any) -> Any:
     from awgbot.agent.migration import build as migration_build
     from awgbot.agent.migration._host import core as migration_host
     w.layers["migration"].sched.jobs.clear()
-    hold = w.bind("migration.hold")
-    hold.put(w.hold)
-    restarts = w.bind("migration.restarts")
-    restarts.put(w.restarts)
-    made = migration_build.build(w.base("migration"), host=migration_host.Core(w.host), hold=hold,
-                                 restarts=restarts, peers=w.peers.api, devices=devices,
+    made = migration_build.build(w.base("migration"), host=migration_host.Core(w.host),
+                                 peers=w.peers.api, devices=devices,
                                  users=w.users, traffic=w.traffic.api, resolver=w.resolver, configs=w.configs,
                                  slots=w.slots, health=w.health, identity=w.identity, lock=w.lock,
                                  sshaccess=w.listeners)

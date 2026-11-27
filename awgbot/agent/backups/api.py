@@ -6,56 +6,28 @@
 подписчика по своему сроку, повтора «собрана, но не доставлена» нет, пока адаптер выключен —
 это не сбой доставки. Такты своего процесса (`jobs.py`) снимают копию по расписанию (первый
 запуск, когда месяц копий ещё не записан, только запоминает месяц) и после изменения, которое
-делает прежнюю копию негодной (сверка отпечатков, будится коммитом `slots`, `peers`, `configs`;
-смену ключей пары — `reserve` выше по слоям — замечает опросом `Pair.print()` в своём периоде),
+делает прежнюю копию негодной (сверка отпечатков, будится коммитом `slots`, `peers`, `configs`),
 ждут шлюзы после восстановления; шаг старта докладывает итог восстановления событием. Копия
 сервера, присланная в чат бота шлюза (порт `slots.Rider` семейства `restore`), осматривается
 так же, как присланная сюда, откладывается на час, и администратору уходит вопрос — событие
-`evt_backup_copy_relayed`. Резерв сливает реплику при возврате пользователей. Слова уведомлений
+`evt_backup_copy_relayed`. Слова уведомлений
 строит тот, кто показывает. Ключевой фразы и ключа копий нет ни в одном ответе и ни в одном
 отказе.
 
 Восстановление выпуск сервера не меняет: копию, снятую на выпуске не новее установленного,
 восстанавливает установленный код; копия с выпуска новее — отказ `newer` (сначала обновиться).
 
-Отказы — `failed{why}` кодами `model.py`; пара мешает — `away`, `reserve_hosting`, `reserve_busy`
-(`data.peer`), `reserve_waiting` (`data.wait`, `data.peer`) — до расшифровки.
+Отказы — `failed{why}` кодами `model.py`.
 """
 from __future__ import annotations
 
-from typing import Annotated, Final, Protocol
+from typing import Final, Protocol
 
-from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, internal, rule
-from awgbot.agent.backups.model import (BackupsState, CopyName, DbPath, Episode, FileName, Fingerprint, Held,
-                                        Inspection, Made, MergeReport, Phrase, RestoreReady)
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, rule
+from awgbot.agent.backups.model import (BackupsState, CopyName, FileName, Fingerprint, Inspection, Made, Phrase,
+                                        RestoreReady)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd, IfName, Max, Moment
-
-
-class Hold(Protocol):
-    """Порт: мешает ли пара серверов действию над хостом (тот же протокол из одного метода, что у
-    `updates`, со своим типом `Held`). Исполняет `reserve` над `away_guard()`; роли без пары —
-    `backups/serves.py::NoHold`."""
-
-    def held(self) -> Held | None:
-        """`None` — можно. Иначе — что мешает (`away`, `reserve_hosting`, `reserve_busy`,
-        `reserve_waiting`)."""
-
-
-class Pair(Protocol):
-    """Порт: что копии нужно от пары серверов. Исполняет `reserve`; ролей без пары —
-    `backups/serves.py::NoPair`. Почему порт, а не `wake`: «идёт приглашение» и имя линка нужны
-    в момент снятия копии."""
-
-    def link(self) -> IfName | None:
-        """Интерфейс линка пары — его конфиг идёт в копию; пары нет — `None`."""
-
-    def invite_live(self) -> bool:
-        """Идёт приглашение пары: ключ стороны принявшего ещё в базе — копия ждёт."""
-
-    def print(self) -> Annotated[str, Max(64)]:
-        """Отпечаток того, что пара кладёт в копию (ключи линка пары): изменился — нужна свежая
-        копия. Пары нет — пусто."""
+from awgbot.proto.types import Fd, Moment
 
 
 class Api(Protocol):
@@ -114,7 +86,7 @@ class Api(Protocol):
         `wrong_phrase`, `too_old` (снята ниже своей линии — у 5.0.0 копии 4.x не принимаются),
         `newer` (снята на выпуске новее установленного: `data.version`, `data.installed`),
         `copy_generation`, `other_admin`, `build_copy`, `schema_newer`, `db_unreadable` (у правила
-        приёма — `data.version`); пара мешает — до расшифровки. Сети не ходит."""
+        приёма — `data.version`). Сети не ходит."""
 
     @read
     @rule(ADMINS)
@@ -129,8 +101,7 @@ class Api(Protocol):
         """Восстановить отложенную копию установленным кодом: копия и план — на месте
         восстановления; запуск вне процесса агента (`update.restore` службы хоста: остановит
         службы, сольёт копию с текущим, запустит службы; итог скажет событие после старта).
-        Отложенная копия убирается. Отказы: `no_file`, `running`, `installing`; пары — отложенная
-        копия остаётся, повторить можно; запуск не принят — `failed{why: launch, op, code,
+        Отложенная копия убирается. Отказы: `no_file`, `running`, `installing`; запуск не принят — `failed{why: launch, op, code,
         host_why, detail, path}`: подготовленное (копия на месте восстановления, план) и отложенная копия убраны
         этим же вызовом — файл с ключами на диске не задерживается. Осиротевшее подготовленное
         убирает такт `backups.sweep`."""
@@ -141,30 +112,6 @@ class Api(Protocol):
         """Отказаться от отложенной копии: файл с ключами на диске не задерживается. Нет такой —
         ничего не делает. Мгновенная."""
 
-    # ── резерву ──────────────────────────────────────────────────────────────
-    @act(time="script")
-    @internal
-    def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
-                     episode: Episode | None = None) -> MergeReport:
-        """Возврат пользователей с резерва: реплика `rep` сливается в живую базу `cur` на месте
-        против снимка `base`; решения в это время никто не пишет (служба остановлена или
-        вызывающий придержал такты решений). `no_delete` — `base` не настоящий снимок: удалённое
-        на резерве не выводится; `episode` — номер эпизода: той же транзакцией модуль пишет свою
-        отметку «эпизод слит» (`st_backups.merge_episode`). Правила данных после слияния —
-        операциями владельцев (`blocks.merge`, `traffic.recheck`, `subscription.recheck`). Отказы с
-        откатом: `failed{why: unruled | orphans}`."""
-
-    @read
-    @internal
-    def merged(self) -> Episode | None:
-        """Последний слитый эпизод возврата; `None` — отметки нет."""
-
-    @act
-    @internal
-    def merged_forget(self) -> None:
-        """Возврат закончен: отметку слитого эпизода — прочь."""
-
-
 _ALL: Final = frozenset({"state", "open", "restore_ready", "phrase_set", "make", "delivered", "inspect", "restore",
-                         "restore_drop", "merge_return", "merged", "merged_forget"})
+                         "restore_drop"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

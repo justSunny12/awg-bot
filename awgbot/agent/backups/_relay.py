@@ -102,7 +102,6 @@ class Relay:
         with self._inspect:
             why, fp = "", ""
             try:
-                _inspect.held(self._ctx)
                 fp = _inspect.inspect_raw(self._ctx, blob, name).fp
             except ApiError as e:
                 why = str(e.data.get("why") or e.name)

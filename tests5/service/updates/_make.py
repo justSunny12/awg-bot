@@ -1,14 +1,14 @@
 """Как тесты поднимают модуль `updates` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`service.md` §6, `updates/api.py`, `updates/model.py`, докстрока `updates/build.py`):
-- сборка сервера: `build(base, *, host, net, hold, restarts, slots, routing, migration, telegram, health, lock)`;
-  шлюза — без `slots`, `routing`, `migration`; `hold`, `restarts` — места своих портов `Hold`, `Restarts` (`Bind`);
+- сборка сервера: `build(base, *, host, net, slots, routing, migration, telegram, health, lock)`;
+  шлюза — без `slots`, `routing`, `migration`;
   сторона хоста — `updates/_host/core.py::Core(host, data_dir=<каталог меток>)` над клиентом службы хоста
   (`update.apply/state/alive/commit/revert/revert_ready/prev_sweep`, `unit.restart`); сеть наружу —
   `updates/_net.py::GitHub()` (IPv4, соединение 5 с, запрос 10 с, повтор соединения); `slots` — `list`, `get`,
   `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `telegram` — `adapter` (шаг `updates.alive_self`);
 - исполнения портов нижних (`updates/serves.py`): `Releases(updates_api)` — порт `slots.Releases`, `Rider(updates_api)`
-  — порт `slots.Rider` семейства `upd`; ролям без пары — `NoHold()`, `NoRestarts()`;
+  — порт `slots.Rider` семейства `upd`;
 - такты `updates.check`, `updates.check_start`, `updates.fleet`, `updates.prev_sweep`; шаги старта `updates.on_start`
   (`after_listen=False`) и `updates.alive_self` (`after_listen=True`, только сервер); действия «после доставки»
   `updates.rolled_told`, `updates.result_shown`; отметка «один раз» `updates.notified`;
@@ -55,7 +55,6 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Bot, Channel, I1, Link, OtherLine, Rekey, Slot
-from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.common import net4
@@ -64,7 +63,7 @@ from awgbot.core.update.model import Accepted, UpdateState
 from awgbot.proto import release
 from awgbot.proto.eventq import To
 from awgbot.proto.types import Moment
-from tests5.kit import FakeClock, FakeHost, Stand, T0, bound, fake, stand
+from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, stand
 from tests5.kit.stand import Bind
 
 from ._github import Asked, GitHub, archive_of, sha_of
@@ -235,8 +234,6 @@ class Ports:
     gh: GitHub
     marks: Marks
     fleet: Fleet
-    hold: Any
-    restarts: Any
     migration: Any
     health: Any
     telegram: Any
@@ -245,11 +242,6 @@ class Ports:
 def ports(tmp_path: Path) -> Ports:
     host = FakeHost()
     host.answer("update.state", UpdateState(busy=False))
-    hold = fake(updates_api.Hold, "updates.Hold")
-    hold.answer("held", None)
-    restarts = fake(updates_api.Restarts, "updates.Restarts")
-    restarts.answer("ahead", None)
-    restarts.answer("cancelled", None)
     migration = fake(migration_api.Api, "migration.Api")
     migration.answer("state", MigrationState(stage="off", blocked=None))
     health = fake(health_api.Api, "health.Api")
@@ -258,7 +250,7 @@ def ports(tmp_path: Path) -> Ports:
     telegram.answer("adapter", Adapter(on=True, number=7000000001))
     marks = Marks(Path(tmp_path) / "data")
     marks.installed("v" + VERSION)                       # сервер на сборке из выпуска (снимает тест, которому не нужно)
-    return Ports(host=host, gh=GitHub(), marks=marks, fleet=Fleet(), hold=hold, restarts=restarts,
+    return Ports(host=host, gh=GitHub(), marks=marks, fleet=Fleet(),
                  migration=migration, health=health, telegram=telegram)
 
 
@@ -275,8 +267,7 @@ def net() -> Any:
 
 
 def _deps(p: Ports, role: str) -> dict[str, Any]:
-    deps: dict[str, Any] = {"host": side(p), "net": net(), "hold": bound(p.hold, "updates.hold"),
-                            "restarts": bound(p.restarts, "updates.restarts"), "health": p.health}
+    deps: dict[str, Any] = {"host": side(p), "net": net(), "health": p.health}
     if role == "server":
         deps.update(slots=p.fleet.slots, routing=p.fleet.routing, migration=p.migration, telegram=p.telegram)
     return deps

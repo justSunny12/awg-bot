@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `backups` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора: `backups/api.py` (порты `Hold`, `Pair`; 12 операций), `backups/model.py`; нужды
+Что взято из договора: `backups/api.py` (9 операций), `backups/model.py`; нужды
 от соседей (`identity.admin`, `notify.mail.box/send`, `channels.telegram.adapter/ui_export/ui_put`,
 `slots.list/joins/keep_block`, `peers.ifaces`, `updates.installed/install/running`, `blocks.merge/closed`,
 `traffic.recheck`, `subscription.recheck`, `configs.server_host`); служба хоста — `files.export("backup", …)`
@@ -22,8 +22,7 @@
 - выпуск в метке копии — `proto.release.VERSION`; дерево ветки несёт внутреннюю отметку 4.9.0 (ниже своей
   линии 5.0.0), поэтому стенд ставит выпуск 5.0.0 — на месте имени в `awgbot.proto.release` и в уже
   загруженных модулях пакета `backups`, взявших его импортом (`release_as`);
-- исполнения портов «пары нет» — `backups/serves.py::NoHold()`, `NoPair()`; порт `slots.Rider` семейства
-  `restore` — `backups/serves.py::Rider(backups_api)`.
+- порт `slots.Rider` семейства `restore` — `backups/serves.py::Rider(backups_api)`.
 """
 from __future__ import annotations
 
@@ -35,14 +34,12 @@ import os
 import sys
 import tarfile
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
-from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups import build as backups_build
 from awgbot.agent.backups import serves as backups_serves
-from awgbot.agent.backups.model import Held
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, UiPart
@@ -61,7 +58,7 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Fd, IfName, Moment, Net4
-from tests5.kit import FakeClock, FakeHost, Stand, T0, bound, fake, stand
+from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, stand
 
 RELEASE = "5.0.0"                                 # выпуск стенда: своя линия
 PHRASE = "DUMMY-phrase-of-copies"                 # ключевая фраза-заглушка (не короче 8 знаков)
@@ -217,10 +214,6 @@ class World:
         self.links: dict[int, Link] = {}
         self.bots: dict[int, Bot] = {}
         self.keeps: dict[int, KeepBlock] = {}
-        self.held: Held | None = None
-        self.pair_link: IfName | None = None
-        self.invite_live = False
-        self.pair_print = ""
 
         self.identity = fake(identity_api.Api)
         self.identity.answer_with("admin", lambda: self.admin)
@@ -262,12 +255,6 @@ class World:
         self.subscription.answer_with("recheck", lambda profiles: None)
         self.configs = fake(configs_api.Api)
         self.configs.answer_with("server_host", lambda: self.server_host)
-        self.hold = fake(backups_api.Hold)
-        self.hold.answer_with("held", lambda: self.held)
-        self.pair = fake(backups_api.Pair)
-        self.pair.answer_with("link", lambda: self.pair_link)
-        self.pair.answer_with("invite_live", lambda: self.invite_live)
-        self.pair.answer_with("print", lambda: self.pair_print)
 
         self.host = FakeHost()
         self.host.answer_with("files.export", lambda **kw: fd_of(export_tar(), self.tmp / "export", "tar"))
@@ -317,57 +304,27 @@ def deps(w: World, data: Path, clock: FakeClock) -> dict[str, Any]:
     """Аргументы сборки сверх `base` — по докстроке `build.py`."""
     conf_root = w.tmp / "etc"
     conf_root.mkdir(parents=True, exist_ok=True)
-    return dict(host=host_core(w.host), hold=bound(w.hold, "backups.hold"), pair=bound(w.pair, "backups.pair"),
-                identity=w.identity, mail=w.mail, telegram=w.telegram, slots=w.slots_api, peers=w.peers,
+    return dict(host=host_core(w.host), identity=w.identity, mail=w.mail, telegram=w.telegram, slots=w.slots_api, peers=w.peers,
                 updates=w.updates, blocks=w.blocks, traffic=w.traffic, subscription=w.subscription,
                 configs=w.configs, words=w.words, data=data, copies=data / "backups", conf_root=conf_root,
                 monotonic=clock.monotonic)
 
 
 def build_backups(w: World, tmp: Path, data: Path, *, role: str = "server",
-                  settings: dict[str, object] | None = None, clock: FakeClock | None = None,
-                  full_schema: bool = False) -> Stand:
+                  settings: dict[str, object] | None = None, clock: FakeClock | None = None) -> Stand:
     tmp.mkdir(parents=True, exist_ok=True)
     clock = clock or FakeClock()
-    if full_schema:
-        st = stand_full(backups_build.build, tmp, role=role, settings=settings, clock=clock, **deps(w, data, clock))
-    else:
-        st = stand(backups_build.build, "backups", tmp, role=role, settings=settings, clock=clock,
-                   **deps(w, data, clock))
+    st = stand(backups_build.build, "backups", tmp, role=role, settings=settings, clock=clock,
+               **deps(w, data, clock))
     st.act_as(ADMIN)
     return st
-
-
-def stand_full(build: Any, tmp: Path, *, role: str, settings: dict[str, object] | None, clock: Any,
-               **kw: Any) -> Stand:
-    """Стенд `tests5.kit.stand`, но база — схемой всех модулей сервера: слияние возврата пишет в живую базу
-    (`cur` — база процесса) и берёт таблицы из реестра; подставные соседи над ней не пишут."""
-    from awgbot.agent.kernel.wiring import Base, Built
-    from awgbot.agent.roles import SERVER_ORDER
-    from tests5.kit import DictConf, EventLog, FakeClock, ManualSched, kernel_db, module_def
-    definition = module_def("backups")
-    conf = DictConf(tuple(getattr(definition.model, "SETTINGS", ())), settings)
-    clock = clock or FakeClock()
-    kernel = kernel_db(Path(tmp) / "agent.db", tuple(module_def(n) for n in SERVER_ORDER))
-    events = EventLog("backups", kernel=kernel, strict=True)
-    sched = ManualSched("backups", role=role, order=SERVER_ORDER)
-    actor: list[str | None] = [None]
-    base = Base(role=role, kernel=kernel, clock=clock.clock, events=events, conf=conf, timer=sched.timer(),
-                actor=lambda: actor[0], strict=True)
-    made = build(base, **kw)
-    own = made[0] if isinstance(made, tuple) else made
-    assert isinstance(own, Built) and own.name == "backups", "сборка backups отдала не свой Built"
-    sched.add_all(own.jobs)
-    kernel.on_commit(sched.committed)
-    conf.on_change = sched.setting_changed
-    return Stand(own, (), base, kernel, clock, events, conf, sched, definition, actor)
 
 
 class Bk:
     """Стенд модуля: `b.st` — стенд обвязки, `b.w` — соседи, `b.dir` — каталог копий, `b.data` — каталог данных."""
 
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch, *, settings: dict[str, object] | None = None,
-                 role: str = "server", release: str = RELEASE, clock: Any = None, full_schema: bool = False) -> None:
+                 role: str = "server", release: str = RELEASE, clock: Any = None) -> None:
         self.tmp = tmp
         self.monkeypatch = monkeypatch
         self.data = data_root(tmp / "data")
@@ -375,8 +332,7 @@ class Bk:
         self.w = World(tmp / "scratch")
         self.w.installed = release
         release_as(monkeypatch, release)
-        self.st = build_backups(self.w, tmp / "db", self.data, role=role, settings=settings, clock=clock,
-                                full_schema=full_schema)
+        self.st = build_backups(self.w, tmp / "db", self.data, role=role, settings=settings, clock=clock)
         self.db = tmp / "db" / "agent.db"
         kernel_line(self.st, f"DUMMY-line-{tmp.name}")
 
@@ -432,11 +388,7 @@ def why(e: Any) -> tuple[str, object]:
     return err.name, err.data.get("why")
 
 
-def held(why_: str, peer: str = "Beta", **kw: Any) -> Held:
-    return Held(why=cast(Any, why_), peer=peer, **kw)
-
-
 __all__ = ["ADMIN", "ADMIN_TG", "BOT", "BOX", "Bk", "CONF_BYTES", "MAIN", "OTHER_PHRASE", "OTHER_TG", "PHRASE",
            "RELEASE", "UI_BYTES", "World", "at", "build_backups", "channel", "data_root", "export_tar", "fd_of",
-           "held", "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as", "rider",
+           "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as", "rider",
            "sealed", "slot", "why"]

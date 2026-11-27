@@ -13,6 +13,5 @@ awgbot.agent.gw.sshaccess.api
 awgbot.agent.gw.svc.api
 awgbot.agent.gw.upd.api
 awgbot.agent.gw.upd.model
-awgbot.agent.settings.api
 awgbot.agent.settings.model
 awgbot.agent.slots.api

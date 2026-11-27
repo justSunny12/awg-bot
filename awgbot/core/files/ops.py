@@ -1,7 +1,7 @@
 """ops.py — исполнение операции модуля files: выгрузка файлов хоста с ключами одним архивом.
 
 Пути собирает служба хоста из своих каталогов и имени по форме интерфейса (с буквы или
-цифры, без косой черты): из `main`, `links`, `extra` выйти за каталог нельзя. Каталоги
+цифры, без косой черты): из `main`, `links` выйти за каталог нельзя. Каталоги
 конфигов AWG и выданных сторон линков — root и только root: ни агент, ни другая часть туда
 не пишут, ссылку им не подложить, поэтому файл читается, как его читает awg-quick.
 
@@ -50,7 +50,7 @@ class Files:
         self._core: Final = core_conf.rstrip("/")
         self._side: Final = side_dir.rstrip("/")
 
-    def export(self, kind: ExportSet, main: IfName, links: tuple[IfName, ...], extra: IfName | None) -> Fd:
+    def export(self, kind: ExportSet, main: IfName, links: tuple[IfName, ...]) -> Fd:
         if kind != "backup":                             # кодек пускает только перечень; второй рубеж
             raise invalid("kind", "unknown")
         members: list[tuple[str, bytes]] = []
@@ -61,8 +61,6 @@ class Files:
         for link in links:
             self._maybe(members, f"root/gw-{link}.conf", f"{self._side}/gw-{link}.conf")
             self._maybe(members, f"awg/{link}.conf", self._conf(link))
-        if extra is not None:
-            self._maybe(members, f"awg/{extra}.conf", self._conf(extra))
         self._maybe(members, f"bot/{ADAPTER_FILE}", f"{self._core}/{ADAPTER_FILE}")
         for name in BOT_FILES:
             self._bot_file(members, name)

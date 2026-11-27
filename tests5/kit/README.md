@@ -51,7 +51,6 @@ def test_a_found_release_is_told_once(tmp_path):
     slots.answer("fleet", ())
     st = stand(updates_build.build, "updates", tmp_path,
                host=updates_core.Core(host), slots=slots,
-               hold=bound(fake(updates_api.Hold)), restarts=bound(fake(updates_api.Restarts)),
                settings={"app.updates.poll_hour": 4})
     st.tick("updates.check")
     st.tick("updates.check")

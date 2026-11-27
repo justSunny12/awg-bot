@@ -1,14 +1,9 @@
 """build.py — сборка модуля migration (сервер).
 
-    mig_hold: Bind[migration_api.Hold] = Bind("migration.hold")
-    mig_restarts: Bind[migration_api.Restarts] = Bind("migration.restarts")
-    migration = migration_build.build(base, host=migration_host.Core(host), hold=mig_hold, restarts=mig_restarts,
-                                      peers=peers.api, devices=devices.api, users=users.api, traffic=traffic.api,
+    migration = migration_build.build(base, host=migration_host.Core(host), peers=peers.api, devices=devices.api, users=users.api, traffic=traffic.api,
                                       resolver=resolver.api, configs=configs.api, slots=slots.api,
                                       identity=identity.api, health=health.api)
     …
-    mig_hold.put(reserve_serves.MigrationHold(reserve.api))        # роль без пары — migration_serves.NoHold()
-    mig_restarts.put(reserve_serves.MigrationRestarts(reserve.api))  # роль без пары — migration_serves.NoRestarts()
     # исполнения портов нижних (места — у нижних, в порядке слоёв):
     #   devices.Relocation — migration_serves.Relocation(migration.api)
     #   peers.Window       — migration_serves.Window(migration.api)
@@ -17,7 +12,6 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:
   `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`);
-- `hold`, `restarts` — места своих портов (берутся при вызове: в начале действия, в такте перезапуска);
 - `peers` — `ifaces` (основной первым; окно переезда — роль `moving`), `heads`, `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `devices` — `all`, `wire`, `of_profile`, `twin_add`, `twin_drop`,
   `twin_keep`; `users` — `service`, `person`; `traffic` — `handshakes`; `resolver` — `moving_start`,
@@ -46,10 +40,10 @@ from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
+from awgbot.agent.kernel.wiring import Base, Built, Start
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._host import Host
-from awgbot.agent.migration.api import Api, Hold, Restarts
+from awgbot.agent.migration.api import Api
 from awgbot.agent.migration.events import ONCE
 from awgbot.agent.migration.jobs import jobs
 from awgbot.agent.migration.ops import Migration
@@ -65,13 +59,13 @@ from awgbot.common import version
 NAME = MODULE
 
 
-def build(base: Base, *, host: Host, hold: Bind[Hold], restarts: Bind[Restarts], peers: peers_api.Api,
+def build(base: Base, *, host: Host, peers: peers_api.Api,
           devices: devices_api.Api, users: users_api.Api, traffic: traffic_api.Api, resolver: resolver_api.Api,
           configs: configs_api.Api, slots: slots_api.Api, identity: identity_api.Api,
           health: health_api.Api | None = None, lock: str | Path | None = version.AWG_LOCK,
           sshaccess: sshaccess_api.Api | None = None) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, events=base.events,
-              timer=base.timer, host=host, hold=hold, restarts=restarts, peers=peers, devices=devices, users=users,
+              timer=base.timer, host=host, peers=peers, devices=devices, users=users,
               traffic=traffic, resolver=resolver, configs=configs, slots=slots, identity=identity,
               lock=Path(lock) if lock is not None else None, listeners=sshaccess)
     ops = Migration(ctx)

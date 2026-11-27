@@ -250,16 +250,6 @@ def test_during_a_gateway_join_the_monthly_copy_waits_minutes(b):
     assert b.api.state().busy is not None and b.api.state().busy.kind == "join"
 
 
-def test_during_a_pair_invitation_the_monthly_copy_waits(b):
-    b.phrase(PHRASE)
-    month_due(b)
-    b.w.invite_live = True
-    b.st.tick("backups.monthly")
-    assert done(b) == [] and b.events.kinds() == [], "копия снята или отказ сказан при живом приглашении пары"
-    retry = asked_retry(b, "backups.monthly")
-    assert retry is not None and 180 <= retry <= 420, f"повтор после приглашения — через {retry} с"
-
-
 def test_during_a_rekey_the_monthly_copy_waits(b):
     """Смена ключей линка — на диске промежуточные ключи, шлюз может быть уже на новых: копия ждёт молча."""
     b.phrase(PHRASE)
@@ -357,17 +347,6 @@ def test_a_new_server_address_needs_a_copy_after_ten_quiet_minutes(b):
     b.st.tick("backups.event")
     ev = done(b)
     assert len(ev) == 1 and ev[0].fields["why"] == ["host"], "копия по смене адреса сервера не снята"
-
-
-def test_new_keys_of_the_pair_need_a_copy(b):
-    _primed(b)
-    b.w.pair_print = "DUMMYPAIRPRINT"
-    b.st.clock.shift(minutes=1)
-    b.st.tick("backups.event")
-    assert b.api.state().event_at is not None, "смена ключей пары не отмечена"
-    b.st.clock.shift(minutes=11)
-    b.st.tick("backups.event")
-    assert [e.fields["why"] for e in done(b)] == [["reserve"]]
 
 
 def _why_after(b) -> list[list[str]]:

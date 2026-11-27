@@ -22,13 +22,12 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
-from awgbot.agent.kernel.wiring import Bind, Role
+from awgbot.agent.kernel.wiring import Role
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates._host import Host
 from awgbot.agent.updates._net import Net
-from awgbot.agent.updates.api import Hold, Restarts
 from awgbot.agent.updates.store import Store
 
 
@@ -54,8 +53,6 @@ class Ctx:
     timer: Timer
     host: Host
     net: Net
-    hold: Bind[Hold]
-    restarts: Bind[Restarts]
     slots: slots_api.Api | None
     routing: routing_api.Api | None
     migration: migration_api.Api | None

@@ -45,7 +45,6 @@ def _begin(c: Ctx, tag: str) -> RunId:
 
 
 def fleet_start(c: Ctx, tag: str) -> RunId:
-    own.hold(c)
     _installing(c)
     _found, failed = tg.scan(c)
     if failed:
@@ -67,7 +66,6 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
 
 
 def fleet_retry(c: Ctx) -> RunId | None:
-    own.hold(c)
     _installing(c)
     with c.mem.lock:
         r = rollback.retry_reset(c)

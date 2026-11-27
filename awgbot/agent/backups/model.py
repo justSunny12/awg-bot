@@ -35,12 +35,9 @@ Text = Annotated[str, Max(40)]                           # момент из м�
 Fingerprint = Annotated[str, Min(12), Max(12)]           # отпечаток присланного файла: начало sha256, hex
 CopyName = Annotated[str, Min(1), Max(128)]              # имя файла копии в каталоге копий
 FileName = Annotated[str, Max(255)]                      # имя присланного файла, как его назвал человек
-DbPath = Annotated[str, Min(1), Max(4096)]               # путь к файлу базы SQLite
 Phrase = Annotated[str, Min(1)]                          # ключевая фраза — только на вход, ни в одном ответе её нет
 Month = Annotated[str, Max(7)]                           # «ГГГГ-ММ» месячной копии; пусто — не было или не месячная
 MailTo = Annotated[str, Max(254)]                        # ящик, куда ушла копия
-Episode = Annotated[int, Min(1)]                         # номер эпизода возврата пользователей, который сливается
-PeerName = Annotated[str, Max(64)]                       # имя второго сервера пары
 
 PHRASE_MIN: Final = 8                                    # символов во фразе без пробелов по краям
 
@@ -51,9 +48,8 @@ Channel = Literal["telegram", "email"]
 # голая карточка): свои настройки в копию он не присылает; waiting — настройки ещё не приходили; offline —
 # шлюз не на связи, в копии его настройки на момент `keep_at`
 SlotState = Literal["outdated", "waiting", "offline"]
-# из-за чего копия сейчас ждёт: join — подключение шлюза командой; rekey — смена ключей линка;
-# pair — приглашение пары серверов (ключ стороны принявшего ещё в базе)
-BusyKind = Literal["join", "rekey", "pair"]
+# из-за чего копия сейчас ждёт: join — подключение шлюза командой; rekey — смена ключей линка
+BusyKind = Literal["join", "rekey"]
 
 
 @dataclass(frozen=True)
@@ -69,9 +65,9 @@ class SlotRow:
 @dataclass(frozen=True)
 class Busy:
     """Копия ждёт факта — фиксации или возврата: на диске промежуточные ключи, шлюз может быть
-    уже на новых. `slot` — `None` у приглашения пары."""
+    уже на новых. `slot` — чей линк."""
     kind: BusyKind
-    slot: SlotId | None
+    slot: SlotId
 
 
 @dataclass(frozen=True)
@@ -92,7 +88,7 @@ class BackupsState:
 
 # ── снятая копия ─────────────────────────────────────────────────────────────
 # событие, после которого нужна свежая копия
-EventKind = Literal["rekey", "assign", "replace", "remove", "token", "chport", "host", "reserve", "keep"]
+EventKind = Literal["rekey", "assign", "replace", "remove", "token", "chport", "host", "keep"]
 
 
 @dataclass(frozen=True)
@@ -253,13 +249,11 @@ class RestoreReport:
 # до остановки службы — installing (идёт обновление, фиксация или откат), open (копия не
 # зашифрована), decrypt (не расшифровалась), unpack (не распаковалась), not_backup (нет метки),
 # label (метка не прошла сторожа), newer (копия снята на выпуске новее установленного), plan (план не
-# построен), awg_dir (каталог конфигов AWG не по форме), reserve_busy (сервер занят парой: свои
-# пользователи у второго сервера, его — здесь, ход резерва идёт или ждём правки журнала), stop (служба не
-# остановилась); после остановки — copy_lost (распакованная копия потерялась), merge (слияние), prepare
+# построен), awg_dir (каталог конфигов AWG не по форме), stop (служба не остановилась); после остановки — copy_lost (распакованная копия потерялась), merge (слияние), prepare
 # (подготовка файлов), blocks (блокировки не наложены), swap (замена файлов); aborted — операция прервана
 # без названной причины
 RestoreCode = Literal["", "installing", "open", "decrypt", "unpack", "not_backup", "label", "newer", "plan",
-                      "awg_dir", "reserve_busy", "stop", "copy_lost", "merge", "prepare", "blocks", "swap",
+                      "awg_dir", "stop", "copy_lost", "merge", "prepare", "blocks", "swap",
                       "aborted"]
 
 
@@ -275,67 +269,7 @@ class RestoreFailed:
     installed: Version
 
 
-# ── слияние возврата с резерва ───────────────────────────────────────────────
-Table = Annotated[str, Min(1), Max(64)]
-LostKind = Literal["conflict", "orphan"]                  # уступила строке резерва / родителя в основе нет
-
-
-@dataclass(frozen=True)
-class LostRow:
-    """Строка основы, не вставшая при слиянии. `conflict` — уступила строке
-    резерва по `column` (`value` — значение, как его записала база); `orphan` —
-    строка резерва, чьего родителя в основе нет. `owner` — имя профиля: у сироты —
-    из реплики, у уступившего устройства — из основы; пусто — не известно."""
-    kind: LostKind
-    table: Table
-    id: Count
-    name: Name
-    column: Annotated[str, Max(64)] = ""
-    value: Annotated[str, Max(256)] = ""
-    owner: Name = ""
-
-
-@dataclass(frozen=True)
-class MergeReport:
-    """Итог трёхстороннего слияния возврата — типизированный отчёт: `profiles`, `devices` — сколько
-    профилей и устройств с резерва встало;
-    `extensions` — сколько подписок продлено на резерве; `blocks` — сколько записей истории
-    блокировок дописано; `lost` — не вставшие строки основы (кодом и данными); `month_archived` —
-    у скольких устройств дельта прошлого месяца ушла в архив. Счёты «таблица → строк» в договор
-    не выходят (они — строка журнала)."""
-    profiles: Count
-    devices: Count
-    extensions: Count
-    blocks: Count
-    lost: Annotated[list[LostRow], Max(256)]
-    month_archived: Count
-
-
-# ── пара серверов ────────────────────────────────────────────────────────────
-# коды — как у `updates`: reserve_busy — ход резерва идёт прямо сейчас
-HeldWhy = Literal["away", "reserve_hosting", "reserve_waiting", "reserve_busy"]
-
-
-@dataclass(frozen=True)
-class Held:
-    """Пара мешает действию над хостом (ответ порта `api.Hold`): операция отдаёт его как есть —
-    `failed{why, peer, wait, busy}` (коды — как у `updates`). Причин несколько — одна, по порядку: `reserve_busy`
-    (ход идёт прямо сейчас; `busy` — какой) первой при любом `why`, затем `away`, `reserve_hosting`,
-    `reserve_waiting`."""
-    why: HeldWhy
-    peer: PeerName
-    wait: Literal["", "tail", "journal"] = ""
-    # у `reserve_busy` — какой ход идёт: отъезд или возврат моих пользователей; приём или отпуск его пользователей
-    busy: Literal["", "leaving", "returning", "taking", "releasing"] = ""
-
-
 # ── причины отказа `failed` (`data.why`) ─────────────────────────────────────
-AWAY: Final = "away"                                     # пользователи у второго сервера пары (`data.peer`)
-HOSTING: Final = "reserve_hosting"                       # у сервера пользователи второго (`data.peer`)
-# ждём правки журнала (`data.peer`): `data.wait` — tail (мои правки ещё переносятся ко второму серверу) или
-# journal (жду его журнал после потери связи)
-WAITING: Final = "reserve_waiting"
-RESERVE_BUSY: Final = "reserve_busy"                     # ход резерва идёт прямо сейчас (`data.peer`, `data.busy`)
 NO_PHRASE: Final = "no_phrase"                           # ключевая фраза не задана: копий нет
 SHORT: Final = "short"                                   # фраза короче PHRASE_MIN
 NO_FILE: Final = "no_file"                               # файла нет, срок отложенного вышел или имя не копии
@@ -364,9 +298,6 @@ OTHER_ADMIN: Final = "other_admin"                       # копия друго
 BUILD_COPY: Final = "build_copy"                         # снята промежуточной сборкой
 SCHEMA_NEWER: Final = "schema_newer"                     # база копии новее кода
 DB_UNREADABLE: Final = "db_unreadable"                   # база в копии не читается
-# слияние возврата
-UNRULED: Final = "unruled"                               # колонки без правила слияния (`data.table`)
-ORPHANS: Final = "orphans"                               # слияние оставило строки без родителя (`data.tables`) — откат
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # канал — своя проверка владельца: значение из `Channel`, «почта» — только при настроенном ящике

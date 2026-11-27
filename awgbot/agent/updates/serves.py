@@ -1,4 +1,4 @@
-"""serves.py — исполнения портов нижних модулей и свои исполнения «соседа в роли нет».
+"""serves.py — исполнения портов нижних модулей.
 
 Порты нижних (поверхность — ровно протокол нижнего), строятся над `Api`, который отдала `updates/build.py`
 (над чужим объектом — отказ сборки):
@@ -10,9 +10,6 @@
 - `Rider` — `slots.Rider` семейства `upd`: сессия шлюза открылась — команда, которую он мог не получить, снова тем
   же номером (ответ — в эту же сессию), такт набора будится; слово `upd_ack` — итог команды записан, такт
   будится (решения, которым нужны другие шлюзы или сервер, исполняет он); снимок и закрытие сессии набору не нужны.
-
-Свои порты «соседа нет» (роль без пары серверов: шлюз, сервер без второго): `NoHold` — пара не мешает никогда;
-`NoRestarts` — паузу ставить некому.
 """
 from __future__ import annotations
 
@@ -22,7 +19,7 @@ from typing import Final, Literal, Mapping, Sequence
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.slots.model import JoinRelease, SlotId, Version
 from awgbot.agent.updates.api import Api
-from awgbot.agent.updates.model import REPO, Held
+from awgbot.agent.updates.model import REPO
 from awgbot.agent.updates.ops import Updates
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
@@ -69,17 +66,4 @@ class Rider:
         return None
 
 
-class NoHold:
-    def held(self) -> Held | None:
-        return None
-
-
-class NoRestarts:
-    def ahead(self) -> None:
-        return None
-
-    def cancelled(self) -> None:
-        return None
-
-
-__all__ = ["NoHold", "NoRestarts", "Releases", "Rider"]
+__all__ = ["Releases", "Rider"]

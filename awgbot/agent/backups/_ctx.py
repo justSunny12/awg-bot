@@ -1,5 +1,5 @@
 """_ctx.py — что частям модуля backups отдаёт сборка: хранилище, ядро, часы, настройки, выпуск событий,
-просьбы планировщику, сторона хоста, договоры нижних, места своих портов, пути и память процесса.
+просьбы планировщику, сторона хоста, договоры нижних, пути и память процесса.
 
 Память процесса (`Live`) — то, что в базу не пишется: какие копии отданы на доставку и что закроет
 доставка каждой (месяц месячной копии, отметка копии по событию), идёт ли восстановление в этом процессе,
@@ -15,7 +15,6 @@ from typing import Callable
 
 from awgbot.agent.backups._host import Host
 from awgbot.agent.backups._words import Words
-from awgbot.agent.backups.api import Hold, Pair
 from awgbot.agent.backups.store import Store
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.configs import api as configs_api
@@ -25,7 +24,6 @@ from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
-from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.slots import api as slots_api
@@ -65,8 +63,6 @@ class Ctx:
     events: Emitter
     timer: Timer
     host: Host
-    hold: Bind[Hold]
-    pair: Bind[Pair]
     identity: identity_api.Api
     mail: mail_api.Api
     telegram: telegram_api.Api

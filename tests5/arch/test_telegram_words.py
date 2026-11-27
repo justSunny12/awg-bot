@@ -49,7 +49,7 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # У сборки ролей (`roles.py`) импорт модуля канала и привязанные им имена не в счёт; остальное —
 # имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
-    "access": 8, "backups": 31, "devices": 2, "firewall": 1, "gw": 73, "kernel": 4, "migration": 1,
+    "access": 8, "backups": 30, "devices": 2, "firewall": 1, "gw": 73, "kernel": 4, "migration": 1,
     "notify": 21, "people": 1, "roles.py": 14, "routing": 1, "serve.py": 8, "slots": 25,
     "updates": 20, "users": 1, "wire": 11,
 }

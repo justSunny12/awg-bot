@@ -37,10 +37,7 @@ def test_neighbour_answers_pass_the_codecs_of_their_contracts(tmp_path):
 
 def test_the_world_changes_on_the_word_of_the_test(tmp_path):
     w = _make.World(tmp_path)
-    assert w.hold.held() is None and w.pair.invite_live() is False and w.pair.print() == ""
-    w.held = _make.held("reserve_busy", busy="leaving")
-    w.invite_live, w.pair_print, w.install_busy = True, "DUMMYPRINT1", True
-    assert w.hold.held().why == "reserve_busy" and w.pair.invite_live() and w.pair.print() == "DUMMYPRINT1"
+    w.install_busy = True
     assert w.updates.install().busy is True
     w.ui_ok = False
     with pytest.raises(ApiError) as e:
@@ -50,7 +47,7 @@ def test_the_world_changes_on_the_word_of_the_test(tmp_path):
 
 def test_the_export_is_a_tar_of_files_with_mode_0600(tmp_path):
     w = _make.World(tmp_path)
-    fd = w.host.of("files", _host_api("files")).export("backup", _make.MAIN, (), None)
+    fd = w.host.of("files", _host_api("files")).export("backup", _make.MAIN, ())
     data = _make.read_fd(fd)
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         members = tar.getmembers()

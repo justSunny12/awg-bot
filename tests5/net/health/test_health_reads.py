@@ -164,27 +164,6 @@ def test_a_refused_measure_is_the_common_form_and_the_last_reading_stays(tmp_pat
     assert st.api.resources() == first, "отказ замера стёр прежний замер"
 
 
-# ── доступная память ─────────────────────────────────────────────────────────
-
-def test_memory_is_a_fresh_reading_every_time(tmp_path):
-    host = FakeHost()
-    host.answer("host.metrics", _make.metrics(ram=(8000, 3000)))
-    host.answer("host.metrics", _make.metrics(ram=(8000, 1000)))
-    st = _make.health_stand(tmp_path, host=host)
-    assert (st.api.memory(), st.api.memory()) == (3000, 1000), "доступная память — не свежим замером"
-
-
-@pytest.mark.parametrize("how", ["refused", "unread"])
-def test_memory_not_known_is_none(tmp_path, how):
-    host = FakeHost()
-    if how == "refused":
-        host.refuse("host.metrics", "unavailable", why="absent")
-    else:
-        host.answer("host.metrics", _make.metrics(ram=None))
-    st = _make.health_stand(tmp_path, host=host)
-    assert st.api.memory() is None, "«не узнать» памяти стало числом или отказом"
-
-
 # ── модуль AWG ───────────────────────────────────────────────────────────────
 
 def test_awg_module_is_what_the_host_says(tmp_path):

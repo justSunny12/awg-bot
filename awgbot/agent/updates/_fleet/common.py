@@ -128,8 +128,6 @@ def why_rec(reason: Reason, data: Rec | None = None) -> Rec:
         rec["detail"] = reason.detail[:DETAIL_MAX]
     if reason.minutes is not None:
         rec["minutes"] = int(reason.minutes)
-    if reason.peer:
-        rec["peer"] = reason.peer
     if data:
         rec["data"] = data
     return rec
@@ -142,8 +140,7 @@ def rec_reason(value: Any) -> Reason | None:
     minutes = value.get("minutes")
     ok = isinstance(minutes, int) and not isinstance(minutes, bool) and 2 <= minutes <= 60
     return Reason(why=value["why"], code=str(value.get("code") or "")[:32],
-                  detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None,
-                  peer=str(value.get("peer") or ""))
+                  detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None)
 
 
 __all__ = ["ACTIVE_RUN", "DONE", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "Out", "Rec",

@@ -3,8 +3,6 @@
 # в перечнях test_sqlite.py, у ctypes — чтение событий файловой системы через libc.
 awgbot/agent/backups/_archive.py: sqlite3
 awgbot/agent/backups/_wholedb.py: sqlite3
-awgbot/agent/backups/merge/__init__.py: sqlite3
-awgbot/agent/backups/merge/reserve.py: sqlite3
 awgbot/agent/backups/plan.py: sqlite3
 awgbot/agent/devices/_add.py: sqlite3
 awgbot/agent/users/ops.py: sqlite3

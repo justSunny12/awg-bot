@@ -19,9 +19,9 @@ from awgbot.proto.types import Fd
 
 
 class Host(Protocol):
-    def export(self, main: str, links: Sequence[str], pair: str | None) -> Fd:
+    def export(self, main: str, links: Sequence[str]) -> Fd:
         """Выгрузка набора `backup`: конфиг интерфейса сервера `main`, обе стороны каждого линка из
-        `links`, линк пары `pair` (`None` — пары нет), файлы части бота. Дескриптор на чтение — `tar`."""
+        `links`, файлы части бота. Дескриптор на чтение — `tar`."""
         ...
 
     def restore(self, copy: str) -> None:

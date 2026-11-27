@@ -1,27 +1,20 @@
 """build.py — сборка модуля backups (сервер).
 
-    bk_hold: Bind[backups_api.Hold] = Bind("backups.hold")
-    bk_pair: Bind[backups_api.Pair] = Bind("backups.pair")
-    backups = backups_build.build(base, host=backups_host.Core(host), hold=bk_hold, pair=bk_pair,
-                                  identity=identity.api, mail=mail.api, telegram=telegram.api, slots=slots.api,
+    backups = backups_build.build(base, host=backups_host.Core(host), identity=identity.api, mail=mail.api, telegram=telegram.api, slots=slots.api,
                                   peers=peers.api, updates=updates.api, blocks=blocks.api, traffic=traffic.api,
                                   subscription=subscription.api, configs=configs.api, words=render_mail,
                                   conf_root=paths.conf_root)
     …
-    bk_hold.put(reserve_serves.BackupsHold(reserve.api))       # роль без пары — backups_serves.NoHold()
-    bk_pair.put(reserve_serves.BackupsPair(reserve.api))       # роль без пары — backups_serves.NoPair()
     # исполнение порта нижнего: slots.Rider семейства `restore` — backups_serves.Rider(backups.api)
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:
   `export`, `restore`);
-- `hold`, `pair` — места своих портов: берутся при вызове (осмотр, запуск, снятие копии, сверка отпечатков),
-  конструктор их не трогает;
 - `identity` — `admin` (привязки Telegram администратора: при снятии — в метку копии «чей это сервер», при
   осмотре — здешние для сверки «своя ли копия» из чата); `mail` — `box`, `send`;
   `telegram` — `ui_export`, `ui_put`, `adapter`; `slots` — `list`, `get`, `link`, `bot`, `keep_block`,
   `channel`, `channel_ports`, `joins`, `rekey_state`; `peers` — `ifaces`; `updates` — `installed`, `install`;
-  `blocks` — `merge`; `traffic`, `subscription` — `recheck`;
+  `blocks`, `traffic`, `subscription` — принимаются по форме сборки роли и не зовутся;
 - `configs` — `server_host` (отпечаток адреса сервера); не назван — адрес в отпечатках пуст;
 - `words` — поставщик слов письма с копией (`_words.Words.copy_letter`, модуль слов писем `render/mail.py`);
   не назван — письмо с копией не пробуется (канал «почта» отвечает `mail_failed`, копия ждёт чата);
@@ -50,7 +43,7 @@ from typing import Callable, Final
 from awgbot.agent.backups._ctx import Ctx, Paths
 from awgbot.agent.backups._host import Host
 from awgbot.agent.backups._words import Words
-from awgbot.agent.backups.api import Api, Hold, Pair
+from awgbot.agent.backups.api import Api
 from awgbot.agent.backups.events import DELIVERED, MISSED_TOLD, ONCE, REFUSED
 from awgbot.agent.backups.jobs import jobs
 from awgbot.agent.backups.model import CHANNEL
@@ -62,7 +55,7 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.events import Ack, Row
-from awgbot.agent.kernel.wiring import Base, Bind, Built
+from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.notify.mail.model import NO_MAILBOX
 from awgbot.agent.peers import api as peers_api
@@ -87,7 +80,7 @@ def _channel_check(mail: mail_api.Api) -> Callable[[str], object]:
     return check
 
 
-def build(base: Base, *, host: Host, hold: Bind[Hold], pair: Bind[Pair], identity: identity_api.Api,
+def build(base: Base, *, host: Host, identity: identity_api.Api,
           mail: mail_api.Api, telegram: telegram_api.Api, slots: slots_api.Api, peers: peers_api.Ifaces,
           updates: updates_api.Api, blocks: blocks_api.Api, traffic: traffic_api.Api,
           subscription: subscription_api.Api, configs: configs_api.Api | None = None, words: Words | None = None,
@@ -97,7 +90,7 @@ def build(base: Base, *, host: Host, hold: Bind[Hold], pair: Bind[Pair], identit
     paths = Paths(data=data_dir, copies=Path(copies) if copies is not None else data_dir / COPIES,
                   conf=Path(conf_root) if conf_root is not None else None)
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), kernel=base.kernel, clock=base.clock, conf=base.conf,
-              events=base.events, timer=base.timer, host=host, hold=hold, pair=pair, identity=identity, mail=mail,
+              events=base.events, timer=base.timer, host=host, identity=identity, mail=mail,
               telegram=telegram, slots=slots, peers=peers, updates=updates, blocks=blocks, traffic=traffic,
               subscription=subscription, configs=configs, words=words, paths=paths, monotonic=monotonic)
     ops = Backups(ctx)

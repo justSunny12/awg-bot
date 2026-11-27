@@ -14,7 +14,6 @@ WANT = {
     "boot": Want("read"),
     "resources": Want("read", ADMINS),
     "measure": Want("act", ADMINS, ON_HOST),
-    "memory": Want("read"),
     "awg_module": Want("read"),
     "hardware": Want("read"),
     "alert_streak": Want("read"),
@@ -26,9 +25,9 @@ def test_every_operation_has_the_rule_named_by_the_contract():
 
 
 def test_each_role_serves_exactly_its_operations():
-    """Шлюзу — всё, кроме доступной памяти; серверу — без железа и длины серии."""
+    """Шлюзу — всё; серверу — без железа и длины серии."""
     every = frozenset(WANT)
     assert health_api.SERVED == {
         "server": every - {"hardware", "alert_streak"},
-        "gateway": every - {"memory"},
+        "gateway": every,
     }

@@ -1,11 +1,9 @@
 """apply.py — ступень обновления, отметка жизни, фиксация и откат, перезапуск, итог после перезапуска, метки.
 
-Ступень: понижение — отказ до сети (обновление только вперёд, назад — откат по снимку); пара мешает; идёт переезд,
-а выпуск несёт поколение дальше его цели; архив и подпись — сверка sha256 с выпуском; плановая пауза пары — после
-скачивания, за секунды до остановки (пауза до скачивания тянулась бы всё время скачивания при живом процессе);
-отметка ожидания итога — до установщика: следующий старт сверит фактическую версию. Установщик не запустился —
-отметка прочь (иначе следующий перезапуск по любой причине принёс бы ложное «не обновился»), пауза снята, от
-архива ничего не осталось.
+Ступень: понижение — отказ до сети (обновление только вперёд, назад — откат по снимку); идёт переезд, а выпуск
+несёт поколение дальше его цели; архив и подпись — сверка sha256 с выпуском; отметка ожидания итога — до
+установщика: следующий старт сверит фактическую версию. Установщик не запустился — отметка прочь (иначе следующий
+перезапуск по любой причине принёс бы ложное «не обновился»), от архива ничего не осталось.
 
 Отметка жизни нового процесса — не раньше признака, что он работает (первый ответ Telegram интерфейсу, первое
 подписанное слово сервера шлюзу; у сервера без адаптера Telegram — подъём сокета), одна на процесс; за ней сразу
@@ -42,19 +40,6 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
-def hold(c: Ctx) -> None:
-    """Пара мешает действию над хостом — отказ её кодом как есть (`why`, `peer`, `wait`, `busy`)."""
-    held = c.hold.get().held()
-    if held is None:
-        return
-    data: dict[str, object] = {"peer": held.peer}
-    if held.wait:
-        data["wait"] = held.wait
-    if held.busy:
-        data["busy"] = held.busy
-    raise failed(held.why, **data)
-
-
 def older(tag: str) -> ApiError | None:
     inst, want = cache.installed(), parse_version(tag)
     if inst is not None and want is not None and want < inst:
@@ -71,7 +56,6 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
     refused = older(target.tag)
     if refused is not None:
         raise refused
-    hold(c)
     b = blocked_by(c, target.tag, int(target.generation))
     if b is not None:
         raise failed(GENERATION, tag=b.tag, generation=b.generation, release_generation=b.release_generation)
@@ -81,13 +65,11 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
         log.warning("обновление до %s: архив не получен: %s", target.tag, e)
         raise failed(FETCH_FAILED) from None
     sig = got.sig.decode("ascii", "replace")
-    c.restarts.get().ahead()
     c.store.put(st.PENDING, _pending(target.tag, goal))
     try:
         c.host.apply(got.blob, sig, hold_id, str(target.sha256))
     except HostRefused as e:
         c.store.put(st.PENDING, "")
-        c.restarts.get().cancelled()
         r = e.refusal
         if r.code == "denied" and r.why in ARCHIVE_CHECKS:
             raise failed(ARCHIVE, check=r.why, signed=bool(sig)) from None
@@ -96,7 +78,6 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
         raise
     except BaseException:
         c.store.put(st.PENDING, "")
-        c.restarts.get().cancelled()
         raise
 
 
@@ -126,12 +107,7 @@ def revert(c: Ctx) -> None:
 
 
 def restart(c: Ctx) -> None:
-    c.restarts.get().ahead()
-    try:
-        c.host.restart()
-    except HostRefused:
-        c.restarts.get().cancelled()
-        raise
+    c.host.restart()
 
 
 def guard_minutes(c: Ctx, mark: dict[str, object]) -> int:
@@ -227,5 +203,5 @@ def prev_sweep(c: Ctx) -> None:
     c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
 
 
-__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "confirm", "failed", "guard_minutes", "hold", "older",
+__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "confirm", "failed", "guard_minutes", "older",
            "prev_sweep", "restart", "revert", "rolled_of", "rolled_take"]

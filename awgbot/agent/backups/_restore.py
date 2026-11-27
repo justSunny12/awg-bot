@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NoReturn
 
@@ -140,9 +140,6 @@ def restore(ctx: Ctx, fp: str) -> None:
         failed(NO_FILE)
     if _installing(ctx):
         failed(INSTALLING)
-    held = ctx.hold.get().held()
-    if held is not None:
-        raise ApiError("failed", asdict(held))             # отложенная копия остаётся: повторить можно
     ctx.live.running = True                                # повтор во время подготовки — «уже запущено»
     try:
         path = _prepare(ctx, got.blob, got.plan)

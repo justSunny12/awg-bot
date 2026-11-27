@@ -15,7 +15,7 @@ import pytest
 from awgbot.agent.backups import _crypto, _label
 from awgbot.proto.errors import ApiError
 
-from ._make import OTHER_TG, PHRASE, RELEASE, export_tar, held, participant, plain_tar, sealed, why
+from ._make import OTHER_TG, PHRASE, RELEASE, export_tar, participant, plain_tar, sealed, why
 
 
 def copy_of(b) -> bytes:
@@ -253,33 +253,6 @@ def test_a_copy_without_its_database_is_unreadable(ready, monkeypatch):
     assert why(e) == ("failed", "db_unreadable")
     assert e.value.data.get("version") == RELEASE
     assert ready.files() == before, "копия без базы отложена"
-
-
-# ── пара мешает — до расшифровки ─────────────────────────────────────────────
-
-@pytest.mark.parametrize("h", [held("away"), held("reserve_hosting"), held("reserve_waiting", wait="tail"),
-                               held("reserve_busy", busy="taking")])
-def test_the_pair_refuses_the_inspection_with_its_reason(ready, h):
-    data = copy_of(ready)
-    ready.w.held = h
-    with pytest.raises(ApiError) as e:
-        ready.api.inspect(ready.blob(data), "a")
-    assert why(e) == ("failed", h.why)
-    assert e.value.data.get("peer") == "Beta", "отказ пары не называет второй сервер"
-    if h.busy:
-        assert e.value.data.get("busy") == h.busy, "отказ хода резерва не называет ход"
-    if h.wait:
-        assert e.value.data.get("wait") == h.wait
-
-
-def test_the_pair_refuses_before_decryption(ready):
-    """Мусор при занятой паре — отказ пары, а не «не копия»: файл не открывали."""
-    ready.w.held = held("reserve_busy", busy="leaving")
-    before = ready.files()
-    with pytest.raises(ApiError) as e:
-        ready.api.inspect(ready.blob(b"DUMMY garbage"), "a")
-    assert why(e) == ("failed", "reserve_busy")
-    assert ready.files() == before, "при занятой паре файл отложен"
 
 
 def test_inspection_does_not_go_to_the_net(ready):

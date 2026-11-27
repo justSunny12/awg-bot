@@ -1,4 +1,4 @@
-"""serves.py — исполнения портов нижних модулей и свои исполнения «соседа в роли нет».
+"""serves.py — исполнения портов нижних модулей.
 
 Порты нижних (поверхность — ровно протокол нижнего), строятся над `Api`, который отдала `migration/build.py`
 (над чужим объектом — отказ сборки):
@@ -8,9 +8,6 @@
 - `Window` — `peers.Window`: переезд завершён и ждёт перезапуска — замер живости прежнего основного не нужен;
 - `Generation` — `configs.Generation`: идентификатор протокола пиров интерфейса окна (и интерфейса, ставшего
   основным, до перезапуска) — поставки.
-
-Свои порты «соседа нет» (роль без пары серверов): `NoHold` — пара не мешает никогда; `NoRestarts` — паузу ставить
-некому.
 """
 from __future__ import annotations
 
@@ -19,7 +16,6 @@ from awgbot.agent.configs.model import ProtocolId
 from awgbot.agent.devices.model import Relocating
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.migration.api import Api
-from awgbot.agent.migration.model import Held
 from awgbot.agent.migration.ops import Migration
 from awgbot.proto.types import IfName
 
@@ -58,17 +54,4 @@ class Generation:
         return None if got is None else got
 
 
-class NoHold:
-    def held(self) -> Held | None:
-        return None
-
-
-class NoRestarts:
-    def ahead(self) -> None:
-        return None
-
-    def cancelled(self) -> None:
-        return None
-
-
-__all__ = ["Generation", "NoHold", "NoRestarts", "Relocation", "Window"]
+__all__ = ["Generation", "Relocation", "Window"]

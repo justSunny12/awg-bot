@@ -97,7 +97,6 @@ def test_the_ports_start_as_a_release_build_with_a_free_installer(tmp_path):
     p = ports(tmp_path)
     assert p.marks.has("installed-digest")
     assert p.host.of("update", __import__("awgbot.core.update.api", fromlist=["Api"]).Api).state().busy is False
-    assert p.hold.held() is None
 
 
 def test_the_accepted_archive_is_read_from_the_descriptor(tmp_path):

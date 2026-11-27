@@ -48,7 +48,6 @@ IDENTITY = "agent.identity"
 _OPERATOR = "оператор всей базы: "
 # путь (файл или каталог с «/» на конце) → почему запросы к таблицам реестра здесь законны
 ZONES: dict[str, str] = {
-    "awgbot/agent/backups/merge/": _OPERATOR + "слияние копий — таблицы целиком и правила колонок",
     "awgbot/agent/backups/plan.py": _OPERATOR + "план восстановления читает файл копии и текущую базу",
 }
 
@@ -63,7 +62,7 @@ def _pairs(path: pathlib.Path) -> dict[tuple[str, str], str]:
 # (файл, таблица) — литерал с таблицей реестра здесь оставлен; причины по видам — в шапке перечня
 EXCEPTIONS_LIST = HERE / "sql_fence.txt"
 EXCEPTIONS = _pairs(EXCEPTIONS_LIST)
-ZONES_MAX = 2                   # потолки перечней забора: только вниз
+ZONES_MAX = 1                   # потолки перечней забора: только вниз
 EXCEPTIONS_MAX = 1
 
 # ── колонки идентичности ─────────────────────────────────────────────────────
@@ -238,7 +237,7 @@ def test_the_walk_sees_the_product_and_its_queries():
     """Сторож не зелёный по пустоте: обход видит сотни файлов и запросы к таблицам реестра в них."""
     assert len(_files(ROOTS)) >= 500 and len(_files(ID_ROOTS)) > len(_files(ROOTS))
     found = scan_tables()
-    assert len(found) >= 86 and len({f for f, _t in found}) >= 27, len(found)
+    assert len(found) >= 81 and len({f for f, _t in found}) >= 25, len(found)
     assert len(scan_columns()) >= 5
 
 
@@ -372,6 +371,6 @@ def test_a_planted_identity_column_outside_its_readers_fails_the_fence():
 
 def test_module_names_match_the_registry():
     assert module_of("awgbot/agent/devices/store.py") == "agent.devices.store"
-    assert module_of("awgbot/agent/backups/merge/__init__.py") == "agent.backups.merge"
+    assert module_of("awgbot/agent/backups/_host/__init__.py") == "agent.backups._host"
     assert module_store("awgbot/agent/backups/store/apply.py")
     assert not module_store("awgbot/agent/kernel/store.py") and not module_store("awgbot/common/store.py")

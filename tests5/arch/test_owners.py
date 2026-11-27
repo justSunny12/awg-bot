@@ -4,8 +4,7 @@
 - у каждой таблицы свежей схемы (сервера и шлюза) есть запись `db` с владельцем,
   классом журнала и правилами копии и реплики (у таблицы состояния — запись `state`);
   записи без таблицы нет;
-- перечни, выведенные из реестра (правила колонок слияния, таблицы истории), сходятся
-  с реестром;
+- перечень, выведенный из реестра (таблицы истории), сходится с реестром;
 - каждый ключ состояния находит запись `state`: ключи резерва и каждый ключ, который
   разбор видит в коде (собранный из литерального начала и номера — по шаблону `имя_N`);
   место, где ключ приходит параметром, — в перечне `UNSEEN`;
@@ -28,7 +27,6 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.agent.backups.merge import policy
 from awgbot.agent.kernel import dbnames, schema
 from awgbot.proto import owners
 from tests5.kit.arch import ROOT, closed_list_problems, data_lines, module_name, statekeys
@@ -167,11 +165,6 @@ def test_every_table_record_says_journal_class_backup_and_replica(reg):
     # вне копии — только то, что о живом процессе; такая таблица не едет и в реплику
     assert reg.tables("backup", "out") == BACKUP_OUT
     assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
-
-
-def test_tables_merged_by_columns_are_exactly_those_with_column_rules(reg):
-    assert set(reg.tables("replica", "rows", "merge")) == set(policy.TABLES), \
-        "replica.merge = \"rows\" и правила колонок policy.TABLES разошлись"
 
 
 def test_history_tables_are_those_of_the_history_class(reg):

@@ -18,7 +18,6 @@ from awgbot.agent.health.model import ALERT_STREAK, KERNEL_NAMES, AwgModule, Boo
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.proto.types import Bytes
 
 log = logging.getLogger("awgbot.agent.health")
 
@@ -53,14 +52,6 @@ class Health:
 
     def measure(self) -> Resources:
         return self._meter.measure()
-
-    def memory(self) -> Bytes | None:
-        try:
-            got = self._host.metrics().ram_available
-        except HostRefused as e:
-            log.info("доступная память не узнана: %s", e)
-            return None
-        return None if got is None else Bytes(int(got))
 
     def awg_module(self) -> AwgModule:
         got = self._host.awg_module()

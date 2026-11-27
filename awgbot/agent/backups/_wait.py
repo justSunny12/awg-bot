@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Final, Mapping
 
 from awgbot.agent.backups._ctx import Ctx
-from awgbot.agent.backups.model import AWAY, HOSTING, RestoreMerge
+from awgbot.agent.backups.model import RestoreMerge
 from awgbot.agent.backups.store import WAIT
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -37,11 +37,7 @@ def _online(ctx: Ctx, slot: int) -> bool:
 
 
 def start(ctx: Ctx, merge: RestoreMerge) -> None:
-    """Итог восстановления сказан: по каждому слоту, к которому копия применена, ждём шлюз. Сервер в
-    отъезде или принимает пользователей второго — ждать шлюзов не ему."""
-    held = ctx.hold.get().held()
-    if held is not None and held.why in (AWAY, HOSTING):
-        return
+    """Итог восстановления сказан: по каждому слоту, к которому копия применена, ждём шлюз."""
     slots: dict[str, dict[str, str]] = {}
     back: list[tuple[int, dict[str, str]]] = []
     for s in merge.slots:

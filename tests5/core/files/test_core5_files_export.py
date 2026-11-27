@@ -25,13 +25,11 @@ KEYLINE = b"[Interface]\nPrivateKey = DUMMY\n"
 CORE_CONF = "/etc/awg-bot/core"                 # каталог настроек службы хоста: файл адаптера части бота
 
 
-def _host(system, *, links=("awglink1",), pair="awgpair", bot=True):
+def _host(system, *, links=("awglink1",), bot=True):
     system.file(f"{AWG_DIR}/awg0.conf", KEYLINE + b"# awg0\n", 0o600)
     for link in links:
         system.file(f"/root/gw-{link}.conf", KEYLINE + f"# gw side {link}\n".encode(), 0o600)
         system.file(f"{AWG_DIR}/{link}.conf", KEYLINE + f"# server side {link}\n".encode(), 0o600)
-    if pair:
-        system.file(f"{AWG_DIR}/{pair}.conf", KEYLINE + b"# pair\n", 0o600)
     if bot:
         system.file(f"{CORE_CONF}/bot.env", b"BOT_TOKEN=123456:DUMMY_DUMMY_DUMMY_DUMMY_xx\n", 0o600)
         system.file(f"{BOT_CONF}/display.yaml", b"tz: UTC\n", 0o600)
@@ -52,44 +50,43 @@ def _members(fd):
 
 def test_the_backup_set_goes_in_the_copy_order_under_the_copy_names_with_private_rights(core_system, core_as):
     _host(core_system)
-    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",), extra="awgpair")
+    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",))
     got = _members(fd)
     assert [(n, m) for n, m, _ in got] == [
         ("awg/awg0.conf", 0o600), ("root/gw-awglink1.conf", 0o600), ("awg/awglink1.conf", 0o600),
-        ("awg/awgpair.conf", 0o600), ("bot/bot.env", 0o600), ("bot/display.yaml", 0o600)], got
+        ("bot/bot.env", 0o600), ("bot/display.yaml", 0o600)], got
     assert dict((n, d) for n, _, d in got)["root/gw-awglink1.conf"] == KEYLINE + b"# gw side awglink1\n"
 
 
 def test_links_keep_their_order_each_gateway_side_before_its_server_side(core_system, core_as):
     _host(core_system, links=("awglink2", "awglink1"))
-    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink2", "awglink1"),
-                               extra=None)
+    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink2", "awglink1"))
     names = [n for n, _, _ in _members(fd)]
     assert names[:5] == ["awg/awg0.conf", "root/gw-awglink2.conf", "awg/awglink2.conf", "root/gw-awglink1.conf",
                          "awg/awglink1.conf"], names
 
 
 def test_what_is_not_there_is_not_in_the_archive(core_system, core_as):
-    """Линк без выданной стороны, пары нет, бот не ставился — их нет и в выгрузке."""
-    _host(core_system, pair=None, bot=False)
+    """Линк без выданной стороны, бот не ставился — их нет и в выгрузке."""
+    _host(core_system, bot=False)
     core_system.remove("/root/gw-awglink1.conf")
-    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",), extra="awgpair")
+    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",))
     assert [n for n, _, _ in _members(fd)] == ["awg/awg0.conf", "awg/awglink1.conf"]
 
 
 def test_without_the_server_config_the_export_is_invalid(core_system, core_as):
     _host(core_system)
     core_system.remove(f"{AWG_DIR}/awg0.conf")
-    err = core_as("agent").refused("files.export", kind="backup", main="awg0", links=(), extra=None)
+    err = core_as("agent").refused("files.export", kind="backup", main="awg0", links=())
     outcome.assert_refusal(err, "invalid", "unknown")
 
 
-@pytest.mark.parametrize("path", ["/root/gw-awglink1.conf", f"{AWG_DIR}/awgpair.conf", f"{CORE_CONF}/bot.env",
+@pytest.mark.parametrize("path", ["/root/gw-awglink1.conf", f"{CORE_CONF}/bot.env",
                                   f"{AWG_DIR}/awg0.conf", f"{BOT_CONF}/display.yaml"])
 def test_a_file_that_is_there_and_does_not_read_fails_the_whole_export_naming_it(core_system, core_as, path):
     _host(core_system)
     core_system.unreadable(path)
-    err = core_as("agent").refused("files.export", kind="backup", main="awg0", links=("awglink1",), extra="awgpair")
+    err = core_as("agent").refused("files.export", kind="backup", main="awg0", links=("awglink1",))
     outcome.assert_refusal(err, "failed", "read")
     assert core_system.logical(str(err.data.get("path"))) == path, err
     assert err.data.get("detail"), "слово errno — в detail"
@@ -99,14 +96,14 @@ def test_a_file_that_is_there_and_does_not_read_fails_the_whole_export_naming_it
 def test_more_links_than_the_limit_are_refused_by_the_wire(core_as):
     links = [f"awglink{i}" for i in range(LINKS + 1)]
     with pytest.raises(Exception) as e:
-        core_as("agent").raw("files.export", {"kind": "backup", "main": "awg0", "links": links, "extra": None})
+        core_as("agent").raw("files.export", {"kind": "backup", "main": "awg0", "links": links})
     assert getattr(e.value, "name", None) == "invalid", e.value
 
 
 @pytest.mark.parametrize("main", ["../etc/shadow", "awg0/../x", "-awg0"])
 def test_a_name_off_the_interface_shape_never_becomes_a_path(core_as, main):
     with pytest.raises(Exception) as e:
-        core_as("agent").raw("files.export", {"kind": "backup", "main": main, "links": [], "extra": None})
+        core_as("agent").raw("files.export", {"kind": "backup", "main": main, "links": []})
     assert getattr(e.value, "name", None) == "invalid", e.value
 
 
@@ -133,10 +130,10 @@ def test_an_unfit_file_in_the_bot_directory_is_skipped_with_a_log_line_and_the_r
     _host(core_system)
     _unfit(core_system, kind, f"{BOT_CONF}/display.yaml", tmp_path)
     with caplog.at_level(logging.WARNING, logger="awgbot.core"):
-        fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",), extra="awgpair")
+        fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",))
     got = _members(fd)
     assert [n for n, _, _ in got] == ["awg/awg0.conf", "root/gw-awglink1.conf", "awg/awglink1.conf",
-                                      "awg/awgpair.conf", "bot/bot.env"], got
+                                      "bot/bot.env"], got
     assert all(b"GW_BOT_TOKEN" not in (d or b"") for _, _, d in got), "в выгрузку ушла цель ссылки"
     assert [r for r in caplog.records if f"{BOT_CONF}/display.yaml" in r.getMessage()], caplog.text
 
@@ -146,6 +143,6 @@ def test_the_adapter_token_comes_from_the_host_service_settings_not_from_the_bot
     не токен адаптера."""
     _host(core_system)
     core_system.file(f"{BOT_CONF}/bot.env", b"BOT_TOKEN=999999:DUMMY_PLANTED_BY_THE_BOT_xx\n", 0o600)
-    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=(), extra=None)
+    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=())
     env = dict((n, d) for n, _, d in _members(fd))["bot/bot.env"]
     assert env == b"BOT_TOKEN=123456:DUMMY_DUMMY_DUMMY_DUMMY_xx\n", env

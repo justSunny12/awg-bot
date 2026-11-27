@@ -8,40 +8,18 @@
 `devices.Relocation` (окно переезда, двойник новому устройству), `peers.Window`
 (`restart_pending`), `configs.Generation` (`protocol_id`).
 
-Отказы — `failed{why}` кодами `model.py`; пара мешает — `away | reserve_hosting | reserve_busy` (`data.peer`).
+Отказы — `failed{why}` кодами `model.py`.
 """
 from __future__ import annotations
 
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, ProfileId, rule
-from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, Generation, Held,
+from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, Generation,
                                           MigrationState, Orphan, Overview, Prepared, PreparePreview, ProfileProgress,
                                           Progress, Started, StartPreview)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Port
-
-
-class Hold(Protocol):
-    """Порт: мешает ли пара серверов действию над хостом — «пользователи не на своём сервере» и «ход резерва
-    идёт прямо сейчас» (ожидания журнала переезд не проверяет). Исполняет `reserve` над
-    `away_guard()`; роли без пары — `migration/serves.py::NoHold`."""
-
-    def held(self) -> Held | None:
-        """`None` — можно. Иначе — что мешает."""
-
-
-class Restarts(Protocol):
-    """Порт: плановая пауза пары перед перезапуском службы после завершения (тот же протокол из
-    двух методов, что `updates.Restarts`: `updates` выше переезда, звать его нельзя).
-    Исполняет `reserve` (`quorum_pause`); роли без пары —
-    `migration/serves.py::NoRestarts`."""
-
-    def ahead(self) -> None:
-        """Служба сейчас будет перезапущена: поставить плановую паузу."""
-
-    def cancelled(self) -> None:
-        """Перезапуск не состоялся: паузу снять."""
 
 
 class Api(Protocol):
@@ -121,7 +99,7 @@ class Api(Protocol):
         """Поднять второй интерфейс под переезд (`peers.iface_define`: интерфейс записан строкой
         `peers`, настроек модуль не пишет). Порт и подсеть не названы (`None`, пусто) — случайный
         высокий порт и первая свободная подсеть. Включить переезд можно сразу, без перезапуска
-        службы. Отказы: пары; `blocked` (`data.blocked`; при `generation` — `data.generation`),
+        службы. Отказы: `blocked` (`data.blocked`; при `generation` — `data.generation`),
         `port`, `no_name`, `subnet`, `script`."""
 
     @act(time="script")
@@ -129,7 +107,7 @@ class Api(Protocol):
     def start(self) -> Started:
         """Включить переезд: заморозить состав и родить двойников живым устройствам
         (`devices.twin_add`, `identity.code_retarget`, `resolver.moving_start`). Повторное
-        включение досоздаёт недостающих и не задваивает. Отказы: пары; `not_prepared`, `busy`
+        включение досоздаёт недостающих и не задваивает. Отказы: `not_prepared`, `busy`
         (`data.doing`), `resolver`."""
 
     @act(time="script")
@@ -139,7 +117,7 @@ class Api(Protocol):
         возвращается к старым записям, невыбранный код передачи — тоже), второй интерфейс остаётся
         поднятым, старый — основным; двойники с рукопожатием — `orphans`, повторное включение берёт
         живых двойников как есть. Ответ — сколько устройств уже переехало (двойники с рукопожатием).
-        Отказы: пары; `blocked` (переезд затеян сменой ядра — не отменяется; `data.generation`),
+        Отказы: `blocked` (переезд затеян сменой ядра — не отменяется; `data.generation`),
         `busy` (`data.doing`)."""
 
     @act(time="script")
@@ -148,11 +126,11 @@ class Api(Protocol):
         """Завершить: пары закрываются (`devices.twin_keep`), не переехавшие устройства
         перестают работать, второй интерфейс становится основным (`peers.iface_promote`), и,
         если он стал основным, назначается перезапуск службы через `RESTART_AFTER_S` (такт
-        `migration.restart`: пауза пары портом `Restarts`, затем `unit.restart`). Не закрытое
+        `migration.restart`: `unit.restart`). Не закрытое
         этим вызовом (`failed` ответа) доберёт повтор — переезд остаётся идущим. Закрыты все пары —
         переезд выключен; второй интерфейс основным не стал (отказ `peers`, `promoted` пусто) — он
         остаётся поднятым, и следующие включение и завершение повысят его. Событие
-        `evt_migration_promoted` — после перезапуска, шагом старта. Отказы: пары; `not_running`,
+        `evt_migration_promoted` — после перезапуска, шагом старта. Отказы: `not_running`,
         `busy` (`data.doing`)."""
 
     @act

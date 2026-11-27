@@ -27,7 +27,6 @@ from typing import Final, Protocol
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.health.model import AwgModule, Boot, Hardware, Resources
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Bytes
 
 
 class Api(Protocol):
@@ -50,12 +49,6 @@ class Api(Protocol):
         прошлого такта (сам такт его не теряет — база такта не сдвигается); такта в этой жизни процесса ещё
         не было — два чтения с окном 0,25 с. Серий тревог не двигает. Служба хоста не ответила — отказ общей
         формы, прежний замер остаётся."""
-
-    @read
-    @internal
-    def memory(self) -> Bytes | None:
-        """Доступная память сейчас — свежим замером (`host.metrics().ram_available`), а не из состояния: резерв
-        решает по ней, поднимется ли гостевая зона. `None` — не узнать."""
 
     @read(time="apply")
     @internal
@@ -81,5 +74,5 @@ class Api(Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль
-_ALL: Final = frozenset({"boot", "resources", "measure", "memory", "awg_module", "hardware", "alert_streak"})
-SERVED: Final = {"server": _ALL - {"hardware", "alert_streak"}, "gateway": _ALL - {"memory"}}
+_ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak"})
+SERVED: Final = {"server": _ALL - {"hardware", "alert_streak"}, "gateway": _ALL}

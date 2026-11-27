@@ -224,18 +224,6 @@ class Settings:
                 log.error("копия настроек: %s не возвращён к прежнему значению: %s", decl.key, e)
         self._sweeper.sweep()
 
-    # ── части настроек пакета второму серверу ────────────────────────────────
-
-    def files(self) -> Mapping[str, Mapping[str, object]]:
-        contents = self._files.files()
-        secret = {k for k, d in self._decls.items() if d.secret}
-        return {name: {k: v for k, v in keys.items() if k not in secret} for name, keys in contents.items()}
-
-    def broken(self) -> Mapping[str, str]:
-        # перечень разбора — итог последнего чтения файлов: читаем сейчас, чтобы ответ не отставал от правки руками
-        self._files.files()
-        return dict(self._files.broken())
-
     # ── файл ─────────────────────────────────────────────────────────────────
 
     def _held(self, contents: Mapping[str, Mapping[str, object]], key: str) -> tuple[bool, object]:

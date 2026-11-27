@@ -17,7 +17,7 @@ from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import IF_CANDIDATES, failed, hold, main, prefix_of, window
+from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, Blocked, Generation, MigrationState,
                                           Prepared, PreparePreview, Stage)
 from awgbot.agent.peers.model import Head
@@ -157,7 +157,6 @@ def prepare_preview(c: Ctx, port: int | None) -> PreparePreview:
 
 
 def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
-    hold(c)
     refuse_blocked(c)
     heads = c.peers.heads()
     if port is not None and _port_taken(c, heads, int(port)):

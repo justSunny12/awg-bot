@@ -16,7 +16,7 @@ import pytest
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.proto.errors import ApiError
 
-from ._make import PHRASE, held, why
+from ._make import PHRASE, why
 
 
 def deferred(b) -> str:
@@ -115,20 +115,6 @@ def test_a_busy_installer_refuses_before_the_host(ready):
         ready.api.restore(fp)
     assert why(e) == ("failed", "installing")
     assert ready.w.host.calls_of("update.restore") == [], "восстановление запущено поверх обновления"
-
-
-@pytest.mark.parametrize("h", [held("away"), held("reserve_busy", busy="returning")])
-def test_the_pair_refuses_and_the_deferred_copy_stays(ready, h):
-    """Пара мешает — отложенная копия остаётся, повторить можно."""
-    fp = deferred(ready)
-    ready.w.held = h
-    with pytest.raises(ApiError) as e:
-        ready.api.restore(fp)
-    assert why(e) == ("failed", h.why)
-    assert ready.api.restore_ready(fp).file is True, "отказ пары убрал отложенную копию"
-    ready.w.held = None
-    ready.api.restore(fp)
-    assert len(ready.w.host.calls_of("update.restore")) == 1, "повтор после пары не запустил восстановление"
 
 
 @pytest.mark.parametrize("code, why_", [("denied", "copy"), ("denied", "installing"), ("failed", "spawn")])
