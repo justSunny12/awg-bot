@@ -1,4 +1,4 @@
-"""Ключи каналов из ключей линков (`agent/wire/keys.py`): строки доменов 4.2.0, один ключ у обеих сторон, разные
+"""Ключи каналов из ключей линков (`agent/wire/keys.py`): строка домена 4.2.0, один ключ у обеих сторон, разные
 домены — разные ключи, ключ не по форме — `ValueError`.
 
 Цена ошибки: другой вывод ключа у одной из сторон — канал молчит («подпись не сходится» на каждом слове);
@@ -16,18 +16,13 @@ from awgbot.agent.wire.gwchan import sign
 from tests5.wire import _vectors as V
 
 
-def test_domain_strings_are_the_42_strings():
+def test_domain_string_is_the_42_string():
     assert keys.PERSON_LINK == b"awg-gw-bundle-v1"
-    assert keys.TAG_PAIR == b"awgbot-pair-v1"
     assert keys.KEY_BYTES == 32
 
 
 def test_derive_key_is_the_42_bundle_key():
     assert keys.derive_key(V.LINK_PRIV).hex() == V.DERIVE_KEY, "разошёлся с util/bundlecrypt.derive_key 4.2.0"
-
-
-def test_pair_key_is_the_42_pair_key():
-    assert keys.pair_key(V.LINK_PRIV).hex() == V.PAIR_KEY, "разошёлся с util/pairproto.pair_key 4.2.0"
 
 
 def test_both_ends_of_a_link_derive_one_key():
@@ -36,14 +31,12 @@ def test_both_ends_of_a_link_derive_one_key():
     a = keys.derive_key(V.LINK_PRIV)
     b = keys.derive_key(" " + V.LINK_PRIV + "\n")
     assert a == b and len(a) == 32
-    assert keys.pair_key(V.LINK_PRIV) == keys.pair_key(V.LINK_PRIV + "\n")
 
 
 def test_different_domains_give_different_keys_of_one_secret():
-    """Тот же секрет под разными доменами — разные ключи: канал шлюза, пара, конверт, `GW1`."""
+    """Тот же секрет под разными доменами — разные ключи: канал шлюза, конверт, `GW1`."""
     got = {
         "derive": keys.derive_key(V.LINK_PRIV),
-        "pair": keys.pair_key(V.LINK_PRIV),
         "channel": envelope.channel_key(V.LINK_PRIV),
     }
     assert len(set(got.values())) == len(got), f"два канала с одним ключом: {got}"
@@ -59,15 +52,13 @@ def test_different_domains_give_different_keys_of_one_secret():
 def test_different_link_keys_give_different_channel_keys():
     other = base64.b64encode(b"DUMMY-OTHER-LINK-PRIVATE-KEY-32!").decode()
     assert keys.derive_key(other) != keys.derive_key(V.LINK_PRIV)
-    assert keys.pair_key(other) != keys.pair_key(V.LINK_PRIV)
 
 
 @pytest.mark.parametrize("bad", ["", "not-base64!", base64.b64encode(b"\x01" * 31).decode(),
                                  base64.b64encode(b"\x01" * 33).decode()])
-@pytest.mark.parametrize("fn", [keys.derive_key, keys.pair_key], ids=["derive", "pair"])
-def test_a_key_not_of_the_form_is_a_value_error(fn, bad):
+def test_a_key_not_of_the_form_is_a_value_error(bad):
     with pytest.raises(ValueError):
-        fn(bad)
+        keys.derive_key(bad)
 
 
 def test_read_privkey_takes_the_interface_private_key_from_conf_lines():

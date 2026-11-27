@@ -2,14 +2,13 @@
 каналу не ездят.
 
 Ключ канала конфигурации шлюза и подписи токена `GW1` (`gwchan/sign.py`) — из закрытого ключа линка слота
-(прежняя строка персонализации BLAKE2b); ключ канала пары — из закрытого ключа линка пары. Строки доменов не меняются с 4.2.0 (эталоны провода сверяют).
+(прежняя строка персонализации BLAKE2b). Строка домена не меняется с 4.2.0 (эталоны провода сверяют).
 Генерации пар ключей, PSK и обфускации здесь нет — это не провод (её делают скрипты поставки через службу
 хоста и владельцы устройств). Ключ не по форме (не base64 от 32 байт) — `ValueError`.
 """
 from __future__ import annotations
 
 import base64
-import hashlib
 from typing import Final
 
 from nacl.encoding import RawEncoder
@@ -18,7 +17,6 @@ from nacl.public import PrivateKey
 
 KEY_BYTES: Final = 32
 PERSON_LINK: Final = b"awg-gw-bundle-v1"         # канал конфигурации шлюза
-TAG_PAIR: Final = b"awgbot-pair-v1"              # канал пары серверов
 
 
 def derive_key(link_privkey_b64: str) -> bytes:
@@ -28,11 +26,6 @@ def derive_key(link_privkey_b64: str) -> bytes:
     if len(raw) != KEY_BYTES:
         raise ValueError("key")
     return bytes(blake2b(raw, digest_size=KEY_BYTES, person=PERSON_LINK, encoder=RawEncoder))
-
-
-def pair_key(pair_privkey_b64: str) -> bytes:
-    """Ключ канала пары из закрытого ключа линка пары."""
-    return hashlib.sha256(TAG_PAIR + derive_key(pair_privkey_b64)).digest()
 
 
 def read_privkey(conf_lines: object) -> str:

@@ -30,8 +30,6 @@ X_PRIV_B = b"\x22" * 32
 DERIVE_KEY = "6ca156e2202a15f23510964c2017d9d85f5daa26fefa89209b6492d2d6e455f2"
 # util/gwlink.channel_key(LINK_PRIV)
 CHANNEL_KEY = "71abeb765354b28ef614b37786d2c11a1207a0a3df3fa8ad313075aede4efa9a"
-# util/pairproto.pair_key(LINK_PRIV)
-PAIR_KEY = "6b19a1e88bc460506b7abc5f2ddba1b7c5298c984b581f1856f2de00208127dd"
 # util/wgkeys.pubkey_of(LINK_PRIV)
 PUBKEY_OF_LINK_PRIV = base64.b64encode(bytes.fromhex("5db80dbed7ade9153f2faf24753b5f25dad8eb5be453e3e28e9a02d32e9d2d21")).decode()
 
