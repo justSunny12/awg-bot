@@ -70,7 +70,7 @@ def test_the_mark_is_gone_before_the_service_starts(tmp_path):
 
 def test_a_reboot_before_the_guard_brings_the_old_version_back_at_service_start(tmp_path):
     host = _line(tmp_path)
-    _reboot_at(host, "validate_config")                  # юниты уже новые, окружение и конфиги досеяны
+    _reboot_at(host, "ensure_host_autostart")            # юниты уже новые, окружение и конфиги досеяны
     assert (host.data / "update-post").exists() and host.unit.read_bytes() == b"DUMMY new unit\n"
     (host.data / "update-running").write_text("4242\n", encoding="utf-8")    # pid установщика до перезагрузки
     r = _boot(host)
@@ -87,7 +87,7 @@ def test_a_reboot_before_the_guard_brings_the_old_version_back_at_service_start(
 
 def test_a_reboot_after_the_snapshot_brings_the_data_back_too(tmp_path):
     host = _Cross(tmp_path)
-    _reboot_at(host, "validate_config")
+    _reboot_at(host, "ensure_host_autostart")
     assert (host.snap / "meta").exists()
     r = _boot(host)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -112,7 +112,7 @@ def test_a_half_taken_snapshot_is_not_a_snapshot(tmp_path):
 
 def test_a_mark_that_is_not_of_this_install_is_dropped_untouched(tmp_path):
     host = _line(tmp_path)
-    _reboot_at(host, "validate_config")
+    _reboot_at(host, "ensure_host_autostart")
     (host.inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.2"\n', encoding="utf-8")
     r = _boot(host)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -135,7 +135,7 @@ def test_with_the_guard_written_the_guard_decides(tmp_path):
 def test_a_second_half_that_still_runs_is_left_alone(tmp_path):
     import fcntl
     host = _line(tmp_path)
-    _reboot_at(host, "validate_config")
+    _reboot_at(host, "ensure_host_autostart")
     with open(host.data / "update-guard.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         r = _boot(host)
@@ -144,7 +144,7 @@ def test_a_second_half_that_still_runs_is_left_alone(tmp_path):
 
 def test_a_trap_of_the_second_half_takes_the_mark_with_it(tmp_path):
     host = _line(tmp_path)
-    _hook(host, 'validate_config() { die "config.validate() не прошёл"; }\n')
+    _hook(host, 'ensure_host_autostart() { die "DUMMY: шаг отказал"; }\n')
     r = host.run("__post_update", "0")
     assert r.returncode == 1 and host.whose() == "old"
     assert not (host.data / "update-post").exists()

@@ -139,7 +139,7 @@ def test_the_revert_of_the_set_with_a_full_disk_is_not_a_return(tmp_path):
 
 def _broken_config(host: _Cross) -> None:
     with (host.tmp / "hook.sh").open("a", encoding="utf-8") as f:
-        f.write('validate_config() { echo "DUMMY: broken" >> "$CONF_DIR/app.yaml"; die "config.validate() не прошёл"; }\n')
+        f.write('ensure_host_autostart() { echo "DUMMY: broken" >> "$AGENT_CONF/network.yaml"; die "DUMMY: шаг отказал"; }\n')
 
 
 def test_the_trap_of_the_second_half_with_a_full_disk_keeps_the_new_code(tmp_path):

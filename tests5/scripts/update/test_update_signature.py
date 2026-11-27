@@ -108,7 +108,7 @@ class Stage:
         script = flat()
         quoted = " ".join(f'"{a}"' for a in (*args, str(self.tgz)))
         prog = "\n".join([
-            f'INSTALL_DIR="{self.inst}"; DATA_DIR="{self.tmp}/data"; ENV_FILE=/x; SERVICE=awg-bot; AWG_UPDATE_KEEP=1',
+            f'INSTALL_DIR="{self.inst}"; DATA_DIR="{self.tmp}/data"; SERVICE=awg-bot; AWG_UPDATE_KEEP=1',
             f'SELF_DIR="{self.tmp}"',
             'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",

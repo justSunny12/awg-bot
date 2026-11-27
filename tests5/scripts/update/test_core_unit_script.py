@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_globals, core_value, flat
+from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env
 
 pytestmark = pytest.mark.unit
 
@@ -68,29 +68,37 @@ def _exe(path: Path, body: str) -> Path:
 
 class _Units:
     """Настоящая install_unit: оба юнита во временном каталоге, systemctl —
-    журнал (enable можно уронить)."""
+    журнал (enable можно уронить). Роль и пути хоста — в core.env установки:
+    `core` — его текст как есть (None — файла нет), иначе роль `role`; `pre` —
+    строки оболочки перед install_unit (смена core.env перенастройкой)."""
 
-    def __init__(self, tmp: Path, script: str, *, role: str = "client", enable_fails: bool = False,
-                 inst: Path | None = None, app: str | None = None, state: Path | None = None):
+    def __init__(self, tmp: Path, script: str, *, role: str = "server", enable_fails: bool = False,
+                 inst: Path | None = None, core: str | None | bool = False, state: Path | None = None,
+                 pre: str = ""):
         self.tmp = tmp
-        conf = tmp / "conf"; conf.mkdir(exist_ok=True)
-        (conf / "app.yaml").write_text(app if app is not None else f'role: "{role}"\nawg:\n  interface: "awg0"\n',
-                                       encoding="utf-8")
+        self.etc = tmp / "etc"
+        self.core_env = self.etc / "core" / "core.env"
+        if core is False:
+            put_core_env(self.etc, role)
+        elif core is not None:
+            self.core_env.parent.mkdir(parents=True, exist_ok=True)
+            self.core_env.write_text(core, encoding="utf-8")
         self.bot = tmp / "awg-bot.service"
         self.log = tmp / "systemctl.log"
         self.inst = inst or Path("/opt/awg-bot")
         fail = 'case "$1" in enable) return 1 ;; esac; ' if enable_fails else ""
         harness = "\n".join([
             "set -euo pipefail",
-            f'CONF_DIR="{conf}"; UNIT_PATH="{self.bot}"', core_globals(tmp),
+            f'UNIT_PATH="{self.bot}"', core_globals(tmp), etc_globals(tmp, etc=self.etc),
+            f'AWG_CONF_DEFAULT="{core_value("AWG_CONF_DEFAULT")}"; SELF_LINK="{core_value("SELF_LINK")}"',
             # каталог состояния install_unit только называет в юните — имя настоящее, на диск не пишется;
             # строке запуска, которую тест исполняет (она убирает пустой каталог), — каталог теста
             f'CORE_STATE_DIR="{state or core_value("CORE_STATE_DIR")}"',
-            f'INSTALL_DIR="{self.inst}"; ENV_FILE="/etc/awg-bot/env"; DATA_DIR="/var/lib/awg-bot"',
+            f'INSTALL_DIR="{self.inst}"; DATA_DIR="{core_value("DATA_DIR")}"',
             'log() { :; }; warn() { echo "WARN $*" >&2; }; die() { echo "DIE $*" >&2; exit 1; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
-            _func(script, "yaml_get"), _func(script, "yaml_get_in"), _func(script, "install_role"),
-            _func(script, "is_gateway_role"), _func(script, "install_unit"), "install_unit",
+            core_funcs(script), _func(script, "install_role"),
+            _func(script, "is_gateway_role"), _func(script, "install_unit"), pre, "install_unit",
         ])
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)
@@ -120,7 +128,7 @@ class _Units:
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
 
-@pytest.fixture(params=["client", "gateway"])
+@pytest.fixture(params=["server", "gateway"])
 def units(request, tmp_path, script) -> _Units:
     u = _Units(tmp_path, script, role=request.param)
     assert u.run.returncode == 0, u.run.stderr
@@ -157,75 +165,103 @@ def test_the_core_unit_restarts_always_and_has_its_runtime_and_state_dirs(units)
     assert v("User") == ["root"] and v("WorkingDirectory") == ["/opt/awg-bot"]
 
 
-def _awg_dir(units):
-    return [val for name, val in units.env() if name == "AWG_CORE_AWG_DIR"]
+def test_the_core_unit_reads_the_role_and_the_host_paths_from_core_env(units):
+    """Роль и пути хоста юнит читает файлом окружения (`EnvironmentFile=` — core.env
+    установки), в тексте юнита их нет: значение, сменённое перенастройкой, живёт в
+    одном месте, и юнит с файлом не расходятся."""
+    assert units.values("core", "EnvironmentFile") == [str(units.core_env)], units.text("core")
+    names = [name for name, _ in units.env()]
+    for key in ("AWG_CORE_ROLE", "AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT"):
+        assert key not in names, f"{key} — строкой юнита, мимо core.env"
 
 
-def test_the_core_unit_names_the_default_awg_dir_without_the_key(units):
-    """Каталога конфигов AWG в app.yaml нет — у core умолчание, то же, что у бота."""
-    assert _awg_dir(units) == ["/etc/amnezia/amneziawg"], units.text("core")
+def test_the_core_unit_names_the_paths_of_the_install(units):
+    """Постоянные пути установки — строками `Environment=`: установщик поставки, каталоги
+    настроек агента и бота, данные агента. Пользователя агента и группы сокета юнит не
+    называет — их служба хоста узнаёт сама."""
+    env = dict(units.env())
+    assert env["AWG_CORE_AWG_BOT"] == core_value("SELF_LINK"), env
+    assert env["AWG_CORE_AGENT_CONF"] == f"{units.etc}/agent" and env["AWG_CORE_BOT_CONF"] == f"{units.etc}/bot", env
+    assert env["AWG_CORE_AGENT_DATA"] == core_value("DATA_DIR"), env
+    assert "AWG_CORE_AGENT_UID" not in env and "AWG_CORE_SOCK_GID" not in env, env
 
 
-@pytest.mark.parametrize("line", ['  conf_dir: "/srv/awg"   # каталог awg-quick', "  conf_dir: /srv/awg",
-                                  "  conf_dir: '/srv/awg'"])
-def test_the_core_unit_takes_the_awg_dir_from_app_yaml(tmp_path, script, line):
-    """Core правит конфиги в том же каталоге, что читает бот (`awg.conf_dir`):
-    разойдись они — core менял бы пиров в файле, которого бот не видит. Любая
-    запись строки, которую yaml бота понимает как путь, — тот же путь у core
-    (значение не путём core отвергает и не стартует вовсе)."""
-    app = f'role: "client"\nawg:\n  interface: "awg0"\n{line}\n'
-    u = _Units(tmp_path, script, app=app)
-    assert u.run.returncode == 0, u.run.stderr
-    assert _awg_dir(u) == ["/srv/awg"], f"{line!r}: {_awg_dir(u)} — бот прочтёт /srv/awg"
+def test_the_paths_of_the_script_are_those_the_host_service_takes_by_default():
+    """Пути установщика и умолчания путей хоста — те же, что у службы хоста без окружения
+    (`Paths()`): каталог её файлов (`CORE_CONF`), каталоги частей, данные, скрипты, состояние
+    и три ключа core.env, которые юнит может не назвать."""
+    from awgbot.core.os.base import Paths
+    d = Paths()
+    etc = core_value("ETC_DIR")
+    assert core_value("CORE_CONF") == "$ETC_DIR/core" and f"{etc}/core" == d.core_conf
+    assert (core_value("AGENT_CONF"), core_value("BOT_CONF")) == ("$ETC_DIR/agent", "$ETC_DIR/bot")
+    assert (f"{etc}/agent", f"{etc}/bot") == (d.agent_conf, d.bot_conf)
+    assert core_value("DATA_DIR") == d.agent_data and core_value("SELF_LINK") == d.awg_bot
+    assert f'{core_value("INSTALL_DIR")}/install/' == d.scripts and core_value("CORE_STATE_DIR") == str(d.state)
+    prog = "\n".join([f'AWG_CONF_DEFAULT="{core_value("AWG_CONF_DEFAULT")}"', _func(flat(), "core_default"),
+                      *(f"core_default {k}; echo" for k in KEYS)])
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
+    assert r.stdout.splitlines() == [d.awg_dir, d.dnsmasq_conf, d.dnsmasq_unit], r.stdout
 
 
-def test_the_awg_dir_of_the_gateway_section_is_not_taken_for_the_awg_one(tmp_path, script):
-    """Каталог core — `awg.conf_dir`, как у бота (config.AWG_DIR). Ключ с тем же
-    именем в разделе `gateway` (каталог линка шлюза) — не он: при
-    `awg.conf_dir` по умолчанию бот читает /etc/amnezia/amneziawg, и core обязан
-    читать там же."""
-    app = ('role: "gateway"\nawg:\n  interface: "awg0"\n'
-           'gateway:\n  link_interface: "awglink"\n  conf_dir: "/srv/gw"\n')
-    u = _Units(tmp_path, script, app=app)
-    assert u.run.returncode == 0, u.run.stderr
-    assert _awg_dir(u) == ["/etc/amnezia/amneziawg"], f"core взял каталог раздела gateway: {_awg_dir(u)}"
+KEYS = ("AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT")
 
 
-def _app(conf_dir: str) -> str:
-    return f'role: "client"\nawg:\n  interface: "awg0"\n  conf_dir: {conf_dir}\n'
-
-
-@pytest.mark.parametrize("line", [
-    '"/etc/amnezia/amneziawg AWG_CORE_SCRIPTS=/var/lib/awg-bot/x/"',
-    '"/srv/awg AWG_CORE_AGENT_UID=1000"',
-    "relative/awg", '"/srv/../etc/awg"', '"/srv/awg;id"', "'/srv/$(id)'", "'/srv/a\"b'", '"/srv/a b"',
-    '"/srv/awg\\nAWG_CORE_SOCK=/tmp/s"',
-], ids=["extra-scripts", "extra-uid", "relative", "dotdot", "semicolon", "subshell", "quote", "space", "backslash"])
-def test_an_awg_dir_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, line):
-    """Каталог конфигов AWG идёт из настроек бота в юнит core, который
-    работает от root. С пробелом systemd прочёл бы в той же строке ещё одно
-    присваивание — свой каталог скриптов, свой uid агента, свой сокет: core от
-    root исполнял бы скрипты из каталога бота. Значение не по форме не
-    исправляется и не экранируется, а отвергается: отказ с именем ключа, файла
-    юнита нет, systemd не трогается."""
-    u = _Units(tmp_path, script, app=_app(line))
-    assert u.run.returncode != 0, f"{line!r} принят: {u.text('core') if u.core.exists() else ''}"
-    assert "awg.conf_dir" in u.run.stderr, u.run.stderr
-    assert not u.core.exists() and not u.bot.exists(), "юнит записан с негодным каталогом"
+@pytest.mark.parametrize("core", [None, "# DUMMY\n", "AWG_CORE_ROLE=client\n", "AWG_CORE_ROLE=\n"],
+                         ids=["no-file", "no-key", "other-word", "empty"])
+def test_without_a_role_no_unit_is_written(tmp_path, script, core):
+    """Роли нет или она не по форме: служба хоста без неё не поднимается и перезапускалась
+    бы каждые 5 с — установка отказывает до записи юнитов, systemd не тронут."""
+    u = _Units(tmp_path, script, core=core)
+    assert u.run.returncode != 0 and "AWG_CORE_ROLE" in u.run.stderr and "core.env" in u.run.stderr, u.run.stderr
+    assert not u.core.exists() and not u.bot.exists(), "юнит записан без роли"
     assert u.calls() == [], u.calls()
 
 
-def test_an_awg_dir_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, script):
-    """Перенастройка с негодным значением: прежний юнит core остаётся как был,
-    работающий core не перезапускается."""
-    first = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+@pytest.mark.parametrize("key, value", [
+    ("AWG_CORE_AWG_DIR", "/etc/amnezia/amneziawg AWG_CORE_SCRIPTS=/var/lib/awg-bot/x/"),
+    ("AWG_CORE_AWG_DIR", "/srv/awg AWG_CORE_AGENT_UID=1000"),
+    ("AWG_CORE_AWG_DIR", "relative/awg"), ("AWG_CORE_AWG_DIR", "/srv/../etc/awg"),
+    ("AWG_CORE_AWG_DIR", "/srv/awg;id"), ("AWG_CORE_AWG_DIR", "/srv/$(id)"), ("AWG_CORE_AWG_DIR", '/srv/a"b'),
+    ("AWG_CORE_DNSMASQ_CONF", "relative/lists.conf"), ("AWG_CORE_DNSMASQ_CONF", "/etc/dnsmasq.d/../lists.conf"),
+    ("AWG_CORE_DNSMASQ_CONF", "/srv/lists.conf AWG_CORE_SCRIPTS=/tmp/x/"),
+    ("AWG_CORE_DNSMASQ_UNIT", "--no-block"), ("AWG_CORE_DNSMASQ_UNIT", "dnsmasq AWG_CORE_AGENT_UID=1000"),
+    ("AWG_CORE_DNSMASQ_UNIT", "dnsmasq;reboot"), ("AWG_CORE_DNSMASQ_UNIT", "dns/masq"),
+], ids=["dir-extra-scripts", "dir-extra-uid", "dir-relative", "dir-dotdot", "dir-semicolon", "dir-subshell",
+        "dir-quote", "conf-relative", "conf-dotdot", "conf-extra", "unit-dash", "unit-extra", "unit-semicolon",
+        "unit-slash"])
+def test_a_host_path_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, key, value):
+    """Пути хоста идут в службу хоста от root: с пробелом systemd прочёл бы в той же строке
+    ещё одно присваивание (свой каталог скриптов, свой uid агента), имя службы с дефиса стало
+    бы ключом `systemctl`. Не по форме — не исправляется, а отвергается: отказ с именем ключа
+    и файла, юнитов нет, systemd не тронут."""
+    u = _Units(tmp_path, script, core=f"AWG_CORE_ROLE=server\n{key}={value}\n")
+    assert u.run.returncode != 0, f"{value!r} принят"
+    assert key in u.run.stderr and "core.env" in u.run.stderr, u.run.stderr
+    assert not u.core.exists() and not u.bot.exists(), "юнит записан с негодным значением"
+    assert u.calls() == [], u.calls()
+
+
+def test_a_host_path_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, script):
+    """Перенастройка с негодным значением: прежний юнит core остаётся как был, работающий
+    core не перезапускается."""
+    first = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_AWG_DIR=/srv/awg\n")
     assert first.run.returncode == 0, first.run.stderr
-    before = first.text("core")
-    calls = first.calls()
-    bad = _Units(tmp_path, script, app=_app('"/srv/awg AWG_CORE_SCRIPTS=/tmp/x/"'))
+    before, calls = first.text("core"), first.calls()
+    bad = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_DNSMASQ_UNIT=-x\n")
     assert bad.run.returncode != 0
     assert bad.text("core") == before, "негодное значение переписало юнит"
     assert bad.calls() == calls, f"systemd тронут при отказе: {bad.calls()[len(calls):]}"
+
+
+@pytest.mark.parametrize("line", ['AWG_CORE_AWG_DIR="/srv/awg"', "AWG_CORE_AWG_DIR='/srv/awg'",
+                                  "AWG_CORE_AWG_DIR=/srv/awg"],
+                         ids=["double-quoted", "single-quoted", "bare"])
+def test_a_host_path_in_any_writing_systemd_takes_is_accepted(tmp_path, script, line):
+    """Строку, которую systemd и common.config читают как путь, проверка формы читает так же:
+    кавычки по краям не делают годный путь негодным."""
+    u = _Units(tmp_path, script, core=f"AWG_CORE_ROLE=server\n{line}\n")
+    assert u.run.returncode == 0, u.run.stderr
 
 
 def test_every_environment_line_is_one_quoted_assignment(units):
@@ -234,87 +270,8 @@ def test_every_environment_line_is_one_quoted_assignment(units):
     env = units.values("core", "Environment")
     assert env and all(v.startswith('"') and v.endswith('"') and v.count('"') == 2 for v in env), env
     names = [name for name, _ in units.env()]
-    assert sorted(names) == ["AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT",
+    assert sorted(names) == ["AWG_CORE_AGENT_CONF", "AWG_CORE_AGENT_DATA", "AWG_CORE_AWG_BOT", "AWG_CORE_BOT_CONF",
                              "AWG_CORE_SCRIPTS", "AWG_CORE_SOCK", "AWG_CORE_STATE"], names
-
-
-# ── файл списков резолвера и его служба ──────────────────────────────────────
-# Core пишет конфиг списков доменов резолвера и перезапускает его службу — те
-# же, что называют настройки бота (`routing.dnsmasq_conf`,
-# `routing.dnsmasq_service`). Разойдись они — core писал бы файл, которого
-# резолвер не читает, и перезапускал бы не ту службу: списки молча не
-# действовали бы.
-def _dns(units):
-    env = dict(units.env())
-    return env.get("AWG_CORE_DNSMASQ_CONF"), env.get("AWG_CORE_DNSMASQ_UNIT")
-
-
-def test_the_core_unit_names_the_default_resolver_file_and_unit(units):
-    """Раздела `routing` в app.yaml нет — умолчания те же, что у бота."""
-    assert _dns(units) == ("/etc/dnsmasq.d/awgbot-routing.conf", "dnsmasq"), units.text("core")
-
-
-def _routing_app(conf: str | None = None, service: str | None = None, extra: str = "") -> str:
-    out = 'role: "client"\nawg:\n  interface: "awg0"\n' + extra + "routing:\n  gw_interface: \"\"\n"
-    if conf is not None:
-        out += f"  dnsmasq_conf: {conf}\n"
-    if service is not None:
-        out += f"  dnsmasq_service: {service}\n"
-    return out
-
-
-@pytest.mark.parametrize("conf, service", [('"/srv/dns/lists.conf"', '"dnsmasq-users"'),
-                                           ("/srv/dns/lists.conf   # файл списков", "dnsmasq-users"),
-                                           ("'/srv/dns/lists.conf'", "'dnsmasq-users'")],
-                         ids=["double-quoted", "bare-with-comment", "single-quoted"])
-def test_the_core_unit_takes_the_resolver_file_and_unit_from_the_routing_section(tmp_path, script, conf, service):
-    u = _Units(tmp_path, script, app=_routing_app(conf, service))
-    assert u.run.returncode == 0, u.run.stderr
-    assert _dns(u) == ("/srv/dns/lists.conf", "dnsmasq-users"), u.text("core")
-
-
-def test_the_same_keys_of_another_section_are_not_taken(tmp_path, script):
-    """Одноимённый ключ в другом разделе — не настройка резолвера: core обязан
-    писать туда же, куда смотрит бот (`routing.*`), а без раздела `routing` —
-    в умолчание."""
-    other = 'gateway:\n  dnsmasq_conf: "/srv/gw/lan.conf"\n  dnsmasq_service: "dnsmasq-lan"\n'
-    u = _Units(tmp_path, script, app=_routing_app(extra=other))
-    assert u.run.returncode == 0, u.run.stderr
-    assert _dns(u) == ("/etc/dnsmasq.d/awgbot-routing.conf", "dnsmasq"), \
-        f"core взял значения чужого раздела: {_dns(u)}"
-
-
-@pytest.mark.parametrize("conf, service, key", [
-    ('"relative/lists.conf"', None, "routing.dnsmasq_conf"),
-    ('"/etc/dnsmasq.d/../lists.conf"', None, "routing.dnsmasq_conf"),
-    ('"/srv/lists.conf AWG_CORE_SCRIPTS=/tmp/x/"', None, "routing.dnsmasq_conf"),
-    ("'/srv/$(id).conf'", None, "routing.dnsmasq_conf"),
-    (None, '"--no-block"', "routing.dnsmasq_service"),
-    (None, '"dnsmasq AWG_CORE_AGENT_UID=1000"', "routing.dnsmasq_service"),
-    (None, '"dnsmasq;reboot"', "routing.dnsmasq_service"),
-    (None, '"dns/masq"', "routing.dnsmasq_service"),
-], ids=["conf-relative", "conf-dotdot", "conf-extra", "conf-subshell",
-        "unit-dash", "unit-extra", "unit-semicolon", "unit-slash"])
-def test_a_resolver_value_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, conf, service, key):
-    """Путь и имя службы идут в юнит core, который работает от root: с пробелом
-    systemd прочёл бы ещё одно присваивание, имя службы с дефиса стало бы
-    ключом `systemctl`. Не по форме — отказ с именем ключа, юнита нет, systemd
-    не тронут."""
-    u = _Units(tmp_path, script, app=_routing_app(conf, service))
-    assert u.run.returncode != 0, f"принято: {u.text('core') if u.core.exists() else ''}"
-    assert key in u.run.stderr, u.run.stderr
-    assert not u.core.exists() and not u.bot.exists(), "юнит записан с негодным значением"
-    assert u.calls() == [], u.calls()
-
-
-def test_a_resolver_value_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, script):
-    first = _Units(tmp_path, script, app=_routing_app('"/srv/dns/lists.conf"', '"dnsmasq"'))
-    assert first.run.returncode == 0, first.run.stderr
-    before, calls = first.text("core"), first.calls()
-    bad = _Units(tmp_path, script, app=_routing_app('"/srv/dns/lists.conf"', '"-x"'))
-    assert bad.run.returncode != 0
-    assert bad.text("core") == before, "негодное значение переписало юнит"
-    assert bad.calls() == calls, f"systemd тронут при отказе: {bad.calls()[len(calls):]}"
 
 
 def _restarts(u):
@@ -322,28 +279,42 @@ def _restarts(u):
 
 
 def test_a_changed_core_unit_restarts_a_running_core_once(tmp_path, script):
-    """Перенастройка сменила каталог конфигов AWG — юнит core другой, и
-    работающий core перезапускается (`try-restart`: остановленный не
-    поднимается — при обновлении под ним меняют код, поднимет запуск бота).
-    Иначе core правил бы пиров в прежнем каталоге, а бот читал бы новый.
-    Перезапуск — после того, как systemd перечитал юниты."""
-    first = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+    """Перенастройка сменила юнит core (роль шлюза: порядок после обвязки) — работающий core
+    перезапускается (`try-restart`: остановленный не поднимается — при обновлении под ним
+    меняют код, поднимет запуск бота). Перезапуск — после того, как systemd перечитал юниты."""
+    first = _Units(tmp_path, script, role="server")
     assert first.run.returncode == 0 and _restarts(first) == [], first.calls()
     n = len(first.calls())
-    again = _Units(tmp_path, script, app=_app('"/srv/awg2"'))
+    again = _Units(tmp_path, script, role="gateway")
     assert again.run.returncode == 0, again.run.stderr
     new = again.calls()[n:]
     assert [c for c in new if c.startswith("systemctl try-restart")] == [f"systemctl try-restart {CORE}"], new
     assert new.index("systemctl daemon-reload") < new.index(f"systemctl try-restart {CORE}"), new
-    assert _awg_dir(again) == ["/srv/awg2"]
 
 
-def test_an_unchanged_core_unit_does_not_restart_core(tmp_path, script):
-    """Тот же текст юнита (обычное обновление, повтор перенастройки) — core не
-    перезапускается: иначе каждое обновление настроек роняло бы сверку
-    блокировок и всё, что трогает хост."""
-    _Units(tmp_path, script, app=_app('"/srv/awg"'))
-    again = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+def test_a_changed_core_env_under_the_same_unit_restarts_core_once(tmp_path, script):
+    """Перенастройка сменила core.env (другой каталог конфигов AWG), текст юнита тот же:
+    значения больше не в юните, и сравнение текста смены не видит — работающий core
+    перезапускается по отметке записи, иначе он правил бы пиров в прежнем каталоге."""
+    first = _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_AWG_DIR=/srv/awg\n")
+    assert first.run.returncode == 0, first.run.stderr
+    n, before = len(first.calls()), first.text("core")
+    again = _Units(tmp_path, script, core=None, pre="core_set AWG_CORE_AWG_DIR /srv/awg2")
+    assert again.run.returncode == 0, again.run.stderr
+    assert again.text("core") == before
+    new = again.calls()[n:]
+    assert [c for c in new if c.startswith("systemctl try-restart")] == [f"systemctl try-restart {CORE}"], new
+    assert new.index("systemctl daemon-reload") < new.index(f"systemctl try-restart {CORE}"), new
+    assert "AWG_CORE_AWG_DIR=/srv/awg2" in again.core_env.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("pre", ["", "core_set AWG_CORE_AWG_DIR /srv/awg"], ids=["nothing", "same-value"])
+def test_an_unchanged_core_unit_and_env_do_not_restart_core(tmp_path, script, pre):
+    """Тот же текст юнита и то же содержимое core.env (обычное обновление, повтор
+    перенастройки, запись того же значения) — core не перезапускается: иначе каждое
+    обновление настроек роняло бы сверку блокировок и всё, что трогает хост."""
+    _Units(tmp_path, script, core="AWG_CORE_ROLE=server\nAWG_CORE_AWG_DIR=/srv/awg\n")
+    again = _Units(tmp_path, script, core=None, pre=pre)
     assert again.run.returncode == 0 and _restarts(again) == [], again.calls()
 
 
@@ -444,7 +415,8 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     статусе (is-active) и откате до старта бота: там сторож спрашивает,
     работает ли core (is-active), а core_back поднимает остановленный им core
     заново (start); core_start — запуск перед инструментом, которому нужны руки
-    на хосте (сопряжение шлюза: бот ещё не запускался и core не поднимал). core_stop зовут только пути смены кода. Новый
+    на хосте (сопряжение шлюза: бот ещё не запускался и core не поднимал); первый прогон установки —
+    запуск core и вопрос о нём для итоговой карты. core_stop зовут только пути смены кода. Новый
     `restart "$CORE_SERVICE"` где-то ещё — связанный жизненный цикл, который
     тесты выше по конкретным глаголам не увидят."""
     import re
@@ -453,6 +425,10 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
                "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
                "core_start": ["start"],
+               # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
+               # работает ничего; restart — повтор поверх стоящего берёт новое окружение) и по нему судит
+               # итоговая карта; перенастройка, сменившая core.env, — try-restart работающего
+               "cmd_reconfigure": ["is-active", "restart", "try-restart"],
                # возврат после перезагрузки посреди второй половины обновления — из ExecStartPre, как
                # сторож на старте: спрашивает, работает ли core, и останавливает его только через core_stop
                "update_post_return": ["is-active"]}
@@ -642,8 +618,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
     (tmp_path / "install" / "lib").mkdir(parents=True)
     (tmp_path / "install" / "lib" / "update.sh").write_text("# DUMMY lib\n", encoding="utf-8")
     self_path = _exe(tmp_path / "awg-bot.sh", '#!/bin/bash\nrm -f "$0"\n')
-    (tmp_path / "etc" / "conf").mkdir(parents=True)
-    (tmp_path / "etc" / "conf" / "app.yaml").write_text('role: "client"\n', encoding="utf-8")
+    put_core_env(tmp_path / "etc", "server")
     bot_unit = tmp_path / "unit"; bot_unit.write_text("[Unit]\n", encoding="utf-8")
     log = tmp_path / "calls"
     globs = core_globals(tmp_path)
@@ -651,7 +626,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
     core_unit.write_text("[Unit]\n", encoding="utf-8")
     prog = "\n".join([
         "set -euo pipefail",
-        f'INSTALL_DIR="{inst}"; ETC_DIR="{tmp_path / "etc"}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp_path}"',
+        f'INSTALL_DIR="{inst}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp_path}"', etc_globals(tmp_path, etc=tmp_path / "etc"),
         f'SERVICE=awg-bot; UNIT_PATH="{bot_unit}"; SELF_LINK="{tmp_path / "link"}"', globs,
         "require_root() { :; }; confirm() { return 0; }; update_guard_disarm() { :; }",
         'warn() { :; }; ok() { :; }; log() { :; }',
@@ -713,7 +688,7 @@ def test_status_names_core_only_where_its_unit_is(tmp_path, script, unit):
     if unit:
         core_unit.write_text("[Unit]\n", encoding="utf-8")
     prog = "\n".join([
-        "set -euo pipefail", "SERVICE=awg-bot; INSTALL_DIR=/opt/awg-bot; CONF_DIR=/c; ENV_FILE=/e; DATA_DIR=/d",
+        "set -euo pipefail", "SERVICE=awg-bot; INSTALL_DIR=/opt/awg-bot; ETC_DIR=/c; DATA_DIR=/d",
         globs, 'warn() { echo "WARN $*" >&2; }',
         'systemctl() { case "$1" in is-active) [ "$2" = "awg-core" ] && { echo active; return 0; }; return 3 ;; '
         'status) echo "awg-bot.service - bot" ;; esac; }',

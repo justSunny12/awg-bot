@@ -1,7 +1,7 @@
 """Сторож правила «сетевой запрос наружу — не дольше 10 секунд».
 
-Проходит по awgbot/**/*.py, tools/*.py (их зовут установщик и awg-bot.sh —
-tools/pair.py ходит в Bot API) и по awg-bot.sh, install/*.sh, install/lib/*.sh,
+Проходит по awgbot/**/*.py, tools/*.py (их зовут установщик и awg-bot.sh) и по
+awg-bot.sh, install/*.sh, install/lib/*.sh,
 tools/*.sh:
 у каждого вызова наружу (urlopen, create_connection, smtplib.SMTP,
 IMAP4_SSL, aiohttp.ClientTimeout, curl) числовой предел должен быть ≤ 10 с,
@@ -60,9 +60,6 @@ WRAPPERS = {"fetch", "check_imap", "check_smtp", "send_mail", "http", "api", "sm
 
 # (файл, вызов, кусок строки) → почему предел не выводится из исходника
 ALLOWED_PY: dict[tuple[str, str, str], str] = {
-    ("tools/pair.py", "api", 'resp = api(token, "getUpdates"'):
-        "длинный опрос getUpdates установщика (Telegram держит его POLL_TIMEOUT) — "
-        "законное исключение; прочие запросы — умолчание TIMEOUT = 10",
     # найдено при переносе сторожа
     ("awgbot/agent/routing/_net.py", "urlopen", "timeout=float(LISTS_FETCH_S)"):
         "предел — настройка модели списков; значение сверяет test_outbound_timeouts_values",

@@ -57,9 +57,9 @@ def _curl(bin_dir: Path, mode: str) -> None:
 def _tree(tmp: Path, version: str = "3.4.0", archive_repo: str = "DUMMY/awg-bot") -> tuple[Path, Path]:
     src = tmp / "src"
     (src / "awgbot").mkdir(parents=True)
-    (src / "conf").mkdir()
+    (src / "conf" / "agent").mkdir(parents=True)
     (src / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (src / "conf" / "updates.yaml").write_text(f'repo: "{archive_repo}"\n', encoding="utf-8")
+    (src / "conf" / "agent" / "updates.yaml").write_text(f'repo: "{archive_repo}"\n', encoding="utf-8")
     tgz = tmp / "awg-bot.tgz"
     tgz.write_bytes(_BLOB)
     return src, tgz
@@ -78,7 +78,7 @@ def _run(prog: str, tmp: Path, curl: str, env: dict | None = None) -> subprocess
 def _installer(tmp: Path, *, skip: bool = False, curl: str = "match", env: dict | None = None,
                repo: str = "DUMMY/awg-bot", archive_repo: str = "DUMMY/awg-bot", version: str = "3.4.0"):
     """`repo` — репозиторий установщика ($REPO: с ним и сверяется архив);
-    `archive_repo` — репозиторий в conf/updates.yaml самого архива."""
+    `archive_repo` — репозиторий в conf/agent/updates.yaml самого архива."""
     src = INSTALLER.read_text(encoding="utf-8")
     s, tgz = _tree(tmp, version, archive_repo)
     data = tmp / "data"; data.mkdir()
@@ -183,14 +183,14 @@ def _update(tmp: Path, curl: str, *, stale: bool = False, env: dict | None = Non
     src = flat()
     s, tgz = _tree(tmp)
     data = tmp / "data"; data.mkdir()
-    conf = tmp / "conf"; conf.mkdir()
+    conf = tmp / "etc" / "agent"; conf.mkdir(parents=True)
     (conf / "updates.yaml").write_text('repo: "DUMMY/awg-bot"\n', encoding="utf-8")
     f = data / "installed-digest"
     if stale:
         f.write_text(f"3.4.0 {'e' * 64}\n", encoding="utf-8")
     prog = "\n".join([
         "set -euo pipefail", 'log() { echo "LOG $*"; }',
-        f'DATA_DIR="{data}"; CONF_DIR="{conf}"; INSTALL_DIR="{tmp / "opt"}"',
+        f'DATA_DIR="{data}"; AGENT_CONF="{conf}"; INSTALL_DIR="{tmp / "opt"}"',
         f'INSTALLED_DIGEST_FILE="{f}"',
         _func(src, "yaml_get"), _func(src, "release_sha256s"), _func(src, "note_installed_digest"),
         f'note_installed_digest "{tgz}" 3.4.0', "echo DONE",

@@ -8,7 +8,7 @@
 # который затем передаёт сюда управление: `awg-bot reconfigure --first-run`.
 #
 # Владеет всей повторно используемой логикой рантайма: сборка venv, генерация
-# systemd-юнитов, config.validate(), визард топологии/секретов. Их переиспользуют
+# systemd-юнитов, файл окружения службы хоста (core.env), визард топологии. Их переиспользуют
 # и первичная настройка (reconfigure --first-run из bootstrap), и обновление.
 # Юнитов два, на обеих ролях: awg-bot.service (бот) и awg-core.service (core,
 # в сообщениях человеку — «служба хоста»: часть от root, которая одна трогает
@@ -19,9 +19,10 @@
 # Restart=always, бот его только хочет (Wants/After) — перезапуск и падение бота
 # core не трогают. core останавливается только там, где под ним меняется код
 # (update, откаты, uninstall), и
-# поднимается запуском бота. awg.conf_dir (раздел awg app.yaml), routing.dnsmasq_conf и
-# routing.dnsmasq_service идут в юнит core и проверяются по форме — не по
-# форме: отказ.
+# поднимается запуском бота. Роль хоста и его пути (AWG_CORE_ROLE, AWG_CORE_AWG_DIR,
+# AWG_CORE_DNSMASQ_CONF, AWG_CORE_DNSMASQ_UNIT) — в файле окружения службы хоста
+# /etc/awg-bot/core/core.env: пишет его этот скрипт, читает юнит core
+# (EnvironmentFile=); значения проверяются по форме — не по форме: отказ.
 # Терминал — установка, снятие, обновление с возвратом версии и единицы аварийных
 # команд на случай, когда бот недоступен (admin code, repair); управление — в боте.
 # Обновление со сторожем и набором (update, __post_update, __update_*) — частью
@@ -34,15 +35,16 @@
 # таблица файервола), в снимке и при возврате.
 #
 # Глаголы:
-#   reconfigure [--first-run] [--role client|gateway] [--port N] [--subnet X.Y.Z]
+#   reconfigure [--first-run] [--role server|gateway] [--port N] [--subnet X.Y.Z]
 #               [--join <токен>] [--cleanup <inst> <tgz>]
-#                          мастер конфигурации (топология + секреты). --role не
+#                          мастер конфигурации (топология). --role не
 #                          назван — роль установки (на шлюзе перенастраивается шлюз;
 #                          установки ещё нет — сервер AWG). --first-run —
 #                          первичный прогон из установщика (ядро awg по манифесту,
 #                          сервер с нуля, venv, юнит, enable+start, карта, уборка);
 #                          при сохранённых настройках интерфейс и каталог конфигов
-#                          сервера — из app.yaml (awg.interface, awg.conf_dir), если
+#                          сервера — из настроек (awg.interface в agent/network.yaml,
+#                          AWG_CORE_AWG_DIR в core.env), если
 #                          конфиг этого интерфейса на месте (после переезда
 #                          профилей сервер стоит не на awg0).
 #                          --port/--subnet задают порт и подсеть СОЗДАВАЕМОГО
@@ -58,12 +60,11 @@
 #                          (линк по токену, агент в
 #                          режиме сопряжения, код подтверждения — в терминал);
 #                          без токена и без стоящего агента — отказ «нет
-#                          команды подключения». Стоящий агент без BOT_TOKEN —
-#                          шлюз без бота: подключён ли он, решает
+#                          команды подключения». Стоящий агент: подключён ли он, решает
 #                          tools.gwjoined (администратор в базе агента, база
 #                          только на чтение; 0 — да, 1 — нет, 2 — не узнать).
-#                          Подключён — перенастройка без вопросов о токене и
-#                          администраторе (их ведёт сервер AWG); нет — тот же
+#                          Подключён — перенастройка (токен бота и администратора
+#                          ведёт сервер AWG); нет — тот же
 #                          отказ «нет команды подключения»; не узнать — отказ
 #                          «не узнать, подключён ли шлюз…». Python 3.12 и модуль venv
 #                          (ensurepip) роль gateway готовит первым делом.
@@ -73,7 +74,7 @@
 #                          прогоном) — venv только что собран, второй раз не
 #                          собирается.
 #   update [--unsigned] [<tgz>]  обновить код/зависимости/юнит из архива (по умолчанию —
-#                          awg-bot.tgz рядом; conf/env/данные не трогаются,
+#                          awg-bot.tgz рядом; настройки и данные не трогаются,
 #                          если явно не согласиться на их удаление; без
 #                          терминала — самообновление из бота: его запускает
 #                          служба хоста, проверив подпись, временным юнитом
@@ -148,7 +149,7 @@
 #                          хоста (__update_guard --alive временным юнитом
 #                          awg-bot-update-commit-*, вне своего cgroup); сторож —
 #                          таймер systemd awg-bot-update-guard через окно
-#                          (guard_minutes в conf/updates.yaml, по умолчанию 10
+#                          (guard_minutes в agent/updates.yaml, по умолчанию 10
 #                          минут; __update_guard). Отметка этой версии — прежнее
 #                          прочь; нет — откат в той же установке: прежние код,
 #                          окружение и юниты приложения (копия рядом с прежним
@@ -180,7 +181,7 @@
 #                          AWGDIR, GWSIDES, «UNIT=<юнит> <включён> <активен>» на
 #                          юниты интерфейсов, IFUP — интерфейсы в ядре, HOST —
 #                          разделы host/, «SHA=<sha256> <путь>» на каждый
-#                          файл. awg.conf_dir не по форме — отказ. Места в
+#                          файл. AWG_CORE_AWG_DIR не по форме — отказ. Места в
 #                          каталоге установки меньше размера снимка + 16 МБ или
 #                          копирование отказало — обновление отменено: ловушка
 #                          возвращает прежние код и окружение, сервис поднят.
@@ -331,8 +332,12 @@ set -euo pipefail
 # ── пути (FHS) ───────────────────────────────────────────────────────────────
 INSTALL_DIR="/opt/awg-bot"
 ETC_DIR="/etc/awg-bot"
-CONF_DIR="$ETC_DIR/conf"
-ENV_FILE="$ETC_DIR/env"
+# настройки частей — каталогами под ETC_DIR; роль и пути хоста — файлом окружения службы хоста
+AGENT_CONF="$ETC_DIR/agent"             # настройки агента (шаблоны поставки conf/agent)
+BOT_CONF="$ETC_DIR/bot"                 # настройки бота (шаблоны поставки conf/bot)
+CORE_CONF="$ETC_DIR/core"               # файлы службы хоста (root, 0700) — тот же путь, что у неё самой
+CORE_ENV="$CORE_CONF/core.env"          # роль и пути хоста: пишет этот скрипт, читают юнит core и терминал
+BOT_ENV="$CORE_CONF/bot.env"            # токен бота — окружение юнита бота: пишет только служба хоста
 DATA_DIR="/var/lib/awg-bot"
 UNIT_PATH="/etc/systemd/system/awg-bot.service"
 SERVICE="awg-bot"
@@ -394,23 +399,6 @@ ask() {  # ask VAR "prompt" "default"  — пустой ввод (Enter) бер�
     else read -r -p "$__p: " __a < /dev/tty; fi
     printf -v "$__v" '%s' "$__a"
 }
-ask_masked() {  # ask_masked VAR "prompt" — ввод с маской: видно ДЛИНУ (****), не символы.
-    # Вставка из буфера работает: read -N1 читает вклейку посимвольно, на каждый
-    # символ печатаем '*' — сразу видно, что вставилось и сколько. Backspace
-    # (\x7f/\x08) стирает. Enter завершает.
-    local __v="$1" __p="$2" __s="" __ch
-    printf '%s: ' "$__p" > /dev/tty
-    while IFS= read -rs -N1 __ch < /dev/tty; do
-        case "$__ch" in
-            $'\n'|$'\r') break ;;
-            $'\x7f'|$'\x08')
-                if [[ -n "$__s" ]]; then __s="${__s%?}"; printf '\b \b' > /dev/tty; fi ;;
-            *) __s+="$__ch"; printf '*' > /dev/tty ;;
-        esac
-    done
-    printf '\n' > /dev/tty
-    printf -v "$__v" '%s' "$__s"
-}
 confirm() {  # confirm "prompt" "default(y/n)" → 0/1  (Enter = default; без терминала — default молча)
     local p="$1" d="${2:-n}" a hint="[y/N]"
     [[ "$d" == "y" ]] && hint="[Y/n]"
@@ -424,19 +412,7 @@ confirm() {  # confirm "prompt" "default(y/n)" → 0/1  (Enter = default; без
 require_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root: sudo awg-bot ${VERB:-}"; }
 require_installed() { [[ -x "$INSTALL_DIR/venv/bin/python" ]] || die "awg-bot не установлен в $INSTALL_DIR (сначала внешний установщик)"; }
 
-# Заменить значение КОНКРЕТНОГО ключа yaml, сохранив отступ и комментарии.
-yaml_set_soft() {  # как yaml_set, но отсутствие ключа — предупреждение, а не смерть
-    # Нужно там, где правка идёт ВНУТРИ обновления: конфиг боевого сервера не
-    # мигрирует, и ключ, появившийся в шаблоне позже, у него просто
-    # отсутствует. Смерть здесь означала бы прерванный post_update — код уже
-    # подменён, сервис ещё не поднят.
-    local file="$1" key="$2" val="$3"
-    if ! grep -qE "^[[:space:]]*${key}:" "$file"; then
-        warn "в $file нет ключа '$key' — пропускаю (конфиг старше поставки; задай вручную)"
-        return 0
-    fi
-    yaml_set "$file" "$key" "$val"
-}
+# Заменить значение КОНКРЕТНОГО ключа yaml, сохранив отступ (хвостовой комментарий строки уходит).
 yaml_set() {  # yaml_set FILE KEY VALUE
     local file="$1" key="$2" val="$3"
     grep -qE "^[[:space:]]*${key}:" "$file" || die "в $file нет ключа '$key' — шаблон конфига не тот?"
@@ -466,16 +442,83 @@ yaml_get_in() {  # yaml_get_in FILE SECTION KEY → значение ключа 
             gsub(/^["\047]|["\047]$/, ""); printf "%s", $0; exit
         }' "$1" 2>/dev/null || true
 }
-env_get() { local v=""; [[ -f "$ENV_FILE" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$ENV_FILE")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
-env_set() {  # env_set KEY VALUE (сохраняет прочие строки/комментарии)
-    local key="$1" val="$2" tmp; mkdir -p "$ETC_DIR"; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
-    tmp="$(mktemp)"; local seen=0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ ^${key}= ]]; then echo "${key}=${val}" >> "$tmp"; seen=1
-        else echo "$line" >> "$tmp"; fi
-    done < "$ENV_FILE"
-    [[ "$seen" -eq 0 ]] && echo "${key}=${val}" >> "$tmp"
-    mv "$tmp" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+# ── файл окружения службы хоста (core.env) ───────────────────────────────────
+# Роль и пути хоста — строками КЛЮЧ=значение, как их читают systemd (EnvironmentFile= юнита
+# core) и common/config.role(). Значение идёт в юнит от root, а править файл может и человек:
+# не по форме — не пишется и не принимается (пробел — и systemd прочёл бы в той же строке ещё
+# одно присваивание, например свой каталог скриптов для core).
+CORE_ENV_CHANGED=0                      # core_set сменил файл в этом прогоне: работающему core — перезапуск
+core_form() {  # core_form KEY VALUE → 0: ключ файла окружения службы хоста и значение по форме
+    case "$1" in
+        AWG_CORE_ROLE)         [[ "$2" == "server" || "$2" == "gateway" ]] ;;
+        AWG_CORE_AWG_DIR|AWG_CORE_DNSMASQ_CONF)
+                               [[ "$2" =~ ^/[A-Za-z0-9/_.-]+$ && "$2" != *..* ]] ;;
+        AWG_CORE_DNSMASQ_UNIT) [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+core_default() {  # core_default KEY → путь хоста, когда core.env его не называет: тот же, что у службы хоста без ключа
+    case "$1" in
+        AWG_CORE_AWG_DIR)      printf '%s' "$AWG_CONF_DEFAULT" ;;
+        AWG_CORE_DNSMASQ_CONF) printf '%s' "/etc/dnsmasq.d/awgbot-routing.conf" ;;
+        AWG_CORE_DNSMASQ_UNIT) printf '%s' "dnsmasq" ;;
+    esac
+}
+core_get() {  # core_get KEY → значение из $CORE_ENV (первая строка KEY=…, пробелы и кавычки по краям сняты); ключа нет — пусто; файла нет или он не читается — код 1
+    local line="" rc=0
+    [[ -f "$CORE_ENV" ]] || return 1
+    # первая строка — не конвейером в head (под pipefail ранний выход head роняет писателя)
+    line="$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$CORE_ENV" 2>/dev/null)" || rc=$?
+    [[ "$rc" -le 1 ]] || return 1
+    [[ -n "$line" ]] || return 0
+    line="${line%%$'\n'*}"; line="${line#*=}"
+    line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+    while [[ "$line" == \"* ]]; do line="${line#\"}"; done
+    while [[ "$line" == *\" ]]; do line="${line%\"}"; done
+    while [[ "$line" == \'* ]]; do line="${line#\'}"; done
+    while [[ "$line" == *\' ]]; do line="${line%\'}"; done
+    printf '%s' "$line"
+}
+core_set() {  # core_set KEY VALUE — строка KEY=VALUE в $CORE_ENV: замена первой, дописывание, если нет; не по форме — отказ до записи
+    local key="$1" val="$2" tmp line seen=0
+    core_form "$key" "$val" || die "$key не по форме («$val») — в $CORE_ENV не записано"
+    mkdir -p "$CORE_CONF"; chmod 0700 "$CORE_CONF"
+    # Временный файл рядом и переименование: служба хоста, стартующая в этот момент, читает
+    # либо прежний файл, либо новый целиком. Повторы ключа ниже первого уходят: systemd берёт
+    # последний, core_get и common.config — первый, и с повтором они назвали бы разное
+    tmp="$(mktemp "$CORE_CONF/.core.env.XXXXXX")" || die "не записать $CORE_ENV: временный файл в $CORE_CONF не создан"
+    {
+        if [[ -f "$CORE_ENV" ]]; then
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
+                    [[ "$seen" -eq 1 ]] || printf '%s=%s\n' "$key" "$val"
+                    seen=1
+                else
+                    printf '%s\n' "$line"
+                fi
+            done < "$CORE_ENV"
+        else
+            printf '%s\n' "# Роль и пути хоста для службы хоста (awg-core). Пишет установщик awg-bot, читают юнит" \
+                          "# службы хоста (EnvironmentFile=) и команды awg-bot. Руками — awg-bot reconfigure."
+        fi
+        [[ "$seen" -eq 1 ]] || printf '%s=%s\n' "$key" "$val"
+    } > "$tmp" || { rm -f "$tmp"; die "не записать $CORE_ENV"; }
+    chmod 0600 "$tmp"
+    if [[ -f "$CORE_ENV" ]] && cmp -s "$tmp" "$CORE_ENV"; then
+        rm -f "$tmp"; return 0
+    fi
+    mv -f "$tmp" "$CORE_ENV" || { rm -f "$tmp"; die "не записать $CORE_ENV"; }
+    CORE_ENV_CHANGED=1
+}
+core_env_seed() {  # core_env_seed ROLE — роль в $CORE_ENV и пути хоста, которых в нём ещё нет (умолчания)
+    # Все четыре ключа — строками файла: без роли служба хоста не поднимается, а пути, записанные
+    # явно, видны там, где их правят. Записанное раньше (другой каталог конфигов) остаётся
+    local k v
+    core_set AWG_CORE_ROLE "$1"
+    for k in AWG_CORE_AWG_DIR AWG_CORE_DNSMASQ_CONF AWG_CORE_DNSMASQ_UNIT; do
+        v="$(core_get "$k")" || v=""
+        [[ -n "$v" ]] || core_set "$k" "$(core_default "$k")"
+    done
 }
 
 # ── Python (нужен 3.12+: StrEnum) ────────────────────────────────────────────
@@ -655,17 +698,12 @@ build_venv() {
     # обновление чистит его само, когда довело дело до конца
     [[ "${AWG_IN_UPDATE:-}" == "1" ]] || venv_prune
 }
-validate_config() {
-    log "проверяю конфигурацию (config.validate)…"
-    if ( cd "$INSTALL_DIR" && AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-         ./venv/bin/python -c "import awgbot.common.config as c; c.validate()" ); then
-        ok "конфигурация валидна."
-    else
-        die "config.validate() не прошёл — исправьте значения в $CONF_DIR / $ENV_FILE и повторите."
-    fi
-}
 install_unit() {
     log "ставлю systemd-юнит ${UNIT_PATH}…"
+    # Роль у службы хоста умолчания не имеет (без неё core выходит кодом 2 и перезапускается
+    # каждые 5 с), а юнит читает её из файла: нет роли — юнита нет, отказ установки здесь
+    install_role >/dev/null 2>&1 \
+        || die "роль установки не прочитана: AWG_CORE_ROLE в $CORE_ENV нет или не по форме (server или gateway) — юнит службы хоста не записан"
     # На шлюзе таблицу awg_gw_guard ставит юнит обвязки, и живёт она только в
     # ядре — после ребута её восстанавливает он же. Без упорядочивания агент
     # успевал сделать проверки раньше и первым сообщением после каждой
@@ -683,23 +721,18 @@ install_unit() {
     # отпечаток поставки).
     # Сторож обновления — первым и здесь: откат до старта должен случиться
     # раньше, чем core поднимется на коде, который сейчас уберут.
-    # каталог конфигов AWG — тот же, что у бота (app.yaml: awg.conf_dir; у шлюза есть свой
-    # gateway.conf_dir — это другой каталог, поэтому читается именно раздел awg)
-    local awg_dir; awg_dir="$(yaml_get_in "$CONF_DIR/app.yaml" awg conf_dir)"; awg_dir="${awg_dir:-/etc/amnezia/amneziawg}"
-    # Значение идёт в юнит от root, а пишет настройки бот: путь не по форме
-    # (пробел — и systemd прочёл бы в той же строке ещё одно присваивание,
-    # например свой каталог скриптов для core) не исправляется, а отвергается
-    [[ "$awg_dir" =~ ^/[A-Za-z0-9/_.-]+$ && "$awg_dir" != *..* ]] \
-        || die "awg.conf_dir в $CONF_DIR/app.yaml не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
-    # файл списков доменов в конфиге резолвера и его служба — те же, что называют настройки
-    # бота (routing.dnsmasq_conf, routing.dnsmasq_service): пишет файл и перезапускает службу core
-    local dns_conf dns_unit
-    dns_conf="$(yaml_get_in "$CONF_DIR/app.yaml" routing dnsmasq_conf)"; dns_conf="${dns_conf:-/etc/dnsmasq.d/awgbot-routing.conf}"
-    dns_unit="$(yaml_get_in "$CONF_DIR/app.yaml" routing dnsmasq_service)"; dns_unit="${dns_unit:-dnsmasq}"
-    [[ "$dns_conf" =~ ^/[A-Za-z0-9/_.-]+$ && "$dns_conf" != *..* ]] \
-        || die "routing.dnsmasq_conf в $CONF_DIR/app.yaml не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
-    [[ "$dns_unit" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$ ]] \
-        || die "routing.dnsmasq_service в $CONF_DIR/app.yaml не по форме — ожидается имя службы systemd"
+    # Пути хоста юнит читает из core.env сам (EnvironmentFile=); здесь — проверка формы до
+    # записи юнита. Ключа нет — у core умолчание, то же, что у core_default
+    local k v
+    for k in AWG_CORE_AWG_DIR AWG_CORE_DNSMASQ_CONF AWG_CORE_DNSMASQ_UNIT; do
+        v="$(core_get "$k")" || v=""
+        v="${v:-$(core_default "$k")}"
+        core_form "$k" "$v" && continue
+        case "$k" in
+            AWG_CORE_DNSMASQ_UNIT) die "$k в $CORE_ENV не по форме — ожидается имя службы systemd" ;;
+            *) die "$k в $CORE_ENV не по форме — ожидается полный путь из букв, цифр и знаков / _ . -" ;;
+        esac
+    done
     local core_unit_was=""
     [[ -f "$CORE_UNIT_PATH" ]] && core_unit_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
     cat > "$CORE_UNIT_PATH" <<EOF
@@ -715,9 +748,11 @@ WorkingDirectory=$INSTALL_DIR
 Environment="AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock"
 Environment="AWG_CORE_STATE=$CORE_STATE_DIR"
 Environment="AWG_CORE_SCRIPTS=$INSTALL_DIR/install/"
-Environment="AWG_CORE_AWG_DIR=$awg_dir"
-Environment="AWG_CORE_DNSMASQ_CONF=$dns_conf"
-Environment="AWG_CORE_DNSMASQ_UNIT=$dns_unit"
+Environment="AWG_CORE_AWG_BOT=$SELF_LINK"
+Environment="AWG_CORE_AGENT_CONF=$AGENT_CONF"
+Environment="AWG_CORE_AGENT_DATA=$DATA_DIR"
+Environment="AWG_CORE_BOT_CONF=$BOT_CONF"
+EnvironmentFile=$CORE_ENV
 RuntimeDirectory=$CORE_SERVICE
 RuntimeDirectoryMode=0750
 StateDirectory=$CORE_SERVICE
@@ -743,8 +778,8 @@ Type=simple
 # Бот работает от root: правит настройки и состояние хоста (сетевое — через awg-core).
 User=root
 WorkingDirectory=$INSTALL_DIR
-EnvironmentFile=$ENV_FILE
-Environment=AWG_BOT_CONF_DIR=$CONF_DIR
+EnvironmentFile=$BOT_ENV
+Environment=AWG_BOT_ETC_DIR=$ETC_DIR
 Environment=AWG_BOT_DATA_DIR=$DATA_DIR
 # сторож обновления, потерянный перезагрузкой: окно истекло без отметки
 # жизни — откат до старта (awg-bot.sh __update_guard --start); «-» — отказ
@@ -759,13 +794,16 @@ WantedBy=multi-user.target
 EOF
     chmod 0644 "$UNIT_PATH"; systemctl daemon-reload
     systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
-    # Юнит core сменился (перенастройка: другой каталог конфигов AWG) — работающий
-    # core живёт с прежним окружением, пока его не перезапустят, а бот уже читает
-    # новое. try-restart: остановленный (обновление — код под ним сейчас меняют)
+    # Юнит core или его файл окружения сменился (перенастройка: другой каталог конфигов
+    # AWG) — работающий core живёт с прежним окружением, пока его не перезапустят, а
+    # бот уже читает новое. Значения теперь не в тексте юнита: смену файла отмечает
+    # core_set. try-restart: остановленный (обновление — код под ним сейчас меняют)
     # не поднимается, его поднимет запуск бота.
-    if [[ -n "$core_unit_was" && "$core_unit_was" != "$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)" ]]; then
+    if [[ -n "$core_unit_was" && "$core_unit_was" != "$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)" ]] \
+          || [[ "$CORE_ENV_CHANGED" == "1" ]]; then
         systemctl try-restart "$CORE_SERVICE" 2>/dev/null || true
     fi
+    CORE_ENV_CHANGED=0
 }
 
 core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск бота поднимет его снова
@@ -776,24 +814,31 @@ core_start() {  # core — запуск до инструмента, котор�
     systemctl start "$CORE_SERVICE" 2>/dev/null || die "сервис $CORE_SERVICE не запустился: journalctl -u $CORE_SERVICE -e -o short-iso"
 }
 
-# ── визард: конфиг (топология) + секреты ─────────────────────────────────────
-seed_conf() {
-    mkdir -p "$CONF_DIR"; local f base copied=0
-    for f in "$INSTALL_DIR"/conf/*.yaml; do
-        base="$(basename "$f")"
-        if [[ ! -f "$CONF_DIR/$base" ]]; then
-            cp "$f" "$CONF_DIR/$base"; copied=1
-        fi
+# ── визард: настройки (топология) ────────────────────────────────────────────
+seed_conf() {  # шаблоны поставки conf/agent, conf/bot → $AGENT_CONF, $BOT_CONF; только недостающие, существующие не трогаются
+    # В настройках частей — адреса устройств, почта, порт SSH-доступа: каталоги и файлы — только root
+    local part src dst f base copied=0
+    for part in agent bot; do
+        src="$INSTALL_DIR/conf/$part"; dst="$AGENT_CONF"
+        [[ "$part" == "bot" ]] && dst="$BOT_CONF"
+        mkdir -p "$dst"; chmod 0700 "$dst"
+        for f in "$src"/*.yaml; do
+            [[ -f "$f" ]] || continue
+            base="${f##*/}"
+            if [[ ! -f "$dst/$base" ]]; then
+                ( umask 077; cp "$f" "$dst/$base" ); chmod 0600 "$dst/$base"; copied=1
+            fi
+        done
     done
-    [[ "$copied" -eq 1 ]] && log "шаблоны конфига скопированы в $CONF_DIR" \
-                          || log "конфиг в $CONF_DIR уже есть — существующие файлы не трогаю"
+    [[ "$copied" -eq 1 ]] && log "шаблоны настроек скопированы в $AGENT_CONF и $BOT_CONF" \
+                          || log "настройки в $AGENT_CONF и $BOT_CONF уже есть — существующие файлы не трогаю"
 }
 configure_topology_auto() {
     # Свежая установка без вопросов: адрес хоста определяем сами, имя сервера
     # берём дефолтное, порт с подсетью уже записал ensure_awg_server. Всё это
     # правится потом в боте (Настройки → Сервер) и командой reconfigure —
     # спрашивать об этом в первую минуту знакомства незачем.
-    local app="$CONF_DIR/app.yaml" host name
+    local app="$AGENT_CONF/network.yaml" host name
     host="$(yaml_get "$app" server_host)"
     if [[ -z "$host" ]]; then
         host="$(ip route get 1.1.1.1 2>/dev/null | grep -oP 'src \K[0-9.]+' || true)"
@@ -816,15 +861,15 @@ configure_topology_auto() {
     fi
     name="$(yaml_get "$app" server_name)"
     [[ -n "$name" ]] || yaml_set "$app" server_name "\"Сервер 1\""
-    # Часовой пояс в app.yaml не пишем: без ключа timezone бот берёт пояс
+    # Часовой пояс в настройки не пишем: без ключа timezone бот берёт пояс
     # хоста и, в отличие от записанного значения, следует за timedatectl.
     ok "адрес сервера: $host (правится в боте: ⚙️ Настройки → 🖥 Сервер AWG → ✏️ Домен)"
 }
 
 configure_topology() {
-    local app="$CONF_DIR/app.yaml"
+    local app="$AGENT_CONF/network.yaml"
     [[ -f "$app" ]] || die "нет $app — сначала seed_conf"
-    echo; log "─── Топология (пишу в $CONF_DIR, потом можно править руками) ───"
+    echo; log "─── Топология (пишу в $app, потом можно править руками) ───"
     # Бот co-located с awg → внешний IP этого хоста можно определить самим:
     # адрес, с которого хост выходит в интернет (ip route get) — как подсказку.
     # Юзер подтверждает Enter'ом, правит (хост за NAT) или вводит доменное имя:
@@ -864,7 +909,7 @@ configure_topology() {
     if [[ -n "$cur_port" ]]; then
         port="$cur_port"                     # reconfigure: конфиг в приоритете
         [[ -n "$d_port" && "$d_port" != "$cur_port" ]] && \
-            warn "в конфиге интерфейса порт $d_port, в app.yaml $cur_port — оставляю app.yaml (меняй тут, если надо)."
+            warn "в конфиге интерфейса порт $d_port, в настройках $cur_port — оставляю настройки (меняй там, если надо)."
     elif [[ -n "$d_port" ]]; then
         port="$d_port"; ok "порт из конфига интерфейса: $port"
     else
@@ -880,7 +925,7 @@ configure_topology() {
     if [[ -n "$cur_prefix" ]]; then
         prefix="$cur_prefix"
         [[ -n "$d_prefix" && "$d_prefix" != "$cur_prefix" ]] && \
-            warn "в конфиге интерфейса подсеть ${d_prefix}.0, в app.yaml ${cur_prefix}.0 — оставляю app.yaml."
+            warn "в конфиге интерфейса подсеть ${d_prefix}.0, в настройках ${cur_prefix}.0 — оставляю настройки."
     elif [[ -n "$d_prefix" ]]; then
         prefix="$d_prefix"; ok "подсеть из конфига интерфейса: ${d_cidr:-${prefix}.0/24}"
     else
@@ -892,45 +937,6 @@ configure_topology() {
     yaml_set "$app" subnet_prefix "\"$prefix\""
     yaml_set "$app" subnet_cidr "\"${prefix}.0/24\""
     ok "конфиг записан (порт $port, подсеть ${prefix}.0/24)."
-}
-
-pair_admin() {  # pair_admin TOKEN → печатает id админа или пусто
-    # Числового Telegram ID у человека под рукой нет: за ним идут к стороннему
-    # боту и переписывают цифры. Спрашиваем не человека, а Telegram — кто
-    # пришлёт код в чат, тот и админ.
-    local out id
-    out="$( cd "$INSTALL_DIR" && BOT_TOKEN="$1" ./venv/bin/python -m tools.pair --timeout 600 )" || return 1
-    id="$(sed -nE 's/^ADMIN_ID=([0-9]+)$/\1/p' <<<"$out")"; id="${id%%$'\n'*}"
-    [[ -n "$id" ]] || return 1
-    printf '%s' "$id"
-}
-
-setup_secrets() {
-    local cur_token cur_admin token admin
-    mkdir -p "$ETC_DIR"; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
-    cur_token="$(env_get BOT_TOKEN)"; cur_admin="$(env_get ADMIN_ID)"
-    if [[ -n "$cur_token" ]] && ! confirm "BOT_TOKEN уже задан — заменить?" n; then token="$cur_token"
-    else while :; do ask_masked token "Токен бота (от @BotFather)"; [[ -n "$token" ]] && break; warn "пусто"; done; fi
-    env_set BOT_TOKEN "$token"
-
-    if [[ -n "$cur_admin" ]] && ! confirm "ADMIN_ID уже задан ($cur_admin) — заменить?" n; then
-        admin="$cur_admin"
-    else
-        admin=""
-        if [[ "$ADVANCED" != "1" ]]; then
-            admin="$(pair_admin "$token" || true)"
-            [[ -n "$admin" ]] || warn "по коду опознать не вышло — спрошу ID вручную."
-        fi
-        while [[ -z "$admin" ]]; do
-            ask admin "Telegram ID администратора (число, у @userinfobot)"
-            [[ "$admin" =~ ^[0-9]+$ ]] || { warn "должно быть числом"; admin=""; }
-        done
-    fi
-    env_set ADMIN_ID "$admin"
-    ok "секреты записаны в $ENV_FILE (600)."
-    # Шифрование бэкапов — экран в боте (⚙️ Настройки → 💾 Бэкапы → 🔐 Шифрование):
-    # в визарде это был бы вопрос ровно там, где человек ещё не знает, что
-    # такое бэкап этого бота.
 }
 
 optional_steps() {
@@ -961,25 +967,25 @@ optional_steps() {
         || warn "файервол не включён — позже: в боте, ⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»"
 }
 
-print_map() {  # print_map "active"|"failed"
+print_map() {  # print_map "active"|"failed" — по службе хоста: без неё на хосте не работает ничего
     echo
     ok "══════════════════════════════════════════════════════════════════"
     if [[ "${1:-}" == "active" ]]; then
-        ok " awg-bot установлен и запущен."
+        ok " awg-bot установлен, служба хоста запущена."
     else
-        warn " awg-bot установлен, но сервис НЕ ЗАПУСТИЛСЯ."
-        echo "   Диагностика:  journalctl -u $SERVICE -e -o short-iso   (частая причина — неверный токен/конфиг)"
+        warn " awg-bot установлен, но служба хоста НЕ ЗАПУСТИЛАСЬ."
+        echo "   Диагностика:  journalctl -u $CORE_SERVICE -e -o short-iso"
         echo "   Исправить:    sudo awg-bot reconfigure"
     fi
     echo "   Код и venv:     $INSTALL_DIR"
-    echo "   Конфиг (yaml):  $CONF_DIR         (правится руками, переживает update)"
-    echo "   Секреты (600):  $ENV_FILE"
+    echo "   Настройки:      $AGENT_CONF, $BOT_CONF   (правятся руками, переживают update)"
+    echo "   Служба хоста:   $CORE_ENV   (роль и пути хоста)"
     echo "   Данные (БД):    $DATA_DIR"
-    echo "   systemd-юнит:   $UNIT_PATH"
+    echo "   systemd-юниты:  $CORE_UNIT_PATH, $UNIT_PATH"
     echo
     echo "   Управление — команда awg-bot:"
     echo "     awg-bot status              состояние сервиса"
-    echo "     awg-bot reconfigure         перенастроить топологию/секреты"
+    echo "     awg-bot reconfigure         перенастроить топологию"
     echo "     awg-bot update [tgz]        обновить код из архива"
     echo "     awg-bot rollback            вернуть версию до обновления"
     echo "     awg-bot uninstall           снять сервис"
@@ -987,20 +993,6 @@ print_map() {  # print_map "active"|"failed"
 }
 
 # ── reconfigure ──────────────────────────────────────────────────────────────
-# ── роль gateway: агент на шлюзе (docs/ROADMAP.md, п.7) ──────────────────────
-configure_gateway() {
-    # Раскомментировать блок роли из шаблона (yaml_set правит только существующие
-    # ключи, а в шаблоне они закомментированы намеренно — свежая установка
-    # основного бота не должна получить чужую секцию).
-    local app="$CONF_DIR/app.yaml"
-    [[ -f "$app" ]] || die "нет $app — сначала seed_conf"
-    sed -i -E 's/^# (role: "gateway")/\1/; s/^# (gateway:)/\1/' "$app"
-    sed -i -E 's/^#   ((link_interface|conf_dir|unit|client_subnet|monitor_minutes|handshake_max_age|link_alert_streak|temp_alert_c|ipv4_only):)/  \1/' "$app"
-    # подсеть пользователей не спрашиваем: она приезжает в конфигурации с ВПС и
-    # закрепляется в юните обвязки, агент читает её оттуда
-    ok "роль gateway записана в $app"
-}
-
 cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <архив>
     # Поставка едет одним архивом и распаковывается во временный каталог —
     # после установки от неё на диске остаться не должно ничего: внутри и код,
@@ -1041,45 +1033,39 @@ cmd_reconfigure() {
     done
     require_root
     [[ -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "код не распакован в $INSTALL_DIR (запусти внешний установщик)"
-    # Роль не названа — роль установки: `awg-bot reconfigure` на шлюзе перенастраивает шлюз. Прежнее
-    # умолчание client запускало на шлюзе мастер сервера AWG, и тот писал настройки сервера в app.yaml
-    # шлюза. Установки ещё нет (настроек нет или они не читаются) — сервер AWG, как прежде
-    if [[ -z "$role" ]]; then role="$(install_role 2>/dev/null)" || role="client"; fi
-    [[ "$role" == "client" || "$role" == "gateway" ]] || die "role: client или gateway"
+    # Роль не названа — роль установки: `awg-bot reconfigure` на шлюзе перенастраивает шлюз, а не
+    # запускает мастер сервера AWG поверх его настроек. Установки ещё нет (роли в core.env нет или
+    # она не читается) — сервер AWG
+    if [[ -z "$role" ]]; then role="$(install_role 2>/dev/null)" || role="server"; fi
+    [[ "$role" == "server" || "$role" == "gateway" ]] || die "role: server или gateway"
 
     if [[ "$role" == "gateway" ]]; then
         # Свой путь целиком: ни визарда топологии (шлюз не выдаёт конфигов),
-        # ни email-выхода. Общее с основным ботом — python, venv, секреты,
-        # юнит — то же самое, теми же функциями. Ядро awg — по манифесту
-        # поставки, обеим ролям одинаково.
+        # ни email-выхода. Общее с сервером AWG — python, venv, юниты — то же
+        # самое, теми же функциями. Ядро awg — по манифесту поставки, обеим
+        # ролям одинаково.
+        # Шлюз ставится и перенастраивается только подключённым: стоит его агент
+        # (окружение Python) и в его базе есть администратор — его назвало
+        # сопряжение (tools.gwjoined: 0 — да, 1 — нет, 2 — не узнать). Решается
+        # раньше любого шага на хосте: без команды подключения отказ ничего не ставит
+        local joined=1
+        if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
+            joined=0; bot_tool tools.gwjoined || joined=$?
+        fi
+        case "$joined" in
+            0) ;;
+            1) die "нет команды подключения. Выпусти её в боте сервера AWG
+  («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой" ;;
+            *) die "не узнать, подключён ли шлюз: база агента не прочиталась — повтори через минуту" ;;
+        esac
         ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready
-        # Перенастройка стоящего агента: токен бота и ADMIN_ID уже в env (их
-        # довёз канал после кода). Без токена — шлюз без бота: подключён он, если в
-        # базе агента есть администратор (его назвало сопряжение); токен и
-        # администратора тогда не спрашиваем — токен ведёт только сервер AWG.
-        # Нового агента без команды не поставить
-        local nobot=0 joined=1
-        # окружения Python нет — агент здесь не работал: как прежде, нужна команда
-        if [[ -z "$(env_get BOT_TOKEN)" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
-            joined=0; bot_tool tools.gwjoined || joined=$?
-        fi
-        if [[ -z "$(env_get BOT_TOKEN)" ]]; then
-            case "$joined" in
-                0) nobot=1 ;;
-                1) die "нет команды подключения. Выпусти её в боте сервера AWG
-  («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой" ;;
-                *) die "не узнать, подключён ли шлюз: база агента не прочиталась — повтори через минуту" ;;
-            esac
-        fi
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
         seed_conf
-        configure_gateway
-        [[ "$nobot" -eq 1 ]] || setup_secrets
-        validate_config
+        core_env_seed gateway              # роль — до юнитов: юнит службы хоста читает её файлом
         install_unit
         # Включение — ОТДЕЛЬНО от запуска. Слитое `enable --now || restart`
         # при упавшем первом старте (Telegram через туннель ещё недоступен)
@@ -1090,11 +1076,7 @@ cmd_reconfigure() {
         systemctl is-active --quiet "$SERVICE" && ok "$SERVICE (агент шлюза) запущен." \
             || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
-        if [[ "$nobot" -eq 1 ]]; then
-            ok "Готово: шлюз без бота перенастроен"
-        else
-            ok "Готово: бот шлюза напишет сам."
-        fi
+        ok "Готово: шлюз перенастроен"
         return
     fi
 
@@ -1106,6 +1088,7 @@ cmd_reconfigure() {
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
         seed_conf
+        core_env_seed server               # роль и пути хоста — до сервера AWG и юнитов: юнит core читает их файлом
         ensure_awg_server                  # чистый хост: сервер с нуля; есть — не трогаем
         ensure_resolver                    # свой DNS пользователям: dnsmasq на <подсеть>.1
         if [[ "$ADVANCED" == "1" ]]; then
@@ -1113,14 +1096,20 @@ cmd_reconfigure() {
         else
             configure_topology_auto        # обычный путь: ни одного вопроса
         fi
-        setup_secrets
-        validate_config
         install_unit
-        log "включаю и запускаю сервис…"
-        systemctl enable --now "$SERVICE"; sleep 1
+        # Токена бота установщик не спрашивает: файл окружения юнита бота пишет служба хоста
+        # шагом установки через агента. До того бот только на автозагрузке, а служба хоста —
+        # запущена: без неё на хосте не работает ничего, и по ней судит итоговая карта
+        log "включаю и запускаю службу хоста…"
+        systemctl enable "$SERVICE" >/dev/null 2>&1 || warn "не удалось включить $SERVICE на автозагрузку"
+        systemctl restart "$CORE_SERVICE" 2>/dev/null || true
+        sleep 1
         local svc_state="failed"
-        systemctl is-active --quiet "$SERVICE" && { svc_state="active"; ok "$SERVICE запущен."; } \
-            || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+        systemctl is-active --quiet "$CORE_SERVICE" && { svc_state="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
+            || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
+        if [[ -f "$BOT_ENV" ]]; then
+            systemctl restart "$SERVICE" 2>/dev/null || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
+        fi
         optional_steps
         print_map "$svc_state"
         # подчистить временное: каталог распаковки (или файл установщика) и
@@ -1129,12 +1118,16 @@ cmd_reconfigure() {
     else
         require_installed
         seed_conf                          # доложить недостающие шаблоны, существующие не трогать
+        core_env_seed server               # роли или пути в core.env нет — дописать; записанное остаётся
         configure_topology                 # перенастройка поверх существующего
-        setup_secrets
-        validate_config
-        log "перезапускаю ${SERVICE}…"; systemctl restart "$SERVICE" 2>/dev/null || true
-        systemctl is-active --quiet "$SERVICE" && ok "$SERVICE перезапущен." \
-            || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+        # core.env сменился — работающая служба хоста живёт с прежним окружением, пока её не перезапустят
+        if [[ "$CORE_ENV_CHANGED" == "1" ]]; then systemctl try-restart "$CORE_SERVICE" 2>/dev/null || true; fi
+        # бот без своего токена (файл окружения юнита пишет служба хоста) не поднимется — его не трогаем
+        if [[ -f "$BOT_ENV" ]]; then
+            log "перезапускаю ${SERVICE}…"; systemctl restart "$SERVICE" 2>/dev/null || true
+            systemctl is-active --quiet "$SERVICE" && ok "$SERVICE перезапущен." \
+                || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+        fi
         ok "Переконфигурация завершена."
     fi
 }
@@ -1181,7 +1174,7 @@ ensure_host_autostart() {
         esac
     done
     is_gateway_role && return 0
-    local iface; iface="$(yaml_get "$CONF_DIR/app.yaml" interface)"
+    local iface; iface="$(yaml_get_in "$AGENT_CONF/network.yaml" awg interface)"
     # имя — из настроек, а юнит с ним включается на автозагрузку: только имя интерфейса
     [[ -z "$iface" || "$iface" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
         || { warn "имя интерфейса AWG в настройках не по форме — автозагрузка не тронута"; return 0; }
@@ -1231,102 +1224,22 @@ ensure_awg_module_loaded() {
         || warn "модуль не подменён — применится после перезагрузки"
 }
 
-ensure_awg_generation() {
-    # Поколение — класс совместимости протокола. Растёт только тогда, когда
-    # новое ядро не обслужит пользователей прежнего; тогда рядом со старым
-    # интерфейсом поднимается второй, на новых параметрах, и бот просит
-    # админа начать переезд профилей. Сам переезд — в UI, не здесь.
-    local app="$CONF_DIR/app.yaml"
-    [[ -f "$AWG_LOCK_FILE" && -f "$app" ]] || return 0
-    is_gateway_role && return 0                                  # у шлюза пользователей нет
-    local want applied
-    want="$(lock_get AWG_GENERATION)"; [[ "$want" =~ ^[0-9]+$ ]] || return 0
-    applied="$(awg_state_get AWG_GENERATION_APPLIED)"
-    if [[ -z "$applied" ]]; then
-        # Файл состояния заводит первая установка (ensure_awg_server), а
-        # обновления с версий без него минимум поставки уже не пропускает:
-        # пустое значение — повреждённый файл, переезд по нему не объявляем.
-        warn "в $AWG_STATE нет AWG_GENERATION_APPLIED — проверка поколения AmneziaWG пропущена"
-        return 0
-    fi
-    # Число — и только число: bash в сравнении разбирает значение как выражение,
-    # и подстановка команды внутри него исполнилась бы. Файл состояния пишет бот.
-    if [[ ! "$applied" =~ ^[0-9]{1,9}$ ]]; then
-        warn "в $AWG_STATE значение AWG_GENERATION_APPLIED не число — проверка поколения AmneziaWG пропущена"
-        return 0
-    fi
-    [[ "$want" =~ ^[0-9]{1,9}$ ]] || return 0
-    (( want > applied )) || return 0
-
-    local mig_if; mig_if="$(yaml_get "$app" migration_interface)"
-    if [[ -n "$mig_if" ]]; then
-        # Переезд УЖЕ идёт — и он не наш: двойники на нём рождены под прежнее
-        # поколение. Объявить его целью нового значило бы на финале записать
-        # хост перешедшим на ядро, которого он не видел. Цель не трогаем;
-        # смена поколения ждёт финала, о ней напомнит сам бот.
-        warn "поколение $want ждёт: идёт переезд на $mig_if, он обязан завершиться первым"
-        log "после финала бот предложит подготовить переезд на новое поколение"
-        return 0
-    fi
-
-    # Имя и подсеть второго интерфейса выбираем сами: админу тут нечего решать,
-    # а ошибиться есть где — занятое имя или пересечение подсетей.
-    local base_if base_prefix new_if="" new_prefix="" i
-    base_if="$(yaml_get "$app" interface)"; base_if="${base_if:-awg0}"
-    base_prefix="$(yaml_get "$app" subnet_prefix)"; base_prefix="${base_prefix:-10.8.1}"
-    local conf_dir; conf_dir="$(yaml_get "$app" conf_dir)"; conf_dir="${conf_dir:-/etc/amnezia/amneziawg}"
-    # каталог уходит скрипту интерфейса, а тот от root пишет туда конфиг с ключом и меняет права каталога
-    [[ "$conf_dir" =~ ^(/[A-Za-z0-9._+@-]+)+$ && ! "$conf_dir" =~ (^|/)\.\.?(/|$) ]] \
-        || { warn "поколение $want: каталог конфигов AWG в настройках не по форме — переезд придётся настроить вручную"; return 0; }
-    for i in 1 2 3 4 5 6 7 8 9; do
-        [[ -e "$conf_dir/awg$i.conf" || "awg$i" == "$base_if" ]] && continue
-        new_if="awg$i"; break
-    done
-    # три октета числами — до арифметики ниже: значение из настроек, а bash
-    # вычисляет выражение, и подстановка команды в нём исполнилась бы
-    [[ "$base_prefix" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] \
-        || { warn "поколение $want: subnet_prefix в настройках не по форме — переезд придётся настроить вручную"; return 0; }
-    [[ "$base_if" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
-        || { warn "поколение $want: имя интерфейса в настройках не по форме — переезд придётся настроить вручную"; return 0; }
-    local o1 o2 o3; IFS=. read -r o1 o2 o3 <<<"$base_prefix"
-    for i in 1 2 3 4 5 6 7 8 9; do
-        local cand="$o1.$(( o2 + i )).$o3"
-        grep -rqs "$cand\." "$conf_dir" 2>/dev/null && continue
-        new_prefix="$cand"; break
-    done
-    [[ -n "$new_if" && -n "$new_prefix" ]] || { warn "поколение $want: не подобрать имя/подсеть второго интерфейса — переезд придётся настроить вручную"; return 0; }
-
-    log "ядро поколения $want не обслужит профили поколения $applied — поднимаю второй интерфейс $new_if ($new_prefix.0/24) под переезд профилей"
-    AWG_IF="$new_if" SUBNET_PREFIX="$new_prefix" AWG_QUICK_DIR="$conf_dir" \
-        bash "$INSTALL_DIR/install/awg-server-init.sh" >/dev/null \
-        || { warn "второй интерфейс не поднят — переезд пока невозможен; см. journalctl -u awg-quick@$new_if -o short-iso"; return 0; }
-    # Пул адресов начинается с .2: у созданного нами интерфейса .1 занимает сам
-    # сервер, и двойник, выданный на .1, конфликтовал бы с ним.
-    [[ "$(yaml_get "$app" ip_host_start)" == "1" ]] && yaml_set_soft "$app" ip_host_start 2
-    yaml_set_soft "$app" migration_interface "\"$new_if\""
-    yaml_set_soft "$app" migration_subnet_prefix "\"$new_prefix\""
-    awg_state_set AWG_GENERATION_TARGET "$want"
-    ok "второй интерфейс $new_if готов: бот попросит начать переезд профилей при старте"
-}
-
 # ── роль установки и инструменты кодом установки (update, restore, join, gw-kit) ──
-install_role() {  # install_role [ФАЙЛ] → роль установки из app.yaml; файла нет или он не читается — код 1, пусто
-    # Ключа role у сервера AWG нет по устройству (в шаблоне он только комментарием):
-    # файл прочитан, ключа нет — это сервер (client), а не «роль не прочитана»
-    local f="${1:-$CONF_DIR/app.yaml}" rc=0 r
-    [[ -f "$f" ]] || return 1
-    grep -qE '^[[:space:]]*role:' "$f" 2>/dev/null || rc=$?
-    [[ "$rc" -le 1 ]] || return 1                       # код 2 — файл не читается
-    r="$(yaml_get "$f" role)"
-    printf '%s\n' "${r:-client}"
+install_role() {  # install_role → роль установки (AWG_CORE_ROLE в $CORE_ENV): server | gateway; файла нет, ключа нет или слово не то — код 1, пусто
+    # Умолчания у роли нет, как и у службы хоста: угаданная неверно, она сняла бы чужую обвязку
+    # или записала юнит не той роли
+    local r
+    r="$(core_get AWG_CORE_ROLE)" || return 1
+    [[ "$r" == "server" || "$r" == "gateway" ]] || return 1
+    printf '%s\n' "$r"
 }
-is_gateway_role() {  # роль установки — шлюз (role: gateway в app.yaml)
+is_gateway_role() {  # роль установки — шлюз (AWG_CORE_ROLE=gateway в core.env)
     [[ "$(install_role 2>/dev/null)" == "gateway" ]]
 }
 
 bot_tool() {  # bot_tool MODULE ARGS… — python -m MODULE кодом установки, с путями этой установки
     ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && ./venv/bin/python -m "$@" )
 }
 
@@ -1335,11 +1248,11 @@ cmd_uninstall() {
     require_root
     warn "Снятие сервиса awg-bot: будут удалены сервис, код и команда awg-bot."
     confirm "Точно снять awg-bot?" n || { log "отменено."; return 0; }
-    # Роль — до того, как конфиг исчезнет: хвост снимает обвязку своей роли
-    # (app.yaml нет или не читается — пусто и строка об этом; ключа role нет — сервер AWG молча)
+    # Роль — до того, как настройки исчезнут: хвост снимает обвязку своей роли
+    # (core.env нет, роли в нём нет или она не та — пусто и строка об этом)
     local role=""
-    role="$(install_role "$ETC_DIR/conf/app.yaml")" \
-        || { role=""; warn "роль установки не прочитана ($ETC_DIR/conf/app.yaml) — снимаю обвязку сервера AWG"; }
+    role="$(install_role)" \
+        || { role=""; warn "роль установки не прочитана ($CORE_ENV) — снимаю обвязку сервера AWG"; }
     # ПОРЯДОК КРИТИЧЕН: сперва БЕЗУСЛОВНО и СИНХРОННО убираем
     # то, из-за чего установка считается установкой (код + симлинк), чтобы
     # прерывание на любом дальнейшем вопросе оставляло чистое поле, а не тупик.
@@ -1364,7 +1277,7 @@ cmd_uninstall() {
     rm -rf "$INSTALL_DIR"
     ok "сервис снят, код и команда удалены — хост чист для переустановки."
     # bash явно: /tmp бывает смонтирован с noexec
-    AWG_ROLE="${role:-client}" AWG_ZONE_SCRIPT="$tmp_zone" AWG_UNINSTALL_DIR="$tmp_dir" \
+    AWG_ROLE="${role:-server}" AWG_ZONE_SCRIPT="$tmp_zone" AWG_UNINSTALL_DIR="$tmp_dir" \
         exec bash "$tmp_dir/awg-bot.sh" __post_uninstall
 }
 # Хвост: опциональная зачистка данных/секретов и обвязки роли (из /tmp-копии,
@@ -1673,7 +1586,7 @@ cmd_post_uninstall() {
 firewall_tool() {
     require_root
     ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && exec ./venv/bin/python -m tools.firewall "$@" )
 }
 
@@ -1683,7 +1596,7 @@ agent_tool() {
     require_root
     local tool="$1"; shift
     ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && exec ./venv/bin/python -m "tools.$tool" "$@" )
 }
 cmd_admin()   { agent_tool admin "$@"; }
@@ -1702,14 +1615,14 @@ ensure_awg_kernel() {  # первичная установка обеих рол
 }
 
 ensure_awg_server() {  # роль основного бота: сервер с нуля или топология уже живого
-    local app="$CONF_DIR/app.yaml" out
+    local app="$AGENT_CONF/network.yaml" out
     # Интерфейс сервера — из действующих настроек, если его конфиг на месте. Установка с
     # сохранёнными настройками на хост, где сервер стоит не на awg0 (переезд профилей на новый
     # интерфейс уже был), иначе завела бы второй сервер на awg0 и переписала топологию —
     # пользователи остались бы на интерфейсе, о котором бот больше не знает.
     local cur_if cur_dir
     cur_if="$(yaml_get_in "$app" awg interface)"
-    cur_dir="$(yaml_get_in "$app" awg conf_dir)"; cur_dir="${cur_dir:-$AWG_CONF_DEFAULT}"
+    cur_dir="$(core_get AWG_CORE_AWG_DIR)" || cur_dir=""; cur_dir="${cur_dir:-$AWG_CONF_DEFAULT}"
     if [[ "$cur_if" =~ ^[A-Za-z0-9_.-]{1,15}$ && -f "$cur_dir/$cur_if.conf" ]]; then
         out="$(AWG_IF="$cur_if" AWG_QUICK_DIR="$cur_dir" bash "$INSTALL_DIR/install/awg-server-init.sh")" \
             || die "сервер AmneziaWG не создан"
@@ -1728,7 +1641,8 @@ ensure_awg_server() {  # роль основного бота: сервер с �
     # уже стоял. Прежде её писали только для созданного, и установка на хост с
     # готовым awg0.conf (переустановка, образ с AmneziaWG) умирала на валидации
     # «не задан network.server_port» — уже после ввода токена и сопряжения.
-    yaml_set "$app" conf_dir "\"$cur_dir\""
+    # Каталог конфигов — службе хоста (core.env), прочая топология — в настройки агента
+    core_set AWG_CORE_AWG_DIR "$cur_dir"
     [[ -n "$iface" ]] && yaml_set "$app" interface "\"$iface\""
     # Первый адрес пользователей — следующий за адресом сервера: у нашего сервера
     # это .1 → пользователи с .2, у сервера прежней раскладки на .0 → с .1.
@@ -1745,8 +1659,8 @@ ensure_awg_server() {  # роль основного бота: сервер с �
     fi
 }
 
-resolver_addr() {  # <подсеть>.1 по app.yaml — собственный адрес сервера в туннеле
-    local app="$CONF_DIR/app.yaml" prefix
+resolver_addr() {  # <подсеть>.1 по настройкам агента — собственный адрес сервера в туннеле
+    local app="$AGENT_CONF/network.yaml" prefix
     prefix="$(yaml_get "$app" subnet_prefix)"
     [[ "$prefix" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
     printf '%s.1' "$prefix"
@@ -1754,8 +1668,8 @@ resolver_addr() {  # <подсеть>.1 по app.yaml — собственный
 
 admin_dns_addr() {  # адрес резолвера админа — тот же ключ и та же проверка, что у бота (infra/admindns.addr)
     local a o1 o2 prefix
-    a="$(yaml_get "$CONF_DIR/app.yaml" admin_dns 2>/dev/null || true)"
-    prefix="$(yaml_get "$CONF_DIR/app.yaml" subnet_prefix 2>/dev/null || true)"
+    a="$(yaml_get "$AGENT_CONF/network.yaml" admin_dns 2>/dev/null || true)"
+    prefix="$(yaml_get "$AGENT_CONF/network.yaml" subnet_prefix 2>/dev/null || true)"
     if [[ "$a" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
         o1="${BASH_REMATCH[1]}"; o2="${BASH_REMATCH[2]}"
         # только частный и вне подсети пользователей — иначе умолчание, как у бота
@@ -1773,7 +1687,7 @@ ensure_resolver() {  # первая установка основного бот
     # любого перехвата: условная маршрутизация у такого человека работает
     # «через раз». Приватный адрес браузеру не за что подхватить. Ставим с
     # первого дня, чтобы первое же устройство получило свой резолвер.
-    local app="$CONF_DIR/app.yaml" addr
+    local app="$AGENT_CONF/network.yaml" addr
     addr="$(resolver_addr)" || { warn "подсеть не разобрана — DNS пользователей остаётся публичным"; return 0; }
     echo; log "─── Резолвер пользователей: dnsmasq на $addr ───"
     if bash "$INSTALL_DIR/install/awg-resolver-setup.sh" install "$addr"; then
@@ -1794,7 +1708,7 @@ adopt_resolver() {  # обновление: dns1 уже <подсеть>.1 — �
     # маршрутизации. Файл резолвера появляется у бота, обвязка при следующем
     # реассерте ужимает свой до адреса перехвата. Публичный dns1 не трогаем:
     # переход на свой резолвер — решение админа в боте (переезд профилей).
-    local app="$CONF_DIR/app.yaml" addr dns1
+    local app="$AGENT_CONF/network.yaml" addr dns1
     addr="$(resolver_addr)" || return 0
     if [[ -f /etc/dnsmasq.d/awgbot-resolver.conf ]]; then
         # Уже под опекой. Но демон лежит — конфиг переписываем: v2.19.0 писала
@@ -1814,7 +1728,7 @@ adopt_resolver() {  # обновление: dns1 уже <подсеть>.1 — �
 }
 
 cmd_status() {
-    echo "Пути: код=$INSTALL_DIR conf=$CONF_DIR env=$ENV_FILE data=$DATA_DIR"
+    echo "Пути: код=$INSTALL_DIR настройки=$ETC_DIR data=$DATA_DIR"
     # двенадцать строк статуса — без конвейера в head (под pipefail длинный статус ронял бы systemctl SIGPIPE)
     local st rc=0 n=0 line
     st="$(systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null)" || rc=$?
@@ -1830,8 +1744,7 @@ usage() {
 awg-bot — управление установленным ботом.
 
   awg-bot status             состояние сервиса
-  awg-bot reconfigure        перенастроить топологию/секреты (wizard); шлюз без бота — без вопросов
-                             о токене и администраторе
+  awg-bot reconfigure        перенастроить топологию (wizard); на шлюзе — без вопросов
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
                              подпись выпуска — файл <tgz>.sig рядом с архивом: нет её или неверна — отказ
                              до остановки сервиса;

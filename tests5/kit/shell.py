@@ -69,6 +69,46 @@ def core_globals(base: object) -> str:
     return "; ".join(out)
 
 
+
+# ── глобальные настроек ──────────────────────────────────────────────────────
+# Каталог настроек и производные от него (каталоги частей, файлы службы хоста): производные
+# записаны в awg-bot.sh через "$ETC_DIR/…" — обвязка берёт их строки как есть, под свой ETC_DIR.
+ETC_NAMES = ("AGENT_CONF", "BOT_CONF", "CORE_CONF", "CORE_ENV", "BOT_ENV")
+
+
+def etc_globals(base: object, *, etc: object | None = None) -> str:
+    """Строка присваиваний ETC_DIR и производных: ETC_DIR — под base (`<base>/etc/awg-bot`) или
+    ровно `etc`; производные — как записаны в awg-bot.sh (раскрывает их bash)."""
+    root = etc if etc is not None else f"{base}{core_value('ETC_DIR')}"
+    return "; ".join([f'ETC_DIR="{root}"'] + [f'{n}="{core_value(n)}"' for n in ETC_NAMES])
+
+
+def put_core_env(etc: str | os.PathLike[str], role: str | None = "server", **keys: str) -> Path:
+    """Файл окружения службы хоста установки с каталогом настроек `etc`: роль (None — без строки
+    роли) и прочие ключи `AWG_CORE_*` строками `КЛЮЧ=значение`."""
+    path = Path(etc) / "core" / "core.env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# DUMMY core.env"] + ([f"AWG_CORE_ROLE={role}"] if role is not None else [])
+    lines += [f"{k}={v}" for k, v in keys.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def sh_func(text: str, name: str) -> str:
+    """Функция скрипта по тексту: от `имя() {` до `}` в первой колонке."""
+    m = re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}$", text, re.S | re.M)
+    assert m, f"нет функции {name}()"
+    return m.group(0)
+
+
+# функции файла окружения службы хоста — одним куском с отметкой смены, которую ведёт core_set
+CORE_FUNCS = ("core_form", "core_default", "core_get", "core_set", "core_env_seed")
+
+
+def core_funcs(text: str | None = None) -> str:
+    src = text if text is not None else flat()
+    return "\n".join(["CORE_ENV_CHANGED=0", *(sh_func(src, n) for n in CORE_FUNCS)])
+
 def core_paths_into(src: str, base: Path) -> str:
     """Скрипт целиком: пути core — под base (имена — как есть)."""
     for name in CORE_PATHS:

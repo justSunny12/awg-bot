@@ -78,7 +78,7 @@ class _Step(_Cross):
     def live(self) -> None:
         """Новая версия поработала: база переделана на её номер, настройки изменены."""
         _db(self.data / "bot.db", self.step or 0, mark="migrated")
-        self.app.write_text('role: "client"\nformat: 3\n', encoding="utf-8")
+        self.app.write_text('format: 3\n', encoding="utf-8")
 
 
 # ── снимок по шагу схемы ─────────────────────────────────────────────────────
@@ -222,7 +222,7 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
     log = tmp_path / "calls"
     script = flat()
     prog = "\n".join([
-        f'INSTALL_DIR="{inst}"; DATA_DIR="{data}"; ENV_FILE=/x; SERVICE=awg-bot; AWG_UPDATE_KEEP=1; PREV_DATA=""',
+        f'INSTALL_DIR="{inst}"; DATA_DIR="{data}"; SERVICE=awg-bot; AWG_UPDATE_KEEP=1; PREV_DATA=""',
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",

@@ -23,7 +23,7 @@
 #
 # Не запускается сам: awg-bot.sh читает его при разборе
 # (`. "$SELF_DIR/install/lib/update.sh"`), и пути, утилиты (log, warn, die,
-# yaml_*, env_*), сборка окружения и юнита — оттуда. После подмены кода новый
+# yaml_*, core_*), сборка окружения и юнита — оттуда. После подмены кода новый
 # awg-bot.sh берёт и новые части (exec в cmd_update). Тесты склеивают части
 # в один текст (tests/botscript.py).
 #
@@ -36,7 +36,7 @@
 # скриптами — только между выпусками 5.x: служба хоста есть в коде по обе
 # стороны, и её состояние возвращать в вид другой версии не нужно.
 #
-# Окно сторожа — настройка (conf/updates.yaml в каталоге настроек установки):
+# Окно сторожа — настройка (agent/updates.yaml в каталоге настроек установки):
 # guard_minutes — за сколько минут новая версия должна выйти на связь (2…60,
 # по умолчанию 10), guard_boot_minutes — не меньше стольких минут после
 # перезагрузки в окне (1…30 и не больше guard_minutes, по умолчанию 5). Читает
@@ -232,7 +232,7 @@ cmd_update() {
     # AWG_UPDATE_KEEP=1 — установщик уже выбрал «обновить, сохранив данные»:
     # второй раз про удаление не спрашиваем
     if [[ "${AWG_UPDATE_KEEP:-0}" != "1" ]] \
-       && confirm "Удалить пользовательские данные (БД в $DATA_DIR + секреты $ENV_FILE + конфиг)?" n; then
+       && confirm "Удалить пользовательские данные (БД в $DATA_DIR + настройки $AGENT_CONF, $BOT_CONF + токен бота)?" n; then
         confirm "Точно удалить ВСЕ данные и настройки? Это НЕОБРАТИМО." n && wipe=1 || log "данные оставлены."
     fi
 
@@ -299,8 +299,8 @@ INSTALLED_DIGEST_FILE="$DATA_DIR/installed-digest"   # «<версия> <sha256>
 
 release_sha256s() {  # release_sha256s VER → sha256 ассетов выпуска vVER на GitHub (hex, по строке); пусто — нет сети или выпуска
     local repo
-    repo="$(yaml_get "$CONF_DIR/updates.yaml" repo)"
-    [[ -n "$repo" ]] || repo="$(yaml_get "$INSTALL_DIR/conf/updates.yaml" repo)"
+    repo="$(yaml_get "$AGENT_CONF/updates.yaml" repo)"
+    [[ -n "$repo" ]] || repo="$(yaml_get "$INSTALL_DIR/conf/agent/updates.yaml" repo)"
     [[ -n "$repo" && -n "$1" ]] || return 0
     command -v curl >/dev/null 2>&1 || return 0
     { curl -4 -fsS --connect-timeout 5 --retry 2 --max-time 10 "https://api.github.com/repos/${repo// /}/releases/tags/v$1" 2>/dev/null \
@@ -477,7 +477,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
 # развёртывании (--apply, --up, --adopt…), здесь — освежение на обновлении и
 # возврат прежних на откате. Скрипты списков шлюза (awg-lan-*) раскладывает
 # обвязка шлюза сама.
-sbin_copies() {  # имена копий этой роли (роль — из app.yaml), по строке
+sbin_copies() {  # имена копий этой роли (роль — из core.env), по строке
     if is_gateway_role; then
         printf '%s\n' routing-gw-setup.sh
     else
@@ -718,11 +718,11 @@ UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF          # действующие зна�
 UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
 UPDATE_LOCK="$UPDATE_GUARD.lock"                 # update, сторож, фиксация и откат набора — по одному
 
-update_guard_window() {  # окно сторожа из $CONF_DIR/updates.yaml → UPDATE_GUARD_MIN, UPDATE_GUARD_BOOT_MIN; ключа нет — умолчание молча; негодное значение — умолчание и одна строка предупреждения
+update_guard_window() {  # окно сторожа из $AGENT_CONF/updates.yaml → UPDATE_GUARD_MIN, UPDATE_GUARD_BOOT_MIN; ключа нет — умолчание молча; негодное значение — умолчание и одна строка предупреждения
     # Единственное место чтения: таймер, остаток после загрузки и все тексты о
     # сроке берут одно и то же. Цифру человека, которую не приняли, он должен
     # увидеть — поэтому умолчание вместо его значения не молчит.
-    local f="$CONF_DIR/updates.yaml" v b bad=""
+    local f="$AGENT_CONF/updates.yaml" v b bad=""
     UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF; UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
     v="$(yaml_get "$f" guard_minutes)"; b="$(yaml_get "$f" guard_boot_minutes)"
     # ключа нет (файл настроек старше ключа — у каждого обновлённого хоста) или он пуст — умолчание молча:
@@ -1182,14 +1182,12 @@ update_env_steps() {  # окружение новой версии: вторая
     build_venv
     install_unit
     ensure_awg_module_loaded
-    ensure_awg_generation
     adopt_resolver                         # dns1 уже приватный — резолвер под опеку бота
-    seed_conf                              # досеять НОВЫЕ conf-файлы этой версии
+    seed_conf                              # досеять НОВЫЕ файлы настроек этой версии
                                            # (существующие не трогаем — idempotent)
-    validate_config
-    # Автозагрузка и копии скриптов в /usr/local/sbin — после проверки
-    # конфигурации: её отказ откатывает код, и копии новой версии раньше
-    # отказа были бы лишней работой отката
+    # Автозагрузка и копии скриптов в /usr/local/sbin — последними: отказ
+    # любого шага выше откатывает код, и копии новой версии раньше отказа
+    # были бы лишней работой отката
     ensure_host_autostart
 }
 
@@ -1225,8 +1223,9 @@ cmd_post_update() {
     if [[ "$wipe" -eq 1 ]]; then
         warn "удаляю данные и настройки по твоему запросу…"
         rm -rf "$DATA_DIR"/*.db "$DATA_DIR"/*.db-* 2>/dev/null || true
-        rm -f "$ENV_FILE" 2>/dev/null || true
-        rm -rf "$CONF_DIR" 2>/dev/null || true
+        # роль и пути хоста (core.env) остаются: без них перенастройка не поставит юнит службы хоста той роли
+        rm -rf "$AGENT_CONF" "$BOT_CONF" 2>/dev/null || true
+        rm -f "$CORE_CONF"/bot.env* 2>/dev/null || true
         warn "данные удалены — потребуется reconfigure перед стартом."
         update_done
         rm -f "$UPDATE_POST"

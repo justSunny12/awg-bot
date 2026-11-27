@@ -70,7 +70,7 @@ def _host(tmp_path, *, run: dict) -> _Net:
     _database(db)
     _put(db, "st_updates", update_pending="v5.0.1", fleet_target=run)
     old = host.inst / ".prev-code" / "awgbot"
-    (old / "agent" / "kernel").mkdir(parents=True)
+    (old / "agent" / "kernel").mkdir(parents=True, exist_ok=True)
     (old / "agent" / "kernel" / "state.py").write_text(KERNEL_STATE, encoding="utf-8")
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     return host

@@ -89,7 +89,7 @@ def _server(tmp: Path, *, mark: bool) -> _Host:
 
 def test_a_dnsmasq_the_product_installed_is_turned_off_when_nothing_else_configures_it(tmp_path):
     h = _server(tmp_path, mark=True)
-    r = _post(h, "client")
+    r = _post(h, "server")
     assert r.returncode == 0, r.stdout + r.stderr
     assert _dns(h) == [DISABLE], f"перезапуск с умолчаниями перед выключением оставил бы службу упавшей: {_dns(h)}"
     assert OFF in r.stdout, r.stdout
@@ -98,7 +98,7 @@ def test_a_dnsmasq_the_product_installed_is_turned_off_when_nothing_else_configu
 def test_the_mark_is_read_before_the_settings_dir_is_removed(tmp_path):
     mark = tmp_path / "etc-awg-bot" / "dnsmasq.installed"
     h = _server(tmp_path, mark=True)
-    _post(h, "client", wipe_mark=mark)
+    _post(h, "server", wipe_mark=mark)
     assert not mark.exists(), "предусловие: отметку снял вопрос об удалении /etc/awg-bot"
     assert _dns(h) == [DISABLE], _dns(h)
 
@@ -107,7 +107,7 @@ def test_the_mark_is_read_before_the_settings_dir_is_removed(tmp_path):
 def test_foreign_settings_keep_dnsmasq_running_and_say_so(tmp_path, where):
     h = _server(tmp_path, mark=True)
     h.put(where, "# admin\nserver=/corp.example.org/192.0.2.53\n")
-    r = _post(h, "client")
+    r = _post(h, "server")
     assert r.returncode == 0, r.stdout + r.stderr
     assert _dns(h) == [RESTART], "чужая служба выключена или не перечитала настройки без наших файлов"
     assert f"LOG dnsmasq оставлен включённым: в нём есть настройки не от awg-bot ({h.root}{where})" in r.stdout, r.stdout
@@ -115,7 +115,7 @@ def test_foreign_settings_keep_dnsmasq_running_and_say_so(tmp_path, where):
 
 def test_without_a_mark_the_human_is_asked_and_no_keeps_it(tmp_path):
     h = _server(tmp_path, mark=False)
-    r = _post(h, "client", stop=False)
+    r = _post(h, "server", stop=False)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("WARN dnsmasq остаётся включённым с настройками по умолчанию: на загрузке он займёт порт 53 на всех "
             "адресах хоста или упадёт, если порт занят системным резолвером. Ставил ли его awg-bot, неизвестно: "
@@ -126,7 +126,7 @@ def test_without_a_mark_the_human_is_asked_and_no_keeps_it(tmp_path):
 
 def test_without_a_mark_yes_turns_it_off(tmp_path):
     h = _server(tmp_path, mark=False)
-    r = _post(h, "client", stop=True)
+    r = _post(h, "server", stop=True)
     assert DISABLE in _dns(h) and RESTART not in _dns(h), _dns(h)
     assert "OK dnsmasq выключен и снят с автозагрузки" in r.stdout
 
@@ -134,14 +134,14 @@ def test_without_a_mark_yes_turns_it_off(tmp_path):
 def test_without_a_mark_a_stopped_disabled_dnsmasq_is_not_asked_about(tmp_path):
     h = _server(tmp_path, mark=False)
     quiet = 'systemctl() { _j "systemctl $*"; case "$1" in is-enabled|is-active) return 1 ;; esac; return 0; }'
-    r = _post(h, "client", stop=True, extra=quiet)
+    r = _post(h, "server", stop=True, extra=quiet)
     assert "Ставил ли его awg-bot" not in r.stdout and DISABLE not in _dns(h), r.stdout
 
 
 def test_a_kept_binding_leaves_dnsmasq_alone(tmp_path):
     """Обвязку РФ-доступа оставили — резолвер пользователей на dnsmasq работает дальше."""
     h = _server(tmp_path, mark=True)
-    r = _post(h, "client", binding=False)
+    r = _post(h, "server", binding=False)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _dns(h) == [] and not _said(r), r.stdout
 
@@ -151,13 +151,13 @@ def test_without_a_binding_the_mark_alone_turns_it_off(tmp_path):
     h = _Host(tmp_path)
     (tmp_path / "etc-awg-bot").mkdir()
     (tmp_path / "etc-awg-bot" / "dnsmasq.installed").write_text("", encoding="utf-8")
-    r = _post(h, "client")
+    r = _post(h, "server")
     assert _dns(h) == [DISABLE] and OFF in r.stdout, r.stdout
 
 
 def test_without_a_binding_and_a_mark_dnsmasq_is_not_ours_to_touch(tmp_path):
     h = _Host(tmp_path)
-    r = _post(h, "client", stop=True)
+    r = _post(h, "server", stop=True)
     assert _dns(h) == [] and not _said(r), r.stdout
 
 

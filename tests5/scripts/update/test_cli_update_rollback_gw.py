@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from tests5.kit.shell import core_globals, flat
+from tests5.kit.shell import core_globals, etc_globals, flat, put_core_env
 from tests5.scripts.update.test_cli_script import _extract_func
 
 
@@ -46,18 +46,17 @@ def _host(tmp_path, *, copy: str | None, name: str = "routing-gw-setup.sh",
     if copy is not None:
         (sbin / name).write_text(copy, encoding="utf-8")
         (sbin / name).chmod(0o755)
-    conf = tmp_path / "conf"; conf.mkdir()
-    (conf / "app.yaml").write_text(f'role: "{role}"\n', encoding="utf-8")
+    put_core_env(tmp_path / "etc", role)
     return inst, prev, sbin
 
 
 def _run(script, tmp_path, inst, prev, sbin, *, trap: str):
     log = tmp_path / "log"
-    funcs = ["yaml_get", "install_role", "is_gateway_role", "venv_path_ok", "venv_rollback", "sbin_copies", "sbin_copy_sync",
+    funcs = ["core_get", "install_role", "is_gateway_role", "venv_path_ok", "venv_rollback", "sbin_copies", "sbin_copy_sync",
              "restore_prev_code", "update_sig_drop", trap]
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"; UPDATE_PREV="{prev}"',
-        f'ENV_FILE=/x; CONF_DIR="{tmp_path / "conf"}"; DATA_DIR=/x', core_globals(tmp_path),
+        etc_globals(tmp_path, etc=tmp_path / "etc"), 'DATA_DIR=/x', core_globals(tmp_path),
         'warn() { echo "WARN $*"; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         *(_extract_func(script, f).replace("/usr/local/sbin", str(sbin)) for f in funcs

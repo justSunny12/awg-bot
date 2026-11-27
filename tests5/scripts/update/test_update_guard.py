@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_paths_into, flat
+from tests5.kit.shell import core_paths_into, flat, put_core_env
 
 pytestmark = pytest.mark.unit
 
@@ -33,8 +33,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "awg-bot.sh"
 
 _HEAVY = ("ensure_python", "ensure_ping", "build_venv", "install_unit", "ensure_host_autostart",
-          "ensure_awg_module_loaded", "ensure_awg_generation", "adopt_resolver", "seed_conf",
-          "validate_config", "update_signature_gate")   # подпись — test_update_signature.py
+          "ensure_awg_module_loaded", "adopt_resolver", "seed_conf", "update_signature_gate")   # подпись — test_update_signature.py
 
 
 def _exe(path: Path, body: str) -> None:
@@ -60,12 +59,12 @@ def _tree(root: Path, version: str, floor: str, tag: str) -> None:
 class _Host:
     """Установка сразу после первой половины обновления: в $INSTALL_DIR новая
     поставка, в .prev-code — прежняя, venv смотрит на новое окружение, прежнее
-    записано в .venvs/.prev; app.yaml с ключом timezone, вписанным руками."""
+    записано в .venvs/.prev; в настройках агента ключ timezone, вписанный руками; роль — сервер AWG."""
 
     def __init__(self, tmp: Path, *, new: str = "3.4.1", prev: str = "3.4.0", floor: str = "3.4.0"):
         self.tmp = tmp
         self.inst, self.etc, self.data = tmp / "opt", tmp / "etc", tmp / "data"
-        self.conf = self.etc / "conf"
+        self.conf = self.etc / "agent"
         for d in (self.inst, self.conf, self.data):
             d.mkdir(parents=True, exist_ok=True)
         self.calls = tmp / "calls.log"; self.calls.write_text("", encoding="utf-8")
@@ -76,9 +75,10 @@ class _Host:
         self.env_new = self.inst / ".venvs" / "B"; self.env_new.mkdir()
         (self.inst / "venv").symlink_to(self.env_new)
         (self.inst / ".venvs" / ".prev").write_text(f"{self.env_old}\n", encoding="utf-8")
-        self.app = self.conf / "app.yaml"
-        self.app_text = 'role: "client"\ntimezone: "Europe/Moscow"\n'
+        self.app = self.conf / "network.yaml"
+        self.app_text = 'timezone: "Europe/Moscow"\n'
         self.app.write_text(self.app_text, encoding="utf-8")
+        self.core_env = put_core_env(self.etc, "server")
         self.bin = tmp / "bin"; self.bin.mkdir()
         # is-active таймера сторожа — по TIMER_RC (по умолчанию таймера нет),
         # is-active core — по CORE_RC (по умолчанию core не работает)
@@ -457,7 +457,7 @@ def test_a_chain_under_one_command_holds_the_very_first_old_one(tmp_path):
 
 
 def test_an_update_within_the_line_keeps_a_timezone_key_set_by_hand(tmp_path):
-    """Ключ timezone в app.yaml — переопределение человека: обновление (и
+    """Ключ timezone в настройках — переопределение человека: обновление (и
     любой догон набора) его не трогает."""
     host = _Host(tmp_path)
     host.post_update()

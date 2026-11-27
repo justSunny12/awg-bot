@@ -76,7 +76,7 @@ def test_the_server_units_go_even_without_the_scripts_that_removed_them(tmp_path
         h.put(UNIT_DIR + name, "[Unit]\n")
     h.put(UNIT_DIR + "multi-user.target.wants/awg-link@awglink.service", "")
     h.put(UNIT_DIR + "multi-user.target.wants/awg-bot-routing.service", "")
-    r = _post(h, "client", yes=True)
+    r = _post(h, "server", yes=True)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
     assert "systemctl disable --now awg-bot-routing.service" in calls, calls
@@ -90,7 +90,7 @@ def test_a_unit_file_alone_is_reason_enough_to_offer_the_removal(tmp_path):
     обвязку не находил вовсе и молча оставлял юнит."""
     h = _Host(tmp_path)
     h.put(UNIT_DIR + "awg-bot-routing.service", "[Unit]\n")
-    r = _post(h, "client", yes=False)
+    r = _post(h, "server", yes=False)
     assert "Найдена обвязка РФ-доступа" in r.stderr + r.stdout, r.stdout + r.stderr
     assert not [c for c in h.calls() if "awg-bot-routing" in c], "отказ человека — юнит остаётся"
 
@@ -110,7 +110,7 @@ def test_the_gateway_units_go_even_without_the_scripts_that_removed_them(tmp_pat
 def test_units_that_are_not_there_are_not_touched(tmp_path):
     h = _Host(tmp_path)
     h.put("/usr/local/sbin/routing-host-setup.sh", "exit 0\n", exe=True)
-    r = _post(h, "client", yes=True)
+    r = _post(h, "server", yes=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert not [c for c in h.calls() if c.startswith("systemctl disable --now awg-bot-routing")
                 or c.startswith("systemctl disable --now awg-link")], h.calls()

@@ -117,7 +117,7 @@ def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool) -> subprocess.C
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{uninstall_dir}"; SELF_PATH="{uninstall_dir}/awg-bot.sh"',
-        f'AWG_UNINSTALL_DIR="{uninstall_dir}"', "AWG_ROLE=client", "unset AWG_ZONE_SCRIPT",
+        f'AWG_UNINSTALL_DIR="{uninstall_dir}"', "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
         _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
@@ -165,7 +165,7 @@ def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_pa
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{prog_dir}"; SELF_PATH="{prog_dir}/awg-bot.sh"', f'AWG_UNINSTALL_DIR="{other}"',
-        "AWG_ROLE=client", "unset AWG_ZONE_SCRIPT",
+        "AWG_ROLE=server", "unset AWG_ZONE_SCRIPT",
         _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall", "wait"])],
         capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stdout + r.stderr

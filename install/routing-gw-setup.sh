@@ -346,7 +346,7 @@ UNIT_ENV0="$(for _k in $UNIT_ENV_KEYS; do eval "printf '%s=%s\n' \"\$_k\" \"\${$
 LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
 # Боевое значение приезжает с ВПС (первый полный прогон — от агента из конфига
 # линка после кода, дальше — документом конфигурации) и закрепляется в
-# юните строкой Environment: на шлюзе нет app.yaml, и после ребута юнит обязан
+# юните строкой Environment: настроек сервера на шлюзе нет, и после ребута юнит обязан
 # реассертить ту подсеть, которую назвал сервер, а не хардкод-дефолт.
 CLIENT_SUBNET="$(printf '%s' "${CLIENT_SUBNET:-10.8.1.0/24}" | tr -cd '0-9./')"
 case "$CLIENT_SUBNET" in
@@ -2399,7 +2399,7 @@ Wants=network-online.target${UPLINK_IF:+ awg-quick@$UPLINK_IF.service}
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# Подсеть вшита: app.yaml на шлюзе нет, смена подсети = новый файл конфигурации с ВПС.
+# Подсеть вшита: настроек сервера на шлюзе нет, смена подсети = новый файл конфигурации с ВПС.
 Environment=CLIENT_SUBNET=$CLIENT_SUBNET
 Environment=LINK_IF=$LINK_IF
 # Устройства админа (полный доступ с туннеля) — из файла конфигурации с ВПС. Добавленное

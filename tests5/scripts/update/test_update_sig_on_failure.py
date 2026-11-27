@@ -72,7 +72,7 @@ def test_the_trap_after_the_stop_drops_the_signature_only(tmp_path, drop):
 def test_the_trap_of_the_second_half_drops_the_signature_only(tmp_path, drop):
     host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.0")
     with (tmp_path / "hook.sh").open("a", encoding="utf-8") as f:
-        f.write('validate_config() { die "config.validate() не прошёл"; }\n')
+        f.write('ensure_host_autostart() { die "DUMMY: шаг отказал"; }\n')
     r = host.run("__post_update", "0", env={"AWG_UPDATE_CLEANUP": str(drop)})
     assert r.returncode == 1 and host.whose() == "old", r.stdout + r.stderr
     assert _left(drop) == (True, False)

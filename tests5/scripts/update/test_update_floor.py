@@ -56,7 +56,7 @@ def _run(tmp_path, version: str, *, installed: str = "", floor: str = "", timer:
     log = tmp_path / "calls"
     script = flat()
     prog = "\n".join([
-        f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path}/data"; ENV_FILE=/x; SERVICE=awg-bot; AWG_UPDATE_KEEP=1',
+        f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path}/data"; SERVICE=awg-bot; AWG_UPDATE_KEEP=1',
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",

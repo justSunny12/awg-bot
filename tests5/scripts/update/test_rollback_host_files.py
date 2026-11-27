@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import ROOT, host_path
+from tests5.kit.shell import ROOT, host_path, put_core_env
 from tests5.scripts.update.test_rollback_host_state import LINK_UNIT, _Net
 from tests5.scripts.update.test_update_guard import _exe
 from tests5.scripts.update.test_update_prev_data import _files
@@ -131,7 +131,7 @@ def test_the_host_files_count_towards_the_space_the_snapshot_needs(tmp_path):
 
 def test_a_gateway_takes_no_host_files_in_this_pass(tmp_path):
     host = _Host(tmp_path)
-    host.app.write_text(f'role: "gateway"\ngateway:\n  conf_dir: "{host.awg}"\n', encoding="utf-8")
+    put_core_env(host.etc, "gateway", AWG_CORE_AWG_DIR=str(host.awg))
     host.post_update()
     assert not [ln for ln in host.meta_lines() if ln.startswith("HOST=")] and not any((host.snap / "host").iterdir())
 

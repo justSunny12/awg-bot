@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.scripts.update.test_rollback_host_state import LINK_UNIT, SETTINGS, _Net
+from tests5.scripts.update.test_rollback_host_state import LINK_UNIT, SETTINGS, _Net, put_prev_settings
 from tests5.scripts.update.test_update_guard import _age, _exe
 from tests5.scripts.update.test_update_prev_data import OLD_UNIT, _Cross
 from tests5.scripts.update.test_update_schema_step import NEW as S_NEW, OLD as S_OLD, _Step
@@ -103,7 +103,7 @@ def test_the_timer_still_removes_the_unit_file(tmp_path):
 
 # ── Н-12: юниты приложения — последним шагом возврата ───────────────────────
 
-# модуль настроек возвращённого кода отмечает, какой юнит бота стоял в этот момент
+# модуль файлов настроек возвращённого кода отмечает, какой юнит бота стоял в этот момент
 SETTINGS_SEEN = SETTINGS + '''
 with open(os.environ["CALLS"], "a", encoding="utf-8") as _f:
     _f.write("unit-at-port " + Path(os.environ["UNITF"]).read_text(encoding="utf-8").splitlines()[0] + "\\n")
@@ -114,8 +114,7 @@ def _ordered(tmp_path: Path) -> _Net:
     """Сервер; после обновления сняли линк шлюза (возврат его включит и
     запустит) и сменили порт sshd (возврат запишет фактический)."""
     host = _Net(tmp_path, port=22)
-    old = host.inst / ".prev-code" / "awgbot"
-    (old / "core" / "settings.py").write_text(SETTINGS_SEEN, encoding="utf-8")
+    put_prev_settings(host.inst / ".prev-code", SETTINGS_SEEN)
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     return host
 
@@ -131,7 +130,7 @@ def _after(host: _Net) -> None:
 def _check_order(host: _Net) -> None:
     did = host.did()
     start_link = did.index(f"systemctl start {LINK_UNIT}")
-    port = next(i for i, c in enumerate(did) if c.startswith("settings.set_value app.network.ssh_port 2222"))
+    port = next(i for i, c in enumerate(did) if c.startswith("Files.put app.network.ssh_port 2222"))
     disable = did.index("systemctl disable awg-core.service")
     reload_ = did.index("systemctl daemon-reload")
     assert start_link < port < disable < reload_, did
@@ -181,7 +180,7 @@ def test_several_ports_without_the_set_one_write_the_least_and_name_them_all(tmp
     host.live()
     host.sshd_listens(2222, 22)
     r = host.rollback()
-    assert r.returncode == 0 and "settings.set_value app.network.ssh_port 22" in host.log(), r.stdout + r.stderr
+    assert r.returncode == 0 and "Files.put app.network.ssh_port 22" in host.log(), r.stdout + r.stderr
     assert ("порт sshd после обновления сменили: в возвращённые настройки записан порт 22 — наименьший из портов, "
             "которые sshd слушает по факту (22, 2222); на момент снимка был 2200") in r.stderr, r.stderr
 
@@ -193,7 +192,7 @@ def test_several_ports_that_cannot_be_written_are_all_named(tmp_path):
     r = host.rollback(env={"SET_FAIL": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert (f"sshd слушает порты 22, 2222, а в возвращённых настройках — 2200, и записать порт 22 не удалось: "
-            f"исправь network.ssh_port в {host.conf}/app.yaml, иначе фильтр SSH-доступа закроет вход") in r.stderr, r.stderr
+            f"исправь network.ssh_port в {host.conf}/network.yaml, иначе фильтр SSH-доступа закроет вход") in r.stderr, r.stderr
 
 
 # ── базы нет, а шаг схемы есть ──────────────────────────────────────────────

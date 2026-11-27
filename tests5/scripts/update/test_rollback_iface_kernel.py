@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from tests5.scripts.update.test_rollback_host_state import AWG0, LINK, LINK_UNIT, QUICK, _Net
+from tests5.kit.shell import put_core_env
 from tests5.scripts.update.test_update_guard import _exe
 
 pytestmark = pytest.mark.unit
@@ -243,7 +244,7 @@ def test_a_snapshot_without_the_kernel_list_takes_nothing_down(tmp_path):
 def test_a_gateway_takes_nothing_down_by_the_kernel(tmp_path):
     """Шлюз: аплинк держит обвязка, не юнит awg-quick@ — по ядру возврат его не снимает."""
     host = _Kernel(tmp_path)
-    host.app.write_text(f'role: "gateway"\ngateway:\n  conf_dir: "{host.awg}"\n', encoding="utf-8")
+    put_core_env(host.etc, "gateway", AWG_CORE_AWG_DIR=str(host.awg))
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     host.updated()
     _second_iface_outside_its_unit(host)

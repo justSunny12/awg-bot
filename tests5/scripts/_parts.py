@@ -12,7 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from tests5.kit.shell import core_globals
+from tests5.kit.shell import core_globals, put_core_env
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = (ROOT / "awg-bot.sh").read_text(encoding="utf-8")
@@ -20,7 +20,7 @@ INSTALLER = (ROOT / "install" / "awg-bot-install.sh").read_text(encoding="utf-8"
 
 # шаги установщика, которые перенастройка роли шлюза заменяет журналом
 STUBS = ("require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_venv_ready", "seed_conf",
-         "configure_gateway", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log", "sleep")
+         "core_env_seed", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log", "sleep")
 
 
 def _func(text: str, name: str) -> str:
@@ -85,7 +85,7 @@ class _Host:
 
 # ── awg-bot uninstall: хвост ────────────────────────────────────────────────
 
-def _post(h: _Host, *, zone: str | None, role: str = "client") -> subprocess.CompletedProcess:
+def _post(h: _Host, *, zone: str | None, role: str = "server") -> subprocess.CompletedProcess:
     env_zone = f'AWG_ZONE_SCRIPT="{zone}"' if zone is not None else "unset AWG_ZONE_SCRIPT"
     prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
                       f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
@@ -100,8 +100,7 @@ def _post(h: _Host, *, zone: str | None, role: str = "client") -> subprocess.Com
 def _wipe(h: _Host, *, role: str = "main") -> subprocess.CompletedProcess:
     inst = h.tmp / "inst"
     (inst / "install").mkdir(parents=True, exist_ok=True)
-    (h.tmp / "etc" / "conf").mkdir(parents=True, exist_ok=True)
-    (h.tmp / "etc" / "conf" / "app.yaml").write_text(f'role: "{role}"\n', encoding="utf-8")
+    put_core_env(h.tmp / "etc", role)
     prog = "\n".join(["set -uo pipefail", h.stubs(),
                       f'INSTALL_DIR="{inst}"; ETC_DIR="{h.tmp / "etc"}"; DATA_DIR="{h.tmp / "data"}"',
                       f'SELF_LINK="{h.tmp / "link"}"',

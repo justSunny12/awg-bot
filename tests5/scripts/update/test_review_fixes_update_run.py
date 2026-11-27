@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_paths_into, flat
+from tests5.kit.shell import core_paths_into, flat, put_core_env
 
 from tests5.scripts.update.test_update_guard import _HEAVY, _Host
 
@@ -64,7 +64,7 @@ class _Box:
     def __init__(self, tmp: Path, *, floor: str = "3.4.0"):
         self.tmp, self.floor = tmp, floor
         self.inst, self.etc, self.data = tmp / "opt", tmp / "etc", tmp / "data"
-        self.conf = self.etc / "conf"
+        self.conf = self.etc / "agent"
         for d in (self.inst, self.conf, self.data, tmp / "t"):
             d.mkdir(parents=True, exist_ok=True)
         self.calls = tmp / "calls.log"; self.calls.write_text("", encoding="utf-8")
@@ -91,8 +91,9 @@ class _Box:
         self.env_a = self.inst / ".venvs" / "A"; (self.env_a / "bin").mkdir(parents=True)
         _exe(self.env_a / "bin" / "python", "#!/bin/sh\nexit 0\n")
         (self.inst / "venv").symlink_to(self.env_a)
-        self.app = self.conf / "app.yaml"
-        self.app.write_text('role: "client"\n', encoding="utf-8")
+        self.app = self.conf / "network.yaml"
+        self.app.write_text('network:\n  ssh_port: 22\n', encoding="utf-8")
+        put_core_env(self.etc, "server")
 
     def _files(self, version: str, tag: str) -> dict[str, tuple[bytes, int]]:
         return {
@@ -240,7 +241,7 @@ def test_a_plain_update_still_asks_about_the_data(box):
     об удалении данных задан (после распаковки и проверки версии)."""
     box.update("3.4.1", "new", keep=False)
     assert [c for c in box.log() if c.startswith("ASKED")][:1] == [
-        f"ASKED Удалить пользовательские данные (БД в {box.data} + секреты {box.etc}/env + конфиг)?"]
+        f"ASKED Удалить пользовательские данные (БД в {box.data} + настройки {box.etc}/agent, {box.etc}/bot + токен бота)?"]
 
 
 def test_a_failure_after_the_guard_is_armed_disarms_it_and_gives_the_old_one_back(tmp_path):

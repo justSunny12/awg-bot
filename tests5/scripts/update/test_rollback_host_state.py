@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import ROOT, host_path
+from tests5.kit.shell import ROOT, host_path, put_core_env
 from tests5.scripts.update.test_update_guard import _exe
 from tests5.scripts.update.test_update_prev_data import NEW, OLD, _Cross, _files
 
@@ -70,22 +70,45 @@ AWG_QUICK = '#!/bin/sh\necho "awg-quick $1 $(basename "$2")" >> "$CALLS"\n[ "$1"
 AWG = ('#!/bin/sh\necho "awg $1 $2" >> "$CALLS"\n'
        'if [ "$1" = syncconf ]; then [ "${SYNC_RC:-0}" = 0 ] || exit 1; cp "$3" "$SD/kernel/$2"; fi\nexit 0\n')
 SS = '#!/bin/sh\n[ "${SS_RC:-0}" = 0 ] || exit "$SS_RC"\ncat "$SD/ss.out" 2>/dev/null\nexit 0\n'
-# модуль настроек возвращённого кода: вызов тот же, что у прежней версии (init, set_value по ключу с точками)
+# модуль файлов настроек агента возвращённого кода и объявление порта: вызовы те же, что делает откат
+# (`Files(корень)`, `declare`, `files()`, `put(SSH_PORT, число)`), а значение ходит строкой ssh_port файла
+MODEL = '''class _Decl:
+    key = "app.network.ssh_port"
+    file = "agent/network.yaml"
+SSH_PORT = _Decl()
+'''
 SETTINGS = '''import os, re
 from pathlib import Path
-_dir = None
-def init(conf_dir):
-    global _dir
-    _dir = Path(conf_dir)
-def set_value(key, value):
-    assert key == "app.network.ssh_port" and isinstance(value, int), (key, value)
-    if os.environ.get("SET_FAIL"):
-        raise RuntimeError("DUMMY")
-    path = _dir / "app.yaml"
-    path.write_text(re.sub(r"(?m)^  ssh_port:.*$", f"  ssh_port: {value}", path.read_text(encoding="utf-8")), encoding="utf-8")
-    with open(os.environ["CALLS"], "a", encoding="utf-8") as f:
-        f.write(f"settings.set_value {key} {value}\\n")
+class Files:
+    def __init__(self, root):
+        self._root = Path(root)
+    def declare(self, decls):
+        self._decls = tuple(decls)
+    def files(self):
+        out = {}
+        for d in self._decls:
+            path = self._root / d.file
+            m = re.search(r"(?m)^  ssh_port: *([0-9]+)", path.read_text(encoding="utf-8")) if path.exists() else None
+            out.setdefault(d.file, {})
+            if m:
+                out[d.file][d.key] = int(m.group(1))
+        return out
+    def put(self, decl, value):
+        assert decl.key == "app.network.ssh_port" and isinstance(value, int), (decl.key, value)
+        if os.environ.get("SET_FAIL"):
+            raise RuntimeError("DUMMY")
+        path = self._root / decl.file
+        path.write_text(re.sub(r"(?m)^  ssh_port:.*$", f"  ssh_port: {value}", path.read_text(encoding="utf-8")), encoding="utf-8")
+        with open(os.environ["CALLS"], "a", encoding="utf-8") as f:
+            f.write(f"Files.put {decl.key} {value}\\n")
 '''
+
+
+def put_prev_settings(code: Path, conf: str = SETTINGS) -> None:
+    """Модуль файлов настроек и объявление порта — в прежний код `code`."""
+    for rel, text in (("awgbot/agent/kernel/conf.py", conf), ("awgbot/agent/firewall/model.py", MODEL)):
+        (code / rel).parent.mkdir(parents=True, exist_ok=True)
+        (code / rel).write_text(text, encoding="utf-8")
 
 
 class _Net(_Cross):
@@ -113,12 +136,11 @@ class _Net(_Cross):
         for unit, iface in ((QUICK, "awg0"), (LINK_UNIT, "awglink")):
             self.unit_set(unit, enabled=True, active=True)
             (self.sd / "links" / iface).write_text("", encoding="utf-8")
-        self.app.write_text(f'role: "client"\ntimezone: "Europe/Moscow"\nnetwork:\n  ssh_port: {port}\n', encoding="utf-8")
+        self.app.write_text(f'timezone: "Europe/Moscow"\nnetwork:\n  ssh_port: {port}\n', encoding="utf-8")
         for name, body in (("systemctl", SYSTEMCTL), ("ip", IP), ("awg-quick", AWG_QUICK), ("awg", AWG), ("ss", SS)):
             _exe(self.bin / name, body)
         self.sshd_listens(port)
-        old = self.inst / ".prev-code" / "awgbot"
-        (old / "core" / "settings.py").write_text(SETTINGS, encoding="utf-8")
+        put_prev_settings(self.inst / ".prev-code")
         (self.env_old / "bin").mkdir()
         _exe(self.env_old / "bin" / "python", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         self.before = self.state(self.inst / ".prev-code", self.env_old)
@@ -233,12 +255,12 @@ def test_the_awg_configs_count_towards_the_space_the_snapshot_needs(tmp_path):
 
 
 def test_a_gateway_takes_no_sides_and_its_configs_come_from_its_own_section(tmp_path):
-    """Шлюз: раздела awg в настройках нет — каталог называет gateway.conf_dir; файлы
+    """Шлюз: каталог конфигов называет core.env (AWG_CORE_AWG_DIR) так же, как у сервера; файлы
     gw-*.conf у root шлюза — не выданные стороны, в снимок не идут."""
     host = _Net(tmp_path)
     own = tmp_path / "gwconf"; own.mkdir()
     (own / "awg0.conf").write_text(AWG0, encoding="utf-8")
-    host.app.write_text(f'role: "gateway"\ngateway:\n  conf_dir: "{own}"\n', encoding="utf-8")
+    put_core_env(host.etc, "gateway", AWG_CORE_AWG_DIR=str(own))
     host.post_update()
     meta = host.meta()
     assert meta["AWGDIR"] == str(own) and "GWSIDES" not in meta
@@ -247,9 +269,9 @@ def test_a_gateway_takes_no_sides_and_its_configs_come_from_its_own_section(tmp_
 
 def test_a_config_dir_out_of_shape_refuses_the_snapshot(tmp_path):
     host = _Net(tmp_path)
-    host.app.write_text('role: "client"\nawg:\n  conf_dir: "/etc/../DUMMY dir"\n', encoding="utf-8")
+    put_core_env(host.etc, "server", AWG_CORE_AWG_DIR="/etc/../DUMMY dir")
     r = host.run("__post_update", "0")
-    assert r.returncode == 1 and ("снимок данных не снять: awg.conf_dir в " in r.stderr
+    assert r.returncode == 1 and ("снимок данных не снять: AWG_CORE_AWG_DIR в " in r.stderr
                                   and "не по форме — обновление отменено, возвращаю прежнюю версию" in r.stderr), r.stderr
     assert not host.snap.exists()
 
@@ -437,23 +459,23 @@ def test_the_port_sshd_listens_on_matches_the_settings_and_nothing_is_written(tm
     host.sshd_listens(2222, fake=4444)
     r = host.rollback()
     assert r.returncode == 0 and host.state() == host.before, r.stdout + r.stderr
-    assert "sshd" not in r.stderr and not [c for c in host.log() if c.startswith("settings.set_value")]
+    assert "sshd" not in r.stderr and not [c for c in host.log() if c.startswith("Files.put")]
 
 
 def test_a_port_changed_after_the_update_is_written_into_the_returned_settings(tmp_path):
     """После обновления порт sshd сменили с 22 на 2222: sshd откат не трогает, а в
-    возвращённых настройках — фактический порт, записанный модулем настроек прежнего кода."""
+    возвращённых настройках — фактический порт, записанный модулем файлов настроек прежнего кода."""
     host = _Net(tmp_path, port=22).updated()
     host.live()
     host.sshd_listens(2222, fake=4444)
     r = host.rollback()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "settings.set_value app.network.ssh_port 2222" in host.log()
+    assert "Files.put app.network.ssh_port 2222" in host.log()
     assert "  ssh_port: 2222\n" in host.app.read_text(encoding="utf-8")
     assert ("порт sshd после обновления сменили: в возвращённые настройки записан порт 2222, который sshd слушает "
             "по факту (на момент снимка был 22)") in r.stderr, r.stderr
     log = host.log()
-    assert log.index("settings.set_value app.network.ssh_port 2222") < log.index("systemctl start awg-bot")
+    assert log.index("Files.put app.network.ssh_port 2222") < log.index("systemctl start awg-bot")
     assert not [c for c in log if "ssh.service" in c or "sshd.service" in c], "откат тронул sshd"
 
 
@@ -484,7 +506,7 @@ def test_a_socket_held_by_systemd_is_asked_through_sshd_itself(tmp_path):
     host.sshd_listens()
     _exe(host.bin / "sshd", '#!/bin/sh\necho "port 2022"\necho "addressfamily any"\n')
     r = host.rollback(env={"SOCKET_RC": "0"})
-    assert r.returncode == 0 and "settings.set_value app.network.ssh_port 2022" in host.log(), r.stdout + r.stderr
+    assert r.returncode == 0 and "Files.put app.network.ssh_port 2022" in host.log(), r.stdout + r.stderr
 
 
 def test_a_port_that_cannot_be_written_is_told_with_the_way_to_fix_it(tmp_path):
@@ -494,13 +516,13 @@ def test_a_port_that_cannot_be_written_is_told_with_the_way_to_fix_it(tmp_path):
     r = host.rollback(env={"SET_FAIL": "1"})
     assert r.returncode == 0 and host.state() == host.before, r.stdout + r.stderr
     assert (f"sshd слушает порт 2222, а в возвращённых настройках — 22, и записать новый не удалось: исправь "
-            f"network.ssh_port в {host.conf}/app.yaml, иначе фильтр SSH-доступа закроет вход") in r.stderr, r.stderr
+            f"network.ssh_port в {host.conf}/network.yaml, иначе фильтр SSH-доступа закроет вход") in r.stderr, r.stderr
 
 
 def test_a_gateway_is_not_asked_about_the_port(tmp_path):
     """Шлюз следует за фактическим портом sshd сам — в его настройки откат порт не пишет."""
     host = _Net(tmp_path)
-    host.app.write_text('role: "gateway"\nnetwork:\n  ssh_port: 22\n', encoding="utf-8")
+    put_core_env(host.etc, "gateway")
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     host.updated()
     host.sshd_listens(2222)
@@ -519,19 +541,21 @@ def _database(path: Path) -> None:
     con.commit(); con.close()
 
 
-def _from_tag(tag: str, path: str) -> str:
-    if not shutil.which("git"):
-        pytest.skip("нет git")
-    done = subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:{path}"], capture_output=True, timeout=20)
-    if done.returncode != 0:
-        pytest.skip(f"в этой копии нет тега {tag}")
-    return done.stdout.decode("utf-8")
-
-
-def test_the_settings_module_of_the_previous_release_takes_the_call_the_rollback_makes():
-    """Запись порта идёт вызовами `settings.init(каталог)` и
-    `settings.set_value("app.network.ssh_port", число)` — оба у v4.2.0 на месте."""
-    text = _from_tag("v4.2.0", "awgbot/core/settings.py")
-    assert "\ndef init(conf_dir) -> None:" in text and "\ndef set_value(key: str, value: Any)" in text
-    assert "app.network.ssh_port" in text, "ключ порта в настройках v4.2.0 зовётся иначе"
+def test_the_settings_module_of_this_tree_takes_the_calls_the_rollback_makes(tmp_path):
+    """Чтение и запись порта идут модулем файлов настроек агента по объявлению порта — тем, что
+    лежит в этом дереве: ключ и файл объявления те, что называет откат, запись на шаблоне
+    поставки читается обратно тем же модулем, комментарии файла целы."""
+    from awgbot.agent.firewall.model import SSH_PORT
+    from awgbot.agent.kernel.conf import Files
+    assert SSH_PORT.key == "app.network.ssh_port" and SSH_PORT.file == "agent/network.yaml"
+    (tmp_path / "agent").mkdir()
+    shutil.copy(ROOT / "conf" / "agent" / "network.yaml", tmp_path / "agent" / "network.yaml")
+    files = Files(tmp_path)
+    files.declare((SSH_PORT,))
+    assert files.files()[SSH_PORT.file][SSH_PORT.key] == 22
+    Files(tmp_path).put(SSH_PORT, 2222)
+    again = Files(tmp_path); again.declare((SSH_PORT,))
+    assert again.files()[SSH_PORT.file][SSH_PORT.key] == 2222
+    text = (tmp_path / "agent" / "network.yaml").read_text(encoding="utf-8")
+    assert "# порт sshd хоста" in text, "запись сняла комментарии файла"
     assert NEW != OLD

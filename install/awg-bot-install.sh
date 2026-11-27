@@ -272,14 +272,14 @@ if [[ -f "${BASH_SOURCE[0]:-}" ]]; then
     PIPED=0
 fi
 
-# ── ключи: --role gateway (или AWG_BOT_ROLE=gateway), --port N, --subnet X.Y.Z ──
-ROLE="${AWG_BOT_ROLE:-client}"
+# ── ключи: --role server|gateway (или AWG_BOT_ROLE; по умолчанию server), --port N, --subnet X.Y.Z ──
+ROLE="${AWG_BOT_ROLE:-server}"
 SKIP_VERIFY=0                  # своя сборка: sha256 с релизом сверять не с чем
 ORIG_ARGS=("$@")               # что передать установщику из поставки (токен — только окружением)
 EXTRA=()                       # что уходит дальше в reconfigure --first-run
 while [[ "${1:-}" == --* ]]; do
     case "$1" in
-        --role)   ROLE="${2:-client}"; shift 2 ;;
+        --role)   ROLE="${2:-server}"; shift 2 ;;
         --port)   [[ "${2:-}" =~ ^[0-9]+$ ]] || die "--port: число"; EXTRA+=(--port "$2"); shift 2 ;;
         --subnet) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--subnet: три октета вида 10.8.1"; EXTRA+=(--subnet "$2"); shift 2 ;;
         --advanced) EXTRA+=(--advanced); shift ;;
@@ -388,13 +388,14 @@ fi
 # Первая строка вывода — не конвейером в head: под pipefail head, вышедший на первой строке,
 # роняет писателя SIGPIPE (141), и конвейер «падает», когда строк больше одной
 ver_of() { local v; v="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$1" 2>/dev/null)" || return; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
-installed_role() {   # роль прошлой установки из app.yaml; файла нет — пусто и строка об этом
+installed_role() {   # роль прошлой установки (AWG_CORE_ROLE в core.env); файла нет — пусто и строка об этом
     # проверка до конвейера: под pipefail упавший sed молча ронял установщик кодом 2
-    if [[ ! -f "$ETC_DIR/conf/app.yaml" ]]; then
-        log "роль прошлой установки не прочитана: нет $ETC_DIR/conf/app.yaml — считаю её сервером AWG" >&2
+    local f="$ETC_DIR/core/core.env" r
+    if [[ ! -f "$f" ]]; then
+        log "роль прошлой установки не прочитана: нет $f — считаю её сервером AWG" >&2
         return 0
     fi
-    local r; r="$(sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null)" || r=""
+    r="$(sed -nE "s/^[[:space:]]*AWG_CORE_ROLE[[:space:]]*=[[:space:]]*[\"']?([a-z]+)[\"']?[[:space:]]*$/\1/p" "$f" 2>/dev/null)" || r=""
     [[ -z "$r" ]] || printf '%s\n' "${r%%$'\n'*}"
 }
 ver_lt() {   # $1 < $2 по X.Y.Z.P
@@ -553,12 +554,18 @@ if [[ -n "${JOIN_TOKEN:-}" ]]; then
         || die "поставка — v$src_ver, а команда подключения ставит агента v$JOIN_VER (версия сервера AWG) —
 шлюз встал бы не на неё. Поставка для шлюза годится, когда сервер AWG и шлюзы на одной версии"
 fi
+# Установка до 5.0 (код стоит, файла окружения службы хоста нет): её настройки и данные
+# этот установщик не читает, а снос без переноса оставил бы пользователей без доступа —
+# ни обновления, ни установки начисто, ничего не трогаем
+if [[ -x "$INSTALL_DIR/venv/bin/python" && ! -f "$ETC_DIR/core/core.env" ]]; then
+    die "здесь стоит awg-bot v$(ver_of "$INSTALL_DIR/awgbot/__version__.py") прежней линии: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
+fi
 if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
     # Агент уже стоит — меню нет (повтор той же команды не ставит заново
     # то, что стоит): вопрос и сразу подключение; версия другая — сначала
     # обновление до выпуска токена, подключение — следом новым кодом
     inst_role="$(installed_role)"
-    [[ "${inst_role:-client}" == "gateway" ]] \
+    [[ "${inst_role:-server}" == "gateway" ]] \
         || die "здесь установлен сервер AWG, а команда подключения — для шлюза"
     have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")"
     if [[ -n "$JOIN_ID" && -f "$JOIN_STATE_FILE" ]] && grep -qE "\"id\": *\"$JOIN_ID\"" "$JOIN_STATE_FILE"; then
@@ -606,11 +613,11 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
     # «удалить ли данные» здесь не задаётся (AWG_UPDATE_KEEP), для этого есть
     # второй пункт.
     BOT="$INSTALL_DIR/awg-bot.sh"
-    # Роль — та, что установлена (app.yaml), а не флаг запуска: команду для
+    # Роль — та, что установлена (core.env), а не флаг запуска: команду для
     # шлюза могли скопировать на ВПС, и диалог обязан говорить о том хосте,
     # который будет снесён. Так же выбирает wipe_previous.
     inst_role="$(installed_role)"
-    inst_role="${inst_role:-client}"
+    inst_role="${inst_role:-server}"
     have_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")"
     if [[ -n "$SRC_ROOT" ]]; then
         new_ver="$(ver_of "$SRC_ROOT/awgbot/__version__.py")"

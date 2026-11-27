@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import flat
+from tests5.kit.shell import core_funcs, etc_globals, flat, put_core_env
 from tests5.kit.shell import fake_cmd
 
 ROOT =Path(__file__).resolve().parents[3]
@@ -374,25 +374,7 @@ def test_failed_reload_does_not_break_the_update(tmp_path):
     assert "перезагрузк" in res.stdout
 
 
-def test_generation_bump_raises_a_second_interface(bot_sh):
-    """Растёт поколение — рядом со старым интерфейсом поднимается второй, на
-    новых параметрах, и переезд ждёт админа в UI."""
-    body = bot_sh.split("ensure_awg_generation() {", 1)[1].split("\n}\n", 1)[0]
-    assert "is_gateway_role && return 0" in body, "у шлюза пользователей нет"
-    assert '(( want > applied )) || return 0' in body
-    assert "awg-server-init.sh" in body
-    assert 'yaml_set_soft "$app" migration_interface' in body
-    assert 'yaml_set_soft "$app" migration_subnet_prefix' in body
-    assert "awg_state_set AWG_GENERATION_TARGET" in body
-    # пул адресов: .1 у нового интерфейса занимает сервер
-    assert 'yaml_set_soft "$app" ip_host_start 2' in body
-    # Мягкий вариант не случаен: правка идёт ВНУТРИ обновления, и ключ,
-    # появившийся в шаблоне позже, у боевого конфига просто отсутствует.
-    # Смерть здесь означала бы подменённый код и неподнятый сервис.
-    assert 'yaml_set "$app"' not in body, "жёсткий yaml_set внутри обновления"
-
-
-_BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_get_in", "yaml_set_soft",
+_BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_get_in",
                 "yaml_set", "lock_get", "install_role", "is_gateway_role")
 
 
@@ -403,10 +385,11 @@ def _bot_func(script: str, name: str) -> str:
 
 
 def _run_bot_func(tmp_path, name, *, lock_gen="2", applied="", target="",
-                  app_yaml="", confs=(), init_rc=0, prune_rc=0):
-    """Прогоняет функцию awg-bot.sh с настоящими хелперами (yaml_*/awg_state_*)
+                  app_yaml="", confs=(), init_rc=0, prune_rc=0, awg_dir=False):
+    """Прогоняет функцию awg-bot.sh с настоящими хелперами (yaml_*/awg_state_*/core_*)
     и подставными скриптами install/: серверный init и уборка ядра лишь
-    отмечаются в журнале. Возвращает (proc, state_text, app_yaml_text, log)."""
+    отмечаются в журнале. `app_yaml` — настройки агента (agent/network.yaml), `awg_dir` —
+    core.env называет каталог конфигов теста. Возвращает (proc, state_text, app_yaml_text, log)."""
     import os
     import subprocess
     script = flat()
@@ -418,12 +401,13 @@ def _run_bot_func(tmp_path, name, *, lock_gen="2", applied="", target="",
         encoding="utf-8")
     (inst / "awg-kernel-install.sh").write_text(
         f'#!/bin/bash\necho "KERNEL $1" >> "{journal}"\nexit {prune_rc}\n', encoding="utf-8")
-    conf = tmp_path / "conf"; conf.mkdir(exist_ok=True)
+    conf = tmp_path / "etc" / "agent"; conf.mkdir(parents=True, exist_ok=True)
     conf_dir = tmp_path / "awg"; conf_dir.mkdir(exist_ok=True)
     for name_ in confs:
         (conf_dir / name_).write_text("[Interface]\nAddress = 10.9.1.1/24\n", encoding="utf-8")
-    app = conf / "app.yaml"
-    app.write_text(app_yaml.replace("__AWG_DIR__", str(conf_dir)), encoding="utf-8")
+    app = conf / "network.yaml"
+    app.write_text(app_yaml, encoding="utf-8")
+    put_core_env(tmp_path / "etc", "server", **({"AWG_CORE_AWG_DIR": str(conf_dir)} if awg_dir else {}))
     lock = tmp_path / "awg.lock"; lock.write_text(f"AWG_GENERATION={lock_gen}\n", encoding="utf-8")
     state = tmp_path / "awg.state"
     lines = [f"AWG_GENERATION_APPLIED={applied}"] if applied else []
@@ -441,8 +425,8 @@ def _run_bot_func(tmp_path, name, *, lock_gen="2", applied="", target="",
         "set -e",
         'log(){ printf "[log] %s\\n" "$*"; }', 'warn(){ printf "[warn] %s\\n" "$*"; }',
         'ok(){ printf "[ok] %s\\n" "$*"; }', 'die(){ printf "[die] %s\\n" "$*"; exit 1; }',
-        f'AWG_LOCK_FILE="{lock}"', f'AWG_STATE="{state}"', f'CONF_DIR="{conf}"',
-        f'INSTALL_DIR="{tmp_path}"',
+        f'AWG_LOCK_FILE="{lock}"', f'AWG_STATE="{state}"', etc_globals(tmp_path, etc=tmp_path / "etc"),
+        f'INSTALL_DIR="{tmp_path}"', f'AWG_CONF_DEFAULT="{tmp_path / "default-awg"}"', core_funcs(script),
         *(_bot_func(script, h) for h in _BOT_HELPERS),
         _bot_func(script, name), name, "echo ДОШЛИ",
     ])
@@ -454,77 +438,10 @@ def _run_bot_func(tmp_path, name, *, lock_gen="2", applied="", target="",
 
 _APP_YAML = """awg:
   interface: "awg0"
-  conf_dir: "__AWG_DIR__"
-  migration_interface: ""
-  migration_subnet_prefix: ""
 network:
   subnet_prefix: "10.8.1"
   ip_host_start: 1
 """
-
-
-def test_missing_state_file_means_the_floor_generation(tmp_path):
-    """Обновление без файла состояния приехало с домантифестной версии — хост
-    на первом поколении. Поставка того же поколения: файл заведён, переезда нет;
-    поставка нового поколения: заведён и переезд объявлен — усыновить её
-    поколение значило бы записать хост переехавшим, не переезжая."""
-    proc, state, app, journal = _run_bot_func(tmp_path, "ensure_awg_generation",
-                                              lock_gen="1", applied="1", app_yaml=_APP_YAML)
-    assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout, proc.stdout + proc.stderr
-    assert "AWG_GENERATION_APPLIED=1" in state
-    assert "AWG_GENERATION_TARGET" not in state and "INIT" not in journal
-    assert 'migration_interface: ""' in app
-
-    proc, state, app, journal = _run_bot_func(tmp_path / "gen2", "ensure_awg_generation",
-                                              lock_gen="2", applied="1", app_yaml=_APP_YAML)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "AWG_GENERATION_APPLIED=1" in state and "AWG_GENERATION_TARGET=2" in state
-    assert "INIT awg1" in journal and 'migration_interface: "awg1"' in app
-
-
-def test_generation_bump_raises_a_second_interface_that_does_not_collide(tmp_path):
-    """Смена поколения: второй интерфейс поднимается сам, имя и подсеть
-    подбираются мимо занятых — ровно то, где админ ошибётся, а отказ вылезет у
-    пользователей. Пул адресов начинается с .2, цель поколения — в состоянии."""
-    proc, state, app, journal = _run_bot_func(
-        tmp_path, "ensure_awg_generation", lock_gen="3", applied="2",
-        app_yaml=_APP_YAML, confs=("awg1.conf",))     # awg1 и 10.9.1.x заняты
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "INIT awg2 10.10.1 " in journal, journal
-    assert 'migration_interface: "awg2"' in app and 'migration_subnet_prefix: "10.10.1"' in app
-    assert "ip_host_start: 2" in app
-    assert "AWG_GENERATION_TARGET=3" in state and "AWG_GENERATION_APPLIED=2" in state
-
-
-def test_generation_bump_without_free_names_warns_instead_of_dying(tmp_path):
-    proc, state, app, journal = _run_bot_func(
-        tmp_path, "ensure_awg_generation", lock_gen="3", applied="2",
-        app_yaml=_APP_YAML, confs=tuple(f"awg{i}.conf" for i in range(1, 10)))
-    assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout
-    assert "не подобрать имя/подсеть" in proc.stdout and "INIT" not in journal
-    assert "AWG_GENERATION_TARGET" not in state
-
-
-def test_failed_interface_init_leaves_no_half_state(tmp_path):
-    proc, state, app, journal = _run_bot_func(
-        tmp_path, "ensure_awg_generation", lock_gen="3", applied="2",
-        app_yaml=_APP_YAML, init_rc=1)
-    assert proc.returncode == 0 and "INIT awg1" in journal
-    assert 'migration_interface: ""' in app and "AWG_GENERATION_TARGET" not in state
-
-
-def test_installer_never_retargets_a_running_migration(tmp_path):
-    """Обратный запрет: идущий переезд нельзя объявить целью смены поколения.
-    Двойники на нём рождены под прежнее ядро, и финал записал бы хост
-    перешедшим на поколение, которого он не видел."""
-    running = _APP_YAML.replace('migration_interface: ""', 'migration_interface: "awg1"') \
-                       .replace('migration_subnet_prefix: ""', 'migration_subnet_prefix: "10.9.1"')
-    proc, state, app, journal = _run_bot_func(
-        tmp_path, "ensure_awg_generation", lock_gen="3", applied="2", app_yaml=running)
-    assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout
-    assert "завершиться первым" in proc.stdout
-    assert "AWG_GENERATION_TARGET" not in state and "INIT" not in journal
-    assert 'migration_interface: "awg1"' in app, "идущий переезд не тронут"
 
 
 @pytest.mark.parametrize("applied, target, lock_gen, pruned", [
@@ -570,18 +487,21 @@ def test_the_installer_keeps_the_server_on_the_interface_of_the_saved_settings(t
     установщик заводил второй сервер на awg0 и переписывал топологию, пользователи оставались на
     интерфейсе, о котором бот больше не знает."""
     saved = _APP_YAML.replace('interface: "awg0"', 'interface: "awg2"')
-    proc, _state, app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved, confs=("awg2.conf",))
+    proc, _state, app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved, confs=("awg2.conf",),
+                                               awg_dir=True)
     assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout, proc.stdout + proc.stderr
     conf_dir = str(tmp_path / "awg")
     assert journal.split() == ["INIT", "awg2", conf_dir], f"установщик спросил не тот интерфейс: {journal!r}"
-    assert f'conf_dir: "{conf_dir}"' in app, "каталог конфигов действующих настроек переписан"
+    core_env = (tmp_path / "etc" / "core" / "core.env").read_text(encoding="utf-8").splitlines()
+    assert f"AWG_CORE_AWG_DIR={conf_dir}" in core_env, "каталог конфигов действующих настроек переписан"
+    assert "conf_dir" not in app
 
 
 def test_without_the_config_of_the_saved_interface_the_installer_starts_from_scratch(tmp_path):
     """Имя интерфейса в настройках есть, а конфига нет (чистый хост, настройки из шаблона):
     сервер создаётся как прежде — умолчаниями скрипта."""
     saved = _APP_YAML.replace('interface: "awg0"', 'interface: "awg2"')
-    proc, _state, _app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved)
+    proc, _state, _app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved, awg_dir=True)
     assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout, proc.stdout + proc.stderr
     assert journal.split() == ["INIT"], f"интерфейс назван без его конфига: {journal!r}"
 
@@ -600,8 +520,8 @@ def _run_resolver_func(tmp_path, name, *, app_yaml, script_rc=0, resolver_conf_e
     journal = tmp_path / "journal"
     (inst / "awg-resolver-setup.sh").write_text(
         f'#!/bin/bash\necho "RESOLVER $*" >> "{journal}"\nexit {script_rc}\n', encoding="utf-8")
-    conf = tmp_path / "conf"; conf.mkdir(exist_ok=True)
-    app = conf / "app.yaml"; app.write_text(app_yaml, encoding="utf-8")
+    conf = tmp_path / "etc" / "agent"; conf.mkdir(parents=True, exist_ok=True)
+    app = conf / "network.yaml"; app.write_text(app_yaml, encoding="utf-8")
     rconf = tmp_path / "resolver.conf"
     if resolver_conf_exists:
         rconf.write_text("bind-interfaces\nlisten-address=10.8.1.1\n", encoding="utf-8")
@@ -616,7 +536,7 @@ def _run_resolver_func(tmp_path, name, *, app_yaml, script_rc=0, resolver_conf_e
         "set -e",
         'log(){ printf "[log] %s\\n" "$*"; }', 'warn(){ printf "[warn] %s\\n" "$*"; }',
         'ok(){ printf "[ok] %s\\n" "$*"; }', 'die(){ printf "[die] %s\\n" "$*"; exit 1; }',
-        f'CONF_DIR="{conf}"', f'INSTALL_DIR="{tmp_path}"',
+        f'AGENT_CONF="{conf}"', f'INSTALL_DIR="{tmp_path}"',
         _bot_func(script, "yaml_get"), _bot_func(script, "yaml_set"),
         _bot_func(script, "resolver_addr"), body, name, "echo ДОШЛИ",
     ])
@@ -719,13 +639,3 @@ def test_kernel_updater_hands_the_archive_path_to_post_update_for_cleanup():
     assert 'env = {"AWG_UPDATE_CLEANUP": path}' in src and '"systemd-run"' in src
     assert 'env["AWG_UPDATE_HOLD"] = hold' in src, "шаг набора не держит прежнее до фиксации"
 
-
-def test_a_state_file_without_applied_generation_skips_the_check(tmp_path):
-    """Файл состояния заводит первая установка, а версии без него минимум
-    поставки уже не пропускает: пустое значение — повреждённый файл, переезд
-    по нему не объявляем (прежнее «считать первым поколением» снято)."""
-    proc, state, app, journal = _run_bot_func(tmp_path, "ensure_awg_generation",
-                                              lock_gen="2", app_yaml=_APP_YAML)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "AWG_GENERATION_APPLIED" not in state and "AWG_GENERATION_TARGET" not in state
-    assert "INIT" not in journal and "пропущена" in proc.stdout + proc.stderr

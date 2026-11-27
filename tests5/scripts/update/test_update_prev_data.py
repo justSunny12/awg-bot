@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import flat
+from tests5.kit.shell import flat, put_core_env
 from tests5.scripts.update.test_update_guard import _Host, _exe, _tree
 
 pytestmark = pytest.mark.unit
@@ -66,7 +66,7 @@ class _Cross(_Host):
         (self.data / "bot.db").write_bytes(b"DUMMY old database")
         (self.data / "bot.db-wal").write_bytes(b"DUMMY old wal")
         (self.data / "bot.db-shm").write_bytes(b"DUMMY old shm")
-        env = self.etc / "env"; env.write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8"); env.chmod(0o600)
+        env = self.etc / "core" / "bot.env"; env.write_text("DUMMY=token\n", encoding="utf-8"); env.chmod(0o600)
         (self.etc / "awg.state").write_text("AWG_GENERATION_APPLIED=2\n", encoding="utf-8")
         self.unit.write_text(OLD_UNIT, encoding="utf-8")
         (self.env_new / "bin").mkdir()
@@ -75,7 +75,7 @@ class _Cross(_Host):
         with (tmp / "hook.sh").open("a", encoding="utf-8") as f:
             f.write('install_unit() { echo "DUMMY new unit" > "$UNIT_PATH"; echo "DUMMY core unit" > "$CORE_UNIT_PATH"; '
                     'echo "install_unit" >> "$CALLS"; }\n'
-                    'seed_conf() { echo "seeded: by new" > "$CONF_DIR/new.yaml"; }\n')
+                    'seed_conf() { echo "seeded: by new" > "$AGENT_CONF/new.yaml"; }\n')
         self.before = self.state(self.inst / ".prev-code", self.env_old)
         self.snap = self.inst / ".prev-data"
 
@@ -117,8 +117,8 @@ class _Cross(_Host):
         (self.data / "bot.db").write_bytes(b"DUMMY migrated database")
         (self.data / "bot.db-wal").write_bytes(b"DUMMY new wal, longer")
         (self.data / "bot.db-journal").write_bytes(b"DUMMY")
-        (self.etc / "env").write_text("BOT_TOKEN=DUMMY\nNEW_KEY=DUMMY\n", encoding="utf-8")
-        self.app.write_text('role: "client"\nformat: 3\n', encoding="utf-8")
+        (self.etc / "core" / "bot.env").write_text("DUMMY=token\nNEW_KEY=DUMMY\n", encoding="utf-8")
+        self.app.write_text('format: 3\n', encoding="utf-8")
 
     def meta(self) -> dict:
         out: dict = {"SHA": {}}
@@ -155,7 +155,7 @@ def test_crossing_the_floor_takes_the_snapshot_before_anything_is_rewritten(tmp_
     assert snap.stat().st_mode & 0o777 == 0o700 and (snap / "meta").stat().st_mode & 0o777 == 0o600
     assert {p.name: p.read_bytes() for p in (snap / "db").iterdir()} == host.before["db"]
     assert _files(snap / "etc") == host.before["etc"], "настройки в снимке — уже с досевом новой версии"
-    assert (snap / "etc" / "env").stat().st_mode & 0o777 == 0o600
+    assert (snap / "etc" / "core" / "bot.env").stat().st_mode & 0o777 == 0o600
     # юнит бота — прежний (снят до install_unit); юнита core у прежней версии не было
     assert {p.name: p.read_text(encoding="utf-8") for p in (snap / "units").iterdir()} == {"awg-bot.service": OLD_UNIT}
     meta = host.meta()
@@ -222,7 +222,7 @@ def test_a_failure_after_the_snapshot_brings_back_units_and_settings_too(tmp_pat
     настройки досеяны — ловушка возвращает и их, снимок больше не нужен."""
     host = _Cross(tmp_path)
     with (tmp_path / "hook.sh").open("a", encoding="utf-8") as f:
-        f.write('validate_config() { echo "DUMMY: broken" >> "$CONF_DIR/app.yaml"; die "config.validate() не прошёл"; }\n')
+        f.write('ensure_host_autostart() { echo "DUMMY: broken" >> "$AGENT_CONF/network.yaml"; die "DUMMY: шаг отказал"; }\n')
     r = host.run("__post_update", "0")
     assert r.returncode == 1 and "install_unit" in host.log()
     assert host.state() == host.before
@@ -323,9 +323,9 @@ def test_without_the_snapshot_the_set_cannot_go_below_the_floor(tmp_path):
 
 def test_a_spoiled_snapshot_refuses_the_revert_of_the_set(tmp_path):
     host = _held(tmp_path)
-    (host.snap / "etc" / "env").write_text("DUMMY spoiled\n", encoding="utf-8")
+    (host.snap / "etc" / "core" / "bot.env").write_text("DUMMY spoiled\n", encoding="utf-8")
     r = host.run("__update_revert")
-    assert r.returncode == 1 and "etc/env) — откат набора не выполнен" in r.stderr
+    assert r.returncode == 1 and "etc/core/bot.env) — откат набора не выполнен" in r.stderr
     assert host.whose() == "new" and (host.inst / ".hold-code").is_dir()
 
 
@@ -549,7 +549,7 @@ def test_without_the_archive_the_old_pair_is_dropped_and_a_gateway_keeps_none(tm
     _pair(host.inst / ".release")
     assert host.run("__post_update", "0").returncode == 0
     assert not (host.inst / ".release").exists(), "пара прежней версии осталась"
-    host.app.write_text('role: "gateway"\n', encoding="utf-8")
+    put_core_env(host.etc, "gateway")
     tgz = _pair(tmp_path / "dl")
     assert host.run("__post_update", "0", env={"AWG_UPDATE_TGZ": str(tgz), "AWG_UPDATE_SIG": "1"}).returncode == 0
     assert not (host.inst / ".release").exists()

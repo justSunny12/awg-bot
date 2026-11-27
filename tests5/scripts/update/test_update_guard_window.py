@@ -1,4 +1,4 @@
-"""awg-bot.sh: окно сторожа обновления — настройка `conf/updates.yaml`.
+"""awg-bot.sh: окно сторожа обновления — настройка `agent/updates.yaml`.
 
 `guard_minutes` — за сколько минут новая версия должна выйти на связь (2…60, по
 умолчанию 10), `guard_boot_minutes` — не меньше стольких минут после
@@ -29,7 +29,7 @@ WARN = "окно сторожа обновления: "
 
 
 def _conf(host: _Host, text: str | None) -> None:
-    """conf/updates.yaml установки: None — файла нет."""
+    """agent/updates.yaml установки: None — файла нет."""
     path = host.conf / "updates.yaml"
     if text is None:
         path.unlink(missing_ok=True)
@@ -70,7 +70,7 @@ def test_an_empty_key_reads_as_absent(tmp_path, text):
 def test_the_shipped_template_carries_the_defaults_and_reads_without_a_warning(tmp_path):
     from tests5.scripts.update.test_update_guard import ROOT
     host = _Host(tmp_path)
-    (host.conf / "updates.yaml").write_text((ROOT / "conf" / "updates.yaml").read_text(encoding="utf-8"),
+    (host.conf / "updates.yaml").write_text((ROOT / "conf" / "agent" / "updates.yaml").read_text(encoding="utf-8"),
                                             encoding="utf-8")
     r = host.post_update()
     assert _armed_for(host) == ["10"] and _warns(r) == [], r.stdout + r.stderr

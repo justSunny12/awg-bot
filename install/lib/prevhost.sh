@@ -13,8 +13,8 @@
 # шлюзов уже нет, и построила бы фильтр SSH-доступа по порту, который sshd
 # больше не слушает. Поэтому:
 #
-#   конфиги AWG     каталог конфигов (awg.conf_dir; у шлюза без раздела awg —
-#                   gateway.conf_dir) целиком и выданные стороны линков шлюзов
+#   конфиги AWG     каталог конфигов (AWG_CORE_AWG_DIR в core.env, обеим ролям:
+#                   у шлюза в нём аплинк и линк) целиком и выданные стороны линков шлюзов
 #                   на сервере ($GW_SIDES_DIR/gw-*.conf*) — в снимке; возврат
 #                   кладёт их на место, лишнее убирает.
 #   юниты           снимок помнит, какие юниты интерфейсов были включены и
@@ -46,10 +46,10 @@
 #                   Прежняя версия на старте конфиги с ядром не сверяет
 #                   (сверка пиров читает файлы), поэтому это делается здесь.
 #   порт sshd       на сервере: sshd откат не трогает, а в возвращённые
-#                   настройки (network.ssh_port) пишется порт, который sshd
+#                   настройки (network.ssh_port в agent/network.yaml) пишется порт, который sshd
 #                   слушает по факту (портов несколько и настроенного среди
 #                   них нет — наименьший, строка называет все), — модулем
-#                   настроек возвращённого кода.
+#                   файлов настроек агента возвращённого кода.
 #                   Шлюз следует за фактическим портом сам.
 #   пара серверов   отметки пары в возвращённой базе (пакет второй стороны,
 #                   позиции журнала, зонды и ключи кворума) старее того, что
@@ -74,7 +74,7 @@ IFACE_FIXED_UNITS="awg-link-gw.service"   # юнит линка с именем 
 
 prev_code_py() {  # prev_code_py АРГУМЕНТЫ… — Python окружения установки над её кодом, с путями этой установки
     ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && ./venv/bin/python "$@" )
 }
 
@@ -93,9 +93,8 @@ prev_data_dir_ok() {  # prev_data_dir_ok КАТАЛОГ — 0: путь по ф�
 
 prev_data_awg_dir() {  # каталог конфигов AWG этой установки → stdout; 1 — в настройках он не по форме
     local d
-    d="$(yaml_get_in "$CONF_DIR/app.yaml" awg conf_dir)"
-    # шлюз: раздела awg в его настройках может не быть, конфиги аплинка и линка — в gateway.conf_dir
-    if [[ -z "$d" ]] && is_gateway_role; then d="$(yaml_get_in "$CONF_DIR/app.yaml" gateway conf_dir)"; fi
+    # обеим ролям — каталог службы хоста: у шлюза она держит в нём линк и аплинк
+    d="$(core_get AWG_CORE_AWG_DIR)" || d=""
     d="${d:-$AWG_CONF_DEFAULT}"
     prev_data_dir_ok "$d" || return 1
     printf '%s' "$d"
@@ -415,9 +414,17 @@ sshd_ports_fact() {  # порты, которые sshd слушает по фа�
 prev_data_sshd_port() {  # после возврата данных: порт sshd в возвращённых настройках сервера — по факту; отказ — предупреждение
     # Порт сменили после обновления: в настройках на момент снимка он прежний,
     # и прежняя версия построила бы фильтр SSH-доступа по нему — вход закрыт.
-    if is_gateway_role || [[ ! -f "$CONF_DIR/app.yaml" ]]; then return 0; fi
+    if is_gateway_role || [[ ! -f "$AGENT_CONF/network.yaml" ]]; then return 0; fi
     local want ports fact
-    want="$(yaml_get_in "$CONF_DIR/app.yaml" network ssh_port)"
+    # чтение и запись — модулем файлов настроек агента возвращённого кода по объявлению порта:
+    # путь ключа в файле и форму значения знает он, а не этот скрипт
+    want="$(prev_code_py -c 'import sys
+from awgbot.agent.firewall.model import SSH_PORT
+from awgbot.agent.kernel.conf import Files
+files = Files(sys.argv[1])
+files.declare((SSH_PORT,))
+print(files.files().get(SSH_PORT.file, {}).get(SSH_PORT.key, ""))' "$ETC_DIR" 2>/dev/null)" || want=""
+    want="${want%%$'\n'*}"
     [[ "$want" =~ ^[0-9]{1,5}$ ]] || want=22
     if ! ports="$(sshd_ports_fact)"; then
         warn "порт sshd по факту не узнан — в возвращённых настройках остался порт $want: сверь его с sshd, прежде чем включать фильтр SSH-доступа"
@@ -432,20 +439,20 @@ prev_data_sshd_port() {  # после возврата данных: порт ss
     while IFS= read -r p; do
         if [[ -n "$p" ]]; then all="${all:+$all, }$p"; fi
     done <<< "$ports"
-    # запись — модулем настроек возвращённого кода: файл остаётся таким, каким его пишет он сам
+    # запись — тем же модулем: файл остаётся таким, каким его пишет он сам (комментарии и порядок целы)
     if prev_code_py -c 'import sys
-from awgbot.core import settings
-settings.init(sys.argv[1])
-settings.set_value("app.network.ssh_port", int(sys.argv[2]))' "$CONF_DIR" "$fact" >/dev/null 2>&1; then
+from awgbot.agent.firewall.model import SSH_PORT
+from awgbot.agent.kernel.conf import Files
+Files(sys.argv[1]).put(SSH_PORT, int(sys.argv[2]))' "$ETC_DIR" "$fact" >/dev/null 2>&1; then
         if [[ "$all" == "$fact" ]]; then
             warn "порт sshd после обновления сменили: в возвращённые настройки записан порт $fact, который sshd слушает по факту (на момент снимка был $want)"
         else
             warn "порт sshd после обновления сменили: в возвращённые настройки записан порт $fact — наименьший из портов, которые sshd слушает по факту ($all); на момент снимка был $want"
         fi
     elif [[ "$all" == "$fact" ]]; then
-        warn "sshd слушает порт $fact, а в возвращённых настройках — $want, и записать новый не удалось: исправь network.ssh_port в $CONF_DIR/app.yaml, иначе фильтр SSH-доступа закроет вход"
+        warn "sshd слушает порт $fact, а в возвращённых настройках — $want, и записать новый не удалось: исправь network.ssh_port в $AGENT_CONF/network.yaml, иначе фильтр SSH-доступа закроет вход"
     else
-        warn "sshd слушает порты $all, а в возвращённых настройках — $want, и записать порт $fact не удалось: исправь network.ssh_port в $CONF_DIR/app.yaml, иначе фильтр SSH-доступа закроет вход"
+        warn "sshd слушает порты $all, а в возвращённых настройках — $want, и записать порт $fact не удалось: исправь network.ssh_port в $AGENT_CONF/network.yaml, иначе фильтр SSH-доступа закроет вход"
     fi
     return 0
 }

@@ -76,7 +76,7 @@ def test_no_to_everything_touches_nothing_of_the_uplink(gw):
 
 
 def test_a_server_is_never_asked_about_an_uplink(gw):
-    r = _post(gw, "client", "*НЕОБРАТИМО*")
+    r = _post(gw, "server", "*НЕОБРАТИМО*")
     assert r.returncode == 0, r.stderr
     assert _uplink_calls(gw) == [] and "аплинк" not in r.stdout
 

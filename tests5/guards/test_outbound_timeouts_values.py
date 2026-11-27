@@ -10,7 +10,7 @@ import inspect
 
 import pytest
 
-from tests5.guards.test_outbound_timeouts import LIMIT, REPO, _py_hits
+from tests5.guards.test_outbound_timeouts import LIMIT
 
 pytestmark = pytest.mark.unit
 
@@ -42,14 +42,3 @@ def test_the_default_timeouts_of_the_wrappers_are_ten_seconds():
         assert inspect.signature(fn).parameters["timeout"].default == LIMIT, f"{fn.__name__}: умолчание не 10 с"
     assert inspect.signature(net4.connect4).parameters["timeout"].default == LIMIT
 
-
-def test_the_installer_pairing_asks_telegram_within_ten_seconds():
-    """Опознание администратора кодом при установке: deleteWebhook, getMe, ответ в
-    чат и подтверждение апдейта — по умолчанию api(), 10 с (было 35: при
-    вялом аплинке установщик висел на каждом запросе по полминуты); дольше —
-    только длинный опрос, явным пределом."""
-    from tools import pair
-    assert pair.TIMEOUT == 10
-    assert inspect.signature(pair.api).parameters["timeout"].default == pair.TIMEOUT
-    long_poll = _py_hits(REPO / "tools" / "pair.py", "tools/pair.py")
-    assert [(h[2], h[5]) for h in long_poll] == [('resp = api(token, "getUpdates",', pair.POLL_TIMEOUT + 10)], long_poll

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_globals, flat
+from tests5.kit.shell import core_funcs, core_globals, etc_globals, flat, put_core_env
 
 SCRIPT = Path(__file__).resolve().parents[3] / "awg-bot.sh"
 
@@ -147,7 +147,7 @@ def _extract_func(text: str, name: str) -> str:
     return m.group(0)
 
 
-def _render_unit(tmp_path, script: str, role: str = "client") -> str:
+def _render_unit(tmp_path, script: str, role: str = "server") -> str:
     """Прогоняет НАСТОЯЩУЮ install_unit из awg-bot.sh и возвращает юнит.
 
     Не грепаем исходник, а рендерим: проверять надо то, что доедет до systemd,
@@ -155,18 +155,16 @@ def _render_unit(tmp_path, script: str, role: str = "client") -> str:
     """
     import subprocess
 
-    conf = tmp_path / "conf"; conf.mkdir()
-    (conf / "app.yaml").write_text(f'role: "{role}"\nawg:\n  interface: "awg0"\n', encoding="utf-8")
+    put_core_env(tmp_path / "etc", role)
     unit = tmp_path / "awg-bot.service"
 
     harness = "\n".join([
         "set -euo pipefail",
-        f'CONF_DIR="{conf}"', f'UNIT_PATH="{unit}"', core_globals(tmp_path),
-        'INSTALL_DIR="/opt/awg-bot"', 'ENV_FILE="/etc/awg-bot/env"',
+        f'UNIT_PATH="{unit}"', core_globals(tmp_path), etc_globals(tmp_path, etc=tmp_path / "etc"),
+        'INSTALL_DIR="/opt/awg-bot"', 'SELF_LINK="/usr/local/bin/awg-bot"',
         'DATA_DIR="/var/lib/awg-bot"',
         "log() { :; }", "systemctl() { :; }",
-        _extract_func(script, "yaml_get"),
-        _extract_func(script, "yaml_get_in"),
+        core_funcs(script),
         _extract_func(script, "install_role"),
         _extract_func(script, "is_gateway_role"),
         _extract_func(script, "install_unit"),
@@ -211,7 +209,7 @@ def test_main_bot_unit_knows_nothing_about_gateway_plumbing(tmp_path, script):
 
 # ── обновление: вторая половина обязана идти новым кодом ─────────────────────
 
-_POST_UPDATE_STEPS = ("build_venv", "install_unit", "seed_conf", "validate_config")
+_POST_UPDATE_STEPS = ("build_venv", "install_unit", "seed_conf")
 
 
 def test_update_hands_off_to_the_new_script(script):
@@ -274,7 +272,7 @@ _OLD = 1_600_000_000            # заведомо прошлое время п�
 
 
 _SBIN_COPIES = {"gateway": ("routing-gw-setup.sh",),
-                "client": ("routing-host-setup.sh", "routing-link-setup.sh")}
+                "server": ("routing-host-setup.sh", "routing-link-setup.sh")}
 
 
 def _delivery(name: str) -> str:
@@ -308,20 +306,20 @@ def _run_autostart(tmp_path, script: str, *, role: str,
         p = sbin / name
         p.write_text(body, encoding="utf-8"); p.chmod(mode)
         os.utime(p, (_OLD, _OLD))
-    conf = tmp_path / "conf"; conf.mkdir()
-    (conf / "app.yaml").write_text(
-        f'role: "{role}"\nawg:\n  interface: "awg0"\n', encoding="utf-8")
+    put_core_env(tmp_path / "etc", role)
+    (tmp_path / "etc" / "agent").mkdir(parents=True)
+    (tmp_path / "etc" / "agent" / "network.yaml").write_text('awg:\n  interface: "awg0"\n', encoding="utf-8")
 
     body = ("\n".join(_extract_func(script, f) for f in ("sbin_copies", "sbin_copy_sync", "ensure_host_autostart"))
             .replace("/usr/local/sbin", str(sbin))
             .replace("/etc/systemd/system", str(units)))
     harness = "\n".join([
         "set -uo pipefail",
-        f'CONF_DIR="{conf}"', f'INSTALL_DIR="{inst}"', 'SERVICE="awg-bot"',
+        etc_globals(tmp_path, etc=tmp_path / "etc"), f'INSTALL_DIR="{inst}"', 'SERVICE="awg-bot"',
         "ok() { echo \"ok: $*\"; }", "warn() { echo \"warn: $*\"; }",
         # реальный systemctl тут нечего делать: юниты этой ветки не трогаются
         "systemctl() { case \"$1\" in is-enabled) echo enabled ;; esac; return 0; }",
-        _extract_func(script, "yaml_get"),
+        _extract_func(script, "yaml_get_in"), core_funcs(script),
         _extract_func(script, "install_role"),
         _extract_func(script, "is_gateway_role"),
         body,
@@ -383,7 +381,7 @@ def test_roles_do_not_touch_each_others_plumbing(tmp_path, script):
     """У ВПС своя копия обвязки, у шлюза своя. Роль main обязана обновлять
     routing-host-setup.sh и не лезть в шлюзовую — иначе на сервере появляется
     скрипт чужой стороны, который однажды кто-нибудь запустит."""
-    out, sbin = _run_autostart(tmp_path, script, role="client",
+    out, sbin = _run_autostart(tmp_path, script, role="server",
                                gw_copy="#!/bin/sh\n# чужая версия\n",
                                host_copy="#!/bin/sh\n# версия времён установки\n")
     assert (sbin / "routing-host-setup.sh").read_text(encoding="utf-8") == _DELIVERY_HOST
@@ -395,7 +393,7 @@ def test_roles_do_not_touch_each_others_plumbing(tmp_path, script):
     assert (sbin / "routing-host-setup.sh").read_text(encoding="utf-8") == "#!/bin/sh\n# версия времён установки\n"
 
 
-@pytest.mark.parametrize("role", ["gateway", "client"])
+@pytest.mark.parametrize("role", ["gateway", "server"])
 def test_update_refreshes_every_script_copy_of_the_role(tmp_path, script, role):
     """Копии скриптов обвязки роли в sbin выполняют юниты после загрузки, а кладёт
     их развёртывание. Обновление, которое их не трогает, оставляет после ребута
@@ -410,7 +408,7 @@ def test_update_refreshes_every_script_copy_of_the_role(tmp_path, script, role):
         assert f"ok: обновлена копия {sbin}/{name}" in out, out
 
 
-@pytest.mark.parametrize("role", ["gateway", "client"])
+@pytest.mark.parametrize("role", ["gateway", "server"])
 def test_update_puts_no_script_copy_that_was_never_deployed(tmp_path, script, role):
     """Обвязку роли тут не разворачивали — в sbin её копий нет, и обновление
     их не создаёт."""
@@ -427,7 +425,7 @@ def test_script_copies_are_the_ones_uninstall_and_wipe_take_down(script):
     from tests5.scripts._parts import CLI, INSTALLER, _func
     install = SCRIPT.parent / "install"
     listed = set()
-    for role in ("gateway", "client"):
+    for role in ("gateway", "server"):
         listed |= set(_SBIN_COPIES[role])
     body = _extract_func(script, "sbin_copies")
     assert all(n in body for n in listed), body
@@ -438,11 +436,12 @@ def test_script_copies_are_the_ones_uninstall_and_wipe_take_down(script):
 
 
 def test_script_copies_follow_the_config_check(script):
-    """Автозагрузка и копии скриптов — после проверки конфигурации: её отказ
-    откатывает код, и копии новой версии, положенные раньше, были бы лишней
-    работой отката (а прежде откат возвращал только одну из них)."""
+    """Автозагрузка и копии скриптов — последним шагом окружения, после досева настроек:
+    отказ любого шага раньше откатывает код, и копии новой версии, положенные раньше, были
+    бы лишней работой отката (а прежде откат возвращал только одну из них)."""
     steps = _extract_func(script, "update_env_steps")
-    assert steps.index("validate_config") < steps.index("ensure_host_autostart")
+    assert steps.index("seed_conf") < steps.index("ensure_host_autostart")
+    assert steps.rstrip("}\n ").endswith("ensure_host_autostart"), steps
 
 
 def test_update_stops_the_service_only_when_nothing_can_fail_anymore(script):
@@ -597,7 +596,7 @@ def _rescue(script, tmp_path, before: str):
     whose = f'[$(cat "{inst}/awg-bot.sh")]'
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"',
-        f'ENV_FILE=/x; CONF_DIR=/x; DATA_DIR="{data}"; UPDATE_ABORTED="{data}/update-aborted"',
+        f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/update-aborted"',
         'warn() { echo "WARN $*"; }',
         f'systemctl() {{ echo "systemctl $* {whose}" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
