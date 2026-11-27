@@ -114,6 +114,15 @@ def gw_no_path(link: str | None, *, also: Sequence[str] = (), peer: str = "", pe
             f"— проверь аплинк и NAT на самом шлюзе.{tail}\n" + effect_line() + rfpeer_tail(peer, peer_why))
 
 
+def gw_line(link: str | None, *, also: Sequence[str] = (), peer: str = "", peer_why: str = "") -> str:
+    """Несущий трафик шлюз стал другой линии выпусков, живого пригодного нет — маркировка погашена.
+    `also` — прочие слоты чужой линии."""
+    who = f" {link}" if link is not None else ""
+    tail = (f" Резервный {', '.join(also)} тоже на выпуске другой линии.") if also else ""
+    return (f"🔴 Шлюз{who} — на выпуске другой линии, трафик через него не идёт.{tail}\n" + effect_line()
+            + rfpeer_tail(peer, peer_why))
+
+
 def gw_up(link: str | None) -> str:
     who = f" {link}" if link is not None else ""
     return f"🟢 Шлюз{who} снова в строю"
@@ -192,6 +201,12 @@ def _down(s: Shown) -> str:
 def _no_path(s: Shown) -> str:
     return gw_no_path(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
                       peer_why=_why(s))
+
+
+@template(ev.evt_regionalRouting_unavailable, variants=["line"])
+def _line(s: Shown) -> str:
+    return gw_line(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
+                   peer_why=_why(s))
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["switch_refused"])

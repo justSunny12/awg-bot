@@ -132,6 +132,8 @@ def load() -> None:
             from awgbot.render import regional  # noqa: F401
             from awgbot.render.gateway import drift, server  # noqa: F401
             from awgbot.render.gateway import doc, own  # noqa: F401
+            from awgbot.render.gateway import join  # noqa: F401
+            from awgbot.render import fleet  # noqa: F401
             from awgbot.render import remarks  # noqa: F401
             from awgbot.render import telegram  # noqa: F401
         except BaseException:

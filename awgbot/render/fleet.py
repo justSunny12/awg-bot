@@ -1,0 +1,107 @@
+"""fleet.py — тексты хода обновления сервера AWG и шлюзов: обновляемое сообщение
+хода и его итоги.
+
+Слова те же, что у прежних функций текста (`bot/texts/fleet`, причины —
+`domain/notices/fleet`): там они теперь берутся отсюда. Прежнее сообщение
+собиралось из всего плана — строка на каждый узел, прежний выпуск, список
+изменений; событие хода несёт только выпуск цели, шаг из скольких, шлюз
+текущего шага и причину кодом (`updates.model.FleetWhy`). Сообщение строится из
+этого: строк по узлам, прежнего выпуска и списка изменений в нём нет.
+"""
+from __future__ import annotations
+
+from typing import Final
+
+from awgbot.proto import events as ev
+from awgbot.render.events import Shown, template
+from awgbot.render.updates import JOURNAL
+from awgbot.render.words import entity, esc_q, gw_ref, num, os_line, text, ver
+
+# причина неудачи шага или отката (`updates.model.FleetWhy`) словами
+WHY: Final = {
+    "gw_no_answer": "шлюз на связи, но не ответил за 30 минут",
+    "gw_revert_no_answer": "шлюз на связи, но не ответил на откат за 30 минут",
+    "gateway": "шлюз ответил неудачей",
+    "server_step_late": "обновление сервера AWG не закончилось за 20 минут",
+    "server_step_not_applied": "обновление сервера AWG не применилось — работает прежняя версия",
+    "server_silent": "обновлённый сервер AWG не вышел на связь",
+    "server_apply_failed": "обновление сервера AWG не запустилось",
+    "server_not_back": "прежняя версия сервера AWG не вернулась",
+    "server_no_prev": "прежней версии сервера AWG нет — откатывать некуда",
+    "server_held_away": "пользователи этого сервера сейчас у другого сервера — откат после их возврата",
+    "server_held_guest": "на этом сервере сейчас пользователи другого сервера — откат после их возврата",
+}
+
+
+def why_words(reason: str, code: str = "") -> str:
+    """Причина словами; код второго уровня — моноширинным в скобках; незнакомый код — сам код."""
+    words = WHY.get(reason) or f"<code>{esc_q(reason)}</code>"
+    return words + (f" (<code>{esc_q(code)}</code>)" if code else "")
+
+
+def _tag(s: Shown) -> str:
+    return esc_q(ver(text(s, "tag")))
+
+
+def _gw(s: Shown) -> str:
+    slot, name = entity(s.get("slot"))
+    return gw_ref(name, slot=slot) if slot else ""
+
+
+def _who(s: Shown) -> str:
+    """Кто не справился — по причине: сервер AWG или шлюз (шлюз текущего шага — по имени)."""
+    if text(s, "reason").startswith("server_"):
+        return "Сервер AWG"
+    return _gw(s) or "Шлюз"
+
+
+def _failure(s: Shown) -> list[str]:
+    """Строка неудачи и текст системы под ней; причины нет — строк нет."""
+    if not text(s, "reason"):
+        return []
+    line = f"⚠️ {_who(s)} — обновление не удалось: {why_words(text(s, 'reason'), text(s, 'code'))}"
+    return [line] + [x for x in (os_line(s),) if x]
+
+
+def _step(s: Shown) -> list[str]:
+    total = num(s, "total")
+    return [f"Шаг {num(s, 'n')} из {total}"] if total else []
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["started"])
+def _started(s: Shown) -> str:
+    return "\n".join([f"⏳ <b>Обновление до {_tag(s)}</b>", *_step(s)])
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["step"])
+def _on_step(s: Shown) -> str:
+    gw = _gw(s)
+    return "\n".join([f"⏳ <b>Обновление до {_tag(s)}</b>", *_step(s), *([f"🟡 {gw} — обновляется"] if gw else [])])
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["rolling_back"])
+def _rolling_back(s: Shown) -> str:
+    gw = _gw(s)
+    return "\n".join([f"⏳ <b>Обновление до {_tag(s)} не удалось</b>", *_failure(s),
+                      *([f"↩️ {gw} — возвращается"] if gw else [])])
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["done"])
+def _done(s: Shown) -> str:
+    return f"✅ <b>Обновлено до {_tag(s)}</b>"
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["rolled_back"])
+def _rolled_back(s: Shown) -> str:
+    return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s)])
+
+
+@template(ev.evt_softwareUpdate_fleet_progress, variants=["rollback_failed"])
+def _rollback_failed(s: Shown) -> str:
+    who = _who(s)
+    who = {"Сервер AWG": "сервер AWG", "Шлюз": "шлюз"}.get(who, who)     # в середине фразы — со строчной
+    bad = f": {who} остался на {_tag(s)} — {why_words(text(s, 'reason'), text(s, 'code'))}" \
+        if text(s, "reason") else ""
+    lines = [f"⚠️ <b>Откат не удался</b>{bad}", *[x for x in (os_line(s),) if x],
+             f"Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: {JOURNAL}"]
+    return "\n".join(lines)

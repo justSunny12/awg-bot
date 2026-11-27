@@ -13,7 +13,7 @@ from pathlib import Path
 from awgbot.render import events
 
 LIST = Path(__file__).resolve().parent / "down_event_templates.txt"
-CEILING = 28                                            # троек без шаблона — только вниз
+CEILING = 0                                             # троек без шаблона — только вниз
 
 
 def _line(triple: tuple[str, str, str]) -> str:

@@ -1,31 +1,3 @@
 # Тройки каталога событий «событие · вариант · адресат» без шаблона показа: такое уведомление уходит
 # запасной строкой с именем события. Сторож — tests5/arch/test_down_event_templates.py. Перечень только
 # убывает: тройка получила шаблон — строка снимается; новых строк не появляется.
-evt_backup_copy_relayed · - · admin
-evt_gateway_join_progress · accepted · admin
-evt_gateway_join_progress · closed · admin
-evt_gateway_join_progress · connected · admin
-evt_gateway_join_progress · done · admin
-evt_gateway_join_progress · issued · admin
-evt_gateway_join_progress · linked · admin
-evt_gateway_join_progress · reconnected · admin
-evt_gateway_join_progress · refused_release · admin
-evt_gateway_join_progress · two_hosts · admin
-evt_gateway_join_progress · wrong_code · admin
-evt_gateway_line_back · - · admin
-evt_gateway_line_other · gateway · admin
-evt_gateway_line_other · server · admin
-evt_gateway_question_closed · - · admin
-evt_interface_config_edited · noted · admin
-evt_interface_config_edited · restored · admin
-evt_migration_promoted · - · admin
-evt_regionalRouting_unavailable · line · admin
-evt_service_action_log_trimmed · - · admin
-evt_service_settings_refused · edit · admin
-evt_service_settings_refused · start · admin
-evt_softwareUpdate_fleet_progress · done · admin
-evt_softwareUpdate_fleet_progress · rollback_failed · admin
-evt_softwareUpdate_fleet_progress · rolled_back · admin
-evt_softwareUpdate_fleet_progress · rolling_back · admin
-evt_softwareUpdate_fleet_progress · started · admin
-evt_softwareUpdate_fleet_progress · step · admin

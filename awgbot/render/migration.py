@@ -1,6 +1,6 @@
 """migration.py — тексты событий переезда профилей: устройство подключилось по
 новым настройкам, переезд готов к завершению, нужен переезд (поставка привезла
-ядро нового поколения).
+ядро нового поколения), новый интерфейс стал основным.
 
 Слова те же, что у прежних функций текста (`domain/notices/migration`,
 `bot/texts/migration`): там они теперь берутся отсюда.
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.words import esc_q, name_of, num
+from awgbot.render.words import esc_q, name_of, num, text
 
 
 def migration_hello(device_name: str) -> str:
@@ -55,6 +55,20 @@ def migration_needed(generation: int, applied: int) -> str:
             "применят изменения, когда им будет удобно — прежние конфигурации продолжат "
             "работать до завершения переезда\n\nПока переезд не завершён, обновления со "
             "следующей сменой ядра не встанут: переезд держит только два интерфейса сразу")
+
+
+def migration_promoted(iface: str, dns: str = "") -> str:
+    """Новый интерфейс стал основным. Событие выпускается уже после перезапуска службы — обещания
+    перезапуститься в словах нет."""
+    return (f"🚚 <b>Основным интерфейсом назначен <code>{esc_q(iface)}</code></b>\n"
+            "Новые устройства будут создаваться на нём. Прежний интерфейс остановлен и исключён из автозагрузки "
+            "(его конфигурация сохранена в резервную копию)"
+            + (f"\n🔒 DNS пользователей — локальный резолвер <code>{esc_q(dns)}</code>" if dns else ""))
+
+
+@template(ev.evt_migration_promoted)
+def _promoted(s: Shown) -> str:
+    return migration_promoted(text(s, "interface"), text(s, "dns"))
 
 
 @template(ev.evt_migration_device_moved)

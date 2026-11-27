@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from awgbot.agent.kernel import actlog
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.db import COUNTERS
 from awgbot.proto.idem import Outcome
-from tests5.kit import EventLog, FakeClock, kernel_db
+from tests5.kit import FakeClock, kernel_db
 
 
 @pytest.fixture
@@ -76,19 +77,23 @@ def test_purge_removes_lines_past_their_days_and_a_term_under_a_day_is_not_appli
     assert got.since == actlog.stamp(clock.now())
 
 
-def test_the_cap_trims_the_oldest_and_says_so_once(k, monkeypatch):
+def test_the_cap_trims_the_oldest_and_says_so_once_in_the_service_log(k, monkeypatch, caplog):
+    """О вытеснении потолком — строка журнала службы уровня info (сколько и с какого момента), не событие."""
     monkeypatch.setattr(actlog, "ACTION_LOG_MAX", 10)
     clock = FakeClock()
-    events = EventLog("kernel", kernel=k)
-    log = ActionLog(k, events=events, clock=clock.now)
+    log = ActionLog(k, clock=clock.now)
     for n in range(10):
         clock.shift(minutes=1)
         log.write("cli:root", f"op.n{n}")
+    caplog.set_level(logging.INFO, logger="awgbot.kernel")
     got = log.purge(30, batch=3)
     assert got.trimmed == 1 and [r[1] for r in rows(k)][0] == "op.n1", "вытеснены не самые старые"
-    removed = events.of("evt_service_action_log_trimmed")
-    assert len(removed) == 1 and removed[0].fields == {"removed": 1, "since": got.since}
-    assert log.purge(30).trimmed == 0 and len(events.of("evt_service_action_log_trimmed")) == 1
+    said = [r for r in caplog.records if r.name == "awgbot.kernel" and isinstance(r.args, tuple)
+            and r.args[1:] == (1, got.since)]
+    assert len(said) == 1 and said[0].levelno == logging.INFO, "вытеснение не сказано строкой журнала"
+    caplog.clear()
+    assert log.purge(30).trimmed == 0
+    assert not [r for r in caplog.records if isinstance(r.args, tuple) and len(r.args) == 3], "сказано без вытеснения"
     clock.shift(days=31)
     assert log.purge(30).expired == 9 and rows(k) == [], "строки старше срока не убраны"
 

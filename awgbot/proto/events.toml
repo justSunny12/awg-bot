@@ -1786,15 +1786,6 @@ ttl = "24h"
 [evt_health_startup_remarks.fields]
 remarks = "list<remark>"
 
-[evt_service_action_log_trimmed]
-owner = "agent.kernel"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-[evt_service_action_log_trimmed.fields]
-removed = "int"
-since = "moment"
-
 # письмо о смене доступа — `mail_always` вариантов `added`, `replaced` (одно письмо на выпуск; ящика нет — письма нет);
 # адресат — администратор целиком, предъявившего интерфейс пропускает по `account` (ему — ответ `identity.claim`);
 # код «первый» события не выпускает (писать ещё некому), снятым кодом «заменить» аккаунтам пишет интерфейс по

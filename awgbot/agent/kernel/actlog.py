@@ -30,7 +30,6 @@ from awgbot.proto.errors import clip
 from awgbot.proto.idem import Outcome
 
 from .db import COUNTERS, KERNEL, Kernel
-from .events import Emitter
 
 if TYPE_CHECKING:                       # диспетчер тянет транспорт — ядру нужен только тип вызова
     from awgbot.proto.dispatch import Call
@@ -41,8 +40,6 @@ ACTION_LOG_MAX: Final = 1_000_000       # строк; ≈ 180 МБ с двумя
 TRIM_SHARE: Final = 0.95                # до какой доли потолка вытесняются самые старые
 PURGE_BATCH: Final = 500                # строк за один DELETE уборки
 TARGET_MAX: Final = 64
-
-EVT_TRIMMED: Final = "evt_service_action_log_trimmed"
 
 # Пояс хранения — постоянный UTC+3, как у остальных моментов базы: у одного
 # смещения моменты сравниваются строкой, и срок считается сравнением строк.
@@ -76,11 +73,10 @@ class Purged:
 class ActionLog:
     """Журнал действий в таблице `action_log`."""
 
-    def __init__(self, kernel: Kernel, *, target_of: TargetOf | None = None, events: Emitter | None = None,
+    def __init__(self, kernel: Kernel, *, target_of: TargetOf | None = None,
                  clock: Callable[[], datetime] = _now) -> None:
         self._kernel: Final = kernel
         self._target_of: Final = target_of
-        self._events: Final = events
         self._clock: Final = clock
 
     # ── запись ───────────────────────────────────────────────────────────────
@@ -119,9 +115,9 @@ class ActionLog:
         """Убрать строки старше `days` дней и, если журнал дошёл до потолка,
         вытеснить самые старые до `TRIM_SHARE` потолка. Пачками, каждая —
         своей транзакцией: замок записи не держится на всю уборку. О
-        вытеснении потолком — событие (уборка идёт раз в сутки, чаще оно не
-        звучит). Срок меньше дня не применяется: ошибка в настройке не должна
-        стирать журнал."""
+        вытеснении потолком — строка журнала службы: сколько вытеснено и с
+        какого момента журнал теперь начинается. Срок меньше дня не
+        применяется: ошибка в настройке не должна стирать журнал."""
         size = max(1, int(batch))
         expired = 0
         if days >= 1:
@@ -137,8 +133,10 @@ class ActionLog:
         result = Purged(expired, trimmed, self._since())
         if expired or trimmed:
             log.info("журнал действий: убрано по сроку %d, вытеснено потолком %d", expired, trimmed)
-        if trimmed and self._events is not None:
-            self._events.emit(EVT_TRIMMED, "", {"removed": trimmed, "since": result.since})
+        if trimmed:
+            # человеку уборка не сообщается: о вытеснении потолком — только строка журнала службы
+            log.info("журнал действий: потолок %d строк — вытеснено самых старых %d, журнал теперь с %s",
+                     ACTION_LOG_MAX, trimmed, result.since or "—")
         return result
 
     def _drain(self, select: str, args: tuple[object, ...], want: int | None, size: int) -> int:

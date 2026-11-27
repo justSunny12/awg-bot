@@ -1,7 +1,7 @@
 """own.py — часть пакета gateway (см. __init__): шлюз о себе — тревоги монитора
 (линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
-Telegram, списки локальной сети, бот шлюза на новом токене, смена ключей линка
-на стороне шлюза, обновление агента по команде сервера.
+Telegram, списки локальной сети, вопрос ждёт ответа и снят, бот шлюза на новом
+токене, смена ключей линка на стороне шлюза, обновление агента по команде сервера.
 
 Слова те же, что у строк на месте выпуска (`agent/gw/mon/_alerts`,
 `agent/gw/lan/_feeds`, `agent/gw/channel/rekey`, `agent/gw/cfg/_rekey`,
@@ -207,6 +207,42 @@ def question_pending(section: str) -> str:
 @template(ev.evt_gateway_question_pending)
 def _question_pending(s: Shown) -> str:
     return question_pending(text(s, "section"))
+
+
+# ── вопрос снят ──────────────────────────────────────────────────────────────
+# Строка над свёрнутым вопросом: сам вопрос сворачивает интерфейс (его текста событие не несёт).
+# Слова — прежних мест (`bot/texts/gateway/ask`, `runtime/linkclient/keep`, `.../rekey`); где
+# прежнего слова не было — новые.
+
+CLOSED_ANSWERED: Final = "Вопрос уже решён"
+CLOSED_HAND: Final = {"mail": "ℹ️ Вопрос снят: ящик на шлюзе задан вручную",
+                      "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"}
+CLOSED_HAND_OTHER: Final = "ℹ️ Вопрос снят: значение на шлюзе поменяли вручную"
+CLOSED_SERVER: Final = {
+    "keep": "Не актуально: восстановление из резервной копии отменено. Текущие настройки шлюза сохранены на сервере.",
+    "link": KEYS_WITHDRAWN,
+}
+CLOSED_SERVER_OTHER: Final = "ℹ️ Вопрос снят: сервер AWG его отозвал"
+CLOSED_SUPERSEDED: Final = "ℹ️ Не актуально: пришёл новый вопрос"
+CLOSED_EXPIRED: Final = "ℹ️ Не актуально: срок ответа вышел"
+
+
+def question_closed(section: str, how: str) -> str:
+    """Почему вопрос раздела `section` перестал висеть (`gw.ask.model.CloseHow`)."""
+    if how == "hand":
+        return CLOSED_HAND.get(section, CLOSED_HAND_OTHER)
+    if how == "server":
+        return CLOSED_SERVER.get(section, CLOSED_SERVER_OTHER)
+    if how == "superseded":
+        return CLOSED_SUPERSEDED
+    if how == "expired":
+        return CLOSED_EXPIRED
+    return CLOSED_ANSWERED
+
+
+@template(ev.evt_gateway_question_closed)
+def _question_closed(s: Shown) -> str:
+    return question_closed(text(s, "section"), text(s, "how"))
 
 
 # ── шаблоны: бот и ключи линка ───────────────────────────────────────────────

@@ -1,15 +1,18 @@
-"""service.py — тексты событий службы: смена аккаунтов администратора.
+"""service.py — тексты событий службы: смена аккаунтов администратора, значения
+файла настроек не приняты.
 
-Слова те же, что у прежних функций текста (`domain/notices/adminaccess`): там
-они теперь берутся отсюда. Аккаунт — из привязки `account` события. Аккаунтам,
+Слова смены доступа те же, что у прежних функций текста (`domain/notices/adminaccess`):
+там они теперь берутся отсюда. Аккаунт — из привязки `account` события. Аккаунтам,
 снятым кодом «заменить», пишет интерфейс по ответу операции (`DROPPED`), а не
-событие. Уборка журнала действий человеку не говорится — шаблона у неё нет.
+событие.
 """
 from __future__ import annotations
 
+from typing import Final
+
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.words import esc_q
+from awgbot.render.words import esc_q, items
 
 
 def account(subject: object, name: str = "", handle: str = "") -> str:
@@ -46,3 +49,49 @@ def _added(s: Shown) -> str:
 @template(ev.evt_service_admin_access_changed, variants=["replaced"])
 def _replaced(s: Shown) -> str:
     return replaced(_who(s))
+
+
+# ── файл настроек: значения не приняты ───────────────────────────────────────
+
+# почему значение не принято (`settings.model.FlawWhy`) словами
+FLAW: Final = {
+    "unknown": "такого ключа нет",
+    "format": "значение не разбирается",
+    "range": "число вне допустимых пределов",
+    "choice": "значения нет среди допустимых",
+    "long": "значение длиннее допустимого",
+    "form": "значение не по форме",
+    "owner": "значение не прошло проверку",
+    "file": "файл не разобран целиком",
+}
+SETTINGS_START: Final = "⚠️ Файл настроек: значения не приняты — действуют значения по умолчанию"
+SETTINGS_EDIT: Final = "⚠️ Файл настроек: правка не принята — действуют прежние значения"
+
+
+def flaw_line(file: str, key: str, why: str, value: str) -> str:
+    """Строка непринятого значения; у неразобранного файла ключа нет — строка о файле."""
+    words = FLAW.get(why) or f"<code>{esc_q(why)}</code>"
+    if not key:
+        return f"• <code>{esc_q(file)}</code>: {words}"
+    shown = f" = <code>{esc_q(value)}</code>" if value else ""
+    return f"• <code>{esc_q(key)}</code>{shown} в <code>{esc_q(file)}</code>: {words}"
+
+
+def settings_refused(head: str, flaws: list[dict[str, object]]) -> str:
+    lines = [flaw_line(str(f.get("file") or ""), str(f.get("key") or ""), str(f.get("why") or ""),
+                       str(f.get("value") or "")) for f in flaws]
+    return "\n".join([head, *lines])
+
+
+def _flaws(s: Shown) -> list[dict[str, object]]:
+    return [f for f in items(s, "items") if isinstance(f, dict)]
+
+
+@template(ev.evt_service_settings_refused, variants=["start"])
+def _refused_start(s: Shown) -> str:
+    return settings_refused(SETTINGS_START, _flaws(s))
+
+
+@template(ev.evt_service_settings_refused, variants=["edit"])
+def _refused_edit(s: Shown) -> str:
+    return settings_refused(SETTINGS_EDIT, _flaws(s))

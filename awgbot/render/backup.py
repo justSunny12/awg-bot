@@ -1,6 +1,7 @@
 """backup.py — тексты событий резервных копий: подпись копии (она же тело
-письма), пропущенная и не отправленная копия, выход шлюзов на связь после
-восстановления, настройки шлюза из копии на сервере (сторона шлюза).
+письма), пропущенная и не отправленная копия, копия пришла через шлюз, выход
+шлюзов на связь после восстановления, настройки шлюза из копии на сервере
+(сторона шлюза).
 
 Слова те же, что у прежних функций текста (`domain/notices/backup`,
 `domain/notices/gateway`): там они теперь берутся отсюда. Имена шлюзов —
@@ -220,6 +221,18 @@ def _not_back_same(s: Shown) -> str:
     slot, _name = entity(s.get("slot"))
     return gateway_not_back(_wait_ref(s), empty=False, chat=chat_ref("gateway_bot", slot, "бота шлюза"),
                             no_bot=bool(s.get("no_bot", False)))
+
+
+def relay_source(gw: str) -> str:
+    """Копия пришла не из этого чата, а через шлюз (`gw` — «имя» разметкой). План восстановления
+    событие не несёт — интерфейс берёт его по отпечатку и ставит под эту строку."""
+    return f"📥 Резервная копия получена от шлюза {gw}"
+
+
+@template(ev.evt_backup_copy_relayed)
+def _copy_relayed(s: Shown) -> str:
+    slot, name = entity(s.get("slot"))
+    return relay_source(gw_ref(name, slot=slot))
 
 
 @template(ev.evt_backup_gateway_settings_returned)

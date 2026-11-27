@@ -74,10 +74,11 @@ def test_every_owner_is_a_module_of_a_role_or_the_kernel():
     assert wrong == {}, "владельцы записей не модули ролей"
 
 
-def test_the_kernel_owns_exactly_its_two_places_of_emission():
-    """Вне модулей выпускают только сбор замечаний при запуске и журнал действий ядра."""
+def test_the_kernel_owns_exactly_its_one_place_of_emission():
+    """Вне модулей выпускает только сбор замечаний при запуске; уборка журнала действий человеку не
+    сообщается — события у неё нет."""
     kernel = sorted(n for n, r in SHIPPED.items() if r.get("owner") == "agent.kernel")
-    assert kernel == ["evt_health_startup_remarks", "evt_service_action_log_trimmed"]
+    assert kernel == ["evt_health_startup_remarks"]
     assert SHIPPED["evt_health_startup_remarks"]["fields"] == {"remarks": "list<remark>"}
 
 

@@ -1,0 +1,162 @@
+"""Шаблоны событий со словами прежнего выпуска: ход подключения шлюза, вопрос на шлюзе снят, ход
+обновления сервера AWG и шлюзов, копия через шлюз, новый интерфейс стал основным.
+
+Цена ошибки: событие, которое агент выпускает, доходит до человека запасной строкой с именем события
+вместо прежних слов; слово подменено (не та фраза хода, не тот итог); новый интерфейс обещает
+перезапуск, который уже прошёл; у причины неудачи обновления нет слов — человек видит код.
+"""
+from __future__ import annotations
+
+from datetime import timedelta, timezone
+from typing import get_args
+
+import pytest
+
+from awgbot.agent.gw.ask.model import CloseHow, Section
+from awgbot.agent.slots.model._base import JoinClose
+from awgbot.agent.updates.model import FleetWhy
+from awgbot.proto import events as ev
+from awgbot.proto.events_load import catalog
+from awgbot.render import events, fleet
+from awgbot.render.gateway import join, own
+
+TZ = timezone(timedelta(hours=3))
+SLOT = {"id": 3, "name": "Дача"}
+GW = '«<a data-ref="slot:3">Дача</a>»'
+HEAD = "🛰 <b>Подключение шлюза «Дача»</b>\n\n"
+HOSTS = [{"addr": "203.0.113.7", "host": "gw-one"}, {"addr": "198.51.100.9", "host": ""}]
+
+
+def _shown(kind: str, variant: str, fields: dict) -> str:
+    known = set(catalog()[kind].resolved(variant).fields)
+    assert set(fields) <= known, sorted(set(fields) - known)
+    tmpl = events.find(kind, variant, "admin")
+    assert tmpl is not None, (kind, variant)
+    return tmpl.marked(fields, TZ)
+
+
+def _join(variant: str, **extra: object) -> str:
+    return _shown(ev.evt_gateway_join_progress, variant,
+                  {"slot": SLOT, "join": "0123456789abcdef", "state": "waiting", **extra})
+
+
+# ── ход подключения шлюза ────────────────────────────────────────────────────
+
+def test_the_join_message_follows_the_steps_of_pairing():
+    assert _join("issued", left=3) == HEAD + (
+        "В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует "
+        "час и только для этого слота")
+    assert _join("connected", hosts=HOSTS[:1]) == HEAD + (
+        "🟢 Шлюз подключился с адреса <code>203.0.113.7</code> (hostname: gw-one) — введи код с экрана шлюза")
+    assert _join("reconnected", hosts=HOSTS[:1]) == HEAD + (
+        "🟢 Шлюз подключился заново с адреса <code>203.0.113.7</code> (hostname: gw-one) — код на экране шлюза "
+        "сменился, введи новый")
+    assert _join("two_hosts", hosts=HOSTS) == HEAD + (
+        "⚠️ К слоту подключались с двух адресов: <code>203.0.113.7</code> (hostname: gw-one) и "
+        "<code>198.51.100.9</code>. Если один из них не твой — отмени подключение и начни заново")
+    assert _join("wrong_code", left=2) == HEAD + (
+        "⚠️ Код не совпал — сверь с экраном шлюза и пришли ещё раз. Осталось попыток: 2")
+
+
+def test_two_hosts_with_a_single_address_reads_as_a_plain_connection():
+    assert _join("two_hosts", hosts=HOSTS[:1]) == _join("connected", hosts=HOSTS[:1])
+
+
+def test_the_name_is_escaped_in_the_head():
+    got = _shown(ev.evt_gateway_join_progress, "issued", {"slot": {"id": 3, "name": "A&\"B"}, "join": "x",
+                                                         "state": "waiting"})
+    assert got.startswith("🛰 <b>Подключение шлюза «A&amp;&quot;B»</b>")
+
+
+@pytest.mark.parametrize("variant", ["accepted", "linked"])
+def test_after_the_code_the_message_says_it_is_connecting(variant):
+    assert _join(variant) == f"✅ Код верный — подключаю {GW}: постоянные ключи линка, аплинк, бот шлюза…"
+
+
+def test_done_names_the_agent_release_when_the_event_carries_it():
+    assert _join("done") == f"✅ Шлюз {GW} подключён"
+    assert _join("done", version="5.0.0") == f"✅ Шлюз {GW} подключён: агент v5.0.0"
+
+
+def test_closed_is_told_by_how_it_was_closed():
+    assert _join("closed", close="cancel") == f"ℹ️ Подключение {GW} отменено — команда больше не действует"
+    assert _join("closed", close="code") == (
+        f"⛔ Код не совпал трижды — подключение {GW} закрыто, команда больше не действует. Если на экране шлюза был "
+        "твой код, выпусти новую команду: «🛰 Шлюзы» → «🛰 Подключить шлюз»")
+    assert _join("closed", close="expired") == (
+        f"⚠️ Подключение {GW} не завершилось за час — команда больше не действует")
+    assert _join("closed") == join.closed(GW)
+
+
+def test_every_close_reason_has_its_words():
+    assert set(get_args(JoinClose)) <= set(join._CLOSED)
+
+
+# ── вопрос на шлюзе снят ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("section, how, want", [
+    ("mail", "hand", "ℹ️ Вопрос снят: ящик на шлюзе задан вручную"),
+    ("uplink", "hand", "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"),
+    ("keep", "server", "Не актуально: восстановление из резервной копии отменено. Текущие настройки шлюза "
+                       "сохранены на сервере."),
+    ("link", "server", "🔑 Новые ключи линка: запрос отозван сервером AWG"),
+    ("mail", "answered", "Вопрос уже решён"),
+])
+def test_a_closed_question_says_why_in_the_old_words(section, how, want):
+    assert _shown(ev.evt_gateway_question_closed, "", {"section": section, "how": how}) == want
+
+
+def test_every_section_and_way_of_closing_has_words():
+    for section in get_args(Section):
+        for how in get_args(CloseHow):
+            assert own.question_closed(section, how)
+
+
+# ── ход обновления сервера AWG и шлюзов ──────────────────────────────────────
+
+def _fleet(variant: str, **extra: object) -> str:
+    return _shown(ev.evt_softwareUpdate_fleet_progress, variant, {"run": "a1b2c3d4", "tag": "5.0.1", **extra})
+
+
+def test_the_run_message_follows_steps_and_outcomes():
+    assert _fleet("started", n=1, total=3) == "⏳ <b>Обновление до v5.0.1</b>\nШаг 1 из 3"
+    assert _fleet("step", n=2, total=3, slot=SLOT) == (
+        f"⏳ <b>Обновление до v5.0.1</b>\nШаг 2 из 3\n🟡 {GW} — обновляется")
+    assert _fleet("rolling_back", n=2, total=3, slot=SLOT, reason="gw_no_answer") == (
+        "⏳ <b>Обновление до v5.0.1 не удалось</b>\n"
+        f"⚠️ {GW} — обновление не удалось: шлюз на связи, но не ответил за 30 минут\n"
+        f"↩️ {GW} — возвращается")
+    assert _fleet("done") == "✅ <b>Обновлено до v5.0.1</b>"
+    assert _fleet("rolled_back", reason="server_silent", os="boom") == (
+        "⚠️ <b>Обновление до v5.0.1 отменено</b>\n"
+        "⚠️ Сервер AWG — обновление не удалось: обновлённый сервер AWG не вышел на связь\n<code>boom</code>")
+    assert _fleet("rollback_failed", reason="server_not_back") == (
+        "⚠️ <b>Откат не удался</b>: сервер AWG остался на v5.0.1 — прежняя версия сервера AWG не вернулась\n"
+        "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: "
+        "<code>journalctl -u awg-bot -o short-iso</code>")
+
+
+def test_a_gateway_failure_shows_its_code_and_a_failure_without_slot_names_the_gateway():
+    assert _fleet("rolled_back", reason="gateway", code="disk") == (
+        "⚠️ <b>Обновление до v5.0.1 отменено</b>\n⚠️ Шлюз — обновление не удалось: шлюз ответил неудачей "
+        "(<code>disk</code>)")
+
+
+def test_every_fleet_reason_has_words():
+    assert set(get_args(FleetWhy)) == set(fleet.WHY)
+
+
+# ── копия через шлюз; новый интерфейс стал основным ──────────────────────────
+
+def test_a_relayed_copy_names_the_gateway():
+    assert _shown(ev.evt_backup_copy_relayed, "", {"slot": SLOT, "fp": "0123456789ab"}) == (
+        f"📥 Резервная копия получена от шлюза {GW}")
+
+
+def test_the_promoted_interface_does_not_promise_a_restart_already_done():
+    base = ("🚚 <b>Основным интерфейсом назначен <code>awg1</code></b>\n"
+            "Новые устройства будут создаваться на нём. Прежний интерфейс остановлен и исключён из автозагрузки "
+            "(его конфигурация сохранена в резервную копию)")
+    assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1"}) == base
+    assert _shown(ev.evt_migration_promoted, "", {"interface": "awg1", "dns": "192.0.2.53"}) == (
+        base + "\n🔒 DNS пользователей — локальный резолвер <code>192.0.2.53</code>")
