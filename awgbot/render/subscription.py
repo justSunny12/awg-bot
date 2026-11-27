@@ -130,6 +130,12 @@ def _end(s: Shown) -> str | None:
     return None if end is None else moment.fmt_end_ui(end, s.tz, at_of(s))
 
 
+def period_changed_notice(end: str | None) -> str:
+    """«Срок подписки изменён: до 15.10.27» / «… бессрочно»; end — дата окончания словами."""
+    return "Срок подписки изменён: " + (f"до {end}" if end else "подписка бессрочная")
+
+
+
 @template(ev.evt_subscription_expired, roles=["user"])
 def _expired_owner(s: Shown) -> str:
     return TXT_EXPIRED_CLIENT
@@ -209,3 +215,9 @@ def _resumed_by_admin(s: Shown) -> str:
 def _grace_taken(s: Shown) -> str:
     return grace_activated_admin(link("profile", s.fields["profile"], esc_q(name_of(s.fields["profile"]))),
                                  num(s, "days"))
+
+
+@template(ev.evt_subscription_period_changed)
+def _period(s: Shown) -> str:
+    end = when_or_none(s, "end")
+    return period_changed_notice(None if end is None else moment.fmt_end_ui(end, s.tz, at_of(s)))

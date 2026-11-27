@@ -15,7 +15,7 @@ from typing import cast
 from awgbot.proto import events as ev
 from awgbot.render import moment
 from awgbot.render.events import Shown, template
-from awgbot.render.units import _BYTES_PER_GB
+from awgbot.render.units import _BYTES_PER_GB, amount
 from awgbot.render.words import at_of, esc, items, link, name_of, num, text, when
 
 # ── объёмы ───────────────────────────────────────────────────────────────────
@@ -146,6 +146,15 @@ def _until(s: Shown) -> str:
     return moment.fmt_date_ui(when(s, "until"), s.tz, at_of(s))
 
 
+def traffic_limit_changed_notice(old_b: int, new_b: int) -> str:
+    """«Лимит трафика изменён: ∞ → 100 ГБ в месяц»."""
+    def _f(b: int) -> str:
+        return amount(b, _BYTES_PER_GB) if b else "∞"
+    tail = " ГБ в месяц" if new_b else " в месяц"
+    return f"Лимит трафика изменён: {_f(old_b)} → {_f(new_b)}{tail}"
+
+
+
 @template(ev.evt_traffic_quota_exceeded, variants=["admin_device"], roles=["admin"])
 def _admin_device(s: Shown) -> str:
     return admin_dev_over_text(_dev(s))
@@ -227,3 +236,8 @@ def _reset(s: Shown) -> str:
 @template(ev.evt_traffic_month_reset, roles=["holder"])
 def _reset_holder(s: Shown) -> str:
     return reset_friend_text(_lines(s))
+
+
+@template(ev.evt_traffic_limit_changed)
+def _traffic_limit(s: Shown) -> str:
+    return traffic_limit_changed_notice(num(s, "before"), num(s, "after"))

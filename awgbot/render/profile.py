@@ -9,10 +9,9 @@
 from __future__ import annotations
 
 from awgbot.proto import events as ev
-from awgbot.render import moment
 from awgbot.render.events import Shown, template
-from awgbot.render.units import _BYTES_PER_GB, amount, plural_ru
-from awgbot.render.words import at_of, esc, esc_q, items, link, name_of, num, when_or_none
+from awgbot.render.units import plural_ru
+from awgbot.render.words import esc, esc_q, items, link, name_of, num
 
 ACTIVATION_OK = "🎉 Доступ открыт"
 
@@ -78,19 +77,6 @@ def limit_changed_notice(old: int, new: int) -> str:
     def _fmt(v: int) -> str:
         return "∞" if v == 0 else str(v)
     return f"Лимит устройств изменён: {_fmt(old)} → {_fmt(new)}"
-
-
-def traffic_limit_changed_notice(old_b: int, new_b: int) -> str:
-    """«Лимит трафика изменён: ∞ → 100 ГБ в месяц»."""
-    def _f(b: int) -> str:
-        return amount(b, _BYTES_PER_GB) if b else "∞"
-    tail = " ГБ в месяц" if new_b else " в месяц"
-    return f"Лимит трафика изменён: {_f(old_b)} → {_f(new_b)}{tail}"
-
-
-def period_changed_notice(end: str | None) -> str:
-    """«Срок подписки изменён: до 15.10.27» / «… бессрочно»; end — дата окончания словами."""
-    return "Срок подписки изменён: " + (f"до {end}" if end else "подписка бессрочная")
 
 
 # ── активация и гость, ставший пользователем ─────────────────────────────────
@@ -210,17 +196,6 @@ def _profile_unblocked_holder(s: Shown) -> str:
 @template(ev.evt_profile_terms_changed, variants=["device_limit"])
 def _device_limit(s: Shown) -> str:
     return limit_changed_notice(num(s, "before"), num(s, "after"))
-
-
-@template(ev.evt_profile_terms_changed, variants=["traffic_limit"])
-def _traffic_limit(s: Shown) -> str:
-    return traffic_limit_changed_notice(num(s, "before"), num(s, "after"))
-
-
-@template(ev.evt_profile_terms_changed, variants=["period"])
-def _period(s: Shown) -> str:
-    end = when_or_none(s, "end")
-    return period_changed_notice(None if end is None else moment.fmt_end_ui(end, s.tz, at_of(s)))
 
 
 @template(ev.evt_profile_invite_activated, variants=["plain"])
