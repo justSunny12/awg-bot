@@ -13,6 +13,7 @@ from dataclasses import replace
 import pytest
 
 from awgbot.core.fw.model import Forward, ForwardAccept
+from awgbot.core.link.model import GwState
 from awgbot.core.route.model import DefaultRoute, GwPolicy
 
 from ._make import LINK_ADDR, LINK_IF, NAME, SRV_IP, UNIT, Scene, host_stand, refusal, uplink_text
@@ -238,6 +239,32 @@ def test_an_unconfirmed_gateway_is_not_flagged_for_the_router(tmp_path, mark):
     assert p.stale.router_masq is False
     c = _check(p, "router_masq")
     assert c is None or c.ok is None
+
+
+def test_a_missing_plumbing_outcome_is_red_and_flagged_even_with_the_right_rule(tmp_path):
+    """Файла итога обвязки нет (скрипт не дописал его, файл стёрт) — правило таблицы верное, но подтвердить его
+    некому: проверка не пройдена, такт перевыставляет обвязку, и скрипт пишет итог заново. Без флага отметка шлюза
+    остаётся «не узнать» до ручного перевыставления."""
+    scene = Scene()
+    scene.state = GwState(True, False, "unmarked", None, "", None, False, False, None, None, "", None, False, 0, None)
+    st, _ = host_stand(tmp_path, scene)
+    p = st.api.probe()
+    c = _check(p, "router_masq")
+    assert c is not None and c.ok is False and c.heal is True, c
+    assert c.note is not None and c.note.code == "absent", c.note
+    assert p.stale.router_masq is True
+
+
+def test_an_unread_plumbing_outcome_is_unknown_and_not_flagged(tmp_path):
+    """Итог не прочитан (служба хоста отказала) — не «нет итога»: перевыставлять по отказу чтения нельзя."""
+    scene = Scene()
+    scene.fail("link.gw_state", times=20)
+    st, _ = host_stand(tmp_path, scene)
+    p = st.api.probe()
+    c = _check(p, "router_masq")
+    assert c is not None and c.ok is None and c.heal is False, c
+    assert c.note is not None and c.note.code == "unread", c.note
+    assert p.stale.router_masq is False
 
 
 # ── пересылка ядра ───────────────────────────────────────────────────────────

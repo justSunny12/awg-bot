@@ -5,9 +5,9 @@
 значит пропала (или устарела) вся она.
 
 Пояснения проверок (`Note`): `missing` с `number` — сколько диапазонов нет, с `names` — каких подсетей нет;
-маскарад к роутеру — `unconfirmed`, `no_default_route`, `no_gateway`, `rule_extra` (`names` —
-лишнее правило), `outside_lan` (`names` — роутер и, если есть, лишнее правило), `moved` (`names` — было, стало),
-`no_rule` (`names` — роутер).
+маскарад к роутеру — `unconfirmed`, `absent` (итога обвязки нет), `no_default_route`, `no_gateway`, `rule_extra`
+(`names` — лишнее правило), `outside_lan` (`names` — роутер и, если есть, лишнее правило), `moved` (`names` — было,
+стало), `no_rule` (`names` — роутер).
 """
 from __future__ import annotations
 
@@ -91,10 +91,10 @@ def router_check(tab: Table | None, st: GwState | None, env: GwEnv | None,
                  route: DefaultRoute | None) -> tuple[Check | None, bool]:
     """Маскарад соседей к роутеру (VPN-транзит и подсети других шлюзов): адрес в правиле таблицы против роутера
     сейчас — шлюза маршрута по умолчанию внутри своих подсетей, как его берёт скрипт. Разошлись (DHCP шлюза сменил
-    адрес роутера, роутер ушёл из сети) — флаг такту: перевыставить обвязку, скрипт возьмёт адрес заново. Шлюз слота
-    не подтверждён или
-    маршрута по умолчанию нет — «не проверено». Без VPN-транзита или соседей проверки нет. Группа `svc` —
-    соседи — не авария обвязки. Ответ — (проверка или `None`, нужен ли перевыставление)."""
+    адрес роутера, роутер ушёл из сети) — флаг такту: перевыставить обвязку, скрипт возьмёт адрес заново. Итога
+    обвязки нет — тот же флаг: перевыставление запишет его заново. Шлюз слота не подтверждён или маршрута по
+    умолчанию нет — «не проверено». Без VPN-транзита или соседей проверки нет. Группа `svc` — соседи — не авария
+    обвязки. Ответ — (проверка или `None`, нужен ли перевыставление)."""
     if tab is None or env is None or not env.lan_mode or not env.peer_lan_nets:
         return None, False
 
@@ -104,6 +104,8 @@ def router_check(tab: Table | None, st: GwState | None, env: GwEnv | None,
         return check(None, Note("unconfirmed"))
     if st is None:
         return check(None, Note("unread"))
+    if not st.applied:
+        return check(False, Note("absent"), True)
     if route is None:
         return check(None, Note("unread"))
     if not route.present:
