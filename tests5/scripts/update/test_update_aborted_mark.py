@@ -49,7 +49,8 @@ def _rescue(tmp_path: Path, outcome: str, *, data_ro: bool = False) -> tuple[sub
         "prev_data_stage() { :; }; prev_data_put() { :; }; prev_data_stage_refused() { echo DUMMY; }",
         "restore_prev_code() { :; }",
         _extract_func(script, "post_update_rescue"), _extract_func(script, "update_aborted_mark"),
-        (f'chmod 500 "{data}"; ' if data_ro else "") + "false; post_update_rescue",
+        # ловушкой выхода, как во второй половине: код прогона остаётся кодом отказа
+        (f'chmod 500 "{data}"; ' if data_ro else "") + "trap post_update_rescue EXIT; exit 1",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin"})
@@ -83,7 +84,7 @@ def test_a_mark_that_does_not_land_does_not_cancel_the_start(tmp_path):
 
 def test_the_rescue_sends_nothing_itself():
     body = _extract_func(flat(), "post_update_rescue")
-    assert "python" not in body and "tgsend" not in body
+    assert "python" not in body, "ловушка шлёт сообщение сама"
 
 
 # ── архив выпуска для набора шлюза ───────────────────────────────────────────

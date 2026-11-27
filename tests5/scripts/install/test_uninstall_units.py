@@ -44,7 +44,7 @@ def _installed() -> set[str]:
 
 def test_the_guard_sees_the_units_the_product_puts():
     got = _installed()
-    for name in ("awg-bot-routing.service", "awgbot-admin-dns.service", "awg-link@.service", "awg-link.service",
+    for name in ("awg-bot-routing.service", "awgbot-admin-dns.service", "awg-link@.service",
                  "awg-pair.service", "awg-bot-guest.service", "awg-bot-guest-dns.service", "awg-link-gw.service",
                  "awg-rsv-gw.service"):
         assert name in got, f"сторож не видит юнит {name}: {sorted(got)}"

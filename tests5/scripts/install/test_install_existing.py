@@ -85,7 +85,7 @@ def test_version_order_is_numeric_and_four_digit(a, b, lt):
 
 _HOST_PATHS = (
     "/etc/systemd/system/", "/usr/local/sbin/", "/etc/awg-gw", "/var/lib/awg-gw",
-    "/etc/nftables.d/", "/opt/awg-gw", "/etc/amnezia/amneziawg", "/etc/dnsmasq.d/",
+    "/etc/nftables.d/", "/etc/amnezia/amneziawg", "/etc/dnsmasq.d/",
     "/root/",
     # взаимный резерв: зона, журнал и хранилище гостя — тоже под временный корень
     "/etc/systemd/journald@awg-guest.conf", "/run/awg-bot-guest", "/var/lib/awg-bot-guest", "/run/awg-bot/rsv",
@@ -113,7 +113,6 @@ class _Host:
         self.gw_etc = self.root / "etc" / "awg-gw"
         self.gw_var = self.root / "var" / "lib" / "awg-gw"
         self.guard = self.root / "etc" / "nftables.d" / "awg-bot-guard.nft"
-        self.gw_opt = self.root / "opt" / "awg-gw"
         self.amnezia = self.root / "etc" / "amnezia" / "amneziawg"
         self.dnsmasq_d = self.root / "etc" / "dnsmasq.d"
         self.resolver_dropin = (self.root / "etc" / "systemd" / "system" / "dnsmasq.service.d"
@@ -174,7 +173,6 @@ class _Host:
                 (self.sbin / s).chmod(0o755)
             self.gw_etc.mkdir(parents=True); (self.gw_etc / "firewall.env").write_text("X=1\n")
             self.gw_var.mkdir(parents=True); (self.gw_var / "lists.status").write_text("rc=0\n")
-            self.gw_opt.mkdir(parents=True); (self.gw_opt / "link.conf").write_text("[Interface]\n")
         else:
             self.guard.parent.mkdir(parents=True)
             self.guard.write_text("table inet awg_bot_guard {}\n")
@@ -195,7 +193,6 @@ class _Host:
             self.resolver_dropin.write_text("[Unit]\n")
             self.root_home.mkdir(parents=True)
             (self.root_home / "gw-awglink1.conf").write_text("[Interface]\n")
-            (self.root_home / "awg-gw-bundle-slot1.sh").write_text("#!/bin/sh\n")
             (self.root_home / "notes.txt").write_text("чужое\n")
 
     def unpacked_delivery(self, version: str, floor: str = "") -> Path:
@@ -331,8 +328,7 @@ def test_an_install_below_the_line_of_the_delivery_is_refused_in_the_menu(host, 
     before = host.snapshot()
     r = host.run(["1"], **kw)
     assert r.returncode != 0, r.stderr
-    assert "1) Обновление невозможно: установлена v3.4.1, а поставка v4.1.0 обновляет установки не ниже v4.0.0
-" in r.stderr, r.stderr
+    assert "1) Обновление невозможно: установлена v3.4.1, а поставка v4.1.0 обновляет установки не ниже v4.0.0\n" in r.stderr, r.stderr
     assert "[install:ОШИБКА] установлена v3.4.1, а поставка v4.1.0 обновляет установки не ниже v4.0.0" in r.stderr and "curl" not in r.stderr, r.stderr
     assert host.updates() == [] and host.snapshot() == before
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout
@@ -397,9 +393,8 @@ def _core_table(call):
 
 def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     """Снос шлюза — это ещё линк, юнит реассерта и таблицы: без --rollback
-    обвязка осталась бы жить без агента, а /etc/awg-gw, /var/lib/awg-gw и
-    /opt/awg-gw (скрипт обвязки и link.conf из прошлого файла) подсунули бы
-    новой установке прошлое состояние."""
+    обвязка осталась бы жить без агента, а /etc/awg-gw и /var/lib/awg-gw
+    подсунули бы новой установке прошлое состояние."""
     host.installed("2.25.2", "gateway")
     r = host.run(["2", "y"], role="gateway", tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
@@ -412,7 +407,7 @@ def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     assert "nft delete table inet awg_bot_route" in calls, calls
     assert not any(c.startswith("nft ") and not _core_table(c) for c in calls), \
         "у шлюза нет таблицы awg_bot_guard"
-    for p in (host.gw_etc, host.gw_var, host.gw_opt, host.install, host.etc, host.data, host.unit,
+    for p in (host.gw_etc, host.gw_var, host.install, host.etc, host.data, host.unit,
               host.sbin / "routing-gw-setup.sh", host.sbin / "awg-lan-lists.sh",
               host.sbin / "awg-lan-domain.sh", host.sbin / "awg-lan-services.sh"):
         assert not p.exists(), f"после сноса осталось: {p}"
@@ -447,7 +442,7 @@ def test_wipe_on_vps_removes_everything_the_bot_put_there(host):
     for p in (host.guard, host.install, host.etc, host.data, host.unit, host.amnezia,
               host.sbin / "routing-link-setup.sh", host.sbin / "routing-host-setup.sh",
               host.dnsmasq_d / "awgbot-resolver.conf", host.resolver_dropin,
-              host.root_home / "gw-awglink1.conf", host.root_home / "awg-gw-bundle-slot1.sh"):
+              host.root_home / "gw-awglink1.conf"):
         assert not p.exists(), f"после сноса осталось: {p}"
     assert (host.dnsmasq_d / "local.conf").exists(), "снесён чужой файл dnsmasq"
     assert (host.root_home / "notes.txt").exists(), "снесён чужой файл в /root"
@@ -619,6 +614,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная
         'tar() { mkdir -p "$4/x/awgbot"; : > "$4/x/awgbot/__main__.py"; }\n'   # tar xzf <tgz> -C <dir> …
         "chown() { :; }; compat_floor() { :; }; tree_version() { echo 3.4.0; }; note_installed_digest() { :; }\n"
+        "update_signature_gate() { :; }\n"         # ворота подписи зовутся всегда — их случаи в test_update_signature.py
         f'confirm() {{ echo "ASKED $1"; [[ "{answers}" == y ]]; }}\n'
         'ensure_python() { echo "WIPE=$wipe"; exit 0; }\n'
         + _func(src, "cmd_update") +

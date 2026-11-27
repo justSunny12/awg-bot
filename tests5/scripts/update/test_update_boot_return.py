@@ -1,12 +1,7 @@
 """awg-bot.sh: возврат сторожем прямо на старте службы (загрузка в окне, таймер
 взвести нечем) и порядок шагов возврата данных.
 
-- Откат из ExecStartPre ждёт конца запуска обвязки маршрутизации
-  (awg-bot-routing.service, не дольше 30 с): её скрипт новой версии ставит
-  таблицу перехвата DNS, и перевод состояния к прежнему виду раньше неё таблицы
-  не застал бы. Предел вышел — перевод всё равно делается, строкой
-  предупреждения.
-- В том же пути юнит, которого у прежней версии не было, только снимается с
+- В пути отката из ExecStartPre юнит, которого у прежней версии не было, только снимается с
   автозагрузки: его файл, удалённый из-под исполняющегося ExecStartPre, systemd
   оставлял в `--failed` как «not-found».
 - Юниты приложения и daemon-reload — последним шагом возврата данных (после
@@ -17,14 +12,12 @@
 - Базы нет, а у новой версии шаг схемы: снимок снимается (раздел базы пуст), и
   возврат убирает базу, созданную новой версией.
 
-Цена ошибки: прежняя версия с таблицей перехвата новой — перехват, который она
-не поправит и не снимет; юнит в `--failed` — ложная тревога мониторинга; бот
+Цена ошибки: юнит в `--failed` — ложная тревога мониторинга; бот
 прежней версии, стартовавший посреди возврата, читает настройки до записи
 фактического порта (фильтр SSH-доступа закроет вход) и базу до вычистки
 отметок пары; прежний код на базе, созданной новой схемой, не стартует вовсе.
 Скрипт настоящий целиком (обвязки — tests/unit/test_update_guard.py,
-test_update_prev_data.py, test_rollback_host_state.py), ждать нечего — sleep
-подставной, время ожидания считается его вызовами.
+test_update_prev_data.py, test_rollback_host_state.py), sleep подставной.
 """
 from __future__ import annotations
 
@@ -40,29 +33,16 @@ from tests5.scripts.update.test_update_schema_step import NEW as S_NEW, OLD as S
 pytestmark = pytest.mark.unit
 
 ROUTING = "awg-bot-routing.service"
-# systemctl: состояние обвязки — по счётчику вызовов (первые ACT_N — «запускается»),
-# задание запуска в очереди — первые JOB_N вопросов list-jobs; остальное — как у обвязки сторожа
+# systemctl: таймера и core нет — остальное как у обвязки сторожа
 SYSTEMCTL = r'''#!/bin/sh
 echo "systemctl $*" >> "$CALLS"
 case "$1" in
-    show)
-        n=$(cat "$SD/show" 2>/dev/null || echo 0); echo $((n + 1)) > "$SD/show"
-        if [ "$n" -lt "${ACT_N:-0}" ]; then echo activating; else echo "${ROUTING_STATE:-active}"; fi
-        exit 0 ;;
-    list-jobs)
-        m=$(cat "$SD/jobs" 2>/dev/null || echo 0); echo $((m + 1)) > "$SD/jobs"
-        if [ "$m" -lt "${JOB_N:-0}" ]; then echo "17 awg-bot-routing.service start waiting"; fi
-        exit 0 ;;
     is-active) case "$3" in *.timer) exit 3 ;; awg-core) exit 3 ;; esac ;;
 esac
 exit 0
 '''
-NFT = '#!/bin/sh\necho "nft $*" >> "$CALLS"\nexit 1\n'          # таблиц нет — перевод только спрашивает
+NFT = '#!/bin/sh\necho "nft $*" >> "$CALLS"\nexit 1\n'          # таблиц нет: программы хоста не трогаются
 SLEEP = '#!/bin/sh\necho "sleep $*" >> "$CALLS"\nexit 0\n'
-WAITING = f"жду конца запуска обвязки маршрутизации ({ROUTING}): её таблицы возврат переводит к прежнему виду"
-GAVE_UP = (f"обвязка маршрутизации ({ROUTING}) не закончила запуск за 30 с — возвращаю прежнюю версию, не "
-           "дождавшись: после запуска проверь nft list table inet awg_bot_dns — у прежней версии этой таблицы быть "
-           "не должно")
 KEPT = "юнит awg-core.service снят с автозагрузки — у прежней версии его нет (файл оставлен: возврат идёт из запуска службы)"
 
 
@@ -71,69 +51,17 @@ def _line(tmp_path: Path) -> _Cross:
     return _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.0")
 
 
-def _at_boot(host: _Cross, *, routing: bool = True, **env) -> object:
+def _at_boot(host: _Cross) -> object:
     """Перезагрузка в окне, окно истекло, systemd-run отказал: откат в ExecStartPre."""
-    sd = host.tmp / "sd-boot"; sd.mkdir(exist_ok=True)
     _exe(host.bin / "systemctl", SYSTEMCTL); _exe(host.bin / "nft", NFT); _exe(host.bin / "sleep", SLEEP)
-    if routing:
-        (host.unit.parent / ROUTING).write_text("[Unit]\nDescription=DUMMY routing\n", encoding="utf-8")
     _age(host, 11)
     host.calls.write_text("", encoding="utf-8")
-    r = host.run("__update_guard", "--start", run_rc=1, env={"SD": str(sd), **{k: str(v) for k, v in env.items()}})
+    r = host.run("__update_guard", "--start", run_rc=1)
     assert r.returncode == 0, r.stdout + r.stderr
     return r
 
 
-def _first(log: list[str], prefix: str) -> int:
-    return next(i for i, c in enumerate(log) if c.startswith(prefix))
-
-
-def _last(log: list[str], prefix: str) -> int:
-    return max(i for i, c in enumerate(log) if c.startswith(prefix))
-
-
-# ── Н-10: обвязка маршрутизации — до перевода к прежнему виду ────────────────
-
-@pytest.mark.parametrize("env", [{"ACT_N": 3}, {"JOB_N": 2, "ROUTING_STATE": "inactive"}], ids=["activating", "queued"])
-def test_the_return_at_start_waits_for_the_routing_plumbing_first(tmp_path, env):
-    host = _line(tmp_path)
-    host.post_update()
-    r = _at_boot(host, **env)
-    log = host.log()
-    assert host.whose() == "old"
-    assert _last(log, f"systemctl show -p ActiveState --value {ROUTING}") < _first(log, "nft "), \
-        "состояние переведено к прежнему виду, пока обвязка ещё запускалась"
-    assert log.count("sleep 1") == sum(env.get(k, 0) for k in ("ACT_N", "JOB_N")), log
-    assert r.stdout.count(WAITING) == 1 and GAVE_UP not in r.stderr
-
-
-def test_a_routing_plumbing_that_never_ends_does_not_hold_the_return(tmp_path):
-    host = _line(tmp_path)
-    host.post_update()
-    r = _at_boot(host, ACT_N=1000)
-    log = host.log()
-    assert log.count("sleep 1") == 30, "ожидание — не дольше предела"
-    assert GAVE_UP in r.stderr, r.stderr
-    assert host.whose() == "old" and _last(log, "sleep") < _first(log, "nft "), "перевод не сделан после предела"
-    assert (host.data / "update-rolled-back").exists()
-
-
-def test_without_the_routing_plumbing_nothing_is_awaited(tmp_path):
-    host = _line(tmp_path)
-    host.post_update()
-    _at_boot(host, routing=False, ACT_N=5)
-    assert not [c for c in host.log() if c.startswith(("systemctl show", "systemctl list-jobs", "sleep"))], host.log()
-    assert host.whose() == "old"
-
-
-def test_the_timer_does_not_wait_for_the_plumbing(tmp_path):
-    """Таймер решает спустя окно после старта, загрузка давно прошла — ждать нечего."""
-    host = _line(tmp_path)
-    host.post_update()
-    (host.unit.parent / ROUTING).write_text("[Unit]\n", encoding="utf-8")
-    host.guard()
-    assert host.whose() == "old" and not [c for c in host.log() if c.startswith("systemctl show")]
-
+# ── обвязка маршрутизации ────────────────────────────────────────────────────
 
 def test_the_core_unit_is_not_ordered_after_the_plumbing():
     """Юнит службы хоста к обвязке не привязан порядком: oneshot с Restart=on-failure
@@ -149,7 +77,7 @@ def test_the_core_unit_is_not_ordered_after_the_plumbing():
 def test_at_start_a_unit_the_old_version_lacks_is_only_disabled(tmp_path):
     host = _line(tmp_path)
     host.post_update()
-    r = _at_boot(host, routing=False)
+    r = _at_boot(host)
     assert host.unit.read_text(encoding="utf-8") == OLD_UNIT, "юнит бота не вернулся"
     assert host.core_unit.exists(), "файл юнита удалён из-под его же ExecStartPre"
     assert "systemctl disable awg-core.service" in host.log()
@@ -160,7 +88,7 @@ def test_at_start_with_a_snapshot_the_unit_file_stays_too(tmp_path):
     host = _Cross(tmp_path)
     host.post_update()
     host.live()
-    r = _at_boot(host, routing=False)
+    r = _at_boot(host)
     now = host.state()
     assert now["core_unit"] is not None and "systemctl disable awg-core.service" in host.log()
     assert {k: v for k, v in now.items() if k != "core_unit"} == {k: v for k, v in host.before.items() if k != "core_unit"}
@@ -248,13 +176,14 @@ def test_the_return_at_start_puts_the_app_units_back_last(tmp_path):
 
 
 def test_without_a_snapshot_the_units_follow_the_code(tmp_path):
-    """Откат кода без снимка: юниты — после того, как прежний код и обвязка на месте."""
+    """Откат кода без снимка: юниты — с прежним кодом, перечитка юнитов — после них."""
     host = _line(tmp_path)
     _exe(host.bin / "nft", NFT)
     host.post_update()
     host.guard()
     log = host.log()
-    assert _last(log, "nft ") < log.index("systemctl disable awg-core.service") < log.index("systemctl daemon-reload")
+    assert host.whose() == "old"
+    assert log.index("systemctl disable awg-core.service") < log.index("systemctl daemon-reload")
     assert not (host.inst / ".prev-units").exists()
 
 

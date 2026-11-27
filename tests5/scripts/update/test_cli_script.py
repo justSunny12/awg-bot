@@ -537,28 +537,47 @@ def test_a_failed_pip_leaves_the_working_environment_untouched(script, tmp_path)
     assert not any((inst / ".venvs").glob("2*")), "полусобранный каталог остался"
 
 
-def test_an_update_switches_by_link_and_rolls_back_to_the_old_directory(script, tmp_path):
-    """Обновление: прежний каталог venv отодвигается, ссылка — на новый
-    рядом; откат возвращает прежний каталог на место; доведённое
-    обновление оставляет одно окружение."""
+def test_an_update_switches_by_link_and_rolls_back_to_the_previous_environment(script, tmp_path):
+    """Обновление: ссылка venv — на новый каталог рядом; откат возвращает её на
+    прежний; доведённое обновление оставляет одно окружение."""
+    import subprocess
+    inst = tmp_path / "opt"; inst.mkdir(); log = tmp_path / "pip.log"
+    _fake_python(inst / "sys-python", log)
+    old = inst / ".venvs" / "A"; (old / "bin").mkdir(parents=True); _fake_python(old / "bin" / "python", log)
+    (old / "marker").write_text("old", encoding="utf-8")
+    (inst / "venv").symlink_to(old)
+    env = {"PATH": "/usr/bin:/bin", "AWG_IN_UPDATE": "1"}
+    r = subprocess.run(["bash", "-c", _venv_prog(script, inst, "build_venv; venv_rollback")],
+                       capture_output=True, text=True, timeout=20, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (inst / "venv").resolve() == old.resolve(), "откат не вернул ссылку на прежнее окружение"
+    assert "pip " + str(inst / ".venvs") in log.read_text(encoding="utf-8"), "pip шёл не в новый каталог"
+    r = subprocess.run(["bash", "-c", _venv_prog(script, inst, "build_venv; venv_prune")],
+                       capture_output=True, text=True, timeout=20, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (inst / "venv").is_symlink() and (inst / "venv").resolve() != old.resolve()
+    left = [d for d in (inst / ".venvs").iterdir() if d.name != ".prev"]
+    assert left == [(inst / "venv").resolve()], left
+
+
+def test_an_environment_directory_instead_of_the_link_is_refused_untouched(script, tmp_path):
+    """venv — каталог, а не ссылка: ln -sfn положил бы ссылку внутрь него. Отказ
+    до любой правки — каталог как был, прежней цели не записано."""
     import subprocess
     inst = tmp_path / "opt"; inst.mkdir(); log = tmp_path / "pip.log"
     _fake_python(inst / "sys-python", log)
     (inst / "venv" / "bin").mkdir(parents=True); _fake_python(inst / "venv" / "bin" / "python", log)
     (inst / "venv" / "marker").write_text("old", encoding="utf-8")
-    env = {"PATH": "/usr/bin:/bin", "AWG_IN_UPDATE": "1"}
-    r = subprocess.run(["bash", "-c", _venv_prog(script, inst, "build_venv; venv_rollback")],
-                       capture_output=True, text=True, timeout=20, env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (inst / "venv").is_dir() and not (inst / "venv").is_symlink(), "откат не вернул прежний каталог"
+    before = sorted(p.relative_to(inst / "venv") for p in (inst / "venv").rglob("*"))
+    r = subprocess.run(["bash", "-c", _venv_prog(script, inst, "build_venv")], capture_output=True, text=True,
+                       timeout=20, env={"PATH": "/usr/bin:/bin", "AWG_IN_UPDATE": "1"})
+    assert r.returncode != 0
+    assert f"DIE {inst}/venv — каталог, а не ссылка на окружение: такую установку обновление не ведёт" in r.stdout, \
+        r.stdout + r.stderr
+    assert (inst / "venv").is_dir() and not (inst / "venv").is_symlink()
+    assert sorted(p.relative_to(inst / "venv") for p in (inst / "venv").rglob("*")) == before
     assert (inst / "venv" / "marker").read_text(encoding="utf-8") == "old"
-    assert "pip " + str(inst / ".venvs") in log.read_text(encoding="utf-8"), "pip шёл не в новый каталог"
-    r = subprocess.run(["bash", "-c", _venv_prog(script, inst, "build_venv; venv_prune")],
-                       capture_output=True, text=True, timeout=20, env=env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (inst / "venv").is_symlink() and (inst / "venv" / "marker").exists(), "копия рабочего окружения не та"
-    left = [d for d in (inst / ".venvs").iterdir()]
-    assert left == [(inst / "venv").resolve()], left
+    assert not (inst / ".venvs" / ".prev").exists()
 
 
 def _rescue(script, tmp_path, before: str):

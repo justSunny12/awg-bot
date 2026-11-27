@@ -28,20 +28,20 @@ FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "update_fir
          "update_sig_drop", "cmd_update")
 
 
-def _release(path, version: str, update_from: str = "") -> None:
+def _release(path, version: str, floor: str = "") -> None:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         files = [("awg-bot/awgbot/__main__.py", b""),
                  ("awg-bot/awgbot/__version__.py", f'__version__ = "{version}"\n'.encode())]
-        if update_from:
+        if floor:
             files.append(("awg-bot/awgbot/core/compat.py",
-                          f'COMPAT_FLOOR = "{update_from}"\nUPDATE_FROM = "{update_from}"\n'.encode()))
+                          f'COMPAT_FLOOR = "{floor}"\nUPDATE_FROM = "{floor}"\n'.encode()))
         for name, raw in files:
             ti = tarfile.TarInfo(name); ti.size = len(raw); tar.addfile(ti, io.BytesIO(raw))
     path.write_bytes(buf.getvalue())
 
 
-def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "", timer: bool = False) \
+def _run(tmp_path, version: str, *, installed: str = "", floor: str = "", timer: bool = False) \
         -> tuple[subprocess.CompletedProcess, list[str]]:
     """`timer` — таймер отката файервола прежней версии активен. Вопросы
     `systemctl is-active` в журнал вызовов не идут (они ничего не меняют) —
@@ -52,7 +52,7 @@ def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "", 
     if installed:
         (inst / "awgbot" / "__version__.py").write_text(f'__version__ = "{installed}"\n', encoding="utf-8")
     tgz = tmp_path / "awg-bot.tgz"
-    _release(tgz, version, update_from)
+    _release(tgz, version, floor)
     log = tmp_path / "calls"
     script = flat()
     prog = "\n".join([
@@ -94,7 +94,7 @@ def test_a_hotfix_of_the_floor_is_not_below_it(tmp_path):
 # ── снятое: прежних выпусков скрипт не знает ─────────────────────────────────
 
 def test_no_old_timer_is_asked_and_no_minimum_is_read(tmp_path):
-    r, calls = _run(tmp_path, "4.1.0", installed="3.4.0", update_from="4.0.0")
+    r, calls = _run(tmp_path, "4.1.0", installed="3.4.0", floor="4.0.0")
     assert r.returncode == 0 and calls == ["systemctl stop awg-bot"], r.stderr
     asked = (tmp_path / "asked").read_text(encoding="utf-8").split() if (tmp_path / "asked").exists() else []
     assert "awg-bot-fw-rollback.timer" not in asked

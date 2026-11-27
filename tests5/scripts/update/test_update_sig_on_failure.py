@@ -96,8 +96,10 @@ def test_a_folder_of_the_installer_is_left_as_it_was(tmp_path):
 # ── отметка отказа первой половины для агента ────────────────────────────────
 
 def _locked(tmp_path, monkeypatch, **env):
-    """cmd_update с настоящими замком и снятием отметки установщика (обвязка test_update_mark_on_exit)."""
-    stage = sig.Stage(tmp_path, keys=False)
+    """cmd_update с настоящими замком и снятием отметки установщика (обвязка test_update_mark_on_exit);
+    архив установки подписан — ворота подписи его пропускают."""
+    stage = sig.Stage(tmp_path)
+    stage.sign(monkeypatch)
     (tmp_path / "data").mkdir(exist_ok=True)
     monkeypatch.setattr(sig, "FUNCS", (*sig.FUNCS, "update_lock", "update_mark_clear"))
     mark = tmp_path / "data" / "update-first-failed"

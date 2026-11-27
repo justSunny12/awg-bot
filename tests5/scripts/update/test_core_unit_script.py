@@ -35,6 +35,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 CORE = core_value("CORE_SERVICE")
 TABLE = core_value("CORE_DROP_TABLE")
+ROUTE = core_value("CORE_ROUTE_TABLE")
 # связи, которые переносят остановку/перезапуск/падение одного юнита на другой
 LINKED = ("PartOf=", "BindsTo=", "Requires=", "Requisite=", "PropagatesStopTo=", "StopPropagatedFrom=",
           "PropagatesReloadTo=", "ReloadPropagatedFrom=", "Upholds=")
@@ -554,8 +555,8 @@ def test_update_stops_core_after_the_bot_and_before_the_code_moves(tmp_path):
 
 
 def _guarded(tmp_path: Path):
-    """Установка сразу после обновления (прежняя версия — без core в коде),
-    systemctl с отметкой кода, ядро с набором core из двух адресов."""
+    """Установка сразу после обновления, systemctl с отметкой кода, ядро с
+    набором core из двух адресов."""
     from tests5.scripts.update.test_update_guard import _Host
     host = _Host(tmp_path)
     host.post_update()
@@ -567,17 +568,15 @@ def _guarded(tmp_path: Path):
 
 def test_guard_rollback_stops_core_before_the_old_code_returns(tmp_path):
     """Сторож откатывает: стоп бота → стоп core (код ещё новый) → прежний код
-    на месте → его блокировки правилами → таблица core снята → старт бота."""
+    на месте → старт бота; состояние core в ядре возврат не трогает."""
     host = _guarded(tmp_path)
     host.guard()
     log = host.log()
     assert host.whose() == "old", "откат не вернул прежний код"
     bot, core = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {CORE} [")
     assert bot < core and log[core].endswith("[new]"), _sys(log)
-    ins = [i for i, c in enumerate(log) if c.startswith("iptables -w 5 -I")]
-    drop = _at(log, f"nft delete table {TABLE}")
-    start = _at(log, "systemctl start awg-bot [old]")
-    assert len(ins) == 2 and core < min(ins) and max(ins) < drop < start, log
+    assert _at(log, "systemctl start awg-bot [old]") > core, _sys(log)
+    assert not [c for c in log if c.startswith(("nft delete table", "iptables "))], log
 
 
 def test_guard_rollback_before_start_with_a_running_core_stops_it_and_brings_it_back(tmp_path):

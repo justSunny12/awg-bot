@@ -351,16 +351,23 @@ def test_the_sha_alone_or_an_unknown_role_is_not_a_signature(tmp_path, env):
 
 # ── проверить нечем — отказ, а не пропуск ────────────────────────────────────
 
-@pytest.mark.parametrize("args", [(), ("--unsigned",)], ids=["signature", "unsigned"])
-def test_without_keys_in_the_installation_the_update_is_refused(tmp_path, monkeypatch, args):
-    """Ключей подписи в установленной поставке нет: проверять нечем — отказ словами
-    модуля, а не пропуск проверки; `--unsigned` его не обходит."""
+def test_without_keys_in_the_installation_a_signed_update_is_refused(tmp_path, monkeypatch):
+    """Ключей подписи в установленной поставке нет: подпись проверить нечем — отказ
+    словами модуля, а не пропуск проверки. Подпись — ключом, которого установка не знает."""
     st = Stage(tmp_path, keys=False)
-    if not args:
-        st.sign(monkeypatch)
-    r = st.run(*args, typed=VERSION if args else None)
+    st.sign(monkeypatch, key=st.main)
+    r = st.run()
     st.untouched(r)
     assert "DIE подпись выпуска не принята: в установленной поставке нет ключей подписи" in r.stderr, r.stderr
+
+
+def test_without_keys_the_unsigned_path_keeps_its_own_rule(tmp_path):
+    """`--unsigned` без файла подписи ключей не касается: как и с ключами — только
+    набранным номером версии, строкой в журнал."""
+    st = Stage(tmp_path, keys=False)
+    r = st.run("--unsigned", typed=VERSION)
+    st.went_on(r)
+    assert f"update: без подписи, root, {VERSION} {st.sha}" in st.journal.read_text(encoding="utf-8")
 
 
 def test_without_the_module_in_the_installation_the_update_is_refused(tmp_path, monkeypatch):

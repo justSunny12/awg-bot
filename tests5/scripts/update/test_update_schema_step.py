@@ -1,7 +1,7 @@
 """awg-bot.sh: номер схемы базы — повод для снимка данных и граница понижения.
 
 Поставка несёт номер схемы базы, к которому приводит её код (`SCHEMA_STEP` в маяке
-awgbot/core/compat.py; строки нет — 0), база — свой (`PRAGMA user_version`; файла нет —
+awgbot/core/compat.py; строки нет — номер не прочитан, отказ), база — свой (`PRAGMA user_version`; файла нет —
 0). Вторая половина обновления снимает снимок данных и прикрывает обновление
 сторожем с данными не только при переходе через версию совместимости, но и когда
 номер нового кода больше номера базы: первый старт переделает базу одним шагом без
@@ -130,15 +130,24 @@ def test_a_schema_step_drops_the_hold_of_the_set_and_its_old_snapshot(tmp_path):
     assert (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "old"
 
 
-@pytest.mark.parametrize("step, db_version, db", [
-    (1, 1, True),                      # тот же номер — шага нет
-    (None, 0, "garbage"),              # поставка без строки — 0: базу даже не читают
-], ids=["same-step", "no-step-line"])
-def test_no_schema_step_takes_no_snapshot(tmp_path, step, db_version, db):
-    host = _Step(tmp_path, step=step, db_version=db_version, db=db)
+def test_no_schema_step_takes_no_snapshot(tmp_path):
+    host = _Step(tmp_path, step=1, db_version=1)                   # тот же номер — шага нет
     r = host.post_update()
     assert not host.snap.exists() and "снимок данных" not in r.stdout + r.stderr, r.stdout + r.stderr
     assert (host.data / "update-guard").exists(), "обычное обновление — сторож без данных, как прежде"
+
+
+def test_a_step_line_missing_from_the_code_cancels_the_update_before_anything_is_rewritten(tmp_path):
+    """Поставка без строки номера: номер не прочитан — не «0»; отмена тем же путём,
+    что непрочитанная база."""
+    host = _Step(tmp_path, step=None)
+    r = host.run("__post_update", "0")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert re.search(rf"схема базы {re.escape(str(host.data))}/bot\.db не прочитана \(номер схемы базы поставки не "
+                     r"прочитан: .+/awgbot/core/compat\.py\) — не узнать, нужен ли снимок данных: обновление "
+                     r"отменено, возвращаю прежнюю версию", r.stderr), r.stderr
+    assert not host.snap.exists() and "install_unit" not in host.log(), "шаги новой версии начались без снимка"
+    assert host.state() == host.before
 
 
 def test_an_unreadable_base_cancels_the_update_before_anything_is_rewritten(tmp_path):
@@ -193,8 +202,8 @@ def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snaps
     assert host.whose() == "new" and not [c for c in host.log() if c.startswith("systemctl stop")]
 
 
-FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "schema_step", "db_schema_read",
-         "schema_back_why", "cmd_update")
+FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "schema_step", "schema_step_why",
+         "db_schema_read", "schema_back_why", "cmd_update")
 
 
 def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | None) -> tuple[subprocess.CompletedProcess, list[str]]:
@@ -217,7 +226,8 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-        "update_lock() { :; }; update_mark_clear() { :; }",
+        # подпись — не предмет этих случаев (test_update_signature.py)
+        "update_lock() { :; }; update_mark_clear() { :; }; update_signature_gate() { :; }",
         f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',
         *(_extract_func(script, f) for f in FUNCS),
         f'cmd_update "{tgz}"',

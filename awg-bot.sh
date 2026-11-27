@@ -202,8 +202,7 @@
 #                          ExecStartPre юнита (__update_guard --start): сторож
 #                          заново на остаток окна, но не меньше guard_boot_minutes
 #                          (по умолчанию 5); откат до старта сервиса — только
-#                          когда таймер взвести нечем, и он сначала ждёт конца
-#                          запуска awg-bot-routing.service (не дольше 30 с).
+#                          когда таймер взвести нечем.
 #                          Переход через COMPAT_FLOOR (прежняя версия ниже
 #                          версии совместимости нового кода) или шаг схемы базы
 #                          (SCHEMA_STEP нового кода больше номера базы; базы нет
@@ -668,6 +667,11 @@ venv_build_next() {  # → VENV_NEXT: каталог собранного окр
 }
 venv_switch() {  # venv_switch DIR — ссылка venv на DIR; прежняя цель записана в .venvs/.prev
     local dir="$1" link="$INSTALL_DIR/venv" prev=""
+    # Окружение каталогом, а не ссылкой, ни одна установка 5.x не кладёт; ln -sfn
+    # положил бы ссылку внутрь каталога, и служба осталась бы на прежнем окружении
+    if [[ -d "$link" && ! -L "$link" ]]; then
+        die "$INSTALL_DIR/venv — каталог, а не ссылка на окружение: такую установку обновление не ведёт"
+    fi
     if [[ -L "$link" ]]; then
         prev="$(readlink -f "$link")"
     fi
@@ -1519,8 +1523,8 @@ cmd_post_uninstall() {
     if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
         # Обвязка шлюза — целиком работа бота: линк до сервера AWG, юнит
         # реассерта, таблицы (в них же SSH-фильтр шлюза), /etc/awg-gw,
-        # /var/lib/awg-gw, скрипты списков; /opt/awg-gw — остаток прежних
-        # выпусков. Аплинк здесь не трогается: он уходит вместе с данными (выше и в конце).
+        # /var/lib/awg-gw, скрипты списков. Аплинк здесь не трогается: он уходит
+        # вместе с данными (выше и в конце).
         if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
               || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, линк к резерву, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
@@ -1539,7 +1543,7 @@ cmd_post_uninstall() {
                 rm -f /usr/local/sbin/reserve-gw-setup.sh
                 [[ -x /usr/local/sbin/routing-gw-setup.sh ]] \
                     && sh /usr/local/sbin/routing-gw-setup.sh --rollback >/dev/null 2>&1 || true
-                rm -rf /etc/awg-gw /var/lib/awg-gw /opt/awg-gw
+                rm -rf /etc/awg-gw /var/lib/awg-gw
                 rm -f /usr/local/sbin/routing-gw-setup.sh /usr/local/sbin/awg-lan-lists.sh \
                       /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
                 # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
@@ -1583,7 +1587,7 @@ cmd_post_uninstall() {
                 for f in /etc/systemd/system/*.wants/awg-link@*.service; do
                     if [[ -e "$f" || -L "$f" ]]; then systemctl disable --now "$(basename "$f")" 2>/dev/null || true; fi
                 done
-                for name in awg-bot-routing.service awg-link.service awg-link@.service; do
+                for name in awg-bot-routing.service awg-link@.service; do
                     [[ -f "/etc/systemd/system/$name" ]] || continue
                     systemctl disable --now "$name" 2>/dev/null || true
                     rm -f "/etc/systemd/system/$name"

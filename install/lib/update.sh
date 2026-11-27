@@ -55,11 +55,8 @@
 # пределов — умолчание и одна строка предупреждения. Тексты о сроке называют
 # прочитанное значение.
 #
-# Откат сторожем из ExecStartPre на загрузке ждёт конца запуска обвязки
-# маршрутизации (awg-bot-routing.service, не дольше ROUTING_WAIT_S): её скрипт
-# новой версии ставит таблицу перехвата DNS, и перевод состояния к прежнему
-# виду, сделанный раньше, её не застал бы. Упорядочить юнит службы хоста после
-# обвязки (After=) нельзя: oneshot с Restart=on-failure держит своё задание
+# Юнит службы хоста к обвязке маршрутизации (awg-bot-routing.service) порядком
+# (After=) не привязан: oneshot с Restart=on-failure держит своё задание
 # запуска, пока перезапускается, — отказ обвязки (нет юнита dnsmasq) держал бы
 # службу хоста и бота без предела.
 
@@ -742,7 +739,6 @@ update_post_return() {  # старт службы с отметкой второ
     PREV_UNITS_KEEP=1
     if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
     if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
-    routing_start_wait                     # до перевода состояния к прежнему виду (restore_prev_code)
     venv_rollback
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         prev_data_unstage
@@ -998,34 +994,6 @@ core_back() {  # core_back 0|1 — поднять core, остановленны
     systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
 }
 
-ROUTING_UNIT="awg-bot-routing.service"          # обвязка маршрутизации сервера (routing-host-setup.sh)
-ROUTING_WAIT_S=30                               # откат на старте ждёт конца её запуска не дольше (срок старта юнита — 90 с)
-routing_starting() {  # 0 — запуск обвязки маршрутизации ещё идёт: юнит запускается (и перезапускается) или его запуск ждёт в очереди
-    local st
-    st="$(systemctl show -p ActiveState --value "$ROUTING_UNIT" 2>/dev/null)" || st=""
-    [[ "$st" == "activating" ]] && return 0
-    systemctl list-jobs --no-legend 2>/dev/null | awk -v u="$ROUTING_UNIT" '$2 == u { f = 1 } END { exit !f }'
-}
-routing_start_wait() {  # откат из ExecStartPre: дождаться конца запуска обвязки маршрутизации; предел вышел — дальше со строкой предупреждения
-    # На загрузке обвязка стартует параллельно с юнитами приложения, и её
-    # скрипт новой версии ставит таблицу перехвата DNS (inet awg_bot_dns):
-    # перевод к прежнему виду раньше неё таблицы не застал бы, и она осталась
-    # бы над версией, которая её не знает. Обвязка службу хоста не зовёт —
-    # ожидание взаимной блокировки не даёт. Нет её юнита — ждать нечего.
-    [[ -f "$(dirname "$UNIT_PATH")/$ROUTING_UNIT" ]] || return 0
-    local n=0
-    while routing_starting; do
-        if (( n >= ROUTING_WAIT_S )); then
-            warn "обвязка маршрутизации ($ROUTING_UNIT) не закончила запуск за $ROUTING_WAIT_S с — возвращаю прежнюю версию, не дождавшись: после запуска проверь nft list table $CORE_DNS_TABLE — у прежней версии этой таблицы быть не должно"
-            return 0
-        fi
-        if (( n == 0 )); then log "жду конца запуска обвязки маршрутизации ($ROUTING_UNIT): её таблицы возврат переводит к прежнему виду"; fi
-        sleep 1
-        n=$(( n + 1 ))
-    done
-    return 0
-}
-
 update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — новая не вышла на связь: прежняя на место
     # nostart — из ExecStartPre юнита: сервис ещё не запущен, а systemctl для
     # него из его же запуска ждал бы сам себя; запустится он сам, уже прежним кодом.
@@ -1075,7 +1043,6 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         PREV_UNITS_KEEP=1
         if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
-        routing_start_wait                 # до перевода состояния к прежнему виду (restore_prev_code)
     else
         systemctl stop "$SERVICE" 2>/dev/null || true
         if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi

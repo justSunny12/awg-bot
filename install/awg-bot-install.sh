@@ -528,7 +528,7 @@ wipe_previous() {
             systemctl disable --now "awg-quick@$name" 2>/dev/null || true
             awg-quick down "$name" >/dev/null 2>&1 || true
         done
-        rm -rf /etc/amnezia/amneziawg /root/gw-awglink*.conf /root/awg-gw-bundle*.sh
+        rm -rf /etc/amnezia/amneziawg /root/gw-awglink*.conf
         nft delete table inet awg_bot_guard 2>/dev/null || true
         nft delete table inet awg_bot_acct 2>/dev/null || true
         nft delete table inet awg_lan_map 2>/dev/null || true

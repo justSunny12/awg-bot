@@ -544,17 +544,6 @@ def test_the_second_half_keeps_the_archive_and_its_accepted_signature(tmp_path):
     assert {p.name: p.read_bytes() for p in rel.iterdir()} == {"awg-bot.tgz": b"DUMMY next archive", "version": b"5.0.2\n"}
 
 
-def test_after_an_old_first_half_the_archive_is_found_by_the_cleanup_path(tmp_path):
-    """Первая половина прежним скриптом пути не передаёт: архив — тот, что
-    просили убрать (файл или каталог с ним); подпись без проверки не берётся."""
-    host = _Cross(tmp_path)
-    _pair(tmp_path / "dl")
-    r = host.run("__post_update", "0", env={"AWG_UPDATE_CLEANUP": str(tmp_path / "dl")})
-    assert r.returncode == 0, r.stdout + r.stderr
-    rel = host.inst / ".release"
-    assert {p.name for p in rel.iterdir()} == {"awg-bot.tgz", "version"}, "подпись, которую никто не проверил, сохранена"
-
-
 def test_without_the_archive_the_old_pair_is_dropped_and_a_gateway_keeps_none(tmp_path):
     host = _Cross(tmp_path, new="5.0.1", prev="5.0.0", floor="5.0.0")
     _pair(host.inst / ".release")

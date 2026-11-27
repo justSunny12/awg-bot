@@ -31,7 +31,7 @@ def _run(vps: _Vps, mode: str | None, **env) -> subprocess.CompletedProcess:
     base = {"PATH": f"{vps.bin}:/usr/bin:/bin", "LINK_IF": "awglink", "LINK_CIDR": "10.99.99.0/30",
             "LINK_PORT": "51821", "CONF_DIR": str(vps.conf_dir), "GW_CONF_OUT": str(vps.gw),
             "_APP_YAML": str(vps.tmp / "app.yaml"), "CLIENT_SUBNET": "10.8.1.0/24", "LINK_KEEPALIVE": "25-35",
-            "ENDPOINT_HOST": "vps.example.org", "GW_BUNDLE_OUT": str(vps.root / "bundle.sh"),
+            "ENDPOINT_HOST": "vps.example.org",
             "UNIT_TEMPLATE": str(vps.tmp / "awg-link@.service")}
     base.update(env)
     vps.log.write_text("", encoding="utf-8")
@@ -87,7 +87,6 @@ BAD = [
     ("CONF_DIR", "etc/amnezia"),
     ("GW_CONF_OUT", "/root/gw.conf;touch pwn"),
     ("GW_CONF_OUT", "/root/$(touch pwn)"),
-    ("GW_BUNDLE_OUT", "/root/../etc/x.sh"),
     ("UNIT_TEMPLATE", "/etc/systemd/system/awg link@.service"),
     ("UNIT_TEMPLATE", '/etc/systemd/system/"x"'),
     ("LINK_IF", ";;;"),

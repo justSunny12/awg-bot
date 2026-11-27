@@ -56,7 +56,7 @@ def test_helpers_run_the_arguments_not_a_string():
 
 def test_no_call_passes_a_whole_command_as_one_string():
     calls = re.findall(r'(?<![\w-])run(?:_quiet)?\s+(\S.*)', TEXT)
-    assert len(calls) >= 29, "вызовов run подозрительно мало — разбор сломался"
+    assert len(calls) >= 21, "вызовов run подозрительно мало — разбор сломался"
     single = [c for c in calls if re.match(r'"[^"]*\s', c)]
     assert single == [], f"команда строкой в одном аргументе: {single}"
 
