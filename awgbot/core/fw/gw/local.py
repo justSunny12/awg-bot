@@ -26,10 +26,10 @@ from awgbot.proto.types import Port
 KEYS: Final = {"admin_ips_extra": "ADMIN_IPS_EXTRA", "ssh_port": "SSH_PORT", "ssh_filter": "SSH_FILTER",
                "ssh_allow": "SSH_ALLOW", "ssh_allow_resolved": "SSH_ALLOW_RESOLVED"}
 ENV_KEYS: Final = tuple(KEYS.values())
-HEAD: Final = ("# awg-bot (шлюз): локальное состояние файервола. Правится из чата агента и\n"
-               "# командами awg-bot firewall / awg-bot ssh; читают юнит awg-link-gw и скрипт\n"
-               "# обвязки. ADMIN_IPS_EXTRA — доверенные из туннеля сверх бандла; SSH_PORT —\n"
-               "# порт, который слушает sshd; SSH_FILTER/SSH_ALLOW/SSH_ALLOW_RESOLVED — SSH снаружи.\n")
+HEAD: Final = ("# awg-bot (шлюз): локальное состояние файервола. Правится из бота\n"
+               "# («🛡 SSH-доступ»); читают юнит awg-link-gw и скрипт обвязки. ADMIN_IPS_EXTRA —\n"
+               "# доверенные из туннеля сверх бандла; SSH_PORT — порт, который слушает sshd;\n"
+               "# SSH_FILTER/SSH_ALLOW/SSH_ALLOW_RESOLVED — SSH снаружи.\n")
 LINE: Final = re.compile(r'^([A-Z_][A-Z0-9_]*)="([^"\n]*)"$', re.M)
 _HOST: Final = re.compile(r"[A-Za-z0-9.-]{1,253}")
 _ADDR_CHARS: Final = re.compile(r"[0-9A-Fa-f:./]+")   # ipaddress пускает scope id (%…) — sh нет

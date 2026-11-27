@@ -6,7 +6,7 @@
  "stdout": [
   "  $ systemctl daemon-reload",
   "  $ systemctl enable --now awg-link@awglink.service",
-  "  исключение из маскарада поставит сверка бота (таблица awg_bot_guard): awg-bot firewall status",
+  "  исключение из маскарада поставит сверка бота (таблица awg_bot_guard)",
   ""
  ],
  "stderr": [

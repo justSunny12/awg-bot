@@ -76,7 +76,7 @@ fi
 
 for t in awg awg-quick; do
     command -v "$t" >/dev/null 2>&1 && continue
-    [[ "$PLAN" -eq 1 ]] && { say "would: $t ещё нет — его ставит awg-bot awg install"; continue; }
+    [[ "$PLAN" -eq 1 ]] && { say "would: $t ещё нет — его ставит установка"; continue; }
     die "$t не найден — сначала awg-bot awg install"
 done
 if ! modprobe amneziawg 2>/dev/null; then

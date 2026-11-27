@@ -22,7 +22,7 @@
 # прогон за раз»). Сам агент скрипт не запускает; руками — как прежде.
 # Помощники локальной сети, которые скрипт кладёт в /usr/local/sbin
 # (awg-lan-lists.sh, awg-lan-domain.sh, awg-lan-services.sh), запускает тоже
-# core (awgbot/core/lan) по просьбе агента; руками — `awg-bot lan`.
+# core (awgbot/core/lan) по просьбе агента.
 #
 # ЧТО ДЕЛАЕТ:
 #   1) кладёт конфиг линка, грузит прежнюю таблицу защиты (если есть — окно
@@ -76,7 +76,7 @@
 #      (наборы lan_vpn4/lan_vpn_nets4/lan_ru4, метка в туннель, маскарад в
 #      локальную сеть) и скрипты списков в /usr/local/sbin — awg-lan-lists.sh
 #      (фиды; исходник до вычитания исключений — /var/lib/awg-gw/vpn-feed.src),
-#      awg-lan-domain.sh (свои списки: add|ru|del|list — их же зовёт awg-bot lan;
+#      awg-lan-domain.sh (свои списки: add|ru|del|list — их зовёт core по просьбе агента;
 #      AWG_HTML=1 — домены в строках итога в <code>, его ставит core по слову агента для чата,
 #      в терминале — голый текст;
 #      sync <файл> — полный список, fill <файл> — адреса новых доменов «в
@@ -356,7 +356,7 @@ SYSCTL_CONF="/etc/sysctl.d/99-awgbot-gw.conf"
 NETWORKD_UNMANAGED="/etc/systemd/network/99-awg-gw-unmanaged.network"   # networkd не трогает awg*
 GW_ETC="/etc/awg-gw"
 GUARD_FILE="$GW_ETC/guard.nft"           # таблица — источник для nft -f при каждом старте
-FW_ENV="$GW_ETC/firewall.env"            # ADMIN_IPS_EXTRA, правится на шлюзе (awg-bot firewall)
+FW_ENV="$GW_ETC/firewall.env"            # ADMIN_IPS_EXTRA, правится на шлюзе («🛡 SSH-доступ» в боте)
 GUARD_TABLE="inet awg_gw_guard"
 JOIN_TABLE="inet awg_gw_join"             # карантин линка до кода подключения (--join)
 SSH_PORT="${SSH_PORT:-22}"
@@ -604,7 +604,7 @@ cat > "$LAN_LISTS.new" <<'LISTSEOF'
 #!/bin/sh
 # awg-lan-lists.sh — списки локальной сети без VPN.
 # Запускает служба хоста по просьбе агента — по расписанию (с джиттером) и
-# когда фиды привёз канал (с AWG_LAN_FROM); руками — `awg-bot lan update`.
+# когда фиды привёз канал (с AWG_LAN_FROM).
 # Идемпотентно.
 # AWG_LAN_FROM=<каталог> — фиды не качать, а взять готовыми из domains.lst и
 # nets.lst в этом каталоге: их привозит сервер по каналу линка, и локальный адрес тогда не ходит за ними ни на GitHub, ни в
@@ -628,13 +628,13 @@ D="${AWG_DNSMASQ_D:-/etc/dnsmasq.d}"
 FEED="$D/awg-gw-vpn-feed.conf"; RU="$D/awg-gw-ru-user.conf"
 DUMP="${AWG_LAN_DUMP:-/var/lib/awg-gw}"; RB="$DUMP/rollback"
 mkdir -p "$DUMP"
-# один запуск за раз: `awg-bot lan update` и задача агента могут совпасть, а два
+# один запуск за раз: прогон по расписанию и фиды из канала могут совпасть, а два
 # параллельных — двойная запись фида и двойной рестарт dnsmasq
 # command: у dash отказ перенаправления особой встроенной exec (каталог только
 # для чтения, не создался) завершал скрипт кодом 2 — «файл не прошёл проверку»
 command exec 9>"$DUMP/lists.lock" || { echo "рабочий шаг сборки списков не прошёл — списки не тронуты" >&2; exit 1; }
 # Ждём до двух минут, а не выходим сразу: фиды из канала, пришедшие во время
-# ручного `awg-bot lan update`, иначе молча не применились бы, а агент считал бы их
+# прогона по расписанию, иначе молча не применились бы, а агент считал бы их
 # применёнными. Не дождались — код 75 («занято»), не успех.
 if command -v flock >/dev/null 2>&1 && ! flock -w 120 9; then echo "обновление уже идёт" >&2; exit 75; fi
 ITDOG="https://raw.githubusercontent.com/itdoginfo/allow-domains/main"
@@ -2234,7 +2234,7 @@ cat <<GUARDEOF
 # awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.
 # Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —
 # правки руками перезапишутся. Устройства админа (полный доступ с туннеля):
-# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из $FW_ENV (awg-bot firewall).
+# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из $FW_ENV («🛡 SSH-доступ» в боте).
 table $GUARD_TABLE
 delete table $GUARD_TABLE
 table $GUARD_TABLE {
@@ -2401,7 +2401,7 @@ RemainAfterExit=yes
 Environment=CLIENT_SUBNET=$CLIENT_SUBNET
 Environment=LINK_IF=$LINK_IF
 # Устройства админа (полный доступ с туннеля) — из файла конфигурации с ВПС. Добавленное
-# на самом шлюзе (awg-bot firewall allow) — в $FW_ENV.
+# на самом шлюзе («🛡 SSH-доступ» в боте) — в $FW_ENV.
 Environment="ADMIN_IPS=$ADMIN_IPS"
 Environment=GATEWAY_PUBKEY=$GATEWAY_PUBKEY
 Environment=GATEWAY_PREV_PUBKEY=$GATEWAY_PREV_PUBKEY
@@ -2549,8 +2549,8 @@ DOHEOF
         if [ -f "$LAN_DUMP/restore/$_f" ]; then
             run mv -f "$LAN_DUMP/restore/$_f" "$DNSMASQ_D/$_f"
         else
-            show "printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > $DNSMASQ_D/$_f"
-            [ "$MODE" = "plan" ] || printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\n' > "$DNSMASQ_D/$_f"
+            show "printf '# awg-bot (шлюз): личный список\\n' > $DNSMASQ_D/$_f"
+            [ "$MODE" = "plan" ] || printf '# awg-bot (шлюз): личный список\n' > "$DNSMASQ_D/$_f"
         fi
         _dn_changed=1
     done

@@ -407,7 +407,6 @@ CORE_SERVICE="awg-core"
 CORE_STATE_DIR="/var/lib/awg-core"      # принятое состояние хоста (списки, поколения)
 CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
 CORE_ROUTE_TABLE="inet awg_bot_route"   # VPN-транзит: наборы адресов и правила маркировки
-CORE_DNS_TABLE="inet awg_bot_dns"       # перехват DNS пользователей и отказ DoT (ставит генератор обвязки)
 # Что на хосте лежит вне каталогов установки, а возврат на прежнюю версию обязан
 # привести в соответствие с возвращёнными базой и настройками (install/lib/prevhost.sh)
 AWG_CONF_DEFAULT="/etc/amnezia/amneziawg"   # каталог конфигов AWG, когда настройки его не называют

@@ -13,12 +13,15 @@
 """
 from __future__ import annotations
 
+import errno
+import logging
 import os
 import tempfile
 import threading
 
 import pytest
 
+from awgbot.core.os import fileops
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted
 
 from tests5.core.update import _make as mk
@@ -88,6 +91,28 @@ def test_an_archive_signed_by_a_key_of_the_delivery_goes_to_the_installer(host, 
     _accepted_pair(host, data, sig)
     [unit] = mk.spawns(host)
     assert any(HOLD in a for a in unit.args), "шаг набора не дошёл до установщика — прежнее не удержится"
+
+
+def test_a_signature_that_does_not_land_beside_the_archive_does_not_stop_the_install(host, core_as, monkeypatch,
+                                                                                     caplog):
+    """Запись `<архив>.sig` отказала: установка всё равно идёт (пара для набора шлюза — без подписи), а
+    отказ виден строкой журнала службы хоста с версией — молча набор повёз бы архив без подписи."""
+    real = fileops.place
+
+    def place(folder, name, source, **kw):
+        if name.endswith(".sig"):
+            raise OSError(errno.EIO, "DUMMY")
+        return real(folder, name, source, **kw)
+
+    monkeypatch.setattr(fileops, "place", place)
+    data = mk.archive()
+    with caplog.at_level(logging.WARNING):
+        got = _apply(core_as("agent"), data, mk.sign(data), hold=HOLD)
+    assert got == Accepted(mk.newer(), mk.sha(data), True), got
+    path = _accepted_pair(host, data, "")
+    assert not host.exists(path + ".sig")
+    told = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and r.name.startswith("awgbot.core")]
+    assert [m for m in told if "подпись" in m and mk.newer() in m], caplog.text
 
 
 def test_a_signature_made_by_the_release_tool_is_accepted(host, core_as, tmp_path):

@@ -25,10 +25,11 @@ from tests5.scripts.update.test_cli_script import _extract_func
 pytestmark = pytest.mark.unit
 
 
-def _rescue(tmp_path: Path, outcome: str, *, data_ro: bool = False) -> tuple[subprocess.CompletedProcess, Path, list[str]]:
+def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[subprocess.CompletedProcess, Path, list[str]]:
     """Настоящие post_update_rescue и update_aborted_mark; исход задают подставные
     шаги возврата: partial — прежнего кода нет, reverted — код вернулся,
-    reverted_with_data — вернулись и данные снимка."""
+    reverted_with_data — вернулись и данные снимка. `data_file` — на месте каталога
+    данных файл: запись метки отказывает и под root (права каталога root не держат)."""
     data = tmp_path / "data"; data.mkdir()
     log = tmp_path / "calls"
     prev = tmp_path / "prev"
@@ -50,11 +51,10 @@ def _rescue(tmp_path: Path, outcome: str, *, data_ro: bool = False) -> tuple[sub
         "restore_prev_code() { :; }",
         _extract_func(script, "post_update_rescue"), _extract_func(script, "update_aborted_mark"),
         # ловушкой выхода, как во второй половине: код прогона остаётся кодом отказа
-        (f'chmod 500 "{data}"; ' if data_ro else "") + "trap post_update_rescue EXIT; exit 1",
+        (f'rmdir "{data}"; printf DUMMY > "{data}"; ' if data_file else "") + "trap post_update_rescue EXIT; exit 1",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin"})
-    data.chmod(0o700)
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return r, data, calls
 
@@ -76,10 +76,10 @@ def test_the_mark_lies_before_the_service_starts(tmp_path):
 
 
 def test_a_mark_that_does_not_land_does_not_cancel_the_start(tmp_path):
-    r, data, calls = _rescue(tmp_path, "partial", data_ro=True)
+    r, data, calls = _rescue(tmp_path, "partial", data_file=True)
     assert "WARN метка итога обновления не записана" in r.stderr, r.stderr
     assert [c for c in calls if c.startswith("systemctl start awg-bot")], calls
-    assert not (data / ABORTED).exists()
+    assert data.is_file() and not (data / ABORTED).exists()
 
 
 def test_the_rescue_sends_nothing_itself():

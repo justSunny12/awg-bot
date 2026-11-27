@@ -76,7 +76,7 @@
   "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000002 <R>/etc/dnsmasq.d/awg-gw-base.conf",
   "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000003 <R>/etc/dnsmasq.d/awg-gw-doh.conf",
   "  $ mv -f <R>/var/lib/awg-gw/restore/awg-gw-vpn-user.conf <R>/etc/dnsmasq.d/awg-gw-vpn-user.conf",
-  "  $ printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > <R>/etc/dnsmasq.d/awg-gw-ru-user.conf",
+  "  $ printf '# awg-bot (шлюз): личный список\\n' > <R>/etc/dnsmasq.d/awg-gw-ru-user.conf",
   "  $ mkdir -p <R>/etc/systemd/system/dnsmasq.service.d",
   "  $ install -m 0644 <R>/tmp/tmp.0000000004 <R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf",
   "  $ systemctl daemon-reload",
@@ -211,7 +211,7 @@
      "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
      "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
      "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
-     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env («🛡 SSH-доступ» в боте).",
      "table inet awg_gw_guard",
      "delete table inet awg_gw_guard",
      "table inet awg_gw_guard {",
@@ -321,7 +321,7 @@
      "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
      "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
      "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
-     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env («🛡 SSH-доступ» в боте).",
      "table inet awg_gw_guard",
      "delete table inet awg_gw_guard",
      "table inet awg_gw_guard {",
@@ -654,13 +654,13 @@
   },
   "<R>/etc/awg-gw/guard.nft": {
    "mode": "0644",
-   "sha256": "bdcce28dadc3cb9769527c5d6eaed597824a384e032cc29cd6d2d2497c077483",
+   "sha256": "953cd8ada4a35eea6c412b0121472aed76ec7f4819f9363a3bea6cc9733fbdd7",
    "text": [
     "#!<R>/usr/sbin/nft -f",
     "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
     "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
     "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
-    "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+    "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env («🛡 SSH-доступ» в боте).",
     "table inet awg_gw_guard",
     "delete table inet awg_gw_guard",
     "table inet awg_gw_guard {",
@@ -836,9 +836,9 @@
   },
   "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
    "mode": "0644",
-   "sha256": "bfaa0d21e9291e1d463245fe293c44c26c1bc9142946cb60077b57363f918855",
+   "sha256": "a6de035e2402b34cce9ae04b4e95b9ab847f3ff335e8e316221a87f0070d35ae",
    "text": [
-    "# awg-bot (шлюз): личный список — awg-bot lan add/ru/del",
+    "# awg-bot (шлюз): личный список",
     ""
    ]
   },
@@ -898,7 +898,7 @@
   },
   "<R>/etc/systemd/system/awg-link-gw.service": {
    "mode": "0600",
-   "sha256": "3cf6b704ea3d69082d782cf24ff03fbe9a21738d56b7df39c81844fb723221f6",
+   "sha256": "22c386c47e7f8b67e4dd974509c2286201a815ff877d9e69f62419bc3d7a3a49",
    "text": [
     "[Unit]",
     "Description=awg-bot: линк до сервера AWG и изоляция пользователей (шлюз)",
@@ -912,7 +912,7 @@
     "Environment=CLIENT_SUBNET=10.8.1.0/24",
     "Environment=LINK_IF=awglink",
     "# Устройства админа (полный доступ с туннеля) — из файла конфигурации с ВПС. Добавленное",
-    "# на самом шлюзе (awg-bot firewall allow) — в <R>/etc/awg-gw/firewall.env.",
+    "# на самом шлюзе («🛡 SSH-доступ» в боте) — в <R>/etc/awg-gw/firewall.env.",
     "Environment=\"ADMIN_IPS=10.8.1.2 10.8.1.3\"",
     "Environment=GATEWAY_PUBKEY=<DUMMY-devpub>",
     "Environment=GATEWAY_PREV_PUBKEY=",

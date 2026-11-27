@@ -371,7 +371,7 @@ def test_failed_reload_does_not_break_the_update(tmp_path):
     после перезагрузки, а человеку сказано как."""
     res = _run_module_check(tmp_path, disk_src="НОВЫЙ", loaded_src="СТАРЫЙ", reload_rc=1)
     assert res.returncode == 0 and "ДОШЛИ" in res.stdout, res.stdout + res.stderr
-    assert "awg-bot awg reload" in res.stdout or "перезагрузк" in res.stdout
+    assert "перезагрузк" in res.stdout
 
 
 def test_generation_bump_raises_a_second_interface(bot_sh):

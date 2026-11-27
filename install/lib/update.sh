@@ -1479,6 +1479,6 @@ prune_old_kernel_builds() {
         return 0
     fi
     AWG_LOCK="$AWG_LOCK_FILE" bash "$INSTALL_DIR/install/awg-kernel-install.sh" prune \
-        || log "прежние сборки ядра не убраны — позже: awg-bot awg prune"
+        || log "прежние сборки ядра не убраны — уберёт следующее обновление"
 }
 

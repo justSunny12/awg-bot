@@ -67,7 +67,7 @@ class Mailer:
             self._told[key] = None
             while len(self._told) > TOLD_MAX:
                 self._told.popitem(last=False)
-        log.warning("ящик не настроен — событие ждёт в очереди (sudo awg-bot events --pending)")
+        log.warning("ящик не настроен — событие ждёт в очереди")
 
 
 __all__ = ["Always", "Mailer"]

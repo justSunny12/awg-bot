@@ -38,8 +38,8 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None)
         agentcli.say(agentcli.refusal(OP, e, host="шлюза"))
         return agentcli.RC_REFUSED
     if not done.ok:
-        agentcli.say(f"⚠️ не вышло: {done.why or 'причина не названа'} — здоровье шлюза: "
-                     "sudo awg-bot call gw.health, повтори через минуту")
+        agentcli.say(f"⚠️ не вышло: {done.why or 'причина не названа'} — состояние шлюза: "
+                     "sudo awg-bot status, повтори через минуту")
         return agentcli.RC_REFUSED
     print("Готово")
     return agentcli.RC_OK

@@ -72,6 +72,6 @@ def test_enable_without_anything_parked_writes_empty_lists(tmp_path):
     r, dnsmasq, _ = _enable(tmp_path)
     assert r.returncode == 0, r.stderr
     for name in ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf"):
-        assert (dnsmasq / name).read_text() == "# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\n"
+        assert (dnsmasq / name).read_text() == "# awg-bot (шлюз): личный список\n"
     r2, _, _ = _enable(tmp_path)                  # повтор ничего не портит
     assert "changed=0" in r2.stdout

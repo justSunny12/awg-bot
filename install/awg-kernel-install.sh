@@ -318,7 +318,7 @@ cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в 
     fi
     # загрузка — в подоболочке: её отказ (сеть, sha256) не роняет «уже собран»
     if ( fetch "$name" "$url" "$sha" >/dev/null ); then
-        ok "исходники $name докачаны в кэш (их берёт набор шлюза: awg-bot gw-kit)"
+        ok "исходники $name докачаны в кэш (их берёт набор шлюза)"
         return 0
     fi
     warn "исходники $name в кэш не докачаны — набор шлюза (awg-bot gw-kit) их потребует: повтори awg-bot awg install при доступной сети"
@@ -328,7 +328,7 @@ cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в 
 if [[ "$already" -eq 1 ]]; then
     ok "AmneziaWG $AWG_MODULE_TAG уже собран — ничего не делаю"
     if [[ -n "$(loaded_src)" && "$(loaded_src)" != "$(installed_src)" ]]; then
-        warn "работает модуль других исходников: применить — awg-bot awg reload (интерфейсы лягут на секунды) или перезагрузка"
+        warn "работает модуль других исходников: применить — перезагрузка"
     fi
     cache_one "amneziawg-tools-${AWG_TOOLS_TAG#v}" "$AWG_TOOLS_URL" "$AWG_TOOLS_SHA256"
     cache_one "amneziawg-linux-kernel-module-${AWG_MODULE_TAG#v}" "$AWG_MODULE_URL" "$AWG_MODULE_SHA256"
@@ -412,7 +412,7 @@ if [[ -z "$cur_loaded" ]]; then
     ok "AmneziaWG $AWG_MODULE_TAG установлен и загружен; тулзы $AWG_TOOLS_TAG"
 elif [[ "$(loaded_src)" != "$(installed_src)" ]]; then
     ok "AmneziaWG $AWG_MODULE_TAG установлен; работает пока модуль прежних исходников"
-    warn "применить: awg-bot awg reload (все awg-интерфейсы лягут на секунды) или перезагрузка"
+    warn "применить: перезагрузка"
 else
     ok "AmneziaWG $AWG_MODULE_TAG установлен; он же и работает"
 fi
