@@ -26,7 +26,7 @@ class Api(Protocol):
         с местом и `why: extra | missing`):
         - `uplink_dns` — `iface`: UDP через интерфейс AWG аплинка, без своего адреса.
 
-        Порт ниже `PORT_FLOOR` — `invalid{why: privileged}`. Интерфейс — только
+        Интерфейс — только
         интерфейс AWG, поднятый в ядре: иначе `failed{why: no_iface}`. Отказы
         исполнения — `failed{why}`: `device` (привязка к интерфейсу), `bind` (адрес и
         порт); ошибка ОС — словом errno в `detail`."""

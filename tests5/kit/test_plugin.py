@@ -50,7 +50,8 @@ def test_module_names_and_the_root_border_go_by_name():
     assert plugin.root_of("awgbot.core.link") is None
 
 
-def test_in_slice_covers_code_roots_and_slice_tests_only():
+def test_in_slice_covers_code_roots_and_slice_tests_only(monkeypatch):
+    monkeypatch.setattr(plugin, "TESTS", ("tests5/core/zone/", "tests5/core/os/test_core5_os_zonehost.py"))
     assert plugin.in_slice("awgbot/core/zone/watch.py")
     assert plugin.in_slice("awgbot/core/guest.py")
     assert plugin.in_slice("awgbot/agent/roles/guest.py")

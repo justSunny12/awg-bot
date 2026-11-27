@@ -4,6 +4,9 @@
 Корень — каталог (на конце «/») или файл, путь от корня репозитория; модуль корня — путь через точки без «.py».
 Пометка `since`: «есть» — корень в дереве; «будет» — корня ещё нет: коммит, который его заводит, ставит «есть».
 Самопроверка (`tests5/kit/test_plugin.py`) держит пометку честной в обе стороны.
+
+Резерв серверов в поставку сейчас не входит: все корни — «будет». Сторожа держат границу и пустой: корень,
+который вернётся, не берут извне среза с первого же коммита.
 """
 from __future__ import annotations
 
@@ -26,13 +29,13 @@ CODE: Final[tuple[Root, ...]] = (
     Root("roles", "awgbot/agent/roles/gw_reserve.py", LATER),
     Root("roles", "awgbot/agent/roles/reserve.py", LATER),
     Root("roles", "awgbot/agent/roles/guest.py", LATER),
-    Root("core", "awgbot/core/zone/", HERE),
+    Root("core", "awgbot/core/zone/", LATER),
     Root("core", "awgbot/core/pair/", LATER),
-    Root("core", "awgbot/core/link/pair.py", HERE, "уходит в core/pair/"),
-    Root("core", "awgbot/core/link/rsv.py", HERE, "уходит в core/pair/"),
-    Root("core", "awgbot/core/guest.py", HERE),
-    Root("core", "awgbot/core/os/zonehost.py", HERE),
-    Root("core", "awgbot/core/route/zonelists.py", HERE),
+    Root("core", "awgbot/core/link/pair.py", LATER, "уходит в core/pair/"),
+    Root("core", "awgbot/core/link/rsv.py", LATER, "уходит в core/pair/"),
+    Root("core", "awgbot/core/guest.py", LATER),
+    Root("core", "awgbot/core/os/zonehost.py", LATER),
+    Root("core", "awgbot/core/route/zonelists.py", LATER),
     Root("core", "awgbot/core/fw/host/rsv.py", LATER),
     Root("registry", "awgbot/proto/reserve/", LATER),
     Root("bot", "awgbot/bot/reserve/", LATER),
@@ -40,17 +43,16 @@ CODE: Final[tuple[Root, ...]] = (
 
 # Скрипты и инструменты среза: файлами, а не маской — новый скрипт резерва попадает в опись строкой.
 SCRIPTS: Final[tuple[Root, ...]] = (
-    Root("scripts", "install/reserve-gw-setup.sh", HERE),
-    Root("scripts", "install/reserve-pair-setup.sh", HERE),
-    Root("scripts", "install/reserve-zone-setup.sh", HERE),
-    Root("scripts", "install/lib/prevzone.sh", HERE),
+    Root("scripts", "install/reserve-gw-setup.sh", LATER),
+    Root("scripts", "install/reserve-pair-setup.sh", LATER),
+    Root("scripts", "install/reserve-zone-setup.sh", LATER),
+    Root("scripts", "install/lib/prevzone.sh", LATER),
     Root("scripts", "install/lib/reserve.sh", LATER),
 )
 
 # Тесты среза: каталоги (на «/») и отдельные файлы в общих каталогах, которые проверяют только корни среза.
-TESTS: Final[tuple[str, ...]] = (
-    "tests5/core/zone/", "tests5/core/guest/", "tests5/core/os/test_core5_os_zonehost.py", "tests5/core/os/test_core5_os_guestfs.py",
-)
+# Запись — только существующего: тесты возвращаются вместе с корнями.
+TESTS: Final[tuple[str, ...]] = ()
 
 # Прежний слой снесён целиком: пометку «(прежний слой)» сторожа ставят по этому перечню, и пустой он
 # не даёт пометить ничего. Имя остаётся — сторожа и их самопроверки читают его.

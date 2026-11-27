@@ -141,7 +141,6 @@ class Conn:
 def _client(monkeypatch, wires: Wires):
     from awgbot.agent.kernel.host import client as client_mod
     monkeypatch.setattr(client_mod, "SyncClient", wires.conn)
-    monkeypatch.setattr(client_mod, "own_part", lambda pid=None: "agent")
     return client_mod.HostClient.connect("DUMMY.sock")
 
 

@@ -5,7 +5,7 @@
   автозагрузки: его файл, удалённый из-под исполняющегося ExecStartPre, systemd
   оставлял в `--failed` как «not-found».
 - Юниты приложения и daemon-reload — последним шагом возврата данных (после
-  юнитов интерфейсов, записи порта sshd и вычистки отметок пары), во всех путях:
+  юнитов интерфейсов и записи порта sshd), во всех путях:
   подменённый юнит бота прежней версии ждавший запуск исполнил бы сразу.
 - Порт sshd: портов несколько и настроенного среди них нет — пишется
   наименьший, строка называет все.
@@ -14,8 +14,7 @@
 
 Цена ошибки: юнит в `--failed` — ложная тревога мониторинга; бот
 прежней версии, стартовавший посреди возврата, читает настройки до записи
-фактического порта (фильтр SSH-доступа закроет вход) и базу до вычистки
-отметок пары; прежний код на базе, созданной новой схемой, не стартует вовсе.
+фактического порта (фильтр SSH-доступа закроет вход); прежний код на базе, созданной новой схемой, не стартует вовсе.
 Скрипт настоящий целиком (обвязки — tests/unit/test_update_guard.py,
 test_update_prev_data.py, test_rollback_host_state.py), sleep подставной.
 """
@@ -25,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.scripts.update.test_rollback_host_state import LINK_UNIT, SETTINGS, _database, _Net
+from tests5.scripts.update.test_rollback_host_state import LINK_UNIT, SETTINGS, _Net
 from tests5.scripts.update.test_update_guard import _age, _exe
 from tests5.scripts.update.test_update_prev_data import OLD_UNIT, _Cross
 from tests5.scripts.update.test_update_schema_step import NEW as S_NEW, OLD as S_OLD, _Step
@@ -104,29 +103,19 @@ def test_the_timer_still_removes_the_unit_file(tmp_path):
 
 # ── Н-12: юниты приложения — последним шагом возврата ───────────────────────
 
-# модуль настроек и вход чистки возвращённого кода — отмечают, какой юнит бота стоял в этот момент
+# модуль настроек возвращённого кода отмечает, какой юнит бота стоял в этот момент
 SETTINGS_SEEN = SETTINGS + '''
 with open(os.environ["CALLS"], "a", encoding="utf-8") as _f:
     _f.write("unit-at-port " + Path(os.environ["UNITF"]).read_text(encoding="utf-8").splitlines()[0] + "\\n")
 '''
-STRIP_SEEN = '''import os
-from pathlib import Path
-def _strip_foreign_share(con):
-    with open(os.environ["CALLS"], "a", encoding="utf-8") as f:
-        f.write("strip unit=" + Path(os.environ["UNITF"]).read_text(encoding="utf-8").splitlines()[0] + "\\n")
-    con.execute("DELETE FROM server_state WHERE key LIKE 'rsv_%'")
-    con.commit()
-'''
 
 
 def _ordered(tmp_path: Path) -> _Net:
-    """Сервер с парой; после обновления сняли линк шлюза (возврат его включит и
+    """Сервер; после обновления сняли линк шлюза (возврат его включит и
     запустит) и сменили порт sshd (возврат запишет фактический)."""
     host = _Net(tmp_path, port=22)
     old = host.inst / ".prev-code" / "awgbot"
     (old / "core" / "settings.py").write_text(SETTINGS_SEEN, encoding="utf-8")
-    (old / "domain" / "backup" / "archive.py").write_text(STRIP_SEEN, encoding="utf-8")
-    _database(host.data / "bot.db", pair=True)
     host.before = host.state(host.inst / ".prev-code", host.env_old)
     return host
 
@@ -143,12 +132,10 @@ def _check_order(host: _Net) -> None:
     did = host.did()
     start_link = did.index(f"systemctl start {LINK_UNIT}")
     port = next(i for i, c in enumerate(did) if c.startswith("settings.set_value app.network.ssh_port 2222"))
-    strip = next(i for i, c in enumerate(did) if c.startswith("strip "))
     disable = did.index("systemctl disable awg-core.service")
     reload_ = did.index("systemctl daemon-reload")
-    assert start_link < port < strip < disable < reload_, did
-    assert "unit-at-port DUMMY new unit" in did and "strip unit=DUMMY new unit" in did, \
-        "юнит бота прежней версии лёг раньше записи порта или вычистки пары"
+    assert start_link < port < disable < reload_, did
+    assert "unit-at-port DUMMY new unit" in did, "юнит бота прежней версии лёг раньше записи порта"
     assert host.unit.read_text(encoding="utf-8") == OLD_UNIT
 
 

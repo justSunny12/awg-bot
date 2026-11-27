@@ -8,12 +8,10 @@
 from __future__ import annotations
 
 import functools
-import os
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Mapping, Sequence, TypeVar, cast
 
-from awgbot.common import callers
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
@@ -30,16 +28,7 @@ JOB_CONNECTIONS: Final = 2            # соединений ожиданий з
 LONG_CONNECTIONS: Final = 2           # соединений длинного чтения: по интерфейсу сервера (основной и окно переезда)
 JOB_WAIT: Final = "job.wait"
 VIA: Final = "core"
-OWN_PARTS: Final = frozenset({"open"})   # классы службы хоста по юниту, которые здороваются своей частью
-
-
-def own_part(pid: int | None = None) -> str:
-    """Часть, которой процесс здоровается со службой хоста: класс, который она выдаст ему по юниту
-    (`common.callers.unit_class`), если это класс со своей частью (`open`), иначе — `agent`. Права это
-    не даёт и не отнимает: класс служба хоста считает сама по юниту, который назвало ядро ОС; часть не
-    по классу — отказ `denied`."""
-    got = callers.unit_class(callers.unit_of(os.getpid() if pid is None else pid))
-    return got if got in OWN_PARTS else "agent"
+PART: Final = "agent"                 # часть, которой агент здоровается со службой хоста
 
 
 class _Refusing:
@@ -129,8 +118,7 @@ class HostClient:
         """Над сокетом службы хоста (сервер, шлюз). Сверх `connections` — малый пул под ожидания
         заданий (`job.wait`) и малый пул под длинные чтения (`iface.conf_wait`, срок 10 с, по одному на
         интерфейс сервера): ожидания не занимают соединений обычных вызовов (`lanes`)."""
-        part = own_part()
-        got = lanes(lambda: SyncClient(path, part=part, via=VIA), connections=connections)
+        got = lanes(lambda: SyncClient(path, part=PART, via=VIA), connections=connections)
 
         def make(module: str, api: type[Any], waiting: bool) -> object:
             return remote(api, module, got.long if waiting else got.calls)
@@ -164,4 +152,4 @@ class HostClient:
         self._close()
 
 
-__all__ = ["CONNECTIONS", "HostClient", "JOB_CONNECTIONS", "LONG_CONNECTIONS", "Lanes", "lanes", "own_part"]
+__all__ = ["CONNECTIONS", "HostClient", "JOB_CONNECTIONS", "LONG_CONNECTIONS", "Lanes", "lanes"]

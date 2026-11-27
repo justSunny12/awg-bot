@@ -22,12 +22,10 @@ actor}`): кто из людей стоит за командой, знает а
 """
 from __future__ import annotations
 
-import io
 import os
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Sequence
 
-from awgbot.common import callers
 from awgbot.core.os.base import Built, Step
 from awgbot.core.os.fileops import under
 from awgbot.proto import owners
@@ -103,9 +101,27 @@ def by_class(granted: Mapping[str, frozenset[str]]) -> Callable[[Session, str | 
 
 UNREAD: Final = "?"                     # процесс назван, а его контрольная группа не прочитана
 
+# Юниты, чьим процессам на сокете службы хоста делать нечего, — гостевой экземпляр резерва прежних
+# выпусков (бот второй стороны пары) и его резолвер: они обрабатывали данные второй стороны и
+# заперты в песочнице без прав на сеть хоста, а команды над хостом сняли бы эту границу. Юнит,
+# оставшийся на хосте, класса не получает и с uid агента или root.
+FOREIGN_UNITS: Final = ("awg-bot-guest",)
+
+
+def _unit_in(text: str) -> str:
+    """Юнит из текста `/proc/<pid>/cgroup`; пусто — юнита не видно."""
+    for line in text.splitlines():
+        # Юнит — первое от корня звено пути с именем службы, а не последнее: процесс от root
+        # может завести внутри группы своего юнита вложенную и перейти в неё, и последним
+        # звеном стало бы имя, которое он выбрал сам.
+        for part in line.split(":", 2)[-1].split("/"):
+            if part.endswith((".service", ".scope")):
+                return part
+    return ""
+
 
 def unit_of(pid: int, *, root: str = "/") -> str | None:
-    """Юнит systemd процесса — по его контрольной группе (`callers.unit_of`) в `/proc` под
+    """Юнит systemd процесса — по его контрольной группе в `/proc` под
     корнем хоста `root`. `None` — узнать негде (под корнем нет `/proc/self`: не Linux);
     `UNREAD` — группа не прочитана (процесс уже ушёл, отказ чтения); пустая строка — группа
     прочитана, а юнита в ней не видно."""
@@ -116,14 +132,13 @@ def unit_of(pid: int, *, root: str = "/") -> str | None:
         return None if not os.path.isdir(under(root, "/proc/self")) else UNREAD
     except OSError:
         return UNREAD
-    return callers.unit_of(pid, opener=lambda _path, **_kw: io.StringIO(text))
+    return _unit_in(text)
 
 
 def classify(agent_uid: int | None, *,
              unit: Callable[[int], str | None] = unit_of) -> Callable[[Cred], str | None]:
     """Класс клиента по тому, кого назвало ядро. Юнит решает раньше uid: процессу из чужого
-    юнита класс не выдаётся вовсе, юнит, который называет класс, которого у службы хоста нет, —
-    тоже без класса.
+    юнита (`FOREIGN_UNITS`) класс не выдаётся вовсе.
     Дальше по uid: пользователь агента — `agent`, root — `cli`, прочие — без класса.
     Процесс назван, а его юнит не узнать (`UNREAD`: ушёл до проверки) — без класса.
     `agent_uid` — `None`: пользователя агента на хосте нет, класса `agent` нет."""
@@ -137,11 +152,8 @@ def classify(agent_uid: int | None, *,
                 # процесс ушёл, передав сокет потомку, или группа не читается: юнит не узнать, а
                 # класс по одному uid выдал бы права root процессу из чужого юнита
                 return None
-            by_unit = callers.unit_class(name)
-            if by_unit == callers.FOREIGN:
+            if name and name.startswith(FOREIGN_UNITS):
                 return None
-            if by_unit:
-                return by_unit if by_unit in CLASSES else None
         if agent_uid is not None and cred.uid == agent_uid:
             return "agent"
         if cred.uid == 0:

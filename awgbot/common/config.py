@@ -222,7 +222,7 @@ def validate() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 _app = _load_yaml("app")
 
-# Пояс показа: ключ timezone (необязателен) или пояс хоста — core/zone.py.
+# Пояс показа: ключ timezone (необязателен) или пояс хоста — common/clock.py.
 # Пояс хранения — отдельно и постоянный (util/timeutil: UTC+3).
 _zone = _zone_mod.resolve(str(_app.get("timezone") or ""))
 TZ, TZ_NAME, TZ_SOURCE = _zone.tz, _zone.name, _zone.source

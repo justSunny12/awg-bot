@@ -121,12 +121,3 @@ def test_the_next_installer_takes_the_mark_of_the_last_one_away(tmp_path, monkey
     r = stage.run(env=env)                                 # доходит до остановки службы
     assert stage.stopped(), r.stdout + r.stderr
     assert not mark.exists(), "отметка прошлого установщика пережила следующий"
-
-
-def test_a_no_on_the_question_is_not_a_refusal(tmp_path, monkeypatch):
-    stage, mark, env = _locked(tmp_path, monkeypatch)
-    monkeypatch.setattr(sig, "FUNCS", (*sig.FUNCS, "reserve_after_note", "reserve_after_gate"))
-    env["BASH_FUNC_bot_tool%%"] = '() { echo "DUMMY pair warning"; return 0; }'
-    r = stage.run(env=env, typed="n")
-    assert r.returncode == 0 and stage.stopped() == [], r.stdout + r.stderr
-    assert not mark.exists()

@@ -397,11 +397,9 @@ def test_roles_do_not_touch_each_others_plumbing(tmp_path, script):
 
 @pytest.mark.parametrize("role", ["gateway", "client"])
 def test_update_refreshes_every_script_copy_of_the_role(tmp_path, script, role):
-    """Копии линка к резерву (reserve-gw-setup.sh у шлюза) и линка пары
-    (reserve-pair-setup.sh у ВПС) выполняют юниты после загрузки (--reassert),
-    а кладут их только --up/--stage/--join/--adopt. Обновление их не трогало:
-    после ребута линк вставал старой копией — у шлюза без блока обхода
-    Telegram. Теперь освежаются все копии роли, что уже лежат в sbin."""
+    """Копии скриптов обвязки роли в sbin выполняют юниты после загрузки, а кладёт
+    их развёртывание. Обновление, которое их не трогает, оставляет после ребута
+    старую копию; освежаются все копии роли, что уже лежат в sbin."""
     stale = "#!/bin/sh\n# копия времён развёртывания\n"
     out, sbin = _run_autostart(tmp_path, script, role=role,
                                copies={n: stale for n in _SBIN_COPIES[role]})
@@ -414,8 +412,8 @@ def test_update_refreshes_every_script_copy_of_the_role(tmp_path, script, role):
 
 @pytest.mark.parametrize("role", ["gateway", "client"])
 def test_update_puts_no_script_copy_that_was_never_deployed(tmp_path, script, role):
-    """Линк к резерву или пары тут не поднимали — в sbin его копии нет, и
-    обновление её не создаёт."""
+    """Обвязку роли тут не разворачивали — в sbin её копий нет, и обновление
+    их не создаёт."""
     out, sbin = _run_autostart(tmp_path, script, role=role)
     assert not any((sbin / n).exists() for n in _SBIN_COPIES[role]), sorted(p.name for p in sbin.iterdir())
 

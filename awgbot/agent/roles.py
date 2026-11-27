@@ -313,8 +313,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
 
 
 def guest(base: Base, host: HostClient, site: Site) -> Assembled:
-    """Гостевой экземпляр: `host` — `HostClient.local(core.guest.build(runner, …))`; стороны
-    хоста модулей — те же, что у сервера; `config.GUEST` модули не читают."""
+    """Гостевой экземпляр резерва серверов: в поставке его нет, тела нет; `config.GUEST` модули
+    не читают."""
     ...
 
 

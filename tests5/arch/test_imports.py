@@ -44,7 +44,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, breaks, closed_list_problems, imports, module_name
 
 LIST = ROOT / "tests5" / "arch" / "imports.txt"
-CEILING = 4                                             # строк перечня
+CEILING = 2                                             # строк перечня
 
 
 def _sources() -> list[Path]:
@@ -101,21 +101,21 @@ def test_the_scan_sees_lazy_relative_type_checking_and_string_imports():
     src = ('"""Раньше бралось из awgbot.agent.notify."""\n'
            "from typing import TYPE_CHECKING\n"
            "if TYPE_CHECKING:\n    from awgbot.agent.kernel.db import Kernel\n"
-           "def f():\n    from awgbot.core import guest\n    return guest\n"
+           "def f():\n    from awgbot.core import dispatch\n    return dispatch\n"
            "def g():\n    from ..render import clock\n    return clock\n"
            "def h():\n    import importlib\n    return importlib.import_module('awgbot.agent.users.api')\n"
            "def k():\n    return __import__('aiogram')\n"
            "def m():\n    from . import codec\n    from awgbot.botany import leaf\n    return codec, leaf\n")
     found = [i.target for i in imports(probe, src)]
     assert "awgbot.agent.kernel.db" in found, found
-    assert "awgbot.core.guest" in found, found
+    assert "awgbot.core.dispatch" in found, found
     assert "awgbot.render.clock" in found, "относительный «..render» разрешается от пакета файла"
     assert "awgbot.agent.users.api" in found and "aiogram" in found, found
     assert "awgbot.proto.codec" in found, found
     mod = module_name(probe)
     hits = sorted(t for t in found if breaks(mod, t))
     assert hits == ["aiogram", "awgbot.agent.kernel.db", "awgbot.agent.users.api", "awgbot.botany.leaf",
-                    "awgbot.core.guest", "awgbot.render.clock"], hits
+                    "awgbot.core.dispatch", "awgbot.render.clock"], hits
     assert not any("notify" in t for t in found), "докстринг — не импорт"
 
 
@@ -255,8 +255,8 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.agent.zzdev.ops", "awgbot.core.model.Ran", False),
     ("awgbot.agent.kernel.zzclient", "awgbot.core.model.HostWhy", False),
     ("awgbot.agent.zzdev.ops", "awgbot.core.model._x", True),
-    ("awgbot.agent.zzdev.ops", "awgbot.core.guest", True),
-    ("awgbot.agent.zzdev.ops", "awgbot.core.guest.GuestHost", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.dispatch", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.dispatch.classify", True),
     ("awgbot.agent.zzdev.ops", "awgbot.core.zzmodel", True),
     ("awgbot.render.zzx", "awgbot.core.model", True),                     # исключение — только агенту
     # сборка агента roles: исполнение своих модулей и исполнители их портов (_host, _net, _files)

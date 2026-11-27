@@ -552,24 +552,6 @@ modes = [""]
 dynamic = []
 env = ["AWG_IF", "AWG_QUICK_DIR"]
 
-[shell."awg-bot.sh"."reserve-gw-setup.sh"]
-who = "снятие установки шлюза"
-modes = ["--remove"]
-dynamic = []
-env = []
-
-[shell."awg-bot.sh"."reserve-pair-setup.sh"]
-who = "снятие установки"
-modes = ["--down"]
-dynamic = []
-env = []
-
-[shell."awg-bot.sh"."reserve-zone-setup.sh"]
-who = "снятие установки"
-modes = ["--teardown", "--wipe"]
-dynamic = []
-env = []
-
 [shell."awg-bot.sh"."routing-gw-setup.sh"]
 who = "снятие установки шлюза"
 modes = ["--rollback"]
@@ -587,24 +569,6 @@ who = "снятие установки сервера"
 modes = ["--rollback"]
 dynamic = []
 env = ["LINK_IF"]
-
-[shell."install/awg-bot-install.sh"."reserve-gw-setup.sh"]
-who = "установщик curl'ом: снятие прежней установки шлюза"
-modes = ["--remove"]
-dynamic = []
-env = []
-
-[shell."install/awg-bot-install.sh"."reserve-pair-setup.sh"]
-who = "установщик curl'ом: снятие прежней установки"
-modes = ["--down"]
-dynamic = []
-env = []
-
-[shell."install/awg-bot-install.sh"."reserve-zone-setup.sh"]
-who = "установщик curl'ом: снятие прежней установки"
-modes = ["--teardown", "--wipe"]
-dynamic = []
-env = []
 
 [shell."install/awg-bot-install.sh"."routing-gw-setup.sh"]
 who = "установщик curl'ом: снятие прежней установки шлюза"

@@ -16,13 +16,14 @@ tests5/fixtures/shsnap/<скрипт>/<режим>.<случай>.json. Пере
 """
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests5.kit.shcases import all_cases, rsvgw
+from tests5.kit.shcases import all_cases
 from tests5.kit.shkit import SNAP, Case, ShkitError, dumps, rule, run_case
 
 pytestmark = pytest.mark.unit
@@ -78,8 +79,8 @@ def test_a_network_tool_without_its_own_rule_fails_the_run(tmp_path):
 def test_a_program_missing_from_fakes_and_utils_fails_the_run(tmp_path):
     """Программа, которой нет ни среди подмен, ни среди утилит, — провал: PATH
     обрезан, и `not found` в эталоне был бы ложной веткой «не установлено»."""
-    case = Case(rsvgw.S, "probe", ("--up", rsvgw.IN), seed={rsvgw.IN: rsvgw.rsv_conf(), rsvgw.GWST: "GW_STATUS=confirmed\n"},
-                rules=(rsvgw.DROP, rsvgw.OLD_ACCEPT), absent=("ip",))
+    known = next(c for c in CASES if c.stem == "routing-host-setup" and c.name == "apply.dummy")
+    case = dataclasses.replace(known, name="probe", absent=("ip",))
     with pytest.raises(ShkitError, match="программы нет"):
         run_case(case, tmp_path)
 

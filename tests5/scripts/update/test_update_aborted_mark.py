@@ -45,7 +45,7 @@ def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[s
         'warn() { echo "WARN $*" >&2; }',
         # журнал службы — с тем, лежит ли метка в момент вызова
         f'systemctl() {{ echo "systemctl $* mark=$([ -f "$UPDATE_ABORTED" ] && echo yes || echo no)" >> "{log}"; }}',
-        "core_stop() { :; }; venv_rollback() { :; }; prev_zone_drop() { :; }; prev_data_unstage() { :; }",
+        "core_stop() { :; }; venv_rollback() { :; }; prev_data_unstage() { :; }",
         "update_guard_disarm() { :; }; update_sig_drop() { :; }",
         "prev_data_stage() { :; }; prev_data_put() { :; }; prev_data_stage_refused() { echo DUMMY; }",
         "restore_prev_code() { :; }",

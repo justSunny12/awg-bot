@@ -6,7 +6,7 @@ from importlib import import_module
 
 from tests5.kit.shkit import Case
 
-MODULES = ("host", "link", "pair", "gw", "rsvgw", "resolver", "admindns", "lan")
+MODULES = ("host", "link", "gw", "resolver", "admindns", "lan")
 
 
 def all_cases() -> list[Case]:

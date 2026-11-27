@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from awgbot.common import timeouts
-from awgbot.core.net.model import PORT_FLOOR, Purpose
+from awgbot.core.net.model import Purpose
 from awgbot.core.os import netns
 from awgbot.core.os.host import Host, errno_word
 from awgbot.proto.errors import ApiError, invalid
@@ -56,8 +56,6 @@ class Net:
                 raise invalid(name, "missing")
             if need == "never" and value is not None:
                 raise invalid(name, "extra")
-        if port is not None and port < PORT_FLOOR:
-            raise invalid("port", "privileged")
         if iface is not None and iface not in self._awg_ifaces():
             raise ApiError("failed", {"why": "no_iface"})
         try:

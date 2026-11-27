@@ -1,8 +1,7 @@
 """Класс клиента по тому, кого назвало ядро (`core/dispatch.py::classify`): юнит процесса — по
 его контрольной группе в `/proc` корня хоста — решает раньше uid.
 
-Цена ошибки: процесс открытия резерва, получивший класс по uid, — песочница с правами агента;
-гостевой экземпляр с классом — чужие данные над хостом; процесс части бота с классом —
+Цена ошибки: гостевой экземпляр прежних выпусков с классом — чужие данные над хостом; процесс части бота с классом —
 команды root мимо агента; агент от root — терминал и агент неразличимы.
 """
 from __future__ import annotations
@@ -26,8 +25,6 @@ def _classify(system, cred):
 
 
 @pytest.mark.parametrize("unit, uid, want", [
-    ("awg-bot-rsvopen-ab12.service", 0, None),          # класса процесса открытия у службы хоста нет
-    ("awg-bot-rsvopen-ab12.service", AGENT, None),
     ("awg-bot-guest.service", AGENT, None),               # гостевой экземпляр — без класса и с uid агента
     ("awg-bot-guest-dns.service", 0, None),
     ("awg-bot.service", 4200, None),                       # процесс части бота — без класса
@@ -53,8 +50,8 @@ def test_without_a_pid_the_class_is_by_uid(core_system):
 
 
 def test_the_cgroup_is_read_under_the_root_of_the_host(core_system):
-    _cgroup(core_system, "awg-bot-rsvopen-ab12.service")
-    assert dispatch.unit_of(PID, root=str(core_system.root)) == "awg-bot-rsvopen-ab12.service"
+    _cgroup(core_system, "awg-agent.service")
+    assert dispatch.unit_of(PID, root=str(core_system.root)) == "awg-agent.service"
 
 
 def test_the_agent_user_is_never_root():

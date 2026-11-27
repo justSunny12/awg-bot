@@ -24,7 +24,7 @@ from tests5.kit.arch import (ROOT, closed_list_problems, data_lines, imports_of,
                              suite_trees)
 
 LIST = ROOT / "tests5" / "arch" / "plugin_imports.txt"
-CEILING = 13                                            # строк перечня
+CEILING = 0                                             # строк перечня
 OLD = " (прежний слой)"
 
 
@@ -130,7 +130,8 @@ def test_the_guard_sees_every_way_of_importing_a_root():
         "tests5/x/test_t.py → awgbot.core.zone"]
 
 
-def test_the_guard_leaves_alone_near_names_texts_and_the_slice_itself():
+def test_the_guard_leaves_alone_near_names_texts_and_the_slice_itself(monkeypatch):
+    monkeypatch.setattr(plugin, "TESTS", ("tests5/core/zone/", "tests5/core/guest/"))
     trees = planted(
         **_BASE,
         awgbot__agent__peers__a='"""awgbot.core.zone — только слово."""\n'
@@ -161,7 +162,10 @@ def test_the_old_layer_mark_goes_by_path(monkeypatch):
         "awgbot/domain/x.py → awgbot.core.zone.api (прежний слой)"]
 
 
-def test_the_guard_is_not_green_by_emptiness():
-    """Тот же разбор без пропуска среза видит на настоящем дереве импорты нескольких корней."""
-    roots = {plugin.root_of(p.split(" → ", 1)[1]) for p in root_imports(_whole(), skip_slice=False)}
-    assert len(roots) >= 3, f"разбор видит импорты корней: {sorted(r or '' for r in roots)}"
+def test_the_guard_is_not_green_by_emptiness(monkeypatch):
+    """Корней среза в дереве нет, и перечень пуст: разбор настоящего дерева проверяется на корнях,
+    которые там есть и которые берут многие, — он видит импорты каждого из них."""
+    live = ("awgbot/core/model.py", "awgbot/proto/errors.py", "awgbot/common/clock.py")
+    monkeypatch.setattr(plugin, "CODE", tuple(plugin.Root("core", p, plugin.HERE) for p in live))
+    roots = {plugin.root_of(p.split(" → ", 1)[1]) for p in root_imports(_whole())}
+    assert roots == {plugin.module(p) for p in live}, f"разбор видит импорты корней: {sorted(r or '' for r in roots)}"
