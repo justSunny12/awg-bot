@@ -51,8 +51,7 @@ def test_the_inbound_half_alone_is_what_the_gateway_side_serves():
 
 
 def test_each_role_serves_exactly_its_half():
-    assert firewall_api.SERVED == {"server": frozenset(INBOUND) | frozenset(TABLE), "gateway": frozenset(INBOUND),
-                                   "guest": frozenset()}
+    assert firewall_api.SERVED == {"server": frozenset(INBOUND) | frozenset(TABLE), "gateway": frozenset(INBOUND)}
 
 
 def test_the_module_owns_exactly_the_four_trial_and_open_events():

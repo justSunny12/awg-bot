@@ -68,7 +68,7 @@ class Core:
 
     def look(self, actor: str | None) -> Seen:
         """Участник актора и всё, что из него следует; зовётся под снимком. Прочие акторы
-        (`open:*`, `guest:*`, `system:*`, не актор вовсе) — не люди со своей привязкой: участника
+        (`adapter:*`, `system:*`, не актор вовсе) — не люди со своей привязкой: участника
         и ролей у них нет."""
         if actor is None or not SHAPES[Actor](actor):
             return NOBODY

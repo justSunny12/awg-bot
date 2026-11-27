@@ -42,12 +42,12 @@ WgKey = NewType("WgKey", str)        # открытый ключ WireGuard: base
 WgPriv = NewType("WgPriv", str)      # закрытый или общий (PSK) ключ WireGuard: форма та же, значение — секрет
 IfName = NewType("IfName", str)      # имя сетевого интерфейса
 Actor = NewType("Actor", str)        # кто действует: «<поставщик>:<субъект>» — telegram:<id>, cli:root,
-                                     # adapter:<имя>, open:<сторона>, guest:<сторона>, system:<модуль>
+                                     # adapter:<имя>, system:<модуль>
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
 
 _IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}")       # с буквы или цифры: имя уходит аргументом команды
 _ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|adapter:[a-z][a-z0-9_]{0,31}"
-                    r"|open:[a-z0-9][a-z0-9_-]{0,31}|guest:[a-z0-9][a-z0-9_-]{0,31}|system:[a-z][a-z0-9_.]{0,63}")
+                    r"|system:[a-z][a-z0-9_.]{0,63}")
 
 
 def _moment(v: object) -> bool:

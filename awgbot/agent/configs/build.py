@@ -36,7 +36,7 @@ NAME = "configs"
 def build(base: Base, *, devices: devices_api.Api, users: users_api.Api, peers: peers_api.Ifaces,
           resolver: resolver_api.Api, lan: Bind[Lan], generation: Bind[Generation]) -> Built[Api]:
     ops = Configs(conf=base.conf, devices=devices, users=users, peers=peers, resolver=resolver, lan=lan,
-                  generation=generation, guest=base.role == "guest")
+                  generation=generation)
     return Built[Api](NAME, Api, ops, setting_checks={SERVER_HOST.key: hosts.server_host_check,
                                                       SERVER_NAME.key: hosts.server_name_check})
 

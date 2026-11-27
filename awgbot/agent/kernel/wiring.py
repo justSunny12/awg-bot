@@ -25,7 +25,7 @@ from .errors import KernelError
 from .events import Ack, Emitter
 from .sched import Job, Task, Timer
 
-Role = Literal["server", "gateway", "guest"]
+Role = Literal["server", "gateway"]
 
 A = TypeVar("A", covariant=True)     # `Built[Api]` годится там, где ждут `Built[object]`: поле только читается
 P = TypeVar("P")

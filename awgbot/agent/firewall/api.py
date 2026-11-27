@@ -24,8 +24,7 @@
 выпускает событие тем же шагом, что открывает и закрывает её запись (ключ обновляемого сообщения — `trial:{trial}`);
 итог есть и в ответе операции, которая его получила.
 
-Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`. Гостевой экземпляр модуль не
-собирает.
+Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`.
 
 Линки слотов модуль берёт у `slots` целиком (`fw_links`): линк слота, чей шлюз другой линии выпуска, остаётся в
 таблице, как любой (порт, NAT, карантин сопряжения) — сервер держит его линк и выход наружу.
@@ -203,4 +202,4 @@ _INBOUND: Final = frozenset({"filter", "enabled", "resolved", "rivals", "enable"
                            "ssh_port_put"})
 _TABLE: Final = frozenset({"table", "preview", "trial", "last", "relay", "sync", "open_ports_put", "trial_start",
                            "confirm", "rollback"})
-SERVED: Final = {"server": _INBOUND | _TABLE, "gateway": _INBOUND, "guest": frozenset()}
+SERVED: Final = {"server": _INBOUND | _TABLE, "gateway": _INBOUND}

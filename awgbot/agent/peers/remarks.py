@@ -3,7 +3,7 @@
 - `autostart_off` — юнит подъёма основного интерфейса не включён на автозагрузку: после перезагрузки
   хоста туннели не поднимутся, а узнать об этом можно было бы только перезагрузкой (данные: `iface`,
   `state` — слово systemd; файла юнита нет — `not-found`). systemd не ответил службе хоста или она
-  сама не ответила — замечания нет: без факта его не пишут. Гостевому экземпляру юниты хоста чужие.
+  сама не ответила — замечания нет: без факта его не пишут.
 - `silent` — основной интерфейс не поднят в ядре (`iface`); служба хоста молчит — замечания нет.
 - `conf_unreadable` — конфиг основного интерфейса не читается (`iface`, `why` — код причины службы
   хоста); её молчание на старте (не на связи, занята, не уложилась, не тот класс) — не «не читается».
@@ -16,7 +16,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.wiring import Remark, Role
+from awgbot.agent.kernel.wiring import Remark
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.alive import Liveness
 from awgbot.agent.peers.lanes import Lanes
@@ -32,17 +32,16 @@ CONF_UNREADABLE_RANK: Final = 130
 _QUIET: Final = frozenset({"unavailable", "timeout", "busy", "denied"})
 
 
-def remarks(*, lanes: Lanes, host: Host, liveness: Liveness, role: Role) -> tuple[Remark, ...]:
+def remarks(*, lanes: Lanes, host: Host, liveness: Liveness) -> tuple[Remark, ...]:
     name = str(lanes.main().name)
     out: list[Remark] = []
-    if role != "guest":
-        try:
-            unit = host.iface_state(name)
-            if unit.active and unit.file_state != "enabled":
-                out.append(Remark(AUTOSTART_OFF, AUTOSTART_OFF_RANK,
-                                  {"iface": name, "state": unit.file_state or "not-found"}))
-        except HostRefused as e:
-            log.warning("замечания при запуске: автозагрузка интерфейса %s не прочитана: %s", name, e)
+    try:
+        unit = host.iface_state(name)
+        if unit.active and unit.file_state != "enabled":
+            out.append(Remark(AUTOSTART_OFF, AUTOSTART_OFF_RANK,
+                              {"iface": name, "state": unit.file_state or "not-found"}))
+    except HostRefused as e:
+        log.warning("замечания при запуске: автозагрузка интерфейса %s не прочитана: %s", name, e)
     if liveness.measure() is False:
         out.append(Remark(SILENT, SILENT_RANK, {"iface": name}))
     try:

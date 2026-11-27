@@ -162,8 +162,6 @@ def test_each_role_serves_exactly_its_operations():
     assert peers_api.SERVED == {
         "server": ifaces | service,
         "gateway": service,
-        "guest": (ifaces - {"iface_define", "iface_promote", "iface_retire", "package_image"})
-                 | {"alive", "alive_refresh"},
-    }, "роль исполняет не то: гостю — без перезапуска, без заведения интерфейсов"
+    }, "роль исполняет не то"
 
 

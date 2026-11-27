@@ -117,6 +117,6 @@ class Guard(Protocol):
 
 
 _ALL: Final = frozenset({"whoami", "changed"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
 __all__ = ["Actors", "Api", "Fence", "Guard", "Owners", "SERVED", "Seen"]

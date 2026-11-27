@@ -26,8 +26,8 @@ PeerName = Annotated[str, Max(64)]                       # имя второго
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
 Standing = Literal["alive", "unavailable", "dead", "unknown"]
 # почему доступ не работает: обвязка не развёрнута / выключен администратором / слотов нет / самопроверка обвязки
-# не прошла (`Engine.layer`) / гостевой экземпляр (обвязкой хоста не управляет)
-WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck", "guest"]
+# не прошла (`Engine.layer`)
+WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck"]
 # слой самопроверки обвязки, на котором она встала:
 # no_ip — нет `ip`; no_table — таблица транзита nftables недоступна (виртуализация уровня ОС); no_dnsmasq — резолвер
 # не установлен; no_nftset — резолвер без наборов nftables; no_link — интерфейса линка нет; subnets — служба хоста
@@ -276,7 +276,6 @@ GATEWAY: Final = "gateway"                               # устройству 
 LINE: Final = "line"                                     # шлюз слота другой линии выпуска — в выбор не входит (`data.slot`)
 SCRIPT: Final = "script"                                 # развёртывание отказало: `data.step` — `core.route.model.ProvStep`,
                                                          # `data.end`, `data.ran_why`, `data.detail` (SysText)
-GUEST: Final = "guest"                                   # гостевой экземпляр обвязкой и списками хоста не управляет
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
 
 UP_STREAK: Final = 3                                     # хороших замеров подряд: «стабильно жив»

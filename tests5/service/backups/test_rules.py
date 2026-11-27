@@ -41,11 +41,10 @@ def test_the_contract_has_exactly_the_twelve_operations():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
 
 
-def test_only_the_server_runs_backups_and_the_guest_only_reads_the_state():
-    """Гостевой экземпляр — только раздел копий; у шлюза копий нет вовсе (единая копия — у сервера)."""
+def test_only_the_server_runs_backups():
+    """У шлюза копий нет вовсе (единая копия — у сервера)."""
     assert backups_api.SERVED["server"] == OPS
     assert backups_api.SERVED["gateway"] == frozenset(), "копии попали в сборку шлюза"
-    assert backups_api.SERVED["guest"] == frozenset({"state"}), "гостевому экземпляру открыто лишнее"
 
 
 @pytest.mark.parametrize("op", ["state", "open", "restore_ready"])

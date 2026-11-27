@@ -23,7 +23,7 @@ import time
 from typing import Final, Iterator
 
 # буква части-источника в идентификаторе запроса
-LETTERS: Final[dict[str, str]] = {"bot": "b", "agent": "a", "core": "c", "cli": "x", "guest": "g"}
+LETTERS: Final[dict[str, str]] = {"bot": "b", "agent": "a", "core": "c", "cli": "x"}
 
 _req: contextvars.ContextVar[str] = contextvars.ContextVar("awgbot_req", default="")
 

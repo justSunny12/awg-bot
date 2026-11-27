@@ -1,4 +1,4 @@
-"""build.py — сборка модуля migration (сервер и гостевой экземпляр).
+"""build.py — сборка модуля migration (сервер).
 
     mig_hold: Bind[migration_api.Hold] = Bind("migration.hold")
     mig_restarts: Bind[migration_api.Restarts] = Bind("migration.restarts")

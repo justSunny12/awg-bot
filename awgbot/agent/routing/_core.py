@@ -82,10 +82,6 @@ class Core:
     mutation: Any = field(default_factory=threading.RLock)
     switch: Any = field(default_factory=threading.RLock)
 
-    @property
-    def guest(self) -> bool:
-        return self.role == "guest"
-
     # ── настройки ────────────────────────────────────────────────────────────
     def on(self) -> bool:
         return bool(self.conf.get(ENABLED))

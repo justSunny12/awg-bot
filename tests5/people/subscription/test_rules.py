@@ -37,8 +37,8 @@ def test_the_contract_has_exactly_the_twenty_five_operations():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
 
 
-def test_subscription_serves_the_server_and_the_guest_but_not_the_gateway():
-    assert set(sub_api.SERVED["server"]) == set(sub_api.SERVED["guest"]) == OPS
+def test_subscription_serves_the_server_but_not_the_gateway():
+    assert set(sub_api.SERVED["server"]) == OPS
     assert sub_api.SERVED["gateway"] == frozenset()
 
 

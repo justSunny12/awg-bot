@@ -1,4 +1,4 @@
-"""build.py — сборка модуля routing (сервер и гостевой экземпляр; шлюз модуль не собирает).
+"""build.py — сборка модуля routing (сервер; шлюз модуль не собирает).
 
     routing_spare: Bind[routing_api.Spare] = Bind("routing.spare")
     routing_nat: Bind[routing_api.Nat] = Bind("routing.nat")
@@ -11,7 +11,7 @@
     slots_policy.put(routing_serves.Policy(routing.api))              # порт `slots.Policy`
     traffic_links.put(routing_serves.Links(routing.api))              # порт `traffic.Links`
     # перечни `devices.Lifecycle`, `users.Dependents` — routing_serves.Lifecycle, routing_serves.Dependents
-    routing_nat.put(firewall_serves.Nat(firewall.api))                # гость — routing_serves.ZoneNat()
+    routing_nat.put(firewall_serves.Nat(firewall.api))              
     routing_spare.put(reserve_serves.Spare(reserve.api))              # роль без пары — routing_serves.NoSpare()
 
 Аргументы (договор сборки сверх общего вида):

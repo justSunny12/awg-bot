@@ -209,8 +209,7 @@ def test_prepare_tells_the_guest_it_may_receive_and_a_repeat_breaks_nothing(tmp_
     assert len(p.calls_of("guest_allow")) >= 1, "гостевому экземпляру не сказано, что принимать можно"
 
 
-def test_the_gateway_and_the_guest_do_not_serve_the_pair_operations():
+def test_the_gateway_does_not_serve_the_pair_operations():
     served = telegram_api.SERVED
     assert {"prepare", "hand", "take"} <= telegram_api.SERVED["server"]
     assert not {"prepare", "hand", "take", "pool", "pool_refresh"} & served["gateway"]
-    assert not {"adapter_put", "adapter_off", "probe"} & served["guest"], "гостевой экземпляр меняет токен основы"

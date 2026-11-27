@@ -39,8 +39,8 @@ def test_the_contract_has_exactly_the_twenty_six_operations():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
 
 
-def test_traffic_serves_the_server_and_the_guest_but_not_the_gateway():
-    assert set(traffic_api.SERVED["server"]) == set(traffic_api.SERVED["guest"]) == OPS
+def test_traffic_serves_the_server_but_not_the_gateway():
+    assert set(traffic_api.SERVED["server"]) == OPS
     assert traffic_api.SERVED["gateway"] == frozenset(), "трафик попал в сборку шлюза"
 
 

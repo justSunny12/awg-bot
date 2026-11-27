@@ -19,8 +19,7 @@
 восстанавливает установленный код; копия с выпуска новее — отказ `newer` (сначала обновиться).
 
 Отказы — `failed{why}` кодами `model.py`; пара мешает — `away`, `reserve_hosting`, `reserve_busy`
-(`data.peer`), `reserve_waiting` (`data.wait`, `data.peer`) — до расшифровки. Гостевому экземпляру
-открыто только `state` (`SERVED`).
+(`data.peer`), `reserve_waiting` (`data.wait`, `data.peer`) — до расшифровки.
 """
 from __future__ import annotations
 
@@ -168,4 +167,4 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"state", "open", "restore_ready", "phrase_set", "make", "delivered", "inspect", "restore",
                          "restore_drop", "merge_return", "merged", "merged_forget"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": frozenset({"state"})}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}

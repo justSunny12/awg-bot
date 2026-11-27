@@ -53,9 +53,8 @@ ROUTING_GW: Final = ("probe_targets", "probe_port", "probe_seconds", "probe_idle
                      "link_ports", "link_cidrs", "gateways_max", "lan_space", "link_channel_port", "smb_tunnel")
 
 ROWS: Final[tuple[Row, ...]] = (
-    # сеть, интерфейс, конфиги устройств, файервол хоста; роль и признак гостя — здесь же
+    # сеть, интерфейс, конфиги устройств, файервол хоста; роль — здесь же
     ("app", "role", _NET, "role"),
-    ("app", "guest", _NET, "guest"),
     ("app", "awg", _NET, "awg"),
     ("app", "network", _NET, "network"),
     ("app", "client_config", _NET, "client_config"),

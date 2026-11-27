@@ -1,4 +1,4 @@
-"""roles.py — сборка ролей агента: сервер AWG, шлюз, гостевой экземпляр, сборка без служб.
+"""roles.py — сборка ролей агента: сервер AWG, шлюз, сборка без служб.
 
 Одна функция на роль. Порядок строк в теле — порядок слоёв: модуль получает договоры только
 тех, кто создан выше по тексту. Порт нижнего исполняет класс `serves.py` верхнего; привязка —
@@ -90,7 +90,7 @@ from awgbot.common import dnsauth
 # (операций провода у них нет) и в перечень не входят. Модули шлюза: общие договоры сервера на шлюзе
 # исполняют модули шлюза и отдают сборке по `Built` на договор — `peers` (служба AWG) стоит сразу
 # за `gw.host`, `sshaccess` и `firewall` (половина «вход») — за `gw.sshaccess`; `health` в сборке
-# шлюза ведёт и ресурсы хоста. Порядок гостевого экземпляра — у договора резерва.
+# шлюза ведёт и ресурсы хоста.
 SERVER_ORDER: Final = (
     "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",
     "health", "users", "devices", "peers", "resolver", "configs", "blocks", "traffic", "subscription",
@@ -102,9 +102,6 @@ GATEWAY_ORDER: Final = (
     "gw.host", "peers", "gw.ask", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
     "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",
 )
-# Гостевой экземпляр: модули области «сервис» в нём — settings, notify.eventq, notify.mail,
-# channels.telegram, updates (только чтения), backups (только чтение `state`), migration (чтения);
-# полный перечень и порядок даёт договор резерва.
 ORDER: Final[Mapping[Role, tuple[str, ...]]] = {"server": SERVER_ORDER, "gateway": GATEWAY_ORDER}
 
 # ── статические объявления модулей ───────────────────────────────────────────
@@ -184,8 +181,7 @@ class Site:
 class Assembled:
     """Собранная роль. `modules` — в порядке слоёв; `rules` — «модуль.операция» → правило
     (`access.model.table` по пометкам `Api` модулей роли); `served` — модуль → операции, которые
-    роль исполняет (`api.SERVED[role]`; операция гостевого экземпляра вне перечня — `failed{why:
-    guest}` диспетчером до тела; у шлюза — не регистрируется); `writes` — порт ядра к положению
+    роль исполняет (`api.SERVED[role]`; операция вне перечня не регистрируется); `writes` — порт ядра к положению
     сервера (пара либо `wiring.Solo`)."""
     role: Role
     base: Base
@@ -203,8 +199,7 @@ class Assembled:
 
 
 def defs(role: Role) -> tuple[ModuleDef, ...]:
-    """Статические объявления модулей роли в порядке `ORDER[role]` (гостевой экземпляр — по
-    договору резерва): из них до создания модулей читаются `SETTINGS`, пометки правил, `SERVED`,
+    """Статические объявления модулей роли в порядке `ORDER[role]`: из них до создания модулей читаются `SETTINGS`, пометки правил, `SERVED`,
     `TABLES`, `EMITS`. На шлюзе `peers`, `sshaccess`, `firewall` — объявления общих договоров
     сервера (их `Built` отдают `gw.host` и `gw.sshaccess`)."""
     known = _DEFS[role]
@@ -312,12 +307,6 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes)
 
 
-def guest(base: Base, host: HostClient, site: Site) -> Assembled:
-    """Гостевой экземпляр резерва серверов: в поставке его нет, тела нет; `config.GUEST` модули
-    не читают."""
-    ...
-
-
 def offline(base: Base, site: Site) -> Assembled:
     """Для `tools/`: база остановленной службы, без клиента службы хоста, без тактов и
     слушателей; модули — `access`, `identity`, `settings`, `backups` (слияние копий) и те, кого
@@ -326,5 +315,5 @@ def offline(base: Base, site: Site) -> Assembled:
     ...
 
 
-__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "defs", "gateway", "guest", "offline",
+__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "defs", "gateway", "offline",
            "server"]

@@ -84,11 +84,10 @@ def test_the_command_and_the_tokens_are_secret_answers_and_nothing_else_is():
     assert {n for n, fn in OPS.items() if secret_of(fn)} == set(SECRET)
 
 
-def test_the_module_is_served_on_the_server_and_reads_only_on_the_guest():
-    """Модуль есть только в сборке сервера; гостевому экземпляру — если резерв возьмёт — только чтения."""
-    assert set(slots_api.SERVED) == {"server", "guest"}, "slots попал в сборку шлюза или пропал у сервера"
+def test_the_module_is_served_on_the_server_only():
+    """Модуль есть только в сборке сервера."""
+    assert set(slots_api.SERVED) == {"server"}, "slots попал в сборку шлюза или пропал у сервера"
     assert set(slots_api.SERVED["server"]) == set(OPS)
-    assert set(slots_api.SERVED["guest"]) == {n for n, fn in OPS.items() if kind_of(fn) == "read"}
 
 
 @pytest.mark.parametrize("gone", ["card", "overview", "caps", "join_message", "resolver", "own_host_changed",

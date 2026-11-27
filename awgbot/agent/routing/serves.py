@@ -11,8 +11,7 @@
   владельца — ничего (значение решает разрешение нового владельца);
 - `Links` — `traffic.Links`: состав учёта трафика через шлюзы.
 
-Свои порты: `NoSpare` — «запасных нет» (роль без пары); `ZoneNat` — у гостевого экземпляра маскарад держит
-хост резерва.
+Свои порты: `NoSpare` — «запасных нет» (роль без пары).
 """
 from __future__ import annotations
 
@@ -146,9 +145,4 @@ class NoSpare:
         return None
 
 
-class ZoneNat:
-    def covers(self, subnet: Net4) -> bool | None:
-        return True
-
-
-__all__ = ["Dependents", "Lifecycle", "Links", "NoSpare", "Policy", "Traffic", "ZoneNat"]
+__all__ = ["Dependents", "Lifecycle", "Links", "NoSpare", "Policy", "Traffic"]

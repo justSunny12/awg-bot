@@ -47,8 +47,7 @@ class Api(Protocol):
         """Конфиг устройства — человеку. Ключи устройства — `devices.secret`; открытый ключ сервера, общий ключ
         (`PresharedKey`), порт и параметры протокола — интерфейса пира (`peers.params(iface)`): общий ключ один на
         интерфейс, как у пира в модели службы хоста. Нет устройства — `failed{why: no_device}`; стоит в слоте шлюза —
-        `failed{why: gateway}`; закрытого ключа у сервера нет — `failed{why: no_key}`, на гостевом экземпляре —
-        `failed{why: later}`. Ходит к службе хоста (параметры интерфейса — из памяти `peers`)."""
+        `failed{why: gateway}`; закрытого ключа у сервера нет — `failed{why: no_key}`. Ходит к службе хоста (параметры интерфейса — из памяти `peers`)."""
 
     @read(secret=True)
     @internal
@@ -89,6 +88,5 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"of_device", "of_gateway", "server_host", "own_host", "server_name", "keepalive",
                          "protocol_put"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(),
-                 "guest": frozenset({"of_device", "server_host", "own_host", "server_name", "keepalive"})}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 

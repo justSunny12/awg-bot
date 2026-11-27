@@ -153,6 +153,6 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
                          "profile_block", "profile_unblock", "device_put", "profile_put", "sync", "merge"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "Following", "SERVED"]

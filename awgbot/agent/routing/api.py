@@ -66,8 +66,7 @@ class Spare(Protocol):
 
 class Nat(Protocol):
     """Порт у routing; привязка — `firewall` (маскарад подсетей пользователей держит его таблица). Нужен слою
-    самопроверки обвязки в том же вызове. У гостевого экземпляра NAT держит хост резерва — исполнение
-    `routing/serves.py::ZoneNat` («покрыто»)."""
+    самопроверки обвязки в том же вызове."""
 
     def covers(self, subnet: Net4) -> bool | None:
         """Маскарад подсети стоит в принятой таблице; `None` — не узнать."""
@@ -116,7 +115,7 @@ class Api(Protocol):
     def provision(self) -> None:
         """Развернуть обвязку доступа через шлюзы (`route.provision` → `job.wait` до 2 400 с →
         `route.provision_result`). Шаг отказал — `failed{why: script, step, end, ran_why, detail}`; идёт такое же
-        развёртывание — `unavailable{via: core, code: busy, why: job}`; гостевой экземпляр — `failed{why: guest}`."""
+        развёртывание — `unavailable{via: core, code: busy, why: job}`."""
 
     @act
     @rule(ADMINS, via=CHAT)
@@ -237,8 +236,7 @@ class Api(Protocol):
     @act(time="script")
     @rule(ADMINS, via=CHAT)
     def lists_refresh(self) -> Lists:
-        """Обновить общие списки сейчас, без срока (и при выключенном доступе). Гостевой экземпляр — `failed{why:
-        guest}`. Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
+        """Обновить общие списки сейчас, без срока (и при выключенном доступе). Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
 
     @read
     @internal
@@ -252,5 +250,4 @@ _ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "doctor
                          "switch", "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put",
                          "subject", "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
                          "domains_clear", "lists", "lists_refresh", "table", "lists_export"})
-# у гостевого экземпляра модуль собирается над службой хоста зоны: развёртывание и общие списки — `failed{why: guest}`
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}

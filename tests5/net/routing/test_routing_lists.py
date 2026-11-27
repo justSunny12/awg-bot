@@ -147,16 +147,6 @@ def test_refresh_fetches_now_even_with_the_access_switched_off(make):
     assert w.web.tries(LIST_A) == before + 1 and got.count == 5
 
 
-def test_the_guest_instance_does_not_fetch_or_provision(make):
-    w = make(role="guest")
-    with w.as_(1):
-        for op in (w.rt.lists_refresh, w.rt.provision):
-            with pytest.raises(ApiError) as e:
-                op()
-            assert (e.value.name, e.value.data.get("why")) == ("failed", "guest")
-    assert w.web.fetched == [] and w.route.ops("route.provision") == []
-
-
 def test_feeds_are_not_fetched_without_a_transit_slot(make):
     w = _lists(make)
     w.slot_list = [slot(1, lan_mode=False), slot(2, lan_mode=True, usable=False)]

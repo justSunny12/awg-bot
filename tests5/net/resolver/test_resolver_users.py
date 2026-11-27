@@ -173,27 +173,3 @@ def test_moving_cancel_drops_the_address_for_twins_and_keeps_the_decision(tmp_pa
     assert host.calls_of("dns.users_listen_drop") == [{"addr": TWIN}]
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес двойников остался после отмены"
     assert st.api.users().decision == "pending", "отмена переезда стёрла решение"
-
-
-# ── гостевой экземпляр ───────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("op,args", [("moving_start", (MOVING,)), ("moving_promote", (MAIN,)), ("moving_cancel", ()),
-                                     ("admin_ensure", ()), ("intercept_refresh", ())])
-def test_on_the_guest_actions_are_failed_guest_before_the_host(tmp_path, op, args):
-    st = _make.resolver_stand(tmp_path, role="guest", moving=True, settings=_make.private())
-    with pytest.raises(ApiError) as e:
-        getattr(st.api, op)(*args)
-    assert _why(e) == ("failed", resolver_model.GUEST)
-    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == [], \
-        "гость дошёл до резолверов хоста"
-
-
-def test_on_the_guest_reads_are_none_fields(tmp_path):
-    host = FakeHost()
-    for op in ("dns.users_state", "dns.admin_state"):            # у службы хоста зоны модуля dns нет
-        host.refuse(op, "denied", why="class")
-    st = _make.resolver_stand(tmp_path, role="guest", host=host)
-    got = st.api.users()
-    assert (got.installed, got.listen, got.active) == (None, None, None)
-    adm = st.api.admin()
-    assert (adm.installed, adm.serving) == (None, None)

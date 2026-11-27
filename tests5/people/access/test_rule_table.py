@@ -141,7 +141,7 @@ def test_identity_operations_for_modules_only_are_internal(server, gateway, op):
 
 def test_identity_serves_everything_in_every_role():
     every = set(ops_of(identity_api.Api, "identity"))
-    for role in ("server", "gateway", "guest"):
+    for role in ("server", "gateway"):
         assert set(identity_api.SERVED[role]) == every, f"{role}: identity исполняет не все свои операции"
 
 

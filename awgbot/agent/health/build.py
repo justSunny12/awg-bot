@@ -45,7 +45,7 @@ def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep
         starts.boot_seen(ops.boot(), store, base.events, base.role)
 
     def remarks() -> tuple[Remark, ...]:
-        # место под данными — забота сервера (база, копии); шлюз и гостевой экземпляр о нём не говорят
+        # место под данными — забота сервера (база, копии); шлюз о нём не говорит
         return starts.disk_low(host) if base.role == "server" else ()
 
     return Built[Api](NAME, Api, ops, jobs=jobs(meter),

@@ -80,7 +80,6 @@ RemarkCode = Literal["users_silent"]
 NOT_INSTALLED: Final = "not_installed"                   # резолвера администратора на хосте нет
 RECORD: Final = "record"                                 # запись не по форме или два сервиса на один адрес и порт
 NO_ROUTING: Final = "no_routing"                         # обвязка маршрутизации не развёрнута: перехвата там нет
-GUEST: Final = "guest"                                   # гостевой экземпляр резолверами хоста не управляет
 SCRIPT: Final = "script"                                 # исполнитель отказал: `data.end`, `data.ran_why`, `data.detail`
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
 

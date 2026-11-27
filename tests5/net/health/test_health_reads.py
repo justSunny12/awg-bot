@@ -278,7 +278,7 @@ def test_little_room_under_the_data_folder_is_a_remark(tmp_path):
     assert got[0].data.get("need_mb") == 200 and int(got[0].data.get("free_mb", 10**9)) < 200
 
 
-@pytest.mark.parametrize("role", ["gateway", "guest"])
+@pytest.mark.parametrize("role", ["gateway"])
 def test_little_room_is_a_remark_of_the_server_only(tmp_path, role):
     host = FakeHost().answer("host.metrics", _make.metrics(data=(1000 * _make.MB, 950 * _make.MB)))
     st = _make.health_stand(tmp_path, host=host, role=role)

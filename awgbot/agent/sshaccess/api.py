@@ -14,8 +14,7 @@
 (`firewall.ssh_port_put`), нет — предупреждение; раз на значение (`sshaccess.drift_told`); sshd не запущен или порт
 не узнать — ничего не пишется, отметка не снимается. Исполняет порт `firewall.Sshd` (`sshaccess/serves.py`, над
 `host.sshd_listening`): порты, которые слушает sshd, — постоянному правилу входа из туннеля (оно стоит и при
-выключенном фильтре, поэтому порт sshd вне порта таблицы из туннеля всем не открыт); не узнать — `None`. Гостевой
-экземпляр модуль не собирает.
+выключенном фильтре, поэтому порт sshd вне порта таблицы из туннеля всем не открыт); не узнать — `None`.
 """
 from __future__ import annotations
 
@@ -56,4 +55,4 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"port", "owner", "port_busy", "port_change"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": frozenset()}
+SERVED: Final = {"server": _ALL, "gateway": _ALL}

@@ -1,4 +1,4 @@
-"""build.py — сборка модуля backups (сервер; гостевому экземпляру открыто только чтение `state`).
+"""build.py — сборка модуля backups (сервер).
 
     bk_hold: Bind[backups_api.Hold] = Bind("backups.hold")
     bk_pair: Bind[backups_api.Pair] = Bind("backups.pair")

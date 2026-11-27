@@ -139,4 +139,4 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"wait", "waiting", "ack", "withdraw", "recent", "pending", "waiting_count"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": _ALL}

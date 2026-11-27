@@ -1,4 +1,4 @@
-"""build.py — сборка модуля updates (сервер, шлюз, гостевой экземпляр).
+"""build.py — сборка модуля updates (сервер и шлюз).
 
 Сервер:
     upd_hold: Bind[updates_api.Hold] = Bind("updates.hold")
@@ -12,8 +12,7 @@
     # исполнения портов нижних: slots.Releases — updates_serves.Releases(updates.api);
     #   slots.Rider семейства `upd` — updates_serves.Rider(updates.api)
 Шлюз — те же `host`, `net`, `hold`/`restarts` (`NoHold`, `NoRestarts`) и `telegram`; слотов, маршрутизации и переезда
-нет (`None`): набора у шлюза нет, ступень по команде сервера ведёт `gw.upd` операциями модуля. Гостевой экземпляр —
-только чтения (`SERVED["guest"]`): тактов и шагов старта у него нет.
+нет (`None`): набора у шлюза нет, ступень по команде сервера ведёт `gw.upd` операциями модуля.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core(host, data_dir)` над клиентом службы хоста; `data_dir` — каталог данных

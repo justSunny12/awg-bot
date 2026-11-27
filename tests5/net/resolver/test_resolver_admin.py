@@ -177,8 +177,8 @@ def test_every_operation_has_the_rule_named_by_the_contract():
     assert problems("resolver", resolver_api.Api, WANT) == []
 
 
-def test_the_guest_serves_everything_and_the_gateway_nothing():
-    assert resolver_api.SERVED == {"server": frozenset(WANT), "gateway": frozenset(), "guest": frozenset(WANT)}
+def test_the_server_serves_everything_and_the_gateway_nothing():
+    assert resolver_api.SERVED == {"server": frozenset(WANT), "gateway": frozenset()}
 
 
 def test_the_address_settings_have_their_checks(tmp_path):

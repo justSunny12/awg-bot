@@ -9,8 +9,7 @@
 
 Действия над резолверами хоста — заданиями службы хоста (`dns.users_*`, итог — `job.wait`) либо исполнителем
 (`dns.admin_ensure`, `dns.intercept_apply` → `Ran`); исполнитель отказал — `failed{why: script, end, ran_why,
-detail}`; служба хоста отказала — общей формы `unavailable{via: core, …}`. Гостевой экземпляр резолверами хоста не
-управляет: действия — `failed{why: guest}`, чтения — поля `None`.
+detail}`; служба хоста отказала — общей формы `unavailable{via: core, …}`.
 
 Модуль объявляет ядру (`resolver/build.py` → `Built`): такт `resolver.watch` (период `monitor`: резолвер
 пользователей, затем администратора), шаг старта `resolver.dropin` (дополнение юнита — к версии поставки;
@@ -123,5 +122,4 @@ class Api(Protocol):
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
                          "moving_addr", "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure",
                          "admin_records_put", "intercept_refresh"})
-# у гостевого экземпляра модуль собирается: его чтения зовут экраны и конфиги; действия отвечают `failed{why: guest}`
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}

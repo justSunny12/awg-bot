@@ -26,9 +26,9 @@ def test_every_operation_has_the_rule_named_by_the_contract():
     assert problems("sshaccess", sshaccess_api.Api, WANT) == []
 
 
-def test_server_and_gateway_serve_everything_and_the_guest_nothing():
+def test_server_and_gateway_serve_everything():
     every = frozenset(WANT)
-    assert sshaccess_api.SERVED == {"server": every, "gateway": every, "guest": frozenset()}
+    assert sshaccess_api.SERVED == {"server": every, "gateway": every}
 
 
 def test_the_module_owns_exactly_its_two_events_and_the_followed_one_is_for_the_server_only():

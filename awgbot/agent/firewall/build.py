@@ -1,5 +1,4 @@
-"""build.py — сборка модуля firewall (сервер; на шлюзе половину `Inbound` исполняет сторона `gw.sshaccess`,
-гостевой экземпляр модуль не собирает: у зоны своя таблица службы хоста зоны).
+"""build.py — сборка модуля firewall (сервер; на шлюзе половину `Inbound` исполняет сторона `gw.sshaccess`).
 
     firewall_sections: Bind[firewall_api.Sections] = Bind("firewall.sections")
     firewall_sshd: Bind[firewall_api.Sshd] = Bind("firewall.sshd")

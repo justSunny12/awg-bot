@@ -79,7 +79,7 @@ def test_there_is_no_lost_peer_removal_and_no_mask():
 
 
 def test_devices_serve_the_server_and_the_guest_but_not_the_gateway():
-    assert set(devices_api.SERVED["server"]) == set(devices_api.SERVED["guest"]) == set(OPS)
+    assert set(devices_api.SERVED["server"]) == set(OPS)
     assert devices_api.SERVED["gateway"] == frozenset()
 
 

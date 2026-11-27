@@ -1,4 +1,4 @@
-"""build.py — сборка модуля subscription (сервер и гостевой экземпляр).
+"""build.py — сборка модуля subscription (сервер).
 
     subscription = subscription_build.build(base, users=users.api, devices=devices.api, blocks=blocks.api,
                                             traffic=traffic.api, mail=mail.api, access=access.api,

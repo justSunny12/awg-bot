@@ -253,6 +253,6 @@ _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gate
                          "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
                          "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck",
                          "deltas_apply", "month_replay", "period_replay", "rf_transit"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "Links", "Replica", "SERVED"]

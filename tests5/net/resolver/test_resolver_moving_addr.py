@@ -38,8 +38,3 @@ def test_it_follows_the_window_from_start_to_cancel(tmp_path):
     assert st.api.moving_addr() == TWIN, "адрес, записанный началом окна, не виден чтению"
     st.api.moving_cancel()
     assert st.api.moving_addr() is None, "после отмены окна адрес двойников всё ещё отдаётся"
-
-
-def test_the_guest_reads_it_too(tmp_path):
-    st = _make.resolver_stand(tmp_path, role="guest", settings={"app.awg.migration_dns": TWIN})
-    assert st.api.moving_addr() == TWIN

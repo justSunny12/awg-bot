@@ -56,9 +56,9 @@ def test_the_contract_has_exactly_the_seventeen_operations():
     assert reads == {"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners"}
 
 
-def test_users_serve_the_server_and_the_guest_but_not_the_gateway():
+def test_users_serve_the_server_but_not_the_gateway():
     every = set(ops_of(users_api.Api, "users"))
-    assert set(users_api.SERVED["server"]) == set(users_api.SERVED["guest"]) == every
+    assert set(users_api.SERVED["server"]) == every
     assert users_api.SERVED["gateway"] == frozenset(), "профили попали в сборку шлюза"
 
 

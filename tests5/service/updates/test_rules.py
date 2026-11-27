@@ -42,12 +42,10 @@ def test_the_contract_has_exactly_the_twenty_seven_operations():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
 
 
-def test_the_server_serves_all_the_gateway_only_its_own_install_and_the_guest_three_reads():
-    """Набора на шлюзе нет (его ступень ведёт `gw.upd`); гостевой экземпляр установки не затевает."""
+def test_the_server_serves_all_the_gateway_only_its_own_install():
+    """Набора на шлюзе нет (его ступень ведёт `gw.upd`)."""
     assert updates_api.SERVED["server"] == OPS
     assert updates_api.SERVED["gateway"] == SELF, "набор попал в сборку шлюза или своя установка выпала"
-    assert updates_api.SERVED["guest"] == {"state", "available", "installed"}, \
-        "гостевому экземпляру открыта установка или набор"
 
 
 def test_the_ticks_and_the_channel_words_are_not_operations():

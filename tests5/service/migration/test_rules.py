@@ -35,11 +35,9 @@ def test_the_contract_has_exactly_the_seventeen_operations():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
 
 
-def test_the_server_serves_all_the_gateway_nothing_the_guest_four_reads():
+def test_the_server_serves_all_the_gateway_nothing():
     assert migration_api.SERVED["server"] == READS | ACTS
     assert migration_api.SERVED["gateway"] == frozenset(), "переезд попал в сборку шлюза"
-    assert migration_api.SERVED["guest"] == {"state", "progress", "pending", "moved_devices"}, \
-        "гостевому экземпляру открыт рычаг переезда"
 
 
 def test_the_ticks_and_ports_are_not_operations():

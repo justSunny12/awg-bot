@@ -86,8 +86,7 @@ def test_every_operation_has_the_rule_named_by_the_contract():
     assert problems("configs", configs_api.Api, WANT) == []
 
 
-def test_the_guest_gets_the_device_config_and_the_reads_of_addresses_only():
+def test_the_server_serves_every_operation_and_the_gateway_none():
     assert configs_api.SERVED == {
         "server": frozenset(WANT), "gateway": frozenset(),
-        "guest": frozenset({"of_device", "server_host", "own_host", "server_name", "keepalive"}),
     }

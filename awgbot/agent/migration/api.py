@@ -9,7 +9,6 @@
 (`restart_pending`), `configs.Generation` (`protocol_id`).
 
 Отказы — `failed{why}` кодами `model.py`; пара мешает — `away | reserve_hosting | reserve_busy` (`data.peer`).
-Гостевому экземпляру открыты только чтения состояния (`SERVED`).
 """
 from __future__ import annotations
 
@@ -166,5 +165,4 @@ class Api(Protocol):
 _ALL: Final = frozenset({"state", "progress", "pending", "overview", "profile_devices", "profile_progress",
                          "start_preview", "finish_preview", "moved_devices", "orphans", "generation", "prepare_preview",
                          "prepare", "start", "cancel", "finish", "dedup_twins"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(),
-                 "guest": frozenset({"state", "progress", "pending", "moved_devices"})}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}

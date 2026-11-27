@@ -348,6 +348,6 @@ _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "se
                          "names", "add", "remove", "remove_with_profile", "discard", "rename", "rekey", "move",
                          "handover", "handover_regenerate", "rehome", "quarantine", "gateway_put",
                          "admin_device", "twin_add", "twin_drop", "twin_keep"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "Lifecycle", "Peering", "Relocation", "Reserved", "SERVED"]

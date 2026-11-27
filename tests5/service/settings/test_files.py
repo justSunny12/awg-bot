@@ -77,4 +77,4 @@ def test_the_reads_write_nothing(tmp_path):
 
 def test_only_the_server_serves_the_package_reads():
     assert {"files", "broken"} <= settings_api.SERVED["server"]
-    assert not {"files", "broken"} & (settings_api.SERVED["gateway"] | settings_api.SERVED["guest"])
+    assert not {"files", "broken"} & settings_api.SERVED["gateway"]

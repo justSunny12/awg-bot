@@ -261,5 +261,4 @@ _ALL: Final = frozenset({"check", "prepare", "hand", "take", "want", "want_put",
                          "adapter", "probe", "adapter_put", "adapter_off", "ui_pending", "ui_take", "ui_taken",
                          "ui_put", "ui_export", "networks", "pool", "pool_refresh"})
 SERVED: Final = {"server": _ALL,
-                 "gateway": _ALL - {"prepare", "hand", "take", "pool", "pool_refresh"},
-                 "guest": _ALL - {"prepare", "hand", "adapter_put", "adapter_off", "probe", "pool", "pool_refresh"}}
+                 "gateway": _ALL - {"prepare", "hand", "take", "pool", "pool_refresh"}}

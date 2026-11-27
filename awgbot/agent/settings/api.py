@@ -101,4 +101,4 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"get", "rules", "zone", "set", "kept", "kept_put"})
 # части настроек пакета второму серверу собирает только сервер
-SERVED: Final = {"server": _ALL | {"files", "broken"}, "gateway": _ALL, "guest": _ALL}
+SERVED: Final = {"server": _ALL | {"files", "broken"}, "gateway": _ALL}

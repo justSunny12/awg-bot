@@ -134,8 +134,6 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"create", "remove", "block", "unblock", "friend_device", "admin_bootstrap", "recipients"})
-# гостевой экземпляр обслуживает пользователей второго сервера: своего администратора и его первого
-# устройства у него нет
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL - {"admin_bootstrap"}}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

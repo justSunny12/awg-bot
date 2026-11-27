@@ -1,5 +1,4 @@
-"""build.py — сборка модуля sshaccess (сервер; на шлюзе договор исполняет сторона `gw.sshaccess`,
-гостевой экземпляр модуль не собирает).
+"""build.py — сборка модуля sshaccess (сервер; на шлюзе договор исполняет сторона `gw.sshaccess`).
 
     firewall_sshd: Bind[firewall_api.Sshd] = Bind("firewall.sshd")
     firewall = firewall_build.build(base, …, sshd=firewall_sshd, …)

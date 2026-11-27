@@ -2,7 +2,7 @@
 
 Договор — два протокола одного файла: `Service` — служба AWG (живость и перезапуск; его
 исполняет и шлюз — сторона `gw.host`, там «интерфейс» — линк до сервера), `Ifaces` — интерфейсы сервера и пиры в
-них (только сервер и гостевой экземпляр). `Api` сервера — оба.
+них (только сервер). `Api` сервера — оба.
 
 Сверка пиров («конфиг ↔ база») правды из файла не берёт, кроме одного: пир, которого сервер не заводил. Пир
 устройства, стёртый из конфига мимо сервера, запись устройства не снимает: сверка возвращает его (одним вызовом
@@ -222,7 +222,7 @@ class Ifaces(Protocol):
 
 
 class Api(Service, Ifaces, Protocol):
-    """Договор `peers` сервера и гостевого экземпляра."""
+    """Договор `peers` сервера."""
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
@@ -230,7 +230,4 @@ _IFACES: Final = frozenset({"ifaces", "params", "occupied", "addrs", "addr_put",
                             "iface_promote", "iface_retire", "package_image", "put", "drop", "sweep",
                             "heads", "show", "live_addrs", "link_live", "link_allowed_put"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
-SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE,
-                 # служба хоста зоны не заводит и не гасит интерфейсов, образов и перезапуска не даёт
-                 "guest": (_IFACES - {"iface_define", "iface_promote", "iface_retire", "package_image"})
-                          | {"alive", "alive_refresh"}}
+SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE}

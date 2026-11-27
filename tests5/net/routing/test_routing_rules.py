@@ -42,10 +42,9 @@ def test_there_are_twenty_eight_operations():
     assert len(WANT) == 28 and set(routing_api.SERVED["server"]) == set(WANT)
 
 
-def test_the_server_and_the_guest_serve_everything_and_the_gateway_nothing():
-    """Гостю — всё: развёртывание и общие списки он не исполняет отказом `guest`, а не отсутствием операции."""
+def test_the_server_serves_everything_and_the_gateway_nothing():
     every = frozenset(WANT)
-    assert routing_api.SERVED == {"server": every, "gateway": frozenset(), "guest": every}
+    assert routing_api.SERVED == {"server": every, "gateway": frozenset()}
 
 
 def test_the_module_owns_exactly_its_events():

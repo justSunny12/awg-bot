@@ -73,8 +73,7 @@ def test_kept_and_kept_put_are_not_seen_from_the_wire():
 
 def test_every_role_serves_all_settings_operations():
     """Выгрузку файлов настроек (`files`, `broken`) для частей пакета второму серверу исполняет только сервер."""
-    for role in ("gateway", "guest"):
-        assert settings_api.SERVED[role] == {"get", "rules", "zone", "set", "kept", "kept_put"}
+    assert settings_api.SERVED["gateway"] == {"get", "rules", "zone", "set", "kept", "kept_put"}
     assert settings_api.SERVED["server"] == {"get", "rules", "zone", "set", "kept", "kept_put", "files", "broken"}
 
 

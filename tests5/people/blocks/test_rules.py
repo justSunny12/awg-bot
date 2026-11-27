@@ -45,10 +45,10 @@ def test_operations_for_modules_are_internal(rules, op):
     assert rules[op] == Rule(), f"blocks.{op} открыта с провода"
 
 
-def test_the_contract_has_the_fourteen_operations_and_serves_server_and_guest():
+def test_the_contract_has_the_fourteen_operations_and_serves_the_server():
     assert set(OPS) == {"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
                         "profile_block", "profile_unblock", "device_put", "profile_put", "sync", "merge"}
-    assert set(blocks_api.SERVED["server"]) == set(blocks_api.SERVED["guest"]) == set(OPS)
+    assert set(blocks_api.SERVED["server"]) == set(OPS)
     assert blocks_api.SERVED["gateway"] == frozenset()
 
 

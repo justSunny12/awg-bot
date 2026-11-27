@@ -23,11 +23,10 @@ from typing import Any, Final
 from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.domains.parse import domain_list
-from awgbot.agent.routing.model import GUEST, LISTS_EXPORT_MAX, LISTS_KIND, Lists, Source, SourceBad
+from awgbot.agent.routing.model import LISTS_EXPORT_MAX, LISTS_KIND, Lists, Source, SourceBad
 from awgbot.agent.routing.store import LISTS_AT, LISTS_CACHE, LISTS_NEXT, SourceRow
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
-from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
@@ -141,8 +140,6 @@ def export(c: Core) -> dict[str, list[str]]:
 
 def refresh(c: Core) -> Lists:
     """Обновить сейчас, без срока — и при выключенном доступе."""
-    if c.guest:
-        raise ApiError("failed", {"why": GUEST})
     update(c, force=True)
     told(c)
     return lists(c)

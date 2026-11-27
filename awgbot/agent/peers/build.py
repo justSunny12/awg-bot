@@ -1,4 +1,4 @@
-"""build.py — сборка модуля peers (сервер и гостевой экземпляр; на шлюзе договор `Service` исполняет
+"""build.py — сборка модуля peers (сервер; на шлюзе договор `Service` исполняет
 `gw.host`).
 
     peers_following: Bind[peers_api.Following] = Bind("peers.following")
@@ -20,8 +20,7 @@
 - долгую задачу `peers.watch` (`Task`: длинное чтение `iface.conf_wait` по `watch.WATCH_S` подряд по
   каждому интерфейсу сервера, интерфейсы — разом, поток на интерфейс; `stop` проверяется перед каждым
   чтением) — ручная правка конфига;
-- такт `peers.alive` (период `monitor`): замер живости, скачок, простой; у гостевого экземпляра —
-  только отметка замера, без скачка и простоя;
+- такт `peers.alive` (период `monitor`): замер живости, скачок, простой;
 - шаг старта `peers.sweep`: снять строки `main` прежнего процесса (`window.Window.settle`), сверка
   (вернула пиры — `restored`), отметка живости без скачка;
 - замечания при запуске `autostart_off`, `silent`, `conf_unreadable` (места — `remarks.*_RANK`);
@@ -59,7 +58,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, following: Bind[F
     store = Store(base.kernel, strict=base.strict)
     lanes = Lanes(store=store, host=host, conf=base.conf, clock=base.clock)
     liveness = Liveness(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock, events=base.events,
-                        window=window, role=base.role)
+                        window=window)
     sweeper = Sweeper(store=store, lanes=lanes, host=host, devices=devices, following=following, events=base.events)
     frame = WindowOps(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock)
     ops = Peers(liveness=liveness, lanes=lanes, facts=Facts(lanes=lanes, host=host, clock=base.clock), window=frame,
@@ -74,7 +73,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, following: Bind[F
             liveness.mark()
 
     def remarks() -> tuple[Remark, ...]:
-        return peers_remarks.remarks(lanes=lanes, host=host, liveness=liveness, role=base.role)
+        return peers_remarks.remarks(lanes=lanes, host=host, liveness=liveness)
 
     def watch(stop: threading.Event) -> None:
         watcher.run(stop)

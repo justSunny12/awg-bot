@@ -1,4 +1,4 @@
-"""api.py — договор модуля health: факты о хосте как о машине (сервер, шлюз, гостевой экземпляр).
+"""api.py — договор модуля health: факты о хосте как о машине (сервер, шлюз).
 
 Пороги (`resource_alerts.thresholds_percent.*`), тумблер (`resource_alerts.enabled`) и длина серии
 (`app.monitoring.alert_streak`) одни и на сервере, и на шлюзе: шлюз ведёт серии ресурсов тем же тактом, со своими
@@ -80,8 +80,6 @@ class Api(Protocol):
         Мгновенная."""
 
 
-# операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль;
-# гостевому экземпляру — загрузка и замер его зоны
+# операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль
 _ALL: Final = frozenset({"boot", "resources", "measure", "memory", "awg_module", "hardware", "alert_streak"})
-SERVED: Final = {"server": _ALL - {"hardware", "alert_streak"}, "gateway": _ALL - {"memory"},
-                 "guest": frozenset({"boot", "resources", "measure"})}
+SERVED: Final = {"server": _ALL - {"hardware", "alert_streak"}, "gateway": _ALL - {"memory"}}

@@ -14,7 +14,7 @@
 `channel_touch`.
 
 Общее: слота нет — `failed{why: no_slot}`; шаг службы хоста не сделан (занята, недоступна, отказ или срок
-исполнителя, у гостевого экземпляра линков нет) — `unavailable{via: "core", op, code, why, detail}`
+исполнителя) — `unavailable{via: "core", op, code, why, detail}`
 (`kernel.host.HostRefusal`). Правила операций — пометки `@rule` / `@internal` (`access.model`): операции
 администратора — роль `admin`, действия — только из чата бота (`CHAT`, как прежний перечень `BOT_ACTS`);
 операции модулей — `@internal`. Класс времени: без пометки — мгновенно (база и память) либо чтение службы
@@ -507,5 +507,5 @@ _ACTS: Final = frozenset({"prefer", "label", "remove", "device_put", "ping", "re
                           "say", "lan_nets", "lan_mode", "feeds_put", "smb_tunnel_put", "smb_sync",
                           "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put",
                           "bot_off"})
-# модуль есть только в сборке сервера; если резерв включит его в сборку гостевого экземпляра — только чтения
-SERVED: Final = {"server": _READS | _ACTS, "guest": _READS}
+# модуль есть только в сборке сервера
+SERVED: Final = {"server": _READS | _ACTS}

@@ -154,6 +154,6 @@ class Api(Protocol):
 _ALL: Final = frozenset({"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners",
                          "invite", "name_put", "limit_put", "create", "limit_raise", "activate", "remove",
                          "admin_ensure", "holder_ensure"})
-SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "Dependents", "SERVED"]

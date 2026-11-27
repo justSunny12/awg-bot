@@ -36,8 +36,7 @@ def call(actor: str | None, op: str = "devices.add", rid: str = "r1") -> SimpleN
 def test_only_people_are_written_and_without_the_arguments(k):
     log = ActionLog(k, target_of=lambda op, args: f"profile:{args['profile']}")
     args = {"profile": 12, "psk": "DUMMY-secret"}
-    for actor in ("telegram:100200300", "cli:root", "system:sched", "guest:1", "adapter:telegram", "open:reserve",
-                  None):
+    for actor in ("telegram:100200300", "cli:root", "system:sched", "adapter:telegram", None):
         log.on_act(call(actor), args, Outcome(result=1))      # type: ignore[arg-type]
     assert rows(k) == [("telegram:100200300", "devices.add", "profile:12", "ok", "r1"),
                        ("cli:root", "devices.add", "profile:12", "ok", "r1")]

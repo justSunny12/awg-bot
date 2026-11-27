@@ -30,9 +30,8 @@ def test_the_contract_has_exactly_the_seven_scenarios():
     assert {n for n in ops if kind_of(ops[n]) == "read"} == {"recipients"}
 
 
-def test_the_guest_instance_has_no_first_admin_device():
+def test_the_server_serves_every_operation_and_the_gateway_none():
     assert set(people_api.SERVED["server"]) == OPS
-    assert set(people_api.SERVED["guest"]) == OPS - {"admin_bootstrap"}, "гостевой экземпляр выдаёт первое устройство"
     assert people_api.SERVED["gateway"] == frozenset()
 
 

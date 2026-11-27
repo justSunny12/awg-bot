@@ -6,7 +6,7 @@ from typing import Final, Sequence, TypeVar
 
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
-from awgbot.agent.resolver.model import GUEST, SCRIPT
+from awgbot.agent.resolver.model import SCRIPT
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName
@@ -57,8 +57,4 @@ def ran_ok(ran: Ran[H]) -> None:
         raise ApiError("failed", {"why": SCRIPT, "end": ran.end, "ran_why": ran.why or "", "detail": ran.text})
 
 
-def guest() -> ApiError:
-    return ApiError("failed", {"why": GUEST})
-
-
-__all__ = ["RFC1918", "first_addr", "guest", "iface_of", "main_of", "nets_of", "private", "ran_ok"]
+__all__ = ["RFC1918", "first_addr", "iface_of", "main_of", "nets_of", "private", "ran_ok"]

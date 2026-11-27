@@ -12,8 +12,7 @@
 затем администратора), шаг старта `resolver.dropin` (сервер), замечание `users_silent` (данные
 `addrs` — адреса через запятую, `hint` — `model.Hint`; место строки — `USERS_SILENT_RANK`),
 действия «после доставки» `resolver.admin_alert_armed` / `_disarmed`, проверки настроек
-`app.client_config.dns1` / `dns2` (`Built.setting_checks`). У гостевого экземпляра такта и шага нет:
-резолверами хоста он не управляет.
+`app.client_config.dns1` / `dns2` (`Built.setting_checks`).
 """
 from __future__ import annotations
 
@@ -45,8 +44,7 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
     store = Store(base.kernel, strict=base.strict)
     users = UsersDns(store=store, host=host, conf=base.conf, events=base.events, peers=peers, net=net)
     admin = AdminDns(store=store, host=host, conf=base.conf, events=base.events, peers=peers, net=net)
-    guest = base.role == "guest"
-    ops = Resolver(users=users, admin=admin, guest=guest)
+    ops = Resolver(users=users, admin=admin)
 
     def watch() -> None:
         # порядок прежний: сначала свой резолвер пользователей, затем резолвер администратора
@@ -56,8 +54,7 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
             admin.tick()
 
     def dropin() -> None:
-        if not guest:
-            users.dropin()
+        users.dropin()
 
     def remarks() -> tuple[Remark, ...]:
         found = users.silent()

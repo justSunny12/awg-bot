@@ -200,18 +200,6 @@ def test_a_device_without_a_private_key_is_no_key(tmp_path):
     assert _why(e) == ("failed", configs_model.NO_KEY)
 
 
-def test_on_the_guest_a_device_without_a_key_is_later(tmp_path):
-    st, _ = _issue(tmp_path, _make.secret(keyed=False), role="guest")
-    with pytest.raises(ApiError) as e:
-        st.api.of_device(5)
-    assert _why(e) == ("failed", configs_model.LATER)
-
-
-def test_on_the_guest_a_keyed_device_still_gets_its_config(tmp_path):
-    st, _ = _issue(tmp_path, role="guest")
-    assert st.api.of_device(5).device == 5
-
-
 def test_a_refusal_after_the_keys_were_read_carries_no_secret(tmp_path):
     s = _make.secret()
     ports = _make.Ports().device(s)

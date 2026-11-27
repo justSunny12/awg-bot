@@ -209,4 +209,4 @@ def test_the_doctor_is_a_long_read_of_the_admin_on_every_role_with_the_module(ma
     from awgbot.common.timeouts import CLASS_MS
     from awgbot.proto.ops import kind_of, time_ms
     assert kind_of(routing_api.Api.doctor) == "read" and time_ms(routing_api.Api.doctor) == CLASS_MS["apply"]
-    assert "doctor" in routing_api.SERVED["server"] and "doctor" in routing_api.SERVED["guest"]
+    assert "doctor" in routing_api.SERVED["server"]

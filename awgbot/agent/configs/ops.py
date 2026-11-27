@@ -14,7 +14,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.configs import hosts, vpn
 from awgbot.agent.configs.api import Generation, Lan
 from awgbot.agent.configs.awgconf import gateway_uplink
-from awgbot.agent.configs.model import (ALLOWED_IPS, GATEWAY, KEEPALIVE, LATER, MTU, NO_KEY, OBF_ORDER,
+from awgbot.agent.configs.model import (ALLOWED_IPS, GATEWAY, KEEPALIVE, MTU, NO_KEY, OBF_ORDER,
                                         PROTOCOL_ID, SELF_HOST, SERVER_HOST, SERVER_NAME, Config, Host, Keepalive,
                                         ProtocolId, ServerName)
 from awgbot.agent.configs.text import Iface, Site
@@ -35,8 +35,7 @@ def _failed(why: str) -> ApiError:
 
 class Configs:
     def __init__(self, *, conf: Conf, devices: devices_api.Api, users: users_api.Api, peers: peers_api.Ifaces,
-                 resolver: resolver_api.Api, lan: Bind[Lan], generation: Bind[Generation], guest: bool) -> None:
-        """`guest` — гостевой экземпляр на втором сервере: закрытых ключей выданных устройств у него нет."""
+                 resolver: resolver_api.Api, lan: Bind[Lan], generation: Bind[Generation]) -> None:
         self._conf: Final = conf
         self._devices: Final = devices
         self._users: Final = users
@@ -44,7 +43,6 @@ class Configs:
         self._resolver: Final = resolver
         self._lan: Final = lan
         self._generation: Final = generation
-        self._guest: Final = guest
 
     # ── конфиг устройства ────────────────────────────────────────────────────
 
@@ -92,9 +90,7 @@ class Configs:
         if human and s.gateway:
             raise _failed(GATEWAY)
         if not s.private_key:
-            # на втором сервере закрытых ключей выданных устройств нет (в реплику они не едут):
-            # конфигурацию покажет основной после возврата
-            raise _failed(LATER if self._guest else NO_KEY)
+            raise _failed(NO_KEY)
         # Параметры — у ТОГО интерфейса, где живёт пир. Общие отдали бы конфигу двойника старый порт,
         # старый серверный ключ и старую обфускацию: превью выглядит нормально, а не подключается никто.
         p = self._peers.params(s.iface)

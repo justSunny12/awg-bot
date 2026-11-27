@@ -1,4 +1,4 @@
-"""build.py — сборка модуля people (сервер; гостевой экземпляр — без `admin_bootstrap`).
+"""build.py — сборка модуля people (сервер).
 
     people = people_build.build(base, users=users.api, devices=devices.api, blocks=blocks.api,
                                 traffic=traffic.api, subscription=subscription.api, identity=identity.api)

@@ -22,7 +22,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.wiring import Bind, Role
+from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.api import Window
 from awgbot.agent.peers.lanes import Lanes
@@ -39,7 +39,7 @@ SILENT: Final = frozenset({"unavailable", "timeout", "busy"})
 
 class Liveness:
     def __init__(self, *, store: Store, lanes: Lanes, host: Host, conf: Conf, clock: Clock, events: Emitter,
-                 window: Bind[Window], role: Role) -> None:
+                 window: Bind[Window]) -> None:
         self._store: Final = store
         self._lanes: Final = lanes
         self._host: Final = host
@@ -47,7 +47,6 @@ class Liveness:
         self._clock: Final = clock
         self._events: Final = events
         self._window: Final = window
-        self._role: Final = role
         self._lock: Final = threading.Lock()
         self._seen: bool | None = None           # прошлый замер такта (память процесса)
 
@@ -84,7 +83,7 @@ class Liveness:
         return self.alive()
 
     def mark(self) -> None:
-        """Отметка без скачка и счёта простоя — шаг старта (и такт гостевого экземпляра)."""
+        """Отметка без скачка и счёта простоя — шаг старта."""
         ok = self._now_ok()
         if ok is None:
             return
@@ -94,9 +93,6 @@ class Liveness:
             self._seen = ok
 
     def tick(self) -> Moment | None:
-        if self._role == "guest":
-            self.mark()
-            return None
         ok = self._now_ok()
         if ok is None:
             return None

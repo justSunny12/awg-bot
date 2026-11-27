@@ -246,6 +246,6 @@ class Api(Protocol):
 _ALL: Final = frozenset({"of_binding", "get", "admin", "peer_admin", "stale", "label_refresh", "claim", "code_issue",
                          "code_drop", "code_retarget", "code_live", "admin_code", "admin_ensure", "admin_put",
                          "peer_admin_put", "seen", "participant_drop"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
 __all__ = ["Api", "Completes", "PeerNamed", "Profiled", "SERVED"]

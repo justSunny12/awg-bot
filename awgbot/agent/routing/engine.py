@@ -22,7 +22,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import window
-from awgbot.agent.routing.model import ENABLED, GUEST, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
+from awgbot.agent.routing.model import ENABLED, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
 from awgbot.agent.routing.store import LINK_OK
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Net4, Seconds, sys_text
@@ -136,8 +136,6 @@ def engine(c: Core) -> Engine:
 def provision(c: Core) -> None:
     """Развернуть обвязку заданием службы хоста; удачно — доступ включается (иначе кнопка назначения шлюза
     осталась бы спрятанной, а до назначения включённый доступ ничего не меняет: метить некуда)."""
-    if c.guest:
-        raise ApiError("failed", {"why": GUEST})
     got = c.host.provision()
     if got.ran.end != "ok":
         raise ApiError("failed", {"why": SCRIPT, "step": got.step, "end": got.ran.end, "ran_why": got.ran.why,

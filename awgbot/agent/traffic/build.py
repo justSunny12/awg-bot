@@ -1,4 +1,4 @@
-"""build.py — сборка модуля traffic (сервер и гостевой экземпляр).
+"""build.py — сборка модуля traffic (сервер).
 
     links: Bind[traffic_api.Links] = Bind("traffic.links")
     replica: Bind[traffic_api.Replica] = Bind("traffic.replica")

@@ -107,4 +107,4 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"box", "last_check", "resume_where", "put", "forget", "check", "send_test",
                          "secret", "fallback_on", "send", "unread_take", "reply"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": _ALL}
+SERVED: Final = {"server": _ALL, "gateway": _ALL}

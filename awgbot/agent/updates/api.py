@@ -15,8 +15,7 @@ AWG; повтор после отката. Ход идёт внутри свое
 
 Отказы — `failed{why}` кодами `model.py`. Общие для действий над хостом: пара мешает — `away`,
 `reserve_hosting`, `reserve_busy` (`data.peer`), `reserve_waiting` (`data.wait`, `data.peer`); служба хоста
-отказала — `unavailable{via: "core", op, code, why, detail}`. Операций гостевого экземпляра
-вне `SERVED["guest"]` нет: диспетчер отвечает `failed{why: guest}` до тела.
+отказала — `unavailable{via: "core", op, code, why, detail}`.
 """
 from __future__ import annotations
 
@@ -257,4 +256,4 @@ _ALL: Final = frozenset({"state", "available", "installed", "install", "releases
                          "fleet_gw_retry"})
 _SELF: Final = frozenset({"state", "available", "installed", "install", "releases", "pick", "gate", "check", "mute",
                           "restart", "apply", "alive", "commit", "revert", "revert_ready", "rolled_take"})
-SERVED: Final = {"server": _ALL, "gateway": _SELF, "guest": frozenset({"state", "available", "installed"})}
+SERVED: Final = {"server": _ALL, "gateway": _SELF}
