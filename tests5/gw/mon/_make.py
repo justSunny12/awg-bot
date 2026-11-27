@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.mon` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`gw.md` §15, §16.2; `gw/mon/{api,model}.py`; каталог `proto/events.toml`):
+Что взято из договора (`gw/mon/{api,model}.py`; каталог `proto/events.toml`):
 - четыре операции (`state`, `hardware`, `refresh`, `repair`); такты `gw.mon.tick` (раз в `monitor_minutes`, сдвиг
   40 % периода, первый на старте, ходит в сеть, `rethink` — своя настройка) и `gw.mon.push` (`OnDemand`, `wake` —
   нижние модули области и `notify.eventq`, `identity`, `channels.telegram`); действия после доставки

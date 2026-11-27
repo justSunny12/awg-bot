@@ -240,15 +240,15 @@ def _owners() -> dict:
     return tomllib.loads(Path(proto_pkg.__file__).with_name("owners.toml").read_text())
 
 
-def test_the_phrase_and_the_key_are_secrets_and_kept_on_restore():
+def test_the_phrase_is_a_secret_and_kept_on_restore():
     st = _owners()["state"]["st_backups"]
     assert st["owner"] == "agent.backups"
-    assert set(st["secret"]) == {"backup_passphrase", "backup_key"}
-    assert st["backup"]["backup_passphrase"] == st["backup"]["backup_key"] == "phrase", \
+    assert set(st["secret"]) == {"backup_passphrase"}
+    assert st["backup"]["backup_passphrase"] == "phrase", \
         "восстановление перетирает заданную сейчас фразу"
     assert st["backup"]["backup_prints"] == "out", "отпечатки живого сервера уходят в копию"
     assert set(st["keys"]) == {"restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase",
-                               "backup_key", "last_backup", "backup_nokey_noticed", "backup_prints"}, \
+                               "last_backup", "backup_nokey_noticed", "backup_prints"}, \
         "ключи состояния копий не те (отметка слитого эпизода вернулась?)"
 
 

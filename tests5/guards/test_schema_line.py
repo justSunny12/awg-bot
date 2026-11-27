@@ -10,7 +10,7 @@
 - база, созданная схемой `BASE` и прошедшая все шаги, равна свежей базе текущего кода.
 
 Схема `BASE` — пол схемы (`tests5/arch/schema_floor_*.sql`) на теге первого выпуска линии
-(`git show v<COMPAT_FLOOR>:…`): пол движется с каждым шагом, а на теге он — схема `BASE`.
+(`git show v<LINE>:…`): пол движется с каждым шагом, а на теге он — схема `BASE`.
 Пока шагов нет, свежая схема и есть `BASE`. Нет git или тега — сверка с ней пропускается.
 
 Цена ошибки: свежая установка и обновлённая получают разные базы; первый запрос к колонке,
@@ -28,7 +28,8 @@ import pytest
 
 from awgbot.agent.kernel import migrate
 from awgbot.agent.kernel.db import Kernel
-from awgbot.common.compat import COMPAT_FLOOR, version_key
+from awgbot.common import version
+from awgbot.proto.release import LINE
 from tests5.arch.test_schema_floor import ROLES, current, normalize, read_floor
 from tests5.kit.arch import ROOT
 
@@ -44,12 +45,12 @@ def numbering_problems(steps: Sequence[migrate.Step], base: int = migrate.BASE) 
     numbers = [s.number for s in steps]
     if numbers != list(range(base + 1, base + 1 + len(steps))):
         out.append(f"номера шагов {numbers} — не подряд с {base + 1}")
-    floor = version_key(COMPAT_FLOOR)
+    floor = version.parse(LINE)
     prev: tuple[int, ...] = ()
     for s in steps:
-        since = version_key(s.since)
+        since = version.parse(s.since)
         if since is None or since[:1] != floor[:1] or since[:3] < floor[:3]:
-            out.append(f"шаг {s.number}: выпуск {s.since!r} — не версия линии {COMPAT_FLOOR}")
+            out.append(f"шаг {s.number}: выпуск {s.since!r} — не версия линии {LINE}")
         elif since < prev:
             out.append(f"шаг {s.number}: выпуск {s.since} раньше выпуска предыдущего шага")
         else:
@@ -103,7 +104,7 @@ def line_base(role: str) -> list[str] | None:
     """Схема `BASE` роли — пол схемы на теге первого выпуска линии; `None` — нет git или тега."""
     if not shutil.which("git"):
         return None
-    got = subprocess.run(["git", "-C", str(ROOT), "show", f"v{COMPAT_FLOOR}:tests5/arch/{ROLES[role]}"],
+    got = subprocess.run(["git", "-C", str(ROOT), "show", f"v{LINE}:tests5/arch/{ROLES[role]}"],
                          capture_output=True, text=True, timeout=30)
     return read_floor(got.stdout) if got.returncode == 0 else None
 
@@ -127,7 +128,7 @@ def test_the_base_schema_with_every_step_equals_a_fresh_schema(tmp_path, role):
     if migrate.STEPS:
         base = line_base(role)
         if base is None:
-            pytest.skip(f"нет git или тега v{COMPAT_FLOOR} — схему BASE не взять")
+            pytest.skip(f"нет git или тега v{LINE} — схему BASE не взять")
     else:
         base = fresh                                    # шагов нет: свежая схема и есть BASE
     assert replay(base, migrate.STEPS, tmp_path) == fresh
@@ -151,7 +152,7 @@ def _forgot_index(con: sqlite3.Connection, ctx: migrate.Ctx) -> migrate.Counts:
     return {}
 
 
-def _step(number: int, run: migrate.StepFn = _add_name, since: str = COMPAT_FLOOR, title: str = "имя") -> migrate.Step:
+def _step(number: int, run: migrate.StepFn = _add_name, since: str = LINE, title: str = "имя") -> migrate.Step:
     return migrate.Step(number=number, since=since, title=title, run=run)
 
 

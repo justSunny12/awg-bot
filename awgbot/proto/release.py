@@ -15,15 +15,15 @@ line}` и отказ `need_release{need, line}` (канал шлюза — `slot
 Маяк линии для скриптов поставки (`awgbot/core/compat.py`: `COMPAT_FLOOR`, `UPDATE_FROM`,
 `SCHEMA_STEP` — область службы хоста) остаётся на своём пути: скрипты установленных версий читают
 его построчно, не импортируя. Его `COMPAT_FLOOR` равен `LINE`, поле `compat_floor` описания выпуска
-(`docs/releases/vX.json`) — тоже (сторож — `tests/unit/test_release_line.py`; описание выпуска проверяет инструмент выпуска).
+(`docs/releases/vX.json`) — тоже (сторож — `tests5/guards/test_compat_beacon.py`; описание выпуска проверяет инструмент выпуска).
 """
 from __future__ import annotations
 
 from typing import Final
 
-from awgbot.__version__ import __version__ as _version
+from awgbot.common import version as _version
 
-VERSION: Final[str] = str(_version)      # «5.0.0»; четвёртая цифра — хотфикс
+VERSION: Final[str] = _version.current()  # «5.0.0»; четвёртая цифра — хотфикс
 LINE: Final[str] = "5.0.0"               # линия совместимости: X.Y.Z первого выпуска линии
 
 __all__ = ["LINE", "VERSION"]

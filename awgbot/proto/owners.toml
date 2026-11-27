@@ -344,10 +344,10 @@ backup = { bot_identity = "current", "*" = "out" }
 # момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт
 [state.st_backups]
 owner = "agent.backups"
-keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase", "backup_key",
+keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase",
         "last_backup", "backup_nokey_noticed", "backup_prints"]
-backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase", backup_prints = "out" }
-secret = ["backup_passphrase", "backup_key"]
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_prints = "out" }
+secret = ["backup_passphrase"]
 
 # gwupd_N снимается со слотом — сверкой ключей набора со `slots.list()` в такте `updates.fleet`;
 # `update_installed_digest` читает только владелец (метка копии берёт `updates.installed()`); отметок сообщений
@@ -505,7 +505,7 @@ data = ["private_dns_decision"]
 owner = "agent.routing"
 keys = [
     "routing_active_gateway", "routing_manual_hold", "routing_switched_at",
-    "routing_link_ok", "routing_link_up_streak", "routing_link_announced",
+    "routing_link_ok",
     "routing_lists_next", "routing_lists_updated_at", "routing_lists_cache", "routing_host_boot_id",
     "rt_infra_bad", "rt_infra_announced",
     "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",

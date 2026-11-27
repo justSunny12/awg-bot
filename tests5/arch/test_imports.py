@@ -44,7 +44,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, breaks, closed_list_problems, imports, module_name
 
 LIST = ROOT / "tests5" / "arch" / "imports.txt"
-CEILING = 2                                             # строк перечня
+CEILING = 0                                             # строк перечня
 
 
 def _sources() -> list[Path]:
@@ -166,7 +166,7 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.render.fmt", "awgbot.common.settings", True),
     ("awgbot.proto.hello", "awgbot.common.version", False),
     ("awgbot.core.fw", "awgbot.common.clock", False),
-    ("awgbot.render.fmt", "awgbot.common.compat", False),
+    ("awgbot.render.fmt", "awgbot.common.timeouts", False),
     ("awgbot.agent.users.jobs", "awgbot.common.config", False),
     # Имена модулей в самопроверках — заведомо несуществующие (zz…): разбор ветвится
     # по существованию модуля на диске, и настоящие agent/devices/ его не сдвинут.

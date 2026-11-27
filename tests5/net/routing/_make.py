@@ -7,7 +7,7 @@ devices`, `routing_domain.profile_id → clients`), поэтому стенд �
 
 Что взято из договора: `routing/api.py` — 26 операций, порт у себя `Nat` (firewall), исполнения
 портов нижних в `routing/serves.py` (`slots.Traffic`, `slots.Policy`, `users.Dependents`, `devices.Lifecycle`,
-`traffic.Links`); нужды (`net.md` §5.5): `health.boot`, `users`, `devices`, `slots.list/get/base_link/link_state/
+`traffic.Links`); нужды от нижних модулей: `health.boot`, `users`, `devices`, `slots.list/get/base_link/link_state/
 feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs.server_host`, `notify.mail.box`;
 сторона хоста — `route.*` и `job.wait`; такты `routing.liveness`, `routing.sync`, `routing.lists`, `routing.feeds`,
 шаг старта `routing.cold_start`; списки и фиды качаются из процесса агента.

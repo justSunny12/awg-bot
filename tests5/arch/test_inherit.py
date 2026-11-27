@@ -11,13 +11,10 @@
 Свой и импортированный из `awgbot` предок судится по определению, а не по
 названию. Метакласс — тоже попадание.
 
-Наследие — три закрытых перечня (файл → предки):
+Наследие — два закрытых перечня (файл → предки):
 - `LEGACY` — каркас интерфейса Telegram, где наследования требует библиотека;
 - `OUTSIDE_EXCEPTIONS` — исключения, чей предок — исключение вне `awgbot` и вне
-  встроенных: по определению сторож его не узнаёт, а исключением он остаётся;
-- `UNLOADABLE` — модули прежнего слоя, которые в этом дереве уже не загружаются
-  (их предок взят из модуля, которого больше нет) и ждут удаления: судить
-  предка не по чему. Строка держится, только пока модуль не загружается.
+  встроенных: по определению сторож его не узнаёт, а исключением он остаётся.
 Все закрыты в обе стороны: новый файл или новый предок — провал; файл, где
 предка больше нет (в том числе удалённый), — тоже провал.
 """
@@ -38,12 +35,7 @@ LEGACY: dict[str, frozenset[str]] = {}
 
 # файл → предки-исключения вне `awgbot` и вне встроенных: определения предка в дереве нет,
 # поэтому сторож видит лишь имя и не судит его по определению
-OUTSIDE_EXCEPTIONS: dict[str, frozenset[str]] = {
-    # отказ внешнего ключа — тот же отказ целостности базы, что ловят вызывающие
-}
-
-# файл → предки из модуля, которого в дереве больше нет: сам файл не загружается и ждёт удаления
-UNLOADABLE: dict[str, frozenset[str]] = {}
+OUTSIDE_EXCEPTIONS: dict[str, frozenset[str]] = {}
 
 
 def _files() -> list[Path]:
@@ -60,7 +52,7 @@ def _scan() -> dict[str, frozenset[str]]:
 
 
 def _allowed() -> dict[str, frozenset[str]]:
-    lists = (LEGACY, OUTSIDE_EXCEPTIONS, UNLOADABLE)
+    lists = (LEGACY, OUTSIDE_EXCEPTIONS)
     return {f: frozenset().union(*(one.get(f, frozenset()) for one in lists))
             for f in sorted(set().union(*lists))}
 
@@ -96,25 +88,17 @@ def test_the_lists_are_closed_both_ways():
     assert not old, "предка в файле больше нет — сними из перечня:\n" + "\n".join(old)
     assert list(LEGACY) == sorted(LEGACY) and all(LEGACY.values())
     assert list(OUTSIDE_EXCEPTIONS) == sorted(OUTSIDE_EXCEPTIONS) and all(OUTSIDE_EXCEPTIONS.values())
-    assert list(UNLOADABLE) == sorted(UNLOADABLE) and all(UNLOADABLE.values())
-    assert len(set(LEGACY) | set(OUTSIDE_EXCEPTIONS) | set(UNLOADABLE)) == (
-        len(LEGACY) + len(OUTSIDE_EXCEPTIONS) + len(UNLOADABLE)), "файл в двух перечнях"
+    assert not set(LEGACY) & set(OUTSIDE_EXCEPTIONS), "файл в двух перечнях"
 
 
-@pytest.mark.parametrize("rel", sorted(UNLOADABLE))
-def test_an_unloadable_module_does_not_load(rel):
-    """Строка третьего перечня держится только причиной: модуль не загружается. Загрузился — предка есть по чему
-    судить, строка снимается."""
-    with pytest.raises(ImportError):
-        importlib.import_module(rel.removesuffix(".py").replace("/", "."))
-
-
-@pytest.mark.parametrize("rel, base", sorted((f, b) for f, bases in OUTSIDE_EXCEPTIONS.items() for b in bases))
-def test_an_outside_exception_is_an_exception_from_outside(rel, base):
-    """Строка второго перечня держится только причиной: предок — исключение, и определён он не в `awgbot`."""
-    cls = resolved(rel, base)
-    assert isinstance(cls, type) and issubclass(cls, BaseException), f"{rel}: {base} — не исключение"
-    assert not cls.__module__.startswith("awgbot"), f"{rel}: {base} определён в awgbot — его судит сторож"
+def test_an_outside_exception_is_an_exception_from_outside():
+    """Строка второго перечня держится только причиной: предок — исключение, и определён он не в `awgbot`.
+    Циклом, а не параметрами: пустой перечень — зелёный прогон, а не пропуск."""
+    for rel, bases in sorted(OUTSIDE_EXCEPTIONS.items()):
+        for base in sorted(bases):
+            cls = resolved(rel, base)
+            assert isinstance(cls, type) and issubclass(cls, BaseException), f"{rel}: {base} — не исключение"
+            assert not cls.__module__.startswith("awgbot"), f"{rel}: {base} определён в awgbot — его судит сторож"
 
 
 def test_the_list_guards_catch_newcomers_new_bases_and_stale_lines():

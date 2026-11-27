@@ -45,18 +45,6 @@ EXCLUDED = {
     "docs/CHANGELOG.md": "журнал выпусков — история, записи выпущенных версий не правятся",
     "tests5/fixtures/db420/": "снимки установки 4.2.0 — копия выпущенных файлов как есть",
     "tests5/guards/test_text_workdoc_refs.py": "сам сторож называет то, что ищет",
-    # найдено при переносе сторожа: параграфы договоров областей, которых в репозитории нет
-    "tests5/core/dns/_make.py": "отсылка к параграфу договора области",
-    "tests5/core/fw/test_core5_fw_classes.py": "отсылка к параграфу договора области",
-    "tests5/gw/cfg/_make.py": "отсылка к параграфу договора области",
-    "tests5/gw/cfg/test_bot.py": "отсылка к параграфу договора области",
-    "tests5/gw/mon/_make.py": "отсылка к параграфу договора области",
-    "tests5/gw/mon/test_contract.py": "отсылка к параграфу договора области",
-    "tests5/net/routing/_make.py": "отсылка к параграфу договора области",
-    "tests5/people/people/_make.py": "отсылка к параграфу договора области",
-    "tests5/people/subscription/_make.py": "отсылка к параграфу договора области",
-    "tests5/people/traffic/_make.py": "отсылка к параграфу договора области",
-    "tests5/service/migration/_make.py": "отсылка к параграфу договора области",
 }
 
 _SERIES = (r"flow|ui|restore|quar|join|logic|rlogic|rfp|quorum|net|cross|sec|upd|live|honest|rt|keys"

@@ -1,12 +1,12 @@
 """Стенд модуля `migration` и догадки о его сборке — в одном месте.
 
-Строки когорты переезда ссылаются на устройства (внешний ключ на `devices`, каскадом — `service.md` §8.6), двойники —
+Строки когорты переезда ссылаются на устройства (внешний ключ на `devices`, каскадом), двойники —
 сами строки `devices`, коды передачи — у `identity`: поэтому под модулем стоят настоящие `access`, `identity`,
 `users`, `devices`, `blocks` (стенд области «люди», `tests5/people/users/_make.py::People`), а соседи, которых
 модуль только зовёт, — подставные по своим `Api`: `peers` (интерфейс окна, повышение, снятие), `traffic`
 (рукопожатия, слияние счётчиков), `resolver` (резолвер окна), `slots` (устройство слота), `health` (модуль ядра).
 
-Что взято из договора (`service.md` §8, `migration/api.py`, `migration/model.py`, докстрока `migration/build.py`):
+Что взято из договора (`migration/api.py`, `migration/model.py`, докстрока `migration/build.py`):
 - сборка: `build(base, *, host, peers, devices, users, traffic, resolver, configs, slots, identity,
   health, lock)`; `configs` — `protocol_put` (финал переезда сменой
   ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
@@ -303,7 +303,7 @@ class Mig(People):
 
 
 def build_migration(w: Mig) -> Any:
-    """Сборка `migration` по §1.4 договора области."""
+    """Сборка `migration` по подписи `migration/build.py`."""
     from awgbot.agent.migration import build as migration_build
     from awgbot.agent.migration._host import core as migration_host
     return migration_build.build(w.base("migration"), host=migration_host.Core(w.host),

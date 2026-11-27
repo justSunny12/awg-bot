@@ -2,26 +2,15 @@
 # или через другой модуль common): «файл: кто берёт». Сторож — tests5/arch/test_down_shared_layers.py.
 # Перечень только убывает: модуль переехал в свою часть или стал общим на деле — строка
 # снимается, потолок в тесте опускается.
-awgbot/common/alertmail.py: никто
 awgbot/common/allowedips.py: agent
-awgbot/common/awgconf.py: никто
 awgbot/common/backoff.py: agent
+# codeform — ждёт бота: форма кода до агента
 awgbot/common/codeform.py: никто
 awgbot/common/conflayout.py: agent
 awgbot/common/dnsauth.py: agent
-awgbot/common/gwchan/gwcfg/__init__.py: render
-awgbot/common/gwchan/gwcfg/check.py: render
-awgbot/common/gwchan/gwcfg/doc.py: render
-awgbot/common/gwchan/gwcfg/prints.py: render
-awgbot/common/lanspace.py: никто
 awgbot/common/net4.py: agent
-awgbot/common/netbytes.py: никто
-awgbot/common/scriptout.py: никто
 awgbot/common/smbdns.py: core
 awgbot/common/srvaddr.py: agent
-awgbot/common/wgconf.py: render
 # без потребителя или с одной частью
-awgbot/common/compat.py: никто
 awgbot/common/config.py: никто
-awgbot/common/gwlink.py: render
 awgbot/common/settings.py: никто

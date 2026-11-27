@@ -15,7 +15,6 @@ import html
 import re
 from typing import Final, Iterable
 
-from awgbot.common.gwchan import gwcfg
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, TemplateFn, template
 from awgbot.render.words import esc, esc_q, items, text
@@ -25,11 +24,28 @@ from awgbot.render.words import esc, esc_q, items, text
 MAIL_OK: Final = "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен"
 MAIL_FIX_TAIL: Final = "Проверь логин и пароль в «✉️ E-mail» в боте сервера AWG"
 
+# Имена разделов документа и ключей окружения обвязки — в заголовке «применено: …» и в
+# отказе «не применилась (…)»; ключа нет в словаре — показывается как есть.
+HUMAN: Final[dict[str, str]] = {
+    "ADMIN_IPS": "устройства администратора", "LAN_SUBNETS": "локальные подсети",
+    "LAN_MODE": "VPN-транзит", "RESOLVER": "резолвер",
+    "PEER_LAN_NETS": "локальные подсети других шлюзов",
+    "CLIENT_SUBNET": "подсеть пользователей",
+    "LINK_CHANNEL_PORT": "порт канала конфигурации",
+    "env": "настройки обвязки",
+    "link": "конфиг линка",
+    "uplink": "конфиг аплинка",
+    "mail": "почта",
+    "token": "токен бота",
+    "bot": "бот шлюза",
+    "admin": "аккаунты администратора",
+    "server": "имя сервера",
+}
 
 
 def names(keys: Iterable[str]) -> str:
     """Разделы документа словами; пусто — «ничего»."""
-    return ", ".join(gwcfg.human(k) for k in keys) or "ничего"
+    return ", ".join(HUMAN.get(k, k) for k in keys) or "ничего"
 
 
 def head(sections: Iterable[str]) -> str:

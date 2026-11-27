@@ -24,7 +24,7 @@ from tests5.kit.core import contract, outcome
 
 MODULES = ("fw", "route", "dns")
 OPS = contract.all_ops(MODULES)
-# чтения готовности таблиц для шага S8 переходного пакета (`_freeze.md` §18.2 п. 8)
+# чтения готовности таблиц: по ним установка узнаёт, что таблицы встали
 READINESS = {"fw.host_accepted", "fw.host_state", "fw.drop_get", "fw.drop_live", "route.state",
              "dns.intercept_present"}
 # всё, что в этих модулях открыто терминалу (реестр `[op.*]`)

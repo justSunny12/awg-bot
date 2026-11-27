@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `updates` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`service.md` §6, `updates/api.py`, `updates/model.py`, докстрока `updates/build.py`):
+Что взято из договора (`updates/api.py`, `updates/model.py`, докстрока `updates/build.py`):
 - сборка сервера: `build(base, *, host, net, slots, routing, migration, telegram, health, lock)`;
   шлюза — без `slots`, `routing`, `migration`;
   сторона хоста — `updates/_host/core.py::Core(host, data_dir=<каталог меток>)` над клиентом службы хоста

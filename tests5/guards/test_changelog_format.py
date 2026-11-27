@@ -15,7 +15,8 @@ import re
 import pytest
 
 from awgbot.agent.updates.github import meta as release_meta
-from awgbot.common.compat import below_floor
+from awgbot.common import version as _version
+from awgbot.proto import release
 from tests5.kit.arch import ROOT
 
 pytestmark = pytest.mark.unit
@@ -97,13 +98,19 @@ def floor_problems(tag: str, meta, audience: dict[str, set[str]]) -> list[str]:
     return out
 
 
+def below_line(raw: str) -> bool:
+    """Версия ниже линии выпуска (сравнение по X.Y.Z, хотфикс не в счёт) или не читается."""
+    have, line = _version.parse(raw), _version.parse(release.LINE)
+    return have is None or line is None or have[:3] < line[:3]
+
+
 def file_problems(name: str, meta) -> list[str]:
     """Файл метаданных: версия — имя файла; выпуск линии — проверка разбора выпуска целиком.
     Файлы ниже линии — история: обновление их не рассматривает."""
     version = str((meta or {}).get("version", ""))
     if f"v{version}" != name:
         return [f"{name}.json: версия {version!r} не совпадает с именем файла"]
-    if below_floor(version):
+    if below_line(version):
         return []
     try:
         release_meta.check(meta, name)

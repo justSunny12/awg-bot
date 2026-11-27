@@ -5,7 +5,7 @@
 исполнение `people/serves.py::Invites` (а не заглушка стенда нижних).
 
 Что взято из договора: `people/api.py` (портов нет; исполнение порта нижнего `identity.Completes`
-назначения `profile` — `people/serves.py::Invites`); нужды от нижних (`people.md` §8.5); подпись сборки —
+назначения `profile` — `people/serves.py::Invites`); нужды от нижних; подпись сборки —
 докстрока `people/build.py`.
 
 Соседи `blocks` и `subscription` модулю people даются через `Breakable`: тест может заставить один шаг

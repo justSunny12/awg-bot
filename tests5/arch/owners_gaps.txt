@@ -1,6 +1,3 @@
 # Пробелы реестра владения на нынешнем дереве (test_owners.py): «вид: ключ или форма».
 # code — ключ кода без записи; dead — запись без ключа
 # в коде. Закрыт по видам в обе стороны, только убывает.
-dead: backup_key
-dead: routing_link_announced
-dead: routing_link_up_streak

@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.join` — все догадки о том, чего договор не называет, в одном месте.
 
-Что из договора (`gw.md` §10, `gw/join/{api,model}.py`, реестр `st_gw_join`):
+Что из договора (`gw/join/{api,model}.py`, реестр `st_gw_join`):
 - шесть операций (`begin`, `progress`, `phase`, `fresh_uplink`, `doc_applied`, `first_start`); `begin`/`progress` —
   терминалу шлюза, пока администратора нет (`ADMINS`, `TERMINAL`, `unclaimed`); прочее — `@internal`;
 - такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)`): переход `auto=join` закреплён, фаза `accepted` — полная

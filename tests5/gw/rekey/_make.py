@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.rekey` — все догадки о том, чего договор не называет, в одном месте.
 
-Что из договора (`gw.md` §9, `gw/rekey/{api,model}.py`, каталог событий, реестр `st_gw_rekey`):
+Что из договора (`gw/rekey/{api,model}.py`, каталог событий, реестр `st_gw_rekey`):
 - три операции (`state`, `busy`, `step`), порт `JoinSide.open(box) -> LinkConf | None` (исполняет `gw.join`);
 - такт `gw.rekey.step` (`Every(TICK_S)`); срок переключения `SWITCH_S`; поиск рабочего конфига `SEARCH_S` с шагом
   `SEARCH_STEP_S` (удваивается от и до); «линк мёртв» — признаком `gw.host.link().alive`, двумя замерами подряд;

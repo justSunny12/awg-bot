@@ -33,7 +33,8 @@ ALARMS = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumb
 CLEARS = {"evt_gateway_link_up", "evt_gateway_uplink_up", "evt_gateway_plumbing_restored",
           "evt_gateway_transit_restored", "evt_health_kernel_module_restored", "evt_health_power_restored",
           "evt_health_overheat_cleared"}
-# письмо «сразу» (у шлюза без бота — единственное, что уходит письмом): перечень `gw.md` §16.2
+# письмо «сразу» (у шлюза без бота — единственное, что уходит письмом): перечень событий, которые шлюз
+# без бота шлёт письмом сразу
 MAIL_NOW = {"evt_gateway_link_down", "evt_gateway_uplink_down", "evt_gateway_plumbing_broken",
             "evt_health_power_low", "evt_health_overheat"}
 

@@ -196,7 +196,7 @@ def breaks(source: str, target: str) -> str | None:
         if dest not in RULES[part]:
             return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"
         if part in NO_HEAVY_COMMON and is_heavy_common(target):
-            return f"{part} → {target}: читает окружение установки при импорте — бери log/timeouts/version/compat/clock"
+            return f"{part} → {target}: читает окружение установки при импорте — бери log/timeouts/version/clock"
         foreign = foreign_private(source, target)
         if foreign is not None:
             return foreign

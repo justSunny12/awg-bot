@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.lan` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`gw.md` §5, `gw/lan/{api,model}.py`):
+Что взято из договора (`gw/lan/{api,model}.py`):
 - четыре операции (`state`, `router`, `lists_refresh`, `observe`); такт `gw.lan.lists` (раз в `LISTS_EVERY_S`, сдвиг
   40 %, ходит в сеть); пока фиды возит канал (сессия жива, фиды приходили не раньше `FEEDS_FRESH_S`), такт никуда
   не ходит; `FAILS_TO_TELL` провалов подряд — `evt_gateway_transit_lists_failed` (`reason` — код `ListsWhy`, `os`);

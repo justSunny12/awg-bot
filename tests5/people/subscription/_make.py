@@ -5,10 +5,10 @@
 `traffic.period_reset` в своей транзакции; причины `expiry` и `paused` видны чтением `blocks`).
 
 Что взято из договора: `subscription/api.py` (портов у модуля нет; исполнение порта нижнего
-`users.Dependents` — `subscription/serves.py`); нужды от нижних (`people.md` §7.5): `users`, `devices`,
+`users.Dependents` — `subscription/serves.py`); нужды от нижних: `users`, `devices`,
 `blocks.profile_put`, `blocks.device_put`, `blocks.device`, `blocks.profile`, `traffic.period_reset`,
 `notify.mail.resume_where`, `unread_take`, `reply`, `access.whoami`, `identity.admin`; такты
-`subscription.expiry` и `subscription.mail_codes` (§7.9).
+`subscription.expiry` и `subscription.mail_codes`.
 
 Сборка — по докстроке `subscription/build.py`: `build(base, *, users, devices, blocks, traffic, mail,
 access, words)`; `mail` — исполнитель договора `notify.mail` (на стенде — `fake(notify.mail Api)`),

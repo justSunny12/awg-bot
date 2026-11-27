@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.keep` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`gw.md` §12, §22 Г-6; `gw/keep/{api,model}.py`; каталог событий, владелец `agent.gw.keep`):
+Что взято из договора (`gw/keep/{api,model}.py`; каталог событий, владелец `agent.gw.keep`):
 - две операции (`state`, `tick`); такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.sshaccess",
   "gw.cfg")`, тело — `tick`; коммит `gw.host` его не будит — счёт линка и перевыставление идут тактом монитора);
 - часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля

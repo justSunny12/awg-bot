@@ -1,6 +1,6 @@
 """Как тесты поднимают модуль `gw.sshaccess` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`gw.md` §4, `gw/sshaccess/{api,model}.py`, общие `sshaccess/api.py`, `firewall/api.py::Inbound`):
+Что взято из договора (`gw/sshaccess/{api,model}.py`, общие `sshaccess/api.py`, `firewall/api.py::Inbound`):
 - модуль исполняет три договора — свой `gw.sshaccess.Api`, `sshaccess.Api` целиком и `firewall.Inbound`; сборка
   отдаёт кортеж из трёх `Built` (свой первым, затем `sshaccess`, затем `firewall`);
 - нужды: `gw.host.reassert(why, throttled)` (единственный путь к рестарту юнита), `gw.host.env()`,

@@ -6,10 +6,10 @@
 `upto`. Всё состояние заводится операциями договоров; счётчики ядра — ответами подставного `peers.show`.
 
 Что взято из договора: `traffic/api.py` — порт `Links` (состав учёта через шлюзы), исполнения портов нижних `devices.Lifecycle` и
-`users.Dependents` — `traffic/serves.py`; нужды от нижних (`people.md` §6.5): `users`, `devices`,
+`users.Dependents` — `traffic/serves.py`; нужды от нижних: `users`, `devices`,
 `peers.ifaces`, `peers.show`, `health.boot`, `blocks.device_put`, `blocks.profile_put`, `identity.admin`;
-сторона хоста — `fw.acct_get`, `fw.acct_put` (§6.8); такты `traffic.poll`, `traffic.month`,
-`traffic.month_catchup` (§6.9).
+сторона хоста — `fw.acct_get`, `fw.acct_put`; такты `traffic.poll`, `traffic.month`,
+`traffic.month_catchup`.
 
 Сборка — по докстроке `traffic/build.py`: `build(base, *, host, users, devices, peers, health, blocks,
 links, monotonic)`; `links` — `Bind`; сторона хоста — `traffic/_host/core.py::Core`
