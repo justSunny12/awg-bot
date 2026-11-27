@@ -11,7 +11,7 @@
 RIPEstat), `SecretFile` владельцу секрета и то, что есть только у процесса, — полями `Site` (очередь событий
 целиком, файлы настроек, каталоги, побудка планировщика, признак свежей установки). Ни прежнего
 объекта, ни `Any`, ни вписываемых имён.
-Исполнение «соседа в роли нет» (`NoExec`, `NoFence`, `NoPeer`) лежит у владельца порта, а не
+Исполнение «соседа в роли нет» (`NoExec`, `NoOwners`) лежит у владельца порта, а не
 в сборке.
 
 Здесь договорная часть файла: порядок модулей ролей (его читают сторожа и ядро), форма собранной
@@ -226,14 +226,12 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     writes: Bind[Writes] = Bind("kernel.writes")
     actors: Bind[access_api.Actors] = Bind("access.actors")
     access_owners: Bind[access_api.Owners] = Bind("access.owners")
-    fence: Bind[access_api.Fence] = Bind("access.fence")
-    access = access_build.build(base, rules=rules, actors=actors, owners=access_owners, fence=fence)
+    access = access_build.build(base, rules=rules, actors=actors, owners=access_owners)
     invites: Bind[identity_api.Completes] = Bind("identity.completes.profile")
     handovers: Bind[identity_api.Completes] = Bind("identity.completes.holder")
     profiled: Bind[identity_api.Profiled] = Bind("identity.profiled")
-    peer_named: Bind[identity_api.PeerNamed] = Bind("identity.peer_named")
     identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers},
-                                    profiled=profiled, peer_named=peer_named)
+                                    profiled=profiled)
     owners: Bind[settings_api.Owners] = Bind("settings.owners")
     settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=site.conf_dir, changed=site.setting_changed)
@@ -280,11 +278,9 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     writes.put(Solo())
     actors.put(identity_serves.Actors(identity.api))
     access_owners.put(access_serves.NoOwners())
-    fence.put(access_serves.NoFence())
     invites.put(identity_serves.NoCompletes())
     handovers.put(identity_serves.NoCompletes())
     profiled.put(identity_serves.NoProfiles())
-    peer_named.put(identity_serves.NoPeer())
     mailer.put(mail_serves.Mailer(mail.api, egress, None))
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))

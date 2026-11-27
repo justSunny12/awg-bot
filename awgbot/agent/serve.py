@@ -51,8 +51,8 @@ SOCK_MODE: Final = 0o660                         # группа агента: б
 
 # Хук диспетчера `refuse` (новый, `proto/dispatch.Dispatcher(refuse=…)`): исключение исполнителя,
 # которое хук узнал, уходит клиенту этим отказом, а не `internal`. Здесь он узнаёт два:
-# `kernel.errors.WriteHeld` → `Assembled.writes.get().held()` (`failed{why: away, peer}` /
-# `denied{why: fenced, fence}`); `kernel.host.HostRefused` → `kernel.host.api_error(refusal)`
+# `kernel.errors.WriteHeld` → `Assembled.writes.get().held()` (`failed{why: away, peer}`);
+# `kernel.host.HostRefused` → `kernel.host.api_error(refusal)`
 # (`unavailable{via: "core", op, code, why, detail}`). Прочее — `None` (провод отдаёт `internal`).
 Refuse = Callable[[BaseException], ApiError | None]
 

@@ -67,7 +67,6 @@ def test_before_the_admin_the_terminal_gets_only_what_appointing_needs(both):
     assert _allowed(guard, "cli", "cli:root", "identity.admin") is None
     assert _allowed(guard, "cli", "cli:root", "identity.admin_code") is None
     assert _allowed(guard, "cli", "cli:root", "identity.get") == ("denied", "role")
-    assert _allowed(guard, "cli", "cli:root", "identity.peer_admin") == ("denied", "role")
     assert _whoami(w, access, "cli:root").roles == [], "терминал без администратора назван администратором"
 
 

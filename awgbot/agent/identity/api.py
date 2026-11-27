@@ -19,7 +19,7 @@
 Отказ записи решения, когда решения этой базы пишет второй сервер пары, — общий отказ ядра
 (`kernel.errors.WriteHeld` → `failed{why: away, peer}`): модуль его не ловит и кодом не называет.
 Роли без порта — исполнения «соседа нет» `identity/serves.py` (`NoCompletes` у шлюза: кодов с целью
-там не выпускают; `NoProfiles` — профилей нет; `NoPeer` — пары нет, называть некого).
+там не выпускают; `NoProfiles` — профилей нет).
 """
 from __future__ import annotations
 
@@ -50,13 +50,6 @@ class Profiled(Protocol):
     def __call__(self, participant: ParticipantId) -> bool: ...
 
 
-class PeerNamed(Protocol):
-    """Какими привязками пара называет администратора второго сервера сейчас — порт к резерву.
-    Исполнение — `reserve/serves.py` (последнее слово пары об администраторе; пары нет — пусто)."""
-
-    def __call__(self) -> list[BindingRef]: ...
-
-
 class Api(Protocol):
     # ── кто это ──────────────────────────────────────────────────────────────
     @read
@@ -77,11 +70,6 @@ class Api(Protocol):
         """Участник с ролью `admin` (назначен ли — видно по `chat`); `None` — роли нет ни у кого.
         Терминалу хоста — и до назначения администратора («администратор уже задан?» установщика);
         адаптеру — адреса администратора. Мгновенная."""
-
-    @read
-    @rule(ADMINS | ADAPTERS)
-    def peer_admin(self) -> Participant | None:
-        """Участник с ролью `peer_admin`; `None` — пары нет или он не назван. Мгновенная."""
 
     @read
     @rule(ADMINS | ADAPTERS)
@@ -133,11 +121,8 @@ class Api(Protocol):
         `admin_ensure` (роль, привязка терминала `cli:root`, если она ничья), `fresh = True`;
         «добавить» — привязка актора добавляется администратору (предел — `failed{bindings_full}`
         с `Full`); «заменить» — то же, прочие его привязки Telegram снимаются (`dropped`).
-        Аккаунт привязан к другому участнику — `failed{bound_elsewhere}` с `Bound`; исключение —
-        участник, который здесь только администратор второго сервера (одна роль, профиля нет —
-        `Profiled`): привязка и роль `peer_admin` переходят администратору. «Добавить» и «заменить»
-        без назначенного — `failed{no_admin}`. После замены привязок слово пары об администраторе
-        второго сервера (`PeerNamed`) применяется заново в той же транзакции.
+        Аккаунт привязан к другому участнику — `failed{bound_elsewhere}` с `Bound`. «Добавить» и
+        «заменить» без назначенного — `failed{no_admin}`.
 
         События (в транзакции): код «добавить» или «заменить», изменивший привязки, —
         `evt_service_admin_access_changed` вариантом `added | replaced`; адресат — администратор
@@ -203,26 +188,7 @@ class Api(Protocol):
         (`admin_code` → `claim`)."""
 
     @act
-    @internal
-    def peer_admin_put(self, bindings: Bindings) -> Participant | None:
-        """Кто администратор второго сервера пары — по слову пары; слово меняет только эту роль,
-        не права участника здесь. Названная привязка уже есть у участника со своим профилем или с
-        ролью `admin` (тот же человек бывает пользователем или администратором этого сервера) —
-        роль `peer_admin` получает он, пока пара называет хоть одну его привязку; его привязок
-        слово пары не дописывает и не снимает никогда, а прочие названные, которых здесь нет, не
-        заводятся. Иначе роль у участника, который здесь только администратор второго сервера:
-        его привязки Telegram — ровно названные (недостающие заводятся, не названные снимаются;
-        никого нет — заводится участник с этими привязками). Названные привязки у разных
-        участников — `failed{why: bound_elsewhere, participant}`, сверх предела привязок —
-        `failed{why: bindings_full}`; в обоих случаях ничего не меняется. Называются только
-        аккаунты Telegram: терминал — местный (`invalid`). У прежнего носителя роль
-        снимается; участник без ролей и без профиля, оставшийся после этого, убирается. Пустой
-        перечень — роли нет ни у кого (`None`). После замены привязок администратора этого
-        сервера (код «заменить», `admin_put`) то, чем пара называет администратора второго
-        сервера сейчас, применяется заново в той же транзакции. `access.changed()`."""
-
-    @act
-    @rule(EVERYONE | ADAPTERS, via=VIA_CHAT, fenced=True)
+    @rule(EVERYONE | ADAPTERS, via=VIA_CHAT)
     def seen(self, provider: Provider, subject: Subject, label: Label, handle: Handle, adapter: Adapter) -> bool:
         """Аккаунт написал адаптеру `adapter` (или адаптер доставил ему сообщение): имя привязки —
         как его называет поставщик сейчас, момент и адаптер — отметкой привязки («диалог открыт»
@@ -243,9 +209,9 @@ class Api(Protocol):
         `False`. `access.changed()`."""
 
 
-_ALL: Final = frozenset({"of_binding", "get", "admin", "peer_admin", "stale", "label_refresh", "claim", "code_issue",
+_ALL: Final = frozenset({"of_binding", "get", "admin", "stale", "label_refresh", "claim", "code_issue",
                          "code_drop", "code_retarget", "code_live", "admin_code", "admin_ensure", "admin_put",
-                         "peer_admin_put", "seen", "participant_drop"})
+                         "seen", "participant_drop"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
-__all__ = ["Api", "Completes", "PeerNamed", "Profiled", "SERVED"]
+__all__ = ["Api", "Completes", "Profiled", "SERVED"]

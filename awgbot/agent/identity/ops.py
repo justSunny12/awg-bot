@@ -18,9 +18,9 @@ from typing import Callable, Final, Mapping
 from awgbot.agent.access.model import ParticipantId
 from awgbot.agent.identity import admin as admins
 from awgbot.agent.identity import claim as claims
-from awgbot.agent.identity import codes, peer, rows, seen as marks
+from awgbot.agent.identity import codes, rows, seen as marks
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Completes, PeerNamed, Profiled
+from awgbot.agent.identity.api import Completes, Profiled
 from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST_CODE_S, NO_ADMIN, NO_PARTICIPANT,
                                          Adapter, AdminMode, BindingRef, Bindings, Claimed, Code, Handle, Issued,
                                          Label, Participant, Provider, Purpose, StaleLimit, Subject, TargetId,
@@ -28,7 +28,6 @@ from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST
 from awgbot.agent.identity.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.wiring import Bind
-from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent")
@@ -36,16 +35,13 @@ log = logging.getLogger("awgbot.agent")
 
 class Identity:
     def __init__(self, store: Store, *, clock: Clock, actor: Callable[[], str | None], say: Say,
-                 completes: Mapping[TargetPurpose, Bind[Completes]], profiled: Bind[Profiled],
-                 peer_named: Bind[PeerNamed]) -> None:
+                 completes: Mapping[TargetPurpose, Bind[Completes]], profiled: Bind[Profiled]) -> None:
         self._store: Final = store
         self._clock: Final = clock
         self._actor: Final = actor
         self._say: Final = say
         self._profiled: Final = profiled
-        self._peer_named: Final = peer_named
-        self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes),
-                                                profiled=profiled, repin=self._repin, say=say)
+        self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes), say=say)
 
     # ── кто это ──────────────────────────────────────────────────────────────
     def of_binding(self, provider: Provider, subject: Subject) -> Participant | None:
@@ -62,10 +58,6 @@ class Identity:
     def admin(self) -> Participant | None:
         with self._store.snapshot():
             return rows.participant(self._store, self._store.holder("admin"))
-
-    def peer_admin(self) -> Participant | None:
-        with self._store.snapshot():
-            return rows.participant(self._store, self._store.holder("peer_admin"))
 
     def stale(self, provider: Provider, before: Moment, limit: StaleLimit = 100) -> list[BindingRef]:
         return marks.stale(self._store, self._clock, provider, str(before), int(limit))
@@ -136,31 +128,6 @@ class Identity:
     def admin_put(self, bindings: Bindings) -> Participant:
         with self._store.tx(immediate=True):
             done = admins.put(self._store, self._clock, list(bindings))
-            if self._repin():
-                done = rows.must(self._store, done.id)
-            self._say.changed()
-            return done
-
-    def _repin(self) -> bool:
-        """Привязки администратора этого сервера заменены (код «заменить», назначение без кода):
-        аккаунт, которым пара называет администратора второго сервера, мог уйти вместе с ними —
-        названное пары применяется заново. Отказ (аккаунты у разных участников) замену не
-        отменяет: роль остаётся как есть, следующее слово пары повторит. True — роль применена
-        заново."""
-        refs = self._peer_named.get()()
-        if not refs:
-            return False
-        try:
-            peer.put(self._store, self._clock, refs, self._profiled.get())
-        except ApiError as e:
-            log.warning("администратор второго сервера после замены аккаунтов не применён заново: %s",
-                        e.data.get("why") or e.name)
-            return False
-        return True
-
-    def peer_admin_put(self, bindings: Bindings) -> Participant | None:
-        with self._store.tx(immediate=True):
-            done = peer.put(self._store, self._clock, list(bindings), self._profiled.get())
             self._say.changed()
             return done
 

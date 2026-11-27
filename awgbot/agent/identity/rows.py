@@ -12,7 +12,7 @@ from awgbot.proto.types import Moment
 # строка базы — в слово договора: поставщика или роли, которых договор не знает,
 # наружу не отдать (провод их не пропустит), их запись пропускается
 PROVIDERS: Final[Mapping[str, Provider]] = {"telegram": "telegram", "cli": "cli"}
-ROLES: Final[Mapping[str, Role]] = {"admin": "admin", "peer_admin": "peer_admin"}
+ROLES: Final[Mapping[str, Role]] = {"admin": "admin"}
 
 
 def _moment(value: object) -> Moment | None:

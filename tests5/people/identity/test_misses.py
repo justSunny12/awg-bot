@@ -133,15 +133,16 @@ def test_the_count_lives_at_the_server_and_survives_a_restart(w):
 
 
 def test_a_write_held_by_the_peer_is_not_a_wrong_code(w):
-    """Решения базы пишет второй сервер: отказ ядра — не неверный код, счёт его не видит."""
+    """Решения базы пишет второй сервер: отказ ядра — не неверный код, счёт его не видит. Отказ ядра
+    приходит из записи соседа в транзакции предъявления — здесь из `access.changed`."""
     w.appoint([tg(1)])
     code = w.api.admin_code("replace").code
     _miss(w, ADMIN_MISS_MAX - 1)
-    w.ports.peer.reset().raises(WriteHeld("решения пишет второй сервер"))
+    w.ports.access.reset("changed").raises("changed", WriteHeld("решения пишет второй сервер"))
     w.st.act_as("telegram:500")
     with pytest.raises(WriteHeld):
         w.api.claim(code, "", "")
     w.st.act_as(None)
-    w.ports.peer.reset().answer([])
+    w.ports.access.reset("changed").answer("changed", None)
     assert _try(w, WRONG[10]) == "code_unknown", "отказ записи под следованием засчитан неверным кодом"
     assert _try(w, WRONG[11]) == "too_many"

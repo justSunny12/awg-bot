@@ -63,14 +63,14 @@ def test_reads_of_the_screen_are_for_the_admin_through_any_entry(rules, op):
 
 
 @pytest.mark.parametrize("op", ["check", "mute", "restart", "fleet_start", "fleet_retry", "fleet_gw_retry"])
-def test_buttons_are_for_the_admin_from_the_chat_and_closed_under_the_fence(rules, op):
-    """Под ограждением кнопки не доходят до тела (`restart`, `fleet_gw_retry` — как в 4.2.0)."""
+def test_buttons_are_for_the_admin_from_the_chat(rules, op):
+    """Кнопки экрана — только администратору из чата (`restart`, `fleet_gw_retry` — как в 4.2.0)."""
     assert rules[op] == Rule(roles=ADMINS, via=CHAT), f"updates.{op}: не только администратору из чата"
 
 
-def test_the_life_mark_is_set_by_the_interface_loop_even_under_the_fence(rules):
-    """Первый ответ Telegram ставит отметку жизни и на сервере без кворума — иначе сторож откатит обновление."""
-    assert rules["alive"] == Rule(roles=ADAPTERS, via=CHAT, fenced=True)
+def test_the_life_mark_is_set_by_the_interface_loop(rules):
+    """Первый ответ Telegram ставит отметку жизни — иначе сторож откатит обновление."""
+    assert rules["alive"] == Rule(roles=ADAPTERS, via=CHAT)
 
 
 @pytest.mark.parametrize("op", ["releases", "pick", "gate", "apply", "commit", "revert", "revert_ready", "rolled_take"])

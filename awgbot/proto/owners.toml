@@ -112,7 +112,6 @@ replica = { pkg = "in", merge = "rows" }
 id = { column = "id", order = 10 }
 sole_child = "identities"
 
-# роль администратора второго сервера меняет пара — у следующего её пишет держатель (операцией `identity.peer_admin_put`)
 [db.participant_roles]
 owner = "agent.identity"
 jrn = "решение"

@@ -12,11 +12,11 @@ from awgbot.agent.access.api import Seen
 from awgbot.agent.access.model import HeldRef, Who
 from awgbot.proto.errors import ApiError
 
-from ._make import Ports, access_stand, no_fence, no_owners
+from ._make import Ports, access_stand, no_owners
 
 
 def _stand(tmp_path, seen: Seen | None, *, profile=(None, None, ""), held=None, role="server"):
-    ports = Ports(owners=no_owners() if role == "gateway" else None, fence=no_fence())
+    ports = Ports(owners=no_owners() if role == "gateway" else None)
     ports.actors.answer("of_actor", seen)
     ports.actors.answer("unclaimed", False)
     if role != "gateway":
@@ -44,7 +44,7 @@ def test_no_actor_is_refused_by_role(tmp_path):
 
 
 def test_the_adapter_actor_is_the_adapter_role_without_a_participant(tmp_path):
-    ports = Ports(fence=no_fence())                       # порт участников не запрограммирован: искать нельзя
+    ports = Ports()                                       # порт участников не запрограммирован: искать нельзя
     st, _ = access_stand(tmp_path, ports=ports)
     st.act_as("adapter:telegram")
     got = st.api.whoami()
@@ -95,10 +95,10 @@ def test_a_profile_made_for_handed_devices_stays_the_holder_with_nothing_held(tm
 
 
 def test_roles_go_from_wide_to_narrow(tmp_path):
-    st, _ = _stand(tmp_path, Seen(participant=1, roles=["peer_admin", "admin"], name=""), profile=(10, None, ""),
+    st, _ = _stand(tmp_path, Seen(participant=1, roles=["admin"], name=""), profile=(10, None, ""),
                    held={10: [HeldRef(device=41, owner=80)]})
     st.act_as("telegram:100")
-    assert st.api.whoami().roles == ["admin", "peer_admin", "user", "holder"]
+    assert st.api.whoami().roles == ["admin", "user", "holder"]
 
 
 def test_the_admin_without_a_profile_is_admin_only(tmp_path):

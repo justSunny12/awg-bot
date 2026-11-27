@@ -197,7 +197,6 @@ def test_replace_drops_the_other_telegram_accounts_and_keeps_the_terminal(w):
     w.claim(w.api.admin_code("first").code, 1, "Один", "one")
     w.claim(w.api.admin_code("add").code, 2)
     w.st.events.clear()
-    peer_calls = len(w.ports.peer.calls)
     got = w.claim(w.api.admin_code("replace").code, 500)
     assert (got.participant, got.change) == (installer, "replaced")
     assert [(b.provider, b.subject, b.label, b.handle) for b in got.dropped] == [
@@ -211,7 +210,6 @@ def test_replace_drops_the_other_telegram_accounts_and_keeps_the_terminal(w):
     assert [e.variant for e in events] == ["replaced"], "снятым аккаунтам — событием, а адресовать их нечем"
     assert [t.participant for t in events[0].to] == [installer] and all(t.role == "admin" for t in events[0].to)
     assert events[0].fields["account"]["subject"] == "500"
-    assert len(w.ports.peer.calls) > peer_calls, "после замены привязок слово пары не применено заново"
 
 
 def test_replace_from_an_account_the_admin_has_leaves_only_that_account(w):
@@ -250,28 +248,6 @@ def test_add_beyond_the_limit_of_telegram_accounts_is_refused_and_replace_is_not
     assert w.api.admin() == before
     got = w.claim(w.api.admin_code("replace").code, 500)
     assert len(got.dropped) == TELEGRAM_MAX and _tele(w.api.admin()) == ["500"]
-
-
-# ── администратор второго сервера ────────────────────────────────────────────
-
-def test_an_account_of_the_peer_admin_only_goes_to_the_admin_with_the_role(w):
-    """Тот же человек — администратор второго сервера пары: его аккаунт и роль переходят администратору."""
-    w.api.peer_admin_put([tg(900)])
-    admin = w.appoint([tg(1)])
-    got = w.claim(w.api.admin_code("add").code, 900)
-    assert (got.participant, got.change) == (admin, "added")
-    now = w.api.admin()
-    assert sorted(now.roles) == ["admin", "peer_admin"] and "900" in _tele(now)
-    assert w.api.peer_admin().id == admin
-
-
-def test_an_account_of_the_peer_admin_with_a_profile_here_is_refused(w):
-    pid = w.user(900)
-    w.api.peer_admin_put([tg(900)])
-    w.appoint([tg(1)])
-    with pytest.raises(ApiError) as e:
-        w.claim(w.api.admin_code("add").code, 900)
-    assert why(e) == ("failed", "bound_elsewhere") and e.value.data.get("participant") == pid
 
 
 # ── отказ кода администратора: код жив ───────────────────────────────────────

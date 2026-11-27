@@ -21,11 +21,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Final, Mapping
+from typing import Final, Mapping
 
 from awgbot.agent.identity import admin, misses, rows
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Completes, Profiled
+from awgbot.agent.identity.api import Completes
 from awgbot.agent.identity.codes import digest
 from awgbot.agent.identity.model import (CODE_EXPIRED, CODE_UNKNOWN, NOT_TELEGRAM, TARGET_GONE, AdminMode, Claimed,
                                          Purpose, TargetPurpose, purpose_of)
@@ -42,14 +42,11 @@ _TARGETS: Final[Mapping[str, TargetPurpose]] = {"profile": "profile", "holder": 
 
 @dataclass(frozen=True)
 class Claiming:
-    """Что предъявлению нужно от исполнителя: хранилище, часы, достройщики по назначению, порт
-    «есть ли профиль», повторное применение слова пары после снятых привязок администратора и
+    """Что предъявлению нужно от исполнителя: хранилище, часы, достройщики по назначению и
     говорящий о смене доступа."""
     store: Store
     clock: Clock
     completes: Mapping[TargetPurpose, Bind[Completes]]
-    profiled: Bind[Profiled]
-    repin: Callable[[], object]
     say: Say
 
 
@@ -110,9 +107,7 @@ def _admin(c: Claiming, subject: str, row: Row, label: str, handle: str) -> Clai
     mode = _MODES.get(str(row["mode"]))
     if mode is None:
         raise rows.failed(CODE_UNKNOWN)                   # вид не записан — код не выпускался этим модулем
-    done = admin.claim(c.store, c.clock, subject, mode, c.profiled.get(), label=label, handle=handle)
-    if done.dropped:
-        c.repin()                                         # снятое могло быть аккаунтом, которым пара называет второго
+    done = admin.claim(c.store, c.clock, subject, mode, label=label, handle=handle)
     if done.change != "same":
         # поле события — привязка, как она теперь лежит (у прежней — её имя, у новой — названное)
         bound = c.store.binding("telegram", subject)

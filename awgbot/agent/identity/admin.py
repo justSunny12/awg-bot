@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.agent.identity import peer, rows
-from awgbot.agent.identity.api import Profiled
+from awgbot.agent.identity import rows
 from awgbot.agent.identity.model import (ADMIN_EXISTS, NO_ADMIN, TELEGRAM_MAX, AdminChange, AdminMode, Binding,
                                          BindingRef, Claimed, Participant)
 from awgbot.agent.identity.store import Store
@@ -55,12 +54,10 @@ def _change(before: set[str], dropped: list[Binding], subject: str) -> AdminChan
     return "added" if before else "first"
 
 
-def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, profiled: Profiled, *, label: str = "",
+def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, *, label: str = "",
           handle: str = "") -> Claimed:
-    """Код администратора от `telegram:<subject>`. Аккаунт участника, который здесь только
-    администратор второго сервера, — не чужой: это тот же человек, и он становится одним
-    участником — администратором, роль второго сервера переходит к нему же. `label`, `handle` —
-    имя и короткое имя новой привязки."""
+    """Код администратора от `telegram:<subject>`. `label`, `handle` — имя и короткое имя новой
+    привязки."""
     admin = store.holder("admin")
     named = appointed(store, admin)
     if mode == "first" and named:
@@ -69,12 +66,9 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, profiled: P
         raise rows.failed(NO_ADMIN)
     before = _telegram_subjects(store, admin)
     bound = store.owner("telegram", subject)
-    was_peer = None
     if bound is not None and bound != admin:
-        if not peer.peer_only(store, bound, profiled):
-            raise rows.bound_elsewhere(bound)
-        was_peer = bound
-    elif bound is not None:
+        raise rows.bound_elsewhere(bound)
+    if bound is not None:
         # Аккаунт уже у администратора. «Добавить» ничего не меняет; «заменить» — это «оставить
         # только этот»: прочие его привязки Telegram снимаются, как при коде с нового аккаунта.
         gone: list[Binding] = []
@@ -94,16 +88,7 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, profiled: P
         dropped = [b for b in rows.bindings(store, pid) if b.provider == "telegram"]
         for b in dropped:
             store.unbind(b.provider, b.subject)
-    if was_peer is not None:
-        store.unbind("telegram", subject)
     store.bind(pid, "telegram", subject, clock.moment(), label=label, handle=handle)
-    if was_peer is not None:
-        # Названный парой аккаунт теперь у администратора: роль второго сервера — его (тот же
-        # человек), участник, бывший только этой ролью, уходит вместе с прочими привязками от
-        # пары — рядом с человеком, у которого здесь есть роль, слово пары аккаунтов не заводит.
-        store.grant(pid, "peer_admin")
-        peer.leave(store, was_peer, profiled)
-        log.info("администратор: аккаунт администратора второго сервера принят кодом (%s)", mode)
     log.info("администратор: привязка Telegram добавлена кодом (%s), снято прежних — %d", mode, len(dropped))
     return Claimed(purpose="admin", participant=pid, fresh=fresh, target=None,
                    change=_change(before, dropped, subject), dropped=dropped)
@@ -119,10 +104,21 @@ def ensure(store: Store, clock: Clock) -> tuple[Participant, bool]:
     return rows.must(store, pid), True
 
 
+def _refs_of(bindings: list[BindingRef]) -> list[BindingRef]:
+    """Названные привязки без повторов, в порядке перечня."""
+    out: list[BindingRef] = []
+    seen: set[tuple[str, str]] = set()
+    for ref in bindings:
+        if (ref.provider, ref.subject) not in seen:
+            seen.add((ref.provider, ref.subject))
+            out.append(ref)
+    return out
+
+
 def put(store: Store, clock: Clock, bindings: list[BindingRef]) -> Participant:
     """Администратор без кода: названные привязки — его, прочие его Telegram — сняты."""
-    refs = peer.refs_of(bindings)
-    if peer.telegram(refs) > TELEGRAM_MAX:
+    refs = _refs_of(bindings)
+    if sum(1 for r in refs if r.provider == "telegram") > TELEGRAM_MAX:
         raise rows.full()
     admin = store.holder("admin")
     for ref in refs:

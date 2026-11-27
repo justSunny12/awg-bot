@@ -104,7 +104,7 @@ def test_access_rules(server):
     assert set(access_api.SERVED["server"]) == set(access_api.SERVED["gateway"]) == {"whoami", "changed"}
 
 
-@pytest.mark.parametrize("op", ["get", "peer_admin", "stale"])
+@pytest.mark.parametrize("op", ["get", "stale"])
 def test_identity_reads_are_for_the_admin_through_any_entry_and_for_the_adapter(server, op):
     got = server[f"identity.{op}"]
     assert got.roles == ADMINS | ADAPTERS and got.via == ANY and not got.unclaimed, \
@@ -123,8 +123,8 @@ def test_a_code_is_presented_by_anyone_from_the_chat(server):
     assert server["identity.claim"] == Rule(anyone=True, via=CHAT)
 
 
-def test_the_seen_mark_is_put_by_people_and_by_the_adapter_from_the_chat_even_fenced(server):
-    assert server["identity.seen"] == Rule(roles=EVERYONE | ADAPTERS, via=CHAT, fenced=True)
+def test_the_seen_mark_is_put_by_people_and_by_the_adapter_from_the_chat(server):
+    assert server["identity.seen"] == Rule(roles=EVERYONE | ADAPTERS, via=CHAT)
 
 
 def test_the_label_refresh_is_for_the_adapter_from_the_chat(server):
@@ -132,7 +132,7 @@ def test_the_label_refresh_is_for_the_adapter_from_the_chat(server):
 
 
 @pytest.mark.parametrize("op", ["of_binding", "code_issue", "code_drop", "code_retarget", "code_live",
-                                "admin_ensure", "admin_put", "peer_admin_put", "participant_drop"])
+                                "admin_ensure", "admin_put", "participant_drop"])
 def test_identity_operations_for_modules_only_are_internal(server, gateway, op):
     """`admin_put` с провода — назначение администратора без кода: на сервере его назначает только код."""
     for rules in (server, gateway):

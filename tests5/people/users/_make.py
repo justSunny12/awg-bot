@@ -184,13 +184,12 @@ class People:
         from awgbot.agent.identity import build as identity_build
         apis = {m: importlib.import_module(f"awgbot.agent.{m}.api").Api for m in self.names}
         access = access_build.build(self.base("access"), rules=dict(table(apis)), actors=self.bind("access.actors"),
-                                    owners=self.bind("access.owners"), fence=self.bind("access.fence"))
+                                    owners=self.bind("access.owners"))
         self._put("access", _own(access))
         identity = identity_build.build(self.base("identity"), access=self.access,
                                         completes={"profile": self.bind("identity.completes.profile"),
                                                    "holder": self.bind("identity.completes.holder")},
-                                        profiled=self.bind("identity.profiled"),
-                                        peer_named=self.bind("identity.peer_named"))
+                                        profiled=self.bind("identity.profiled"))
         self._put("identity", _own(identity))
         self._put("users", _own(build_users(self)))
         if "devices" in self.names:
@@ -206,12 +205,9 @@ class People:
         kernel_starts.run([self.layers[m].built for m in self.names], after_listen=False)
 
     def _seal(self) -> None:
-        from awgbot.agent.access import serves as access_serves
         from awgbot.agent.identity import serves as identity_serves
         b = self.binds
         b["access.actors"].put(identity_serves.Actors(self.identity))
-        b["access.fence"].put(access_serves.NoFence())
-        b["identity.peer_named"].put(identity_serves.NoPeer())
         b["identity.completes.profile"].put(InvitesStandIn(self.users))
         b["identity.profiled"].put(users_profiled(self.users))
         dependents: list[Any] = []

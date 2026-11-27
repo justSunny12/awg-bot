@@ -195,7 +195,7 @@ class Writes(Protocol):
 
     def held(self) -> ApiError:
         """Чем ответить клиенту на `WriteHeld`: `failed{why: away, peer}` — решения пишет второй
-        сервер (`peer` — его имя); `denied{why: fenced, fence}` — сервер ограждён. Код `away` —
+        сервер (`peer` — его имя). Код `away` —
         тот же, что у портов `Hold` модулей."""
 
 

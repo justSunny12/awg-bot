@@ -1,6 +1,6 @@
 """_core.py — общее исполнителя `Api` и проверок диспетчера: таблица правил, порты, взгляд на актора.
 
-Роли актора собираются из двух мест: хранимые (`admin`, `peer_admin`) — у участника его привязки
+Роли актора собираются из двух мест: хранимая (`admin`) — у участника его привязки
 (порт `Actors`), выведенные (`user`, `holder`) — из того, какие профили у участника есть (порт
 `Owners`). Всё это читается одним снимком на проверку: роль по участнику одного мгновения и
 профиль по участнику другого дали бы права, которых не было ни в одно мгновение.
@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping
 
-from awgbot.agent.access.api import Actors, Fence, Owners
+from awgbot.agent.access.api import Actors, Owners
 from awgbot.agent.access.model import HeldRef, ParticipantId, ProfileId, RoleName, Rule, Via
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.wiring import Bind
@@ -23,7 +23,7 @@ from awgbot.proto.types import SHAPES, Actor
 
 ADAPTER: Final = "adapter"
 # порядок ролей в ответе `whoami` — от широких прав к узким
-ROLE_ORDER: Final[tuple[RoleName, ...]] = ("admin", "peer_admin", "user", "holder", "adapter")
+ROLE_ORDER: Final[tuple[RoleName, ...]] = ("admin", "user", "holder", "adapter")
 _VIAS: Final[Mapping[str, Via]] = {"telegram": "telegram", "cli": "cli"}
 
 
@@ -61,7 +61,6 @@ class Core:
     rules: Mapping[str, Rule]
     actors: Bind[Actors]
     owners: Bind[Owners]
-    fence: Bind[Fence]
     snapshot: Callable[[], AbstractContextManager[None]]
     events: Emitter
     actor: Callable[[], str | None]

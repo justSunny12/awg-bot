@@ -34,7 +34,7 @@ def test_the_pairing_operations_are_open_to_the_terminal_while_nobody_is_admin()
     rules = table({"gwjoin": join_api.Api})
     for name in ("begin", "progress"):
         r = rules[f"gwjoin.{name}"]
-        assert (r.roles, r.via, r.unclaimed, r.anyone, r.fenced) == (ADMINS, TERMINAL, True, False, False), name
+        assert (r.roles, r.via, r.unclaimed, r.anyone) == (ADMINS, TERMINAL, True, False), name
     for name in ("phase", "fresh_uplink", "doc_applied", "first_start"):
         r = rules[f"gwjoin.{name}"]
         assert not r.roles and not r.anyone and not r.unclaimed, f"{name} открыта с провода"

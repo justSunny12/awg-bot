@@ -5,34 +5,22 @@
 - `role` — раньше `via`: кто роли не имеет, не должен узнавать, что операция открыта кому-то
   через другого поставщика (что администратор с терминала её зовёт); `via` слышит только тот, у
   кого роль есть, — ему это и нужно знать, чтобы пойти правильным путём;
-- `fenced` — после `via` и до разбора аргументов: о сервере без кворума слышит тот, кому действие
-  иначе было бы можно, а годятся ли аргументы и чья цель, под ограждением не узнать;
 - `owner` — последним и после разбора аргументов (это решает диспетчер): чужая, несуществующая и
   неназванная цель — одно слово.
-
-Ограждение. Сервер, лишённый кворума, решений в базу не пишет, а тело действия успело бы
-совершить своё на хосте — поэтому действию отказывают здесь, до тела, кто бы ни звал: чат или
-терминал. Исполняются только действия, которым это разрешило правило (`Rule.fenced`); чтения не
-закрываются. Лишён ли сервер кворума, модуль не знает сам — спрашивает порт `Fence`; у роли без
-пары серверов его исполнение «ограждения нет» отвечает «не ограждён».
 """
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Final, Mapping, TypeGuard
 
 from awgbot.agent.access._core import Core, denied, via_of
-from awgbot.agent.access.model import ADAPTERS, FENCE_UNREAD, FENCED, NO_RULE, OWNER, ROLE, STAFF, VIA
-from awgbot.proto.errors import ApiError
+from awgbot.agent.access.model import ADAPTERS, ADMINS, NO_RULE, OWNER, ROLE, VIA
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Op, Session       # диспетчер тянет транспорт — модулю нужны только имена типов
 
-log = logging.getLogger("awgbot.agent")
-
 ROOT: Final = "cli:root"
 # роли, которые цель не доказывают, если операцию им открыла сама эта роль
-_FREE: Final = STAFF | ADAPTERS
+_FREE: Final = ADMINS | ADAPTERS
 
 
 def _whole(value: object) -> TypeGuard[int]:
@@ -62,21 +50,6 @@ class Guard:
                 raise denied(ROLE)
         if rule.via and via_of(actor) not in rule.via:
             raise denied(VIA)
-        if not rule.fenced and op.kind == "act":
-            self._unfenced(op.name)
-
-    def _unfenced(self, op: str) -> None:
-        """Действие вне разрешённых под ограждением идёт дальше, только если сервер кворума не
-        лишён. Порт не ответил — действие тоже не исполняется: «не узнал» — не «не ограждён», а
-        тело успело бы сделать на хосте то, что база под ограждением не запишет."""
-        fence = self._core.fence.get()                   # непоставленный порт — ошибка сборки, а не «не узнал»
-        try:
-            on = fence.fenced()
-        except Exception:                                # noqa: BLE001 — порт соседа: любой его сбой — «не узнал»
-            log.exception("%s: ограждён ли сервер, прочитать не удалось — действие не исполнено", op)
-            raise ApiError("unavailable", {"why": FENCE_UNREAD}) from None
-        if on:
-            raise denied(FENCED)
 
     def authorize_args(self, session: "Session", actor: str | None, op: "Op", kwargs: Mapping[str, object]) -> None:
         rule = self._core.rules.get(op.name)
@@ -92,8 +65,8 @@ class Guard:
         with self._core.snapshot():
             seen = self._core.look(actor)
             # Цель не доказывает только тот, кому операцию открыла роль, которая от этого
-            # освобождает: администратор второго сервера, прошедший операцию пользователем
-            # этого, доказывает цель как пользователь.
+            # освобождает: администратор, прошедший операцию, закрытую администратору,
+            # ролью пользователя, доказывает цель как пользователь.
             if seen.roles & _FREE & rule.roles:
                 return
             if rule.owning == "profile":

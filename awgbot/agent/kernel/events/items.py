@@ -13,7 +13,7 @@ from awgbot.proto.eventq import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWO
 
 ADMIN: Final = "admin"
 CRITICAL: Final = "critical"
-ROLE_WIDE: Final = ("admin", "peer_admin")           # роли, которым можно сказать, не называя участника
+ROLE_WIDE: Final = ("admin",)                        # роли, которым можно сказать, не называя участника
 
 
 def pid_of(to: To) -> int:

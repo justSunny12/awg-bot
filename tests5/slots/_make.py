@@ -194,7 +194,6 @@ class Slots(LinkFacts, People):
         super()._build()
 
     def _seal(self) -> None:
-        from awgbot.agent.access import serves as access_serves
         from awgbot.agent.identity import serves as identity_serves
         from tests5.people.devices import _make as devices_make
         from tests5.people.users._make import InvitesStandIn, users_profiled
@@ -203,8 +202,6 @@ class Slots(LinkFacts, People):
         self._put("slots", _own(_assemble(self)))
         b = self.binds
         b["access.actors"].put(identity_serves.Actors(self.identity))
-        b["access.fence"].put(access_serves.NoFence())
-        b["identity.peer_named"].put(identity_serves.NoPeer())
         b["identity.completes.profile"].put(InvitesStandIn(self.users))
         b["identity.profiled"].put(users_profiled(self.users))
         dependents: list[Any] = []

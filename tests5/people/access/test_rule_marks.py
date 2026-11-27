@@ -87,17 +87,6 @@ def test_owning_or_target_without_arg_is_wrong(field):
     _wrong(build)
 
 
-def test_fenced_on_a_read_is_wrong():
-    """Чтения ограждение не закрывает — признак «можно при ограждении» на чтении ничего не значит."""
-    def build():
-        class Api(Protocol):
-            @read
-            @rule(ADMINS, fenced=True)
-            def state(self) -> int: ...
-        return Api
-    _wrong(build)
-
-
 def test_anyone_together_with_roles_is_wrong():
     def build():
         class Api(Protocol):
@@ -124,9 +113,9 @@ def test_an_action_from_the_wire_with_an_empty_entry_is_wrong(who):
 
 
 @pytest.mark.parametrize("kw", [
-    {"via": CHAT}, {"unclaimed": True}, {"fenced": True}, {"owning": "profile", "arg": "profile"},
+    {"via": CHAT}, {"unclaimed": True}, {"owning": "profile", "arg": "profile"},
     {"target": "profile", "arg": "profile"},
-], ids=["via", "unclaimed", "fenced", "owning", "target"])
+], ids=["via", "unclaimed", "owning", "target"])
 def test_an_internal_operation_with_entry_or_target_is_wrong(kw):
     """«Для своих» без ролей: названный вход или цель значат, что автор хотел открыть её кому-то."""
     def build():

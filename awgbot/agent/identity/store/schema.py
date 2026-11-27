@@ -21,7 +21,7 @@ CREATE TABLE participants (
 PARTICIPANT_ROLES: Final = Table("participant_roles", ("""
 CREATE TABLE participant_roles (
     participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
-    role           TEXT    NOT NULL CHECK (role IN ('admin', 'peer_admin')),
+    role           TEXT    NOT NULL CHECK (role = 'admin'),
     PRIMARY KEY (participant_id, role)
 )""",))
 

@@ -185,7 +185,6 @@ class Area(People):
         return self.layers[name].conf
 
     def _seal(self) -> None:
-        from awgbot.agent.access import serves as access_serves
         from awgbot.agent.identity import serves as identity_serves
 
         from ..blocks import _make as blocks_make
@@ -201,8 +200,6 @@ class Area(People):
             self._put("people", _own(people_make.build_people(self)))
         b = self.binds
         b["access.actors"].put(identity_serves.Actors(self.identity))
-        b["access.fence"].put(access_serves.NoFence())
-        b["identity.peer_named"].put(identity_serves.NoPeer())
         if "people" in self.names:
             from ..people import _make as people_make
             b["identity.completes.profile"].put(people_make.invites(self.people))

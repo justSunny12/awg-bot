@@ -66,7 +66,7 @@ class Store:
             "SELECT role FROM participant_roles WHERE participant_id = ? ORDER BY role", (pid,))]
 
     def holder(self, role: str) -> int | None:
-        """Носитель роли; у `admin` и `peer_admin` он один."""
+        """Носитель роли; у `admin` он один."""
         row = self._q("SELECT participant_id FROM participant_roles WHERE role = ? ORDER BY participant_id LIMIT 1",
                       (role,)).fetchone()
         return None if row is None else int(row["participant_id"])

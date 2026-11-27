@@ -1,12 +1,12 @@
 """Догадки о сборке модуля access — в одном месте: договор называет их не до конца.
 
-Что взято из договора: `access/build.py::build(base, rules=…, fence=…, …) -> Built[Api]` (вид сборки роли в
-договоре области «сервис»), порты `Actors`, `Owners`, `Fence` (`access/api.py`), проверки диспетчера —
-`access/build.py::guard(built) -> Guard`, исполнения «соседа нет» — `access/serves.py::NoOwners`, `NoFence`.
+Что взято из договора: `access/build.py::build(base, rules=…, …) -> Built[Api]` (вид сборки роли в
+договоре области «сервис»), порты `Actors`, `Owners` (`access/api.py`), проверки диспетчера —
+`access/build.py::guard(built) -> Guard`, исполнение «соседа нет» — `access/serves.py::NoOwners`.
 
 Догадки (правятся здесь на стыке):
-- имена аргументов `build` для мест портов — `actors`, `owners`, `fence`; места — `Bind` (не `Plug`);
-- `NoOwners()` и `NoFence()` создаются без аргументов.
+- имена аргументов `build` для мест портов — `actors`, `owners`; места — `Bind` (не `Plug`);
+- `NoOwners()` создаётся без аргументов.
 
 Ещё здесь — игрушечный договор `Toy` с правилами всех видов: проверки `Guard` от имён модулей не зависят,
 поэтому правило проверяется на операции, у которой ничего, кроме правила, нет.
@@ -17,7 +17,7 @@ import functools
 from pathlib import Path
 from typing import Any, Mapping
 
-from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT, EVERYONE, HANDS, ON_HOST, STAFF, TERMINAL, USERS,
+from awgbot.agent.access.model import (ADAPTERS, ADMINS, CHAT, EVERYONE, HANDS, ON_HOST, TERMINAL, USERS,
                                        DeviceId, ProfileId, Rule, internal, rule, table)
 from awgbot.proto.dispatch import Dispatcher, Op, Session
 from awgbot.proto.ops import act, read
@@ -54,12 +54,8 @@ class Toy:
     def unclaimed_act(self) -> int: ...
 
     @act
-    @rule(ADMINS, via=ON_HOST, fenced=True)
-    def fenced_act(self) -> int: ...
-
-    @act
     @rule(ADMINS, via=ON_HOST)
-    def unfenced_act(self) -> int: ...
+    def host_act(self) -> int: ...
 
     @act
     @rule(anyone=True, via=CHAT)
@@ -94,8 +90,8 @@ class Toy:
     def owned_device(self, device: DeviceId) -> int: ...
 
     @read
-    @rule(STAFF | USERS, owning="profile", arg="profile")
-    def staff_profile(self, profile: ProfileId) -> int: ...
+    @rule(frozenset({"user"}), owning="profile", arg="profile")
+    def user_profile(self, profile: ProfileId) -> int: ...
 
 
 class _ToyImpl(Toy):
@@ -124,11 +120,10 @@ def toy_ops() -> Mapping[str, Op]:
 class Ports:
     """Подставные порты access одного стенда."""
 
-    def __init__(self, *, owners: Any = None, fence: Any = None) -> None:
+    def __init__(self, *, owners: Any = None) -> None:
         from awgbot.agent.access import api as access_api
         self.actors = fake(access_api.Actors)
         self.owners = owners if owners is not None else fake(access_api.Owners)
-        self.fence = fence if fence is not None else fake(access_api.Fence)
 
 
 def access_stand(tmp_path: str | Path, *, rules: Mapping[str, Rule] | None = None, ports: Ports | None = None,
@@ -138,19 +133,13 @@ def access_stand(tmp_path: str | Path, *, rules: Mapping[str, Rule] | None = Non
     ports = ports or Ports()
     st = stand(access_build.build, "access", tmp_path, role=role,          # type: ignore[arg-type]
                rules=dict(rules if rules is not None else toy_rules()),
-               actors=bound(ports.actors, "access.actors"), owners=bound(ports.owners, "access.owners"),
-               fence=bound(ports.fence, "access.fence"))
+               actors=bound(ports.actors, "access.actors"), owners=bound(ports.owners, "access.owners"))
     return st, ports
 
 
 def no_owners() -> Any:
     from awgbot.agent.access import serves as access_serves
     return access_serves.NoOwners()
-
-
-def no_fence() -> Any:
-    from awgbot.agent.access import serves as access_serves
-    return access_serves.NoFence()
 
 
 def guard(st: Stand) -> Any:
@@ -167,4 +156,4 @@ def check(g: Any, client: str, actor: str | None, op: str, **kwargs: Any) -> Non
     g.authorize_args(session, actor, found, kwargs)
 
 
-__all__ = ["Ports", "TOY", "Toy", "access_stand", "check", "guard", "no_fence", "no_owners", "toy_ops", "toy_rules"]
+__all__ = ["Ports", "TOY", "Toy", "access_stand", "check", "guard", "no_owners", "toy_ops", "toy_rules"]

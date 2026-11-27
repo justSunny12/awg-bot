@@ -18,7 +18,7 @@ from typing import Annotated, Final, Literal
 from awgbot.proto.types import Min
 
 # роли адресатов событий (те же имена, что роли участников у `access`)
-Role = Literal["admin", "peer_admin", "user", "holder"]
+Role = Literal["admin", "user", "holder"]
 
 # исходы доставки, которые называет подписчик
 Outcome = Literal["delivered", "failed_network", "failed_other"]

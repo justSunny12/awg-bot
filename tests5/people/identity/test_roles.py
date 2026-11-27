@@ -1,15 +1,14 @@
-"""Участники, привязки и роли без профиля: администратор, участник установки, администратор второго сервера.
+"""Участники, привязки и роль без профиля: администратор и участник установки.
 
 Цена ошибки: сопряжение шлюза оставляет у администратора чужие аккаунты или снимает терминал; второй
-участник с ролью `admin`; слово пары отдаёт роль администратора второго сервера здешнему root или
-переписывает аккаунты пользователя этого сервера; участник, снятый с ролью, исчезает вместе с доступом;
+участник с ролью `admin`; участник, снятый с ролью, исчезает вместе с доступом;
 бот не узнаёт, что ответ «кто я» устарел.
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.identity.model import TELEGRAM_MAX, BindingRef
+from awgbot.agent.identity.model import TELEGRAM_MAX
 from awgbot.proto.errors import ApiError
 
 from ._make import subjects, tg, why
@@ -18,7 +17,7 @@ from ._make import subjects, tg, why
 # ── чтения ───────────────────────────────────────────────────────────────────
 
 def test_nobody_is_known_on_a_fresh_install(w):
-    assert w.api.admin() is None and w.api.peer_admin() is None
+    assert w.api.admin() is None
     assert w.api.of_binding("telegram", "500") is None
     with pytest.raises(ApiError) as e:
         w.api.get(1)
@@ -104,88 +103,6 @@ def test_admin_put_with_a_binding_of_another_participant_changes_nothing(w):
     assert (w.api.admin(), w.api.get(other)) == before and w.api.admin().id == admin
 
 
-# ── администратор второго сервера ────────────────────────────────────────────
-
-def test_peer_admin_put_makes_a_participant_for_unknown_bindings(w):
-    got = w.api.peer_admin_put([tg(900, "Проба"), tg(901)])
-    assert got is not None and got.roles == ["peer_admin"]
-    assert [s for p, s in subjects(got) if p == "telegram"] == ["900", "901"]
-    assert w.api.peer_admin() == got
-    assert w.ports.changed()
-
-
-def test_the_role_goes_to_a_user_of_this_server_whose_bindings_stay_as_they_are(w):
-    """Тот же человек — пользователь здесь: роль ему, его аккаунтов слово пары не трогает, прочих не заводит."""
-    pid = w.user(700)
-    before = subjects(w.api.get(pid))
-    got = w.api.peer_admin_put([tg(700), tg(901)])
-    assert got is not None and got.id == pid and "peer_admin" in got.roles
-    assert subjects(w.api.get(pid)) == before
-    assert w.api.of_binding("telegram", "901") is None, "слово пары завело аккаунт рядом с пользователем"
-
-
-def test_the_role_goes_to_the_admin_of_this_server_too(w):
-    admin = w.appoint([tg(1)])
-    got = w.api.peer_admin_put([tg(1)])
-    assert got is not None and got.id == admin and sorted(got.roles) == ["admin", "peer_admin"]
-    assert w.api.admin().id == admin
-
-
-def test_the_peer_only_participant_gets_exactly_the_named_bindings(w):
-    first = w.api.peer_admin_put([tg(900), tg(901)])
-    again = w.api.peer_admin_put([tg(901), tg(902)])
-    assert again is not None and again.id == first.id
-    assert [s for p, s in subjects(again) if p == "telegram"] == ["901", "902"]
-
-
-def test_an_empty_word_leaves_nobody_with_the_role_and_removes_the_peer_only_participant(w):
-    first = w.api.peer_admin_put([tg(900)])
-    assert w.api.peer_admin_put([]) is None
-    assert w.api.peer_admin() is None
-    with pytest.raises(ApiError) as e:
-        w.api.get(first.id)
-    assert why(e) == ("failed", "no_participant"), "участник без ролей и профиля остался"
-
-
-def test_a_former_peer_admin_with_a_profile_keeps_the_participant(w):
-    pid = w.user(700)
-    w.api.peer_admin_put([tg(700)])
-    w.api.peer_admin_put([])
-    assert w.api.get(pid).roles == [], "роль не снята с прежнего носителя"
-
-
-def test_a_former_peer_admin_who_is_the_admin_keeps_the_admin_role(w):
-    admin = w.appoint([tg(1)])
-    w.api.peer_admin_put([tg(1)])
-    w.api.peer_admin_put([tg(900)])
-    assert w.api.admin().id == admin and w.api.admin().roles == ["admin"]
-    assert w.api.peer_admin().id != admin
-
-
-@pytest.mark.parametrize("provider, subject", [("cli", "root")])
-def test_the_peer_admin_is_named_by_telegram_accounts_only(w, provider, subject):
-    """Названный `cli:root` отдал бы роль администратора второго сервера здешнему root."""
-    w.api.admin_ensure()
-    before = w.api.admin()
-    with pytest.raises(ApiError) as e:
-        w.api.peer_admin_put([BindingRef(provider=provider, subject=subject, label="", handle="")])
-    assert e.value.name == "invalid"
-    assert w.api.admin() == before and w.api.peer_admin() is None
-
-
-def test_bindings_of_two_participants_or_over_the_limit_are_refused(w):
-    a = w.user(700)
-    b = w.user(701)
-    with pytest.raises(ApiError) as e:
-        w.api.peer_admin_put([tg(700), tg(701)])
-    assert why(e) == ("failed", "bound_elsewhere") and e.value.data.get("participant") in (a, b)
-    assert w.api.peer_admin() is None
-    with pytest.raises(ApiError) as e:
-        w.api.peer_admin_put([tg(900 + i) for i in range(TELEGRAM_MAX + 1)])
-    assert why(e) == ("failed", "bindings_full")
-    assert w.api.peer_admin() is None and w.api.of_binding("telegram", "900") is None
-
-
 # ── участник, которому больше нечего держать ─────────────────────────────────
 
 def test_participant_drop_removes_a_participant_without_roles_with_his_bindings(w):
@@ -215,6 +132,6 @@ def test_the_gateway_names_its_admin_by_the_descriptor_and_by_the_code(tmp_path)
     from .conftest import World
     gw = World(tmp_path, role="gateway")
     made = gw.api.admin_put([tg(1)])
-    assert made.roles == ["admin"] and gw.api.peer_admin() is None
+    assert made.roles == ["admin"]
     got = gw.claim(gw.api.admin_code("add").code, 2)
     assert (got.participant, got.change) == (made.id, "added")

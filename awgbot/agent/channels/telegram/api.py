@@ -150,7 +150,7 @@ class Api(Protocol):
         `sig_telegram_want_changed`. Мгновенная."""
 
     @act
-    @rule(ADAPTERS, via=CHAT, fenced=True)
+    @rule(ADAPTERS, via=CHAT)
     def poll_said(self, word: PollWord, why: PollWhy = "", url: Annotated[str, Max(120)] = "") -> None:
         """Интерфейс сообщает решение управления опросом: «отвечаю я» либо «не я» (отказ опроса
         из-за чужого адреса приёма; ответ на вопрос перед опросом). Модуль слово не толкует и не
@@ -217,7 +217,7 @@ class Api(Protocol):
         """Сама ждущая часть — дескриптором. Отпечаток не тот — `failed{why: no_part}`."""
 
     @act
-    @rule(ADAPTERS, via=CHAT, fenced=True)
+    @rule(ADAPTERS, via=CHAT)
     def ui_taken(self, print: Print, loaded: UiLoaded) -> None:
         """Бот принял часть (или отверг: `loaded.why`): файл части убирается. Мгновенная."""
 

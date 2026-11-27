@@ -18,7 +18,6 @@ def test_people_answer_by_the_contract_of_identity():
     assert [b.seen_by for b in admin.bindings] == [_make.ADAPTER, None]
     assert admin.bindings[1].seen_at is None and admin.chat == admin.bindings[0]
     assert people.fake.of_binding("telegram", user.bindings[0].subject) == user
-    assert people.fake.peer_admin() is None
 
 
 def test_a_participant_without_bindings_has_no_chat():

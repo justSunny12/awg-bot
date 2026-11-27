@@ -34,7 +34,7 @@ from awgbot.proto.events_types import SIGNAL_ONLY, UNKEYED, base_of, fits, item_
 PATH: Final[Path] = Path(__file__).with_name("events.toml")
 
 KIND_MAX: Final = 48
-ROLES: Final = ("admin", "peer_admin", "user", "holder")
+ROLES: Final = ("admin", "user", "holder")
 ADMIN: Final = "admin"
 URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")

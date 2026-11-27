@@ -5,8 +5,7 @@
   `admin`); зовётся под снимком проверки — чтения идут в нём же;
 - `NoCompletes` — шлюз: кодов с целью там не выпускают, предъявленный такой код достраивать некому
   (`failed{target_gone}`, предъявление откатывается);
-- `NoProfiles` — профилей нет ни у кого;
-- `NoPeer` — пары нет: администратора второго сервера никто не называет.
+- `NoProfiles` — профилей нет ни у кого.
 """
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ from awgbot.agent.access.api import Seen
 from awgbot.agent.access.model import ParticipantId, Via
 from awgbot.agent.identity import rows
 from awgbot.agent.identity.api import Api
-from awgbot.agent.identity.model import TARGET_GONE, BindingRef, Claimed
+from awgbot.agent.identity.model import TARGET_GONE, Claimed
 
 
 class Actors:
@@ -41,9 +40,4 @@ class NoProfiles:
         return False
 
 
-class NoPeer:
-    def __call__(self) -> list[BindingRef]:
-        return []
-
-
-__all__ = ["Actors", "NoCompletes", "NoPeer", "NoProfiles"]
+__all__ = ["Actors", "NoCompletes", "NoProfiles"]

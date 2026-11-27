@@ -48,8 +48,8 @@ def problems(module: str, api: type, want: Mapping[str, Want]) -> list[str]:
         if (rule.roles, rule.via, rule.owning, rule.arg) != (w.roles, w.via, w.owning, w.arg):
             out.append(f"{name}: {sorted(rule.roles)} через {sorted(rule.via)} ({rule.owning}/{rule.arg}), "
                        f"а не {sorted(w.roles)} через {sorted(w.via)} ({w.owning}/{w.arg})")
-        if rule.anyone or rule.unclaimed or rule.fenced:
-            out.append(f"{name}: открыта шире роли (anyone/unclaimed/fenced)")
+        if rule.anyone or rule.unclaimed:
+            out.append(f"{name}: открыта шире роли (anyone/unclaimed)")
     return out
 
 

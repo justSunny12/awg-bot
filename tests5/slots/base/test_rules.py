@@ -64,9 +64,9 @@ def test_operations_for_modules_are_internal(rules, op):
     assert rules[op] == Rule(), f"slots.{op} открыта с провода"
 
 
-def test_nothing_is_fenced_or_journaled_by_target(rules):
-    """Ограждений и целей журнала действий у операций слотов нет (как в 4.2.0)."""
-    assert not [n for n, r in rules.items() if r.fenced or r.target or r.anyone or r.unclaimed]
+def test_nothing_is_journaled_by_target_or_open_wider_than_its_roles(rules):
+    """Целей журнала действий у операций слотов нет (как в 4.2.0), шире ролей ничто не открыто."""
+    assert not [n for n, r in rules.items() if r.target or r.anyone or r.unclaimed]
 
 
 @pytest.mark.parametrize("op", SCRIPT)

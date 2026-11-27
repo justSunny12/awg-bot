@@ -28,19 +28,18 @@ DeviceSet = Annotated[list[DeviceId], Max(4096)]          # набор устр�
 Name = Annotated[str, Max(128)]
 
 # ── роли ─────────────────────────────────────────────────────────────────────
-# Хранятся роли без профиля (`admin`, `peer_admin` — у участника); `user` и `holder` выводятся:
+# Хранится роль без профиля (`admin` — у участника); `user` и `holder` выводятся:
 # участник со своим профилем — пользователь; участник, которому переданы устройства, — держатель.
 # `adapter` — роль актора `adapter:<имя>` (цикл интерфейса действует от себя, а не от человека:
 # подписка очереди, желаемое Telegram, части интерфейса, сверка имён аккаунтов, отметка доставки);
 # её даёт префикс актора, участника у такого актора нет.
-StoredRole = Literal["admin", "peer_admin"]
-RoleName = Literal["admin", "peer_admin", "user", "holder", "adapter"]
+StoredRole = Literal["admin"]
+RoleName = Literal["admin", "user", "holder", "adapter"]
 Roles = frozenset[RoleName]
 
 NOBODY: Final[Roles] = frozenset()                                  # никому с провода
-EVERYONE: Final[Roles] = frozenset({"admin", "peer_admin", "user", "holder"})   # любой, у кого есть участник
+EVERYONE: Final[Roles] = frozenset({"admin", "user", "holder"})     # любой, у кого есть участник
 ADMINS: Final[Roles] = frozenset({"admin"})
-STAFF: Final[Roles] = frozenset({"admin", "peer_admin"})
 USERS: Final[Roles] = frozenset({"admin", "user"})                  # администратор и владелец профиля
 HANDS: Final[Roles] = frozenset({"admin", "user", "holder"})        # и держатель переданного устройства
 ADAPTERS: Final[Roles] = frozenset({"adapter"})                     # цикл интерфейса (актор `adapter:<имя>`)
@@ -73,19 +72,16 @@ class Rule:
     """Права на одну операцию.
 
     `roles` — кому можно; пусто без `anyone` — никому с провода (операцию зовут модули агента в
-    своём процессе: `@internal`). `anyone` — и актору без ролей и без участника. Роли `admin`,
-    `peer_admin` и `adapter` цель не доказывают, только если операцию открывает им сама эта роль
-    (названа в `roles`); прошёл другой ролью — цель доказывается по ней. `owning`, `arg` —
+    своём процессе: `@internal`). `anyone` — и актору без ролей и без участника. Роли `admin`
+    и `adapter` цель не доказывают, только если операцию открывает им сама эта роль (названа в
+    `roles`); прошёл другой ролью — цель доказывается по ней. `owning`, `arg` —
     правило владения и имя аргумента с номером цели. `via` — через кого операция доступна: у
     действия обязателен (пустой — `RuleWrong`), у чтения пустой — через любого. `target` — вид
     цели для журнала действий (аргумент — тот же `arg`). `unclaimed` — открыта терминалу хоста
-    (`cli:root`), пока роли `admin` нет ни у кого. `fenced` — действие исполняется и на сервере,
-    лишённом кворума; прочим действиям такой сервер отказывает до тела. Чтений `fenced` не
-    касается."""
+    (`cli:root`), пока роли `admin` нет ни у кого."""
     roles: Roles = NOBODY
     anyone: bool = False
     unclaimed: bool = False
-    fenced: bool = False
     owning: Owning = "none"
     arg: str = ""
     via: Vias = ANY
@@ -98,9 +94,9 @@ class RuleMissing(TypeError):
 
 class RuleWrong(TypeError):
     """Пометка не сходится с подписью или видом операции: `arg` — не имя аргумента операции;
-    `owning` или `target` без `arg`; `fenced` у чтения; `anyone` вместе с `roles`; у действия
+    `owning` или `target` без `arg`; `anyone` вместе с `roles`; у действия
     с провода (`roles` или `anyone`) пустой `via`; у `@internal` названы `via`, `unclaimed`,
-    `fenced`, `owning` или `target`; `unclaimed` у действия без `cli` во входе (пустой вход
+    `owning` или `target`; `unclaimed` у действия без `cli` во входе (пустой вход
     чтения терминал включает)."""
 
 
@@ -108,7 +104,7 @@ F = TypeVar("F")                         # операция договора (м
 _ATTR: Final = "__op_rule__"
 
 
-def rule(roles: Roles = NOBODY, *, anyone: bool = False, unclaimed: bool = False, fenced: bool = False,
+def rule(roles: Roles = NOBODY, *, anyone: bool = False, unclaimed: bool = False,
          owning: Owning = "none", arg: str = "", via: Vias = ANY, target: TargetKind = "") -> Callable[[F], F]:
     """Пометка правила на методе `Api`. Ставится под `@read`/`@act`:
 
@@ -116,8 +112,7 @@ def rule(roles: Roles = NOBODY, *, anyone: bool = False, unclaimed: bool = False
         @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
         def rename(self, device: DeviceId, name: Name) -> Device: ...
     """
-    made = Rule(roles=roles, anyone=anyone, unclaimed=unclaimed, fenced=fenced, owning=owning, arg=arg, via=via,
-                target=target)
+    made = Rule(roles=roles, anyone=anyone, unclaimed=unclaimed, owning=owning, arg=arg, via=via, target=target)
 
     def mark(fn: F) -> F:
         setattr(fn, _ATTR, made)
@@ -160,12 +155,10 @@ def _check(module: str, name: str, fn: object, found: Rule, kind: str) -> None:
         raise RuleWrong(f"{op}: arg={found.arg!r} — не аргумент операции")
     if (found.owning != "none" or found.target) and not found.arg:
         raise RuleWrong(f"{op}: owning или target без arg")
-    if found.fenced and kind != "act":
-        raise RuleWrong(f"{op}: fenced у чтения")
     if found.anyone and found.roles:
         raise RuleWrong(f"{op}: anyone вместе с roles")
-    if not wire and (found.via or found.unclaimed or found.fenced or found.owning != "none" or found.target):
-        raise RuleWrong(f"{op}: у @internal названы вход, unclaimed, fenced или цель")
+    if not wire and (found.via or found.unclaimed or found.owning != "none" or found.target):
+        raise RuleWrong(f"{op}: у @internal названы вход, unclaimed или цель")
     if wire and kind == "act" and not found.via:
         raise RuleWrong(f"{op}: у действия с провода пустой via")
     # пустой вход у чтения — «через любого», терминал в том числе
@@ -190,7 +183,7 @@ class Who:
     без участника и профиля."""
     actor: Actor
     participant: ParticipantId | None
-    roles: list[RoleName]                # от широких прав к узким: admin, peer_admin, user, holder; adapter — один
+    roles: list[RoleName]                # от широких прав к узким: admin, user, holder; adapter — один
     profile: ProfileId | None            # свой профиль (не профиль-держатель)
     holder: ProfileId | None             # профиль, которым он держит переданные устройства
     held: list[HeldRef]                  # переданные ему устройства и их владельцы
@@ -199,18 +192,14 @@ class Who:
 
 
 # причины отказа `denied{why}` — в этом порядке их и проверяют
-Denied = Literal["no_rule", "role", "via", "fenced", "owner"]
+Denied = Literal["no_rule", "role", "via", "owner"]
 NO_RULE: Final = "no_rule"               # операции нет в таблице правил
 ROLE: Final = "role"                     # нет нужной роли
 VIA: Final = "via"                       # операция доступна через другого поставщика
-FENCED: Final = "fenced"                 # сервер лишён кворума: действие вне разрешённых не исполняется
 OWNER: Final = "owner"                   # цель чужая, несуществующая или не названа — одним словом
-# `unavailable{why}`: лишён ли сервер кворума, узнать не удалось — действие не исполнено
-Unavailable = Literal["fence"]
-FENCE_UNREAD: Final = "fence"
 
-__all__ = ["ADAPTERS", "ADMINS", "ANY", "CHAT", "DeviceId", "DeviceSet", "Denied", "EVERYONE", "FENCED",
-           "FENCE_UNREAD", "HANDS", "HeldRef", "NOBODY", "NO_RULE", "Name", "ON_HOST", "OWNER", "Owning",
+__all__ = ["ADAPTERS", "ADMINS", "ANY", "CHAT", "DeviceId", "DeviceSet", "Denied", "EVERYONE",
+           "HANDS", "HeldRef", "NOBODY", "NO_RULE", "Name", "ON_HOST", "OWNER", "Owning",
            "ParticipantId", "ProfileId", "ROLE", "RoleName", "Roles", "Rule", "RuleMissing", "RuleWrong",
-           "STAFF", "Standing", "StoredRole", "TERMINAL", "TargetKind", "USERS", "Unavailable", "VIA", "Via", "Vias",
+           "Standing", "StoredRole", "TERMINAL", "TargetKind", "USERS", "VIA", "Via", "Vias",
            "Who", "internal", "rule", "rule_of", "table"]

@@ -60,17 +60,15 @@ def participant(pid: int, *seen: str | None, roles: Sequence[str] = ("user",)) -
 
 
 class People:
-    """Подставной `identity` по договору: участники по номерам, администратор и администратор второго
-    сервера. Меняется по ходу теста (`seen(...)` — отметка «диалог открыт»)."""
+    """Подставной `identity` по договору: участники по номерам и администратор. Меняется по ходу
+    теста (`seen(...)` — отметка «диалог открыт»)."""
 
     def __init__(self) -> None:
         self.fake = fake(identity_api.Api)
         self.by_id: dict[int, Participant] = {}
         self.admin: Participant | None = None
-        self.peer_admin: Participant | None = None
         self.fake.answer_with("get", lambda participant: self.by_id[participant])
         self.fake.answer_with("admin", lambda: self.admin)
-        self.fake.answer_with("peer_admin", lambda: self.peer_admin)
 
         def of_binding(provider: str, subject: str) -> Participant | None:
             for p in self.by_id.values():
@@ -79,12 +77,10 @@ class People:
             return None
         self.fake.answer_with("of_binding", of_binding)
 
-    def add(self, p: Participant, *, admin: bool = False, peer_admin: bool = False) -> Participant:
+    def add(self, p: Participant, *, admin: bool = False) -> Participant:
         self.by_id[p.id] = p
         if admin:
             self.admin = p
-        if peer_admin:
-            self.peer_admin = p
         return p
 
 
