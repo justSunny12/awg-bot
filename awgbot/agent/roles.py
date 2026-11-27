@@ -84,6 +84,7 @@ from awgbot.agent.updates import api as updates_api, build as updates_build, eve
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.common import dnsauth
+from awgbot.render.mail import WORDS as mail_words
 
 # Порядок слоёв ролей: имена модулей на проводе. `wire`, `kernel` — не модули диспетчера
 # (операций провода у них нет) и в перечень не входят. Модули шлюза: общие договоры сервера на шлюзе
@@ -238,7 +239,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     eventq = eventq_build.build(base, queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
     egress: Bind[mail_api.Egress] = Bind("notify.mail.egress")
-    mail = mail_build.build(base, net=Smtp(), egress=egress, words=None)
+    mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
@@ -274,7 +275,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     access_owners.put(access_serves.NoOwners())
     invites.put(identity_serves.NoCompletes())
     handovers.put(identity_serves.NoCompletes())
-    mailer.put(mail_serves.Mailer(mail.api, egress, None))
+    mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
     presence.put(mon_serves.Presence(mon.api))
     dialog.put(telegram_serves.Dialog(telegram.api))
     egress.put(mon_serves.Egress(mon.api))
