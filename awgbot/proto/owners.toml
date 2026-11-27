@@ -738,8 +738,8 @@ owner = "core.lan"
 owner = "installer"
 reads = ["core.update"]
 
-# поколение AmneziaWG хоста: пишут установщик (`awg-kernel-install.sh`) и финал переезда
-# профилей (`host.awg_gen_put`), читает агент операцией `host.awg_gen`
+# поколение AmneziaWG хоста: пишут установщик (`awg-kernel-install.sh`), подготовка и финал
+# переезда профилей (`host.awg_gen_put`), читает агент операцией `host.awg_gen`
 [file."/etc/awg-bot/awg.state"]
 owner = "core.host"
 reads = ["installer"]

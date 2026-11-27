@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from tests5.kit import refused
 
 from ._make import MAIN, NEXT, host_fake, migration_serves
@@ -43,7 +45,7 @@ def test_without_a_manifest_the_supply_does_not_drive_the_generation(make):
     assert (g.target, g.pending) == (0, False), "без манифеста поставка поколением не управляет"
 
 
-def test_a_start_under_a_newer_supply_aims_the_generation_and_cannot_be_cancelled(make):
+def test_a_window_prepared_under_a_newer_supply_drives_the_migration_and_cannot_be_cancelled(make):
     w = make(supply=(2, PROTO))
     _moving(w)
     assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}], "цель поколения не записана"
@@ -73,8 +75,13 @@ def test_the_finish_of_a_generation_migration_lifts_the_generation_and_the_proto
 
 
 def test_a_still_newer_supply_waits_for_the_next_migration(make):
-    w = make(supply=(3, PROTO), host=host_fake(applied=1, target=2))
-    _moving(w)
+    w = make(supply=(2, PROTO))
+    w.prepared()
+    w.lock.write_text(f"AWG_GENERATION=3\nAWG_PROTOCOL_ID={PROTO}\n")
+    p = w.user(700, "Ann")
+    w.dev(p)
+    with w.admin_as():
+        w.migration.start()
     got = _admin(w, w.migration.finish)
     assert got.generation_next is True, "ядро ещё более нового поколения не названо"
     assert w.host.gen == {"applied": 2, "target": None}
@@ -95,6 +102,117 @@ def test_the_generation_port_names_the_supply_protocol_for_the_window_only(make)
     port = migration_serves("Generation", w.migration)
     w.prepared()
     assert port.protocol_id(NEXT) == PROTO and port.protocol_id(MAIN) is None
+
+
+# ── цель поколения назначает подготовка ─────────────────────────────────────
+
+def _define_sees(w) -> list[dict]:
+    """Файл поколения в миг подъёма интерфейса окна."""
+    seen: list[dict] = []
+
+    def define(iface, subnet_prefix, port):
+        seen.append(dict(w.host.gen))
+        return w.peers._define(iface, subnet_prefix, port)
+    w.peers.api.reset("iface_define").answer_with("iface_define", define)
+    return seen
+
+
+def test_the_prepare_aims_the_generation_before_the_interface_and_the_start_leaves_it(make):
+    w = make(supply=(2, PROTO))
+    seen = _define_sees(w)
+    w.prepared()
+    assert seen == [{"applied": 1, "target": 2}], "интерфейс окна поднят раньше, чем записана цель"
+    assert w.migration.state().blocked == "prepared"
+    p = w.user(700, "Ann")
+    w.dev(p)
+    with w.admin_as():
+        w.migration.start()
+    assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}], "включение переписало цель"
+
+
+def test_the_prepare_under_the_same_generation_writes_nothing(make):
+    w = make(supply=(1, PROTO))
+    w.prepared()
+    assert w.host.calls_of("host.awg_gen_put") == []
+
+
+def test_the_prepare_under_the_same_generation_drops_a_stale_target(make):
+    w = make(supply=(1, PROTO), host=host_fake(applied=1, target=2))
+    w.prepared()
+    assert w.host.gen == {"applied": 1, "target": None}, "залежалая цель осталась окну без смены ядра"
+
+
+def test_without_a_manifest_the_prepare_leaves_the_generation_file(make):
+    w = make(supply=None, host=host_fake(applied=1, target=2))
+    w.prepared()
+    assert w.host.calls_of("host.awg_gen_put") == [] and w.host.gen == {"applied": 1, "target": 2}
+
+
+def test_an_unread_generation_refuses_the_prepare_and_defines_nothing(make):
+    w = make(supply=(2, PROTO))
+    w.host.reset("host.awg_gen").refuse("host.awg_gen", "failed", why="read")
+    e = refused(_admin, w, w.migration.prepare, None, "")
+    assert (e.name, e.data["op"]) == ("unavailable", "host.awg_gen"), "не прочитанное поколение — как первое"
+    assert w.peers.api.calls_of("iface_define") == [] and "host.awg_gen_put" not in w.host.ops()
+
+
+def _script_refused(f):
+    f.refuse("iface_define", "failed", {"why": "script", "end": "failed", "ran_why": "exit", "detail": ""})
+
+
+def _host_refused(f):
+    from awgbot.agent.kernel.host import HostRefusal, HostRefused
+    f.raises("iface_define", HostRefused(HostRefusal(op="iface.define", code="failed", why="DUMMY", detail="",
+                                                     path="")))
+
+
+@pytest.mark.parametrize("fail", [_script_refused, _host_refused], ids=["script", "host"])
+def test_a_refused_interface_puts_the_generation_file_back(make, fail):
+    w = make(supply=(2, PROTO), host=host_fake(applied=1, target=3))
+    fail(w.peers.api.reset("iface_define"))
+    e = refused(_admin, w, w.migration.prepare, None, "")
+    assert (e.name, e.data["why"]) == ("failed", "script")
+    assert w.host.gen == {"applied": 1, "target": 3}, "отказ подъёма оставил цель, которой окна нет"
+    assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}, {"applied": 1, "target": 3}]
+
+
+def test_a_failed_put_back_is_logged_and_the_refusal_stands(make, caplog):
+    w = make(supply=(2, PROTO))
+    w.host.reset("host.awg_gen_put").answer_with("host.awg_gen_put", w.host._put)
+    w.host.refuse("host.awg_gen_put", "failed", why="write")
+    w.peers.api.reset("iface_define").refuse("iface_define", "failed", {"why": "no_iface"})
+    with caplog.at_level("WARNING", logger="awgbot.agent.migration"):
+        e = refused(_admin, w, w.migration.prepare, None, "")
+    assert (e.name, e.data["why"]) == ("failed", "no_iface")
+    assert w.host.gen == {"applied": 1, "target": 2}
+    assert [r for r in caplog.records if r.levelname == "WARNING"], "невозвращённая цель не попала в журнал"
+
+
+def test_a_window_prepared_before_an_update_is_not_retargeted(make):
+    """Правило 4.2.0: окно, поднятое кнопкой при поставке 1, после обновления на поставку 2 остаётся переездом без
+    смены ядра — интерфейс заведён скриптом прежней поставки; ядро нового поколения ждёт следующего переезда."""
+    w = make(supply=(1, PROTO))
+    assert w.prepared().interface == NEXT
+    w.lock.write_text(f"AWG_GENERATION=2\nAWG_PROTOCOL_ID={PROTO}\n")
+    assert w.migration.overview().generation is None, "окну без цели обещана смена ядра"
+    p = w.user(700, "Ann")
+    w.dev(p)
+    with w.admin_as():
+        w.migration.start()
+    assert w.migration.state().blocked == "running"
+    got = _admin(w, w.migration.finish)
+    assert got.generation_next is True, "ядро нового поколения не названо ждущим"
+    assert w.host.gen == {"applied": 1, "target": None}, "поколение поднято окну прежней поставки"
+    assert w.configs.calls_of("protocol_put") == [] and "host.awg_prune" not in w.host.ops()
+    w.rebuild()
+    w.start("migration")
+    assert [e.variant for e in w.mig_events.of("evt_migration_needed")] == ["interface_pending"]
+
+
+def test_the_overview_of_a_button_window_under_a_newer_supply_names_no_generation(make):
+    w = make(supply=(2, PROTO), host=host_fake(applied=1, target=None))
+    w.peers._define(NEXT, "203.0.113", None)            # окно без цели — как поднятое кнопкой прежней поставкой
+    assert w.migration.overview().generation is None
 
 
 # ── «ядро ждёт переезда» ─────────────────────────────────────────────────────

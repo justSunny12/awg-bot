@@ -62,11 +62,9 @@ def overview(c: Ctx) -> Overview:
         if win.port is not None and was is not None:
             port = Change(was=str(was), now=str(win.port))
         subnet = Change(was=f"{prefix_of(str(m.subnet))}.0/24", now=f"{prefix_of(str(win.subnet))}.0/24")
+        # только цель окна: поколение поставки окну, поднятому прежней, обещало бы смену ядра, которой не будет
         g = c.host.awg_gen()
         target = _state.driven_target(g)
-        if target is None:
-            s = _state.supply(c)
-            target = int(s.generation) if s.generation and s.generation > int(g.applied) else None
         if target is not None:
             gen = Change(was=str(g.applied), now=str(target))
     rows = [ProfileRow(profile=profile, moved=sum(f), live=len(f)) for profile, f in _cohort_flags(c).items()]

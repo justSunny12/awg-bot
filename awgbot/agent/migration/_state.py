@@ -5,9 +5,11 @@
 строкой `peers`, модули узнают его чтением `peers.ifaces()` сразу — перезапуск службы для начала переезда не
 нужен, своих настроек интерфейса у модуля нет.
 
-Переезд, затеянный сменой ядра (поставка несёт поколение новее основного интерфейса и переезд включён, пока
-поколение ждёт), — цель записана в файле поколения хоста; такой переезд нельзя ни подменить своим, ни отменить,
-ни догнать следующим обновлением: двойники рождены под конкретное поколение, и цель у переезда одна.
+Переезд, затеянный сменой ядра, — окно, заведённое подготовкой, пока поставка несла поколение новее основного
+интерфейса: цель записывает в файл поколения хоста сама подготовка, и только она. Включение цели не трогает: окно,
+поднятое прежней поставкой, обновление на новое поколение не перенацеливает — интерфейс заведён скриптом прежней
+поставки, и финал, поднявший бы поколение, соврал бы. Такой переезд нельзя ни подменить своим, ни отменить, ни
+догнать следующим обновлением: двойники рождены под конкретное поколение, и цель у переезда одна.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, Blocked, Generation, MigrationState,
                                           Prepared, PreparePreview, Stage)
-from awgbot.agent.peers.model import Head
+from awgbot.agent.peers.model import Defined, Head
 from awgbot.common import version
 from awgbot.core.host.model import AwgGen
 from awgbot.proto.errors import ApiError
@@ -156,6 +158,47 @@ def prepare_preview(c: Ctx, port: int | None) -> PreparePreview:
                           subnet_prefix=free_subnet(c, heads), now_port=now, now_subnet_prefix=prefix_of(str(m.subnet)))
 
 
+def _aim(c: Ctx) -> AwgGen | None:
+    """Цель поколения окна — до подъёма интерфейса: запись после подъёма при отказе оставила бы окно без цели, а
+    повторить подготовку уже нельзя (окно есть), снять же заведённый конфиг нечем. Цель задаётся целиком: поставка
+    новее основного интерфейса — она, иначе цели нет (залежалую, от сорвавшейся подготовки, это снимает). Без
+    манифеста поставка поколением не управляет — файл не читается и не пишется. Не прочитан — отказ как есть:
+    «не узнать» — не «нет», интерфейс не заводится. Ответ — прежнее содержимое, если запись была."""
+    s = supply(c)
+    if not s.generation:
+        return None
+    g = c.host.awg_gen()
+    want = int(s.generation) if int(s.generation) > int(g.applied) else None
+    if g.target == want:
+        return None
+    c.host.awg_gen_put(int(g.applied), want)
+    if want is not None:
+        log.info("переезд: цель — поколение AmneziaWG %s (основной интерфейс — %s)", want, g.applied)
+    return g
+
+
+def _unaim(c: Ctx, was: AwgGen) -> None:
+    """Интерфейс не завёлся — цель как была. Не вернулась — строка журнала: цель без окна безвредна (переезд
+    сменой ядра — только идущий), следующая подготовка её перепишет."""
+    try:
+        c.host.awg_gen_put(int(was.applied), None if was.target is None else int(was.target))
+    except (HostRefused, ApiError) as e:
+        log.warning("переезд: цель поколения AmneziaWG не возвращена (%s): %s", was.target, e)
+
+
+def _define(c: Ctx, name: str, prefix: str, port: int | None) -> Defined:
+    try:
+        return c.peers.iface_define(IfName(name), prefix, None if port is None else Port(int(port)))
+    except HostRefused as e:
+        r = e.refusal
+        raise failed(SCRIPT, op=r.op, code=r.code, cause=r.why, detail=r.detail) from None
+    except ApiError as e:
+        if e.name == "failed" and e.data.get("why") == SCRIPT:
+            raise failed(SCRIPT, end=e.data.get("end", ""), ran_why=e.data.get("ran_why", ""),
+                         detail=e.data.get("detail", "")) from None
+        raise
+
+
 def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
     refuse_blocked(c)
     heads = c.peers.heads()
@@ -172,15 +215,12 @@ def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
         prefix = free_subnet(c, heads)
         if not prefix:
             raise failed(SUBNET)
+    was = _aim(c)
     try:
-        made = c.peers.iface_define(IfName(name), prefix, None if port is None else Port(int(port)))
-    except HostRefused as e:
-        r = e.refusal
-        raise failed(SCRIPT, op=r.op, code=r.code, cause=r.why, detail=r.detail) from None
-    except ApiError as e:
-        if e.name == "failed" and e.data.get("why") == SCRIPT:
-            raise failed(SCRIPT, end=e.data.get("end", ""), ran_why=e.data.get("ran_why", ""),
-                         detail=e.data.get("detail", "")) from None
+        made = _define(c, name, prefix, port)
+    except Exception:
+        if was is not None:
+            _unaim(c, was)
         raise
     got = made.iface.port if made.iface.port is not None else port
     if got is None:

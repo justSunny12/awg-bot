@@ -11,6 +11,9 @@
 Живой код передачи переходит к двойнику (`identity.code_retarget`): человеку в окне видна новая запись, и
 ссылка, выданная до включения, должна открыть её; при отмене невыбранный код возвращается старой записи. Двойники,
 пережившие отмену, повторное включение берёт как есть.
+
+Цель поколения включение не трогает: её задала подготовка окна (`_state.prepare`), и окно, поднятое прежней
+поставкой, после обновления на новое поколение остаётся переездом без смены ядра.
 """
 from __future__ import annotations
 
@@ -18,7 +21,6 @@ import logging
 
 from awgbot.agent.devices.model import Device
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import Names, failed, handshakes, live, migratable, pairs, window
 from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, DeviceName, Started, StartPreview
@@ -62,16 +64,6 @@ def _resolver_refused(e: Exception) -> ApiError:
     return failed(RESOLVER, code=e.name, cause=str(e.data.get("why") or ""), detail=str(e.data.get("detail") or ""))
 
 
-def _aim_generation(c: Ctx) -> None:
-    """Поставка несёт поколение новее основного интерфейса — этот переезд и есть переезд на него: цель — в
-    файл поколения хоста (уже записана — не трогается)."""
-    s = _state.supply(c)
-    g = c.host.awg_gen()
-    if s.generation and s.generation > int(g.applied) and g.target is None:
-        c.host.awg_gen_put(int(g.applied), int(s.generation))
-        log.info("переезд: цель — поколение AmneziaWG %s (основной интерфейс — %s)", s.generation, g.applied)
-
-
 def start(c: Ctx) -> Started:
     with c.lever("starting"):
         win = window(c)
@@ -83,7 +75,6 @@ def start(c: Ctx) -> Started:
             c.resolver.moving_start(IfName(str(win.name)))
         except (ApiError, HostRefused) as e:
             raise _resolver_refused(e) from None
-        _aim_generation(c)
         return _births(c, win)
 
 
