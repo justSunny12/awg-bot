@@ -36,7 +36,7 @@ def test_a_valid_file_is_accepted_and_read():
 def test_unknown_keys_and_roles_are_skipped_new_fields_come_with_the_same_schema():
     meta = _meta(extra={"x": 1})
     meta["roles"]["main"]["later"] = "3.4.0"
-    meta["roles"]["guest"] = {"anything": True}                 # роль будущей версии
+    meta["roles"]["future"] = {"anything": True}                 # роль будущей версии
     assert m.check(meta, "v3.3.1") is meta
     assert m.requires(meta) == {"main": (3, 3, 0), "gw": (3, 3, 0)}, "неизвестная роль — не адресат"
 

@@ -2,7 +2,7 @@
 12 hex, `run` — строка до 32 знаков), форма полей-перечней своих списков, способ собрать строки `Conf`.
 
 Составные значения собираются функциями договора (`doc.build`, `snapshot.pack`, `keep.block`,
-`services.pack`, `relay.split`, `reasons.pack_reason`, слова кворума `encode`), а не литералами: на стыке
+`services.pack`, `relay.split`, `reasons.pack_reason`), а не литералами: на стыке
 правится одно это место.
 """
 from __future__ import annotations

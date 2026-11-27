@@ -1,5 +1,5 @@
 """`iface`: чтения и правки со слов ядра — `names`, `show`, `handshake`, `live_addrs`, `addrs_all`,
-`peer_endpoint_live`; гостевая сборка над исполнителем зоны.
+`peer_endpoint_live`.
 
 Правило «не узнать ≠ нет»: программа отказала, не ответила в срок или её нет — отказ с кодом
 (`unavailable{program}`, `failed{spawn | timeout | exit}`), а не пустой ответ.
@@ -72,7 +72,7 @@ def test_show_gives_the_peers_with_handshakes_and_counters_without_keys(core_sys
 
 
 def test_show_needs_no_config_on_disk(core_system, core_as):
-    """Линк к резерву держит конфиг в своём каталоге: опрос ядра конфига каталога AWG не ищет."""
+    """Линк прежнего выпуска (`awgrsv0`) держит конфиг в своём каталоге: опрос ядра конфига каталога AWG не ищет."""
     k = mk.Kernel(core_system)
     k.up("awgrsv0", peers={mk.key(1): {"allowed": ["192.0.2.2/32"]}})
     assert [p.pub for p in core_as("agent").call("iface.show", iface="awgrsv0")] == [mk.key(1)]

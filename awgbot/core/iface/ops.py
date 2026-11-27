@@ -39,7 +39,7 @@ class Iface:
     def __init__(self, host: Host, awg_dir: str, *, models: store.Store | None, jobs: Jobs, scripts: str | None,
                  watch_dir: str | None = None, clock: Callable[[], float] = time.monotonic,
                  scale: float = 1.0) -> None:
-        """`models` — модели интерфейсов сервера (`None` — шлюз или сборка для зоны); `jobs` и
+        """`models` — модели интерфейсов сервера (`None` — шлюз); `jobs` и
         `scripts` (каталог скриптов поставки) нужны одной операции — `define`; `watch_dir` —
         настоящий путь каталога конфигов для наблюдения; `scale` — множитель своих ожиданий."""
         self._c: Final = Confs(host, awg_dir, models, watch_dir=watch_dir, clock=clock, scale=scale)
@@ -53,8 +53,8 @@ class Iface:
         return tuple(IfName(n) for n in done.out.split() if SHAPES[IfName](n))
 
     def show(self, iface: IfName) -> tuple[PeerState, ...]:
-        # Состояние ядра, конфиг на диске не нужен (линк к резерву и интерфейсы, поднятые
-        # скриптами, держат конфиг не здесь). Слова `all` и `interfaces` по форме — имена, а
+        # Состояние ядра, конфиг на диске не нужен (интерфейсы, поднятые скриптами, держат
+        # конфиг не здесь). Слова `all` и `interfaces` по форме — имена, а
         # программе они значат «все интерфейсы хоста» с их закрытыми ключами — не имена.
         if iface in WORDS:
             raise invalid("iface", "unknown")

@@ -8,10 +8,6 @@
 наборов — у агента (`agent/routing`); раскладка адресов в туннеле — `agent/slots`.
 
 Классы: все операции — `agent`; `state` — ещё и `cli` (чтение при остановленном агенте).
-В сборке службы хоста для зоны (`core/guest.py`) — всё, кроме `default_route`,
-`default_devs`, `link_routes`, `link_routes6`, `gw_policy`, `gw_policy_put`, `provision`,
-`provision_result` (они отвечают там `denied{why: class}`); резолвер зоны
-перезапускает юнит наблюдения за файлом списков, а не служба хоста.
 """
 from __future__ import annotations
 
@@ -80,7 +76,7 @@ class Api(Protocol):
     def slot_put(self, table: Table, slot: Slot, link: IfName, via: Addr4 | None) -> PolicyResult:
         """Слот шлюза: его таблица (`table + slot`) с маршрутом по умолчанию в
         `link` (через `via` для не-p2p линка) и правило «бит слота → его таблица»
-        (путь зонда резерва). Линка нет — маршрут в `missed` (`no_link`), такт поставит."""
+        (путь зонда резервного слота). Линка нет — маршрут в `missed` (`no_link`), такт поставит."""
 
     @act
     def slot_drop(self, table: Table, slot: Slot) -> PolicyResult:

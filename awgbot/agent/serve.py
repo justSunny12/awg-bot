@@ -29,7 +29,7 @@ PART: Final = "agent"
 #         не провод): «назначен ли», первый код и первое устройство администратора, токен бота установки
 #         (`identity.admin`, `identity.admin_code`, `people.admin_bootstrap`, `channels.telegram.adapter_put`)
 #   bot   процесс юнита `awg-bot.service` (часть бота): актор человека `telegram:<id>` либо актор
-#         цикла интерфейса `adapter:<имя>` (подписка очереди, желаемое Telegram, части интерфейса,
+#         цикла интерфейса `adapter:<имя>` (подписка очереди, части интерфейса,
 #         отметка жизни)
 CLASSES: Final = frozenset({"cli", "bot"})
 ACTORS: Final[Mapping[str, tuple[str, ...]]] = {

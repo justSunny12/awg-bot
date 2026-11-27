@@ -44,7 +44,7 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #                    а не слова; точка в нём есть, поэтому не `reason_code`
 #   os_text          текст ошибки системы (см. шапку)
 #   version          версия «5.0.0» или «5.0.0.1»
-#   server           имя второго сервера пары
+#   server           имя сервера
 #   actor            актор провода (`proto.types.Actor`) — только в сигналах
 SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net", "allow_entry",
                   "reason_code", "op_name", "os_text", "version", "server", "actor")

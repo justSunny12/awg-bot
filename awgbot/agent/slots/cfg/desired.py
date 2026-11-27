@@ -51,7 +51,7 @@ T = TypeVar("T")
 @dataclass
 class Want:
     """Желаемое слота: разделы (нет — нет ключа), отпечатки по `doc.SECTIONS` (пусто — нет), отпечаток документа,
-    причины «не собрано» (ключ есть — причину писать; `None` — снять) и разделы резерва от порта."""
+    причины «не собрано» (ключ есть — причину писать; `None` — снять)."""
     sections: dict[SectionName, object] = field(default_factory=dict)
     prints: dict[SectionName, str] = field(default_factory=dict)
     digest: str = ""

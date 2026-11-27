@@ -52,6 +52,6 @@ def test_built_package_contains_every_install_script(tmp_path):
     assert not missing, f"не доехали до поставки: {sorted(missing)}"
 
     # реестр владения и каталог событий — данные пакета, а не код: их читают загрузчики
-    # пакета; гостевой экземпляр запускается из того же каталога установки
+    # пакета
     data = {"./awgbot/proto/owners.toml", "./awgbot/proto/events.toml"}
     assert data <= set(names), f"не доехали до поставки: {sorted(data - set(names))}"

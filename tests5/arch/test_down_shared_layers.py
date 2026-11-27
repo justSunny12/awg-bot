@@ -19,8 +19,8 @@
   `awgbot/proto/owners.toml` — закрытый перечень `down_reads.txt` рядом:
   каждая пара — место, где правка владельца требует правки читателя.
 
-Цена ошибки: правило кворума или слова пары правят в `common` и ломают часть, о которой не
-думали; ключи резерва меняют «в ядре» — и падает сопряжение шлюза; новая строка `reads`
+Цена ошибки: общее правило правят в `common` и ломают часть, о которой не думали; ключи
+канала меняют «в ядре» — и падает сопряжение шлюза; новая строка `reads`
 узаконивает чтение чужой таблицы, и смена колонки у владельца ломает экран соседа. Перечни
 только убывают.
 """
@@ -93,7 +93,7 @@ def _common_file(trees: Mapping[str, ast.Module], target: str) -> str | None:
 
 def _chains(rel: str, tree: ast.Module) -> list[str]:
     """Пути цепочек атрибутов от имён, связанных импортом с пакетом (`from awgbot import common`,
-    `import awgbot`, `from awgbot.common import quorum`): сам импорт называет только пакет."""
+    `import awgbot`, `from awgbot.common import srvaddr`): сам импорт называет только пакет."""
     pkg = rel.split("/")[:-1]
     bound: dict[str, str] = {}
     for node in ast.walk(tree):

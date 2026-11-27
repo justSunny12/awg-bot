@@ -59,7 +59,7 @@ def shared(priv: bytes, peer_pub: bytes) -> bytes:
 
 
 def code(join_id: str, slot: int | None, gw_eph: bytes, srv_eph: bytes, k: bytes, tag: bytes = JOIN_SAS_TAG) -> str:
-    """Код подтверждения: 30 бит → 6 знаков алфавита. `slot` `None` — без байта слота (пара серверов)."""
+    """Код подтверждения: 30 бит → 6 знаков алфавита. `slot` `None` — без байта слота."""
     slot_b = b"" if slot is None else bytes([int(slot) & 0xFF])
     d = hashlib.blake2b(tag + bytes.fromhex(join_id) + slot_b + gw_eph + srv_eph + k, digest_size=16).digest()
     n = int.from_bytes(d[:4], "big") >> 2           # 30 бит

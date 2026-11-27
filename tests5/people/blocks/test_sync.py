@@ -95,7 +95,7 @@ def test_the_monitor_tick_syncs_with_prune(w):
 def test_the_tick_is_on_the_monitor_period_and_not_a_decision_writer(w):
     job = next(j for j in w.layers["blocks"].built.jobs if j.name == "blocks.sync")
     assert job.when == Period("monitor"), "такт сверки не периода monitor"
-    assert job.acts == "", "сверка блокировок пропускается под следованием и без кворума"
+    assert job.acts == "", "сверка блокировок пропускается, когда действия над хостом запрещены"
     assert job.wake == (), "такт сверки будится коммитом (решение — без wake)"
 
 

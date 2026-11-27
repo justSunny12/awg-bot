@@ -31,7 +31,7 @@ SPACE_RANGES: Final = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "17
 
 Net = ipaddress.IPv4Network
 Problem = Literal["format", "users", "links", "service", "mark"]
-VIRTUAL_SLOTS: Final = (29, 30)          # метки зондов пары серверов и запасной зоны — те же биты `1 << номер`
+VIRTUAL_SLOTS: Final = (29, 30)          # заняты служебными метками — те же биты `1 << номер`
 
 
 def parse_space(raw: object) -> tuple[Net, bool]:

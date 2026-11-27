@@ -47,7 +47,7 @@ Why = Literal[
     # общее
     "unknown", "usage", "not_root", "arg_missing", "arg_shape", "tool_missing", "self_install", "no_space",
     "read", "write", "state_write", "locked", "nft_rejected", "pkg_install",
-    # линки (слот, пара, шлюз, шлюз к резерву)
+    # линки (слот, шлюз)
     "no_conf", "conf_incomplete", "conf_rejected", "no_next", "rekey_running", "link_down",
     "link_down_reverted", "link_down_prev", "port_taken", "no_endpoint", "awg_gen1", "syncconf",
     "quarantine_rejected", "no_sources",

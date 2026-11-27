@@ -87,7 +87,8 @@ def profile_leaving(core: Core, profile: ProfileId, why: Leaving) -> None:
 
 
 def merge(core: Core, devices: DeviceSet) -> None:
-    """После слияния копий: что профиль раздаёт, — на записи набора по их нынешним владельцам."""
+    """Что профиль раздаёт, — на записи набора по их нынешним владельцам. Вызывающего нет; назначение —
+    переналожение после восстановления."""
     with core.store.tx(immediate=True):
         for device in dict.fromkeys(int(d) for d in devices):
             pair = core.pair(device)

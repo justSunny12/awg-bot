@@ -12,7 +12,7 @@ PSK_NAME: Final = "wireguard_psk.key"            # общий ключ серв�
 MODELS: Final = "iface"                          # модели интерфейсов сервера: `<state>/iface/<имя>.json`, 0600 в 0700
 UNIT: Final = "awg-quick@{}"                     # юнит интерфейса сервера
 SCRIPT: Final = "awg-server-init.sh"             # скрипт поставки: интерфейс сервера с нуля
-# линки: слота (`awglink`, `awglink2`…), пары серверов, к резерву, зонды кворума — не интерфейсы сервера:
+# линки: слота (`awglink`, `awglink2`…) и прежних выпусков (`awgpair`, `awgrsv`, `awgq`) — не интерфейсы сервера:
 # их конфиги ведут скрипты `link` и `zone`, и файлом они остаются
 LINK_NAME: Final = re.compile(r"awg(?:link|pair|rsv|q)[A-Za-z0-9_.-]*")
 WORDS: Final = frozenset({"all", "interfaces"})  # слова программы `awg`: по форме — имена, а значат «все интерфейсы»

@@ -4,7 +4,7 @@
     channel = gw_channel_build.build(base, host=gw_host.api, updates=updates.api, parts=gw_parts)
     …
     gw_parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
-                  reserve_serves.Part(reserve.api), rekey_serves.Part(rekey.api), join_serves.Part(join.api),
+                  rekey_serves.Part(rekey.api), join_serves.Part(join.api),
                   cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
 
 Аргументы (договор сборки сверх общего вида):

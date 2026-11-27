@@ -7,8 +7,7 @@
 Догадки (на стыке правится только этот файл):
 - `resolver.build.build(base, *, host, peers, net)`; сторона хоста — `resolver._host.core.Core(host_client)`;
 - проба наружу — порт сети модуля `resolver._net.Net` (аргумент сборки `net`): `answers(addr) -> bool` — ответил
-  ли резолвер на `addr:53`; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения порта (`_net.Udp53`);
-- гостевой экземпляр — стенд роли `guest` над той же стороной хоста.
+  ли резолвер на `addr:53`; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения порта (`_net.Udp53`).
 """
 from __future__ import annotations
 

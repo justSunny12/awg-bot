@@ -158,7 +158,7 @@ def test_a_helper_of_an_imported_class_is_bound_by_its_definition(put):
                 self._script = script
 
             def take(self):
-                return self._script.ran("--take", {"GUEST_IF": "DUMMY"}, 5.0)
+                return self._script.ran("--take", {"SOME_IF": "DUMMY"}, 5.0)
 
             def word(self):
                 return self._script.label("--not-run")
@@ -172,7 +172,7 @@ def test_a_helper_of_an_imported_class_is_bound_by_its_definition(put):
     assert S.helper_scripts(ops, SCRIPTS, STYLES) == {"x-dash.sh"}
     use = _use(ops, "x-dash.sh")
     assert use.modes == {"--take"}, "режим проходит ran → done; метод, не зовущий скрипт, — не помощник"
-    assert use.env == {"GUEST_IF"}
+    assert use.env == {"SOME_IF"}
     assert S.helper_scripts(names, SCRIPTS, STYLES) == set()
     assert _use(script, "x-dash.sh", "x-dash.sh").modes == set(), "у помощника режима нет — он у вызывающего"
     assert _use(script, "x-dash.sh", "x-dash.sh").unresolved == []

@@ -108,7 +108,7 @@ def _unread(ctx: Ctx, slot: int, n: int, ref: Mapping[str, object]) -> None:
 
 
 def riders(ctx: Ctx, slot: int, snap: Snapshot) -> None:
-    """Принятый снимок — верхним модулям, чьи слова возит канал (резерв берёт блоки `rsv`, `quo` и `srv_ep`)."""
+    """Принятый снимок — верхним модулям, чьи слова возит канал."""
     try:
         ups = ctx.riders.get()
     except Exception as e:                                # noqa: BLE001 — сборка без верхних: снимок только у слотов

@@ -124,7 +124,7 @@ def test_a_held_write_in_a_job_is_a_skip_not_a_failure():
     ("", Writes(here=False, barred=True), True),
 ])
 def test_decisions_and_host_actions_wait_for_the_position_of_the_server(acts, writes, runs):
-    """Решение — пока решения пишет этот процесс; действие над хостом — ещё и пока не лишён кворума;
+    """Решение — пока решения пишет этот процесс; действие над хостом — ещё и пока действия над хостом не запрещены;
     порт не ответил — пропуск («не узнал» — не «можно»)."""
     ran: list[int] = []
     _, engine = make(Job("migration.watch", Every(20), lambda: ran.append(1), acts=acts), writes=writes)

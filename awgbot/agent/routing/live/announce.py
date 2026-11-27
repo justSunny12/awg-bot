@@ -96,7 +96,7 @@ def announce(c: Core, r: Round, rows: list[Slot]) -> None:
         with c.store.tx():
             c.store.slot_put(akey, announced=True)
             c.events.emit(ev.evt_regionalRouting_unavailable, why, fields)
-    # резервные: молчит всё окно — без звука; ожил — «остаётся в резерве»
+    # резервные слоты: молчит всё окно — без звука; ожил — «остаётся в резерве»
     for g in others:
         row = c.store.slot(g.slot)
         if row.announced and r.ups.get(g.slot, 0) >= UP_STREAK:

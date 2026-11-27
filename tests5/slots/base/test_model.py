@@ -44,7 +44,7 @@ def _values(alias: object) -> set[object]:
 
 @pytest.mark.parametrize("slot", [1, 15, 64])
 def test_a_slot_number_is_1_to_64_on_the_wire(slot):
-    """1…15 — слоты шлюзов, до 64 — номера виртуальных слотов резерва в чтениях соседей."""
+    """1…15 — слоты шлюзов, до 64 — предел номера в чтениях соседей."""
     assert _decode("get", slot=slot)["slot"] == slot
 
 

@@ -78,7 +78,7 @@ def test_there_is_no_lost_peer_removal_and_no_mask():
     assert not {"blocked", "routing", "block_reason"} & set(devices_model.Device.__dataclass_fields__)
 
 
-def test_devices_serve_the_server_and_the_guest_but_not_the_gateway():
+def test_devices_serve_the_server_but_not_the_gateway():
     assert set(devices_api.SERVED["server"]) == set(OPS)
     assert devices_api.SERVED["gateway"] == frozenset()
 

@@ -48,7 +48,7 @@ def _switch(c: Core, r: Round, cand: Cand, why: SwitchWhy, old: int | None) -> N
         c.store.slot_put(old, announced=True)
         window.reset(c, old)
         act_mod.forget(c, old)
-    # с чистого листа: у нового несущего в окне могли остаться неудачи со времён резерва
+    # с чистого листа: у нового несущего в окне могли остаться неудачи со времён, когда он был резервным
     window.reset(c, cand.slot)
     act_mod.forget(c, cand.slot)
     r.act = cand
