@@ -234,6 +234,7 @@ class _Host:
             "c_info=''; c_err=''; c_off=''\n"
             "log() { printf '[install] %s\\n' \"$*\"; }\n"
             "die() { printf '[install:ОШИБКА] %s\\n' \"$*\" >&2; exit 1; }\n"
+            + _func(INSTALLER.read_text(encoding="utf-8"), "gw_join_missing") +
             f'ROLE="{role}"; EXTRA=({extra_sh})\n'
             f'TGZ="{tgz or ""}"; SRC_ROOT="{src_root or ""}"\n'
             f'exec 3<"{ans}"\n'
@@ -375,10 +376,11 @@ def test_unreadable_installed_version_is_not_treated_as_older(host):
 @pytest.mark.parametrize("second", ["", "n", "да"])
 def test_wipe_without_an_explicit_y_changes_nothing(host, second):
     """Пункт 2 необратим: секреты, БД, копии. Без явного «y» на втором вопросе
-    (Enter, «n», что-то ещё) — выход без единой правки."""
+    (Enter, «n», что-то ещё) — выход без единой правки. Шлюз — запуском без
+    --role gateway: с ним и без команды подключения пункт 2 отклоняется раньше."""
     host.installed("2.25.2", "gateway")
     before = host.snapshot()
-    r = host.run(["2", second], role="gateway", tgz=host.archive("3.0.0"))
+    r = host.run(["2", second], tgz=host.archive("3.0.0"))
     # отказ — не ошибка: строка лога и код 0, но установка дальше не идёт
     assert r.returncode == 0, r.stderr
     assert "отмена — ничего не изменено" in r.stdout, r.stdout + r.stderr
@@ -395,9 +397,10 @@ def _core_table(call):
 def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     """Снос шлюза — это ещё линк, юнит реассерта и таблицы: без --rollback
     обвязка осталась бы жить без агента, а /etc/awg-gw и /var/lib/awg-gw
-    подсунули бы новой установке прошлое состояние."""
+    подсунули бы новой установке прошлое состояние. Запуск без --role gateway:
+    с ним и без команды подключения снос не начинается вовсе."""
     host.installed("2.25.2", "gateway")
-    r = host.run(["2", "y"], role="gateway", tgz=host.archive("3.0.0"))
+    r = host.run(["2", "y"], tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     calls = host.calls()
     assert "routing-gw-setup.sh --rollback" in calls, calls
@@ -468,22 +471,35 @@ def test_gateway_wipe_needs_only_one_confirmation(host):
     """Шлюзу слово не нужно: снос агента пользователей ВПС не трогает, а лишний
     вопрос на шлюзе только мешает переустановке."""
     host.installed("2.25.2", "gateway")
-    r = host.run(["2", "y"], role="gateway", tgz=host.archive("3.0.0"))
+    r = host.run(["2", "y"], tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     assert "УДАЛИТЬ" not in r.stderr and "CONTINUE_FRESH_INSTALL" in r.stdout
 
 
-def test_vps_wipe_asks_for_the_word_even_when_run_as_gateway(host):
-    """На ВПС запустили установщик с --role gateway (скопировали команду для
-    шлюза). Снос всё равно ВПС-ный — по роли из core.env: интерфейсы со
-    всеми пирами пользователей. Значит и подтверждение — ВПС-ное: одного «y» под
-    текстом «Аплинк остаётся» мало."""
-    host.installed("2.25.2", "server")
+def _gw_join_missing_text() -> str:
+    """Что пишет отказ «нет команды подключения» — той же функцией установщика."""
+    prog = ("die() { printf '[install:ОШИБКА] %s\\n' \"$*\" >&2; exit 1; }\n"
+            + _func(INSTALLER.read_text(encoding="utf-8"), "gw_join_missing") + "gw_join_missing\n")
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]"), r.stderr
+    return r.stderr
+
+
+@pytest.mark.parametrize("installed", ["gateway", "server"])
+def test_wipe_run_as_gateway_without_a_join_command_is_refused_before_anything(host, installed):
+    """--role gateway без команды подключения: после сноса поставить шлюз нечем, и хост
+    остался бы без него (а ВПС, куда скопировали команду для шлюза, — ещё и без
+    пользователей). Пункт 2 отказывает тем же отказом, что чистый хост, раньше
+    предупреждения и вопросов: ни одна команда не запущена, ни один файл не тронут."""
+    host.installed("5.0.0", installed)
+    src = host.unpacked_delivery("5.0.1")
     before = host.snapshot()
-    r = host.run(["2", "y"], role="gateway", tgz=host.archive("3.0.0"))
-    assert host.snapshot() == before, (
-        "ВПС снесён (интерфейсы awg с пирами устройств) по одному «y» под текстом шлюза:\n"
-        + r.stderr)
+    r = host.run(["2", "y", "УДАЛИТЬ"], role="gateway", src_root=src)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.count("[install:ОШИБКА]") == 1 and r.stderr.endswith(_gw_join_missing_text()), r.stderr
+    assert "[install:!]" not in r.stderr, "предупреждение о сносе показано — вопросы пошли"
+    assert host.snapshot() == before and host.calls() == [], host.calls()
+    assert "CONTINUE_FRESH_INSTALL" not in r.stdout and "отмена" not in r.stdout
 
 
 def test_wipe_follows_the_installed_role_not_the_flag(host):

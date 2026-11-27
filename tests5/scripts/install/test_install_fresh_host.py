@@ -170,9 +170,9 @@ def test_a_remnant_of_a_broken_install_stays_when_a_gateway_is_refused(tmp_path)
     assert host.tree() == before, "остаток снесён ради установки, которой не будет"
 
 
-def test_a_gateway_wiped_from_the_menu_without_a_join_command_is_refused_before_the_directories(tmp_path):
-    """Снос из меню человек подтвердил — он идёт; новая установка шлюза без команды
-    подключения — нет: ни каталогов, ни кода (снос здесь — журнал, хост остаётся как был)."""
+def test_a_gateway_wipe_from_the_menu_without_a_join_command_is_refused_before_the_wipe(tmp_path):
+    """Шлюз без команды подключения после сноса из меню не поставить — снос не начинается:
+    подтверждение не спрошено, ни сноса, ни каталогов (снос здесь — журнал)."""
     host = _Host(tmp_path)
     py = host.inst / "venv" / "bin" / "python"
     py.parent.mkdir(parents=True)
@@ -182,8 +182,8 @@ def test_a_gateway_wiped_from_the_menu_without_a_join_command_is_refused_before_
     put_core_env(host.etc, "gateway")
     before = host.tree()
     r = host.run("gateway", "", answer="2\ny", new_ver="5.0.1")
-    assert _refused(r), r.stdout + r.stderr
-    assert host.calls() == ["wipe_previous"] and host.tree() == before
+    assert _refused(r) and r.stderr.count("[install:ОШИБКА]") == 1, r.stdout + r.stderr
+    assert host.calls() == [] and host.tree() == before
 
 
 @pytest.mark.parametrize("role, token", [("server", ""), ("gateway", "AWGJ1.DUMMY")], ids=["server", "gateway-join"])
