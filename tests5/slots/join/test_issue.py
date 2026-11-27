@@ -328,7 +328,7 @@ def test_replacing_a_missing_slot_is_refused(w):
 # ── отказы на шагах ──────────────────────────────────────────────────────────
 
 def test_a_refused_filter_takes_the_link_back_and_gives_no_command(w):
-    """Команда без карантина не выдаётся (правило 35): файервол не обновился — линк назад, `filter`."""
+    """Команда без карантина не выдаётся: файервол не обновился — линк назад, `filter`."""
     w.admin_device("Pi1")
     w.up.fail("filter.refresh", ApiError("failed", {"why": "DUMMY_table"}))
     e = _issue_refused(w)

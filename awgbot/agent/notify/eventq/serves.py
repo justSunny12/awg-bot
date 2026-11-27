@@ -2,8 +2,7 @@
 
 `Always` — порт `Presence` сервера: свой канал есть всегда, «интерфейса нет» не бывает (адаптера
 Telegram может не быть — «настроить позже»: события ждут подписчика по своим срокам, срочное уходит
-письмом по эскалации каталога; это не «без бота»). `NoMail` — порт `Mailer` роли без ящика: письма
-нет, отметка письма не ставится.
+письмом по эскалации каталога; это не «без бота»).
 """
 from __future__ import annotations
 
@@ -18,11 +17,4 @@ class Always:
         return False
 
 
-class NoMail:
-    """`Mailer` роли без ящика: письмо не уходит."""
-
-    def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
-        return False
-
-
-__all__ = ["Always", "NoMail"]
+__all__ = ["Always"]

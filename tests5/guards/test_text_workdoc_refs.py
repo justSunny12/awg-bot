@@ -13,7 +13,12 @@
 - «решение N» без даты (решение с датой — «решение 16.10.2026» — не отсылка);
 - метки находок ревью и планов: `FIXES-…`, `Q1-05`, `F4-6`, `TQ-1`, серии
   вида `flow-3`, `quar-4`, `restore-12`, «вне оси», «план quo-3», заголовки
-  групп тестов вида «── A12: …».
+  групп тестов вида «── A12: …»;
+- имя рабочего документа — файл `<имя>.md`, которого в репозитории нет
+  («`slots.md`», «`gw/host.md`»): файлы `.md` дерева (`docs/README-bot.md`,
+  `README.md`) законны;
+- раздел рабочего документа римской цифрой с номером через точку («I.4»,
+  «II.5.2»).
 
 Метки текстов интерфейса (`Т-К5`, `Т-РУ11` …), «С9» и метки экранов (A03) —
 идентификаторы, а не отсылки: сторож их не трогает. В `.py` смотрятся только
@@ -25,6 +30,7 @@
 """
 from __future__ import annotations
 
+import functools
 import io
 import pathlib
 import re
@@ -58,8 +64,16 @@ RULES = {
         r"FIXES-|(?<![\w-])(?:Q\d-\d|F\d-[\d*]|TQ-\d)"
         rf"|(?<![\w./-])(?:{_SERIES})-\d+(?![\w-])"
         r"|вне оси|(?:план|стенд) quo-|^\s*#\s*──\s*A\d{1,2}[:,]"),
+    "рабочий документ по имени": re.compile(r"(?<![\w-])([\w-]+\.md)\b"),
+    "раздел римской цифрой": re.compile(r"(?<![\w.])(?:I{1,3}|IV|VI{0,3})\.\d"),
 }
 _RFC = re.compile(r"RFC\s*\d+")
+
+
+@functools.lru_cache(maxsize=1)
+def _tree_docs() -> frozenset[str]:
+    """Имена файлов `.md` дерева: отсылка к ним — не к рабочему документу."""
+    return frozenset([*(f.name for f in _files() if f.suffix == ".md"), *(f.name for f in REPO.glob("*.md"))])
 
 
 def _excluded(rel: str) -> str | None:
@@ -116,6 +130,8 @@ def scan_text(path: pathlib.Path, text: str):
             for name, rx in RULES.items():
                 for m in rx.finditer(line):
                     if name == "параграф через точку" and _RFC.search(line, 0, m.start()):
+                        continue
+                    if name == "рабочий документ по имени" and m.group(1) in _tree_docs():
                         continue
                     out.append((no, name, line.strip()[:120]))
     return out
@@ -177,6 +193,12 @@ def test_every_exclusion_still_covers_something():
     ("# экраны A03 и A04", False),
     ("# режим --join-stage, файл .join-prev, restore-pending.tgz.enc", False),
     ("# снимок base-7, слот gw-0, поколение gen-2", False),
+    ("# (`slots.md` II.3 `cfg`)", True),
+    ("# фрагмент стороны хоста `gw/host.md`", True),
+    ("# справочник README-bot.md и README.md", False),
+    ("# раздел II.12 — голая карточка", True),
+    ("# правила I.4", True),
+    ("# выпуск 4.2.0, адрес 10.8.1.1, строка I1 интерфейса", False),
 ])
 def test_the_rules_tell_references_from_identifiers(tmp_path, line, hit):
     """Сторож самого сторожа: отсылки ловятся, законные ссылки и

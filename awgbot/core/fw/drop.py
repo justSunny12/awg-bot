@@ -67,12 +67,7 @@ class Drop:
 
     # ── команды ──────────────────────────────────────────────────────────────
     def put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
-        # по сокету форму адреса проверяет провод; тело, позванное мимо провода, отвечает так же —
-        # `invalid`, а не сбой исполнителя
-        try:
-            body = canonical(addrs)
-        except ValueError:
-            raise invalid("addrs", "shape") from None
+        body = canonical(addrs)
         return self._desired.put(RESOURCE, body, gen, lambda _held: self._apply(body))
 
     def get(self) -> DropImage:

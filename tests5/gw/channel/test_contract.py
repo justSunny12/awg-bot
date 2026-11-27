@@ -45,9 +45,9 @@ def test_the_gateway_serves_exactly_twelve_operations():
                                                 "reconnect"})}
 
 
-def test_the_part_port_has_seven_methods():
+def test_the_part_port_has_six_methods():
     part = {n for n in vars(api.Part) if not n.startswith("_")}
-    assert part == {"name", "hello", "words", "urgent", "opened", "closed", "port"}, part
+    assert part == {"name", "hello", "words", "opened", "closed", "port"}, part
 
 
 def test_the_reconnect_pauses_grow_to_five_minutes():

@@ -1,5 +1,5 @@
 """_poll.py — такт опроса: пиры интерфейсов → дельты с откатом счётчика, перезагрузкой хоста и сменой
-ключа пира → месяц и период, отметки связи, «на связи», трафик через шлюзы; справка «на связи» пробе.
+ключа пира → месяц и период, отметки связи, «на связи», трафик через шлюзы.
 
 Чтения хоста (пиры, таблица учёта, загрузка) — до транзакции, вся запись — одна транзакция: упади
 процесс между накоплением и записью баз дельт, при раздельных коммитах дельта посчиталась бы дважды; и
@@ -17,7 +17,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers.model import Live as Peer
 from awgbot.agent.traffic import _rf, _time
 from awgbot.agent.traffic._ctx import Ctx
-from awgbot.agent.traffic.model import ONLINE_AFTER, Live, Polled, RfFault
+from awgbot.agent.traffic.model import ONLINE_AFTER, Polled, RfFault
 from awgbot.core.fw.model import AcctImage
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Net4
@@ -36,9 +36,6 @@ _POLL_LOCK: Final = threading.Lock()
 BOOT: Final = "traffic_boot_id"
 ONLINE_COUNT: Final = "online_count"
 POLLED_AT: Final = "online_polled_at"
-
-LIVE_EVERY_S: Final = 30                 # справка пробе — свежим чтением не чаще
-FLOW_WINDOW_S: Final = 90                # «приём растёт» сравнивается с прошлой справкой не старше
 
 
 def on_air(handshake: int | None, at: float, limit: int) -> bool:
@@ -197,41 +194,4 @@ def _apply(ctx: Ctx, subnets: list[Net4], links: list[IfName], wire: Sequence[Wi
     return None
 
 
-# ── справка пробе ────────────────────────────────────────────────────────────
-
-class LiveMemo:
-    """Справка «на связи» по свежему чтению интерфейсов: записей на связи на «сейчас» и рос ли приём с
-    прошлой справки. Чтение — не чаще `LIVE_EVERY_S`; счётчиков не пишет."""
-
-    def __init__(self) -> None:
-        self._lock: Final = threading.Lock()
-        self._at: float | None = None
-        self._live = Live(online=0, flowing=False)
-        self._rx: int | None = None
-        self._rx_at = 0.0
-
-    def get(self, ctx: Ctx) -> Live:
-        with self._lock:
-            mono = ctx.monotonic()
-            if self._at is not None and mono - self._at < LIVE_EVERY_S:
-                return self._live
-            peers = _read(ctx)
-            wire = ctx.devices.wire()
-            limit = int(ctx.conf.get(ONLINE_AFTER))
-            now = ctx.clock.now().timestamp()
-            online, rx = 0, 0
-            for w in wire:
-                p = peers.get(str(w.public_key))
-                if p is None:
-                    continue
-                if on_air(_hs(ctx, p), now, limit):
-                    online += 1
-                rx += int(p.rx)
-            flowing = self._rx is not None and rx > self._rx and mono - self._rx_at <= FLOW_WINDOW_S
-            self._live = Live(online=online, flowing=flowing)
-            self._at, self._rx, self._rx_at = mono, rx, mono
-            return self._live
-
-
-__all__ = ["BOOT", "FLOW_WINDOW_S", "LIVE_EVERY_S", "LiveMemo", "ONLINE_COUNT", "POLLED_AT", "on_air", "poll",
-           "reference"]
+__all__ = ["BOOT", "ONLINE_COUNT", "POLLED_AT", "on_air", "poll", "reference"]

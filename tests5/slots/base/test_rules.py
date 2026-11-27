@@ -38,7 +38,7 @@ def rules() -> dict[str, Rule]:
 
 
 def test_the_contract_has_60_operations_39_reads_and_21_acts():
-    """Перечень операций закрыт: новая операция без решения — не по договору (`slots.md` II.3)."""
+    """Перечень операций закрыт: новая операция без решения — не по договору."""
     assert set(OPS) == set(READS_ADMIN) | set(ACTS_ADMIN) | set(INTERNAL), "операции договора разошлись с таблицей"
     reads = {n for n, fn in OPS.items() if kind_of(fn) == "read"}
     acts = {n for n, fn in OPS.items() if kind_of(fn) == "act"}
@@ -94,6 +94,6 @@ def test_the_module_is_served_on_the_server_only():
                                   "gw_slot", "switch", "active_gateway", "ping_forget", "agent_caps",
                                   "lan_off", "busy_slot", "trusted_ips"])
 def test_dropped_operations_did_not_come_back(gone):
-    """Сняты чистым листом и сведением (`slots.md` II.4): экранные виды, возможности шлюза, номер сообщения
+    """Сняты чистым листом и сведением: экранные виды, возможности шлюза, номер сообщения
     подключения, реакция настроек вызовом, переключение трафика у слотов."""
     assert gone not in OPS, f"slots.{gone} вернулась в договор"

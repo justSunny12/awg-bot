@@ -122,18 +122,16 @@ class Scene:
             return [e for e in self.journal if what is None or e[0] == what]
 
     # ── части ────────────────────────────────────────────────────────────────
-    def part(self, name: str, words: Iterable[str] = (), *, urgent: Iterable[str] = (),
+    def part(self, name: str, words: Iterable[str] = (), *,
              hello: Mapping[str, Any] | None = None, port: int | None = None,
              on_word: Callable[[str, Mapping[str, Any]], None] | None = None,
              on_open: Callable[[Server], None] | None = None) -> Any:
-        """Часть по протоколу `Part`: разбирает `words` (каждое — в журнал, затем `on_word`), `urgent` — мимо
-        очереди обработки, `hello` — поля приветствия, `port` — порт своей сессии."""
+        """Часть по протоколу `Part`: разбирает `words` (каждое — в журнал, затем `on_word`), `hello` — поля приветствия, `port` — порт своей сессии."""
         p = fake(channel_api.Part, f"Part/{name}")
         p.answer("name", name)
         p.answer_with("hello", lambda: dict(hello or {}))
         handlers = {k: self._handler(name, k, on_word) for k in words}
         p.answer_with("words", lambda: dict(handlers))
-        p.answer_with("urgent", lambda: frozenset(urgent))
 
         def opened(server: Server) -> None:
             self.log("opened", name, server)

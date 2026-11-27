@@ -20,8 +20,7 @@
 `Handovers`; `users.Dependents` — `profile_leaving`: устройства, которые уходящий профиль держал,
 возвращаются владельцам (держатель снимается, как прежде `ON DELETE SET NULL`; эпизод передачи в
 историю не пишется, код передачи у таких устройств не живёт; `access.changed()`), при `heir`
-держать нечего — переданное уже переехало (`rehome`). Ролям без слотов и без переезда —
-`devices/serves.py::NoReserved`, `NoRelocation`.
+держать нечего — переданное уже переехало (`rehome`).
 """
 from __future__ import annotations
 

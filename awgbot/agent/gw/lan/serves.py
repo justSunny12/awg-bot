@@ -47,9 +47,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"lists": self._lists, "lists_part": self._part, "lists_ok": self._ok}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         return None
 

@@ -1,6 +1,6 @@
 """`iface`: конфиг интерфейса сервера — производное модели службы хоста.
 
-Любая запись (`peer_put`, `peer_del`, `rebuild`, `addr_put`, `addr_del`) пишет файл целиком из
+Любая запись (`peer_put`, `peer_del`, `rebuild`) пишет файл целиком из
 модели; строки вне модели после записи исчезают; секция `[Interface]` файла — истина: её
 значения, правленые мимо службы хоста, переносятся в модель (на старте и при чтении модели),
 файл ими не переписывается; `params`, `addrs`, `heads` отвечают из модели,
@@ -299,46 +299,6 @@ def test_the_model_is_taken_at_the_next_operation_once_the_file_is_fixed(core_sy
     agent.refused("iface.params", iface="awg0")
     core_system.file(CONF, mk.conf_text(peers=[P1]), 0o600)
     assert mk.model(core_system, agent).priv == mk.SERVER_PRIV
-
-
-# ── адреса ───────────────────────────────────────────────────────────────────
-def test_addr_put_goes_after_the_first_address_into_the_file_and_onto_the_interface(core_system, core_as):
-    k = _start(core_system)
-    agent = core_as("agent")
-    assert agent.call("iface.addr_put", iface="awg0", cidr="198.51.100.1/26") is True
-    assert agent.call("iface.addrs", iface="awg0") == ("192.0.2.1/24", "198.51.100.1/26")
-    assert mk.values(mk.conf(core_system), "Address") == ["192.0.2.1/24", "198.51.100.1/26"]
-    assert "198.51.100.1/26" in k.get()["ifaces"]["awg0"]["addrs"]
-
-
-def test_addr_put_of_a_present_address_is_false_but_sets_it_on_the_interface_again(core_system, core_as):
-    k = _start(core_system)
-    agent = core_as("agent")
-    agent.call("iface.addr_put", iface="awg0", cidr="198.51.100.1/26")
-    w = k.get()
-    w["ifaces"]["awg0"]["addrs"] = ["192.0.2.1/24"]
-    k.edit(ifaces=w["ifaces"])
-    assert agent.call("iface.addr_put", iface="awg0", cidr="198.51.100.1/26") is False
-    assert "198.51.100.1/26" in k.get()["ifaces"]["awg0"]["addrs"], "адрес, который уже в модели, не поставлен"
-
-
-def test_addr_del_takes_the_second_address_out_of_the_model_and_the_interface(core_system, core_as):
-    k = _start(core_system)
-    agent = core_as("agent")
-    agent.call("iface.addr_put", iface="awg0", cidr="198.51.100.1/26")
-    assert agent.call("iface.addr_del", iface="awg0", cidr="198.51.100.1/26") is True
-    assert agent.call("iface.addrs", iface="awg0") == ("192.0.2.1/24",)
-    assert "198.51.100.1" not in mk.conf(core_system)
-    assert "198.51.100.1/26" not in k.get()["ifaces"]["awg0"]["addrs"]
-    assert agent.call("iface.addr_del", iface="awg0", cidr="198.51.100.1/26") is False
-
-
-def test_an_address_change_of_an_interface_without_config_is_invalid(core_system, core_as):
-    mk.Kernel(core_system).up("awg0")
-    for op in ("iface.addr_put", "iface.addr_del"):
-        err = core_as("agent").refused(op, iface="awg0", cidr="198.51.100.1/26")
-        assert err.name == "invalid", err
-    assert core_system.calls("ip") == []
 
 
 # ── секция [Interface] файла — истина ───────────────────────────────────────

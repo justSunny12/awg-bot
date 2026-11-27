@@ -45,9 +45,6 @@ class Part:
         return {"join_eph": self._eph, "join_wrong": self._wrong, "join_refused": self._refused, "join_ok": self._ok,
                 "join_done_ok": self._done_ok}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         finish.opened(self._ctx)
 

@@ -1,9 +1,9 @@
-"""Слова сервера → части шлюза: одно слово — одна часть, ответы частей — в ту же сессию, слова, которые часть
-назвала срочными, — мимо очереди обработки, незнакомое — пропущено, исключение части сессию не рвёт, порча провода —
+"""Слова сервера → части шлюза: одно слово — одна часть, ответы частей — в ту же сессию, слова — очередью
+обработки по порядку прихода, незнакомое — пропущено, исключение части сессию не рвёт, порча провода —
 рвёт.
 
-Цена ошибки: документ, пришедший перед обрывом, не применяется (прочитанное потеряно); срочное слово ждёт, пока
-применится документ (до двух минут аплинка); шлюз более нового выпуска той же линии теряет слово с лишним полем;
+Цена ошибки: документ, пришедший перед обрывом, не применяется (прочитанное потеряно); слово обгоняет документ в
+работе; шлюз более нового выпуска той же линии теряет слово с лишним полем;
 одна сломанная часть рвёт канал всем; записанная чужая строка или
 строка с чужим ключом принимается за слово сервера.
 """
@@ -155,31 +155,11 @@ def test_a_word_with_a_broken_required_field_is_dropped_whole_and_the_session_li
     assert not srv.peer.closed
 
 
-# ── слова мимо очереди ───────────────────────────────────────────────────────
+# ── очередь обработки ────────────────────────────────────────────────────────
 
-def test_an_urgent_word_is_handled_while_a_document_is_being_applied(ch):
-    """Слово мимо очереди (`urgent`) не ждёт документа в работе: обработчик `cfg` висит, а `upd` уже разобран."""
-    release = threading.Event()
-    in_cfg = threading.Event()
-
-    def slow(kind, body):
-        in_cfg.set()
-        release.wait(10)
-    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
-    ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
-    srv = ch.open()
-    try:
-        srv.say("cfg", words.body("cfg"))
-        assert in_cfg.wait(5), "обработчик документа не начался"
-        srv.say("upd", words.body("upd"))
-        assert wait(lambda: ch.scene.words("gw.upd")), "слово мимо очереди ждёт документа в работе"
-    finally:
-        release.set()
-
-
-def test_an_urgent_word_with_an_unknown_field_still_reaches_its_part(ch):
+def test_a_word_with_an_unknown_field_still_reaches_its_part(ch):
     """Сторона более нового выпуска той же линии добавила поле — слово не теряется."""
-    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
+    ch.scene.part("gw.upd", ["upd"])
     srv = ch.open()
     srv.raw_word("upd", {**words.body("upd"), "zz_future": [1, 2]})
     assert wait(lambda: ch.scene.words("gw.upd")), "слово с незнакомым полем потеряно"
@@ -187,9 +167,9 @@ def test_an_urgent_word_with_an_unknown_field_still_reaches_its_part(ch):
     assert "zz_future" not in body and body["id"] == words.UPD_ID
 
 
-def test_an_ordinary_word_is_not_urgent(ch):
-    """Без `urgent` слова идут по очереди: второе — только после первого. Слово мимо очереди, пришедшее за ним, уже
-    разобрано (значит, второе прочитано), а второе всё ещё ждёт документа."""
+def test_words_go_in_order_the_second_after_the_first(ch):
+    """Слова идут по очереди: обработчик второго начинается только после того, как кончился обработчик первого,
+    даже когда первый — документ, висящий в работе."""
     release = threading.Event()
     in_cfg = threading.Event()
     order: list[str] = []
@@ -199,21 +179,18 @@ def test_an_ordinary_word_is_not_urgent(ch):
         if kind == "cfg":
             in_cfg.set()
             release.wait(10)
+            order.append("cfg done")
     ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
     ch.scene.part("gw.lan", ["lists_ok"], on_word=slow)
-    ch.scene.part("gw.upd", ["upd"], urgent=["upd"])
     srv = ch.open()
     try:
         srv.say("cfg", words.body("cfg"))
         assert in_cfg.wait(5), "обработчик документа не начался"
         srv.say("lists_ok", _lists(5))
-        srv.say("upd", words.body("upd"))
-        assert wait(lambda: ch.scene.words("gw.upd")), "слово мимо очереди не разобрано"
-        assert order == ["cfg"], "обычное слово обогнало документ в работе"
     finally:
         release.set()
-    assert wait(lambda: len(order) == 2)
-    assert order == ["cfg", "lists_ok"], order
+    assert wait(lambda: len(order) == 3)
+    assert order == ["cfg", "cfg done", "lists_ok"], "обычное слово обогнало документ в работе"
 
 
 # ── порча провода посреди сессии ─────────────────────────────────────────────

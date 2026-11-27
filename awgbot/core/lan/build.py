@@ -1,5 +1,5 @@
 """build.py — сборка модуля lan: помощники локальной сети шлюза над `base.host`, задания — в
-`base.jobs` (сборка без заданий отвечает на правку `unavailable{why: jobs}`). Шагов жизни нет."""
+`base.jobs`. Шагов жизни нет."""
 from __future__ import annotations
 
 from awgbot.core.lan import api

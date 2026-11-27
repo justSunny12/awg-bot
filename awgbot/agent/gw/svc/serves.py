@@ -42,9 +42,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"peer_svc": self._peer_svc}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         scan.push(self._ctx)
 

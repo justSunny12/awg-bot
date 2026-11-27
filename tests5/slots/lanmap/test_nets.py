@@ -192,7 +192,7 @@ def test_a_table_that_did_not_go_in_keeps_the_subnets_and_names_the_refusal(w):
 
 
 def test_a_slot_of_another_line_has_its_subnets_written(w):
-    """Решение для «голой карточки» записывается и уйдёт, когда шлюз придёт с линией сервера (II.12)."""
+    """Решение для «голой карточки» записывается и уйдёт, когда шлюз придёт с линией сервера."""
     w.transfer_slot(1)
     w.trail.clear()
     got = _put(w, 1, "192.168.1.0/24")

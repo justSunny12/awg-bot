@@ -102,7 +102,7 @@ def test_a_reading_program_has_three_named_failures_and_a_missing_one_is_unavail
     """«Не узнать» называется кодом: `spawn` (не запустилась), `timeout` (не ответила в срок),
     `exit` (отказала ненулевым кодом — новый код); программы нет — `unavailable{program}`."""
     assert {"spawn", "timeout", "exit", "read", "write"} <= set(get_args(M.FailedWhy))
-    assert {"program", "scripts", "netns", "jobs"} <= set(get_args(M.UnavailableWhy))
+    assert {"program", "scripts"} <= set(get_args(M.UnavailableWhy))
 
 
 def test_the_installation_lock_is_named_installing_and_the_downgrade_older():

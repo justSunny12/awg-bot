@@ -13,7 +13,7 @@
 
 Сборка — по докстроке `traffic/build.py`: `build(base, *, host, users, devices, peers, health, blocks,
 links, monotonic)`; `links` — `Bind`; сторона хоста — `traffic/_host/core.py::Core`
-над подставной службой хоста; монотонные часы справки `live` — `FakeClock.monotonic` (идут по `shift`).
+над подставной службой хоста; монотонные часы сборки — `FakeClock.monotonic` (идут по `shift`).
 Исполнения портов нижних — `traffic/serves.py`: `Lifecycle(traffic_api)`, `Dependents(traffic_api)`.
 
 Свойства стенда:
@@ -307,7 +307,7 @@ def _own(made: Any) -> Any:
 
 
 def build_traffic(stack: Area) -> Any:
-    """Сборка `traffic` по докстроке `traffic/build.py`; монотонные часы справки `live` — часы стенда."""
+    """Сборка `traffic` по докстроке `traffic/build.py`; монотонные часы — часы стенда."""
     from awgbot.agent.traffic import build as traffic_build
     from awgbot.agent.traffic._host import core as traffic_host
     return traffic_build.build(stack.base("traffic"), host=traffic_host.Core(stack.acct), users=stack.users,

@@ -49,12 +49,6 @@ class Core:
     def conf_wait(self, iface: str, seen: str | None, seconds: int) -> ConfChange:
         return self._wait.conf_wait(IfName(iface), seen, seconds)
 
-    def addr_put(self, iface: str, cidr: str) -> bool:
-        return bool(self._iface.addr_put(IfName(iface), IfAddr4(cidr)))
-
-    def addr_del(self, iface: str, cidr: str) -> bool:
-        return bool(self._iface.addr_del(IfName(iface), IfAddr4(cidr)))
-
     def peer_put(self, iface: str, peer: Peer) -> bool:
         return bool(self._iface.peer_put(IfName(iface), peer))
 

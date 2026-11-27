@@ -1,8 +1,8 @@
 """Как тесты поднимают модуль `gw.host`: сборка над подставным шлюзом (`_scene.Scene`), значения такта, второй вызов
 посреди первого.
 
-Что взято из договора (`gw/host/api.py`, `gw/host/model.py`, раздел `gw.host` договора области, фрагмент стороны хоста
-`gw/host.md`) и из докстроки `gw/host/build.py`: 24 операции `Api` и исполнение `peers.api.Service` (`alive`,
+Что взято из договора (`gw/host/api.py`, `gw/host/model.py`, порты стороны хоста `gw/host/_host/__init__.py`) и из
+докстроки `gw/host/build.py`: 24 операции `Api` и исполнение `peers.api.Service` (`alive`,
 `alive_refresh`, `restart`); сборка отдаёт кортеж собранных — `gw.host` и `peers`; такт `gw.host.follow` (раз в
 минуту, сдвиг 24 с, ходит в DNS, первый — через период со сдвигом); событий и шагов старта нет; ключ состояния
 `st_gw_host`; юнит обвязки — `awg-link-gw.service`.

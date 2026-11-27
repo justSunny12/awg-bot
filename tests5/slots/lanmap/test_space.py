@@ -197,7 +197,7 @@ def test_fifteen_slots_take_fifteen_prefixes_and_never_the_service_16(make):
 
 
 def test_a_slot_of_another_line_keeps_its_twins(w):
-    """Конфиг устройства администратора не перевыпускается из-за состояния шлюза (II.12)."""
+    """Конфиг устройства администратора не перевыпускается из-за состояния шлюза."""
     w.usable_slot(1, lan=["192.168.1.0/24"])
     w.transfer_slot(2, lan=["192.168.2.0/24"])
     assert _pairs(w, 2) == [("192.168.2.0/24", twin(2, "192.168.2.0/24"))]

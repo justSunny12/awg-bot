@@ -42,9 +42,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"own_set": self._own_set}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         edits.push(self._ctx)
 

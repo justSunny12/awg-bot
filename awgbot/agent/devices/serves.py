@@ -1,4 +1,4 @@
-"""serves.py — исполнения портов нижних модулей и исполнения своих портов «соседа в роли нет».
+"""serves.py — исполнения портов нижних модулей.
 
 Порты нижних (поверхность — ровно протокол нижнего):
 - `Owners` — `access.Owners`: профиль участника (над `users.of_participant`), переданные профилю
@@ -9,10 +9,6 @@
   владельцам.
 Тела у них — части исполнителя этого модуля (транзакция, замок, слова): исполнение строится над
 `Api`, который отдала `devices/build.py`, и с чужим исполнителем не собирается.
-
-Свои порты «соседа нет»:
-- `NoReserved` — роль без слотов: адресов, которым доверяют шлюзы, нет;
-- `NoRelocation` — роль без переезда: окно закрыто, двойников не рождают.
 """
 from __future__ import annotations
 
@@ -20,12 +16,10 @@ from awgbot.agent.access.model import DeviceId, HeldRef, Name, ParticipantId, Pr
 from awgbot.agent.devices import _handover
 from awgbot.agent.devices._core import Core
 from awgbot.agent.devices.api import Api
-from awgbot.agent.devices.model import Relocating
 from awgbot.agent.devices.ops import Devices
 from awgbot.agent.identity.model import Claimed
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.users.model import Leaving
-from awgbot.proto.types import Addr4
 
 
 def _core(api: Api) -> Core:
@@ -71,17 +65,4 @@ class Dependents:
         _handover.holders_leaving(self._core, profile)
 
 
-class NoReserved:
-    def __call__(self) -> set[Addr4]:
-        return set()
-
-
-class NoRelocation:
-    def state(self) -> Relocating:
-        return Relocating(open=False, show_new=False, restart_pending=False)
-
-    def twin(self, device: DeviceId) -> DeviceId:
-        raise AssemblyError("переезда в роли нет — двойников не рождают")
-
-
-__all__ = ["Dependents", "Handovers", "NoRelocation", "NoReserved", "Owners"]
+__all__ = ["Dependents", "Handovers", "Owners"]

@@ -4,8 +4,7 @@
 `Bind[tuple[Lifecycle, ...]]` в порядке слоёв), `Relocation` (окно переезда), `Reserved` (адреса, которым
 доверяют шлюзы); нужды от нижних — `users`, `identity`, `access`; исполнения портов нижних
 у себя (`devices/serves.py`): `access.Owners` — `Owners(devices_api)` (так в шапке `access/build.py`),
-`identity.Completes` назначения `holder` — `Handovers`, `users.Dependents` — снятие держателя; ролям без
-слотов и переезда — `NoReserved`, `NoRelocation`.
+`identity.Completes` назначения `holder` — `Handovers`, `users.Dependents` — снятие держателя.
 
 Догадки (правятся здесь на стыке):
 - `devices/build.py::build(base, *, access, identity, users, peering, lifecycle, relocation, reserved)`;

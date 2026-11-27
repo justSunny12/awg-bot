@@ -182,8 +182,3 @@ def test_the_presence_is_asked_at_each_issue(tmp_path):
     st.emit(ALARM)
     assert len(st.letters.sent) == 1, "положение интерфейса прочитано один раз на старте, а не при выпуске"
     st.kernel.close()
-
-
-def test_the_letter_port_of_a_role_without_a_mailbox_sends_nothing():
-    m = _make.eventq_nomail()
-    assert m.alert("DUMMY", "", False) is False, "«письма нет» ответило «ушло»"

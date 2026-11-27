@@ -124,13 +124,6 @@ class LimitSet:
 
 
 @dataclass(frozen=True)
-class Live:
-    """Свежая справка «на связи»: по опросу интерфейсов сейчас, без записи."""
-    online: Annotated[int, Min(0)]                       # записей устройств на связи
-    flowing: bool                                        # приём растёт с прошлой справки
-
-
-@dataclass(frozen=True)
 class Polled:
     online: Annotated[int, Min(0)]                       # записей устройств на связи на момент опроса
 
@@ -185,7 +178,7 @@ SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AF
                    RESET_HOUR)
 
 __all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind", "BonusText",
-           "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "Live", "NO_DEVICE", "NO_PROFILE",
+           "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
            "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "Polled", "ProfileMonth", "RESET_DAY",
            "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfShown", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

@@ -1,7 +1,7 @@
 """jobs.py — реестр заданий службы хоста (общий слой: его держат модули, которым положены задания).
 
 Задание — работа одного вида (`JobKind`) в своём потоке вне долей исполнителя: второе
-того же вида, пока идёт первое, — `busy{why: job, kind}` (скрипт зоны и apt не терпят
+того же вида, пока идёт первое, — `busy{why: job, kind}` (скрипты поставки и apt не терпят
 параллельных прогонов); задания разных видов идут рядом. Итог — исход `Ran[JobHow]` и
 данные исхода для чтения владельца вида (`*_result`); хранится `KEEP_S`, затем номер
 забывается. Номера — случайные: клиент не угадает чужой итог.
@@ -10,9 +10,6 @@
 (`ApiError` программы), становится исходом по тому же правилу, что у скрипта: снята по
 сроку — `timeout`; программы нет — `tool_missing`; не запустилась — `spawn`; иное —
 `unknown` с текстом отказа. Сбой кода — `unknown` и трасса в журнале: поток не падает.
-
-Сборка без заданий держит реестр `Jobs.none()`: начать
-задание нельзя — `unavailable{why: jobs}`.
 """
 from __future__ import annotations
 
@@ -56,23 +53,15 @@ class _Entry:
 
 
 class Jobs:
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic, enabled: bool = True) -> None:
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock: Final = clock
-        self._enabled: Final = enabled
         self._lock: Final = threading.Lock()
         self._cond: Final = threading.Condition(self._lock)
         self._jobs: dict[str, _Entry] = {}
 
-    @classmethod
-    def none(cls) -> "Jobs":
-        """Реестр сборки без заданий: `start` — `unavailable{why: jobs}`."""
-        return cls(enabled=False)
-
     # ── для модулей службы хоста ─────────────────────────────────────────────
     def start(self, kind: JobKind, run: Callable[[], Outcome[Any]]) -> JobId:
         """Начать работу `run` заданием вида `kind`; идёт такое же — `busy{why: job, kind}`."""
-        if not self._enabled:
-            raise ApiError("unavailable", {"why": "jobs"})
         with self._lock:
             self._sweep()
             if any(e.kind == kind and not e.done for e in self._jobs.values()):

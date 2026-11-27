@@ -143,10 +143,10 @@ WANT = {
     "alive": Want("read", HANDS),
     "alive_refresh": Want("act", ADMINS, ON_HOST),
     "restart": Want("act", ADMINS, ON_HOST),
-    **{op: Want("read") for op in ("ifaces", "occupied", "addrs", "heads", "show", "live_addrs", "link_live")},
+    **{op: Want("read") for op in ("ifaces", "occupied", "heads", "show", "live_addrs", "link_live")},
     "params": Want("read", secret=True),
-    **{op: Want("act") for op in ("addr_put", "addr_drop", "iface_define", "iface_promote", "iface_retire", "put",
-                                  "drop", "sweep")},
+    **{op: Want("act") for op in ("iface_define", "iface_promote", "iface_retire", "put", "drop",
+                                  "sweep")},
 }
 
 

@@ -165,7 +165,7 @@ def test_a_silent_uplink_that_did_not_stand_waits_as_a_question_with_its_outcome
 @pytest.mark.parametrize("why,code", [("unit_write", "unit"), ("reassert", "unit"), ("link_write", "write"),
                                       ("link_refused", "link_down"), ("no_handshake", "link_down")])
 def test_a_failed_transaction_is_answered_with_the_wire_code_and_without_retry(rig, why, code):
-    """Внутренние коды обвязки уходят серверу кодами провода (`wire.md`, «коды применения документа»)."""
+    """Внутренние коды обвязки уходят серверу кодами провода (коды применения документа)."""
     rig.scene.applied = Applied(state="failed", changed=(), how=None, why=why, detail="DUMMY")   # type: ignore[arg-type]
     ack = rig.send(document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))))
     assert ack is not None and not ack.retry, ack

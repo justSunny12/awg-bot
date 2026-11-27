@@ -50,9 +50,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"cfg": self._cfg}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         return None
 

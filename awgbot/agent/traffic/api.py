@@ -22,7 +22,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
 from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, Handshake,
-                                        LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
+                                        LimitSet, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes, IfName, Net4
@@ -93,15 +93,6 @@ class Api(Protocol):
     @internal
     def handshakes(self, devices: DeviceSet) -> list[Handshake]:
         """Отметки связи записей — переезду (первое рукопожатие двойника)."""
-
-    @read(time="apply")
-    @internal
-    def live(self) -> Live:
-        """Справка «на связи» по свежему опросу интерфейсов (`peers.show`) тем же правилом и
-        порогом, что у `online`, на «сейчас»; счётчиков не пишет. Свежее чтение — не чаще раза в
-        30 с (монотонными часами сборки), между ними — прежняя справка; `flowing` — суммарный приём
-        записей устройств вырос против прошлой справки, если она не старше 90 с. Ходит к службе
-        хоста."""
 
     @read
     @rule(ADMINS)
@@ -191,7 +182,7 @@ class Api(Protocol):
         переналожение после восстановления."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
-                         "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
+                         "handshakes", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
                          "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 

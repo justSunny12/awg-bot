@@ -1,4 +1,4 @@
-"""Такт `slots.links` (II.9): принять линк с конфигом и без поднятого интерфейса (`link.slot_put(adopt)`), сверить
+"""Такт `slots.links`: принять линк с конфигом и без поднятого интерфейса (`link.slot_put(adopt)`), сверить
 порт живого конфига с согласованным (событие `evt_gateway_link_port_changed_outside` — раз на ручной порт, вернули —
 молча), убрать хвосты номеров без строки слота и без заявки (линк первого номера — на новые ключи, прочих — снят);
 отказ чтения или шага службы хоста — «не узнать», а не «нет»; запись такта — час, сдвиг 20 %, будится `devices`.
@@ -74,7 +74,7 @@ def test_raised_links_are_not_touched(w):
 
 
 def test_a_link_that_did_not_come_up_is_adopted_again_on_the_next_tick(w):
-    """Принимается на каждом проходе, пока не встанет (правило 4)."""
+    """Принимается на каждом проходе, пока не встанет."""
     _two(w)
     down(w, link_name(2))
     w.tick("slots.links")
@@ -108,7 +108,7 @@ def test_a_busy_host_keeps_everything_for_the_next_tick(w):
 
 
 def test_a_slot_of_another_line_has_its_link_adopted_too(w):
-    """«Голая карточка» держит линк: `slots.links` принимает его, как любой (II.12)."""
+    """«Голая карточка» держит линк: `slots.links` принимает его, как любой."""
     w.usable_slot(1)
     w.transfer_slot(2)
     w.trail.clear()

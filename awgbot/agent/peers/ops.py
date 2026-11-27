@@ -47,15 +47,6 @@ class Peers:
     def occupied(self, iface: IfName) -> list[Addr4]:
         return self._facts.occupied(iface)
 
-    def addrs(self, iface: IfName) -> list[IfAddr4]:
-        return self._facts.addrs(iface)
-
-    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
-        return self._facts.addr_put(iface, cidr)
-
-    def addr_drop(self, iface: IfName, cidr: IfAddr4) -> bool:
-        return self._facts.addr_drop(iface, cidr)
-
     def iface_define(self, iface: IfName, subnet_prefix: SubnetPrefix, port: Port | None) -> Defined:
         return self._window.define(iface, subnet_prefix, port)
 

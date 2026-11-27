@@ -181,12 +181,11 @@ def test_put_with_a_probe_block_address_is_still_failed_address(tmp_path):
     assert ports.scene.calls("iface.peer_put") == [], "зонд положен операцией пиров устройств"
 
 
-@pytest.mark.parametrize("op", ["put", "params", "occupied", "addr_put"])
+@pytest.mark.parametrize("op", ["put", "params", "occupied"])
 def test_an_interface_that_is_not_the_servers_is_no_iface(tmp_path, op):
     st, ports = _make.peers_stand(tmp_path)
     d = Dev(5, "10.8.1.6")
-    args = {"put": ("awglink1", d.pub, d.psk, "10.8.1.6"), "params": ("awglink1",), "occupied": ("awglink1",),
-            "addr_put": ("awglink1", "169.254.88.2/26")}[op]
+    args = {"put": ("awglink1", d.pub, d.psk, "10.8.1.6"), "params": ("awglink1",), "occupied": ("awglink1",)}[op]
     with pytest.raises(ApiError) as e:
         getattr(st.api, op)(*args)
     assert _why(e) == ("failed", peers_model.NO_IFACE), "линк слота принят за интерфейс сервера"

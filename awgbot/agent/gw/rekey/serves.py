@@ -46,9 +46,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"link_next": self._next, "link_go": self._go, "link_cancel": self._cancel}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         search.answered(self._ctx)
 

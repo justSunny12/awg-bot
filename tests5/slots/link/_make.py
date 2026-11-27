@@ -2,17 +2,17 @@
 (`tests5/slots/_make.py`, его не правим).
 
 Что из договора:
-- живое линка — со слов `peers` (`slots.md` II.5.1): `peers.show(iface) -> list[Live]` (рукопожатие, адрес
+- живое линка — со слов `peers`: `peers.show(iface) -> list[Live]` (рукопожатие, адрес
   второй стороны, счётчики; отказ — «не узнать», не «пиров нет»), `peers.heads() -> list[Head]` (порт живого
   конфига; отказ — «не узнать»), `peers.live_addrs(iface)` (адреса интерфейса в ядре; пусто — интерфейса нет);
 - шаги линка — `core/link`: `slot_put(link, step)` с `SlotLink{iface, port, net, endpoint_host, keepalive,
   peer_lan_nets}`, `slot_rollback(link)`, `slot_reset(link)`, `slot_ping(iface, count)`;
 - `Endpoint` шлюзовой стороны — собственный адрес сервера (`configs.own_host()`), живое значение на момент вызова;
-  `PersistentKeepalive` — `configs.keepalive()` (II.5.1, II.11 п. 3).
+  `PersistentKeepalive` — `configs.keepalive()`.
 
 Сверено со сборкой (было догадками):
-- «интерфейс линка не поднят» такт `slots.links` узнаёт по `peers.live_addrs(iface)` — пусто (II.5.1 называет это
-  чтение «принятием линков на старте»); `down(w, …)` подменяет его ответ;
+- «интерфейс линка не поднят» такт `slots.links` узнаёт по `peers.live_addrs(iface)` — пусто (это чтение — «принятие
+  линков на старте»); `down(w, …)` подменяет его ответ;
 - номер слота хвоста выводится из имени конфига линка (`awglink`, `awglinkN`); конфиг без строки `Address` или с
   битой — тот же хвост; конфиг линка обвязки без строки первого слота хвостом не бывает (шапка `slots/api.py`);
 - ссылка на слот в полях события — запись `{"id", "name"}` (`proto/events_types.py`, образец `slot`); тест берёт

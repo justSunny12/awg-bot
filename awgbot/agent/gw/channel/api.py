@@ -60,9 +60,6 @@ class Part(Protocol):
     def words(self) -> Mapping[Kind, Handler]:
         """Какие входящие слова разбирает часть."""
 
-    def urgent(self) -> frozenset[Kind]:
-        """Слова мимо очереди обработки: разбираются сразу, не дожидаясь документа в работе."""
-
     def opened(self, server: Server) -> None:
         """Первое подписанное слово сервера в новой сессии (`role`). Часть может тут же отправить своё первое слово
         (`send`)."""

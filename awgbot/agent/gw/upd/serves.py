@@ -41,9 +41,6 @@ class Part:
     def words(self) -> Mapping[Kind, channel_api.Handler]:
         return {"upd": self._upd, "upd_commit": self._commit, "upd_revert": self._revert}
 
-    def urgent(self) -> frozenset[Kind]:
-        return frozenset()
-
     def opened(self, server: Server) -> None:
         self._ctx.kick(resume=True)
 

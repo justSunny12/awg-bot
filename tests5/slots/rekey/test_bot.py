@@ -1,4 +1,4 @@
-"""Бот шлюза (`bot`, `bot_put`, `bot_off`, `token_slots`; правило 46, правило 27): токен меняется только на
+"""Бот шлюза (`bot`, `bot_put`, `bot_off`, `token_slots`): токен меняется только на
 сервере, хранится секретом `GW_BOT_TOKEN_<N>`, бот сервера и бот другого шлюза не годятся, новый токен снимает
 «без бота», кто бот — по ответу мессенджера.
 
@@ -29,7 +29,7 @@ def test_a_number_without_a_row_has_an_empty_bot(w):
 
 
 def test_a_slot_without_a_token_has_no_bot_but_is_not_botless(w):
-    """«Нет данных» не превращается в «бота нет» (правило 27)."""
+    """«Нет данных» не превращается в «бота нет»."""
     w.slot(1)
     assert w.slots.bot(1) == m.Bot(slot=1, token=False, off=False, identity=None)
     assert w.slots.channel(1).no_bot is False

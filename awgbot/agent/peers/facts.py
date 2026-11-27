@@ -73,24 +73,6 @@ class Facts:
     def drop(self, iface: IfName, pub: WgKey) -> bool:
         return self._host.peer_del(iface, pub)
 
-    # ── адреса интерфейса ────────────────────────────────────────────────────
-
-    def addrs(self, iface: IfName) -> list[IfAddr4]:
-        return list(if_addrs(self._host.addrs(iface)))
-
-    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
-        self._lanes.lane(iface)
-        try:
-            return self._host.addr_put(iface, cidr)
-        finally:
-            self._lanes.forget(iface)
-
-    def addr_drop(self, iface: IfName, cidr: IfAddr4) -> bool:
-        try:
-            return self._host.addr_del(iface, cidr)
-        finally:
-            self._lanes.forget(iface)
-
     # ── факты конфигов и ядра ────────────────────────────────────────────────
 
     def heads(self) -> list[Head]:

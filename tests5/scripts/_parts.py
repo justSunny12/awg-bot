@@ -97,12 +97,9 @@ def _post(h: _Host, *, zone: str | None, role: str = "client") -> subprocess.Com
 
 # ── установщик со сносом прошлой установки ─────────────────────────────────
 
-def _wipe(h: _Host, *, role: str = "main", with_zone: bool = True) -> subprocess.CompletedProcess:
+def _wipe(h: _Host, *, role: str = "main") -> subprocess.CompletedProcess:
     inst = h.tmp / "inst"
     (inst / "install").mkdir(parents=True, exist_ok=True)
-    if with_zone:
-        (inst / "install" / "reserve-zone-setup.sh").write_text(
-            f'echo "zone $*" >> "{h.log}"\nexit 0\n', encoding="utf-8")
     (h.tmp / "etc" / "conf").mkdir(parents=True, exist_ok=True)
     (h.tmp / "etc" / "conf" / "app.yaml").write_text(f'role: "{role}"\n', encoding="utf-8")
     prog = "\n".join(["set -uo pipefail", h.stubs(),

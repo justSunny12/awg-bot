@@ -17,7 +17,7 @@
 
 Конфиг интерфейса сервера — производное. Файл пишет только служба хоста, и всегда целиком — из параметров
 интерфейса (ключ, адреса, порт, MTU, параметры протокола) и пиров, поставленных `put` и не снятых `drop`, — при
-каждой своей записи этого конфига («пересборка»: пир поставлен, снят или возвращён, второй адрес, заведение
+каждой своей записи этого конфига («пересборка»: пир поставлен, снят или возвращён, заведение
 интерфейса), перед перезапуском интерфейса и на своём старте. Строк вне этой модели (хуки `PostUp`/`PostDown`,
 комментарии, прочие ключи) и значений, правленных руками, пересборка не сохраняет. Пиры файла, которых нет в модели
 (дописаны, пока служба хоста стояла), её старт принимает в модель: их судьбу решает первая
@@ -108,22 +108,6 @@ class Ifaces(Protocol):
         """Адреса, занятые пирами конфига, — как записаны (первый адрес каждой строки `AllowedIPs`), и пиров с
         ключом не по форме тоже. Не интерфейс сервера — `failed{why: no_iface}`."""
 
-    @read
-    @internal
-    def addrs(self, iface: IfName) -> list[IfAddr4]:
-        """Адреса интерфейса из его конфига, второй адрес тоже."""
-
-    @act
-    @internal
-    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
-        """Второй адрес интерфейса: строкой в конфиг после первой `Address` и на живой
-        интерфейс. `True` — конфиг изменился. Не интерфейс сервера — `failed{why: no_iface}`."""
-
-    @act
-    @internal
-    def addr_drop(self, iface: IfName, cidr: IfAddr4) -> bool:
-        """Второй адрес — из конфига и с интерфейса. `True` — конфиг изменился."""
-
     @act(time="script")
     @internal
     def iface_define(self, iface: IfName, subnet_prefix: SubnetPrefix, port: Port | None) -> Defined:
@@ -204,7 +188,7 @@ class Api(Service, Ifaces, Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
-_IFACES: Final = frozenset({"ifaces", "params", "occupied", "addrs", "addr_put", "addr_drop", "iface_define",
+_IFACES: Final = frozenset({"ifaces", "params", "occupied", "iface_define",
                             "iface_promote", "iface_retire", "put", "drop", "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})

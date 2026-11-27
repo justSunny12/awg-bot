@@ -26,7 +26,7 @@ from awgbot.proto.types import Max, Min
 
 class Mailer(Protocol):
     """Порт: почтальон — письмо администратору по событию. Исполнение — `notify.mail`
-    (`mail/serves.py::Mailer`); роли без ящика — «письма нет» (`eventq/serves.py::NoMail`).
+    (`mail/serves.py::Mailer`).
     Почему порт, а не `wake`: письмо и есть исход события — отметка письма ставится до отправки
     и снимается при неудаче."""
 

@@ -162,12 +162,6 @@ class Iface:
         return self._c.revs.wait(iface, seen, float(seconds))
 
     # ── правка ──────────────────────────────────────────────────────────────
-    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
-        return self._edit.addr_put(iface, cidr)
-
-    def addr_del(self, iface: IfName, cidr: IfAddr4) -> bool:
-        return self._edit.addr_del(iface, cidr)
-
     def peer_put(self, iface: IfName, peer: Peer) -> bool:
         return self._edit.peer_put(iface, peer)
 

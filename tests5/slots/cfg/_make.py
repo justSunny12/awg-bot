@@ -5,7 +5,7 @@
 Из договора (`agent/slots/api.py`, `model/**`; провод — `agent/wire/gwchan/**`; соседи — их `api.py`):
 - разделы документа и их порядок — `doc.SECTIONS`; отпечатки — `prints` (раздел — `section_print`, документ —
   `doc_print`); тело и разбор — `doc.build`/`doc.parse`, ответ шлюза — `doc.ack_build`;
-- нужды от нижних (`slots.md` II.5.1): `configs.of_gateway(device)` (текст уже в форме аплинка),
+- нужды от нижних: `configs.of_gateway(device)` (текст уже в форме аплинка),
   `configs.own_host/server_name/keepalive`, `resolver.users()`, `peers.params(iface)`, `peers.ifaces()`,
   `identity.admin()`, `notify.mail.secret()`, `devices.admin_addresses()`;
 - снимок — слова `snap`/`delta` (`snapshot.sanitize`: `null` — «поле исчезло»), разрыв нумерации — `ask{snap}`;

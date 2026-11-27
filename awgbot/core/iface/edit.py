@@ -1,4 +1,4 @@
-"""edit.py — правка интерфейса: пиры, второй адрес, возврат стёртых пиров, перезапуск, шаг старта.
+"""edit.py — правка интерфейса: пиры, возврат стёртых пиров, перезапуск, шаг старта.
 
 У интерфейса сервера каждая запись — модель, затем файл целиком из неё (`store.render`);
 ядро приводится к файлу без перезапуска интерфейса — живые соединения не рвутся. Ядро не
@@ -21,11 +21,10 @@ from typing import Final
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, store
 from awgbot.core.iface._res import LINK_NAME
-from awgbot.core.iface.access import READ_S, Confs
+from awgbot.core.iface.access import Confs
 from awgbot.core.iface.model import Peer
 from awgbot.core.os.host import read_failed
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import IfAddr4
 
 log = logging.getLogger("awgbot.core")
 
@@ -121,54 +120,6 @@ class Edit:
                 self._c.sync(iface)
                 return True
             return False
-
-    # ── второй адрес ────────────────────────────────────────────────────────
-    def addr_put(self, iface: str, cidr: IfAddr4) -> bool:
-        with self._c.lock(iface):
-            model = self._c.model(iface)
-            if model is not None:
-                added = not any(conf.same_addr(a, cidr) for a in model.addrs)
-                new = model if not added else store.Model(model.priv, (model.addrs[0], str(cidr), *model.addrs[1:]),
-                                                          model.port, model.mtu, model.opts, model.peers)
-                self._write_model(iface, model, new)
-            else:
-                text = self._c.text(iface)
-                new_text, added = conf.with_addr(text, cidr)
-                if added:
-                    self._c.write(iface, text.encode("utf-8", "surrogateescape"), new_text)
-        # адрес на живой интерфейс — и когда строка уже была: интерфейс могли поднять до неё
-        self._live(["ip", "addr", "replace", cidr, "dev", iface])
-        return added
-
-    def addr_del(self, iface: str, cidr: IfAddr4) -> bool:
-        with self._c.lock(iface):
-            model = self._c.model(iface)
-            if model is not None:
-                kept = tuple(a for a in model.addrs if not conf.same_addr(a, cidr))
-                dropped = len(kept) != len(model.addrs) and bool(kept)    # первую строку модель не теряет
-                new = model if not dropped else store.Model(model.priv, kept, model.port, model.mtu, model.opts,
-                                                            model.peers)
-                self._write_model(iface, model, new)
-            else:
-                text = self._c.text(iface)
-                new_text, dropped = conf.without_addr(text, cidr)
-                if dropped:
-                    self._c.write(iface, text.encode("utf-8", "surrogateescape"), new_text)
-        self._live(["ip", "addr", "del", cidr, "dev", iface])
-        return dropped
-
-    def _live(self, argv: list[str]) -> None:
-        """Адрес на живом интерфейсе — как получится: конфиг уже таков, каким его
-        просили, а интерфейс может быть опущен или адрес уже снят. Отказ здесь
-        отказом операции не становится (иначе файл изменён, а ответ — «не вышло»,
-        и повтор упирается в то же) — строка в журнал."""
-        try:
-            done = self._c.host.run(argv, timeout=READ_S, ok=_ANY)
-        except ApiError as e:
-            log.warning("интерфейс: %s не выполнена (%s %r)", " ".join(argv[:3]), e.name, e.data)
-            return
-        if done.code != 0:
-            log.info("интерфейс: %s — код %d", " ".join(argv[:3]), done.code)
 
     # ── перезапуск и старт ──────────────────────────────────────────────────
     def restart(self, iface: str) -> None:

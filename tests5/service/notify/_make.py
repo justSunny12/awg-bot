@@ -11,7 +11,7 @@
   интерфейса (`own_channel_by`) и повод ожидания «коммит `identity`» (`Queue.wake_on`) называет очереди сам
   модуль шагом старта `notify.eventq.channel`;
 - исполнения портов: `notify.eventq.serves.Always()` (сервер: свой канал есть всегда),
-  `notify.eventq.serves.NoMail()`, `notify.mail.serves.Mailer(mail_api, egress, words)`,
+  `notify.mail.serves.Mailer(mail_api, egress, words)`,
   `notify.mail.serves.Always()`;
 - `notify.mail.build.build(base, *, net, egress, words, copies)`: сеть почты — по протоколу `notify/mail/_net.Net`
   (`FakeNet` ниже: вход, отправка, чтение непрочитанного; отказ — `_net.NetError`), слова писем — поставщик по
@@ -301,12 +301,6 @@ def eventq_always() -> eventq_api.Presence:
     return made
 
 
-def eventq_nomail() -> eventq_api.Mailer:
-    from awgbot.agent.notify.eventq import serves as eventq_serves
-    made: eventq_api.Mailer = eventq_serves.NoMail()
-    return made
-
-
 __all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "Egress", "FakeNet", "FakeWords", "Letters", "NUMBER",
            "NetFail", "OTHER_ADAPTER", "People", "Presence", "QueueStand", "binding", "channel_step",
-           "eventq_always", "eventq_nomail", "mail_always", "mail_stand", "mailer_of", "participant", "queue_stand"]
+           "eventq_always", "mail_always", "mail_stand", "mailer_of", "participant", "queue_stand"]

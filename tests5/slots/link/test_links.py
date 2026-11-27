@@ -46,7 +46,7 @@ def test_the_first_slot_is_on_the_base_link_and_the_others_on_numbered_ones(w):
 
 
 def test_the_links_follow_the_order_of_the_list(w):
-    """Предпочтительный первым, затем по номеру — тот же порядок, что `list` (правило 1)."""
+    """Предпочтительный первым, затем по номеру — тот же порядок, что `list`."""
     w.usable_slot(1)
     w.usable_slot(2, preferred=True)
     assert [l.slot for l in w.slots.links()] == [s.id for s in w.slots.list()] == [2, 1]
@@ -212,7 +212,7 @@ def test_the_link_state_of_a_missing_slot(w):
 # ── слот чужой линии ─────────────────────────────────────────────────────────
 
 def test_a_slot_of_another_line_keeps_its_link(w):
-    """«Голая карточка» держит линк: по нему шлюз придёт снова после обновления (II.12)."""
+    """«Голая карточка» держит линк: по нему шлюз придёт снова после обновления."""
     w.usable_slot(1)
     w.transfer_slot(2)
     live(w, 2, handshake=w.clock.now())
