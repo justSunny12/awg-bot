@@ -77,7 +77,6 @@ def test_the_period_reset_zeroes_the_period_and_keeps_the_month(w):
     w.traffic.period_reset(p)
     u = w.traffic.of_device(d)
     assert (u.period.rx, u.month.rx) == (0, 900)
-    assert [c["profile"] for c in w.replica.calls_of("period_reset")] == [p]
 
 
 def test_the_replayed_period_reset_zeroes_the_period(w):
@@ -97,7 +96,6 @@ def test_merge_puts_the_source_counters_into_the_target(w):
     w.use(b, 200)
     w.traffic.merge(a, b)
     assert w.month(b) == (500, 0), "трафик двойника потерян при слиянии"
-    assert [(c["source"], c["target"]) for c in w.replica.calls_of("merged")] == [(a, b)]
 
 
 def test_journal_deltas_land_as_a_poll_would_and_skip_gone_records(w):
@@ -109,14 +107,6 @@ def test_journal_deltas_land_as_a_poll_would_and_skip_gone_records(w):
     assert got.rows == 1, "прирост снятой записи посчитан приложенным"
     u = w.traffic.of_device(d)
     assert (u.month.rx, u.month.tx, u.period.rx, u.last_handshake) == (100, 40, 100, hs)
-
-
-def test_journal_deltas_do_not_echo_back_to_the_journal(w):
-    p = w.user(700)
-    d = w.dev(p)
-    w.traffic.deltas_apply([Delta(device=d, rx=100, tx=40, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
-    assert all(x.device != d for c in w.replica.calls_of("noted") for x in c["rows"]), \
-        "чужой прирост ушёл журналу пары обратно"
 
 
 def test_recheck_sets_the_reason_from_the_counters_without_words(w):

@@ -116,12 +116,6 @@ def test_the_owner_without_limits_of_his_own_hears_nothing(w):
     assert {t.role for e in w.events("traffic").of(RESET) for t in e.to} == {"holder"}
 
 
-def test_the_reset_goes_to_the_pair_journal(w):
-    _closed_device(w)
-    w.traffic.month_reset("2026-02")
-    assert [c["month"] for c in w.replica.calls_of("month_reset")] == ["2026-02"]
-
-
 def test_the_replayed_month_resets_without_words(w):
     _, d = _closed_device(w)
     w.traffic.month_replay("2026-02")

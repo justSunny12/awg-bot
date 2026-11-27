@@ -232,7 +232,7 @@ def test_the_links_of_the_traffic_accounting(make):
     w = _two(make)
     links = w.serves("Links")
     assert set(links.rf_links()) >= {"awg-gw1", "awg-gw2", "awg-gw"}, "учёт не видит линков слотов и обвязки"
-    assert links.pair_peer4() is None and links.rf_on() is True
+    assert links.rf_on() is True
     assert links.subnets() == ["192.0.2.0/24"]
 
 

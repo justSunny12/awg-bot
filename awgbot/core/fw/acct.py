@@ -4,10 +4,7 @@
 есть выпустил в интернет с российского адреса шлюза: в целом и по каждому
 устройству. Отдельная таблица nft без единого вердикта: цепочка на хуке
 forward с `policy accept` сразу после файервола (`priority filter + 10`) и
-правила-счётчики: четыре по пользователям (общие и по устройствам) и, при
-паре резерва, два транзитных `rfp_up`/`rfp_dn` — трафик второго сервера с
-линка пары в линки слотов и обратно (РФ-доступ через второй сервер; линк пары
-у просящего — ещё и РФ-линк). Почему не в `awg_bot_guard`: там первым стоит
+четыре правила-счётчика по пользователям (общие и по устройствам). Почему не в `awg_bot_guard`: там первым стоит
 `ct state established accept` (счётчик рядом видел бы только первый пакет
 соединения), а сама таблица пересоздаётся через `delete table` при каждой
 постановке и обнуляла бы показания.
@@ -25,8 +22,7 @@ forward с `policy accept` сразу после файервола (`priority f
 читаются (`list`), никогда не сбрасываются: дельты считает агент по своим
 базам и поколению таблицы.
 
-Состав называет агент параметрами (линки, подсети, адрес второго сервера,
-устройства); текст рендерится здесь. Статика (наборы, цепочка, правила)
+Состав называет агент параметрами (линки, подсети, устройства); текст рендерится здесь. Статика (наборы, цепочка, правила)
 переписывается, только когда изменилась с последней постановки этим процессом,
 таблицы нет или правил в цепочке не столько; счётчики и карты — по разнице с
 прочитанным. Принятого образа на диске у таблицы нет и такт её не сверяет:
@@ -42,8 +38,7 @@ from typing import Any, Final, Sequence
 from awgbot.common import timeouts
 from awgbot.core.fw._res import ACCT as TABLE_NAME
 from awgbot.core.fw._res import FAMILY
-from awgbot.core.fw.model import (ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_PAIR_RULES, ACCT_RFP_DN, ACCT_RFP_UP, ACCT_RULES,
-                                  ACCT_UP, AcctDevice, AcctImage)
+from awgbot.core.fw.model import ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_RULES, ACCT_UP, AcctDevice, AcctImage
 from awgbot.core.fw.nftjson import ABSENT, elem_str, listing, output_failed
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, tail
@@ -55,7 +50,6 @@ SET_CLIENTS: Final = "clients4"
 SET_PRIVATE: Final = "private4"
 MAP_UP: Final = "rf_dev_up"
 MAP_DN: Final = "rf_dev_dn"
-PAIR_IF: Final = "awgpair"
 # тот же список, что PRIVATE_NETS обвязки шлюза (install/routing-gw-setup.sh)
 PRIVATE_NETS: Final = ("10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16")
 # программе — меньше класса операции: отказ успевает уйти ответом; таблицы нет — вторая программа
@@ -74,19 +68,14 @@ def counter_names(device_id: int) -> tuple[str, str]:
     return f"d{int(device_id)}_up", f"d{int(device_id)}_dn"
 
 
-def rules_count(pair_peer4: str = "") -> int:
-    return ACCT_RULES + (ACCT_PAIR_RULES if pair_peer4 else 0)
-
-
 def ifs(names: Sequence[str]) -> str:
     """Список имён интерфейсов литералом набора: { "awg0", "awglink" }."""
     return "{ " + ", ".join(f'"{n}"' for n in names) + " }"
 
 
-def render_static(links: Sequence[str], subnets: Sequence[str], pair_peer4: str = "") -> str:
+def render_static(links: Sequence[str], subnets: Sequence[str]) -> str:
     """Неизменяемая при опросе часть: таблица, наборы, цепочка и правила. Без
-    `delete table`: именованные счётчики и карты переживают `flush chain`.
-    `pair_peer4` — адрес второй стороны в линке пары: ещё два счётчика транзита."""
+    `delete table`: именованные счётчики и карты переживают `flush chain`."""
     links = [str(x) for x in links if x]
     subs = list(dict.fromkeys(str(n) for n in subnets))
     priv = ", ".join(PRIVATE_NETS)
@@ -102,8 +91,6 @@ def render_static(links: Sequence[str], subnets: Sequence[str], pair_peer4: str 
               f"add map {TABLE} {MAP_DN} {{ type ipv4_addr : counter; }}",
               f"add counter {TABLE} {ACCT_UP}",
               f"add counter {TABLE} {ACCT_DN}",
-              f"add counter {TABLE} {ACCT_RFP_UP}",
-              f"add counter {TABLE} {ACCT_RFP_DN}",
               f"add chain {TABLE} {CHAIN} {{ type filter hook forward priority filter + 10; policy accept; }}",
               f"flush chain {TABLE} {CHAIN}"]
     if links and subs:
@@ -114,14 +101,6 @@ def render_static(links: Sequence[str], subnets: Sequence[str], pair_peer4: str 
             f"add rule {TABLE} {CHAIN} iifname {all_ifs} ip daddr @{SET_CLIENTS} ip saddr != @{SET_PRIVATE} counter name \"{ACCT_DN}\"",
             f"add rule {TABLE} {CHAIN} iifname {all_ifs} ip daddr @{SET_CLIENTS} ip saddr != @{SET_PRIVATE} counter name ip daddr map @{MAP_DN}",
         ]
-        if pair_peer4:
-            links_only = [x for x in links if x != PAIR_IF]
-            if links_only:
-                lo = ifs(links_only)
-                lines += [
-                    f"add rule {TABLE} {CHAIN} iifname \"{PAIR_IF}\" oifname {lo} ip saddr {pair_peer4} ip daddr != @{SET_PRIVATE} counter name \"{ACCT_RFP_UP}\"",
-                    f"add rule {TABLE} {CHAIN} iifname {lo} oifname \"{PAIR_IF}\" ip daddr {pair_peer4} ip saddr != @{SET_PRIVATE} counter name \"{ACCT_RFP_DN}\"",
-                ]
     return "\n".join(lines) + "\n"
 
 
@@ -241,21 +220,19 @@ class Acct:
             raise ApiError("limit", {"why": "counters", "max": ACCT_NAMES})
         return image
 
-    def put(self, links: Sequence[str], subnets: Sequence[str], pair_peer4: str | None,
-            devices: Sequence[AcctDevice]) -> bool:
+    def put(self, links: Sequence[str], subnets: Sequence[str], devices: Sequence[AcctDevice]) -> bool:
         """Привести таблицу к названному составу; было ли что писать. Нет линков —
         учёта нет, ядро не трогается. Текст сначала проверяется (`nft -c`):
         отвергнутый до ядра не доходит, таблица прежняя."""
         if not links:
             return False
-        pair = str(pair_peer4 or "")
         # чтение, разница и постановка — одним куском: две команды разом сняли бы один элемент карты дважды
         with self._gate:
             state = self.get()
-            static = render_static(links, subnets, pair)
+            static = render_static(links, subnets)
             digest = hashlib.sha256(static.encode()).hexdigest()
             script = ""
-            if state is None or digest != self._static or state.rules != rules_count(pair):
+            if state is None or digest != self._static or state.rules != ACCT_RULES:
                 script += static
             script += render_devices(state, [(d.id, d.addr) for d in devices])
             if not script:

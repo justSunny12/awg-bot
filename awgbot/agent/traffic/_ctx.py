@@ -1,5 +1,5 @@
 """_ctx.py — что частям модуля traffic отдаёт сборка: хранилище, часы, настройки, выпуск событий,
-сторона хоста, договоры нижних и места своих портов. Места портов берутся при вызове, а не при сборке."""
+сторона хоста, договоры нижних и место своего порта. Место порта берётся при вызове, а не при сборке."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,7 +14,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.traffic._host import Host
-from awgbot.agent.traffic.api import Links, Replica
+from awgbot.agent.traffic.api import Links
 from awgbot.agent.traffic.store import Store
 from awgbot.agent.users import api as users_api
 
@@ -32,7 +32,6 @@ class Ctx:
     health: health_api.Api
     blocks: blocks_api.Api
     links: Bind[Links]
-    replica: Bind[Replica]
     monotonic: Callable[[], float]
 
 

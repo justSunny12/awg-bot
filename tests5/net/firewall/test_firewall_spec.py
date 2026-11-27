@@ -221,15 +221,6 @@ def test_an_unread_fact_places_no_table_and_names_the_operation(tmp_path):
     assert w.scene.puts() == [], "таблица без портов интерфейсов поставлена"
 
 
-def test_an_unknown_section_of_the_reserve_places_no_table(tmp_path):
-    from awgbot.agent.firewall.api import FactsUnknown
-    st, w = fw_stand(tmp_path, settings=off())
-    w.sections.reset("extra").raises("extra", FactsUnknown("DUMMY"))
-    with pytest.raises(Exception):
-        st.api.sync()
-    assert w.scene.puts() == [], "таблица без раздела резерва поставлена"
-
-
 def test_an_unresolved_name_keeps_the_addresses_of_the_accepted_table(tmp_path):
     names = Names()
     names.silent.add("home.example.org")

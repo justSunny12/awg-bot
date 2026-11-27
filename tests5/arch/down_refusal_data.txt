@@ -6,7 +6,6 @@ awgbot/agent/backups/_copy.py 1
 awgbot/agent/backups/_inspect.py 2
 awgbot/agent/backups/_restore.py 1
 awgbot/agent/backups/merge/__init__.py 2
-awgbot/agent/firewall/_core.py 1
 awgbot/agent/firewall/ops.py 1
 awgbot/agent/firewall/trial/end.py 1
 awgbot/agent/gw/cfg/answer.py 1

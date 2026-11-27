@@ -1,7 +1,7 @@
 """ops.py — исполнитель договора модуля traffic.
 
 Модуль считает и решает; закрытие доступа — у модуля блокировок (`blocks.device_put`, `profile_put`),
-состав линков учёта — порт `Links`, журнал пары — порт `Replica`. Отказ хоста при чтении — не «нет»:
+состав линков учёта — порт `Links`. Отказ хоста при чтении — не «нет»:
 интерфейс не прочитан — его пиры ждут следующего такта; таблица учёта не прочитана — базы её дельт не
 трогаются. Публичных методов вне `Api` нет; исполнения портов нижних (`serves.py`) зовут закрытые
 `_device_leaving`, `_profile_leaving`.
@@ -81,7 +81,7 @@ class Traffic:
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def period_reset(self, profile: ProfileId) -> None:
-        self._period_zero(profile, journal=True)
+        self._period_zero(profile)
 
     def merge(self, source: DeviceId, target: DeviceId) -> None:
         with self._ctx.store.tx():
@@ -89,7 +89,6 @@ class Traffic:
 
     def _merge(self, source: DeviceId, target: DeviceId) -> None:
         self._ctx.store.merge(source, target)
-        self._ctx.replica.get().merged(source, target)
         self._ctx.store.counted()
 
     def poll(self) -> Polled:
@@ -99,7 +98,7 @@ class Traffic:
         _limits.tick(self._ctx, quiet)
 
     def month_reset(self, month: Ym, force: bool = False) -> bool:
-        return _reset.run(self._ctx, month, force=force, quiet=False, journal=True)
+        return _reset.run(self._ctx, month, force=force, quiet=False)
 
     def recheck(self, profiles: ProfileSet) -> None:
         _limits.tick(self._ctx, True, profiles)
@@ -130,26 +129,18 @@ class Traffic:
         return DeltasApplied(rows=len(rows))
 
     def month_replay(self, month: Ym) -> None:
-        _reset.run(self._ctx, month, force=False, quiet=True, journal=False)
+        _reset.run(self._ctx, month, force=False, quiet=True)
 
     def period_replay(self, profile: ProfileId) -> None:
-        self._period_zero(profile, journal=False)
-
-    def rf_transit(self) -> tuple[int, int, str] | None:
-        image = self._ctx.host.acct_get()
-        if image is None:
-            return None
-        return _rf.transit(image, str(self._ctx.health.boot().id))
+        self._period_zero(profile)
 
     # ── закрытое: исполнения портов нижних и такты ───────────────────────────
-    def _period_zero(self, profile: ProfileId, *, journal: bool) -> None:
+    def _period_zero(self, profile: ProfileId) -> None:
         ctx = self._ctx
         ids = [i for d in ctx.devices.of_profile(profile)
                for i in [int(d.id)] + ([int(d.pair)] if d.pair is not None else [])]
         with ctx.store.tx():
             ctx.store.period_zero(ids)
-            if journal:
-                ctx.replica.get().period_reset(profile)
 
     def _device_born(self, device: DeviceId) -> None:
         """Запись заведена. Двойник переезда (у записи есть пара) рождается с пределом устройства своей

@@ -10,37 +10,31 @@
 Нижним модулям модуль отвечает исполнением их портов (`traffic/serves.py`): `devices.Lifecycle`
 (`device_leaving` — предел устройства в историю, строки счётчиков и баз опроса прочь; уходит половина
 пары переезда (финал `devices.twin_keep` — первая запись, отмена `twin_drop` — двойник) — её расход
-месяца, периода и через шлюзы сначала переносится второй записи (`merge`, журналу пары — `merged`); у таблиц баз
-опроса и у строки счётчиков — каскад внешнего ключа: журнал пары их не возит (строку счётчиков
-заводит и опрос, не только решение о пределе), у второго сервера и при отмене журнала они уходят с
-записью;
+месяца, периода и через шлюзы сначала переносится второй записи (`merge`); у таблиц баз опроса и у строки
+счётчиков — каскад внешнего ключа: они уходят с записью;
 `device_born` двойнику переезда кладёт предел устройства первой записи пары — у пары он один;
 прочим записям `device_born` и `device_moved` строк не заводят: строки ленивые) и `users.Dependents`
-(`profile_leaving` — квота профиля в историю и прочь). Ролям без пары серверов —
-`traffic/serves.py::NoReplica`.
+(`profile_leaving` — квота профиля в историю и прочь).
 """
 from __future__ import annotations
 
-from typing import Final, Protocol, Sequence
+from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
-from awgbot.agent.traffic.model import (Bonus, BonusText, Delta, Deltas, DeltasApplied, DeviceUsage, Handshake,
+from awgbot.agent.traffic.model import (Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage, Handshake,
                                         LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, Bytes, IfName, Net4
+from awgbot.proto.types import Bytes, IfName, Net4
 
 
 class Links(Protocol):
-    """Состав учёта трафика через шлюзы — порт к маршрутизации (и через неё — к слотам и резерву);
+    """Состав учёта трафика через шлюзы — порт к маршрутизации (и через неё — к слотам);
     исполнение — `routing/serves.py::Links`. Нужен в теле опроса: состав и запись счётчиков — одна
     транзакция."""
 
     def rf_links(self) -> list[IfName]:
         """Линки, трафик через которые — трафик через шлюзы; пусто — учёта нет."""
-
-    def pair_peer4(self) -> Addr4 | None:
-        """Адрес второго сервера в линке пары; `None` — пары нет."""
 
     def rf_on(self) -> bool:
         """Доступ через шлюзы развёрнут и включён (условие показа строк трафика через шлюзы;
@@ -48,25 +42,6 @@ class Links(Protocol):
 
     def subnets(self) -> list[Net4]:
         """Подсети пользователей, чей трафик через шлюзы считается, — составу таблицы учёта."""
-
-
-class Replica(Protocol):
-    """Журнал данных пары — порт к резерву (исполнение — `reserve/serves.py`
-    журнала): что счётчики изменились. Зовётся в транзакции записи счётчиков; смысл счёта остаётся
-    здесь — журнал возит, не зная колонок. Обратно журнал зовёт `deltas_apply`, `month_replay`,
-    `period_replay`, `merge`, `recheck`."""
-
-    def noted(self, rows: Sequence[Delta]) -> None:
-        """Дельты опроса."""
-
-    def month_reset(self, month: Ym) -> None:
-        """Месячный сброс `month` записан."""
-
-    def period_reset(self, profile: ProfileId) -> None:
-        """Счётчики периода профиля обнулены."""
-
-    def merged(self, source: DeviceId, target: DeviceId) -> None:
-        """Счётчики записи `source` слиты в `target`."""
 
 
 class Api(Protocol):
@@ -117,7 +92,7 @@ class Api(Protocol):
     @read
     @internal
     def handshakes(self, devices: DeviceSet) -> list[Handshake]:
-        """Отметки связи записей — переезду (первое рукопожатие двойника) и кворуму резерва."""
+        """Отметки связи записей — переезду (первое рукопожатие двойника)."""
 
     @read(time="apply")
     @internal
@@ -237,22 +212,10 @@ class Api(Protocol):
     def period_replay(self, profile: ProfileId) -> None:
         """Сброс счётчиков периода, пришедший журналом пары."""
 
-    # ── резерву: транзит второго сервера через свои шлюзы ────────────────────
-    @read
-    @internal
-    def rf_transit(self) -> tuple[int, int, str] | None:
-        """Счётчики транзита второго сервера через свои шлюзы — из таблицы учёта (`fw.acct_get`): `(up, down, gen)`
-        — байт с линка пары в линки слотов (`rfp_up`), байт обратно (`rfp_dn`) и поколение показаний «номер загрузки
-        хоста:handle таблицы» (перезагрузка или сброс правил обнуляют счётчики: дельты считают по поколению). Таблицы
-        нет — `None`; счётчиков транзита в ней нет (пары нет) — нули. Служба хоста отказала или номер загрузки не
-        прочитан — отказ как есть: поколение без номера загрузки не назвать. Ничего не пишет. Зовёт резерв (объём
-        эпизода, когда второй сервер ходит через мои шлюзы)."""
-
-
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
                          "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck",
-                         "deltas_apply", "month_replay", "period_replay", "rf_transit"})
+                         "deltas_apply", "month_replay", "period_replay"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
-__all__ = ["Api", "Links", "Replica", "SERVED"]
+__all__ = ["Api", "Links", "SERVED"]

@@ -16,10 +16,6 @@ from awgbot.proto.errors import ApiError
 from ._make import moment
 
 
-def _deltas(w, device):
-    return [d for call in w.replica.calls_of("noted") for d in call["rows"] if d.device == device]
-
-
 def test_the_first_poll_lays_the_base_and_the_next_adds_the_difference(w):
     p = w.user(700)
     d = w.dev(p)
@@ -235,34 +231,6 @@ def test_reads_of_missing_targets_refuse(w):
     with pytest.raises(ApiError) as e:
         w.traffic.month(999)
     assert (e.value.name, e.value.data.get("why")) == ("failed", "no_profile")
-
-
-# ── журнал пары ──────────────────────────────────────────────────────────────
-
-def test_the_poll_delta_goes_to_the_pair_journal(w):
-    p = w.user(700)
-    d = w.dev(p)
-    w.counters(d, 0, 0)
-    w.poll()
-    hs = moment(w.clock.now())
-    w.counters(d, 600, 200, hs)
-    w.poll()
-    got = _deltas(w, d)
-    assert [(x.rx, x.tx, x.rf_rx, x.rf_tx) for x in got if x.rx or x.tx] == [(600, 200, 0, 0)], \
-        "второй сервер пары получил не тот прирост"
-
-
-def test_unchanged_counters_send_no_delta(w):
-    p = w.user(700)
-    d = w.dev(p)
-    w.counters(d, 0, 0)
-    w.poll()
-    w.counters(d, 600, 200)
-    w.poll()
-    before = len([x for x in _deltas(w, d) if x.rx or x.tx])
-    w.clock.shift(minutes=5)
-    w.poll()
-    assert len([x for x in _deltas(w, d) if x.rx or x.tx]) == before, "тот же счётчик ушёл приростом ещё раз"
 
 
 # ── отметки связи ────────────────────────────────────────────────────────────

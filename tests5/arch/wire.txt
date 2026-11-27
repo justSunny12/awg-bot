@@ -17,4 +17,3 @@ awgbot.agent.routing.api
 awgbot.agent.settings.api
 awgbot.agent.settings.model
 awgbot.agent.slots.api
-awgbot.agent.traffic.api

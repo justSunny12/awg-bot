@@ -5,15 +5,14 @@
 сроки — на профили, причины по трафику и срокам видны чтением `blocks`), над ними — модули верха до
 `upto`. Всё состояние заводится операциями договоров; счётчики ядра — ответами подставного `peers.show`.
 
-Что взято из договора: `traffic/api.py` — порты `Links` (состав учёта через шлюзы) и `Replica` (журнал
-пары; ролям без пары — `traffic/serves.py::NoReplica`), исполнения портов нижних `devices.Lifecycle` и
+Что взято из договора: `traffic/api.py` — порт `Links` (состав учёта через шлюзы), исполнения портов нижних `devices.Lifecycle` и
 `users.Dependents` — `traffic/serves.py`; нужды от нижних (`people.md` §6.5): `users`, `devices`,
 `peers.ifaces`, `peers.show`, `health.boot`, `blocks.device_put`, `blocks.profile_put`, `identity.admin`;
 сторона хоста — `fw.acct_get`, `fw.acct_put` (§6.8); такты `traffic.poll`, `traffic.month`,
 `traffic.month_catchup` (§6.9).
 
 Сборка — по докстроке `traffic/build.py`: `build(base, *, host, users, devices, peers, health, blocks,
-links, replica, monotonic)`; `links`, `replica` — `Bind`; сторона хоста — `traffic/_host/core.py::Core`
+links, monotonic)`; `links` — `Bind`; сторона хоста — `traffic/_host/core.py::Core`
 над подставной службой хоста; монотонные часы справки `live` — `FakeClock.monotonic` (идут по `shift`).
 Исполнения портов нижних — `traffic/serves.py`: `Lifecycle(traffic_api)`, `Dependents(traffic_api)`.
 
@@ -120,10 +119,8 @@ class Links:
 
     def __init__(self) -> None:
         self.links: list[str] = []
-        self.peer4: str | None = None
         self.port = fake(traffic_api.Links, "traffic.Links")
         self.port.answer_with("rf_links", lambda: [IfName(x) for x in self.links])
-        self.port.answer_with("pair_peer4", lambda: None if self.peer4 is None else Addr4(self.peer4))
         self.port.answer_with("rf_on", lambda: bool(self.links))
         self.port.answer_with("subnets", lambda: [SUBNET[MAIN]])
 
@@ -136,21 +133,13 @@ def acct_host() -> FakeHost:
     return host
 
 
-def replica_port() -> Any:
-    """Порт `traffic.Replica` журнала пары: записывает, что ему сказано."""
-    r = fake(traffic_api.Replica, "traffic.Replica")
-    for m in ("noted", "month_reset", "period_reset", "merged"):
-        r.answer(m, None)
-    return r
-
-
 # ── стенд области ────────────────────────────────────────────────────────────
 
 class Area(People):
     """Стек области до `upto` (`traffic`, `subscription` или `people`) над одной базой и одними часами.
 
     `w.wg` — ядро за `peers.show`; `w.health.reboot()` — новая загрузка хоста; `w.links` — состав учёта
-    через шлюзы; `w.replica` — журнал пары; `w.acct` — служба хоста модуля traffic; `w.wires`, `w.window`,
+    через шлюзы; `w.acct` — служба хоста модуля traffic; `w.wires`, `w.window`,
     `w.drops` — пиры, окно переезда, список блокировок ядра (стенд нижних); `w.leaving`, `w.life` — журналы
     подставных исполнений портов модулей выше области (`routing`, `slots`)."""
 
@@ -167,7 +156,7 @@ class Area(People):
         self.binds = {}
         self.wires, self.window = Wires(), Window()
         self.drops, self.health = Drops(), Health()
-        self.wg, self.links, self.acct, self.replica = Wg(), Links(), acct_host(), replica_port()
+        self.wg, self.links, self.acct = Wg(), Links(), acct_host()
         self.ports = {"wires": self.wires, "window": self.window, "drops": self.drops, "health": self.health,
                       **ports}
         self.leaving, deps = dependents_journal(("routing",))
@@ -228,7 +217,6 @@ class Area(People):
             dependents.append(traffic_dependents(self.traffic))
             lifecycle.append(traffic_lifecycle(self.traffic))
             b["traffic.links"].put(self.links.port)
-            b["traffic.replica"].put(self.replica)
         if "subscription" in self.names:
             from ..subscription import _make as sub_make
             dependents.append(sub_make.subscription_dependents(self.subscription))
@@ -329,7 +317,7 @@ def build_traffic(stack: Area) -> Any:
     return traffic_build.build(stack.base("traffic"), host=traffic_host.Core(stack.acct), users=stack.users,
                                devices=stack.devices, peers=stack.wg.api, health=stack.health.api,
                                blocks=stack.blocks, links=stack.bind("traffic.links"),
-                               replica=stack.bind("traffic.replica"), monotonic=stack.clock.monotonic)
+                               monotonic=stack.clock.monotonic)
 
 
 def traffic_lifecycle(api: Any) -> Any:
@@ -347,4 +335,4 @@ def traffic_dependents(api: Any) -> Any:
 _ = (AcctImage, Sequence)
 
 __all__ = ["AREA", "Area", "GB", "Links", "SUBNET", "Wg", "ZONE", "acct_host", "build_traffic", "calendar", "moment",
-           "replica_port", "traffic_dependents", "traffic_lifecycle"]
+           "traffic_dependents", "traffic_lifecycle"]

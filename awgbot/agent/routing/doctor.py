@@ -26,7 +26,7 @@ from awgbot.agent.routing.live import probes
 from awgbot.agent.routing.model import (DOCTOR_PAUSE_S, DOCTOR_PORT, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET,
                                         PROBE_TRY_S, Check, CheckCode, CheckOutcome, CheckWhy, Doctor, Verdict)
 from awgbot.agent.routing.sync import BASE_SET, USER_PREFIX
-from awgbot.core.fw.model import ACCT_DN, ACCT_PAIR_RULES, ACCT_RULES, ACCT_UP, AcctImage
+from awgbot.core.fw.model import ACCT_DN, ACCT_RULES, ACCT_UP, AcctImage
 from awgbot.core.route.model import ProbeTarget
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Port
@@ -172,16 +172,14 @@ def _totals(image: AcctImage) -> tuple[int, int, int]:
 
 def _acct(r: _Run) -> None:
     """Учёт — только чтение: два чтения с паузой — растёт ли итог прямо сейчас. Неполная цепочка — не отказ
-    тракта (трафик идёт, опрос учёта перепишет правила); полной считается цепочка любого из двух составов — без
-    пары и при паре серверов (транзит второго сервера)."""
+    тракта (трафик идёт, опрос учёта перепишет правила)."""
     c = r.c
     image = r.ask("acct", c.host.acct)
     if image is None:
         r.add(_check("acct", "warn", "no_table"))
         return
     devices, up, dn = _totals(image)
-    nums = {"devices": devices, "up": up, "down": dn, "rules": int(image.rules), "want": ACCT_RULES,
-            "want_pair": ACCT_RULES + ACCT_PAIR_RULES}
+    nums = {"devices": devices, "up": up, "down": dn, "rules": int(image.rules), "want": ACCT_RULES}
     c.sleep(float(DOCTOR_PAUSE_S))
     try:
         again = c.host.acct()
@@ -190,7 +188,7 @@ def _acct(r: _Run) -> None:
     if again is not None:
         _d, up2, dn2 = _totals(again)
         nums["grown"] = max(0, (up2 + dn2) - (up + dn))
-    whole = int(image.rules) in (nums["want"], nums["want_pair"])
+    whole = int(image.rules) == nums["want"]
     r.add(_check("acct", "ok" if whole else "warn", None if whole else "rules", nums=nums))
 
 

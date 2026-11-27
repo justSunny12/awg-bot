@@ -1,7 +1,7 @@
 """build.py — спецификация таблицы из фактов, настроек и списка входа сразу в договор службы хоста.
 
 Таблица собирается всегда, в одной из двух форм: с фильтром и «только NAT» (NAT пользователей и то,
-что закрыто и без фильтра: карантин, пара, ответчик кворума, частные адреса в WAN, зона резерва).
+что закрыто и без фильтра: карантин, частные адреса в WAN).
 Постоянное правило входа по SSH из туннеля — в обеих формах: устройства администратора
 (`tunnel_admin4`) и туннельные записи списка (`tunnel_ssh4`) на портах правила — порт таблицы и порты,
 которые слушает sshd; sshd не узнать — порт таблицы и порты правила принятой таблицы (по незнанию правило
@@ -11,10 +11,9 @@
 from __future__ import annotations
 
 import ipaddress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Final, Sequence
 
-from awgbot.agent.firewall.model import Zone
 from awgbot.agent.firewall.spec.allow import Allowed
 from awgbot.agent.firewall.spec.facts import Facts
 from awgbot.common.nets import is_ipv4
@@ -70,12 +69,9 @@ def build(f: Facts, a: Allowed, *, filter: bool, ssh_port: int, open_tcp: Sequen
           open_udp: Sequence[object], sshd: Sequence[int] | None, accepted: HostSpec | None) -> Spec:
     links = list(f.link_ifs)
     transit = [t for t in f.transit_links if t in links]
-    ex = f.extra
-    pair, probe, ztg, rfp = ex.pair, ex.responder, ex.zone_tg, ex.rfpeer
     # трафик пользователей без маскарада — в интерфейсы AWG сервера (пир → пир) и линки шлюзов (шлюз
     # маскарадит сам и должен видеть настоящий адрес пользователя для исключений); наружу — всё прочее
     nat_exclude = list(dict.fromkeys([*f.tunnel_ifs, *links]))
-    udp = list(f.awg_ports) + [int(p) for p in ex.zone_link_ports if int(p) not in f.awg_ports]
     host = HostSpec(
         ssh_port=Port(int(ssh_port)),
         ssh_allow4=tuple(a.v4),
@@ -87,7 +83,7 @@ def build(f: Facts, a: Allowed, *, filter: bool, ssh_port: int, open_tcp: Sequen
         tunnel_ssh4=tuple(a.tunnel4),
         tunnel_ssh_ports=rule_ports(ssh_port, sshd, accepted),
         tunnel_ifs=_ifs(f.tunnel_ifs),
-        udp_ports=tuple(Port(int(p)) for p in udp),
+        udp_ports=tuple(Port(int(p)) for p in f.awg_ports),
         open_tcp=ports(open_tcp),
         open_udp=ports(open_udp),
         nat_exclude_ifs=_ifs(nat_exclude),
@@ -104,47 +100,8 @@ def build(f: Facts, a: Allowed, *, filter: bool, ssh_port: int, open_tcp: Sequen
         wan_ifs=_ifs(f.wan_ifs),
         quarantine_ifs=_ifs(f.quarantine_ifs),
         quarantine_pairs=tuple(Quarantine(IfName(q.link), Addr4(q.vps4), Addr4(q.gw4)) for q in f.quarantine),
-        pair_if=None if pair is None else pair.link,
-        pair_peer4=None if pair is None else pair.peer4,
-        pair_port=0 if pair is None else int(pair.port),
-        probe_if=None if probe is None else probe.link,
-        probe_net4=None if probe is None else str(probe.net4),
-        probe_resp4=None if probe is None else probe.resp4,
-        probe_port=0 if probe is None else int(probe.port),
-        zone_tg_if=None if ztg is None else ztg.link,
-        zone_tg_net4=None if ztg is None else str(ztg.net4),
-        tg_out4=() if ztg is None else tuple(str(n) for n in ztg.out4),
-        rfp_offer4=None if rfp is None else rfp.offer4,
-        rfp_self4=None if rfp is None else rfp.self4,
     )
-    return Spec(host=_with_zone(host, ex.zone), allowed=a)
-
-
-def _with_zone(host: HostSpec, z: Zone | None) -> HostSpec:
-    """Поля гостевой зоны резерва по её фазе: прочие поля фаза не несёт (пусты у порта)."""
-    if z is None:
-        return host
-    first = int(z.udp_ports[0]) if z.udp_ports else 0
-    serving = z.phase in ("taking", "serving")
-    relay = z.phase == "relay" and z.relay_host4 is not None and bool(first)
-    return replace(
-        host,
-        guest_phase=z.phase,
-        guest_udp_port=first if serving else 0,
-        guest_udp_ports=tuple(z.udp_ports) if serving else (),
-        guest_veth_if=z.veth_if,
-        guest_zone4=z.zone4,
-        guest_zone_net4=None if z.zone_net4 is None else str(z.zone_net4),
-        guest_pool4=tuple(str(n) for n in z.pool4),
-        guest_webhook_port=int(z.webhook_port or 0),
-        tg_pool4=tuple(str(n) for n in z.tg_pool4),
-        guest_rf_if=z.rf_if,
-        guest_rf_zone4=z.rf_zone4,
-        relay_host4=z.relay_host4 if relay else None,
-        relay_port=int(z.relay_port or 0) if relay else 0,
-        relay_udp_port=first if relay else 0,
-        relay_udp_ports=tuple(z.udp_ports) if relay else (),
-    )
+    return Spec(host=host, allowed=a)
 
 
 __all__ = ["Spec", "admin4", "build", "ports", "rule_ports"]

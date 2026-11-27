@@ -11,8 +11,8 @@ from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.firewall.spec.resolve import Remembered
-from awgbot.agent.firewall.api import FactsUnknown, Sections, Sshd
-from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT, By, Channel, Extra
+from awgbot.agent.firewall.api import Sshd
+from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT, By, Channel
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec import build as spec_build
 from awgbot.agent.firewall.spec.facts import Gather
@@ -33,15 +33,6 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
-def facts_refusal(e: FactsUnknown) -> ApiError:
-    """Раздел резерва не узнан — отказ общей формы: службы хоста, что не ответила резерву (`__cause__`),
-    иначе — без названной операции."""
-    cause = e.__cause__
-    if isinstance(cause, HostRefused):
-        return api_error(cause.refusal)
-    return ApiError("unavailable", {"via": "core", "op": "", "code": "unavailable", "why": "", "detail": ""})
-
-
 @dataclass
 class Core:
     conf: Conf
@@ -52,7 +43,6 @@ class Core:
     actor: Callable[[], str | None]
     gather: Gather
     names: Remembered
-    sections: Bind[Sections]
     sshd: Bind[Sshd]
     slots: slots_api.Api
 
@@ -107,10 +97,9 @@ class Core:
 
     def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None) -> spec_build.Spec:
         """Таблица по фактам и настройкам; `allow`, `filter` — вместо настроек. Факт не узнать —
-        `HostRefused` службы хоста или `FactsUnknown` раздела резерва: таблица не собирается."""
-        extra: Extra = self.sections.get().extra()
+        `HostRefused` службы хоста: таблица не собирается."""
         accepted = self.host.accepted()
-        f = self.gather.facts(extra, accepted)
+        f = self.gather.facts(accepted)
         held = _held(accepted)
         entries = list(allow) if allow is not None else self.allow()
         a = spec_allow.allowed(entries, self.names.resolve, lambda: held, f.tunnel_nets4)
@@ -127,4 +116,4 @@ def _held(accepted: HostSpec | None) -> dict[str, list[str]]:
     return {str(n.name): [str(x) for x in n.nets] for n in accepted.ssh_notes}
 
 
-__all__ = ["Core", "facts_refusal", "failed"]
+__all__ = ["Core", "failed"]

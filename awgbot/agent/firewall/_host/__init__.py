@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Protocol, Sequence
 
-from awgbot.core.fw.model import HostPut, HostSet, HostSpec, HostState, Relay, SetLive
+from awgbot.core.fw.model import HostPut, HostSet, HostSpec, HostState, SetLive
 from awgbot.core.host.model import Rivals
 
 
@@ -37,8 +37,6 @@ class Host(Protocol):
         ...
 
     def render(self, spec: HostSpec) -> str: ...
-
-    def relay(self) -> Relay: ...
 
     def default_devs(self) -> Sequence[str]:
         """Устройства маршрутов по умолчанию основной таблицы — внешние интерфейсы хоста."""

@@ -1,26 +1,24 @@
 """facts.py — что сборке таблицы нужно знать о хосте и соседях, одним снимком.
 
 Факты — как есть, решений здесь нет: интерфейсы и подсети пользователей (`peers`), порты всех
-конфигов каталога AWG (`peers.heads`: интерфейсы сервера, линки слотов, линк пары), линки слотов и
+конфигов каталога AWG (`peers.heads`: интерфейсы сервера, линки слотов), линки слотов и
 заявок сопряжения (`slots.fw_links` целиком: линк слота чужой линии остаётся в таблице, как любой),
 порт канала, пространство адресов в туннеле, резолвер администратора, адреса устройств
-администратора, внешние интерфейсы хоста (`route.default_devs`), разделы резерва (порт `Sections`).
+администратора, внешние интерфейсы хоста (`route.default_devs`).
 
 Не узнать то, без чего таблица заменила бы принятую неполной, — отказ, а не сборка: `HostRefused`
-службы хоста (конфиг каталога не прочитан, служба хоста молчит о маршрутах), `FactsUnknown` порта
-`Sections`. Резолвер администратора не узнан — адрес из принятой таблицы (по незнанию правило не
+службы хоста (конфиг каталога не прочитан, служба хоста молчит о маршрутах). Резолвер администратора не узнан — адрес из принятой таблицы (по незнанию правило не
 снимается и не ставится на догадку).
 """
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Final
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall._host import Host
-from awgbot.agent.firewall.model import Extra
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -55,7 +53,6 @@ class Facts:
     admin4: tuple[str, ...]                              # адреса устройств администратора
     admin_dns4: str | None
     lan_space4: str | None
-    extra: Extra = field(default_factory=Extra)
 
 
 class Gather:
@@ -71,7 +68,7 @@ class Gather:
         """Подсети пользователей: основная и окна переезда."""
         return tuple(dict.fromkeys(str(i.subnet) for i in self._peers.ifaces()))
 
-    def facts(self, extra: Extra, accepted: HostSpec | None) -> Facts:
+    def facts(self, accepted: HostSpec | None) -> Facts:
         ifaces = self._peers.ifaces()
         ports: list[int] = []
         for i in ifaces:
@@ -108,7 +105,7 @@ class Gather:
                      link_peers4=peers4, transit_links=transit, quarantine=quarantine, quarantine_ifs=q_ifs,
                      channel_port=channel, channel_extra=extra_ports, wan_ifs=wan,
                      admin4=tuple(str(a) for a in self._devices.admin_addresses()), admin_dns4=dns4,
-                     lan_space4=None if lan is None else str(lan), extra=extra)
+                     lan_space4=None if lan is None else str(lan))
 
     def _wan(self) -> list[str]:
         """Внешние интерфейсы хоста. Маршрутов нет или программа их не прочитала — пусто (правила «частное

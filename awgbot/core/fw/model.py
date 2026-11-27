@@ -20,7 +20,6 @@ TABLE_TEXT: Final = 1 << 18              # знаков текста табли�
 SET_ELEMS: Final = 65536                 # элементов набора в ответе чтения
 NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4; для списков входа сервера и шлюза — и IPv6) записью CIDR; форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
-Phase = Literal["", "idle", "taking", "serving", "relay"]   # состояние гостевой зоны резерва
 # наборы таблицы хоста, которые читаются по имени
 HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4", "tg_pool4", "tg_seen4", "tg_out4"]
 Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
@@ -95,34 +94,6 @@ class HostSpec:
     wan_ifs: Ifs = ()                                  # внешние интерфейсы
     quarantine_ifs: Ifs = ()                           # линки сопряжения
     quarantine_pairs: Annotated[tuple[Quarantine, ...], Max(HOST_IFS)] = ()
-    pair_if: IfName | None = None                      # линк пары серверов
-    pair_peer4: Addr4 | None = None                    # адрес второй стороны в нём
-    pair_port: PortOrNone = 0                          # порт канала пары
-    guest_phase: Phase = ""                            # гостевая зона резерва
-    guest_udp_port: PortOrNone = 0                     # порт клона
-    guest_udp_ports: Ports = ()                        # порты всех клонов
-    guest_veth_if: IfName | None = None                # veth хост ↔ зона
-    guest_zone4: Addr4 | None = None                   # адрес зоны в нём
-    guest_zone_net4: NetAny | None = None                # его подсеть
-    guest_pool4: Nets = ()                             # блоки подсетей клонов
-    guest_webhook_port: PortOrNone = 0                 # порт вебхука, уходящий в зону
-    tg_pool4: Nets = ()                                # пул адресов Telegram для вебхука
-    guest_rf_if: IfName | None = None                  # veth РФ-трафика зоны
-    guest_rf_zone4: Addr4 | None = None                # адрес зоны в нём
-    relay_host4: Addr4 | None = None                   # пересылка хвоста UDP: адрес основы
-    relay_port: PortOrNone = 0                         #   и её порт
-    relay_udp_port: PortOrNone = 0                     # порт, который пересылается
-    relay_udp_ports: Ports = ()                        # все такие порты
-    probe_if: IfName | None = None                     # кворум: интерфейс с ответчиком
-    probe_net4: NetAny | None = None                     # подблок линии (источники проб)
-    probe_resp4: Addr4 | None = None                   # адрес ответчика
-    probe_port: PortOrNone = 0                         # порт ответчика
-    probe_block4: NetAny = "169.254.88.0/24"           # весь блок зондов
-    zone_tg_if: IfName | None = None                   # veth выхода агентов шлюзов из зоны
-    zone_tg_net4: NetAny | None = None                   # его подсеть
-    tg_out4: Nets = ()                                 # набор Telegram для этого выхода
-    rfp_offer4: Addr4 | None = None                    # РФ-доступ через второй сервер: адрес второй стороны
-    rfp_self4: Addr4 | None = None                     #   и свой адрес в линке пары
 
 
 @dataclass(frozen=True)
@@ -157,13 +128,6 @@ class Counted:
     """Элемент динамического набора и сколько пакетов на нём насчитано."""
     addr: NetAny
     packets: int
-
-
-@dataclass(frozen=True)
-class Relay:
-    """Пересылка хвоста UDP: стоит ли правило и сколько пакетов через него прошло."""
-    present: bool
-    packets: int = 0
 
 
 # ── сторона шлюза ────────────────────────────────────────────────────────────
@@ -261,10 +225,7 @@ class GwLocal:
 
 ACCT_UP: Final = "rf_up"                      # итог: из подсетей пользователей в линки шлюзов
 ACCT_DN: Final = "rf_dn"                      #   и обратно
-ACCT_RFP_UP: Final = "rfp_up"                   # РФ-доступ через второй сервер: с линка пары в линки слотов
-ACCT_RFP_DN: Final = "rfp_dn"                   #   и обратно
 ACCT_RULES: Final = 4                    # правил в цепочке: по паре на направление
-ACCT_PAIR_RULES: Final = 2                    #   и ещё два транзитных при паре серверов
 ACCT_SUBNETS: Final = 16                    # подсетей пользователей (основная и подсеть переезда — с запасом)
 ACCT_DEVICES: Final = 4096                    # устройств со своими счётчиками
 ACCT_NAMES: Final = 4 * ACCT_DEVICES            # счётчиков и элементов карты в ответе: с запасом на ушедших и чужие
@@ -297,9 +258,9 @@ AcctSubnets = Annotated[tuple[Net4, ...], Max(ACCT_SUBNETS)]
 AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]
 
 __all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "TRY_MIN", "TRY_MAX", "DROP_MAX", "TABLE_TEXT",
-           "SET_ELEMS", "NetAny", "PortOrNone", "Phase", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
-           "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "Counted", "Relay", "GW_SETS",
+           "SET_ELEMS", "NetAny", "PortOrNone", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
+           "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "Counted", "GW_SETS",
            "GW_ELEMS", "GwElem", "GwDynSet", "GwChain", "ForwardPolicy", "GwSet", "GwPort", "GwTable", "GwCount",
-           "GwLanTable", "ForwardAccept", "Forward", "GwLocal", "ACCT_UP", "ACCT_DN", "ACCT_RFP_UP", "ACCT_RFP_DN",
-           "ACCT_RULES", "ACCT_PAIR_RULES", "ACCT_SUBNETS", "ACCT_DEVICES", "ACCT_NAMES", "ACCT_NAME", "AcctName",
+           "GwLanTable", "ForwardAccept", "Forward", "GwLocal", "ACCT_UP", "ACCT_DN",
+           "ACCT_RULES", "ACCT_SUBNETS", "ACCT_DEVICES", "ACCT_NAMES", "ACCT_NAME", "AcctName",
            "AcctDevice", "AcctImage", "AcctLinks", "AcctSubnets", "AcctDevices"]

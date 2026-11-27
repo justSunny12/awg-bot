@@ -31,33 +31,20 @@
 
 Модуль объявляет ядру (`firewall/build.py` → `Built`): такты `firewall.sync` (период `monitor`), `firewall.trial`
 (по сроку пробы), замечания (`RemarkCode`), логическое имя `firewall.open_told`. Исполняет порты `routing.Nat` и
-`slots.Filter` (`refresh`, `enabled`). Порты у себя: `Sections` (резерв), `Sshd` (`sshaccess`).
+`slots.Filter` (`refresh`, `enabled`). Порт у себя: `Sshd` (`sshaccess`).
 """
 from __future__ import annotations
 
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.firewall.model import (Added, Entries, Extra, Filter, Off, OsUser, Plan, Relay, Removed, Resolved,
-                                         HostTable, Rivals, Synced, Trial, TrialEnd, TrialId, TrialSeconds)
+from awgbot.agent.firewall.model import (Added, Entries, Filter, Off, OsUser, Plan, Removed, Resolved, HostTable, Rivals,
+                                         Synced, Trial, TrialEnd, TrialId, TrialSeconds)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Port
 
 # каналы действий — `access.model`: `ON_HOST` — чат и терминал хоста (на шлюзе — бот шлюза и его терминал) — у правки
 # списка, включения и итога пробы; `TERMINAL` — только терминал
-
-
-class FactsUnknown(Exception):
-    """Порт `Sections` не узнал раздел (служба хоста молчит о зоне): таблица не собирается, принятая остаётся."""
-
-
-class Sections(Protocol):
-    """Порт у firewall; привязка — `reserve` (`reserve/serves.py`, одним ответом: пара, РФ-доступ через второй
-    сервер, ответчик кворума, зона, выход зоны в Telegram, порты линков зоны). Таблица собирается в одном вызове —
-    событием не снять. Роль без пары — «разделов нет» (`firewall/serves.py::NoSections`)."""
-
-    def extra(self) -> Extra:
-        """Нынешние разделы. Не узнать — `FactsUnknown`."""
 
 
 class Sshd(Protocol):
@@ -153,11 +140,6 @@ class Table(Protocol):
     def last(self) -> TrialEnd | None:
         """Чем кончилась последняя проба. Мгновенная."""
 
-    @read
-    @internal
-    def relay(self) -> Relay:
-        """Пересылка хвоста UDP гостевой зоны (`fw.host_relay`) — резерву: проверка зоны в фазе пересылки."""
-
     @act
     @rule(ADMINS, via=TERMINAL)
     def sync(self) -> Synced:
@@ -200,6 +182,6 @@ class Api(Inbound, Table, Protocol):
 
 _INBOUND: Final = frozenset({"filter", "enabled", "resolved", "rivals", "enable", "disable", "allow_add", "allow_remove",
                            "ssh_port_put"})
-_TABLE: Final = frozenset({"table", "preview", "trial", "last", "relay", "sync", "open_ports_put", "trial_start",
+_TABLE: Final = frozenset({"table", "preview", "trial", "last", "sync", "open_ports_put", "trial_start",
                            "confirm", "rollback"})
 SERVED: Final = {"server": _INBOUND | _TABLE, "gateway": _INBOUND}

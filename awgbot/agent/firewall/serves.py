@@ -4,8 +4,7 @@
   маскарад включён и подсеть среди подсетей туннеля); принятой нет — `False`; служба хоста не ответила —
   `None` («не узнать» — не «маскарада нет»);
 - `Filter` — порт `slots.Filter`: `refresh` — сверка таблицы сейчас (`sync`; отказ поднимается — строгость
-  решает зовущий), `enabled` — включён ли фильтр;
-- `NoSections` — свой порт `Sections` для роли без пары: разделов нет.
+  решает зовущий), `enabled` — включён ли фильтр.
 
 Исполнения строятся над `Api`, который отдала `firewall/build.py` (`AssemblyError` иначе).
 """
@@ -17,7 +16,6 @@ from typing import Final
 
 from awgbot.agent.firewall._core import Core
 from awgbot.agent.firewall.api import Api
-from awgbot.agent.firewall.model import Extra
 from awgbot.agent.firewall.ops import Firewall
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import AssemblyError
@@ -63,9 +61,4 @@ class Filter:
         return self._api.enabled()
 
 
-class NoSections:
-    def extra(self) -> Extra:
-        return Extra()
-
-
-__all__ = ["Filter", "Nat", "NoSections"]
+__all__ = ["Filter", "Nat"]

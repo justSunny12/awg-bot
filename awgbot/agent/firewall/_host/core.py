@@ -5,7 +5,7 @@ from typing import Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient
 from awgbot.core.fw import api as fw_api
-from awgbot.core.fw.model import HostPut, HostSet, HostSpec, HostState, Relay, SetLive
+from awgbot.core.fw.model import HostPut, HostSet, HostSpec, HostState, SetLive
 from awgbot.core.host import api as host_api
 from awgbot.core.host.model import Rivals
 from awgbot.core.route import api as route_api
@@ -37,9 +37,6 @@ class Core:
 
     def render(self, spec: HostSpec) -> str:
         return str(self._fw.host_render(spec))
-
-    def relay(self) -> Relay:
-        return self._fw.host_relay()
 
     def default_devs(self) -> Sequence[str]:
         return tuple(str(d) for d in self._route.default_devs())

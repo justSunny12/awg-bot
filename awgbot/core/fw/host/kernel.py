@@ -13,7 +13,7 @@ from typing import Any, Final
 from awgbot.common import timeouts
 from awgbot.core.fw._res import MAIN_CONF, NFT_UNIT, RULES_FILE
 from awgbot.core.fw.host import render as table
-from awgbot.core.fw.model import Counted, Relay, SetLive
+from awgbot.core.fw.model import Counted, SetLive
 from awgbot.core.fw.nftjson import elem_str, listing, sets_of
 from awgbot.core.os.host import Host, tail
 from awgbot.proto.errors import ApiError
@@ -80,20 +80,6 @@ class HostTable:
                 if addr:
                     out[addr] = max(out.get(addr, 0), packets)
         return tuple(Counted(addr, out[addr]) for addr in sorted(out))
-
-    def relay(self) -> Relay:
-        doc = self.doc("chain", table.FAMILY, table.NAME, "prerouting")
-        total, found = 0, False
-        for item in doc or []:
-            rule = item.get("rule") if isinstance(item, dict) else None
-            expr = (rule or {}).get("expr") or []
-            if not any(isinstance(e, dict) and "dnat" in e for e in expr):
-                continue
-            for e in expr:
-                if isinstance(e, dict) and isinstance(e.get("counter"), dict):
-                    total += int(e["counter"].get("packets") or 0)
-                    found = True
-        return Relay(found, total)
 
     @staticmethod
     def nat(doc: list[Any] | None) -> bool:

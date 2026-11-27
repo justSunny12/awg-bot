@@ -16,10 +16,9 @@ import logging
 from typing import Final
 
 from awgbot.agent.firewall import put as fw_put
-from awgbot.agent.firewall._core import Core, facts_refusal, failed
-from awgbot.agent.firewall.api import FactsUnknown
+from awgbot.agent.firewall._core import Core, failed
 from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, PORT, TRIAL_DEFAULT, Added, By,
-                                         Entries, Filter, HostTable, Off, OsUser, Plan, Relay, Removed, Resolved,
+                                         Entries, Filter, HostTable, Off, OsUser, Plan, Removed, Resolved,
                                          Rivals,
                                          Synced, Trial, TrialEnd, TrialId, TrialSeconds)
 from awgbot.agent.firewall.spec import allow as spec_allow
@@ -59,10 +58,7 @@ class Firewall:
 
     # ── общее ────────────────────────────────────────────────────────────────
     def _spec(self, allow: list[str] | None = None, filter: bool | None = None) -> HostSpec:
-        try:
-            return self._core.spec(allow, filter).host
-        except FactsUnknown as e:
-            raise facts_refusal(e) from None
+        return self._core.spec(allow, filter).host
 
     def _put(self, allow: list[str] | None = None, filter: bool | None = None) -> HostPut:
         return fw_put.put(self._core, self._spec(allow, filter))
@@ -224,10 +220,7 @@ class Firewall:
 
     def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Plan:
         c = self._core
-        try:
-            built = c.spec(None if allow is None else checked(list(allow)), filter)
-        except FactsUnknown as e:
-            raise facts_refusal(e) from None
+        built = c.spec(None if allow is None else checked(list(allow)), filter)
         host, a = built.host, built.allowed
         resolved = Resolved(allow4=list(a.v4), allow6=list(a.v6), tunnel4=list(a.tunnel4), unresolved=list(a.bad),
                             held=list(a.held), open_to_all=bool(host.filter) and not a.v4 and not a.v6)
@@ -246,10 +239,6 @@ class Firewall:
             done = self._core.store.last()
         return None if done is None else record.end_of(done)
 
-    def relay(self) -> Relay:
-        got = self._core.host.relay()
-        return Relay(present=bool(got.present), packets=max(0, int(got.packets)))
-
     # ── Table: действия ──────────────────────────────────────────────────────
     def sync(self) -> Synced:
         spec = self._spec()
@@ -266,18 +255,12 @@ class Firewall:
         return self._start(checked(list(allow)), int(seconds), self._core.by(user))
 
     def _start(self, allow: list[str], seconds: int, by: By) -> Trial:
-        try:
-            got = trial_start.start(self._core, allow, seconds, by)
-        except FactsUnknown as e:
-            raise facts_refusal(e) from None
+        got = trial_start.start(self._core, allow, seconds, by)
         self._timer.after(TRIAL_JOB, int(seconds) + trial_tick.DUE_SLACK_S)
         return got
 
     def confirm(self, trial: TrialId) -> TrialEnd:
-        try:
-            end = trial_end.confirm(self._core, int(trial))
-        except FactsUnknown as e:
-            raise facts_refusal(e) from None
+        end = trial_end.confirm(self._core, int(trial))
         if end.outcome == record.CONFIRMED:
             self._touch(moved=True)
         return end

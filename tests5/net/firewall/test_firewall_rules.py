@@ -32,7 +32,6 @@ TABLE = {
     "preview": Want("read", ADMINS, TERMINAL),
     "trial": Want("read", ADMINS),
     "last": Want("read", ADMINS),
-    "relay": Want("read"),
     "sync": Want("act", ADMINS, TERMINAL),
     "open_ports_put": Want("act", ADMINS, TERMINAL),
     "trial_start": Want("act", ADMINS, TERMINAL),

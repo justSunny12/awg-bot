@@ -28,9 +28,9 @@ def rules() -> dict[str, Rule]:
 OPS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
        "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put", "limit_profile_put",
        "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck", "deltas_apply", "month_replay",
-       "period_replay", "rf_transit"}
+       "period_replay"}
 READS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-         "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "rf_transit"}
+         "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse"}
 
 
 def test_the_contract_has_exactly_the_twenty_six_operations():
@@ -74,7 +74,7 @@ def test_a_profile_limit_is_set_by_the_admin_from_the_chat(rules):
 
 
 @pytest.mark.parametrize("op", ["handshakes", "live", "period_reset", "merge", "poll", "limits_tick", "month_reset",
-                                "recheck", "deltas_apply", "month_replay", "period_replay", "rf_transit"])
+                                "recheck", "deltas_apply", "month_replay", "period_replay"])
 def test_ticks_and_operations_for_modules_are_internal(rules, op):
     """Опрос, сброс месяца, слияние счётчиков с провода — счётчики правит чужая команда."""
     assert rules[op] == Rule(), f"traffic.{op} открыта с провода"
@@ -99,13 +99,13 @@ def test_the_lifecycle_and_leaving_are_ports_not_operations():
 
 def test_the_links_port_names_the_accounting_composition():
     methods = sorted(n for n, _ in inspect.getmembers(traffic_api.Links, inspect.isfunction) if not n.startswith("_"))
-    assert methods == ["pair_peer4", "rf_links", "rf_on", "subnets"]
+    assert methods == ["rf_links", "rf_on", "subnets"]
 
 
-def test_the_replica_port_carries_the_four_counter_changes():
-    methods = sorted(n for n, _ in inspect.getmembers(traffic_api.Replica, inspect.isfunction)
-                     if not n.startswith("_"))
-    assert methods == ["merged", "month_reset", "noted", "period_reset"]
+def test_the_module_has_no_port_of_a_second_server():
+    """Журнала пары нет: модуль не держит порта, которому говорит о счётчиках."""
+    assert not hasattr(traffic_api, "Replica")
+    assert "replica" not in inspect.signature(__import__("awgbot.agent.traffic.build", fromlist=["build"]).build).parameters
 
 
 # ── типы ─────────────────────────────────────────────────────────────────────

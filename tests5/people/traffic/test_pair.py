@@ -91,10 +91,3 @@ def test_an_explicit_merge_before_the_final_does_not_count_twice(w):
     w.traffic.merge(d, twin)
     w.devices.twin_keep(d)
     assert w.traffic.of_device(twin).month.rx == 150, "явное слияние и финал сложили расход дважды"
-
-
-def test_the_pair_merge_goes_to_the_pair_journal(w):
-    _, d, twin = _pair(w)
-    _used(w, d, twin, 100, 50)
-    w.devices.twin_keep(d)
-    assert [(c["source"], c["target"]) for c in w.replica.calls_of("merged")] == [(d, twin)]

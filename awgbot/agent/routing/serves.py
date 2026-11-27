@@ -117,10 +117,6 @@ class Links:
             out.append(IfName(str(pair.link)))
         return list(dict.fromkeys(out))
 
-    def pair_peer4(self) -> Addr4 | None:
-        pair = self._core.spare.get().pair()
-        return None if pair is None else pair.peer4
-
     def rf_on(self) -> bool:
         return self._core.slots.base_link() is not None and self._core.on()
 

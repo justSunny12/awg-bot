@@ -17,7 +17,6 @@ import logging
 from typing import Final
 
 from awgbot.agent.firewall._core import Core
-from awgbot.agent.firewall.api import FactsUnknown
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Remark
 
@@ -46,7 +45,7 @@ def remarks(c: Core) -> tuple[Remark, ...]:
             out.append(_r("unresolved", names=", ".join(a.bad)))
         if not host.udp_ports:
             out.append(_r("no_listen_port"))
-    except (HostRefused, FactsUnknown) as e:
+    except HostRefused as e:
         log.warning("замечания при запуске: таблица файервола не собрана: %s", e)
     try:
         rivals = c.host.rivals()

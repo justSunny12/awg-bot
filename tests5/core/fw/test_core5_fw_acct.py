@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core.fw.model import ACCT_DN, ACCT_PAIR_RULES, ACCT_RFP_DN, ACCT_RFP_UP, ACCT_RULES, ACCT_UP, AcctDevice
+from awgbot.core.fw.model import ACCT_DN, ACCT_RULES, ACCT_UP, AcctDevice
 
 from tests5.core.fw import _make
 from tests5.core.fw._make import ACCT
@@ -27,8 +27,8 @@ def nft(core_system):
     return _make.host(core_system)
 
 
-def _put(core_as, devices=(D1,), *, links=LINKS, peer=None):
-    return core_as("agent").call("fw.acct_put", links=links, subnets=SUBS, pair_peer4=peer, devices=devices)
+def _put(core_as, devices=(D1,), *, links=LINKS):
+    return core_as("agent").call("fw.acct_put", links=links, subnets=SUBS, devices=devices)
 
 
 def test_without_the_table_there_is_no_image(core_system, core_as, nft):
@@ -46,11 +46,12 @@ def test_the_first_put_builds_totals_devices_and_maps(core_system, core_as, nft)
     assert nft.table(ACCT) is not None
 
 
-def test_a_pair_adds_its_two_transit_rules_and_counters(core_system, core_as, nft):
-    _put(core_as, peer="169.254.99.2")
+def test_the_table_holds_only_the_totals_and_the_device_counters(core_system, core_as, nft):
+    """Именованный счётчик, которого никто не читает, копится в ядре и в ответе `acct_get` — лишний счёт."""
+    _put(core_as, (D1, D2), links=("awglink1", "awglink2"))
     got = core_as("agent").call("fw.acct_get")
-    assert got.rules == ACCT_RULES + ACCT_PAIR_RULES, got.rules
-    assert {ACCT_RFP_UP, ACCT_RFP_DN} <= set(got.counters), got.counters
+    assert set(got.counters) == {ACCT_UP, ACCT_DN, "d1_up", "d1_dn", "d2_up", "d2_dn"}, got.counters
+    assert got.rules == ACCT_RULES, got.rules
 
 
 def test_the_same_composition_touches_nothing(core_system, core_as, nft):
@@ -88,7 +89,7 @@ def test_a_check_refusal_is_failed_check_and_the_table_stays(core_system, core_a
     _put(core_as, (D1,))
     before = core_as("agent").call("fw.acct_get")
     nft.fail("check", err="Error: syntax error, unexpected counter\n")
-    err = core_as("agent").refused("fw.acct_put", links=LINKS, subnets=SUBS, pair_peer4=None, devices=(D1, D2))
+    err = core_as("agent").refused("fw.acct_put", links=LINKS, subnets=SUBS, devices=(D1, D2))
     outcome.assert_refusal(err, "failed", "check")
     assert "syntax error" in (err.data.get("detail") or ""), err.data
     nft.heal()

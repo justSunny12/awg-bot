@@ -18,10 +18,10 @@ from awgbot.proto import events as ev
 LAST: str = "last_monthly_reset"
 
 
-def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool, journal: bool) -> bool:
+def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool) -> bool:
     """`month` — начинающийся месяц; его отметка проверяется в той же транзакции, что сброс и запись
     отметки: такт и догон, сойдясь, сбросят месяц один раз. `force` — без сверки с отметкой; `quiet` —
-    без слов; `journal` — сказать журналу пары (сброс, пришедший журналом, обратно не едет)."""
+    без слов."""
     store = ctx.store
     held: dict[ProfileId, list[Device]] = {}             # держатель → его устройства с пределом
     # одной транзакцией: и один fsync, и падение посередине не оставит половину профилей сброшенной;
@@ -41,8 +41,6 @@ def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool, journal: bool) -> bool
         store.state_put(_rf.MONTH_TX, "0")
         store.month_zero()
         store.state_put(LAST, str(month))                # отметка месяца — тем же коммитом
-        if journal:
-            ctx.replica.get().month_reset(month)
         for prof in ctx.users.owners():
             pid = int(prof.id)
             quota = store.quota(pid) or NO_QUOTA
@@ -100,7 +98,7 @@ def job(ctx: Ctx, *, catchup: bool) -> None:
         with ctx.store.tx():
             ctx.store.state_put(LAST, month)
         return
-    run(ctx, month, force=False, quiet=False, journal=True)
+    run(ctx, month, force=False, quiet=False)
 
 
 __all__ = ["LAST", "job", "run"]

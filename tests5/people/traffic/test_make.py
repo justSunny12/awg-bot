@@ -1,5 +1,5 @@
 """Самопроверка обвязки стенда верха области (`_make.py` трёх каталогов): календарь сборки, ядро за
-`peers.show`, порты `Links` и `Replica`, почтовый ящик.
+`peers.show`, порт `Links`, почтовый ящик.
 
 Цена ошибки: календарь стенда сдвигает месяц в поясе хранения — тесты сроков и сброса проверяют не то;
 подставное ядро отдаёт пиры не по договору `peers` — тесты опроса падают по ошибке обвязки или, хуже,
@@ -18,7 +18,7 @@ from awgbot.agent.kernel.host import HostRefused
 from ..devices._make import MAIN, NEXT
 from ..subscription._make import Mail
 from ..users._make import key
-from ._make import ZONE, Links, Wg, acct_host, calendar, replica_port
+from ._make import ZONE, Links, Wg, acct_host, calendar
 
 
 def test_the_calendar_moves_a_month_in_the_display_zone():
@@ -69,17 +69,13 @@ def test_a_refused_interface_raises_and_the_other_answers():
 
 def test_links_follow_the_test():
     links = Links()
-    assert (links.port.rf_links(), links.port.rf_on(), links.port.pair_peer4()) == ([], False, None)
-    links.links, links.peer4 = ["awglink"], "203.0.113.7"
-    assert (links.port.rf_links(), links.port.rf_on(), links.port.pair_peer4()) == (["awglink"], True, "203.0.113.7")
+    assert (links.port.rf_links(), links.port.rf_on()) == ([], False)
+    links.links = ["awglink"]
+    assert (links.port.rf_links(), links.port.rf_on()) == (["awglink"], True)
 
 
-def test_the_replica_answers_and_records():
+def test_the_accounting_host_stands():
     acct_host()                                           # исходы проходят кодек ответа службы хоста
-    r = replica_port()
-    r.noted([])
-    r.month_reset("2026-02")
-    assert r.ops() == ["noted", "month_reset"]
 
 
 def test_the_mailbox_hands_out_letters_once():

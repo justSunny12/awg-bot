@@ -1,6 +1,6 @@
 """Таблица файервола хоста `inet awg_bot_guard`: принятая постановка (`host_put`), проба
 (`host_try`, `host_try_end`), чтения (`host_state`, `host_set`, `host_counters`,
-`host_accepted`, `host_relay`) и предпросмотр (`host_render`).
+`host_accepted`) и предпросмотр (`host_render`).
 
 Цена ошибки — запертый сервер или фильтр, который тихо не стоит: текст, ушедший в ядро без
 проверки, — ядро отвергает его посреди транзакции и сервер остаётся без таблицы; пробная
@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import pytest
 
-from awgbot.core.fw.model import TRY_MAX, TRY_MIN, Counted, HostNote, HostPut, HostState, Relay, SetLive
+from awgbot.core.fw.model import TRY_MAX, TRY_MIN, Counted, HostNote, HostPut, HostState, SetLive
 
 from tests5.core.fw import _make
 from tests5.core.fw import _nftscript as S
@@ -138,7 +138,7 @@ def test_a_kernel_refusal_of_the_first_put_leaves_no_load_file(core_system, core
 BAD = [("tunnel_ifs", ('awg"0',)), ("tunnel_ifs", ("awg0\nadd rule",)), ("wan_ifs", ("eth0}",)),
        ("ssh_allow4", ("10.0.0.0/33",)), ("ssh_allow4", ("2001:db8::/32",)), ("ssh_allow4", ("203.0.113.7 ",)),
        ("ssh_allow6", ("10.0.0.0/8",)), ("ssh_allow6", ("fe80::1%eth0/128",)), ("tunnel_nets4", ("10.8.1.0/24; drop",)),
-       ("tunnel_admin4", ("10.8.1.2/32",)), ("admin_dns4", "10.8.1.300"), ("guest_phase", "serving\n"),
+       ("tunnel_admin4", ("10.8.1.2/32",)), ("admin_dns4", "10.8.1.300"),
        ("ssh_notes", (HostNote("dyn.example.org\n# x", ("203.0.113.9/32",)),))]
 
 
@@ -285,7 +285,7 @@ def test_a_kernel_that_cannot_be_read_is_failed_not_no_table(core_system, core_a
     assert core_as("agent").refused("fw.host_state").name == "failed"
 
 
-# ── host_set / host_counters / host_relay ────────────────────────────────────
+# ── host_set / host_counters ─────────────────────────────────────────────────
 def test_a_set_is_read_from_the_kernel(core_system, core_as, accepted):
     got = core_as("agent").call("fw.host_set", name="tunnel_nets4")
     assert got.present is True and _norm(got.elems) == ["10.8.1.0/24"], got
@@ -313,18 +313,10 @@ def test_counters_of_a_dynamic_set_come_with_their_packets(core_system, core_as,
     assert sorted(got, key=lambda c: c.addr) == [Counted("192.0.2.10", 7), Counted("192.0.2.11", 0)], got
 
 
-def test_the_relay_rule_and_its_packets(core_system, core_as, nft):
-    spec = replace(SPEC, guest_phase="relay", relay_host4="198.51.100.77", relay_port=51830, relay_udp_port=51830,
-                   relay_udp_ports=(51830,))
-    agent = core_as("agent")
-    assert agent.call("fw.host_relay") == Relay(False, 0), "таблицы нет — правила нет"
-    agent.call("fw.host_put", spec=spec)
-    # правило пересылки — с действием `dnat … to`; `ct status dnat` пересылки — не оно
-    chain = next(n for n, c in nft.table(GUARD)["chains"].items() if any("dnat ip to" in r for r in c["rules"]))
-    nft.set_rule_counter(GUARD, chain, "dnat ip to", 42)
-    assert agent.call("fw.host_relay") == Relay(True, 42)
-    agent.call("fw.host_put", spec=SPEC)
-    assert agent.call("fw.host_relay").present is False, "пересылки нет в спецификации, а правило стоит"
+def test_the_table_has_no_prerouting_and_only_its_own_chains(core_system, core_as, nft):
+    """Цепочка, которую никто не наполняет, — хук в ядре на каждом пакете; в таблице — только три свои."""
+    core_as("agent").call("fw.host_put", spec=SPEC)
+    assert sorted(nft.table(GUARD)["chains"]) == ["forward", "input", "postrouting"]
 
 
 # ── host_accepted / host_render ──────────────────────────────────────────────

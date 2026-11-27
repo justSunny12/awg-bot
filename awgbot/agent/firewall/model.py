@@ -1,8 +1,7 @@
 """model.py — типы договора модуля firewall: таблица файервола хоста `inet awg_bot_guard` и фильтр входа.
 
 Спецификация таблицы — один вид (`core.fw.model.HostSpec`), собирает её только этот модуль: из своих настроек,
-операций нижних модулей (`peers`, `resolver`, `devices`, `slots`) и ответов верхних (порт `Sections` — резерв, порт
-`Sshd` — `sshaccess`).
+операций нижних модулей (`peers`, `resolver`, `devices`, `slots`) и ответа верхнего (порт `Sshd` — `sshaccess`).
 
 Вход по SSH из туннеля — постоянное правило таблицы, при любом положении фильтра: из подсетей пользователей к порту
 sshd пускаются только адреса устройств администратора (`admins`) и записи списка входа, лежащие внутри подсетей
@@ -161,79 +160,6 @@ class Removed:
     подтверждении; на шлюзе проб нет — всегда `None`."""
     allow: list[Entry]
     trial: Trial | None
-
-
-@dataclass(frozen=True)
-class Relay:
-    """Пересылка хвоста UDP гостевой зоны (`fw.host_relay`): стоит ли правило и сколько пакетов через него прошло."""
-    present: bool
-    packets: Annotated[int, Min(0)]
-
-
-# ── разделы таблицы, которые знают верхние (порт `Sections`, исполняет резерв) ──
-
-@dataclass(frozen=True)
-class PairLink:
-    """Линк пары серверов: вход — только канал пары с адреса второй стороны."""
-    link: IfName
-    peer4: Addr4
-    port: Port
-
-
-@dataclass(frozen=True)
-class RfPeer:
-    """РФ-доступ через второй сервер: `offer4` — даю шлюзы (адрес второй стороны в линке пары); `self4` — беру шлюзы
-    второго (свой адрес в линке пары)."""
-    offer4: Addr4 | None
-    self4: Addr4 | None
-
-
-@dataclass(frozen=True)
-class Responder:
-    """Ответчик кворума на втором адресе интерфейса AWG."""
-    link: IfName
-    net4: Net4
-    resp4: Addr4
-    port: Port
-
-
-@dataclass(frozen=True)
-class ZoneTg:
-    """Выход шлюзов основы из зоны резерва в Telegram."""
-    link: IfName
-    net4: Net4
-    out4: tuple[Net4, ...]
-
-
-ZonePhase = Literal["taking", "serving", "relay"]
-
-
-@dataclass(frozen=True)
-class Zone:
-    """Гостевая зона резерва в своей фазе; поля, которых фаза не несёт, — пусты или `None`."""
-    phase: ZonePhase
-    udp_ports: tuple[Port, ...]
-    veth_if: IfName | None
-    zone4: Addr4 | None
-    zone_net4: Net4 | None
-    pool4: tuple[Net4, ...]
-    webhook_port: Port | None
-    tg_pool4: tuple[Net4, ...]
-    rf_if: IfName | None
-    rf_zone4: Addr4 | None
-    relay_host4: Addr4 | None
-    relay_port: Port | None
-
-
-@dataclass(frozen=True)
-class Extra:
-    """Всё, что о таблице знают верхние модули, одним ответом."""
-    pair: PairLink | None = None
-    rfpeer: RfPeer | None = None
-    responder: Responder | None = None
-    zone: Zone | None = None
-    zone_tg: ZoneTg | None = None
-    zone_link_ports: tuple[Port, ...] = ()               # порты сторон линков шлюзов основы у хоста резерва
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`)

@@ -13,9 +13,7 @@
 Классы: все операции — `agent`; чтения состояния при остановленном агенте — ещё и `cli`:
 `host_state`, `host_set`, `host_counters`, `host_accepted` (готовность правила входа из
 туннеля для шага S8 переходного пакета), `drop_get`, `drop_live`, `gw_table`, `gw_forward`,
-`gw_local`. В сборке
-службы хоста для зоны (`core/guest.py`) — `drop_put`, `drop_get`, `drop_live`, `acct_get`,
-`acct_put` над таблицами зоны; прочие там отвечают `denied{why: class}`.
+`gw_local`.
 """
 from __future__ import annotations
 
@@ -23,7 +21,7 @@ from typing import Annotated, Protocol
 
 from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, SET_ELEMS, TABLE_TEXT, TRY_MAX, TRY_MIN, AcctDevices, AcctImage,
                                   AcctLinks, AcctSubnets, Counted, DropImage, Forward, GwDynSet, GwLanTable, GwLocal,
-                                  GwTable, HostPut, HostSet, HostSpec, HostState, NetAny, Relay, SetLive)
+                                  GwTable, HostPut, HostSet, HostSpec, HostState, NetAny, SetLive)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Applied, Max, Min
 
@@ -101,10 +99,6 @@ class Api(Protocol):
         туннеля в обеих формах), — для показа человеку (предпросмотр). Хост не трогается. Спецификация не по форме — `invalid`;
         текст длиннее предела — `limit{why: text}`."""
 
-    @read
-    def host_relay(self) -> Relay:
-        """Правило пересылки хвоста UDP и число пакетов, прошедших через него."""
-
     # ── учёт РФ-трафика ──────────────────────────────────────────────────────
     @read
     def acct_get(self) -> AcctImage | None:
@@ -114,9 +108,8 @@ class Api(Protocol):
         узнать» — не «нет»."""
 
     @act
-    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None, devices: AcctDevices) -> bool:
-        """Состав учёта: линки шлюзов, подсети пользователей, адрес второго
-        сервера в линке пары (нет пары — `None`), устройства со своими
+    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, devices: AcctDevices) -> bool:
+        """Состав учёта: линки шлюзов, подсети пользователей, устройства со своими
         счётчиками. Текст таблицы рендерит служба хоста: правила — при смене состава,
         счётчики и карты — по разнице с ядром; показания не сбрасываются.
         `false` — писать было нечего (и когда линков нет: учёта нет, ядро не

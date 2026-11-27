@@ -178,7 +178,8 @@ def test_after_actions_the_gateways_hear_at_once(tmp_path):
     assert "channel_touch" in w.slots.ops(), "шлюзы не узнали о новом списке сразу"
 
 
-def test_the_relay_is_read_from_the_host(tmp_path):
-    st, _ = fw_stand(tmp_path, settings=off())
-    got = st.api.relay()
-    assert (got.present, got.packets) == (False, 0)
+def test_the_table_contract_has_no_reserve_reads():
+    """Пересылки хвоста гостевой зоны нет: чтение, которому нечего читать, на проводе не стоит."""
+    from awgbot.agent.firewall import api as firewall_api
+    assert "relay" not in firewall_api.SERVED["server"]
+    assert not hasattr(firewall_api.Table, "relay")

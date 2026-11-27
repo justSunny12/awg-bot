@@ -11,7 +11,7 @@ from awgbot.core.fw.gw.tables import GwTables
 from awgbot.core.fw.host.guard import Guard
 from awgbot.core.fw.model import (AcctDevices, AcctImage, AcctLinks, AcctSubnets, Counted, DropImage, Forward,
                                   GwDynSet, GwLanTable, GwLocal, GwTable, HostPut, HostSet, HostSpec, HostState,
-                                  NetAny, Relay, SetLive)
+                                  NetAny, SetLive)
 from awgbot.core.os.host import Host
 from awgbot.proto.types import Addr4, Applied
 
@@ -60,14 +60,11 @@ class Fw:
     def host_render(self, spec: HostSpec) -> str:
         return self.host.render(spec)
 
-    def host_relay(self) -> Relay:
-        return self.host.relay()
-
     def acct_get(self) -> AcctImage | None:
         return self._acct.get()
 
-    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None, devices: AcctDevices) -> bool:
-        return self._acct.put(links, subnets, pair_peer4, devices)
+    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, devices: AcctDevices) -> bool:
+        return self._acct.put(links, subnets, devices)
 
     def gw_table(self) -> GwTable:
         return self._gw.table()

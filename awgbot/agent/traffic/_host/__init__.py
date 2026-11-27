@@ -4,15 +4,13 @@
 рендерит она же из состава, названного здесь. Показания только читаются, никогда не сбрасываются.
 Пиры ядра и номер загрузки хоста — не своя сторона: `peers.show`, `health.boot`. Отказ службы хоста —
 `kernel.host.HostRefused` как есть: «не узнать» — не «нет», тело решает, что из этого следует.
-Исполнение — `core.Core` над клиентом службы хоста (одно на все роли; гостевому экземпляру подменяется
-служба хоста, а не эта сторона).
+Исполнение — `core.Core` над клиентом службы хоста.
 """
 from __future__ import annotations
 
 from typing import Protocol
 
 from awgbot.core.fw.model import AcctDevices, AcctImage, AcctLinks, AcctSubnets
-from awgbot.proto.types import Addr4
 
 
 class Host(Protocol):
@@ -21,8 +19,7 @@ class Host(Protocol):
         нет; не прочиталась — отказ."""
         ...
 
-    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None,
-                 devices: AcctDevices) -> bool:
+    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, devices: AcctDevices) -> bool:
         """Состав учёта (`fw.acct_put`); `False` — писать было нечего."""
         ...
 

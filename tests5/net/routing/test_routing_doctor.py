@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.routing.model import DOCTOR_PAUSE_S, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET
-from awgbot.core.fw.model import ACCT_PAIR_RULES, ACCT_RULES, AcctImage
+from awgbot.core.fw.model import ACCT_RULES, AcctImage
 
 from ._make import ON, World, slot
 
@@ -161,16 +161,8 @@ def test_the_accounting_reads_twice_with_a_pause_and_tells_the_growth(make):
     got = _run(w)["acct"]
     assert got[:2] == ("ok", None)
     assert got[2] == {"devices": 2, "up": 1000, "down": 3000, "rules": ACCT_RULES, "want": ACCT_RULES,
-                      "want_pair": ACCT_RULES + ACCT_PAIR_RULES, "grown": 1000}
+                      "grown": 1000}
     assert w.naps == [float(DOCTOR_PAUSE_S)]
-
-
-def test_the_accounting_of_a_pair_counts_as_whole(make):
-    w = _ready(make)
-    w.route.acct = _acct(1, 1, ACCT_RULES + ACCT_PAIR_RULES)
-    w.on_nap = None
-    got = _run(w)["acct"]
-    assert got[:2] == ("ok", None) and got[2]["grown"] == 0
 
 
 def test_no_accounting_table_and_a_short_chain_are_warnings(make):

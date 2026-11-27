@@ -1,17 +1,17 @@
 """Как тесты поднимают модуль `firewall` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора: `firewall/api.py` — протоколы `Inbound` и `Table` (`Api` сервера — оба), порты у себя
-`Sections` (резерв; ролям без пары — `firewall/serves.py::NoSections`) и `Sshd` (`sshaccess`); нужды —
+Что взято из договора: `firewall/api.py` — протоколы `Inbound` и `Table` (`Api` сервера — оба), порт у себя
+`Sshd` (`sshaccess`); нужды —
 `devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin()`, `slots.fw_links()`,
 `channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`, `host_try`,
-`host_try_end`, `host_state`, `host_set`, `host_accepted`, `host_render`, `host_relay`, `route.default_devs`,
+`host_try_end`, `host_state`, `host_set`, `host_accepted`, `host_render`, `route.default_devs`,
 `host.fw_rivals`; такты `firewall.sync` (период `monitor`) и `firewall.trial` (по сроку пробы); исполнения
 портов нижних `routing.Nat`, `slots.Filter`; имена списка входа разрешаются из процесса агента (≤ 3 с на имя,
 память ответа 15 мин, DNS молчит — прежний ответ).
 
 Догадки (на стыке правится только этот файл):
-- `firewall/build.py::build(base, *, host, devices, peers, resolver, slots, sections, sshd, names)`; места
-  портов `sections`, `sshd` — `Bind`;
+- `firewall/build.py::build(base, *, host, devices, peers, resolver, slots, sshd, names)`; место
+  порта `sshd` — `Bind`;
 - сторона хоста — `firewall._host.core.Core(host_client)`;
 - разрешение имён — порт сети модуля (аргумент сборки `names`) с одним методом `resolve(name) -> list[str]`:
   адреса IPv4 и IPv6 записью без длины; имени нет — пусто; DNS молчит — `OSError`. Срок и память ответа —
@@ -32,7 +32,6 @@ from typing import Any, Callable, Iterable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import api as firewall_api
-from awgbot.agent.firewall.model import Extra
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface
@@ -40,7 +39,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Admin
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import ChannelPorts, LinkFact
-from awgbot.core.fw.model import HostPut, HostSpec, HostState, Relay, SetLive
+from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.host.model import Rivals
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
@@ -82,7 +81,6 @@ class Scene:
             "fw.host_set": self._set,
             "fw.host_accepted": lambda: self.accepted,
             "fw.host_render": lambda spec: "table inet awg_bot_guard { DUMMY }",
-            "fw.host_relay": lambda: Relay(present=False, packets=0),
             "route.default_devs": lambda: ("eth0",),
             "host.fw_rivals": lambda: self.rivals,
         }.items():
@@ -203,7 +201,6 @@ class World:
         self.moving = moving
         self.sshd_ports = None if sshd is None else list(sshd)
         self.links: list[LinkFact] = []
-        self.extra = Extra()
         self.names = names or Names()
         self.devices = fake(devices_api.Api)
         self.devices.answer_with("admin_addresses", lambda: list(self.admins))
@@ -218,8 +215,6 @@ class World:
         self.slots.answer("lan_space", None)
         self.slots.answer("channel_touch", None)
         self.slots.answer("smb_sync", False)
-        self.sections = fake(firewall_api.Sections)
-        self.sections.answer_with("extra", lambda: self.extra)
         self.sshd = fake(firewall_api.Sshd)
         self.sshd.answer_with("listening", lambda: None if self.sshd_ports is None else list(self.sshd_ports))
 
@@ -256,8 +251,7 @@ def fw_stand(tmp_path: str | Path, *, settings: dict[str, object] | None = None,
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(firewall_build.build, "firewall", tmp_path, role=role, settings=settings, clock=clock,  # type: ignore[arg-type]
                host=firewall_host.Core(w.scene.host), devices=w.devices, peers=w.peers, resolver=w.resolver,
-               slots=w.slots, sections=bound(w.sections, "firewall.sections"), sshd=bound(w.sshd, "firewall.sshd"),
-               names=w.names)
+               slots=w.slots, sshd=bound(w.sshd, "firewall.sshd"), names=w.names)
     return st, w
 
 
@@ -266,8 +260,8 @@ def rebuild(st: Stand, w: World) -> Any:
     from awgbot.agent.firewall import build as firewall_build
     from awgbot.agent.firewall._host import core as firewall_host
     made = firewall_build.build(st.base, host=firewall_host.Core(w.scene.host), devices=w.devices, peers=w.peers,
-                                resolver=w.resolver, slots=w.slots, sections=bound(w.sections, "firewall.sections"),
-                                sshd=bound(w.sshd, "firewall.sshd"), names=w.names)
+                                resolver=w.resolver, slots=w.slots, sshd=bound(w.sshd, "firewall.sshd"),
+                                names=w.names)
     return (made[0] if isinstance(made, tuple) else made).api
 
 

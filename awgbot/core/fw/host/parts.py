@@ -23,19 +23,15 @@ SET_ALLOW6: Final = "ssh_allow6"
 SET_TUNNEL_NETS: Final = "tunnel_nets4"
 SET_TUNNEL_ADMIN: Final = "tunnel_admin4"
 SET_LINK_PEERS: Final = "link_peers4"          # адреса шлюзов в линках: им и только им открыт порт канала
-SET_TG_POOL: Final = "tg_pool4"                # пул адресов Telegram: только с них порт вебхука уходит в зону
-SET_TG_SEEN: Final = "tg_seen4"                # SYN на порт вебхука вне пула: адрес → число (обучение пула)
-SET_TG_OUT: Final = "tg_out4"                  # набор Telegram для выхода агентов шлюзов из зоны
+SET_TG_POOL: Final = "tg_pool4"                # наборы Telegram: читаются по имени
+SET_TG_SEEN: Final = "tg_seen4"
+SET_TG_OUT: Final = "tg_out4"
 SET_TUNNEL_SSH: Final = "tunnel_ssh4"          # туннельные адреса списка входа: к sshd из туннеля
 # наборы, которые читаются по имени (`HostSet`)
 SETS: Final = (SET_ALLOW4, SET_ALLOW6, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS, SET_TG_POOL, SET_TG_SEEN,
                SET_TG_OUT)
-DEFAULT_TG_POOL: Final = ("149.154.160.0/20", "91.108.4.0/22")
-TG_OUT4: Final = ("91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22", "91.108.16.0/22", "91.108.20.0/22",
-                  "91.108.56.0/22", "149.154.160.0/20", "185.76.151.0/24")
 # Частные адреса (RFC 1918): из туннеля к провайдеру они не уходят.
 PRIVATE4: Final = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-RFP_PRIVATE4: Final = (*PRIVATE4, "100.64.0.0/10", "169.254.0.0/16")
 NOTE_MARK: Final = "# ssh_allow: "             # строка-комментарий файла: имя вайтлиста и его адреса
 
 _IF: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")
@@ -87,30 +83,17 @@ def check(spec: HostSpec) -> None:
     for field in ("tunnel_ifs", "nat_exclude_ifs", "peer_link_ifs", "peer_link_block", "link_ifs", "wan_ifs",
                   "quarantine_ifs"):
         need(all(isinstance(i, str) and _IF.fullmatch(i) for i in getattr(spec, field)), field)
-    for field in ("pair_if", "guest_veth_if", "guest_rf_if", "probe_if", "zone_tg_if"):
-        value = getattr(spec, field)
-        need(value is None or (isinstance(value, str) and _IF.fullmatch(value) is not None), field)
-    for field in ("ssh_allow4", "tunnel_nets4", "tunnel_ssh4", "guest_pool4", "tg_pool4", "tg_out4"):
+    for field in ("ssh_allow4", "tunnel_nets4", "tunnel_ssh4"):
         need(all(_net(n, 4) for n in getattr(spec, field)), field)
     need(all(_net(n, 6) for n in spec.ssh_allow6), "ssh_allow6")
     for field in ("tunnel_admin4", "link_peers4"):
         need(all(_addr4(a) for a in getattr(spec, field)), field)
-    for field in ("admin_dns4", "pair_peer4", "guest_zone4", "guest_rf_zone4", "relay_host4", "probe_resp4",
-                  "rfp_offer4", "rfp_self4"):
-        value = getattr(spec, field)
-        need(value is None or _addr4(value), field)
-    for field in ("lan_space4", "guest_zone_net4", "probe_net4", "zone_tg_net4"):
-        value = getattr(spec, field)
-        need(value is None or _net(value, 4), field)
-    need(_net(spec.probe_block4, 4), "probe_block4")
+    need(spec.admin_dns4 is None or _addr4(spec.admin_dns4), "admin_dns4")
+    need(spec.lan_space4 is None or _net(spec.lan_space4, 4), "lan_space4")
     need(_port(spec.ssh_port), "ssh_port")
-    for field in ("udp_ports", "open_tcp", "open_udp", "link_channel_extra", "guest_udp_ports", "relay_udp_ports",
-                  "tunnel_ssh_ports"):
+    for field in ("udp_ports", "open_tcp", "open_udp", "link_channel_extra", "tunnel_ssh_ports"):
         need(all(_port(p) for p in getattr(spec, field)), field)
-    for field in ("link_channel_port", "pair_port", "guest_udp_port", "guest_webhook_port", "relay_port",
-                  "relay_udp_port", "probe_port"):
-        need(_port(getattr(spec, field), zero=True), field)
-    need(spec.guest_phase in ("", "idle", "taking", "serving", "relay"), "guest_phase")
+    need(_port(spec.link_channel_port, zero=True), "link_channel_port")
     for q in spec.quarantine_pairs:
         need(isinstance(q.link, str) and _IF.fullmatch(q.link) is not None and _addr4(q.vps) and _addr4(q.gw),
              "quarantine_pairs")
@@ -159,6 +142,3 @@ def note_lines(spec: HostSpec) -> list[str]:
     """Строки-комментарии файла таблицы: адреса имён вайтлиста."""
     return [f"{NOTE_MARK}{n.name} = {', '.join(n.nets)}" for n in sorted(spec.ssh_notes, key=lambda n: n.name) if n.nets]
 
-
-def relay_to(spec: HostSpec) -> str:
-    return f"{spec.relay_host4}:{int(spec.relay_port)}" if spec.relay_host4 and spec.relay_port else ""
