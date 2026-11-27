@@ -77,10 +77,10 @@ fi
 for t in awg awg-quick; do
     command -v "$t" >/dev/null 2>&1 && continue
     [[ "$PLAN" -eq 1 ]] && { say "would: $t ещё нет — его ставит установка"; continue; }
-    die "$t не найден — сначала awg-bot awg install"
+    die "$t не найден"
 done
 if ! modprobe amneziawg 2>/dev/null; then
-    [[ "$PLAN" -eq 1 ]] || die "модуль amneziawg не грузится — сначала awg-bot awg install"
+    [[ "$PLAN" -eq 1 ]] || die "модуль amneziawg не грузится"
 fi
 
 rnd() {  # rnd MIN MAX — из /dev/urandom: shuf есть не везде, а $RANDOM даёт

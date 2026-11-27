@@ -179,7 +179,7 @@ if [[ "$MODE" == "status" ]]; then
         fi
         printf 'итог              : совпадает с манифестом\n'; exit 0
     fi
-    printf 'итог              : РАСХОДИТСЯ с манифестом — awg-bot awg install\n'; exit 3
+    printf 'итог              : РАСХОДИТСЯ с манифестом\n'; exit 3
 fi
 
 # plan только печатает — root ему не нужен: посмотреть, что будет сделано,
@@ -321,7 +321,7 @@ cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в 
         ok "исходники $name докачаны в кэш (их берёт набор шлюза)"
         return 0
     fi
-    warn "исходники $name в кэш не докачаны — набор шлюза (awg-bot gw-kit) их потребует: повтори awg-bot awg install при доступной сети"
+    warn "исходники $name в кэш не докачаны — набор шлюза их потребует"
     return 0
 }
 
