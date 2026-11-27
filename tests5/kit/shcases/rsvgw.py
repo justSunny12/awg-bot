@@ -63,8 +63,5 @@ CASES = [
     Case(S, "tg.off", ("--tg", "off"), seed=TG_LIVE, links=("awgrsv",),
          rules=(rule("ip rule list", out=RULES_BOTH, times=1),)),
     Case(S, "tg.bad", ("--tg", "maybe"), seed=LIVE),
-    Case(S, "status", ("--status",), seed=TG_LIVE, links=("awgrsv",),
-         rules=(rule("awg show awgrsv transfer", out=f"{key('rsvpuba')}\t1200\t3400\n"),)),
-    Case(S, "status.absent", ("--status",)),
     Case(S, "usage", ()),
 ]

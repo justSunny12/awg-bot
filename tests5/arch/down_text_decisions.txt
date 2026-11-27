@@ -8,7 +8,6 @@ awgbot/agent/channels/telegram/_pool.py :: 'fetch' in errors  # errors — сп�
 awgbot/agent/notify/mail/_net.py :: "b'" in text
 awgbot/agent/notify/mail/_net.py :: text.startswith('(')
 awgbot/agent/reserve/journal/handover.py :: 'jrn_unmoved' in out  # out — словарь шага переезда, ключ в нём
-awgbot/agent/reserve/quorum/probes.py :: 'same' not in out
 awgbot/agent/reserve/session/endpoint.py :: ':' in text  # text — адрес «адрес[:порт]», не отказ
 awgbot/agent/reserve/take/proc/seams.py :: text.startswith('{')  # text — содержимое запечатанного файла, не отказ
 awgbot/agent/resolver/checks.py :: '%' in text  # text — введённый адрес, зона IPv6

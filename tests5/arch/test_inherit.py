@@ -44,9 +44,7 @@ OUTSIDE_EXCEPTIONS: dict[str, frozenset[str]] = {
 }
 
 # файл → предки из модуля, которого в дереве больше нет: сам файл не загружается и ждёт удаления
-UNLOADABLE: dict[str, frozenset[str]] = {
-    "awgbot/agent/reserve/pair/pairing.py": frozenset({"ServiceError"}),
-}
+UNLOADABLE: dict[str, frozenset[str]] = {}
 
 
 def _files() -> list[Path]:

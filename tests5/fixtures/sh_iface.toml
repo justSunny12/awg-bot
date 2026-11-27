@@ -382,7 +382,6 @@ self = []
 "--down" = "ExecStop юнита: опустить"
 "--remove" = "линк к резерву снят целиком"
 "--tg" = "выход агента в Telegram через резерв: on|off"
-"--status" = "key=value: link, open, src, tg, conf"
 
 [scripts."reserve-gw-setup.sh".env]
 RSV_IF = "имя интерфейса"

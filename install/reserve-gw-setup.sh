@@ -45,7 +45,7 @@
 # (--reassert при загрузке, --down при остановке) и awg-bot uninstall; руками —
 # как прежде. Сам агент скрипт не запускает.
 #
-# Режимы (root, кроме --status):
+# Режимы (root):
 #   --up <conf>     конфиг линка (из документа конфигурации сервера AWG;
 #                   читается один раз — копией в RSV_CONF_DIR/.conf-in.*, 0600,
 #                   убирается при выходе; проверяется и ставится копия;
@@ -82,7 +82,6 @@
 #                   состоянии, блок стоящей таблицы снят (правило и блок
 #                   ставит --up/--reassert, сказано строкой); off — всё снято, и при опущенном линке (цепочки
 #                   блока из стоящей таблицы, правило метки); состояние tg=0|1 в RSV_STATE
-#   --status        key=value: link, open, src, rx, tx, conf, tg
 # Окружение: RSV_IF (awgrsv), RSV_CONF_DIR (/etc/awg-gw), RSV_STATE
 # (/var/lib/awg-gw/rsv.status: open=0|1, src=…, admins=…, tg=0|1), RSV_MARK (0x52),
 # RSV_TABLE (152), TG_MARK (0x53), TG_CGROUP (system.slice/awg-bot.service), SSH_PORT (иначе SSH_PORT из GW_STATUS —
@@ -347,10 +346,6 @@ ensure_unit() {
     systemctl enable "$(basename "$UNIT")" >/dev/null 2>&1 || true
 }
 
-counters() {   # rx tx интерфейса (сумма по пирам)
-    awg show "$RSV_IF" transfer 2>/dev/null | awk '{rx += $2; tx += $3} END {printf "%d %d", rx, tx}'
-}
-
 cmd_up() {
     need_root
     [ -n "${1:-}" ] && [ -f "$1" ] || die "нет файла конфига"
@@ -432,14 +427,6 @@ cmd_remove() {
     say "remove: ok"
 }
 
-cmd_status() {
-    if ip link show "$RSV_IF" >/dev/null 2>&1; then say "link=up"; else say "link=down"; fi
-    say "open=$(state_get open)"; say "src=$(state_get src)"
-    set -- $(counters); say "rx=${1:-0}"; say "tx=${2:-0}"
-    [ -f "$CONF" ] && say "conf=present" || say "conf=absent"
-    [ "$(state_get tg)" = "1" ] && say "tg=on" || say "tg=off"
-}
-
 case "${1:-}" in
     --up) cmd_up "${2:-}" ;;
     --reassert) cmd_reassert ;;
@@ -448,6 +435,5 @@ case "${1:-}" in
     --down) cmd_down ;;
     --remove) cmd_remove ;;
     --tg) cmd_tg "${2:-}" ;;
-    --status) cmd_status ;;
-    *) say "использование: $0 --up <conf>|--reassert|--open <cidr,…>|--close|--down|--remove|--tg on|off|--status"; exit 2 ;;
+    *) say "использование: $0 --up <conf>|--reassert|--open <cidr,…>|--close|--down|--remove|--tg on|off"; exit 2 ;;
 esac

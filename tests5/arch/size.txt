@@ -1,6 +1,5 @@
 # Файлы пакета awgbot длиннее 500 строк: «путь число_строк». Файл не растёт сверх своего
 # числа; поделённый (≤ 500) или исчезнувший уходит из перечня (test_size.py).
 awgbot/agent/kernel/db.py 526
-awgbot/agent/reserve/quorum/candidate.py 542
 awgbot/agent/slots/api.py 521
 awgbot/agent/wire/pair/words.py 512

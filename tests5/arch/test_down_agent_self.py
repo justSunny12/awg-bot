@@ -32,15 +32,14 @@ AGENT = "awgbot/agent/"
 RESERVE = "awgbot/agent/reserve/"
 
 # имён `имя: Any = None` уровня модуля, по модулям агента — только вниз
-INJECTED = {"awgbot/agent/reserve": 272}
+INJECTED = {"awgbot/agent/reserve": 192}
 # функций уровня модуля над чужим `self`, по модулям агента — только вниз
-FOREIGN_SELF = {"awgbot/agent/reserve": 694}
+FOREIGN_SELF = {"awgbot/agent/reserve": 467}
 # обращений `self.<функция другого подпакета резерва>`, по подпакету, откуда зовут, — только вниз
-SIBLING_CALLS = {"awgbot/agent/reserve/guest": 19, "awgbot/agent/reserve/journal": 269,
-                 "awgbot/agent/reserve/move": 312, "awgbot/agent/reserve/opening": 63,
-                 "awgbot/agent/reserve/package": 4, "awgbot/agent/reserve/pair": 28,
-                 "awgbot/agent/reserve/quorum": 206}
-SIBLING_PAIRS = 26                                      # пар «подпакет → подпакет» — только вниз
+SIBLING_CALLS = {"awgbot/agent/reserve/guest": 17, "awgbot/agent/reserve/journal": 265,
+                 "awgbot/agent/reserve/move": 304, "awgbot/agent/reserve/opening": 57,
+                 "awgbot/agent/reserve/package": 4, "awgbot/agent/reserve/pair": 7}
+SIBLING_PAIRS = 15                                      # пар «подпакет → подпакет» — только вниз
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)
 

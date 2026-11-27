@@ -28,8 +28,8 @@ from tests5.kit.arch import ROOT, Place, ceiling_problems, closed_list_problems,
 SHARED_LIST = ROOT / "tests5" / "arch" / "down_dict_keys.txt"
 
 # ключей строкой в чужом `__dict__`, по частям — только вниз
-DICT_KEYS = {"awgbot/agent": 302}
-SHARED_CEILING = 53                                     # строк «ключ файл» у ключей из нескольких файлов — только вниз
+DICT_KEYS = {"awgbot/agent": 157}
+SHARED_CEILING = 22                                     # строк «ключ файл» у ключей из нескольких файлов — только вниз
 # подмен `sys.modules[...] = …`, по частям — только вниз
 MODULE_SWAPS: dict[str, int] = {}
 
