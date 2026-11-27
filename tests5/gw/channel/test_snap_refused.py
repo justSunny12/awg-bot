@@ -99,7 +99,8 @@ def test_a_snapshot_failure_on_the_server_asking_keeps_the_session(ch, monkeypat
     assert hit.wait(WAIT_S), "просьба о снимке не дошла до сборки"
     assert ch.mark() == [], "снимок ушёл, хотя не собрался"
     assert ch.api.state().online is True and ch.runner.error is None
-    assert _warnings(caplog) == before + 1, "сбой снимка на просьбу сервера не записан"
+    # строку пишет поток чтения после того, как сборка упала, — позже, чем тест узнаёт о самом вызове
+    assert wait(lambda: _warnings(caplog) == before + 1, WAIT_S), "сбой снимка на просьбу сервера не записан"
     srv.say("lists_ok", {"hash": "a" * 64})
     assert wait(lambda: ch.scene.words("p")), "сессия перестала разбирать слова сервера"
     srv.say("ask", {"what": "snap"})

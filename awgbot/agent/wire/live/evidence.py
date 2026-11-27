@@ -7,7 +7,7 @@
 — rx), шлюз — со своей (ответы — tx); остальное общее. Перезапуск интерфейса обнуляет счётчики — прежний замер не с
 чем сравнивать: зонд.
 
-Часы (`time.monotonic`) и сдвиг (`util.backoff.jitter`) — аргументами.
+Часы (`time.monotonic`) и сдвиг (`common.backoff.jitter`) — аргументами.
 """
 from __future__ import annotations
 

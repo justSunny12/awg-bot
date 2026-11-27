@@ -30,7 +30,6 @@ JOIN_STAMP: Final = "# awg-bot: сопряжение "     # штамп сопр
 JOIN_STAMP_LINES: Final = 5                     # в стольких первых строках конфига ищется штамп
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
 _ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE)
-_ADDRESS_LINE: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$")
 _LISTEN: Final = re.compile(r"(?m)^\s*ListenPort\s*=\s*(\d+)")
 _DIGITS: Final = 18                      # знаков числа порта: длиннее — не порт и не целое провода
 _TABLE_OFF: Final = re.compile(r"(?m)^\s*Table\s*=\s*off\b")
@@ -153,43 +152,6 @@ def addr_lines(text: str) -> tuple[str, ...]:
     """Значения строк `Address` конфига как записаны (их бывает несколько, в
     каждой — через запятую). У пиров таких строк нет."""
     return tuple(m.group(1).strip()[:LINE_VALUE] for m in _ADDRESS.finditer(text))
-
-
-def same_addr(value: str, cidr: str) -> bool:
-    """Строка `Address` со значением `value` — это адрес `cidr` (комментарий после `#` не в счёт)."""
-    return value.split("#", 1)[0].strip() == cidr
-
-
-def with_addr(text: str, cidr: str) -> tuple[str, bool]:
-    """Конфиг со строкой `Address = cidr` сразу после первой строки `Address`
-    (уже есть — как был). (текст, добавлено ли)."""
-    lines = text.split("\n")
-    first = None
-    for i, line in enumerate(lines):
-        found = _ADDRESS_LINE.match(line)
-        if found is None:
-            continue
-        if first is None:
-            first = i
-        if same_addr(found.group(1), cidr):
-            return text, False
-    if first is None:
-        return text, False
-    lines.insert(first + 1, f"Address = {cidr}")
-    return "\n".join(lines), True
-
-
-def without_addr(text: str, cidr: str) -> tuple[str, bool]:
-    """Конфиг без строки `Address = cidr`. (текст, убрано ли)."""
-    kept: list[str] = []
-    dropped = False
-    for line in text.split("\n"):
-        found = _ADDRESS_LINE.match(line)
-        if found is not None and same_addr(found.group(1), cidr):
-            dropped = True
-            continue
-        kept.append(line)
-    return "\n".join(kept), dropped
 
 
 def head_of(name: IfName, text: str) -> ConfHead:

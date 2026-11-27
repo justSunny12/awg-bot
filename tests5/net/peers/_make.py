@@ -34,7 +34,7 @@ from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
 MAIN = "awg0"
 MOVING = "awg1"
-PROBE_ADDR = "169.254.88.1/26"           # второй адрес интерфейса — ответчик кворума (блок зондов)
+PROBE_ADDR = "169.254.88.1/26"           # второй адрес интерфейса (link-local)
 
 
 def key(n: int) -> str:

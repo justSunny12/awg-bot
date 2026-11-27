@@ -15,7 +15,6 @@
 - `users` — `get`, `owners`, `person`; `devices` — `wire`, `pair`, `of_profile`, `held`, `all`, `owners`;
   `peers` — `ifaces`, `show`; `health` — `boot`; `blocks` — `device_put`, `profile_put`;
 - `links` — место своего порта (берётся при вызове: в опросе);
-- `monotonic` — монотонные часы памяти справки `live` (свежее чтение не чаще 30 с); тестам — свои.
 Исполнения портов нижних (`serves.Lifecycle`, `serves.Dependents`) строятся над `Built.api` этой
 сборки — над чужим объектом отказ сборки (`AssemblyError`).
 
@@ -28,9 +27,6 @@
 доставки» нет.
 """
 from __future__ import annotations
-
-import time
-from typing import Callable
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
@@ -52,11 +48,9 @@ NAME = MODULE
 
 
 def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, peers: peers_api.Ifaces,
-          health: health_api.Api, blocks: blocks_api.Api, links: Bind[Links],
-          monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
+          health: health_api.Api, blocks: blocks_api.Api, links: Bind[Links]) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, events=base.events,
-              host=host, users=users, devices=devices, peers=peers, health=health, blocks=blocks, links=links,
-              monotonic=monotonic)
+              host=host, users=users, devices=devices, peers=peers, health=health, blocks=blocks, links=links)
     ops = Traffic(ctx)
     return Built[Api](NAME, Api, ops,
                       jobs=jobs(base.conf, poll=ops._poll_tick, month=ops._month_tick, catchup=ops._catchup_tick),

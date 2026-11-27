@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
@@ -32,7 +31,6 @@ class Ctx:
     health: health_api.Api
     blocks: blocks_api.Api
     links: Bind[Links]
-    monotonic: Callable[[], float]
 
 
 __all__ = ["Ctx"]
