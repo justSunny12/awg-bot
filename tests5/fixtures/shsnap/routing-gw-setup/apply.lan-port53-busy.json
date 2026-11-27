@@ -652,7 +652,7 @@
   },
   "<R>/etc/systemd/system/awg-link-gw.service": {
    "mode": "0600",
-   "sha256": "3e3297d052480d4f4b73fa0ebd0e5bcbd84e086bf5949bc3d93206f250968070",
+   "sha256": "fdc66aea70aea1c5df2376dac5dcf5105865e8a7449638fda097cc6786a09e3a",
    "text": [
     "[Unit]",
     "Description=awg-bot: линк до сервера AWG и изоляция пользователей (шлюз)",
@@ -662,7 +662,7 @@
     "[Service]",
     "Type=oneshot",
     "RemainAfterExit=yes",
-    "# Подсеть вшита: app.yaml на шлюзе нет, смена подсети = новый файл конфигурации с ВПС.",
+    "# Подсеть вшита: настроек сервера на шлюзе нет, смена подсети = новый файл конфигурации с ВПС.",
     "Environment=CLIENT_SUBNET=10.8.1.0/24",
     "Environment=LINK_IF=awglink",
     "# Устройства админа (полный доступ с туннеля) — из файла конфигурации с ВПС. Добавленное",

@@ -38,7 +38,7 @@ def _installer(tmp_path, *args: str, env_token: str = "") -> tuple[list[str], di
     PASS_ARGS — как установщик из трубы зовёт установщик из поставки; тот
     пишет свой argv и AWG_JOIN_TOKEN."""
     src = INSTALLER.read_text(encoding="utf-8")
-    frag = src[src.index('ROLE="${AWG_BOT_ROLE:-client}"'):src.index('if [[ -n "$JOIN_TOKEN" ]]; then\n    # ровно')]
+    frag = src[src.index('ROLE="${AWG_BOT_ROLE:-server}"'):src.index('if [[ -n "$JOIN_TOKEN" ]]; then\n    # ровно')]
     child = tmp_path / "child.sh"
     child.write_text('#!/usr/bin/env bash\nfor a in "$@"; do echo "ARG $a"; done\necho "TOK=${AWG_JOIN_TOKEN-}"\n',
                      encoding="utf-8")

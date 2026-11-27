@@ -17,8 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import flat
-from tests5.kit.shell import fake_cmd
+from tests5.kit.shell import etc_globals, fake_cmd, flat, put_core_env
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / "install" / "awg-bot-install.sh"
@@ -156,10 +155,12 @@ class _Host:
             'echo "awg-bot $* KEEP=${AWG_UPDATE_KEEP-<unset>} '
             'JOIN=${AWG_UPDATE_THEN_JOIN-<unset>}" >> "$CALLS"\n', encoding="utf-8")
         bot.chmod(0o755)
-        (self.etc / "conf").mkdir(parents=True)
-        (self.etc / "conf" / "app.yaml").write_text(
-            f'role: "{role}"\ninterface: awg0\n')
-        (self.etc / "awg-bot.env").write_text("BOT_TOKEN=1:x\n")
+        # раскладка 5.x: роль — в файле окружения службы хоста, настройки — в каталоге агента,
+        # токен бота — в файле окружения юнита бота
+        put_core_env(self.etc, role)
+        (self.etc / "agent").mkdir()
+        (self.etc / "agent" / "network.yaml").write_text("awg:\n  interface: awg0\n")
+        (self.etc / "core" / "bot.env").write_text("BOT_TOKEN=DUMMY\n")
         self.data.mkdir(parents=True)
         (self.data / "awgbot.db").write_text("db")
         self.link.parent.mkdir(parents=True)
@@ -215,7 +216,7 @@ class _Host:
 
     # ── прогон ──
 
-    def run(self, answers: list[str], *, role: str = "client", extra: tuple[str, ...] = (),
+    def run(self, answers: list[str], *, role: str = "server", extra: tuple[str, ...] = (),
             tgz: Path | None = None, src_root: Path | None = None) -> subprocess.CompletedProcess:
         frag = _existing_install_fragment()
         for p in _HOST_PATHS:
@@ -262,7 +263,7 @@ def host(tmp_path):
 
 # ── меню ─────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("role", ["client", "gateway"])
+@pytest.mark.parametrize("role", ["server", "gateway"])
 def test_both_roles_get_the_same_three_item_menu(host, role):
     """Шлюз раньше молча применял файл, ВПС показывал четыре пункта. Теперь
     одно меню: без него повтор команды на шлюзе поверх другой версии ставил
@@ -280,7 +281,7 @@ def test_both_roles_get_the_same_three_item_menu(host, role):
 def test_newer_delivery_updates_keeping_data_with_the_archive(host):
     """Пункт 1: `awg-bot update <архив>` с AWG_UPDATE_KEEP=1 — иначе update
     переспросит про удаление данных, и одна неосторожная «y» снесёт БД."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     tgz = host.archive("3.0.0")
     before = host.snapshot()
     r = host.run(["1"], tgz=tgz)
@@ -294,7 +295,7 @@ def test_newer_delivery_updates_keeping_data_with_the_archive(host):
 def test_four_digit_hotfix_is_offered_as_an_update(host):
     """3.0.0 → 3.0.0.1: хотфикс, выпущенный четвёртой цифрой, обязан ставиться
     тем же пунктом 1."""
-    host.installed("3.0.0", "client")
+    host.installed("3.0.0", "server")
     tgz = host.archive("3.0.0.1")
     r = host.run(["1"], tgz=tgz)
     assert r.returncode == 0, r.stderr
@@ -306,7 +307,7 @@ def test_same_or_older_delivery_refuses_to_update(host, have, new):
     """Обновление «вниз» — старый код поверх мигрированной БД; «на ту же» —
     лишний перезапуск ради ничего. Пункт 1 говорит, что обновлять нечего, и
     ничего не запускает."""
-    host.installed(have, "client")
+    host.installed(have, "server")
     before = host.snapshot()
     r = host.run(["1"], tgz=host.archive(new))
     assert r.returncode != 0, "отказ должен кончаться ненулевым кодом"
@@ -322,7 +323,7 @@ def test_an_install_below_the_line_of_the_delivery_is_refused_in_the_menu(host, 
     """Хост 3.4.1, поставка 4.1.0 с COMPAT_FLOOR 4.0.0: пункт 1 обновления не
     предлагает и называет причину одной строкой без команд, выбор 1 — отказ,
     update не зовётся. Линия читается и из архива, и из распакованной поставки."""
-    host.installed("3.4.1", "client")
+    host.installed("3.4.1", "server")
     kw = {"tgz": host.archive("4.1.0", "4.0.0")} if how == "archive" \
         else {"src_root": host.unpacked_delivery("4.1.0", "4.0.0")}
     before = host.snapshot()
@@ -335,7 +336,7 @@ def test_an_install_below_the_line_of_the_delivery_is_refused_in_the_menu(host, 
 
 
 def test_an_install_at_the_line_is_offered_the_update_as_before(host):
-    host.installed("4.0.0", "client")
+    host.installed("4.0.0", "server")
     tgz = host.archive("4.1.0", "4.0.0")
     r = host.run(["1"], tgz=tgz)
     assert r.returncode == 0 and "1) Обновить до 4.1.0, сохранив данные и настройки" in r.stderr, r.stderr
@@ -355,7 +356,7 @@ def test_refused_update_on_gateway_says_where_the_configuration_comes_from(host)
 
 
 def test_refused_update_on_vps_has_no_gateway_hint(host):
-    host.installed("3.0.0", "client")
+    host.installed("3.0.0", "server")
     r = host.run(["1"], tgz=host.archive("3.0.0"))
     assert r.returncode != 0 and "обновление не требуется" in r.stderr
     assert "sudo sh <файл>" not in r.stderr, "подсказка шлюза ушла на ВПС"
@@ -364,7 +365,7 @@ def test_refused_update_on_vps_has_no_gateway_hint(host):
 def test_unreadable_installed_version_is_not_treated_as_older(host):
     """Версию установки не прочитали (файл побит) — «обновить» не предлагаем:
     сравнивать не с чем, а снести и поставить заново можно пунктом 2."""
-    host.installed("3.0.0", "client")
+    host.installed("3.0.0", "server")
     (host.install / "awgbot" / "__version__.py").write_text("мусор\n")
     r = host.run(["1"], tgz=host.archive("3.0.0.1"))
     assert r.returncode != 0 and host.updates() == []
@@ -421,7 +422,7 @@ def test_wipe_on_vps_removes_everything_the_bot_put_there(host):
     --rollback, по одному на линк), резолвер пользователей, интерфейсы awg,
     файлы шлюзов в /root, таблица файервола. Останься что-то — новая
     установка начинала бы с чужими правилами, пирами и маршрутами."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     r = host.run(["2", "y", "УДАЛИТЬ"], tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     calls = host.calls()
@@ -453,7 +454,7 @@ def test_wipe_on_vps_removes_everything_the_bot_put_there(host):
 def test_wipe_on_vps_needs_the_typed_word(host, word):
     """На ВПС одного «y» мало: снос отрезает всех пользователей. Без слова
     «УДАЛИТЬ» дословно — отмена без единой правки."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     before = host.snapshot()
     r = host.run(["2", "y", word], tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
@@ -474,10 +475,10 @@ def test_gateway_wipe_needs_only_one_confirmation(host):
 
 def test_vps_wipe_asks_for_the_word_even_when_run_as_gateway(host):
     """На ВПС запустили установщик с --role gateway (скопировали команду для
-    шлюза). Снос всё равно ВПС-ный — по роли из app.yaml: интерфейсы со
+    шлюза). Снос всё равно ВПС-ный — по роли из core.env: интерфейсы со
     всеми пирами пользователей. Значит и подтверждение — ВПС-ное: одного «y» под
     текстом «Аплинк остаётся» мало."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     before = host.snapshot()
     r = host.run(["2", "y"], role="gateway", tgz=host.archive("3.0.0"))
     assert host.snapshot() == before, (
@@ -489,7 +490,7 @@ def test_wipe_follows_the_installed_role_not_the_flag(host):
     """На шлюзе запустили установщик без --role gateway (скопировали команду
     ВПС) — сносить нужно то, что стоит: обвязку шлюза, а не таблицу ВПС."""
     host.installed("2.25.2", "gateway")
-    r = host.run(["2", "y", "УДАЛИТЬ"], role="client", tgz=host.archive("3.0.0"))
+    r = host.run(["2", "y", "УДАЛИТЬ"], role="server", tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     assert "routing-gw-setup.sh --rollback" in host.calls(), host.calls()
     assert not any(c.startswith("nft ") and not _core_table(c) for c in host.calls()), host.calls()
@@ -501,7 +502,7 @@ def test_wipe_survives_missing_pieces_and_failing_commands(host):
     systemctl, nft, awg-quick и скрипты обвязки отвечают ошибкой.
     Снос не должен падать под `set -e` — иначе человек застревает между
     старой и новой установкой."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     host.unit.unlink(); host.guard.unlink(); host.resolver_dropin.unlink()
     for name in ("systemctl", "nft", "awg-quick"):
         fake_cmd(host.bin / name, f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\nexit 1\n')
@@ -516,7 +517,7 @@ def test_wipe_survives_missing_pieces_and_failing_commands(host):
 def test_wipe_on_a_bare_vps_without_interfaces_or_scripts(host):
     """Ни конфигов awg, ни скриптов обвязки (снимали руками) — глобы пусты,
     снос проходит и установка идёт дальше."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     import shutil
     shutil.rmtree(host.amnezia); shutil.rmtree(host.sbin)
     r = host.run(["2", "y", "УДАЛИТЬ"], tgz=host.archive("3.0.0"))
@@ -528,7 +529,7 @@ def test_wipe_on_a_bare_vps_without_interfaces_or_scripts(host):
 @pytest.mark.parametrize("answer", ["3", "", "7"])
 def test_cancel_changes_nothing(host, answer):
     """«Отмена» (и Enter, и ерунда) — выход без правок и без запусков."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     before = host.snapshot()
     r = host.run([answer], tgz=host.archive("3.0.0"))
     # отмена — не ошибка: обычная строка лога и код 0
@@ -562,7 +563,7 @@ def test_gateway_update_by_the_menu_joins_nothing_after(host):
 def test_unpacked_delivery_without_an_archive_is_packed_for_update(host):
     """Обычный путь — поставку распаковали и запустили установщик изнутри, а
     архив удалили. `awg-bot update` ждёт архив: без сборки пункт 1 падал бы."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     src = host.unpacked_delivery("3.0.0")
     r = host.run(["1"], src_root=src)
     assert r.returncode == 0, r.stderr
@@ -579,7 +580,7 @@ def test_unpacked_delivery_without_an_archive_is_packed_for_update(host):
 def test_version_of_an_archive_only_delivery_is_read_from_the_archive(host):
     """Скрипт вытащили отдельно, рядом только архив — версия поставки из него.
     Не прочитай её — меню не предложит обновление вовсе."""
-    host.installed("2.25.2", "client")
+    host.installed("2.25.2", "server")
     tgz = host.archive("3.0.0")
     r = host.run(["1"], tgz=tgz)
     assert r.returncode == 0, r.stderr
@@ -596,6 +597,28 @@ def test_without_a_working_install_there_is_no_menu(host):
     assert host.calls() == []
 
 
+@pytest.mark.parametrize("role", ["server", "gateway"])
+@pytest.mark.parametrize("answers", [["1"], ["2", "y", "УДАЛИТЬ"]], ids=["update", "wipe"])
+def test_an_install_of_the_previous_line_is_refused_without_touching_anything(host, role, answers):
+    """Код стоит, файла окружения службы хоста нет — установка прежней линии (4.2.x): её
+    настройки этот установщик не читает, а снос без переноса оставил бы пользователей без
+    доступа. Отказ раньше меню — и обновления, и сноса «начисто»: ни одна команда не
+    запущена, ни один файл не тронут, установка дальше не идёт."""
+    host.installed("4.2.0", role)
+    import shutil
+    shutil.rmtree(host.etc / "core"); shutil.rmtree(host.etc / "agent")
+    (host.etc / "conf").mkdir()
+    (host.etc / "conf" / "app.yaml").write_text(f'role: "{"client" if role == "server" else role}"\n')
+    (host.etc / "env").write_text("BOT_TOKEN=DUMMY\n")
+    before = host.snapshot()
+    r = host.run(answers, role=role, tgz=host.archive("5.0.0"))
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.startswith("[install:ОШИБКА]") and r.stderr.count("\n") == 1, r.stderr
+    assert host.snapshot() == before, "установка прежней линии тронута"
+    assert host.changes() == [] and host.updates() == [], host.calls()
+    assert "CONTINUE_FRESH_INSTALL" not in r.stdout and "1)" not in r.stderr, "меню показано"
+
+
 # ── awg-bot.sh: update и post_update ─────────────────────────────────────────
 
 def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subprocess.CompletedProcess:
@@ -604,7 +627,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
     src = flat()
     prog = (
         "set -euo pipefail\n"
-        'INSTALL_DIR=/x; DATA_DIR=/x; ENV_FILE=/x/env\n'
+        "INSTALL_DIR=/x; DATA_DIR=/x\n" + etc_globals(None, etc="/x") + "\n"
         "log() { echo \"LOG $*\"; }\n"
         "die() { echo \"DIE $*\"; exit 1; }\n"
         "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }\n"
@@ -661,7 +684,7 @@ class _PostUpdate:
         stubs = " ".join(f"{n}() {{ :; }};" for n in (
             "require_root", "post_update_rescue", "ensure_python", "ensure_ping", "build_venv",
             "install_unit", "ensure_host_autostart", "ensure_awg_module_loaded",
-            "ensure_awg_generation", "adopt_resolver", "seed_conf", "validate_config",
+            "adopt_resolver", "seed_conf",
             "prune_old_kernel_builds", "update_done", "sleep",
             "prev_data_begin", "release_keep",             # снимок данных и пара выпуска — test_update_prev_data.py
             "prev_units_save",                             # юниты рядом с прежним кодом — test_update_units_back.py
@@ -669,7 +692,7 @@ class _PostUpdate:
         prog = (
             "set -euo pipefail\n"
             f'SELF_PATH="{self.self_path}"; SERVICE=awg-bot\n'
-            f'DATA_DIR="{self.tmp}/data"; ENV_FILE="{self.tmp}/env"; CONF_DIR="{self.tmp}/conf"\n'
+            f'DATA_DIR="{self.tmp}/data"\n' + etc_globals(None, etc=self.tmp / "etc") + "\n"
             f'UPDATE_POST="{self.tmp}/data/update-post"\n'
             + stubs + "\n"
             "update_guard_due() { return 1; }\n"      # сторож — tests/unit/test_update_guard.py

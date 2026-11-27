@@ -6,6 +6,10 @@ conf agent/secrets.env ← agent.slots
 conf bot/display.yaml ← core.files
 conf core/bot.env* ← bot
 conf core/bot.env* ← core.files
+# роль и пути хоста пишет установщик, не часть: операции владельца нет — юнит службы хоста
+# читает файл через systemd (EnvironmentFile=), команда терминала — роль для слов (common/config.role())
+conf core/core.env ← core
+conf core/core.env ← tool.agentcli
 file /etc/amnezia/amneziawg/* ← core.files
 file /etc/amnezia/amneziawg/* ← core.link
 file /etc/awg-bot/awg.state ← installer

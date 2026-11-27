@@ -7,7 +7,7 @@
 Здесь копию делает настоящий `cmd_uninstall` из настоящей поставки, разложенной
 во временный «каталог установки», а потом копия запускается сама по себе, из
 другого каталога (`help` — без действий на машине прогона). Плюс: снятие без
-app.yaml не падает молча под pipefail (роль — пусто, строка об этом), хвост
+core.env не падает молча под pipefail (роль — пусто, строка об этом), хвост
 под `set -e` доходит до конца, даже когда интерфейса зонда уже нет, и в конце
 убирает временный каталог целиком.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_globals
+from tests5.kit.shell import core_funcs, core_globals, etc_globals, put_core_env
 from tests5.scripts._parts import CLI, _Host, _func, _rooted
 
 pytestmark = pytest.mark.unit
@@ -41,9 +41,9 @@ def _stage(tmp: Path, *, role: str | None) -> Path:
     for lib in (ROOT / "install" / "lib").glob("*.sh"):
         shutil.copy(lib, inst / "install" / "lib" / lib.name)
     (inst / "install" / "reserve-zone-setup.sh").write_text("# DUMMY zone script\n", encoding="utf-8")
-    (tmp / "etc" / "conf").mkdir(parents=True)
+    (tmp / "etc").mkdir()
     if role is not None:
-        (tmp / "etc" / "conf" / "app.yaml").write_text(f'role: "{role}"\n', encoding="utf-8")
+        put_core_env(tmp / "etc", role)
     return inst
 
 
@@ -53,7 +53,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
     (tmp / "t").mkdir()
     prog = "\n".join([
         "set -euo pipefail",
-        f'INSTALL_DIR="{inst}"; ETC_DIR="{tmp / "etc"}"; SERVICE=awg-bot',
+        f'INSTALL_DIR="{inst}"; SERVICE=awg-bot', etc_globals(tmp, etc=tmp / "etc"),
         f'SELF_PATH="{inst}/awg-bot.sh"; SELF_DIR="{inst}"',
         f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
@@ -61,7 +61,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
         # exec — журнал: настоящий хвост на машине прогона не запускается
         f'exec() {{ {{ echo "role=$AWG_ROLE"; echo "zone=$AWG_ZONE_SCRIPT"; echo "dir=$AWG_UNINSTALL_DIR"; '
         f'echo "argv=$*"; }} > "{seen}"; }}',
-        _func(CLI, "yaml_get"), _func(CLI, "install_role"), _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
+        core_funcs(CLI), _func(CLI, "install_role"), _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp / "t")})
     got = {}
@@ -73,7 +73,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
 
 
 def test_the_tail_copy_runs_on_its_own_after_the_install_dir_is_gone(tmp_path):
-    r, got = _uninstall(tmp_path, role="client")
+    r, got = _uninstall(tmp_path, role="server")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (tmp_path / "opt" / "awg-bot").exists(), "предусловие: код снят до хвоста"
     argv = got["argv"].split()
@@ -93,12 +93,12 @@ def test_the_tail_copy_runs_on_its_own_after_the_install_dir_is_gone(tmp_path):
 
 
 def test_the_tail_copy_dir_is_private(tmp_path):
-    _r, got = _uninstall(tmp_path, role="client")
+    _r, got = _uninstall(tmp_path, role="server")
     assert (Path(got["dir"]).stat().st_mode & 0o077) == 0, "каталог копии читают посторонние"
 
 
-@pytest.mark.parametrize("role,want", [("gateway", "gateway"), (None, "client")], ids=["gateway", "no-app-yaml"])
-def test_the_role_reaches_the_tail_and_a_missing_app_yaml_is_not_a_silent_exit(tmp_path, role, want):
+@pytest.mark.parametrize("role,want", [("gateway", "gateway"), (None, "server")], ids=["gateway", "no-core-env"])
+def test_the_role_reaches_the_tail_and_a_missing_core_env_is_not_a_silent_exit(tmp_path, role, want):
     r, got = _uninstall(tmp_path, role=role)
     assert r.returncode == 0, f"снятие оборвалось кодом {r.returncode}: {r.stderr}"
     assert got.get("role") == want, got
@@ -199,7 +199,7 @@ def test_the_wiping_installer_takes_down_everything_the_uninstall_tail_does():
     assert not tail - wipe, f"снос установщиком не делает: {sorted(tail - wipe)}"
 
 
-def test_the_installer_reads_a_missing_app_yaml_as_an_empty_role(tmp_path):
+def test_the_installer_reads_a_missing_core_env_as_an_empty_role(tmp_path):
     from tests5.scripts._parts import INSTALLER
     prog = "\n".join(["set -euo pipefail", f'ETC_DIR="{tmp_path}/etc"', 'log() { echo "LOG $*"; }',
                       _func(INSTALLER, "installed_role"), 'r="$(installed_role)"', 'echo "role=[$r]"'])

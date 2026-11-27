@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import fake_cmd, tmp_env
+from tests5.kit.shell import fake_cmd, put_core_env, tmp_env
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / "install" / "awg-bot-install.sh"
@@ -72,8 +72,7 @@ def _existing(tmp_path, have: str, want: str, answer: str, role: str = "gateway"
     log = tmp_path / "calls"
     fake_cmd(inst / "awg-bot.sh",
              f'#!/bin/sh\necho "awg-bot $* JOIN=${{AWG_UPDATE_THEN_JOIN-}} TOK=${{AWG_JOIN_TOKEN-}}" >> "{log}"\n')
-    etc = tmp_path / "etc"; (etc / "conf").mkdir(parents=True)
-    (etc / "conf" / "app.yaml").write_text(f'role: "{role}"\n' if role == "gateway" else "", encoding="utf-8")
+    etc = tmp_path / "etc"; put_core_env(etc, role)
     src_root = tmp_path / "src"; src_root.mkdir()
     (src_root / "x").write_text("x", encoding="utf-8")
     if floor:                                       # линия совместимости поставки (COMPAT_FLOOR)
@@ -199,7 +198,7 @@ def test_no_means_nothing_changes(tmp_path):
 
 def test_a_server_is_not_turned_into_a_gateway(tmp_path):
     """Команду для шлюза запустили на сервере AWG — отказ, ничего не тронуто."""
-    r, calls = _existing(tmp_path, "3.4.0", "3.4.0", "y", role="client")
+    r, calls = _existing(tmp_path, "3.4.0", "3.4.0", "y", role="server")
     assert r.returncode != 0 and calls == []
     assert "здесь установлен сервер AWG, а команда подключения — для шлюза" in r.stderr
 

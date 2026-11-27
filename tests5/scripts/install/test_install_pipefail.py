@@ -167,7 +167,7 @@ def test_a_remnant_with_a_terminal_still_asks(tmp_path):
 
 def test_the_menu_over_a_working_install_without_a_terminal_refuses_in_words(tmp_path):
     host = _Host(tmp_path)
-    host.installed("3.0.0", "client")
+    host.installed("3.0.0", "server")
     frag = _existing_install_fragment()
     for p in _HOST_PATHS:
         assert p in frag
@@ -178,7 +178,7 @@ def test_the_menu_over_a_working_install_without_a_terminal_refuses_in_words(tmp
             "c_info=''; c_err=''; c_off=''\n"
             "log() { printf '[install] %s\\n' \"$*\"; }\n"
             "die() { printf '[install:ОШИБКА] %s\\n' \"$*\" >&2; exit 1; }\n"
-            f'ROLE="client"; EXTRA=(); TGZ="{host.archive("3.1.0")}"; SRC_ROOT=""\n' + frag)
+            f'ROLE="server"; EXTRA=(); TGZ="{host.archive("3.1.0")}"; SRC_ROOT=""\n' + frag)
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{host.bin}:/usr/bin:/bin", "CALLS": str(host.log), "TAR_VERSION": host.tar_version,
                             "TAR_FROM": "", "TMPDIR": str(host.tmpdir)})

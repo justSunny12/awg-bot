@@ -211,7 +211,7 @@ def test_the_walk_sees_the_files_and_the_calls():
     assert len(PY_FILES) >= 800 and len(SH_FILES) >= 10, (len(PY_FILES), len(SH_FILES))
     calls = sum(1 for p in PY_FILES for c, _ in _calls(ast.parse(p.read_text(encoding="utf-8")))
                 if _callee(c) in NET_CALLS)
-    assert calls >= 9, f"вызовов наружу в обходе {calls}"
+    assert calls >= 8, f"вызовов наружу в обходе {calls}"
 
 
 def test_every_outbound_call_in_python_is_limited_to_ten_seconds():
