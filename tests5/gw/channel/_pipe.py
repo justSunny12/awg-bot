@@ -223,10 +223,12 @@ class Peer:
             return net.cv.wait_for(lambda: link.ended, timeout)
 
     def wait_idle(self, timeout: float = WAIT_S) -> bool:
-        net = self.link.net
+        """Шлюз дошёл до чтения и разобрал всё присланное — по живому соединению. Кончившееся соединение — `False`
+        сразу: барьер открытия иначе принял бы обрыв за «открытие отработало» (в отличие от `idle()`)."""
+        link, net = self.link, self.link.net
         with net.cv:
-            return net.cv.wait_for(lambda: self.link.ended or (self.link.reading and b"\n" not in self.link.down),
-                                   timeout)
+            net.cv.wait_for(lambda: link.ended or (link.reading and b"\n" not in link.down), timeout)
+            return not link.ended and link.reading and b"\n" not in link.down
 
     def close(self) -> None:
         link, net = self.link, self.link.net
