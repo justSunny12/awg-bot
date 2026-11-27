@@ -140,12 +140,12 @@ def test_the_guard_leaves_alone_holder_kinds_literals_reads_and_the_slice():
         awgbot__agent__users__ops="if row.kind == 'guest': pass\nif kind == 'guest': pass\n",
         awgbot__agent__kernel__wiring="from typing import Literal\nRole = Literal['server', 'gateway', 'guest']\n",
         awgbot__agent__routing__model="from typing import Final\nGUEST: Final = 'guest'\n",
-        awgbot__agent__peers__a="from awgbot.agent.reserve import api\nops = api.SERVED['guest']\n"
+        awgbot__agent__peers__a="from awgbot.agent.gw.reserve import api\nops = api.SERVED['guest']\n"
                                 "OTHER = {'guest': 1}\n",
-        awgbot__agent__reserve__api="SERVED = {'server': 1, 'guest': 2}\nif role == 'guest': pass\n")
+        awgbot__agent__gw__reserve__api="SERVED = {'server': 1, 'guest': 2}\nif role == 'guest': pass\n")
     assert guest_lines(trees) == set()
 
 
 def test_the_guard_is_not_green_by_emptiness():
-    """Без пропуска среза разбор находит объявление гостя в договоре самого резерва."""
-    assert 'awgbot/agent/reserve/api.py → SERVED["guest"]' in guest_lines(product_trees(), skip_slice=False)
+    """Без пропуска среза разбор находит объявление гостя в договоре модуля."""
+    assert 'awgbot/agent/access/api.py → SERVED["guest"]' in guest_lines(product_trees(), skip_slice=False)

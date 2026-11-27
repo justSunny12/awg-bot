@@ -2,9 +2,4 @@
 # «теми же шагами / проверками», «тем же чтениям») в awgbot/agent/** и awgbot/core/**: «файл число».
 # Сторож — tests5/arch/test_down_refusal_codes.py. Числа только убывают: тело само отвечает
 # кодом, повтор снят — число опускается, файл без таких слов — строка снимается.
-awgbot/agent/reserve/_main.py 2
-awgbot/agent/reserve/journal/store/triggers.py 1
-awgbot/agent/reserve/journal/tail.py 1
-awgbot/agent/reserve/pair/table.py 1
-awgbot/agent/reserve/take/api.py 1
 awgbot/core/os/host.py 1

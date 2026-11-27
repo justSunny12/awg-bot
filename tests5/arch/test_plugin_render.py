@@ -95,7 +95,7 @@ _PHRASES = {
     "к резерву": "Подключение к резерву", "с резерва": "Вернуть с резерва", "на резерв": "Работает на резерве",
     "запасной РФ-доступ": "Запасной РФ-доступ",
 }
-_CATALOG = Catalog.parse('[evt_pair_x]\nowner = "agent.reserve"\n[evt_users_y]\nowner = "agent.users"\n')
+_CATALOG = Catalog.parse('[evt_pair_x]\nowner = "agent.gw.reserve"\n[evt_users_y]\nowner = "agent.users"\n')
 
 
 def test_every_word_of_the_dictionary_is_caught_on_its_own():

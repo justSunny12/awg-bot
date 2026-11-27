@@ -1,9 +1,5 @@
 # Файлы, где строгий mypy по mypy.ini находит ошибки: «файл число_ошибок». Число только
 # убывает; исправленный файл уходит из перечня (test_types.py).
-awgbot/agent/reserve/_main.py 1
-awgbot/agent/reserve/_moves.py 1
-awgbot/agent/reserve/acts/ops.py 17
-awgbot/agent/reserve/ops.py 22
 awgbot/agent/serve.py 1
 awgbot/render/clock.py 9
 awgbot/render/device.py 1

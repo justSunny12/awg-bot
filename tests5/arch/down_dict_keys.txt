@@ -1,25 +1,3 @@
 # Ключи строкой в чужом `__dict__`, названные больше чем в одном файле awgbot/**: «ключ файл».
 # Сторож — tests5/arch/test_down_hidden_state.py. Перечень только убывает: файл перестал
 # называть ключ (или ключ остался в одном файле) — строка снимается, потолок в тесте опускается.
-_follow_lag_since awgbot/agent/reserve/journal/epoch.py
-_follow_lag_since awgbot/agent/reserve/journal/follow.py
-_follow_seen_top awgbot/agent/reserve/journal/epoch.py
-_follow_seen_top awgbot/agent/reserve/journal/follow.py
-_follow_seen_top awgbot/agent/reserve/move/outbound_return.py
-_gj_rearm_retry awgbot/agent/reserve/journal/guestj.py
-_gj_rearm_retry awgbot/agent/reserve/journal/guestj_tail.py
-_gj_snaps awgbot/agent/reserve/journal/ownmove.py
-_gj_snaps awgbot/agent/reserve/journal/tail_notes.py
-_guest_hook_foreign awgbot/agent/reserve/guest/guest.py
-_guest_hook_foreign awgbot/agent/reserve/journal/guestj_yield.py
-_jrn_cnt_big awgbot/agent/reserve/journal/guestj.py
-_jrn_cnt_big awgbot/agent/reserve/journal/ship.py
-_keep_gj_cache awgbot/agent/reserve/journal/c9deliver.py
-_keep_gj_cache awgbot/agent/reserve/journal/keep.py
-_leave_exp_seen awgbot/agent/reserve/move/outbound_forced.py
-_leave_exp_seen awgbot/agent/reserve/move/outbound_move.py
-_rsv_guest_jrn awgbot/agent/reserve/journal/keep.py
-_rsv_guest_jrn awgbot/agent/reserve/move/inbound_go.py
-_rsv_guest_jrn awgbot/agent/reserve/opening/opening.py
-_rsvopen_payload awgbot/agent/reserve/move/inbound_keep.py
-_rsvopen_payload awgbot/agent/reserve/opening/opening.py

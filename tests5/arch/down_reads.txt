@@ -6,8 +6,6 @@ conf agent/secrets.env ← agent.slots
 conf bot/display.yaml ← core.files
 conf core/bot.env* ← bot
 conf core/bot.env* ← core.files
-db jrn_tail ← tool.rsvbusy
-db rsv_machine ← tool.rsvbusy
 file /etc/amnezia/amneziawg/* ← core.files
 file /etc/amnezia/amneziawg/* ← core.link
 file /etc/amnezia/amneziawg/* ← core.zone
@@ -19,9 +17,6 @@ file /usr/local/bin/awg-bot ← core.zone
 file /var/lib/awg-bot-guest/* ← agent.reserve.guest
 file /var/lib/awg-bot/backups/* ← core.update
 file /var/lib/awg-bot/backups/* ← installer
-file /var/lib/awg-bot/reserve/guest.pkg ← core.zone
-file /var/lib/awg-bot/reserve/jrn/* ← core.zone
-file /var/lib/awg-bot/reserve/out/base-*.db ← agent.backups
 file /var/lib/awg-bot/update-running ← core.update
 netns awg-guest ← core.net
 netns awg-quo ← core.net

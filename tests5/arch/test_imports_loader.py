@@ -24,7 +24,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, RULES, data_lines, dynamic_tricks, loader_tokens, module_name, part_of
 
 LIST = ROOT / "tests5" / "arch" / "loader_exceptions.txt"
-CEILING = 9                                             # строк перечня
+CEILING = 7                                             # строк перечня
 
 
 def _in_parts() -> list[Path]:

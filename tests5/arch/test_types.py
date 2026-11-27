@@ -133,7 +133,7 @@ def contract_packages(base: Path) -> list[str]:
 
 
 # каталоги договора, которые есть сегодня: перечень закрыт и только убывает
-CONTRACT_PACKAGES = frozenset({"agent/reserve/res/model", "agent/slots/model"})
+CONTRACT_PACKAGES = frozenset({"agent/slots/model"})
 
 
 def test_contracts_are_files_not_packages():

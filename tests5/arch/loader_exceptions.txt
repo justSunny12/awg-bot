@@ -3,8 +3,6 @@
 # новое обращение — импортируй модуль явно.
 awgbot/agent/devices/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
 awgbot/agent/devices/ops.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
-awgbot/agent/reserve/fsm/codec.py: import_module, importlib — кодек автомата находит класс по имени модуля из записи
-awgbot/agent/reserve/pair/needs.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
 awgbot/agent/slots/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
 awgbot/agent/slots/ops.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
 awgbot/agent/subscription/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`

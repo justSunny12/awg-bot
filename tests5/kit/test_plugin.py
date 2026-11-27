@@ -40,24 +40,24 @@ def test_paths_are_unique_and_well_formed():
 
 def test_module_names_and_the_root_border_go_by_name():
     assert plugin.module("awgbot/core/guest.py") == "awgbot.core.guest"
-    assert plugin.module("awgbot/agent/reserve/") == "awgbot.agent.reserve"
-    assert "awgbot.agent.reserve" in plugin.modules() and len(plugin.modules()) == len(plugin.CODE)
-    assert plugin.root_of("awgbot.agent.reserve") == "awgbot.agent.reserve"
-    assert plugin.root_of("awgbot.agent.reserve.fsm.table") == "awgbot.agent.reserve"
-    assert plugin.root_of("awgbot.agent.reserved") is None
+    assert plugin.module("awgbot/agent/gw/reserve/") == "awgbot.agent.gw.reserve"
+    assert "awgbot.agent.gw.reserve" in plugin.modules() and len(plugin.modules()) == len(plugin.CODE)
+    assert plugin.root_of("awgbot.agent.gw.reserve") == "awgbot.agent.gw.reserve"
+    assert plugin.root_of("awgbot.agent.gw.reserve.watch") == "awgbot.agent.gw.reserve"
+    assert plugin.root_of("awgbot.agent.gw.reserved") is None
     assert plugin.root_of("awgbot.agent.gw.reserve.serves") == "awgbot.agent.gw.reserve"
     assert plugin.root_of("awgbot.core.link.pairs") is None
     assert plugin.root_of("awgbot.core.link") is None
 
 
 def test_in_slice_covers_code_roots_and_slice_tests_only():
-    assert plugin.in_slice("awgbot/agent/reserve/fsm/table.py")
+    assert plugin.in_slice("awgbot/agent/gw/reserve/watch.py")
     assert plugin.in_slice("awgbot/core/guest.py")
     assert plugin.in_slice("awgbot/agent/roles/guest.py")
-    assert plugin.in_slice("tests5/reserve/x/test_a.py")
+    assert plugin.in_slice("tests5/gw/reserve/x/test_a.py")
     assert plugin.in_slice("tests5/core/os/test_core5_os_zonehost.py")
     assert not plugin.in_slice("awgbot/agent/roles.py")
-    assert not plugin.in_slice("awgbot/agent/reserved/a.py")
+    assert not plugin.in_slice("awgbot/agent/gw/reserved/a.py")
     assert not plugin.in_slice("awgbot/core/guestx.py")
     assert not plugin.in_slice("tests5/core/os/test_core5_os_base.py")
 
@@ -82,7 +82,7 @@ def test_attach_places_are_roles_roots_and_serves_belong_to_agent_roots():
         assert place in roles, f"место привязки {place} — не корень слоя roles"
         base, _, last = serves.rpartition(".")
         assert last == "serves" and base in agent, f"{serves} — не модуль исполнений корня агента"
-    assert set(plugin.ATTACH.values()) == {"awgbot.agent.reserve.serves", "awgbot.agent.gw.reserve.serves"}
+    assert set(plugin.ATTACH.values()) == {"awgbot.agent.gw.reserve.serves"}
 
 
 def test_shared_pairs_name_a_file_outside_the_slice_and_a_module_under_a_root():

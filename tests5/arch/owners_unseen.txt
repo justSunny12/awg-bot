@@ -34,11 +34,6 @@ awgbot/agent/health/store.py::_put
 awgbot/agent/notify/mail/store.py::_get
 awgbot/agent/notify/mail/store.py::_put
 awgbot/agent/peers/store/__init__.py::_put
-awgbot/agent/reserve/journal/c9.py::mark
-awgbot/agent/reserve/journal/gjdisk.py::moved_put
-awgbot/agent/reserve/journal/gjdisk.py::tail_done_put
-awgbot/agent/reserve/journal/ownmove.py::_own_moved_write
-awgbot/agent/reserve/journal/store/_rows.py::state_table
 awgbot/agent/resolver/store.py::_flag
 awgbot/agent/resolver/store.py::_flag_put
 awgbot/agent/routing/store/__init__.py::get

@@ -1,5 +1,5 @@
 """Настроенный порт канала конфигурации (`channel_port`) — резерву: гостевой экземпляр слушает его для шлюзов
-основы, хоть у этого сервера своих шлюзов нет; подпись — та, что ждёт узкий протокол зоны.
+основы, хоть у этого сервера своих шлюзов нет.
 
 Цена ошибки: сервер без своих развёрнутых слотов отдаёт «порта нет» — гостевой канал зоны не поднимается, шлюзы
 основы после переезда остаются без документа и без кворума; правка порта не доходит до гостевого канала; чтение
@@ -7,16 +7,7 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.reserve.zone import needs as zone_needs
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots import model as m
-from awgbot.proto.ops import same_signature
-
-
-def test_the_operation_has_the_name_and_signature_of_the_zone_protocol():
-    got = getattr(slots_api.Api, "channel_port", None)
-    assert got is not None, "у slots нет операции channel_port — зона не соберётся без переходника"
-    same_signature("slots.channel_port", zone_needs.Channel.channel_port, got)
 
 
 def test_the_port_is_the_setting_when_the_slots_are_set_up(w):

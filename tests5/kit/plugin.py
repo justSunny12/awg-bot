@@ -23,7 +23,6 @@ class Root(NamedTuple):
 
 
 CODE: Final[tuple[Root, ...]] = (
-    Root("agent", "awgbot/agent/reserve/", HERE, "сервер"),
     Root("agent", "awgbot/agent/gw/reserve/", HERE, "шлюз"),
     Root("agent", "awgbot/agent/quorum/", HERE, "правила кворума обеих ролей"),
     Root("roles", "awgbot/agent/roles/gw_reserve.py", LATER),
@@ -55,7 +54,7 @@ SCRIPTS: Final[tuple[Root, ...]] = (
 
 # Тесты среза: каталоги (на «/») и отдельные файлы в общих каталогах, которые проверяют только корни среза.
 TESTS: Final[tuple[str, ...]] = (
-    "tests5/reserve/", "tests5/gw/reserve/", "tests5/core/zone/", "tests5/wire/pair/", "tests5/wire/quorum/",
+    "tests5/gw/reserve/", "tests5/core/zone/", "tests5/wire/pair/", "tests5/wire/quorum/",
     "tests5/core/guest/", "tests5/core/os/test_core5_os_zonehost.py", "tests5/core/os/test_core5_os_guestfs.py",
 )
 
@@ -66,7 +65,6 @@ LEGACY: Final[tuple[str, ...]] = ()
 # Место привязки → единственный модуль исполнений, который ему можно брать: исполнения части ставит
 # только её привязка, иначе часть нельзя ни снять, ни заменить одним местом.
 ATTACH: Final[Mapping[str, str]] = {
-    "awgbot/agent/roles/reserve.py": "awgbot.agent.reserve.serves",
     "awgbot/agent/roles/gw_reserve.py": "awgbot.agent.gw.reserve.serves",
 }
 

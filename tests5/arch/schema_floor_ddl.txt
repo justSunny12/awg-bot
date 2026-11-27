@@ -2,7 +2,3 @@
 # в описании таблиц модуля агента (`<модуль>/store/schema.py`) и в схеме ядра (`kernel/schema.py`) —
 # здесь его нет. Новое место — только с шагом схемы и строкой здесь. Закрыт в обе стороны.
 awgbot/agent/migration/store.py: CREATE TABLE — шаги схемы переноса: DDL по природе
-awgbot/agent/reserve/fsm/store.py: CREATE INDEX — таблицы автоматов резерва, уйдут с его порциями
-awgbot/agent/reserve/fsm/store.py: CREATE TABLE — таблицы автоматов резерва, уйдут с его порциями
-awgbot/agent/reserve/journal/store/triggers.py: CREATE TEMP TRIGGER — триггеры журнала резерва, уйдут с его порциями
-awgbot/agent/reserve/journal/store/triggers.py: DROP TRIGGER — триггеры журнала резерва, уйдут с его порциями

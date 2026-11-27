@@ -4,4 +4,3 @@ awgbot/agent/blocks/store/__init__.py
 awgbot/agent/devices/store/__init__.py
 awgbot/agent/identity/store/__init__.py
 awgbot/agent/slots/store/state.py
-awgbot/proto/owners.py

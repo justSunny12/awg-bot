@@ -38,7 +38,6 @@ CREATE TABLE st_kernel (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TE
 CREATE TABLE st_mail (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_migration (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_peers (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE st_reserve (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_resolver (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_routing (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_slots (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);

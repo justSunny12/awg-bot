@@ -1,4 +1,3 @@
 # Исключения забора SQL (test_sql_fence.py): «файл: таблица» — литерал с таблицей реестра мимо хранилища
 # её владельца на нынешнем дереве. Закрыт в обе стороны, только убывает.
 awgbot/agent/backups/_archive.py: devices
-awgbot/agent/reserve/journal/tail.py: jrn_meta

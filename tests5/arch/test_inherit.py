@@ -40,7 +40,6 @@ LEGACY: dict[str, frozenset[str]] = {}
 # поэтому сторож видит лишь имя и не судит его по определению
 OUTSIDE_EXCEPTIONS: dict[str, frozenset[str]] = {
     # отказ внешнего ключа — тот же отказ целостности базы, что ловят вызывающие
-    "awgbot/agent/reserve/journal/store/_rows.py": frozenset({"sqlite3.IntegrityError"}),
 }
 
 # файл → предки из модуля, которого в дереве больше нет: сам файл не загружается и ждёт удаления

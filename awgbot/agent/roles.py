@@ -96,7 +96,7 @@ from awgbot.common import dnsauth
 SERVER_ORDER: Final = (
     "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",
     "health", "users", "devices", "peers", "resolver", "configs", "blocks", "traffic", "subscription",
-    "people", "slots", "routing", "firewall", "sshaccess", "migration", "updates", "backups", "reserve",
+    "people", "slots", "routing", "firewall", "sshaccess", "migration", "updates", "backups",
 )
 GATEWAY_ORDER: Final = (
     "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",

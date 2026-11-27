@@ -5,13 +5,3 @@
 awgbot/agent/backups/_copy.py 1
 awgbot/agent/gw/cfg/apply.py 1
 awgbot/agent/gw/upd/ack.py 2
-awgbot/agent/reserve/guest/guest.py 1
-awgbot/agent/reserve/journal/keep.py 1
-awgbot/agent/reserve/journal/ownmove.py 1
-awgbot/agent/reserve/move/inbound.py 1
-awgbot/agent/reserve/move/outbound.py 1
-awgbot/agent/reserve/move/outbound_keep.py 1
-awgbot/agent/reserve/move/outbound_move.py 3
-awgbot/agent/reserve/move/outbound_return.py 1
-awgbot/agent/reserve/opening/codewin.py 2
-awgbot/agent/reserve/opening/opening.py 2

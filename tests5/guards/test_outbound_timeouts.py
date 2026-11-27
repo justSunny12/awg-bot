@@ -68,9 +68,6 @@ ALLOWED_PY: dict[tuple[str, str, str], str] = {
     ("awgbot/agent/routing/_net.py", "urlopen", "timeout=float(LISTS_FETCH_S)"):
         "предел — настройка модели списков; значение сверяет test_outbound_timeouts_values",
     # найдено при переносе сторожа
-    ("awgbot/agent/reserve/record/net.py", "urlopen", "timeout=min(float(timeout), net4.TIMEOUT_S)"):
-        "предел сверху — net4.TIMEOUT_S (10 с, test_outbound_timeouts_values); min() разбор не выводит",
-    # найдено при переносе сторожа
     ("awgbot/agent/gw/mon/build.py", "create_connection", "timeout=timeout"):
         "параметр без умолчания: предел называет вызывающий, разбор его не видит",
     # найдено при переносе сторожа

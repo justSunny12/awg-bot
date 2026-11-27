@@ -21,7 +21,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, RULES, closed_list_problems, host_problems, module_name, part_of
 
 LIST = ROOT / "tests5" / "arch" / "host_means.txt"
-CEILING = 32                                            # строк перечня
+CEILING = 8                                             # строк перечня
 
 
 def _in_parts() -> list[Path]:

@@ -29,9 +29,6 @@ OPERATORS: dict[str, str] = {
     "awgbot/agent/backups/merge/__init__.py": "слияние копии с текущей базой — над файлом результата",
     "awgbot/agent/backups/merge/reserve.py": "слияние: состояние пары из текущей базы в результат",
     "tools/gwjoined.py": "перенастройка шлюза без бота: признак подключения — база агента только на чтение",
-    # резерв: база гостя, пакет
-    "awgbot/agent/reserve/guest/guest.py": "снимок базы гостя для возврата основе",
-    "awgbot/agent/reserve/package/merge_ops.py": "слияние базы гостя с базой основы — над файлами",
 }
 
 _CURSOR = "тип курсора транзакции вызывающего (sqlite3.Cursor) — без своего соединения"
@@ -40,11 +37,7 @@ BORROWERS: dict[str, str] = {
     "awgbot/agent/backups/_wholedb.py": "тип соединения и класс ошибки (Connection, OperationalError)",
     "awgbot/agent/devices/_add.py": "класс ошибки: запись устройства не принята базой (IntegrityError)",
     "awgbot/agent/users/ops.py": "класс ошибки: отказ уникальности (IntegrityError)",
-    **{f"awgbot/agent/reserve/{f}.py": _CURSOR for f in (
-        "fsm/engine", "fsm/machines", "fsm/table", "journal/api", "pair/_ctx", "pair/admin_table", "pair/drop",
-        "pair/facts", "pair/inbound", "pair/keys/api", "pair/needs", "pair/table", "quorum/api",
-        "quorum/cand_facts", "quorum/cand_table", "quorum/guest_facts", "quorum/lead_facts", "quorum/lead_table",
-        "quorum/qback_facts", "quorum/qback_table", "quorum/quorum", "session/table")},
+
 }
 
 

@@ -1,24 +1,6 @@
 # Пробелы реестра владения на нынешнем дереве (test_owners.py): «вид: ключ или форма».
-# reserve — ключ резерва без записи; code — ключ кода без записи; dead — запись без ключа
+# code — ключ кода без записи; dead — запись без ключа
 # в коде. Закрыт по видам в обе стороны, только убывает.
-code: rsv_c9
-code: rsv_gj_moved
-code: rsv_tail
-code: rsv_tail_moved
 dead: backup_key
 dead: routing_link_announced
 dead: routing_link_up_streak
-reserve: rsv_c9
-reserve: rsv_follow
-reserve: rsv_gj_moved
-reserve: rsv_in
-reserve: rsv_invite
-reserve: rsv_out
-reserve: rsv_peer_admin
-reserve: rsv_peer_state
-reserve: rsv_poll
-reserve: rsv_qlog
-reserve: rsv_record_watch
-reserve: rsv_tail
-reserve: rsv_tail_moved
-reserve: rsv_view

@@ -93,7 +93,7 @@ def test_nobody_takes_the_table_name_out_of_the_seam():
     ('sql = f"DELETE FROM {schema}.server_state"\n', True, False),
     ('"""В server_state лежит отметка."""\nx = 1  # server_state\n', False, False),
     ('def f():\n    """server_state."""\n    return "state"\n', False, False),
-    ('con.execute("SELECT value FROM st_reserve WHERE key = ?")\n', True, False),
+    ('con.execute("SELECT value FROM st_resolver WHERE key = ?")\n', True, False),
     ('sql = f"DELETE FROM {schema}.st_mail"\n', True, False),
     ('x = "st_reserved"; y = "first_kernel"  # st_kernel\n', False, False),
     ('from awgbot.agent.kernel import state as _s\ncon.execute(f"SELECT 1 FROM {_s.FALLBACK}")\n', False, True),

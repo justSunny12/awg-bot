@@ -1,5 +1,4 @@
-"""Адрес резолвера двойников окна переезда (`moving_addr`) — резерву: DNS гостевой зоны второго сервера; подпись —
-та, что ждёт узкий протокол пакета.
+"""Адрес резолвера двойников окна переезда (`moving_addr`) — резерву: DNS гостевой зоны второго сервера.
 
 Цена ошибки: гость второго сервера получает зону без резолвера двойников — у двойников переезда на резерве нет DNS;
 пустая настройка отдаётся пустой строкой вместо «не назначен» — в зону уходит негодный адрес; чтение ходит к
@@ -7,19 +6,10 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.reserve.package import ports as package_ports
-from awgbot.agent.resolver import api as resolver_api
-from awgbot.proto.ops import same_signature
 from tests5.kit import FakeHost
 
 from . import _make
 from ._make import MOVING, TWIN
-
-
-def test_the_operation_has_the_name_and_signature_of_the_package_protocol():
-    got = getattr(resolver_api.Api, "moving_addr", None)
-    assert got is not None, "у resolver нет операции moving_addr — пакет не соберётся без переходника"
-    same_signature("resolver.moving_addr", package_ports.Resolver.moving_addr, got)
 
 
 def test_without_an_address_for_twins_it_is_none(tmp_path):

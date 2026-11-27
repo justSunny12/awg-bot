@@ -1,47 +1,22 @@
 """Чтения routing для резерва: номер таблицы доступа, срок замера несущего трафик слота без трафика, выгрузка общего
-списка в пакет второму серверу; подписи — те, что ждут узкие протоколы резерва.
+списка в пакет второму серверу.
 
 Цена ошибки: зона второго сервера ставит подсетям не ту таблицу — трафик гостевых пользователей идёт мимо шлюзов;
 срок замера без трафика расходится с настройками — запасной путь мерится каждый вызов (маячок наружу) или не
 мерится часами; гость поднимается без общего списка, а его источники с резерва недоступны — российские сайты идут
-мимо шлюза; выгрузка ходит наружу или трогает службу хоста посреди сборки пакета; операция появилась под другим
-именем или ответом — резерв собирается с переходником или не собирается вовсе.
+мимо шлюза; выгрузка ходит наружу или трогает службу хоста посреди сборки пакета.
 """
 from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.reserve._verdict import IdleProbe
-from awgbot.agent.reserve.package import make as package_make
-from awgbot.agent.reserve.package import ports as package_ports
-from awgbot.agent.reserve.rfpeer import needs as rfpeer_needs
-from awgbot.agent.reserve.zone import needs as zone_needs
-from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing import lists as routing_lists
 from awgbot.agent.routing.model import LISTS_EXPORT_MAX, LISTS_KIND
-from awgbot.proto.ops import same_signature
 
 from ._make import LIST_A, LIST_B
 
 PAGE_A = "b.example.org\na.example.org\n"
 PAGE_B = "c.example.net\n"
-
-
-# ── подписи против узких протоколов резерва ──────────────────────────────────
-
-@pytest.mark.parametrize("proto, name", [
-    (zone_needs.Routing, "table"),
-    (zone_needs.SpareRouting, "monitor"),
-    (zone_needs.SpareRouting, "probe_via"),
-    (IdleProbe, "monitor"),
-    (rfpeer_needs.Routing, "monitor"),
-    (package_ports.Routing, "lists_export"),
-], ids=lambda x: getattr(x, "__qualname__", x))
-def test_the_operation_has_the_name_and_signature_of_the_reserve_protocol(proto, name):
-    want = getattr(proto, name)
-    got = getattr(routing_api.Api, name, None)
-    assert got is not None, f"у routing нет операции {name} — резерв не соберётся без переходника"
-    same_signature(f"routing.{name}", want, got)
 
 
 # ── таблица доступа ──────────────────────────────────────────────────────────
@@ -127,5 +102,5 @@ def test_the_export_is_capped_per_kind(make, monkeypatch):
 
 
 def test_the_cap_and_the_kind_are_those_of_the_package_part():
-    assert LISTS_EXPORT_MAX == package_make.LISTS_MAX == 200_000
+    assert LISTS_EXPORT_MAX == 200_000
     assert LISTS_KIND == "tun_domains", "вид списка не тот, под которым его ждёт гостевой экземпляр"

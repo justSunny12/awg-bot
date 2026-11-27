@@ -1,5 +1,5 @@
 """Выгрузка файлов настроек для частей пакета второму серверу: `files` (содержимое файлов раскладки как лежит) и
-`broken` (что не разобралось); подписи — те, что ждёт узкий протокол пакета.
+`broken` (что не разобралось).
 
 Цена ошибки: секрет уезжает на второй сервер частью настроек; умолчание выдаётся за записанное — гость получает
 значения, которых администратор не ставил, и смена умолчания в следующем выпуске до него не доходит; незнакомый
@@ -8,11 +8,9 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.reserve.package import ports as package_ports
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings import model as settings_model
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.ops import same_signature
 
 from . import _make
 
@@ -24,13 +22,6 @@ PIN = Setting("app.health.pin", "", Limits("str"), HEALTH, secret=True)
 
 def _snapshot(st: _make.SettingsStand) -> dict[str, str]:
     return {str(p.relative_to(st.root)): p.read_text(encoding="utf-8") for p in st.root.rglob("*") if p.is_file()}
-
-
-def test_the_operations_have_the_names_and_signatures_of_the_package_protocol():
-    for name in ("files", "broken"):
-        got = getattr(settings_api.Api, name, None)
-        assert got is not None, f"у settings нет операции {name} — пакет не соберётся без переходника"
-        same_signature(f"settings.{name}", getattr(package_ports.ConfFiles, name), got)
 
 
 def test_files_give_the_values_as_they_lie_without_defaults(tmp_path):

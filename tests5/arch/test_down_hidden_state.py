@@ -28,8 +28,8 @@ from tests5.kit.arch import ROOT, Place, ceiling_problems, closed_list_problems,
 SHARED_LIST = ROOT / "tests5" / "arch" / "down_dict_keys.txt"
 
 # ключей строкой в чужом `__dict__`, по частям — только вниз
-DICT_KEYS = {"awgbot/agent": 157}
-SHARED_CEILING = 22                                     # строк «ключ файл» у ключей из нескольких файлов — только вниз
+DICT_KEYS: dict[str, int] = {}
+SHARED_CEILING = 0                                      # строк «ключ файл» у ключей из нескольких файлов — только вниз
 # подмен `sys.modules[...] = …`, по частям — только вниз
 MODULE_SWAPS: dict[str, int] = {}
 
@@ -164,4 +164,3 @@ def test_the_walk_sees_the_whole_product():
     """Сторож не зелёный по пустоте: файлов продукта — сотни, ключи в чужом `__dict__` находятся."""
     trees = product_trees()
     assert len(trees) >= 1000, f"файлов в обходе {len(trees)} — сторож смотрит не туда"
-    assert len(dict_keys(trees)) >= 100

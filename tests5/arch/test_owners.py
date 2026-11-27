@@ -44,8 +44,6 @@ def _literal_keys(path: Path, name: str) -> tuple[str, ...]:
     return ()
 
 
-# ключи состояния резерва
-RESERVE_KEYS = _literal_keys(ROOT / "awgbot" / "agent" / "reserve" / "pair" / "state.py", "KEYS")
 HERE = Path(__file__).resolve().parent
 
 # таблицы состояния владельцев: класс таблицы — местное, правила — по ключам
@@ -54,20 +52,19 @@ STATE_TABLES: tuple[str, ...] = (
     "st_channel_telegram", "st_backups", "st_updates", "st_migration", "st_health", "st_peers", "st_resolver",
     "st_routing", "st_sshaccess", "st_firewall", "st_slots", "st_gw_host", "st_gw_channel", "st_gw_sshaccess",
     "st_gw_lan", "st_gw_own", "st_gw_svc", "st_gw_reserve", "st_gw_rekey", "st_gw_join", "st_gw_cfg", "st_gw_keep",
-    "st_gw_upd", "st_gw_mon", "st_reserve")
+    "st_gw_upd", "st_gw_mon")
 # вне копии — только то, что о живом процессе
 BACKUP_OUT: tuple[str, ...] = (
-    "kernel_idem", "ev_outbox", "routing_slot", "routing_source", "rsv_machine", "rsv_effect", "rsv_trace",
-    "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments")
+    "kernel_idem", "ev_outbox", "routing_slot", "routing_source")
 
 # Места, где ключ приходит параметром и разбор его не видит: «файл::функция». Новое такое место
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
-UNSEEN_MAX = 51
-# Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (reserve, code — ключ
+UNSEEN_MAX = 46
+# Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (code — ключ
 # без записи; dead — запись без ключа в коде). Закрыт по каждому виду в обе стороны и несёт потолок.
 GAPS = HERE / "owners_gaps.txt"
-GAPS_MAX = 21
+GAPS_MAX = 3
 
 
 class _Many:
@@ -97,7 +94,7 @@ def _same(kind: str, found) -> None:
 def test_the_gaps_list_only_shrinks():
     lines = data_lines(GAPS)
     assert len(lines) == len(set(lines)) == GAPS_MAX, "перечень пробелов реестра — только вниз, потолок равен длине"
-    assert {ln.partition(": ")[0] for ln in lines} <= {"reserve", "code", "dead"}
+    assert {ln.partition(": ")[0] for ln in lines} <= {"code", "dead"}
 
 
 @pytest.fixture(scope="module")
@@ -183,15 +180,6 @@ def test_history_tables_are_those_of_the_history_class(reg):
 
 
 # ── ключи состояния: каждый находит запись ──────────────────────────────────
-
-def test_every_reserve_key_is_recorded_in_the_reserve_table(reg):
-    assert RESERVE_KEYS
-    missing = [k for k in RESERVE_KEYS if find(reg, k) is None]
-    _same("reserve", missing)
-    for key in set(RESERVE_KEYS) - set(missing):
-        rec = find(reg, key)
-        assert rec.table == "st_reserve" and not rec.retired, key
-
 
 def test_every_key_the_code_names_is_recorded(reg, uses, scan):
     assert sum(1 for u in uses if u.keys) >= 30, "разбор видит меньше 30 обращений с ключом — смотрит не туда"
@@ -331,8 +319,8 @@ def test_a_slot_template_of_the_registry_finds_an_assembled_key(reg):
 # ── реестр не копит мёртвое ─────────────────────────────────────────────────
 
 def _in_code(reg, uses, scan) -> set[str]:
-    """Формы, которым в коде соответствует хоть что-то: вызов, функция шва, ключи резерва, литерал."""
-    keys = {k for u in uses for k in u.keys} | scan.sql_keys() | set(RESERVE_KEYS)
+    """Формы, которым в коде соответствует хоть что-то: вызов, функция шва, литерал."""
+    keys = {k for u in uses for k in u.keys} | scan.sql_keys()
     forms = {rec.form for rec in (find(reg, k) for k in keys) if rec is not None}
     literals = {v for consts in scan.local.values() for values in consts.values() for v in values}
     forms |= {f for f in reg.state_forms() if f in literals or f.rstrip("*") in literals}

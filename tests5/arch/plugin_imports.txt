@@ -44,15 +44,6 @@ tests5/gw/host/test_follow_unknown.py → awgbot.agent.gw.reserve.tgvia
 tests5/gw/mon/_make.py → awgbot.agent.gw.reserve.api
 tests5/kit/core/assembly.py → awgbot.core.guest
 tests5/kit/core/zone.py → awgbot.core.guest
-tests5/net/resolver/test_resolver_moving_addr.py → awgbot.agent.reserve.package.ports
-tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve._verdict
-tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.package.make
-tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.package.ports
-tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.rfpeer.needs
-tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.zone.needs
-tests5/people/traffic/test_transit.py → awgbot.agent.reserve.rfpeer.api
-tests5/service/settings/test_files.py → awgbot.agent.reserve.package.ports
-tests5/slots/base/test_channel_port.py → awgbot.agent.reserve.zone.needs
 tests5/wire/gwchan/_make.py → awgbot.agent.wire.quorum.words
 tests5/wire/gwchan/test_parts.py → awgbot.agent.wire.quorum.words
 tests5/wire/gwchan/test_quorum_in_channel.py → awgbot.agent.wire.quorum.words

@@ -324,5 +324,5 @@ def test_the_walk_sees_the_contract_types_of_the_agent():
     """Сторож не зелёный по пустоте: файлов типов договора в агенте — десятки, полей в них — сотни."""
     trees = product_trees()
     models = [rel for rel in trees if is_model(rel)]
-    assert len(models) >= 40, f"файлов типов договора найдено {len(models)} — сторож смотрит не туда"
+    assert len(models) >= 38, f"файлов типов договора найдено {len(models)} — сторож смотрит не туда"
     assert sum(isinstance(n, ast.AnnAssign) for rel in models for n in ast.walk(trees[rel])) >= 300

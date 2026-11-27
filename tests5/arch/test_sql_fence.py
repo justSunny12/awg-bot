@@ -50,8 +50,6 @@ _OPERATOR = "оператор всей базы: "
 ZONES: dict[str, str] = {
     "awgbot/agent/backups/merge/": _OPERATOR + "слияние копий — таблицы целиком и правила колонок",
     "awgbot/agent/backups/plan.py": _OPERATOR + "план восстановления читает файл копии и текущую базу",
-    "awgbot/agent/reserve/package/merge_ops.py": _OPERATOR + "сверка расхода через резерв по файлам реплики "
-                                                             "и снимка",
 }
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -65,8 +63,8 @@ def _pairs(path: pathlib.Path) -> dict[tuple[str, str], str]:
 # (файл, таблица) — литерал с таблицей реестра здесь оставлен; причины по видам — в шапке перечня
 EXCEPTIONS_LIST = HERE / "sql_fence.txt"
 EXCEPTIONS = _pairs(EXCEPTIONS_LIST)
-ZONES_MAX = 3                   # потолки перечней забора: только вниз
-EXCEPTIONS_MAX = 2
+ZONES_MAX = 2                   # потолки перечней забора: только вниз
+EXCEPTIONS_MAX = 1
 
 # ── колонки идентичности ─────────────────────────────────────────────────────
 
@@ -240,7 +238,7 @@ def test_the_walk_sees_the_product_and_its_queries():
     """Сторож не зелёный по пустоте: обход видит сотни файлов и запросы к таблицам реестра в них."""
     assert len(_files(ROOTS)) >= 500 and len(_files(ID_ROOTS)) > len(_files(ROOTS))
     found = scan_tables()
-    assert len(found) >= 100 and len({f for f, _t in found}) >= 30, len(found)
+    assert len(found) >= 86 and len({f for f, _t in found}) >= 27, len(found)
     assert len(scan_columns()) >= 5
 
 
@@ -256,7 +254,7 @@ def test_the_fence_covers_every_owned_table():
     reg = owners.load()
     names = fenced(reg)
     assert {r.name for r in reg.records if r.kind in ("db", "state")} == set(names)
-    assert {"clients", "devices", "gateways", "claims", "jrn_meta", "action_log", "st_mail"} <= set(names)
+    assert {"clients", "devices", "gateways", "claims", "action_log", "st_mail"} <= set(names)
 
 
 # ── сторож: колонки идентичности ─────────────────────────────────────────────
@@ -374,6 +372,6 @@ def test_a_planted_identity_column_outside_its_readers_fails_the_fence():
 
 def test_module_names_match_the_registry():
     assert module_of("awgbot/agent/devices/store.py") == "agent.devices.store"
-    assert module_of("awgbot/agent/reserve/journal/store/__init__.py") == "agent.reserve.journal.store"
-    assert module_store("awgbot/agent/reserve/journal/store/apply.py")
+    assert module_of("awgbot/agent/backups/merge/__init__.py") == "agent.backups.merge"
+    assert module_store("awgbot/agent/backups/store/apply.py")
     assert not module_store("awgbot/agent/kernel/store.py") and not module_store("awgbot/common/store.py")

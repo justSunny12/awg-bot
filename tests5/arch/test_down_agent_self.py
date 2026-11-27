@@ -1,6 +1,6 @@
 """Сторожа-потолки: тело модуля агента на чужом объекте — имён и вызовов мимо импорта не прибавляется.
 
-Сторож импортов видит только `import`. Тело модуля может зависеть от соседей иначе, и это три
+Сторож импортов видит только `import`. Тело модуля может зависеть от соседей иначе, и это два
 счёта по `awgbot/agent/**`:
 
 - имя, подставляемое снаружи: присваивание уровня модуля `имя: Any = None`. Модуль такое имя
@@ -9,11 +9,7 @@
 - функция над чужим `self`: функция уровня модуля с первым параметром `self` без аннотации
   класса своего же модуля. Её `self` — чужой объект: всё, что функция с него берёт, —
   зависимость, которой нет ни в импортах, ни в портах конструктора. Функция, чей `self` назван
-  классом своего модуля (`self: "Routing"`), не считается: это метод, записанный вне тела класса;
-- вызов соседнего подпакета резерва через `self`: `self.<имя>`, где имя — функция над `self`
-  из ДРУГОГО подпакета `awgbot/agent/reserve/*` (в своём подпакете такого имени нет). Подпакеты
-  резерва друг друга не импортируют и по импортам независимы, а зовут друг друга через общий
-  объект; число пар «подпакет → подпакет» — отдельным потолком.
+  классом своего модуля (`self: "Routing"`), не считается: это метод, записанный вне тела класса.
 
 Цена ошибки: модуль нельзя ни собрать без того, кто вписывает ему имена и даёт `self`, ни
 заменить, ни проверить отдельно — а узнаётся это отказом на первом же вызове у людей. Потолки только опускаются: убрал места — опусти число здесь же.
@@ -29,17 +25,11 @@ from tests5.kit.arch import (Place, ceiling_problems, group_of, module_level, pl
 
 
 AGENT = "awgbot/agent/"
-RESERVE = "awgbot/agent/reserve/"
 
 # имён `имя: Any = None` уровня модуля, по модулям агента — только вниз
-INJECTED = {"awgbot/agent/reserve": 192}
+INJECTED: dict[str, int] = {}
 # функций уровня модуля над чужим `self`, по модулям агента — только вниз
-FOREIGN_SELF = {"awgbot/agent/reserve": 467}
-# обращений `self.<функция другого подпакета резерва>`, по подпакету, откуда зовут, — только вниз
-SIBLING_CALLS = {"awgbot/agent/reserve/guest": 17, "awgbot/agent/reserve/journal": 265,
-                 "awgbot/agent/reserve/move": 304, "awgbot/agent/reserve/opening": 57,
-                 "awgbot/agent/reserve/package": 4, "awgbot/agent/reserve/pair": 7}
-SIBLING_PAIRS = 15                                      # пар «подпакет → подпакет» — только вниз
+FOREIGN_SELF: dict[str, int] = {}
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -97,34 +87,6 @@ def foreign_self_functions(trees: Mapping[str, ast.Module]) -> list[Place]:
     return out
 
 
-def sibling_calls(trees: Mapping[str, ast.Module], base: str = RESERVE) -> list[Place]:
-    """`self.<имя>` в функциях над `self` подпакета `base/*`, где имя — функция над `self` другого
-    подпакета и не своего. «Что» места — `имя → подпакет-хозяин` (при нескольких — первый по порядку)."""
-    homes: dict[str, set[str]] = {}
-    for rel, tree in trees.items():
-        if rel.startswith(base):
-            for st in tree.body:
-                if isinstance(st, _Func) and _self_class(st) is not None:
-                    homes.setdefault(st.name, set()).add(group_of(rel, 4))
-    out = []
-    for rel, tree in trees.items():
-        if not rel.startswith(base):
-            continue
-        me = group_of(rel, 4)
-        for st in tree.body:
-            if not (isinstance(st, _Func) and _self_class(st) is not None):
-                continue
-            for node in ast.walk(st):
-                if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self"
-                        and node.attr in homes and me not in homes[node.attr]):
-                    out.append(Place(rel, node.lineno, f"{node.attr} → {sorted(homes[node.attr])[0].rpartition('/')[2]}"))
-    return out
-
-
-def sibling_pairs(places: list[Place]) -> set[str]:
-    return {f"{group_of(p.file, 4).rpartition('/')[2]} → {p.what.rpartition(' → ')[2]}" for p in places}
-
-
 # ── потолки ─────────────────────────────────────────────────────────────────
 
 def test_names_put_into_agent_modules_from_outside_only_go_down():
@@ -139,21 +101,6 @@ def test_agent_functions_over_a_foreign_self_only_go_down():
     assert not grown, ("функция уровня модуля над `self` без класса своего модуля исполняется на чужом объекте — "
                        "новое тело берёт соседей аргументами:\n" + grown)
     assert not slack, slack
-
-
-def test_calls_of_a_sibling_reserve_subpackage_through_self_only_go_down():
-    places = sibling_calls(product_trees())
-    grown, slack = ceiling_problems(places, SIBLING_CALLS, depth=4)
-    assert not grown, ("подпакет резерва зовёт соседний через `self` — связь, которой нет в импортах; "
-                       "соседа называют явно:\n" + grown)
-    assert not slack, slack
-
-
-def test_pairs_of_reserve_subpackages_tied_through_self_only_go_down():
-    pairs = sibling_pairs(sibling_calls(product_trees()))
-    assert len(pairs) <= SIBLING_PAIRS, (f"пар подпакетов резерва, связанных через `self`, стало {len(pairs)} при "
-                                         f"потолке {SIBLING_PAIRS}:\n  " + "\n  ".join(sorted(pairs)))
-    assert len(pairs) == SIBLING_PAIRS, f"пар стало меньше — опусти потолок до {len(pairs)}"
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────
@@ -187,27 +134,6 @@ def test_the_guard_sees_a_planted_function_over_a_foreign_self():
                      ("awgbot/agent/y/b.py", "other")], "класс соседнего модуля — не свой"
 
 
-def test_the_guard_sees_a_planted_call_of_a_sibling_subpackage():
-    trees = planted(awgbot__agent__reserve__move__a="def _move_go(self):\n    self._jrn_cut()\n    self._move_step()\n"
-                                                    "    return self.db\n"
-                                                    "def _move_step(self):\n    return helper(self)\n"
-                                                    "def helper(x):\n    return x\n",
-                    awgbot__agent__reserve__journal__b="def _jrn_cut(self):\n    return self._move_go\n"
-                                                       "def helper(self):\n    return 1\n",
-                    awgbot__agent__reserve__ops="def run(self):\n    return self._jrn_cut()\n")
-    places = sibling_calls(trees)
-    assert [(p.file.rpartition("/")[2], p.line, p.what) for p in places] == [
-        ("a.py", 2, "_jrn_cut → journal"), ("b.py", 2, "_move_go → move"), ("ops.py", 2, "_jrn_cut → journal")]
-    assert sibling_pairs(places) == {"journal → move", "move → journal", "(корень) → journal"}
-
-
-def test_calls_inside_one_subpackage_are_not_sibling_calls():
-    trees = planted(awgbot__agent__reserve__move__a="def _go(self):\n    return self._step()\n",
-                    awgbot__agent__reserve__move__b="def _step(self):\n    return self.clock\n",
-                    awgbot__agent__slots__c="def _step(self):\n    return self._go()\n")
-    assert sibling_calls(trees) == []
-
-
 def test_the_totals_helper_tells_growth_from_slack():
     one = [Place("awgbot/agent/x/a.py", 3, "fmt")]
     assert total_problems(one, 0)[0] and not total_problems(one, 0)[1]
@@ -217,8 +143,7 @@ def test_the_totals_helper_tells_growth_from_slack():
     assert slack == "  awgbot/agent/y: стало меньше — опусти потолок до 0 (записано 1)"
 
 
-def test_the_walk_sees_the_files_of_the_agent_and_of_the_reserve():
-    """Сторож не зелёный по пустоте: файлов агента — сотни, подпакетов резерва — больше десятка."""
+def test_the_walk_sees_the_files_of_the_agent():
+    """Сторож не зелёный по пустоте: файлов агента — сотни."""
     trees = product_trees()
     assert sum(rel.startswith(AGENT) for rel in trees) >= 500
-    assert len({group_of(rel, 4) for rel in trees if rel.startswith(RESERVE)}) >= 10

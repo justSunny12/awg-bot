@@ -1,6 +1,6 @@
 """Сторож «подпакет составного модуля берёт у соседнего подпакета только договор».
 
-Внутри составных модулей агента `reserve`, `gw`, `slots`, `updates` подпакет берёт у
+Внутри составных модулей агента `gw`, `slots`, `updates` подпакет берёт у
 соседнего подпакета только его договор; иное — файл-не-договор («не договор») либо имя
 `_имя` («закрытое»). Правило «от чужого модуля — только договор» действует между модулями
 агента; внутри составного модуля подпакеты так же могли бы брать друг у друга внутренности.
@@ -9,7 +9,7 @@
 Договор подпакета:
 - `api` и `model` (файл либо пакет);
 - модуль с именем на `_model` и модуль `needs` — типы и протоколы;
-- у `reserve/fsm`, где договора `api` нет по устройству, — `table`, `engine`, `views`.
+- у подпакета, где договора `api` нет по устройству, — модули, названные в `OWN_CONTRACT`.
 
 Закрытый перечень «файл → полное.имя (не договор|закрытое)» — `nested_imports.txt` рядом;
 он только убывает, потолок — `CEILING`.
@@ -25,12 +25,12 @@ from typing import Mapping
 from tests5.kit.arch import ROOT, Place, _relative, closed_list_problems, package_of, planted, product_trees
 
 AGENT = "awgbot/agent/"
-NESTED = ("reserve", "gw", "slots", "updates")
+NESTED = ("gw", "slots", "updates")
 CONTRACT = frozenset({"api", "model", "needs"})
 # подпакет без договора `api` по устройству → модули, которые соседям отданы договором
-OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {("reserve", "fsm"): frozenset({"table", "engine", "views"})}
+OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {}
 LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 274                                           # строк перечня
+CEILING = 255                                           # строк перечня
 
 
 def _private(name: str) -> bool:
@@ -139,25 +139,26 @@ def test_the_guard_sees_planted_imports_between_subpackages():
         "awgbot/agent/gw/lan/a.py → awgbot.agent.gw.host.model._Row (закрытое)"]
 
 
-def test_the_fsm_contract_is_its_table_engine_and_views_only():
-    """Договор `reserve/fsm` — только три названных модуля и только у него: тот же файл у другого
+def test_an_own_contract_is_its_named_modules_only(monkeypatch):
+    """Договор подпакета без `api` — только названные модули и только у него: тот же файл у другого
     подпакета договором не становится."""
+    monkeypatch.setitem(OWN_CONTRACT, ("gw", "fsm"), frozenset({"table", "engine", "views"}))
     trees = planted(
-        awgbot__agent__reserve__api="", awgbot__agent__reserve__fsm____init__="",
-        awgbot__agent__reserve__fsm__table="", awgbot__agent__reserve__fsm__engine="",
-        awgbot__agent__reserve__fsm__views="", awgbot__agent__reserve__fsm__store="",
-        awgbot__agent__reserve__fsm__codec="", awgbot__agent__reserve__pair__table="",
-        awgbot__agent__reserve__quorum__a="from awgbot.agent.reserve.fsm.table import Table, _hidden\n"
-                                          "from awgbot.agent.reserve.fsm import engine, views\n"
-                                          "from awgbot.agent.reserve.fsm.views import View\n"
-                                          "from awgbot.agent.reserve.fsm.store import Store\n"
-                                          "from awgbot.agent.reserve.fsm import codec\n"
-                                          "from awgbot.agent.reserve.pair.table import Rows\n")
+        awgbot__agent__gw__api="", awgbot__agent__gw__fsm____init__="",
+        awgbot__agent__gw__fsm__table="", awgbot__agent__gw__fsm__engine="",
+        awgbot__agent__gw__fsm__views="", awgbot__agent__gw__fsm__store="",
+        awgbot__agent__gw__fsm__codec="", awgbot__agent__gw__pair__table="",
+        awgbot__agent__gw__quorum__a="from awgbot.agent.gw.fsm.table import Table, _hidden\n"
+                                     "from awgbot.agent.gw.fsm import engine, views\n"
+                                     "from awgbot.agent.gw.fsm.views import View\n"
+                                     "from awgbot.agent.gw.fsm.store import Store\n"
+                                     "from awgbot.agent.gw.fsm import codec\n"
+                                     "from awgbot.agent.gw.pair.table import Rows\n")
     assert sorted(nested_lines(nested_imports(trees))) == [
-        "awgbot/agent/reserve/quorum/a.py → awgbot.agent.reserve.fsm.codec (не договор)",
-        "awgbot/agent/reserve/quorum/a.py → awgbot.agent.reserve.fsm.store.Store (не договор)",
-        "awgbot/agent/reserve/quorum/a.py → awgbot.agent.reserve.fsm.table._hidden (закрытое)",
-        "awgbot/agent/reserve/quorum/a.py → awgbot.agent.reserve.pair.table.Rows (не договор)"]
+        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.codec (не договор)",
+        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.store.Store (не договор)",
+        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.fsm.table._hidden (закрытое)",
+        "awgbot/agent/gw/quorum/a.py → awgbot.agent.gw.pair.table.Rows (не договор)"]
 
 
 def test_the_guard_judges_every_compound_module():

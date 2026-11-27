@@ -18,9 +18,6 @@ awgbot/agent/migration/_start.py 2
 awgbot/agent/migration/_view.py 1
 awgbot/agent/migration/ops.py 1
 awgbot/agent/peers/facts.py 2
-awgbot/agent/reserve/_moves.py 1
-awgbot/agent/reserve/acts/ops.py 7
-awgbot/agent/reserve/ops.py 1
 awgbot/agent/settings/ops.py 2
 awgbot/agent/slots/channel/__init__.py 2
 awgbot/agent/slots/join/_issue.py 1

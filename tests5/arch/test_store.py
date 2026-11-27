@@ -102,7 +102,7 @@ def _problems(files: list[Path], reg: owners.Registry, root: Path = ROOT) -> lis
 # строк любой таблицы, сверка с `sqlite_master`, номера событий в `sqlite_sequence`) и «файл: форма»
 # (хранилище не по форме). Причины — в шапке перечня. Перечень закрыт в обе стороны и несёт потолок.
 CARRIED = Path(__file__).resolve().parent / "store.txt"
-CARRIED_MAX = 13
+CARRIED_MAX = 0
 
 
 def _where(problem: str) -> tuple[str, str]:

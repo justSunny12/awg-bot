@@ -7,9 +7,6 @@ awgbot/agent/backups/plan.py :: 'no such table' in str(e)
 awgbot/agent/channels/telegram/_pool.py :: 'fetch' in errors  # errors — список кодов отказа, не текст
 awgbot/agent/notify/mail/_net.py :: "b'" in text
 awgbot/agent/notify/mail/_net.py :: text.startswith('(')
-awgbot/agent/reserve/journal/handover.py :: 'jrn_unmoved' in out  # out — словарь шага переезда, ключ в нём
-awgbot/agent/reserve/session/endpoint.py :: ':' in text  # text — адрес «адрес[:порт]», не отказ
-awgbot/agent/reserve/take/proc/seams.py :: text.startswith('{')  # text — содержимое запечатанного файла, не отказ
 awgbot/agent/resolver/checks.py :: '%' in text  # text — введённый адрес, зона IPv6
 awgbot/agent/settings/_parse.py :: '%' in text  # text — значение настройки, введённое человеком
 awgbot/agent/wire/envelope.py :: '.' not in text  # text — строка конверта провода, не отказ

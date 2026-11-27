@@ -64,17 +64,16 @@ def test_the_guard_sees_every_way_of_taking_the_serves():
         **_SERVES,
         awgbot__agent__x__a="from awgbot.agent.gw.reserve import serves\n",
         awgbot__agent__x__b="from awgbot.agent.gw.reserve.serves import Part\n",
-        awgbot__agent__x__c="import awgbot.agent.reserve.serves as s\n",
+        awgbot__agent__x__c="import awgbot.agent.gw.reserve.serves as s\n",
         awgbot__agent__x__d="from awgbot.agent.gw import reserve\npart = reserve.serves.Part(None)\n",
         awgbot__agent__gw__reserve__build="from .serves import Part\n",
-        awgbot__agent__roles__reserve="from awgbot.agent.gw.reserve import serves\n"
-                                      "from awgbot.agent.reserve import serves as own\n")
+        awgbot__agent__roles__reserve="from awgbot.agent.gw.reserve import serves\n")
     assert sorted(attach_lines(trees)) == [
         "awgbot/agent/gw/reserve/build.py → awgbot.agent.gw.reserve.serves",
         "awgbot/agent/roles/reserve.py → awgbot.agent.gw.reserve.serves",
         "awgbot/agent/x/a.py → awgbot.agent.gw.reserve.serves",
         "awgbot/agent/x/b.py → awgbot.agent.gw.reserve.serves",
-        "awgbot/agent/x/c.py → awgbot.agent.reserve.serves",
+        "awgbot/agent/x/c.py → awgbot.agent.gw.reserve.serves",
         "awgbot/agent/x/d.py → awgbot.agent.gw.reserve.serves"]
 
 
@@ -82,7 +81,6 @@ def test_the_guard_leaves_alone_the_attach_places_the_serves_itself_and_other_se
     trees = planted(
         **_SERVES,
         awgbot__agent__roles__gw_reserve="from awgbot.agent.gw.reserve import serves\n",
-        awgbot__agent__roles__reserve="from awgbot.agent.reserve import serves\n",
         awgbot__agent__x__a='"""Порт исполняет reserve_serves.Fence."""\n'
                             "from awgbot.agent.gw.cfg import serves\n")
     trees["awgbot/agent/gw/reserve/serves.py"] = ast.parse("from . import serves as me\nclass Part: ...\n")

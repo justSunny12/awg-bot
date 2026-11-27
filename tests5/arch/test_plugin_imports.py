@@ -24,7 +24,7 @@ from tests5.kit.arch import (ROOT, closed_list_problems, data_lines, imports_of,
                              suite_trees)
 
 LIST = ROOT / "tests5" / "arch" / "plugin_imports.txt"
-CEILING = 54                                            # строк перечня
+CEILING = 45                                            # строк перечня
 OLD = " (прежний слой)"
 
 
@@ -86,7 +86,7 @@ def test_a_shared_pair_missing_from_the_tree_or_present_in_the_list_fails():
     assert shared_problems({key}, [key]), "постоянная пара в перечне прошла"
 
 
-_BASE = dict(awgbot__agent__reserve____init__="", awgbot__agent__reserve__api="", awgbot__core__guest="",
+_BASE = dict(awgbot__agent__gw__reserve____init__="", awgbot__agent__gw__reserve__api="", awgbot__core__guest="",
              awgbot__agent__wire__pair__words="", awgbot__render__reserve__gw="", awgbot__agent__peers__lanes="")
 
 
@@ -94,9 +94,9 @@ def test_the_guard_sees_every_way_of_importing_a_root():
     trees = planted(
         **_BASE,
         awgbot__agent__roles____init__="",
-        awgbot__agent__peers__p1="import awgbot.agent.reserve.x\n",
-        awgbot__agent__peers__p2="from awgbot.agent import reserve\n",
-        awgbot__agent__peers__p3="from ..reserve import api\n",
+        awgbot__agent__peers__p1="import awgbot.agent.gw.reserve.x\n",
+        awgbot__agent__peers__p2="from awgbot.agent.gw import reserve\n",
+        awgbot__agent__peers__p3="from ..gw.reserve import api\n",
         awgbot__agent__peers__p4="def f():\n    import awgbot.agent.quorum.model\n",
         awgbot__agent__peers__p5="from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
                                  "    from awgbot.core.guest import Guest\n",
@@ -104,26 +104,26 @@ def test_the_guard_sees_every_way_of_importing_a_root():
         awgbot__agent__peers__p7="from importlib import import_module\nimport_module('.zone', 'awgbot.core')\n",
         awgbot__agent__peers__p8="__import__('awgbot.core.guest')\n",
         awgbot__agent__peers__p9="from unittest import mock\nmock.patch('awgbot.render.reserve.gw.f')\n",
-        awgbot__agent__peers__q1="import awgbot.agent\nx = awgbot.agent.reserve.api.Api\n",
+        awgbot__agent__peers__q1="import awgbot.agent\nx = awgbot.agent.gw.reserve.api.Api\n",
         awgbot__agent__peers__q2="from awgbot.agent.roles import gw_reserve\n",
         awgbot__agent__peers__q3="from awgbot.core.pair import api\n",
         tests5__x__test_s="def test_a(monkeypatch):\n    monkeypatch.setattr('awgbot.agent.wire.pair.words.X', 1)\n",
         tests5__x__test_t="import pytest\npytest.importorskip('awgbot.agent.gw.reserve')\n",
-        tests5__net__x__test_a="from awgbot.agent.reserve import api\n")
+        tests5__net__x__test_a="from awgbot.agent.gw.reserve import api\n")
     assert sorted(root_imports(trees)) == [
-        "awgbot/agent/peers/p1.py → awgbot.agent.reserve.x",
-        "awgbot/agent/peers/p2.py → awgbot.agent.reserve",
-        "awgbot/agent/peers/p3.py → awgbot.agent.reserve.api",
+        "awgbot/agent/peers/p1.py → awgbot.agent.gw.reserve.x",
+        "awgbot/agent/peers/p2.py → awgbot.agent.gw.reserve",
+        "awgbot/agent/peers/p3.py → awgbot.agent.gw.reserve.api",
         "awgbot/agent/peers/p4.py → awgbot.agent.quorum.model",
         "awgbot/agent/peers/p5.py → awgbot.core.guest",
         "awgbot/agent/peers/p6.py → awgbot.agent.quorum.model",
         "awgbot/agent/peers/p7.py → awgbot.core.zone",
         "awgbot/agent/peers/p8.py → awgbot.core.guest",
         "awgbot/agent/peers/p9.py → awgbot.render.reserve.gw",
-        "awgbot/agent/peers/q1.py → awgbot.agent.reserve.api",
+        "awgbot/agent/peers/q1.py → awgbot.agent.gw.reserve.api",
         "awgbot/agent/peers/q2.py → awgbot.agent.roles.gw_reserve",
         "awgbot/agent/peers/q3.py → awgbot.core.pair.api",
-        "tests5/net/x/test_a.py → awgbot.agent.reserve.api",
+        "tests5/net/x/test_a.py → awgbot.agent.gw.reserve.api",
         "tests5/x/test_s.py → awgbot.agent.wire.pair.words",
         "tests5/x/test_t.py → awgbot.agent.gw.reserve"]
 
@@ -131,11 +131,11 @@ def test_the_guard_sees_every_way_of_importing_a_root():
 def test_the_guard_leaves_alone_near_names_texts_and_the_slice_itself():
     trees = planted(
         **_BASE,
-        awgbot__agent__peers__a='"""awgbot.agent.reserve — только слово."""\n'
-                                "from awgbot.agent.reserved import x\n"
-                                "print('awgbot.agent.reserve')\n",
-        awgbot__agent__reserve__a="from awgbot.agent.quorum import rules\n",
-        tests5__reserve__test_a="from awgbot.agent.reserve import api\n",
+        awgbot__agent__peers__a='"""awgbot.agent.gw.reserve — только слово."""\n'
+                                "from awgbot.agent.gw.reserved import x\n"
+                                "print('awgbot.agent.gw.reserve')\n",
+        awgbot__agent__gw__reserve__a="from awgbot.agent.quorum import rules\n",
+        tests5__gw__reserve__test_a="from awgbot.agent.gw.reserve import api\n",
         tests5__core__guest__test_b="from awgbot.core.guest import Guest\n")
     assert root_imports(trees) == set()
 
@@ -150,13 +150,13 @@ def test_a_name_from_a_file_module_is_not_a_future_root():
 def test_the_old_layer_mark_goes_by_path(monkeypatch):
     monkeypatch.setattr(plugin, "LEGACY", ("awgbot/domain/", "awgbot/agent/server.py"))
     trees = planted(**_BASE,
-                    awgbot__domain__x="from awgbot.agent.reserve import api\n",
-                    awgbot__agent__server="from awgbot.agent.reserve import api\n",
-                    awgbot__agent__serverx="from awgbot.agent.reserve import api\n")
+                    awgbot__domain__x="from awgbot.agent.gw.reserve import api\n",
+                    awgbot__agent__server="from awgbot.agent.gw.reserve import api\n",
+                    awgbot__agent__serverx="from awgbot.agent.gw.reserve import api\n")
     assert sorted(listed_lines(root_imports(trees))) == [
-        "awgbot/agent/server.py → awgbot.agent.reserve.api (прежний слой)",
-        "awgbot/agent/serverx.py → awgbot.agent.reserve.api",
-        "awgbot/domain/x.py → awgbot.agent.reserve.api (прежний слой)"]
+        "awgbot/agent/server.py → awgbot.agent.gw.reserve.api (прежний слой)",
+        "awgbot/agent/serverx.py → awgbot.agent.gw.reserve.api",
+        "awgbot/domain/x.py → awgbot.agent.gw.reserve.api (прежний слой)"]
 
 
 def test_the_guard_is_not_green_by_emptiness():

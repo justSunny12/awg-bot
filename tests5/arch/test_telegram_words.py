@@ -50,11 +50,11 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
     "access": 8, "backups": 31, "devices": 2, "firewall": 5, "gw": 103, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "reserve": 411, "roles.py": 16, "routing": 1, "serve.py": 8, "slots": 25,
+    "notify": 21, "people": 1, "roles.py": 16, "routing": 1, "serve.py": 8, "slots": 25,
     "updates": 20, "users": 1, "wire": 15,
 }
-TG_ID_CEILINGS = {"reserve": 9}
-ADMIN_ID_CEILINGS = {"reserve": 21}
+TG_ID_CEILINGS: dict[str, int] = {}
+ADMIN_ID_CEILINGS: dict[str, int] = {}
 
 KINDS = {
     "telegram/webhook": (WORDS, FREE, WORD_CEILINGS),
