@@ -156,3 +156,16 @@ def test_the_holder_sees_the_owner_by_the_name_of_the_owner_field(kind, words, o
     fields = {"profile": {"id": 12, "name": "Проба"}} | ({"owner": owner} if owner else {})
     _reads_only_catalog(kind, "", fields)
     assert _shown(kind, "", fields, role="holder") == words(ref("profile_tg", 12, shown))
+
+
+@pytest.mark.parametrize("variant, words, fields, also", [
+    ("gateway_down", regional.gw_down, {"slot": SLOT, "also": [{"id": 4, "name": "Резерв"}]},
+     [ref("slot", 4, "Резерв")]),
+    ("no_path", regional.gw_no_path, {"slot": SLOT}, []),
+])
+def test_an_unavailable_gateway_reads_its_slot_and_the_silent_ones(variant, words, fields, also):
+    _reads_only_catalog(ev.evt_regionalRouting_unavailable, variant, fields)
+    known = set(catalog()[ev.evt_regionalRouting_unavailable].resolved(variant).fields)
+    assert not known & {"peer", "backup_why"}, "в каталоге остались поля запасного выхода"
+    want = words(ref("slot", 3, "Дача"), also=also)
+    assert _shown(ev.evt_regionalRouting_unavailable, variant, fields) == want

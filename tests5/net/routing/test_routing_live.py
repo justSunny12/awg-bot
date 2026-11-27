@@ -418,3 +418,19 @@ def test_an_unknown_masquerade_is_not_called_missing(make):
     w.nat.reset("covers").answer("covers", None)
     got = w.rt.engine()
     assert (got.why, got.layer) == ("selfcheck", "unknown"), "«не узнать» маскарад стало «маскарада нет»"
+
+
+def test_without_usable_slots_the_tick_sets_up_no_policy_image(make):
+    """Без слотов такт образа политики маршрутизации не заводит: образ появляется первой правкой слота."""
+    from awgbot.agent.routing.live.tick import POLICY_EVERY
+    w = make(settings=dict(ON))
+    w.admin(1)
+    w.run_start()
+    for _ in range(POLICY_EVERY + 1):
+        w.tick("routing.liveness")
+        w.clock.shift(seconds=31)
+    image = {"route.rule_put", "route.active_put", "route.slot_put", "route.slot_drop", "route.clamp_add"}
+    assert [op for op in w.route.ops("route.") if op in image] == [], "без слотов такт завёл образ политики"
+    assert (w.route.rule, w.route.route, w.route.slot_routes, w.route.hooks) == (False, None, {}, ())
+    w.serves("Policy").put(SlotRoute(slot=1, link="awg-gw1"))
+    assert w.route.slot_routes == {1: "awg-gw1"}, "правка слота не завела образ"

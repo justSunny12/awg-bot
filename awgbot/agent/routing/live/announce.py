@@ -64,7 +64,7 @@ def line(c: Core, rows: list[Slot], carried: int | None) -> None:
         c.events.emit(ev.evt_regionalRouting_unavailable, "line", fields)
 
 
-def announce(c: Core, r: Round, raw_active: str, rows: list[Slot]) -> None:
+def announce(c: Core, r: Round, rows: list[Slot]) -> None:
     found, act = r.found, r.act
     if r.line is not None and r.switched_to is None:
         line(c, rows, r.line)

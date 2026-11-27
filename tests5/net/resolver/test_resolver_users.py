@@ -173,3 +173,26 @@ def test_moving_cancel_drops_the_address_for_twins_and_keeps_the_decision(tmp_pa
     assert host.calls_of("dns.users_listen_drop") == [{"addr": TWIN}]
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес двойников остался после отмены"
     assert st.api.users().decision == "pending", "отмена переезда стёрла решение"
+
+
+def test_it_follows_the_window_from_start_to_cancel(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add", "dns.users_listen_drop")
+    _make.job_done(host, "added")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings=_make.private())
+    assert st.conf.get(resolver_model.MOVING_DNS) == ""
+    st.api.moving_start(MOVING)
+    assert st.conf.get(resolver_model.MOVING_DNS) == TWIN, "адрес, записанный началом окна, не виден чтению"
+    st.api.moving_cancel()
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "после отмены окна адрес двойников всё ещё записан"
+
+
+def test_moving_promote_clears_the_address_for_twins(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
+    _make.started(host, "dns.users_listen_drop")
+    _make.job_done(host, "removed")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    st.api.moving_promote(MAIN)
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "после финала окна адрес двойников всё ещё записан"

@@ -33,9 +33,9 @@ WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck"]
 # no_resolver_unit — нет юнита резолвера; unknown — проверка не удалась (не узнать — не «сломано»)
 SelfcheckCode = Literal["no_ip", "no_table", "no_dnsmasq", "no_nftset", "no_link", "subnets", "no_route",
                         "route_astray", "no_nat", "no_resolver_unit", "unknown"]
-# почему трафик переложен: рукой / слот молчит / шлюз отвечает, а наружу нет / вернулся предпочтительный / выбор
-# после перезагрузки / слот снят / шлюз слота перешёл на другую линию выпуска («требует обновления»)
-SwitchWhy = Literal["manual", "down", "path", "preferred", "cold_start", "released", "line"]
+# почему трафик переложен: рукой / слот молчит / шлюз отвечает, а наружу нет / выбор после перезагрузки / слот
+# снят / шлюз слота перешёл на другую линию выпуска («требует обновления»)
+SwitchWhy = Literal["manual", "down", "path", "cold_start", "released", "line"]
 SourceBad = Literal["down", "gone", "empty"]
 DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
 

@@ -123,7 +123,7 @@ def tick(c: Core) -> Moment | None:
     if r.act is not None and r.line is None:
         c.mem.carried = r.act.slot
     if engaged:
-        announce(c, r, raw_active, rows)
+        announce(c, r, rows)
     return None
 
 

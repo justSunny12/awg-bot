@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Min, Moment, Net4, Port, WgKey, WgPriv
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, WgKey, WgPriv
 
 IfaceRole = Literal["main", "moving"]                    # основной интерфейс / интерфейс окна переезда
 SubnetPrefix = Annotated[str, Max(11)]                   # первые три октета подсети: «10.8.2»
@@ -22,8 +22,6 @@ DeviceName = Annotated[str, Max(64)]
 Endpoint = Annotated[str, Max(64)]                       # «адрес:порт» второй стороны, как его видит ядро
 OptKey = Annotated[str, Max(32)]
 OptValue = Annotated[str, Max(8192)]
-Mtu = Annotated[int, Min(576), Max(9000)]
-IMAGE_PEERS: Final = 4096                                # пиров в образе интерфейса (предел службы хоста)
 
 
 @dataclass(frozen=True)
