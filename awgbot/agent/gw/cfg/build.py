@@ -1,6 +1,6 @@
 """build.py — сборка модуля gw.cfg (только шлюз): документ конфигурации сервера на шлюзе.
 
-    cfg = gw_cfg_build.build(base, host=gw_host.api, reserve=gw_reserve.api, join=gw_join.api, ask=gw_ask.api,
+    cfg = gw_cfg_build.build(base, host=gw_host.api, join=gw_join.api, ask=gw_ask.api,
                              channel=gw_channel.api, identity=identity.api, mail=notify_mail.api,
                              telegram=channels_telegram.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
@@ -17,9 +17,7 @@
   такту — окно «аплинк мёртв»), `uplink_put(up, fresh=…)` (документ и ответ человека — ждёт замок обвязки до 20 с,
   такт — `wait=0`), `uplink_keys_put(up)`, `uplink_recover()` (до сравнения раздела и в `tick`),
   `reassert("first_uplink")` (после первого аплинка шлюза, подключённого командой);
-- `reserve` — `gw.reserve.api.Api`: `section_put(раздел | None)`, `quorum_put(раздел | None)` — зовутся всегда
-  (`None` — раздела нет: линк к резерву и зонды снимаются), вне транзакций модуля; `prints()` — отпечатки
-  `reserve`, `quorum` снимка;
+
 - `join` — `gw.join.api.Api`: `phase()` (шлюз в сопряжении — «бот на новом токене» не говорится), `fresh_uplink()`
   (первый аплинк молча; бот — после аплинка у шлюза без аплинка), `doc_applied()` (раздел `env` применён: документ
   встал на постоянных ключах; конфиг линка в нём едет, только если расходится со стоящим);
@@ -46,8 +44,7 @@
   первого действия; не прошёл — событие `evt_gateway_cfg_rejected{reason, section, key?}` и `cfg_ack` с
   `failed{"*": код}`, ничего не тронуто; стоящий линк не прочитан — `failed{"*": host}` с `retry`, без события;
 - порядок разделов: имя сервера → env + link (`apply`; `retry`, `busy`, отказ службы хоста — ответ только с этим
-  отказом и `retry`, без события и без остальных разделов) → почта → администратор → бот → аплинк → резерв →
-  кворум; у шлюза, подключённого командой, без стоящего аплинка — бот после аплинка;
+  отказом и `retry`, без события и без остальных разделов) → почта → администратор → бот → аплинк; у шлюза, подключённого командой, без стоящего аплинка — бот после аплинка;
 - «молча или вопрос» (`decide`): почта и аплинк — заглушка (не задано) молча, совпало — применено, «оставить своё»
   по тому же отпечатку — `declined`, иначе вопрос; администратор — только вопросом (и при пустом стоящем); пока
   вопрос висит, раздел идёт в `cfg_ack.wait`; раздела в документе нет — вопрос снят (`closed(how=server)`);
@@ -63,9 +60,6 @@
   пояснения); «без бота» — `adapter_off`; новый бот, о котором известно, что он другой, вне
   сопряжения — отметка `token_note` и событие `evt_gateway_bot_token_switched` (второе не выпускается, пока
   отметка стоит);
-- резерв и кворум: отказ соседа (`ApiError`, `HostRefused`) — `failed{section: host}`; исключение иного вида (сокет
-  зонда, ошибка тела) — `failed{section: unknown}` со строкой журнала (вид исключения и место), остальной документ
-  применяется и получает ответ;
 - итог: `evt_gateway_cfg_applied{sections, notes}` — сменившиеся разделы, вместо `env` — сменившиеся строки юнита
   строчными именами (только если отказов нет; в порядке документа), и пояснения
   `{code, os?}`; только бот сменён (или документ довёл сопряжение) — итога нет; поколение документа (снимок, `gen`)
@@ -93,7 +87,7 @@ from awgbot.agent.gw.cfg.store import MODULE, Store
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as host_api
 from awgbot.agent.gw.join import api as join_api
-from awgbot.agent.gw.reserve import api as reserve_api
+
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.mail import api as mail_api
@@ -103,11 +97,11 @@ log = logging.getLogger("awgbot.agent.gw.cfg")
 NAME: Final = MODULE
 
 
-def build(base: Base, *, host: host_api.Api, reserve: reserve_api.Api, join: join_api.Api, ask: ask_api.Api,
+def build(base: Base, *, host: host_api.Api, join: join_api.Api, ask: ask_api.Api,
           channel: channel_api.Api, identity: identity_api.Api, mail: mail_api.Api, telegram: telegram_api.Api,
           monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), events=base.events, clock=base.clock,
-              conf=base.conf, monotonic=monotonic, host=host, reserve=reserve, join=join, ask=ask, channel=channel,
+              conf=base.conf, monotonic=monotonic, host=host, join=join, ask=ask, channel=channel,
               identity=identity, mail=mail, telegram=telegram)
 
     def shown() -> None:

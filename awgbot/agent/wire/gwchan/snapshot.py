@@ -13,24 +13,23 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal, Mapping, cast
+from typing import Annotated, Final, Literal, Mapping
 
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import clean_hex
-from awgbot.agent.wire.quorum.words import VIEWS
+
 from awgbot.proto.types import Max, Min
 
 BUNDLE_FIELDS: Final = ("admin_ips", "lan_subnets", "lan_mode", "resolver", "peer_lan_nets")   # = link.snap_field(BUNDLE_KEYS)
 FACT_FIELDS: Final = ("bundle", "link_contract", "mark_status", "agent_version", "awg_generation", "adapters", "cfg")
-FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "rsv", "quo", "attn",
+FIELDS: Final = FACT_FIELDS + ("peer_nets", "egress_ok", "lan_addr", "rev", "ts", "boot_id", "attn",
                                "srv_ep")
-CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "bot", "admin", "server", "reserve", "quorum")   # + "gen"
+CFG_PRINTS: Final = ("env", "link", "uplink", "mail", "bot", "admin", "server")   # + "gen"
 ATTN_MAX: Final = 999
 STR_MAX: Final = 512
 LIST_MAX: Final = 64
-RSV_SEEN: Final = ("ok", "suspect", "down", "absent")
-# слова взгляда кворума `quo.w` — перечень `agent/wire/quorum` (импорт wire → wire), здесь не повторяется
+
 
 
 @dataclass(frozen=True)
@@ -57,31 +56,6 @@ class PeerNetsSeen:
 
 
 @dataclass(frozen=True)
-class RsvSnap:
-    """Резерв глазами шлюза: связь с резервом, с какого момента, доля, открыта ли пересылка, состояние,
-    чей шлюз основы."""
-    seen: Literal["ok", "suspect", "down", "absent", ""]
-    since: Annotated[str, Max(40)]
-    gen: int
-    open: bool
-    state: Annotated[str, Max(16)]
-    primary: Annotated[str, Max(16)]
-
-
-@dataclass(frozen=True)
-class QuoSnap:
-    """Кворум глазами шлюза: слово взгляда (`agent/wire/quorum`; пусто — взгляда нет или слово вне перечня), с
-    какого момента, поколение состава, эпоха, поколение ключа, отпечаток многочлена и отданной точки (пусто — нет)."""
-    w: Annotated[str, Max(8)]
-    since: Annotated[str, Max(40)]
-    g: int
-    e: int
-    q: int
-    qf: Annotated[str, Max(16)] = ""
-    pg: Annotated[str, Max(16)] = ""
-
-
-@dataclass(frozen=True)
 class Snapshot:
     """Снимок после `sanitize`; `None` у поля — шлюз его не назвал («не знаю»)."""
     bundle: Mapping[str, Annotated[str, Max(512)]] | None    # ключи BUNDLE_FIELDS
@@ -97,8 +71,6 @@ class Snapshot:
     boot_id: str | None
     ts: str | None
     rev: int | None
-    rsv: RsvSnap | None
-    quo: QuoSnap | None
     attn: Annotated[int, Min(0), Max(ATTN_MAX)] | None   # только у шлюза с ботом до /start администратора
     srv_ep: str | None                           # IPv4 без порта, одноадресный: где шлюз достучался до сервера (при свежем рукопожатии)
 
@@ -106,7 +78,7 @@ class Snapshot:
 def sanitize(raw: Json) -> dict[str, Json]:
     """Принятое тело (`snap` или поля `delta`) → только поля `FIELDS`, строки с потолками, перечни значений;
     `srv_ep` — только одноадресный IPv4 (иное — поле отброшено, как без него); `null` у любого поля — «поле
-    исчезло» и остаётся `null`. Слово взгляда `quo.w` вне перечня `agent/wire/quorum` — пусто (взгляда нет)."""
+    исчезло» и остаётся `null`."""
     src = raw if isinstance(raw, dict) else {}
     # null — «поле исчезло» (дельта): так и едет дальше, приведение формы его не трогает
     out: dict[str, Json] = {k: None for k in FIELDS if k in src and src[k] is None}
@@ -156,22 +128,6 @@ def sanitize(raw: Json) -> dict[str, Json]:
         # сравнивать; раздела, которого шлюз не назвал, — нет ключа
         out["cfg"] = {"gen": _int(cfg.get("gen") or 0) or 0,
                       **{s: clean_hex(cfg.get(s), 16) for s in CFG_PRINTS if s in cfg}}
-    rsv = src.get("rsv")
-    if isinstance(rsv, dict):
-        seen = _str(rsv.get("seen", ""))
-        out["rsv"] = {"seen": seen if seen in RSV_SEEN else "", "since": _str(rsv.get("since", ""))[:40],
-                      "gen": _digits(rsv.get("gen")), "open": bool(rsv.get("open")),
-                      "state": _str(rsv.get("state", ""))[:16], "primary": _str(rsv.get("primary", ""))[:16]}
-    quo = src.get("quo")
-    if isinstance(quo, dict):
-        w = _str(quo.get("w", ""))
-        q: dict[str, Json] = {"w": w if w in VIEWS else "", "since": _str(quo.get("since", ""))[:40],
-                              "g": _digits(quo.get("g")), "e": _digits(quo.get("e")), "q": _digits(quo.get("q"))}
-        for key in ("qf", "pg"):
-            p = _print16(quo.get(key))
-            if p:
-                q[key] = p
-        out["quo"] = q
     return out
 
 
@@ -181,8 +137,6 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
     ad = stored.get("adapters")
     cfg = stored.get("cfg")
     pn = stored.get("peer_nets")
-    rsv = stored.get("rsv")
-    quo = stored.get("quo")
     return Snapshot(
         bundle={str(k): str(v) for k, v in bundle.items()} if isinstance(bundle, dict) else None,
         link_contract=_opt_str(stored.get("link_contract")), mark_status=_opt_str(stored.get("mark_status")),
@@ -196,14 +150,6 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
         egress_ok=_opt_bool(stored.get("egress_ok")),
         lan_addr=_opt_str(stored.get("lan_addr")), boot_id=_opt_str(stored.get("boot_id")),
         ts=_opt_str(stored.get("ts")), rev=_int(stored.get("rev")),
-        rsv=RsvSnap(seen=cast(Literal["ok", "suspect", "down", "absent", ""], str(rsv.get("seen") or "")),
-                    since=str(rsv.get("since") or ""), gen=_digits(rsv.get("gen")), open=bool(rsv.get("open")),
-                    state=str(rsv.get("state") or ""), primary=str(rsv.get("primary") or ""))
-        if isinstance(rsv, dict) else None,
-        quo=QuoSnap(w=str(quo.get("w") or ""), since=str(quo.get("since") or ""), g=_digits(quo.get("g")),
-                    e=_digits(quo.get("e")), q=_digits(quo.get("q")), qf=str(quo.get("qf") or ""),
-                    pg=str(quo.get("pg") or ""))
-        if isinstance(quo, dict) else None,
         attn=_int(stored.get("attn")), srv_ep=_opt_str(stored.get("srv_ep")))
 
 
@@ -245,16 +191,6 @@ def _int(val: Json) -> int | None:
     except ValueError:
         return None
 
-
-def _digits(val: Json) -> int:
-    """Целое ≥ 0 строкой или числом (до 18 цифр ASCII — в пределах 64 бит); иное — 0."""
-    s = str(val if val is not None else "0") if isinstance(val, (int, str)) and not isinstance(val, bool) else ""
-    return int(s) if _DIGITS.fullmatch(s) else 0
-
-
-def _print16(val: Json) -> str:
-    s = val.lower() if isinstance(val, str) else ""
-    return s if _HEX16.fullmatch(s) else ""
 
 
 def _adapters(raw: list[Json]) -> list[Json]:

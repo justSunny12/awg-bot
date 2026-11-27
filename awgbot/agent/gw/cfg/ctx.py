@@ -16,7 +16,7 @@ from awgbot.agent.gw.cfg.store import Store
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as host_api
 from awgbot.agent.gw.join import api as join_api
-from awgbot.agent.gw.reserve import api as reserve_api
+
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -38,7 +38,7 @@ class Ctx:
     conf: Conf
     monotonic: Callable[[], float]
     host: host_api.Api
-    reserve: reserve_api.Api
+
     join: join_api.Api
     ask: ask_api.Api
     channel: channel_api.Api

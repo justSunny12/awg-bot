@@ -261,7 +261,7 @@ class Recovered:
 
 
 FollowState = Literal["fresh", "same", "set", "skip"]
-SkipWhy = Literal["", "no_uplink", "ip", "name", "unresolved", "pinned", "not_expected", "set_failed"]
+SkipWhy = Literal["", "no_uplink", "ip", "unresolved", "set_failed"]
 
 
 @dataclass(frozen=True)

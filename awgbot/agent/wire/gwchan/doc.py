@@ -3,7 +3,7 @@
 
 Типы разделов одни и те же у сборщика (сервер, `slots/cfg`), проверки формы (`check.py`, `check_conf.py`),
 отпечатка (`prints.py`) и применения (шлюз, `gw.cfg`). Раздел, которого у сервера нет, не едет — своё на шлюзе
-не трогается. Содержание разделов `reserve` и `quorum` — правило резерва; здесь — форма.
+не трогается.
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason, parse_reason
 from awgbot.agent.wire.ident import Entry
 from awgbot.proto.types import Max, Min
 
-SectionName = Literal["server", "env", "link", "mail", "admin", "bot", "uplink", "reserve", "quorum"]
-SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "admin", "bot", "uplink", "reserve",
-                                            "quorum")    # порядок применения: администратор раньше бота
+SectionName = Literal["server", "env", "link", "mail", "admin", "bot", "uplink"]
+SECTIONS: Final[tuple[SectionName, ...]] = ("server", "env", "link", "mail", "admin", "bot",
+                                            "uplink")    # порядок применения: администратор раньше бота
 QuestionSection = Literal["uplink", "admin", "mail", "keep"]
 QUESTION_SECTIONS: Final[tuple[QuestionSection, ...]] = ("uplink", "admin", "mail", "keep")   # очередь вопросов на шлюзе
 EnvKey = Literal["CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
@@ -31,7 +31,7 @@ LINK_CONTRACT: Final = "1"                       # штамп «контракт
 ADAPTERS_MAX: Final = 4
 BOT_PROVIDER: Final = "telegram"
 CONF_MAX: Final = 16 * 1024
-QUORUM_MEMBERS_MAX: Final = 64
+
 _HEX: Final = re.compile(r"[0-9a-f]{1,64}")
 
 Print = Annotated[str, Max(16)]                  # отпечаток раздела: 16 hex; пусто — заглушка (раздела нет, ящик не задан)
@@ -78,46 +78,6 @@ class BotSec:
 
 
 @dataclass(frozen=True)
-class ReserveSection:
-    """Раздел `reserve` (содержание — правило резерва): адрес и состояние резерва для шлюза, его линк к зоне
-    второго сервера."""
-    self: Annotated[str, Max(253)]
-    state: Annotated[str, Max(16)]
-    move: int
-    name: Annotated[str, Max(64)]
-    slot: int
-    record: Annotated[str, Max(253)]
-    peer_host: Annotated[str, Max(253)]
-    chan: int
-    tg: bool
-    peer_name: Annotated[str, Max(64)]
-    link: LinkConf
-
-
-@dataclass(frozen=True)
-class QuorumPoint:
-    x: int
-    y: Annotated[str, Max(64)]
-    q_gen: int
-    qf: Annotated[str, Max(64)]                  # отпечаток многочлена
-
-
-@dataclass(frozen=True)
-class QuorumSection:
-    """Раздел `quorum` (содержание — правило резерва): лидер, поколение, состав, порог, порт, эпоха, зонды
-    (`h` — к серверу, `r` — к клону), точка шлюза, сроки."""
-    l: Annotated[str, Max(1)]
-    g: int
-    members: tuple[Annotated[str, Max(4)], ...]
-    t: int
-    port: int
-    e: int
-    probes: Mapping[Literal["h", "r"], ConfText]
-    point: QuorumPoint
-    timing: Mapping[Annotated[str, Max(24)], int]
-
-
-@dataclass(frozen=True)
 class Doc:
     """Документ целиком: поколение, отпечаток, разделы, которые едут."""
     gen: int
@@ -129,8 +89,6 @@ class Doc:
     admin: tuple[Entry, ...] | None = None       # описатель администратора (`wire/ident`)
     bot: BotSec | None = None
     uplink: UplinkConf | None = None
-    reserve: ReserveSection | None = None
-    quorum: QuorumSection | None = None
 
 
 @dataclass(frozen=True)
@@ -173,9 +131,7 @@ def parse(body: Mapping[str, Json]) -> Doc:
                server=cast("ServerSec | None", secs.get("server")), env=cast("EnvPut | None", secs.get("env")),
                link=cast("LinkConf | None", secs.get("link")), mail=cast("MailSec | None", secs.get("mail")),
                admin=cast("tuple[Entry, ...] | None", secs.get("admin")), bot=cast("BotSec | None", secs.get("bot")),
-               uplink=cast("UplinkConf | None", secs.get("uplink")),
-               reserve=cast("ReserveSection | None", secs.get("reserve")),
-               quorum=cast("QuorumSection | None", secs.get("quorum")))
+               uplink=cast("UplinkConf | None", secs.get("uplink")))
 
 
 def ack_build(ack: Ack) -> dict[str, Json]:
@@ -235,29 +191,6 @@ def section_form(name: str, raw: Json) -> Json:
         return {**{k: _s(raw.get(k), lim) for k, lim in (("login", 254), ("password", 512), ("imap_host", 253),
                                                            ("smtp_host", 253))},
                 **{k: _int(raw.get(k)) for k in ("imap_port", "smtp_port")}}
-    if name == "reserve":
-        link = raw.get("link")
-        return {"self": norm(raw.get("self"))[:253], "state": norm(raw.get("state"))[:16], "move": _int(raw.get("move")),
-                "name": _s(raw.get("name"), 64), "slot": _int(raw.get("slot")), "record": norm(raw.get("record"))[:253],
-                "peer_host": norm(raw.get("peer_host"))[:253], "chan": _int(raw.get("chan")), "tg": raw.get("tg") is True,
-                "peer_name": _s(raw.get("peer_name"), 64),
-                "link": {"conf": _s(link.get("conf") if isinstance(link, dict) else "", CONF_MAX)}}
-    if name == "quorum":
-        probes = raw.get("probes") if isinstance(raw.get("probes"), dict) else {}
-        point = raw.get("point") if isinstance(raw.get("point"), dict) else {}
-        timing = raw.get("timing") if isinstance(raw.get("timing"), dict) else {}
-        members = raw.get("members") if isinstance(raw.get("members"), list) else []
-        assert isinstance(probes, dict) and isinstance(point, dict) and isinstance(timing, dict)
-        assert isinstance(members, list)
-        # состав не обрезается: усечённый ансамбль дал бы другой порог — лишние узлы отвергает `check_quorum`
-        nodes: list[Json] = []
-        nodes.extend(norm(m)[:4] for m in members if isinstance(m, str))
-        return {"l": norm(raw.get("l"))[:1], "g": _int(raw.get("g")), "members": nodes,
-                "t": _int(raw.get("t")), "port": _int(raw.get("port")), "e": _int(raw.get("e")),
-                "probes": {k: _s(probes.get(k), CONF_MAX) for k in ("h", "r") if probes.get(k)},
-                "point": {"x": _int(point.get("x")), "y": _hex(point.get("y"), 64), "q_gen": _int(point.get("q_gen")),
-                          "qf": _s(point.get("qf"), 64)},
-                "timing": {norm(k)[:24]: _int(v) for k, v in timing.items() if isinstance(k, str)}}
     return None
 
 
@@ -280,24 +213,8 @@ def _typed(name: str, f: Json) -> object:
         return LinkConf(conf=str(f["conf"]))
     if name == "uplink":
         return UplinkConf(conf=str(f["conf"]), pubkey=str(f["pubkey"]), prev_pubkey=str(f["prev_pubkey"]))
-    if name == "mail":
-        return MailSec(login=str(f["login"]), password=str(f["password"]), imap_host=str(f["imap_host"]),
-                       imap_port=_int(f["imap_port"]), smtp_host=str(f["smtp_host"]), smtp_port=_int(f["smtp_port"]))
-    if name == "reserve":
-        link = f["link"]
-        return ReserveSection(self=str(f["self"]), state=str(f["state"]), move=_int(f["move"]), name=str(f["name"]),
-                              slot=_int(f["slot"]), record=str(f["record"]), peer_host=str(f["peer_host"]),
-                              chan=_int(f["chan"]), tg=f["tg"] is True, peer_name=str(f["peer_name"]),
-                              link=LinkConf(conf=str(link.get("conf") if isinstance(link, dict) else "")))
-    probes, point, timing, members = f["probes"], f["point"], f["timing"], f["members"]
-    assert isinstance(probes, dict) and isinstance(point, dict) and isinstance(timing, dict)
-    assert isinstance(members, list)
-    return QuorumSection(l=str(f["l"]), g=_int(f["g"]), members=tuple(str(m) for m in members), t=_int(f["t"]),
-                         port=_int(f["port"]), e=_int(f["e"]),
-                         probes={cast(Literal["h", "r"], k): str(v) for k, v in probes.items()},
-                         point=QuorumPoint(x=_int(point.get("x")), y=str(point.get("y") or ""),
-                                           q_gen=_int(point.get("q_gen")), qf=str(point.get("qf") or "")),
-                         timing={str(k): _int(v) for k, v in timing.items()})
+    return MailSec(login=str(f["login"]), password=str(f["password"]), imap_host=str(f["imap_host"]),
+                   imap_port=_int(f["imap_port"]), smtp_host=str(f["smtp_host"]), smtp_port=_int(f["smtp_port"]))
 
 
 def _dump(name: str, sec: object) -> Json:
@@ -310,15 +227,6 @@ def _dump(name: str, sec: object) -> Json:
         return [dict(e) for e in sec]
     if isinstance(sec, BotSec):
         return {"p": sec.p} if not sec.p else {"p": sec.p, "token": sec.token}
-    if isinstance(sec, QuorumSection):
-        return {"l": sec.l, "g": sec.g, "members": list(sec.members), "t": sec.t, "port": sec.port, "e": sec.e,
-                "probes": {str(k): v for k, v in sec.probes.items()},
-                "point": {"x": sec.point.x, "y": sec.point.y, "q_gen": sec.point.q_gen, "qf": sec.point.qf},
-                "timing": {str(k): int(v) for k, v in sec.timing.items()}}
-    if isinstance(sec, ReserveSection):
-        return {"self": sec.self, "state": sec.state, "move": sec.move, "name": sec.name, "slot": sec.slot,
-                "record": sec.record, "peer_host": sec.peer_host, "chan": sec.chan, "tg": sec.tg,
-                "peer_name": sec.peer_name, "link": {"conf": sec.link.conf}}
     assert dataclasses.is_dataclass(sec) and not isinstance(sec, type)
     return {f.name: getattr(sec, f.name) for f in dataclasses.fields(sec)}
 

@@ -28,7 +28,7 @@ def _own(api: Api) -> Backups:
 
 
 class Rider:
-    family: Literal["upd", "quorum", "restore"] = "restore"
+    family: Literal["upd", "restore"] = "restore"
 
     def __init__(self, backups: Api) -> None:
         self._relay: Final = _own(backups)._relay

@@ -1,7 +1,7 @@
 """model.py — типы договора gw.mon: монитор шлюза; здесь же — листовые типы проверок шлюза.
 
 Листовая часть (`CheckCode`, `NoteCode`, `Note`, `Check`, `Group`) не импортирует ни одного модуля `gw.*`: её
-берут модули шлюза ниже монитора (`gw.host`, `gw.sshaccess`, `gw.lan`, `gw.own`, `gw.svc`, `gw.reserve`) — они
+берут модули шлюза ниже монитора (`gw.host`, `gw.sshaccess`, `gw.lan`, `gw.own`, `gw.svc`) — они
 отдают проверки своих групп шагом такта монитора. Импортировать отсюда модулям ниже можно только эти типы, не `Api`.
 Проверки по каналу серверу не едут: слова по кодам — `render/gateway/checks.py`.
 
@@ -19,8 +19,8 @@ from awgbot.proto.types import Max, Min, Moment
 
 # ── листовые типы проверок ───────────────────────────────────────────────────
 Token = Annotated[str, Max(64)]                  # имя цепочки, набора, интерфейса, адрес, ядро — как пришло с хоста
-Group = Literal["", "lan", "svc", "own", "rsv", "ssh"]       # группа проверки; пусто — обвязка
-SOFT_GROUPS: Final[tuple[Group, ...]] = ("lan", "svc", "own", "rsv")     # не авария обвязки: своя серия либо без серии
+Group = Literal["", "lan", "svc", "own", "ssh"]       # группа проверки; пусто — обвязка
+SOFT_GROUPS: Final[tuple[Group, ...]] = ("lan", "svc", "own")     # не авария обвязки: своя серия либо без серии
 QUIET_UNKNOWN: Final[tuple[Group, ...]] = ("svc", "own", "ssh")          # «не проверено» этих групп — не проблема
 
 CheckCode = Literal[
@@ -30,7 +30,7 @@ CheckCode = Literal[
     # маршруты и подсети
     "tg_route", "gh_route", "peer_nets",
     # линк, ядро, выход наружу
-    "link", "rsv_link", "module", "egress",
+    "link", "module", "egress",
     # VPN-транзит
     "lists_script", "transit", "resolver", "upstream", "lan_table", "lists", "lan_traffic", "lan_dns", "own_lists",
     # SMB
@@ -55,7 +55,7 @@ NoteCode = Literal[
                          # маскарад к роутеру (names — адрес; moved — было, стало)
     "handshake",         # рукопожатие старше порога (number — возраст, с)
     "down", "never",     # линк опущен / рукопожатия не было
-    "online", "silent",  # резервный линк: на связи (names — имя) / молчит (names — имя, since)
+    "silent",            # молчит (names — кто, since — с какого момента)
     "all",               # модуль есть во всех ядрах (number — сколько)
     "by_traffic", "by_probe",                    # выход наружу доказан трафиком / пробой (number — мс)
     "first_tick",        # ждёт первого такта (счётчики локальной сети): не проверено ещё

@@ -49,8 +49,6 @@ from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.host.model import Applied, Plumbing, Reasserted, UplinkPut
 from awgbot.agent.gw.join import api as join_api
-from awgbot.agent.gw.reserve import api as reserve_api
-from awgbot.agent.gw.reserve.model import Put
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding as IdBinding
 from awgbot.agent.identity.model import Participant
@@ -116,8 +114,6 @@ class Scene:
         self.recovered: Any = None
         self.checked = Checked(ok=True, why="", said="")
         self.probe_id: int | None = None             # номер, который назовёт проба; не задан — номер из токена
-        self.put_rsv = Put(changed=True, note="up")
-        self.put_quo = Put(changed=True, note="")
         self.build_fakes()
 
     # ── обвязка журнала ──────────────────────────────────────────────────────
@@ -152,10 +148,6 @@ class Scene:
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
         self._on(g, "gwhost", "uplink_recover", lambda: self.recovered)
         self._on(g, "gwhost", "reassert", lambda why, throttled=False: Reasserted(state="done"))
-        r = self.reserve = fake(reserve_api.Api)
-        r.answer_with("prints", lambda: self.rsv_prints)
-        self._on(r, "reserve", "section_put", self._section_put)
-        self._on(r, "reserve", "quorum_put", self._quorum_put)
         j = self.join = fake(join_api.Api)
         j.answer_with("phase", lambda: self.phase)
         j.answer_with("fresh_uplink", lambda: self.fresh)
@@ -201,23 +193,6 @@ class Scene:
         if self.keys_put.state == "applied" and self.up is not None:
             self.up = replace(self.up, pubkey=up.pubkey, prev_pubkey=up.prev_pubkey)
         return self.keys_put
-
-    def _section_put(self, section: doc.ReserveSection | None) -> Put:
-        """Как `gw.reserve`: то же стоящее — ничего не сменилось; раздела нет, а линк стоял, — снят."""
-        was = self.rsv_prints[0]
-        now = prints.reserve_print(section) if section is not None else ""
-        self.rsv_prints = (now, self.rsv_prints[1])
-        if section is None:
-            return Put(changed=True, note="removed") if was else Put(changed=False)
-        return self.put_rsv if now != was else Put(changed=False)
-
-    def _quorum_put(self, section: doc.QuorumSection | None) -> Put:
-        was = self.rsv_prints[1]
-        now = prints.quorum_print(section) if section is not None else ""
-        self.rsv_prints = (self.rsv_prints[0], now)
-        if now == was:
-            return Put(changed=False)
-        return self.put_quo if section is not None else Put(changed=True, note="removed")
 
     def _admin(self) -> Participant | None:
         at = self.clock.moment()
@@ -307,7 +282,7 @@ class Rig:
 
     def _deps(self, build: Callable[..., Any]) -> dict[str, Any]:
         s = self.scene
-        every = dict(host=s.gwhost, reserve=s.reserve, join=s.join, ask=s.ask, channel=s.channel,
+        every = dict(host=s.gwhost, join=s.join, ask=s.ask, channel=s.channel,
                      identity=s.identity, mail=s.mail, telegram=s.telegram, monotonic=self.clock.monotonic)
         params = inspect.signature(build).parameters
         if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):

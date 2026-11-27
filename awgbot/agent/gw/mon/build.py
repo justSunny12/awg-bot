@@ -2,7 +2,7 @@
 
     mon = gwmon_build.build(base, host=gwmon_core.Core(host), gwhost=gw_host.api, channel=gw_channel.api,
                             sshaccess=gw_sshaccess.api, lan=gw_lan.api, own=gw_own.api, svc=gw_svc.api,
-                            reserve=gw_reserve.api, cfg=gw_cfg.api, keep=gw_keep.api, health=health.api,
+                            cfg=gw_cfg.api, keep=gw_keep.api, health=health.api,
                             updates=updates.api, eventq=eventq.api, telegram=telegram.api, identity=identity.api)
     egress.put(gwmon_serves.Egress(mon.api))         # порт `notify.mail.Egress`
     presence.put(gwmon_serves.Presence(mon.api))     # порт `notify.eventq.Presence`
@@ -17,8 +17,7 @@
 - договоры нижних: `gwhost` (`probe`, `observed`, `heal`, `reassert("repair")`, `env`, `plumbing` — с ним
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
   `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
-  `reserve` (`observe`,
-  `snapshot`), `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
+  `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
   `boot`), `updates` (`installed`), `eventq` (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`);
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
@@ -39,7 +38,7 @@
   (`network=True`), действует над хостом (`acts="host"`). Шаги подряд, без общей транзакции базы (каждый сосед
   пишет своей короткой транзакцией, следующий видит его факты): `gw.host.probe()` → `gw.host.observed(probe)` →
   `gw.sshaccess.follow(probe.table)` → `gw.lan.observe(probe)` → `gw.svc.observe()` → `gw.own.observe()` →
-  `gw.reserve.observe()` → `health.hardware()` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
+  `health.hardware()` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
   из `observed` за вычетом `gw.channel.traffic()`; счётчики не прочитаны — улики не трогаются) → одной транзакцией в
   конце: запись `health`, `hardware`, серии тревог и их события (обращений к службе хоста и сети внутри неё нет).
   После замера и при любом его исходе — `gw.host.heal(probe.stale)` (обхода не было — нет; политика аплинка
@@ -78,7 +77,7 @@ from awgbot.agent.gw.mon.model import LINK_ALERT_LOUD, MONITOR_MINUTES, TEMP_ALE
 from awgbot.agent.gw.mon.ops import Mon
 from awgbot.agent.gw.mon.store import MODULE, Store
 from awgbot.agent.gw.own import api as own_api
-from awgbot.agent.gw.reserve import api as reserve_api
+
 from awgbot.agent.gw.sshaccess import api as sshaccess_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.health import api as health_api
@@ -97,13 +96,13 @@ def _dial(host: str, port: int, timeout: float) -> None:
 
 def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api,
           sshaccess: sshaccess_api.Api, lan: lan_api.Api, own: own_api.Api, svc: svc_api.Api,
-          reserve: reserve_api.Api, cfg: cfg_api.Api, keep: keep_api.Api, health: health_api.Api,
+          cfg: cfg_api.Api, keep: keep_api.Api, health: health_api.Api,
           updates: updates_api.Api, eventq: eventq_api.Api, telegram: telegram_api.Api, identity: identity_api.Api,
           dial: Dial = _dial, monotonic: Callable[[], float] = time.monotonic,
           hostname: Callable[[], str] = socket.gethostname,
           spread: Callable[[float], float] = jitter) -> Built[Api]:
     store = Store(base.kernel, clock=base.clock, strict=base.strict)
-    near = Near(gwhost=gwhost, channel=channel, sshaccess=sshaccess, lan=lan, own=own, svc=svc, reserve=reserve,
+    near = Near(gwhost=gwhost, channel=channel, sshaccess=sshaccess, lan=lan, own=own, svc=svc,
                 cfg=cfg, keep=keep, health=health, updates=updates, eventq=eventq, telegram=telegram,
                 identity=identity)
     ctx = Ctx(near=near, host=host, store=store, conf=base.conf, clock=base.clock, events=base.events,

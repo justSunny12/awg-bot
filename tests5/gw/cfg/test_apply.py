@@ -14,7 +14,6 @@ import base64
 import pytest
 
 from awgbot.agent.gw.host.model import Applied, UplinkPut
-from awgbot.agent.gw.reserve.model import Put
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 

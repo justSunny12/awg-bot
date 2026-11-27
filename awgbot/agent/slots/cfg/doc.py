@@ -80,8 +80,7 @@ def settle(ctx: Ctx, row: SlotRow) -> tuple[desired.Want, int]:
 def diff(was: Mapping[str, Json], prints: Mapping[SectionName, str], digest: str,
          have: Mapping[str, str]) -> list[SectionName]:
     """Разделы, в которых желаемое расходится с отпечатками снимка и которые шлюз не держит ждущими, отклонёнными
-    или отвергнутыми на тот же документ. Раздела у сервера нет — своё на шлюзе не трогается; исключение — `reserve`:
-    пустой раздел и есть команда снять линк к резерву."""
+    или отвергнутыми на тот же документ. Раздела у сервера нет — своё на шлюзе не трогается."""
     held = {**_prints_of(was.get("wait")), **_prints_of(was.get("declined"))}
     failed_raw = was.get("failed")
     failed = set(failed_raw) if isinstance(failed_raw, dict) and was.get("hash") == digest \
@@ -92,8 +91,6 @@ def diff(was: Mapping[str, Json], prints: Mapping[SectionName, str], digest: str
     for name in doc.SECTIONS:
         mine, theirs = prints.get(name, ""), str(have.get(name) or "")
         if not mine:
-            if name == "reserve" and theirs:
-                out.append(name)
             continue
         if mine == theirs or held.get(name) == mine or name in failed:
             continue

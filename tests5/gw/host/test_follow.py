@@ -1,14 +1,13 @@
 """Перерезолв аплинка (`uplink_follow` и такт `gw.host.follow`): живой аплинк DNS не трогает, адрес Endpoint не
-трогается, новый адрес — в ядро без перезапуска, прикол записью сильнее кэша резолвера на срок записи.
+трогается, новый адрес — в ядро без перезапуска.
 
 Цена ошибки: запрос DNS каждую минуту при живом аплинке — маячок; `awg set` при том же адресе — потеря пакетов каждую
 минуту; перерезолв, когда Endpoint — адрес, — запись в никуда; аплинк, не переставленный после переезда сервера, —
-шлюз без Telegram до перезапуска; адрес, поставленный по авторитетной записи и откаченный кэшем (до 300 с), — аплинк
-снова на мёртвом адресе; прикол только в памяти — перезапуск агента в окно записи снимает его.
+шлюз без Telegram до перезапуска.
 """
 from __future__ import annotations
 
-from ._make import (MOVED_IP, NAME, SRV_IP, UPLINK_IF, UPLINK_SRV, UPLINK_TEXT, Scene, host_stand, restart,
+from ._make import (MOVED_IP, NAME, SRV_IP, UPLINK_IF, UPLINK_SRV, UPLINK_TEXT, Scene, host_stand,
                     uplink_text)
 
 
@@ -54,7 +53,7 @@ class _Net:
 
 
 def test_the_role_names_helper_fits_the_net_seam_of_the_build(tmp_path):
-    """В роли сеть имён — `common.dnsauth.Names()`: тот же шов, что у стенда (резолв и запись у авторитетного)."""
+    """В роли сеть имён — `common.dnsauth.Names()`: тот же шов, что у стенда."""
     from awgbot.common import dnsauth
     scene = _stale()
     net = _Net()
@@ -62,7 +61,7 @@ def test_the_role_names_helper_fits_the_net_seam_of_the_build(tmp_path):
     st, _ = host_stand(tmp_path, scene)
     assert _state(st.api.uplink_follow()) == ("set", "")
     assert net.asked == [NAME] and scene.peer_sets == [(UPLINK_IF, UPLINK_SRV, f"{MOVED_IP}:51820")]
-    assert _state(st.api.uplink_follow(NAME, MOVED_IP)) == ("skip", "unresolved"), "запись не прочитана — не «нет»"
+
 
 
 def test_a_moved_name_sets_the_new_endpoint_in_the_kernel_and_leaves_the_conf(tmp_path):
@@ -125,52 +124,3 @@ def test_the_tick_runs_the_same_reresolve(tmp_path):
     st.tick("gw.host.follow")
     assert scene.peer_sets == [(UPLINK_IF, UPLINK_SRV, f"{MOVED_IP}:51820")]
     assert st.events.kinds() == [], "перерезолв выпустил событие"
-
-
-# ── прикол адреса по авторитетной записи ─────────────────────────────────────
-def _moved(tmp_path, ttl: int = 300):
-    """Переезд: запись у авторитетного сервера уже на новом адресе, кэш резолвера ещё отдаёт прежний."""
-    scene = _stale()
-    scene.dns.auth[NAME] = ((MOVED_IP,), ttl)
-    st, _ = host_stand(tmp_path, scene)
-    return st, scene
-
-
-def test_the_address_set_by_the_record_is_not_reverted_by_the_stale_cache(tmp_path):
-    st, scene = _moved(tmp_path)
-    assert _state(st.api.uplink_follow(NAME, MOVED_IP)) == ("set", "")
-    assert scene.peer_sets[-1][2] == f"{MOVED_IP}:51820"
-    st.clock.shift(seconds=120)
-    scene.uplink_age(600)                                   # рукопожатие с новым адресом ещё не освежилось
-    st.api.uplink_follow()
-    assert len(scene.peer_sets) == 1 and scene.uplink_live == MOVED_IP, "кэш резолвера перебил прикол"
-
-
-def test_the_pin_ends_with_the_record_term(tmp_path):
-    st, scene = _moved(tmp_path, ttl=300)
-    st.api.uplink_follow(NAME, MOVED_IP)
-    st.clock.shift(seconds=3600)
-    scene.uplink_age(600)
-    assert _state(st.api.uplink_follow()) == ("set", ""), "прикол пережил срок записи"
-    assert scene.uplink_live == SRV_IP
-
-
-def test_a_record_without_the_expected_address_sets_nothing_and_pins_nothing(tmp_path):
-    scene = _stale()
-    scene.dns.auth[NAME] = (("198.51.100.7",), 300)
-    st, _ = host_stand(tmp_path, scene)
-    assert _state(st.api.uplink_follow(NAME, MOVED_IP)) == ("skip", "not_expected")
-    assert scene.peer_sets == []
-    scene.dns.cache[NAME] = (MOVED_IP,)
-    assert _state(st.api.uplink_follow()) == ("set", ""), "прикол без постановки по записи"
-
-
-def test_the_pin_survives_an_agent_restart_within_the_record_term(tmp_path):
-    st, scene = _moved(tmp_path)
-    st.api.uplink_follow(NAME, MOVED_IP)
-    st.clock.shift(seconds=60)
-    scene.uplink_age(600)
-    st2 = restart(st, scene)
-    st2.start()
-    st2.api.uplink_follow()
-    assert len(scene.peer_sets) == 1 and scene.uplink_live == MOVED_IP, "перезапуск агента снял прикол"

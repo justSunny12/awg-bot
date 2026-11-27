@@ -34,18 +34,7 @@ def to_wire(s: Snapshot) -> dict[str, Json]:
         out["peer_nets"] = {"ok": s.peer_nets.ok, "missing": list[Json](s.peer_nets.missing)}
     if s.egress_ok is not None:
         out["egress_ok"] = s.egress_ok
-    if s.rsv is not None:
-        r = s.rsv
-        out["rsv"] = {"seen": r.seen, "since": r.since, "gen": r.gen, "open": r.open, "state": r.state,
-                      "primary": r.primary}
-    if s.quo is not None:
-        q = s.quo
-        quo: dict[str, Json] = {"w": q.w, "since": q.since, "g": q.g, "e": q.e, "q": q.q}
-        if q.qf:
-            quo["qf"] = q.qf
-        if q.pg:
-            quo["pg"] = q.pg
-        out["quo"] = quo
+
     if s.attn is not None:
         out["attn"] = s.attn
     return out

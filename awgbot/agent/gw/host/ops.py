@@ -154,8 +154,8 @@ class GwHost:
             return False
         return True
 
-    def uplink_follow(self, name: Annotated[str, Max(253)] = "", expect: Addr4 | None = None) -> Followed:
-        return self._follower.follow(name, expect)
+    def uplink_follow(self) -> Followed:
+        return self._follower.follow()
 
     def quarantine_put(self, conf: LinkConf, channel_port: Port | None) -> Applied:
         return self._switch.quarantine_put(conf, channel_port)

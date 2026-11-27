@@ -10,7 +10,7 @@
 сервер пишет свой новый адрес в документ слота, сам он его не знает); выпуск и поколение AWG — `updates.installed()`;
 адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное); отпечатки документа —
 `gw.cfg.prints()`; подсети соседей и выход наружу — проверки последнего замера; загрузка хоста — `health.boot()`
-(сервер отличает «агент перезапустился» от «шлюз перезагрузился»); резерв и кворум — `gw.reserve.snapshot()`.
+(сервер отличает «агент перезапустился» от «шлюз перезагрузился»).
 
 Штамп контракта линка и отпечаток раздела `link` берутся из секретного конфига линка; его читает обход `gw.host` и
 отдаёт несекретными полями `gw.host.plumbing().contract` и `.link_print` (второе — у `gw.cfg.prints()`) — секретного
@@ -18,8 +18,7 @@
 `gw.cfg.prints()` по-прежнему считает по стоящему конфигу аплинка (`gw.host.uplink_conf`).
 
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
-поля нет): «не узнать» не превращается на сервере в «поле исчезло». Резерв и кворум не прочитались — полей нет, как
-прежде. Число ждущих событий (`attn`) — только у шлюза с ботом, чей администратор ещё не открыл диалог; отказ его
+поля нет): «не узнать» не превращается на сервере в «поле исчезло». Число ждущих событий (`attn`) — только у шлюза с ботом, чей администратор ещё не открыл диалог; отказ его
 чтения не глотается: снимок без поля сервер прочёл бы как «ждущих нет» — снимок не собирается, его соберёт
 следующий повод.
 """
@@ -33,7 +32,7 @@ from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan.snapshot import ATTN_MAX, Adapter, PeerNetsSeen, QuoSnap, RsvSnap, Snapshot
+from awgbot.agent.wire.gwchan.snapshot import ATTN_MAX, Adapter, PeerNetsSeen, Snapshot
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.mon")
@@ -102,13 +101,6 @@ def _attn(ctx: Ctx, adapters_on: bool) -> int | None:
     return min(int(near.eventq.waiting_count()), ATTN_MAX)
 
 
-def _reserve(ctx: Ctx) -> tuple[RsvSnap | None, QuoSnap | None]:
-    try:
-        return ctx.near.reserve.snapshot()
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: резерв для снимка не прочитан: %s", e)
-        return None, None
-
 
 def build(ctx: Ctx) -> Snapshot:
     near, mem = ctx.near, ctx.mem
@@ -129,12 +121,11 @@ def build(ctx: Ctx) -> Snapshot:
     else:
         # адрес шлюза в локальной сети знает только шлюз: сервер подставляет его в рецепт роутера
         lan_addr = str(plumbing.lan_addr or "") if mem.lan_mode else ""
-    rsv, quo = _reserve(ctx)
     return Snapshot(bundle=mem.bundle, link_contract=mem.contract,
                     mark_status=plumbing.mark if plumbing.mark in MARKS else UNKNOWN_MARK,
                     agent_version=str(installed.version), awg_generation=int(installed.generation),
                     adapters=adapters, cfg=mem.cfg, peer_nets=_peer_nets(health), egress_ok=_egress(ctx, health),
-                    lan_addr=lan_addr, boot_id=mem.boot, ts="", rev=None, rsv=rsv, quo=quo,
+                    lan_addr=lan_addr, boot_id=mem.boot, ts="", rev=None,
                     attn=_attn(ctx, adapter.on), srv_ep=None if link.peer is None else str(link.peer))
 
 

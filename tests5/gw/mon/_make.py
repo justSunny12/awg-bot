@@ -68,7 +68,6 @@ from awgbot.agent.gw.lan import api as lan_api
 from awgbot.agent.gw.mon.model import Check, Group, Note
 from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.own.model import Own
-from awgbot.agent.gw.reserve import api as reserve_api
 from awgbot.agent.gw.sshaccess import api as gwssh_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.gw.upd import api as upd_api
@@ -84,7 +83,7 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Installed
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
-from awgbot.agent.wire.gwchan.snapshot import CfgPrints, QuoSnap, RsvSnap, Snapshot
+from awgbot.agent.wire.gwchan.snapshot import CfgPrints, Snapshot
 from awgbot.core.host.model import AwgGen
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -112,7 +111,7 @@ BOOT_ID = "0f0e0d0c-DUMMY"
 CONTRACT = "2"                                   # штамп договора линка в стоящем конфиге
 
 # соседи, которых монитор зовёт в такте, и типы, что они отдают
-WAKE = frozenset({"gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.cfg", "gw.keep",
+WAKE = frozenset({"gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.cfg", "gw.keep",
                   "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram"})
 
 
@@ -207,9 +206,6 @@ class Scene:
         self.lan_checks: tuple[Check, ...] = (chk("transit", True, "lan"),)
         self.svc_checks: tuple[Check, ...] = (chk("smb_own", True, "svc"),)
         self.own_checks: tuple[Check, ...] = (chk("own_lists", True, "own"),)
-        self.rsv_checks: tuple[Check, ...] = (chk("rsv_link", True, "rsv"),)
-        self.rsv: RsvSnap | None = None
-        self.quo: QuoSnap | None = None
         self.prints = CfgPrints(gen=3, prints={"env": "0123456789abcdef"})
         # сервер и канал
         self.role: str | None = "active"
@@ -329,12 +325,6 @@ class Scene:
         self._on("gw.svc", v, "observe", lambda: (None, self.svc_checks))
         self._on("gw.svc", v, "scan", lambda: True)
         self._on("gw.svc", v, "state", lambda: None)
-        r = self.reserve = fake(reserve_api.Api)
-        self._on("gw.reserve", r, "observe", lambda: self.rsv_checks)
-        self._on("gw.reserve", r, "snapshot", lambda: (self.rsv, self.quo))
-        self._on("gw.reserve", r, "link", lambda: None)
-        self._on("gw.reserve", r, "vote", lambda: None)
-        self._on("gw.reserve", r, "tgvia", lambda: None)
         f = self.cfg = fake(cfg_api.Api)
         self._on("gw.cfg", f, "tick", lambda: None)
         self._on("gw.cfg", f, "prints", lambda: self.prints)
@@ -380,7 +370,7 @@ def _deps(scene: Scene, clock: FakeClock, params: Mapping[str, inspect.Parameter
     known: dict[str, Callable[[], Any]] = {
         "gwhost": lambda: scene.gwhost, "channel": lambda: scene.channel, "sshaccess": lambda: scene.sshaccess,
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
-        "reserve": lambda: scene.reserve, "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
+        "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "ask": lambda: scene.ask, "health": lambda: scene.health,
         "updates": lambda: scene.updates, "identity": lambda: scene.identity, "eventq": lambda: scene.eventq,
         "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: clock.monotonic,

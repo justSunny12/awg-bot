@@ -117,7 +117,6 @@ def load() -> None:
         _loading.append(True)
         try:
             from awgbot.render import backup  # noqa: F401 — модуль называет свои шаблоны при импорте
-            from awgbot.render.reserve import events_journal, events_quorum  # noqa: F401 — то же
             from awgbot.render import (device, dns, firewall, health, interface, migration, profile,  # noqa: F401
                                        service, subscription, traffic)
             from awgbot.render import restore  # noqa: F401
@@ -126,7 +125,7 @@ def load() -> None:
             from awgbot.render.gateway import drift, server  # noqa: F401
             from awgbot.render.gateway import doc, own  # noqa: F401
             from awgbot.render import remarks  # noqa: F401
-            from awgbot.render.reserve.events import channel, pair, switch  # noqa: F401
+            from awgbot.render import telegram  # noqa: F401
         finally:
             _loading.clear()
         _loaded.append(True)

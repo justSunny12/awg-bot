@@ -14,7 +14,6 @@ from typing import Any, Callable
 
 from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan import doc, keep, reasons, relay, services, sign, snapshot
-from awgbot.agent.wire.quorum import words as qw
 from tests5.wire import _vectors as V
 
 MOMENT = "2026-11-19T12:00:00+03:00"
@@ -143,15 +142,6 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "upd_revert": lambda: {"id": UPD_ID, "to": "v5.0.0"},
         "upd_ack": lambda: {"id": UPD_ID, "state": "refused", "step": "v5.0.1", "version": "5.0.0",
                     "why": reasons.pack_reason("upd", reasons.Reason("older", k="5.0.2"))},
-        "qask": lambda: qw.encode(qw.QAsk(l="a", g=2, e=4, n=7)),
-        "qtake": lambda: qw.encode(qw.QTake(l="a", e=5, n=7, how="vote")),
-        "qtake_ok": lambda: qw.encode(qw.QTakeOk(l="a", e=5, n=7)),
-        "qtake_no": lambda: qw.encode(qw.QTakeNo(l="a", e=5, n=7, why="lapsed")),
-        "qrel": lambda: qw.encode(qw.QRel(l="a", e=5)),
-        "qneed": lambda: qw.encode(qw.QNeed(l="a", q_gen=1, since=MOMENT, qf=HEX16)),
-        "qpause": lambda: qw.encode(qw.QPause(l="a", until=MOMENT, dur=120)),
-        "qstate": lambda: qw.encode(qw.QState(l="a", e=5, holder="self", r="holder")),
-        "qview": lambda: qw.encode(qw.QView(l="a", g=2, w="see", since=MOMENT, e=4)),
         "rst_part": lambda: rst_part(),
         "rst_done": lambda: {"id": "abc123", "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))},
     }

@@ -33,7 +33,7 @@ Body = Mapping[str, Json]                        # тело слова по сл
 
 Side = Literal["gateway", "server"]              # кто шлёт
 Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "claim",
-                 "upd", "quorum", "restore"]
+                 "upd", "restore"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "snap", "delta", "cfg", "cfg_ack",
@@ -42,7 +42,7 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "claim", "upd", "upd_commit", "upd_revert", "upd_ack",
-    "qask", "qtake", "qrel", "qneed", "qpause", "qstate", "qview", "qtake_ok", "qtake_no", "rst_part", "rst_done"]
+    "rst_part", "rst_done"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_hash", "keep_new", "keep_fresh", "join", "eph", "host"]
 
@@ -98,8 +98,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "cfg": Word("server", "cfg", pad=512, fields={
         "gen": F("int"), "hash": F("hex16"), "server": F("sec_server", need=False), "env": F("sec_env", need=False),
         "link": F("sec_link", need=False), "mail": F("sec_mail", need=False),
-        "admin": F("sec_admin", need=False), "bot": F("sec_bot", need=False), "uplink": F("sec_uplink", need=False),
-        "reserve": F("sec_reserve", need=False), "quorum": F("sec_quorum", need=False)}),
+        "admin": F("sec_admin", need=False), "bot": F("sec_bot", need=False), "uplink": F("sec_uplink", need=False)}),
     "cfg_ack": Word("gateway", "cfg", fields={
         "gen": F("int"), "hash": F("hex16"), "applied": F("sections"), "wait": F("section_prints"),
         "declined": F("section_prints"), "failed": F("section_reasons"), "retry": F("bool", need=False)}),
@@ -162,17 +161,6 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "upd_ack": Word("gateway", "upd", fields={
         "id": F("upd_id"), "state": F("upd_state"), "step": F("tag_or_empty"), "version": F("ver"),
         "why": F("reason_upd", need=False)}),
-    # ── кворум (форма полей — agent/wire/quorum; здесь вид, сторона, добивка) ─
-    "qask": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qtake": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qrel": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qneed": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qpause": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qstate": Word("server", "quorum", fields={"*": F("quorum")}),
-    "qview": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
-    # ответ шлюза на `qtake{how: vote}` своего сервера — кандидата своего возврата из отъезда
-    "qtake_ok": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
-    "qtake_no": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
     # ── резервная копия сервера из чата бота шлюза (правило — backups) ───────
     "rst_part": Word("gateway", "restore", fields={"*": F("part")}),   # поля части — relay.py
     "rst_done": Word("server", "restore", fields={"id": F("str16"), "ok": F("bool"),
@@ -301,7 +289,7 @@ def family(kind: Kind) -> Family:
 
 
 def _star(form: str, kind: Kind, rest: Mapping[str, Json]) -> dict[str, Json]:
-    """Поле «*» — форма над всем телом, кроме названных полей; вид идёт в тело (его читают слова кворума)."""
+    """Поле «*» — форма над всем телом, кроме названных полей; вид идёт в тело (его читают формы над всем телом)."""
     try:
         got = forms.take(form, {**rest, "t": kind})
     except forms.FormError:

@@ -4,7 +4,7 @@
 `kinds.parse` зовут её. Форма только проверяет и приводит (обрезает строку до предела, чистит hex, отбрасывает
 лишнее); решений о смысле нет. Формы составных полей — у их файлов: разделы документа — `check.py`,
 снимок — `snapshot.py`, копия настроек — `keep.py`, свои списки — `ownlists.py`, службы — `services.py`,
-части передачи — `relay.py`, слова кворума — `agent/wire/quorum`, причины — `reasons.py`.
+части передачи — `relay.py`, причины — `reasons.py`.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import base64
 import ipaddress
 import re
 from functools import lru_cache
-from typing import Callable, Final, cast
+from typing import Callable, Final
 
 from awgbot.agent.wire.envelope import MAX_LINE, NONCE_BYTES
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -55,7 +55,7 @@ class FormError(ValueError):
 # Составные: snapshot, snapshot_delta, sec_* (разделы документа), section_reasons и reason_<семейство>
 # (`reasons.py`), keep_items (объект; ключи не по форме внутри отброшены — `keep.clean`), keep_traffic,
 # own_events, own_items (список пар; негодные пары отброшены — `ownlists.clean`), own_upto, own_rejects,
-# svc_items, part, quorum. Составная форма над списком или объектом: значение другого типа — не по форме, а
+# svc_items, part. Составная форма над списком или объектом: значение другого типа — не по форме, а
 # негодные записи внутри — отброшены.
 FORM_NAMES: Final = (
     "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
@@ -63,9 +63,9 @@ FORM_NAMES: Final = (
     "run", "key_fp", "conf_text", "zblob", "sealed", "gw1_token", "nets_space", "sections", "section_prints",
     "adapters", "ask_what", "keep_why", "rekey_auto", "rekey_ack", "rekey_keys", "join_why", "upd_why", "upd_state",
     "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_admin", "sec_bot",
-    "sec_uplink", "sec_reserve", "sec_quorum", "section_reasons", "reason_lists", "reason_own", "reason_svc",
+    "sec_uplink", "section_reasons", "reason_lists", "reason_own", "reason_svc",
     "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
-    "own_rejects", "svc_items", "part", "quorum")
+    "own_rejects", "svc_items", "part")
 # Таблица «имя формы → функция приведения» — тело этого файла и файлов составных форм, в договор не входит;
 # договор — имена `FORM_NAMES` и `take`. Сторож: `take` принимает ровно имена `FORM_NAMES` (прочее — `KeyError`),
 # и они же — ровно формы, названные в `kinds.WORDS`.
@@ -255,17 +255,6 @@ def _table() -> dict[str, Take]:
             raise FormError("part")
         return {k: v[k] for k in ("id", "i", "n", "size", "sha", "name", "z") if k in v}
 
-    def quorum(v: Json) -> Json:
-        from awgbot.agent.wire.quorum import words
-        if not isinstance(v, dict) or not isinstance(v.get("t"), str):
-            raise FormError("quorum")
-        try:
-            # правило словаря канала: незнакомое поле пропускается молча — и в словах кворума
-            word = words.decode(str(v["t"]), {k: x for k, x in v.items() if k not in _ENVELOPE}, lax=True)
-            return cast(Json, words.encode(word))
-        except (KeyError, words.QuorumWireError):
-            raise FormError("quorum") from None
-
     def link_hex(v: Json) -> str:
         return "".join(c for c in (v if isinstance(v, str) else "") if c in "0123456789abcdef")[:16]
 
@@ -315,7 +304,7 @@ def _table() -> dict[str, Take]:
         "reason_lists": reason("lists"), "reason_own": reason("own"), "reason_svc": reason("svc"),
         "reason_rekey": reason("rekey"), "reason_upd": reason("upd"), "reason_rst": reason("rst"),
         "keep_items": keep_items, "keep_traffic": keep_traffic, "own_events": own_events, "own_items": own_items,
-        "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items, "part": part, "quorum": quorum,
+        "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items, "part": part,
     }
     if set(t) != set(FORM_NAMES):                      # таблица и перечень имён — одно и то же (ошибка словаря)
         raise RuntimeError(sorted(set(t) ^ set(FORM_NAMES)))

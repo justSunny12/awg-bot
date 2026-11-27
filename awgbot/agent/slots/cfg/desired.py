@@ -1,7 +1,7 @@
 """desired.py — желаемый документ конфигурации слота: разделы, их отпечатки, отпечаток документа.
 
 Сервер — источник желаемого: документ каждый раз вычисляется из тех же источников (строка слота, нижние модули,
-настройки, разделы резерва), второй схемы нет — расходиться ей не с чем. Раздел, которого у сервера нет, не едет:
+настройки), второй схемы нет — расходиться ей не с чем. Раздел, которого у сервера нет, не едет:
 своё на шлюзе не трогается. Раздел, который шлюз заведомо отверг бы той же проверкой провода, не едет тоже, а
 причина остаётся кодом в состоянии документа (`Unbuilt`): шлюз считает отказ одного раздела отказом документа
 целиком. Раздел `env` не собран — документа нет вовсе.
@@ -14,8 +14,7 @@
   правилу документа; keepalive — из настроек конфигов;
 - `uplink` — конфиг устройства слота (в окне переезда — двойника, прежний ключ отдельно) уже в форме аплинка;
 - `server` — имя сервера; `admin` — описатель администратора; `mail` — ящик (только при ящике);
-- `bot` — «без бота» либо токен, введённый кнопкой и отмеченный (токен из секретов без отметки мог устареть);
-- `reserve`, `quorum` — тело и отпечаток от резерва (только для пригодного слота).
+- `bot` — «без бота» либо токен, введённый кнопкой и отмеченный (токен из секретов без отметки мог устареть).
 """
 from __future__ import annotations
 
@@ -32,8 +31,7 @@ from awgbot.agent.slots.model import CHANNEL_PORT, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import check, check_conf, doc, prints, wgconf
-from awgbot.agent.wire.gwchan.doc import (BotSec, EnvKey, LinkConf, MailSec, QuorumSection, ReserveSection,
-                                          SectionName, ServerSec, UplinkConf)
+from awgbot.agent.wire.gwchan.doc import BotSec, EnvKey, LinkConf, MailSec, SectionName, ServerSec, UplinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.ident import Entry
@@ -242,34 +240,9 @@ def bot(ctx: Ctx, slot: int) -> BotSec | None:
         return None
 
 
-def reserve(ctx: Ctx, slot: int) -> dict[str, tuple[object, str]]:
-    """Разделы `reserve` и `quorum` от резерва: тело (проверенное той же проверкой, что у шлюза) и отпечаток."""
-    try:
-        got = ctx.sections.get().of(SlotId(int(slot)))
-    except Exception as e:                                # noqa: BLE001 — резерв не ответил: разделов нет
-        if ctx.live.tell_once(f"{int(slot)}:cfg_sections:{e}"):
-            log.warning("slots: документ слота %s — разделы резерва не собраны: %s", slot, e)
-        return {}
-    out: dict[str, tuple[object, str]] = {}
-    for name, (body, print_) in got.items():
-        try:
-            sec: ReserveSection | QuorumSection
-            if name == "reserve":
-                sec = check_conf.check_reserve(dict(body))
-            elif name == "quorum":
-                sec = check_conf.check_quorum(dict(body))
-            else:
-                continue
-        except check.CfgRefused as e:
-            log.warning("slots: документ слота %s — раздел %s от резерва не по форме: %s", slot, name, e.code)
-            continue
-        out[name] = (sec, str(print_ or ""))
-    return out
-
-
 # ── документ целиком ─────────────────────────────────────────────────────────
-def section_prints(sections: Mapping[SectionName, object], given: Mapping[str, str]) -> dict[SectionName, str]:
-    """Отпечатки разделов по `doc.SECTIONS`; разделы резерва — отпечатком от резерва (`given`)."""
+def section_prints(sections: Mapping[SectionName, object]) -> dict[SectionName, str]:
+    """Отпечатки разделов по `doc.SECTIONS`."""
     out: dict[SectionName, str] = {}
     for name in doc.SECTIONS:
         sec = sections.get(name)
@@ -291,8 +264,6 @@ def section_prints(sections: Mapping[SectionName, object], given: Mapping[str, s
         elif name == "admin":
             assert isinstance(sec, tuple)
             out[name] = prints.admin_print(sec)
-        else:
-            out[name] = str(given.get(name, ""))
     return out
 
 
@@ -310,13 +281,11 @@ def want(ctx: Ctx, row: SlotRow) -> Want:
     up, up_ok = _uplink(ctx, row)
     if up is not None or not up_ok:
         out.errs["uplink"] = None if up_ok else "conf"
-    rsv = reserve(ctx, row.id)
     secs: dict[SectionName, object | None] = {
         "server": server(ctx), "env": env, "link": link, "mail": mail(ctx), "admin": admin(ctx),
-        "bot": bot(ctx, row.id), "uplink": up, "reserve": rsv.get("reserve", (None, ""))[0],
-        "quorum": rsv.get("quorum", (None, ""))[0]}
+        "bot": bot(ctx, row.id), "uplink": up}
     out.sections = {k: v for k, v in secs.items() if v is not None}
-    out.prints = section_prints(out.sections, {k: p for k, (_s, p) in rsv.items()})
+    out.prints = section_prints(out.sections)
     out.digest = prints.doc_print(out.prints)
     return out
 
@@ -327,8 +296,7 @@ def body(gen: int, digest: str, sections: Mapping[SectionName, object]) -> dict[
         return sections.get(name)
     built = doc.Doc(gen=int(gen), hash=digest, server=_as(ServerSec, sec("server")), env=_env_of(sec("env")),
                     link=_as(LinkConf, sec("link")), mail=_as(MailSec, sec("mail")), admin=_admin_of(sec("admin")),
-                    bot=_as(BotSec, sec("bot")), uplink=_as(UplinkConf, sec("uplink")),
-                    reserve=_as(ReserveSection, sec("reserve")), quorum=_as(QuorumSection, sec("quorum")))
+                    bot=_as(BotSec, sec("bot")), uplink=_as(UplinkConf, sec("uplink")))
     return dict(doc.build(built))
 
 
@@ -356,4 +324,4 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
 
 
 __all__ = ["KEEPALIVE_DEFAULT", "Want", "admin", "admin_ips", "body", "bot",
-           "issued", "mail", "reserve", "section_prints", "server", "uplink_fp", "want"]
+           "issued", "mail", "section_prints", "server", "uplink_fp", "want"]

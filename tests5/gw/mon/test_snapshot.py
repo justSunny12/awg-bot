@@ -14,12 +14,10 @@ import dataclasses
 import pytest
 
 from awgbot.agent.wire.gwchan import snapshot as wsnap
-from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, QuoSnap, RsvSnap, Snapshot
+from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, Snapshot
 
 from ._make import BOT, CONTRACT, LAN_ADDR, LINK_PEER, OTHER_BOT, PUSH, WAKE, mon_stand, tick
 
-RSV = RsvSnap(seen="ok", since="2026-01-15T11:00:00+03:00", gen=4, open=False, state="idle", primary="")
-QUO = QuoSnap(w="see", since="2026-01-15T11:00:00+03:00", g=2, e=7, q=1, qf="0123456789abcdef", pg="")
 
 
 def _push(st, scene) -> Snapshot:

@@ -23,7 +23,7 @@ from awgbot.agent.gw.mon.egress import Egress
 from awgbot.agent.gw.mon.hw import Static
 from awgbot.agent.gw.mon.store import Store
 from awgbot.agent.gw.own import api as own_api
-from awgbot.agent.gw.reserve import api as reserve_api
+
 from awgbot.agent.gw.sshaccess import api as sshaccess_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.health import api as health_api
@@ -46,7 +46,6 @@ class Near:
     lan: lan_api.Api
     own: own_api.Api
     svc: svc_api.Api
-    reserve: reserve_api.Api
     cfg: cfg_api.Api
     keep: keep_api.Api
     health: health_api.Api

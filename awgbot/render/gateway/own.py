@@ -1,8 +1,7 @@
 """own.py — часть пакета gateway (см. __init__): шлюз о себе — тревоги монитора
 (линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
 Telegram, списки локальной сети, бот шлюза на новом токене, смена ключей линка
-на стороне шлюза, обновление агента по команде сервера, переезд пользователей
-на резерв и Telegram через второй сервер.
+на стороне шлюза, обновление агента по команде сервера.
 
 Слова те же, что у строк на месте выпуска (`agent/gw/mon/_alerts`,
 `agent/gw/lan/_feeds`, `agent/gw/channel/rekey`, `agent/gw/cfg/_rekey`,
@@ -17,9 +16,8 @@ from __future__ import annotations
 from typing import Final, Iterable
 
 from awgbot.proto import events as ev
-from awgbot.render.events import Shown, TemplateFn, ref, template
+from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.server import RETRY_WORDS
-from awgbot.render.reserve.gw import gateway_move_failed, gateway_moved, gateway_tg_via
 from awgbot.render.words import esc, esc_q, items, num, text, ver
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
@@ -272,27 +270,4 @@ def _updated(s: Shown) -> str:
 @template(ev.evt_gateway_reverted)
 def _reverted(s: Shown) -> str:
     return reverted(text(s, "prev"), text(s, "version"))
-
-
-# ── шаблоны: резерв ──────────────────────────────────────────────────────────
-
-def _moved(case: str) -> TemplateFn:
-    def fn(s: Shown) -> str:
-        return gateway_moved(text(s, "reserve"), case, text(s, "since"), text(s, "record"), text(s, "address"),
-                             tz=s.tz)
-    return fn
-
-
-for _case in ("dead", "seen"):
-    template(ev.evt_gateway_users_moved_to_reserve, variants=[_case])(_moved(_case))
-
-
-@template(ev.evt_gateway_reserve_move_failed)
-def _move_failed(s: Shown) -> str:
-    return gateway_move_failed(text(s, "reserve"), text(s, "since"), text(s, "reason"), tz=s.tz)
-
-
-@template(ev.evt_gateway_tg_via_reserve)
-def _tg_via(s: Shown) -> str:
-    return gateway_tg_via(text(s, "server"), text(s, "reserve"), text(s, "since"), tz=s.tz)
 

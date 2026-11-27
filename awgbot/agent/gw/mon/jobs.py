@@ -11,7 +11,7 @@
 Такт ходит в сеть (проба выхода наружу) — со сдвигом: строго периодический запрос выглядит маячком.
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
-выученный адрес сервера — `gw.reserve`; ответ на вопрос, правка списков, показ ждущих событий — коммиты их модулей;
+ответ на вопрос, правка списков, показ ждущих событий — коммиты их модулей;
 такт монитора — коммиты модулей, писавших в нём) и «🚑 Восстановить» (своим `Timer.wake`).
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 
 TICK_JOB: Final = "gw.mon.tick"
 JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
-PUSH_WAKE: Final = ("gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.cfg", "gw.keep",
+PUSH_WAKE: Final = ("gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.cfg", "gw.keep",
                     "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram")
 
 

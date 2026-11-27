@@ -50,7 +50,7 @@ from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.slots")
 
-RIDER_FAMILIES: Final = frozenset({"upd", "quorum", "restore"})
+RIDER_FAMILIES: Final = frozenset({"upd", "restore"})
 DEAD_S: Final = 600                     # с — рукопожатие линка старше (или не было): сессии не быть
 DELIVER_EVERY: Final = 4                # тактов живости между сверками доставки
 

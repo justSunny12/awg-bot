@@ -1,7 +1,7 @@
 """model.py — типы договора gw.cfg: документ конфигурации сервера на шлюзе.
 
 Документ проверяется целиком до первого действия (`wire.gwchan.check_conf.check_doc`), разделы применяются в порядке
-`wire.gwchan.doc.SECTIONS` (имя сервера → env + link → почта → администратор → бот → аплинк → резерв → кворум; у
+`wire.gwchan.doc.SECTIONS` (имя сервера → env + link → почта → администратор → бот → аплинк; у
 шлюза без аплинка бот — после аплинка). Правило «молча или вопрос»: стоящее-заглушка или совпало — молча; своё и
 отличается — вопрос (`gw.ask`); «оставить своё» помнится по отпечатку; администратор молча не меняется никогда;
 аплинк молча — только ключи признания, первый аплинк шлюза, подключённого командой, и аварийно (заглушки у аплинка
@@ -22,13 +22,10 @@ SectionState = Literal["applied", "waiting", "declined", "failed"]
 
 # пояснение итога документа — строкой события `evt_gateway_cfg_applied.notes` (слова ставит бот шлюза). Аплинк, который
 # документ ставил молча (первый аплинк, аварийно), и не встал — исходом транзакции: скрипт не принял / не поднялся,
-# прежний на месте / прежний не вернулся / откат отложен (доведёт такт) / обвязка занята, ничего не тронуто. Кворум —
-# зонды запущены (раздела не было) / сняты (раздела у сервера больше нет) / не поднялись.
+# прежний на месте / прежний не вернулся / откат отложен (доведёт такт) / обвязка занята, ничего не тронуто.
 DocNote = Literal["env_failed", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
                   "uplink_recover_failed", "uplink_emergency", "uplink_emergency_same", "uplink_refused",
-                  "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy",
-                  "reserve_up", "reserve_reup", "reserve_removed", "reserve_link_failed", "quorum_up",
-                  "quorum_removed", "quorum_failed"]
+                  "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy"]
 
 
 @dataclass(frozen=True)

@@ -7,9 +7,7 @@
 - `issued_at` — метка выпуска применённого (момент);
 - `uplink_txn` (секрет) — журнал транзакции аплинка: интерфейс, прежние ключи признания, отметка «откат отложен»;
   пишется до первого изменения на хосте и стирается, только когда откат исполнен или отказал по существу; запись и
-  уборка журнала, не прошедшие в базу, — `WriteFailed` (вызывающий решает, что делать с хостом);
-- `uplink_pin` — адрес аплинка, приколотый записью у авторитетного сервера: адрес, срок по часам стены, длина
-  срока (перезапуск агента в окно TTL прикол не теряет).
+  уборка журнала, не прошедшие в базу, — `WriteFailed` (вызывающий решает, что делать с хостом).
 
 Все ключи — счётчики установки: в реплику и в резервную копию не едут. Прежний конфиг линка на время транзакции
 env + link в базу не пишется: после перезапуска агента его никто не читает, откат берёт его из памяти.
@@ -36,7 +34,6 @@ MONTH: Final = "month"
 MONTH_GOT: Final = "month_got"
 ISSUED_AT: Final = "issued_at"
 UPLINK_TXN: Final = "uplink_txn"
-UPLINK_PIN: Final = "uplink_pin"
 
 
 class WriteFailed(Exception):
@@ -65,13 +62,6 @@ class Journal:
     at: str
     pending: bool = False
 
-
-@dataclass(frozen=True)
-class Pin:
-    """Прикол адреса аплинка: адрес, до какого момента (секунды эпохи по часам стены), длина срока."""
-    ip: str
-    until: float
-    span: float
 
 
 def table_of(owner: str) -> str:
@@ -164,27 +154,6 @@ class Store:
         except sqlite3.Error as e:
             raise WriteFailed(str(e)) from e
 
-    # ── прикол адреса аплинка ───────────────────────────────────────────────
-    def pins(self) -> dict[str, Pin]:
-        raw = _json(self._state.get(UPLINK_PIN))
-        out: dict[str, Pin] = {}
-        if not isinstance(raw, dict):
-            return out
-        for iface, v in raw.items():
-            if not isinstance(v, dict):
-                continue
-            try:
-                out[str(iface)] = Pin(ip=str(v["ip"]), until=float(v["until"]), span=float(v["span"]))
-            except (KeyError, TypeError, ValueError):
-                continue
-        return out
 
-    def pins_put(self, pins: Mapping[str, Pin]) -> None:
-        if not pins and not self._state.has(UPLINK_PIN):
-            return
-        self._state.put(UPLINK_PIN, json.dumps({k: {"ip": p.ip, "until": p.until, "span": p.span}
-                                                for k, p in sorted(pins.items())}, sort_keys=True), skip_same=True)
-
-
-__all__ = ["ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "Pin", "SEEN", "Seen", "Store",
-           "UPLINK_PIN", "UPLINK_TXN", "WriteFailed", "table_of"]
+__all__ = ["ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "SEEN", "Seen", "Store",
+           "UPLINK_TXN", "WriteFailed", "table_of"]

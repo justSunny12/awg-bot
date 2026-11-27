@@ -12,7 +12,7 @@ import random
 
 import pytest
 
-from awgbot.agent.wire.live import evidence as evm, liveness as lvm
+from awgbot.agent.wire.live import evidence as evm
 
 T0 = 10_000.0
 SUSPECT, PROBE = 40, 15

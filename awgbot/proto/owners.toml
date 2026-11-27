@@ -740,10 +740,10 @@ owner = "agent.slots"
 # ── gw.host ─────────────────────────────────────────────────────────────────
 # seen — факты последнего такта (линк, аплинк, юнит, момент «линк лежит с»); month, month_got — счёт месяца линка;
 # issued_at — метка выпуска применённого; uplink_txn — журнал транзакции аплинка (прежние ключи признания, «откат
-# отложен»); uplink_pin — адрес аплинка, приколотый записью DNS
+# отложен»)
 [state.st_gw_host]
 owner = "agent.gw.host"
-keys = ["seen", "month", "month_got", "issued_at", "uplink_txn", "uplink_pin"]
+keys = ["seen", "month", "month_got", "issued_at", "uplink_txn"]
 jrn = "местное"
 backup = "out"
 replica = "out"
@@ -790,18 +790,6 @@ keys = ["local", "peer", "error", "pending", "seen"]
 jrn = "местное"
 backup = "out"
 replica = "out"
-
-# ── gw.reserve ──────────────────────────────────────────────────────────────
-# section — раздел `reserve` как применён (с конфигом линка к резерву); progress — свои отметки хода; tgvia — обход
-# Telegram; quorum — раздел `quorum` как применён (конфиги зондов, точка и прежняя точка); votes — что голосующий
-# держит между перезапусками (взгляды, обязательства «нет», эпохи, отданная точка)
-[state.st_gw_reserve]
-owner = "agent.gw.reserve"
-keys = ["section", "progress", "tgvia", "quorum", "votes"]
-jrn = "местное"
-backup = "out"
-replica = "out"
-secret = ["section", "quorum", "votes"]
 
 # ── gw.rekey ────────────────────────────────────────────────────────────────
 [state.st_gw_rekey]

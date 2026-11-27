@@ -202,41 +202,9 @@ class LanBlock:
 
 
 @dataclass(frozen=True)
-class ReserveLine:
-    """Резерв серверов строкой панели: имя своего сервера AWG и резерва, связь с
-    резервом и с какого момента, пользователи на резерве (с какого момента, счётчики
-    резервного линка), часть ключа, обход прямого канала через резерв (`tg_via`, с какого
-    момента), аплинк на адресе вместо имени."""
-    name: str
-    peer_name: str
-    seen: str
-    since: str
-    open: bool
-    since_open: str
-    rx: Annotated[int, Min(0)]
-    tx: Annotated[int, Min(0)]
-    share: bool
-    tg_via: bool
-    tg_since: str
-    uplink_ip: str
-
-
-@dataclass(frozen=True)
-class QuorumLine:
-    """Голос шлюза о своём сервере AWG: взгляд (`w`), с какого момента, на связи ли
-    резерв, сколько видят из скольких (ответа нет — нули)."""
-    name: str
-    w: str
-    since: str
-    reserve_online: bool
-    y: Annotated[int, Min(0)]
-    v: Annotated[int, Min(0)]
-
-
-@dataclass(frozen=True)
 class Status:
     """Снимок шлюза для панели, «🩺 Здоровье» и «🔀 VPN-транзит». Раздела нет —
-    `None` (`lan`, `ssh`, `rsv`, `quo`); величины нет — `None`. `handshake_age_ms` —
+    `None` (`lan`, `ssh`); величины нет — `None`. `handshake_age_ms` —
     возраст рукопожатия в миллисекундах (дробь отброшена), `temp_milli` — тысячные
     доли градуса, `cpu_deci`, `ram_deci` — десятые доли процента, `disk_free_deci` —
     десятые доли гигабайта. `ts` — когда снят (пусто — живой)."""
@@ -265,8 +233,6 @@ class Status:
     mark_status: str
     lan: LanBlock | None
     ssh: SshLine | None
-    rsv: ReserveLine | None
-    quo: QuorumLine | None
     ts: str
 
 

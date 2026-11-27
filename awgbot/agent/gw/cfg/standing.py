@@ -4,8 +4,7 @@
 только расходящееся. Всё из локального: строки юнита, конфиг аплинка — у `gw.host`; отпечаток конфига линка — тоже
 у `gw.host`, но несекретным полем обхода (`plumbing().link_print`): снимок собирается часто, и секретный конфиг линка
 ради него по проводу агент ↔ служба хоста не ходит; ящик — у
-`notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки, резерв и кворум — у
-`gw.reserve`. Токена бота агент не держит: отпечаток раздела `bot` — памятка применённого раздела, пока адаптер
+`notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит: отпечаток раздела `bot` — памятка применённого раздела, пока адаптер
 включён и бот тот же; бот включили мимо документа (установщик) — отпечаток пуст («не знаю»), сервер пришлёт раздел.
 """
 from __future__ import annotations
@@ -142,11 +141,6 @@ def snapshot(ctx: Ctx) -> CfgPrints:
     put("admin", lambda: mine(ctx, "admin"))
     put("bot", lambda: bot_print(ctx))
     put("uplink", lambda: mine(ctx, "uplink"))
-    try:
-        rsv, quo = ctx.reserve.prints()
-        out["reserve"], out["quorum"] = rsv, quo
-    except (HostRefused, ApiError) as e:
-        log.debug("шлюз: отпечатки резерва не сняты: %s", e)
     return CfgPrints(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
                      prints={str(k): v for k, v in out.items()})
 

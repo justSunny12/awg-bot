@@ -54,9 +54,7 @@ from awgbot.agent.gw.own import serves as own_serves
 from awgbot.agent.gw.own._host import core as own_core
 from awgbot.agent.gw.rekey import api as rekey_api, build as rekey_build, events as rekey_events
 from awgbot.agent.gw.rekey import model as rekey_model, serves as rekey_serves
-from awgbot.agent.gw.reserve import api as gwrsv_api, build as gwrsv_build, events as gwrsv_events
-from awgbot.agent.gw.reserve import model as gwrsv_model, serves as gwrsv_serves
-from awgbot.agent.gw.reserve import _host as gwrsv_host
+
 from awgbot.agent.gw.sshaccess import api as gwssh_api, build as gwssh_build, events as gwssh_events
 from awgbot.agent.gw.sshaccess import model as gwssh_model, names as gwssh_names
 from awgbot.agent.gw.sshaccess._host import core as gwssh_core
@@ -88,7 +86,7 @@ from awgbot.agent.updates import model as updates_model, serves as updates_serve
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.common import dnsauth
 
-# Порядок слоёв ролей: имена модулей на проводе. `quorum`, `wire`, `kernel` — не модули диспетчера
+# Порядок слоёв ролей: имена модулей на проводе. `wire`, `kernel` — не модули диспетчера
 # (операций провода у них нет) и в перечень не входят. Модули шлюза: общие договоры сервера на шлюзе
 # исполняют модули шлюза и отдают сборке по `Built` на договор — `peers` (служба AWG) стоит сразу
 # за `gw.host`, `sshaccess` и `firewall` (половина «вход») — за `gw.sshaccess`; `health` в сборке
@@ -102,7 +100,7 @@ GATEWAY_ORDER: Final = (
     "access", "identity", "settings", "notify.eventq", "notify.mail", "channels.telegram",
     "health", "updates",
     "gw.host", "peers", "gw.ask", "gw.channel", "gw.sshaccess", "sshaccess", "firewall", "gw.lan", "gw.own",
-    "gw.svc", "gw.reserve", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",
+    "gw.svc", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd", "gw.mon",
 )
 # Гостевой экземпляр: модули области «сервис» в нём — settings, notify.eventq, notify.mail,
 # channels.telegram, updates (только чтения), backups (только чтение `state`), migration (чтения);
@@ -134,7 +132,7 @@ _GATEWAY: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("gw.lan", lan_model, lan_api, None, lan_events),
     ModuleDef("gw.own", own_model, own_api, None, own_events),
     ModuleDef("gw.svc", svc_model, svc_api, None, svc_events),
-    ModuleDef("gw.reserve", gwrsv_model, gwrsv_api, None, gwrsv_events),
+
     ModuleDef("gw.rekey", rekey_model, rekey_api, None, rekey_events),
     ModuleDef("gw.join", join_model, join_api, None, join_events),
     ModuleDef("gw.cfg", cfg_model, cfg_api, None, cfg_events),
@@ -271,19 +269,18 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     lan = lan_build.build(base, host=lan_core.Core(host), gwhost=gw_host.api, channel=channel.api)
     own = own_build.build(base, host=own_core.Core(host), gwhost=gw_host.api, channel=channel.api)
     svc = svc_build.build(base, host=svc_core.Core(host), gwhost=gw_host.api, channel=channel.api)
-    gw_rsv = gwrsv_build.build(base, host=gwrsv_host.Core(host), gwhost=gw_host.api, channel=channel.api,
-                               telegram=telegram.api)
+
     rekey_join: Bind[rekey_api.JoinSide] = Bind("gw.rekey.join")
     rekey = rekey_build.build(base, host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
     join = join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             fresh=site.fresh)
-    cfg = cfg_build.build(base, host=gw_host.api, reserve=gw_rsv.api, join=join.api, ask=ask.api,
+    cfg = cfg_build.build(base, host=gw_host.api, join=join.api, ask=ask.api,
                           channel=channel.api, identity=identity.api, mail=mail.api, telegram=telegram.api)
     keep = keep_build.build(base, host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
                             join=join.api, ask=ask.api, channel=channel.api)
     upd = upd_build.build(base, updates=updates.api, rekey=rekey.api, channel=channel.api)
     mon = mon_build.build(base, host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
-                          sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, reserve=gw_rsv.api, cfg=cfg.api,
+                          sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
                           keep=keep.api, health=health.api, updates=updates.api, eventq=eventq.api,
                           telegram=telegram.api, identity=identity.api)
 
@@ -305,12 +302,11 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     restarts.put(updates_serves.NoRestarts())
     askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
-               gwrsv_serves.Part(gw_rsv.api), rekey_serves.Part(rekey.api), join_serves.Part(join.api),
-               cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
+               rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
     rekey_join.put(join_serves.JoinSide(join.api))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,
-        gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, gw_rsv, rekey, join, cfg, keep, upd,
+        gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
         mon)
     owners.put(settings_serves.Owners.of(built))
     return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes)

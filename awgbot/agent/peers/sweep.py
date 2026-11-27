@@ -34,10 +34,10 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.api import Following
-from awgbot.agent.peers.lanes import Lanes, if_addrs
+from awgbot.agent.peers.lanes import Lanes
 from awgbot.agent.peers.model import Back, Swept, Taken, Unknown
 from awgbot.agent.peers.store import Store
-from awgbot.agent.quorum import model as quorum_model
+
 from awgbot.core.iface.model import Peer
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -74,7 +74,6 @@ class Sweeper:
         self._events: Final = events
         self._lock: Final = threading.Lock()
         self._retry = False
-        self._probes_told: set[str] = set()
 
     def pending(self) -> bool:
         """Прошлая сверка не довела дело (отказ службы хоста): сверить снова и без правки."""
@@ -103,7 +102,6 @@ class Sweeper:
         for lane in self._lanes.lanes():
             try:
                 peers = self._host.conf_peers(lane.name)
-                addrs = if_addrs(self._host.addrs(lane.name))
             except HostRefused as e:
                 log.warning("сверка: конфиг %s не прочитан, пропускаю: %s", lane.name, e)
                 unread.append(lane.name)
@@ -111,11 +109,6 @@ class Sweeper:
             in_file: dict[WgKey, Addr4] = {}
             for p in peers:
                 allowed = [str(a) for a in p.allowed] or [str(n) for n in p.ips]
-                if quorum_model.is_probe_peer(addrs, allowed):
-                    if p.pub not in self._probes_told:
-                        self._probes_told.add(p.pub)
-                        log.info("сверка: пир %s… в блоке зондов кворума — не устройство, пропущен", p.pub[:8])
-                    continue
                 ip = _peer_ip(allowed)
                 if ip is not None:
                     in_file[p.pub] = ip

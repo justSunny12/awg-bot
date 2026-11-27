@@ -4,22 +4,20 @@
     slots_policy: Bind[slots_api.Policy] = Bind("slots.policy")
     slots_filter: Bind[slots_api.Filter] = Bind("slots.filter")
     slots_releases: Bind[slots_api.Releases] = Bind("slots.releases")
-    slots_sections: Bind[slots_api.Sections] = Bind("slots.sections")
+
     slots_riders: Bind[tuple[slots_api.Rider, ...]] = Bind("slots.riders")
     slots = slots_build.build(base, host=slots_core.Core(host), secrets=EnvFile(paths.agent / "secrets.env",
                               [s.key for s in slots_model.BOT_TOKENS]), identity=identity.api, mail=mail.api,
                               telegram=telegram.api, health=health.api, users=users.api, devices=devices.api,
                               peers=peers.api, resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
                               policy=slots_policy, filter=slots_filter, releases=slots_releases,
-                              sections=slots_sections, riders=slots_riders, feeds_path=paths.data / "lan-feeds.json")
+                              riders=slots_riders, feeds_path=paths.data / "lan-feeds.json")
     …
     slots_traffic.put(routing_serves.Traffic(routing.api))
     slots_policy.put(routing_serves.Policy(routing.api))
     slots_filter.put(firewall_serves.Filter(firewall.api))
     slots_releases.put(updates_serves.Releases(updates.api))
-    slots_sections.put(reserve_serves.Sections(reserve.api))
-    slots_riders.put((updates_serves.Rider(updates.api), reserve_serves.Rider(reserve.api),
-                      backups_serves.Rider(backups.api)))
+    slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
     # исполнения портов нижних: devices.Lifecycle — slots_serves.Lifecycle(slots.api) (в перечне — после routing),
     #   devices.Reserved — slots_serves.Reserved(slots.api), configs.Lan — slots_serves.Lan(slots.api)
 
@@ -34,7 +32,7 @@
   `gateway_put` — признак шлюза пишется в транзакции строки слота); `peers` — факты линков (`heads`, `show`,
   `params`, `ifaces`, `live_addrs`); `resolver` — резолверы пользователей и администратора; `configs` — собственный
   адрес, имя сервера, keepalive, конфиг устройства слота (`own_host`, `server_name`, `keepalive`, `of_gateway`);
-- `traffic`, `policy`, `filter`, `releases`, `sections`, `riders` — места портов к верхним (`api.py`); в сборке
+- `traffic`, `policy`, `filter`, `releases`, `riders` — места портов к верхним (`api.py`); в сборке
   сервера поставлены всегда, берутся при вызове (не при сборке);
 - `monotonic` — монотонные часы (память пинга, срок первого слова соединения канала, пределы частоты
   соединений); тестам — свои (`FakeClock.monotonic`);
@@ -101,7 +99,7 @@ from awgbot.agent.slots.rekey.part import Rekey
 from awgbot.agent.slots.channel import Part as Channel
 from awgbot.agent.slots.channel.transport import Transport
 from awgbot.agent.slots.snapshot import Part as Gw
-from awgbot.agent.slots.api import Api, Filter, Policy, Releases, Rider, Sections, Traffic
+from awgbot.agent.slots.api import Api, Filter, Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.events import ONCE
 from awgbot.agent.slots.lanmap import Part as Lan
 from awgbot.agent.slots.link import Part as Link
@@ -116,7 +114,7 @@ NAME: Final = MODULE
 def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api, mail: mail_api.Api,
           telegram: telegram_api.Api, health: health_api.Api, users: users_api.Api, devices: devices_api.Api,
           peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
-          policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases], sections: Bind[Sections],
+          policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
           riders: Bind[tuple[Rider, ...]], monotonic: Callable[[], float] = time.monotonic, feeds_path: str | Path | None = None,
           transport: Transport | None = None, names: Names | None = None) -> Built[Api]:
     parts = Parts()
@@ -124,7 +122,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
               mail=mail, telegram=telegram, health=health, users=users, devices=devices, peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
-              sections=sections, riders=riders, monotonic=monotonic,
+              riders=riders, monotonic=monotonic,
               timer=base.timer, feeds_path=None if feeds_path is None else Path(feeds_path),
               names=Dns() if names is None else names, parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────

@@ -18,8 +18,7 @@ GROUPS: Final[Mapping[str, str]] = {
     "subscription": "Подписки", "traffic": "Трафик", "profile": "Профили", "device": "Устройства",
     "interface": "Интерфейс AWG", "firewall": "Файервол", "gateway": "Шлюзы", "regionalRouting": "РФ-доступ",
     "lan": "Локальные подсети", "dns": "DNS", "softwareUpdate": "Обновления", "backup": "Бэкапы",
-    "migration": "Переезд профилей", "reservePair": "Резерв: пара", "reserveSwitch": "Резерв: переезд",
-    "reserveQuorum": "Резерв: кворум", "reserveJournal": "Резерв: данные пары", "channel": "Канал Telegram",
+    "migration": "Переезд профилей", "channel": "Канал Telegram",
     "health": "Здоровье", "service": "Сервис",
 }
 OTHER: Final = "Прочее"

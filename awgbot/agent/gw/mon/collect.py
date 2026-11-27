@@ -4,7 +4,7 @@
 обход обвязки (`gw.host.probe`) и факты такта (`gw.host.observed`) → SSH-доступ следует за портом
 (`gw.sshaccess.follow` по таблице того же обхода — второго чтения нет; до сбора проверок, чтобы замер не называл «не
 прошло» то, что ещё не пробовали) → VPN-транзит (`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки
-(`gw.own.observe`) → резерв (`gw.reserve.observe`) → железо и выход наружу → запись монитора. Каждый сосед пишет свои
+(`gw.own.observe`) → железо и выход наружу → запись монитора. Каждый сосед пишет свои
 факты своей короткой транзакцией, и следующий шаг видит их уже записанными (SSH-доступ берёт подсети локальной сети
 из фактов этого же обхода). Общей транзакции нет намеренно: шаги ждут службу хоста и сеть — перевыставление обвязки
 до 90 с, задания помощников, разрешение имён, — и замок записи базы, взятый первой же записью, держался бы всё это
@@ -22,7 +22,7 @@
 выхода наружу не трогаются: вердикт — прежний, а прежнего нет — живая проба.
 
 Живой замер без сохранения (`state(live)` по устаревшему замеру) обходит обвязку и пробует выход наружу заново, а
-проверки групп, которые снимают шаги соседей с записью (SSH, VPN-транзит, сервисы, свои списки, резерв), берёт из
+проверки групп, которые снимают шаги соседей с записью (SSH, VPN-транзит, сервисы, свои списки), берёт из
 последнего сохранённого замера: чтение ничего не пишет.
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.mon")
 
-NEIGHBOUR_GROUPS: Final[frozenset[Group]] = frozenset({"ssh", "lan", "svc", "own", "rsv"})
+NEIGHBOUR_GROUPS: Final[frozenset[Group]] = frozenset({"ssh", "lan", "svc", "own"})
 
 
 @dataclass(frozen=True)
@@ -132,13 +132,8 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             _own, own = near.own.observe()
         except (HostRefused, ApiError) as e:
             _step("свои списки", e)
-        rsv: tuple[Check, ...] = ()
-        try:
-            rsv = near.reserve.observe()
-        except (HostRefused, ApiError) as e:
-            _step("резерв", e)
         got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
-        checks += [*rsv, hw.module_check(got), *lan, *svc, *own]
+        checks += [hw.module_check(got), *lan, *svc, *own]
         ok, ms, by = _measure_egress(ctx, link)
         health = _health(ctx, checks, ok, ms, by)
         # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
@@ -163,7 +158,7 @@ def live(ctx: Ctx) -> Health:
                      if c.group in NEIGHBOUR_GROUPS and c.code not in mine)
         checks = _ordered(probe.checks, tuple(c for c in kept if c.group == "ssh"))
         got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
-        checks += [*(c for c in kept if c.group == "rsv"), hw.module_check(got),
+        checks += [hw.module_check(got),
                    *(c for c in kept if c.group in ("lan", "svc", "own"))]
         ok, ms, by = _measure_egress(ctx, probe.link)
         return _health(ctx, checks, ok, ms, by)

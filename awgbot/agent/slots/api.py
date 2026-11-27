@@ -39,7 +39,7 @@ from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, CanAdd, 
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinRelease, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
-                                      PeerNets, Peers, Print, Rekey, RekeyStarted, Removed, Slot, SlotId, SlotRoute,
+                                      PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, SlotRoute,
                                       Smb, SmbTunnel, Version)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
@@ -96,25 +96,15 @@ class Releases(Protocol):
     def for_join(self) -> JoinRelease | None: ...
 
 
-class Sections(Protocol):
-    """Резерв (`reserve/serves.py`): разделы `reserve` и `quorum` документа слота — тело по форме
-    `wire/gwchan/doc.py` и его отпечаток; раздела нет (или его тело отказало) — ключа нет. Зовётся только для
-    пригодного слота (`Slot.usable`). Хост зонда к серверу резерв берёт из `slots.channel(slot).srv_ep`, есть ли
-    у шлюза свой бот — из `slots.channel(slot).bot`."""
-
-    def of(self, slot: SlotId) -> Mapping[str, tuple[Mapping[str, Json], Print]]: ...
-
-
 class Rider(Protocol):
-    """Модуль, чьи слова возит канал слота: `updates` — `upd`, `reserve` — `quorum`, `backups` — `restore`;
+    """Модуль, чьи слова возит канал слота: `updates` — `upd`, `backups` — `restore`;
     ответные слова уходят той же сессии сразу;
-    прочие он шлёт сам операцией `slots.say`. `snapshot` — каждый принятый снимок (резерв берёт блоки `rsv`,
-    `quo` и поле `srv_ep`: «адрес этого сервера, похоже, сменился» говорит он). Порт, а не `wake`: ответ нужен в
+    прочие он шлёт сам операцией `slots.say`. `snapshot` — каждый принятый снимок. Порт, а не `wake`: ответ нужен в
     той же сессии (порядок слов, нонсы). Сессии бывают только со шлюзами линии сервера: шлюз другой линии до порта
     не доходит. Слова семейства без исполнителя пропускаются, как незнакомый вид.
     `closed` — сессия слота кончилась и новой нет (вытесненная второй сессией `closed` не даёт: за ней сразу
     `opened` новой, как в 4.2.0)."""
-    family: Literal["upd", "quorum", "restore"]
+    family: Literal["upd", "restore"]
 
     def opened(self, slot: SlotId, version: Version) -> Sequence[tuple[Kind, Mapping[str, Json]]]: ...
 
@@ -275,7 +265,7 @@ class Api(Protocol):
     @act
     @internal
     def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
-        """Отправить шлюзу слово семейства верхнего модуля (`upd`, `quorum`, `restore`) — по словарю провода.
+        """Отправить шлюзу слово семейства верхнего модуля (`upd`, `restore`) — по словарю провода.
         `False` — шлюз не на связи (у слота чужой линии сессии нет); очереди нет. Вид не из этих семейств или тело не
         по форме — `invalid`, и раньше вопроса «на связи ли»: слово не по форме отказывает и без сессии."""
 

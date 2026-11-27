@@ -9,7 +9,7 @@
 нормально, а не подключается никто. Память сбрасывают правки интерфейса этим модулем (адреса,
 заведение, финал, снятие) и правка конфига руками.
 
-Подсеть пользователей интерфейса — первый адрес вне блока зондов кворума (`quorum.model.user_subnet`)
+Подсеть пользователей интерфейса — первый адрес вне блока зондов (`subnet.user_subnet`)
 по строкам `Address`; адресов не узнать — по настройке подсети (у окна — по префиксу его строки).
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.model import (AWG_INTERFACE, NO_IFACE, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX, Iface,
                                       IfaceRole, Opt, Params)
 from awgbot.agent.peers.store import Store
-from awgbot.agent.quorum import model as quorum_model
+from awgbot.agent.peers.subnet import user_subnet
 from awgbot.core.iface.model import Params as HostParams
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
@@ -151,7 +151,7 @@ class Lanes:
         try:
             m = self._remembered(lane.name)
             port = m.params.port
-            subnet = quorum_model.user_subnet(m.addrs)
+            subnet = user_subnet(m.addrs)
         except HostRefused as e:
             log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
         return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,

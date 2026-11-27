@@ -29,7 +29,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._names import Names
 from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, JoinPart, LanPart, LinkPart, RekeyPart
-from awgbot.agent.slots.api import Policy, Releases, Rider, Sections, Traffic
+from awgbot.agent.slots.api import Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.api import Filter as FilterPort
 from awgbot.agent.slots.live import Live
 from awgbot.agent.slots.store import Store
@@ -72,7 +72,6 @@ class Ctx:
     policy: Bind[Policy]
     filter: Bind[FilterPort]
     releases: Bind[Releases]
-    sections: Bind[Sections]
     riders: Bind[tuple[Rider, ...]]
     monotonic: Callable[[], float]
     timer: Timer        # просьбы планировщику о своих тактах (`Base.timer`): отложенный шаг — тактом, не потоком

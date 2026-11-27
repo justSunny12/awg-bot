@@ -20,7 +20,7 @@ LINK_CONTRACT = "1"                            # штамп «контракт �
 # Это перечень прежней формы канала: шлюзу, который не назвал новую, документ
 # собирается ровно по нему. Перечень новой формы — `common/gwchan/id1.py`; сборка
 # и разбор берут перечень аргументом `names`.
-SECTIONS = ("server", "env", "link", "mail", "token", "uplink", "reserve", "quorum")
+SECTIONS = ("server", "env", "link", "mail", "token", "uplink")
 
 # Ключи раздела env — те же имена, что у строк Environment= юнита обвязки.
 ENV_KEYS = ("CLIENT_SUBNET", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER",
@@ -42,8 +42,6 @@ HUMAN = {
     "bot": "бот шлюза",
     "admin": "аккаунты администратора",
     "server": "имя сервера",
-    "reserve": "постоянный линк к резерву и доля ключа переезда",
-    "quorum": "голосование о сервере AWG (зонды кворума)",
 }
 
 
@@ -122,29 +120,6 @@ def parse(msg: dict) -> dict:
     server = src.get("server")
     if isinstance(server, dict):
         out["sections"]["server"] = {"name": norm(server.get("name"))}
-    reserve = src.get("reserve")
-    if isinstance(reserve, dict):
-        link = reserve.get("link") if isinstance(reserve.get("link"), dict) else {}
-        out["sections"]["reserve"] = {"self": norm(reserve.get("self")), "state": norm(reserve.get("state")),
-                                      "move": _int(reserve.get("move")), "name": _s(reserve.get("name"), 64),
-                                      "slot": _int(reserve.get("slot")), "record": norm(reserve.get("record")),
-                                      "peer_host": norm(reserve.get("peer_host")), "chan": _int(reserve.get("chan")),
-                                      "tg": bool(reserve.get("tg")), "peer_name": _s(reserve.get("peer_name"), 64),
-                                      "link": {"conf": _s(link.get("conf"), _MAX_CONF)}}
-    quorum = src.get("quorum")
-    if isinstance(quorum, dict):
-        probes = quorum.get("probes") if isinstance(quorum.get("probes"), dict) else {}
-        point = quorum.get("point") if isinstance(quorum.get("point"), dict) else {}
-        out["sections"]["quorum"] = {"l": norm(quorum.get("l"))[:1], "g": _int(quorum.get("g")),
-                                     "members": [norm(m)[:4] for m in (quorum.get("members") or []) if isinstance(m, str)][:64],
-                                     "t": _int(quorum.get("t")), "port": _int(quorum.get("port")), "e": _int(quorum.get("e")),
-                                     "probes": {k: _s(probes.get(k), _MAX_CONF) for k in ("h", "r") if probes.get(k)},
-                                     "point": {"x": _int(point.get("x")), "y": _hex(point.get("y")),
-                                               "q_gen": _int(point.get("q_gen")),
-                                               # отпечаток многочлена (rsvkeys.q_print); у прежнего сервера нет
-                                               **({"qf": _s(point.get("qf"), 64)} if point.get("qf") else {})},
-                                     "timing": {norm(k)[:24]: _int(v) for k, v in (quorum.get("timing") or {}).items()
-                                                if isinstance(k, str)} if isinstance(quorum.get("timing"), dict) else {}}
     return out
 
 

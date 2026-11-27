@@ -15,7 +15,6 @@ import pytest
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds
-from awgbot.agent.wire.quorum import words as qw
 from tests5.wire.gwchan import _make as words
 
 from ._make import Ch, wait

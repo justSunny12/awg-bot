@@ -12,7 +12,7 @@ import hashlib
 from typing import Final, Mapping
 
 from awgbot.agent.wire.gwchan.doc import (ENV_KEYS, MAIL_KEYS, SECTIONS, BotSec, EnvPut, MailSec, Print,
-                                          QuorumSection, ReserveSection, SectionName, UplinkConf)
+                                          SectionName, UplinkConf)
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, canonical, drop_keys, norm, parse
 from awgbot.agent.wire.ident import Entry, descriptor_print
 
@@ -96,44 +96,6 @@ def uplink_print(up: UplinkConf) -> Print:
         return ""
     # PostUp/PostDown политики дописывает скрипт обвязки на шлюзе: в отпечаток они не идут
     return section_print("uplink", f"{canon}pubkey={norm(up.pubkey)}\nprev_pubkey={norm(up.prev_pubkey)}\n")
-
-
-def reserve_print(sec: ReserveSection | None) -> Print:
-    if sec is None:
-        return ""
-    try:
-        canon = canonical(parse(sec.link.conf), "rsvlink") if sec.link.conf else ""
-    except WgConfError:
-        return ""
-    text = (f"{canon}self={norm(sec.self)}\nstate={norm(sec.state)}\nmove={int(sec.move)}\n"
-            f"chan={int(sec.chan)}\n"
-            # адрес основы и имя записи — опора факта записи и текстов: их смена тянет документ
-            f"peer_host={norm(sec.peer_host)}\nrecord={norm(sec.record)}\n"
-            f"name={norm(sec.name)}\nslot={int(sec.slot)}\n"
-            + ("tg=1\n" if sec.tg else "")
-            + (f"peer_name={norm(sec.peer_name)}\n" if sec.peer_name else ""))
-    return section_print("reserve", text)
-
-
-def quorum_print(sec: QuorumSection | None) -> Print:
-    if sec is None or not sec.l:
-        return ""
-    canon = []
-    for key in ("h", "r"):
-        text = sec.probes.get(key, "")
-        try:
-            canon.append(f"{key}:" + (canonical(parse(text), "rsvlink") if text else ""))
-        except WgConfError:
-            return ""
-    p = sec.point
-    timing = dict(sec.timing)
-    # отпечаток многочлена (`point.qf`) в отпечаток раздела не входит: новый многочлен и так меняет точку `y`
-    text = (f"l={norm(sec.l)}\ng={int(sec.g)}\nmembers={','.join(str(m) for m in sec.members)}\n"
-            f"t={int(sec.t)}\nport={int(sec.port)}\n" + "\n".join(canon)
-            + f"\npoint={int(p.x)}:{norm(p.y)}:{int(p.q_gen)}\ne={int(sec.e)}\n"
-            # цифры лидера: их смена — новый документ голосующим
-            + ("timing=" + ",".join(f"{k}:{timing[k]}" for k in sorted(timing)) + "\n" if timing else ""))
-    return section_print("quorum", text)
 
 
 def key_fp(*pubkeys: str) -> str:
