@@ -1,18 +1,178 @@
 """server.py — сборка роли сервера AWG (правила сборки — шапка пакета `roles`)."""
 from __future__ import annotations
 
+from awgbot.agent.access import build as access_build, model as access_model, needs as access_needs
+from awgbot.agent.backups import build as backups_build, serves as backups_serves
+from awgbot.agent.backups._host import core as backups_core
+from awgbot.agent.blocks import build as blocks_build, serves as blocks_serves
+from awgbot.agent.blocks._host import core as blocks_core
+from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
+from awgbot.agent.channels.telegram import serves as telegram_serves
+from awgbot.agent.channels.telegram._host import core as telegram_core
+from awgbot.agent.configs import build as configs_build, needs as configs_needs
+from awgbot.agent.devices import build as devices_build, needs as devices_needs, serves as devices_serves
+from awgbot.agent.firewall import build as firewall_build, needs as firewall_needs, serves as firewall_serves
+from awgbot.agent.firewall import _net as firewall_net
+from awgbot.agent.firewall._host import core as firewall_core
+from awgbot.agent.health import build as health_build
+from awgbot.agent.health._host import core as health_core
+from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.wiring import Base
-from awgbot.agent.roles import Assembled, Site
+from awgbot.agent.kernel.secretfile import PATH_IN_PART, EnvFile
+from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, Solo, Writes
+from awgbot.agent.migration import build as migration_build, serves as migration_serves
+from awgbot.agent.migration._host import core as migration_core
+from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs, serves as eventq_serves
+from awgbot.agent.notify.mail import build as mail_build, needs as mail_needs, serves as mail_serves
+from awgbot.agent.notify.mail._net import Smtp
+from awgbot.agent.peers import build as peers_build, needs as peers_needs, serves as peers_serves
+from awgbot.agent.peers._host import core as peers_core
+from awgbot.agent.people import build as people_build, serves as people_serves
+from awgbot.agent.resolver import build as resolver_build
+from awgbot.agent.resolver._host import core as resolver_core
+from awgbot.agent.resolver._net import Udp53
+from awgbot.agent.roles import Assembled, Site, _apis, _models, _served, defs
+from awgbot.agent.routing import build as routing_build, needs as routing_needs, serves as routing_serves
+from awgbot.agent.routing._host import core as routing_core
+from awgbot.agent.routing._net import Web
+from awgbot.agent.settings import build as settings_build, model as settings_model
+from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
+from awgbot.agent.slots import build as slots_build, model as slots_model, needs as slots_needs
+from awgbot.agent.slots import serves as slots_serves
+from awgbot.agent.slots._host import core as slots_core
+from awgbot.agent.sshaccess import build as sshaccess_build, serves as sshaccess_serves
+from awgbot.agent.sshaccess._host import core as sshaccess_core
+from awgbot.agent.subscription import build as subscription_build, serves as subscription_serves
+from awgbot.agent.traffic import build as traffic_build, needs as traffic_needs, serves as traffic_serves
+from awgbot.agent.traffic._host import core as traffic_core
+from awgbot.agent.updates import build as updates_build, serves as updates_serves
+from awgbot.agent.updates._host import core as updates_core
+from awgbot.agent.updates._net import GitHub
+from awgbot.agent.users import build as users_build, needs as users_needs
+from awgbot.render.mail import WORDS as mail_words
 
 
 def server(base: Base, host: HostClient, site: Site) -> Assembled:
-    """Сервер AWG. Первая строка — `access.model.table(apis_of(defs("server")))`; последняя —
-    `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`; `site.files` —
-    принятые значения настроек, только модулю `settings` (то же ядро настроек, что `base.conf`). Адаптера
-    Telegram может не быть (установка «настроить позже»): сборка от этого не зависит — разница
-    только в факте `channels.telegram.adapter().on`."""
-    raise NotImplementedError
+    """Сервер AWG. Без каталога данных (секреты, копии, фиды) или каталога частей сервер не собирается —
+    `AssemblyError` до первого модуля. Таблица правил — `access.model.table` по объявлениям роли; последняя
+    привязка — `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`;
+    `site.files` — принятые значения настроек, только модулю `settings` (то же ядро настроек, что `base.conf`).
+    Адаптера бота может не быть (установка «настроить позже»): сборка от этого не зависит — разница только в
+    факте `adapter().on` модуля канала. Пары нет — `writes.put(Solo())`."""
+    data, conf = site.data_dir, site.conf_dir
+    if data is None or conf is None:
+        raise AssemblyError("сборке сервера не назван " + ("каталог данных агента" if data is None
+                                                           else "каталог частей"))
+    found = defs("server")
+    rules = access_model.table(_apis(found))
+    copies = data / backups_build.COPIES                 # один каталог копий: вложения почты и снимки копий
+    writes: Bind[Writes] = Bind("kernel.writes")
+    actors: Bind[access_needs.Actors] = Bind("access.actors")
+    access_owners: Bind[access_needs.Owners] = Bind("access.owners")
+    access = access_build.build(base, rules=rules, actors=actors, owners=access_owners)
+    invites: Bind[identity_needs.Completes] = Bind("identity.completes.profile")
+    handovers: Bind[identity_needs.Completes] = Bind("identity.completes.holder")
+    identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers})
+    owners: Bind[settings_needs.Owners] = Bind("settings.owners")
+    settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
+                                    table=site.files, root=conf, changed=site.setting_changed)
+    mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
+    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
+    dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
+    eventq = eventq_build.build(base, queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
+                                identity=identity.api)
+    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
+    mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words, copies=copies)
+    ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
+    health = health_build.build(base, host=health_core.Core(host))
+    dependents: Bind[tuple[users_needs.Dependents, ...]] = Bind("users.dependents")
+    users = users_build.build(base, identity=identity.api, access=access.api, dependents=dependents)
+    peering: Bind[devices_needs.Peering] = Bind("devices.peering")
+    lifecycle: Bind[tuple[devices_needs.Lifecycle, ...]] = Bind("devices.lifecycle")
+    relocation: Bind[devices_needs.Relocation] = Bind("devices.relocation")
+    reserved: Bind[devices_needs.Reserved] = Bind("devices.reserved")
+    devices = devices_build.build(base, users=users.api, identity=identity.api, access=access.api,
+                                  peering=peering, lifecycle=lifecycle, relocation=relocation, reserved=reserved)
+    window: Bind[peers_needs.Window] = Bind("peers.window")
+    peers = peers_build.build(base, host=peers_core.Core(host), devices=devices.api, window=window)
+    resolver = resolver_build.build(base, host=resolver_core.Core(host), peers=peers.api, net=Udp53())
+    lan: Bind[configs_needs.Lan] = Bind("configs.lan")
+    generation: Bind[configs_needs.Generation] = Bind("configs.generation")
+    configs = configs_build.build(base, devices=devices.api, users=users.api, peers=peers.api,
+                                  resolver=resolver.api, lan=lan, generation=generation)
+    blocks = blocks_build.build(base, host=blocks_core.Core(host), users=users.api, devices=devices.api,
+                                health=health.api, access=access.api)
+    links: Bind[traffic_needs.Links] = Bind("traffic.links")
+    traffic = traffic_build.build(base, host=traffic_core.Core(host), users=users.api, devices=devices.api,
+                                  peers=peers.api, health=health.api, blocks=blocks.api, links=links)
+    subscription = subscription_build.build(base, users=users.api, devices=devices.api, blocks=blocks.api,
+                                            traffic=traffic.api, mail=mail.api, access=access.api, words=mail_words)
+    people = people_build.build(base, users=users.api, devices=devices.api, blocks=blocks.api, traffic=traffic.api,
+                                subscription=subscription.api, identity=identity.api)
+    slots_traffic: Bind[slots_needs.Traffic] = Bind("slots.traffic")
+    slots_policy: Bind[slots_needs.Policy] = Bind("slots.policy")
+    slots_filter: Bind[slots_needs.Filter] = Bind("slots.filter")
+    slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
+    slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
+    slots = slots_build.build(base, host=slots_core.Core(host),
+                              secrets=EnvFile(conf / PATH_IN_PART, [s.key for s in slots_model.BOT_TOKENS]),
+                              identity=identity.api, mail=mail.api, telegram=telegram.api, health=health.api,
+                              users=users.api, devices=devices.api, peers=peers.api, resolver=resolver.api,
+                              configs=configs.api, traffic=slots_traffic, policy=slots_policy, filter=slots_filter,
+                              releases=slots_releases, riders=slots_riders, feeds_path=data / slots_build.FEEDS)
+    nat: Bind[routing_needs.Nat] = Bind("routing.nat")
+    routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
+                                  slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
+                                  health=health.api, mail=mail.api, nat=nat, net=Web())
+    sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
+    firewall = firewall_build.build(base, host=firewall_core.Core(host), devices=devices.api, peers=peers.api,
+                                    resolver=resolver.api, slots=slots.api, sshd=sshd, names=firewall_net.Dns())
+    sshaccess = sshaccess_build.build(base, host=sshaccess_core.Core(host), firewall=firewall.api)
+    migration = migration_build.build(base, host=migration_core.Core(host), peers=peers.api, devices=devices.api,
+                                      users=users.api, traffic=traffic.api, resolver=resolver.api,
+                                      configs=configs.api, slots=slots.api, identity=identity.api,
+                                      sshaccess=sshaccess.api)
+    updates = updates_build.build(base, host=updates_core.Core(host, data), net=GitHub(), slots=slots.api,
+                                  routing=routing.api, migration=migration.api, telegram=telegram.api)
+    backups = backups_build.build(base, host=backups_core.Core(host), identity=identity.api, mail=mail.api,
+                                  telegram=telegram.api, slots=slots.api, peers=peers.api, updates=updates.api,
+                                  configs=configs.api, words=mail_words, copies=copies, conf_root=conf)
+
+    # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — `Solo` ──
+    writes.put(Solo())
+    actors.put(identity_serves.Actors(identity.api))
+    access_owners.put(devices_serves.Owners(devices.api))
+    invites.put(people_serves.Invites(people.api))
+    handovers.put(devices_serves.Handovers(devices.api))
+    mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
+    presence.put(eventq_serves.Always())
+    dialog.put(telegram_serves.Dialog(telegram.api))
+    egress.put(mail_serves.Always())
+    dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
+                    traffic_serves.Dependents(traffic.api), subscription_serves.Dependents(subscription.api),
+                    routing_serves.Dependents(routing.api)))
+    peering.put(peers_serves.Peering(peers.api))
+    lifecycle.put((blocks_serves.Lifecycle(blocks.api), traffic_serves.Lifecycle(traffic.api),
+                   slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))
+    relocation.put(migration_serves.Relocation(migration.api))
+    reserved.put(slots_serves.Reserved(slots.api))
+    window.put(migration_serves.Window(migration.api))
+    lan.put(slots_serves.Lan(slots.api))
+    generation.put(migration_serves.Generation(migration.api))
+    links.put(routing_serves.Links(routing.api))
+    slots_traffic.put(routing_serves.Traffic(routing.api))
+    slots_policy.put(routing_serves.Policy(routing.api))
+    slots_filter.put(firewall_serves.Filter(firewall.api))
+    slots_releases.put(updates_serves.Releases(updates.api))
+    slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
+    nat.put(firewall_serves.Nat(firewall.api))
+    sshd.put(sshaccess_serves.Sshd(sshaccess.api))
+    built: tuple[Built[object], ...] = (
+        access, identity, settings, eventq, mail, telegram, health, users, devices, peers, resolver, configs,
+        blocks, traffic, subscription, people, slots, routing, firewall, sshaccess, migration, updates, backups)
+    owners.put(settings_serves.Owners.of(built))
+    return Assembled("server", base, built, rules, _served(found, "server"), writes, ui)
 
 
 __all__ = ["server"]

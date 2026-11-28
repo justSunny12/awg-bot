@@ -1,22 +1,5 @@
 """build.py — сборка модуля devices.
 
-    peering: Bind[devices_needs.Peering] = Bind("devices.peering")
-    lifecycle: Bind[tuple[devices_needs.Lifecycle, ...]] = Bind("devices.lifecycle")
-    relocation: Bind[devices_needs.Relocation] = Bind("devices.relocation")
-    reserved: Bind[devices_needs.Reserved] = Bind("devices.reserved")
-    devices = devices_build.build(base, users=users.api, identity=identity.api, access=access.api,
-                                  peering=peering, lifecycle=lifecycle, relocation=relocation,
-                                  reserved=reserved)
-    …                                                          # верхние модули
-    peering.put(peers_serves.Peering(peers.api))
-    lifecycle.put((blocks_serves.Lifecycle(blocks.api), traffic_serves.Lifecycle(traffic.api),
-                   slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))   # порядок слоёв
-    relocation.put(migration_serves.Relocation(migration.api))
-    reserved.put(slots_serves.Reserved(slots.api))
-    owners.put(devices_serves.Owners(devices.api))             # порт `access.Owners`
-    handovers.put(devices_serves.Handovers(devices.api))       # порт `identity.Completes` назначения `holder`
-    # в перечне `users.Dependents` — первым: devices_serves.Dependents(devices.api)
-
 Что сборка обязана дать (договор сборки сверх `api.py`):
 - `users` — договор профилей: профиль и его места (`get`, `admin`, `service`, `list(order="name")`),
   кому сказать (`person`), участник профиля (`of_participant`), держатель (`holder_ensure`), место

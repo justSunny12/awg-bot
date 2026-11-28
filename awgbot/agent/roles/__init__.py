@@ -1,4 +1,4 @@
-"""roles — сборка ролей агента: сервер AWG, шлюз, сборка без служб.
+"""roles — сборка ролей агента: сервер AWG и шлюз.
 
 Одна функция на роль, по файлу на функцию (`server.py`, `gateway.py`). Порядок строк в теле — порядок
 слоёв: модуль получает договоры только тех, кто создан выше по тексту. Порт нижнего исполняет класс
@@ -52,7 +52,7 @@ from awgbot.agent.health import api as health_api, events as health_events, mode
 from awgbot.agent.identity import api as identity_api, events as identity_events, model as identity_model
 from awgbot.agent.identity.store import schema as identity_schema
 from awgbot.agent.kernel.events.queue import Queue
-from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, ModuleDef, Role, Writes
+from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, ModuleDef, Plug, Role, Writes
 from awgbot.agent.migration import api as migration_api, events as migration_events, model as migration_model
 from awgbot.agent.migration import store as migration_store
 from awgbot.agent.notify.eventq import api as eventq_api, model as eventq_model
@@ -191,13 +191,16 @@ class Assembled:
     """Собранная роль. `modules` — в порядке слоёв; `rules` — «модуль.операция» → правило
     (`access.model.table` по пометкам `Api` модулей роли); `served` — модуль → операции, которые
     роль исполняет (`api.SERVED[role]`; операция вне перечня не регистрируется); `writes` — порт ядра к положению
-    сервера (пара либо `wiring.Solo`)."""
+    сервера (пара либо `wiring.Solo`); `ui` — место порта интерфейса модуля канала, который исполняет бот:
+    провод агента ставит исполнение, когда бот подключился, и снимает его с соединением, без бота модуль канала
+    видит исполнение «бота нет» владельца порта."""
     role: Role
     base: Base
     modules: tuple[Built[object], ...]
     rules: Mapping[str, Rule]
     served: Mapping[str, frozenset[str]]
     writes: Bind[Writes]
+    ui: Plug[telegram_api.Ui]
 
     def of(self, name: str) -> Built[object]:
         """Собранный модуль по имени на проводе; нет — `AssemblyError`."""
@@ -216,12 +219,4 @@ def defs(role: Role) -> tuple[ModuleDef, ...]:
     return tuple(known[name] for name in ORDER[role])
 
 
-def offline(base: Base, site: Site) -> Assembled:
-    """Для `tools/`: база остановленной службы, без клиента службы хоста, без тактов и
-    слушателей; модули — `access`, `identity`, `settings`, `backups` (слияние копий) и те, кого
-    зовёт слияние (`blocks`, `traffic`, `subscription`). Второго агента инструмент не собирает:
-    всё, что меняет хост, `tools/agentcli` зовёт у агента по сокету."""
-    raise NotImplementedError
-
-
-__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "defs", "offline"]
+__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "defs"]

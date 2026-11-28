@@ -131,7 +131,7 @@ def rule_of(fn: object) -> Rule | None:
 def table(apis: Mapping[str, type]) -> Mapping[str, Rule]:
     """Таблица правил роли: `{"<модуль>.<операция>": Rule}` по договорам `apis` («имя модуля на
     проводе» → класс `Api`). Операция без пометки — `RuleMissing`; пометка, не сходящаяся с
-    подписью или видом, — `RuleWrong`. Зовёт сборка роли первой строкой (`agent/roles.py`); итог —
+    подписью или видом, — `RuleWrong`. Зовёт сборка роли первой строкой (пакет `agent/roles/`); итог —
     `Assembled.rules`: аргумент исполнителя `access` и провода агента."""
     out: dict[str, Rule] = {}
     for module, api in apis.items():

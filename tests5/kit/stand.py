@@ -2,7 +2,8 @@
 
     st = stand(updates_build.build, "updates", tmp_path,
                host=fake(updates_host.Host),                  # сторона хоста модуля — по протоколу `_host`
-               slots=fake(slots_api.Api),
+               slots=fake(slots_api.Api), routing=None, migration=None,
+               telegram=fake(telegram_api.Api),
                settings={"app.updates.poll_hour": 4})
     st.api.check()                                            # операция — вызов исполнителя модуля
     assert st.events.kinds() == [("evt_softwareUpdate_available", "")]

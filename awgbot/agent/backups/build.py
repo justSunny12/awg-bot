@@ -21,7 +21,8 @@
   копии `restore-ui.json`); не назван — каталог файла базы ядра (`Kernel.path`);
 - `copies` — каталог копий; не назван — `backups/` в каталоге данных;
 - `conf_root` — каталог частей (`/etc/awg-bot`): файлы настроек агента и файл секретов агента едут в копию
-  под их именами в нём (`agent/<файл>`); не назван — копия без них;
+  под их именами в нём (`agent/<файл>`); без умолчания: сборка сервера называет его всегда, `None` — копия
+  без них;
 - `monotonic` — монотонные часы ограничителей копии через канал шлюза; тестам — свои.
 Исполнение порта нижнего (`serves.Rider`) строится над `Built.api` этой сборки.
 
@@ -79,7 +80,7 @@ def _channel_check(mail: mail_api.Api) -> Callable[[str], object]:
 def build(base: Base, *, host: Host, identity: identity_api.Api,
           mail: mail_api.Api, telegram: telegram_api.Api, slots: slots_api.Api, peers: peers_api.Ifaces,
           updates: updates_api.Api, configs: configs_api.Api, words: Words,
-          data: str | Path | None = None, copies: str | Path | None = None, conf_root: str | Path | None = None,
+          conf_root: str | Path | None, data: str | Path | None = None, copies: str | Path | None = None,
           monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     data_dir = Path(data) if data is not None else Path(base.kernel.path).parent
     paths = Paths(data=data_dir, copies=Path(copies) if copies is not None else data_dir / COPIES,

@@ -42,7 +42,7 @@ _BY_PATCH = frozenset({"setattr", "delattr", "patch"})
 def _from_target(head: str, name: str, known: Known, wanted: typing.Callable[[str], bool]) -> str:
     """Цель `from head import name`: подмодуль, если он есть; имя из модуля-файла — сам модуль.
     Имя из пакета, которого подмодуля нет, — подмодуль, когда он под границей, а пакет нет: так
-    ловится будущий корень (`from awgbot.agent.roles import gw_extra` до появления файла)."""
+    ловится будущий корень (`from awgbot.agent.roles import gw_extra` до появления файла `roles/gw_extra.py`)."""
     sub = f"{head}.{name}"
     if name == "*":
         return head

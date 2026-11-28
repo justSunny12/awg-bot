@@ -1,4 +1,4 @@
-"""Роль шлюза, собранная над временной базой ядра так, как её собирает вход процесса агента.
+"""Роль агента (шлюз или сервер), собранная над временной базой ядра так, как её собирает вход процесса агента.
 
 Ядро — настоящее: база со схемой всех модулей роли (`roles.defs`), очередь событий `events.Queue` в строгом режиме,
 планировщик `sched.Scheduler` над подставным исполнителем расписания (он только запоминает задания), настройки
@@ -6,25 +6,29 @@
 `settings` как `Table`. Часы стоят (`FakeClock`). Служба хоста — настоящий `HostClient`, у которого любой вызов
 любого модуля отказывает так, как отказывает клиент при лежащем сокете (`unavailable{why: connect}`).
 
-Места портов, которые сборка раздаёт модулям, записываются: `Rig.places` — все `Bind`, созданные функцией роли.
+Места портов, которые сборка раздаёт модулям, записываются: `Rig.places` — все `Bind`, созданные функцией роли;
+`Rig.calls` — именованные аргументы, с которыми функция роли позвала сборку каждого модуля (то, что типом не ловится:
+какой каталог, какой договор). Слушателю канала слотов сервера сборка даёт подставной транспорт без сети (`Quiet`):
+TCP по умолчанию в тесте роли открыл бы настоящие сокеты.
 """
 from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Mapping
 
 import pytest
 
 from awgbot.agent import roles
-from awgbot.agent.roles import gateway as gateway_role
+from awgbot.agent.roles import gateway as gateway_role, server as server_role
 from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import EmitError, Queue
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.sched import Scheduler
-from awgbot.agent.kernel.wiring import Base, Bind, ModuleDef
+from awgbot.agent.kernel.wiring import Base, Bind, ModuleDef, Role
 from awgbot.agent.settings import model as settings_model
 from awgbot.proto.errors import RemoteError
 from tests5.kit import FakeClock, kernel_db
@@ -110,15 +114,61 @@ class Rig:
     engine: Engine
     conf: Files
     clock: FakeClock
+    site: roles.Site
     places: list[Any] = field(default_factory=list)
+    calls: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def names(self) -> tuple[str, ...]:
         return tuple(m.name for m in self.assembled.modules)
 
 
-def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
-    """Собрать роль шлюза. Порядок — входа процесса: ядро, очередь, планировщик со слоями роли, основание, сборка."""
+class _Silent:
+    """Слушатель без соединений: `accept` ждёт закрытия слушателя или своего срока и отдаёт «соединения нет»."""
+
+    def __init__(self) -> None:
+        self._closed = threading.Event()
+
+    def accept(self, timeout_s: float) -> None:
+        self._closed.wait(timeout_s)
+        return None
+
+    def close(self) -> None:
+        self._closed.set()
+
+
+class Quiet:
+    """Транспорт слушателя канала слотов без сети (`slots.channel.transport.Transport`)."""
+
+    def listen(self, addr: str, port: int) -> _Silent:
+        return _Silent()
+
+
+ROLE_MODULES: Mapping[Role, ModuleType] = {"gateway": gateway_role, "server": server_role}
+
+
+def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сборки модулей, которые зовёт функция роли, записывают свои именованные аргументы в `calls` (имя модуля на
+    проводе → аргументы) и зовут настоящую сборку; слотам без названного транспорта — `Quiet`."""
+    seen: dict[str, ModuleType] = {}
+    for value in vars(module).values():
+        if isinstance(value, ModuleType) and value.__name__.endswith(".build") and callable(getattr(value, "build", None)):
+            seen[value.__name__] = value
+    for path, mod in seen.items():
+        name = path.removeprefix("awgbot.agent.").removesuffix(".build")
+
+        def wrapped(*args: Any, _real: Any = mod.build, _name: str = name, **kw: Any) -> Any:
+            calls[_name] = dict(kw)
+            if _name == "slots" and kw.get("transport") is None:
+                kw["transport"] = Quiet()
+            return _real(*args, **kw)
+        monkeypatch.setattr(mod, "build", wrapped)
+
+
+def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gateway") -> Rig:
+    """Собрать роль. Порядок — входа процесса: ядро, очередь, планировщик со слоями роли, основание, сборка.
+    У сервера каталог данных и каталог частей — во временном каталоге (каталог частей — тот же, что у `Files`)."""
     places: list[Any] = []
+    calls: dict[str, dict[str, Any]] = {}
 
     class Recorded(Bind[Any]):
         def __init__(self, name: str) -> None:
@@ -126,24 +176,31 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
             self.label = name
             places.append(self)
 
-    found = roles.defs("gateway")
+    found = roles.defs(role)
     clock = FakeClock()
     kernel = kernel_db(Path(tmp_path) / "agent.db", found)
-    conf = Files(Path(tmp_path) / "etc")
+    etc = Path(tmp_path) / "etc"
+    conf = Files(etc)
     conf.declare(settings_model.collect(tuple(d.model for d in found)))
     queue = Watched(kernel, clock=clock.clock, strict=True, owner="notify.eventq")
     engine = Engine()
-    sched = Scheduler(engine, conf, role="gateway", monotonic=clock.monotonic, clock=clock.clock)
-    sched.layers(roles.GATEWAY_ORDER)
-    base = Base(role="gateway", kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,
+    sched = Scheduler(engine, conf, role=role, monotonic=clock.monotonic, clock=clock.clock)
+    sched.layers(roles.ORDER[role])
+    base = Base(role=role, kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,
                 timer=sched.timer(), actor=lambda: None, strict=True)
-    monkeypatch.setattr(gateway_role, "Bind", Recorded)
-    site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
-                      data_dir=Path(tmp_path) / "data", conf_dir=None, ui_dir=None, fresh=lambda: True)
-    assembled = gateway_role.gateway(base, down_host(), site)
-    return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, places)
-
-
+    module = ROLE_MODULES[role]
+    monkeypatch.setattr(module, "Bind", Recorded)
+    _record_builds(module, calls, monkeypatch)
+    if role == "server":
+        data = Path(tmp_path) / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        etc.mkdir(parents=True, exist_ok=True)
+        site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed, data_dir=data, conf_dir=etc)
+    else:
+        site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
+                          data_dir=Path(tmp_path) / "data", conf_dir=None, ui_dir=None, fresh=lambda: True)
+    assembled = getattr(module, role)(base, down_host(), site)
+    return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, site, places, calls)
 
 
 def watch_owners(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
@@ -194,4 +251,5 @@ class Stop(threading.Event):
         return super().wait(timeout)
 
 
-__all__ = ["Down", "Engine", "Rig", "Stop", "Watched", "assemble", "down_host", "watch_owners"]
+__all__ = ["Down", "Engine", "Quiet", "ROLE_MODULES", "Rig", "Stop", "Watched", "assemble", "down_host",
+           "watch_owners"]

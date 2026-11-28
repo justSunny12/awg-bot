@@ -18,9 +18,13 @@
 `admin_id_copy` — нет).
 
 Сборка ролей (пакет `agent/roles/`) — место, где адаптер канала получает исполнителей: назвать модуль
-канала по пути — её работа, а не знание о Telegram. Поэтому у файлов сборки (и только у них)
-слова не считаются в импорте модуля канала (`awgbot.agent.channels.telegram…`) и в именах,
-которые этот импорт привязал; прочие слова той же строки — считаются.
+канала по пути и передать его договор потребителю — её работа, а не знание о Telegram. Поэтому у
+файлов сборки (и только у них) слова не считаются в импорте модуля канала
+(`awgbot.agent.channels.telegram…`), в именах, которые этот импорт привязал, в именах аргументов
+сборки модуля (`<модуль>_build.build(telegram=…)` — имя выбрал модуль-потребитель, то же слово уже
+считается в его `build.py`) и в локальных именах, равных им (`telegram = telegram_build.build(…)`,
+`telegram.api`); прочие слова той же строки — считаются: имя строкой, другое имя, аргумент вызова, который
+не сборка модуля.
 
 Потолок по каталогу идёт только вниз и стоит ровно на нынешнем числе: выше — нарушение, ниже —
 тоже падение с просьбой опустить потолок, иначе освободившийся запас молча съест следующее
@@ -51,11 +55,11 @@ TG_ID = re.compile(r"\btg_id\b", re.I)
 ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 
 # каталог первого уровня агента → потолок строк; только вниз, ровно по нынешнему числу.
-# У сборки ролей (`roles/`) импорт модуля канала и привязанные им имена не в счёт; остальное —
-# имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
+# У сборки ролей (`roles/`) импорт модуля канала, привязанные им имена, имена аргументов сборок модулей и равные
+# им локальные имена не в счёт; остальное — имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
     "access": 7, "backups": 30, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "roles": 13, "routing": 1, "serve.py": 7, "slots": 25,
+    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 7, "slots": 25,
     "updates": 20, "users": 1, "wire": 7,
 }
 
@@ -64,12 +68,33 @@ ASSEMBLY_DIR = "roles/"                        # сборка ролей: пак
 CHANNEL = "awgbot.agent.channels.telegram"
 
 
+def _passed(tree: ast.AST) -> tuple[set[str], list[tuple[int, int, int]]]:
+    """Имена аргументов сборок модулей (`….build(имя=…)`) и места (строка, начало, конец в байтах UTF-8 — так
+    `ast` считает столбцы) этих аргументов и равных им имён (`ast.Name`) по всему файлу."""
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "build"]
+    passed = {k.arg for c in calls for k in c.keywords if k.arg}
+    spans = [(k.lineno, k.col_offset, k.col_offset + len(k.arg.encode())) for c in calls for k in c.keywords
+             if k.arg]
+    spans += [(n.lineno, n.col_offset, n.end_col_offset or n.col_offset) for n in ast.walk(tree)
+              if isinstance(n, ast.Name) and n.id in passed]
+    return passed, spans
+
+
 def assembly_lines(src: str) -> list[str]:
     """Строки файла сборки без того, что называет модуль канала: строки его импорта — пустые,
-    привязанные импортом имена вырезаны из остальных строк."""
+    привязанные импортом имена, имена аргументов сборок модулей и равные им локальные имена вырезаны
+    из остальных строк."""
+    tree = ast.parse(src)
     lines = src.splitlines()
+    _, spans = _passed(tree)
+    raw = [ln.encode() for ln in lines]
+    for lineno, start, end in sorted(spans, key=lambda s: (s[0], -s[1])):  # с конца строки — места не съезжают
+        b = raw[lineno - 1]
+        raw[lineno - 1] = b[:start] + b" " * (end - start) + b[end:]
+    lines = [b.decode() for b in raw]
     bound: set[str] = set()
-    for node in ast.walk(ast.parse(src)):
+    for node in ast.walk(tree):
         names: list[str] = []
         if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith(CHANNEL):
             names = [a.asname or a.name for a in node.names]
@@ -195,6 +220,37 @@ def test_the_channel_import_in_the_assembly_does_not_count(tmp_path):
     for name in ("__init__.py", "gateway.py"):
         (tmp_path / "roles" / name).write_text(_ASSEMBLY, encoding="utf-8")
     assert counts(tmp_path, WORDS) == {"roles": 4}, "в счёт только строка со словом и имя вне импорта"
+
+
+_PASSING = ("from awgbot.agent.channels.telegram import build as telegram_build\n"
+            "telegram = telegram_build.build(base)                   # канал по имени аргумента\n"
+            "updates = updates_build.build(base, telegram=telegram.api)\n"
+            "send(telegram=telegram.api)\n"
+            "bot_telegram = updates.api\n"
+            "z = updates_build.build(base, slots='telegram')\n")
+
+
+def test_build_argument_names_in_the_assembly_do_not_count_and_the_rest_does(tmp_path):
+    """Имя аргумента сборки модуля и равное ему локальное имя — не в счёт; тот же аргумент не у сборки модуля,
+    другое имя и слово строкой — в счёт."""
+    (tmp_path / "roles").mkdir()
+    (tmp_path / "roles" / "server.py").write_text(_PASSING, encoding="utf-8")
+    lines = assembly_lines(_PASSING)
+    assert [bool(WORDS.search(ln)) for ln in lines] == [False, False, False, True, True, True], lines
+    assert counts(tmp_path, WORDS) == {"roles": 3}
+
+
+def test_build_argument_names_outside_the_assembly_count(tmp_path):
+    (tmp_path / "slots").mkdir()
+    (tmp_path / "slots" / "a.py").write_text(_PASSING, encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"slots": 6}, "вне сборки имя аргумента канала — знание о Telegram"
+
+
+def test_a_local_name_without_a_build_argument_of_that_name_counts(tmp_path):
+    """Локальное имя не в счёт только тогда, когда сборка модуля принимает аргумент с тем же именем."""
+    (tmp_path / "roles").mkdir()
+    (tmp_path / "roles" / "server.py").write_text("telegram = 1\nx = make(telegram=telegram)\n", encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"roles": 2}
 
 
 def test_the_same_import_in_a_plain_module_counts(tmp_path):

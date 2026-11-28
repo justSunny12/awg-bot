@@ -1,8 +1,8 @@
 """Перечень исполнений `devices.Lifecycle` — в порядке слоёв роли (`roles.SERVER_ORDER`).
 
 Цена ошибки: перечень расходится с порядком слоёв, и следующий исполнитель, которому понадобятся строки соседа
-выше или ниже, полагается на порядок, которого нет; набросок сборки в шапке `devices/build.py`, договор порта и
-стенды называют разные порядки — сборка роли ставит один, тесты проверяют другой.
+выше или ниже, полагается на порядок, которого нет; собранная роль сервера, договор порта и стенды называют разные
+порядки — сборка роли ставит один, тесты проверяют другой.
 """
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import importlib
 import re
 
 from awgbot.agent import roles
-from awgbot.agent.devices import build as devices_build
 from awgbot.agent.devices import needs as devices_needs
+from tests5.roles._make import assemble
 
 
 def _executors() -> list[str]:
@@ -34,11 +34,12 @@ def test_the_executors_are_the_four_layers_with_device_rows():
     assert _executors() == ["blocks", "traffic", "slots", "routing"]
 
 
-def test_the_assembly_sketch_lists_them_in_server_order():
-    doc = devices_build.__doc__ or ""
-    put = re.search(r"lifecycle\.put\(\((.*?)\)\)\)", doc, re.S)
-    assert put is not None, "в шапке сборки нет перечня `lifecycle.put`"
-    assert re.findall(r"(\w+)_serves\.Lifecycle\(", put.group(1)) == _executors()
+def test_the_assembled_server_hands_them_in_server_order(tmp_path, monkeypatch):
+    rig = assemble(tmp_path, monkeypatch, role="server")
+    places = [p for p in rig.places if p.label == "devices.lifecycle"]
+    assert len(places) == 1, "место порта `devices.lifecycle` сборка создала не один раз"
+    got = [type(x).__module__.removeprefix("awgbot.agent.").removesuffix(".serves") for x in places[0].get()]
+    assert got == _executors(), "собранная роль ставит исполнения не в порядке слоёв"
 
 
 def test_the_port_contract_names_them_in_server_order():
