@@ -5,9 +5,10 @@
     .venv/bin/python -m tests5.fixtures.stored.build --tag vX.Y.Z
 
 Корпус — то, что код тега оставляет на диске и что код следующих выпусков (и откат между 5.x) обязан прочитать:
-образ каждого ресурса службы хоста в форме файла каталога принятых образов (`Desired.put` — `{"gen", "body"}`) и
-факты такта шлюза — значение ключа `seen` таблицы `st_gw_host` (`Store.seen_put`). Тела собирают настоящие сборщики
-кода (`image_of`, `body_of`, `Image.body()`, `canonical`, `codec.encode`) из образцовых входов ниже: снимок руками
+образ каждого ресурса службы хоста в форме файла каталога принятых образов (`Desired.put` — `{"gen", "body"}`),
+модель интерфейса сервера — файл `<state>/iface/<имя>.json` (`iface.store.Store.save`) и факты такта шлюза — значение
+ключа `seen` таблицы `st_gw_host` (`Store.seen_put`). Тела собирают настоящие сборщики кода (`image_of`, `body_of`,
+`Image.body()`, `canonical`, `codec.encode`, `store._encode`) из образцовых входов ниже: снимок руками
 разошёлся бы с тем, что пишет код. Входы заполняют и необязательные поля — тогда корпус ловит и смену их формы.
 
 Входы постоянные, поэтому сборка воспроизводима: тот же код — те же байты. Каталог тега, который уже есть, сборщик
@@ -16,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
@@ -30,6 +32,7 @@ from awgbot.core.dns.model import SmbService
 from awgbot.core.fw import drop
 from awgbot.core.fw.host import guard
 from awgbot.core.fw.model import HostNote, HostSpec, Quarantine
+from awgbot.core.iface import store
 from awgbot.core.route import hostenv, lanmap, lists, ops, policy, rules, table
 from awgbot.core.route.model import DomainList, HostParams, LanEntry
 from awgbot.proto import codec
@@ -37,7 +40,9 @@ from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port
 
 HERE: Final = Path(__file__).resolve().parent
 SEEN_FILE: Final = "gw_host_seen.json"
-STORED: Final[tuple[type, ...]] = (HostSpec, Seen)       # хранимые типы кодека: их образы есть в корпусе
+MODEL_FILE: Final = "iface_model.json"                   # модель интерфейса сервера, как её пишет `Store.save`
+# хранимый тип кодека → файл корпуса, который его несёт (тест читает файл и ждёт разбора именно этого типа)
+STORED: Final[dict[type, str]] = {HostSpec: f"{guard.RESOURCE}.json", Seen: SEEN_FILE}
 GEN: Final = 1
 _TAG: Final = re.compile(r"v[0-9]+(\.[0-9]+){2,3}")
 
@@ -110,6 +115,22 @@ IMAGES: Final[dict[str, Callable[[], Any]]] = {
 }
 
 
+def _key(fill: int) -> str:
+    return base64.b64encode(bytes([fill]) * 32).decode("ascii")
+
+
+def iface_model() -> store.Model:
+    return store.Model(
+        priv=_key(0xAB), addrs=("192.0.2.1/24", "198.51.100.1/24"), port=40000, mtu=1420,
+        opts=(store.Opt("Jc", "4"), store.Opt("H1", "1234567"), store.Opt("I1", "<b 0x0102>", commented=True)),
+        peers=(store.ModelPeer(_key(0x11), _key(0x22), "192.0.2.2"), store.ModelPeer(_key(0x12), None, "192.0.2.3")))
+
+
+def model_text() -> str:
+    """Файл модели интерфейса так, как его пишет `Store.save`."""
+    return json.dumps(store._encode(iface_model()), separators=(",", ":"))
+
+
 def seen() -> Seen:
     at = Moment("2026-11-05T14:05:00+03:00")
     return Seen(
@@ -132,7 +153,7 @@ def seen_text() -> str:
 
 def names() -> tuple[str, ...]:
     """Файлы корпуса одного тега."""
-    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE]))
+    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE, MODEL_FILE]))
 
 
 def write(dest: Path) -> tuple[Path, ...]:
@@ -142,6 +163,7 @@ def write(dest: Path) -> tuple[Path, ...]:
     for resource, body_of in IMAGES.items():
         desired.put(resource, body_of(), GEN, lambda _held: None)
     (dest / SEEN_FILE).write_text(seen_text(), encoding="utf-8")
+    (dest / MODEL_FILE).write_text(model_text(), encoding="utf-8")
     return tuple(dest / name for name in names())
 
 

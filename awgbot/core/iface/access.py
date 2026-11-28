@@ -62,6 +62,7 @@ class Confs:
         self._locks: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
         self._accept: Final = threading.Lock()   # приём модели из файла — один за раз: два приёма не перепишут друг друга
+        self._unformed: set[str] = set()         # интерфейсы, о модели не по форме которых журнал уже сказал
 
     # ── файл ────────────────────────────────────────────────────────────────
     def path(self, iface: str) -> str:
@@ -117,17 +118,17 @@ class Confs:
 
     def model(self, iface: str) -> store.Model | None:
         """Модель интерфейса сервера; не интерфейс сервера (линк, шлюз, зона) или ни модели,
-        ни конфига — `None`. Модели нет, а конфиг есть — принимается из файла; не принять —
-        `failed{why: read, path}` (файл не трогается, приём — на следующей операции). Модель
-        есть, а секция `[Interface]` файла с ней разошлась — значения секции переносятся в
-        модель (шапка)."""
+        ни конфига — `None`. Модели нет (или она не по форме этого выпуска), а конфиг есть —
+        принимается из файла; не принять — `failed{why: read, path}` (файл не трогается, приём —
+        на следующей операции). Модель есть, а секция `[Interface]` файла с ней разошлась —
+        значения секции переносятся в модель (шапка)."""
         if self.models is None or not self.modelled(iface):
             return None
-        got = self.models.load(iface)
+        got = self._stored(iface)
         if got is not None:
             return self._follow(iface, got)
         with self._accept:
-            got = self.models.load(iface)
+            got = self._stored(iface)
             if got is not None:
                 return got
             raw = self.raw(iface)
@@ -142,6 +143,22 @@ class Confs:
             self.models.save(iface, got)
             log.info("интерфейс %s: модель принята из конфига (пиров %d)", iface, len(got.peers))
             return got
+
+    def _stored(self, iface: str) -> store.Model | None:
+        """Модель с диска; не по форме этого выпуска — как её нет. Держаться её было бы некуда:
+        все правки интерфейса идут через модель, и после отката между выпусками или оборванной
+        записи интерфейс встал бы без правок насовсем. Конфиг собран из модели целиком, с пирами,
+        — приём из него возвращает её же; строка журнала — раз на интерфейс."""
+        assert self.models is not None
+        try:
+            return self.models.peek(iface)
+        except store.Unformed:
+            # без замка: `lock` зовёт сюда (через `known`) под `_guard`; гонка даст разве что вторую строку
+            if iface not in self._unformed:
+                self._unformed.add(iface)
+                log.warning("интерфейс %s: модель в каталоге состояния не по форме этого выпуска — "
+                            "принимается из конфига, как при её отсутствии", iface)
+            return None
 
     def _follow(self, iface: str, model: store.Model) -> store.Model:
         """Секция `[Interface]` файла — в модель, если разошлась с ней (шапка)."""
@@ -174,7 +191,7 @@ class Confs:
         """Интерфейс есть: конфиг на диске или модель интерфейса сервера."""
         if self.host.exists(self.path(iface)):
             return True
-        return self.models is not None and self.modelled(iface) and self.models.load(iface) is not None
+        return self.models is not None and self.modelled(iface) and self._stored(iface) is not None
 
     def lock(self, iface: str) -> Gate:
         """Замок интерфейса. Заводится только для интерфейса, который есть (конфиг или модель):

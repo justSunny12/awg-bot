@@ -56,7 +56,8 @@ _TOLD: set[tuple[str, str]] = set()                    # (тип, поле) хр
 
 
 def _skipped(cls: type, key: object) -> None:
-    mark = (cls.__name__, clip(str(key)))
+    # полное имя: одноимённые записи разных модулей — разные хранимые типы, журнал не должен их сливать
+    mark = (f"{cls.__module__}.{cls.__qualname__}", clip(str(key)))
     if mark not in _TOLD:
         _TOLD.add(mark)
         log.warning("хранимое %s: поле %s этому коду не известно — пропускаю", *mark)

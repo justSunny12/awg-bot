@@ -10,6 +10,8 @@
 каталог 0700, файл 0600: в нём те же секреты, что в самом конфиге). Нет модели, а конфиг
 есть — она принимается из файла (`of_text`) целиком, с пирами: первая установка,
 восстановление копии и возврат по снимку кладут конфиг мимо службы хоста и снимают модель.
+Файл модели есть, а не по форме этого выпуска (откат между выпусками, оборванная запись) —
+для приёма это то же, что модели нет (`Unformed`; решает `access.Confs.model`).
 Модель есть — секция `[Interface]` файла всё равно истина: разошедшиеся с ней значения
 секции переносятся в модель (`with_head`), пиры модель ведёт сама. Пир не по правилу
 (ключ не по форме, не ровно один `/32` из сетей адресов интерфейса) в модель не идёт.
@@ -162,6 +164,10 @@ def render(model: Model) -> str:
     return "\n".join(lines) + "\n"
 
 
+class Unformed(Exception):
+    """Файл модели прочитан, но не по форме этого выпуска (формат, ключи, значения)."""
+
+
 class Store:
     """Модели интерфейсов сервера в каталоге состояния службы хоста (путь хоста)."""
 
@@ -174,6 +180,15 @@ class Store:
 
     def load(self, iface: str) -> Model | None:
         """Модель интерфейса; нет — `None`. Не прочитана или не по форме — `failed{why: read, path}`."""
+        try:
+            return self.peek(iface)
+        except Unformed:
+            raise read_failed(self.path(iface), OSError(22, "model")) from None
+
+    def peek(self, iface: str) -> Model | None:
+        """Как `load`, но файл, прочитанный и не по форме, — `Unformed`, а не отказ: такой модели
+        можно не держаться и принять её заново из конфига. Не прочитан с диска — `failed{why: read}`:
+        сбой чтения — не повод переписывать модель."""
         path = self.path(iface)
         try:
             raw = self._host.read(path)
@@ -184,7 +199,7 @@ class Store:
         try:
             return _decode(json.loads(raw.decode("utf-8")))
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise read_failed(path, OSError(22, "model")) from None
+            raise Unformed(path) from None
 
     def save(self, iface: str, model: Model) -> None:
         path = self.path(iface)
@@ -225,5 +240,5 @@ def _decode(d: dict[str, Any]) -> Model:
     return Model(str(d["priv"]), addrs, port, mtu, opts, peers)
 
 
-__all__ = ["FORMAT", "Opt", "ModelPeer", "Model", "peer_ip", "of_text", "same_head", "with_head", "head_diff",
+__all__ = ["FORMAT", "Unformed", "Opt", "ModelPeer", "Model", "peer_ip", "of_text", "same_head", "with_head", "head_diff",
            "render", "Store"]
