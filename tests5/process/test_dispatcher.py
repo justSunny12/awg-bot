@@ -14,6 +14,7 @@ import pytest
 from awgbot.agent import roles, serve
 from awgbot.agent.access.model import Rule
 from awgbot.agent.channels.telegram.model import Adapter
+from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.host import HostRefused, refusal
 from awgbot.agent.kernel.idem import DbIdem
@@ -159,27 +160,37 @@ def test_an_exception_the_hook_does_not_know_is_internal(rig, monkeypatch):
 
 # ── ключ идемпотентности ─────────────────────────────────────────────────────
 
-def counted_put(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Исполнитель `channels.telegram.adapter_put` считает вызовы и отвечает «адаптер выключен»."""
+# действие терминала с секретом в теле: на сервере — смена токена бота; у шлюза её с провода нет (токен бота шлюза
+# меняет сервер AWG) — начало сопряжения
+TERM_ACT = {"server": ("channels.telegram", "adapter_put"), "gateway": ("gw.join", "begin")}
+
+
+def counted_put(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, list[str]]:
+    """Исполнитель действия терминала роли считает вызовы и отвечает пустым исходом; ответ — имя операции и вызовы."""
+    module, name = TERM_ACT[rig.assembled.role]
     calls: list[str] = []
 
     def put(token: str) -> Adapter:
         calls.append(token)
         return Adapter(on=False)
-    monkeypatch.setattr(rig.assembled.of("channels.telegram").api, "adapter_put", put)
-    return calls
+
+    def begin(token: str) -> Progress:
+        calls.append(token)
+        return Progress("pairing", "", None, None)
+    monkeypatch.setattr(rig.assembled.of(module).api, name, put if name == "adapter_put" else begin)
+    return f"{module}.{name}", calls
 
 
 def test_an_action_repeated_with_the_same_key_runs_once_also_after_a_restart(rig, monkeypatch):
-    calls = counted_put(rig, monkeypatch)
+    op, calls = counted_put(rig, monkeypatch)
     cli = greeted(disp(rig), "cli")
-    first, _ = cli.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="k-1")
-    again, _ = cli.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="k-1")
+    first, _ = cli.call(op, {"token": TOKEN}, actor="cli:root", idem="k-1")
+    again, _ = cli.call(op, {"token": TOKEN}, actor="cli:root", idem="k-1")
     assert again == first and len(calls) == 1
     restarted = greeted(disp(rig), "cli")      # перезапуск: новые диспетчер и хранилище ключей над той же базой
-    after, _ = restarted.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="k-1")
+    after, _ = restarted.call(op, {"token": TOKEN}, actor="cli:root", idem="k-1")
     assert after == first and len(calls) == 1
-    restarted.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="k-2")
+    restarted.call(op, {"token": TOKEN}, actor="cli:root", idem="k-2")
     assert len(calls) == 2, "другой ключ — новое исполнение"
 
 
@@ -230,7 +241,7 @@ def test_reads_of_one_batch_see_one_moment_of_the_base(rig, monkeypatch):
 # ── журнал действий ──────────────────────────────────────────────────────────
 
 def test_an_action_of_a_person_is_logged_with_its_target_and_an_adapter_action_is_not(rig, monkeypatch):
-    counted_put(rig, monkeypatch)
+    op, _calls = counted_put(rig, monkeypatch)
     monkeypatch.setattr(rig.assembled.guard, "target_of", lambda op, kwargs: "profile:7")
     alive: list[str] = []
 
@@ -239,23 +250,23 @@ def test_an_action_of_a_person_is_logged_with_its_target_and_an_adapter_action_i
         return True
     monkeypatch.setattr(rig.assembled.of("updates").api, "alive", mark)
     found = disp(rig)
-    greeted(found, "cli").call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="a-1")
+    greeted(found, "cli").call(op, {"token": TOKEN}, actor="cli:root", idem="a-1")
     greeted(found, "bot").call("updates.alive", {"reason": "telegram"}, actor="adapter:telegram", idem="a-2")
     assert alive == ["telegram"], "действие адаптера исполнено"
     logged = rig.kernel.conn().execute("SELECT actor, op, target FROM action_log").fetchall()
-    assert [tuple(r) for r in logged] == [("cli:root", "channels.telegram.adapter_put", "profile:7")]
+    assert [tuple(r) for r in logged] == [("cli:root", op, "profile:7")]
 
 
 def test_the_dispatcher_keeps_keys_in_the_store_it_is_given(rig, monkeypatch):
     """Хранилище ключей и журнал действий — те, что отдал вход процесса: второй диспетчер над тем же хранилищем
     повтор не исполняет, а журнал пишет цель своей функцией."""
-    calls = counted_put(rig, monkeypatch)
+    op, calls = counted_put(rig, monkeypatch)
     idem = DbIdem(rig.kernel)
     log = ActionLog(rig.kernel, target_of=lambda op, kwargs: "profile:9")
     first = greeted(disp(rig, idem=idem, log=log), "cli")
-    first.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="s-1")
+    first.call(op, {"token": TOKEN}, actor="cli:root", idem="s-1")
     second = greeted(disp(rig, idem=idem, log=log), "cli")
-    second.call("channels.telegram.adapter_put", {"token": TOKEN}, actor="cli:root", idem="s-1")
+    second.call(op, {"token": TOKEN}, actor="cli:root", idem="s-1")
     assert len(calls) == 1
     logged = rig.kernel.conn().execute("SELECT target FROM action_log").fetchall()
     assert [r[0] for r in logged] == ["profile:9"]

@@ -78,6 +78,11 @@ class Link:
                                                 actor=lambda: agentcli.ACTOR))
         return self._api
 
+    @property
+    def keyed(self) -> agentcli.Keyed | None:
+        """Связь с агентом, если соединение уже было (слова отказа спрашивают по ней, назначен ли администратор)."""
+        return self._keyed
+
     @contextlib.contextmanager
     def impatient(self) -> Iterator[None]:
         """Вызовы внутри — без повтора после срока ответа (`Keyed.impatient`)."""
@@ -201,7 +206,7 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
         agentcli.say(agentcli.absent_text(e))
         return agentcli.RC_ABSENT
     except RemoteError as e:
-        agentcli.say(words(e, run.link.op))
+        agentcli.say(words(e, run.link.op, run.link.keyed))
         return agentcli.RC_REFUSED
 
 

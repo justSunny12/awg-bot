@@ -556,6 +556,27 @@ def test_cancel_changes_nothing(host, answer):
     assert "sudo sh <файл>" not in r.stdout + r.stderr, "подсказка шлюза ушла на ВПС"
 
 
+def test_a_server_without_the_token_file_is_told_how_to_finish_the_install(host):
+    """Первая установка оборвалась на шаге токена: меню и отмена говорят, как её закончить."""
+    host.installed("2.25.2", "server")
+    (host.etc / "core" / "bot.env").unlink()
+    r = host.run(["3"], tgz=host.archive("3.0.0"))
+    assert r.returncode == 0, r.stderr
+    assert r.stderr.count("awg-bot reconfigure --bot") == 1 and "awg-bot reconfigure --bot" in r.stdout, \
+        r.stdout + r.stderr
+    assert host.changes() == [], host.calls()
+
+
+@pytest.mark.parametrize("role, token_file", [("server", True), ("gateway", False)])
+def test_a_finished_server_or_a_gateway_hears_no_unfinished_install(host, role, token_file):
+    host.installed("2.25.2", role)
+    if not token_file:
+        (host.etc / "core" / "bot.env").unlink()
+    r = host.run(["3"], role=role, tgz=host.archive("3.0.0"))
+    assert r.returncode == 0 and "reconfigure --bot" not in r.stdout + r.stderr, r.stdout + r.stderr
+    assert "restore" not in r.stdout, "отмена называет команду, которой нет"
+
+
 def test_cancel_on_gateway_says_how_to_reconnect(host):
     """Отмена на шлюзе — подсказка: конфигурацию везёт канал, подключить
     устройство заново — командой подключения из бота сервера."""

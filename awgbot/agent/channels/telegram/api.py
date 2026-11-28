@@ -77,9 +77,21 @@ class Api(Protocol):
         себя за срок: токен не проверен); отказ службы хоста — `unavailable{via: "core", …}`.
         Зовут: шаг установщика «бот и токен» — при установке и повторно (`sudo awg-bot
         reconfigure --bot`), в том числе пока администратора нет (`unclaimed`: без бота первого
-        администратора не назначить), клиентом терминала `tools/agentcli` (токен — через stdin
+        администратора не назначить), клиентом терминала `tools/agentcli` (токен — с терминала
         клиента, не в argv и не в окружении); документ шлюза (`gw.cfg`) и сопряжение (`gw.join`) —
         в своём процессе."""
+
+    @act(time="script")
+    @rule(ADMINS, via=TERMINAL, unclaimed=True)
+    def adapter_on(self) -> Adapter:
+        """Включить адаптер по токену, который уже лежит у службы хоста, — без смены (установка поверх
+        сохранённых настроек: «бот уже задан — оставить?»). Служба хоста включает и перезапускает часть
+        бота по лежащему файлу, бот называет себя у Telegram — как в `adapter_put`, но токен не меняется и
+        откатывать нечего. Отказы: годного файла нет или ждёт итога смена токена — `failed{why:
+        no_file}`; Telegram токен не принял или бот не назвал себя за срок — `failed{why: token, check:
+        refused | unreachable}`, файл как есть; отказ службы хоста — `unavailable{via: "core", …}`.
+        Зовёт шаг установщика «бот и токен», когда файл токена на месте; правило — как у `adapter_put`
+        (до назначения администратора тоже: без бота первого не назначить)."""
 
     @act(time="script")
     @internal
@@ -119,6 +131,8 @@ class Api(Protocol):
         no_adapter}`: это не сбой перевозчика — копия снимается без файла `state/ui.json`."""
 
 
-_ALL: Final = frozenset({"adapter_up", "adapter", "probe", "adapter_put", "adapter_off", "ui_pending", "ui_take",
-                         "ui_taken", "ui_put", "ui_export"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL}
+_ALL: Final = frozenset({"adapter_up", "adapter", "probe", "adapter_put", "adapter_on", "adapter_off", "ui_pending",
+                         "ui_take", "ui_taken", "ui_put", "ui_export"})
+# Бота шлюза назначает и меняет сервер AWG (документ шлюза, `gw.cfg`, зовёт смену в своём процессе): с провода
+# шлюза смена и включение токена не открыты никому, терминалу шлюза тоже
+SERVED: Final = {"server": _ALL, "gateway": _ALL - {"adapter_put", "adapter_on"}}

@@ -38,13 +38,20 @@
 #
 # Глаголы:
 #   reconfigure [--first-run] [--role server|gateway] [--port N] [--subnet X.Y.Z]
-#               [--join <токен>] [--cleanup <inst> <tgz>]
+#               [--join <токен>] [--cleanup <inst> <tgz>] | --bot
 #                          мастер конфигурации (топология). --role не
 #                          назван — роль установки (на шлюзе перенастраивается шлюз;
 #                          установки ещё нет — сервер AWG). --first-run —
-#                          первичный прогон из установщика (ядро awg по манифесту,
+#                          первичный прогон из установщика (без терминала —
+#                          отказ до первого шага; ядро awg по манифесту,
 #                          сервер с нуля, venv, пользователи и каталоги частей,
-#                          юниты, запуск службы хоста и агента, карта, уборка);
+#                          юниты, запуск службы хоста и агента, токен бота —
+#                          обязательно, без него установка не кончается; файл
+#                          токена уже на месте — сначала «оставить?», —
+#                          карта, код первого администратора, уборка);
+#                          --bot — только токен бота (tools/adapter.py: ввод
+#                          без эха с терминала, принимает агент; на шлюзе —
+#                          отказ: токен бота шлюза меняет сервер AWG);
 #                          при сохранённых настройках интерфейс и каталог конфигов
 #                          сервера — из настроек (awg.interface в agent/network.yaml,
 #                          AWG_CORE_AWG_DIR в core.env), если
@@ -319,8 +326,9 @@
 #                          dropped <версия> (убран: старше 7 дней), busy (замок
 #                          установки занят).
 #   admin code [--add | --replace]
-#                          код администратора на 10 минут (tools/admin.py, через
-#                          сокет агента); печатается один раз, в журналы не идёт.
+#                          код администратора (tools/admin.py, через сокет агента):
+#                          первый — на сутки, --add и --replace — на 10 минут;
+#                          печатается один раз, в журналы не идёт.
 #                          Без флага — только пока администратор не назначен;
 #                          --add и --replace — с набранным именем хоста, без
 #                          терминала — отказ, обхода нет.
@@ -920,37 +928,35 @@ configure_topology() {
     ok "конфиг записан (порт $port, подсеть ${prefix}.0/24)."
 }
 
-optional_steps() {
-    echo; log "─── Файервол ───"
-    # Один вопрос вместо мастера, и ответ на него уже подставлен: адрес, с
-    # которого человек сейчас подключён, система знает сама. Третий вариант —
-    # свой список: у кого-то вход с нескольких адресов или по DynDNS-имени.
-    local here="" ans allow
-    # SSH_CONNECTION под sudo не переживает env_reset (его нет в env_keep ни в
-    # Debian, ни в Ubuntu), а установка документирована как `curl | sudo bash`.
-    # Поэтому второй источник — utmp: `who am i` печатает адрес в скобках.
-    here="$(awk '{print $1}' <<<"${SSH_CONNECTION:-}")"
-    [[ -n "$here" ]] || { here="$(who am i 2>/dev/null | sed -nE 's/.*\(([0-9a-fA-F.:]+)\).*/\1/p')"; here="${here%%$'\n'*}"; }
-    [[ -n "$here" ]] || here="$(awk '{print $1}' <<<"${SSH_CLIENT:-}")"
-    local prompt="Ограничить доступ по SSH"
-    [[ -n "$here" ]] && prompt="$prompt адресом, с которого вы сейчас подключены ($here)"
-    # без терминала (труба кита, ssh без -t) — ответ по умолчанию молча: открытие /dev/tty
-    # без него печатало бы «No such device or address» посреди журнала установки
-    ans=""
-    if { : < /dev/tty; } 2>/dev/null; then
-        read -r -p "$(printf '%s [y / свой список адресов / N]: ' "$prompt")" ans < /dev/tty || ans=""
-    fi
-    case "${ans,,}" in
-        y|yes|д|да)
-            [[ -n "$here" ]] || { warn "адрес подключения не определился (не SSH-сессия?) — пропускаю"; return 0; }
-            allow="$here" ;;
-        ""|n|no|н|нет) log "файервол не трогаю: включить позже — в боте (⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»)"; return 0 ;;
-        *) allow="$ans" ;;
+bot_step() {  # bot_step — шаг «Бот Telegram» (tools/adapter.py): 0 — токен принят; 1 — не принят; 3 — агент не принимает команды; 4 — служба хоста не ответила
+    echo; log "─── Бот Telegram ───"
+    # Токен принимает агент: служба хоста пишет файл окружения бота и поднимает его, бот называет себя
+    # у Telegram на новом токене — это и есть проверка. Без принятого токена установка не идёт: бот —
+    # единственный интерфейс управления, а первого администратора назначает код, присланный боту
+    agent_ready || return 3
+    # Файл токена уже лежит (установка поверх сохранённых настроек) — инструмент сначала спросит, оставить ли его
+    local rc=0
+    if [[ -f "$BOT_ENV" ]]; then cli_tool adapter put --keep || rc=$?; else cli_tool adapter put || rc=$?; fi
+    return "$rc"
+}
+
+bot_step_why() {  # bot_step_why <код bot_step> <слова о непринятом токене> — почему шаг токена не прошёл
+    # агент или служба хоста не ответили — дело не в токене: сказать, где смотреть, а не «задай токен»
+    case "$1" in
+        3) echo "агент ($AGENT_SERVICE) не принимает команды — journalctl -u $AGENT_SERVICE -e -o short-iso" ;;
+        4) echo "служба хоста ($CORE_SERVICE) не ответила — journalctl -u $CORE_SERVICE -e -o short-iso" ;;
+        *) echo "$2" ;;
     esac
-    # Срок проверки входа длиннее штатного: человек ещё в середине установки, и трёх
-    # минут на «проверь вход новым подключением» ему мало.
-    firewall_tool setup --allow "$allow" --yes --rollback-seconds 900 \
-        || warn "файервол не включён — позже: в боте, ⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»"
+}
+
+tty_here() {  # tty_here — есть ли управляющий терминал (токен бота вводится только с него)
+    { : < /dev/tty; } 2>/dev/null
+}
+
+admin_first_code() {  # admin_first_code — код первого администратора последним на экране, после карты
+    # Код не выпущен (администратор уже назначен — установка поверх сохранённых данных; агент не ответил) —
+    # команда говорит причину сама, здесь — как выпустить его позже; установку это не останавливает
+    cli_tool admin code || warn "код администратора не выпущен: sudo awg-bot admin code"
 }
 
 print_map() {  # print_map "active"|"failed" — по службе хоста: без неё на хосте не работает ничего
@@ -972,6 +978,8 @@ print_map() {  # print_map "active"|"failed" — по службе хоста: �
     echo "   Управление — команда awg-bot:"
     echo "     awg-bot status              состояние сервиса"
     echo "     awg-bot reconfigure         перенастроить топологию"
+    echo "     awg-bot reconfigure --bot   сменить токен бота"
+    echo "     awg-bot admin code          код администратора"
     echo "     awg-bot update [tgz]        обновить код из архива"
     echo "     awg-bot rollback            вернуть версию до обновления"
     echo "     awg-bot uninstall           снять сервис"
@@ -999,10 +1007,11 @@ cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <ар�
 }
 
 cmd_reconfigure() {
-    local first_run=0 cleanup_inst="" cleanup_tgz="" role=""
+    local first_run=0 bot_only=0 cleanup_inst="" cleanup_tgz="" role=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --first-run) first_run=1; shift ;;
+            --bot)       bot_only=1; shift ;;
             --advanced)  ADVANCED=1; shift ;;
             --join)      # токен — из окружения (AWG_JOIN_TOKEN, установщик), в argv его нет
                          if [[ "${2:-}" == AWGJ1.* ]]; then GW_JOIN="$2"; shift 2; else GW_JOIN="${AWG_JOIN_TOKEN:-$GW_JOIN}"; shift; fi ;;
@@ -1024,6 +1033,17 @@ cmd_reconfigure() {
     # она не читается) — сервер AWG
     if [[ -z "$role" ]]; then role="$(install_role 2>/dev/null)" || role="server"; fi
     [[ "$role" == "server" || "$role" == "gateway" ]] || die "role: server или gateway"
+
+    if [[ "$bot_only" -eq 1 ]]; then
+        # Только шаг токена: топология, части и юниты не трогаются. Бота шлюза назначает сервер AWG
+        # документом шлюза — терминалу шлюза агент эту операцию не открывает
+        [[ "$role" == "server" ]] || die "токен бота шлюза меняется на сервере AWG"
+        require_installed
+        local brc=0
+        bot_step || brc=$?
+        [[ "$brc" -eq 0 ]] || die "$(bot_step_why "$brc" "повторить: sudo awg-bot reconfigure --bot")"
+        return
+    fi
 
     if [[ "$role" == "gateway" ]]; then
         # Свой путь целиком: ни визарда топологии (шлюз не выдаёт конфигов),
@@ -1065,6 +1085,9 @@ cmd_reconfigure() {
     fi
 
     if [[ "$first_run" -eq 1 ]]; then
+        # токен бота спросит шаг «Бот Telegram» с терминала: без него установка оборвалась бы на этом шаге —
+        # после ядра, окружения и сервера AWG
+        tty_here || die "токен бота вводится только в терминале — запусти в SSH-сессии: sudo awg-bot reconfigure --bot"
         ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_awg_kernel
         ensure_python
@@ -1084,8 +1107,8 @@ cmd_reconfigure() {
         fi
         install_unit
         # Служба хоста и агент на автозагрузке (install_unit) и запущены — до шагов ниже: без
-        # службы хоста на хосте не работает ничего (по ней судит итоговая карта), а файервол
-        # ставится через агента. Бота поднимает служба хоста, когда кладёт файл его окружения
+        # службы хоста на хосте не работает ничего (по ней судит итоговая карта), а токен бота
+        # принимает агент. Бота поднимает служба хоста, когда кладёт файл его окружения
         log "запускаю службу хоста и агента…"
         systemctl restart "$CORE_SERVICE" 2>/dev/null || true
         sleep 1
@@ -1093,8 +1116,15 @@ cmd_reconfigure() {
         systemctl is-active --quiet "$CORE_SERVICE" && { svc_state="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
             || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
         agent_up
-        optional_steps
+        # Фильтр входа по SSH установка не ставит: его включает администратор в боте
+        local brc=0
+        bot_step || brc=$?
+        if [[ "$brc" -ne 0 ]]; then
+            cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
+            die "установка не закончена: $(bot_step_why "$brc" "без токена бота сервером не управлять. Задать токен — sudo awg-bot reconfigure --bot, затем код администратора — sudo awg-bot admin code")"
+        fi
         print_map "$svc_state"
+        admin_first_code
         # подчистить временное: каталог распаковки (или файл установщика) и
         # архив. Мы — уже exec'нутый процесс, эти файлы никем не держатся.
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
@@ -1605,9 +1635,8 @@ cmd_post_uninstall() {
 }
 
 # ── инструменты поверх агента ────────────────────────────────────────────────
-# Файервол хоста из терминала — шаг установки (optional_steps, проверкой входа) и
-# аварийные команды человека: подтвердить или откатить идущую проверку входа, снять
-# фильтр, посмотреть. Список и порты ведёт бот.
+# Файервол хоста из терминала — аварийные команды человека: посмотреть и снять
+# фильтр. Включение, список и порты ведёт бот.
 firewall_tool() {
     require_root
     ( cd "$INSTALL_DIR" \
@@ -1615,22 +1644,24 @@ firewall_tool() {
         && exec ./venv/bin/python -m tools.firewall "$@" )
 }
 
-# admin | repair — аварийные команды поверх агента (tools/<имя>.py): зовут его по
-# сокету от root — на случай, когда бот недоступен
-agent_tool() {
+# admin | repair | adapter — команды поверх агента (tools/<имя>.py): зовут его по
+# сокету от root (терминал агента — только root) — аварийные, на случай, когда бот
+# недоступен, и токен бота шагом установки. Не agent_tool: тот ходит в базу агента
+# от его пользователя
+cli_tool() {
     require_root
     local tool="$1"; shift
     ( cd "$INSTALL_DIR" \
         && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && exec ./venv/bin/python -m "tools.$tool" "$@" )
 }
-cmd_admin()   { agent_tool admin "$@"; }
+cmd_admin()   { cli_tool admin "$@"; }
 cmd_firewall() { firewall_tool "$@"; }
 # repair — команда шлюза поверх его агента («🚑 Восстановить»); у сервера AWG её нет
 gateway_tool() {
     require_root
     is_gateway_role || die "awg-bot $1 — команда шлюза, а здесь сервер AWG"
-    agent_tool "$@"
+    cli_tool "$@"
 }
 cmd_repair()  { gateway_tool repair "$@"; }
 
@@ -1772,6 +1803,7 @@ awg-bot — управление установленным ботом.
 
   awg-bot status             состояние сервиса
   awg-bot reconfigure        перенастроить топологию (wizard); на шлюзе — без вопросов
+  awg-bot reconfigure --bot  сменить токен бота (ввод без эха); на шлюзе — с сервера AWG
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
                              подпись выпуска — файл <tgz>.sig рядом с архивом: нет её или неверна — отказ
                              до остановки сервиса;
@@ -1788,10 +1820,8 @@ awg-bot — управление установленным ботом.
   awg-bot admin code [--add | --replace]
                              код администратора на 10 минут — прислать боту в Telegram; --add — ещё один
                              аккаунт, --replace — вместо всех прежних (оба — набрав имя сервера в терминале)
-  awg-bot firewall status | confirm | rollback | off
-                             фильтр входа по SSH: состояние; подтвердить или откатить идущую проверку
-                             входа; снять фильтр (вход откроется со всех адресов). На шлюзе — только
-                             status и off: проверки входа там нет
+  awg-bot firewall status | off
+                             фильтр входа по SSH: состояние; снять фильтр (вход откроется со всех адресов)
   awg-bot repair             шлюз: восстановить обвязку — правила шлюза заново, линк переподнимается
                              (то же, что «🚑 Восстановить» в чате бота шлюза)
   awg-bot uninstall          удалить приложение (опционально: данные приложения)

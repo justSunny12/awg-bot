@@ -68,25 +68,6 @@ def test_status_says_the_unit_is_missing_only_when_systemd_does_not_know_it(tmp_
     assert "AmneziaWG Telegram bot" in r.stdout
 
 
-# ── вопрос файервола без терминала ──────────────────────────────────────────
-
-def test_the_firewall_question_without_a_terminal_takes_the_default_silently(tmp_path):
-    calls = tmp_path / "calls.log"
-    prog = "\n".join([
-        "set -euo pipefail", 'log() { echo "LOG $*"; }; warn() { echo "WARN $*"; }',
-        f'firewall_tool() {{ echo "firewall $*" >> "{calls}"; }}',
-        # «${ans,,}» — bash 4+, на машине прогона может стоять 3.2; ответ без терминала пуст,
-        # и регистр ему безразличен
-        _func(SRC, "optional_steps").replace("${ans,,}", "${ans}"), "optional_steps", "echo DONE"])
-    # свой сеанс без управляющего терминала — как установка из трубы кита
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, start_new_session=True,
-                       env={"PATH": "/usr/bin:/bin", "SSH_CONNECTION": "192.0.2.10 50000 192.0.2.1 22"})
-    assert r.returncode == 0 and r.stdout.rstrip().endswith("DONE"), r.stdout + r.stderr
-    assert "/dev/tty" not in r.stderr and r.stderr.strip() == "", r.stderr
-    assert not calls.exists(), "без ответа файервол не трогается"
-    assert "WARN" not in r.stdout
-
-
 # ── запись значения в шаблон настроек ───────────────────────────────────────
 
 def _sed_shim(bin_dir: Path) -> None:

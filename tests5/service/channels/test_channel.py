@@ -100,13 +100,14 @@ def test_a_bot_silent_on_export_is_no_adapter_and_not_a_failure_of_the_copy(tmp_
 
 # ── состав договора ──────────────────────────────────────────────────────────
 
-ADAPTER_AND_UI = {"adapter_up", "adapter", "probe", "adapter_put", "adapter_off", "ui_pending", "ui_take", "ui_taken",
-                  "ui_put", "ui_export"}
+ADAPTER_AND_UI = {"adapter_up", "adapter", "probe", "adapter_put", "adapter_on", "adapter_off", "ui_pending", "ui_take",
+                  "ui_taken", "ui_put", "ui_export"}
 
 
-def test_both_roles_serve_the_adapter_and_the_ui_part_and_nothing_else():
+def test_both_roles_serve_the_adapter_and_the_ui_part_and_the_gateway_not_the_token_change():
+    """Токен бота шлюза меняет сервер AWG документом шлюза (в процессе агента): с провода шлюза смены нет."""
     assert {role: set(ops) for role, ops in telegram_api.SERVED.items()} == \
-        {"server": ADAPTER_AND_UI, "gateway": ADAPTER_AND_UI}
+        {"server": ADAPTER_AND_UI, "gateway": ADAPTER_AND_UI - {"adapter_put", "adapter_on"}}
     declared = {n for n in vars(telegram_api.Api) if not n.startswith("_")}
     assert declared == ADAPTER_AND_UI, "в договоре операция, которую роль не исполняет, или наоборот"
 

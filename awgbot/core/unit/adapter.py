@@ -12,7 +12,9 @@
 каталоге настроек службы хоста (`Paths.core_conf`, root, 0700); владелец файла — root.
 Пишется он и там закладкой (`Host.place`), а прежний файл до итога откладывается рядом
 переименованием (`Host.rename`). Содержимое прежнего файла служба хоста не читает вовсе;
-вернуть на место отложенное можно только обычным файлом.
+вернуть на место отложенное можно только обычным файлом. Нынешний файл она читает только перед
+включением без смены токена (`on`) — без следования ссылке и только обычный, чтобы сверить форму;
+прочитанное никуда не уходит.
 
 Правка файла и юнита идёт под замком со сроком ожидания (`Gate`): команда, не дождавшаяся
 замка в своём сроке, отвечает `busy{why: lock}`, а не исполняется после того, как клиент
@@ -118,6 +120,16 @@ class Adapters:
                  "отложен" if prev else "не было")
         return AdapterPut(prev)
 
+    def on(self, adapter: Adapter) -> None:
+        unit = _unit(adapter)
+        with self._lock:
+            # пока ждёт итога смена токена, нынешний файл — ещё не принятый: включать его как прежний нельзя
+            if self._waiting()[0] or not self._usable():
+                raise ApiError("failed", {"why": "absent"})
+            self._systemctl("enable", unit)
+            self._restart(unit)
+        log.info("адаптер %s: включён по лежащему файлу, юнит перезапускается", adapter)
+
     def settle(self, adapter: Adapter, accepted: bool) -> Settle:
         unit = _unit(adapter)
         with self._lock:
@@ -159,6 +171,16 @@ class Adapters:
         if self._host.exists(self._path(PREV)):
             return True, True
         return self._host.exists(self._path(NONE)), False
+
+    def _usable(self) -> bool:
+        """Файл адаптера на месте и годен: обычный файл (ссылке не следуем), одна строка токена по форме."""
+        try:
+            raw = self._host.read_in(self._dir, ENV_NAME, limit=len(ENV_KEY) + SECRET_MAX + 2)
+            text = raw.decode("ascii")
+        except (OSError, ApiError, UnicodeDecodeError):
+            return False
+        key, sep, token = text.removesuffix("\n").partition("=")
+        return key == ENV_KEY and bool(sep) and TOKEN.fullmatch(token) is not None
 
     def _aside(self) -> bool:
         """Прежний файл — в сторону до итога; не было — отметка об этом. Ответ — был ли прежний."""

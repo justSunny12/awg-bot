@@ -52,7 +52,8 @@ def test_the_terminal_has_no_actions():
 @pytest.mark.parametrize("op, want", [
     ("job.wait", {"agent"}), ("job.running", {"agent", "cli"}),
     ("unit.state", {"agent", "cli"}), ("unit.iface_state", {"agent", "cli"}),
-    ("unit.restart", {"agent"}), ("unit.adapter_put", {"agent"}), ("unit.adapter_settle", {"agent"}),
+    ("unit.restart", {"agent"}), ("unit.adapter_put", {"agent"}), ("unit.adapter_on", {"agent"}),
+    ("unit.adapter_settle", {"agent"}),
     ("unit.adapter_off", {"agent"}), ("files.export", {"agent"}), ("net.socket", {"agent"}),
     *[(op, {"agent"}) for op in contract.all_ops(("host",))],
 ])

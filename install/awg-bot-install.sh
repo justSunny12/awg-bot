@@ -654,6 +654,11 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
     newer=0; ver_lt "$have_ver" "$new_ver" && newer=1
     # установка ниже линии поставки — пункт 1 говорит, почему обновления нет
     floor_why=""; [[ "$newer" -eq 1 ]] && floor_why="$(compat_floor_why "$have_ver" "$new_ver")"
+    # сервер без файла токена бота — первая установка оборвалась на шаге «Бот Telegram»: сказать, как её закончить
+    unfinished=""
+    [[ "$inst_role" != "server" || -e "$ETC_DIR/core/bot.env" ]] \
+        || unfinished="установка не закончена: токен бота — sudo awg-bot reconfigure --bot, затем sudo awg-bot admin code"
+    [[ -z "$unfinished" ]] || printf '%s[install:!]%s %s\n' "$c_err" "$c_off" "$unfinished" >&2
     printf '\n%s[install]%s awg-bot уже установлен в %s: версия %s, в поставке %s. Что делаем?\n' \
         "$c_info" "$c_off" "$INSTALL_DIR" "${have_ver:-?}" "${new_ver:-?}" >&2
     if [[ -n "$floor_why" ]]; then
@@ -721,7 +726,8 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
             if [[ "$inst_role" == "gateway" ]]; then
                 log "отмена — ничего не изменено. Конфигурацию установленному агенту присылает сервер AWG по каналу конфигурации; подключить это устройство заново — командой подключения из бота сервера AWG"
             else
-                log "отмена — ничего не изменено (для действий: sudo awg-bot update|restore|uninstall)"
+                if [[ -n "$unfinished" ]]; then log "отмена — ничего не изменено; $unfinished"
+                else log "отмена — ничего не изменено (для действий: sudo awg-bot update | reconfigure | uninstall)"; fi
             fi
             exit 0 ;;
     esac

@@ -1,7 +1,7 @@
 """
 tools/agentcli.py — общее у инструментов терминала, которые зовут агента по его
-сокету: аварийных команд `awg-bot admin` и (на шлюзе) `repair` и файервола хоста
-шагом установки.
+сокету: аварийных команд `awg-bot admin`, `firewall` и (на шлюзе) `repair` и токена
+бота шагом установки (`tools/adapter.py`).
 
 Команда не открывает базу сама: операцию исполняет процесс службы теми же
 объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
@@ -25,6 +25,7 @@ import sys
 import time
 from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, cast
 
+from awgbot.agent.access.model import ROLE
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.serve import SOCK
@@ -152,10 +153,17 @@ def mon(caller: Caller) -> mon_api.Api:
 
 # ── отказы словами ───────────────────────────────────────────────────────────
 
-def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
+def refusal(op: str, e: RemoteError, *, host: str = "сервера", caller: Caller | None = None) -> str:
     """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале).
-    `host` — чей терминал: «сервера» или «шлюза»."""
+    `host` — чей терминал: «сервера» или «шлюза». `caller` — связь той же команды с агентом: отказ
+    ролью до назначения администратора называет, как его назначить (агент спрошен, назначен ли)."""
     why = e.data.get("why")
+    if e.name == "denied" and why == ROLE and caller is not None and _unclaimed(caller):
+        # администратора шлюза назначает его подключение с сервера AWG: кода с терминала шлюза для этого нет
+        if where() == "шлюза":
+            return (f"{op}: администратор ещё не назначен — его назначает подключение шлюза из бота сервера AWG "
+                    "(«🛰 Шлюзы» → «🛰 Подключить шлюз»)")
+        return f"{op}: администратор ещё не назначен — код: sudo awg-bot admin code"
     if e.name == "denied":
         return f"{op}: терминалу {host} нельзя ({why or 'denied'})"
     if e.name == "unknown_op":
@@ -176,6 +184,15 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
         return f"{op}: служба хоста не ответила ({e.data.get('code') or 'unavailable'})"
     tail = f" ({why})" if why else ""
     return f"{op}: отказ {e.name}{tail}"
+
+
+def _unclaimed(caller: Caller) -> bool:
+    """Администратора ещё нет (`identity.admin` терминалу открыт и до назначения). Не узнать — ложь: слова
+    отказа остаются прежними, а не выдумывают причину."""
+    try:
+        return identity(caller).admin() is None
+    except (Absent, RemoteError):
+        return False
 
 
 def where() -> str:

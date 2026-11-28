@@ -5,6 +5,7 @@ from typing import Any, Final, Mapping
 
 from awgbot.agent.firewall.model import ENTRY
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport.base import Caller
 from tools import agentcli
 
 
@@ -36,7 +37,7 @@ def _s(data: Mapping[str, Any], key: str) -> str:
     return str(data.get(key) or "")
 
 
-def words(e: RemoteError, op: str) -> str:
+def words(e: RemoteError, op: str, caller: Caller | None = None) -> str:
     """Отказ агента на операцию `op` словами: служба хоста не ответила или отказала — что не вышло и почему; запись списка не по форме — какая; прочее — код и причина, как пришли."""
     d = e.data
     if e.name == "unavailable" and d.get("via") == "core" and d.get("op") == _FACTS:
@@ -45,4 +46,4 @@ def words(e: RemoteError, op: str) -> str:
         return core_words(_s(d, "op"), _s(d, "code"), _s(d, "why"), _s(d, "detail"))
     if e.name == "failed" and d.get("why") == ENTRY:
         return f"запись «{_s(d, 'entry')}» — не адрес, не сеть и не имя хоста"
-    return agentcli.refusal(op, e, host=agentcli.where())
+    return agentcli.refusal(op, e, host=agentcli.where(), caller=caller)

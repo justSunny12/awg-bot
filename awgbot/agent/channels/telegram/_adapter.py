@@ -8,7 +8,8 @@
 себя за срок — отказ `unreachable` (токен не проверен); в обоих отказах прежний токен на место (прежнего
 не было — адаптер выключен). Срок меряется монотонными часами сборки от передачи токена службе хоста.
 Бот установки уже на связи — токен сначала показывается ему (`Ui.getme`): Telegram его не принял —
-отказ сразу, файл не тронут.
+отказ сразу, файл не тронут. Включение без смены (`adapter_on`) ждёт того же ответа бота, но токен не
+меняется, и откатывать нечего: не назвал себя — отказ, файл как есть.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -22,7 +23,8 @@ from typing import Callable, Final
 
 from awgbot.agent.channels.telegram._host import Host, Refused
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import NO_ADAPTER, TOKEN, Adapter, AdapterInfo, BotIdentity, TokenCheck
+from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, Adapter, AdapterInfo, BotIdentity,
+                                                  TokenCheck)
 from awgbot.agent.channels.telegram.store import BOT, Store
 from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.errors import ApiError
@@ -117,6 +119,24 @@ class Adapters:
                 raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
             return self.adapter()
 
+    def adapter_on(self) -> Adapter:
+        with self._put_lock:
+            with self._cond:
+                start = self._gen
+            deadline = self._mono() + self._wait_s
+            try:
+                self._host.adapter_on()
+            except Refused as e:
+                if e.code == "failed" and e.why == "absent":
+                    raise ApiError("failed", {"why": NO_FILE}) from None
+                raise e.error from None
+            # номер бота лежащего токена агенту не известен: итог — первый ответ после перезапуска
+            named = self._named_since(start, deadline, None)
+            if named is None or not named.ok or not named.bot_id:
+                raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
+            log.info("адаптер Telegram: включён по лежащему токену")
+            return self.adapter()
+
     def _shown(self, token: str) -> None:
         """Токен не по форме — отказ; бот на связи и Telegram токен не принял — отказ до записи."""
         if SHAPE.fullmatch(token) is None:
@@ -128,16 +148,17 @@ class Adapters:
                 raise _token("shape" if e.data.get("check") == "shape" else "refused") from None
             # бота нет или Telegram не ответил — итог скажет бот на новом токене
 
-    def _named_since(self, start: int, deadline: float, bot: int) -> AdapterInfo | None:
+    def _named_since(self, start: int, deadline: float, bot: int | None) -> AdapterInfo | None:
         """Ждать, что бот на новом токене ответит, кто он (`adapter_up` после `start`), — до `deadline`
         монотонных часов. Ответ бота — итог (назвал себя или сказал, почему нет); `None` — не ответил
         за срок. Назвался другой бот (номер не тот, что в токене: прежний бот ещё на связи, пока
-        служба хоста его перезапускает) — это ответ не о новом токене: ждать дальше."""
+        служба хоста его перезапускает) — это ответ не о новом токене: ждать дальше. `bot` не назван —
+        годится любой ответ."""
         with self._cond:
             while True:
                 named = self._named
                 if self._gen > start and named is not None:
-                    if not named.ok or named.bot_id == bot:
+                    if not named.ok or bot is None or named.bot_id == bot:
                         return named
                     start = self._gen
                 left = deadline - self._mono()

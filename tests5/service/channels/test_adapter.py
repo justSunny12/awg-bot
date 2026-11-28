@@ -259,3 +259,71 @@ def test_the_dialog_port_names_the_current_bot_and_none_without_it(tmp_path):
     assert dialog.adapter() is None, "без адаптера правило «диалог открыт» действует"
     st.api.adapter_up()
     assert dialog.adapter() == f"telegram:{BOT_ID}"
+
+
+# ── включение по лежащему токену (`adapter_on`) ─────────────────────────────
+
+def _on_host(host):
+    """Служба хоста включает часть бота по лежащему файлу: «перезапуск» — привет бота, как у `adapter_put`."""
+    def on(adapter: str) -> None:
+        for hello in host.restarted:
+            hello()
+    host.answer_with("unit.adapter_on", on)
+    return host
+
+
+def test_adapter_on_is_open_like_adapter_put_and_only_on_the_server():
+    on, put = rule_of(telegram_api.Api.adapter_on), rule_of(telegram_api.Api.adapter_put)
+    assert on is not None and put is not None
+    assert (on.roles, on.via, on.unclaimed) == (put.roles, put.via, put.unclaimed) == \
+        (frozenset({"admin"}), TERMINAL, True), "бота с сохранённым токеном не поднять до первого администратора"
+    assert "adapter_on" in telegram_api.SERVED["server"] and "adapter_on" not in telegram_api.SERVED["gateway"]
+
+
+def test_adapter_on_raises_the_bot_on_the_lying_token_without_changing_it(tmp_path, host):
+    st = _make.stand_tg(tmp_path, host=_on_host(host), ui=bot(info(BOT_ID)))
+    got = st.api.adapter_on()
+    assert (got.on, got.number) == (True, BOT_ID) and st.api.adapter() == got
+    assert host.ops() == ["unit.adapter_on"], "включение без смены писало токен или ждало итога смены"
+    assert host.secrets == []
+
+
+def test_adapter_on_a_token_telegram_refused_is_a_refusal_and_nothing_is_rolled_back(tmp_path, host):
+    st = _make.stand_tg(tmp_path, host=_on_host(host), ui=bot(info(BOT_ID, ok=False, why="refused")))
+    err = _refusal(st.api.adapter_on)
+    assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", "refused")
+    assert host.ops() == ["unit.adapter_on"] and st.api.adapter().on is False
+
+
+def test_adapter_on_a_bot_silent_past_the_term_is_unreachable(tmp_path, host):
+    holder: list[object] = []
+
+    def silent() -> AdapterInfo:
+        holder[0].shift(hours=1)                         # type: ignore[attr-defined]
+        raise ApiError("unavailable", {"via": "bot"})
+
+    ui = fake(telegram_api.Ui)
+    ui.answer_with("identity", silent)
+    st = _make.stand_tg(tmp_path, host=_on_host(host), ui=ui)
+    holder.append(st.clock)
+    err = _refusal(st.api.adapter_on)
+    assert (err.data.get("why"), err.data.get("check")) == ("token", "unreachable")
+
+
+def test_adapter_on_without_a_usable_file_says_no_file(tmp_path):
+    from awgbot.agent.channels.telegram.model import NO_FILE
+    from tests5.kit import FakeHost
+    h = FakeHost()
+    h.refuse("unit.adapter_on", "failed", why="absent")
+    st = _make.stand_tg(tmp_path, host=h, ui=bot(info(BOT_ID)))
+    err = _refusal(st.api.adapter_on)
+    assert (err.name, err.data.get("why")) == ("failed", NO_FILE)
+
+
+def test_adapter_on_a_host_failure_is_an_unavailable_of_the_host(tmp_path):
+    from tests5.kit import FakeHost
+    h = FakeHost()
+    h.refuse("unit.adapter_on", "failed", why="restart")
+    st = _make.stand_tg(tmp_path, host=h, ui=bot(info(BOT_ID)))
+    err = _refusal(st.api.adapter_on)
+    assert err.name == "unavailable" and err.data.get("via") == "core"

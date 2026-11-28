@@ -14,6 +14,8 @@
 # Бота на автозагрузку и с неё снимает служба хоста — по файлу его окружения (токен), не установщик.
 
 PARTS_AGENT_MADE=0                      # пользователь агента заведён этим прогоном (служба хоста знает прежнего)
+AGENT_SOCK="/run/awg-agent/agent.sock"  # сокет агента: AWG_AGENT_SOCK его юнита (/run/$AGENT_SERVICE), путь tools/agentcli
+AGENT_READY_S=60                        # с — сколько ждать сокета агента после его запуска
 
 parts_users() {  # пользователи агента и бота: которых нет — завести; стоящий — только системный, без входа, со своей группой
     local u ent uid gid shell grp sys_max
@@ -423,4 +425,17 @@ agent_up() {  # agent_up [try] — запуск агента (try — перез
     else
         warn "агент ($AGENT_SERVICE) не активен — journalctl -u $AGENT_SERVICE -e -o short-iso"
     fi
+}
+
+agent_ready() {  # agent_ready — сокет агента появился (агент принимает команды терминала); 1 — не дождались
+    # Запущенный юнит ещё не значит слушающий агент: сокет он кладёт, когда собрался. Не ушедший запрос
+    # и отказ соединения у появившегося сокета переждёт сам инструмент, а отсутствие сокета — нет
+    local n=0
+    while [[ ! -S "$AGENT_SOCK" ]]; do
+        if (( n >= AGENT_READY_S )); then
+            warn "агент ($AGENT_SERVICE) не принимает команды: сокета $AGENT_SOCK нет — journalctl -u $AGENT_SERVICE -e -o short-iso"
+            return 1
+        fi
+        sleep 1; n=$((n + 1))
+    done
 }

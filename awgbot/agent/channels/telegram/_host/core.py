@@ -46,6 +46,10 @@ class Core:
             return bool(self._unit.adapter_put(ADAPTER, Fd(tmp.fileno())).prev)
 
     @_refused
+    def adapter_on(self) -> None:
+        self._unit.adapter_on(ADAPTER)
+
+    @_refused
     def adapter_settle(self, accepted: bool) -> Settle:
         return self._unit.adapter_settle(ADAPTER, accepted)
 

@@ -79,6 +79,7 @@ class UiLoaded:
 
 # ── причины отказов ──────────────────────────────────────────────────────────
 NO_ADAPTER: Final = "no_adapter"                         # `failed`: интерфейс не подключён или не ответил
+NO_FILE: Final = "no_file"                               # `failed`: годного файла токена у службы хоста нет — включать нечем
 NO_PART: Final = "no_part"                               # `failed`: ждущей части интерфейса с таким отпечатком нет
 TOKEN: Final = "token"                                   # `failed`: токен не принят (`check`: shape | refused | unreachable)
 # shape — не по форме токена; refused — Telegram токен не принял; unreachable — Telegram с хоста не ответил или бот на

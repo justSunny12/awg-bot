@@ -1,9 +1,9 @@
 """
 tools/admin.py — `awg-bot admin code [--add | --replace]`: код администратора.
 
-Код выпускает агент (`identity.admin_code`), живёт он десять минут, а
-предъявляют его боту в Telegram: аккаунт, приславший код, становится
-администратором. Код печатается один раз и только в stdout: в журнал
+Код выпускает агент (`identity.admin_code`), первый живёт сутки (его выпускает
+установка), остальные — десять минут, а предъявляют его боту в Telegram:
+аккаунт, приславший код, становится администратором. Код печатается один раз и только в stdout: в журнал
 службы, в журнал действий и в журнал этой команды он не попадает (в базе —
 только его хэш), «показать снова» — выпустить новый, прежний гаснет.
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 import sys
 from typing import TextIO
 
-from awgbot.agent.identity.model import ADMIN_CODE_S, ADMIN_EXISTS, NO_ADMIN, AdminMode, Issued
+from awgbot.agent.identity.model import ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST_CODE_S, NO_ADMIN, AdminMode, Issued
 from awgbot.proto.errors import RemoteError
 from awgbot.render.units import plural_ru
 from tools import agentcli
@@ -39,17 +39,25 @@ _ASK = {
 }
 
 
-def _minutes() -> str:
-    n = ADMIN_CODE_S // 60
+_DAY = 86400
+
+
+def _span(seconds: int) -> str:
+    """Срок кода после «в течение»: целые сутки — сутками, иначе минутами."""
+    if seconds % _DAY == 0:
+        n = seconds // _DAY
+        return "суток" if n == 1 else f"{n} суток"
+    n = seconds // 60
     return f"{n} {plural_ru(n, 'минуты', 'минут', 'минут')}"
 
 
 def _hint(mode: AdminMode) -> str:
     if mode == "add":
-        return f"Пришли его боту в Telegram с аккаунта, который нужно добавить, в течение {_minutes()}"
+        return f"Пришли его боту в Telegram с аккаунта, который нужно добавить, в течение {_span(ADMIN_CODE_S)}"
     if mode == "replace":
-        return f"Пришли его боту в Telegram с нового аккаунта в течение {_minutes()} — прежние аккаунты будут отвязаны"
-    return f"Пришли его боту в Telegram в течение {_minutes()} — этот аккаунт станет администратором"
+        return (f"Пришли его боту в Telegram с нового аккаунта в течение {_span(ADMIN_CODE_S)} — прежние аккаунты "
+                "будут отвязаны")
+    return f"Пришли его боту в Telegram в течение {_span(ADMIN_FIRST_CODE_S)} — этот аккаунт станет администратором"
 
 
 def _mode(argv: list[str]) -> AdminMode | None:

@@ -227,3 +227,61 @@ def test_the_adapter_file_lies_in_a_root_only_directory_not_in_the_bot_directory
     _put(core_as("agent"))
     assert core_system.mode(CORE_CONF) == 0o700 and core_system.mode(ENV) == 0o600
     assert not core_system.exists("/etc/awg-bot/bot/bot.env"), "файл адаптера лёг в каталог части бота"
+
+
+# ── включение по лежащему файлу (`adapter_on`) ───────────────────────────────
+
+def _on(caller):
+    return caller.call("unit.adapter_on", adapter="telegram")
+
+
+def test_on_with_a_lying_file_enables_and_restarts_and_leaves_the_file_as_it_is(core_system, core_as):
+    core_system.install("systemctl")
+    core_system.dir(CORE_CONF, mode=0o700)
+    core_system.file(ENV, f"BOT_TOKEN={TOKEN}\n", mode=0o600)
+    before = core_system.tree(CORE_CONF)
+    assert _on(core_as("agent")) is None
+    verbs = _verbs(core_system)
+    assert verbs.index("enable") < verbs.index("restart"), verbs
+    assert core_system.tree(CORE_CONF) == before, "включение без смены тронуло файлы адаптера"
+
+
+@pytest.mark.parametrize("lay", ["absent", "shape", "two-lines", "link"])
+def test_on_without_a_usable_file_is_refused_and_runs_nothing(core_system, core_as, tmp_path, lay):
+    core_system.install("systemctl")
+    core_system.dir(CORE_CONF, mode=0o700)
+    if lay == "shape":
+        core_system.file(ENV, "BOT_TOKEN=DUMMY\n", mode=0o600)
+    elif lay == "two-lines":
+        core_system.file(ENV, f"BOT_TOKEN={TOKEN}\nOTHER=DUMMY\n", mode=0o600)
+    elif lay == "link":
+        core_system.file("/root/elsewhere", f"BOT_TOKEN={TOKEN}\n", mode=0o600)
+        core_system.link(ENV, str(core_system.path("/root/elsewhere")))
+    caller = core_as("agent")
+    caller.hello()
+    before = len(core_system.calls())
+    err = caller.refused("unit.adapter_on", adapter="telegram")
+    outcome.assert_refusal(err, "failed", "absent")
+    assert len(core_system.calls()) == before, "без годного файла запущен systemctl"
+    _no_token(err)
+
+
+def test_on_while_a_put_waits_for_its_verdict_is_refused(core_system, core_as):
+    """Не принятый ещё токен — не «лежащий»: включение без смены его не поднимает."""
+    core_system.install("systemctl")
+    agent = core_as("agent")
+    _put(agent, TOKEN)
+    before = (len(core_system.calls()), core_system.tree(CORE_CONF))
+    err = agent.refused("unit.adapter_on", adapter="telegram")
+    outcome.assert_refusal(err, "failed", "absent")
+    assert (len(core_system.calls()), core_system.tree(CORE_CONF)) == before
+
+
+def test_on_after_an_accepted_put_restarts_on_the_same_file(core_system, core_as):
+    core_system.install("systemctl")
+    agent = core_as("agent")
+    _put(agent, TOKEN)
+    agent.call("unit.adapter_settle", adapter="telegram", accepted=True)
+    _on(agent)
+    assert _verbs(core_system)[-2:] == ["enable", "restart"]
+    assert TOKEN in core_system.read(ENV).decode()

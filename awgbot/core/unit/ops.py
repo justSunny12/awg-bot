@@ -62,6 +62,9 @@ class Units:
     def adapter_put(self, adapter: Adapter, secret: Fd) -> AdapterPut:
         return self._adapters.put(adapter, secret)
 
+    def adapter_on(self, adapter: Adapter) -> None:
+        self._adapters.on(adapter)
+
     def adapter_settle(self, adapter: Adapter, accepted: bool) -> Settle:
         return self._adapters.settle(adapter, accepted)
 

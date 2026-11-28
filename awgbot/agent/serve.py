@@ -45,7 +45,8 @@ BOT: Final = "bot"                     # имя модуля бота на пр�
 #   cli   терминал хоста (root): `tools/agentcli`, команды `awg-bot`; актор `cli:root`. Пока администратора нет,
 #         тот же класс и тот же актор проходят только операции с `unclaimed=True` (решает `access` по таблице правил,
 #         не провод): «назначен ли», первый код и первое устройство администратора, токен бота установки
-#         (`identity.admin`, `identity.admin_code`, `people.admin_bootstrap`, `channels.telegram.adapter_put`)
+#         (`identity.admin`, `identity.admin_code`, `people.admin_bootstrap`, `channels.telegram.adapter_put`,
+#         `adapter_on`)
 #   bot   процесс юнита `awg-bot.service` (часть бота): актор человека `telegram:<id>` либо актор
 #         цикла интерфейса `adapter:<имя>` (подписка очереди, части интерфейса,
 #         отметка жизни)

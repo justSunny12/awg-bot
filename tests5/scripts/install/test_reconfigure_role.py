@@ -23,7 +23,7 @@ from tools import gwjoined
 pytestmark = pytest.mark.unit
 
 SERVER_STEPS = ("require_installed", "configure_topology", "configure_topology_auto", "ensure_awg_server",
-                "ensure_resolver", "ensure_ping", "optional_steps", "print_map")
+                "ensure_resolver", "ensure_ping", "bot_step", "admin_first_code", "print_map")
 QUIET = ("warn", "log", "sleep", "systemctl", "require_root")
 
 
