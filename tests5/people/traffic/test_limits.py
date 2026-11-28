@@ -219,7 +219,8 @@ def test_a_quiet_tick_does_not_judge_counters_of_an_unmarked_month(w):
 
 
 def test_after_a_quiet_tick_nothing_is_said_again(w):
-    """`quiet` не ставит отметок сказанного — а значит, следующий обычный такт говорит один раз."""
+    """`quiet` ставит отметку исчерпания вместе с причиной — следующие обычные такты молчат."""
+    w.tick("traffic.month_catchup")
     p = w.user(700)
     d = w.dev(p)
     with w.as_(700):
@@ -228,7 +229,7 @@ def test_after_a_quiet_tick_nothing_is_said_again(w):
     w.traffic.limits_tick(quiet=True)
     w.traffic.limits_tick()
     w.traffic.limits_tick()
-    assert len(_ev(w, EXCEEDED)) <= 1
+    assert w.reasons(d) == ["traffic_device"] and _ev(w, EXCEEDED) == []
 
 
 # ── снятие причины устройства ────────────────────────────────────────────────

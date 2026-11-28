@@ -58,8 +58,8 @@ def _limit_of(d: Device, rows: dict[int, Counters]) -> int:
 
 def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> None:
     """Такт пределов по владельцам (`profiles` — только эти). `quiet` — только поставить причины по
-    счётчикам и пределам (с добавкой, какая есть), без слов, отметок сказанного и добавки: база
-    собрана из копии или слиянием — о том уже говорили. Профиль администратора не закрывается."""
+    счётчикам и пределам (с добавкой, какая есть) и отметки исчерпания при них, без слов и добавки:
+    база собрана из копии или слиянием — о том уже говорили. Профиль администратора не закрывается."""
     want = None if profiles is None else {int(p) for p in profiles}
     # замок записи с первого чтения: месячный сброс между чтением счётчиков и записью причины не
     # оставит причину после себя
@@ -78,20 +78,27 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
 
 
 def _quiet(ctx: Ctx, prof: Profile) -> None:
+    """Причина исчерпания ставится вместе с отметкой сказанного: копия могла быть снята между тактом
+    опроса и тактом пределов — причины в ней ещё нет, а слово уже ушло. Без отметки первый обычный
+    такт повторил бы уведомление, а при включённой добавке выдал бы её с «добавлено» профилю, который
+    остаётся закрытым. Отметки предупреждений не ставятся: о пороге ниже предела такт скажет сам."""
     if prof.admin:
         return
     pid = int(prof.id)
-    quota = ctx.store.quota(pid) or NO_QUOTA
+    store = ctx.store
+    quota = store.quota(pid) or NO_QUOTA
     devs = [d for d in ctx.devices.of_profile(pid) if not d.gateway]
-    rows = ctx.store.counters(records(devs))
+    rows = store.counters(records(devs))
     for d in devs:
         dlim = _limit_of(d, rows)
         if dlim and used(records([d]), rows) >= dlim:
             ctx.blocks.device_put(d.id, "traffic_device", True)
+            store.marks_add(pid, f"dev_over:{d.id}")
     if quota.limit and used(records(devs), rows) >= quota.limit + quota.bonus:
         ctx.blocks.profile_put(pid, "traffic_profile", True)
         for d in devs:
             ctx.blocks.device_put(d.id, "traffic_profile", True)
+        store.marks_add(pid, "cli_over")
 
 
 def _profile(ctx: Ctx, prof: Profile) -> None:
