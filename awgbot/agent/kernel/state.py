@@ -395,6 +395,26 @@ def delete_prefix(con: Con, prefix: str, *, schema: str = "") -> None:
         con.execute(f"DELETE FROM {t.ref(schema)} WHERE substr(key, 1, {len(prefix)}) = ?", (prefix,))
 
 
+def strip_out(con: Con) -> None:
+    """Что в снимок базы не идёт — ровно по реестру владения (`backup = "out"`): ключи состояния, семейства
+    ключей и таблицы. Таблицы, которой в базе нет (модуля нет в этой роли сборки), — мимо: это решает перечень
+    таблиц самой базы, а не отказ запроса. Транзакцию коммитит вызывающий."""
+    reg = owners.load()
+    have = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for t in tables():
+        if t.name not in have:
+            continue
+        keys = [str(r[0]) for r in con.execute(f"SELECT key FROM {t.ref()}")]
+        # ключ судится записью своей таблицы: короткое имя бывает у нескольких (`seen` модулей шлюза)
+        out = [k for k in keys if (rec := reg.find_state(k, table=t.name)) is not None and rec.backup == "out"]
+        con.executemany(f"DELETE FROM {t.ref()} WHERE key = ?", [(k,) for k in out])
+    for prefix in reg.state_prefixes(backup="out"):
+        delete_prefix(con, prefix)
+    for table in reg.tables(backup="out"):
+        if table in have:
+            con.execute(f"DELETE FROM {table}")
+
+
 __all__ = ["Con", "FALLBACK", "ForeignKeyError", "State", "StateTable", "UnownedKeyError", "add", "change", "check",
-           "delete", "delete_prefix", "get", "has", "may_start", "present", "probe", "put", "select", "table_names",
-           "tables"]
+           "delete", "delete_prefix", "get", "has", "may_start", "present", "probe", "put", "select", "strip_out",
+           "table_names", "tables"]

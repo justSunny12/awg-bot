@@ -13,6 +13,7 @@ from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 
 MODULE: Final = "users"
+_FK: Final = "SQLITE_CONSTRAINT_FOREIGNKEY"
 
 _COLS: Final = "id, name, kind, is_service, activation_status, participant_id, device_limit, created_at"
 # порядок списка администратора: его профиль первым, дальше по имени без учёта регистра (как NOCASE
@@ -95,10 +96,16 @@ class Store:
     def limit_put(self, profile: int, device_limit: int) -> None:
         self._q("UPDATE clients SET device_limit = ? WHERE id = ?", (device_limit, profile))
 
-    def delete(self, profile: int) -> None:
-        """Строка профиля прочь. Устройство профиля держит её (`devices.client_id` без каскада) —
-        `sqlite3.IntegrityError` внешнего ключа."""
-        self._q("DELETE FROM clients WHERE id = ?", (profile,))
+    def delete(self, profile: int) -> bool:
+        """Строка профиля прочь; `False` — её держит устройство профиля (`devices.client_id` без каскада: отказ
+        внешнего ключа базы), ничего не удалено. Прочие отказы базы — наружу."""
+        try:
+            self._q("DELETE FROM clients WHERE id = ?", (profile,))
+        except sqlite3.IntegrityError as e:
+            if getattr(e, "sqlite_errorname", "") != _FK:
+                raise
+            return False
+        return True
 
     def history_put(self, row: Row, who: str | None, at: str, reason: str) -> None:
         """Снимок профиля в историю; `who` — основная привязка чата словом или `None`."""

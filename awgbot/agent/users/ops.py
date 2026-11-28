@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import builtins  # в классе имя `list` занято операцией: встроенный тип — `builtins.list`
 import logging
-import sqlite3
 from typing import Final
 
 from awgbot.agent.access.model import ParticipantId, ProfileId
@@ -31,8 +30,6 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 
 log = logging.getLogger("awgbot.agent")
-
-_FK: Final = "SQLITE_CONSTRAINT_FOREIGNKEY"
 
 
 def failed(why: str) -> ApiError:
@@ -233,12 +230,8 @@ class Users:
             chat = None if found is None else found.chat
             who = None if chat is None else f"{chat.provider}:{chat.subject}"
             self._store.history_put(row, who, self._clock.moment(), why)
-            try:
-                self._store.delete(profile)
-            except sqlite3.IntegrityError as e:
-                if getattr(e, "sqlite_errorname", "") != _FK:
-                    raise
-                raise failed(NOT_EMPTY) from None        # у профиля остались устройства
+            if not self._store.delete(profile):
+                raise failed(NOT_EMPTY)                  # у профиля остались устройства
             self._identity.code_drop("profile", profile)
             if pid is not None and why != "upgraded":
                 self._identity.participant_drop(pid)     # с ролью участник остаётся — решает идентичность

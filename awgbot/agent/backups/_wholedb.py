@@ -7,13 +7,11 @@
 """
 from __future__ import annotations
 
-import sqlite3
 from typing import Final
 
 from awgbot.agent.kernel import state as _state
-from awgbot.proto import owners
 
-Con = sqlite3.Connection
+Con = _state.Con
 
 DB_LINE: Final = "db_line"                 # линия базы (ключ ядра): та же — тот же сервер или его продолжение
 REMOVED: Final = "gw_removed"              # журнал снятых слотов (ключ слотов): слот снят после копии
@@ -24,7 +22,7 @@ def get(con: Con, key: str) -> str | None:
 
 
 def probe(con: Con) -> None:
-    """Таблицы состояния читаются; не база или чужая схема — ошибка sqlite3."""
+    """Таблицы состояния читаются; не база или чужая схема — ошибка базы."""
     _state.probe(con)
 
 
@@ -32,22 +30,7 @@ def strip_out(con: Con) -> None:
     """Что в копию не идёт — ровно по реестру владения (`backup = "out"`): ключи состояния, семейства
     ключей и таблицы. Очередь событий, исходы действий и прочее о живом процессе восстановленный сервер
     собирает заново. Транзакцию коммитит вызывающий."""
-    reg = owners.load()
-    for t in _state.tables():
-        try:
-            keys = [str(r[0]) for r in con.execute(f"SELECT key FROM {t.ref()}")]
-        except sqlite3.OperationalError:               # таблицы нет в этой роли сборки
-            continue
-        # ключ судится записью своей таблицы: короткое имя бывает у нескольких (`seen` модулей шлюза)
-        out = [k for k in keys if (rec := reg.find_state(k, table=t.name)) is not None and rec.backup == "out"]
-        con.executemany(f"DELETE FROM {t.ref()} WHERE key = ?", [(k,) for k in out])
-    for prefix in reg.state_prefixes(backup="out"):
-        _state.delete_prefix(con, prefix)
-    for table in reg.tables(backup="out"):
-        try:
-            con.execute(f"DELETE FROM {table}")
-        except sqlite3.OperationalError:               # таблицы нет в этой роли сборки
-            pass
+    _state.strip_out(con)
 
 
 __all__ = ["Con", "DB_LINE", "REMOVED", "get", "probe", "strip_out"]

@@ -20,11 +20,17 @@
 - выпуски, поля которых собраны не в этом файле (словарь из чужой функции, из таблицы по
   ключу), — числом: там сторож значений не видит.
 
+Событие узнаётся по имени `evt_…`, за выбором `a if … else b` (оба — события) и за псевдонимом
+модуля событий `Имя: Final = evt_…`. Запись события (класс с полями `kind`, `variant`, `fields`)
+судится там, где построена, как выпуск; выпуск готовой записи `emit(e.kind, e.variant, e.fields)`
+невидимым не считается — её поля уже судились на постройке.
+
 Поля каталога судит `test_down_event_catalog.py`.
 
 Вне сторожа: текст, пришедший значением из другого файла под именем без признаков (параметр
 функции, которую зовут снаружи; поле объекта) — кроме поля причины, которое судится по типу
-каталога; поле с текстом, названное не как причина (`note`, `info`) и наполненное так же.
+каталога; поле с текстом, названное не как причина (`note`, `info`) и наполненное так же;
+выпуск по трём полям одного объекта, который записью события не строился.
 
 Цена ошибки: причина срыва переезда или отказа шлюза уходит во второй интерфейс и в письмо
 русской фразой и текстом исключения с путями хоста. Всё только убывает.
@@ -35,14 +41,14 @@ import ast
 import functools
 import re
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Final, Mapping
 
 from tests5.kit.arch import (CYRILLIC, Flow, Place, _relative, class_home, counted_list_problems, evcatalog, flow_of,
                              last_name, planted, product_trees, reach, shape_of)
 from tests5.kit.arch.evcatalog import CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, base_type, names_a_reason, product_catalog
 
 EMITS_LIST = Path(__file__).resolve().parent / "down_event_text_emits.txt"
-UNSEEN_FIELDS = 2                                       # выпусков с полями, собранными вне файла, — только вниз
+UNSEEN_FIELDS = 0                                      # выпусков с полями, собранными вне файла, — только вниз
 
 _WORD = re.compile(r"[a-z0-9_]*")
 _EXC_NAMES = frozenset({"e", "ex", "exc", "err", "error"})
@@ -123,13 +129,71 @@ def emits(trees: Mapping[str, ast.Module], rel: str) -> list[tuple[ast.Call, ast
     return out
 
 
-def _kinds(flow: Flow, expr: ast.expr | None) -> set[str]:
+_RECORD: Final = frozenset({"kind", "variant", "fields"})
+
+
+def records(trees: Mapping[str, ast.Module], rel: str) -> list[tuple[ast.Call, ast.expr | None, ast.expr | None]]:
+    """(вызов, выражение имени события, выражение полей) каждой постройки записи события в файле."""
+    home = class_home(trees)
+    out = []
+    for node in shape_of(trees, rel).calls:
+        if not isinstance(node.func, (ast.Name, ast.Attribute)) or not last_name(node.func)[:1].isupper():
+            continue
+        place = home.of(rel, node.func)
+        cls = None if place is None else next((n for n in trees[place.file].body if isinstance(n, ast.ClassDef)
+                                              and n.lineno == place.line), None)
+        own = {st.target.id for st in cls.body if isinstance(st, ast.AnnAssign)
+               and isinstance(st.target, ast.Name)} if cls is not None else set()
+        if _RECORD <= own:
+            args = node.args
+            out.append((node, args[0] if args else _kw(node, "kind"), args[2] if len(args) > 2 else _kw(node, "fields")))
+    return out
+
+
+def _passes_a_record(kind: ast.expr | None, fields: ast.expr | None) -> bool:
+    """Выпуск готовой записи: имя события и поля — атрибуты `kind` и `fields` одного имени."""
+    return (isinstance(kind, ast.Attribute) and kind.attr == "kind" and isinstance(kind.value, ast.Name)
+            and isinstance(fields, ast.Attribute) and fields.attr == "fields" and isinstance(fields.value, ast.Name)
+            and kind.value.id == fields.value.id)
+
+
+def _alias(trees: Mapping[str, ast.Module], rel: str, src: ast.expr) -> str:
+    """Имя события за псевдонимом модуля событий `Имя: Final = evt_…` (`ev.FAILED` или `FAILED` импортом);
+    не такой псевдоним — пусто."""
+    home = class_home(trees)
+    b = home.names(rel).get(src.value.id if isinstance(src, ast.Attribute) and isinstance(src.value, ast.Name)
+                            else src.id if isinstance(src, ast.Name) else "")
+    if b is None or b[0] not in ("module", "from") or (isinstance(src, ast.Name) and b[0] != "from"):
+        return ""
+    if isinstance(src, ast.Attribute):
+        mod, name = (b[1] if b[0] == "module" else f"{b[1]}.{b[2]}"), src.attr
+    else:
+        mod, name = b[1], b[2]
+    f = home.file_of(mod)
+    for st in trees[f].body if f is not None else []:
+        if (isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.target.id == name
+                and isinstance(st.annotation, ast.Name) and st.annotation.id == "Final"
+                and isinstance(st.value, (ast.Name, ast.Attribute))):
+            got = last_name(st.value)
+            return got if got.startswith("evt_") else ""
+    return ""
+
+
+def _kinds(flow: Flow, expr: ast.expr | None, alias: Callable[[ast.expr], str] = lambda _src: "") -> set[str]:
     """Имена событий, которыми может быть выражение; не видно — пусто."""
     if expr is None:
         return set()
     out = set()
     for src in flow.sources(expr):
+        if isinstance(src, ast.IfExp):
+            body, orelse = _kinds(flow, src.body, alias), _kinds(flow, src.orelse, alias)
+            if not body or not orelse:
+                return set()
+            out |= body | orelse
+            continue
         name = src.value if isinstance(src, ast.Constant) and isinstance(src.value, str) else last_name(src)
+        if not name.startswith("evt_"):
+            name = alias(src)
         if not name.startswith("evt_"):
             return set()
         out.add(name)
@@ -233,7 +297,8 @@ def product_emits() -> tuple[list[Place], list[Place]]:
 
 
 def _emitters(trees: Mapping[str, ast.Module]) -> list[str]:
-    return [rel for rel in trees if not rel.startswith(_NOT_EMITTERS) and "emit" in shape_of(trees, rel).words]
+    return [rel for rel in trees if not rel.startswith(_NOT_EMITTERS)
+            and ("emit" in (words := shape_of(trees, rel).words) or any(w.startswith("evt_") for w in words))]
 
 
 def text_emits(trees: Mapping[str, ast.Module], catalog: Catalog) -> tuple[list[Place], list[Place]]:
@@ -244,8 +309,10 @@ def text_emits(trees: Mapping[str, ast.Module], catalog: Catalog) -> tuple[list[
         tree = trees[rel]
         flow, excs, words = flow_of(trees, rel), _exc_names(tree), _word_names(rel, tree)
         found: dict[tuple[int, str], tuple[int, set[str], set[str]]] = {}     # одно значение — одно место
-        for call, kind, fields in emits(trees, rel):
-            kinds = _kinds(flow, kind)
+        for call, kind, fields in emits(trees, rel) + records(trees, rel):
+            if _passes_a_record(kind, fields):
+                continue
+            kinds = _kinds(flow, kind, functools.partial(_alias, trees, rel))
             items, opaque = flow.parts(fields)
             if opaque:
                 unseen.append(Place(rel, call.lineno, ", ".join(sorted({ast.unparse(o) for o in opaque}))))
@@ -434,3 +501,54 @@ def test_the_emit_list_tells_a_new_text_from_a_removed_one(tmp_path, monkeypatch
     assert problems(less) == ("", "  awgbot/agent/x/a.py: стало меньше — опусти потолок до 1 (записано 2) в list.txt")
     none = head + "    self.events.emit(ev.evt_gateway_apply_done, '', {'reason': why})\n"
     assert problems(none) == ("", "  awgbot/agent/x/a.py: больше не находится — сними строку из list.txt")
+
+
+def test_an_event_behind_a_final_alias_or_a_choice_of_events_is_judged_by_the_catalog():
+    """Псевдоним `Final` и выбор из двух событий — поле судится по типу каталога; псевдоним без `Final`
+    и выбор с переменной — событие не узнано, причина не кодом остаётся находкой."""
+    trees = planted(
+        awgbot__agent__x__events="from typing import Final\n"
+                                 "from awgbot.proto.events import evt_gateway_apply_done, evt_gateway_apply_failed\n"
+                                 "DONE: Final = evt_gateway_apply_done\nFAILED: Final = evt_gateway_apply_failed\n"
+                                 "LOOSE = evt_gateway_apply_done\n",
+        awgbot__agent__x__a="from awgbot.agent.x import events as ev\nfrom awgbot.agent.x.events import DONE, LOOSE\n"
+                            "from awgbot.proto import events as pe\n"
+                            "def f(self, cmd, whole):\n"
+                            "    self.events.emit(ev.DONE, '', {'reason': str(cmd['reason'])})\n"
+                            "    self.events.emit(DONE, '', {'reason': cmd['reason']})\n"
+                            "    self.events.emit(pe.evt_gateway_apply_done if whole else pe.evt_gateway_apply_done, '',\n"
+                            "                     {'reason': cmd['why']})\n"
+                            "    self.events.emit(ev.FAILED, '', {'reason': str(cmd['reason'])})\n"
+                            "    self.events.emit(LOOSE, '', {'reason': cmd['reason']})\n"
+                            "    self.events.emit(pe.evt_gateway_apply_done if whole else cmd['kind'], '', {'reason': cmd['x']})\n"
+                            "    self.events.emit(ev.DONE, '', {'reason': 'ok', 'label': f'скрипт: {cmd}'})\n")
+    texts, unseen = text_emits(trees, evcatalog.catalog_of(evcatalog.SAMPLE))
+    assert _lines(texts) == sorted([f"a.py:9 evt_gateway_apply_failed reason: {NOT_CODE}",
+                                    f"a.py:10 ? reason: {NOT_CODE}",
+                                    f"a.py:11 ? reason: {NOT_CODE}",
+                                    f"a.py:12 evt_gateway_apply_done label: {PHRASE}"])
+    assert unseen == []
+
+
+def test_an_event_record_is_judged_where_it_is_built_and_its_emit_is_not_unseen():
+    """Запись события (поля `kind`, `variant`, `fields`) судится на постройке в своём файле; выпуск готовой
+    записи невидимым не считается; выпуск с полями другого объекта и постройка не записи — как прежде."""
+    trees = planted(
+        awgbot__agent__x__common="from dataclasses import dataclass\n"
+                                 "@dataclass(frozen=True)\nclass Emit:\n    kind: str\n    variant: str\n    fields: dict\n"
+                                 "@dataclass(frozen=True)\nclass Rule:\n    kind: str\n    note: str\n    data: dict\n",
+        awgbot__agent__x__build="from awgbot.proto import events as ev\nfrom awgbot.agent.x.common import Emit, Rule\n"
+                                "def progress(e):\n"
+                                "    fields = {'reason': str(e)}\n"
+                                "    return Emit(ev.evt_gateway_apply_failed, 'refused', fields)\n"
+                                "def done(e):\n"
+                                "    return [Emit(ev.evt_gateway_apply_done, '', {'reason': 'ok'}),\n"
+                                "            Rule(ev.evt_gateway_apply_failed, 'x', {'reason': str(e)})]\n",
+        awgbot__agent__x__tick="def process(c, out, other):\n"
+                               "    for e in out.emits:\n"
+                               "        c.events.emit(e.kind, e.variant, e.fields)\n"
+                               "    for e in out.emits:\n"
+                               "        c.events.emit(e.kind, e.variant, other.fields)\n")
+    texts, unseen = text_emits(trees, evcatalog.catalog_of(evcatalog.SAMPLE))
+    assert _lines(texts) == [f"build.py:4 evt_gateway_apply_failed reason: {NOT_CODE}, {EXC}"]
+    assert _lines(unseen) == ["tick.py:5 other.fields"]

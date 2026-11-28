@@ -2,8 +2,5 @@
 # Перечень закрыт в обе стороны и только убывает (test_imports_host.py); причина у sqlite3 —
 # в перечнях test_sqlite.py, у ctypes — чтение событий файловой системы через libc.
 awgbot/agent/backups/_archive.py: sqlite3
-awgbot/agent/backups/_wholedb.py: sqlite3
 awgbot/agent/backups/plan.py: sqlite3
-awgbot/agent/devices/_add.py: sqlite3
-awgbot/agent/users/ops.py: sqlite3
 awgbot/core/os/watch.py: ctypes

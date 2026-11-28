@@ -21,6 +21,7 @@ from awgbot.agent.kernel.state import State
 
 MODULE: Final = "devices"
 BOOTSTRAP: Final = "admin_bootstrap_device"
+_UNIQUE: Final = "SQLITE_CONSTRAINT_UNIQUE"
 
 _COLS: Final = ("d.id, d.client_id, d.name, d.private_key, d.public_key, d.preshared_key, d.address, d.iface, "
                 "d.is_gateway, d.twin_of, d.created_at, d.holder_client_id")
@@ -132,12 +133,19 @@ class Store:
 
     def insert(self, *, profile: int, name: str, private_key: str | None, public_key: str, preshared_key: str,
                address: str, iface: str, at: str, holder: int | None = None, gateway: bool = False,
-               twin_of: int | None = None) -> int:
-        """Запись устройства; уникальность адреса или ключа — `sqlite3.IntegrityError`."""
-        cur = self._q("INSERT INTO devices (client_id, name, private_key, public_key, preshared_key, address, iface, "
-                      "is_gateway, twin_of, created_at, holder_client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                      (profile, name, private_key, public_key, preshared_key, address, iface, 1 if gateway else 0,
-                       twin_of, at, holder))
+               twin_of: int | None = None) -> int | None:
+        """Запись устройства; адрес или ключ уже за другой записью (отказ уникальности базы) — `None`, запись
+        не легла; прочие отказы базы — наружу."""
+        try:
+            cur = self._q("INSERT INTO devices (client_id, name, private_key, public_key, preshared_key, address, "
+                          "iface, is_gateway, twin_of, created_at, holder_client_id) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (profile, name, private_key, public_key, preshared_key, address, iface, 1 if gateway else 0,
+                           twin_of, at, holder))
+        except sqlite3.IntegrityError as e:
+            if getattr(e, "sqlite_errorname", "") != _UNIQUE:
+                raise
+            return None
         return int(cur.lastrowid or 0)
 
     def delete(self, device: int) -> None:

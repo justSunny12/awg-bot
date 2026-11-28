@@ -30,11 +30,7 @@ OPERATORS: dict[str, str] = {
 }
 
 # файл → какие имена sqlite3 ему нужны без своего соединения
-BORROWERS: dict[str, str] = {
-    "awgbot/agent/backups/_wholedb.py": "тип соединения и класс ошибки (Connection, OperationalError)",
-    "awgbot/agent/devices/_add.py": "класс ошибки: запись устройства не принята базой (IntegrityError)",
-    "awgbot/agent/users/ops.py": "класс ошибки: отказ уникальности (IntegrityError)",
-}
+BORROWERS: dict[str, str] = {}
 
 
 def _files() -> list[str]:

@@ -45,6 +45,13 @@ def test_an_address_held_by_a_device_is_left_to_the_peer_sweep(w):
     assert w.devices.unassigned_count() == 0
 
 
+def test_a_key_held_by_a_device_is_left_to_the_peer_sweep(w):
+    """Ключ уже за записью — база отказывает уникальностью: записи нет, решает сверка пиров."""
+    d = w.dev(w.user(700))
+    assert w.devices.quarantine(w.devices.secret(d).public_key, PSK2, "192.0.2.77", MAIN) is None
+    assert w.devices.unassigned_count() == 0
+
+
 def test_moving_it_to_a_profile_keeps_it_keyless(w):
     d = _found(w)
     p = w.user(700)

@@ -108,3 +108,30 @@ def test_the_time_of_a_write_is_by_the_clock_given_to_the_seam(k):
     clock.shift(minutes=5)
     st.change("host_metrics", "cpu=4")
     assert at() == clock.moment()
+
+
+def test_strip_out_passes_tables_the_base_does_not_have_and_clears_the_rest(tmp_path):
+    """Снимок базы роли без модуля: таблиц модуля нет — мимо, без отказа; что не идёт в копию — снято,
+    прочее — на месте."""
+    from awgbot.agent.kernel import state
+    from awgbot.proto import owners
+
+    reg = owners.load()
+    prefixed = {t.name for p in reg.state_prefixes(backup="out") for t in state._tables_of_prefix(p)}
+    gone = next(t.name for t in state.tables() if t.name not in prefixed and t.name != "st_backups")
+    con = sqlite3.connect(tmp_path / "copy.db")
+    for t in state.tables():
+        if t.name != gone:
+            con.execute(f"CREATE TABLE {t.name} (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    out_tables = reg.tables(backup="out")
+    con.execute(f"CREATE TABLE {out_tables[0]} (x INTEGER)")
+    con.execute(f"INSERT INTO {out_tables[0]} VALUES (1)")
+    state.put(con, "backup_prints", "{}")
+    state.put(con, "db_line", "line-1")
+    state.strip_out(con)
+    assert state.get(con, "backup_prints") is None, "ключ, который в копию не идёт, остался"
+    assert state.get(con, "db_line") == "line-1"
+    assert con.execute(f"SELECT COUNT(*) FROM {out_tables[0]}").fetchone()[0] == 0
+    have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert gone not in have and not set(out_tables[1:]) & have
+    con.close()

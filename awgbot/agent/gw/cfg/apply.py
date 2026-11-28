@@ -35,7 +35,6 @@ JOINING: Final = ("pairing", "accepted", "linked")
 _FIXED: Final = (("Interface", "PrivateKey"), ("Peer", "PublicKey"), ("Peer", "PresharedKey"),
                  *(("Interface", k) for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
                                               "I1", "I2", "I3", "I4", "I5")))
-_KEY_FIELDS: Final = ("key", "net", "value", "field", "why", "kind")
 
 
 def apply(ctx: Ctx, body: Body) -> None:
@@ -85,7 +84,7 @@ def run(ctx: Ctx, body: Body) -> Outcome:
 
 
 def _rejected(ctx: Ctx, out: Outcome, e: check.CfgRefused) -> None:
-    key = next((str(e.data[f])[:64] for f in _KEY_FIELDS if e.data.get(f)), "")
+    key = e.key
     log.warning("шлюз: документ конфигурации №%s не прошёл проверку: %s %s %s", out.gen, e.section, e.code, key)
     fields: dict[str, object] = {"reason": e.code, "section": e.section}
     if key:

@@ -67,7 +67,7 @@ EXCEPTIONS_MAX = 1
 
 # ── колонки идентичности ─────────────────────────────────────────────────────
 
-COLUMNS = ("tg_id", "tg_name", "tg_name_at", "tg_username", "invite_code", "friend_code", "friend_status",
+COLUMNS = ("tg_id", "tg_name", "tg_name_at", "tg_username", "invite_code", "friend_code",
            "peer_admin_id")
 _COL = re.compile(r"\b(" + "|".join(COLUMNS) + r")\b")
 _SQL_WORD = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|JOIN|VALUES|SET|ORDER\s+BY|ALTER|CREATE|DROP)\b",
@@ -79,7 +79,7 @@ ID_ZONES: dict[str, str] = {
 
 ID_EXCEPTIONS_LIST = HERE / "sql_fence_ids.txt"
 ID_EXCEPTIONS = _pairs(ID_EXCEPTIONS_LIST)
-ID_EXCEPTIONS_MAX = 5
+ID_EXCEPTIONS_MAX = 3
 
 
 # ── разбор ───────────────────────────────────────────────────────────────────

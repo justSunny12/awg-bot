@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from typing import Final
 
 from awgbot.agent.access.model import ROLE, DeviceId, ProfileId
@@ -30,12 +29,7 @@ from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
 log = logging.getLogger("awgbot.agent")
 
-_UNIQUE: Final = "SQLITE_CONSTRAINT_UNIQUE"
 _FIRST: Final = 2                                        # `.1` — у сервера: адреса выдаются не раньше `.2`
-
-
-def _unique(e: sqlite3.IntegrityError) -> bool:
-    return getattr(e, "sqlite_errorname", "") == _UNIQUE
 
 
 def free(core: Core, lane: Lane) -> Addr4:
@@ -62,14 +56,11 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, stored: str,
         private, public = wgkeys.keypair()
         psk = peering.psk(lane.name)
         with core.store.tx(immediate=True):
-            try:
-                device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
-                                           preshared_key=psk, address=address, iface=stored, at=core.clock.moment(),
-                                           holder=holder, gateway=gateway, twin_of=twin_of)
-            except sqlite3.IntegrityError as e:
-                if not _unique(e):
-                    raise
-                raise failed(ADDRESS_BUSY) from None
+            device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
+                                       preshared_key=psk, address=address, iface=stored, at=core.clock.moment(),
+                                       holder=holder, gateway=gateway, twin_of=twin_of)
+            if device is None:
+                raise failed(ADDRESS_BUSY)
             core.born(device, profile)
             if bootstrap:
                 core.store.bootstrap_put(device)
@@ -172,14 +163,10 @@ def quarantine(core: Core, public_key: WgKey, preshared_key: WgPriv, address: Ad
     with core.store.tx(immediate=True):
         if core.store.by_address(str(address)) is not None:
             return None                                  # адрес за записью устройства — решает сверка пиров
-        try:
-            device = core.store.insert(profile=service, name="", private_key=None, public_key=public_key,
-                                       preshared_key=preshared_key, address=address, iface=stored,
-                                       at=core.clock.moment())
-        except sqlite3.IntegrityError as e:
-            if not _unique(e):
-                raise
-            return None
+        device = core.store.insert(profile=service, name="", private_key=None, public_key=public_key,
+                                   preshared_key=preshared_key, address=address, iface=stored, at=core.clock.moment())
+        if device is None:
+            return None                                  # ключ или адрес уже за записью — решает сверка пиров
         core.born(device, service)
         return device
 

@@ -41,18 +41,24 @@ def _ro(path: str) -> sqlite3.Connection:
     return con
 
 
-def _q(con: sqlite3.Connection, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
-    """Строки запроса; таблицы нет (модуля нет в сборке этой базы) — пусто."""
-    try:
-        return list(con.execute(sql, args).fetchall())
-    except sqlite3.OperationalError as e:
-        if "no such table" in str(e):
-            return []
-        raise
+def _has(con: sqlite3.Connection, tables: tuple[str, ...]) -> bool:
+    marks = ", ".join("?" for _ in tables)
+    row = con.execute(f"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ({marks})",
+                      tables).fetchone()
+    return int(row[0]) == len(set(tables))
 
 
-def _one(con: sqlite3.Connection, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
-    got = _q(con, sql, args)
+def _q(con: sqlite3.Connection, tables: tuple[str, ...], sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+    """Строки запроса по таблицам `tables`; какой-то из них в базе нет (модуля нет в сборке этой базы) — пусто,
+    по перечню таблиц самой базы; прочие отказы базы — наружу."""
+    if not _has(con, tables):
+        return []
+    return list(con.execute(sql, args).fetchall())
+
+
+def _one(con: sqlite3.Connection, tables: tuple[str, ...], sql: str,
+         args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+    got = _q(con, tables, sql, args)
     return got[0] if got else None
 
 
@@ -73,7 +79,7 @@ def removed_journal(con: sqlite3.Connection) -> list[dict[str, Any]]:
 
 def profiles_besides_admin(con: sqlite3.Connection) -> int:
     """Профили базы (кроме служебного), не привязанные к участнику с ролью администратора."""
-    row = _one(con, "SELECT COUNT(*) FROM clients WHERE is_service = 0 AND (participant_id IS NULL OR "
+    row = _one(con, ("clients", "participant_roles"), "SELECT COUNT(*) FROM clients WHERE is_service = 0 AND (participant_id IS NULL OR "
                "participant_id NOT IN (SELECT participant_id FROM participant_roles WHERE role = ?))", (ADMIN_ROLE,))
     return int(row[0]) if row is not None else 0
 
@@ -81,11 +87,11 @@ def profiles_besides_admin(con: sqlite3.Connection) -> int:
 def _slots(con: sqlite3.Connection, pubs: LinkPubs) -> dict[int, dict[str, Any]]:
     """Слоты базы: {номер: {link_if, label, name, device_pub, twin_pub, link_gw_pub, link_vps_pub}}."""
     out = {}
-    for g in _q(con, "SELECT id, device_id, link_if, label FROM gateways ORDER BY id"):
-        dev = _one(con, "SELECT id, name, public_key, twin_of FROM devices WHERE id = ?", (g["device_id"],))
+    for g in _q(con, ("gateways",), "SELECT id, device_id, link_if, label FROM gateways ORDER BY id"):
+        dev = _one(con, ("devices",), "SELECT id, name, public_key, twin_of FROM devices WHERE id = ?", (g["device_id"],))
         twin = None
         if dev is not None:
-            twin = _one(con, "SELECT public_key FROM devices WHERE twin_of = ? OR id = ?",
+            twin = _one(con, ("devices",), "SELECT public_key FROM devices WHERE twin_of = ? OR id = ?",
                         (dev["id"], dev["twin_of"] or -1))
         gw_pub, vps_pub = pubs.get(str(g["link_if"]), ("", ""))
         out[int(g["id"])] = {"link_if": g["link_if"], "label": g["label"] or "",
@@ -98,7 +104,7 @@ def _slots(con: sqlite3.Connection, pubs: LinkPubs) -> dict[int, dict[str, Any]]
 
 def _expired_now(con: sqlite3.Connection, now: datetime) -> int:
     n = 0
-    for r in _q(con, "SELECT s.period_end FROM clients c JOIN client_subscription s ON s.client_id = c.id "
+    for r in _q(con, ("clients", "client_subscription"), "SELECT s.period_end FROM clients c JOIN client_subscription s ON s.client_id = c.id "
                      "WHERE c.is_service = 0 AND c.activation_status = 'active' "
                      "AND s.status = 'active' AND s.period_end IS NOT NULL"):
         try:
@@ -146,11 +152,11 @@ def _admin_devices(cur: sqlite3.Connection, slots: Mapping[int, Any]) -> int:
     """Устройства базы (кроме служебного профиля и устройств слотов) — сколько пропадёт с чужой копией."""
     slot_devs: set[int] = set()
     for n in slots:
-        row = _one(cur, "SELECT device_id FROM gateways WHERE id = ?", (n,))
+        row = _one(cur, ("gateways",), "SELECT device_id FROM gateways WHERE id = ?", (n,))
         if row is not None:
             slot_devs.add(int(row[0]))
-            slot_devs.update(int(r[0]) for r in _q(cur, "SELECT id FROM devices WHERE twin_of = ?", (int(row[0]),)))
-    return sum(1 for r in _q(cur, "SELECT d.id FROM devices d JOIN clients c ON c.id = d.client_id "
+            slot_devs.update(int(r[0]) for r in _q(cur, ("devices",), "SELECT id FROM devices WHERE twin_of = ?", (int(row[0]),)))
+    return sum(1 for r in _q(cur, ("devices", "clients"), "SELECT d.id FROM devices d JOIN clients c ON c.id = d.client_id "
                                   "WHERE c.is_service = 0") if int(r[0]) not in slot_devs)
 
 

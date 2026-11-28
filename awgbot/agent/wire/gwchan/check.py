@@ -22,6 +22,7 @@ SUBNETS_MAX: Final = 64
 TOKEN_RE: Final = r"[0-9]{5,}:[A-Za-z0-9_-]{20,}"
 NAME_RE: Final = r"[A-Za-z0-9._-]{1,64}"
 HANDLE_RE: Final = r"[A-Za-z0-9_]{1,32}"
+_ABOUT: Final = ("key", "net", "value", "field", "why", "kind")      # поля данных «о чём» по старшинству
 
 
 class CfgRefused(ValueError):
@@ -33,6 +34,12 @@ class CfgRefused(ValueError):
         self.section = section
         self.code: CfgWhy = code
         self.data: Mapping[str, str] = dict(data or {})
+
+    @property
+    def key(self) -> str:
+        """О чём код (ключ раздела, подсеть, значение, поле) — первое непустое из данных, не длиннее 64 знаков;
+        данных нет — пусто."""
+        return next((str(self.data[f])[:64] for f in _ABOUT if self.data.get(f)), "")
 
 
 def check_env(raw: Json) -> EnvPut:

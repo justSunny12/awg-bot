@@ -295,3 +295,20 @@ def test_a_seat_that_was_not_written_takes_the_new_device_away(w):
     assert w.users.get(p).device_limit == 1
     assert w.events("devices").of("evt_device_added") == [], "слово об устройстве, которого нет"
     assert w.events("users").of("evt_profile_terms_changed") == [], "слово о месте, которое не записалось"
+
+
+def test_an_address_the_base_already_holds_is_refused_as_busy_and_leaves_nothing(w, monkeypatch):
+    """Адрес, выбранный мимо базы, уже за записью — отказ уникальности базы: `address_busy`, второй записи и
+    пира нет, строки соседей не заведены."""
+    from awgbot.agent.devices import _add
+    from awgbot.proto.types import Addr4
+
+    p = w.user(700, limit=0)
+    first = w.dev(p, "a")
+    peers, born = dict(w.wires.peers[MAIN]), list(w.life.of("device_born"))
+    monkeypatch.setattr(_add, "free", lambda core, lane: Addr4("192.0.2.2"))
+    with pytest.raises(ApiError) as e:
+        w.dev(p, "b")
+    assert why(e) == ("failed", "address_busy")
+    assert [d.id for d in w.devices.of_profile(p)] == [first]
+    assert w.wires.peers[MAIN] == peers and list(w.life.of("device_born")) == born
