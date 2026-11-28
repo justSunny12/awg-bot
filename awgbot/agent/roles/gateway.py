@@ -38,6 +38,7 @@ from awgbot.agent.settings import build as settings_build, model as settings_mod
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
 from awgbot.agent.updates import build as updates_build
 from awgbot.agent.updates._host import core as updates_core
+from awgbot.agent.updates._net import GitHub
 from awgbot.common import dnsauth
 from awgbot.render.mail import WORDS as mail_words
 
@@ -68,11 +69,12 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
-    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
+    # восстановления копии у шлюза нет — частям интерфейса ждать бота неоткуда: каталога ожидания нет
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=None)
     health = health_build.build(base, host=health_core.Core(host))
     # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки
-    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), slots=None, routing=None,
-                                  migration=None, telegram=telegram.api)
+    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), net=GitHub(), slots=None,
+                                  routing=None, migration=None, telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
     askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(base, askers=askers, queue=site.queue)

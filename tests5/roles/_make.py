@@ -8,11 +8,13 @@
 
 Места портов, которые сборка раздаёт модулям, записываются: `Rig.places` — все `Bind`, созданные функцией роли;
 `Rig.calls` — именованные аргументы, с которыми функция роли позвала сборку каждого модуля (то, что типом не ловится:
-какой каталог, какой договор). Слушателю канала слотов сервера сборка даёт подставной транспорт без сети (`Quiet`):
-TCP по умолчанию в тесте роли открыл бы настоящие сокеты.
+какой каталог, какой договор). Транспорт слушателя канала слотов, который называет роль (TCP), после записи в
+`calls` подменяется транспортом без сети (`Quiet`): TCP в тесте роли открыл бы настоящие сокеты.
 """
 from __future__ import annotations
 
+import ast
+import inspect
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -148,7 +150,7 @@ ROLE_MODULES: Mapping[Role, ModuleType] = {"gateway": gateway_role, "server": se
 
 def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
     """Сборки модулей, которые зовёт функция роли, записывают свои именованные аргументы в `calls` (имя модуля на
-    проводе → аргументы) и зовут настоящую сборку; слотам без названного транспорта — `Quiet`."""
+    проводе → аргументы) и зовут настоящую сборку; слотам — с транспортом `Quiet` вместо названного ролью."""
     seen: dict[str, ModuleType] = {}
     for value in vars(module).values():
         if isinstance(value, ModuleType) and value.__name__.endswith(".build") and callable(getattr(value, "build", None)):
@@ -157,8 +159,8 @@ def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeyp
         name = path.removeprefix("awgbot.agent.").removesuffix(".build")
 
         def wrapped(*args: Any, _real: Any = mod.build, _name: str = name, **kw: Any) -> Any:
-            calls[_name] = dict(kw)
-            if _name == "slots" and kw.get("transport") is None:
+            calls[_name] = dict(kw)                      # до подмены: что назвала роль
+            if _name == "slots":
                 kw["transport"] = Quiet()
             return _real(*args, **kw)
         monkeypatch.setattr(mod, "build", wrapped)
@@ -198,7 +200,7 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gate
         site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed, data_dir=data, conf_dir=etc)
     else:
         site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
-                          data_dir=Path(tmp_path) / "data", conf_dir=None, ui_dir=None, fresh=lambda: True)
+                          data_dir=Path(tmp_path) / "data", conf_dir=None, fresh=lambda: True)
     assembled = getattr(module, role)(base, down_host(), site)
     return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, site, places, calls)
 
@@ -251,5 +253,86 @@ class Stop(threading.Event):
         return super().wait(timeout)
 
 
-__all__ = ["Down", "Engine", "Quiet", "ROLE_MODULES", "Rig", "Stop", "Watched", "assemble", "down_host",
-           "watch_owners"]
+LIMIT_S = 10.0                     # предел провала: задача, которая не стартует или не останавливается
+
+
+def register(rig: Rig) -> None:
+    """Регистрация, как у входа процесса: порт `Writes`, такты всех модулей, коммиты ядра — планировщику."""
+    rig.sched.writes_by(rig.assembled.writes.get())
+    rig.sched.add_all(tuple(j for m in rig.assembled.modules for j in m.jobs))
+    rig.kernel.on_commit(rig.sched.committed)
+
+
+def rank(rig: Rig) -> dict[str, int]:
+    return {name: i for i, name in enumerate(rig.names())}
+
+
+def place(rig: Rig, label: str) -> Any:
+    found = [p for p in rig.places if p.label == label]
+    assert len(found) == 1, f"место порта {label} создано {len(found)} раз"
+    return found[0]
+
+
+def handed(rig: Rig) -> dict[str, tuple[str, Bind[Any]]]:
+    """Место порта → (владелец, место). Имя — модуль, чьей сборке функция роли передала место, и имя аргумента (у
+    словаря мест — ещё ключ); `kernel.writes` — поле собранной роли. Владелец берётся из того, какая сборка получила
+    место, а не из метки `Bind`: метка — строка, её опечатку или перестановку тип не видит."""
+    out: dict[str, tuple[str, Bind[Any]]] = {"kernel.writes": ("kernel", rig.assembled.writes)}
+    for mod, kw in rig.calls.items():
+        for arg, value in kw.items():
+            if isinstance(value, Bind):
+                out[f"{mod}.{arg}"] = (mod, value)
+            elif isinstance(value, dict):
+                out.update({f"{mod}.{arg}.{k}": (mod, b) for k, b in value.items() if isinstance(b, Bind)})
+    return out
+
+
+def executors(got: Any) -> tuple[Any, ...]:
+    """Исполнения места: перечень — как есть, одно — кортежем из одного."""
+    return got if isinstance(got, tuple) else (got,)
+
+
+def bind_calls(role: Role) -> int:
+    """Сколько мест портов создаёт функция роли: вызовы `Bind(…)` в тексте её модуля, любой записью."""
+    tree = ast.parse(inspect.getsource(ROLE_MODULES[role]))
+    return sum(1 for n in ast.walk(tree) if isinstance(n, ast.Call)
+               and ((isinstance(n.func, ast.Name) and n.func.id == "Bind")
+                    or (isinstance(n.func, ast.Attribute) and n.func.attr == "Bind")))
+
+
+def sample(decl: settings_model.Setting[object]) -> str:
+    """Слово записи, которое проходит объявление ключа (до проверки владельца): тумблер — противоположный умолчанию,
+    число — умолчание, слово — умолчание или первое из ряда; пустое слово — имя интерфейса (`str` до 15 знаков)."""
+    lim = decl.limits
+    if isinstance(decl.default, bool):
+        return "false" if decl.default else "true"
+    if getattr(lim, "choices", None):
+        return str(lim.choices[-1])
+    text = str(decl.default)
+    return text if text else "awg9"
+
+
+def run_task(task: Any) -> tuple[list[str], bool, bool]:
+    """(исключения задачи, посмотрела ли она на сигнал остановки до него, кончилась ли после него)."""
+    stop = Stop()
+    errors: list[str] = []
+
+    def body() -> None:
+        try:
+            task.run(stop)
+        except BaseException as e:                             # noqa: BLE001 — задача не вправе падать
+            errors.append(f"{type(e).__name__}: {e}")
+
+    t = threading.Thread(target=body, daemon=True)
+    t.start()
+    for _ in range(int(LIMIT_S / 0.01)):                       # до факта: посмотрела на сигнал или кончилась
+        if stop.looked.wait(0.01) or not t.is_alive():
+            break
+    looked = stop.looked.is_set()
+    stop.set()
+    t.join(LIMIT_S)
+    return errors, looked, not t.is_alive()
+
+
+__all__ = ["Down", "Engine", "LIMIT_S", "Quiet", "ROLE_MODULES", "Rig", "Stop", "Watched", "assemble", "bind_calls",
+           "down_host", "executors", "handed", "place", "rank", "register", "run_task", "sample", "watch_owners"]

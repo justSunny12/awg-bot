@@ -9,9 +9,6 @@
 """
 from __future__ import annotations
 
-import threading
-from typing import Any
-
 import pytest
 
 from awgbot.agent import roles
@@ -19,27 +16,8 @@ from awgbot.agent.kernel import starts
 from awgbot.agent.settings import model as settings_model
 from awgbot.proto.errors import ApiError
 
-from ._make import Rig, Stop, assemble, watch_owners
-
-LIMIT_S = 10.0                     # предел провала: задача, которая не стартует или не останавливается
-
-
-def _register(rig: Rig) -> None:
-    rig.sched.writes_by(rig.assembled.writes.get())
-    rig.sched.add_all(tuple(j for m in rig.assembled.modules for j in m.jobs))
-    rig.kernel.on_commit(rig.sched.committed)
-
-
-def _sample(decl: settings_model.Setting[object]) -> str:
-    """Слово записи, которое проходит объявление ключа (до проверки владельца): тумблер — противоположный умолчанию,
-    число — умолчание, слово — умолчание или первое из ряда; пустое слово — имя интерфейса (`str` до 15 знаков)."""
-    lim = decl.limits
-    if isinstance(decl.default, bool):
-        return "false" if decl.default else "true"
-    if getattr(lim, "choices", None):
-        return str(lim.choices[-1])
-    text = str(decl.default)
-    return text if text else "awg9"
+from ._make import LIMIT_S, Rig, assemble, register as _register, run_task as _run_task, sample as _sample
+from ._make import watch_owners
 
 
 # ── (а) владельцы настроек ───────────────────────────────────────────────────
@@ -76,28 +54,6 @@ def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, mo
 
 
 # ── (б) долгие задачи ────────────────────────────────────────────────────────
-def _run_task(task: Any) -> tuple[list[str], bool, bool]:
-    """(исключения задачи, посмотрела ли она на сигнал остановки до него, кончилась ли после него)."""
-    stop = Stop()
-    errors: list[str] = []
-
-    def body() -> None:
-        try:
-            task.run(stop)
-        except BaseException as e:                             # noqa: BLE001 — задача не вправе падать
-            errors.append(f"{type(e).__name__}: {e}")
-
-    t = threading.Thread(target=body, daemon=True)
-    t.start()
-    for _ in range(int(LIMIT_S / 0.01)):                       # до факта: посмотрела на сигнал или кончилась
-        if stop.looked.wait(0.01) or not t.is_alive():
-            break
-    looked = stop.looked.is_set()
-    stop.set()
-    t.join(LIMIT_S)
-    return errors, looked, not t.is_alive()
-
-
 def test_every_task_runs_on_a_down_host_stops_on_the_event_and_does_not_fail(rig, network):
     _register(rig)
     starts.run(rig.assembled.modules, after_listen=False)

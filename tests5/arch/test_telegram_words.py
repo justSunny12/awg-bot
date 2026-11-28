@@ -58,9 +58,9 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # У сборки ролей (`roles/`) импорт модуля канала, привязанные им имена, имена аргументов сборок модулей и равные
 # им локальные имена не в счёт; остальное — имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
-    "access": 7, "backups": 30, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 7, "slots": 25,
-    "updates": 20, "users": 1, "wire": 7,
+    "access": 7, "backups": 29, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
+    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 7, "slots": 24,
+    "updates": 19, "users": 1, "wire": 7,
 }
 
 
@@ -68,11 +68,26 @@ ASSEMBLY_DIR = "roles/"                        # сборка ролей: пак
 CHANNEL = "awgbot.agent.channels.telegram"
 
 
+def _builds(tree: ast.AST) -> set[str]:
+    """Имена, которые импорт привязал к сборке модуля агента (`from awgbot.agent.<модуль> import build as …`,
+    `import awgbot.agent.<модуль>.build as …`)."""
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith("awgbot.agent."):
+            out |= {a.asname or a.name for a in node.names if a.name == "build"}
+        elif isinstance(node, ast.Import):
+            out |= {a.asname for a in node.names
+                    if a.asname and a.name.startswith("awgbot.agent.") and a.name.endswith(".build")}
+    return out
+
+
 def _passed(tree: ast.AST) -> tuple[set[str], list[tuple[int, int, int]]]:
-    """Имена аргументов сборок модулей (`….build(имя=…)`) и места (строка, начало, конец в байтах UTF-8 — так
+    """Имена аргументов сборок модулей (`<модуль>_build.build(имя=…)`, где `<модуль>_build` привязан импортом сборки
+    модуля агента; `.build` у любого другого объекта — не сборка) и места (строка, начало, конец в байтах UTF-8 — так
     `ast` считает столбцы) этих аргументов и равных им имён (`ast.Name`) по всему файлу."""
+    builds = _builds(tree)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-             and n.func.attr == "build"]
+             and n.func.attr == "build" and isinstance(n.func.value, ast.Name) and n.func.value.id in builds]
     passed = {k.arg for c in calls for k in c.keywords if k.arg}
     spans = [(k.lineno, k.col_offset, k.col_offset + len(k.arg.encode())) for c in calls for k in c.keywords
              if k.arg]
@@ -223,6 +238,7 @@ def test_the_channel_import_in_the_assembly_does_not_count(tmp_path):
 
 
 _PASSING = ("from awgbot.agent.channels.telegram import build as telegram_build\n"
+            "from awgbot.agent.updates import build as updates_build\n"
             "telegram = telegram_build.build(base)                   # канал по имени аргумента\n"
             "updates = updates_build.build(base, telegram=telegram.api)\n"
             "send(telegram=telegram.api)\n"
@@ -236,8 +252,18 @@ def test_build_argument_names_in_the_assembly_do_not_count_and_the_rest_does(tmp
     (tmp_path / "roles").mkdir()
     (tmp_path / "roles" / "server.py").write_text(_PASSING, encoding="utf-8")
     lines = assembly_lines(_PASSING)
-    assert [bool(WORDS.search(ln)) for ln in lines] == [False, False, False, True, True, True], lines
+    assert [bool(WORDS.search(ln)) for ln in lines] == [False, False, False, False, True, True, True], lines
     assert counts(tmp_path, WORDS) == {"roles": 3}
+
+
+def test_a_build_call_on_an_object_that_is_not_a_module_build_counts(tmp_path):
+    """`.build(…)` у объекта, который импорт не привязал к сборке модуля агента, — не сборка: имя его аргумента и
+    равное ему локальное имя — в счёт."""
+    src = ("from awgbot.agent.updates import build as updates_build\n"
+           "factory.build(telegram=1)\n"
+           "x = telegram\n"
+           "updates_build.build(base, slots=1)\n")
+    assert [bool(WORDS.search(ln)) for ln in assembly_lines(src)] == [False, True, True, False]
 
 
 def test_build_argument_names_outside_the_assembly_count(tmp_path):

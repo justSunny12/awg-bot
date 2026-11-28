@@ -1,10 +1,7 @@
-"""build.py — сборка модуля settings.
+"""build.py — сборка модуля settings (как его собирают роли — `roles/server.py`, `roles/gateway.py`).
 
-    owners: Bind[settings_needs.Owners] = Bind("settings.owners")
-    settings = settings_build.build(base, declared=settings_model.collect(models), owners=owners,
-                                    table=files, root=paths.conf_root, changed=sched.setting_changed)
-    …                                                         # модули выше
-    owners.put(settings_serves.Owners.of(built))              # последней строкой функции роли
+Место порта `Owners` привязывается последней строкой функции роли: `settings_serves.Owners.of(built)` над всеми
+собранными модулями.
 
 Аргументы (договор сборки сверх общего вида):
 - `declared` — таблица объявлений роли (`model.collect`: `SETTINGS` модулей и `KERNEL_SETTINGS`);

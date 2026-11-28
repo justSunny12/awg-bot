@@ -39,7 +39,9 @@ from awgbot.agent.settings import build as settings_build, model as settings_mod
 from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
 from awgbot.agent.slots import build as slots_build, model as slots_model, needs as slots_needs
 from awgbot.agent.slots import serves as slots_serves
+from awgbot.agent.slots import _net as slots_net
 from awgbot.agent.slots._host import core as slots_core
+from awgbot.agent.slots.channel.transport import Tcp
 from awgbot.agent.sshaccess import build as sshaccess_build, serves as sshaccess_serves
 from awgbot.agent.sshaccess._host import core as sshaccess_core
 from awgbot.agent.subscription import build as subscription_build, serves as subscription_serves
@@ -53,8 +55,12 @@ from awgbot.render.mail import WORDS as mail_words
 
 
 def server(base: Base, host: HostClient, site: Site) -> Assembled:
-    """Сервер AWG. Без каталога данных (секреты, копии, фиды) или каталога частей сервер не собирается —
-    `AssemblyError` до первого модуля. Таблица правил — `access.model.table` по объявлениям роли; последняя
+    """Сервер AWG. Каталоги — из `site`, оба обязательны: не назван каталог данных или каталог частей — отказ
+    `AssemblyError` до первого модуля. На каталоге данных стоят метки установщика (`updates`), маркеры итога
+    восстановления и следы интерфейса восстановленной копии (`backups`), каталог копий (вложения почты и снимки
+    копий — один), фиды локальной сети (`slots`), ждущие части интерфейса бота (модуль канала); на каталоге
+    частей — файлы настроек (наблюдатель правок руками у `settings`, копия у `backups`) и файл секретов агента
+    (токены ботов шлюзов у `slots`). Таблица правил — `access.model.table` по объявлениям роли; последняя
     привязка — `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`;
     `site.files` — принятые значения настроек, только модулю `settings` (то же ядро настроек, что `base.conf`).
     Адаптера бота может не быть (установка «настроить позже»): сборка от этого не зависит — разница только в
@@ -84,7 +90,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
-    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=data / telegram_build.UI_WAIT)
     health = health_build.build(base, host=health_core.Core(host))
     dependents: Bind[tuple[users_needs.Dependents, ...]] = Bind("users.dependents")
     users = users_build.build(base, identity=identity.api, access=access.api, dependents=dependents)
@@ -120,7 +126,8 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                               identity=identity.api, mail=mail.api, telegram=telegram.api, health=health.api,
                               users=users.api, devices=devices.api, peers=peers.api, resolver=resolver.api,
                               configs=configs.api, traffic=slots_traffic, policy=slots_policy, filter=slots_filter,
-                              releases=slots_releases, riders=slots_riders, feeds_path=data / slots_build.FEEDS)
+                              releases=slots_releases, riders=slots_riders, feeds_path=data / slots_build.FEEDS,
+                              names=slots_net.Dns(), transport=Tcp())
     nat: Bind[routing_needs.Nat] = Bind("routing.nat")
     routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
                                   slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
@@ -137,7 +144,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                                   routing=routing.api, migration=migration.api, telegram=telegram.api)
     backups = backups_build.build(base, host=backups_core.Core(host), identity=identity.api, mail=mail.api,
                                   telegram=telegram.api, slots=slots.api, peers=peers.api, updates=updates.api,
-                                  configs=configs.api, words=mail_words, copies=copies, conf_root=conf)
+                                  configs=configs.api, words=mail_words, data=data, copies=copies, conf_root=conf)
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — `Solo` ──
     writes.put(Solo())

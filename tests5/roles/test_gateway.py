@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any
 
 import pytest
 
@@ -22,7 +21,8 @@ from awgbot.agent.kernel.wiring import Built
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 
-from ._make import Rig, assemble
+from ._make import Rig, assemble, bind_calls, executors, handed, place as _place, rank as _rank
+from ._make import register as _register
 
 
 @pytest.fixture
@@ -32,23 +32,6 @@ def rig(tmp_path, monkeypatch) -> Rig:
 
 def _expected() -> tuple[str, ...]:
     return roles.GATEWAY_ORDER
-
-
-def _rank(rig: Rig) -> dict[str, int]:
-    return {name: i for i, name in enumerate(rig.names())}
-
-
-def _place(rig: Rig, label: str) -> Any:
-    found = [p for p in rig.places if p.label == label]
-    assert len(found) == 1, f"место порта {label} создано {len(found)} раз"
-    return found[0]
-
-
-def _register(rig: Rig) -> None:
-    """Регистрация, как у входа процесса: порт `Writes`, такты всех модулей, коммиты ядра — планировщику."""
-    rig.sched.writes_by(rig.assembled.writes.get())
-    rig.sched.add_all(tuple(j for m in rig.assembled.modules for j in m.jobs))
-    rig.kernel.on_commit(rig.sched.committed)
 
 
 def _gateway_jobs(rig: Rig) -> list[Job]:
@@ -96,6 +79,47 @@ def test_the_executor_answers_every_operation_the_role_serves(rig):
 def test_every_port_place_handed_to_a_module_is_bound(rig):
     loose = sorted(p.label for p in rig.places if not p.bound)
     assert not loose, "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
+
+
+def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_one_build(rig):
+    """Место → класс исполнения на все места шлюза; место — по тому, чьей сборке и под каким аргументом передано."""
+    from awgbot.agent.access import serves as access_serves
+    from awgbot.agent.channels.telegram import serves as telegram_serves
+    from awgbot.agent.gw.cfg import serves as cfg_serves
+    from awgbot.agent.gw.join import serves as join_serves
+    from awgbot.agent.gw.keep import serves as keep_serves
+    from awgbot.agent.gw.lan import serves as lan_serves
+    from awgbot.agent.gw.mon import serves as mon_serves
+    from awgbot.agent.gw.own import serves as own_serves
+    from awgbot.agent.gw.rekey import serves as rekey_serves
+    from awgbot.agent.gw.svc import serves as svc_serves
+    from awgbot.agent.gw.upd import serves as upd_serves
+    from awgbot.agent.identity import serves as identity_serves
+    from awgbot.agent.kernel.wiring import Solo
+    from awgbot.agent.notify.mail import serves as mail_serves
+    from awgbot.agent.settings import serves as settings_serves
+    want = {
+        "kernel.writes": (Solo,), "access.actors": (identity_serves.Actors,),
+        "access.owners": (access_serves.NoOwners,), "identity.completes.profile": (identity_serves.NoCompletes,),
+        "identity.completes.holder": (identity_serves.NoCompletes,), "settings.owners": (settings_serves.Owners,),
+        "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
+        "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
+        "gw.ask.askers": (rekey_serves.Asker, cfg_serves.Asker, keep_serves.Asker),
+        "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
+                             cfg_serves.Part, keep_serves.Part, upd_serves.Part),
+        "gw.rekey.join": (join_serves.JoinSide,),
+    }
+    got = handed(rig)
+    assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items()} == want
+    assert len(rig.places) == bind_calls("gateway") == len(want), "место создано мимо записи или не передано сборке"
+    assert {id(p) for _, p in got.values()} == {id(p) for p in rig.places}, "место не передано ровно одной сборке"
+
+
+def test_the_gateway_names_its_outward_net_and_has_no_waiting_ui_parts(rig):
+    from awgbot.agent.updates._net import GitHub
+    assert isinstance(rig.calls["updates"]["net"], GitHub), "сеть наружу обновлений — умолчанием сборки"
+    assert rig.calls["channels.telegram"]["ui_dir"] is None, "восстановления у шлюза нет — каталога ожидания тоже"
+    assert rig.assembled.role == "gateway"
 
 
 def test_the_kernel_port_says_the_gateway_writes_alone(rig):

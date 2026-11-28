@@ -1,9 +1,7 @@
-"""build.py — сборка модуля sshaccess (сервер; на шлюзе договор исполняет сторона `gw.sshaccess`).
+"""build.py — сборка модуля sshaccess (сервер; на шлюзе договор исполняет сторона `gw.sshaccess`; как его собирает
+роль — `roles/server.py`).
 
-    firewall_sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
-    firewall = firewall_build.build(base, …, sshd=firewall_sshd, …)
-    sshaccess = sshaccess_build.build(base, host=sshaccess_core.Core(host), firewall=firewall.api)
-    firewall_sshd.put(sshaccess_serves.Sshd(sshaccess.api))        # порт `firewall.Sshd`
+Исполнение порта нижнего: `firewall.Sshd` — `serves.Sshd`.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.sshd_listening`,

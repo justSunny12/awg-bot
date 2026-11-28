@@ -1,30 +1,14 @@
-"""build.py — сборка модуля slots (только сервер AWG).
+"""build.py — сборка модуля slots (только сервер AWG; как его собирает роль — `roles/server.py`).
 
-    slots_traffic: Bind[slots_needs.Traffic] = Bind("slots.traffic")
-    slots_policy: Bind[slots_needs.Policy] = Bind("slots.policy")
-    slots_filter: Bind[slots_needs.Filter] = Bind("slots.filter")
-    slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
-
-    slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
-    slots = slots_build.build(base, host=slots_core.Core(host), secrets=EnvFile(paths.agent / "secrets.env",
-                              [s.key for s in slots_model.BOT_TOKENS]), identity=identity.api, mail=mail.api,
-                              telegram=telegram.api, health=health.api, users=users.api, devices=devices.api,
-                              peers=peers.api, resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
-                              policy=slots_policy, filter=slots_filter, releases=slots_releases,
-                              riders=slots_riders, feeds_path=paths.data / slots_build.FEEDS)
-    …
-    slots_traffic.put(routing_serves.Traffic(routing.api))
-    slots_policy.put(routing_serves.Policy(routing.api))
-    slots_filter.put(firewall_serves.Filter(firewall.api))
-    slots_releases.put(updates_serves.Releases(updates.api))
-    slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
-    # исполнения портов нижних: devices.Lifecycle — slots_serves.Lifecycle(slots.api) (в перечне — перед routing),
-    #   devices.Reserved — slots_serves.Reserved(slots.api), configs.Lan — slots_serves.Lan(slots.api)
+Места своих портов (`traffic`, `policy`, `filter`, `releases`, `riders`) исполняют `routing`, `firewall`, `updates`
+и `backups`; исполнения портов нижних (`serves.py`): `devices.Lifecycle` — `Lifecycle` (в перечне — перед
+`routing`), `devices.Reserved` — `Reserved`, `configs.Lan` — `Lan`.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`):
   `link.slot_*`, `route.lanmap_*`, занятость установки (`update.state().busy`);
-- `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `agent/secrets.env` с именами `BOT_TOKENS`):
+- `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `PATH_IN_PART` каталога частей с именами
+  `BOT_TOKENS`):
   токены ботов шлюзов `GW_BOT_TOKEN_<N>`;
 - `identity` — администратор и его привязки (`admin`); `mail` — ящик (`secret`); `telegram` — адаптер бота сервера
   (`adapter`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
@@ -39,10 +23,10 @@
 - `feeds_path` — файл фидов локальной сети (`FEEDS` в каталоге данных агента: `/var/lib/awg-bot/lan-feeds.json`);
   без умолчания: без файла фиды живут только в памяти и пропадают с перезапуском агента до нового слова шлюзов;
 - `names` — порт сети: разрешение собственного имени сервера в адрес IPv4 (подсказка адреса сервера шлюзом);
-  не назван — системный резолвер из процесса агента с потолком 3 с (`_names.Dns()`); тестам — по протоколу
-  `_names.Names` (`resolve(name) -> list[str]`, не ответил — `OSError`);
-- `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); не назван — TCP на
-  адресах линков (`channel.transport.Tcp`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
+  без умолчания — сеть наружу называет сборка роли: системный резолвер из процесса агента с потолком 3 с
+  (`_net.Dns()`); тестам — по протоколу `_net.Names` (`resolve(name) -> list[str]`, не ответил — `OSError`);
+- `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); без умолчания, как и
+  `names`: сборка роли называет TCP на адресах линков (`channel.transport.Tcp()`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
   слушатель с `accept(timeout_s)`, соединение — `channel.transport.Conn` (`local`, `peer`, `readline`, `write`,
   `close`; срок `readline` транспорт вправе считать своими часами — тестовый транспорт в памяти считает его
   по `monotonic` сборки); задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём
@@ -92,7 +76,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
-from awgbot.agent.slots._names import Dns, Names
+from awgbot.agent.slots._net import Names
 from awgbot.agent.slots.bot.part import Bot
 from awgbot.agent.slots.cfg import Part as Cfg
 from awgbot.agent.slots.join.part import Join
@@ -119,8 +103,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
           telegram: telegram_api.Api, health: health_api.Api, users: users_api.Api, devices: devices_api.Api,
           peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
-          riders: Bind[tuple[Rider, ...]], feeds_path: str | Path, monotonic: Callable[[], float] = time.monotonic,
-          transport: Transport | None = None, names: Names | None = None) -> Built[Api]:
+          riders: Bind[tuple[Rider, ...]], feeds_path: str | Path, transport: Transport, names: Names,
+          monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
@@ -128,7 +112,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               riders=riders, monotonic=monotonic,
               timer=base.timer, feeds_path=Path(feeds_path),
-              names=Dns() if names is None else names, parts=parts)
+              names=names, parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────
     parts.link = Link(ctx)                         # link/**
     parts.lan = Lan(ctx)                           # lanmap/**

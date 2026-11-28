@@ -1,10 +1,6 @@
-"""build.py — сборка модуля backups (сервер).
+"""build.py — сборка модуля backups (сервер; как его собирает роль — `roles/server.py`).
 
-    backups = backups_build.build(base, host=backups_host.Core(host), identity=identity.api, mail=mail.api, telegram=telegram.api, slots=slots.api,
-                                  peers=peers.api, updates=updates.api, configs=configs.api, words=render_mail,
-                                  conf_root=paths.conf_root)
-    …
-    # исполнение порта нижнего: slots.Rider семейства `restore` — backups_serves.Rider(backups.api)
+Исполнение порта нижнего: `slots.Rider` семейства `restore` — `serves.Rider`.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:

@@ -1,17 +1,15 @@
-"""build.py — сборка модуля notify.mail.
+"""build.py — сборка модуля notify.mail (как его собирают роли — `roles/server.py`, `roles/gateway.py`).
 
-    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
-    mail = mail_build.build(base, net=mail_net.Smtp(), egress=egress, words=render_mail, copies=paths.backups)
-    …
-    mailer.put(mail_serves.Mailer(mail.api, egress, render_mail))   # порт `notify.eventq.Mailer`
-    egress.put(mail_serves.Always())                                 # сервер; шлюз — gw/mon/serves.py::Egress
+Исполнения: порт `notify.eventq.Mailer` — `serves.Mailer` над `Built.api`, своим местом `egress` и словами писем
+(тот же объект `words`); свой порт `Egress` на сервере — `serves.Always`, на шлюзе — `gw/mon/serves.py::Egress`.
 
 Аргументы (договор сборки сверх общего вида):
 - `net` — сеть модуля (`_net.Smtp()`; тестам — подставная по протоколу `_net.Net`);
 - `egress` — место своего порта: его берёт почтальон очереди (`serves.Mailer`), модуль сам — нет;
 - `words` — поставщик слов писем модуля (`_words.Words`: пробное письмо, тема и тело письма по
   событию) — модуль слов `render/mail.py`; тот же объект получает почтальон;
-- `copies` — каталог резервных копий: вложения `send` — только его файлы; не назван — вложений нет
+- `copies` — каталог резервных копий (у сервера — тот же, что у `backups`): вложения `send` — только его файлы;
+  не назван — вложений нет
   (`failed{why: no_file}`).
 
 Проверка владельца ключа `notifications.email_fallback` (`Built.setting_checks`): без ящика аварии

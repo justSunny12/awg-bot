@@ -1,20 +1,15 @@
-"""build.py — сборка модуля updates (сервер и шлюз).
+"""build.py — сборка модуля updates (сервер и шлюз; как его собирают роли — `roles/server.py`, `roles/gateway.py`).
 
-Сервер:
-    updates = updates_build.build(base, host=updates_host.Core(host, data_dir=paths.data), net=updates_net.GitHub(),
-                                  slots=slots.api, routing=routing.api,
-                                  migration=migration.api, telegram=telegram.api)
-    …
-    # исполнения портов нижних: slots.Releases — updates_serves.Releases(updates.api);
-    #   slots.Rider семейства `upd` — updates_serves.Rider(updates.api)
-Шлюз — те же `host`, `net` и `telegram`; слотов, маршрутизации и переезда
-нет — сборка шлюза передаёт `None` явно: набора у шлюза нет, ступень по команде сервера ведёт `gw.upd` операциями модуля.
+Сервер называет договоры `slots`, `routing`, `migration`; исполнения портов нижних: `slots.Releases` —
+`serves.Releases`, `slots.Rider` семейства `upd` — `serves.Rider`. Шлюз — те же `host`, `net` и `telegram`;
+слотов, маршрутизации и переезда нет — сборка шлюза передаёт `None` явно: набора у шлюза нет, ступень по команде
+сервера ведёт `gw.upd` операциями модуля.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core(host, data_dir)` над клиентом службы хоста; `data_dir` — каталог данных
   агента с метками установщика, не назван — меток нет; тестам — по протоколу `_host.Host`);
-- `net` — сеть наружу (`_net.GitHub()` над `common.net4.urlopen`; не назван — он же; тестам — по протоколу
-  `_net.Net` либо подмена `net4.urlopen`);
+- `net` — сеть наружу (`_net.GitHub()` над `common.net4.urlopen`; обе роли называют его явно; не назван — он же;
+  тестам — по протоколу `_net.Net` либо подмена `net4.urlopen`);
 - `slots` — `list`, `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `migration` — `state`, `generation`
   (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта `updates.alive_self`);
   у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы

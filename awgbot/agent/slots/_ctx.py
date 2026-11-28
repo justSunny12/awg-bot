@@ -27,7 +27,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots._host import Host
-from awgbot.agent.slots._names import Names
+from awgbot.agent.slots._net import Names
 from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, JoinPart, LanPart, LinkPart, RekeyPart
 from awgbot.agent.slots.needs import Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.needs import Filter as FilterPort

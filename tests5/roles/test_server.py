@@ -11,54 +11,36 @@
 from __future__ import annotations
 
 import inspect
+import json
 from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from awgbot.agent import roles
-from awgbot.agent.backups import build as backups_build
+from awgbot.agent.backups import build as backups_build, starts as backups_starts
+from awgbot.agent.channels.telegram import build as telegram_build
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.sched import Job, module_of
+from awgbot.agent.kernel.sched import Job, Scheduler, module_of
 from awgbot.agent.kernel.secretfile import PATH_IN_PART
 from awgbot.agent.kernel.wiring import AssemblyError, Built
 from awgbot.agent.roles import server as server_role
 from awgbot.agent.settings import model as settings_model
 from awgbot.agent.slots import build as slots_build
+from awgbot.agent.updates._host.marks import ROLLED
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 from awgbot.render.mail import WORDS
 
-from ._make import Rig, assemble, down_host, watch_owners
-from .test_gateway_wiring import _run_task, _sample
+from ._make import Rig, assemble, down_host, place as _place, rank as rank_of, register as _register
+from ._make import run_task as _run_task, sample as _sample, watch_owners
 
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch) -> Rig:
     return assemble(tmp_path, monkeypatch, role="server")
-
-
-def _rank(rig: Rig) -> dict[str, int]:
-    return {name: i for i, name in enumerate(rig.names())}
-
-
-def _place(rig: Rig, label: str) -> Any:
-    found = [p for p in rig.places if p.label == label]
-    assert len(found) == 1, f"место порта {label} создано {len(found)} раз"
-    return found[0]
-
-
-def _owner(executor: object) -> str:
-    """Модуль, чей `serves.py` дал исполнение."""
-    return type(executor).__module__.removeprefix("awgbot.agent.").removesuffix(".serves")
-
-
-def _register(rig: Rig) -> None:
-    rig.sched.writes_by(rig.assembled.writes.get())
-    rig.sched.add_all(tuple(j for m in rig.assembled.modules for j in m.jobs))
-    rig.kernel.on_commit(rig.sched.committed)
 
 
 def _started(rig: Rig) -> None:
@@ -111,43 +93,10 @@ def test_a_built_module_is_found_by_its_wire_name(rig):
         rig.assembled.of("gw.host")
 
 
-# ── порты ───────────────────────────────────────────────────────────────────
-def test_every_port_place_handed_to_a_module_is_bound_once(rig):
-    labels = [p.label for p in rig.places]
-    assert len(labels) == len(set(labels)), "место порта с одним именем создано дважды"
-    assert len(labels) >= 20, "мест портов у сервера меньше, чем модулей с портами, — запись мест не видит сборку"
-    loose = sorted(p.label for p in rig.places if not p.bound)
-    assert not loose, "порт не привязан сборкой — откажет первый вызов на сервере: " + ", ".join(loose)
-
-
+# ── порты (места и их исполнения — test_server_ports.py) ─────────────────────
 def test_the_kernel_port_says_the_server_writes_alone(rig):
     writes = rig.assembled.writes.get()
     assert writes.here() is True and writes.barred() is False, "у сервера без пары запись не своя или запрещена"
-
-
-def test_lists_of_executors_come_in_layer_order(rig):
-    """Перечни исполнений — модули выше владельца порта в порядке слоёв сервера."""
-    got = {label: [_owner(x) for x in _place(rig, label).get()]
-           for label in ("users.dependents", "devices.lifecycle", "slots.riders")}
-    assert got == {"users.dependents": ["devices", "blocks", "traffic", "subscription", "routing"],
-                   "devices.lifecycle": ["blocks", "traffic", "slots", "routing"],
-                   "slots.riders": ["updates", "backups"]}, got
-    assert [r.family for r in _place(rig, "slots.riders").get()] == ["upd", "restore"]
-
-
-def test_each_executor_stands_above_the_owner_of_its_port(rig):
-    rank = _rank(rig)
-    wrong = []
-    for p in rig.places:
-        owner = p.label.rsplit(".", 1)[0] if not p.label.startswith("identity.completes") else "identity"
-        if owner not in rank:
-            continue
-        got = p.get()
-        for x in got if isinstance(got, tuple) else (got,):
-            by = _owner(x)
-            if by in rank and rank[by] < rank[owner]:              # своё «соседа нет» — у владельца
-                wrong.append(f"{p.label} ← {by}")
-    assert not wrong, "порт исполняет модуль не выше владельца: " + ", ".join(wrong)
 
 
 @pytest.mark.parametrize("role", ["gateway", "server"])
@@ -205,22 +154,88 @@ def test_contracts_absent_on_the_gateway_reach_the_server_modules(rig):
 def test_server_letters_reach_the_words(rig, monkeypatch):
     """Письмо события у сервера строит почтальон очереди словами писем; письмо с копией — словами того же поставщика."""
     mailer = _place(rig, "notify.eventq.mailer").get()
+    mail = rig.assembled.of("notify.mail").api                  # договор, над которым почтальон собран
     sent: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(mailer._api, "box", lambda: object())
-    monkeypatch.setattr(mailer._api, "send", lambda *a: sent.append(a) or True)
+    monkeypatch.setattr(mail, "box", lambda: object())
+    monkeypatch.setattr(mail, "send", lambda *a: sent.append(a) or True)
     assert mailer.alert("событие сервера", "2026-01-15T12:00:00+03:00", True) is True
     kind, subject, body, files = sent[0]
     assert (kind, subject, files) == ("alert", WORDS.alert_subject(True), [])
     assert body == WORDS.alert_body("событие сервера", "2026-01-15T12:00:00+03:00")
-    assert mailer._words is WORDS and rig.calls["backups"]["words"] is WORDS
+    assert rig.calls["notify.mail"]["words"] is WORDS and rig.calls["backups"]["words"] is WORDS
+
+
+def test_the_backups_copies_dir_is_the_one_the_host_service_names():
+    """Копию из каталога копий берёт служба хоста по своему имени каталога: два имени — одно место."""
+    from awgbot.core.update import _res
+    assert backups_build.COPIES == _res.BACKUPS
+
+
+def test_settings_watch_the_parts_dir_and_tell_the_scheduler(tmp_path, monkeypatch):
+    """Наблюдатель правок руками смотрит каталог частей; принятая запись `settings.set` доходит до планировщика."""
+    told: list[tuple[str, ...]] = []
+    real = Scheduler.setting_changed
+
+    def seen(self: Scheduler, keys: Any) -> None:
+        told.append(tuple(keys))
+        real(self, keys)
+    monkeypatch.setattr(Scheduler, "setting_changed", seen)
+    rig = assemble(tmp_path, monkeypatch, role="server")
+    assert rig.calls["settings"]["root"] == rig.site.conf_dir, "наблюдатель правок руками смотрит не каталог частей"
+    assert rig.calls["settings"]["changed"] is rig.site.setting_changed, "о принятых ключах не говорится планировщику"
+    checked = {k for m in rig.assembled.modules for k in m.setting_checks}
+    decl = next(d for d in settings_model.collect(tuple(d.model for d in rig.defs))
+                if d.screen and isinstance(d.default, bool) and d.key not in checked)
+    (rig.site.conf_dir / decl.file).parent.mkdir(parents=True, exist_ok=True)   # каталог части ставит установщик
+    rig.assembled.of("settings").api.set(decl.key, _sample(decl))
+    assert any(decl.key in keys for keys in told), "принятая запись настройки не дошла до планировщика"
+
+
+def test_the_installer_marks_are_read_from_the_data_dir(rig):
+    """Метку отката сторожем установщик кладёт в каталог данных — модуль обновлений видит её там."""
+    (rig.site.data_dir / ROLLED).write_text(json.dumps({"version": "5.0.1", "prev": "5.0.0", "minutes": 10}))
+    assert rig.assembled.of("updates").api.rolled_take() is not None, "метка установщика не видна модулю обновлений"
+    assert not (rig.site.data_dir / ROLLED).exists()
+
+
+def test_the_ui_of_a_restored_copy_waits_for_the_bot_in_the_channel_dir(rig):
+    """Следы интерфейса восстановленной копии шаг старта `backups` переносит модулю канала — часть ждёт бота в
+    каталоге ожидания под каталогом данных, а файл восстановления убран."""
+    data = rig.site.data_dir
+    assert rig.calls["backups"]["data"] == data, "маркеры восстановления читаются не из каталога данных"
+    assert rig.calls["channels.telegram"]["ui_dir"] == data / telegram_build.UI_WAIT
+    (data / backups_starts.DONE).write_text("{}")
+    (data / backups_starts.UI).write_bytes(b'{"ui": 1}')
+    step = next(s for s in rig.assembled.of("backups").starts if s.name == "backups.restore_done")
+    step.run()
+    waiting = rig.assembled.of("channels.telegram").api.ui_pending()
+    assert waiting is not None, "следы интерфейса восстановленной копии бота не ждут"
+    assert (data / telegram_build.UI_WAIT / waiting.print).is_file()
+    assert not (data / backups_starts.UI).exists(), "файл следов интерфейса остался — его отдадут на каждом старте"
+
+
+def test_slots_and_updates_name_their_outward_net(rig):
+    from awgbot.agent.slots import _net as slots_net
+    from awgbot.agent.slots.channel.transport import Tcp
+    from awgbot.agent.updates._net import GitHub
+    assert isinstance(rig.calls["slots"]["names"], slots_net.Dns)
+    assert isinstance(rig.calls["slots"]["transport"], Tcp)
+    assert isinstance(rig.calls["updates"]["net"], GitHub)
 
 
 @pytest.mark.parametrize("missing", ["data_dir", "conf_dir"])
 def test_without_a_named_dir_the_server_is_not_assembled(rig, missing):
     rig.calls.clear()
-    with pytest.raises(AssemblyError):
+    with pytest.raises(AssemblyError) as got:
         server_role.server(rig.base, down_host(), replace(rig.site, **{missing: None}))
     assert rig.calls == {}, "сборка начала создавать модули до отказа"
+    named = {"data_dir": "данных", "conf_dir": "частей"}           # отказ называет тот каталог, которого нет
+    other = "conf_dir" if missing == "data_dir" else "data_dir"
+    assert named[missing] in str(got.value) and named[other] not in str(got.value), str(got.value)
+
+
+def test_the_assembled_role_is_the_server(rig):
+    assert rig.assembled.role == "server"
 
 
 # ── владельцы настроек ──────────────────────────────────────────────────────
@@ -295,7 +310,7 @@ def test_tick_and_task_names_are_unique_and_belong_to_their_module(rig):
 
 
 def test_wake_names_only_lower_modules_of_the_role(rig):
-    rank = _rank(rig)
+    rank = rank_of(rig)
     wrong = [f"{j.name} → {w}" for m in rig.assembled.modules for j in m.jobs for w in j.wake
              if w not in rank or rank[w] >= rank[m.name]]
     assert not wrong, "такт будится модулем не ниже себя или не из роли: " + ", ".join(wrong)
@@ -303,7 +318,7 @@ def test_wake_names_only_lower_modules_of_the_role(rig):
 
 # ── старт и такты при лежащей службе хоста ───────────────────────────────────
 def test_start_steps_go_in_layer_order_and_belong_to_their_module(rig):
-    rank = _rank(rig)
+    rank = rank_of(rig)
     for group in (False, True):
         steps = [(m.name, s.name) for m in rig.assembled.modules for s in m.starts if s.after_listen is group]
         assert not [n for owner, n in steps if module_of(n) != owner], "шаг старта не своего модуля"
