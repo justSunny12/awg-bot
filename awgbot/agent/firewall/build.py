@@ -23,8 +23,8 @@
   «DNS молчит — прежний ответ» — у модуля;
 - `monotonic` — монотонные часы памяти ответов (тестам — свои).
 
-Модуль объявляет ядру: такт `firewall.sync` (период `monitor`; будится коммитами и правкой настроек
-`devices`, `users`, `peers`, `resolver`, `slots`): сверка таблицы и «вход открыт всем» раз на состав имён;
+Модуль объявляет ядру: такт `firewall.sync` (период `monitor`, первый — на старте: базу могли сменить без агента, образ —
+потерять; будится коммитами и правкой настроек `devices`, `users`, `peers`, `resolver`, `slots`): сверка таблицы и «вход открыт всем» раз на состав имён;
 такт `firewall.trial` (`Every(10)` со сдвигом до 5 с; без записи пробы службу хоста не спрашивает; ответ —
 срок идущей пробы + 2 с; начало пробы само просит такт к сроку — `Timer.after`); замечания
 (`remarks.RANKS`); логическое имя `firewall.open_told`; реакции на правку своих ключей руками
@@ -106,7 +106,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, peers: peers_api.
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(SYNC_JOB, Period("monitor"), sync_tick,
-                                wake=("devices", "users", "peers", "resolver", "slots")),
+                                wake=("devices", "users", "peers", "resolver", "slots"), at_start=True),
                             Job(TRIAL_JOB, Every(TRIAL_EVERY_S), trial, jitter=TRIAL_JITTER_S)),
                       remarks=remarks, once=ONCE, setting_reacts={d.key: react for d in SETTINGS})
 

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 from dataclasses import replace
 
 import pytest
@@ -365,3 +366,23 @@ def test_render_of_a_text_above_the_limit_is_limit_text(core_system, core_as, nf
     spec = replace(SPEC, ssh_allow4=many4, ssh_allow6=many6, tunnel_nets4=nets, ssh_notes=notes, tunnel_admin4=admins)
     err = core_as("agent").refused("fw.host_render", spec=spec)
     outcome.assert_refusal(err, "limit", "text")
+
+
+def test_an_image_with_a_field_this_code_does_not_know_is_read(core_system, core_env, core_as, accepted):
+    """Образ записал код другого выпуска (откат между 5.x, снятое поле): лишнее поле спецификации пропускается,
+    принятая читается."""
+    images = []
+    for p, raw in core_system.tree(CORE_STATE).items():
+        if "fw.host" not in p or "trial" in p:
+            continue
+        doc = json.loads(raw)
+        if isinstance(doc.get("body"), dict) and isinstance(doc["body"].get("spec"), dict):
+            doc["body"]["spec"]["later_field"] = 1
+            core_system.file(p, json.dumps(doc))
+            images.append(p)
+    assert images, f"образа fw.host со спецификацией нет: {sorted(core_system.tree(CORE_STATE))}"
+    lazy, agent = _make.restarted(core_env)
+    try:
+        assert agent.call("fw.host_accepted") == SPEC
+    finally:
+        lazy.close()

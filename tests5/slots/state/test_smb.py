@@ -235,3 +235,8 @@ def test_the_smb_tick_is_woken_by_devices(w):
     w.usable_slot(1)
     w.sched("slots").committed(Commit(DATA, frozenset({"devices"})))
     assert "slots.smb" in w.sched("slots").woken()
+
+
+def test_the_smb_tick_runs_first_at_the_start(w):
+    """Записи резолвера администратора производны от базы: после её смены без агента — ставятся на старте."""
+    assert w.sched("slots").jobs["slots.smb"].at_start is True, "первая сверка записей — не на старте агента"

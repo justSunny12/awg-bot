@@ -94,7 +94,7 @@ class Store:
         if raw is None:
             return None
         try:
-            got = codec.decode(Seen, raw)
+            got = codec.decode(Seen, raw, stored=True)
         except (ApiError, ValueError, TypeError, KeyError):
             return None
         return got if isinstance(got, Seen) else None

@@ -481,3 +481,9 @@ def test_provision_sends_the_values_first_and_the_keepalive_of_the_configs(make)
     ops = [(op, args) for op, args in w.route.journal if op in ("route.host_put", "route.provision")]
     assert [op for op, _ in ops] == ["route.host_put", "route.provision"], ops
     assert ops[1][1] == {"keepalive": "20-40"}, ops
+
+
+def test_the_sync_runs_first_at_the_start_and_the_network_ticks_do_not(make):
+    jobs = {j.name: j for j in make().built.jobs}
+    assert jobs["routing.sync"].at_start is True, "первая сверка маршрутизации — не на старте агента"
+    assert not jobs["routing.lists"].at_start and not jobs["routing.feeds"].at_start

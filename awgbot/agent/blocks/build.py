@@ -20,7 +20,7 @@
   актора вызова;
 - база роли несёт таблицы профилей и устройств (`clients`, `devices` — внешние ключи строк причин).
 
-Такт — `blocks.sync` периодом монитора, сверка с `prune`.
+Такт — `blocks.sync` периодом монитора, сверка с `prune`; первый — на старте (базу могли сменить без агента).
 Исполнения `serves.py` (`Lifecycle`, `Dependents`) строятся только над `Api`, который отдала эта
 `build` (`AssemblyError` иначе). Шагов старта нет.
 """
@@ -52,7 +52,8 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
     def tick() -> Moment | None:
         api.sync(prune=True)
         return None
-    return Built(name=MODULE, contract=Api, api=api, jobs=(Job("blocks.sync", when=Period("monitor"), run=tick),))
+    return Built(name=MODULE, contract=Api, api=api, jobs=(Job("blocks.sync", when=Period("monitor"), run=tick,
+                                                                         at_start=True),))
 
 
 __all__ = ["build"]

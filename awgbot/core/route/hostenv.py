@@ -62,10 +62,18 @@ def _iface(text: object) -> str:
     return text
 
 
+_TOLD: set[str] = set()                                  # лишние ключи образа, о которых журнал уже сказал
+
+
 def env_of(body: Any) -> dict[str, str]:
-    """Окружение скриптов из образа; образ не по форме — `ValueError`."""
-    if not isinstance(body, dict) or set(body) != {key for key, _ in NAMES}:
+    """Окружение скриптов из образа; образ не по форме — `ValueError`. Лишний ключ (образ записал код другого
+    выпуска) пропускается строкой журнала, раз на ключ, — как хранимое у кодека провода."""
+    if not isinstance(body, dict) or not {key for key, _ in NAMES} <= set(body):
         raise ValueError("образ значений обвязки не по форме")
+    for key in set(body) - {key for key, _ in NAMES}:
+        if key not in _TOLD:
+            _TOLD.add(key)
+            log.warning("образ значений обвязки маршрутизации: ключ %s этому коду не известен — пропускаю", key)
     out = {"CLIENT_SUBNET": _net(body["subnet"]), "CLIENT_DNS_ADDR": _dns(body["dns1"]),
            "ADMIN_DNS": _addr(body["admin_dns"]), "AWG_IF": _iface(body["iface"])}
     if body["dns2"] is not None:

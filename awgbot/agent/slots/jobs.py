@@ -7,8 +7,11 @@
 | `slots.rekey_commit` | по просьбе (`OnDemand`): смена ключей просит его через `COMMIT_DELAY_S` после `link_go` (`Timer.after`) | сторона сервера — на новые ключи (`commit`) у всех смен, где `link_go` ушёл, а переключения ещё не было; сессии на прежних ключах закрываются |
 | `slots.deliver` | период `monitor`; будится коммитом и настройками нижних (адреса и аккаунты администратора, ящик, адаптер, резолвер, собственный адрес, имя сервера) | пересчёт и полная сверка доставки документов, снятие подстановок адреса сервера, доказанных при прежнем собственном адресе |
 | `slots.drift` | период `monitor` | расхождение настроек обвязки: событие раз на расхождение, снятие — при возврате |
-| `slots.lanmap` | период `monitor`; будится коммитом `peers` | таблица адресов в туннеле по образу и таблицы слотов (после перезагрузки хоста — заново) |
-| `slots.smb` | период `monitor`; будится коммитом `devices` | записи резолвера администратора — по службам слотов и тумблеру |
+| `slots.lanmap` | период `monitor`, первый — на старте; будится коммитом `peers` | таблица адресов в туннеле по образу и таблицы слотов (после перезагрузки хоста — заново) |
+| `slots.smb` | период `monitor`, первый — на старте; будится коммитом `devices` | записи резолвера администратора — по службам слотов и тумблеру |
+
+Первые ходы `slots.lanmap` и `slots.smb` — на старте: образы хоста производны от базы, а её могли сменить без
+агента (возврат копии) или образ потерять.
 
 Сетевых запросов наружу у тактов нет (канал ходит внутри своих линков) — сдвиг ставится только против одновременного
 хода тактов. Слот чужой линии такты доставки пропускают сами части (сессии у него нет).
@@ -59,8 +62,8 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
     return (Job(LIVENESS, Every(LIVENESS_EVERY_S), liveness, jitter=LIVENESS_JITTER_S),
             Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
             Job(DRIFT, Period("monitor"), drift),
-            Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host"),
-            Job(SMB, Period("monitor"), smb, wake=("devices",)),
+            Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host", at_start=True),
+            Job(SMB, Period("monitor"), smb, wake=("devices",), at_start=True),
             Job(REKEY_COMMIT, OnDemand(), rekey_commit))
 
 

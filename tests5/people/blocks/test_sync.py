@@ -108,3 +108,9 @@ def test_merge_restores_what_the_profile_hands_out(w):
     assert w.reasons(d) == ["expiry", "user"], "после слияния копий устройство не получило причин профиля"
     assert w.addr(d) in w.closed()
     assert w.events("blocks").emitted == [], "слияние копий заговорило"
+
+
+def test_the_sync_runs_first_at_the_start(w):
+    """Базу могли сменить без агента (возврат копии) — список хоста сверяется на старте, а не через период."""
+    job = next(j for j in w.layers["blocks"].built.jobs if j.name == "blocks.sync")
+    assert job.at_start is True, "первая сверка блокировок — не на старте агента"

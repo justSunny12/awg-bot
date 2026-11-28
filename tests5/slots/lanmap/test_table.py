@@ -198,3 +198,8 @@ def test_a_slot_of_another_line_stays_in_the_table(w):
     w.trail.clear()
     w.tick("slots.lanmap")
     assert image(lan_puts(w)[-1]) == {entry(1, "192.168.1.0/24"), entry(2, "192.168.2.0/24")}
+
+
+def test_the_lanmap_tick_runs_first_at_the_start(w):
+    """Таблица адресов в туннеле производна от базы: после её смены без агента — ставится на старте."""
+    assert w.sched("slots").jobs["slots.lanmap"].at_start is True, "первая сверка таблицы — не на старте агента"

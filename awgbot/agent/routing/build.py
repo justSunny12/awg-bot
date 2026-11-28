@@ -38,8 +38,8 @@
 пересчёт при её правке; сдвиг до 9 с, сеть; будится коммитом `slots` — «сделать предпочтительным» перекладывает
 этот такт), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
 по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
-60 с; будится коммитом `slots`), `routing.sync` (период `monitor`; будится коммитами `users`, `devices`,
-`slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
+60 с; будится коммитом `slots`), `routing.sync` (период `monitor`, первый — на старте; будится коммитами `users`,
+`devices`, `slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
 обвязки хоста — `route.host_put`); шаги старта `routing.host` (то же) и `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
 реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
 `clients`, `devices`: внешние ключи); ключи — `st_routing`.
@@ -141,7 +141,7 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
                             Job(FEEDS_JOB, Period("monitor"), guarded("фиды", lambda: feeds.tick(core)),
                                 network=True, jitter=FEEDS_JITTER_S, wake=("slots",)),
                             Job(SYNC_JOB, Period("monitor"), guarded("сверка", lambda: sync.tick(core)),
-                                wake=("users", "devices", "slots")),
+                                wake=("users", "devices", "slots"), at_start=True),
                             Job(HOST_JOB, Period("monitor"), put_host,
                                 wake=("peers", "resolver"))),
                       starts=(Start(HOST_JOB, host_start),

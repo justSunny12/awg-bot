@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Sequence
 
@@ -20,10 +21,13 @@ from awgbot.agent.firewall.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import HostSpec
 from awgbot.proto.errors import ApiError
+
+log = logging.getLogger("awgbot.agent.firewall")
 
 _CHANNELS: Final[Mapping[str, Channel]] = {"telegram": "chat", "cli": "terminal"}
 
@@ -97,7 +101,7 @@ class Core:
     def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None) -> spec_build.Spec:
         """Таблица по фактам и настройкам; `allow`, `filter` — вместо настроек. Факт не узнать —
         `HostRefused` службы хоста: таблица не собирается."""
-        accepted = self.host.accepted()
+        accepted = self._accepted()
         f = self.gather.facts(accepted)
         held = _held(accepted)
         entries = list(allow) if allow is not None else self.allow()
@@ -106,6 +110,19 @@ class Core:
         return spec_build.build(f, a, filter=self.enabled() if filter is None else bool(filter),
                                 ssh_port=self.ssh_port(), open_tcp=self.open_tcp(), open_udp=self.open_udp(),
                                 sshd=None if sshd is None else [int(p) for p in sshd], accepted=accepted)
+
+    def _accepted(self) -> HostSpec | None:
+        """Принятая для сборки. Образ есть, а не прочитан (`failed{read}`), — таблица собирается как без принятой:
+        образ — производное от данных модуля, и постановка его заменяет; иначе ни сверка, ни правка его бы не
+        сменили, и таблица хоста застыла бы до ручного удаления файла. Теряются только прежние значения
+        неузнанных фактов (удержанные адреса имён, порты при неузнанном sshd) — на одну постановку."""
+        try:
+            return self.host.accepted()
+        except HostRefused as e:
+            if (e.refusal.code, e.refusal.why) != ("failed", "read"):
+                raise
+            log.warning("файервол: принятая таблица не прочитана — ставлю заново: %s", e)
+            return None
 
 
 def _held(accepted: HostSpec | None) -> dict[str, list[str]]:

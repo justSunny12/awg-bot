@@ -9,6 +9,11 @@ Python в JSON-совместимое, `dec` — обратно. Обе стор
 
 `MethodCodec` — то же для метода `Api`: аргументы по именам и ответ.
 
+Хранимое (`decode(..., stored=True)`: образ на диске, запись состояния) — тот же разбор, кроме одного: лишнее
+поле записи пропускается строкой журнала (раз на тип и поле). Образ мог записать код новее (откат между
+выпусками) или старше (поле с тех пор снято) — по проводу так не бывает, поэтому провод остаётся строгим.
+Нового обязательного поля хранимое не терпит: оно вводится только с умолчанием.
+
 Инвариант значения (`types.Checked`): у замороженного dataclass с методом
 `wire_problem` кодек зовёт его после сборки значения с провода и перед отправкой;
 непустой ответ — `invalid{why: shape}` с путём (на стороне исполнителя ответ не
@@ -22,6 +27,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import inspect
+import logging
 import types as _types
 import typing
 from typing import Annotated, Any, Callable, Final, Literal, Union, get_args, get_origin
@@ -45,6 +51,15 @@ class Codec:
 
 _NONE: Final = type(None)
 _MISSING: Final = dataclasses.MISSING
+log = logging.getLogger("awgbot.proto")
+_TOLD: set[tuple[str, str]] = set()                    # (тип, поле) хранимого, о которых журнал уже сказал
+
+
+def _skipped(cls: type, key: object) -> None:
+    mark = (cls.__name__, clip(str(key)))
+    if mark not in _TOLD:
+        _TOLD.add(mark)
+        log.warning("хранимое %s: поле %s этому коду не известно — пропускаю", *mark)
 
 
 def _is_int(v: object) -> bool:
@@ -206,7 +221,7 @@ def _limited(base: Codec, lo: int | None, hi: int | None) -> Codec:
     return Codec(enc, dec)
 
 
-def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
+def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...], stored: bool) -> Codec:
     params = getattr(cls, "__dataclass_params__", None)
     if params is None or not params.frozen:
         raise SchemaError(f"{cls.__name__}: dataclass должен быть замороженным")
@@ -219,7 +234,7 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
         if not f.init:
             raise SchemaError(f"{cls.__name__}.{f.name}: поле вне конструктора")
         try:
-            item = _build(hints[f.name], binding, seen)
+            item = _build(hints[f.name], binding, seen, stored)
         except SchemaError as e:
             raise SchemaError(f"{cls.__name__}.{f.name}: {e}") from None
         has_default = f.default is not _MISSING or f.default_factory is not _MISSING
@@ -243,8 +258,10 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
         if type(v) is not dict:
             raise invalid(path, "type", "object")
         extra = [key for key in v if key not in names]
-        if extra:
+        if extra and not stored:
             raise invalid(f"{path}.{clip(extra[0])}", "extra_field")
+        for key in extra:
+            _skipped(cls, key)
         kwargs: dict[str, Any] = {}
         for name, item, has_default, _ in fields:
             if name in v:
@@ -260,11 +277,11 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
     return Codec(enc, dec)
 
 
-def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
+def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...], stored: bool) -> Codec:
     if isinstance(tp, typing.TypeVar):
         if tp not in binding:
             raise SchemaError(f"параметр типа {tp} не задан")
-        return _build(binding[tp], binding, seen)
+        return _build(binding[tp], binding, seen, stored)
     if tp is int:
         return _scalar(int, "int")
     if tp is str:
@@ -286,7 +303,7 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
             elif not isinstance(m, Hidden):                      # секрет на провод идёт как есть (шапка)
                 raise SchemaError(f"Annotated: неизвестная пометка {m!r}")
         # строка со своим пределом сверху — решение автора договора: предел по умолчанию к ней не относится
-        base = _string(capped=False) if base_tp is str and hi is not None else _build(base_tp, binding, seen)
+        base = _string(capped=False) if base_tp is str and hi is not None else _build(base_tp, binding, seen, stored)
         if lo is None and hi is None:
             return base
         base_origin = get_origin(base_tp)
@@ -300,7 +317,7 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
     if supertype is not None:
         if tp not in SHAPES:
             raise SchemaError(f"псевдоним {getattr(tp, '__name__', tp)} не из словаря proto.types")
-        return _shaped(_build(supertype, binding, seen), SHAPES[tp], tp.__name__)
+        return _shaped(_build(supertype, binding, seen, stored), SHAPES[tp], tp.__name__)
     if origin is Literal:
         return _literal(get_args(tp))
     if origin in (Union, _types.UnionType):
@@ -308,20 +325,20 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
         rest = [a for a in args if a is not _NONE]
         if len(args) != 2 or len(rest) != 1:
             raise SchemaError("объединение — только «T | None»")
-        return _optional(_build(rest[0], binding, seen))
+        return _optional(_build(rest[0], binding, seen, stored))
     if origin is tuple:
         args = get_args(tp)
         if len(args) != 2 or args[1] is not Ellipsis:
             raise SchemaError("кортеж — только однородный «tuple[T, ...]»")
-        return _sequence(_build(args[0], binding, seen), tuple)
+        return _sequence(_build(args[0], binding, seen, stored), tuple)
     if origin is list:
         (arg,) = get_args(tp)
-        return _sequence(_build(arg, binding, seen), list)
+        return _sequence(_build(arg, binding, seen, stored), list)
     if origin is dict:
         key, value = get_args(tp)
         if key is not str:
             raise SchemaError("словарь — только с ключом-строкой")
-        return _mapping(_build(value, binding, seen))
+        return _mapping(_build(value, binding, seen, stored))
     if isinstance(tp, type) and issubclass(tp, enum.StrEnum):
         return _strenum(tp)
     target = origin if origin is not None else tp
@@ -335,22 +352,22 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
             raise SchemaError(f"{target.__name__}: не заданы параметры типа")
         for var, arg in zip(formal, actual):
             inner[var] = binding.get(arg, arg) if isinstance(arg, typing.TypeVar) else arg
-        return _dataclass(target, inner, seen + (tp,))
+        return _dataclass(target, inner, seen + (tp,), stored)
     raise SchemaError(f"тип {tp!r} по проводу не передаётся")
 
 
 _CACHE: dict[Any, Codec] = {}
 
 
-def codec_of(tp: Any) -> Codec:
-    """Кодек типа; строится один раз. `SchemaError` — тип недопустим."""
+def codec_of(tp: Any, *, stored: bool = False) -> Codec:
+    """Кодек типа; строится один раз. `SchemaError` — тип недопустим. `stored` — разбор хранимого."""
     try:
-        return _CACHE[tp]
+        return _CACHE[(tp, stored)]
     except (KeyError, TypeError):
         pass
-    built = _build(tp, {}, ())
+    built = _build(tp, {}, (), stored)
     try:
-        _CACHE[tp] = built
+        _CACHE[(tp, stored)] = built
     except TypeError:                                  # нехешируемая аннотация — без кэша
         pass
     return built
@@ -383,8 +400,9 @@ def encode(tp: Any, value: Any, path: str = "$") -> Any:
     return codec_of(tp).enc(value, path)
 
 
-def decode(tp: Any, wire: Any, path: str = "$") -> Any:
-    return codec_of(tp).dec(wire, path)
+def decode(tp: Any, wire: Any, path: str = "$", *, stored: bool = False) -> Any:
+    """`stored` — образ с диска, а не провод: лишнее поле записи пропускается (см. шапку)."""
+    return codec_of(tp, stored=stored).dec(wire, path)
 
 
 @dataclasses.dataclass(frozen=True)

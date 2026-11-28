@@ -194,7 +194,7 @@ class Guard:
             return None
         got = held.body.get("spec") if isinstance(held.body, dict) else None
         try:
-            spec = decode(HostSpec, got)
+            spec = decode(HostSpec, got, stored=True)        # образ мог записать код другого выпуска
         except (ApiError, TypeError, ValueError):
             spec = None
         if not isinstance(spec, HostSpec):
