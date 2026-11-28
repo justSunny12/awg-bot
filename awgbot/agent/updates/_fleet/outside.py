@@ -15,14 +15,15 @@ from __future__ import annotations
 
 from typing import Final
 
+from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (ACTIVE_RUN, DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT,
-                                                ROLLBACK_FAILED, ROLLED_BACK, Emit, Out, Rec, Send, after, due,
+from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, Emit, Out, Rec, Send, after, due,
                                                 now_iso, rec_reason, since, upd_body, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import parse_version, plain
 from awgbot.agent.updates.model import Reason
+from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
 
@@ -81,7 +82,7 @@ def needs_tick(c: Ctx) -> bool:
 def outside(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
     if r.get("state") == ROLLBACK_FAILED:
         return out                                        # до «🔁 Повторить» команд нет
-    rel = plan.release(c)
+    rel = aim.release(c)
     want = plan.gw_target(c, rel) if rel else None
     missed = r.get("state") == DONE and str(r.get("tag") or "") == rel
     rows = plan.gateways(c)

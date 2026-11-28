@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.kernel.sched import Daily, Every, Monthly, OnStart, Weekly
-from awgbot.agent.updates._self import cache
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates.github import meta as release_meta
 from awgbot.proto.errors import ApiError
 

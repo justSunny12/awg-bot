@@ -1,9 +1,6 @@
-"""plan.py — выпуск набора, версии ролей в выпуске, цель кнопки, участники, шаг хода.
+"""plan.py — версии ролей в выпуске, участники, шаг хода (выпуск набора и цель кнопки — `updates/_aim.py`).
 
-Выпуск набора — версия сервера AWG; выпуск только для шлюзов не двигает версию сервера, и после зафиксированного
-хода к нему выпуском набора остаётся его тег — пока версия сервера в нём та же, что стоит. Версия роли в выпуске T
-— новейший выпуск своей линии ≤ T, адресованный роли. Цель кнопки — новейший рассматриваемый выпуск своей линии
-для любой роли выше выпуска набора (барьер непрочитанных и потолок поколения — как у выбора цели роли).
+Версия роли в выпуске T — новейший выпуск своей линии ≤ T, адресованный роли.
 
 Участник хода — шлюз на связи (сессия канала открыта), своей линии выпуска (`Slot.usable`; шлюз другой линии —
 «голая карточка», никогда не участник) и на сборке из выпуска; прочие никого не держат. Порядок хода — резервные
@@ -11,38 +8,15 @@
 """
 from __future__ import annotations
 
-from typing import Optional
-
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
+from awgbot.agent.updates._aim import ceiling, release, release_of, releases
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet.common import ACTIVE_RUN, IN_FLIGHT, Rec
-from awgbot.agent.updates._self import cache
+from awgbot.agent.updates._fleet.common import IN_FLIGHT, Rec
 from awgbot.agent.updates.github import pick as pk
-from awgbot.agent.updates.github.release import Release, parse_version, tag_of
+from awgbot.agent.updates.github.release import Release, parse_version
+from awgbot.agent.updates.store import ACTIVE_RUN
 from awgbot.proto import release as own_release
-
-
-def releases(c: Ctx) -> Optional[list[Release]]:
-    return cache.cached(c, strict=False)
-
-
-def release_of(c: Ctx, tag: str) -> Release | None:
-    return cache.release_of(c, tag)
-
-
-def release(c: Ctx) -> str:
-    """Выпуск набора — тег; пусто — сервер не на сборке из выпуска или выпуски ещё не проверялись."""
-    inst = cache.installed()
-    got = releases(c)
-    if inst is None or got is None or not pk.is_release_build(inst, got):
-        return ""
-    kept = c.store.get(st.RELEASE)
-    want = parse_version(kept)
-    if want is not None and want > inst:
-        main = pk.role_target(got, "main", want, own_release.LINE)
-        if main is not None and main.version == inst:
-            return tag_of(kept)
-    return tag_of(own_release.VERSION)
 
 
 def gw_target(c: Ctx, rel: str = "") -> Release | None:
@@ -52,33 +26,6 @@ def gw_target(c: Ctx, rel: str = "") -> Release | None:
     if ver is None or got is None:
         return None
     return pk.role_target(got, "gateway", ver, own_release.LINE)
-
-
-def pick(c: Ctx, inst: tuple[int, ...], got: list[Release], ceiling: Optional[int]) -> Release | None:
-    """Цель кнопки по списку: новейший выпуск своей линии для любой роли выше выпуска набора."""
-    base = parse_version(release(c) or "") or inst
-    stop = pk.barrier(inst, got)
-    best: Release | None = None
-    for r in got:
-        if r.version <= base or (stop is not None and r.version >= stop):
-            continue
-        if r.not_target or r.line() != own_release.LINE or not (r.applies_to("main") or r.applies_to("gateway")):
-            continue
-        if ceiling is not None and r.awg_generation() > ceiling:
-            continue
-        if best is None or r.version > best.version:
-            best = r
-    return best
-
-
-def target(c: Ctx) -> Release | None:
-    """Цель кнопки без сети — по сохранённому списку; `None` — обновлять не на что."""
-    from awgbot.agent.updates._self.target import ceiling
-    inst = cache.installed()
-    got = releases(c)
-    if inst is None or got is None or not pk.is_release_build(inst, got):
-        return None
-    return pick(c, inst, got, ceiling(c))
 
 
 def gateways(c: Ctx) -> list[Rec]:
@@ -107,7 +54,6 @@ def gateways(c: Ctx) -> list[Rec]:
 def server_step(c: Ctx, tgt: Release | None) -> Release | None:
     """Ступень сервера к его версии в выпуске `tgt` (тем же выбором цели роли под потолком «≤ tgt»); `None` —
     сервер уже на своей версии в выпуске или ступени нет."""
-    from awgbot.agent.updates._self.target import ceiling
     inst = cache.installed()
     got = releases(c) or []
     if inst is None or tgt is None:
@@ -173,5 +119,5 @@ def any_of(rows: list[Rec], slot: int) -> Rec | None:
     return next((g for g in rows if g["slot"] == int(slot)), None)
 
 
-__all__ = ["any_of", "gateways", "gw_target", "links_busy", "main_target", "pick", "progress", "release",
-           "release_of", "releases", "running", "server_step", "target"]
+__all__ = ["any_of", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "progress",
+           "running", "server_step"]

@@ -11,12 +11,13 @@ import re
 from typing import Final, Mapping, Sequence
 
 from awgbot.agent.slots.model import JoinRelease, SlotId
+from awgbot.agent.updates import _aim as aim
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import actions, order, outside, plan, view
 from awgbot.agent.updates._fleet import tick as fleet_tick
 from awgbot.agent.updates._self import apply as own
-from awgbot.agent.updates._self import cache
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import (ASSET, REPO, AliveBy, Checked, FleetGw, Gate, Install, Installed, Plan,
@@ -68,7 +69,7 @@ class Updates:
         inst, rels = cache.installed(), cache.cached(self._c)
         if inst is None or rels is None or not pk.is_release_build(inst, rels):
             return None
-        got = pk.pick_target(inst, rels, tg.role(self._c), own_release.LINE, tg.ceiling(self._c))
+        got = pk.pick_target(inst, rels, tg.role(self._c), own_release.LINE, aim.ceiling(self._c))
         return None if got is None else _ref(got)
 
     def gate(self, target: Tag) -> Gate | None:
@@ -125,7 +126,7 @@ class Updates:
         return plan.running(self._c)
 
     def release(self) -> Tag:
-        return plan.release(self._c)
+        return aim.release(self._c)
 
     def gw_target(self, release: Tag = "") -> Tag | None:
         got = plan.gw_target(self._c, release)
@@ -146,12 +147,12 @@ class Updates:
         """Выпуск для команды подключения: версия агента шлюза в выпуске набора; набора нет (сервер не на сборке из
         выпуска) — версия сервера, и тогда выпуска этой версии на GitHub нет — шлюз ставится только из набора
         (`kit`). Выпуски ещё не проверялись — `None`."""
-        if plan.releases(self._c) is None:
+        if aim.releases(self._c) is None:
             return None
         want = plan.gw_target(self._c)
         if want is not None:
             return JoinRelease(version=plain(want.tag), kit=False)
-        return JoinRelease(version=plain(own_release.VERSION), kit=not plan.release(self._c))
+        return JoinRelease(version=plain(own_release.VERSION), kit=not aim.release(self._c))
 
     def _in_flight(self) -> bool:
         """Команда обновления какому-либо шлюзу ещё в пути — шаг хода или команда вне хода (догон, следование)."""

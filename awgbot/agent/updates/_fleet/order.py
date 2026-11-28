@@ -14,14 +14,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S,
-                                                ROLLING_BACK, RUNNING, Out, Rec, Send, new_id, now_iso, since,
-                                                started, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, Out, Rec, Send, new_id,
+                                                now_iso, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
+from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
 from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto import release as own_release
 
@@ -33,7 +34,7 @@ NO_ANSWER = Reason(why="gw_no_answer")
 def begin(c: Ctx, tgt: Release) -> str:
     """Новый ход к `tgt` (замок — у вызывающего); ответ — номер хода."""
     rid = new_id()
-    run_set(c, {"id": rid, "tag": tgt.tag, "prev": plan.release(c), "main_prev": v_(own_release.VERSION),
+    run_set(c, {"id": rid, "tag": tgt.tag, "prev": aim.release(c), "main_prev": v_(own_release.VERSION),
                 "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "", "why": "button", "at": now_iso(c),
                 "state": RUNNING, "steps": [], "undo": 0, "failed_on": "", "reason": "", "revert_failed": []})
     log.info("набор: ход до %s начат", tgt.tag)
@@ -54,7 +55,7 @@ def tick(c: Ctx, busy: bool) -> Out:
 def _forward(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
     if server.wait(c, r, out):
         return out                                        # сервер посреди своего шага — ждём факта
-    tgt = plan.release_of(c, str(r.get("tag") or ""))
+    tgt = aim.release_of(c, str(r.get("tag") or ""))
     if tgt is None:
         wait_note(c, r, {"why": "releases"})
         return out

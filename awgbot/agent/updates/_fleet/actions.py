@@ -8,15 +8,16 @@
 """
 from __future__ import annotations
 
+from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, rollback
-from awgbot.agent.updates._fleet.common import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.agent.updates._fleet.state import run, run_set
 from awgbot.agent.updates._fleet.tick import kick, progress
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import parse_version
 from awgbot.agent.updates.model import CHANGED, CHECK, INSTALLING, LINE, LINKS, NOTHING, RUNNING, RunId
+from awgbot.agent.updates.store import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.proto import release as own_release
 
 
@@ -31,7 +32,7 @@ def _same(a: str, b: str) -> bool:
 
 def _begin(c: Ctx, tag: str) -> RunId:
     """Ход к цели кнопки (замок — у вызывающего): событие `started`, такт будится."""
-    tgt = plan.target(c)
+    tgt = aim.target(c)
     if tgt is None:
         raise own.failed(NOTHING)
     if not _same(tgt.tag, tag):
@@ -55,7 +56,7 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
         refused = own.older(tag)
         if refused is not None:
             raise refused
-        rel = plan.release_of(c, tag)
+        rel = aim.release_of(c, tag)
         # линию называют метаданные выпуска: без них (не прочитаны или не читались — своя установленная версия
         # ниже линии) выпуск не другой линии, а не цель — это скажет выбор цели (`nothing`)
         if rel is not None and rel.usable() and rel.line() != own_release.LINE:
@@ -71,7 +72,7 @@ def fleet_retry(c: Ctx) -> RunId | None:
         r = rollback.retry_reset(c)
         if r.get("state") not in (ROLLED_BACK, ROLLBACK_FAILED):
             return None
-        tgt = plan.target(c)
+        tgt = aim.target(c)
         if tgt is None:
             raise own.failed(NOTHING)
         if r.get("state") == ROLLED_BACK and not _same(tgt.tag, str(r.get("tag") or "")):

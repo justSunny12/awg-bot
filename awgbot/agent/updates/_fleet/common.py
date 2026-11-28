@@ -3,7 +3,7 @@
 Ход (`fleet_target`): {"id", "tag", "prev", "main_prev", "digest", "why", "at", "state", "steps", "undo",
 "failed_on", "reason", "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at"};
 `main_prev` — версия сервера до хода, `server` — шаг сервера в пути, `main_undone` — сервер уже откачен; `state` —
-running | rolling_back | done | rolled_back | rollback_failed; `steps` — что сделано вперёд по порядку
+running | rolling_back | done | rolled_back | rollback_failed (словарь — `store`); `steps` — что сделано вперёд по порядку
 ([["gw", слот, тег], ["main", тег]]), `undo` — сколько из них ещё не откачено (откат идёт с конца).
 
 Шлюз (`gwupd_<слот>`): {"id", "run", "target", "prev", "state", "step", "error", "why", "hold", "tries", "at",
@@ -25,9 +25,6 @@ from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates.model import FleetWhy, Reason
 from awgbot.proto.types import Moment
 
-RUNNING, ROLLING_BACK, DONE, ROLLED_BACK, ROLLBACK_FAILED = (
-    "running", "rolling_back", "done", "rolled_back", "rollback_failed")
-ACTIVE_RUN: Final = (RUNNING, ROLLING_BACK)             # ход идёт: команды шлёт только он
 FAILURES: Final = ("failed", "rolled_back", "refused")  # неудача доступного шлюза — откат набора
 IN_FLIGHT: Final = ("queued", "sent", "accepted")       # шаг шлюза ещё не закончен
 
@@ -143,6 +140,6 @@ def rec_reason(value: Any) -> Reason | None:
                   detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None)
 
 
-__all__ = ["ACTIVE_RUN", "DONE", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "Out", "Rec",
-           "ROLLBACK_FAILED", "ROLLED_BACK", "ROLLING_BACK", "RUNNING", "SPAWN_GRACE_S", "STEP_MAX_S", "Send", "after",
+__all__ = ["Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "Out", "Rec", "SPAWN_GRACE_S",
+           "STEP_MAX_S", "Send", "after",
            "due", "new_id", "now_iso", "rec_reason", "since", "started", "upd_body", "v_", "why_rec"]

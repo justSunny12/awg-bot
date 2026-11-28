@@ -18,12 +18,12 @@ import logging
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (ACTIVE_RUN, FAILURES, GW_STEP_MAX_S, LOST_AFTER_S, ROLLBACK_FAILED,
-                                                ROLLED_BACK, ROLLING_BACK, RUNNING, Emit, Out, Rec, now_iso, since,
+from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, LOST_AFTER_S, Emit, Out, Rec, now_iso, since,
                                                 why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import Reason
+from awgbot.agent.updates.store import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK, ROLLING_BACK, RUNNING
 from awgbot.proto import events as ev
 from awgbot.proto import release as own_release
 

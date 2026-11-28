@@ -4,6 +4,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any, Literal, cast, get_args
 
+from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, server
 from awgbot.agent.updates._fleet.common import Rec, rec_reason
@@ -95,10 +96,10 @@ def _wait(rec: Rec | None) -> Wait | None:
 
 
 def plan_of(c: Ctx, target: str = "") -> Plan:
-    tgt = plan.release_of(c, target) if target else None
+    tgt = aim.release_of(c, target) if target else None
     if tgt is None:
-        tgt = plan.target(c)
-    rel = plan.release(c)
+        tgt = aim.target(c)
+    rel = aim.release(c)
     gw_now = plan.gw_target(c, rel)
     gw_want = plan.gw_target(c, tgt.tag) if tgt is not None else None
     mt = plan.main_target(c, tgt)

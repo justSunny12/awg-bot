@@ -15,12 +15,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
-
+from awgbot.agent.updates import _aim as aim
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
+from awgbot.agent.updates._aim import ceiling
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import plan as fleet_plan
-from awgbot.agent.updates._self import cache
 from awgbot.agent.updates.github import listing, pick
 from awgbot.agent.updates.github.release import Release, UpdateError, parse_version, plain
 from awgbot.agent.updates.model import (ASSET, GENERATION, META_ASSET, REPO, Blocked, Checked, Gate, Skipped, Target,
@@ -42,20 +41,9 @@ def names(c: Ctx) -> listing.Names:
     return listing.Names(repo=str(c.conf.get(REPO)), asset=str(c.conf.get(ASSET)), meta=str(c.conf.get(META_ASSET)))
 
 
-def ceiling(c: Ctx) -> Optional[int]:
-    """Потолок поколения цели: идёт переезд — не дальше его цели (иначе профили размазались бы по трём
-    интерфейсам, а переводить такое нечем); переезда нет или модуля переезда в роли нет — потолка нет."""
-    if c.migration is None:
-        return None
-    s = c.migration.state()
-    if s.stage != "running":
-        return None
-    return int(s.generation) if s.generation is not None else int(c.migration.generation().applied)
-
-
 def choose(c: Ctx, inst: tuple[int, ...], releases: list[Release]) -> Release | None:
     if c.fleet:
-        return fleet_plan.pick(c, inst, releases, ceiling(c))
+        return aim.pick(c, inst, releases, ceiling(c))
     return pick.pick_target(inst, releases, role(c), own_release.LINE, ceiling(c))
 
 
@@ -96,7 +84,7 @@ def check(c: Ctx) -> Checked:
 def available(c: Ctx) -> str:
     """Последняя найденная цель, если она новее установленной (у набора — выпуска набора); пусто — иначе."""
     tag = c.store.get(st.AVAILABLE)
-    base = fleet_plan.release(c) if c.fleet else ""
+    base = aim.release(c) if c.fleet else ""
     have = parse_version(base or own_release.VERSION)
     want = parse_version(tag)
     if tag and have is not None and want is not None and want <= have:
@@ -107,7 +95,7 @@ def available(c: Ctx) -> str:
 def target(c: Ctx) -> Release | None:
     """Цель кнопки (набор) или ступень роли по сохранённому списку, без сети."""
     if c.fleet:
-        return fleet_plan.target(c)
+        return aim.target(c)
     inst = cache.installed()
     got = cache.cached(c)
     if inst is None or got is None or not pick.is_release_build(inst, got):
@@ -219,5 +207,5 @@ def tick_check(c: Ctx) -> None:
         notify(c, found)
 
 
-__all__ = ["available", "blocked", "blocked_by", "ceiling", "check", "choose", "gate", "names", "notify", "role",
-           "scan", "skipped", "state", "target", "tick_check"]
+__all__ = ["available", "blocked", "blocked_by", "check", "choose", "gate", "names", "notify", "role", "scan",
+           "skipped", "state", "target", "tick_check"]

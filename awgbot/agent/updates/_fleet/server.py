@@ -11,15 +11,15 @@ from __future__ import annotations
 import logging
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import rollback
-from awgbot.agent.updates._fleet.common import (ROLLING_BACK, RUNNING, SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso,
-                                                since, why_rec)
+from awgbot.agent.updates._fleet.common import SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso, since, why_rec
 from awgbot.agent.updates._fleet.state import busy, run, run_set
 from awgbot.agent.updates._self import apply as own
-from awgbot.agent.updates._self import cache
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import ReleaseRef, Reason
+from awgbot.agent.updates.store import ROLLING_BACK, RUNNING
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.updates")

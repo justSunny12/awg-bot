@@ -37,6 +37,12 @@ RUN: Final = "fleet_target"
 RELEASE: Final = "fleet_release"
 GW_PREFIX: Final = "gwupd_"
 
+# состояния записи хода (`RUN`, поле `state`): по ним судит и набор, и своя установка (итог шага сервера внутри
+# хода говорит ход), поэтому словарь — у записи, а не у одной из частей
+RUNNING, ROLLING_BACK, DONE, ROLLED_BACK, ROLLBACK_FAILED = (
+    "running", "rolling_back", "done", "rolled_back", "rollback_failed")
+ACTIVE_RUN: Final = (RUNNING, ROLLING_BACK)             # ход идёт: команды шлёт только он
+
 
 def table_of(owner: str) -> str:
     """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
@@ -86,5 +92,6 @@ class Store:
         self._state.delete(f"{GW_PREFIX}{int(slot)}")
 
 
-__all__ = ["AVAILABLE", "CHECKED", "DIGEST", "DIGEST_PREV", "GW_PREFIX", "META", "MODULE", "MUTED", "NOTIFIED",
-           "OWNER", "PENDING", "RELEASE", "RELEASES", "RUN", "Store"]
+__all__ = ["ACTIVE_RUN", "AVAILABLE", "CHECKED", "DIGEST", "DIGEST_PREV", "DONE", "GW_PREFIX", "META", "MODULE",
+           "MUTED", "NOTIFIED", "OWNER", "PENDING", "RELEASE", "RELEASES", "ROLLBACK_FAILED", "ROLLED_BACK",
+           "ROLLING_BACK", "RUN", "RUNNING", "Store"]

@@ -34,7 +34,7 @@ ROLES = frozenset({"api", "model", "store", "_host", "needs"})
 # подпакет без договора `api` по устройству → модули, которые соседям отданы договором
 OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {}
 LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 35                                            # строк перечня
+CEILING = 27                                            # строк перечня
 
 
 def _private(name: str) -> bool:

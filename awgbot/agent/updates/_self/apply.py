@@ -15,15 +15,15 @@ import logging
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet.common import ACTIVE_RUN
-from awgbot.agent.updates._self import cache
 from awgbot.agent.updates._self.target import blocked_by
 from awgbot.agent.updates.github import listing
 from awgbot.agent.updates.github.release import UpdateError, parse_version, plain
 from awgbot.agent.updates.model import (ARCHIVE, FETCH_FAILED, GENERATION, GUARD_MINUTES, NO_PREV, OLDER, REPO,
                                         ReleaseRef, Rolled)
+from awgbot.agent.updates.store import ACTIVE_RUN
 from awgbot.proto import events as ev
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
