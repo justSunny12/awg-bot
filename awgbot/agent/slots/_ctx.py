@@ -29,8 +29,8 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._names import Names
 from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, JoinPart, LanPart, LinkPart, RekeyPart
-from awgbot.agent.slots.api import Policy, Releases, Rider, Traffic
-from awgbot.agent.slots.api import Filter as FilterPort
+from awgbot.agent.slots.needs import Policy, Releases, Rider, Traffic
+from awgbot.agent.slots.needs import Filter as FilterPort
 from awgbot.agent.slots.live import Live
 from awgbot.agent.slots.store import Store
 from awgbot.agent.users import api as users_api

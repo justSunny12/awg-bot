@@ -1,6 +1,6 @@
 """build.py — сборка модуля settings.
 
-    owners: Bind[settings_api.Owners] = Bind("settings.owners")
+    owners: Bind[settings_needs.Owners] = Bind("settings.owners")
     settings = settings_build.build(base, declared=settings_model.collect(models), owners=owners,
                                     table=files, root=paths.conf_root, changed=sched.setting_changed)
     …                                                         # модули выше
@@ -31,7 +31,8 @@ from awgbot.agent.kernel.conf import place
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.settings._files import Files
 from awgbot.agent.settings._sweep import Sweeper
-from awgbot.agent.settings.api import Api, Owners
+from awgbot.agent.settings.api import Api
+from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import Setting
 from awgbot.agent.settings.ops import Settings
 from awgbot.agent.settings.starts import Steps

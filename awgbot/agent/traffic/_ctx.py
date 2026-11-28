@@ -13,7 +13,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.traffic._host import Host
-from awgbot.agent.traffic.api import Links
+from awgbot.agent.traffic.needs import Links
 from awgbot.agent.traffic.store import Store
 from awgbot.agent.users import api as users_api
 

@@ -18,23 +18,6 @@ from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.proto.ops import act, read
 
 
-class Asker(Protocol):
-    """Владелец вопросов своих разделов. Порт, а не событие: ответ человека должен примениться и вернуть исход в
-    том же вызове."""
-
-    def sections(self) -> tuple[Section, ...]:
-        """Разделы, чьи вопросы ведёт владелец."""
-
-    def pending(self) -> list[Question]:
-        """Висящие вопросы своих разделов, уже без потерявших смысл (стоящее поменяли руками): считает на лету,
-        ничего не пишет."""
-
-    def answer(self, section: Section, server_print: Print, accept: bool) -> Answered:
-        """Применить ответ и поставить ответ серверу в очередь канала. Отпечаток не тот или вопроса нет —
-        `failed{why: stale}`; потерявший смысл вопрос владелец здесь же снимает (`gw.ask.closed`). Прочие отказы — как
-        у операции `answer` договора."""
-
-
 class Api(Protocol):
     @read
     @rule(ADMINS, via=ON_HOST)

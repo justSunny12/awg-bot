@@ -25,23 +25,7 @@ from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, Handshake
                                         LimitSet, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Bytes, IfName, Net4
-
-
-class Links(Protocol):
-    """Состав учёта трафика через шлюзы — порт к маршрутизации (и через неё — к слотам);
-    исполнение — `routing/serves.py::Links`. Нужен в теле опроса: состав и запись счётчиков — одна
-    транзакция."""
-
-    def rf_links(self) -> list[IfName]:
-        """Линки, трафик через которые — трафик через шлюзы; пусто — учёта нет."""
-
-    def rf_on(self) -> bool:
-        """Доступ через шлюзы развёрнут и включён (условие показа строк трафика через шлюзы;
-        самопроверка обвязки в него не входит)."""
-
-    def subnets(self) -> list[Net4]:
-        """Подсети пользователей, чей трафик через шлюзы считается, — составу таблицы учёта."""
+from awgbot.proto.types import Bytes
 
 
 class Api(Protocol):
@@ -188,4 +172,4 @@ _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gate
                          "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
-__all__ = ["Api", "Links", "SERVED"]
+__all__ = ["Api", "SERVED"]

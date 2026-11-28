@@ -28,8 +28,8 @@ from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Queue
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
-from awgbot.agent.notify.eventq import api as eventq_api
-from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.notify.eventq import needs as eventq_needs
+from awgbot.agent.notify.mail import needs as mail_needs
 from awgbot.agent.roles import SERVER_ORDER
 from tests5.kit import DictConf, FakeClock, ManualSched, bound, fake, kernel_db, module_def
 
@@ -282,22 +282,22 @@ def mail_stand(tmp_path: Path, *, net: FakeNet | None = None, egress: Egress | N
     return st
 
 
-def mailer_of(st: Any) -> eventq_api.Mailer:
+def mailer_of(st: Any) -> eventq_needs.Mailer:
     """Исполнение порта `notify.eventq.Mailer` модулем почты (`mail/serves.py::Mailer`) — как его ставит сборка."""
     from awgbot.agent.notify.mail import serves as mail_serves
-    made: eventq_api.Mailer = mail_serves.Mailer(st.api, st.egress_place, st.words)
+    made: eventq_needs.Mailer = mail_serves.Mailer(st.api, st.egress_place, st.words)
     return made
 
 
-def mail_always() -> mail_api.Egress:
+def mail_always() -> mail_needs.Egress:
     from awgbot.agent.notify.mail import serves as mail_serves
-    made: mail_api.Egress = mail_serves.Always()
+    made: mail_needs.Egress = mail_serves.Always()
     return made
 
 
-def eventq_always() -> eventq_api.Presence:
+def eventq_always() -> eventq_needs.Presence:
     from awgbot.agent.notify.eventq import serves as eventq_serves
-    made: eventq_api.Presence = eventq_serves.Always()
+    made: eventq_needs.Presence = eventq_serves.Always()
     return made
 
 

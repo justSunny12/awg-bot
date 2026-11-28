@@ -1,11 +1,11 @@
 """build.py — сборка модуля slots (только сервер AWG).
 
-    slots_traffic: Bind[slots_api.Traffic] = Bind("slots.traffic")
-    slots_policy: Bind[slots_api.Policy] = Bind("slots.policy")
-    slots_filter: Bind[slots_api.Filter] = Bind("slots.filter")
-    slots_releases: Bind[slots_api.Releases] = Bind("slots.releases")
+    slots_traffic: Bind[slots_needs.Traffic] = Bind("slots.traffic")
+    slots_policy: Bind[slots_needs.Policy] = Bind("slots.policy")
+    slots_filter: Bind[slots_needs.Filter] = Bind("slots.filter")
+    slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
 
-    slots_riders: Bind[tuple[slots_api.Rider, ...]] = Bind("slots.riders")
+    slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
     slots = slots_build.build(base, host=slots_core.Core(host), secrets=EnvFile(paths.agent / "secrets.env",
                               [s.key for s in slots_model.BOT_TOKENS]), identity=identity.api, mail=mail.api,
                               telegram=telegram.api, health=health.api, users=users.api, devices=devices.api,
@@ -99,7 +99,8 @@ from awgbot.agent.slots.rekey.part import Rekey
 from awgbot.agent.slots.channel import Part as Channel
 from awgbot.agent.slots.channel.transport import Transport
 from awgbot.agent.slots.snapshot import Part as Gw
-from awgbot.agent.slots.api import Api, Filter, Policy, Releases, Rider, Traffic
+from awgbot.agent.slots.api import Api
+from awgbot.agent.slots.needs import Filter, Policy, Releases, Rider, Traffic
 from awgbot.agent.slots.events import ONCE
 from awgbot.agent.slots.lanmap import Part as Lan
 from awgbot.agent.slots.link import Part as Link

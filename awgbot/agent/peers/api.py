@@ -53,15 +53,6 @@ from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Port, WgKey, WgPriv
 
 
-class Window(Protocol):
-    """Порт у peers; привязка — `migration` (`migration/serves.py`). Замер живости идёт каждый такт — событием не
-    снять."""
-
-    def restart_pending(self) -> bool:
-        """Переезд завершён и ждёт перезапуска процесса: прежний основной интерфейс уже погашен, и замер живости
-        по нему — ложная тревога."""
-
-
 class Service(Protocol):
     """Служба AWG. Исполняют: сервер (основной интерфейс) и шлюз (`gw.host`: линк до сервера)."""
 

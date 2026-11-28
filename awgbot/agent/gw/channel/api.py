@@ -1,4 +1,4 @@
-"""api.py — договор gw.channel и порт `Part` для частей шлюза со словами канала.
+"""api.py — договор gw.channel (порт `Part` для частей шлюза со словами канала — `needs.py`).
 
 Канал — транспорт: сессия внутри линка (TCP на адрес сервера в /30 линка; сокет открывает сам агент), конверт GL1
 (`wire/envelope.py`, ключ — из закрытого ключа линка), `hello`, приём и отправка слов по словарю
@@ -33,42 +33,14 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Callable, Final, Mapping, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.channel.model import Broken, Delivery, Server, State, Traffic
-from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
+from awgbot.agent.wire.gwchan.kinds import Body, Json, Kind  # `Json` в `Body` ссылается на себя строкой — кодек ищет его здесь
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd, Max, Min, Port
-
-Handler = Callable[[Body], None]
-
-
-class Part(Protocol):
-    """Часть шлюза со словами канала. Исполняют `serves.py` модулей выше канала: `gw.lan`, `gw.own`, `gw.svc`,
-    `gw.rekey`, `gw.join`, `gw.cfg`, `gw.keep`, `gw.upd`; сборка отдаёт каналу перечень в порядке
-    слоёв. Порт, а не
-    событие: слова — провод, а не уведомления, и ответ части (`hello`, порт сессии сопряжения) нужен каналу сразу."""
-
-    def name(self) -> str:
-        """Имя части — модуль-владелец («gw.cfg»)."""
-
-    def hello(self) -> Mapping[HelloPart, Json]:
-        """Поля `hello` этой части (отпечатки применённого, копия настроек, сопряжение)."""
-
-    def words(self) -> Mapping[Kind, Handler]:
-        """Какие входящие слова разбирает часть."""
-
-    def opened(self, server: Server) -> None:
-        """Первое подписанное слово сервера в новой сессии (`role`). Часть может тут же отправить своё первое слово
-        (`send`)."""
-
-    def closed(self) -> None:
-        """Сессия кончилась."""
-
-    def port(self) -> Port | None:
-        """Порт канала на время своей сессии (сопряжение: порт из токена); обычно `None`."""
+from awgbot.proto.types import Fd, Max, Min
 
 
 class Api(Protocol):

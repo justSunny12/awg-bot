@@ -1,6 +1,6 @@
 """build.py — сборка модуля routing (сервер; шлюз модуль не собирает).
 
-    routing_nat: Bind[routing_api.Nat] = Bind("routing.nat")
+    routing_nat: Bind[routing_needs.Nat] = Bind("routing.nat")
     routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
                                   slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
                                   health=health.api, mail=mail.api, nat=routing_nat, net=routing_net.Web())
@@ -66,7 +66,8 @@ from awgbot.agent.routing import engine, feeds, lists, remarks as rt_remarks, sy
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
-from awgbot.agent.routing.api import Api, Nat
+from awgbot.agent.routing.api import Api
+from awgbot.agent.routing.needs import Nat
 from awgbot.agent.routing.events import ONCE
 from awgbot.agent.routing.live import coldstart
 from awgbot.agent.routing.live import tick as live_tick

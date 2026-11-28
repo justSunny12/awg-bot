@@ -1,6 +1,6 @@
 """build.py — сборка модуля firewall (сервер; на шлюзе половину `Inbound` исполняет сторона `gw.sshaccess`).
 
-    firewall_sshd: Bind[firewall_api.Sshd] = Bind("firewall.sshd")
+    firewall_sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
     firewall = firewall_build.build(base, host=firewall_core.Core(host), devices=devices.api, peers=peers.api,
                                     resolver=resolver.api, slots=slots.api, sshd=firewall_sshd,
                                     names=firewall_names.Dns())
@@ -47,7 +47,8 @@ from awgbot.agent.firewall import remarks as fw_remarks
 from awgbot.agent.firewall._core import Core
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.firewall._names import Names
-from awgbot.agent.firewall.api import Api, Sshd
+from awgbot.agent.firewall.api import Api
+from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.events import ONCE
 from awgbot.agent.firewall.model import SETTINGS
 from awgbot.agent.firewall.ops import TRIAL_JOB, Firewall

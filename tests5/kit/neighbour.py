@@ -20,7 +20,7 @@
 Порт из одного `__call__` (достройщик) методов без «_» не имеет — для него
 `fake_call(Протокол)`: тот же сценарий без имени операции, вызов сверяется с подписью `__call__`.
 
-    completes = fake_call(identity_api.Completes)
+    completes = fake_call(identity_needs.Completes)
     completes.answer_with(lambda claimed: None)
     …
     assert completes.calls == [(claimed,)]
@@ -181,12 +181,18 @@ def check_wire(owner: str, op: str, fn: Callable[..., Any], *, args: Mapping[str
         raise AssertionError(f"{owner}.{op}: {side} не по договору — {e.data}") from None
 
 
+def _owner(proto: type) -> str:
+    """Владелец протокола в имени подставного соседа: договор модуля (`api.py`) и его порты (`needs.py`) называются
+    одинаково — `agent.slots.Traffic`, а не по файлу."""
+    return proto.__module__.removeprefix("awgbot.").removesuffix(".api").removesuffix(".needs")
+
+
 class Fake:
     """Подставной сосед. Создаётся `fake(proto)`."""
 
     def __init__(self, proto: type, name: str = "") -> None:
         self._proto = proto
-        self._name = name or proto.__module__.removeprefix("awgbot.").removesuffix(".api") + "." + proto.__qualname__
+        self._name = name or _owner(proto) + "." + proto.__qualname__
         self._methods = methods_of(proto)
         self._script = Script(self._name)
 
@@ -332,8 +338,7 @@ class CallPort:
 def fake_call(proto: type, name: str = "") -> Any:
     """Подставной вызываемый порт по протоколу `proto` (одного `__call__`): вызов не по его подписи —
     `AssertionError`, исход, которого тест не задал, — `Unprogrammed`."""
-    owner = proto.__module__.removeprefix("awgbot.").removesuffix(".api")
-    return CallPort(name or f"{owner}.{proto.__qualname__}", proto)
+    return CallPort(name or f"{_owner(proto)}.{proto.__qualname__}", proto)
 
 
 __all__ = ["CallPort", "Fake", "Unprogrammed", "bind_args", "check_wire", "fake", "fake_call", "is_op",

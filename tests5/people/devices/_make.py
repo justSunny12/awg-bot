@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices import needs as devices_needs
 from awgbot.agent.devices.model import Lane, Relocating
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import HostRefusal
@@ -44,7 +44,7 @@ class Wires:
     def __init__(self) -> None:
         self.peers: dict[str, dict[str, str]] = {MAIN: {}, NEXT: {}}
         self.lanes: list[Lane] = [Lane(name=MAIN, prefix=PREFIX[MAIN])]
-        self.port = fake(devices_api.Peering, "Peering")
+        self.port = fake(devices_needs.Peering, "Peering")
         self.port.answer_with("lanes", lambda: list(self.lanes))
         self.port.answer_with("psk", lambda iface: PSK)
         self.port.answer_with("occupied", lambda iface: sorted(self.peers[iface].values()))
@@ -86,7 +86,7 @@ class Window:
 
     def __init__(self) -> None:
         self.state = Relocating(open=False, show_new=False, restart_pending=False)
-        self.port = fake(devices_api.Relocation, "Relocation")
+        self.port = fake(devices_needs.Relocation, "Relocation")
         self.port.answer_with("state", lambda: self.state)
         self.devices: Any = None
         self.port.answer_with("twin", lambda device: self.devices.twin_add(device, NEXT))   # как зовёт переезд
@@ -104,7 +104,7 @@ def ports(stack: Any) -> tuple[Wires, Window, Any]:
     window = stack.ports.setdefault("window", Window())
     reserved = stack.ports.get("reserved")
     if reserved is None:
-        reserved = fake_call(devices_api.Reserved, "Reserved")
+        reserved = fake_call(devices_needs.Reserved, "Reserved")
         reserved.answer(set())
         stack.ports["reserved"] = reserved
     return wires, window, reserved
@@ -152,7 +152,7 @@ def lifecycle_journal(names: tuple[str, ...] = ("blocks", "traffic", "routing", 
     from ..users._make import Journal
     j = Journal()
     methods = ("device_born", "device_moved", "device_leaving")
-    return j, [j.port(devices_api.Lifecycle, f"{n}.Lifecycle", methods) for n in names]
+    return j, [j.port(devices_needs.Lifecycle, f"{n}.Lifecycle", methods) for n in names]
 
 
 __all__ = ["MAIN", "NEXT", "PREFIX", "Window", "Wires", "build_devices", "lifecycle_journal", "ports", "seal_devices",

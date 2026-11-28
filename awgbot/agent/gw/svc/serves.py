@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Final, Mapping
 
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.svc import peers, scan
 from awgbot.agent.gw.svc.api import Api
@@ -39,7 +39,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return {"svc_hash": clean_hex(self._ctx.store.obj(PEER).get("hash"))}
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"peer_svc": self._peer_svc}
 
     def opened(self, server: Server) -> None:

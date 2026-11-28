@@ -21,7 +21,7 @@ from awgbot.agent.identity.model import BindingRef, Issued, Participant
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.users._say import Say
-from awgbot.agent.users.api import Dependents
+from awgbot.agent.users.needs import Dependents
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_ADMIN, NO_PROFILE, NOT_EMPTY, SERVICE, TARGET_GONE,
                                       Created, DeviceLimit, Kind, Leaving, Name, Order, Owned, PageLimit, Person,
                                       Profile, ProfileSet, Recipient, Recipients, State, Title)

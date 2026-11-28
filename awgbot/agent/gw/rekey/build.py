@@ -1,6 +1,6 @@
 """build.py — сборка модуля gw.rekey: смена ключей линка по приглашению сервера (только шлюз).
 
-    rekey_join: Bind[gw_rekey_api.JoinSide] = Bind("gw.rekey.join")
+    rekey_join: Bind[gw_rekey_needs.JoinSide] = Bind("gw.rekey.join")
     rekey = gw_rekey_build.build(base, host=gw_host.api, ask=gw_ask.api, channel=gw_channel.api, join=rekey_join)
     …
     rekey_join.put(gw_join_serves.JoinSide(join.api))
@@ -22,7 +22,7 @@
   приглашение тем же номером), `server().carries` (поле вопроса), `reconnect()` — после переключения сессия на
   прежних ключах закрывается, новая попытка идёт сразу (остановку подключений не трогает); очередь ответов модуль
   не трогает;
-- `join` — место порта `api.JoinSide` (исполняет `gw/join/serves.py`): `open(box)` — конфиг новых ключей из ящика
+- `join` — место порта `needs.JoinSide` (исполняет `gw/join/serves.py`): `open(box)` — конфиг новых ключей из ящика
   `link_next.box` сессии сопряжения; не поставлен или вернул `None` — отказ `link_ack declined{why: conf}`. Берётся
   при каждом приглашении, не при сборке.
 Из `base`: ядро (ключи `st_gw_rekey`: `state`, `next`, `prev`), часы (сроки записи перехода — секунды эпохи по часам
@@ -67,7 +67,8 @@ from typing import Final
 from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.rekey.api import Api, JoinSide
+from awgbot.agent.gw.rekey.api import Api
+from awgbot.agent.gw.rekey.needs import JoinSide
 from awgbot.agent.gw.rekey.ctx import Ctx
 from awgbot.agent.gw.rekey.model import TICK_S
 from awgbot.agent.gw.rekey.ops import GwRekey

@@ -25,6 +25,7 @@ from types import ModuleType
 from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.access import api as access_api, build as access_build, events as access_events
+from awgbot.agent.access import needs as access_needs
 from awgbot.agent.access import model as access_model, serves as access_serves
 from awgbot.agent.access.model import Rule
 from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
@@ -33,9 +34,11 @@ from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.channels.telegram._host import core as telegram_core
 from awgbot.agent.firewall import api as firewall_api, model as firewall_model
 from awgbot.agent.gw.ask import api as ask_api, build as ask_build, events as ask_events, model as ask_model
+from awgbot.agent.gw.ask import needs as ask_needs
 from awgbot.agent.gw.cfg import api as cfg_api, build as cfg_build, events as cfg_events, model as cfg_model
 from awgbot.agent.gw.cfg import serves as cfg_serves
 from awgbot.agent.gw.channel import api as channel_api, build as channel_build, model as channel_model
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.host import api as gwhost_api, build as gwhost_build, model as gwhost_model
 from awgbot.agent.gw.host._host import core as gwhost_core
 from awgbot.agent.gw.join import api as join_api, build as join_build, events as join_events, model as join_model
@@ -52,6 +55,7 @@ from awgbot.agent.gw.own import api as own_api, build as own_build, events as ow
 from awgbot.agent.gw.own import serves as own_serves
 from awgbot.agent.gw.own._host import core as own_core
 from awgbot.agent.gw.rekey import api as rekey_api, build as rekey_build, events as rekey_events
+from awgbot.agent.gw.rekey import needs as rekey_needs
 from awgbot.agent.gw.rekey import model as rekey_model, serves as rekey_serves
 
 from awgbot.agent.gw.sshaccess import api as gwssh_api, build as gwssh_build, events as gwssh_events
@@ -66,17 +70,21 @@ from awgbot.agent.health import api as health_api, build as health_build, events
 from awgbot.agent.health import model as health_model
 from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import api as identity_api, build as identity_build, events as identity_events
+from awgbot.agent.identity import needs as identity_needs
 from awgbot.agent.identity import model as identity_model, serves as identity_serves
 from awgbot.agent.identity.store import schema as identity_schema
 from awgbot.agent.kernel.events.queue import Queue
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, ModuleDef, Plug, Role, Solo, Writes
 from awgbot.agent.notify.eventq import api as eventq_api, build as eventq_build, model as eventq_model
+from awgbot.agent.notify.eventq import needs as eventq_needs
 from awgbot.agent.notify.mail import api as mail_api, build as mail_build, model as mail_model
+from awgbot.agent.notify.mail import needs as mail_needs
 from awgbot.agent.notify.mail import serves as mail_serves
 from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.peers import api as peers_api, model as peers_model
 from awgbot.agent.settings import api as settings_api, build as settings_build, events as settings_events
+from awgbot.agent.settings import needs as settings_needs
 from awgbot.agent.settings import model as settings_model, serves as settings_serves
 from awgbot.agent.settings._files import Files as SettingFiles
 from awgbot.agent.sshaccess import api as sshaccess_api, model as sshaccess_model
@@ -224,30 +232,30 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     found = defs("gateway")
     rules = access_model.table(_apis(found))
     writes: Bind[Writes] = Bind("kernel.writes")
-    actors: Bind[access_api.Actors] = Bind("access.actors")
-    access_owners: Bind[access_api.Owners] = Bind("access.owners")
+    actors: Bind[access_needs.Actors] = Bind("access.actors")
+    access_owners: Bind[access_needs.Owners] = Bind("access.owners")
     access = access_build.build(base, rules=rules, actors=actors, owners=access_owners)
-    invites: Bind[identity_api.Completes] = Bind("identity.completes.profile")
-    handovers: Bind[identity_api.Completes] = Bind("identity.completes.holder")
+    invites: Bind[identity_needs.Completes] = Bind("identity.completes.profile")
+    handovers: Bind[identity_needs.Completes] = Bind("identity.completes.holder")
     identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers})
-    owners: Bind[settings_api.Owners] = Bind("settings.owners")
+    owners: Bind[settings_needs.Owners] = Bind("settings.owners")
     settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=site.conf_dir, changed=site.setting_changed)
-    mailer: Bind[eventq_api.Mailer] = Bind("notify.eventq.mailer")
-    presence: Bind[eventq_api.Presence] = Bind("notify.eventq.presence")
-    dialog: Bind[eventq_api.Dialog] = Bind("notify.eventq.dialog")
+    mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
+    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
+    dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
     eventq = eventq_build.build(base, queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
-    egress: Bind[mail_api.Egress] = Bind("notify.mail.egress")
+    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
     updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
-    askers: Bind[tuple[ask_api.Asker, ...]] = Bind("gw.ask.askers")
+    askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(base, askers=askers, queue=site.queue)
-    parts: Bind[tuple[channel_api.Part, ...]] = Bind("gw.channel.parts")
+    parts: Bind[tuple[channel_needs.Part, ...]] = Bind("gw.channel.parts")
     channel = channel_build.build(base, host=gw_host.api, updates=updates.api, parts=parts)
     gw_ssh, sshaccess, firewall = gwssh_build.build(base, host=gwssh_core.Core(host), gwhost=gw_host.api,
                                                     names=gwssh_names.Dns())
@@ -255,7 +263,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     own = own_build.build(base, host=own_core.Core(host), gwhost=gw_host.api, channel=channel.api)
     svc = svc_build.build(base, host=svc_core.Core(host), gwhost=gw_host.api, channel=channel.api)
 
-    rekey_join: Bind[rekey_api.JoinSide] = Bind("gw.rekey.join")
+    rekey_join: Bind[rekey_needs.JoinSide] = Bind("gw.rekey.join")
     rekey = rekey_build.build(base, host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
     join = join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
                             fresh=site.fresh)

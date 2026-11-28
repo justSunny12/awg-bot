@@ -24,7 +24,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Union
 
-from awgbot.agent.gw.channel.api import Handler
+from awgbot.agent.gw.channel.needs import Handler
 from awgbot.agent.gw.channel.transport import Conn
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds

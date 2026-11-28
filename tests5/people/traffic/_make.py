@@ -40,7 +40,7 @@ from dateutil.relativedelta import relativedelta
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, Live
-from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.traffic import needs as traffic_needs
 from awgbot.core.fw.model import AcctImage
 from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Bytes, IfName, Moment, Net4, WgKey
@@ -119,7 +119,7 @@ class Links:
 
     def __init__(self) -> None:
         self.links: list[str] = []
-        self.port = fake(traffic_api.Links, "traffic.Links")
+        self.port = fake(traffic_needs.Links, "traffic.Links")
         self.port.answer_with("rf_links", lambda: [IfName(x) for x in self.links])
         self.port.answer_with("rf_on", lambda: bool(self.links))
         self.port.answer_with("subnets", lambda: [SUBNET[MAIN]])

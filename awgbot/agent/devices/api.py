@@ -28,72 +28,11 @@ import builtins  # в классе `Api` имя `list` занято операц
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, ProfileId, internal, rule
-from awgbot.agent.devices.model import (Addresses, Device, Held, Lane, Lent, Moved, Moving, Name, Named, Owners,
-                                        PageLimit, Parties, Relocating, Removed, Seat, Secret, Target, Wire)
+from awgbot.agent.devices.model import (Addresses, Device, Held, Lent, Moved, Name, Named, Owners,
+                                        PageLimit, Parties, Removed, Seat, Secret, Target, Wire)
 from awgbot.agent.identity.model import Issued
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Page, WgKey, WgPriv
-
-
-class Peering(Protocol):
-    """Пир на хосте — порт; исполнение — `peers/serves.py::Peering` над операциями модуля
-    `peers` (`ifaces`, `params(iface).psk`, `occupied`, `put`, `drop`). Отказ службы хоста —
-    `kernel.host.HostRefused` (клиенту — `unavailable{via: "core", op, code, why, detail}`)."""
-
-    def lanes(self) -> list[Lane]:
-        """Интерфейсы устройств: основной первым, затем интерфейс окна переезда, пока он есть."""
-
-    def psk(self, iface: IfName) -> WgPriv:
-        """Общий ключ интерфейса — новому пиру."""
-
-    def occupied(self, iface: IfName) -> list[Addr4]:
-        """Адреса, занятые пирами конфига (в том числе теми, кого в базе нет)."""
-
-    def put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
-        """Поставить пир; `False` — такой уже стоит."""
-
-    def drop(self, iface: IfName, pub: WgKey) -> bool:
-        """Снять пир; `False` — не было."""
-
-
-class Lifecycle(Protocol):
-    """Строки других модулей по устройству — порт: так снятие устройства стирает всё связанное с
-    ним, как прежний каскад базы. Место порта — перечень исполнений (`Bind[tuple[Lifecycle, ...]]`
-    конструктора), в порядке слоёв: каждый модуль, у которого есть строки решений по устройству
-    (`blocks/serves.py`, `traffic/serves.py`, `routing/serves.py`, `slots/serves.py`); строки, которым
-    владелец назначил каскад внешнего ключа (базы опроса трафика;
-    строка счётчиков, которую завёл опрос; когорта переезда — по прежнему правилу), уходят с записью
-    сами. Все три метода зовутся в транзакции записи устройства.
-    Исполнение не отказывает из-за того, что у него есть данные по записи: `device_leaving` их
-    убирает (с архивом, где он положен); сбой исполнения откатывает запись целиком."""
-
-    def device_born(self, device: DeviceId, profile: ProfileId) -> None:
-        """Запись заведена (новое устройство или двойник): что положено ей от владельца —
-        записать сразу (причины блокировки профиля)."""
-
-    def device_moved(self, device: DeviceId, donor: ProfileId, why: Moving) -> None:
-        """Владелец записи сменился (`donor` — прежний): свои строки — по новому владельцу."""
-
-    def device_leaving(self, device: DeviceId, archive: bool) -> None:
-        """Запись снимается (пир уже снят): свои строки по ней — в архив и прочь. `archive=False` —
-        устройства не было (пир не встал, откат составного действия — `discard`): строки прочь без
-        архива."""
-
-
-class Relocation(Protocol):
-    """Окно переезда — порт к модулю переезда (исполнение — `migration/serves.py`)."""
-
-    def state(self) -> Relocating: ...
-
-    def twin(self, device: DeviceId) -> DeviceId:
-        """Родить двойника новому устройству (есть — он); отказ — `ApiError` переезда."""
-
-
-class Reserved(Protocol):
-    """Адреса, которые нельзя выдать, хотя записи с ними нет, — порт к слотам (адреса, которым
-    ещё доверяют шлюзы; исполнение — `slots/serves.py` над `slots.trusted_addresses`)."""
-
-    def __call__(self) -> set[Addr4]: ...
 
 
 class Api(Protocol):
@@ -349,4 +288,4 @@ _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "se
                          "admin_device", "twin_add", "twin_drop", "twin_keep"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
-__all__ = ["Api", "Lifecycle", "Peering", "Relocation", "Reserved", "SERVED"]
+__all__ = ["Api", "SERVED"]

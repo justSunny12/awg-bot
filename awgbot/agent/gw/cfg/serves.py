@@ -17,7 +17,7 @@ from awgbot.agent.gw.cfg.api import Api
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.ops import Cfg
 from awgbot.agent.gw.cfg.store import MODULE
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import AssemblyError
@@ -47,7 +47,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return {}
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"cfg": self._cfg}
 
     def opened(self, server: Server) -> None:

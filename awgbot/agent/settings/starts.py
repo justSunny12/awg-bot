@@ -22,7 +22,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.wiring import Start
 from awgbot.agent.settings._sweep import Swept, Sweeper, hot_only
 from awgbot.agent.settings._watch import Watch
-from awgbot.agent.settings.api import Owners
+from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import Key, Setting
 from awgbot.proto.events import evt_service_settings_refused, sig_settings_changed
 

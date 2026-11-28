@@ -14,6 +14,7 @@ import typing
 import pytest
 
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots.model import FeedsHeld
 from tests5.kit import fake
 
@@ -27,11 +28,11 @@ def _methods(proto: type) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("proto, want", [
-    (slots_api.Traffic, {"active": [], "release": ["slot"], "mark": [], "on": []}),
-    (slots_api.Policy, {"put": ["route"]}),
-    (slots_api.Filter, {"refresh": [], "enabled": []}),
-    (slots_api.Releases, {"running": [], "in_flight": [], "for_join": []}),
-    (slots_api.Rider, {"opened": ["slot", "version"], "word": ["slot", "msg"], "snapshot": ["slot", "snap"],
+    (slots_needs.Traffic, {"active": [], "release": ["slot"], "mark": [], "on": []}),
+    (slots_needs.Policy, {"put": ["route"]}),
+    (slots_needs.Filter, {"refresh": [], "enabled": []}),
+    (slots_needs.Releases, {"running": [], "in_flight": [], "for_join": []}),
+    (slots_needs.Rider, {"opened": ["slot", "version"], "word": ["slot", "msg"], "snapshot": ["slot", "snap"],
                        "closed": ["slot"]}),
 ])
 def test_port_composition(proto, want):
@@ -41,12 +42,12 @@ def test_port_composition(proto, want):
 
 
 def test_the_rider_families_are_upd_restore():
-    hints = typing.get_type_hints(slots_api.Rider)
+    hints = typing.get_type_hints(slots_needs.Rider)
     assert set(typing.get_args(hints["family"])) == {"upd", "restore"}
 
 
 def test_the_traffic_port_answers_a_slot_or_none():
-    hints = typing.get_type_hints(slots_api.Traffic.active)
+    hints = typing.get_type_hints(slots_needs.Traffic.active)
     assert set(typing.get_args(hints["return"])) >= {type(None)}
 
 

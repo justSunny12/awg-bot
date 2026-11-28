@@ -13,6 +13,7 @@ import pytest
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, Rule, table
 from awgbot.agent.users import api as users_api
+from awgbot.agent.users import needs as users_needs
 from awgbot.agent.users import model as users_model
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
@@ -64,9 +65,9 @@ def test_users_serve_the_server_but_not_the_gateway():
 
 def test_the_dependents_port_has_only_profile_leaving():
     """Строки соседей по профилю уходят портом: один метод с профилем, причиной и наследником."""
-    methods = [n for n, _ in inspect.getmembers(users_api.Dependents, inspect.isfunction) if not n.startswith("_")]
+    methods = [n for n, _ in inspect.getmembers(users_needs.Dependents, inspect.isfunction) if not n.startswith("_")]
     assert methods == ["profile_leaving"]
-    params = list(inspect.signature(users_api.Dependents.profile_leaving).parameters)
+    params = list(inspect.signature(users_needs.Dependents.profile_leaving).parameters)
     assert params == ["self", "profile", "why", "heir"]
     assert set(users_model.Leaving.__args__) == {"deleted", "upgraded"}   # type: ignore[attr-defined]
 

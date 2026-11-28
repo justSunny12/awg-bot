@@ -41,7 +41,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, LinkLive
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Dns, Users
-from awgbot.agent.routing import api as routing_api
+from awgbot.agent.routing import needs as routing_needs
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import FeedsHeld, LinkState, Slot
 from awgbot.core.fw.model import AcctImage
@@ -360,7 +360,7 @@ class World(People):
         self.configs.answer_with("keepalive", lambda: self.keepalive)
         self.mail = fake(mail_api.Api)
         self.mail.answer("box", None)
-        self.nat = fake(routing_api.Nat)
+        self.nat = fake(routing_needs.Nat)
         self.nat.answer("covers", True)
 
     def _link_state(self, slot: int) -> LinkState:

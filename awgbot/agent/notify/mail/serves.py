@@ -16,7 +16,8 @@ from typing import Final
 
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.notify.mail._words import Words
-from awgbot.agent.notify.mail.api import Api, Egress
+from awgbot.agent.notify.mail.api import Api
+from awgbot.agent.notify.mail.needs import Egress
 from awgbot.agent.notify.mail.model import Body, Subject
 from awgbot.proto.errors import ApiError
 

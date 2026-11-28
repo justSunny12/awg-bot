@@ -42,7 +42,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S, Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Env, Link, Plumbing
@@ -127,7 +127,7 @@ class Scene:
              on_word: Callable[[str, Mapping[str, Any]], None] | None = None,
              on_open: Callable[[Server], None] | None = None) -> Any:
         """Часть по протоколу `Part`: разбирает `words` (каждое — в журнал, затем `on_word`), `hello` — поля приветствия, `port` — порт своей сессии."""
-        p = fake(channel_api.Part, f"Part/{name}")
+        p = fake(channel_needs.Part, f"Part/{name}")
         p.answer("name", name)
         p.answer_with("hello", lambda: dict(hello or {}))
         handlers = {k: self._handler(name, k, on_word) for k in words}

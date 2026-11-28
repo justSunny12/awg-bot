@@ -1,9 +1,9 @@
 """build.py — сборка модуля devices.
 
-    peering: Bind[devices_api.Peering] = Bind("devices.peering")
-    lifecycle: Bind[tuple[devices_api.Lifecycle, ...]] = Bind("devices.lifecycle")
-    relocation: Bind[devices_api.Relocation] = Bind("devices.relocation")
-    reserved: Bind[devices_api.Reserved] = Bind("devices.reserved")
+    peering: Bind[devices_needs.Peering] = Bind("devices.peering")
+    lifecycle: Bind[tuple[devices_needs.Lifecycle, ...]] = Bind("devices.lifecycle")
+    relocation: Bind[devices_needs.Relocation] = Bind("devices.relocation")
+    reserved: Bind[devices_needs.Reserved] = Bind("devices.reserved")
     devices = devices_build.build(base, users=users.api, identity=identity.api, access=access.api,
                                   peering=peering, lifecycle=lifecycle, relocation=relocation,
                                   reserved=reserved)
@@ -47,7 +47,8 @@ from __future__ import annotations
 from awgbot.agent.access import api as access_api
 from awgbot.agent.devices._core import Core
 from awgbot.agent.devices._say import Say
-from awgbot.agent.devices.api import Api, Lifecycle, Peering, Relocation, Reserved
+from awgbot.agent.devices.api import Api
+from awgbot.agent.devices.needs import Lifecycle, Peering, Relocation, Reserved
 from awgbot.agent.devices.ops import Devices
 from awgbot.agent.devices.store import MODULE, Store
 from awgbot.agent.identity import api as identity_api

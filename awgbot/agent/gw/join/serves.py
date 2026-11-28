@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Final, Mapping
 
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.join import finish, session
 from awgbot.agent.gw.join.api import Api
@@ -41,7 +41,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return session.hello(self._ctx)
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"join_eph": self._eph, "join_wrong": self._wrong, "join_refused": self._refused, "join_ok": self._ok,
                 "join_done_ok": self._done_ok}
 

@@ -18,20 +18,6 @@ from awgbot.proto.ops import act, read
 from awgbot.proto.types import Page
 
 
-class Dependents(Protocol):
-    """Строки других модулей по профилю — порт: так удаление профиля стирает всё связанное с ним,
-    как прежний каскад базы. Место порта — перечень исполнений (`Bind[tuple[Dependents, ...]]`
-    конструктора), в порядке слоёв: `devices/serves.py`, `blocks/serves.py`, `traffic/serves.py`,
-    `subscription/serves.py`, `routing/serves.py`; модуль, у которого появятся строки по профилю,
-    встаёт в перечень своим исполнением. Зовётся в транзакции `remove`, до удаления строки
-    профиля. Исполнение не отказывает из-за того, что у него есть данные по профилю: оно их
-    убирает (с архивом, где он положен); его сбой откатывает снятие целиком."""
-
-    def profile_leaving(self, profile: ProfileId, why: Leaving, heir: ProfileId | None) -> None:
-        """Профиль уходит: свои строки по нему — в архив и прочь. `heir` — профиль-наследник
-        (держатель стал владельцем): что наследуется (личный список адресов) — переносится ему."""
-
-
 class Api(Protocol):
     # ── чтение ───────────────────────────────────────────────────────────────
     @read
@@ -155,4 +141,4 @@ _ALL: Final = frozenset({"get", "list", "recipients", "admin", "of_participant",
                          "admin_ensure", "holder_ensure"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
-__all__ = ["Api", "Dependents", "SERVED"]
+__all__ = ["Api", "SERVED"]

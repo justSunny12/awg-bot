@@ -26,7 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from awgbot.agent.gw.ask import api as ask_api
+from awgbot.agent.gw.ask import needs as ask_needs
 from awgbot.agent.kernel.events import Queue
 from awgbot.agent.gw.ask.model import (AdminQ, Answered, Binding, KeepQ, LinkQ, MailQ, Question, Section, UplinkQ)
 from awgbot.proto.errors import ApiError
@@ -95,7 +95,7 @@ class Owner:
         self.hanging: dict[Section, Question] = {}
         self.ask: Any = None                          # исполнитель `gw.ask` (владелец зовёт `closed`)
         self.outcome: Callable[[Section, str, bool], Answered] | None = None    # свой исход ответа
-        self.script = fake(ask_api.Asker, name or "gw.ask.Asker/" + ",".join(sections))
+        self.script = fake(ask_needs.Asker, name or "gw.ask.Asker/" + ",".join(sections))
         self.script.answer_with("sections", lambda: self.sections)
         self.script.answer_with("pending", lambda: [self.hanging[s] for s in self.sections if s in self.hanging])
         self.script.answer_with("answer", self._answer)

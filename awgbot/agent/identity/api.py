@@ -33,16 +33,6 @@ from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
 
 
-class Completes(Protocol):
-    """Достройщик назначения кода — порт к владельцу цели; место порта — на каждое назначение
-    (`Mapping[TargetPurpose, Bind[Completes]]` конструктора). Исполнение: `profile` —
-    `people/serves.py::Invites`, `holder` — `devices/serves.py::Handovers`."""
-
-    def __call__(self, claimed: Claimed) -> None:
-        """Довести код до дела в транзакции `claim`. Нельзя — `ApiError` (`failed{has_access}`,
-        `failed{target_gone}` и отказы владельца цели): `claim` откатывается целиком."""
-
-
 class Api(Protocol):
     # ── кто это ──────────────────────────────────────────────────────────────
     @read
@@ -207,4 +197,4 @@ _ALL: Final = frozenset({"of_binding", "get", "admin", "stale", "label_refresh",
                          "seen", "participant_drop"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
-__all__ = ["Api", "Completes", "SERVED"]
+__all__ = ["Api", "SERVED"]

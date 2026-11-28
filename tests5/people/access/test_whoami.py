@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.access.api import Seen
+from awgbot.agent.access.needs import Seen
 from awgbot.agent.access.model import HeldRef, Who
 from awgbot.proto.errors import ApiError
 

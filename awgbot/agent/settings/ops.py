@@ -24,7 +24,7 @@ from awgbot.agent.kernel.conf import Conf, place
 from awgbot.agent.settings import _parse
 from awgbot.agent.settings._files import Files, unwritable_line
 from awgbot.agent.settings._sweep import Sweeper
-from awgbot.agent.settings.api import Owners
+from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import (TIMEZONE, UNWRITABLE, Kept, KeptPut, Key, RuleInfo, Setting, Text, TzName,
                                          Value, Zone, ZoneSource)
 from awgbot.common import clock as zones

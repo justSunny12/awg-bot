@@ -21,7 +21,7 @@ from typing import Callable, Mapping, Sequence
 
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Words
-from awgbot.agent.slots.api import Rider
+from awgbot.agent.slots.needs import Rider
 from awgbot.agent.slots.channel import line as line_state
 from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.registry import Registry

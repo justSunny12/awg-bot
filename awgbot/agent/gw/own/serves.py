@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Final, Mapping
 
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.own import apply, edits
 from awgbot.agent.gw.own.api import Api
@@ -39,7 +39,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return {"own_hash": clean_hex(self._ctx.store.obj(BASE).get("hash"))}
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"own_set": self._own_set}
 
     def opened(self, server: Server) -> None:

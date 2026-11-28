@@ -14,6 +14,7 @@ import pytest
 import awgbot.proto as proto
 from awgbot.agent.access.model import ADMINS, ON_HOST, rule_of
 from awgbot.agent.gw.channel import api, model
+from awgbot.agent.gw.channel import needs
 from awgbot.agent.wire.gwchan import relay
 from awgbot.proto.ops import kind_of
 from tests5.kit.events import CATALOG_PATH
@@ -46,7 +47,7 @@ def test_the_gateway_serves_exactly_twelve_operations():
 
 
 def test_the_part_port_has_six_methods():
-    part = {n for n in vars(api.Part) if not n.startswith("_")}
+    part = {n for n in vars(needs.Part) if not n.startswith("_")}
     assert part == {"name", "hello", "words", "opened", "closed", "port"}, part
 
 

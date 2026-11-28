@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.firewall import needs as firewall_needs
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface
@@ -216,7 +216,7 @@ class World:
         self.slots.answer("lan_space", None)
         self.slots.answer("channel_touch", None)
         self.slots.answer("smb_sync", False)
-        self.sshd = fake(firewall_api.Sshd)
+        self.sshd = fake(firewall_needs.Sshd)
         self.sshd.answer_with("listening", lambda: None if self.sshd_ports is None else list(self.sshd_ports))
 
     def _ifaces(self) -> list[Iface]:

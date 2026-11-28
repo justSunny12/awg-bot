@@ -1,8 +1,8 @@
 """build.py — сборка модуля access.
 
     rules = access_model.table(apis)                           # первая строка функции роли
-    actors: Bind[access_api.Actors] = Bind("access.actors")
-    owners: Bind[access_api.Owners] = Bind("access.owners")
+    actors: Bind[access_needs.Actors] = Bind("access.actors")
+    owners: Bind[access_needs.Owners] = Bind("access.owners")
     access = access_build.build(base, rules=rules, actors=actors, owners=owners)
     …                                                          # верхние модули
     actors.put(identity_serves.Actors(identity.api))
@@ -26,7 +26,8 @@ from __future__ import annotations
 from typing import Mapping
 
 from awgbot.agent.access._core import Core
-from awgbot.agent.access.api import Actors, Api, Guard as GuardApi, Owners
+from awgbot.agent.access.api import Api, Guard as GuardApi
+from awgbot.agent.access.needs import Actors, Owners
 from awgbot.agent.access.guard import Guard
 from awgbot.agent.access.model import Rule
 from awgbot.agent.access.ops import Access

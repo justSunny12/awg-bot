@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.rekey.api import JoinSide
+from awgbot.agent.gw.rekey.needs import JoinSide
 from awgbot.agent.gw.rekey.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.events import Emitter

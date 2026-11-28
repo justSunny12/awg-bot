@@ -1,6 +1,6 @@
 """build.py — сборка модуля notify.mail.
 
-    egress: Bind[mail_api.Egress] = Bind("notify.mail.egress")
+    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=mail_net.Smtp(), egress=egress, words=render_mail, copies=paths.backups)
     …
     mailer.put(mail_serves.Mailer(mail.api, egress, render_mail))   # порт `notify.eventq.Mailer`
@@ -28,7 +28,8 @@ from typing import Final
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark
 from awgbot.agent.notify.mail._net import Net
 from awgbot.agent.notify.mail._words import Words
-from awgbot.agent.notify.mail.api import Api, Egress
+from awgbot.agent.notify.mail.api import Api
+from awgbot.agent.notify.mail.needs import Egress
 from awgbot.agent.notify.mail.model import FALLBACK
 from awgbot.agent.notify.mail.ops import Mail
 from awgbot.agent.notify.mail.store import Store

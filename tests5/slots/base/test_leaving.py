@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices import needs as devices_needs
 from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName
@@ -110,7 +110,7 @@ def test_cancelling_the_window_drops_the_twin_and_keeps_the_slot(w):
 
 def test_a_failing_neighbour_rolls_the_slot_back_with_the_record(make):
     """Исполнения `Lifecycle` — одна транзакция: сбой соседа выше слотов откатывает и строку слота."""
-    bad = fake(devices_api.Lifecycle, "routing.Lifecycle")
+    bad = fake(devices_needs.Lifecycle, "routing.Lifecycle")
     bad.answer("device_born", None)
     bad.answer("device_moved", None)
     bad.raises("device_leaving", RuntimeError("DUMMY: сосед не убрал своё"))
@@ -125,7 +125,7 @@ def test_a_failing_neighbour_rolls_the_slot_back_with_the_record(make):
 def test_a_rolled_back_leaving_does_not_count_the_record_as_gone(make):
     """Уход исходной записи прошёл у слотов, но транзакцию откатил сосед выше: запись жива. Позже уходит двойник,
     на котором стоит слот, — слот переходит на живую исходную запись, а не снимается как «обе ушли»."""
-    after = fake(devices_api.Lifecycle, "routing.Lifecycle")
+    after = fake(devices_needs.Lifecycle, "routing.Lifecycle")
     after.answer("device_born", None)
     after.answer("device_moved", None)
     after.raises("device_leaving", RuntimeError("DUMMY: сосед не убрал своё"))

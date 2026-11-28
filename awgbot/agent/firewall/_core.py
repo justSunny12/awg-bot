@@ -12,7 +12,7 @@ from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.firewall.spec.resolve import Remembered
-from awgbot.agent.firewall.api import Sshd
+from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT, By, Channel
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec import build as spec_build

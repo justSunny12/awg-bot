@@ -25,7 +25,7 @@ from typing import Final, Mapping
 
 from awgbot.agent.identity import admin, misses, rows
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Completes
+from awgbot.agent.identity.needs import Completes
 from awgbot.agent.identity.codes import digest
 from awgbot.agent.identity.model import (CODE_EXPIRED, CODE_UNKNOWN, NOT_TELEGRAM, TARGET_GONE, AdminMode, Claimed,
                                          Purpose, TargetPurpose, purpose_of)

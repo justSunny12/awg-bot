@@ -1,6 +1,6 @@
 """build.py — сборка модуля traffic (сервер).
 
-    links: Bind[traffic_api.Links] = Bind("traffic.links")
+    links: Bind[traffic_needs.Links] = Bind("traffic.links")
     traffic = traffic_build.build(base, host=traffic_core.Core(host), users=users.api, devices=devices.api,
                                   peers=peers.api, health=health.api, blocks=blocks.api, links=links)
     …
@@ -36,7 +36,8 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.traffic import _bonus
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic._host import Host
-from awgbot.agent.traffic.api import Api, Links
+from awgbot.agent.traffic.api import Api
+from awgbot.agent.traffic.needs import Links
 from awgbot.agent.traffic.events import ONCE
 from awgbot.agent.traffic.jobs import jobs
 from awgbot.agent.traffic.model import BONUS_SETTING

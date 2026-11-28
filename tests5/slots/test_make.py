@@ -14,7 +14,7 @@ import threading
 import pytest
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds
@@ -224,7 +224,7 @@ def test_the_upper_answers_and_fails_by_the_test():
 
 def test_the_rider_stub_is_a_rider():
     up = Upper(Trail())
-    rider: slots_api.Rider = up.rider("upd")
+    rider: slots_needs.Rider = up.rider("upd")
     assert rider.opened(1, VERSION) == []
 
 

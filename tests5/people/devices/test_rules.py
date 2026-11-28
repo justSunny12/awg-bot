@@ -13,6 +13,7 @@ import pytest
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, Rule, table
 from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices import needs as devices_needs
 from awgbot.agent.devices import model as devices_model
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
@@ -89,14 +90,14 @@ def _methods(proto: type) -> dict[str, list[str]]:
 
 
 def test_the_lifecycle_port_has_born_moved_and_leaving():
-    assert _methods(devices_api.Lifecycle) == {"device_born": ["device", "profile"],
+    assert _methods(devices_needs.Lifecycle) == {"device_born": ["device", "profile"],
                                                "device_moved": ["device", "donor", "why"],
                                                "device_leaving": ["device", "archive"]}
     assert set(devices_model.Moving.__args__) == {"moved", "rehomed"}   # type: ignore[attr-defined]
 
 
 def test_the_peering_port_puts_and_drops_peers_and_knows_lanes():
-    assert _methods(devices_api.Peering) == {"lanes": [], "psk": ["iface"], "occupied": ["iface"],
+    assert _methods(devices_needs.Peering) == {"lanes": [], "psk": ["iface"], "occupied": ["iface"],
                                              "put": ["iface", "pub", "psk", "address"], "drop": ["iface", "pub"]}
 
 

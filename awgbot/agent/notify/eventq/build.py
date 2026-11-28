@@ -1,8 +1,8 @@
 """build.py — сборка модуля notify.eventq.
 
-    mailer: Bind[eventq_api.Mailer] = Bind("notify.eventq.mailer")
-    presence: Bind[eventq_api.Presence] = Bind("notify.eventq.presence")
-    dialog: Bind[eventq_api.Dialog] = Bind("notify.eventq.dialog")
+    mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
+    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
+    dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
     eventq = eventq_build.build(base, queue=queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
     …
@@ -33,7 +33,8 @@ from awgbot.agent.kernel.events import Queue, Row
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
-from awgbot.agent.notify.eventq.api import Api, Dialog, Mailer, Presence
+from awgbot.agent.notify.eventq.api import Api
+from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Presence
 from awgbot.agent.notify.eventq.ops import EventQ
 
 NAME = "notify.eventq"

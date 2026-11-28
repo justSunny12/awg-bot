@@ -27,7 +27,7 @@ from typing import Any, Callable
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret, Wire
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers import needs as peers_needs
 from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Handshake, Opt, Params, Peer, PeerState
 from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import HostRefusal
@@ -219,7 +219,7 @@ class Ports:
         self.devices.answer_with("secret", self._secret)
         self.next_quarantine = 900
         self.devices.answer_with("quarantine", self._quarantine)
-        self.window = fake(peers_api.Window)
+        self.window = fake(peers_needs.Window)
         self.window.answer("restart_pending", False)
 
     def _secret(self, device: int) -> Secret:

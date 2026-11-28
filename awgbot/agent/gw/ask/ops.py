@@ -25,7 +25,7 @@ import threading
 from typing import Final
 
 from awgbot.agent.gw.ask import said
-from awgbot.agent.gw.ask.api import Asker
+from awgbot.agent.gw.ask.needs import Asker
 from awgbot.agent.gw.ask.model import ORDER, STALE, Answered, CloseHow, Question, Section
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter

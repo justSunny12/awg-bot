@@ -115,9 +115,9 @@ class Journal:
 def dependents_journal(names: Sequence[str] = ("devices", "blocks", "traffic", "subscription", "routing")
                        ) -> tuple[Journal, list[Any]]:
     """Подставные исполнения `users.Dependents` в порядке слоёв и их общий журнал."""
-    from awgbot.agent.users import api as users_api
+    from awgbot.agent.users import needs as users_needs
     j = Journal()
-    return j, [j.port(users_api.Dependents, f"{n}.Dependents", ("profile_leaving",)) for n in names]
+    return j, [j.port(users_needs.Dependents, f"{n}.Dependents", ("profile_leaving",)) for n in names]
 
 
 # ── стенд ────────────────────────────────────────────────────────────────────

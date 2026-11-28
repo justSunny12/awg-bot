@@ -1,6 +1,6 @@
 """build.py — сборка модуля gw.channel (только шлюз).
 
-    gw_parts: Bind[tuple[gw_channel_api.Part, ...]] = Bind("gw.channel.parts")
+    gw_parts: Bind[tuple[gw_channel_needs.Part, ...]] = Bind("gw.channel.parts")
     channel = gw_channel_build.build(base, host=gw_host.api, updates=updates.api, parts=gw_parts)
     …
     gw_parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
@@ -14,7 +14,7 @@
   канала `channel_port`; не прочитан или `None` — порт по умолчанию `wire.gwchan.link.DEFAULT_PORT`), `plumbing()`
   (такт `watch`: есть ли конфиг линка — по штампу `contract`: `""` — нет, `None` — не узнать);
 - `updates` — `updates.api.Api`: `alive(reason="channel")` на первое подписанное слово сервера в каждой новой сессии;
-- `parts` — место порта `api.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
+- `parts` — место порта `needs.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
   (`role`, `need_release`, `ask`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
   задаче (попытка подключения не идёт);
 - `transport` — шов соединения (`transport.Transport`: `connect(addr, port, timeout_s) -> Conn`, отказ — `OSError`;
@@ -69,7 +69,8 @@ import time
 from typing import Callable, Final
 
 from awgbot.agent.gw.channel._ctx import Ctx, Live, Wait
-from awgbot.agent.gw.channel.api import Api, Part
+from awgbot.agent.gw.channel.api import Api
+from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.client import Client
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.ops import Channel

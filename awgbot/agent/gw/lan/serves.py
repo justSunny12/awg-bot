@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Final, Mapping
 
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.lan import feeds
 from awgbot.agent.gw.lan.api import Api
@@ -44,7 +44,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return {"lists_hash": feeds.applied(self._ctx)}
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"lists": self._lists, "lists_part": self._part, "lists_ok": self._ok}
 
     def opened(self, server: Server) -> None:

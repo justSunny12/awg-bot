@@ -20,7 +20,7 @@ from awgbot.agent.identity import admin as admins
 from awgbot.agent.identity import claim as claims
 from awgbot.agent.identity import codes, rows, seen as marks
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Completes
+from awgbot.agent.identity.needs import Completes
 from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST_CODE_S, NO_ADMIN, NO_PARTICIPANT,
                                          Adapter, AdminMode, BindingRef, Bindings, Claimed, Code, Handle, Issued,
                                          Label, Participant, Provider, Purpose, StaleLimit, Subject, TargetId,

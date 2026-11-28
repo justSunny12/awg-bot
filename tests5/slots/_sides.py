@@ -24,7 +24,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Admin, Users
-from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots import needs as slots_needs
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire import keys
 from awgbot.agent.wire.gwchan import kinds
@@ -123,10 +123,10 @@ class Upper:
             "filter.enabled": True, "releases.running": False, "releases.in_flight": False,
             "releases.for_join": m.JoinRelease(version=VERSION, kit=False)}
         self.errors: dict[str, BaseException] = {}
-        self.traffic = self._port(slots_api.Traffic, "traffic", ("active", "release", "mark", "on"))
-        self.policy = self._port(slots_api.Policy, "policy", ("put",))
-        self.filter = self._port(slots_api.Filter, "filter", ("refresh", "enabled"))
-        self.releases = self._port(slots_api.Releases, "releases", ("running", "in_flight", "for_join"))
+        self.traffic = self._port(slots_needs.Traffic, "traffic", ("active", "release", "mark", "on"))
+        self.policy = self._port(slots_needs.Policy, "policy", ("put",))
+        self.filter = self._port(slots_needs.Filter, "filter", ("refresh", "enabled"))
+        self.releases = self._port(slots_needs.Releases, "releases", ("running", "in_flight", "for_join"))
         self.riders = tuple(RiderStub(f, trail) for f in ("upd", "restore"))
 
     def _port(self, proto: type, name: str, methods: Sequence[str]) -> Any:

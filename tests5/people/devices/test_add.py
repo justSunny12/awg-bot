@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices import needs as devices_needs
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
@@ -56,7 +56,7 @@ def test_a_foreign_peer_of_the_config_keeps_its_address(w):
 
 
 def test_addresses_the_gateways_still_trust_are_not_given(make):
-    reserved = fake_call(devices_api.Reserved)
+    reserved = fake_call(devices_needs.Reserved)
     reserved.answer({"192.0.2.2", "192.0.2.3"})
     w = make(reserved=reserved)
     assert w.devices.get(w.dev(w.user(700))).address == "192.0.2.4", "выдан адрес, которому доверяет шлюз"

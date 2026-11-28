@@ -19,7 +19,7 @@ from typing import Callable, Final
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.kernel.wiring import Bind
-from awgbot.agent.notify.eventq.api import Dialog
+from awgbot.agent.notify.eventq.needs import Dialog
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 

@@ -14,47 +14,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Mapping, Protocol
 
-from awgbot.agent.access.model import (DeviceId, HeldRef, Name, ParticipantId, ProfileId, StoredRole, Via, Who,
+from awgbot.agent.access.model import (Who,
                                        internal, rule)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Actor
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Op, Session       # диспетчер тянет транспорт — договору нужны только имена типов
-
-
-@dataclass(frozen=True)
-class Seen:
-    """Участник актора глазами модуля идентичности."""
-    participant: ParticipantId
-    roles: list[StoredRole]
-    name: Name                           # подпись участника (если у профиля имени нет)
-
-
-class Actors(Protocol):
-    """Участники — порт к модулю идентичности. Исполнение — `identity/serves.py::Actors` (над
-    своими чтениями привязок и ролей)."""
-
-    def of_actor(self, provider: Via, subject: str) -> Seen | None:
-        """Участник по привязке актора; нет привязки — `None`."""
-
-    def unclaimed(self) -> bool:
-        """Роли `admin` нет ни у кого (установка без администратора)."""
-
-
-class Owners(Protocol):
-    """Владение — порт к модулям профилей и устройств. Исполнение — `devices/serves.py::Owners`
-    (над `users.of_participant` и своими записями); у шлюза — `access/serves.py::NoOwners`."""
-
-    def profile_of(self, participant: ParticipantId) -> tuple[ProfileId | None, ProfileId | None, Name]:
-        """(свой профиль, профиль вида «держатель», имя профиля); нет профиля — (`None`, `None`, "").
-        Профиль у участника один: обычный — первым, заведённый под переданное устройство — вторым."""
-
-    def held(self, holder: ProfileId) -> list[HeldRef]:
-        """Устройства, переданные профилю, и профили их владельцев."""
-
-    def device_owners(self, device: DeviceId) -> tuple[ProfileId | None, ProfileId | None]:
-        """(владелец, держатель) устройства; устройства нет — (`None`, `None`)."""
 
 
 class Api(Protocol):
@@ -105,4 +71,4 @@ class Guard(Protocol):
 _ALL: Final = frozenset({"whoami", "changed"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}
 
-__all__ = ["Actors", "Api", "Guard", "Owners", "SERVED", "Seen"]
+__all__ = ["Api", "Guard", "SERVED"]

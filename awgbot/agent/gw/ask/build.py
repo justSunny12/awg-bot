@@ -1,12 +1,12 @@
 """build.py — сборка модуля gw.ask (только шлюз).
 
-    gw_askers: Bind[tuple[gw_ask_api.Asker, ...]] = Bind("gw.ask.askers")
+    gw_askers: Bind[tuple[gw_ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = gw_ask_build.build(base, askers=gw_askers, queue=events)      # events — очередь процесса (kernel.events)
     …
     gw_askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
 
 Аргументы (договор сборки сверх общего вида):
-- `askers` — место порта `api.Asker`: владельцы вопросов, кортежем; ставится после сборки владельцев и до старта,
+- `askers` — место порта `needs.Asker`: владельцы вопросов, кортежем; ставится после сборки владельцев и до старта,
   берётся при каждом вызове (не при сборке). Раздел у двух владельцев — `AssemblyError` на первом вызове, который
   раздаёт разделы (`questions`, `answer`, `announce`); порядок владельцев в кортеже на порядок вопросов не влияет —
   порядок держит `model.ORDER`;
@@ -35,7 +35,8 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.gw.ask.api import Api, Asker
+from awgbot.agent.gw.ask.api import Api
+from awgbot.agent.gw.ask.needs import Asker
 from awgbot.agent.gw.ask.events import ONCE
 from awgbot.agent.gw.ask.ops import MODULE, Ask
 from awgbot.agent.gw.ask.said import Said

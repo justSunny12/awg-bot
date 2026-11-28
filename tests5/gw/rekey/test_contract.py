@@ -12,6 +12,7 @@ from typing import get_args
 
 from awgbot.agent.access.model import ADMINS, ON_HOST
 from awgbot.agent.gw.rekey import api as rekey_api
+from awgbot.agent.gw.rekey import needs as rekey_needs
 from awgbot.agent.gw.rekey import model as rekey_model
 from awgbot.agent.wire.gwchan import kinds, reasons
 from awgbot.proto.ops import ops_of
@@ -40,7 +41,7 @@ def test_the_step_goes_to_the_host_and_the_reads_are_instant():
 
 
 def test_the_join_side_port_has_one_method_open():
-    assert set(methods_of(rekey_api.JoinSide)) == {"open"}
+    assert set(methods_of(rekey_needs.JoinSide)) == {"open"}
 
 
 def test_terms_are_the_contract_ones():

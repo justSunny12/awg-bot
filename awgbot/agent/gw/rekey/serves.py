@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Final, Mapping
 
 from awgbot.agent.gw.ask.model import STALE, Answered, LinkQ, Question, Section
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.rekey import flow, search
 from awgbot.agent.gw.rekey.api import Api
@@ -43,7 +43,7 @@ class Part:
     def hello(self) -> Mapping[HelloPart, Json]:
         return {}
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"link_next": self._next, "link_go": self._go, "link_cancel": self._cancel}
 
     def opened(self, server: Server) -> None:

@@ -174,7 +174,7 @@ def test_the_walk_sees_contracts_in_the_parts():
 
 # ── договоры в mypy ─────────────────────────────────────────────────────────
 
-CONTRACT_SECTION = "mypy-awgbot.*.api,awgbot.*.model"
+CONTRACT_SECTION = "mypy-awgbot.*.api,awgbot.*.model,awgbot.*.needs"
 
 
 def test_mypy_config_forbids_explicit_any_in_contracts():

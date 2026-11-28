@@ -19,7 +19,7 @@ from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.kernel.conf import Table
 from awgbot.agent.settings import _parse
-from awgbot.agent.settings.api import Owners
+from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import FlawWhy, Setting
 from awgbot.proto.errors import ApiError
 

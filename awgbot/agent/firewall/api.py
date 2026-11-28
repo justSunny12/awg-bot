@@ -47,14 +47,6 @@ from awgbot.proto.types import Port
 # списка, включения и итога пробы; `TERMINAL` — только терминал
 
 
-class Sshd(Protocol):
-    """Порт у firewall; привязка — `sshaccess` (`sshaccess/serves.py`, над `host.sshd_listening`). Порты sshd нужны в
-    том же вызове, что собирает таблицу, — событием не снять. Роль без `sshaccess` своей таблицы не собирает."""
-
-    def listening(self) -> list[Port] | None:
-        """Порты, которые слушает sshd: пусто — sshd не запущен; `None` — узнать не удалось."""
-
-
 class Inbound(Protocol):
     """Вход на хост: фильтр, список входа, порт входа. Исполняют: сервер и шлюз (`gw.sshaccess`)."""
 

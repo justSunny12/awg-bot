@@ -121,9 +121,9 @@ class Ports:
     """Подставные порты access одного стенда."""
 
     def __init__(self, *, owners: Any = None) -> None:
-        from awgbot.agent.access import api as access_api
-        self.actors = fake(access_api.Actors)
-        self.owners = owners if owners is not None else fake(access_api.Owners)
+        from awgbot.agent.access import needs as access_needs
+        self.actors = fake(access_needs.Actors)
+        self.owners = owners if owners is not None else fake(access_needs.Owners)
 
 
 def access_stand(tmp_path: str | Path, *, rules: Mapping[str, Rule] | None = None, ports: Ports | None = None,

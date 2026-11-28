@@ -12,7 +12,7 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.configs import hosts, vpn
-from awgbot.agent.configs.api import Generation, Lan
+from awgbot.agent.configs.needs import Generation, Lan
 from awgbot.agent.configs.awgconf import gateway_uplink
 from awgbot.agent.configs.model import (ALLOWED_IPS, GATEWAY, KEEPALIVE, MTU, NO_KEY, OBF_ORDER,
                                         PROTOCOL_ID, SELF_HOST, SERVER_HOST, SERVER_NAME, Config, Host, Keepalive,

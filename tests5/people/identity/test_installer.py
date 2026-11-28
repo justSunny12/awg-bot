@@ -11,7 +11,7 @@ import functools
 
 import pytest
 
-from awgbot.agent.access import api as access_api
+from awgbot.agent.access import needs as access_needs
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import ADMIN_FIRST_CODE_S
 from awgbot.proto.dispatch import Dispatcher, Session
@@ -23,7 +23,7 @@ from ._make import with_access, why
 
 @pytest.fixture
 def both(w):
-    owners = fake(access_api.Owners)
+    owners = fake(access_needs.Owners)
     owners.answer("profile_of", (None, None, ""))
     owners.answer("held", [])
     access, guard = with_access(w.st, w.ports, owners=owners)

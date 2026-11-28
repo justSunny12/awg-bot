@@ -1,6 +1,6 @@
 """build.py — сборка модуля sshaccess (сервер; на шлюзе договор исполняет сторона `gw.sshaccess`).
 
-    firewall_sshd: Bind[firewall_api.Sshd] = Bind("firewall.sshd")
+    firewall_sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
     firewall = firewall_build.build(base, …, sshd=firewall_sshd, …)
     sshaccess = sshaccess_build.build(base, host=sshaccess_core.Core(host), firewall=firewall.api)
     firewall_sshd.put(sshaccess_serves.Sshd(sshaccess.api))        # порт `firewall.Sshd`
@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.firewall import needs as firewall_needs
 from awgbot.agent.kernel.sched import Job, Period
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.sshaccess._host import Host

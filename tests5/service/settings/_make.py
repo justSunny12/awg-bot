@@ -25,7 +25,7 @@ from awgbot.agent.kernel.conf import Files, place
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.roles import SERVER_ORDER
-from awgbot.agent.settings import api as settings_api
+from awgbot.agent.settings import needs as settings_needs
 from awgbot.agent.settings.model import Limits, Setting
 from tests5.kit import EventLog, FakeClock, ManualSched, bound, fake, kernel_db, module_def
 
@@ -185,7 +185,7 @@ def owners_fake(*, checks: Mapping[str, Callable[[str], object]] | None = None,
                 stand_ref: list[SettingsStand] | None = None) -> Any:
     """Подставной порт `Owners`: проверка ключа — функция `checks[key](text)` (отказ — её `ApiError`),
     нет — `None`; `changed` пишет ключ в журнал стенда и будит ожидающих."""
-    owners = fake(settings_api.Owners)
+    owners = fake(settings_needs.Owners)
     table = dict(checks or {})
 
     def checked(key: str, text: str) -> object | None:

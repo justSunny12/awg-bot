@@ -46,7 +46,7 @@ from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Applied, Link, LinkPeer
-from awgbot.agent.gw.rekey import api as rekey_api
+from awgbot.agent.gw.rekey import needs as rekey_needs
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.wire import keys as wkeys
 from awgbot.agent.wire import sas
@@ -198,7 +198,7 @@ class Scene:
         self.ask = fake(ask_api.Api, "gw.ask.Api")
         self.ask.answer_with("asked", lambda section: None)
         self.ask.answer_with("closed", lambda section, how: None)
-        self.join = fake(rekey_api.JoinSide, "gw.rekey.JoinSide")
+        self.join = fake(rekey_needs.JoinSide, "gw.rekey.JoinSide")
         self.join.answer_with("open", lambda box: None if self.join_conf is None else LinkConf(conf=self.join_conf))
 
     # ── обвязка ──────────────────────────────────────────────────────────────

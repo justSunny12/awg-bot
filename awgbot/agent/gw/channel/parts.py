@@ -1,6 +1,6 @@
 """parts.py — части канала: какое слово сервера кому.
 
-Части (`api.Part`) отдаёт сборка роли кортежем в порядке слоёв (часть переходного пакета — последней); канал берёт
+Части (`needs.Part`) отдаёт сборка роли кортежем в порядке слоёв (часть переходного пакета — последней); канал берёт
 их при каждой новой сессии. Одно слово — одна часть: слово, названное двумя частями, слово самого канала (`role`,
 `need_release`, `ask`, `rst_done`) или слово стороны шлюза в перечне части — ошибка сборки (`AssemblyError`), а не
 выбор «кто первый».
@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, Mapping
 
-from awgbot.agent.gw.channel.api import Handler, Part
+from awgbot.agent.gw.channel.needs import Handler, Part
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Kind

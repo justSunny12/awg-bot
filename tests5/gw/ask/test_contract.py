@@ -12,6 +12,7 @@ import pytest
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, rule_of
 from awgbot.agent.gw.ask import api, model
+from awgbot.agent.gw.ask import needs
 from awgbot.proto.ops import kind_of
 from tests5.kit.events import CATALOG_PATH
 
@@ -53,7 +54,7 @@ def test_the_gateway_serves_exactly_the_five_operations():
 
 
 def test_the_asker_port_has_the_three_methods():
-    names = {n for n in vars(api.Asker) if not n.startswith("_")}
+    names = {n for n in vars(needs.Asker) if not n.startswith("_")}
     assert names == {"sections", "pending", "answer"}, names
 
 

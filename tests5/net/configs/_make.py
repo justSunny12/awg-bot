@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from awgbot.agent.configs import api as configs_api
+from awgbot.agent.configs import needs as configs_needs
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret
 from awgbot.agent.peers import api as peers_api
@@ -73,9 +73,9 @@ class Ports:
         self.resolver = fake(resolver_api.Api)
         self.resolver.answer_with("dns_for", lambda iface: Dns(dns1="1.1.1.1", dns2="1.0.0.1"))
         self.resolver.answer("admin", Admin(addr=ADMIN_DNS, installed=True, serving=True))
-        self.lan = fake(configs_api.Lan)
+        self.lan = fake(configs_needs.Lan)
         self.lan.answer("nets", ["10.88.0.0/16"])
-        self.generation = fake(configs_api.Generation)
+        self.generation = fake(configs_needs.Generation)
         self.generation.answer("protocol_id", None)
 
     def device(self, s: Secret) -> "Ports":

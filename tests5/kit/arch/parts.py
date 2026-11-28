@@ -31,9 +31,10 @@ NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
 def is_heavy_common(target: str, prefix: str = "awgbot") -> bool:
     return any(target == h or target.startswith(h + ".")
                for h in (f"{prefix}{x[len('awgbot'):]}" for x in HEAVY_COMMON))
-# договор модуля — `api` (сигнатуры операций) и `model` (типы); путь к нему внутри чужого
+# договор модуля — `api` (сигнатуры операций) и `model` (типы), а с ними `needs` — порты, которые модуль ждёт
+# от других: их исполнитель и сборка берут тип порта у его хозяина; путь к ним внутри чужого
 # модуля не идёт через его хранилище, такты, события и закрытое
-CONTRACT = frozenset({"api", "model"})
+CONTRACT = frozenset({"api", "model", "needs"})
 CLOSED = frozenset({"store", "jobs", "events"})
 
 

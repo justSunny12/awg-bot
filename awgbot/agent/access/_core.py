@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping
 
-from awgbot.agent.access.api import Actors, Owners
+from awgbot.agent.access.needs import Actors, Owners
 from awgbot.agent.access.model import HeldRef, ParticipantId, ProfileId, RoleName, Rule, Via
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.wiring import Bind

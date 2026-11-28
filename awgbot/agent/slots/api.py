@@ -1,4 +1,4 @@
-"""api.py — договор модуля slots: слоты шлюзов на сервере; порты к модулям выше слотов.
+"""api.py — договор модуля slots: слоты шлюзов на сервере (порты к модулям выше слотов — `needs.py`).
 
 Вход канала (приветствие, снимок, ответы шлюза, сессии сопряжения) операциями не становится: его ведёт
 слушатель внутри модуля (долгая задача `slots.channel`). Шлюз формы 5.x другой линии выпусков получает от
@@ -31,88 +31,19 @@
 from __future__ import annotations
 
 import builtins  # в классе `Api` имя `list` занято операцией: встроенный тип — `builtins.list`
-from typing import Annotated, Final, Literal, Mapping, Protocol, Sequence
+from typing import Annotated, Final, Mapping, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
-                                      JoinKind, JoinRelease, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
+                                      JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
-                                      PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, SlotRoute,
-                                      Smb, SmbTunnel, Version)
-from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
+                                      PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
+from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
-
-
-# ── порты к модулям выше слотов (исполнения — классы `serves.py` верхних, привязка `Bind` в сборке) ──
-class Traffic(Protocol):
-    """Маршрутизация (`routing/serves.py`). `active` — какой слот сейчас несёт трафик (слово `role`);
-    `release` — слот уходит (снятие, замена устройства): увести с него трафик и стереть своё; не увела —
-    отказ (`ApiError`), слот остаётся. Порт, а не `wake`: итог нужен до снятия линка. `mark` — метка, которой
-    размечается трафик условной маршрутизации (`app.routing.fwmark`): слоты сверяют, что она не задевает биты
-    меток слотов (`1 << номер`), — иначе пакет к адресу в туннеле ушёл бы не в тот линк. `on` — условная
-    маршрутизация включена администратором: пока выключена, о расхождении конфигурации шлюзов слоты молчат."""
-
-    def active(self) -> SlotId | None: ...
-
-    def release(self, slot: SlotId) -> None: ...
-
-    def mark(self) -> int: ...
-
-    def on(self) -> bool: ...
-
-
-class Policy(Protocol):
-    """Маршрутизация: таблица и правило слота (путь зонда через его линк). Идемпотентно. Порт: таблица слота
-    ставится вместе с таблицей адресов в туннеле при записи слота и правке подсетей."""
-
-    def put(self, route: SlotRoute) -> None: ...
-
-
-class Filter(Protocol):
-    """Файервол сервера (`firewall/serves.py`; исполнение — `firewall.sync()`, `firewall.enabled()` половины
-    `Inbound`). `refresh` — обновить таблицу по нынешним фактам слотов сейчас;
-    отказ — `ApiError` (строгость решает зовущий: выдача команды подключения отказ поднимает, прочие места гасят
-    строкой журнала). `enabled` — фильтр входа включён (`None` — не узнать): «что мешает SMB в туннеле»."""
-
-    def refresh(self) -> None: ...
-
-    def enabled(self) -> bool | None: ...
-
-
-class Releases(Protocol):
-    """Обновления (`updates/serves.py`): идёт ли набор (сопряжение и смена ключей отказывают); в пути ли команда
-    обновления какому-либо шлюзу — в ходе набора или вне его (довоз I1 линку ждёт: смена ключей посреди установки
-    шлюза сожгла бы попытку); каким выпуском ставить шлюз командой подключения (`None` — метаданные выпусков не
-    прочитаны)."""
-
-    def running(self) -> bool: ...
-
-    def in_flight(self) -> bool: ...
-
-    def for_join(self) -> JoinRelease | None: ...
-
-
-class Rider(Protocol):
-    """Модуль, чьи слова возит канал слота: `updates` — `upd`, `backups` — `restore`;
-    ответные слова уходят той же сессии сразу;
-    прочие он шлёт сам операцией `slots.say`. `snapshot` — каждый принятый снимок. Порт, а не `wake`: ответ нужен в
-    той же сессии (порядок слов, нонсы). Сессии бывают только со шлюзами линии сервера: шлюз другой линии до порта
-    не доходит. Слова семейства без исполнителя пропускаются, как незнакомый вид.
-    `closed` — сессия слота кончилась и новой нет (вытесненная второй сессией `closed` не даёт: за ней сразу
-    `opened` новой, как в 4.2.0)."""
-    family: Literal["upd", "restore"]
-
-    def opened(self, slot: SlotId, version: Version) -> Sequence[tuple[Kind, Mapping[str, Json]]]: ...
-
-    def word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]: ...
-
-    def snapshot(self, slot: SlotId, snap: Snapshot) -> None: ...
-
-    def closed(self, slot: SlotId) -> None: ...
 
 
 class Api(Protocol):

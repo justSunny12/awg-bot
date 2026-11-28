@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.access.api import Seen
+from awgbot.agent.access.needs import Seen
 from awgbot.agent.access.model import Via
 from awgbot.agent.identity import rows
 from awgbot.agent.identity.api import Api

@@ -22,22 +22,7 @@ from typing import Final, Protocol
 from awgbot.agent.access.model import HANDS, DeviceId, internal, rule
 from awgbot.agent.configs.model import Config, Host, Keepalive, ProtocolId, ServerName
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfName, Net4
-
-
-class Lan(Protocol):
-    """Порт у configs; привязка — `slots`. Пространство адресов локальных сетей в туннеле: конфиг собирается в одном
-    чтении — событием не снять."""
-
-    def nets(self) -> list[Net4]:
-        """Сети пространства; пусто — адреса в туннеле выключены или пространство неисправно."""
-
-
-class Generation(Protocol):
-    """Порт у configs; привязка — `migration` (`migration/serves.py`)."""
-
-    def protocol_id(self, iface: IfName) -> ProtocolId | None:
-        """Идентификатор протокола для пиров этого интерфейса; `None` — как у установки (`app.awg.protocol_id`)."""
+from awgbot.proto.types import Net4
 
 
 class Api(Protocol):

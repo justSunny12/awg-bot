@@ -22,6 +22,7 @@ from typing import Any, Mapping
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.identity import api as identity_api
+from awgbot.agent.identity import needs as identity_needs
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel.wiring import Base, Built
 from tests5.kit import EventLog, Stand, bound, fake, stand
@@ -33,8 +34,8 @@ class Ports:
     def __init__(self) -> None:
         self.access = fake(access_api.Api)
         self.access.answer("changed", None)
-        self.profile = fake_call(identity_api.Completes, "identity.Completes[profile]")
-        self.holder = fake_call(identity_api.Completes, "identity.Completes[holder]")
+        self.profile = fake_call(identity_needs.Completes, "identity.Completes[profile]")
+        self.holder = fake_call(identity_needs.Completes, "identity.Completes[holder]")
 
     def changed(self) -> list[Mapping[str, Any]]:
         """Вызовы `access.changed` по порядку."""

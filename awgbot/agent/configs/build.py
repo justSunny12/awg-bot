@@ -1,7 +1,7 @@
 """build.py — сборка модуля configs.
 
-    configs_lan: Bind[configs_api.Lan] = Bind("configs.lan")
-    configs_generation: Bind[configs_api.Generation] = Bind("configs.generation")
+    configs_lan: Bind[configs_needs.Lan] = Bind("configs.lan")
+    configs_generation: Bind[configs_needs.Generation] = Bind("configs.generation")
     configs = configs_build.build(base, devices=devices.api, users=users.api, peers=peers.api,
                                   resolver=resolver.api, lan=configs_lan, generation=configs_generation)
     …
@@ -26,7 +26,8 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.configs import hosts
-from awgbot.agent.configs.api import Api, Generation, Lan
+from awgbot.agent.configs.api import Api
+from awgbot.agent.configs.needs import Generation, Lan
 from awgbot.agent.configs.model import SERVER_HOST, SERVER_NAME
 from awgbot.agent.configs.ops import Configs
 from awgbot.agent.devices import api as devices_api

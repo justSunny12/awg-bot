@@ -24,7 +24,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.api import Window
+from awgbot.agent.peers.needs import Window
 from awgbot.agent.peers.lanes import Lanes
 from awgbot.agent.peers.model import DOWN_ALERT_LOUD, DOWN_ALERT_MINUTES, Alive
 from awgbot.agent.peers.store import Store

@@ -1,7 +1,7 @@
 """build.py — сборка модуля peers (сервер; на шлюзе договор `Service` исполняет
 `gw.host`).
 
-    peers_window: Bind[peers_api.Window] = Bind("peers.window")
+    peers_window: Bind[peers_needs.Window] = Bind("peers.window")
     peers = peers_build.build(base, host=peers_core.Core(host), devices=devices.api, window=peers_window)
     …
     peering.put(peers_serves.Peering(peers.api))                  # порт `devices.Peering`
@@ -35,7 +35,8 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
 from awgbot.agent.peers import remarks as peers_remarks
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.alive import Liveness
-from awgbot.agent.peers.api import Api, Window
+from awgbot.agent.peers.api import Api
+from awgbot.agent.peers.needs import Window
 from awgbot.agent.peers.events import ONCE
 from awgbot.agent.peers.facts import Facts
 from awgbot.agent.peers.lanes import Lanes

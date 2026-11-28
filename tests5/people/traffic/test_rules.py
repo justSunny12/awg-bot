@@ -13,6 +13,7 @@ import pytest
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, Rule, table
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.traffic import needs as traffic_needs
 from awgbot.agent.traffic import model as traffic_model
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
@@ -97,7 +98,7 @@ def test_the_lifecycle_and_leaving_are_ports_not_operations():
 
 
 def test_the_links_port_names_the_accounting_composition():
-    methods = sorted(n for n, _ in inspect.getmembers(traffic_api.Links, inspect.isfunction) if not n.startswith("_"))
+    methods = sorted(n for n, _ in inspect.getmembers(traffic_needs.Links, inspect.isfunction) if not n.startswith("_"))
     assert methods == ["rf_links", "rf_on", "subnets"]
 
 

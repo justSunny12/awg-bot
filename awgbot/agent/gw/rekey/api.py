@@ -14,17 +14,9 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.gw.rekey.model import Box, Rekey
+from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.proto.ops import act, read
-
-
-class JoinSide(Protocol):
-    """Сессия сопряжения. Порт: расшифрованный конфиг нужен приёму приглашения сразу. «Линк на постоянных ключах
-    закреплён» порту не сообщается — такт `gw.join.finish` будится коммитом `gw.rekey`."""
-
-    def open(self, box: Box) -> LinkConf | None:
-        """Конфиг новых ключей из ящика под ключом сопряжения; не расшифровался или ключа нет — `None`."""
 
 
 class Api(Protocol):

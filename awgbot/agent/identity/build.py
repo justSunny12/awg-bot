@@ -1,7 +1,7 @@
 """build.py — сборка модуля identity.
 
-    invites: Bind[identity_api.Completes] = Bind("identity.completes.profile")
-    handovers: Bind[identity_api.Completes] = Bind("identity.completes.holder")
+    invites: Bind[identity_needs.Completes] = Bind("identity.completes.profile")
+    handovers: Bind[identity_needs.Completes] = Bind("identity.completes.holder")
     identity = identity_build.build(base, access=access.api,
                                     completes={"profile": invites, "holder": handovers})
     …                                                          # верхние модули
@@ -28,7 +28,8 @@ from typing import Mapping
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.api import Api, Completes
+from awgbot.agent.identity.api import Api
+from awgbot.agent.identity.needs import Completes
 from awgbot.agent.identity.model import TargetPurpose
 from awgbot.agent.identity.ops import Identity
 from awgbot.agent.identity.store import MODULE, Store

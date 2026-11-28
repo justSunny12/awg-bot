@@ -13,7 +13,7 @@ import logging
 from typing import Final, Mapping
 
 from awgbot.agent.gw.ask.model import Answered, Question, Section
-from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.keep import answer, back, block, send
 from awgbot.agent.gw.keep.api import Api
@@ -48,7 +48,7 @@ class Part:
         self._ctx.answered = self._ctx.ready = False      # новая сессия: своё — только после ответа сервера
         return block.hello(self._ctx)
 
-    def words(self) -> Mapping[Kind, channel_api.Handler]:
+    def words(self) -> Mapping[Kind, channel_needs.Handler]:
         return {"keep_ok": self._ok, "keep_none": self._none, "keep_back": self._back}
 
     def opened(self, server: Server) -> None:

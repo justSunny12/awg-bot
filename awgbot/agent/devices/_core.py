@@ -14,7 +14,7 @@ from typing import Callable
 from awgbot.agent.access import api as access_api
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.devices._say import Say
-from awgbot.agent.devices.api import Lifecycle, Peering, Relocation, Reserved
+from awgbot.agent.devices.needs import Lifecycle, Peering, Relocation, Reserved
 from awgbot.agent.devices.model import NO_DEVICE, Device, Lane, Relocating, Seat
 from awgbot.agent.devices.store import Row, Store
 from awgbot.agent.identity import api as identity_api

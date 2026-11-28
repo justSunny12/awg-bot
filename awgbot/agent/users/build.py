@@ -1,6 +1,6 @@
 """build.py — сборка модуля users.
 
-    dependents: Bind[tuple[users_api.Dependents, ...]] = Bind("users.dependents")
+    dependents: Bind[tuple[users_needs.Dependents, ...]] = Bind("users.dependents")
     users = users_build.build(base, identity=identity.api, access=access.api, dependents=dependents)
     …                                                          # верхние модули
     dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
@@ -32,7 +32,8 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.users import starts
 from awgbot.agent.users._say import Say
-from awgbot.agent.users.api import Api, Dependents
+from awgbot.agent.users.api import Api
+from awgbot.agent.users.needs import Dependents
 from awgbot.agent.users.ops import Users
 from awgbot.agent.users.store import MODULE, Store
 

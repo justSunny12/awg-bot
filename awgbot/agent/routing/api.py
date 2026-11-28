@@ -36,14 +36,6 @@ from awgbot.proto.ops import act, read
 from awgbot.proto.types import Net4
 
 
-class Nat(Protocol):
-    """Порт у routing; привязка — `firewall` (маскарад подсетей пользователей держит его таблица). Нужен слою
-    самопроверки обвязки в том же вызове."""
-
-    def covers(self, subnet: Net4) -> bool | None:
-        """Маскарад подсети стоит в принятой таблице; `None` — не узнать."""
-
-
 class Api(Protocol):
     # ── доступ целиком ───────────────────────────────────────────────────────
     @read

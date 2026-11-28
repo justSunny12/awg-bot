@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
-from awgbot.agent.gw.channel.api import Part
+from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.model import MSG_OVERHEAD, Delivery
 from awgbot.agent.gw.channel.store import Store
 from awgbot.agent.gw.channel.transport import Transport
