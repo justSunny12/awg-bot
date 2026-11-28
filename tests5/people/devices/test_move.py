@@ -33,8 +33,8 @@ def test_move_gives_the_device_to_the_new_owner_and_tells_both(w):
     assert (moved.donor.profile, moved.donor.used) == (a, 0) and (moved.recipient.profile, moved.recipient.used) == (b, 1)
     assert (moved.slot_added, moved.rekeyed, moved.holder) == (False, False, None)
     assert w.life.of("device_moved") == [(n, (d, a, "moved")) for n in
-                                         ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle",
-                                          "slots.Lifecycle")]
+                                         ("blocks.Lifecycle", "traffic.Lifecycle", "slots.Lifecycle",
+                                          "routing.Lifecycle")]
     kinds = {e.variant: e for e in w.events("devices").of("evt_device_reassigned")}
     assert set(kinds) == {"to", "from"}
     assert kinds["to"].to == (To("user", w.participant_of(b)),) and kinds["from"].to == (To("user", w.participant_of(a)),)

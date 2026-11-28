@@ -42,8 +42,8 @@ def test_port_composition(proto, want):
 
 
 def test_the_rider_families_are_upd_restore():
-    hints = typing.get_type_hints(slots_needs.Rider)
-    assert set(typing.get_args(hints["family"])) == {"upd", "restore"}
+    hints = typing.get_type_hints(slots_needs.Rider.family.fget)
+    assert set(typing.get_args(hints["return"])) == {"upd", "restore"}
 
 
 def test_the_traffic_port_answers_a_slot_or_none():

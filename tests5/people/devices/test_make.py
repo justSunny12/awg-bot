@@ -57,6 +57,6 @@ def test_the_lifecycle_journal_keeps_order_across_fakes():
     fakes[2].device_born(5, 1)
     fakes[0].device_leaving(5, True)
     fakes[1].device_moved(5, 1, "moved")
-    assert j.calls == [("routing.Lifecycle", "device_born", (5, 1)), ("blocks.Lifecycle", "device_leaving", (5, True)),
+    assert j.calls == [("slots.Lifecycle", "device_born", (5, 1)), ("blocks.Lifecycle", "device_leaving", (5, True)),
                        ("traffic.Lifecycle", "device_moved", (5, 1, "moved"))]
     assert j.of("device_leaving") == [("blocks.Lifecycle", (5, True))]

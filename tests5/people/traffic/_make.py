@@ -160,7 +160,7 @@ class Area(People):
         self.ports = {"wires": self.wires, "window": self.window, "drops": self.drops, "health": self.health,
                       **ports}
         self.leaving, deps = dependents_journal(("routing",))
-        self.life, life = lifecycle_journal(("routing", "slots"))
+        self.life, life = lifecycle_journal(("slots", "routing"))
         self.extra_dependents = tuple(deps)
         self.extra_lifecycle = tuple(life)
         self._build()

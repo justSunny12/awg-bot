@@ -64,7 +64,11 @@ class Rider(Protocol):
     не доходит. Слова семейства без исполнителя пропускаются, как незнакомый вид.
     `closed` — сессия слота кончилась и новой нет (вытесненная второй сессией `closed` не даёт: за ней сразу
     `opened` новой, как в 4.2.0)."""
-    family: Literal["upd", "restore"]
+
+    # только на чтение: слотам нужно узнать вид слов, присваивать его некому; поле в протоколе требовало бы
+    # от исполнения изменяемый атрибут и отвергало бы `Final`
+    @property
+    def family(self) -> Literal["upd", "restore"]: ...
 
     def opened(self, slot: SlotId, version: Version) -> Sequence[tuple[Kind, Mapping[str, Json]]]: ...
 

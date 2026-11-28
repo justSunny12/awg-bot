@@ -116,14 +116,14 @@ def test_the_record_is_born_with_every_lifecycle_in_layer_order(w):
     p = w.user(700)
     d = w.dev(p)
     born = w.life.of("device_born")
-    assert born == [(n, (d, p)) for n in ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle",
-                                          "slots.Lifecycle")], "строки соседей не узнали о новой записи"
+    assert born == [(n, (d, p)) for n in ("blocks.Lifecycle", "traffic.Lifecycle", "slots.Lifecycle",
+                                          "routing.Lifecycle")], "строки соседей не узнали о новой записи"
 
 
 def test_a_failing_lifecycle_takes_the_record_back_and_no_peer_is_put(w):
     """Запись и `device_born` — одна транзакция до пира: сбой соседа — ни записи, ни пира."""
     p = w.user(700)
-    fakes = dict(zip(("blocks", "traffic", "routing", "slots"), w.binds["devices.lifecycle"].get()))
+    fakes = dict(zip(("blocks", "traffic", "slots", "routing"), w.binds["devices.lifecycle"].get()))
     fakes["routing"].reset("device_born").raises("device_born", RuntimeError("DUMMY: сбой соседа"))
     with w.as_(700), pytest.raises(RuntimeError):
         w.devices.add(p, "Phone")
@@ -290,8 +290,8 @@ def test_a_seat_that_was_not_written_takes_the_new_device_away(w):
     new = {a[0] for _, a in w.life.of("device_born")[born:]}
     assert len(new) == 1, "новая запись не родилась у соседей или родилась не одна"
     assert w.life.of("device_leaving") == [(n, (next(iter(new)), False)) for n in
-                                           ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle",
-                                            "slots.Lifecycle")], "строки соседей убраны не как у небывшего"
+                                           ("blocks.Lifecycle", "traffic.Lifecycle", "slots.Lifecycle",
+                                            "routing.Lifecycle")], "строки соседей убраны не как у небывшего"
     assert w.users.get(p).device_limit == 1
     assert w.events("devices").of("evt_device_added") == [], "слово об устройстве, которого нет"
     assert w.events("users").of("evt_profile_terms_changed") == [], "слово о месте, которое не записалось"

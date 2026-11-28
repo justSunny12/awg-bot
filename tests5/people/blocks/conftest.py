@@ -19,7 +19,7 @@ class World(People):
         self.wires, self.window, self.drops, self.health = Wires(), Window(), Drops(), Health()
         _, deps = dependents_journal(("traffic", "subscription", "routing"))
         from ..devices._make import lifecycle_journal
-        _, life = lifecycle_journal(("traffic", "routing", "slots"))
+        _, life = lifecycle_journal(("traffic", "slots", "routing"))
         ports: dict[str, Any] = {"wires": self.wires, "window": self.window, "drops": self.drops,
                                  "health": self.health}
         super().__init__(tmp_path, upto="blocks", dependents=deps, lifecycle=life, **ports)

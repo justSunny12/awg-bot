@@ -59,7 +59,7 @@ def test_remove_by_either_record_takes_both_peers_and_tells_lifecycle_for_both(w
     w.devices.remove({"original": original, "twin": twin}[by])
     assert w.wires.peers[MAIN] == {}, "пир исходной записи остался на прежнем интерфейсе"
     assert w.wires.peers[NEXT] == {}, "пир двойника остался на интерфейсе окна"
-    for name in ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle", "slots.Lifecycle"):
+    for name in ("blocks.Lifecycle", "traffic.Lifecycle", "slots.Lifecycle", "routing.Lifecycle"):
         leaving = sorted(a for n, a in w.life.of("device_leaving") if n == name)
         assert leaving == sorted([(original, True), (twin, True)]), \
             f"{name}: строки соседей убраны не у каждой записи пары: {leaving}"

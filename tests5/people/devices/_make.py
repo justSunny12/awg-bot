@@ -147,7 +147,7 @@ def seal_lifecycle(stack: Any) -> None:
     stack.binds["devices.lifecycle"].put(tuple(own) + stack.extra_lifecycle)
 
 
-def lifecycle_journal(names: tuple[str, ...] = ("blocks", "traffic", "routing", "slots")) -> tuple[Any, list[Any]]:
+def lifecycle_journal(names: tuple[str, ...] = ("blocks", "traffic", "slots", "routing")) -> tuple[Any, list[Any]]:
     """Подставные исполнения `devices.Lifecycle` в порядке слоёв и их общий журнал."""
     from ..users._make import Journal
     j = Journal()

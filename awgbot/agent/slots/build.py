@@ -18,7 +18,7 @@
     slots_filter.put(firewall_serves.Filter(firewall.api))
     slots_releases.put(updates_serves.Releases(updates.api))
     slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
-    # исполнения портов нижних: devices.Lifecycle — slots_serves.Lifecycle(slots.api) (в перечне — после routing),
+    # исполнения портов нижних: devices.Lifecycle — slots_serves.Lifecycle(slots.api) (в перечне — перед routing),
     #   devices.Reserved — slots_serves.Reserved(slots.api), configs.Lan — slots_serves.Lan(slots.api)
 
 Аргументы (договор сборки сверх общего вида):

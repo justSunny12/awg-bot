@@ -17,7 +17,7 @@ from awgbot.proto.eventq import To
 from ..users._make import ref, why
 from ._make import MAIN
 
-LAYERS = ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle", "slots.Lifecycle")
+LAYERS = ("blocks.Lifecycle", "traffic.Lifecycle", "slots.Lifecycle", "routing.Lifecycle")
 
 
 def test_remove_drops_the_peer_tells_every_lifecycle_and_takes_the_record(w):

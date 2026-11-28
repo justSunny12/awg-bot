@@ -10,7 +10,7 @@
     …                                                          # верхние модули
     peering.put(peers_serves.Peering(peers.api))
     lifecycle.put((blocks_serves.Lifecycle(blocks.api), traffic_serves.Lifecycle(traffic.api),
-                   routing_serves.Lifecycle(routing.api), slots_serves.Lifecycle(slots.api)))   # порядок слоёв
+                   slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))   # порядок слоёв
     relocation.put(migration_serves.Relocation(migration.api))
     reserved.put(slots_serves.Reserved(slots.api))
     owners.put(devices_serves.Owners(devices.api))             # порт `access.Owners`
