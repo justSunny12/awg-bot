@@ -10,7 +10,8 @@
 владения: неизвестное поле записи, роль, вид поля, подстановка шаблона не из полей, поле-причина
 не кодом, текст системы или составной вид в шаблоне ключа, `live_end` без `live`, действие
 «после доставки» или «уже сказано» не модуля-владельца, сигнал с полями события, событие без
-владельца или без адресатов, письмо «всегда» (`mail_always`) у записи или варианта, чьи адресаты —
+владельца, без адресатов или без срока жизни (`ttl`; срок до поля — только до обязательного поля вида
+`moment`), письмо «всегда» (`mail_always`) у записи или варианта, чьи адресаты —
 не только администратор (письмо уходит только администратору: прочим оно молча не ушло бы), —
 `EventsError` с местом (имя записи и поле). Имена и перечни
 вариантов здесь те же, что в `events.py`: тот файл — производное от каталога для импортёров,
@@ -49,9 +50,6 @@ VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "escalate", "ma
                                    "live_end", "fields"})
 SIGNAL_FIELDS: Final = frozenset({"owner", "fields"})
 
-# срок жизни, если в записи пусто
-DEFAULT_TTL: Final[Mapping[str, str]] = {"critical": "24h", "normal": "6h", "silent": "day"}
-
 _KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
 _SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
 _OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
@@ -79,15 +77,12 @@ def _span(text: str) -> timedelta | None:
     return timedelta(**{_UNITS[found.group(2)]: int(found.group(1))})
 
 
-def _ttl(kind: str, text: str, urgency: str, fields: Mapping[str, str], where: str) -> Ttl:
-    text = text or DEFAULT_TTL[urgency]
-    if text == "day":
-        return Ttl("day")
+def _ttl(kind: str, text: str, fields: Mapping[str, str], where: str) -> Ttl:
     if text == "none":
         return Ttl("none")
     if text.startswith("until:"):
         name = text[len("until:"):]
-        if fields.get(name) not in ("moment", "moment?"):       # необязательного нет — срок по умолчанию
+        if fields.get(name) != "moment":         # срок по необязательному полю был бы без конца, когда поля нет
             raise _bad(kind, where, f"срок до поля {name!r}, а поля вида moment с таким именем нет")
         return Ttl("until", field=name)
     span = _span(text)
@@ -249,9 +244,11 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
         raise _bad(kind, "clears", "отбой без нити")
     if live_end and not live_text:
         raise _bad(kind, "live_end", "закрытие обновляемого сообщения без live")
+    if "ttl" not in raw:
+        raise _bad(kind, "ttl", "у события нет срока жизни")
     base = Resolved(
         kind=kind, variant="", area=area, owner=owner, side=str(side), audience=audience, urgency=urgency,
-        ttl=_ttl(kind, _typed(kind, raw, "ttl", str, "", ""), urgency, fields, "ttl"),
+        ttl=_ttl(kind, _typed(kind, raw, "ttl", str, "", ""), fields, "ttl"),
         thread=_template(kind, thread_text, fields, "thread", may_miss=True), clears=clears,
         dedup=_template(kind, dedup_text, fields, "dedup"), once=once,
         escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now, mail_always=mail_always,
@@ -298,11 +295,9 @@ def _variant(kind: str, raw: Mapping[str, Any], base: Resolved, variant: str, ov
         own[name] = typ
     urgency = _urgency(kind, over["urgency"], f"{where}.urgency") if "urgency" in over else base.urgency
     if "ttl" in over:
-        ttl = _ttl(kind, _typed(kind, over, "ttl", str, "", f"{where}."), urgency, own, f"{where}.ttl")
-    elif raw.get("ttl", ""):
-        ttl = base.ttl
+        ttl = _ttl(kind, _typed(kind, over, "ttl", str, "", f"{where}."), own, f"{where}.ttl")
     else:
-        ttl = _ttl(kind, "", urgency, own, f"{where}.ttl")
+        ttl = base.ttl
     live_end = _typed(kind, over, "live_end", bool, base.live_end, f"{where}.")
     if live_end and not live_text:
         raise _bad(kind, f"{where}.live_end", "закрытие обновляемого сообщения без live")

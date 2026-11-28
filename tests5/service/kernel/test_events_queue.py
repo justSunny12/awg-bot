@@ -60,11 +60,11 @@ owner = "agent.health"
 audience = ["admin"]
 ttl = "2h"
 
-[evt_health_today]
+[evt_health_quiet]
 owner = "agent.health"
 audience = ["admin"]
 urgency = "silent"
-ttl = "day"
+ttl = "24h"
 digest = "daily"
 
 [evt_health_until]
@@ -217,15 +217,19 @@ def test_an_event_past_its_lifetime_is_not_handed_out_and_the_read_writes_nothin
     assert w.q.settle(TG, [short], "delivered") == 0, "снятое по сроку подтверждено"
 
 
-def test_the_lifetime_may_end_with_the_day_or_at_a_moment_from_the_fields(w):
-    today, = w.ev.emit("evt_health_today")
+def test_the_lifetime_may_end_at_a_moment_from_the_fields(w):
+    quiet, = w.ev.emit("evt_health_quiet")
     until, = w.ev.emit("evt_health_until", "", {"end": "2026-01-15T15:00:00+02:00"})    # 16:00 в поясе хранения
     w.clock.shift(hours=3, minutes=59)
-    assert w.seqs() == [today, until]
+    assert w.seqs() == [quiet, until]
     w.clock.shift(minutes=2)
-    assert w.seqs() == [today]
-    w.clock.shift(hours=8)
-    assert w.seqs() == [], "событие «до конца дня» пережило полночь"
+    assert w.seqs() == [quiet], "событие пережило момент из своего поля"
+
+
+def test_an_event_with_a_term_by_a_field_without_the_field_is_refused_and_writes_nothing(w):
+    with pytest.raises(EmitError):
+        w.ev.emit("evt_health_until")
+    assert w.seqs() == []
 
 
 # ── нити ─────────────────────────────────────────────────────────────────────
@@ -284,7 +288,7 @@ def test_an_unconfirmed_urgent_event_is_mailed_after_its_term_once(w):
 
 def test_more_than_ten_calm_events_fold_into_a_digest_and_urgent_ones_do_not(w):
     calm = [w.ev.emit("evt_health_note", "", {"n": i})[0] for i in range(9)]
-    calm += [w.ev.emit("evt_health_today")[0], w.ev.emit("evt_health_today")[0]]
+    calm += [w.ev.emit("evt_health_quiet")[0], w.ev.emit("evt_health_quiet")[0]]
     alarm, = w.ev.emit("evt_health_alarm", "", {"n": 50})
     user, = w.ev.emit("evt_health_people", "", {}, to=[To("user", 3)])
     rows, digests = w.q.waiting(TG)

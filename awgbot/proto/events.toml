@@ -22,7 +22,7 @@
 #   variants  = ["started", "done"] # закрытый перечень вариантов; нет поля — вариант один, пустой
 #   audience  = ["admin"]           # роли адресатов: admin | user | holder; место выпуска сузит, не расширит
 #   urgency   = "normal"            # critical | normal | silent
-#   ttl       = "24h"               # "<N>m|h|d" | "until:<поле moment>" | "day" | "none"; пусто — по срочности
+#   ttl       = "24h"               # ОБЯЗАТЕЛЬНО: "<N>m|h|d" | "until:<обязательное поле moment>" | "none"
 #   thread    = "fleet:{run}"       # нить замещения: шаблон ключа из полей; ключ считает очередь (не место выпуска)
 #   clears    = false               # событие — отбой своей нити
 #   dedup     = "{slot}:{version}"  # «один раз на расхождение»: шаблон ключа из полей

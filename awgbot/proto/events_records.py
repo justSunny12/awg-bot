@@ -25,10 +25,10 @@ class EventsError(ValueError):
 
 @dataclass(frozen=True)
 class Ttl:
-    """Срок жизни: `span` — длительность от выпуска, `until` — до момента из поля
-    `field`, `day` — до конца суток выпуска, `none` — не протухает."""
+    """Срок жизни: `span` — длительность от выпуска, `until` — до момента из обязательного поля
+    `field`, `none` — не протухает."""
 
-    kind: Literal["span", "until", "day", "none"]
+    kind: Literal["span", "until", "none"]
     span: timedelta = timedelta(0)
     field: str = ""
 

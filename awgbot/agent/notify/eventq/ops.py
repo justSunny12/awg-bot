@@ -82,7 +82,7 @@ class EventQ:
         unique = list(dict.fromkeys(int(s) for s in seqs))
         if channel != CLI:
             # строка, чей срок вышел, не ждёт, даже если такт ядра её ещё не снял: исход ей не назначается
-            # (иначе «после доставки» и письмо «сразу» шли бы по тому, что подписчику уже не отдаётся)
+            # (иначе действие «после доставки» шло бы по тому, что подписчику уже не отдаётся)
             live = {r.seq for r in self._queue.waiting(channel, limit=0, digest=False)[0]}
             return self._queue.settle(channel, [s for s in unique if s in live], outcome)
         if outcome != "delivered":

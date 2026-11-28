@@ -33,16 +33,16 @@ import json
 import logging
 import secrets
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.proto import events_load
 from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as SignalRecord
 
-from ..clock import STORE_TZ, Clock
+from ..clock import Clock
 from ..db import Commit, Kernel
 from . import PAGE, Ack, EmitError, Mailer, Row, Signal
-from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, ROLE_WIDE, Channel, Outcome, To
+from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To
 from .outbox import CLAIM, Outbox
 from .signals import Ring
 
@@ -53,7 +53,6 @@ log = logging.getLogger("awgbot.kernel.events")
 DIGEST_OVER: Final = 10
 DIGEST_IDLE: Final = timedelta(minutes=2)
 DIGEST_AFTER: Final = timedelta(hours=1)
-UNTIL_DEFAULT: Final = timedelta(hours=24)          # срок события «до момента», когда момент не назван
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
@@ -251,7 +250,7 @@ class Queue:
         if to is not None and not to:
             return None, FLAW_TO
         for one in (to if to is not None else (To(ADMIN),)):
-            if one.role not in resolved.audience or (one.role not in ROLE_WIDE and one.participant is None):
+            if one.role not in resolved.audience or (one.role != ADMIN and one.participant is None):
                 return None, FLAW_TO
         problem = events_load.check_fields(resolved, fields)
         if problem:
@@ -265,13 +264,8 @@ class Queue:
             return ""
         if ttl.kind == "span":
             return str(self._clock.moment(now + ttl.span))
-        if ttl.kind == "until":
-            end = fields.get(ttl.field)
-            if not end:                                   # срок назван необязательным полем, и его нет — сутки
-                return str(self._clock.moment(now + UNTIL_DEFAULT))
-            return str(self._clock.moment(self._clock.parse(str(end))))
-        day = now.astimezone(STORE_TZ).date() + timedelta(days=1)       # до конца суток выпуска
-        return str(self._clock.moment(datetime.combine(day, time.min, STORE_TZ)))
+        # поле срока каталог требует обязательным, а поля сверены со схемой до записи
+        return str(self._clock.moment(self._clock.parse(str(fields[ttl.field]))))
 
     # ── чтение подписчиком ───────────────────────────────────────────────────
 

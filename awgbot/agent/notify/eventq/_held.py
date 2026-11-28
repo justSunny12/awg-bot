@@ -59,7 +59,7 @@ class Held:
         try:
             if to.participant is not None:
                 return [self._identity.get(to.participant)]
-            found = self._identity.admin() if to.role == "admin" else None
+            found = self._identity.admin()          # без участника очередь пускает только администратора
         except ApiError:
             return []                                   # адресата нет — отметки нет тоже
         except Exception as e:                          # noqa: BLE001 — не узнать адресата: строка ждёт

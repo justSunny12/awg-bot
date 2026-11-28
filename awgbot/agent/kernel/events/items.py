@@ -13,7 +13,6 @@ from awgbot.proto.eventq import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWO
 
 ADMIN: Final = "admin"
 CRITICAL: Final = "critical"
-ROLE_WIDE: Final = ("admin",)                        # роли, которым можно сказать, не называя участника
 
 
 def pid_of(to: To) -> int:
@@ -27,5 +26,5 @@ def to_of(role: str, pid: int) -> To:
 
 
 __all__ = ["ACKED", "ADMIN", "CRITICAL", "Channel", "DELIVERED", "EXPIRED", "FAILED", "FAILED_NETWORK", "FAILED_OTHER",
-           "NEW", "OUTCOMES", "Outcome", "REPLACED", "ROLE_WIDE", "Role", "STATES", "State", "To", "Urgency", "pid_of",
+           "NEW", "OUTCOMES", "Outcome", "REPLACED", "Role", "STATES", "State", "To", "Urgency", "pid_of",
            "to_of"]

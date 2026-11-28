@@ -182,11 +182,24 @@ def test_a_record_by_the_header_is_accepted():
     record('', 'at = "moment"').replace('ttl = "24h"', 'ttl = "until:at"'),
     record('', 'why = "list<reason_code>"'),
     '[sig_health_changed]\nowner = "agent.health"\n[sig_health_changed.fields]\nby = "actor"\nkeys = "list<str>"\n',
-    '[evt_gateway_probe_failed]\nowner = "agent.slots"\nside = "server"\naudience = ["admin"]\n',
+    '[evt_gateway_probe_failed]\nowner = "agent.slots"\nside = "server"\naudience = ["admin"]\nttl = "none"\n',
 ])
 def test_records_using_the_fields_of_the_header_are_accepted(text):
     got = events_load.parse_all(text)
     assert got.events or got.signals, "запись по шапке отвергнута"
+
+
+
+def test_a_variant_without_its_own_term_lives_as_its_record_whatever_its_urgency():
+    text = record('variants = ["a", "b"]\n[evt_health_probe_failed.variant.a]\nurgency = "silent"\n'
+                  '[evt_health_probe_failed.variant.b]\nurgency = "critical"\nttl = "none"')
+    got = events_load.parse(text)["evt_health_probe_failed"]
+    assert got.resolved("a").ttl == got.resolved("").ttl and got.resolved("a").ttl.kind == "span"
+    assert got.resolved("b").ttl.kind == "none"
+
+
+def test_every_shipped_record_names_its_term():
+    assert [n for n in EVENTS if "ttl" not in SHIPPED[n]] == [], "запись поставки без срока жизни"
 
 
 @pytest.mark.parametrize("text, what", [
@@ -212,6 +225,10 @@ def test_records_using_the_fields_of_the_header_are_accepted(text):
     (record('once = "state:probe_said"'), "once в прежней форме state:<ключ>"),
     (record().replace('ttl = "24h"', 'ttl = "soon"'), "срок не по форме"),
     (record().replace('ttl = "24h"', 'ttl = "until:n"'), "срок по полю не вида moment"),
+    (record('', 'at = "moment?"').replace('ttl = "24h"', 'ttl = "until:at"'), "срок по необязательному полю"),
+    (record().replace('ttl = "24h"\n', ''), "событие без ttl"),
+    (record().replace('ttl = "24h"', 'ttl = "day"'), "срока «до конца суток» нет"),
+    (record('variants = ["a"]\n[evt_health_probe_failed.variant.a]\nttl = "day"'), "срок варианта «до конца суток»"),
     (record('urgency = "loud"'), "срочность не из перечня"),
     (record('actions = ["go:menu"]'), "кнопка не open/do"),
     (record('escalate = "sms:15m"'), "эскалация не письмом"),
