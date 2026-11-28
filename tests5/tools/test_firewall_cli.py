@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -15,9 +16,11 @@ import pytest
 from awgbot.agent.firewall import api as fw_api
 from awgbot.agent.firewall.model import (By, Entries, Filter, HostTable, Off, OsUser, Plan, Resolved, Rivals, Trial,
                                          TrialEnd, TrialId, TrialSeconds)
-from awgbot.agent.serve import ACTORS
+from awgbot.agent.access.model import rule_of
+from awgbot.agent.serve import ACTORS, CLASSES, VIA_CLASSES
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.ops import ops_of
 from awgbot.proto.transport.inproc import InProc
 from tools import agentcli
 from tools import firewall as cli
@@ -49,6 +52,10 @@ class Fw(fw_api.Api):
         self.cur: Trial | None = None
         self.done: TrialEnd | None = None
         self.outcome = "confirmed"
+        self.roll = "rolled"
+        self.tab = HostTable(True, True, True, True, 0, False, ["10.8.1.2"], ["10.8.1.2"], [], [22], ["10.8.1.0/24"],
+                             [51820])
+        self.res = Resolved(["192.0.2.10/32"], [], [], [], [], False)
         self.fail: dict[str, ApiError] = {}
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
@@ -72,10 +79,13 @@ class Fw(fw_api.Api):
         self._hit("last")
         return self.done
 
+    def resolved(self) -> Resolved:
+        self._hit("resolved")
+        return self.res
+
     def table(self) -> HostTable:
         self._hit("table")
-        return HostTable(True, True, True, True, 0, False, ["10.8.1.2"], ["10.8.1.2"], [], [22], ["10.8.1.0/24"],
-                         [51820])
+        return self.tab
 
     def rivals(self) -> Rivals:
         self._hit("rivals")
@@ -103,7 +113,7 @@ class Fw(fw_api.Api):
         if self.cur is None or self.cur.id != trial:
             raise ApiError("failed", {"why": "trial_gone"})
         self.cur = None
-        return _end("rolled", trial)
+        return _end(self.roll, trial)
 
     def disable(self, user: OsUser = "") -> Off:
         self._hit("disable", user)
@@ -120,9 +130,24 @@ class Gone:
         raise RemoteError("unavailable", {"why": "connect"}, via="agent")
 
 
-def _caller(fw: Fw) -> agentcli.Keyed:
-    disp = Dispatcher(classes=frozenset({"cli", "bot"}), primary=frozenset({"cli"}), actor_rules=ACTORS)
-    disp.add("firewall", fw_api.Api, fw)
+def _clients(role: str) -> dict[str, frozenset[str]]:
+    """Классы клиентов операций, как их выводит диспетчер агента: из входа правила (`VIA_CLASSES`), пустой вход
+    чтения — любой класс; операция вне набора роли или без ролей с провода не открыта никому."""
+    out: dict[str, frozenset[str]] = {}
+    for name, fn in ops_of(fw_api.Api, "firewall").items():
+        r = rule_of(fn)
+        if name not in fw_api.SERVED[role] or r is None or not (r.roles or r.anyone):
+            out[f"firewall.{name}"] = frozenset()
+        elif r.via:
+            out[f"firewall.{name}"] = frozenset().union(*(VIA_CLASSES[v] for v in r.via))
+        else:
+            out[f"firewall.{name}"] = CLASSES
+    return out
+
+
+def _caller(fw: Fw, role: str = "server") -> agentcli.Keyed:
+    disp = Dispatcher(classes=CLASSES, primary=frozenset({"cli"}), actor_rules=ACTORS)
+    disp.add("firewall", fw_api.Api, fw, clients=_clients(role))
     return agentcli.Keyed(InProc(disp, client="cli", part="cli", via="agent"), SOCK, sleep=lambda _s: None)
 
 
@@ -131,10 +156,10 @@ class Tty(io.StringIO):
         return True
 
 
-def _run(capsys, fw: Fw | None, *argv: str, stdin=None, link=None):
-    caller = _caller(fw) if fw is not None else agentcli.Keyed(Gone(), SOCK)  # type: ignore[arg-type]
+def _run(capsys, fw: Fw | None, *argv: str, stdin=None, link=None, role: str = "server"):
+    caller = _caller(fw, role) if fw is not None else agentcli.Keyed(Gone(), SOCK)  # type: ignore[arg-type]
     rc = cli.main(list(argv), caller=None if link else caller, link=link, stdin=stdin or io.StringIO(""),
-                  now=lambda: NOW)
+                  now=lambda: NOW, role=lambda: role)
     out = capsys.readouterr()
     return rc, out.out, out.err
 
@@ -320,9 +345,9 @@ def test_setup_arguments_out_of_shape_are_refused_before_the_agent(capsys, fw, a
     assert rc == agentcli.RC_USAGE and err and fw.calls == []
 
 
-def test_setup_with_an_entry_out_of_shape_is_refused_before_the_agent(capsys, fw):
+def test_setup_with_an_entry_out_of_shape_is_a_usage_error_before_the_agent(capsys, fw):
     rc, _out, err = _run(capsys, fw, "setup", "--allow", "192.0.2.10%eth0", "--yes")
-    assert rc == agentcli.RC_REFUSED and err and fw.calls == []
+    assert rc == agentcli.RC_USAGE and err and fw.calls == []
 
 
 def test_setup_without_yes_and_without_a_terminal_is_a_clear_refusal(capsys, fw):
@@ -338,3 +363,111 @@ def test_setup_without_yes_asks_in_the_terminal(capsys, fw):
 def test_setup_without_yes_and_a_no_in_the_terminal_leaves_the_filter(capsys, fw):
     rc, _out, err = _run(capsys, fw, "setup", "--allow", "192.0.2.10", stdin=Tty("\n"))
     assert rc == agentcli.RC_REFUSED and err and "trial_start" not in fw.ops()
+
+
+# ── правила доступа ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("role, ops", [
+    ("server", ["filter", "resolved", "rivals", "table", "trial", "last", "preview", "trial_start", "confirm",
+                "rollback", "disable"]),
+    ("gateway", ["filter", "resolved", "rivals", "disable"]),
+])
+def test_every_operation_the_command_calls_is_open_to_the_terminal(role, ops):
+    clients = _clients(role)
+    closed = [op for op in ops if "cli" not in clients[f"firewall.{op}"]]
+    assert not closed, f"терминалу роли {role} закрыты: {closed}"
+
+
+def test_the_gateway_agent_does_not_serve_the_trial(capsys, fw):
+    """Подставной агент шлюза честен: путь сервера на нём отказывает — значит, путь шлюза его не зовёт."""
+    rc = cli.main(["status"], caller=_caller(fw, "gateway"), role=lambda: "server", now=lambda: NOW)
+    capsys.readouterr()
+    assert rc == agentcli.RC_REFUSED
+
+
+# ── шлюз ─────────────────────────────────────────────────────────────────────
+
+def test_status_on_the_gateway_reads_only_what_its_agent_serves(capsys, fw):
+    rc, out, err = _run(capsys, fw, "status", role="gateway")
+    assert rc == agentcli.RC_OK and out and not err
+    assert {"filter", "resolved", "rivals"} <= set(fw.ops()) and not {"trial", "table"} & set(fw.ops())
+
+
+@pytest.mark.parametrize("argv", [["confirm"], ["rollback"]])
+def test_confirm_and_rollback_on_the_gateway_are_a_plain_refusal(capsys, fw, argv):
+    rc, _out, err = _run(capsys, fw, *argv, role="gateway")
+    assert rc == agentcli.RC_REFUSED and err and fw.calls == []
+
+
+def test_off_on_the_gateway_disables_the_filter(capsys, fw):
+    rc, out, _err = _run(capsys, fw, "off", role="gateway")
+    assert rc == agentcli.RC_OK and out and fw.on is False
+
+
+# ── status: что не так ───────────────────────────────────────────────────────
+
+def _status_out(capsys, fw: Fw) -> str:
+    rc, out, _err = _run(capsys, fw, "status")
+    assert rc == agentcli.RC_OK
+    return out
+
+
+def test_status_names_the_entries_that_do_not_resolve_apart_from_the_held_ones(capsys, fw):
+    fw.res = Resolved([], [], [], ["gone.example.org", "kept.example.org"], ["kept.example.org"], False)
+    lines = _status_out(capsys, fw).splitlines()
+    gone = [ln for ln in lines if "gone.example.org" in ln]
+    kept = [ln for ln in lines if "kept.example.org" in ln]
+    assert gone and kept and gone != kept
+
+
+@pytest.mark.parametrize("fault", ["open_to_all", "no_ports", "file", "admins", "admins_none"])
+def test_status_says_what_is_wrong_with_the_list_and_the_table(capsys, fault):
+    base = set(_status_out(capsys, Fw()).splitlines())
+    fw = Fw()
+    if fault == "open_to_all":
+        fw.res = replace(fw.res, allow4=[], open_to_all=True)
+    elif fault == "no_ports":
+        fw.tab = replace(fw.tab, udp_ports=[])
+    elif fault == "file":
+        fw.tab = replace(fw.tab, in_file=False)
+    else:
+        fw.tab = replace(fw.tab, admins_live=["10.8.1.9"] if fault == "admins" else None)
+    out = _status_out(capsys, fw)
+    assert set(out.splitlines()) - base, f"{fault}: состояние не изменилось"
+    if fault == "admins":
+        assert "10.8.1.9" in out
+
+
+def test_status_when_the_list_is_not_read_still_prints_the_rest(capsys, fw):
+    fw.fail["resolved"] = ApiError("failed", {"why": "DUMMY"})
+    rc, out, _err = _run(capsys, fw, "status")
+    assert rc == agentcli.RC_OK and len(out.splitlines()) >= 6 and "table" in fw.ops()
+
+
+# ── confirm: состояние после; rollback подтверждённой ────────────────────────
+
+def test_confirm_then_prints_the_state(capsys, fw):
+    fw.cur = _trial()
+    assert _run(capsys, fw, "confirm")[0] == agentcli.RC_OK
+    after = fw.ops()[fw.ops().index("confirm"):]
+    assert {"filter", "resolved", "table"} <= set(after)
+
+
+def test_confirm_stays_ok_when_the_state_after_it_is_not_read(capsys, fw):
+    fw.cur = _trial(tid=7)
+    fw.fail["filter"] = ApiError("failed", {"why": "DUMMY"})
+    rc, _out, err = _run(capsys, fw, "confirm")
+    assert rc == agentcli.RC_OK and err and ("confirm", (7,)) in fw.calls
+
+
+def test_rollback_that_finds_the_trial_confirmed_is_a_refusal(capsys, fw):
+    fw.cur, fw.roll = _trial(), "confirmed"
+    rc, _out, err = _run(capsys, fw, "rollback")
+    assert rc == agentcli.RC_REFUSED and err
+
+
+@pytest.mark.parametrize("outcome", ["expired", "cut"])
+def test_rollback_that_finds_the_trial_ended_by_itself_is_ok(capsys, fw, outcome):
+    fw.cur, fw.roll = _trial(), outcome
+    rc, out, _err = _run(capsys, fw, "rollback")
+    assert rc == agentcli.RC_OK and out

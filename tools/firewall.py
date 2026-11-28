@@ -10,6 +10,8 @@ tools/firewall.py — `awg-bot firewall …`: аварийные команды 
                 шаг установки: включить фильтр с этим списком проверкой входа
                 (без --yes — с подтверждением в терминале)
 
+На шлюзе — только status и off: проверки входа и таблицы хоста там нет.
+
 Список адресов, прочие порты и включение без проверки — в боте. Проверка входа —
 страховка от самозапирания: таблица с фильтром ставится только в ядро и только
 на срок (срок держит служба хоста), настройки до подтверждения не меняются. Вход
@@ -35,14 +37,14 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Final, Iterator, Mapping, TextIO, cast
 
 from awgbot.agent.firewall import api as fw_api
-from awgbot.agent.firewall.model import (ENTRY, NOT_ACCEPTED, TRIAL_DEFAULT, TRIAL_GONE, TRIAL_RUNNING, TRY_MAX,
-                                         TRY_MIN, Plan, Trial, TrialEnd)
+from awgbot.agent.firewall.model import (TRIAL_DEFAULT, TRIAL_GONE, TRIAL_RUNNING, TRY_MAX, TRY_MIN, Plan, Trial,
+                                         TrialEnd)
 from awgbot.common.nets import classify
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
-from awgbot.render.units import plural_ru
 from tools import agentcli
+from tools.firewall_words import span, words
 
 USAGE: Final = ("usage: awg-bot firewall status | confirm | rollback | off\n"
                 "       awg-bot firewall setup --allow \"<адреса>\" [--yes] [--rollback-seconds N]")
@@ -61,6 +63,18 @@ _YES: Final = frozenset({"y", "yes", "д", "да"})
 _IN_BOT: Final = "в боте: ⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»"
 _BUSY: Final = ("проверка входа уже идёт: awg-bot firewall confirm — подтвердить, "
                 "awg-bot firewall rollback — откатить")
+_GW_NO_TRIAL: Final = "на шлюзе проверки входа нет — "
+GATEWAY: Final = "gateway"
+
+
+def install_role() -> str:
+    """Роль установки (`server`, `gateway`) из файла окружения службы хоста. Не узнать — пустая строка: команда
+    ведёт себя как на сервере, как и слова отказа (`agentcli.where`)."""
+    try:
+        from awgbot.common import config
+        return config.role()
+    except Exception:                                    # noqa: BLE001 — роль не узнать, это не повод падать
+        return ""
 
 
 def who() -> str:
@@ -150,65 +164,10 @@ class _Run:
     link: Link
     stdin: TextIO | None
     now: Callable[[], datetime]
+    gateway: bool = False        # роль шлюза: проб и таблицы хоста у его агента нет (`fw_api.SERVED`)
 
 
 # ── слова ───────────────────────────────────────────────────────────────────
-
-def span(seconds: int) -> str:
-    """Срок словами в винительном падеже: «3 минуты»; не целое число минут — секундами («90 секунд»)."""
-    s = max(1, int(seconds))
-    if s % 60:
-        return f"{s} {plural_ru(s, 'секунду', 'секунды', 'секунд')}"
-    n = s // 60
-    return f"{n} {plural_ru(n, 'минуту', 'минуты', 'минут')}"
-
-
-# операция службы хоста → что не вышло
-_WHAT: Final = {
-    "host_put": "таблица файервола",
-    "host_try": "пробная таблица файервола",
-    "host_try_end": "снятие пробы файервола",
-    "host_state": "состояние файервола",
-    "host_set": "набор устройств администратора",
-}
-# вид и причина отказа службы хоста → почему; имена её кодов до человека не доходят
-_WHY: Final = {
-    ("unavailable", None): "служба хоста не отвечает",
-    ("busy", None): "служба хоста занята",
-    ("invalid", "no_accepted"): "принятой таблицы ещё нет",
-    ("invalid", "range"): f"срок проверки — от {TRY_MIN} до {TRY_MAX} секунд",
-    ("invalid", "shape"): "значение настроек файервола не по форме (подробности — в журнале awg-core)",
-    ("invalid", "unknown"): "такого набора в таблице нет",
-}
-_FACTS: Final = "facts"          # операция в отказе: таблица не собралась по фактам хоста (слова — в detail)
-
-
-def core_words(op: str, code: str, why: str = "", detail: str = "") -> str:
-    """Отказ службы хоста словами: что не вышло (по её операции) и почему; `detail` — её слова."""
-    what = _WHAT.get(op.removeprefix("fw."), _WHAT["host_put"])
-    said = _WHY.get((code, why or None)) or _WHY.get((code, None))
-    text = f"{what}: {said}" if said else f"{what}: служба хоста отказала ({code}{', ' + why if why else ''})"
-    return text + (f" — {detail}" if detail else "")
-
-
-def _s(data: Mapping[str, Any], key: str) -> str:
-    return str(data.get(key) or "")
-
-
-def words(e: RemoteError, op: str) -> str:
-    """Отказ агента на операцию `op` словами: служба хоста не ответила или не приняла таблицу — что не вышло и
-    почему; запись списка не по форме — какая; прочее — код и причина, как пришли."""
-    d = e.data
-    if e.name == "unavailable" and d.get("via") == "core" and d.get("op") == _FACTS:
-        return _s(d, "detail")
-    if e.name == "unavailable" and d.get("via") == "core":
-        return core_words(_s(d, "op"), _s(d, "code"), _s(d, "why"), _s(d, "detail"))
-    if e.name == "failed" and d.get("why") == NOT_ACCEPTED:
-        return core_words(_s(d, "op"), _s(d, "code"), _s(d, "host_why"), _s(d, "detail"))
-    if e.name == "failed" and d.get("why") == ENTRY:
-        return f"запись «{_s(d, 'entry')}» — не адрес, не сеть и не имя хоста"
-    return agentcli.refusal(op, e, host=agentcli.where())
-
 
 def _refused(e: RemoteError, why: str) -> bool:
     return e.name == "failed" and e.data.get("why") == why
@@ -250,13 +209,47 @@ def _plan(plan: Plan) -> None:
 
 # ── команды ──────────────────────────────────────────────────────────────────
 
-def _status(_args: list[str], run: _Run) -> int:
-    fw = run.link.fw()
-    f = fw.filter()
-    t = fw.trial()
-    print(f"фильтр входа     : {'включён' if f.enabled else 'выключен — вход по SSH снаружи открыт со всех адресов'}")
-    print(f"список входа     : {', '.join(f.allow) or '—'}")
-    print(f"порт SSH         : {f.ssh_port}")
+def _list_lines(fw: fw_api.Api, link: Link) -> None:
+    """Что из списка не встаёт адресами. Чтение не удалось — «не узнать», остальное состояние печатается."""
+    try:
+        r = fw.resolved()
+    except RemoteError as e:
+        print(f"разбор списка    : не узнать — {words(e, link.op)}")
+        return
+    lost = [n for n in r.unresolved if n not in r.held]
+    held = [n for n in r.unresolved if n in r.held]
+    if lost:
+        print(f"не разрешаются   : {', '.join(lost)} — в таблицу не попадут")
+    if held:
+        print(f"не разрешаются   : {', '.join(held)} — стоят прежними адресами")
+    if r.open_to_all:
+        print("вход снаружи     : со всех адресов — ни одна запись списка не встала адресом")
+
+
+def _table_lines(fw: fw_api.Api, link: Link) -> None:
+    """Таблица на хосте и что в ней не так. Служба хоста не ответила — «не узнать», а не «таблицы нет»."""
+    try:
+        tab = fw.table()
+    except RemoteError as e:
+        print(f"таблица на хосте : не узнать — {words(e, link.op)}")
+        return
+    print("таблица на хосте : " + ("нет" if not tab.present else "стоит пробная (идёт проверка входа)"
+                                   if tab.trial_left else "стоит" if tab.current else
+                                   "стоит, но расходится с настройками — служба поставит должную сама"))
+    if tab.present and not tab.in_file:
+        print("файл загрузки    : не совпадает с принятой таблицей — после перезагрузки хоста встанет не она")
+    if tab.present:
+        # набора нет в ядре при стоящей таблице — расхождение, как и другой набор
+        live = tab.admins_live or []
+        other = "" if set(live) == set(tab.admins) else f"; в ядре другой набор — {', '.join(live) or '—'}"
+        print(f"вход из туннеля  : устройства администратора — {', '.join(tab.admins) or '—'}{other}")
+    print(f"порты AWG (udp)  : {', '.join(map(str, tab.udp_ports)) or _NO_PORTS}")
+
+
+_NO_PORTS: Final = "не найдены ни в одном интерфейсе — входящий порт AWG не открыт, пользователи не подключатся"
+
+
+def _trial_line(t: Trial | None, run: _Run) -> None:
     if t is None:
         print("проверка входа   : нет")
     elif left := _left(t.until, run.now()):
@@ -264,13 +257,21 @@ def _status(_args: list[str], run: _Run) -> int:
               "откатить: awg-bot firewall rollback")
     else:
         print("проверка входа   : срок вышел — возвращается прежнее")
-    try:
-        tab = fw.table()
-        line = ("нет" if not tab.present else "стоит пробная (идёт проверка входа)" if tab.trial_left else
-                "стоит" if tab.current else "стоит, но расходится с настройками — служба поставит должную сама")
-    except RemoteError as e:
-        line = f"не узнать — {words(e, run.link.op)}"
-    print(f"таблица на хосте : {line}")
+
+
+def _status(_args: list[str], run: _Run) -> int:
+    """Состояние фильтра входа. На шлюзе — без пробы и таблицы хоста: этих операций у его агента нет."""
+    fw = run.link.fw()
+    f = fw.filter()
+    t = None if run.gateway else fw.trial()
+    print(f"фильтр входа     : {'включён' if f.enabled else 'выключен — вход по SSH снаружи открыт со всех адресов'}")
+    print(f"список входа     : {', '.join(f.allow) or '—'}")
+    print(f"порт SSH         : {f.ssh_port}")
+    if not run.gateway:
+        _trial_line(t, run)
+    _list_lines(fw, run.link)
+    if not run.gateway:
+        _table_lines(fw, run.link)
     ufw = fw.rivals().ufw
     print(f"ufw              : {'не узнать' if ufw is None else 'активен — второй владелец правил' if ufw else 'нет'}")
     return agentcli.RC_OK
@@ -300,6 +301,9 @@ _NOT_CONFIRMED: Final = {
 
 
 def _confirm(_args: list[str], run: _Run) -> int:
+    if run.gateway:
+        agentcli.say(_GW_NO_TRIAL + "подтверждать нечего")
+        return agentcli.RC_REFUSED
     fw = run.link.fw()
     t = fw.trial()
     if t is None:
@@ -316,6 +320,12 @@ def _confirm(_args: list[str], run: _Run) -> int:
     print("✓ вход подтверждён: настройки записаны, фильтр включён насовсем")
     if fw.rivals().ufw:
         print("[i] ufw активен — второй владелец правил; таблица awg_bot_guard держит всё сама, выключить: ufw disable")
+    print()
+    try:
+        _status([], run)
+    except RemoteError as e:
+        # подтверждение уже состоялось: непрочитанное состояние его исхода не меняет
+        agentcli.say(f"состояние не прочитано — {words(e, run.link.op)}")
     return agentcli.RC_OK
 
 
@@ -328,6 +338,9 @@ _ROLLED: Final = {
 
 
 def _rollback(_args: list[str], run: _Run) -> int:
+    if run.gateway:
+        agentcli.say(_GW_NO_TRIAL + "откатывать нечего")
+        return agentcli.RC_REFUSED
     fw = run.link.fw()
     t = fw.trial()
     end: TrialEnd | None = None
@@ -339,6 +352,10 @@ def _rollback(_args: list[str], run: _Run) -> int:
                 raise
     if end is None:
         print("проверки входа нет — откатывать нечего")
+    elif str(end.outcome) == CONFIRMED:
+        # фильтр остался включённым: обёртка, судящая по коду, не должна счесть откат сделанным
+        agentcli.say(_ROLLED[CONFIRMED])
+        return agentcli.RC_REFUSED
     else:
         print(_ROLLED.get(str(end.outcome), _ROLLED[CUT]))
     return agentcli.RC_OK
@@ -403,7 +420,7 @@ def _setup(args: list[str], run: _Run) -> int:
         allow = _entries(raw)
     except ValueError as e:
         agentcli.say(f"--allow: {e}")
-        return agentcli.RC_REFUSED
+        return agentcli.RC_USAGE                      # разбор аргумента, как у --rollback-seconds
     yes = "--yes" in args
     if not yes and not agentcli.terminal(run.stdin):
         agentcli.say("подтверждение возможно только в терминале — запусти команду в SSH-сессии или добавь --yes. "
@@ -431,8 +448,10 @@ COMMANDS: Final[Mapping[str, Callable[[list[str], _Run], int]]] = {
 
 
 def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None, link: Link | None = None,
-         stdin: TextIO | None = None, now: Callable[[], datetime] | None = None) -> int:
-    """`caller` или `link` — связь с агентом (тесты); не названы — сокет агента."""
+         stdin: TextIO | None = None, now: Callable[[], datetime] | None = None,
+         role: Callable[[], str] | None = None) -> int:
+    """`caller` или `link` — связь с агентом (тесты); не названы — сокет агента. `role` — роль хоста (тесты);
+    не названа — роль установки."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
@@ -441,7 +460,8 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
     if cmd is None:
         agentcli.say(USAGE)
         return agentcli.RC_USAGE
-    run = _Run(link if link is not None else Link(caller), stdin, now or _utcnow)
+    run = _Run(link if link is not None else Link(caller), stdin, now or _utcnow,
+               (role or install_role)() == GATEWAY)
     try:
         return cmd(args[1:], run)
     except agentcli.Absent as e:
