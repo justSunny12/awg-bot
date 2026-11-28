@@ -34,7 +34,7 @@ from .loaders import LOADER_ATTRS, LOADER_MODULES, LOADER_NAMES, LOADER_STRINGS,
 from .samples import NoSample, sample, wire_dataclasses
 from .host import BANNED_MODULES, PROCESS_HOME, PROCESS_MODULES, _under, host_problems, sqlite_allowed, sqlite_use
 from .inherit import DATA_BASES, EXCEPTION_BASES, _base_tail, _module_file, inherit_bases, inherit_problems
-from .lists import Place, ceiling_problems, closed_list_problems, counted_list_problems, total_problems
+from .lists import Place, closed_list_problems, counted_list_problems
 from .classes import ClassHome, Shape, class_home, shape_of
 from .flow import Flow, flow_of, reach
 from . import evcatalog, reasons, sqlscan, statekeys
@@ -53,7 +53,7 @@ __all__ = [
     "NoSample", "sample", "wire_dataclasses",
     "BANNED_MODULES", "PROCESS_HOME", "PROCESS_MODULES", "_under", "host_problems", "sqlite_allowed", "sqlite_use",
     "DATA_BASES", "EXCEPTION_BASES", "_base_tail", "_module_file", "inherit_bases", "inherit_problems",
-    "Place", "ceiling_problems", "closed_list_problems", "counted_list_problems", "total_problems",
+    "Place", "closed_list_problems", "counted_list_problems",
     "ClassHome", "Shape", "class_home", "shape_of",
     "Flow", "flow_of", "reach",
     "evcatalog", "reasons", "sqlscan", "statekeys",

@@ -28,7 +28,7 @@ import pytest
 
 from awgbot.agent.kernel import schema
 from awgbot.proto import owners
-from tests5.kit.arch import ROOT, data_lines, module_name, statekeys
+from tests5.kit.arch import ROOT, module_name, statekeys
 
 
 HERE = Path(__file__).resolve().parent
@@ -48,10 +48,6 @@ BACKUP_OUT: tuple[str, ...] = (
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
 UNSEEN_MAX = 43
-# Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (code — ключ
-# без записи; dead — запись без ключа в коде). Закрыт по каждому виду в обе стороны и несёт потолок.
-GAPS = HERE / "owners_gaps.txt"
-GAPS_MAX = 0
 
 
 class _Many:
@@ -68,20 +64,13 @@ def find(reg, key: str):
         return _Many()
 
 
-def _gaps(kind: str) -> set[str]:
-    return {ln.partition(": ")[2] for ln in data_lines(GAPS) if ln.partition(": ")[0] == kind}
+# что сказать о найденном: code — ключ в коде без записи реестра; dead — запись без ключа в коде
+_GAP = {"code": "ключ в коде без записи в awgbot/proto/owners.toml — впиши запись",
+        "dead": "запись в awgbot/proto/owners.toml без ключа в коде — сними запись"}
 
 
-def _same(kind: str, found) -> None:
-    got, listed = set(found), _gaps(kind)
-    assert got - listed == set(), f"{kind}: нет в {GAPS.name}: {sorted(got - listed)}"
-    assert listed - got == set(), f"{kind}: в {GAPS.name} больше не находится — сними: {sorted(listed - got)}"
-
-
-def test_the_gaps_list_only_shrinks():
-    lines = data_lines(GAPS)
-    assert len(lines) == len(set(lines)) == GAPS_MAX, "перечень пробелов реестра — только вниз, потолок равен длине"
-    assert {ln.partition(": ")[0] for ln in lines} <= {"code", "dead"}
+def _none_found(kind: str, found) -> None:
+    assert not set(found), f"{_GAP[kind]}: {sorted(set(found))}"
 
 
 @pytest.fixture(scope="module")
@@ -183,7 +172,7 @@ def test_history_tables_are_those_named_histories(reg, tmp_path):
 
 def test_every_key_the_code_names_is_recorded(reg, uses, scan):
     assert sum(1 for u in uses if u.keys) >= 30, "разбор видит меньше 30 обращений с ключом — смотрит не туда"
-    _same("code", {k for u in uses for k in u.keys if find(reg, k) is None}
+    _none_found("code", {k for u in uses for k in u.keys if find(reg, k) is None}
           | {k for k in scan.sql_keys() if find(reg, k) is None})
 
 
@@ -328,7 +317,7 @@ def _in_code(reg, uses, scan) -> set[str]:
 
 
 def test_no_record_without_a_key_in_code(reg, uses, scan):
-    _same("dead", set(reg.state_forms(retired=False)) - _in_code(reg, uses, scan))
+    _none_found("dead", set(reg.state_forms(retired=False)) - _in_code(reg, uses, scan))
 
 
 def test_nobody_writes_a_retired_key(reg, uses):

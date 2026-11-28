@@ -1,35 +1,28 @@
-"""Сторожа-потолки: поле события в каталоге не несёт текста — причина едет кодом.
+"""Сторожа: поле события в каталоге не несёт текста — причина едет кодом.
 
 Событие читают все интерфейсы и журнал; его поля — факты. Счета по каталогу
 `awgbot/proto/events.toml`:
 
 - поле причины без кода: поле с именем причины (`reason`, `error`, `why`, `cause`, `detail` и
   имена с такими хвостами — `back_why`, `peer_why`), у которого тип — не код причины
-  (`reason_code`, `list<reason_code>`). Закрытый перечень «событие[.вариант] поле тип» —
-  `down_event_reason_text.txt` рядом. Поле типа «текст ошибки системы» (`SYSTEM_TEXT_TYPE`) в
-  перечень не идёт: вывод скрипта и текст исключения — отдельный тип, который показывают
-  отдельной обрезанной строкой;
-- поля готовой разметки (`marked`, `list<marked>`) и поля свободной строки (`str`, `list<str>`)
-  — числом: новое поле получает тип по смыслу (ссылка, адрес, версия, код причины).
+  (`reason_code`, `list<reason_code>`), — таких полей нет. Поле типа «текст ошибки системы»
+  (`SYSTEM_TEXT_TYPE`) не в счёт: вывод скрипта и текст исключения — отдельный тип, который
+  показывают отдельной обрезанной строкой;
+- поля готовой разметки (`marked`, `list<marked>`) — их нет; поля свободной строки (`str`,
+  `list<str>`) — числом: новое поле получает тип по смыслу (ссылка, адрес, версия, код причины).
 
 Места выпуска, кладущие текст в поля, судит `test_down_event_text.py`.
 
 Цена ошибки: причина срыва переезда или отказа шлюза уходит во второй интерфейс и в письмо
 русской фразой; формулировку не поменять без правки модуля, а клиент не может по ней выбрать
-ни слова, ни действие. Всё только убывает.
+ни слова, ни действие. Счёт свободных строк только убывает.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from tests5.kit.arch import closed_list_problems, evcatalog
+from tests5.kit.arch import evcatalog
 from tests5.kit.arch.evcatalog import (CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, base_type, catalog_fields, catalog_of,
                                        names_a_reason, product_catalog)
 
-REASON_LIST = Path(__file__).resolve().parent / "down_event_reason_text.txt"
-
-REASON_FIELDS = 0                                       # строк перечня полей причины без кода — только вниз
-MARKED_FIELDS = 0                                       # полей готовой разметки в каталоге — только вниз
 FREE_STRING_FIELDS = 40                                  # полей `str` и `list<str>` в каталоге — только вниз
 
 
@@ -43,22 +36,23 @@ def fields_of_type(catalog: Catalog, *types: str) -> list[str]:
     return [f"{where} {name} {typ}" for where, name, typ in catalog_fields(catalog) if base_type(typ) in types]
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила и потолок ───────────────────────────────────────────────────────
 
-def test_reason_fields_without_a_code_in_the_catalog_are_a_closed_list():
-    grown, gone = closed_list_problems(reason_text_fields(product_catalog()), REASON_LIST, REASON_FIELDS)
-    assert not grown, ("поле причины в каталоге событий — не код: дай ему тип reason_code, слова по коду соберёт "
-                       f"шаблон; вывод системы — отдельным типом {SYSTEM_TEXT_TYPE}:\n" + grown)
-    assert not gone, gone
+def test_no_reason_field_of_the_catalog_goes_without_a_code():
+    found = reason_text_fields(product_catalog())
+    assert found == [], ("поле причины в каталоге событий — не код: дай ему тип reason_code, слова по коду соберёт "
+                         f"шаблон; вывод системы — отдельным типом {SYSTEM_TEXT_TYPE}:\n  " + "\n  ".join(found))
 
 
-def test_marked_and_free_string_fields_of_the_catalog_only_go_down():
-    for what, found, ceiling in (("готовой разметки", fields_of_type(product_catalog(), "marked"), MARKED_FIELDS),
-                                 ("свободной строки", fields_of_type(product_catalog(), "str"), FREE_STRING_FIELDS)):
-        assert len(found) <= ceiling, (f"полей {what} в каталоге событий стало {len(found)} при потолке {ceiling} — "
-                                       "новому полю дай тип по смыслу (ссылка, адрес, версия, код причины):\n  "
-                                       + "\n  ".join(found))
-        assert len(found) == ceiling, f"полей {what} стало меньше — опусти потолок до {len(found)} (записано {ceiling})"
+def test_the_catalog_has_no_marked_fields_and_free_string_fields_only_go_down():
+    marked = fields_of_type(product_catalog(), "marked")
+    assert marked == [], ("поле готовой разметки в каталоге событий — новому полю дай тип по смыслу (ссылка, адрес, "
+                          "версия, код причины):\n  " + "\n  ".join(marked))
+    found, ceiling = fields_of_type(product_catalog(), "str"), FREE_STRING_FIELDS
+    assert len(found) <= ceiling, (f"полей свободной строки в каталоге событий стало {len(found)} при потолке {ceiling} — "
+                                   "новому полю дай тип по смыслу (ссылка, адрес, версия, код причины):\n  "
+                                   + "\n  ".join(found))
+    assert len(found) == ceiling, f"полей свободной строки стало меньше — опусти потолок до {len(found)} (записано {ceiling})"
 
 
 def test_the_walk_sees_the_events_and_their_fields():
@@ -86,17 +80,3 @@ def test_a_catalog_of_codes_and_facts_has_no_reason_text():
     catalog = catalog_of('[evt_a]\n[evt_a.fields]\nreason = "reason_code"\nslot = "slot"\n'
                          f'tail = "{SYSTEM_TEXT_TYPE}?"\nskipped = "list<reason_code>"\n')
     assert reason_text_fields(catalog) == [] and fields_of_type(catalog, "str", "marked") == []
-
-
-def test_the_reason_list_is_closed_both_ways(tmp_path, monkeypatch):
-    """Новое поле причины строкой — рост с названным полем; поле, ставшее кодом, — «сними строку»
-    и «опусти потолок»."""
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    path = tmp_path / "list.txt"
-    path.write_text("# пояснение\nevt_a reason str\nevt_b reason str?\n", encoding="utf-8")
-    grown, gone = closed_list_problems(["evt_a reason str", "evt_c error str"], path, 2)
-    assert grown.splitlines() == ["  нет в перечне list.txt: evt_c error str"]
-    assert gone.splitlines() == ["  больше не находится — сними строку из list.txt: evt_b reason str?"]
-    path.write_text("evt_a reason str\n", encoding="utf-8")
-    assert closed_list_problems(["evt_a reason str"], path, 2) == (
-        "", "  строк в list.txt стало меньше — опусти потолок до 1 (записано 2)")

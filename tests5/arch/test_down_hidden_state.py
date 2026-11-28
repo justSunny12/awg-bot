@@ -1,20 +1,18 @@
-"""Сторожа-потолки: память на чужом объекте и подмена модуля — скрытых связей не прибавляется.
+"""Сторожа: памяти на чужом объекте и подмены модуля нет — скрытых связей нет.
 
-Два счёта по всему `awgbot/**`:
+Два правила по всему `awgbot/**`:
 
 - память на чужом объекте: ключ строкой в `….__dict__["_имя"]`, `.__dict__.get("_имя")`,
   `.setdefault(…)`, `.pop(…)`. Так тело хранит своё состояние на объекте, который ему не
-  принадлежит, — у поля нет ни объявления, ни владельца. Счёт — по частям; а ключи, названные
-  больше чем в одном файле, — закрытым перечнем «ключ файл»
-  (`down_dict_keys.txt` рядом): два файла, знающие одно имя в чужом `__dict__`, —
-  договор о данных, которого нет ни в одном договоре;
+  принадлежит, — у поля нет ни объявления, ни владельца; а два файла, знающие одно имя в
+  чужом `__dict__`, — ещё и договор о данных, которого нет ни в одном договоре;
 - подмена модуля: `sys.modules[...] = …` (и `setdefault`/`update` на нём). Путь импорта
   отдаёт вместо себя другой модуль — зависимость «кто на самом деле исполняет» не видна
-  ни импортам, ни поиску по имени. Счёт — по частям.
+  ни импортам, ни поиску по имени.
 
 Цена ошибки: поле переименовали в одном файле — второй молча читает пустое и решает по
 умолчанию (переезд идёт без отметки, повтор считается первым разом); подменённый модуль сняли —
-падает импорт у того, кто о подмене не знал. Потолки и перечень только убывают.
+падает импорт у того, кто о подмене не знал.
 """
 from __future__ import annotations
 
@@ -22,16 +20,8 @@ import ast
 from typing import Mapping
 
 
-from tests5.kit.arch import ROOT, Place, ceiling_problems, closed_list_problems, planted, product_trees
+from tests5.kit.arch import Place, planted, product_trees
 
-
-SHARED_LIST = ROOT / "tests5" / "arch" / "down_dict_keys.txt"
-
-# ключей строкой в чужом `__dict__`, по частям — только вниз
-DICT_KEYS: dict[str, int] = {}
-SHARED_CEILING = 0                                      # строк «ключ файл» у ключей из нескольких файлов — только вниз
-# подмен `sys.modules[...] = …`, по частям — только вниз
-MODULE_SWAPS: dict[str, int] = {}
 
 _DICT_CALLS = frozenset({"get", "setdefault", "pop"})
 _SWAP_CALLS = frozenset({"setdefault", "update", "__setitem__"})
@@ -97,27 +87,24 @@ def module_swaps(trees: Mapping[str, ast.Module]) -> list[Place]:
     return out
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
-def test_keys_kept_in_a_foreign_dict_only_go_down():
-    grown, slack = ceiling_problems(dict_keys(product_trees()), DICT_KEYS, depth=2)
-    assert not grown, ("ключ строкой в чужом `__dict__` — память без объявления и владельца; "
-                       "состояние держит свой объект модуля:\n" + grown)
-    assert not slack, slack
-
-
-def test_dict_keys_known_to_several_files_are_a_closed_list():
-    grown, gone = closed_list_problems(shared_keys(dict_keys(product_trees())), SHARED_LIST, SHARED_CEILING)
-    assert not grown, ("одно имя в чужом `__dict__` знают несколько файлов — договор о данных мимо договоров "
-                       "(«ключ файл»):\n" + grown)
-    assert not gone, gone
+def test_no_keys_are_kept_in_a_foreign_dict():
+    found = dict_keys(product_trees())
+    assert found == [], ("ключ строкой в чужом `__dict__` — память без объявления и владельца; "
+                         "состояние держит свой объект модуля:\n  " + "\n  ".join(map(str, found)))
 
 
-def test_module_swaps_only_go_down():
-    grown, slack = ceiling_problems(module_swaps(product_trees()), MODULE_SWAPS, depth=2)
-    assert not grown, ("запись в `sys.modules` подменяет модуль — кто исполняет, не видно ни импортам, ни поиску; "
-                       "переезд заканчивают правкой импортов:\n" + grown)
-    assert not slack, slack
+def test_no_dict_key_is_known_to_several_files():
+    found = sorted(shared_keys(dict_keys(product_trees())))
+    assert found == [], ("одно имя в чужом `__dict__` знают несколько файлов — договор о данных мимо договоров "
+                         "(«ключ файл»):\n  " + "\n  ".join(found))
+
+
+def test_no_module_is_swapped():
+    found = module_swaps(product_trees())
+    assert found == [], ("запись в `sys.modules` подменяет модуль — кто исполняет, не видно ни импортам, ни поиску; "
+                         "переезд заканчивают правкой импортов:\n  " + "\n  ".join(map(str, found)))
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────

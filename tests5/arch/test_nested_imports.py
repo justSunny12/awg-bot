@@ -14,11 +14,10 @@
 - у подпакета, где договора `api` нет по устройству, — модули, названные в `OWN_CONTRACT`.
 
 Односторонняя зависимость подпакетов (`ONE_WAY`): подпакет вправе брать у названного соседа его названные модули;
-обратная стрелка — сосед берёт что угодно у того, кто берёт у него, — нарушение всегда, перечнем не прикрывается.
+обратная стрелка — сосед берёт что угодно у того, кто берёт у него, — нарушение всегда.
 Запись `OWN_CONTRACT` или `ONE_WAY` на модуль либо подпакет, которых в дереве нет, — устаревшая.
 
-Закрытый перечень «файл → полное.имя (не договор|закрытое)» — `nested_imports.txt` рядом;
-он только убывает, потолок — `CEILING`.
+Найденное место («файл → полное.имя (не договор|закрытое|обратная стрелка)») — нарушение.
 
 Цена ошибки: подпакет, взявший закрытое у соседа, не даёт заменить ни один из них отдельно,
 а правка внутренностей соседа молча ломает того, о ком его договор не знает.
@@ -26,10 +25,9 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 from typing import Mapping
 
-from tests5.kit.arch import ROOT, Place, _relative, closed_list_problems, package_of, planted, product_trees
+from tests5.kit.arch import ROOT, Place, _relative, package_of, planted, product_trees
 
 AGENT = "awgbot/agent/"
 NESTED = ("gw", "slots", "updates")
@@ -48,8 +46,6 @@ ONE_WAY: dict[tuple[str, str, str], frozenset[str]] = {
     ("updates", "_fleet", "_self"): frozenset({"apply", "target"}),
 }
 BACK = "(обратная стрелка)"
-LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 0                                             # строк перечня
 
 
 def _private(name: str) -> bool:
@@ -116,38 +112,10 @@ def stale_entries(trees: Mapping[str, ast.Module]) -> list[str]:
     return sorted(set(out))
 
 
-def guard_problems(lines: set[str], listed: Path, ceiling: int) -> tuple[str, str]:
-    """(что выросло, что можно снять): перечень и потолок, плюс обратные стрелки — даже внесённые в перечень."""
-    grown, gone = closed_list_problems(lines, listed, ceiling)
-    back = "\n".join(f"  обратная стрелка: {ln}" for ln in sorted(lines) if ln.endswith(BACK))
-    return "\n".join(x for x in (grown, back) if x), gone
+def test_subpackages_take_only_contracts_from_their_neighbours():
+    found = sorted(nested_lines(nested_imports(product_trees())))
+    assert found == [], "подпакет составного модуля берёт у соседнего не договор:\n  " + "\n  ".join(found)
 
-
-def test_nothing_new_beyond_the_closed_list():
-    grown, _ = guard_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
-    assert not grown, "подпакет составного модуля берёт у соседнего не договор:\n" + grown
-
-
-def test_the_list_is_within_its_ceiling_and_holds_no_removed_imports():
-    _, gone = guard_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
-    assert not gone, gone
-    head = LIST.read_text(encoding="utf-8").splitlines()[:3]
-    assert all(ln.startswith("#") for ln in head), "у перечня нет шапки о правиле"
-
-
-def test_the_list_check_catches_newcomers_stale_lines_and_a_loose_ceiling(tmp_path, monkeypatch):
-    listed = tmp_path / "list.txt"
-    listed.write_text("# шапка\na → x (не договор)\nb → y (закрытое)\n", encoding="utf-8")
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    assert closed_list_problems({"a → x (не договор)", "b → y (закрытое)"}, listed, 2) == ("", "")
-    grown, _ = closed_list_problems({"a → x (не договор)", "b → y (закрытое)", "c → z (не договор)"}, listed, 2)
-    assert "c → z" in grown, "новая строка не названа"
-    _, gone = closed_list_problems({"a → x (не договор)"}, listed, 2)
-    assert "b → y" in gone, "строка, которой в дереве нет, не названа"
-    grown, gone = closed_list_problems({"a → x (не договор)", "b → y (закрытое)"}, listed, 1)
-    assert grown and not gone, "перечень длиннее потолка прошёл"
-    _, gone = closed_list_problems({"a → x (не договор)", "b → y (закрытое)"}, listed, 3)
-    assert gone, "потолок выше перечня прошёл"
 
 
 def test_the_guard_sees_planted_imports_between_subpackages():
@@ -287,15 +255,6 @@ def test_a_one_way_entry_lets_its_modules_through_and_never_the_back_arrow(monke
         f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.api {BACK}",
         f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.common.Rec {BACK}"]
 
-
-def test_a_back_arrow_is_red_even_when_listed(tmp_path, monkeypatch):
-    listed = tmp_path / "list.txt"
-    line = f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.common.Rec {BACK}"
-    listed.write_text(f"# шапка\n{line}\n", encoding="utf-8")
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    assert closed_list_problems({line}, listed, 1) == ("", ""), "перечень сам по себе строку пропускает"
-    grown, gone = guard_problems({line}, listed, 1)
-    assert line in grown and not gone, "внесённая в перечень обратная стрелка прошла"
 
 
 def test_an_entry_on_a_missing_module_is_stale(monkeypatch):

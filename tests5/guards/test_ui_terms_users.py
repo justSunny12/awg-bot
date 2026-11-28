@@ -13,9 +13,9 @@ restore_die/whiptail/dialog — и после `||`, `&&`, `{`, `;`, `if`, `then`
 
 Не в счёт: комментарии, докстринги, «голые» строковые выражения, строки
 журнала (log./logger.), SQL-комментарии схемы БД, строки Description= юнитов
-systemd. «Клиент» как программа — законно (см. _PROGRAM). Остальные
-исключения — по месту, с объяснением; исключение, которое больше не нужно,
-— красное.
+systemd. «Клиент» как программа — законно (см. _PROGRAM). Других исключений
+нет: ложное срабатывание лечится уточнением правила с подложенными случаями в
+обе стороны, а не строкой-пропуском.
 """
 from __future__ import annotations
 
@@ -49,12 +49,6 @@ _PROGRAM = re.compile(
     r"клиент[а-яё]*\s+(?:AmneziaVPN|Amnezia|WireGuard|AmneziaWG|DNS|TCP|SSH)"
     r"|приложени[а-яё]*[-\s]клиент"
     r"|клиентск[а-яё]+\s+(?:приложени|программ)", re.I)
-
-# (файл, кусок строки) → почему можно. Ключ — кусок самой строки, не номер
-# строки файла: правка рядом не ломает исключение, а переписанная строка —
-# ломает (и тест про мёртвые исключения это покажет).
-ALLOWED: dict[tuple[str, str], str] = {
-}
 
 _LOG_NAMES = {"log", "logger", "_log", "logging", "_logger", "LOG"}
 
@@ -169,26 +163,12 @@ def _hits():
     return out
 
 
-def _allowed(rel: str, value: str) -> bool:
-    return any(rel == f and part in value for (f, part) in ALLOWED)
-
-
 def test_people_who_connect_are_called_users_not_clients():
     """Одна строка с «клиентами» — и в интерфейсе снова два слова для одних
     и тех же людей. Нашлось — перепиши строку на «пользователь»; если это
     программа — формулировка должна это говорить («клиент AmneziaVPN»)."""
-    bad = [f"{rel}:{line} «{word}»: {value.strip()[:100]!r}"
-           for rel, line, word, value in _hits() if not _allowed(rel, value)]
+    bad = [f"{rel}:{line} «{word}»: {value.strip()[:100]!r}" for rel, line, word, value in _hits()]
     assert not bad, "«клиент» вместо «пользователь»:\n" + "\n".join(bad)
-
-
-def test_every_client_exception_still_points_at_a_real_string():
-    """Исключение, которому больше нечего прикрывать, — мёртвый пропуск:
-    завтра под него молча подпадёт новая строка."""
-    hits = _hits()
-    stale = [key for key in ALLOWED
-             if not any(rel == key[0] and key[1] in value for rel, _, _, value in hits)]
-    assert not stale, f"исключения без строк: {stale}"
 
 
 def test_the_client_scan_sees_ui_strings_and_skips_code_text(tmp_path):

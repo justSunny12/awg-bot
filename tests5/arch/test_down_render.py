@@ -1,8 +1,8 @@
 """Сторож: общие слова и форматтеры `awgbot/render/**` ничего не получают мимо аргументов.
 
 `render` — пакет, которым пользуется каждый, кто показывает: слова, время, объёмы. Настроек установки он
-не читает, и по импортам это видно. Мимо импортов настройка попадает в него тремя путями, и это
-три счёта:
+не читает, и по импортам это видно. Мимо импортов настройка попадает в него тремя путями, и все
+три закрыты:
 
 - имя, подставляемое снаружи: присваивание уровня модуля `имя: Any = None`. Модуль его не
   импортирует — вписывает тот, кто загрузился раньше; без вписанного форматтер падает на первом
@@ -14,7 +14,7 @@
 
 Цена ошибки: правило, зависящее от настройки (порог «на связи»), считается в форматтере, а не у
 владельца, и второй его экземпляр у агента расходится с первым молча; пакет нельзя ни собрать, ни
-проверить без того, кто в него пишет. Потолки только опускаются.
+проверить без того, кто в него пишет.
 """
 from __future__ import annotations
 
@@ -22,17 +22,13 @@ import ast
 from typing import Mapping
 
 
-from tests5.kit.arch import Place, module_level, planted, product_trees, total_problems
+from tests5.kit.arch import Place, module_level, planted, product_trees
 
 
 RENDER = "awgbot/render/"
 _RENDER_MOD = "awgbot.render"
 _SETTINGS = ("awgbot.common.config", "awgbot.common.settings")
 _RULE = ("handshake_is_online", "app.online_handshake_seconds")
-
-INJECTED = 0                                            # имён `имя: Any = None` в render
-SETTINGS_IMPORTS = 0                                    # импортов настроек установки в render
-OUTSIDE_WRITES = 0                                      # записей в модули render снаружи — только вниз
 
 
 def _is_any(node: ast.expr) -> bool:
@@ -124,26 +120,24 @@ def online_rule(trees: Mapping[str, ast.Module]) -> list[Place]:
     return out
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
 def test_render_has_no_names_put_in_from_outside():
-    grown, slack = total_problems(injected_names(product_trees()), INJECTED)
-    assert not grown, ("имя `имя: Any = None` в render вписывают снаружи — значение форматтеру даёт вызывающий, "
-                       "аргументом:\n" + grown)
-    assert not slack, slack
+    found = injected_names(product_trees())
+    assert found == [], ("имя `имя: Any = None` в render вписывают снаружи — значение форматтеру даёт вызывающий, "
+                         "аргументом:\n  " + "\n  ".join(map(str, found)))
 
 
 def test_render_does_not_import_the_installation_settings():
-    grown, slack = total_problems(settings_imports(product_trees()), SETTINGS_IMPORTS)
-    assert not grown, "render читает настройки установки — значение приходит аргументом:\n" + grown
-    assert not slack, slack
+    found = settings_imports(product_trees())
+    assert found == [], ("render читает настройки установки — значение приходит аргументом:\n  "
+                         + "\n  ".join(map(str, found)))
 
 
-def test_writes_into_render_modules_from_outside_only_go_down():
-    grown, slack = total_problems(outside_writes(product_trees()), OUTSIDE_WRITES)
-    assert not grown, ("в модуль render пишут снаружи — состояние, которого нет в его аргументах; "
-                       "значение даёт вызывающий:\n" + grown)
-    assert not slack, slack
+def test_nothing_writes_into_render_modules_from_outside():
+    found = outside_writes(product_trees())
+    assert found == [], ("в модуль render пишут снаружи — состояние, которого нет в его аргументах; "
+                         "значение даёт вызывающий:\n  " + "\n  ".join(map(str, found)))
 
 
 def test_the_rule_of_being_online_does_not_live_in_render():

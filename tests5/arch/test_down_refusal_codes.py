@@ -1,9 +1,9 @@
-"""Сторожа-потолки: отказ модулей агента и службы хоста — кодом; «двойников договора» не прибавляется.
+"""Сторожа: отказ модулей агента и службы хоста — кодом; «двойников договора» нет.
 
 Сторож причин провода (`test_arch_reasons.py`) смотрит только `awgbot/proto/**`; отказы же
 рождаются в модулях агента и в службе хоста. Здесь то же правило по существу — «причина —
 кодовое слово, видимое статически; текста в данных отказа нет» — для `awgbot/agent/**` и
-`awgbot/core/**`, перечнем «файл число» `down_refusal_data.txt` рядом.
+`awgbot/core/**`; найденное место — нарушение.
 
 Данные отказа — второй аргумент (или `data=`) `ApiError`/`RemoteError` и аргументы своих
 сборщиков отказа: функций с параметром `why`, которые строят `ApiError` сами или через другой
@@ -27,18 +27,17 @@
 Вне сторожа: значения без признаков текста (имя, атрибут, число) — статически не узнать,
 что в них; словари с ключом `why`, которые не уходят в отказ (записи состояния, ответы).
 
-Второй счёт — «двойники договора»: слой, который повторяет условия тела «в том же порядке».
-Файлы с `contract` в имени под `awgbot/agent/**` и `awgbot/core/**` — закрытый перечень в
-тесте; слова о повторе («в том же порядке, что / в каком / и теми же…», «тот же порядок»,
+Второе правило — «двойников договора» нет: слоя, который повторяет условия тела «в том же порядке».
+Файлы с `contract` в имени под `awgbot/agent/**` и `awgbot/core/**` — нарушение; слова о повторе («в том же порядке, что / в каком / и теми же…», «тот же порядок»,
 «те же условия», «теми же шагами / проверками», «тем же чтениям») в комментариях и
-докстрингах тех же деревьев, в том числе через перенос строки, — перечень «файл число»
-`down_contract_twins.txt` рядом. «В том же порядке» без сравнения (порядок
+докстрингах тех же деревьев, в том числе через перенос строки, — тоже нарушение.
+«В том же порядке» без сравнения (порядок
 элементов ответа) — не в счёт.
 
 Цена ошибки: слова отказа («идёт автоматическое переключение…») рождаются в агенте и едут в
 чат ключом `detail` — вычитка меняет их в модуле, второй интерфейс получает русскую прозу и
 текст исключения с путями хоста; новое условие отказа дописывают в тело и забывают в
-двойнике — кнопка отвечает «можно», а действие отказывает. Всё только убывает.
+двойнике — кнопка отвечает «можно», а действие отказывает.
 """
 from __future__ import annotations
 
@@ -47,17 +46,12 @@ import re
 from typing import Mapping
 
 
-from tests5.kit.arch import (ROOT, Flow, Place, _relative, counted_list_problems, flow_of, last_name, planted,
+from tests5.kit.arch import (ROOT, Flow, Place, _relative, flow_of, last_name, planted,
                            product_trees, reach, shape_of)
 from tests5.kit.arch.typed_codes import typed_code
 
 
 SCOPE = ("awgbot/agent/", "awgbot/core/")
-DATA_LIST = ROOT / "tests5" / "arch" / "down_refusal_data.txt"
-TWINS_LIST = ROOT / "tests5" / "arch" / "down_contract_twins.txt"
-
-# файлы-двойники договора — только убывает; сейчас ни одного
-TWIN_FILES: frozenset[str] = frozenset()
 
 _ERRORS = frozenset({"ApiError", "RemoteError"})
 _WORD = re.compile(r"[a-z][a-z0-9_]*")
@@ -301,30 +295,25 @@ def _product_texts() -> dict[str, str]:
     return {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in product_trees() if _in_scope(rel)}
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
-def test_refusal_data_of_agent_and_host_service_without_codes_only_goes_down():
+def test_refusal_data_of_agent_and_host_service_goes_with_codes_only():
     places = refusal_data(product_trees())
-    grown, slack = counted_list_problems(places, DATA_LIST)
-    assert not grown, ("данные отказа в модуле агента или службы хоста — не кодом: причина — кодовое слово, текста в "
-                       "данных нет (текст ошибки системы — только обрезанным под ключом os или tail):\n" + grown
-                       + "\n  что найдено:\n  " + "\n  ".join(str(p) for p in places if p.file in grown))
-    assert not slack, slack
+    assert places == [], ("данные отказа в модуле агента или службы хоста — не кодом: причина — кодовое слово, текста в "
+                          "данных нет (текст ошибки системы — только обрезанным под ключом os или tail):\n  "
+                          + "\n  ".join(map(str, places)))
 
 
-def test_contract_twin_files_are_a_closed_list():
-    found = twin_files(product_trees())
-    new, gone = sorted(found - TWIN_FILES), sorted(TWIN_FILES - found)
-    assert not new, ("новый слой, повторяющий условия тела рядом с договором, — отказ кодом даёт само тело:\n  "
-                     + "\n  ".join(new))
-    assert not gone, "двойника больше нет — сними строку перечня:\n  " + "\n  ".join(gone)
+def test_there_are_no_contract_twin_files():
+    found = sorted(twin_files(product_trees()))
+    assert not found, ("слой, повторяющий условия тела рядом с договором, — отказ кодом даёт само тело:\n  "
+                       + "\n  ".join(found))
 
 
-def test_words_about_repeating_the_body_in_the_same_order_only_go_down():
-    grown, slack = counted_list_problems(twin_phrases(_product_texts()), TWINS_LIST)
-    assert not grown, ("условия тела повторены «в том же порядке» в другом месте — новое условие придётся писать "
-                       "дважды; пусть тело само отвечает кодом:\n" + grown)
-    assert not slack, slack
+def test_no_words_about_repeating_the_body_in_the_same_order():
+    found = twin_phrases(_product_texts())
+    assert found == [], ("условия тела повторены «в том же порядке» в другом месте — новое условие придётся писать "
+                         "дважды; пусть тело само отвечает кодом:\n  " + "\n  ".join(map(str, found)))
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────
@@ -408,20 +397,6 @@ def test_code_words_numbers_and_trimmed_system_text_are_not_places():
     assert refusal_data(trees) == []
 
 
-def test_the_refusal_list_tells_a_new_text_from_a_removed_one(tmp_path, monkeypatch):
-    """Новый текст в данных отказа — рост с файлом и строкой; текст заменён кодом — «опусти»."""
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    path = tmp_path / "list.txt"
-    path.write_text("awgbot/agent/x/ops.py 1\n", encoding="utf-8")
-    one = "def f(e):\n    raise ApiError('failed', {'why': 'io', 'detail': str(e)})\n"
-    assert counted_list_problems(refusal_data(planted(awgbot__agent__x__ops=one)), path) == ("", "")
-    two = one + "def g(e):\n    raise ApiError('failed', {'why': 'нет связи'})\n"
-    grown, _ = counted_list_problems(refusal_data(planted(awgbot__agent__x__ops=two)), path)
-    assert grown == "  awgbot/agent/x/ops.py: стало 2 при потолке 1 — новое место среди строк 2, 4"
-    none = "def f(e):\n    raise ApiError('failed', {'why': 'io', 'os': str(e)[:120]})\n"
-    _, slack = counted_list_problems(refusal_data(planted(awgbot__agent__x__ops=none)), path)
-    assert slack == "  awgbot/agent/x/ops.py: больше не находится — сними строку из list.txt"
-
 
 def test_the_guard_sees_a_new_contract_twin_file_and_words_about_repeating_the_body():
     rels = dict.fromkeys(["awgbot/agent/x/_contract.py", "awgbot/agent/x/contract_codes.py", "awgbot/core/y/ops.py",
@@ -441,19 +416,6 @@ def test_the_guard_sees_a_new_contract_twin_file_and_words_about_repeating_the_b
         "awgbot/agent/x/_codes.py:4 те же условия", "awgbot/agent/x/_codes.py:4 тот же порядок",
         "awgbot/core/y/ops.py:2 теми же проверками"]
 
-
-def test_the_twin_list_tells_new_words_from_removed_ones(tmp_path, monkeypatch):
-    """Новые слова о повторе тела — рост с файлом и строкой; повтор снят — «сними строку»."""
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    path = tmp_path / "list.txt"
-    path.write_text("awgbot/agent/x/_codes.py 1\n", encoding="utf-8")
-    one = "def blocked(m):\n    # те же условия, что у слов тела\n    return None\n"
-    assert counted_list_problems(twin_phrases({"awgbot/agent/x/_codes.py": one}), path) == ("", "")
-    more = one + "def ready(m):\n    # в том же порядке, что делает подготовка\n    return None\n"
-    assert counted_list_problems(twin_phrases({"awgbot/agent/x/_codes.py": more}), path) == (
-        "  awgbot/agent/x/_codes.py: стало 2 при потолке 1 — новое место среди строк 2, 5", "")
-    assert counted_list_problems(twin_phrases({"awgbot/agent/x/_codes.py": "def blocked(m):\n    return None\n"}),
-                                 path) == ("", "  awgbot/agent/x/_codes.py: больше не находится — сними строку из list.txt")
 
 
 def test_the_walk_sees_the_refusals_of_the_agent_and_the_host_service():

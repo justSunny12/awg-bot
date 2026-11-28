@@ -1,8 +1,7 @@
-"""Сторож-потолок: уведомлений с готовым текстом (`Notification(…)`) в агенте не
-становится больше.
+"""Сторож: уведомлений с готовым текстом (`Notification(…)`) в агенте нет.
 
 Место агента, строящее уведомление с готовым текстом, — текст для человека там,
-где должно быть событие: потолок стоит на нуле. Считаются вызовы `Notification(…)` по разбору кода (имя
+где должно быть событие. Считаются вызовы `Notification(…)` по разбору кода (имя
 или атрибут), не строки в описаниях.
 
 Цена ошибки: каждое такое место — ещё один текст, который придётся выковыривать
@@ -15,10 +14,6 @@ from pathlib import Path
 
 
 from tests5.kit.arch import PKG
-
-
-# места агента говорят событиями каталога
-CEILING = 0
 
 
 def calls(src: str) -> int:
@@ -42,12 +37,9 @@ def count(root: Path = PKG / "agent") -> dict[str, int]:
     return out
 
 
-def test_notifications_in_the_agent_do_not_grow():
+def test_the_agent_builds_no_notifications():
     found = count()
-    total = sum(found.values())
-    assert total <= CEILING, (
-        f"Notification(…) в агенте: {total} при потолке {CEILING} — только вниз; новое — событием, "
-        f"а не текстом в модуле: {found}")
+    assert found == {}, f"Notification(…) в агенте — место агента говорит событием, а не текстом в модуле: {found}"
 
 
 def test_the_count_sees_a_name_and_an_attribute_and_skips_text():

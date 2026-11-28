@@ -25,14 +25,12 @@
 `store` и `_…`. Сборка части (`core/server.py`, `main.py`, `agent/roles.py`) берёт исполнение
 модулей своей части, а из закрытого — только исполнителей портов `_host`, `_net`, `_files`.
 
-Что нарушает правила сегодня, записано в `imports.txt` рядом («модуль -> цель»);
-перечень закрыт в обе стороны и только убывает, его длина — потолок `CEILING`.
+Найденное нарушение не прикрывается ничем: перечня исключений нет.
 Механика загрузки кода — `test_imports_loader.py`, договоры агента —
 `test_imports_contract.py`, опасные средства хоста — `test_imports_host.py`.
 
 Цена ошибки: импорт агента из core затянет в процесс root всю логику с её
-зависимостями — то, ради чего root отделён, теряется молча; строка, дописанная в
-перечень «на время», становится разрешением навсегда.
+зависимостями — то, ради чего root отделён, теряется молча.
 """
 from __future__ import annotations
 
@@ -41,10 +39,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT, breaks, closed_list_problems, imports, module_name
-
-LIST = ROOT / "tests5" / "arch" / "imports.txt"
-CEILING = 0                                             # строк перечня
+from tests5.kit.arch import PKG, ROOT, breaks, imports, module_name
 
 
 def _sources() -> list[Path]:
@@ -63,25 +58,11 @@ def _violations() -> dict[str, list[str]]:
     return out
 
 
-def test_no_import_breaks_the_direction_outside_the_list():
+def test_no_import_breaks_the_direction():
     found = _violations()
-    grown, _ = closed_list_problems(found, LIST, CEILING)
-    assert not grown, ("импорт против направления частей или мимо договора чужого модуля — разведи через провод "
-                       "(proto) или договор модуля; в перечень новые нарушения не дописываются:\n" + grown)
-
-
-def test_every_line_of_the_list_still_matches_an_import():
-    """Переехавший импорт уносит свою строку, иначе строка потом прикроет такое же нарушение,
-    вернувшееся обратно; потолок опускается тем же коммитом."""
-    _, gone = closed_list_problems(_violations(), LIST, CEILING)
-    assert not gone, gone
-
-
-def test_the_list_is_sorted_and_well_formed():
-    lines = [ln for ln in LIST.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
-    bad = [ln for ln in lines if len(ln.split(" -> ")) != 2 or not ln.startswith("awgbot")]
-    assert not bad, f"строки не по форме «awgbot.источник -> цель»: {bad[:5]}"
-    assert lines == sorted(lines), "перечень импортов не отсортирован — отсортируй (sort)"
+    assert not found, ("импорт против направления частей или мимо договора чужого модуля — разведи через провод "
+                       "(proto) или договор модуля:\n  "
+                       + "\n  ".join(f"{k}: {', '.join(v)}" for k, v in sorted(found.items())))
 
 
 def test_the_walk_sees_the_whole_package():

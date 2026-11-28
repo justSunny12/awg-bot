@@ -27,10 +27,8 @@ from typing import Any
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT, data_lines, module_name, sample, wire_dataclasses
+from tests5.kit.arch import PKG, module_name, sample, wire_dataclasses
 
-# модули, чей образец сегодня круг не проходит: перечень закрыт в обе стороны
-WIRE = frozenset(data_lines(ROOT / "tests5" / "arch" / "wire.txt"))
 
 PARTS = ("proto", "common", "render", "core", "agent")
 WIRE_FLOOR = 256                                          # достижимых с провода dataclass не меньше — обход не оглох
@@ -123,9 +121,6 @@ def test_every_api_class_is_wire_serialisable(mod):
     if mod.startswith("("):
         pytest.skip("в пакете ещё нет ни одного api.py — работает самопроверка ниже")
     problems = api_problems(importlib.import_module(mod))
-    if mod in WIRE:
-        assert problems, f"{mod} проходит круг — сними строку из tests5/arch/wire.txt"
-        return
     assert not problems, "Api не передаётся по проводу:\n" + "\n".join(problems)
 
 
@@ -294,9 +289,6 @@ def test_every_model_dataclass_is_wire_serialisable(mod):
     if mod.startswith("("):
         pytest.skip("в частях ещё нет ни одного model.py — работает самопроверка ниже")
     problems = model_problems(importlib.import_module(mod), _wire_models())
-    if mod in WIRE:
-        assert problems, f"{mod} проходит круг — сними строку из tests5/arch/wire.txt"
-        return
     assert not problems, "модель не передаётся по проводу:\n" + "\n".join(problems)
 
 
@@ -449,7 +441,3 @@ def test_a_sample_with_a_shape_check_meets_it():
     from awgbot.core.model import Ran
     ran = sample(Ran[int])
     assert ran.wire_problem() is None and ran.end == "ok" and ran.how is not None and ran.why is None, ran
-
-
-def test_the_wire_list_names_only_existing_contracts():
-    assert WIRE <= set(_api_modules()) | set(_model_modules()), sorted(WIRE - set(_api_modules()) - set(_model_modules()))

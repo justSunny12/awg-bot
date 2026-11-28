@@ -44,16 +44,11 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT, closed_list_problems, data_lines, module_name
+from tests5.kit.arch import PKG, ROOT, module_name
 from tests5.kit.arch.reasons import RULE, bad_reasons
 
 def _proto() -> list[Path]:
     return [p for p in sorted((PKG / "proto").rglob("*.py")) if "__pycache__" not in p.parts]
-
-
-# Нарушения на нынешнем дереве — «файл: что» без номера строки; закрыт в обе стороны, только убывает.
-LISTED = Path(__file__).resolve().parent / "reasons.txt"
-LISTED_MAX = 0
 
 
 def _found() -> list[str]:
@@ -62,20 +57,8 @@ def _found() -> list[str]:
 
 
 def test_every_refusal_reason_in_proto_is_a_code_word():
-    listed = set(data_lines(LISTED))
-    bad = [hit for hit in _found() if _key(hit) not in listed]
+    bad = _found()
     assert not bad, f"{RULE}:\n" + "\n".join(bad)
-
-
-def _key(hit: str) -> str:
-    rel, _, rest = hit.partition(":")
-    return f"{rel}: {rest.partition(': ')[2]}"
-
-
-def test_the_listed_violations_only_shrink():
-    grown, gone = closed_list_problems({_key(h) for h in _found()}, LISTED, LISTED_MAX)
-    assert not gone, "перечень нарушений причин сужается:\n" + gone
-    assert not grown, grown
 
 
 def test_the_scan_has_something_to_check():

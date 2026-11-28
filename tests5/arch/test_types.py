@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests5.kit.arch import PKG, ROOT, Place, counted_list_problems, data_lines, module_name
+from tests5.kit.arch import PKG, ROOT, Place, counted_list_problems, module_name
 
 MYPY_INI = ROOT / "mypy.ini"
 LIST = ROOT / "tests5" / "arch" / "types.txt"
@@ -109,9 +109,7 @@ def test_mypy_config_lists_every_api_and_model_file():
     """Новый `api.py` или `model.py` вне files — строгая проверка его не видит."""
     files = _mypy_files()
     missing = {p for p in _contract_files() if not covered(p, files)}
-    listed = set(data_lines(ROOT / "tests5" / "arch" / "mypy_unlisted.txt"))
-    assert not missing - listed, "добавь в files в mypy.ini:\n" + "\n".join(sorted(missing - listed))
-    assert not listed - missing, "уже в mypy.ini или нет файла — сними строку из mypy_unlisted.txt:\n" + "\n".join(sorted(listed - missing))
+    assert not missing, "добавь в files в mypy.ini:\n" + "\n".join(sorted(missing))
 
 
 def test_coverage_check_sees_files_and_directories():

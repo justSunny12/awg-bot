@@ -1,4 +1,4 @@
-"""Сторожа-потолки: договор модуля агента — единственная его поверхность; мимо него не прибавляется.
+"""Сторожа: договор модуля агента — единственная его поверхность; мимо него ничего нет.
 
 Два счёта по `awgbot/agent/**`:
 
@@ -6,13 +6,11 @@
   ядру третьим аргументом `Built[…](имя, договор, исполнитель, …)`: вызовом класса прямо там или
   именем, которому вызов присвоен в той же функции; договор — класс вторым аргументом (с его
   предками-протоколами). Публичный метод исполнителя, которого нет в договоре, — теневой договор:
-  сосед зовёт его через порт, а договор об этом не знает (`EXECUTORS`, по «файл.Класс»; класс,
-  отданный нескольким договорам, сверяется с их объединением). Договор без сборки, которая его
-  отдаёт, сторож не сверял бы вовсе — такие договоры названы закрытым перечнем `NO_ASSEMBLY`;
+  сосед зовёт его через порт, а договор об этом не знает (класс, отданный нескольким договорам,
+  сверяется с их объединением). Договор без сборки, которая его отдаёт, сторож не сверял бы
+  вовсе — такого договора нет;
 - порты-мешки: протокол порта (класс `Protocol` вне `api.py`) больше чем с 20 методами.
-  Такой порт — не «что модулю нужно от соседа», а весь сосед целиком. Закрытый перечень
-  «файл Класс число» — `down_bag_ports.txt` рядом: число методов только убывает,
-  новых мешков не появляется.
+  Такой порт — не «что модулю нужно от соседа», а весь сосед целиком; таких портов нет.
 
 Закрытое между вложенными подпакетами составных модулей судит `test_nested_imports.py`.
 
@@ -22,22 +20,13 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 from typing import Mapping
 
-from tests5.kit.arch import Place, _arg, _base_tail, class_home, data_lines, planted, product_trees
+from tests5.kit.arch import Place, _arg, _base_tail, class_home, planted, product_trees
 
 AGENT = "awgbot/agent/"
 WIRING = "awgbot/agent/kernel/wiring.py"              # где объявлен `Built` ядра
-HERE = Path(__file__).resolve().parent
 BAG = 20                                                # методов у порта: больше — мешок
-BAGS_LIST = HERE / "down_bag_ports.txt"
-
-# публичных методов исполнителя, которых нет в договоре, который ему отдан, — только вниз
-EXECUTORS: dict[str, int] = {}                          # сейчас — ни одного
-# договоры (`api.py` с классом `Api`), которых ни одна сборка не отдаёт исполнителю, — только убывает
-NO_ASSEMBLY: frozenset[str] = frozenset()
-BAGS_CEILING = 0                                        # портов-мешков
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -140,14 +129,6 @@ def unassembled(trees: Mapping[str, ast.Module]) -> set[str]:
     return apis - {c.file for _, _, c in built_seats(trees)[0]}
 
 
-def _count_problems(found: Mapping[str, list[str]], ceilings: Mapping[str, int]) -> tuple[str, str]:
-    grown = [f"  {k}: стало {len(v)} при потолке {ceilings.get(k, 0)} — вне договора: {', '.join(v)}"
-             for k, v in sorted(found.items()) if len(v) > ceilings.get(k, 0)]
-    slack = [f"  {k}: стало меньше — опусти потолок до {len(found.get(k, ()))} (записано {c})"
-             for k, c in sorted(ceilings.items()) if len(found.get(k, ())) < c]
-    return "\n".join(grown), "\n".join(slack)
-
-
 # ── порты-мешки ─────────────────────────────────────────────────────────────
 
 def bag_ports(trees: Mapping[str, ast.Module], limit: int = BAG) -> list[Place]:
@@ -164,24 +145,13 @@ def bag_ports(trees: Mapping[str, ast.Module], limit: int = BAG) -> list[Place]:
     return out
 
 
-def bag_problems(places: list[Place], listed: list[str]) -> tuple[list[str], list[str]]:
-    """(выросло, можно опустить): мешок вне перечня или толще записанного; тоньше записанного или снят."""
-    was = {tuple(ln.split()[:2]): int(ln.split()[2]) for ln in listed}
-    now = {(p.file, p.what.split()[0]): int(p.what.split()[1]) for p in places}
-    grown = [f"{f} {c}: методов {n}" + (f" при записанных {was[f, c]}" if (f, c) in was else " — нового мешка в перечне нет")
-             for (f, c), n in sorted(now.items()) if n > was.get((f, c), 0)]
-    slack = [f"{f} {c}: методов стало {now.get((f, c), 0)} — " + ("запиши это число" if (f, c) in now else "сними строку")
-             for (f, c), n in sorted(was.items()) if now.get((f, c), 0) < n]
-    return grown, slack
+# ── правила ─────────────────────────────────────────────────────────────────
 
-
-# ── потолки ─────────────────────────────────────────────────────────────────
-
-def test_public_methods_of_an_executor_beyond_its_contract_only_go_down():
-    grown, slack = _count_problems(beyond_contract(product_trees()), EXECUTORS)
-    assert not grown, ("публичный метод исполнителя, которого нет в договоре модуля, — теневой договор; "
-                       "нужен соседу — впиши в договор, не нужен — закрой `_`:\n" + grown)
-    assert not slack, slack
+def test_no_executor_has_public_methods_beyond_its_contract():
+    found = {k: v for k, v in beyond_contract(product_trees()).items() if v}
+    assert found == {}, ("публичный метод исполнителя, которого нет в договоре модуля, — теневой договор; "
+                         "нужен соседу — впиши в договор, не нужен — закрой `_`:\n  "
+                         + "\n  ".join(f"{k}: {', '.join(v)}" for k, v in sorted(found.items())))
 
 
 def test_every_assembly_names_an_executor_and_a_contract_the_guard_can_find():
@@ -190,20 +160,15 @@ def test_every_assembly_names_an_executor_and_a_contract_the_guard_can_find():
     assert unknown == [], "исполнитель или договор сборки не узнан:\n  " + "\n  ".join(map(str, unknown))
 
 
-def test_contracts_without_an_assembly_are_a_closed_list():
+def test_every_contract_has_an_assembly():
     found = unassembled(product_trees())
-    assert not found - NO_ASSEMBLY, f"договор без сборки, которая его отдаёт: {sorted(found - NO_ASSEMBLY)}"
-    assert not NO_ASSEMBLY - found, f"договор получил сборку — сними строку: {sorted(NO_ASSEMBLY - found)}"
+    assert not found, f"договор без сборки, которая его отдаёт: {sorted(found)}"
 
 
-def test_bag_ports_are_a_closed_list_and_only_get_thinner():
-    listed = data_lines(BAGS_LIST)
-    grown, slack = bag_problems(bag_ports(product_trees()), listed)
-    assert not grown, (f"порт больше чем с {BAG} методами — не порт, а весь сосед; новому порту — только то, "
-                       "что модулю нужно:\n  " + "\n  ".join(grown))
-    assert not slack, f"порт похудел — поправь {BAGS_LIST.name}:\n  " + "\n  ".join(slack)
-    assert len(listed) <= BAGS_CEILING, f"мешков в перечне {len(listed)} при потолке {BAGS_CEILING}"
-    assert len(listed) == BAGS_CEILING, f"мешков стало меньше — опусти потолок до {len(listed)}"
+def test_no_port_has_more_than_the_bag_limit_of_methods():
+    found = bag_ports(product_trees())
+    assert found == [], (f"порт больше чем с {BAG} методами — не порт, а весь сосед; новому порту — только то, "
+                         "что модулю нужно:\n  " + "\n  ".join(map(str, found)))
 
 
 def test_the_walk_sees_the_assemblies_and_the_ports_of_the_agent():
@@ -246,9 +211,6 @@ def test_the_guard_sees_planted_methods_beyond_the_contract():
     assert beyond_contract(trees) == {"x/ops.X": ["alias", "shadow"], "y/ops.Y": [], "y/build.Helper": ["aside"]}, \
         "исполнитель — третий аргумент сборки, договор — с предками; прочие классы сборки не сверяются"
     assert unassembled(trees) == {"awgbot/agent/z/api.py"}
-    grown, slack = _count_problems(beyond_contract(trees), {"x/ops.X": 1, "q/ops.Q": 2})
-    assert "x/ops.X: стало 2 при потолке 1 — вне договора: alias, shadow" in grown
-    assert slack == "  q/ops.Q: стало меньше — опусти потолок до 0 (записано 2)"
 
 
 def test_an_executor_the_guard_cannot_name_is_reported():
@@ -273,10 +235,3 @@ def test_the_guard_sees_planted_bag_ports():
                     awgbot__agent__x__api=f"from typing import Protocol\nclass Api(Protocol):\n{many}")
     places = bag_ports(trees)
     assert [p.what for p in places] == ["Wide 21", "Also 22"], "ровно 20 методов, не протокол и сам договор — не мешки"
-    listed = ["awgbot/agent/x/_ports.py Wide 21", "awgbot/agent/x/_ports.py Also 30", "awgbot/agent/x/_ports.py Gone 25"]
-    grown, slack = bag_problems(places, listed)
-    assert grown == [] and slack == ["awgbot/agent/x/_ports.py Also: методов стало 22 — запиши это число",
-                                     "awgbot/agent/x/_ports.py Gone: методов стало 0 — сними строку"]
-    grown, _ = bag_problems(places, ["awgbot/agent/x/_ports.py Wide 20"])
-    assert grown == ["awgbot/agent/x/_ports.py Also: методов 22 — нового мешка в перечне нет",
-                     "awgbot/agent/x/_ports.py Wide: методов 21 при записанных 20"]

@@ -1,4 +1,4 @@
-"""Закрытые перечни и потолки «только вниз»: места «файл:строка что», сверка с перечнем."""
+"""Закрытые перечни «только вниз»: места «файл:строка что», сверка с перечнем."""
 from __future__ import annotations
 
 import typing
@@ -8,13 +8,13 @@ from typing import NamedTuple
 # корень — атрибутом пакета, а не своим именем: проба сторожа подменяет `tests5.kit.arch.ROOT`
 import tests5.kit.arch as _arch
 
-from .paths import data_lines, group_of
+from .paths import data_lines
 
 
 # ── закрытые перечни «только вниз» ──────────────────────────────────────────
-# Сторож сверяет найденное в дереве продукта с закрытым перечнем и его потолком.
-# Обе стороны закрыты: мест стало больше — новое нарушение; меньше — потолок
-# опускается тем же коммитом, иначе запас молча съест следующая правка.
+# Сторож сверяет найденное в дереве продукта с закрытым перечнем (и его потолком).
+# Обе стороны закрыты: мест стало больше — новое нарушение; меньше — строка снимается
+# и потолок опускается тем же коммитом, иначе запас молча съест следующая правка.
 
 class Place(NamedTuple):
     file: str                 # путь от корня репозитория
@@ -23,32 +23,6 @@ class Place(NamedTuple):
 
     def __str__(self) -> str:
         return f"{self.file}:{self.line} {self.what}"
-
-def _by_file(places: list[Place]) -> str:
-    files: dict[str, list[int]] = {}
-    for p in places:
-        files.setdefault(p.file, []).append(p.line)
-    return "\n".join(f"    {f}: строки {', '.join(map(str, sorted(ls)))}" for f, ls in sorted(files.items()))
-
-
-def ceiling_problems(places: list[Place], ceilings: typing.Mapping[str, int], depth: int = 3) -> tuple[str, str]:
-    """(что выросло, что можно опустить) — счёт мест по подпакетам против потолков.
-    Подпакета нет среди потолков — его потолок ноль. Пустая строка — нечего сказать."""
-    by: dict[str, list[Place]] = {}
-    for p in places:
-        by.setdefault(group_of(p.file, depth), []).append(p)
-    grown = [f"  {g}: стало {len(v)} при потолке {ceilings.get(g, 0)} — новое место среди этих:\n{_by_file(v)}"
-             for g, v in sorted(by.items()) if len(v) > ceilings.get(g, 0)]
-    slack = [f"  {g}: стало меньше — опусти потолок до {len(by.get(g, ()))} (записано {c})"
-             for g, c in sorted(ceilings.items()) if len(by.get(g, ())) < c]
-    return "\n".join(grown), "\n".join(slack)
-
-
-def total_problems(places: list[Place], ceiling: int) -> tuple[str, str]:
-    """То же одним числом на всё."""
-    n = len(places)
-    grown = f"  стало {n} при потолке {ceiling} — новое место среди этих:\n{_by_file(places)}" if n > ceiling else ""
-    return grown, (f"  стало меньше — опусти потолок до {n} (записано {ceiling})" if n < ceiling else "")
 
 def closed_list_problems(found: typing.Iterable[str], path: Path, ceiling: int) -> tuple[str, str]:
     """(что выросло, что можно снять) — найденное против закрытого перечня `path` и его

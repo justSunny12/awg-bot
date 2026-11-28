@@ -22,7 +22,7 @@ import pytest
 from awgbot.agent.kernel import schema, storebase
 from awgbot.agent.kernel.db import Kernel
 from awgbot.proto import owners
-from tests5.kit.arch import PKG, ROOT, closed_list_problems, data_lines, inherit_problems, module_name, sqlscan
+from tests5.kit.arch import PKG, ROOT, inherit_problems, module_name, sqlscan
 
 _SQL = sqlscan.SQL
 
@@ -98,39 +98,8 @@ def _problems(files: list[Path], reg: owners.Registry, root: Path = ROOT) -> lis
 
 # ── сторож ───────────────────────────────────────────────────────────────────
 
-# Перечень исключений `store.txt` — «файл: таблица» (операторы всей базы в каталогах хранилищ: события
-# строк любой таблицы, сверка с `sqlite_master`, номера событий в `sqlite_sequence`) и «файл: форма»
-# (хранилище не по форме). Причины — в шапке перечня. Перечень закрыт в обе стороны и несёт потолок.
-CARRIED = Path(__file__).resolve().parent / "store.txt"
-CARRIED_MAX = 0
-
-
-def _where(problem: str) -> tuple[str, str]:
-    """(файл, таблица) находки «файл:строка: таблица — …»; у находки формы — таблица пустая."""
-    rel, _, rest = problem.partition(":")
-    head = rest.split(" — ", 1)[0]
-    return rel, (head.split(": ", 1)[1] if ": " in head else "")
-
-
-def carried_key(problem: str) -> str:
-    """Строка перечня для находки: «файл: таблица» — по таблице, без номера строки; «файл: форма: что»."""
-    rel, table = _where(problem)
-    return f"{rel}: {table}" if table else f"{rel}: форма:{problem.partition(':')[2]}"
-
-
-def _carried(problem: str, carried: set[str]) -> bool:
-    return carried_key(problem) in carried
-
-
-def carried_stale(problems: list[str], carried: set[str]) -> list[str]:
-    """Строки перечня, которым прикрывать больше нечего."""
-    found = {carried_key(p) for p in problems}
-    return sorted(carried - found)
-
-
 def test_module_stores_touch_only_tables_the_registry_lets_them():
-    listed = set(data_lines(CARRIED))
-    bad = [p for p in _problems(store_files(), owners.load()) if not _carried(p, listed)]
+    bad = _problems(store_files(), owners.load())
     assert bad == [], "хранилище трогает таблицу не по реестру владения:\n" + "\n".join(bad)
 
 
@@ -141,24 +110,6 @@ def test_the_walk_sees_the_stores_of_the_modules():
     assert sum(1 for p in files if p.name == "store.py") >= 15
 
 
-def test_the_carried_list_only_shrinks():
-    """Строка перечня, которой прикрывать больше нечего, — готовое разрешение следующему."""
-    grown, gone = closed_list_problems({carried_key(p) for p in _problems(store_files(), owners.load())},
-                                       CARRIED, CARRIED_MAX)
-    assert not gone, "перечень исключений хранилищ сужается:\n" + gone
-    assert not grown, grown
-
-
-def test_the_carried_list_covers_a_file_by_its_tables_only():
-    """Сторож сторожа: файл из перечня прощается только по названным таблицам, форма — только названная."""
-    carried = {"awgbot/agent/zz/store/ops.py: devices"}
-    assert _carried("awgbot/agent/zz/store/ops.py:3: devices — чужая таблица", carried)
-    assert not _carried("awgbot/agent/zz/store/ops.py:4: clients — чужая таблица", carried)
-    assert not _carried("awgbot/agent/zz/store.py: нет класса Store", carried)
-    assert _carried("awgbot/agent/zz/store.py: нет класса Store", {"awgbot/agent/zz/store.py: форма: нет класса Store"})
-    assert carried_stale(["awgbot/agent/zz/store/ops.py:3: devices — чужая таблица"], carried) == []
-    assert carried_stale(["awgbot/agent/zz/store/ops.py:3: clients — чужая таблица"], carried) == [
-        "awgbot/agent/zz/store/ops.py: devices"]
 
 
 # ── основание хранилища ──────────────────────────────────────────────────────

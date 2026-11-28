@@ -1,11 +1,10 @@
-"""Сторожа-потолки: место выпуска события не кладёт в поля текст — причина едет кодом, слова
+"""Сторожа: место выпуска события не кладёт в поля текст — причина едет кодом, слова
 собирает тот, кто показывает.
 
-Событие читают все интерфейсы и журнал; его поля — факты. Счета по `awgbot/**` без `render`,
+Событие читают все интерфейсы и журнал; его поля — факты. Правила по `awgbot/**` без `render`,
 `proto` и службы хоста (там событий не выпускают):
 
-- место выпуска события, которое кладёт в поле текст, — перечень «файл число»
-  `down_event_text_emits.txt` рядом. Выпуск — вызов `.emit(…)`, передача его на исполнение
+- место выпуска события, которое кладёт в поле текст, — нарушение. Выпуск — вызов `.emit(…)`, передача его на исполнение
   (`to_thread(x.emit, …)`, `partial`), вызов под другим именем (`send = x.emit`,
   `getattr(x, "emit")`, импорт имени). Поля разбираются там, где собраны: литералом, именем с
   записями по ключу и `update`, функцией того же файла, параметром (по вызовам в файле),
@@ -18,7 +17,7 @@
   переменной. У поля типа «текст ошибки системы» текст исключения, текст ошибки и причина не
   кодом — не нарушение; фраза и слова — нарушение и там;
 - выпуски, поля которых собраны не в этом файле (словарь из чужой функции, из таблицы по
-  ключу), — числом: там сторож значений не видит.
+  ключу), — тоже нарушение: там сторож значений не видит.
 
 Событие узнаётся по имени `evt_…`, за выбором `a if … else b` (оба — события) и за псевдонимом
 модуля событий `Имя: Final = evt_…`. Запись события (класс с полями `kind`, `variant`, `fields`)
@@ -33,22 +32,19 @@
 выпуск по трём полям одного объекта, который записью события не строился.
 
 Цена ошибки: причина срыва переезда или отказа шлюза уходит во второй интерфейс и в письмо
-русской фразой и текстом исключения с путями хоста. Всё только убывает.
+русской фразой и текстом исключения с путями хоста.
 """
 from __future__ import annotations
 
 import ast
 import functools
 import re
-from pathlib import Path
 from typing import Callable, Final, Mapping
 
-from tests5.kit.arch import (CYRILLIC, Flow, Place, _relative, class_home, counted_list_problems, evcatalog, flow_of,
+from tests5.kit.arch import (CYRILLIC, Flow, Place, _relative, class_home, evcatalog, flow_of,
                              last_name, planted, product_trees, reach, shape_of)
 from tests5.kit.arch.evcatalog import CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, base_type, names_a_reason, product_catalog
 
-EMITS_LIST = Path(__file__).resolve().parent / "down_event_text_emits.txt"
-UNSEEN_FIELDS = 0                                      # выпусков с полями, собранными вне файла, — только вниз
 
 _WORD = re.compile(r"[a-z0-9_]*")
 _EXC_NAMES = frozenset({"e", "ex", "exc", "err", "error"})
@@ -327,23 +323,18 @@ def text_emits(trees: Mapping[str, ast.Module], catalog: Catalog) -> tuple[list[
     return texts, unseen
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
-def test_emit_sites_putting_text_into_event_fields_only_go_down():
+def test_no_emit_site_puts_text_into_event_fields():
     texts, _ = product_emits()
-    grown, slack = counted_list_problems(texts, EMITS_LIST)
-    assert not grown, ("в поле события кладётся текст — событие несёт факты и код причины, слова собирает "
-                       "шаблон того, кто показывает:\n" + grown + "\n  что найдено:\n  "
-                       + "\n  ".join(str(p) for p in texts if p.file in grown))
-    assert not slack, slack
+    assert texts == [], ("в поле события кладётся текст — событие несёт факты и код причины, слова собирает "
+                         "шаблон того, кто показывает:\n  " + "\n  ".join(map(str, texts)))
 
 
-def test_emits_with_fields_built_out_of_sight_only_go_down():
+def test_no_emit_has_fields_built_out_of_sight():
     _, unseen = product_emits()
-    assert len(unseen) <= UNSEEN_FIELDS, (f"поля события собраны не в файле выпуска — стало {len(unseen)} при потолке "
-                                          f"{UNSEEN_FIELDS}; собери словарь полей рядом с выпуском:\n  "
-                                          + "\n  ".join(map(str, unseen)))
-    assert len(unseen) == UNSEEN_FIELDS, f"стало меньше — опусти потолок до {len(unseen)} (записано {UNSEEN_FIELDS})"
+    assert unseen == [], ("поля события собраны не в файле выпуска — собери словарь полей рядом с выпуском:\n  "
+                          + "\n  ".join(map(str, unseen)))
 
 
 def test_the_walk_sees_the_emit_sites_of_the_agent():
@@ -479,28 +470,6 @@ def test_a_function_of_a_module_named_emit_is_not_an_emit():
                                         "    emit(ctx, 'evt_gateway_apply_done', str(e), rec)\n")
     assert emits(trees, "awgbot/agent/x/a.py") == []
 
-
-def test_the_emit_list_tells_a_new_text_from_a_removed_one(tmp_path, monkeypatch):
-    """Новый текст в поле события — рост с файлом и строкой; поле переведено на код — «опусти»,
-    файл без текста — «сними строку»."""
-    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
-    path = tmp_path / "list.txt"
-    path.write_text("awgbot/agent/x/a.py 2\n", encoding="utf-8")
-    head = "from awgbot.proto import events as ev\ndef f(self, e, why):\n"
-    two = head + ("    self.events.emit(ev.evt_gateway_apply_failed, 'refused', {'reason': str(e)})\n"
-                  "    self.events.emit(ev.evt_gateway_apply_failed, 'refused', {'note': 'шлюз занят'})\n")
-    catalog = evcatalog.catalog_of(evcatalog.SAMPLE)
-
-    def problems(src: str) -> tuple[str, str]:
-        return counted_list_problems(text_emits(planted(awgbot__agent__x__a=src), catalog)[0], path)
-
-    assert problems(two) == ("", "")
-    more = two + "    self.events.emit(ev.evt_gateway_apply_failed, 'refused', {'reason': f'{e}'})\n"
-    assert problems(more) == ("  awgbot/agent/x/a.py: стало 3 при потолке 2 — новое место среди строк 3, 4, 5", "")
-    less = two.replace("{'reason': str(e)}", "{'reason': 'busy'}")
-    assert problems(less) == ("", "  awgbot/agent/x/a.py: стало меньше — опусти потолок до 1 (записано 2) в list.txt")
-    none = head + "    self.events.emit(ev.evt_gateway_apply_done, '', {'reason': why})\n"
-    assert problems(none) == ("", "  awgbot/agent/x/a.py: больше не находится — сними строку из list.txt")
 
 
 def test_an_event_behind_a_final_alias_or_a_choice_of_events_is_judged_by_the_catalog():

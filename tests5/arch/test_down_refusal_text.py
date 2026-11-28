@@ -1,9 +1,9 @@
-"""Сторожа-потолки: текст вместо кода — решений по фразе отказа и фраз через договор не прибавляется.
+"""Сторожа: текст вместо кода — решений по фразе отказа и фраз через договор нет.
 
 Отказ между частями — код (`busy`, `timeout`, причина из реестра слов), а фразу для человека
-собирает тот, кто показывает. Три счёта:
+собирает тот, кто показывает. Три правила:
 
-- решение по тексту отказа или вывода в `awgbot/agent/**` — закрытый перечень `down_text_decisions.txt` рядом. Эвристика (по AST):
+- решение по тексту отказа или вывода в `awgbot/agent/**` — нарушение. Эвристика (по AST):
   (а) литерал с кириллицей в проверке `"…" in X` / `not in`, `X.startswith("…")` /
   `.endswith`, в образце `re.compile/search/match/fullmatch/findall/finditer/sub/split` —
   над любым значением: русская фраза в условии — всегда чья-то фраза для человека;
@@ -12,15 +12,15 @@
   именем), `str(e)` над именем исключения (`e`, `exc`, `ex`, `error`, имя с `err`), `.args`;
   обёртки `.lower()/.upper()/.strip()/.casefold()` и подписка `X[…]` снимаются.
   Ложные срабатывания (б) — `msg` и `out` бывают словарём провода, `text` — вводом человека
-  или датой — стоят в том же перечне с пояснением после `  # `; в потолок идут только строки
-  без пояснения. Вне сторожа: регулярное выражение без кириллицы (разбор файлов конфигурации
+  или датой — стоят закрытым перечнем `down_text_decisions.txt` рядом с пояснением после `  # `;
+  строка перечня без пояснения — нарушение. Вне сторожа: регулярное выражение без кириллицы (разбор файлов конфигурации
   по `text`), сравнение `==` с целой фразой, поиск по значению с другим именем;
 - текст через договор: `detail=str(…)`, `"detail": str(…)`, `via=str(…)`, `"via": str(…)` в
   `awgbot/agent/**` — текст исключения уезжает полем ответа, и вызывающий показывает или
   разбирает его как есть;
 - кириллица в `raise` и `return` модулей агента, которые уходят наружу (вне вызовов журнала `log.*`;
-  f-строка — один литерал), — фраза для человека рождается в агенте, а не у того, кто показывает. По
-  подпакетам. Наружу уходят: `raise` отказа — `ApiError`, `RemoteError` или вызов сборщика отказа
+  f-строка — один литерал), — фраза для человека рождается в агенте, а не у того, кто показывает.
+  Наружу уходят: `raise` отказа — `ApiError`, `RemoteError` или вызов сборщика отказа
   (функция с параметром `why`, строящая отказ, — `test_down_refusal_codes.Builders`); `return` операции
   договора — функции или метода с именем метода протокола из `api.py` своего подпакета; `return`, в
   значении которого стоит отказ или класс договора (объявленный в `model.py` или пакете `model/`
@@ -30,7 +30,7 @@
 
 Цена ошибки: вычитка меняет слово во фразе — и условие, искавшее это слово, молча перестаёт
 срабатывать: повтор занятой обвязки не назначается, отказ приглашения показывается общей
-ошибкой; ни один сторож границ этого не видит. Всё только убывает.
+ошибкой; ни один сторож границ этого не видит. Перечень ложных срабатываний только убывает.
 """
 from __future__ import annotations
 
@@ -39,8 +39,7 @@ from typing import Mapping
 
 
 from tests5.arch.test_down_refusal_codes import Builders
-from tests5.kit.arch import (CYRILLIC, ROOT, Place, ceiling_problems, data_lines, last_name, planted, product_trees,
-                           total_problems)
+from tests5.kit.arch import CYRILLIC, ROOT, Place, data_lines, last_name, planted, product_trees
 
 
 AGENT = "awgbot/agent/"
@@ -48,11 +47,7 @@ SCOPE = (AGENT,)
 DECISIONS_LIST = ROOT / "tests5" / "arch" / "down_text_decisions.txt"
 NOTE = "  # "
 
-DECISIONS_CEILING = 0                                   # строк перечня без пояснения — только вниз
 EXCUSED_CEILING = 3                                    # строк с пояснением (ложные срабатывания) — только вниз
-DETAIL_TEXTS = 0                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
-# литералов с кириллицей в `raise` и `return`, уходящих наружу, по подпакетам агента — только вниз
-CYRILLIC_RESULTS: dict[str, int] = {}
 # сторож не зелёный по пустоте: подпакетов с `api.py`, операций в них и классов договора — не меньше (0,8 от счёта)
 OPS_PACKAGES = 18
 OPS_NAMES = 400
@@ -228,9 +223,9 @@ def cyrillic_results(trees: Mapping[str, ast.Module]) -> list[Place]:
     return out
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
-def test_decisions_by_the_text_of_a_refusal_are_a_closed_list():
+def test_decisions_by_the_text_of_a_refusal_are_only_excused_false_alarms():
     listed = data_lines(DECISIONS_LIST)
     new, gone = decision_problems(decision_lines(text_decisions(product_trees())), listed)
     assert not new, ("условие по тексту отказа или вывода — решай по коду отказа, а не по фразе; ложное срабатывание "
@@ -238,25 +233,23 @@ def test_decisions_by_the_text_of_a_refusal_are_a_closed_list():
     assert not gone, f"больше не находится — сними строки из {DECISIONS_LIST.name}:\n  " + "\n  ".join(gone)
     assert len(listed) == len(set(listed)), "строки перечня — без повторов"
     real = [ln for ln in listed if NOTE not in ln]
-    assert len(real) <= DECISIONS_CEILING, f"решений по тексту в перечне {len(real)} при потолке {DECISIONS_CEILING}"
-    assert len(real) == DECISIONS_CEILING, f"решений по тексту стало меньше — опусти потолок до {len(real)}"
+    assert real == [], ("строка перечня без пояснения — решение по тексту, а не ложное срабатывание; решай по коду "
+                        "отказа:\n  " + "\n  ".join(real))
     excused = len(listed) - len(real)
     assert excused <= EXCUSED_CEILING, f"ложных срабатываний в перечне {excused} при потолке {EXCUSED_CEILING}"
     assert excused == EXCUSED_CEILING, f"ложных срабатываний стало меньше — опусти потолок до {excused}"
 
 
-def test_exception_texts_sent_through_a_contract_only_go_down():
-    grown, slack = total_problems(detail_texts(product_trees()), DETAIL_TEXTS)
-    assert not grown, ("текст исключения уезжает полем ответа — отдай код причины, слова соберёт тот, "
-                       "кто показывает:\n" + grown)
-    assert not slack, slack
+def test_no_exception_text_is_sent_through_a_contract():
+    found = detail_texts(product_trees())
+    assert found == [], ("текст исключения уезжает полем ответа — отдай код причины, слова соберёт тот, "
+                         "кто показывает:\n  " + "\n  ".join(map(str, found)))
 
 
-def test_cyrillic_in_raise_and_return_of_agent_modules_only_goes_down():
-    grown, slack = ceiling_problems(cyrillic_results(product_trees()), CYRILLIC_RESULTS)
-    assert not grown, ("фраза для человека в `raise`/`return` модуля агента — отказ называют кодом причины, "
-                       "слова — у того, кто показывает:\n" + grown)
-    assert not slack, slack
+def test_no_cyrillic_goes_outward_in_raise_and_return_of_agent_modules():
+    found = cyrillic_results(product_trees())
+    assert found == [], ("фраза для человека в `raise`/`return` модуля агента — отказ называют кодом причины, "
+                         "слова — у того, кто показывает:\n  " + "\n  ".join(map(str, found)))
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────
@@ -345,13 +338,12 @@ def test_the_guard_leaves_journal_lines_in_raise_and_return():
     assert cyrillic_results(trees) == []
 
 
-def test_a_planted_outward_phrase_in_the_product_breaks_the_ceiling():
-    """Красный случай на настоящем дереве: фраза в отказе операции модуля обновлений — сверх потолка."""
+def test_a_planted_outward_phrase_in_the_product_breaks_the_rule():
+    """Красный случай на настоящем дереве: фраза в отказе операции модуля обновлений — находка."""
     trees = dict(product_trees())
     trees["awgbot/agent/updates/_planted.py"] = ast.parse(
         "from awgbot.proto.errors import ApiError\ndef f():\n    raise ApiError('failed', {'why': 'нет сети'})\n")
-    grown, _ = ceiling_problems(cyrillic_results(trees), CYRILLIC_RESULTS)
-    assert "awgbot/agent/updates" in grown
+    assert [p.file for p in cyrillic_results(trees)] == ["awgbot/agent/updates/_planted.py"]
 
 
 def test_the_walk_sees_the_files_and_the_results_of_the_agent():

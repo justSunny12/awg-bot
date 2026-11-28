@@ -1,4 +1,4 @@
-"""Сторожа-потолки: тело модуля агента на чужом объекте — имён и вызовов мимо импорта не прибавляется.
+"""Сторожа: тело модуля агента не живёт на чужом объекте — имён и вызовов мимо импорта нет.
 
 Сторож импортов видит только `import`. Тело модуля может зависеть от соседей иначе, и это два
 счёта по `awgbot/agent/**`:
@@ -20,16 +20,10 @@ import ast
 from typing import Mapping
 
 
-from tests5.kit.arch import (Place, ceiling_problems, group_of, module_level, planted, product_trees,
-                           total_problems)
+from tests5.kit.arch import Place, group_of, module_level, planted, product_trees
 
 
 AGENT = "awgbot/agent/"
-
-# имён `имя: Any = None` уровня модуля, по модулям агента — только вниз
-INJECTED: dict[str, int] = {}
-# функций уровня модуля над чужим `self`, по модулям агента — только вниз
-FOREIGN_SELF: dict[str, int] = {}
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -87,20 +81,18 @@ def foreign_self_functions(trees: Mapping[str, ast.Module]) -> list[Place]:
     return out
 
 
-# ── потолки ─────────────────────────────────────────────────────────────────
+# ── правила ─────────────────────────────────────────────────────────────────
 
-def test_names_put_into_agent_modules_from_outside_only_go_down():
-    grown, slack = ceiling_problems(injected_names(product_trees()), INJECTED)
-    assert not grown, ("имя `имя: Any = None` в модуле агента вписывают снаружи — соседа называют портом "
-                       "конструктора, а не пустым именем:\n" + grown)
-    assert not slack, slack
+def test_no_names_are_put_into_agent_modules_from_outside():
+    found = injected_names(product_trees())
+    assert found == [], ("имя `имя: Any = None` в модуле агента вписывают снаружи — соседа называют портом "
+                         "конструктора, а не пустым именем:\n  " + "\n  ".join(map(str, found)))
 
 
-def test_agent_functions_over_a_foreign_self_only_go_down():
-    grown, slack = ceiling_problems(foreign_self_functions(product_trees()), FOREIGN_SELF)
-    assert not grown, ("функция уровня модуля над `self` без класса своего модуля исполняется на чужом объекте — "
-                       "новое тело берёт соседей аргументами:\n" + grown)
-    assert not slack, slack
+def test_no_agent_function_works_over_a_foreign_self():
+    found = foreign_self_functions(product_trees())
+    assert found == [], ("функция уровня модуля над `self` без класса своего модуля исполняется на чужом объекте — "
+                         "новое тело берёт соседей аргументами:\n  " + "\n  ".join(map(str, found)))
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────
@@ -132,15 +124,6 @@ def test_the_guard_sees_a_planted_function_over_a_foreign_self():
     found = [(p.file, p.what) for p in foreign_self_functions(trees)]
     assert found == [("awgbot/agent/x/a.py", "bare"), ("awgbot/agent/x/a.py", "typed"),
                      ("awgbot/agent/y/b.py", "other")], "класс соседнего модуля — не свой"
-
-
-def test_the_totals_helper_tells_growth_from_slack():
-    one = [Place("awgbot/agent/x/a.py", 3, "fmt")]
-    assert total_problems(one, 0)[0] and not total_problems(one, 0)[1]
-    assert total_problems(one, 2) == ("", "  стало меньше — опусти потолок до 1 (записано 2)")
-    grown, slack = ceiling_problems(one, {"awgbot/agent/y": 1})
-    assert "awgbot/agent/x: стало 1 при потолке 0" in grown and "a.py: строки 3" in grown
-    assert slack == "  awgbot/agent/y: стало меньше — опусти потолок до 0 (записано 1)"
 
 
 def test_the_walk_sees_the_files_of_the_agent():

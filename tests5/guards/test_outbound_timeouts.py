@@ -7,7 +7,9 @@ tools/*.sh:
 IMAP4_SSL, aiohttp.ClientTimeout, curl) числовой предел должен быть ≤ 10 с,
 а у curl-скачивания без --max-time — --connect-timeout ≤ 5 и
 --speed-time ≤ 10. Локальные subprocess (systemctl, awg, ip, nft, свои
-скрипты) под правило не попадают — сторож их не трогает.
+скрипты) под правило не попадают — сторож их не трогает. Предел выводится из
+литерала, константы уровня модуля — своей или взятой `from awgbot.… import ИМЯ`
+у модуля дерева (`ИМЯ: Final = число` уровня того модуля), — и умолчания параметра.
 
 Цена ошибки: один вызов с длинным пределом — и при вялом аплинке кнопка бота,
 такт монитора или установка висят минуту, человек жмёт повторно, уведомления
@@ -20,6 +22,7 @@ IMAP4_SSL, aiohttp.ClientTimeout, curl) числовой предел долже
 from __future__ import annotations
 
 import ast
+import functools
 import pathlib
 import re
 import shlex
@@ -58,19 +61,17 @@ NET_CALLS: dict[str, tuple[str, Optional[int]]] = {
 # них, а здесь — явный timeout= у вызывающего (feeds.py когда-то передавал 60).
 WRAPPERS = {"fetch", "check_imap", "check_smtp", "send_mail", "http", "api", "smtp_open", "imap_open"}
 
-# (файл, вызов, кусок строки) → почему предел не выводится из исходника
+# (файл, вызов, кусок строки) → почему предел не выводится из исходника и где проверено значение
 ALLOWED_PY: dict[tuple[str, str, str], str] = {
-    # найдено при переносе сторожа
-    ("awgbot/agent/routing/_net.py", "urlopen", "timeout=float(LISTS_FETCH_S)"):
-        "предел — настройка модели списков; значение сверяет test_outbound_timeouts_values",
-    # найдено при переносе сторожа
     ("awgbot/agent/gw/mon/build.py", "create_connection", "timeout=timeout"):
-        "параметр без умолчания: предел называет вызывающий, разбор его не видит",
+        "исполнитель шва `Dial` (gw/mon/egress.py): срок — параметр без умолчания, его называет вызывающий шва "
+        "(`float(EGRESS_PROBE_S)`), разбор его не видит; срок на шве сверяет tests5/gw/mon/test_egress.py:177",
 }
 # (файл, кусок строки) → почему это не вызов curl
 ALLOWED_SH: dict[tuple[str, str], str] = {
     ("install/awg-bot-install.sh", "curl -fsSL https://raw.githubusercontent.com/$REPO/main/install/awg-bot-install.sh | sudo bash\""):
-        "текст подсказки в die — команда для человека, не вызов",
+        "вторая строка многострочного текста подсказки в die — команда для человека (та же, что в README.md), "
+        "не вызов; сканер читает физические строки и видит `curl -` в её начале",
 }
 
 
@@ -105,6 +106,28 @@ def _module_consts(tree: ast.Module) -> dict[str, float]:
             v = _num(node.value)
             if v is not None:
                 out[node.target.id] = v
+    return out
+
+
+@functools.cache
+def _file_consts(path: pathlib.Path) -> dict[str, float]:
+    return _module_consts(ast.parse(path.read_text(encoding="utf-8")))
+
+
+def _imported_consts(tree: ast.Module, root: pathlib.Path = REPO) -> dict[str, float]:
+    """Числовые константы, взятые `from awgbot.… import ИМЯ [as имя]` уровня модуля: значение — константа
+    уровня модуля того файла дерева. Имя, которого там нет (или не число), не разрешается — «не вывести»."""
+    out: dict[str, float] = {}
+    for node in tree.body:
+        if not (isinstance(node, ast.ImportFrom) and not node.level and node.module
+                and node.module.split(".")[0] == "awgbot"):
+            continue
+        base = root.joinpath(*node.module.split("."))
+        src = next((p for p in (base.with_suffix(".py"), base / "__init__.py") if p.is_file()), None)
+        if src is None:
+            continue
+        consts = _file_consts(src)
+        out.update({a.asname or a.name: consts[a.name] for a in node.names if a.name in consts})
     return out
 
 
@@ -159,12 +182,14 @@ def _calls(tree: ast.Module):
     yield from walk(tree, None)
 
 
-def _py_hits(path: pathlib.Path, rel: str):
+def _py_hits(path: pathlib.Path, rel: str, root: pathlib.Path = REPO):
     """Находки одного файла: (rel, вызов, строка исходника, номер, текст
-    беды, число|None). Пустой список — файл чист."""
+    беды, число|None). Пустой список — файл чист. Импорты констант разрешаются
+    по дереву `root`."""
     src = path.read_text(encoding="utf-8")
     tree = ast.parse(src)
-    consts = _module_consts(tree)
+    # своё имя модуля перекрывает взятое импортом — как при исполнении, где позднее присваивание побеждает
+    consts = {**_imported_consts(tree, root), **_module_consts(tree)}
     lines = src.splitlines()
     out = []
     for call, fn in _calls(tree):
@@ -312,6 +337,35 @@ def test_the_python_scan_reads_annotated_module_constants(tmp_path):
     tmp.write_text(src, encoding="utf-8")
     hits = {(name, line, v) for _, name, _, line, _, v in _py_hits(tmp, "probe.py")}
     assert hits == {("urlopen", 8, 30.0)}, hits
+
+
+def test_the_python_scan_reads_constants_imported_from_the_tree(tmp_path):
+    """Предел, взятый импортом у модуля дерева, судится его значением: `≤ 10` — тихо, `> 10` — находка;
+    имя, которого в том модуле нет или которое не число, — «не вывести»."""
+    model = tmp_path / "awgbot" / "x" / "model.py"
+    model.parent.mkdir(parents=True)
+    model.write_text('from typing import Final\nFAST: Final = 10\nSLOW: Final[float] = 30.0\nNAME = "x"\n'
+                     "def later():\n    HIDDEN = 5\n", encoding="utf-8")
+    (tmp_path / "awgbot" / "x" / "__init__.py").write_text("PKG_FAST = 3\n", encoding="utf-8")
+    src = ("from awgbot.common import net4\n"
+           "from awgbot.x.model import FAST, SLOW as LONG, NAME, HIDDEN, GONE\n"
+           "from awgbot.x import PKG_FAST\n"
+           "from awgbot.nowhere import LOST\n"
+           "def a(req):\n    return net4.urlopen(req, timeout=float(FAST))\n"
+           "def b(req):\n    return net4.urlopen(req, timeout=LONG)\n"
+           "def c(req):\n    return net4.urlopen(req, timeout=NAME)\n"
+           "def d(req):\n    return net4.urlopen(req, timeout=HIDDEN)\n"
+           "def e(req):\n    return net4.urlopen(req, timeout=GONE)\n"
+           "def f(req):\n    return net4.urlopen(req, timeout=PKG_FAST)\n"
+           "def g(req):\n    return net4.urlopen(req, timeout=LOST)\n")
+    probe = tmp_path / "probe.py"
+    probe.write_text(src, encoding="utf-8")
+    hits = sorted((line, v) for _, _, _, line, _, v in _py_hits(probe, "probe.py", tmp_path))
+    assert hits == [(8, 30.0), (10, None), (12, None), (14, None), (18, None)], hits
+    local = src.replace("from awgbot.common import net4\n", "from awgbot.common import net4\nFAST = 30\n")
+    probe.write_text(local, encoding="utf-8")
+    assert (7, 30.0) in {(line, v) for _, _, _, line, _, v in _py_hits(probe, "probe.py", tmp_path)}, \
+        "своя константа модуля перекрывает взятую импортом"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -7,14 +7,15 @@
 (`adapter()`), канал доставки копии `telegram | email`, поставщик в проводе. Механики Bot API
 (как устроен сам Telegram) вне модуля канала нет, кроме предела файла из чата: он один — в
 проводе передачи копии (`wire/gwchan/relay.py`, `MAX_BYTES`). Словарь стоит на потолках: новое
-такое место — шаг назад или правка потолка с доводом. Считаются три вещи, по каталогу первого
-уровня `awgbot/agent/` (файл в самом `agent/` — сам себе каталог):
+такое место — шаг назад или правка потолка с доводом. Считаются строки со словом «telegram» или
+«webhook» в любом регистре, подстрокой (код, комментарий, описание — всё знание), по каталогу первого
+уровня `awgbot/agent/` (файл в самом `agent/` — сам себе каталог); `channels/telegram/` и `identity/`
+не считаются.
 
-- строки со словом «telegram» или «webhook» в любом регистре, подстрокой (код, комментарий,
-  описание — всё знание); `channels/telegram/` и `identity/` не считаются;
-- строки с идентификатором `tg_id` (словом: `holder_tg_id` — другое имя);
-- строки с идентификатором `admin_id` в любом регистре (словом: `ADMIN_ID` и `config.ADMIN_ID`
-  — да, `peer_admin_id`, `admin_id_copy` — нет).
+Администратора числом Telegram в агенте нет нигде, в том числе в адаптере канала и в идентичности:
+ни одной строки с идентификатором `tg_id` (словом: `holder_tg_id` — другое имя) и с идентификатором
+`admin_id` в любом регистре (словом: `ADMIN_ID` и `config.ADMIN_ID` — да, `peer_admin_id`,
+`admin_id_copy` — нет).
 
 Сборка ролей (`agent/roles.py`) — место, где адаптер канала получает исполнителей: назвать модуль
 канала по пути — её работа, а не знание о Telegram. Поэтому у файла сборки (и только у него)
@@ -23,7 +24,7 @@
 
 Потолок по каталогу идёт только вниз и стоит ровно на нынешнем числе: выше — нарушение, ниже —
 тоже падение с просьбой опустить потолок, иначе освободившийся запас молча съест следующее
-место. Каталог без строки таблицы — ноль. Пересчитать таблицы на вершине:
+место. Каталог без строки таблицы — ноль. Пересчитать таблицу на вершине:
 `python -m tests5.arch.test_telegram_words`.
 
 Цена ошибки: модуль, снова завязанный на Telegram, ломает шлюз без бота (агент ждёт токен,
@@ -56,14 +57,6 @@ WORD_CEILINGS = {
     "access": 7, "backups": 30, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
     "notify": 21, "people": 1, "roles.py": 13, "routing": 1, "serve.py": 7, "slots": 25,
     "updates": 20, "users": 1, "wire": 7,
-}
-TG_ID_CEILINGS: dict[str, int] = {}
-ADMIN_ID_CEILINGS: dict[str, int] = {}
-
-KINDS = {
-    "telegram/webhook": (WORDS, FREE, WORD_CEILINGS),
-    "tg_id": (TG_ID, (), TG_ID_CEILINGS),
-    "admin_id": (ADMIN_ID, (), ADMIN_ID_CEILINGS),
 }
 
 
@@ -123,12 +116,17 @@ def ceiling_problems(found: dict[str, int], ceilings: dict[str, int]) -> list[st
     return out
 
 
-@pytest.mark.parametrize("kind", sorted(KINDS))
-def test_telegram_knowledge_in_the_agent_stays_at_its_ceilings(kind):
-    rx, free, ceilings = KINDS[kind]
-    bad = ceiling_problems(counts(AGENT, rx, free), ceilings)
-    assert not bad, (f"строки «{kind}» в агенте расходятся с потолками; Telegram — адаптер бота, модулю нужен "
-                     "описатель идентичности или событие:\n" + "\n".join(bad))
+def test_telegram_words_in_the_agent_stay_at_their_ceilings():
+    bad = ceiling_problems(counts(AGENT, WORDS, FREE), WORD_CEILINGS)
+    assert not bad, ("строки «telegram/webhook» в агенте расходятся с потолками; Telegram — адаптер бота, модулю "
+                     "нужен описатель идентичности или событие:\n" + "\n".join(bad))
+
+
+@pytest.mark.parametrize("rx", [TG_ID, ADMIN_ID], ids=["tg_id", "admin_id"])
+def test_the_agent_holds_no_telegram_number_of_the_administrator(rx):
+    found = counts(AGENT, rx)
+    assert found == {}, (f"строки «{rx.pattern}» в агенте — администратор числом Telegram; модулю нужен описатель "
+                         f"идентичности или событие: {found}")
 
 
 def test_the_walk_sees_the_files_of_the_agent():
@@ -203,6 +201,5 @@ def test_the_same_import_in_a_plain_module_counts(tmp_path):
     assert counts(tmp_path, WORDS) == {"slots": 5}, "вне сборки импорт модуля канала — знание о Telegram"
 
 
-if __name__ == "__main__":                                      # пересчёт таблиц на вершине
-    for kind, (rx, free, _) in KINDS.items():
-        print(kind, dict(sorted(counts(AGENT, rx, free).items())))
+if __name__ == "__main__":                                      # пересчёт таблицы на вершине
+    print("telegram/webhook", dict(sorted(counts(AGENT, WORDS, FREE).items())))

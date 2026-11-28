@@ -7,8 +7,8 @@
 терминов в одном боте: человек не понимает, одно это или разное, и
 спрашивает.
 
-Исключения — по месту, с объяснением; исключение, которое больше не нужно,
-— красное.
+Исключений нет: ложное срабатывание лечится уточнением правила (образца термина) с
+подложенными случаями в обе стороны, а не строкой-пропуском.
 """
 from __future__ import annotations
 
@@ -39,16 +39,12 @@ TERMS = {
     "малина": re.compile(r"малин", re.I),          # железо шлюза — любое; термин — «шлюз»
 }
 
-# (файл, термин, кусок строки) → почему пока можно
-ALLOWED: dict = {
-}
-
 # Прежние имена функций и разделов в текстах, которые видит человек:
 # «VPN-транзит» вместо «За шлюзом — без VPN» / «Локальная сеть без VPN»,
 # «Связь подсетей» вместо «Доступ между подсетями», «🛡 SSH-доступ» вместо
 # «Доступ по SSH», «🚑 Восстановить» вместо «Мастер восстановления», «🩺
 # Здоровье» вместо «Монитор здоровья»; «Обслуживания» нет ни у одной роли.
-# Обе роли переименованы целиком — исключений нет.
+# Обе роли переименованы целиком.
 OLD_NAMES = {
     "без VPN": re.compile(r"без VPN", re.I),
     "За шлюзом": re.compile(r"за шлюзом", re.I),
@@ -61,7 +57,6 @@ OLD_NAMES = {
     "бот основы на резерве": re.compile(r"бот[а-я]* основы на резерве", re.I),
     "переехавший инстанс": re.compile(r"переехавш[а-я]* инстанс", re.I),
 }
-OLD_NAMES_ALLOWED: dict = {}
 
 
 def _rel(path: pathlib.Path) -> str:
@@ -95,25 +90,9 @@ def _hits():
     return out
 
 
-def _allowed(rel, term, value):
-    return any(rel == f and term == t and part in value for (f, t, part) in ALLOWED)
-
-
 def test_ui_literals_use_the_agreed_terms():
-    bad = [f"{rel}:{line} «{term}»: {value[:90]!r}"
-           for rel, term, value, line in _hits() if not _allowed(rel, term, value)]
+    bad = [f"{rel}:{line} «{term}»: {value[:90]!r}" for rel, term, value, line in _hits()]
     assert not bad, "термины не по канону:\n" + "\n".join(bad)
-
-
-def test_every_exception_still_points_at_a_real_string():
-    """Исключение, которому больше нечего прикрывать, — мёртвый пропуск:
-    завтра под него молча подпадёт новая строка. Переделали экран — убери
-    строку из ALLOWED."""
-    hits = _hits()
-    stale = [key for key in ALLOWED
-             if not any(rel == key[0] and term == key[1] and key[2] in value
-                        for rel, term, value, _ in hits)]
-    assert not stale, f"исключения без строк: {stale}"
 
 
 def test_the_scan_actually_sees_literals(tmp_path):
@@ -160,16 +139,8 @@ def test_texts_call_the_gateway_functions_by_their_new_names():
     """«VPN-транзит» и «Связь подсетей» — везде, где их видит администратор: в
     карточке, диалогах, всплывашках и отказах. Одна строка со старым именем —
     и человек ищет в интерфейсе функцию, которой там больше нет."""
-    bad = [f"{rel}:{line} «{term}»: {value[:90]!r}" for rel, term, value, line in _old_name_hits()
-           if not any(rel == f and term == t and part in value for (f, t, part) in OLD_NAMES_ALLOWED)]
+    bad = [f"{rel}:{line} «{term}»: {value[:90]!r}" for rel, term, value, line in _old_name_hits()]
     assert not bad, "старые имена функций:\n" + "\n".join(bad)
-
-
-def test_every_old_name_exception_still_points_at_a_real_string():
-    hits = _old_name_hits()
-    stale = [key for key in OLD_NAMES_ALLOWED
-             if not any(rel == key[0] and term == key[1] and key[2] in value for rel, term, value, _ in hits)]
-    assert not stale, f"исключения без строк: {stale}"
 
 
 def test_the_old_name_scan_sees_fstrings_and_details(tmp_path):

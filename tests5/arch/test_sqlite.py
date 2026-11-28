@@ -5,11 +5,10 @@
 - сам открывает базу только закрытый перечень `OPERATORS` — операторы всей
   базы: работают с файлом целиком (копия, слияние, реплика) или с чужим файлом,
   мимо соединения процесса;
-- имена `sqlite3` без открытия базы — закрытый перечень `BORROWERS`.
+- имена `sqlite3` без открытия базы вне ядра и хранилищ — тоже нарушение.
 
-Оба перечня закрыты в обе стороны: новый файл с `sqlite3` — провал; файл из
-перечня, переставший брать `sqlite3` (или оператор, переставший открывать
-базу), — тоже провал: строку пора снять, перечень обязан сужаться.
+Перечень закрыт в обе стороны: новый файл с `sqlite3` — провал; оператор,
+переставший открывать базу, — тоже провал: строку пора снять, перечень обязан сужаться.
 
 Цена ошибки: второе соединение с рабочей базой живёт без запретов записи,
 которые ядро ставит на каждое своё, без его ожидания замка и мимо подписчиков
@@ -26,9 +25,6 @@ OPERATORS: dict[str, str] = {
     "tools/gwjoined.py": "перенастройка шлюза без бота: признак подключения — база агента только на чтение",
 }
 
-# файл → какие имена sqlite3 ему нужны без своего соединения
-BORROWERS: dict[str, str] = {}
-
 
 def _files() -> list[str]:
     files = list((ROOT / "awgbot").rglob("*.py")) + list((ROOT / "tools").rglob("*.py"))
@@ -44,8 +40,7 @@ def _scan() -> dict[str, tuple[list[int], list[int]]]:
     return out
 
 
-def problems(found: dict[str, tuple[list[int], list[int]]], operators: dict[str, str],
-             borrowers: dict[str, str]) -> list[str]:
+def problems(found: dict[str, tuple[list[int], list[int]]], operators: dict[str, str]) -> list[str]:
     out = []
     for f, (takes, opens) in sorted(found.items()):
         if sqlite_allowed(module_name(ROOT / f)) or f in operators:
@@ -53,35 +48,32 @@ def problems(found: dict[str, tuple[list[int], list[int]]], operators: dict[str,
         if opens:
             out.append(f"{f}:{opens[0]}: открывает базу сам — соединение даёт ядро агента "
                        "(или внеси в OPERATORS с причиной, если это оператор всей базы)")
-        elif f not in borrowers:
-            out.append(f"{f}:{takes[0]}: берёт sqlite3 — база только через ядро агента и хранилища "
-                       "(или внеси в BORROWERS с причиной)")
+        else:
+            out.append(f"{f}:{takes[0]}: берёт sqlite3 — база только через ядро агента и хранилища")
     return out
 
 
-def stale(found: dict[str, tuple[list[int], list[int]]], operators: dict[str, str],
-          borrowers: dict[str, str]) -> list[str]:
-    out = [f"{f}: sqlite3 больше не берёт — сними строку" for f in sorted({*operators, *borrowers}) if f not in found]
-    out += [f"{f}: базу больше не открывает — перенеси в BORROWERS или сними строку"
+def stale(found: dict[str, tuple[list[int], list[int]]], operators: dict[str, str]) -> list[str]:
+    out = [f"{f}: sqlite3 больше не берёт — сними строку" for f in sorted(operators) if f not in found]
+    out += [f"{f}: базу больше не открывает — сними строку"
             for f in sorted(operators) if f in found and not found[f][1]]
-    out += [f"{f}: в обоих перечнях" for f in sorted(set(operators) & set(borrowers))]
-    out += [f"{f}: строка не нужна — этому месту sqlite3 положен и так" for f in sorted({*operators, *borrowers})
+    out += [f"{f}: строка не нужна — этому месту sqlite3 положен и так" for f in sorted(operators)
             if sqlite_allowed(module_name(ROOT / f))]
     return out
 
 
 def test_only_the_kernel_and_the_listed_operators_open_a_base():
-    bad = problems(_scan(), OPERATORS, BORROWERS)
+    bad = problems(_scan(), OPERATORS)
     assert not bad, "sqlite3 вне ядра агента:\n" + "\n".join(bad)
 
 
-def test_the_lists_only_shrink():
-    old = stale(_scan(), OPERATORS, BORROWERS)
+def test_the_operators_list_only_shrinks():
+    old = stale(_scan(), OPERATORS)
     assert not old, "перечень sqlite3 устарел:\n" + "\n".join(old)
 
 
 def test_every_line_says_why():
-    assert all(len(why) >= 10 for why in {**OPERATORS, **BORROWERS}.values())
+    assert all(len(why) >= 10 for why in OPERATORS.values())
 
 
 def test_the_walk_sees_the_kernel_opening_the_base():
@@ -111,21 +103,18 @@ def test_the_scan_sees_who_takes_sqlite_and_who_opens_a_base(code, takes, opens)
 
 
 def test_the_guards_catch_newcomers_new_openers_and_stale_lines():
-    """Сторож сторожа — на подставных находках: новый файл, заимствователь, открывший
-    базу, и устаревшие строки."""
+    """Сторож сторожа — на подставных находках: новый файл, имена sqlite3 без открытия базы,
+    открывший базу и устаревшие строки."""
     ops = {"awgbot/agent/zzbak/plan.py": "оператор всей базы"}
-    bor = {"awgbot/agent/zzdev/ops.py": "класс ошибки"}
     found = {
         "awgbot/agent/zzbak/plan.py": ([1], [5]),
-        "awgbot/agent/zzdev/ops.py": ([1], []),
         "awgbot/agent/kernel/db.py": ([1], [9]),
         "awgbot/agent/zzdev/store.py": ([1], [2]),
     }
-    assert problems(found, ops, bor) == [] and stale(found, ops, bor) == []
-    assert problems({**found, "awgbot/agent/zz.py": ([3], [])}, ops, bor)
-    assert problems({**found, "awgbot/agent/zzdev/jobs.py": ([3], [])}, ops, bor)
-    assert problems({**found, "awgbot/agent/zzdev/ops.py": ([1], [7])}, ops, bor)
-    assert stale({k: v for k, v in found.items() if "plan" not in k}, ops, bor)
-    assert stale({**found, "awgbot/agent/zzbak/plan.py": ([1], [])}, ops, bor)
-    assert stale(found, {**ops, "awgbot/agent/kernel/db.py": "ядро"}, bor)
-    assert stale(found, ops, {**bor, **ops})
+    assert problems(found, ops) == [] and stale(found, ops) == []
+    assert problems({**found, "awgbot/agent/zz.py": ([3], [])}, ops)
+    assert problems({**found, "awgbot/agent/zzdev/ops.py": ([1], [])}, ops), "имена sqlite3 без базы — тоже нарушение"
+    assert problems({**found, "awgbot/agent/zzdev/ops.py": ([1], [7])}, ops)
+    assert stale({k: v for k, v in found.items() if "plan" not in k}, ops)
+    assert stale({**found, "awgbot/agent/zzbak/plan.py": ([1], [])}, ops)
+    assert stale(found, {**ops, "awgbot/agent/kernel/db.py": "ядро"})

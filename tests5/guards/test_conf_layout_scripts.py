@@ -7,9 +7,8 @@
 нет, или вызов модуля, которого в коде нет: на сервере это пустое значение без отказа, на
 первом прогоне — обрыв установки.
 
-Два скрипта обвязки ещё читают прежний файл настроек — закрытым перечнем с потолком числа
-строк, только вниз: перечень не растёт, а исправленный файл в перечне — красный. Шаблонов
-`conf/*.yaml` верхнего уровня нет: их никто не читает, а досев раскладывал бы их мимо частей.
+Ни один скрипт поставки прежней раскладки не называет. Шаблонов `conf/*.yaml` верхнего
+уровня нет: их никто не читает, а досев раскладывал бы их мимо частей.
 """
 from __future__ import annotations
 
@@ -26,9 +25,6 @@ OLD_LAYOUT = re.compile(
     r"app\.yaml|ENV_FILE|\bCONF_DIR\b|AWG_BOT_CONF_DIR|AWG_BOT_ENV|validate_config|config\.validate"
     r"|ADMIN_ID|BOT_TOKEN|setup_secrets|pair_admin|awgbot\.core import settings|common import settings")
 
-# Только вниз: файл → потолок строк с прежней раскладкой.
-PENDING: dict[str, int] = {}
-
 
 def _scripts() -> list[Path]:
     return [ROOT / "awg-bot.sh", *sorted(p for p in (ROOT / "install").rglob("*") if p.is_file())]
@@ -43,27 +39,11 @@ def test_the_walk_sees_the_scripts():
     """Сторож не зелёный по пустоте: оболочка и скрипты поставки — не меньше десятка файлов."""
     names = {str(p.relative_to(ROOT)) for p in _scripts()}
     assert len(names) >= 10 and "awg-bot.sh" in names and "install/lib/update.sh" in names, sorted(names)
-    assert set(PENDING) <= names, "в перечне — файл, которого нет"
 
 
 def test_the_scripts_do_not_name_the_old_layout():
-    bad = {}
-    for path in _scripts():
-        rel = str(path.relative_to(ROOT))
-        found = _hits(path)
-        if rel in PENDING:
-            if len(found) > PENDING[rel]:
-                bad[rel] = found
-        elif found:
-            bad[rel] = found
+    bad = {str(path.relative_to(ROOT)): found for path in _scripts() if (found := _hits(path))}
     assert bad == {}, f"прежняя раскладка настроек в скриптах: {bad}"
-
-
-def test_the_pending_list_only_shrinks():
-    """Потолок — ровно нынешнее число строк: исправленная строка требует снизить потолок, а
-    файл без строк — снять его из перечня."""
-    loose = {rel: (cap, len(_hits(ROOT / rel))) for rel, cap in PENDING.items() if len(_hits(ROOT / rel)) < cap}
-    assert loose == {}, f"потолок выше нынешнего числа строк — снизь или сними: {loose}"
 
 
 def test_the_pattern_sees_the_old_names():

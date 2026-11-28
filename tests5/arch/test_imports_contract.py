@@ -23,12 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT, closed_list_problems, contract_imports, data_lines, module_name
+from tests5.kit.arch import PKG, ROOT, closed_list_problems, contract_imports, module_name
 
 LIST = ROOT / "tests5" / "arch" / "contract_imports.txt"
 CEILING = 16                                            # строк перечня
-# договоры, которые сегодня тянут тяжёлое при импорте: перечень закрыт в обе стороны
-HEAVY_LIST = frozenset(data_lines(ROOT / "tests5" / "arch" / "contract_heavy.txt"))
 
 
 def _agent_contracts() -> list[Path]:
@@ -172,11 +170,7 @@ def heavy_after_import(module: str, path: Path, prefix: str = "awgbot") -> list[
 def test_importing_an_agent_contract_pulls_in_nothing_heavy(path):
     """База, aiogram, ядро агента и config/settings в чужой процесс через договор не попадают."""
     heavy = heavy_after_import(module_name(path), ROOT)
-    rel = path.relative_to(ROOT).as_posix()
-    if rel in HEAVY_LIST:
-        assert heavy, f"{rel} больше ничего не тянет — сними строку из tests5/arch/contract_heavy.txt"
-        return
-    assert heavy == [], f"{rel} при импорте тянет {heavy}"
+    assert heavy == [], f"{path.relative_to(ROOT).as_posix()} при импорте тянет {heavy}"
 
 
 def test_the_agent_package_itself_imports_light():
