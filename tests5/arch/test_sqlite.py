@@ -29,13 +29,11 @@ OPERATORS: dict[str, str] = {
     "tools/gwjoined.py": "перенастройка шлюза без бота: признак подключения — база агента только на чтение",
 }
 
-_CURSOR = "тип курсора транзакции вызывающего (sqlite3.Cursor) — без своего соединения"
 # файл → какие имена sqlite3 ему нужны без своего соединения
 BORROWERS: dict[str, str] = {
     "awgbot/agent/backups/_wholedb.py": "тип соединения и класс ошибки (Connection, OperationalError)",
     "awgbot/agent/devices/_add.py": "класс ошибки: запись устройства не принята базой (IntegrityError)",
     "awgbot/agent/users/ops.py": "класс ошибки: отказ уникальности (IntegrityError)",
-
 }
 
 
