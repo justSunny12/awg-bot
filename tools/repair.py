@@ -16,7 +16,7 @@ from awgbot.proto.errors import RemoteError
 from tools import agentcli
 
 USAGE = "usage: awg-bot repair"
-OP = "gw.repair"
+OP = "gw.mon.repair"
 
 
 def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None) -> int:
@@ -30,15 +30,15 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None)
     try:
         link = caller if caller is not None else agentcli.connect()
         print("Переставляю правила шлюза и переподнимаю линк…", flush=True)
-        done = agentcli.gw(link).repair()
+        done = agentcli.mon(link).repair()
     except agentcli.Absent as e:
         agentcli.say(agentcli.absent_text(e))
         return agentcli.RC_ABSENT
     except RemoteError as e:
         agentcli.say(agentcli.refusal(OP, e, host="шлюза"))
         return agentcli.RC_REFUSED
-    if not done.ok:
-        agentcli.say(f"⚠️ не вышло: {done.why or 'причина не названа'} — состояние шлюза: "
+    if done.state != "done":
+        agentcli.say(f"⚠️ не вышло: {done.why or done.state} — состояние шлюза: "
                      "sudo awg-bot status, повтори через минуту")
         return agentcli.RC_REFUSED
     print("Готово")

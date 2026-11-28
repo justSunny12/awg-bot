@@ -63,12 +63,28 @@ class KeepQ:
     backup_at: Moment | None = None
 
 
+# поле варианта раздела: копия настроек любого происхождения — одним видом
+_VARIANT: Final[dict[Section, str]] ={"link": "link", "uplink": "uplink", "admin": "admin", "mail": "mail",
+                                   "keep": "keep", "keep_dev": "keep", "keep_same": "keep"}
+
+
 @dataclass(frozen=True)
 class Question:
-    """Висящий вопрос: раздел, отпечаток серверного значения (на него отвечают) и чем отличается — видом раздела."""
+    """Висящий вопрос: раздел, отпечаток серверного значения (на него отвечают) и чем отличается — полем раздела
+    (`link`, `uplink`, `admin`, `mail` — одноимённым; `keep`, `keep_dev`, `keep_same` — `keep`); прочие поля
+    вариантов — `None`."""
     section: Section
     server_print: Print
-    what: LinkQ | UplinkQ | AdminQ | MailQ | KeepQ
+    link: LinkQ | None = None
+    uplink: UplinkQ | None = None
+    admin: AdminQ | None = None
+    mail: MailQ | None = None
+    keep: KeepQ | None = None
+
+    def wire_problem(self) -> str | None:
+        """Имя нарушенного инварианта; `None` — заполнено ровно одно поле варианта, и это поле раздела."""
+        filled = [name for name in ("link", "uplink", "admin", "mail", "keep") if getattr(self, name) is not None]
+        return None if filled == [_VARIANT[self.section]] else "question_variant"
 
 
 Warn = Literal["", "mail_check"]                 # принято и записано, но проверка после применения не прошла

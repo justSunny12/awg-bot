@@ -6,7 +6,7 @@ import enum
 import itertools
 import types as _types
 import typing
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Iterable, Literal, Union, get_args, get_origin
 
 
 # ── образцы типов провода ───────────────────────────────────────────────────
@@ -118,3 +118,31 @@ def _sized(tp: Any, lo: int | None, hi: int | None, binding: dict[Any, Any]) -> 
     if (lo is not None and size < lo) or (hi is not None and size > hi):
         raise NoSample(f"образец {value!r} вне предела [{lo}, {hi}]")
     return value
+
+
+# ── что достижимо с провода ─────────────────────────────────────────────────
+
+def wire_dataclasses(roots: Iterable[Any]) -> frozenset[type]:
+    """Dataclass, до которых доходит обход типов от `roots` (аннотаций операций провода): `Annotated` — первый
+    аргумент, объединения и обобщения — все аргументы (у обобщённого dataclass — и сам класс), dataclass — по полям;
+    `Literal`, `TypeVar`, `ForwardRef` и строки внутрь не обходятся."""
+    found: set[type] = set()
+    todo = list(roots)
+    while todo:
+        tp = todo.pop()
+        # повтор отсекает множество найденных: вне dataclass типы — деревья без циклов (рекурсивный союз — через
+        # `ForwardRef`, а он не обходится)
+        if isinstance(tp, (typing.TypeVar, typing.ForwardRef, str)):
+            continue
+        origin = get_origin(tp)
+        if origin is Literal:
+            continue
+        if origin is Annotated:
+            todo.append(get_args(tp)[0])
+            continue
+        todo.extend(get_args(tp))
+        target = origin if origin is not None else tp
+        if isinstance(target, type) and dataclasses.is_dataclass(target) and target not in found:
+            found.add(target)
+            todo.extend(typing.get_type_hints(target, include_extras=True).values())
+    return frozenset(found)

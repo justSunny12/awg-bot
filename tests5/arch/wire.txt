@@ -1,17 +1,2 @@
 # Договоры, чей образец сегодня не проходит круг кодирования (модуль). Строка снимается, как только
 # модуль проходит; новый модуль вне перечня обязан проходить (test_types_wire.py).
-awgbot.agent.access.model
-awgbot.agent.gw.ask.api
-awgbot.agent.gw.ask.model
-awgbot.agent.gw.cfg.api
-awgbot.agent.gw.channel.api
-awgbot.agent.gw.host.api
-awgbot.agent.gw.host.model
-awgbot.agent.gw.lan.api
-awgbot.agent.gw.own.api
-awgbot.agent.gw.sshaccess.api
-awgbot.agent.gw.svc.api
-awgbot.agent.gw.upd.api
-awgbot.agent.gw.upd.model
-awgbot.agent.settings.model
-awgbot.agent.slots.api

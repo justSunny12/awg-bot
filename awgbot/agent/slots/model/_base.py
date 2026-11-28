@@ -263,7 +263,7 @@ class Channel:
 # ── документ конфигурации ────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class CfgFailed:
-    section: SectionName | Literal["*"]                  # «*» — шлюз отверг документ целиком
+    section: Literal[SectionName, "*"]                   # «*» — шлюз отверг документ целиком
     why: GwReason
 
 

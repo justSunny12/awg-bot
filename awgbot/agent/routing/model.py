@@ -183,7 +183,7 @@ class Monitor:
 
 
 # ── диагностика тракта (`doctor`) ────────────────────────────────────────────
-# Проверки снизу вверх — первая упавшая и есть место ремонта; ничего не чинит и не меняет, только читает. Ключи
+# Проверки снизу вверх — первая упавшая и есть место ремонта; ничего не чинит и не меняет, только читает. Поля
 # данных: числа — `Check.nums`, имена и коды — `Check.names`.
 # link — линк обвязки известен процессу (`names.link`); нет — `warn` `asleep` (штатно, если доступ не нужен), и
 #   список на этом кончается;
@@ -221,13 +221,43 @@ DOCTOR_PAUSE_S: Final = 3                # пауза между чтениям�
 
 
 @dataclass(frozen=True)
+class CheckNums:
+    """Числа проверки — поля по коду (см. выше); у проверки нет такого значения — `None`."""
+    age: Count | None = None
+    count: Count | None = None
+    devices: Count | None = None
+    down: Count | None = None
+    grown: Count | None = None
+    mark: Count | None = None
+    ms: Count | None = None
+    rules: Count | None = None
+    table: Count | None = None
+    up: Count | None = None
+    want: Count | None = None
+
+
+@dataclass(frozen=True)
+class CheckNames:
+    """Имена и коды проверки — поля по коду (см. выше); у проверки нет такого значения — `None`."""
+    code: CheckName | None = None
+    layer: CheckName | None = None
+    link: CheckName | None = None
+    net: CheckName | None = None
+    op: CheckName | None = None
+    peer: CheckName | None = None
+    set: CheckName | None = None
+    source: CheckName | None = None
+    target: CheckName | None = None
+
+
+@dataclass(frozen=True)
 class Check:
-    """Одна проверка тракта: код, исход, причина (`None` — `ok`), данные — ключи по коду (см. выше)."""
+    """Одна проверка тракта: код, исход, причина (`None` — `ok`), данные — поля по коду (см. выше)."""
     code: CheckCode
     outcome: CheckOutcome
     why: CheckWhy | None
-    nums: Annotated[dict[str, Count], Max(8)]
-    names: Annotated[dict[str, CheckName], Max(8)]
+    nums: CheckNums
+    names: CheckNames
 
 
 @dataclass(frozen=True)

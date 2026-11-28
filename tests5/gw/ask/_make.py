@@ -55,7 +55,8 @@ def what_of(section: Section) -> Any:
 
 
 def question(section: Section, server_print: str = PRINT_A) -> Question:
-    return Question(section=section, server_print=server_print, what=what_of(section))
+    field = section if section in ("link", "uplink", "admin", "mail") else "keep"
+    return Question(section=section, server_print=server_print, **{field: what_of(section)})
 
 
 class AskerPort:

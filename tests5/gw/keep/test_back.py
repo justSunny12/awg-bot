@@ -188,8 +188,8 @@ def test_the_question_names_the_backup_the_server_was_restored_from(rig):
     rig.open()
     rig.back(items(SRV_CONF), why="restore", frm="2025-12-30T04:00:00+03:00")
     [q] = rig.asker().pending()
-    assert q.what.backup_at is not None and q.what.backup_at.startswith("2025-12-30"), q.what
-    assert q.what.source == "srv-one" and q.what.at is not None, q.what
+    assert q.keep.backup_at is not None and q.keep.backup_at.startswith("2025-12-30"), q.keep
+    assert q.keep.source == "srv-one" and q.keep.at is not None, q.keep
 
 
 def test_an_answer_in_the_session_that_asked_sends_the_own_block_at_once(rig):

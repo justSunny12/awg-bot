@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from dataclasses import fields
+
 from awgbot.agent.routing.model import DOCTOR_PAUSE_S, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET
 from awgbot.core.fw.model import ACCT_RULES, AcctImage
 
@@ -45,7 +47,12 @@ def _ready(make) -> World:
 def _run(w: World) -> dict[str, tuple[str, str | None, dict, dict]]:
     with w.as_(1):
         got = w.rt.doctor()
-    return {c.code: (c.outcome, c.why, dict(c.nums), dict(c.names)) for c in got.checks}
+    return {c.code: (c.outcome, c.why, _filled(c.nums), _filled(c.names)) for c in got.checks}
+
+
+def _filled(data) -> dict:
+    """Заполненные поля записи данных проверки — словарём."""
+    return {f.name: getattr(data, f.name) for f in fields(data) if getattr(data, f.name) is not None}
 
 
 def _codes(w: World) -> list[str]:

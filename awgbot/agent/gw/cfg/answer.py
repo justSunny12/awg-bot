@@ -50,16 +50,16 @@ def _question(ctx: Ctx, section: Asked, server: str, raw: object) -> Question | 
             return None
         dev = standing.device_pub(up.conf)
         return Question(section="uplink", server_print=server,
-                        what=UplinkQ(key_print=prints.key_fp(dev, standing.peer_pub(up.conf)), device=dev[:4]))
+                        uplink=UplinkQ(key_print=prints.key_fp(dev, standing.peer_pub(up.conf)), device=dev[:4]))
     if section == "admin":
         entries = decide.admin_of(raw)
         if entries is None:
             return None
-        return Question(section="admin", server_print=server, what=_difference(standing.admin_entries(ctx), entries))
+        return Question(section="admin", server_print=server, admin=_difference(standing.admin_entries(ctx), entries))
     sec = decide.mail_of(raw)
     if sec is None:
         return None
-    return Question(section="mail", server_print=server, what=MailQ(parts=_mail_parts(ctx, sec)))
+    return Question(section="mail", server_print=server, mail=MailQ(parts=_mail_parts(ctx, sec)))
 
 
 def _difference(mine: tuple[ident.Entry, ...], theirs: tuple[ident.Entry, ...]) -> AdminQ:

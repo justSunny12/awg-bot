@@ -35,7 +35,7 @@ class Upd:
     state: State
     target: Version
     prev: Version
-    why: UpdWhy | Literal[""] = ""
+    why: Literal[UpdWhy, ""] = ""
     need: Version = ""
     cause: Cause = "fleet"
     tries: Annotated[int, Min(0)] = 0

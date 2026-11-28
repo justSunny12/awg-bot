@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import ipaddress
+from dataclasses import fields, replace
 from datetime import datetime
 from typing import Callable, TypeVar
 
@@ -24,7 +25,8 @@ from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import probes
 from awgbot.agent.routing.model import (DOCTOR_PAUSE_S, DOCTOR_PORT, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET,
-                                        PROBE_TRY_S, Check, CheckCode, CheckOutcome, CheckWhy, Doctor, Verdict)
+                                        PROBE_TRY_S, Check, CheckCode, CheckNames, CheckNums, CheckOutcome, CheckWhy,
+                                        Doctor, Verdict)
 from awgbot.agent.routing.sync import BASE_SET, USER_PREFIX
 from awgbot.core.fw.model import ACCT_DN, ACCT_RULES, ACCT_UP, AcctImage
 from awgbot.core.route.model import ProbeTarget
@@ -43,10 +45,17 @@ class _Stop(Exception):
         self.code, self.op, self.why = code, op, why
 
 
+_NO_NUMS = CheckNums()
+_NO_NAMES = CheckNames()
+
+
 def _check(code: CheckCode, outcome: CheckOutcome, why: CheckWhy | None = None, *,
-           nums: dict[str, int] | None = None, names: dict[str, str] | None = None) -> Check:
-    return Check(code=code, outcome=outcome, why=why, nums={k: max(0, int(v)) for k, v in (nums or {}).items()},
-                 names={k: str(v) for k, v in (names or {}).items()})
+           nums: CheckNums = _NO_NUMS, names: CheckNames = _NO_NAMES) -> Check:
+    """Каждое названное значение: число — не меньше нуля (у `Count` нижний предел — отрицательное провод отверг
+    бы), имя — строкой."""
+    clipped = {f.name: max(0, int(v)) for f in fields(nums) if (v := getattr(nums, f.name)) is not None}
+    named = {f.name: str(v) for f in fields(names) if (v := getattr(names, f.name)) is not None}
+    return Check(code=code, outcome=outcome, why=why, nums=replace(nums, **clipped), names=replace(names, **named))
 
 
 class _Run:
@@ -96,13 +105,13 @@ def _handshake(r: _Run) -> None:
     addrs = r.ask("handshake", lambda: c.peers.live_addrs(IfName(r.link)))
     age = _age(c, live.handshake)
     peer = _peer([str(a) for a in addrs])
-    names = {"peer": peer} if peer else {}
+    names = CheckNames(peer=peer or None)
     if age is None:
         r.add(_check("handshake", "fail", "no_peer", names=names))
     elif age > DOCTOR_STALE_S:
-        r.add(_check("handshake", "fail", "stale", nums={"age": age}, names=names))
+        r.add(_check("handshake", "fail", "stale", nums=CheckNums(age=age), names=names))
     else:
-        r.add(_check("handshake", "ok", nums={"age": age}, names=names))
+        r.add(_check("handshake", "ok", nums=CheckNums(age=age), names=names))
 
 
 def _probe(r: _Run) -> tuple[Verdict, int | None]:
@@ -124,29 +133,28 @@ def _policy(r: _Run) -> tuple[bool, bool]:
     pol = r.ask("table_route", c.host.policy_state)
     route = pol.route
     r.add(_check("table_route", "ok" if route else "fail", None if route else "missing",
-                 nums={"table": c.table()}, names={"link": str(route)} if route else {}))
+                 nums=CheckNums(table=c.table()), names=CheckNames(link=str(route) if route else None)))
     rule = bool(pol.rule)
     r.add(_check("rule", "ok" if rule else "fail", None if rule else "missing",
-                 nums={"table": c.table(), "mark": c.fwmark()}))
+                 nums=CheckNums(table=c.table(), mark=c.fwmark())))
     st = r.ask("clamp", c.host.state)
     clamp = r.link in {str(x) for x in st.clamps}
-    r.add(_check("clamp", "ok" if clamp else "fail", None if clamp else "missing", names={"link": r.link}))
+    r.add(_check("clamp", "ok" if clamp else "fail", None if clamp else "missing", names=CheckNames(link=r.link)))
     return bool(route), rule
 
 
 def _outward(r: _Run, route: bool, rule: bool) -> None:
     verdict, ms = _probe(r)
-    names = {"target": DOCTOR_TARGET}
+    names = CheckNames(target=DOCTOR_TARGET)
     if verdict == "ok":
         slow = ms is not None and ms > DOCTOR_SLOW_MS
-        r.add(_check("probe", "warn" if slow else "ok", "slow" if slow else None,
-                     nums={} if ms is None else {"ms": ms}, names=names))
+        r.add(_check("probe", "warn" if slow else "ok", "slow" if slow else None, nums=CheckNums(ms=ms), names=names))
     elif not (route and rule):
         r.add(_check("probe", "warn", "no_policy", names=names))
     elif verdict == "path":
         addrs = r.ask("probe", lambda: r.c.peers.live_addrs(IfName(r.link)))
         src = str(addrs[0]).split("/")[0] if addrs else ""
-        r.add(_check("probe", "fail", "path", names={**names, **({"source": src} if src else {})}))
+        r.add(_check("probe", "fail", "path", names=replace(names, source=src or None)))
     else:
         r.add(_check("probe", "fail", "down", names=names))
 
@@ -157,12 +165,13 @@ def _sets(r: _Run) -> None:
     r.add(_check("hook", "ok" if hook else "warn", None if hook else "off"))
     counts = {str(s.name): int(s.count) for s in st.sets}
     if BASE_SET not in counts:
-        r.add(_check("base_set", "warn", "missing", names={"set": BASE_SET}))
+        r.add(_check("base_set", "warn", "missing", names=CheckNames(set=BASE_SET)))
     learned = [BASE_SET] if BASE_SET in counts else []
     learned += sorted(n for n in counts if n.startswith(USER_PREFIX) and n[len(USER_PREFIX):].isdigit())
     for name in learned:
         n = counts[name]
-        r.add(_check("set", "ok" if n else "warn", None if n else "empty", nums={"count": n}, names={"set": name}))
+        r.add(_check("set", "ok" if n else "warn", None if n else "empty", nums=CheckNums(count=n),
+                     names=CheckNames(set=name)))
 
 
 def _totals(image: AcctImage) -> tuple[int, int, int]:
@@ -179,7 +188,7 @@ def _acct(r: _Run) -> None:
         r.add(_check("acct", "warn", "no_table"))
         return
     devices, up, dn = _totals(image)
-    nums = {"devices": devices, "up": up, "down": dn, "rules": int(image.rules), "want": ACCT_RULES}
+    nums = CheckNums(devices=devices, up=up, down=dn, rules=int(image.rules), want=ACCT_RULES)
     c.sleep(float(DOCTOR_PAUSE_S))
     try:
         again = c.host.acct()
@@ -187,8 +196,8 @@ def _acct(r: _Run) -> None:
         again = None
     if again is not None:
         _d, up2, dn2 = _totals(again)
-        nums["grown"] = max(0, (up2 + dn2) - (up + dn))
-    whole = int(image.rules) == nums["want"]
+        nums = replace(nums, grown=max(0, (up2 + dn2) - (up + dn)))
+    whole = int(image.rules) == ACCT_RULES
     r.add(_check("acct", "ok" if whole else "warn", None if whole else "rules", nums=nums))
 
 
@@ -197,11 +206,11 @@ def doctor(c: Core) -> Doctor:
     if link is None:
         return Doctor(checks=[_check("link", "warn", "asleep")])
     r = _Run(c, str(link))
-    r.add(_check("link", "ok", names={"link": r.link}))
+    r.add(_check("link", "ok", names=CheckNames(link=r.link)))
     try:
         ok, layer, net = r.ask("selfcheck", lambda: engine.selfcheck(c, force=True))
         if not ok:
-            names = {"layer": str(layer or "unknown"), **({"net": str(net)} if net else {})}
+            names = CheckNames(layer=str(layer or "unknown"), net=str(net) if net else None)
             r.add(_check("selfcheck", "fail", "selfcheck", names=names))
             return Doctor(checks=r.out)
         r.add(_check("selfcheck", "ok"))
@@ -211,7 +220,7 @@ def doctor(c: Core) -> Doctor:
         _sets(r)
         _acct(r)
     except _Stop as e:
-        r.add(_check(e.code, "unknown", "core", names={"op": e.op, "code": e.why}))
+        r.add(_check(e.code, "unknown", "core", names=CheckNames(op=e.op, code=e.why)))
     return Doctor(checks=r.out)
 
 

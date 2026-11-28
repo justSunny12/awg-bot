@@ -10,7 +10,7 @@
 - части пакета, направление импортов между ними, чужой модуль и его договор (`parts`);
 - опасные средства хоста и кто берёт `sqlite3` (`host`);
 - наследование не от типа данных и не от исключения (`inherit`);
-- образец значения любого допустимого типа провода (`samples`);
+- образец значения любого допустимого типа провода и dataclass, достижимые с провода (`samples`);
 - закрытые перечни и потолки «только вниз»: места «файл:строка что» (`lists`);
 - где объявлен класс, форма файла одним проходом (`classes`); что лежит в словаре,
   отданном вызову, и что стоит за значением (`flow`);
@@ -31,7 +31,7 @@ from .parts import (AGENT_FLAT, ASSEMBLY, ASSEMBLY_EXECUTORS, CLOSED, CONTRACT, 
 from .imports import contract_imports, imports, tree_imports
 from .chains import Imp, Known, imports_of, known_of
 from .loaders import LOADER_ATTRS, LOADER_MODULES, LOADER_NAMES, LOADER_STRINGS, dynamic_tricks, loader_tokens
-from .samples import NoSample, sample
+from .samples import NoSample, sample, wire_dataclasses
 from .host import BANNED_MODULES, PROCESS_HOME, PROCESS_MODULES, _under, host_problems, sqlite_allowed, sqlite_use
 from .inherit import DATA_BASES, EXCEPTION_BASES, _base_tail, _module_file, inherit_bases, inherit_problems
 from .lists import Place, ceiling_problems, closed_list_problems, counted_list_problems, total_problems
@@ -50,7 +50,7 @@ __all__ = [
     "contract_imports", "imports", "tree_imports",
     "Imp", "Known", "imports_of", "known_of",
     "LOADER_ATTRS", "LOADER_MODULES", "LOADER_NAMES", "LOADER_STRINGS", "dynamic_tricks", "loader_tokens",
-    "NoSample", "sample",
+    "NoSample", "sample", "wire_dataclasses",
     "BANNED_MODULES", "PROCESS_HOME", "PROCESS_MODULES", "_under", "host_problems", "sqlite_allowed", "sqlite_use",
     "DATA_BASES", "EXCEPTION_BASES", "_base_tail", "_module_file", "inherit_bases", "inherit_problems",
     "Place", "ceiling_problems", "closed_list_problems", "counted_list_problems", "total_problems",

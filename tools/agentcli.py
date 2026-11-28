@@ -25,7 +25,7 @@ import sys
 import time
 from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, cast
 
-from awgbot.agent.gw import api as gw_api
+from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.serve import SOCK
 from awgbot.common import timeouts
@@ -145,9 +145,9 @@ def identity(caller: Caller) -> identity_api.Api:
     return cast(identity_api.Api, _remote(identity_api.Api, "identity", caller))
 
 
-def gw(caller: Caller) -> gw_api.Api:
-    """Договор шлюза у агента шлюза — от имени терминала."""
-    return cast(gw_api.Api, _remote(gw_api.Api, "gw", caller))
+def mon(caller: Caller) -> mon_api.Api:
+    """Договор монитора шлюза у агента шлюза — от имени терминала."""
+    return cast(mon_api.Api, _remote(mon_api.Api, "gw.mon", caller))
 
 
 # ── отказы словами ───────────────────────────────────────────────────────────

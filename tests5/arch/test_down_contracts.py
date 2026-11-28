@@ -36,8 +36,7 @@ BAGS_LIST = HERE / "down_bag_ports.txt"
 # публичных методов исполнителя, которых нет в договоре, который ему отдан, — только вниз
 EXECUTORS: dict[str, int] = {}                          # сейчас — ни одного
 # договоры (`api.py` с классом `Api`), которых ни одна сборка не отдаёт исполнителю, — только убывает
-# (`gw` — договор составного модуля: его операции отдают сборки вложенных модулей)
-NO_ASSEMBLY = frozenset({"awgbot/agent/gw/api.py"})
+NO_ASSEMBLY: frozenset[str] = frozenset()
 BAGS_CEILING = 1                                        # портов-мешков
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)

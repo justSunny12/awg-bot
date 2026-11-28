@@ -27,7 +27,7 @@ def test_new_keys_are_asked_about_and_the_live_link_stays_untouched(w):
     assert rk.key_print in fps(K_NEW, SRV_NEW)
     assert w.p.api.busy() is False, "вопрос — ещё не переключение: обновляться можно"
     q = w.p.question()
-    assert q is not None and isinstance(q.what, LinkQ) and q.what.key_print == rk.key_print
+    assert q is not None and isinstance(q.link, LinkQ) and q.link.key_print == rk.key_print
 
 
 def test_the_endpoint_allowed_ips_and_keepalive_of_the_invitation_do_not_matter(w):

@@ -40,7 +40,7 @@ def pending(ctx: Ctx) -> list[Question]:
     except (HostRefused, ApiError):
         groups, source = (), ""
     return [Question(section=back.section_of(asked.get("why")), server_print=str(asked.get("hash") or "")[:16],
-                     what=KeepQ(other=asked.get("other") is True, source=source[:64],
+                     keep=KeepQ(other=asked.get("other") is True, source=source[:64],
                                 at=_moment(ctx, asked.get("at")), groups=groups,
                                 backup_at=_moment(ctx, asked.get("from"))))]
 
