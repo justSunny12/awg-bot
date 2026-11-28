@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, Final
 
-from awgbot.agent.firewall._names import Names
+from awgbot.agent.firewall._net import Names
 
 TTL: Final = 15 * 60                     # с — сколько ответ годен без нового запроса
 

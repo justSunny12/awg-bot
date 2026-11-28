@@ -3,12 +3,12 @@
 Сервер:
     updates = updates_build.build(base, host=updates_host.Core(host, data_dir=paths.data), net=updates_net.GitHub(),
                                   slots=slots.api, routing=routing.api,
-                                  migration=migration.api, telegram=telegram.api, health=health.api)
+                                  migration=migration.api, telegram=telegram.api)
     …
     # исполнения портов нижних: slots.Releases — updates_serves.Releases(updates.api);
     #   slots.Rider семейства `upd` — updates_serves.Rider(updates.api)
 Шлюз — те же `host`, `net` и `telegram`; слотов, маршрутизации и переезда
-нет (`None`): набора у шлюза нет, ступень по команде сервера ведёт `gw.upd` операциями модуля.
+нет — сборка шлюза передаёт `None` явно: набора у шлюза нет, ступень по команде сервера ведёт `gw.upd` операциями модуля.
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core(host, data_dir)` над клиентом службы хоста; `data_dir` — каталог данных
@@ -17,7 +17,8 @@
   `_net.Net` либо подмена `net4.urlopen`);
 - `slots` — `list`, `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `migration` — `state`, `generation`
   (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта `updates.alive_self`);
-- `health` — принимается по форме сборки роли и не зовётся: поколение поставки модуль читает манифестом;
+  у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы
+  набор шлюзов, потолок поколения или отметку жизни — пусть это ловит проверка типов;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом); `None` — у сборки манифеста нет.
 
 Из `base`: роль, ядро (состояние `st_updates`), часы, настройки `model.SETTINGS`, выпуск событий `events.EMITS`,
@@ -35,7 +36,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.wiring import Base, Built, Start
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
@@ -66,9 +66,9 @@ def poll_schedule(word: str) -> str:
 
 
 def build(base: Base, *, host: Host, net: Net | None = None,
-          slots: slots_api.Api | None = None, routing: routing_api.Api | None = None,
-          migration: migration_api.Api | None = None, telegram: telegram_api.Api | None = None,
-          health: health_api.Api | None = None, lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
+          slots: slots_api.Api | None, routing: routing_api.Api | None,
+          migration: migration_api.Api | None, telegram: telegram_api.Api,
+          lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     ctx = Ctx(role=base.role, store=store, clock=base.clock, conf=base.conf,
               events=base.events, timer=base.timer, host=host, net=net if net is not None else GitHub(),

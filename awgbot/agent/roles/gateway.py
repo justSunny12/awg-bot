@@ -70,7 +70,9 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
-    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), telegram=telegram.api)
+    # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки
+    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), slots=None, routing=None,
+                                  migration=None, telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
     askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(base, askers=askers, queue=site.queue)

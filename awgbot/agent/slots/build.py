@@ -11,7 +11,7 @@
                               telegram=telegram.api, health=health.api, users=users.api, devices=devices.api,
                               peers=peers.api, resolver=resolver.api, configs=configs.api, traffic=slots_traffic,
                               policy=slots_policy, filter=slots_filter, releases=slots_releases,
-                              riders=slots_riders, feeds_path=paths.data / "lan-feeds.json")
+                              riders=slots_riders, feeds_path=paths.data / slots_build.FEEDS)
     …
     slots_traffic.put(routing_serves.Traffic(routing.api))
     slots_policy.put(routing_serves.Policy(routing.api))
@@ -36,7 +36,8 @@
   сервера поставлены всегда, берутся при вызове (не при сборке);
 - `monotonic` — монотонные часы (память пинга, срок первого слова соединения канала, пределы частоты
   соединений); тестам — свои (`FakeClock.monotonic`);
-- `feeds_path` — файл фидов локальной сети (`/var/lib/awg-bot/lan-feeds.json`); не назван — фиды только в памяти;
+- `feeds_path` — файл фидов локальной сети (`FEEDS` в каталоге данных агента: `/var/lib/awg-bot/lan-feeds.json`);
+  без умолчания: без файла фиды живут только в памяти и пропадают с перезапуском агента до нового слова шлюзов;
 - `names` — порт сети: разрешение собственного имени сервера в адрес IPv4 (подсказка адреса сервера шлюзом);
   не назван — системный резолвер из процесса агента с потолком 3 с (`_names.Dns()`); тестам — по протоколу
   `_names.Names` (`resolve(name) -> list[str]`, не ответил — `OSError`);
@@ -110,13 +111,15 @@ from awgbot.agent.slots.store import MODULE, Store
 from awgbot.agent.users import api as users_api
 
 NAME: Final = MODULE
+# имя файла фидов в каталоге данных агента: путь собирает сборка роли из своего каталога данных
+FEEDS: Final = "lan-feeds.json"
 
 
 def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api.Api, mail: mail_api.Api,
           telegram: telegram_api.Api, health: health_api.Api, users: users_api.Api, devices: devices_api.Api,
           peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases],
-          riders: Bind[tuple[Rider, ...]], monotonic: Callable[[], float] = time.monotonic, feeds_path: str | Path | None = None,
+          riders: Bind[tuple[Rider, ...]], feeds_path: str | Path, monotonic: Callable[[], float] = time.monotonic,
           transport: Transport | None = None, names: Names | None = None) -> Built[Api]:
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
@@ -124,7 +127,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               mail=mail, telegram=telegram, health=health, users=users, devices=devices, peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               riders=riders, monotonic=monotonic,
-              timer=base.timer, feeds_path=None if feeds_path is None else Path(feeds_path),
+              timer=base.timer, feeds_path=Path(feeds_path),
               names=Dns() if names is None else names, parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────
     parts.link = Link(ctx)                         # link/**

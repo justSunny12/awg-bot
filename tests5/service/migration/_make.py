@@ -4,11 +4,12 @@
 сами строки `devices`, коды передачи — у `identity`: поэтому под модулем стоят настоящие `access`, `identity`,
 `users`, `devices`, `blocks` (стенд области «люди», `tests5/people/users/_make.py::People`), а соседи, которых
 модуль только зовёт, — подставные по своим `Api`: `peers` (интерфейс окна, повышение, снятие), `traffic`
-(рукопожатия, слияние счётчиков), `resolver` (резолвер окна), `slots` (устройство слота), `health` (модуль ядра).
+(рукопожатия, слияние счётчиков), `resolver` (резолвер окна), `slots` (устройство слота),
+`sshaccess` (кто слушает порт).
 
 Что взято из договора (`migration/api.py`, `migration/model.py`, докстрока `migration/build.py`):
 - сборка: `build(base, *, host, peers, devices, users, traffic, resolver, configs, slots, identity,
-  health, lock)`; `configs` — `protocol_put` (финал переезда сменой
+  sshaccess, lock)`; `configs` — `protocol_put` (финал переезда сменой
   ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
   `supply=`, `None` — манифеста нет); сторона хоста — `migration/_host/core.py::Core` над клиентом службы хоста
   (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`, `job.running` — идёт ли задание подъёма
@@ -42,7 +43,6 @@ from pathlib import Path
 from typing import Any
 
 from awgbot.agent.configs import api as configs_api
-from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Defined, Head, Iface
@@ -52,7 +52,6 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Handshake
-from awgbot.agent.health.model import AwgModule
 from awgbot.core.host.model import AwgGen
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
@@ -210,7 +209,7 @@ def host_fake(applied: int = 1, target: int | None = None) -> HostGen:
 class Mig(People):
     """Стек области «люди» и модуль переезда над одной базой и одними часами.
 
-    `w.migration` — исполнитель модуля; `w.peers`, `w.traffic`, `w.resolver`, `w.slots`, `w.health`, `w.host` —
+    `w.migration` — исполнитель модуля; `w.peers`, `w.traffic`, `w.resolver`, `w.slots`, `w.listeners`, `w.host` —
     соседи и служба хоста; `w.wires` — пиры конфигов (порт `Peering` у `devices`)."""
 
     def __init__(self, tmp_path: str | Path, *, host: FakeHost | None = None,
@@ -229,10 +228,8 @@ class Mig(People):
         self.slots = slots_fake()
         self.configs = fake(configs_api.Api, "configs.Api")
         self.configs.answer("protocol_put", True)
-        self.health = fake(health_api.Api, "health.Api")
         self.listeners = fake(sshaccess_api.Api, "sshaccess.Api")   # кто слушает порт на хосте: по умолчанию никто
         self.listeners.answer("port_busy", None)
-        self.health.answer("awg_module", AwgModule(version="1.0.0", srcversion="DUMMY"))
         self.host = host or host_fake()
         # как стенд области (`People.__init__`), но схема базы — и модуля переезда
         self.names = STACK + ("migration",)
@@ -320,7 +317,7 @@ def build_migration(w: Mig) -> Any:
     from awgbot.agent.migration._host import core as migration_host
     return migration_build.build(w.base("migration"), host=migration_host.Core(w.host),
                                  peers=w.peers.api, devices=w.devices, users=w.users, traffic=w.traffic.api,
-                                 resolver=w.resolver, configs=w.configs, slots=w.slots, health=w.health,
+                                 resolver=w.resolver, configs=w.configs, slots=w.slots,
                                  identity=w.identity, lock=w.lock, sshaccess=w.listeners)
 
 
@@ -359,7 +356,7 @@ def over_devices(w: Mig, devices: Any) -> Any:
     made = migration_build.build(w.base("migration"), host=migration_host.Core(w.host),
                                  peers=w.peers.api, devices=devices,
                                  users=w.users, traffic=w.traffic.api, resolver=w.resolver, configs=w.configs,
-                                 slots=w.slots, health=w.health, identity=w.identity, lock=w.lock,
+                                 slots=w.slots, identity=w.identity, lock=w.lock,
                                  sshaccess=w.listeners)
     w._put("migration", _own(made))
     return w.migration

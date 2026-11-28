@@ -1,8 +1,8 @@
 """Как тесты поднимают модуль `updates` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`updates/api.py`, `updates/model.py`, докстрока `updates/build.py`):
-- сборка сервера: `build(base, *, host, net, slots, routing, migration, telegram, health, lock)`;
-  шлюза — без `slots`, `routing`, `migration`;
+- сборка сервера: `build(base, *, host, net, slots, routing, migration, telegram, lock)`;
+  шлюза — `slots`, `routing`, `migration` равны `None`;
   сторона хоста — `updates/_host/core.py::Core(host, data_dir=<каталог меток>)` над клиентом службы хоста
   (`update.apply/state/alive/commit/revert/revert_ready/prev_sweep`, `unit.restart`); сеть наружу —
   `updates/_net.py::GitHub()` (IPv4, соединение 5 с, запрос 10 с, повтор соединения); `slots` — `list`, `get`,
@@ -45,7 +45,6 @@ from typing import Any, Mapping, Sequence
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter
-from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import MigrationState
@@ -56,7 +55,6 @@ from awgbot.agent.slots.model import Bot, Channel, I1, Link, OtherLine, Rekey, S
 from awgbot.agent.updates import model as updates_model
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.common import net4
-from awgbot.agent.health.model import AwgModule
 from awgbot.core.update.model import Accepted, UpdateState
 from awgbot.proto import release
 from awgbot.proto.eventq import To
@@ -233,7 +231,6 @@ class Ports:
     marks: Marks
     fleet: Fleet
     migration: Any
-    health: Any
     telegram: Any
 
 
@@ -242,14 +239,12 @@ def ports(tmp_path: Path) -> Ports:
     host.answer("update.state", UpdateState(busy=False))
     migration = fake(migration_api.Api, "migration.Api")
     migration.answer("state", MigrationState(stage="off", blocked=None))
-    health = fake(health_api.Api, "health.Api")
-    health.answer("awg_module", AwgModule(version="1.0.0", srcversion="DUMMY"))
     telegram = fake(telegram_api.Api, "channels.telegram.Api")
     telegram.answer("adapter", Adapter(on=True, number=7000000001))
     marks = Marks(Path(tmp_path) / "data")
     marks.installed("v" + VERSION)                       # сервер на сборке из выпуска (снимает тест, которому не нужно)
     return Ports(host=host, gh=GitHub(), marks=marks, fleet=Fleet(),
-                 migration=migration, health=health, telegram=telegram)
+                 migration=migration, telegram=telegram)
 
 
 def side(p: Ports) -> Any:
@@ -265,9 +260,10 @@ def net() -> Any:
 
 
 def _deps(p: Ports, role: str) -> dict[str, Any]:
-    deps: dict[str, Any] = {"host": side(p), "net": net(), "health": p.health}
+    deps: dict[str, Any] = {"host": side(p), "net": net(), "telegram": p.telegram,
+                            "slots": None, "routing": None, "migration": None}
     if role == "server":
-        deps.update(slots=p.fleet.slots, routing=p.fleet.routing, migration=p.migration, telegram=p.telegram)
+        deps.update(slots=p.fleet.slots, routing=p.fleet.routing, migration=p.migration)
     return deps
 
 

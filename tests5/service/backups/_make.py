@@ -2,8 +2,8 @@
 
 Что взято из договора: `backups/api.py` (9 операций), `backups/model.py`; нужды
 от соседей (`identity.admin`, `notify.mail.box/send`, `channels.telegram.adapter/ui_export/ui_put`,
-`slots.list/joins/keep_block`, `peers.ifaces`, `updates.installed/install/running`, `blocks.merge/closed`,
-`traffic.recheck`, `subscription.recheck`, `configs.server_host`); служба хоста — `files.export("backup", …)`
+`slots.list/joins/keep_block`, `peers.ifaces`, `updates.installed/install/running`,
+`configs.server_host`); служба хоста — `files.export("backup", …)`
 и `update.restore(copy)`; такты `backups.monthly`, `catchup`, `event`, `restore_wait`, `sweep`; шаг старта
 `backups.restore_done`; действия «после доставки» `backups.delivered`, `backups.refused`,
 `backups.missed_told`.
@@ -39,7 +39,6 @@ import pytest
 
 from awgbot.agent.backups import build as backups_build
 from awgbot.agent.backups import serves as backups_serves
-from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, UiPart
 from awgbot.agent.configs import api as configs_api
@@ -51,8 +50,6 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import I1, Bot, Channel, ChannelPorts, KeepBlock, Link, Rekey, Slot
-from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
 from awgbot.proto.errors import ApiError
@@ -189,7 +186,6 @@ class World:
         self.installed = RELEASE
         self.install_busy = False
         self.fleet_running = False
-        self.closed: list[str] = []
         self.generation = 2
         self.chport: int | None = 7443
         self.channels: dict[int, Channel] = {}
@@ -228,13 +224,6 @@ class World:
                                                                 generation=self.generation))
         self.updates.answer_with("install", lambda: Install(busy=self.install_busy, guard=False))
         self.updates.answer_with("running", lambda: self.fleet_running)
-        self.blocks = fake(blocks_api.Api)
-        self.blocks.answer_with("closed", lambda: list(self.closed))
-        self.blocks.answer_with("merge", lambda devices: None)
-        self.traffic = fake(traffic_api.Api)
-        self.traffic.answer_with("recheck", lambda profiles: None)
-        self.subscription = fake(subscription_api.Api)
-        self.subscription.answer_with("recheck", lambda profiles: None)
         self.configs = fake(configs_api.Api)
         self.configs.answer_with("server_host", lambda: self.server_host)
 
@@ -287,8 +276,7 @@ def deps(w: World, data: Path, clock: FakeClock) -> dict[str, Any]:
     conf_root = w.tmp / "etc"
     conf_root.mkdir(parents=True, exist_ok=True)
     return dict(host=host_core(w.host), identity=w.identity, mail=w.mail, telegram=w.telegram, slots=w.slots_api, peers=w.peers,
-                updates=w.updates, blocks=w.blocks, traffic=w.traffic, subscription=w.subscription,
-                configs=w.configs, words=w.words, data=data, copies=data / "backups", conf_root=conf_root,
+                updates=w.updates, configs=w.configs, words=w.words, data=data, copies=data / "backups", conf_root=conf_root,
                 monotonic=clock.monotonic)
 
 

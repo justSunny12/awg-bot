@@ -1,5 +1,5 @@
 """Стенд migration: настоящие access, identity, users, devices, blocks под модулем переезда; соседи, которых модуль
-только зовёт (`peers`, `traffic`, `resolver`, `slots`, `health`), — подставные; служба хоста — `w.host`.
+только зовёт (`peers`, `traffic`, `resolver`, `slots`, `sshaccess`), — подставные; служба хоста — `w.host`.
 
 `w.user(tg)` — профиль владельца, `w.dev(profile)` — его устройство из чата; `w.started()` — второй интерфейс поднят
 и переезд включён администратором; `w.traffic.online(device)` — у записи есть рукопожатие; `w.counters()` — коммит

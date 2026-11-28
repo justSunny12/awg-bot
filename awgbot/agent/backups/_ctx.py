@@ -27,9 +27,6 @@ from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.updates import api as updates_api
 
 
@@ -69,9 +66,6 @@ class Ctx:
     slots: slots_api.Api
     peers: peers_api.Ifaces
     updates: updates_api.Api
-    blocks: blocks_api.Api
-    traffic: traffic_api.Api
-    subscription: subscription_api.Api
     configs: configs_api.Api | None
     words: Words | None
     paths: Paths

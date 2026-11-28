@@ -3,7 +3,7 @@
     firewall_sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
     firewall = firewall_build.build(base, host=firewall_core.Core(host), devices=devices.api, peers=peers.api,
                                     resolver=resolver.api, slots=slots.api, sshd=firewall_sshd,
-                                    names=firewall_names.Dns())
+                                    names=firewall_net.Dns())
     …
     routing_nat.put(firewall_serves.Nat(firewall.api))                  # порт `routing.Nat`
     slots_filter.put(firewall_serves.Filter(firewall.api))               # порт `slots.Filter`
@@ -18,7 +18,7 @@
 - `slots` — линки слотов и заявок (`fw_links`), порт канала (`channel_ports`), пространство адресов в
   туннеле (`lan_space`); соседи после действий — `channel_touch`, `smb_sync`;
 - `sshd` — место своего порта: берётся при каждой сборке таблицы;
-- `names` — порт сети: разрешение имён списка входа (`_names.Dns()`; тестам — по протоколу `_names.Names`:
+- `names` — порт сети: разрешение имён списка входа (`_net.Dns()`; тестам — по протоколу `_net.Names`:
   `resolve(name) -> list[str]`, DNS не ответил — `OSError`). Память ответов (`spec/resolve.TTL`, 15 мин) и
   «DNS молчит — прежний ответ» — у модуля;
 - `monotonic` — монотонные часы памяти ответов (тестам — свои).
@@ -46,7 +46,7 @@ from awgbot.agent.firewall import put as fw_put
 from awgbot.agent.firewall import remarks as fw_remarks
 from awgbot.agent.firewall._core import Core
 from awgbot.agent.firewall._host import Host
-from awgbot.agent.firewall._names import Names
+from awgbot.agent.firewall._net import Names
 from awgbot.agent.firewall.api import Api
 from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.events import ONCE
