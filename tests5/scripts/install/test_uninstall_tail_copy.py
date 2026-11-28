@@ -108,10 +108,10 @@ def test_the_role_reaches_the_tail_and_a_missing_core_env_is_not_a_silent_exit(t
 
 # ── хвост: под set -e до конца и уборка временного каталога ─────────────────
 
-def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool) -> subprocess.CompletedProcess:
+def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool, extra: str = "") -> subprocess.CompletedProcess:
     fail = "return 1" if ip_addr_fails else "return 0"
     prog = "\n".join([
-        "set -euo pipefail", h.stubs(), core_globals("$R"),
+        "set -euo pipefail", h.stubs(), core_globals("$R"), extra,
         f'ip() {{ _j "ip $*"; [ "$1 $2" = "-4 addr" ] && {fail}; return 1; }}',
         'awg() { return 0; }',
         'setsid() { _j "setsid $*"; }',
@@ -152,6 +152,32 @@ def test_the_tail_removes_its_whole_temp_dir_last(probe_host):
     assert r.returncode == 0, r.stdout + r.stderr
     last = [c for c in h.calls() if c.startswith("setsid ")]
     assert last == [f"setsid sh -c sleep 1; rm -rf '{d}'"], last
+
+
+def _cleanup_calls(h: _Host) -> list[str]:
+    return [c for c in h.calls() if c.startswith(("setsid ", "systemd-run "))]
+
+
+@pytest.mark.parametrize("started", [True, False], ids=["started", "refused"])
+def test_the_cleanup_goes_to_systemd_outside_the_login_session(probe_host, started):
+    """Под systemd уборка — отдельной службой: закрытый терминал её не снимает. systemd
+    отказал — прежний путь."""
+    h, d = probe_host
+    (h.root / "run" / "systemd" / "system").mkdir(parents=True)
+    rc = 0 if started else 1
+    r = _tail(h, d, ip_addr_fails=False, extra=f'systemd-run() {{ _j "systemd-run $*"; return {rc}; }}')
+    assert r.returncode == 0, r.stdout + r.stderr
+    run = f"systemd-run --no-block --collect --quiet /bin/sh -c sleep 1; rm -rf '{d}'"
+    want = [run] if started else [run, f"setsid sh -c sleep 1; rm -rf '{d}'"]
+    assert _cleanup_calls(h) == want, h.calls()
+
+
+def test_without_systemd_running_the_cleanup_keeps_the_old_path(probe_host):
+    """Программа есть, а systemd не запущен (контейнер) — к нему не обращаемся."""
+    h, d = probe_host
+    r = _tail(h, d, ip_addr_fails=False, extra='systemd-run() { _j "systemd-run $*"; }')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _cleanup_calls(h) == [f"setsid sh -c sleep 1; rm -rf '{d}'"], h.calls()
 
 
 def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_path):

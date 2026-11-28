@@ -161,6 +161,34 @@ def test_without_a_binding_and_a_mark_dnsmasq_is_not_ours_to_touch(tmp_path):
     assert _dns(h) == [] and not _said(r), r.stdout
 
 
+DROPIN = "/etc/systemd/system/dnsmasq.service.d"
+
+
+def test_the_emptied_unit_drop_in_dir_is_removed(tmp_path):
+    h = _server(tmp_path, mark=True)
+    (h.root / DROPIN.lstrip("/")).mkdir(parents=True)        # своё дополнение уже снято
+    r = _post(h, "server")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (h.root / DROPIN.lstrip("/")).exists(), "пустой каталог дополнений остался"
+    assert (h.root / "etc" / "systemd" / "system").is_dir(), "снят больше, чем каталог дополнений"
+
+
+def test_a_drop_in_dir_with_foreign_files_stays(tmp_path):
+    h = _server(tmp_path, mark=True)
+    foreign = h.put(f"{DROPIN}/override.conf", "[Service]\nNice=5\n")
+    r = _post(h, "server")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert foreign.read_text(encoding="utf-8") == "[Service]\nNice=5\n"
+    assert f"rm -f /etc/dnsmasq.d/awgbot-resolver.conf {DROPIN}/awgbot-resolver.conf" in h.calls(), h.calls()
+
+
+def test_a_kept_binding_keeps_the_drop_in_dir(tmp_path):
+    h = _server(tmp_path, mark=True)
+    (h.root / DROPIN.lstrip("/")).mkdir(parents=True)
+    _post(h, "server", binding=False)
+    assert (h.root / DROPIN.lstrip("/")).is_dir()
+
+
 # ── шлюз ─────────────────────────────────────────────────────────────────────
 
 def test_a_gateway_without_its_script_copy_still_turns_its_dnsmasq_off(tmp_path):

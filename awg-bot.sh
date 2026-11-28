@@ -393,8 +393,13 @@ die()  { printf '%s[awg-bot:ОШИБКА]%s %s\n' "$c_err" "$c_off" "$*" >&2; ex
 # командой через трубу (`curl … | sudo bash`), и там stdin занят текстом
 # скрипта: обычный `read` «прочитал» бы его вместо ответа человека и молча
 # ушёл по умолчаниям — с токеном бота из случайной строки кода.
+# Терминала нет (setsid, труба без него, служба) — отказ до чтения: `read < /dev/tty`
+# падал с «No such device or address» кодом 1 без слова о причине, а придуманный
+# ответ записал бы в настройки то, чего человек не выбирал.
 ask() {  # ask VAR "prompt" "default"  — пустой ввод (Enter) берёт default
     local __v="$1" __p="$2" __d="${3:-}" __a
+    { : < /dev/tty; } 2>/dev/null \
+        || die "спросить негде (нет терминала): нужен ответ на «$__p» — повтори в терминале"
     if [[ -n "$__d" ]]; then read -r -p "$__p [$__d]: " __a < /dev/tty; __a="${__a:-$__d}"
     else read -r -p "$__p: " __a < /dev/tty; fi
     printf -v "$__v" '%s' "$__a"
@@ -415,13 +420,35 @@ require_installed() { [[ -x "$INSTALL_DIR/venv/bin/python" ]] || die "awg-bot н
 # Заменить значение КОНКРЕТНОГО ключа yaml, сохранив отступ и хвостовой комментарий строки:
 # в шаблонах настроек он объясняет ключ человеку, который откроет файл руками.
 # Комментарий — « #…» после значения без «#»; значение с «#» (адрес с фрагментом)
-# правится второй заменой целиком, комментарий такой строки уходит, как прежде.
+# правится целиком, комментарий такой строки уходит, как прежде. Колонка
+# комментария остаётся на месте, пока новое значение до неё помещается (колонки
+# шаблона выровнены для глаза); не помещается — один пробел перед «#».
+# Правятся все строки с ключом; файл переписывается на месте (права и владелец те же).
 yaml_set() {  # yaml_set FILE KEY VALUE
     local file="$1" key="$2" val="$3"
     grep -qE "^[[:space:]]*${key}:" "$file" || die "в $file нет ключа '$key' — шаблон конфига не тот?"
-    local esc="${val//\\/\\\\}"; esc="${esc//&/\\&}"; esc="${esc//|/\\|}"   # «|» — разделитель s|…|…|
-    sed -i -E -e "s|^([[:space:]]*)${key}:([^#]*[^[:space:]#])?([[:space:]]+#.*)$|\1${key}: ${esc}\3|" -e t \
-        -e "s|^([[:space:]]*)${key}:.*|\1${key}: ${esc}|" "$file"
+    local noted="^([[:space:]]*)${key}:([^#]*[^[:space:]#])?([[:space:]]+)(#.*)$" bare="^([[:space:]]*)${key}:"
+    local out="" line head note was pad gap full=1
+    while :; do
+        IFS= read -r line || { [[ -n "$line" ]] || break; full=0; }   # последняя строка без перевода — тоже строка
+        if [[ "$line" =~ $noted ]]; then
+            head="${BASH_REMATCH[1]}${key}: ${val}"; note="${BASH_REMATCH[4]}"
+            was="${BASH_REMATCH[1]}${key}:${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
+            # ширина в знаках при любой локали: в C-локали `${#s}` — байты, байты продолжения
+            # UTF-8 (0x80–0xBF) отбрасываются; смена локали остаётся в подоболочке
+            pad="$(LC_ALL=C; was="${was//[$'\x80'-$'\xbf']/}"; head="${head//[$'\x80'-$'\xbf']/}"
+                   echo $(( ${#was} - ${#head} )))"
+            [[ "$pad" -ge 1 ]] || pad=1
+            printf -v gap '%*s' "$pad" ''
+            line="$head$gap$note"
+        elif [[ "$line" =~ $bare ]]; then
+            line="${BASH_REMATCH[1]}${key}: ${val}"
+        fi
+        out+="$line"
+        [[ "$full" -eq 1 ]] || break
+        out+=$'\n'
+    done < "$file"
+    printf '%s' "$out" > "$file"
 }
 yaml_get() {  # yaml_get FILE KEY → печатает значение (снимает кавычки и хвостовой # коммент)
     local file="$1" key="$2" line
@@ -1453,6 +1480,8 @@ cmd_post_uninstall() {
                     rm -f "/etc/systemd/system/$name"
                 done
                 rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
+                # каталог дополнений юнита — только опустевший: чужие дополнения в нём остаются
+                rmdir /etc/systemd/system/dnsmasq.service.d 2>/dev/null || true
                 # резолвер админа — здесь же, без скрипта поставки: каталог
                 # приложения к этому моменту может быть уже снят
                 systemctl disable --now awgbot-admin-dns 2>/dev/null || true
@@ -1598,7 +1627,13 @@ cmd_post_uninstall() {
           && "$(cd "$AWG_UNINSTALL_DIR" && pwd -P)" == "$SELF_DIR" ]]; then
         self_rm="rm -rf '$SELF_DIR'"
     fi
-    setsid sh -c "sleep 1; $self_rm" >/dev/null 2>&1 < /dev/null &
+    # Уборка — отдельной службой systemd: `setsid … &` остаётся в области сеанса входа,
+    # и закрытый сразу терминал снимал её вместе с сеансом до `rm` — каталог копии
+    # оставался в /tmp. Нет systemd (или он отказал) — прежний путь.
+    if ! { command -v systemd-run >/dev/null 2>&1 && [[ -d /run/systemd/system ]] \
+           && systemd-run --no-block --collect --quiet /bin/sh -c "sleep 1; $self_rm" >/dev/null 2>&1 < /dev/null; }; then
+        setsid sh -c "sleep 1; $self_rm" >/dev/null 2>&1 < /dev/null &
+    fi
 }
 
 # ── инструменты поверх агента ────────────────────────────────────────────────

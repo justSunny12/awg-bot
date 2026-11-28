@@ -122,11 +122,39 @@ def test_writing_a_value_keeps_the_comment_of_the_line(tmp_path):
                ("server_name", '"Сервер 2"'), ("interface", '"awg1"'))
     assert out.splitlines() == [
         "network:",
-        '  server_host: "203.0.113.5"                     # внешний адрес сервера',
-        "  server_port: 51820                     # порт сервера",
+        '  server_host: "203.0.113.5"       # внешний адрес сервера',
+        "  server_port: 51820               # порт сервера",
         '  server_name: "Сервер 2"          # описание в приложении',
         '  interface: "awg1"',
     ], out
+
+
+def _col(line: str) -> int:
+    return line.index("#")
+
+
+def test_the_comment_column_stays_while_the_value_fits_and_one_space_when_it_does_not(tmp_path):
+    text = "".join(f"{head.ljust(34)}# {note}\n" for head, note in (
+        ("  server_host:", "адрес"), ("  server_port: 1", "порт"), ("  server_name: x", "имя")))
+    before = text.splitlines()
+    out = _set(tmp_path, text, ("server_host", '"203.0.113.5"'), ("server_port", "51820"),
+               ("server_name", '"' + "x" * 40 + '"')).splitlines()
+    assert _col(out[0]) == _col(before[0]) and _col(out[1]) == _col(before[1]), out
+    assert out[2] == '  server_name: "' + "x" * 40 + '" # имя', out
+
+
+def test_the_column_is_counted_in_letters_not_bytes(tmp_path):
+    """Прогон без локали (C): кириллица в значении — по два байта на знак, колонка — в знаках."""
+    text = '  server_name: "Сервер 1"          # имя\n'
+    out = _set(tmp_path, text, ("server_name", '"Сервер 12"')).splitlines()
+    assert _col(out[0]) == _col(text), out
+    assert out[0].startswith('  server_name: "Сервер 12" '), out
+
+
+def test_every_line_of_the_key_is_set_and_a_missing_final_newline_stays_missing(tmp_path):
+    text = "a:\n  conf_dir: /x    # раз\nb:\n  conf_dir: /y"
+    out = _set(tmp_path, text, ("conf_dir", "/z"))
+    assert out == "a:\n  conf_dir: /z    # раз\nb:\n  conf_dir: /z", repr(out)
 
 
 def test_a_value_with_a_hash_is_still_replaced_whole(tmp_path):
