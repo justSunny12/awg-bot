@@ -12,7 +12,7 @@ import hashlib
 import re
 from typing import Final, Literal
 
-PROVIDER: Final = "telegram"             # единственный поставщик описателя; литерала `"telegram"` вне этого места в проводе нет
+PROVIDER: Final = "telegram"             # поставщик описателя идентичности; поставщик раздела `bot` и адаптеров — `gwchan.doc.BOT_PROVIDER`
 MAX: Final = 4                           # привязок в описателе — не больше
 PRINT_LEN: Final = 16
 SUBJECT_MAX: Final = 20                  # знаков номера аккаунта

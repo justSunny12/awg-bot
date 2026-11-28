@@ -15,7 +15,7 @@ from typing import Final, Mapping
 
 from awgbot.agent.gw.channel import filekind
 from awgbot.agent.gw.channel._ctx import Ctx, Relayed
-from awgbot.agent.gw.channel.model import RELAY, RELAY_MAX, RELAY_WAIT_S, RelayWhy
+from awgbot.agent.gw.channel.model import RELAY, RELAY_WAIT_S, RelayWhy
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.agent.wire.gwchan import relay as wire_relay
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -47,8 +47,8 @@ class Relay:
         """Файл из дескриптора (он закрывается здесь); не резервная копия сервера — отказ с видом."""
         named = filekind.by_name(name)
         with os.fdopen(file, "rb") as f:
-            data = f.read(RELAY_MAX + 1)
-        if len(data) > RELAY_MAX:
+            data = f.read(wire_relay.MAX_BYTES + 1)
+        if len(data) > wire_relay.MAX_BYTES:
             raise _failed("big" if named else "foreign")
         if not filekind.by_content(named, data):
             raise _failed("foreign")

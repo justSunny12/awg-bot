@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Mapping
 
-from awgbot.agent.wire.gwchan.doc import Print
+from awgbot.agent.wire.gwchan.doc import BOT_PROVIDER, Print
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import clean_hex
 
@@ -141,7 +141,7 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
         bundle={str(k): str(v) for k, v in bundle.items()} if isinstance(bundle, dict) else None,
         link_contract=_opt_str(stored.get("link_contract")), mark_status=_opt_str(stored.get("mark_status")),
         agent_version=_opt_str(stored.get("agent_version")), awg_generation=_int(stored.get("awg_generation")),
-        adapters=tuple(Adapter(p="telegram", handle=str(a.get("handle") or ""), name=str(a.get("name") or ""))
+        adapters=tuple(Adapter(p=BOT_PROVIDER, handle=str(a.get("handle") or ""), name=str(a.get("name") or ""))
                        for a in ad if isinstance(a, dict)) if isinstance(ad, list) else None,
         cfg=CfgPrints(gen=_int(cfg.get("gen")) or 0,
                       prints={s: str(cfg[s]) for s in CFG_PRINTS if isinstance(cfg.get(s), str)})
@@ -196,10 +196,10 @@ def _adapters(raw: list[Json]) -> list[Json]:
     поставщик (оно идёт в ссылку)."""
     out: list[Json] = []
     for item in raw[:_ADAPTERS_MAX]:
-        if not isinstance(item, dict) or item.get("p") != "telegram":
+        if not isinstance(item, dict) or item.get("p") != BOT_PROVIDER:
             continue
         handle = _str(item.get("handle", ""))
-        out.append({"p": "telegram", "handle": handle if _HANDLE.fullmatch(handle) else "",
+        out.append({"p": BOT_PROVIDER, "handle": handle if _HANDLE.fullmatch(handle) else "",
                     "name": _str(item.get("name", ""))[:64]})
     return out
 

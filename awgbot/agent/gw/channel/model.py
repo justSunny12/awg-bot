@@ -59,8 +59,9 @@ MSG_OVERHEAD: Final = 200
 
 # отказы `backup_relay`: failed{why}. offline — сессии нет; cut — связь оборвалась посреди передачи (ушло не всё);
 # no_answer — все части ушли, а ответа сервера нет (срок `RELAY_WAIT_S` вышел или сессия кончилась): сервер мог
-# успеть принять копию и задать вопрос в чате своего бота; big — больше 20 МБ; empty — файл пуст; refused — сервер
-# отказал (`data.code` — его код `wire.gwchan.reasons.RstWhy`); foreign — не наш файл (бот молчит)
+# успеть принять копию и задать вопрос в чате своего бота; big — больше предела передачи
+# `wire.gwchan.relay.MAX_BYTES`; empty — файл пуст; refused — сервер отказал (`data.code` — его код
+# `wire.gwchan.reasons.RstWhy`); foreign — не наш файл (бот молчит)
 RelayWhy = Literal["offline", "cut", "no_answer", "big", "empty", "refused", "foreign"]
 RELAY: Final = "relay"                           # busy{why}: одна передача за раз
 
@@ -71,7 +72,6 @@ Delivery = Literal["own", "peer_svc"]
 # выставлена не целиком / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
 Broken = Literal["", "no_space", "read_only", "io", "old_plumbing", "no_helper"]
 
-RELAY_MAX: Final = 20 * 1024 * 1024              # файл резервной копии: предел Bot API (= `wire.gwchan.relay.MAX_BYTES`)
 RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию
 RETRY_AFTER_S: Final = 600                       # просить повтор доставки — отказ стоит дольше и с прошлой просьбы прошло
 QUEUE_PER_KIND: Final = 8                        # слов, которые обязаны дойти, — не больше на вид
@@ -79,6 +79,6 @@ SESSION_PAUSES_S: Final = (5, 15, 45, 135, 300)  # паузы переподкл
 LINK_GONE_S: Final = 600                         # конфиг линка пропал дольше — клиент гасится, пока конфиг не вернётся
 SETTINGS: Final = ()
 
-__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "QUEUE_PER_KIND", "RELAY", "RELAY_MAX",
+__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "QUEUE_PER_KIND", "RELAY",
            "RELAY_WAIT_S", "RETRY_AFTER_S", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
            "Version"]

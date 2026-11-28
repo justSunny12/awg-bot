@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from awgbot.agent.gw.channel.model import RELAY_MAX, RELAY_WAIT_S
+from awgbot.agent.gw.channel.model import RELAY_WAIT_S
 from awgbot.agent.wire.gwchan import reasons, relay
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
@@ -104,8 +104,19 @@ def test_an_empty_file_is_refused_and_nothing_goes(ch, tmp_path):
 
 def test_a_file_over_twenty_megabytes_is_refused_and_nothing_goes(ch, tmp_path):
     ch.open()
-    e = refused(ch.api.backup_relay, _file(tmp_path, "e.enc", HEAD, size=RELAY_MAX + 1), NAME)
+    e = refused(ch.api.backup_relay, _file(tmp_path, "e.enc", HEAD, size=relay.MAX_BYTES + 1), NAME)
     assert _why(e) == ("failed", "big"), e
+    assert [m.kind for m in ch.mark()] == []
+
+
+@pytest.mark.parametrize("name, why", [(NAME, "big"), ("notes.txt", "foreign")], ids=["copy", "foreign"])
+def test_the_relay_limit_is_the_wire_limit(ch, tmp_path, monkeypatch, name, why):
+    """Предел файла у шлюза — тот же, что у нарезки и сборки на сервере: подменённый в проводе предел действует
+    на шлюзе сразу; файл на байт длиннее — отказ с видом и ничего не уходит."""
+    ch.open()
+    monkeypatch.setattr(relay, "MAX_BYTES", 4096)
+    e = refused(ch.api.backup_relay, _file(tmp_path, "n.enc", _blob(4097)), name)
+    assert _why(e) == ("failed", why), e
     assert [m.kind for m in ch.mark()] == []
 
 

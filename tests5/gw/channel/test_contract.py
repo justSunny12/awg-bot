@@ -15,7 +15,6 @@ import awgbot.proto as proto
 from awgbot.agent.access.model import ADMINS, ON_HOST, rule_of
 from awgbot.agent.gw.channel import api, model
 from awgbot.agent.gw.channel import needs
-from awgbot.agent.wire.gwchan import relay
 from awgbot.proto.ops import kind_of
 from tests5.kit.events import CATALOG_PATH
 
@@ -61,7 +60,6 @@ def test_the_limits_and_terms():
     assert model.LINK_GONE_S == 600
     assert model.RETRY_AFTER_S == 600
     assert model.RELAY_WAIT_S == 180
-    assert model.RELAY_MAX == relay.MAX_BYTES == 20 * 1024 * 1024, "предел копии разошёлся с проводом"
 
 
 def test_the_relay_refusals_and_the_breaks():

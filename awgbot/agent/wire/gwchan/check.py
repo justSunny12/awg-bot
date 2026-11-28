@@ -137,7 +137,7 @@ def check_bot(raw: Json) -> BotSec:
     token = raw.get("token")
     if not isinstance(token, str) or _TOKEN.fullmatch(token) is None:
         raise CfgRefused("bot", "bot_token")
-    return BotSec(p="telegram", token=token)
+    return BotSec(p=BOT_PROVIDER, token=token)
 
 
 def check_admin(raw: Json) -> tuple[Entry, ...]:
