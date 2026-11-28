@@ -11,12 +11,16 @@
 собран: литералом, `dict(…)`, именем с записями по ключу и `update`, вливанием `**`,
 функцией того же файла. Место — значение, которое:
 - под ключом `why` — не код: не литерал-слово, не константа (своя или взятая импортом из
-  дерева, со значением-словом), не выбор из них и не параметр `why` самого сборщика (он
-  судится у вызовов сборщика: по имени в своём файле и в файлах, взявших его импортом);
+  дерева, со значением-словом), не выбор из них, не параметр `why` самого сборщика (он
+  судится у вызовов сборщика: по имени в своём файле и в файлах, взявших его импортом) и не
+  значение, чей источник объявлен `Literal` кодовых слов — поле носителя, ответ функции,
+  выбор из таблицы (`tests5/kit/arch/typed_codes.py`, там же узкое правило «код соседа»);
 - под любым другим ключом — текст: `str(…)`, `repr`, `.format`, `.join`, f-строка, `%`,
   срез текста, литерал-фраза (пробел или не латиница) — в том числе присвоенный имени выше;
-  под ключами текста ошибки системы (`os`, `tail`) обрезанный текст (`str(e)[:N]`,
-  `clip(…)`, `tail(…)`) — не нарушение;
+  под ключами текста ошибки системы (`os`, `tail`, `detail`) обрезанный текст (`str(e)[:N]`,
+  `clip(…)`, `tail(…)`, `sys_text(…)`, `errno_word(…)`) — не нарушение, если в нём нет
+  литерала-фразы; под ключом `path` путь по правилу `proto` — литералы без пробелов, имена,
+  атрибуты, склейка и f-строка из них, выбор, срез самого пути, обрезка — не нарушение;
 - влито целиком, и что в нём — не видно (`**e.data`, `dict(e.data)`, имя чужого словаря);
   параметр `**data` самого сборщика не в счёт — его наполнение судится у вызовов.
 
@@ -45,6 +49,7 @@ from typing import Mapping
 
 from tests5.kit.arch import (ROOT, Flow, Place, _relative, counted_list_problems, flow_of, last_name, planted,
                            product_trees, reach, shape_of)
+from tests5.kit.arch.typed_codes import typed_code
 
 
 SCOPE = ("awgbot/agent/", "awgbot/core/")
@@ -57,8 +62,8 @@ TWIN_FILES: frozenset[str] = frozenset()
 _ERRORS = frozenset({"ApiError", "RemoteError"})
 _WORD = re.compile(r"[a-z][a-z0-9_]*")
 _TEXT_CALLS = frozenset({"str", "repr", "format", "join", "format_exc", "format_exception", "strerror"})
-_SYSTEM_KEYS = frozenset({"os", "tail"})                  # ключи текста ошибки системы
-_TRIMMERS = frozenset({"clip", "tail", "errno_word"})
+_SYSTEM_KEYS = frozenset({"os", "tail", "detail"})        # ключи текста ошибки системы
+_TRIMMERS = frozenset({"clip", "tail", "errno_word", "sys_text"})
 _SAME = re.compile(r"в том же порядке(?= условий|,? (?:что|в каком|как у|и (?:по )?те))|тот же порядок|те же условия"
                    r"|теми же (?:шагами|проверками|чтениями)|тем же чтениям", re.IGNORECASE)
 
@@ -159,6 +164,8 @@ def _is_code(b: Builders, rel: str, flow: Flow, value: ast.expr, depth: int = 0)
             return all(_is_code(b, rel, flow, c, depth + 1) for c in consts)
         srcs = flow.sources(value)
         return srcs != [value] and all(_is_code(b, rel, flow, s, depth + 1) for s in srcs)
+    if isinstance(value, (ast.Attribute, ast.Call, ast.Subscript)):
+        return typed_code(b, rel, flow, value, lambda v: _is_code(b, rel, flow, v, depth + 1))
     return False
 
 
@@ -167,14 +174,33 @@ def _trimmed(value: ast.expr) -> bool:
             or (isinstance(value, ast.Call) and last_name(value.func) in _TRIMMERS))
 
 
+def _path(value: ast.expr) -> bool:
+    """Путь до места по правилу `proto`: литералы без пробелов, имена, атрибуты, склейка, выбор, обрезка."""
+    if isinstance(value, ast.IfExp):
+        return _path(value.body) and _path(value.orelse)
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        return _path(value.left) and _path(value.right)
+    if isinstance(value, ast.JoinedStr):
+        return all(_path(v.value if isinstance(v, ast.FormattedValue) else v) for v in value.values)
+    if isinstance(value, ast.Constant):
+        return value.value is None or (isinstance(value.value, str) and not _phrase(value.value))
+    if isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice):
+        return isinstance(value.value, (ast.Name, ast.Attribute))
+    return isinstance(value, (ast.Name, ast.Attribute)) or (isinstance(value, ast.Call)
+                                                            and last_name(value.func) in _TRIMMERS)
+
+
 def _text_marks(flow: Flow, key: str, value: ast.expr) -> set[str]:
-    if key in _SYSTEM_KEYS and _trimmed(value):
+    if key == "path" and _path(value):
         return set()
+    trimmed = key in _SYSTEM_KEYS and _trimmed(value)
     marks = set()
     for expr in reach(flow, value):
         for n in ast.walk(expr):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and _phrase(n.value) and n.value.strip():
                 marks.add(PHRASE)
+            elif trimmed:
+                continue                                     # обрезанный текст системы: судится только фраза в нём
             elif ((isinstance(n, ast.Call) and last_name(n.func) in _TEXT_CALLS)
                   or (isinstance(n, ast.JoinedStr) and any(isinstance(v, ast.FormattedValue) for v in n.values))
                   or (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod)
@@ -225,6 +251,8 @@ def refusal_data(trees: Mapping[str, ast.Module]) -> list[Place]:
         def judge(key: str, value: ast.expr) -> None:
             if key == "why":
                 marks = set() if _is_code(b, rel, flow, value) else {NOT_CODE}
+            elif isinstance(value, ast.Name) and typed_code(b, rel, flow, value, lambda v: False):
+                marks = set()                                # имя объявлено `Literal` кодовых слов — не текст
             else:
                 marks = _text_marks(flow, key, value)
             if marks:

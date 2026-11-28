@@ -30,7 +30,7 @@ import sys
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Final, Mapping
+from typing import IO, Final, Literal, Mapping
 
 from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
@@ -62,12 +62,16 @@ WORDS: Final[Mapping[str, str]] = {
 }
 
 
+RefusedWhy = Literal["no_keys", "keys", "sig_shape", "unknown_key", "bad_signature", "sha_mismatch", "no_version",
+                     "archive", "version_mismatch"]                 # ключи `WORDS`
+
+
 class Refused(Exception):
     """Архив не принят; `why` — код причины из `WORDS`."""
 
-    def __init__(self, why: str) -> None:
+    def __init__(self, why: RefusedWhy) -> None:
         super().__init__(why)
-        self.why: Final = why
+        self.why: Final[RefusedWhy] = why
 
     def words(self) -> str:
         return WORDS.get(self.why, self.why)

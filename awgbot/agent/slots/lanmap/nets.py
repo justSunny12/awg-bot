@@ -110,7 +110,10 @@ def refused_data(refused: list[LanRefused]) -> list[dict[str, object]]:
             for r in refused[:REFUSED_SHOWN]]
 
 
-def mode_refused(ctx: Ctx, row: SlotRow, on: bool) -> str:
+ModeRefused = Literal["", "lan_needed", "no_device"]       # код отказа VPN-транзиту; пусто — можно
+
+
+def mode_refused(ctx: Ctx, row: SlotRow, on: bool) -> ModeRefused:
     """Почему VPN-транзит слоту не включить (код договора; пусто — можно). Включение требует локальной подсети — по
     ней шлюз находит свой адрес — и устройства слота: без аплинка транзиту не работать. Выключение возможно
     всегда."""

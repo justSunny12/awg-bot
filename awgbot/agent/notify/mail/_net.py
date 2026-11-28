@@ -60,9 +60,13 @@ class Net(Protocol):
 
 
 def _said(e: BaseException) -> str:
+    """Текст системы из исключения IMAP/SMTP. Исключение без своей строки с несколькими аргументами
+    (`SMTPResponseException(код, b'ответ')`) печатается кортежем — ответ сервера в нём байтами, их
+    декодируем; у исключения со своей строкой (`OSError`) и с одним аргументом — его строка как есть."""
     text = str(e)
-    if text.startswith("(") and "b'" in text:
-        text = text.replace("b'", "'")
+    if len(e.args) > 1 and text == str(e.args):
+        parts = (a.decode("utf-8", "replace") if isinstance(a, bytes) else a for a in e.args)
+        text = "(" + ", ".join(repr(a) for a in parts) + ")"
     return text or type(e).__name__
 
 

@@ -24,7 +24,6 @@ from typing import Any, Final, Mapping, Sequence
 
 from awgbot.agent.backups import _archive, _mail, _prints, _slots, _time
 from awgbot.agent.backups._ctx import Ctx
-from awgbot.agent.backups._restore import host_data
 from awgbot.agent.backups.jobs import MONTHLY
 from awgbot.agent.backups.model import ENABLED, HOST, NO_PHRASE, Made
 from awgbot.agent.backups.store import EVENT, EVENT_FILE, MONTH, NOKEY, PHRASE, PRINTS
@@ -105,7 +104,9 @@ def make(ctx: Ctx) -> Made:
     except _archive.NoPhrase:
         raise ApiError("failed", {"why": NO_PHRASE}) from None
     except HostRefused as e:
-        raise ApiError("failed", {"why": HOST, **host_data(e)}) from None
+        r = e.refusal                                  # ключ `why` занят кодом отказа: причина службы хоста — `host_why`
+        raise ApiError("failed", {"why": HOST, "op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail,
+                                  "path": r.path}) from None
     made = _deliver(ctx, made, path)
     if made.mailed_to is not None:
         covered(ctx, made_at)

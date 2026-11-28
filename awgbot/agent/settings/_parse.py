@@ -17,7 +17,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from typing import Final
+from typing import Final, Literal
 
 from awgbot.agent.settings.model import (ADDRESS, CHOICE, EMPTY, FORMAT, HOST, IP_TYPO, KEY, LONG, NOT_TOGGLE, RANGE,
                                          FlawWhy, Key, Kind, Limits, Setting, Value)
@@ -32,13 +32,18 @@ MAIL_MAX: Final = 254
 VALUE_MAX: Final = 64               # что записано в файле — в строке события, обрезано
 
 
-class Bad(Exception):
-    """Значение не прошло объявление: причина словом договора и её данные."""
+BadWhy = Literal["key", "format", "range", "choice", "not_toggle", "empty", "ip_typo", "host", "long", "address"]
 
-    def __init__(self, why: str, **data: object) -> None:
+
+class Bad(Exception):
+    """Значение не прошло объявление: причина словом договора и её данные — у `range` пределы `lo`/`hi`,
+    у `choice` допустимые `choices`, у `long` предел `max`, у `key`/`not_toggle` сам ключ."""
+
+    def __init__(self, why: BadWhy, *, lo: int | None = None, hi: int | None = None,
+                 choices: list[str] | None = None, max: int | None = None, key: str = "") -> None:
         super().__init__(why)
-        self.why: Final = why
-        self.data: Final[dict[str, object]] = dict(data)
+        self.why: Final[BadWhy] = why
+        self.lo, self.hi, self.choices, self.max, self.key = lo, hi, choices, max, key
 
 
 def key_ok(key: str) -> bool:

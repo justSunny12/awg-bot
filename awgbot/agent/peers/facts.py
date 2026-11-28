@@ -67,7 +67,7 @@ class Facts:
         except ValueError:
             inside = False
         if not inside:
-            raise ApiError("failed", {"why": ADDRESS, "address": str(address)})
+            raise ApiError("failed", {"why": ADDRESS, "address": address})
         return self._host.peer_put(iface, Peer(pub=pub, psk=psk, ips=(Net4(f"{address}/32"),)))
 
     def drop(self, iface: IfName, pub: WgKey) -> bool:

@@ -2,25 +2,3 @@
 # данных нет»: «файл число». Сторож — tests5/arch/test_down_refusal_codes.py. Числа только
 # убывают: отказ назван кодом, слова собирает тот, кто показывает, — число опускается, файл без
 # таких мест — строка снимается. Новых строк не появляется.
-awgbot/agent/backups/_copy.py 1
-awgbot/agent/backups/_inspect.py 1
-awgbot/agent/firewall/ops.py 1
-awgbot/agent/firewall/trial/end.py 1
-awgbot/agent/gw/cfg/answer.py 1
-awgbot/agent/gw/channel/ops.py 2
-awgbot/agent/gw/sshaccess/ops.py 1
-awgbot/agent/gw/sshaccess/port.py 2
-awgbot/agent/kernel/host/errors.py 1
-awgbot/agent/migration/_start.py 2
-awgbot/agent/migration/ops.py 1
-awgbot/agent/peers/facts.py 1
-awgbot/agent/settings/ops.py 2
-awgbot/agent/slots/channel/__init__.py 2
-awgbot/agent/slots/join/_issue.py 1
-awgbot/agent/slots/lanmap/acts.py 1
-awgbot/agent/sshaccess/ops.py 1
-awgbot/agent/updates/ops.py 1
-awgbot/core/os/host.py 2
-awgbot/core/unit/adapter.py 1
-awgbot/core/unit/ops.py 1
-awgbot/core/update/ops.py 2

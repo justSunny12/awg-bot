@@ -104,7 +104,7 @@ class SshAccess:
         self._back(old)
         how: PutHow = "slow" if ran.end == "timeout" else _HOW.get(ran.why or "unknown", "program")
         raise ApiError("failed", {"why": SSHD, "how": how,
-                                  "path": None if result is None or result.path is None else str(result.path),
+                                  "path": None if result is None or result.path is None else result.path,
                                   "detail": sys_text(ran.text) if ran.text else ""})
 
     def _moved(self, port: int) -> bool:

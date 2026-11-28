@@ -72,7 +72,7 @@ class PortOps:
             old = held_port(listening, local) if listening else None
             owner = c.host.owner()                 # живьём: не узнать владельца — не менять
             c.owner_forget()
-            kind = owner_kind(str(owner.kind))
+            kind = owner_kind(owner.kind)
             if kind != "none":
                 # другая программа перепишет конфиг при первой своей генерации, и порт вернётся
                 raise ApiError("failed", {"why": FOREIGN_OWNER, "kind": kind, "listening": old})
@@ -104,7 +104,7 @@ class PortOps:
                 self._back(old)
                 how: PutHow = "slow" if ran.end == "timeout" else _HOW.get(ran.why or "unknown", "program")
                 raise ApiError("failed", {"why": SSHD, "how": how,
-                                          "path": None if result is None or result.path is None else str(result.path),
+                                          "path": None if result is None or result.path is None else result.path,
                                           "detail": sys_text(ran.text) if ran.text else ""})
             with c.store.tx():
                 c.store.port_seen_put(int(port))   # сменили сами — такт об этом не скажет

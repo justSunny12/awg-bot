@@ -23,7 +23,7 @@ from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
 from awgbot.agent.gw.upd.model import BUSY_POLL_S, BUSY_WAIT_S, START_DELAY_S
-from awgbot.agent.gw.upd.plan import plan, ver
+from awgbot.agent.gw.upd.plan import plan, refused_code, said, ver
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import ReleaseRef
@@ -145,7 +145,7 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> None:
 def _apply_why(e: ApiError) -> Why:
     why = str(e.data.get("why") or "")
     if e.name != "failed":
-        return Why("host", k=why or e.name, detail=str(e.data.get("detail") or ""))
+        return Why("host", k=refused_code(e), detail=said(e))
     if why == "older":
         return Why("older", k=str(e.data.get("installed") or ""))
     if why == "fetch_failed":

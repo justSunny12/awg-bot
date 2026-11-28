@@ -20,7 +20,7 @@ from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import ONLINE_AFTER, Polled, RfFault
 from awgbot.core.fw.model import AcctImage
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, Net4
+from awgbot.proto.types import IfName, Net4, sys_text
 
 log = logging.getLogger("awgbot.agent.traffic")
 
@@ -186,7 +186,7 @@ def _apply(ctx: Ctx, subnets: list[Net4], links: list[IfName], wire: Sequence[Wi
     try:
         members = _rf.members(wire)
     except ValueError as e:
-        return _rf.fault_of("apply", detail=str(e))
+        return _rf.fault_of("apply", detail=sys_text(e))
     try:
         ctx.host.acct_put(tuple(links), _rf.subnets(subnets), members)
     except HostRefused as e:

@@ -99,7 +99,7 @@ class Migration:
             r = e.refusal
             raise failed(PEER, op=r.op, code=r.code, cause=r.why, detail=r.detail) from None
         except ApiError as e:
-            raise failed(PEER, code=e.name, cause=str(e.data.get("why") or "")) from None
+            raise failed(PEER, code=e.name, cause=e.data.get("why") or "") from None
 
     def _restart_pending(self) -> bool:
         return bool(self._c.store.restart())

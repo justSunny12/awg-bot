@@ -51,7 +51,7 @@ def gone(c: Core, trial: int) -> ApiError:
     done = c.store.last()
     data: dict[str, object] = {}
     if done is not None and int(done["id"]) == int(trial):
-        data["outcome"] = str(done.get("outcome") or "")
+        data["outcome"] = done.get("outcome") or ""
     return failed(TRIAL_GONE, **data)
 
 

@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Literal, Mapping, Sequence
 
 from awgbot.agent.backups import model as m
 from awgbot.agent.backups._label import SCHEMA
@@ -28,25 +28,22 @@ from awgbot.common import version as _version
 from awgbot.proto import release as own_release
 
 
+# код отказа приёма (`model`); пусто — копия годится
+Refusal = Literal["", "not_backup", "too_old", "newer", "schema_newer", "build_copy", "copy_generation",
+                  "other_admin"]
+
+
 @dataclass(frozen=True)
 class Verdict:
     """Исход правила: `why` — код отказа (`model`), пусто — копия годится; `version` — выпуск копии из
     метки (пусто — не назван); `installed` — установленный выпуск (у `newer`)."""
-    why: str = ""
+    why: Refusal = ""
     version: str = ""
     installed: str = ""
 
     @property
     def ok(self) -> bool:
         return not self.why
-
-    def data(self) -> dict[str, str]:
-        """Данные отказа `failed{why, version}` (выпуск копии, пусто — не назван); у `newer` — ещё
-        `installed`."""
-        out = {"why": self.why, "version": self.version}
-        if self.why == m.NEWER:
-            out["installed"] = self.installed
-        return out
 
 
 def code_base() -> tuple[int, int]:

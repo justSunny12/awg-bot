@@ -3,8 +3,6 @@
 # «# » — ложное срабатывание эвристики (значение — не текст отказа); в потолок решений идут
 # строки без пояснения. Перечень только убывает: условие переведено на код отказа — строка
 # снимается, потолок в тесте опускается.
-awgbot/agent/notify/mail/_net.py :: "b'" in text
-awgbot/agent/notify/mail/_net.py :: text.startswith('(')
 awgbot/agent/resolver/checks.py :: '%' in text  # text — введённый адрес, зона IPv6
 awgbot/agent/settings/_parse.py :: '%' in text  # text — значение настройки, введённое человеком
 awgbot/agent/wire/envelope.py :: '.' not in text  # text — строка конверта провода, не отказ

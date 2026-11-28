@@ -11,7 +11,7 @@ from __future__ import annotations
 from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.plan import ver
+from awgbot.agent.gw.upd.plan import refused_code, said, ver
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.kinds import Body
@@ -87,7 +87,7 @@ def revert_in(ctx: Ctx, body: Body) -> None:
         try:
             ready = ctx.updates.revert_ready()
         except (HostRefused, ApiError) as e:
-            ack.record(ctx, cmd, "revert_failed", Why("host", detail=str(e)), revert_to=to)
+            ack.record(ctx, cmd, "revert_failed", Why("host", k=refused_code(e), detail=said(e)), revert_to=to)
             return
         if not ready:
             log.warning("набор: откат на %s не начат — прежнее не держится", to)
@@ -102,7 +102,7 @@ def revert_in(ctx: Ctx, body: Body) -> None:
         ctx.updates.revert()
     except (HostRefused, ApiError) as e:
         no_prev = isinstance(e, ApiError) and e.data.get("why") == "no_prev"
-        why = Why("revert") if no_prev else Why("host", detail=str(e))
+        why = Why("revert") if no_prev else Why("host", k=refused_code(e), detail=said(e))
         with ctx.lock:
             cur = ctx.store.cmd()
             if cur.get("id") == cmd.get("id") and cur.get("state") == "reverting":

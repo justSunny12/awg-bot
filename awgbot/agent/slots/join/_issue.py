@@ -72,7 +72,8 @@ def next_spot(ctx: Ctx) -> _numbers.Spot:
              for r in pending]
     got = _numbers.free(ctx, taken)
     if not isinstance(got, _numbers.Spot):
-        raise failed(LIMIT, limit=got, max=ceiling)
+        why: _numbers.Why = got
+        raise failed(LIMIT, limit=why, max=ceiling)
     return got
 
 

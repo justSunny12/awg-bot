@@ -45,7 +45,7 @@ def checked(entries: list[str]) -> list[str]:
     for raw in entries:
         got = spec_allow.shape(raw)
         if got is not None:
-            raise failed(ENTRY, entry=str(raw), shape=got)
+            raise failed(ENTRY, entry=raw, shape=got)
         if str(raw) not in out:
             out.append(str(raw))
     return out

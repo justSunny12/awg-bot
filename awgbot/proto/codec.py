@@ -245,9 +245,10 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...], stored
 
     def check(v: Any, path: str) -> None:
         if checked:
-            problem = v.wire_problem()
-            if problem:
-                raise invalid(path, "shape", clip(problem))
+            if problem := v.wire_problem():
+                if not (problem.isascii() and problem.isidentifier() and problem.islower() and problem[0].isalpha()):
+                    problem = cls.__name__                                  # не кодовое слово — имя типа
+                raise invalid(path, "shape", problem)
 
     def enc(v: Any, path: str) -> Any:
         if type(v) is not cls:

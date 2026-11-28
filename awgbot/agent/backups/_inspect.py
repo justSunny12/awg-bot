@@ -21,7 +21,7 @@ from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, p
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._plantypes import Plan
 from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, OPEN, TOO_OLD, WRONG_PHRASE, Inspection, PlanLine,
-                                        RestorePlan, SlotCase, SlotPlan)
+                                        NEWER, RestorePlan, SlotCase, SlotPlan)
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
@@ -133,7 +133,10 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
                              here_admins=lambda: _label.admins(ctx))
     if not verdict.ok:
         log.info("копия отвергнута: %s", verdict.why)
-        raise ApiError("failed", verdict.data())
+        data = {"why": verdict.why, "version": verdict.version}      # выпуск копии, пусто — не назван
+        if verdict.why == NEWER:
+            data["installed"] = verdict.installed
+        raise ApiError("failed", data)
     meta = cast(dict[str, Any], label)                 # правило приёма пропускает только метку
     try:
         if db is None:

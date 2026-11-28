@@ -463,6 +463,7 @@ def _kill_group(proc: "subprocess.Popen[bytes]") -> None:
         pass
 
 
-# Подставной хост тестов сверяет команды и дескрипторы теми же проверками, что настоящий
+# Проверки путей, дескрипторов, программ и окружения (fileops, programs) — и под именем модуля службы хоста:
+# тесты гоняют настоящую службу поверх подставного корня, своих проверок у подставного нет
 __all__ = ["Done", "Host", "LinuxHost", "READ_MAX", "Space", "absolute", "copy_fd", "regular_size", "program_of",
            "checked_env", "errno_word", "scrub", "tail", "read_failed", "write_failed", "exit_failed", "TERM_GRACE_S"]

@@ -38,7 +38,16 @@ ZONE_MAX: Final = 64
 
 
 def _invalid(bad: _parse.Bad) -> ApiError:
-    return ApiError("invalid", {"why": bad.why, **bad.data})
+    data: dict[str, object] = {"why": bad.why}
+    if bad.why == "range":
+        data.update(lo=bad.lo, hi=bad.hi)
+    elif bad.why == "choice":
+        data["choices"] = bad.choices
+    elif bad.why == "long":
+        data["max"] = bad.max
+    elif bad.why in ("key", "not_toggle"):
+        data["key"] = bad.key
+    return ApiError("invalid", data)
 
 
 def offset_label(tz: tzinfo, at: datetime) -> str:

@@ -27,7 +27,7 @@ from awgbot.agent.migration._state import driven_target, supply
 from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, SUPPLY, DeviceName, Started, StartPreview
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName
+from awgbot.proto.types import IfName, sys_text
 
 log = logging.getLogger("awgbot.agent.migration")
 
@@ -62,7 +62,7 @@ def _resolver_refused(e: Exception) -> ApiError:
         r = e.refusal
         return failed(RESOLVER, code=r.code, cause=r.why, detail=r.detail)
     assert isinstance(e, ApiError)
-    return failed(RESOLVER, code=e.name, cause=str(e.data.get("why") or ""), detail=str(e.data.get("detail") or ""))
+    return failed(RESOLVER, code=e.name, cause=e.data.get("why") or "", detail=sys_text(e.data.get("detail") or ""))
 
 
 def _supply_ok(c: Ctx) -> None:

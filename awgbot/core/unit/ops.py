@@ -16,7 +16,7 @@ import logging
 from typing import Final, cast, get_args
 
 from awgbot.common import timeouts
-from awgbot.core.os.host import Done, Host, exit_failed
+from awgbot.core.os.host import Done, Host, tail
 from awgbot.core.unit._res import AGENT_UNIT, IFACE_UNIT
 from awgbot.core.unit.adapter import Adapters
 from awgbot.core.unit.model import (ActiveState, Adapter, AdapterPut, FileState, Restartable, Settle, UnitName,
@@ -103,5 +103,5 @@ class Units:
 
 def _restart_failed(done: Done) -> ApiError:
     """`systemctl restart` ответил не нулём: `failed{why: restart}` с кодом и текстом системы."""
-    refusal = exit_failed("systemctl", done)
-    return ApiError("failed", {**refusal.data, "why": "restart"})
+    return ApiError("failed", {"why": "restart", "program": "systemctl", "code": done.code,
+                               "detail": tail(done.err or done.out)})

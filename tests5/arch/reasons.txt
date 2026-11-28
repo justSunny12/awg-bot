@@ -1,6 +1,2 @@
 # Нарушения правила причин отказа в proto на нынешнем дереве (test_reasons.py): «файл: что».
 # Закрыт в обе стороны, только убывает.
-awgbot/proto/codec.py: want clip(problem)
-awgbot/proto/events_types.py: file 'agent/updates.yaml' — строка — только кодовое слово
-awgbot/proto/events_types.py: key 'updates.poll_hour' — строка — только кодовое слово
-awgbot/proto/events_types.py: value '25' — строка — только кодовое слово

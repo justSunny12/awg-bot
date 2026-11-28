@@ -24,7 +24,7 @@ from awgbot.agent.updates.model import (ASSET, REPO, AliveBy, Checked, FleetGw, 
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.common import version
 from awgbot.proto import release as own_release
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, clip
 from awgbot.proto.types import Moment
 
 _TAG: Final = re.compile(r"v?\d+\.\d+\.\d+(\.\d+)?")
@@ -76,7 +76,7 @@ class Updates:
 
     def asset_url(self, tag: Tag) -> Url:
         if _TAG.fullmatch(str(tag).strip()) is None:
-            raise ApiError("invalid", {"why": "tag", "detail": str(tag)[:32]})
+            raise ApiError("invalid", {"why": "tag", "detail": clip(tag, 32)})
         return (f"https://github.com/{self._c.conf.get(REPO)}/releases/download/v{plain(str(tag).strip())}/"
                 f"{self._c.conf.get(ASSET)}")
 

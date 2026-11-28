@@ -40,9 +40,9 @@ SCOPE = (AGENT,)
 DECISIONS_LIST = ROOT / "tests5" / "arch" / "down_text_decisions.txt"
 NOTE = "  # "
 
-DECISIONS_CEILING = 2                                   # строк перечня без пояснения — только вниз
+DECISIONS_CEILING = 0                                   # строк перечня без пояснения — только вниз
 EXCUSED_CEILING = 3                                    # строк с пояснением (ложные срабатывания) — только вниз
-DETAIL_TEXTS = 6                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
+DETAIL_TEXTS = 0                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
 # литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 1, "awgbot/agent/access": 7, "awgbot/agent/backups": 5,
                     "awgbot/agent/blocks": 1, "awgbot/agent/devices": 3, "awgbot/agent/firewall": 2,

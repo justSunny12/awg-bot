@@ -22,6 +22,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import Gate, ReleaseRef
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
 
 Outcome = Literal["step", "done", "refused", "failed"]
 
@@ -31,6 +32,20 @@ class Plan:
     outcome: Outcome
     step: ReleaseRef | None = None
     why: Why | None = None
+
+
+def said(e: HostRefused | ApiError) -> str:
+    """Текст системы из отказа соседа обрезанным: у службы хоста — её `detail`, у операции агента — `detail`
+    данных отказа."""
+    return sys_text(e.refusal.detail if isinstance(e, HostRefused) else e.data.get("detail") or "")
+
+
+def refused_code(e: HostRefused | ApiError) -> str:
+    """Код из отказа соседа: причина службы хоста (нет — вид её отказа), у операции агента — `why` данных
+    (нет — имя отказа)."""
+    if isinstance(e, HostRefused):
+        return e.refusal.why or e.refusal.code
+    return str(e.data.get("why") or "") or e.name
 
 
 def ver(text: object) -> tuple[int, ...]:
@@ -65,7 +80,7 @@ def plan(ctx: Ctx, cmd: Rec) -> Plan:
     try:
         checked = u.check()
     except (HostRefused, ApiError) as e:
-        return Plan("failed", why=Why("fetch", detail=str(e)))
+        return Plan("failed", why=Why("fetch", detail=said(e)))
     if checked.failed:
         return Plan("failed", why=Why("fetch"))
     g = u.gate(target)

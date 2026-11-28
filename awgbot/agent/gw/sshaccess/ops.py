@@ -90,8 +90,7 @@ class GwSsh:
 
 def _bad(field: str, i: int) -> ApiError:
     """Значение копии не по форме: поле договора (`field`) и место значения в нём (`path`)."""
-    err = invalid(f"{field}.{i}", "shape")
-    return ApiError(err.name, {"field": field, **err.data})
+    return ApiError("invalid", {"field": field, **invalid(f"{field}.{i}", "shape").data})
 
 
 def _nets_checked(raw: tuple[str, ...], field: str) -> list[str]:

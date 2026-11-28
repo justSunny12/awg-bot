@@ -13,6 +13,7 @@ IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RULE = "причина отказа — кодовое слово [a-z][a-z0-9_]*, текст для человека рисует клиент"
 # конструкторы данных отказа: имя функции → (позиция why, позиция want)
 BUILDERS = {"invalid": (1, 2)}
+SAMPLE_TABLES = frozenset({"SAMPLES"})   # events_types: значение-образец вида поля (`setting_flaw` с ключом why)
 ERRORS = frozenset({"ApiError", "RemoteError"})
 # перевыпуск отказа — только методами в errors.py: (класс, метод) → параметр-отказ,
 # чьи данные метод берёт целиком (кроме собственных self.data любого метода класса)
@@ -128,16 +129,6 @@ def _os_text(node: ast.expr) -> bool:
     return (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and node.slice.upper is not None
             and node.slice.lower is None and isinstance(node.value, ast.Call) and _call_name(node.value) == "str"
             and len(node.value.args) == 1 and isinstance(node.value.args[0], ast.Name))
-
-
-def _untrimmed_free_text(node: ast.AST) -> bool:
-    """Свободный текст, не обрезанный срезом: в пути до места имя поля с
-    провода приводится `str(…)` и сразу режется (`str(key)[:64]`)."""
-    if isinstance(node, ast.Subscript) and _trimmed(node):
-        return False
-    if isinstance(node, ast.Call) and _call_name(node) in FREE_TEXT:
-        return True
-    return any(_untrimmed_free_text(c) for c in ast.iter_child_nodes(node))
 
 
 class _Scan(ast.NodeVisitor):
@@ -438,6 +429,9 @@ class _Scan(ast.NodeVisitor):
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         t = node.target
+        if isinstance(t, ast.Name) and t.id in SAMPLE_TABLES and node.value is not None:
+            for n in ast.walk(node.value):                 # образцы полей каталога событий, не отказ
+                setattr(n, "_seen", True)
         if isinstance(t, ast.Name) and t.id in self.data_names[-1] and node.value is not None \
                 and self.data(node.value, force=True):
             setattr(node.value, "_seen", True)

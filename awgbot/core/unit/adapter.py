@@ -33,7 +33,7 @@ from typing import Callable, Collection, Final, TypeVar
 from awgbot.core.os import gate
 from awgbot.core.os.fileops import copy_fd, regular_size
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, exit_failed, write_failed
+from awgbot.core.os.host import Done, Host, tail, write_failed
 from awgbot.core.unit._res import BOT_UNIT, ENV_NAME
 from awgbot.core.unit.model import SECRET_MAX, Adapter, AdapterPut, Settle
 from awgbot.proto.errors import ApiError, invalid
@@ -224,5 +224,5 @@ def _unit(adapter: str) -> str:
 
 def _verb_failed(verb: str, done: Done) -> ApiError:
     """`systemctl <verb>` ответил не нулём: `failed{why: <verb>}` с кодом и текстом системы."""
-    refusal = exit_failed("systemctl", done)
-    return ApiError("failed", {**refusal.data, "why": verb})
+    return ApiError("failed", {"why": verb, "program": "systemctl", "code": done.code,
+                               "detail": tail(done.err or done.out)})

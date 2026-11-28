@@ -53,7 +53,7 @@ def _proto() -> list[Path]:
 
 # Нарушения на нынешнем дереве — «файл: что» без номера строки; закрыт в обе стороны, только убывает.
 LISTED = Path(__file__).resolve().parent / "reasons.txt"
-LISTED_MAX = 4
+LISTED_MAX = 0
 
 
 def _found() -> list[str]:
