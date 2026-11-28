@@ -21,7 +21,8 @@
    (привязка исходящего адреса): на macOS петля — только 127.0.0.1, такие тесты там пропускаются (`need_loop`), на
    Linux (стенд ВМ) идут. Порт канала TCP — свободный порт ядра на момент сборки стенда.
 2. Готовность TCP-слушателя — факт «на адресе:порте стоит слушающий сокет»: на Linux — по `/proc/net/tcp`
-   (состояние LISTEN), иначе — пробой `bind` с `SO_REUSEADDR`. Пробного соединения нет.
+   (состояние LISTEN), иначе — пробой `bind` с `SO_REUSEADDR`. Пробного соединения нет. Пока слушатель встаёт,
+   стенд пробоем не ходит (`Chan._listening`).
 3. Живость линка — один пир ядра на интерфейсе линка (`w.live`), «давнее» рукопожатие — час назад.
 4. Такты, действующие над хостом, — `acts = "host"` (`HOST_ACTS`): правило ядра (`kernel/sched.py` шапка).
 """
@@ -223,7 +224,12 @@ class Chan(Slots):
     def _listening(self, addr: str, run: _pipe.Runner) -> bool:
         if not self.tcp:
             return super()._listening(addr, run)
-        return bool(until(lambda: listening(addr, self.port) or run.error is not None)) and run.error is None
+        # Пробой `bind` (не Linux) сам держит адрес:порт, пока открыт его сокет: попади в это окно `bind` слушателя,
+        # тот получит `EADDRINUSE` и до следующей сверки состава не встанет. Поэтому сначала — что слушатель назвал
+        # адрес своим (его сокет к этому времени уже слушает), и только потом — сам сокет.
+        key, chan = (addr, self.port), self.built.api._ctx.parts.channel
+        return bool(until(lambda: (key in chan.listening() and listening(addr, self.port)) or run.error is not None)) \
+            and run.error is None
 
     def connect(self, n: int, gw: Gw | None = None, *, local: str | None = None, peer: str | None = None,
                 addr: str | None = None) -> GwConn:
