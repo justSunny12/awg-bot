@@ -11,17 +11,18 @@
 """
 from __future__ import annotations
 
-import contextlib
 import json
-import os
-import sqlite3
 from datetime import datetime
-from typing import Any, Mapping
+from typing import Any, Final, Mapping
 
-from awgbot.agent.backups import _wholedb
 from awgbot.agent.backups._plantypes import (C_ADDED, C_DEVICE, C_REKEYED, C_REMOVED, C_RESTORED, C_SAME, C_TWIN,
                                              CLEAN, FOREIGN, SAME, UNREADABLE, Plan, SlotPlan)
 from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.kernel.errors import DbFileError
+from awgbot.agent.kernel.wholedb import Ro, open_ro
+
+DB_LINE: Final = "db_line"                 # линия базы (ключ ядра): та же — тот же сервер или его продолжение
+REMOVED: Final = "gw_removed"              # журнал снятых слотов (ключ слотов): слот снят после копии
 
 LinkPubs = Mapping[str, tuple[str, str]]       # линк → (ключ шлюзовой стороны, ключ стороны сервера)
 ADMIN_ROLE = "admin"
@@ -32,66 +33,29 @@ def _moment(s: Any) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=STORE_TZ)
 
 
-def _ro(path: str) -> sqlite3.Connection:
-    if not os.path.exists(path):
-        raise sqlite3.OperationalError("нет файла базы")
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    _wholedb.probe(con)                                     # не база или чужая схема — DatabaseError
-    return con
-
-
-def _has(con: sqlite3.Connection, tables: tuple[str, ...]) -> bool:
-    marks = ", ".join("?" for _ in tables)
-    row = con.execute(f"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ({marks})",
-                      tables).fetchone()
-    return int(row[0]) == len(set(tables))
-
-
-def _q(con: sqlite3.Connection, tables: tuple[str, ...], sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
-    """Строки запроса по таблицам `tables`; какой-то из них в базе нет (модуля нет в сборке этой базы) — пусто,
-    по перечню таблиц самой базы; прочие отказы базы — наружу."""
-    if not _has(con, tables):
-        return []
-    return list(con.execute(sql, args).fetchall())
-
-
-def _one(con: sqlite3.Connection, tables: tuple[str, ...], sql: str,
-         args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
-    got = _q(con, tables, sql, args)
-    return got[0] if got else None
-
-
-def _state(con: sqlite3.Connection, key: str) -> str:
+def removed_journal(con: Ro) -> list[dict[str, Any]]:
     try:
-        return _wholedb.get(con, key) or ""
-    except sqlite3.Error:
-        return ""
-
-
-def removed_journal(con: sqlite3.Connection) -> list[dict[str, Any]]:
-    try:
-        data = json.loads(_state(con, _wholedb.REMOVED) or "[]")
+        data = json.loads(con.state(REMOVED) or "[]")
     except ValueError:
         return []
     return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
 
-def profiles_besides_admin(con: sqlite3.Connection) -> int:
+def profiles_besides_admin(con: Ro) -> int:
     """Профили базы (кроме служебного), не привязанные к участнику с ролью администратора."""
-    row = _one(con, ("clients", "participant_roles"), "SELECT COUNT(*) FROM clients WHERE is_service = 0 AND (participant_id IS NULL OR "
+    row = con.one(("clients", "participant_roles"), "SELECT COUNT(*) FROM clients WHERE is_service = 0 AND (participant_id IS NULL OR "
                "participant_id NOT IN (SELECT participant_id FROM participant_roles WHERE role = ?))", (ADMIN_ROLE,))
     return int(row[0]) if row is not None else 0
 
 
-def _slots(con: sqlite3.Connection, pubs: LinkPubs) -> dict[int, dict[str, Any]]:
+def _slots(con: Ro, pubs: LinkPubs) -> dict[int, dict[str, Any]]:
     """Слоты базы: {номер: {link_if, label, name, device_pub, twin_pub, link_gw_pub, link_vps_pub}}."""
     out = {}
-    for g in _q(con, ("gateways",), "SELECT id, device_id, link_if, label FROM gateways ORDER BY id"):
-        dev = _one(con, ("devices",), "SELECT id, name, public_key, twin_of FROM devices WHERE id = ?", (g["device_id"],))
+    for g in con.rows(("gateways",), "SELECT id, device_id, link_if, label FROM gateways ORDER BY id"):
+        dev = con.one(("devices",), "SELECT id, name, public_key, twin_of FROM devices WHERE id = ?", (g["device_id"],))
         twin = None
         if dev is not None:
-            twin = _one(con, ("devices",), "SELECT public_key FROM devices WHERE twin_of = ? OR id = ?",
+            twin = con.one(("devices",), "SELECT public_key FROM devices WHERE twin_of = ? OR id = ?",
                         (dev["id"], dev["twin_of"] or -1))
         gw_pub, vps_pub = pubs.get(str(g["link_if"]), ("", ""))
         out[int(g["id"])] = {"link_if": g["link_if"], "label": g["label"] or "",
@@ -102,9 +66,9 @@ def _slots(con: sqlite3.Connection, pubs: LinkPubs) -> dict[int, dict[str, Any]]
     return out
 
 
-def _expired_now(con: sqlite3.Connection, now: datetime) -> int:
+def _expired_now(con: Ro, now: datetime) -> int:
     n = 0
-    for r in _q(con, ("clients", "client_subscription"), "SELECT s.period_end FROM clients c JOIN client_subscription s ON s.client_id = c.id "
+    for r in con.rows(("clients", "client_subscription"), "SELECT s.period_end FROM clients c JOIN client_subscription s ON s.client_id = c.id "
                      "WHERE c.is_service = 0 AND c.activation_status = 'active' "
                      "AND s.status = 'active' AND s.period_end IS NOT NULL"):
         try:
@@ -148,15 +112,15 @@ def _readded(journal: list[dict[str, Any]], copy_gws: Mapping[int, Any], created
     return out
 
 
-def _admin_devices(cur: sqlite3.Connection, slots: Mapping[int, Any]) -> int:
+def _admin_devices(cur: Ro, slots: Mapping[int, Any]) -> int:
     """Устройства базы (кроме служебного профиля и устройств слотов) — сколько пропадёт с чужой копией."""
     slot_devs: set[int] = set()
     for n in slots:
-        row = _one(cur, ("gateways",), "SELECT device_id FROM gateways WHERE id = ?", (n,))
+        row = cur.one(("gateways",), "SELECT device_id FROM gateways WHERE id = ?", (n,))
         if row is not None:
             slot_devs.add(int(row[0]))
-            slot_devs.update(int(r[0]) for r in _q(cur, ("devices",), "SELECT id FROM devices WHERE twin_of = ?", (int(row[0]),)))
-    return sum(1 for r in _q(cur, ("devices", "clients"), "SELECT d.id FROM devices d JOIN clients c ON c.id = d.client_id "
+            slot_devs.update(int(r[0]) for r in cur.rows(("devices",), "SELECT id FROM devices WHERE twin_of = ?", (int(row[0]),)))
+    return sum(1 for r in cur.rows(("devices", "clients"), "SELECT d.id FROM devices d JOIN clients c ON c.id = d.client_id "
                                   "WHERE c.is_service = 0") if int(r[0]) not in slot_devs)
 
 
@@ -167,18 +131,18 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: Lin
     copy_gws = {int(g["slot"]): g for g in meta.get("gateways") or [] if isinstance(g, dict) and g.get("slot")}
     p = Plan(line=FOREIGN, created_at=str(meta.get("created_at") or ""), host_copy=host_copy, host_cur=host_cur,
              version=str(meta.get("version") or ""))
-    cur: sqlite3.Connection | None
+    cur: Ro | None
     try:
-        cur = _ro(cur_db) if cur_db else None
-    except sqlite3.Error:
+        cur = open_ro(cur_db) if cur_db else None
+    except DbFileError:
         cur = None
-    # closing: «with» соединения sqlite3 — транзакция, а не закрытие; файл копии держался бы до сборщика
-    with contextlib.closing(sqlite3.connect(f"file:{copy_db}?mode=ro", uri=True)) as cp:
-        copy_line = str(meta.get("db_line") or "") or _state(cp, _wholedb.DB_LINE)
+    # база копии — без проверки таблиц состояния: линию даёт метка, ключ базы — запасной путь
+    with open_ro(copy_db, probe=False) as cp:
+        copy_line = str(meta.get("db_line") or "") or cp.state(DB_LINE)
         if cur is None:
             p.line = UNREADABLE
         else:
-            cur_line = _state(cur, _wholedb.DB_LINE)
+            cur_line = cur.state(DB_LINE)
             if cur_line and cur_line == copy_line:
                 p.line = SAME
             elif profiles_besides_admin(cur) == 0:

@@ -4,7 +4,7 @@
 хосте. Внутри (`tar.gz`):
 
 - `state/backup-meta.json` — метка (`_label`): выпуск, линия и шаг схемы базы, опись шлюзов;
-- `state/bot.db` — снимок базы агента (`Kernel.copy_to`) без того, что в копию не идёт по реестру
+- `state/bot.db` — снимок базы агента (`kernel.wholedb.copy_out`) без того, что в копию не идёт по реестру
   владения; снимок не снялся — базы в копии нет, копия частичная (и в метке, и в имени файла);
 - `state/ui.json` — следы интерфейса бота байтами от бота (`channels.telegram.ui_export()`), без
   разбора; бота нет или не ответил — копия без этого файла (не частичная и не отказ);
@@ -24,17 +24,19 @@ import json
 import logging
 import os
 import secrets
-import sqlite3
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from awgbot.agent.backups import _crypto, _files, _label, _prints, _wholedb
+from awgbot.agent.backups import _crypto, _files, _label, _prints
 from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.plan import DB_LINE
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.kernel.secretfile import PATH_IN_PART
+from awgbot.agent.kernel.wholedb import Ro, copy_out, open_ro
 from awgbot.common import conflayout
 from awgbot.common.clock import show_zone
 from awgbot.proto.errors import ApiError
@@ -91,36 +93,29 @@ class Snap:
     line: str
 
 
-def _facts(con: sqlite3.Connection) -> tuple[dict[int, tuple[str, int | None]], str]:
+def _facts(db: Ro) -> tuple[dict[int, tuple[str, int | None]], str]:
     try:
-        rows = con.execute("SELECT id, public_key, twin_of FROM devices").fetchall()
-    except sqlite3.OperationalError:                   # модуля устройств нет в сборке этой базы
+        rows = db.rows(("devices",), "SELECT id, public_key, twin_of FROM devices")
+    except DbFileError:                                # устройства снимка не читаются — опись пуста
         rows = []
     devs = {int(r[0]): (str(r[1] or ""), int(r[2]) if r[2] is not None else None) for r in rows}
-    return devs, _wholedb.get(con, _wholedb.DB_LINE) or ""
+    return devs, db.state(DB_LINE)
 
 
 def _snapshot(ctx: Ctx) -> Snap:
     """Снимок базы без того, что в копию не идёт; не снялся — копия без базы, частичная."""
     ctx.paths.copies.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = ctx.paths.copies / f".snap-{secrets.token_hex(8)}.db"      # снимку — новый файл: `copy_to` его заводит
+    tmp = ctx.paths.copies / f".snap-{secrets.token_hex(8)}.db"      # снимку — новый файл: `copy_out` его заводит
     try:
-        ctx.kernel.copy_to(tmp)
-        con = sqlite3.connect(str(tmp))
-        try:
-            _wholedb.strip_out(con)
-            con.commit()
-            con.execute("PRAGMA journal_mode = DELETE")
-            devs, line = _facts(con)
-        finally:
-            con.close()
+        copy_out(ctx.kernel, tmp)
+        with open_ro(tmp, probe=False) as db:
+            devs, line = _facts(db)
         return Snap(_files.read(tmp), devs, line)
-    except (sqlite3.Error, OSError) as e:
+    except (DbFileError, OSError) as e:
         log.error("копия: база не снялась (%s) — копия без базы, частичная", e)
         return Snap(None, {}, "")
     finally:
-        for suffix in ("", "-journal", "-wal", "-shm"):
-            _files.remove(Path(str(tmp) + suffix))
+        _files.remove(tmp)                             # спутников у снимка нет — их убирает `copy_out`
 
 
 def _ui(ctx: Ctx) -> bytes | None:

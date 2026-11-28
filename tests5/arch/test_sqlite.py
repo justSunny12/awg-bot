@@ -23,9 +23,6 @@ from tests5.kit.arch import ROOT, module_name, sqlite_allowed, sqlite_use
 
 # файл → зачем ему своё соединение
 OPERATORS: dict[str, str] = {
-    # резервная копия и восстановление: файл базы целиком
-    "awgbot/agent/backups/_archive.py": "снимок базы в архив копии (backup API в отдельный файл)",
-    "awgbot/agent/backups/plan.py": "чтение базы копии и рабочей базы только на чтение — план восстановления",
     "tools/gwjoined.py": "перенастройка шлюза без бота: признак подключения — база агента только на чтение",
 }
 

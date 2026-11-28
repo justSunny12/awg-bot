@@ -7,15 +7,20 @@
 """
 from __future__ import annotations
 
+import base64
+import io
+import json
 import os
+import sqlite3
 import stat
+import tarfile
 
 import pytest
 
 from awgbot.proto.errors import ApiError
 from tests5.kit import T0
 
-from ._make import BOX, MAIN, PHRASE, at, why
+from ._make import BOX, MAIN, PHRASE, at, slot, why
 
 
 @pytest.fixture
@@ -142,6 +147,63 @@ def test_partial_copies_do_not_push_out_the_last_full_one(ready, monkeypatch):
         ready.st.clock.shift(hours=1)
         ready.api.make()
     assert ready.copy_bytes(full), "частичные копии вытеснили последнюю полную"
+
+
+# ── состав снимка базы ───────────────────────────────────────────────────────
+
+PUB1 = base64.b64encode(b"\xab" * 32).decode()
+PUB2 = base64.b64encode(b"\xcd" * 32).decode()
+
+# Таблицы базы копии стенда и число строк в них, ключи таблиц состояния: что в копию не идёт по реестру
+# владения, вычищено, прочее — на месте.
+SNAPSHOT_TABLES: dict[str, int] = {
+    "action_log": 0, "devices": 2, "ev_outbox": 0, "kernel_idem": 0, "sqlite_sequence": 0, "st_backups": 1,
+    "st_blocks": 0, "st_channel_telegram": 0, "st_devices": 0, "st_firewall": 0, "st_gw_cfg": 0, "st_gw_channel": 0,
+    "st_gw_host": 0, "st_gw_join": 0, "st_gw_keep": 0, "st_gw_lan": 0, "st_gw_mon": 0, "st_gw_own": 0,
+    "st_gw_rekey": 0, "st_gw_sshaccess": 0, "st_gw_svc": 0, "st_gw_upd": 0, "st_health": 0, "st_identity": 0,
+    "st_kernel": 1, "st_mail": 0, "st_migration": 0, "st_peers": 0, "st_resolver": 0, "st_routing": 0, "st_slots": 0,
+    "st_sshaccess": 0, "st_subscription": 0, "st_traffic": 0, "st_updates": 0}
+SNAPSHOT_KEYS: list[str] = ["backup_passphrase", "db_line"]
+
+
+def _restored(b, name: str) -> tuple[dict, dict[str, int], list[str]]:
+    """Метка копии и база копии, развёрнутая из файла в свежий файл: таблицы с числом строк, ключи состояния."""
+    from awgbot.agent.backups import _crypto
+    plain = _crypto.decrypt(b.copy_bytes(name), PHRASE)
+    with tarfile.open(fileobj=io.BytesIO(plain), mode="r:gz") as tar:
+        files = {m.name: f.read() for m in tar if m.isfile() and (f := tar.extractfile(m)) is not None}
+    target = b.tmp / "restored.db"
+    target.write_bytes(files["state/bot.db"])
+    con = sqlite3.connect(target)
+    try:
+        names = [str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        tables = {n: int(con.execute(f"SELECT COUNT(*) FROM {n}").fetchone()[0]) for n in names}
+        keys = sorted(str(r[0]) for n in names if n.startswith("st_") for r in con.execute(f"SELECT key FROM {n}"))
+    finally:
+        con.close()
+    return json.loads(files["state/backup-meta.json"]), tables, keys
+
+
+def test_the_database_of_a_copy_and_the_devices_of_its_label(ready):
+    """Снимок базы в копии: вычищен по реестру владения, один файл без спутников; устройства слотов в метке —
+    из снимка (ключ устройства и ключ двойника переезда)."""
+    con = sqlite3.connect(ready.db)
+    con.execute("CREATE TABLE devices (id INTEGER PRIMARY KEY, public_key TEXT, twin_of INTEGER)")
+    con.executemany("INSERT INTO devices VALUES (?, ?, ?)", [(1, PUB1, None), (2, PUB2, 1)])
+    con.commit()
+    con.close()
+    from awgbot.agent.kernel import state
+    with ready.st.kernel.tx(immediate=True, owner="backups"):
+        state.put(ready.st.kernel.conn(), "backup_prints", "{}")          # в копию не идёт
+    ready.w.slots = [slot(1, device=1, name="DUMMY")]
+    made = ready.api.make()
+    assert made.partial is False
+    meta, tables, keys = _restored(ready, made.names[0])
+    assert [(g["slot"], g["device_pub"], g["twin_pub"]) for g in meta["gateways"]] == [(1, PUB1, PUB2)]
+    assert meta["db_line"] == f"DUMMY-line-{ready.tmp.name}"
+    assert tables == SNAPSHOT_TABLES
+    assert keys == SNAPSHOT_KEYS
+    assert not [f for f in ready.files() if ".snap-" in f], "после снимка в каталоге копий остался его файл"
 
 
 # ── каталог: последние пять ──────────────────────────────────────────────────

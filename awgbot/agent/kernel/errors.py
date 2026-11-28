@@ -28,6 +28,13 @@ class WriteHeld(KernelError):
     why = "write_held"
 
 
+class DbFileError(KernelError):
+    """Файл базы целиком (`wholedb`) не читается или снимок в файл не снялся: нет файла, не база, чужая схема,
+    отказ запроса. Текст — строка журнала от базы."""
+
+    why = "db_file"
+
+
 class MigrateError(KernelError):
     """Переход схемы не состоялся: база осталась как была, процесс не стартует."""
 

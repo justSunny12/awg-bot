@@ -29,4 +29,5 @@ awgbot/agent/kernel/starts.py
 awgbot/agent/kernel/state.py
 awgbot/agent/kernel/storebase.py
 awgbot/agent/kernel/wgkeys.py  # предметное: ключи и параметры обфускации AWG
+awgbot/agent/kernel/wholedb.py
 awgbot/agent/kernel/wiring.py
