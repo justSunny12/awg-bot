@@ -4,21 +4,25 @@
 на 100 выпусков) — вторая страница по ссылке `rel="next"` заголовка `Link` (только https на api.github.com), дальше
 не идём. Нерелизные теги и черновики отбрасываются. Метаданные качаются только релизной сборке и только для
 выпусков новее установленного или своей линии и выше — и мимо кэша вызывающего (`{тег: {digest, meta}}`:
-выпущенный тег не меняется, тот же digest — метаданные из кэша). Битый ассет — `Release.meta_bad` с причиной.
+выпущенный тег не меняется, тот же digest — метаданные из кэша). Битый ассет — `Release.meta_bad` с кодом причины.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import urllib.parse
 from dataclasses import dataclass
-from typing import Any, Final, Optional
+from typing import Any, Final, Literal, Optional
 
 from awgbot.agent.updates._net import Net, Reply
+from awgbot.agent.updates.model import MetaBad
 
 from . import meta as _meta
 from .pick import is_release_build
 from .release import Release, UpdateError, parse_version
+
+log = logging.getLogger(__name__)
 
 API: Final = "https://api.github.com"
 JSON: Final = "application/vnd.github+json"
@@ -102,25 +106,28 @@ def _strip_tag(name: str, tag: str) -> str:
 
 
 def _read_meta(net: Net, tag: str, asset: dict[str, Any],
-               cache: dict[str, Any]) -> tuple[Optional[dict[str, Any]], str]:
+               cache: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Literal[MetaBad, ""]]:
+    """Метаданные выпуска и пусто — или `None` и код причины, почему не прочитаны."""
     digest = _digest_hex(asset)
     if not digest:
-        return None, "у метаданных выпуска нет digest"
+        return None, "no_digest"
     hit = cache.get(tag)
     if isinstance(hit, dict) and hit.get("digest") == digest and isinstance(hit.get("meta"), dict):
         return hit["meta"], ""
     url = _asset_url(asset)
     if not url:
-        return None, "у метаданных выпуска нет адреса"
+        return None, "no_url"
     if int(asset.get("size") or 0) > _meta.META_MAX:
-        return None, "метаданные выпуска больше 16 КБ"
+        return None, "too_big"
     blob = net.get(url, BLOB).body
     if hashlib.sha256(blob).hexdigest() != digest:
-        return None, "sha256 метаданных выпуска не совпал"
+        return None, "digest_mismatch"
     try:
         meta = _meta.parse(blob, tag)
     except _meta.MetaError as e:
-        return None, f"метаданные выпуска: {e}"
+        # подробность разбора — разработчику в журнал; наружу (`Skipped.detail`) идёт только код
+        log.warning("обновление: метаданные %s не прочитаны: %s", tag, e)
+        return None, e.why or "not_object"
     cache[tag] = {"digest": digest, "meta": meta}
     return meta, ""
 
@@ -161,7 +168,7 @@ def releases(net: Net, names: Names, installed: tuple[int, ...] | None, line: tu
             elif a.get("name") == names.sig:
                 sig_url = _asset_url(a)
         meta: Optional[dict[str, Any]] = None
-        bad = ""
+        bad: Literal[MetaBad, ""] = ""
         # метаданные — только релизной сборке: нерелизная не обновляется вовсе, и ходить ей за ассетами незачем
         if meta_asset is not None and release_build and installed is not None and (ver > installed or ver[:3] >= line):
             meta, bad = _read_meta(net, tag, meta_asset, cache)

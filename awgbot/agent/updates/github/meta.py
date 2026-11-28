@@ -13,13 +13,16 @@
 роли на версию другой нет: поля, которых разбор не знает, пропускаются, как и неизвестные роли (нужна хотя бы одна известная); новые поля добавляются с тем же номером
 схемы. Битый ассет не рассматривается никогда: это ошибка выпуска или подмена.
 
-Причины отказа разбора — строкой для журнала (`Skipped.detail`).
+Причина отказа разбора — кодом `MetaError.why` (`MetaBad`; в договор — `Skipped.detail`, слова — у того, кто
+показывает); текст исключения — для терминала инструмента выпуска (`tools/release_meta.py`) и сторожа журнала.
 """
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Literal
+
+from awgbot.agent.updates.model import MetaBad
 
 SCHEMA = 2
 META_MAX = 16 * 1024                # байт: больше — не метаданные
@@ -30,7 +33,12 @@ _VER34 = re.compile(r"^\d+\.\d+\.\d+(\.\d+)?$")
 
 
 class MetaError(ValueError):
-    """Метаданные не прошли проверку — выпуск не рассматривается."""
+    """Метаданные не прошли проверку — выпуск не рассматривается. `why` — код причины; инструмент выпуска
+    бросает это же исключение своим текстом без кода (`""`)."""
+
+    def __init__(self, text: str, *, why: Literal[MetaBad, ""] = "") -> None:
+        super().__init__(text)
+        self.why: Literal[MetaBad, ""] = why
 
 
 def _ver(raw: Any) -> tuple[int, ...]:
@@ -40,44 +48,44 @@ def _ver(raw: Any) -> tuple[int, ...]:
 def check(meta: Any, tag: str) -> dict[str, Any]:
     """Проверить разобранные метаданные выпуска `tag`; вернуть их же. Отказ — `MetaError` с причиной."""
     if not isinstance(meta, dict):
-        raise MetaError("не объект JSON")
+        raise MetaError("не объект JSON", why="not_object")
     if meta.get("schema") != SCHEMA:
-        raise MetaError(f"неизвестная схема {meta.get('schema')!r}")
+        raise MetaError(f"неизвестная схема {meta.get('schema')!r}", why="schema")
     version = meta.get("version")
     if not isinstance(version, str) or not _VER34.match(version):
-        raise MetaError("нет версии")
+        raise MetaError("нет версии", why="no_version")
     if version != str(tag).lstrip("v"):
-        raise MetaError(f"версия {version} не совпадает с тегом {tag}")
+        raise MetaError(f"версия {version} не совпадает с тегом {tag}", why="version_mismatch")
     gen = meta.get("awg_gen")
     if not isinstance(gen, int) or isinstance(gen, bool) or gen < 0:
-        raise MetaError("нет поколения ядра")
+        raise MetaError("нет поколения ядра", why="no_generation")
     floor = meta.get("compat_floor")
     if not isinstance(floor, str) or not _VER3.match(floor):
-        raise MetaError("нет линии совместимости")
+        raise MetaError("нет линии совместимости", why="no_line")
     roles = meta.get("roles")
     if not isinstance(roles, dict) or not roles:
-        raise MetaError("нет адресатов")
+        raise MetaError("нет адресатов", why="no_roles")
     known = [r for r in roles if r in ROLES]
     if not known:
-        raise MetaError("нет ни одной известной роли")
+        raise MetaError("нет ни одной известной роли", why="no_known_role")
     for role in known:                    # неизвестные роли — пропуск: вперёд-совместимость
         data = roles[role]
         if not isinstance(data, dict):
-            raise MetaError(f"роль {role}: не объект")
+            raise MetaError(f"роль {role}: не объект", why="role_not_object")
         req = data.get("requires")
         if not isinstance(req, str) or not _VER34.match(req):
-            raise MetaError(f"роль {role}: нет минимума")
+            raise MetaError(f"роль {role}: нет минимума", why="role_no_requires")
     return meta
 
 
 def parse(raw: bytes, tag: str) -> dict[str, Any]:
     """Байты ассета → проверенные метаданные выпуска `tag` (`MetaError` — нет)."""
     if len(raw) > META_MAX:
-        raise MetaError(f"больше {META_MAX // 1024} КБ")
+        raise MetaError(f"больше {META_MAX // 1024} КБ", why="too_big")
     try:
         meta = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
-        raise MetaError(f"не JSON: {e}") from None
+        raise MetaError(f"не JSON: {e}", why="not_json") from None
     return check(meta, tag)
 
 

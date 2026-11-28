@@ -11,6 +11,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.kernel.sched import Daily, Every, Monthly, OnStart, Weekly
+from awgbot.agent.updates._self import cache
+from awgbot.agent.updates.github import meta as release_meta
 from awgbot.proto.errors import ApiError
 
 from ._make import ASSET, LINE, NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, bare
@@ -102,12 +104,29 @@ def test_the_gate_compares_no_version_of_the_other_role(u):
     assert u.api.gate("v" + NEWER) is None
 
 
-@pytest.mark.parametrize("meta, why", [(False, "no_meta"), (b"{broken", "meta_bad")])
-def test_a_release_without_readable_description_is_skipped(u, meta, why):
+@pytest.mark.parametrize("meta, why, detail", [(False, "no_meta", ""), (b"{broken", "meta_bad", "not_json"),
+                                               (b"[]", "meta_bad", "not_object")])
+def test_a_release_without_readable_description_is_skipped(u, meta, why, detail):
     _own(u)
     u.p.gh.add(NEWER, meta=meta)
     assert u.api.check().target is None
-    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, why)]
+    assert [(bare(s.tag), s.why, s.detail) for s in u.api.state().skipped] == [(NEWER, why, detail)]
+
+
+def test_a_cached_reason_that_is_not_a_code_does_not_reach_the_contract():
+    """Список, сохранённый до кодов причин, несёт фразу: в ответ она не идёт, код — идёт."""
+    assert cache._bad("метаданные выпуска: не JSON") == ""
+    assert cache._bad(None) == ""
+    assert cache._bad("no_line") == "no_line"
+
+
+def test_the_release_tool_keeps_its_own_text_without_a_code():
+    """Инструмент выпуска бросает то же исключение своим текстом: кода у него нет, текст — его."""
+    e = release_meta.MetaError("x")
+    assert (str(e), e.why) == ("x", "")
+    with pytest.raises(release_meta.MetaError) as got:
+        release_meta.check({"schema": release_meta.SCHEMA}, "v5.0.1")
+    assert got.value.why == "no_version" and str(got.value)
 
 
 def test_a_release_without_a_line_is_broken_metadata(u):
@@ -115,7 +134,7 @@ def test_a_release_without_a_line_is_broken_metadata(u):
     _own(u)
     u.p.gh.add(NEWER, line=None)
     assert u.api.check().target is None
-    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, "meta_bad")]
+    assert [(bare(s.tag), s.why, s.detail) for s in u.api.state().skipped] == [(NEWER, "meta_bad", "no_line")]
 
 
 def test_a_release_with_a_description_of_the_former_form_is_broken_metadata(u):
@@ -123,7 +142,7 @@ def test_a_release_with_a_description_of_the_former_form_is_broken_metadata(u):
     _own(u)
     u.p.gh.add(NEWER, schema=1)
     assert u.api.check().target is None
-    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, "meta_bad")]
+    assert [(bare(s.tag), s.why, s.detail) for s in u.api.state().skipped] == [(NEWER, "meta_bad", "schema")]
 
 
 def test_a_failed_check_keeps_the_previous_target(u):

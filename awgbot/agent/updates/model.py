@@ -12,7 +12,7 @@
 
 Тексты, которые приходят извне, идут как есть и только там, где это сказано: тело выпуска (список
 изменений с GitHub), причина снятия выпуска из его заголовка, текст системы шлюза о неудаче
-(`SysText`), причина, по которой не прочитаны метаданные выпуска (для журнала).
+(`SysText`). Почему не прочитаны метаданные выпуска — кодом (`MetaBad`).
 
 Слова канала шлюза семейства `upd` (`upd`, `upd_commit`, `upd_revert`, `upd_ack`) и их тела —
 словарь провода `agent/wire/gwchan` (владелец — `slots`); форма у линии одна. Шлюз другой
@@ -74,13 +74,21 @@ class Blocked:
     release_generation: Count
 
 
+# почему не прочитаны метаданные выпуска. Ассет: нет digest, нет адреса, больше предела, sha256 не совпал. Разбор:
+# не JSON, не объект, неизвестная схема, нет версии или она не совпала с тегом, нет поколения ядра, нет линии
+# совместимости, нет адресатов, ни одной известной роли; у роли — не объект или нет минимума.
+MetaBad = Literal["no_digest", "no_url", "too_big", "digest_mismatch", "not_json", "not_object", "schema",
+                  "no_version", "version_mismatch", "no_generation", "no_line", "no_roles", "no_known_role",
+                  "role_not_object", "role_no_requires"]
+
+
 @dataclass(frozen=True)
 class Skipped:
     """Выпуск новее установленного, который не рассматривается: метаданных нет (`no_meta`) или
-    они не прочитаны (`meta_bad`, `detail` — почему, для журнала)."""
+    они не прочитаны (`meta_bad`, `detail` — код причины)."""
     tag: Tag
     why: Literal["no_meta", "meta_bad"]
-    detail: SysText = ""
+    detail: Literal[MetaBad, ""] = ""
 
 
 @dataclass(frozen=True)

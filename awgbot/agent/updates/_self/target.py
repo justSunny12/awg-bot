@@ -172,7 +172,7 @@ def skipped(c: Ctx) -> list[Skipped]:
     inst = cache.installed()
     if got is None or inst is None:
         return []
-    return [Skipped(tag=r.tag, why="meta_bad", detail=r.meta_bad[:300]) if r.meta_bad
+    return [Skipped(tag=r.tag, why="meta_bad", detail=r.meta_bad) if r.meta_bad
             else Skipped(tag=r.tag, why="no_meta") for r in pick.skipped(inst, got)]
 
 

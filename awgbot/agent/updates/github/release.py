@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
+from awgbot.agent.updates.model import MetaBad
 from awgbot.common import version as _version
 
 from . import meta as _meta
@@ -24,7 +25,7 @@ class Release:
     sha256: Optional[str]       # эталонный sha256 из assets[].digest (hex)
     title: str = ""             # заголовок выпуска без тега
     meta: Optional[dict[str, Any]] = None  # проверенные метаданные (meta.py) или None
-    meta_bad: str = ""          # ассет метаданных есть, но не прочитан — причина (для журнала)
+    meta_bad: Literal[MetaBad, ""] = ""  # ассет метаданных есть, но не прочитан — код причины
     # снятый выпуск (prerelease с заголовком «снят: причина»): не цель кнопки и не ступень вверх, но и не барьер —
     # метаданные у него прочитаны; кто на нём — обновляется дальше
     withdrawn: str = ""

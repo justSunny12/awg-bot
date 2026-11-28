@@ -17,12 +17,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Final, Optional
+from typing import Any, Final, Literal, Optional, get_args
 
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates.github.release import Release, parse_version
-from awgbot.agent.updates.model import POLL_SCHEDULE
+from awgbot.agent.updates.model import POLL_SCHEDULE, MetaBad
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
@@ -80,11 +80,17 @@ def cached(c: Ctx, strict: bool = True) -> Optional[list[Release]]:
         meta = r.get("meta") if isinstance(r.get("meta"), dict) else None
         out.append(Release(tag=str(r["tag"]), version=ver, body=str(r.get("body") or ""),
                            asset_url=r.get("asset_url") or None, sha256=r.get("sha256") or None,
-                           title=str(r.get("title") or ""), meta=meta, meta_bad=str(r.get("meta_bad") or ""),
+                           title=str(r.get("title") or ""), meta=meta, meta_bad=_bad(r.get("meta_bad")),
                            withdrawn=str(r.get("withdrawn") or ""), prerelease=bool(r.get("prerelease")),
                            sig_url=r.get("sig_url") or None))
     out.sort(key=lambda x: x.version)
     return out
+
+
+def _bad(raw: object) -> Literal[MetaBad, ""]:
+    """Код причины из сохранённого списка; не код (список записан до кодов) — пусто: такой выпуск и так не
+    рассматривается, а договор не повезёт чужую фразу."""
+    return next((w for w in get_args(MetaBad) if w == raw), "")
 
 
 def release_of(c: Ctx, tag: str) -> Release | None:
