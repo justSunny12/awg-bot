@@ -2,7 +2,7 @@
 
 Один источник для сторожей, прав классов клиентов службы хоста, диспетчера агента и
 операторов всей базы (снимок базы для копии, шов состояния, шаг схемы, сбор схемы ядра):
-перечни таблиц, ключей и ссылок они берут отсюда. Формат — шапка
+перечни таблиц и ключей они берут отсюда. Формат — шапка
 самого `owners.toml`; он проверяется при загрузке целиком: неизвестный вид, лишнее поле, имя
 владельца не по форме, значение не из перечня — `OwnersError` с местом.
 
@@ -11,7 +11,8 @@
 короткие имена ключей могут совпадать (`seen` у нескольких модулей шлюза) — ключ ищется в своей
 таблице (`find_state(key, table=…)`); без таблицы ключ, записанный у нескольких, — `OwnersError`.
 Поле `backup` — строкой на все ключи записи или таблицей «форма = значение» с умолчанием `"*"`;
-уточнение стоит только у точного имени. Поля `data` и `secret` — перечни точных форм ключей записи.
+уточнение стоит только у точного имени. Поля `data` и `secret` — перечни точных форм ключей записи; `data` у
+записи `state` обязательно (`[]` — ключей-данных нет): без него ключ-данные молча записывался бы «счётчиками».
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from typing import Final, Mapping
 
 from awgbot.proto.owners_records import (_CLASS, _FORM, _MODULE, _OP, _PREFIX, _ST_TABLE,
                                          EXTERNAL, KINDS, NO_CLASSES, PARTS, PREFIX_FIELDS, RULES, STATE_FIELDS,
-                                         DbFacts, OwnersError, Prefix, Record, Ref, StateKey, db_facts, names)
+                                         OwnersError, Prefix, Record, StateKey, names)
 
 PATH: Final[Path] = Path(__file__).with_name("owners.toml")
 
@@ -62,14 +63,11 @@ def _record(kind: str, name: str, body: object) -> Record:
     backup = body.get("backup")
     if backup is not None and not isinstance(backup, (str, dict)):
         raise OwnersError(f"{where}.backup: строка или таблица")
-    facts = DbFacts()
-    if kind == "db":
-        if (backup if backup is not None else "in") not in ("in", "out"):
-            raise OwnersError(f"{where}.backup: in | out")
-        facts = db_facts(where, body)
+    if kind == "db" and (backup if backup is not None else "in") not in ("in", "out"):
+        raise OwnersError(f"{where}.backup: in | out")
     if kind == "state" and _ST_TABLE.fullmatch(name) is None:
         raise OwnersError(f"{where}: имя — таблица состояния (st_<модуль>)")
-    return Record(kind, name, owner, reads, clients, backup, writes, facts)
+    return Record(kind, name, owner, reads, clients, backup, writes)
 
 
 def _by_form(body: Mapping[str, object], fld: str, forms: tuple[str, ...], where: str) -> dict[str, str]:
@@ -99,6 +97,8 @@ def _state_keys(where: str, body: Mapping[str, object], table: str, owner: str) 
         raise OwnersError(f"{where}.keys: нужен непустой список форм ключей")
     forms = names(value, f"{where}.keys", _FORM)
     cols = {fld: _by_form(body, fld, forms, where) for fld in STATE_FIELDS}
+    if table and "data" not in body:
+        raise OwnersError(f"{where}.data: поле обязательно — перечень ключей-данных или []")
     marked = {fld: names(body.get(fld, []), f"{where}.{fld}", _FORM) for fld in ("data", "secret")}
     for fld, listed in marked.items():
         stray = [s for s in listed if s not in forms]
@@ -159,15 +159,6 @@ class Registry:
         for key in state:
             if self.find_state(key.sample(), table=key.table) is not key:
                 raise OwnersError(f"форма ключа состояния {key.form!r} пересекается с другой в {key.table}")
-        for rec in self.of_kind("db"):
-            self._db_links(rec)
-
-    def _db_links(self, rec: Record) -> None:
-        """Ссылки записи `db` называют таблицы реестра."""
-        where = f'[db."{rec.name}"]'
-        for ref in rec.facts.refs:
-            if ("db", ref.table) not in self._index:
-                raise OwnersError(f"{where}.refs.{ref.column}: таблицы {ref.table!r} нет в реестре")
 
     def of_kind(self, kind: str) -> tuple[Record, ...]:
         return tuple(r for r in self.records if r.kind == kind)
@@ -262,5 +253,4 @@ def load() -> Registry:
     return parse(PATH.read_text(encoding="utf-8"))
 
 
-__all__ = ["DbFacts", "KINDS", "OwnersError", "PATH", "PARTS", "Prefix", "Record", "Ref", "Registry", "StateKey",
-           "load", "parse"]
+__all__ = ["KINDS", "OwnersError", "PATH", "PARTS", "Prefix", "Record", "Registry", "StateKey", "load", "parse"]

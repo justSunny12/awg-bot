@@ -1,13 +1,13 @@
 """owners_records.py — формы записей реестра владения: виды, поля, перечни значений, разобранные записи.
 
 Разбирает файл `owners.py`; здесь — что о записи знают её читатели (сторожа, служба хоста, операторы
-всей базы, сбор схемы ядра) и разбор полей таблицы базы, которые описывают её строки (номер, ссылки,
-история).
+всей базы, сбор схемы ядра). О строках таблиц базы реестр не говорит: ссылки — в DDL модулей, таблицы истории —
+`HISTORIES` их схем.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Final, Mapping
 
 # часть инструмента `tools/` (`[tool.*].part`): часть поставки, к договорам которой он ходит
@@ -16,7 +16,7 @@ PARTS: Final = ("agent", "core", "bot")
 EXTERNAL: Final = "external"
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
-    "db": frozenset({"owner", "reads", "backup", "refs", "history", "not_refs"}),
+    "db": frozenset({"owner", "reads", "backup"}),
     "state": frozenset({"owner", "keys", "backup", "data", "secret"}),
     "conf": frozenset({"owner", "reads"}),
     "file": frozenset({"owner", "reads", "writes"}),
@@ -52,30 +52,10 @@ _OP: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}")
 _ST_TABLE: Final = re.compile(r"st_[a-z][a-z0-9_]*")
 _FORM: Final = re.compile(r"[a-z][a-z0-9_:N]*\*?")
 _PREFIX: Final = re.compile(r"[a-z][a-z0-9_:]*")
-_COLUMN: Final = re.compile(r"[a-z][a-z0-9_]*")
-_ROW_VALUE: Final = re.compile(r"[a-z][a-z0-9_]*")
-_TABLE: Final = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class OwnersError(ValueError):
     """Реестр владения записан не по форме."""
-
-
-@dataclass(frozen=True)
-class Ref:
-    """Колонка-ссылка: на номер таблицы-родителя; `when` — ссылка действует, когда колонка той же
-    строки несёт это значение (`purpose = profile`); `None` — всегда."""
-    column: str
-    table: str
-    when: tuple[str, str] | None = None
-
-
-@dataclass(frozen=True)
-class DbFacts:
-    """Что записано о строках таблицы базы (поля `refs`, `history`, `not_refs`; шапка `owners.toml`)."""
-    refs: tuple[Ref, ...] = ()
-    history_at: str = ""                                    # колонка момента архивации; пусто — не история
-    not_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,7 +67,6 @@ class Record:
     clients: frozenset[str] = frozenset()                   # op: классы клиентов
     backup: str | Mapping[str, Any] | None = None           # db, state: поле `backup` как записано; нет — None
     writes: tuple[str, ...] = ()                            # file: кто ещё пишет (установщик, переходный пакет)
-    facts: DbFacts = field(default_factory=DbFacts)         # db: строки таблицы
 
     @property
     def part(self) -> str:
@@ -134,38 +113,5 @@ def names(value: object, where: str, pattern: re.Pattern[str]) -> tuple[str, ...
     return tuple(value)
 
 
-def _ref(where: str, column: str, spec: object) -> Ref:
-    if isinstance(spec, str) and _TABLE.fullmatch(spec):
-        return Ref(column, spec)
-    if isinstance(spec, dict) and set(spec) == {"table", "when"} and isinstance(spec["table"], str) \
-            and _TABLE.fullmatch(spec["table"]) and isinstance(spec["when"], dict) and len(spec["when"]) == 1:
-        (col, value), = spec["when"].items()
-        if _COLUMN.fullmatch(col) and isinstance(value, str) and _ROW_VALUE.fullmatch(value):
-            return Ref(column, spec["table"], (col, value))
-    raise OwnersError(f"{where}.refs.{column}: таблица-родитель или {{ table = …, when = {{ колонка = значение }} }}")
-
-
-def db_facts(where: str, body: Mapping[str, Any]) -> DbFacts:
-    """Поля строк таблицы базы; не по форме — `OwnersError` с местом."""
-    refs: list[Ref] = []
-    raw_refs = body.get("refs", {})
-    if not isinstance(raw_refs, dict):
-        raise OwnersError(f"{where}.refs: таблица «колонка = родитель»")
-    for column, spec in raw_refs.items():
-        if _COLUMN.fullmatch(column) is None:
-            raise OwnersError(f"{where}.refs: имя колонки {column!r}")
-        # колонка, ссылающаяся по условию на разных родителей, — перечнем ссылок с условиями
-        specs = spec if isinstance(spec, list) and spec and all(isinstance(s, dict) for s in spec) else [spec]
-        refs += [_ref(where, column, one) for one in specs]
-    history = body.get("history", {})
-    if not isinstance(history, dict) or (history and (set(history) != {"at"} or not isinstance(history["at"], str)
-                                                      or _COLUMN.fullmatch(history["at"]) is None)):
-        raise OwnersError(f"{where}.history: {{ at = колонка }}")
-    return DbFacts(
-        refs=tuple(refs),
-        history_at=str(history.get("at", "")),
-        not_refs=names(body.get("not_refs", []), f"{where}.not_refs", _COLUMN))
-
-
-__all__ = ["DbFacts", "EXTERNAL", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix",
-           "RULES", "Record", "Ref", "STATE_FIELDS", "StateKey", "db_facts", "names"]
+__all__ = ["EXTERNAL", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix", "RULES", "Record",
+           "STATE_FIELDS", "StateKey", "names"]

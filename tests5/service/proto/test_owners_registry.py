@@ -50,7 +50,7 @@ def test_every_owner_and_reader_is_of_a_form_of_the_header():
 
 def test_the_kernel_keeps_only_its_line_mark_and_the_boot_mark_is_healths():
     """`host_boot_id` — факт «загрузка хоста» у `health`; у ядра остаётся только `db_line`."""
-    assert SHIPPED["state"]["st_kernel"] == {"owner": "agent.kernel", "keys": ["db_line"]}
+    assert SHIPPED["state"]["st_kernel"] == {"owner": "agent.kernel", "keys": ["db_line"], "data": []}
     assert "host_boot_id" in SHIPPED["state"]["st_health"]["keys"]
 
 
@@ -69,8 +69,6 @@ GOOD = '''
 owner = "agent.health"
 reads = ["agent.peers", "bot"]
 backup = "out"
-refs = { target_id = [{ table = "widgets", when = { purpose = "copy" } },
-                      { table = "gadgets", when = { purpose = "part" } }] }
 
 [db.gadgets]
 owner = "agent.health"
@@ -115,6 +113,20 @@ def test_records_by_the_header_are_accepted():
     assert reg is not None
 
 
+def test_the_data_field_of_a_state_record_is_required_and_may_be_empty():
+    """`data` у записи `state` — выбор, а не умолчание: пустой перечень принят (ключей-данных нет), без поля —
+    отказ с местом; у снятых ключей поля нет, как прежде."""
+    reg = owners.parse(GOOD + '\n[state.st_peers]\nowner = "agent.peers"\nkeys = ["peer_at"]\ndata = []\n')
+    assert reg.state_forms(table="st_peers", data=False) == ("peer_at",)
+    assert reg.state_forms(data=True) == ("probe_at",)
+    with pytest.raises(owners.OwnersError, match=r'\[state\."st_health"\]\.data'):
+        owners.parse(GOOD.replace('data = ["probe_at"]\n', ''))
+
+
+def test_the_shipped_state_records_all_name_their_data_keys():
+    assert [n for n, r in SHIPPED["state"].items() if "data" not in r] == []
+
+
 def test_retired_keys_are_accepted_without_a_writer():
     """Ключ, снятый выпуском 5.x, лежит в базах прежних 5.x до шага схемы — записи без владельца."""
     owners.parse(GOOD + '\n[retired.state]\nkeys = ["probe_old"]\n')
@@ -134,11 +146,12 @@ def test_retired_keys_are_accepted_without_a_writer():
     (GOOD.replace('part = "agent"', 'part = "cli"'), "класс клиента — не часть поставки"),
     (GOOD.replace('owner = "agent.settings"', 'owner = "external"'), "external не у юнита"),
     (GOOD.replace('reads = ["core.lan"]', 'reads = ["external"]'), "external — не читатель"),
-    (GOOD.replace('{ table = "gadgets", when = { purpose = "part" } }', '"gadgets"'), "в перечне — не условная ссылка"),
+    (GOOD.replace('[db.gadgets]\n', '[db.gadgets]\nrefs = { widget_id = "widgets" }\n'), "ссылки — в DDL, не в реестре"),
+    (GOOD.replace('[db.gadgets]\n', '[db.gadgets]\nhistory = { at = "archived_at" }\n'), "история — в HISTORIES схемы"),
+    (GOOD.replace('data = ["probe_at"]\n', ''), "запись state без поля data"),
     (GOOD.replace('clients = ["agent", "cli"]', 'clients = ["server"]'), "server — не класс клиента"),
     (GOOD.replace('[conf."agent/health.yaml"]', '[conf.""]'), "пустое имя ресурса"),
     (GOOD.replace('[db.widgets]\n', '[db.widgets]\nkeys = ["x"]\n'), "поле другого вида"),
-    (GOOD.replace('table = "gadgets"', 'table = "nosuch"'), "ссылка на таблицу вне реестра"),
     ("[db.widgets\nowner =", "не TOML"),
 ])
 def test_a_record_out_of_the_header_is_refused(text, what):

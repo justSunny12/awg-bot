@@ -3,7 +3,8 @@
 Что проверяется:
 - у каждой таблицы свежей схемы (сервера и шлюза) есть запись `db` с владельцем и
   правилом копии (у таблицы состояния — запись `state`); записи без таблицы нет;
-- таблицы истории — те, что названы историями, и только они;
+- таблицы истории (`HISTORIES` схем модулей — их чистит такт `kernel.history_purge`) — те, что названы
+  историями, и только они, а колонка момента есть в их DDL;
 - каждый ключ состояния находит запись `state`: каждый ключ, который
   разбор видит в коде (собранный из литерального начала и номера — по шаблону `имя_N`);
   место, где ключ приходит параметром, — в перечне `UNSEEN`;
@@ -21,6 +22,7 @@ from __future__ import annotations
 import importlib
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -147,11 +149,34 @@ def test_every_table_record_says_backup(reg):
     assert reg.tables(backup="out") == BACKUP_OUT
 
 
-def test_history_tables_are_those_named_histories(reg):
-    """Момент архивации записан ровно у таблиц истории: без него суточная уборка истории таблицу не видит."""
-    history = [r.name for r in reg.of_kind("db") if r.facts.history_at]
+def module_histories() -> tuple[schema.History, ...]:
+    """Таблицы истории всех модулей агента так, как их собирает для такта уборки `kernel.schema.histories`."""
+    defs = []
+    for path in sorted((ROOT / "awgbot" / "agent").rglob("*.py")):
+        if "__pycache__" in path.parts or "HISTORIES" not in path.read_text(encoding="utf-8"):
+            continue
+        mod = importlib.import_module(module_name(path))
+        if isinstance(getattr(mod, "HISTORIES", None), tuple):
+            defs.append(SimpleNamespace(name=module_name(path), schema=mod))
+    return schema.histories(defs)                   # type: ignore[arg-type]
+
+
+def test_history_tables_are_those_named_histories(reg, tmp_path):
+    """Таблица истории объявлена ровно у таблиц, названных историями: без объявления суточная уборка истории
+    таблицу не видит; колонка момента есть в DDL — иначе уборка падает на каждом такте."""
+    found = module_histories()
+    tables = [h.table for h in found]
     named = [r.name for r in reg.of_kind("db") if r.name.endswith(("_histories", "_monthly"))]
-    assert history and history == named
+    assert tables and len(tables) == len(set(tables))
+    assert sorted(tables) == sorted(named), "HISTORIES схем модулей не совпадают с таблицами истории реестра"
+    con = sqlite3.connect(str(tmp_path / "histories.db"))
+    try:
+        schema.create(con, module_tables())
+        missing = [f"{h.table}.{h.at}" for h in found
+                   if h.at not in {r[1] for r in con.execute(f"PRAGMA table_info({h.table})")}]
+    finally:
+        con.close()
+    assert missing == [], f"колонки момента нет в DDL таблицы истории: {missing}"
 
 
 # ── ключи состояния: каждый находит запись ──────────────────────────────────

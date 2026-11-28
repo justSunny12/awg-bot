@@ -8,11 +8,13 @@
 """
 from __future__ import annotations
 
+import sqlite3
 import tomllib
 
 import pytest
 
 import awgbot.proto as proto
+from awgbot.agent.slots.store.schema import GATEWAYS
 
 REG = tomllib.loads((__import__("pathlib").Path(proto.__file__).with_name("owners.toml")).read_text(encoding="utf-8"))
 
@@ -20,8 +22,14 @@ REG = tomllib.loads((__import__("pathlib").Path(proto.__file__).with_name("owner
 def test_the_gateways_table_is_the_slots_with_a_reference_and_no_cascade():
     t = REG["db"]["gateways"]
     assert t["owner"] == "agent.slots"
-    assert t["refs"] == {"device_id": "devices"}, "ссылка на устройство не та или с каскадом"
     assert t["backup"] == "in"
+    con = sqlite3.connect(":memory:")
+    try:
+        con.execute(GATEWAYS.statements[0])
+        refs = [(r[2], r[3], r[4], r[6]) for r in con.execute("PRAGMA foreign_key_list(gateways)")]
+    finally:
+        con.close()
+    assert refs == [("devices", "device_id", "id", "NO ACTION")], "ссылка на устройство не та или с каскадом"
 
 
 def test_the_slot_keys_are_the_contract_list():
