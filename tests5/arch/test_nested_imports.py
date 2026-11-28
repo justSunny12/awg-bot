@@ -13,6 +13,10 @@
 - модуль с именем на `_model` и модуль `needs` — типы и протоколы;
 - у подпакета, где договора `api` нет по устройству, — модули, названные в `OWN_CONTRACT`.
 
+Односторонняя зависимость подпакетов (`ONE_WAY`): подпакет вправе брать у названного соседа его названные модули;
+обратная стрелка — сосед берёт что угодно у того, кто берёт у него, — нарушение всегда, перечнем не прикрывается.
+Запись `OWN_CONTRACT` или `ONE_WAY` на модуль либо подпакет, которых в дереве нет, — устаревшая.
+
 Закрытый перечень «файл → полное.имя (не договор|закрытое)» — `nested_imports.txt` рядом;
 он только убывает, потолок — `CEILING`.
 
@@ -22,6 +26,7 @@
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 from typing import Mapping
 
 from tests5.kit.arch import ROOT, Place, _relative, closed_list_problems, package_of, planted, product_trees
@@ -32,9 +37,19 @@ CONTRACT = frozenset({"api", "model", "needs"})
 # роли файла модуля: такой каталог прямо в пакете модуля — его файл, разложенный пакетом, а не подпакет
 ROLES = frozenset({"api", "model", "store", "_host", "needs"})
 # подпакет без договора `api` по устройству → модули, которые соседям отданы договором
-OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {}
+OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {
+    # общая библиотека разбора выпусков модуля — договора `api` нет по устройству
+    ("updates", "github"): frozenset({"release", "pick", "listing"}),
+}
+# (модуль, кто берёт, у кого) → модули соседа, которые брать вправе; обратная стрелка — нарушение всегда
+ONE_WAY: dict[tuple[str, str, str], frozenset[str]] = {
+    # шаг своего сервера в наборе — та же установка, что и одиночное обновление сервера (применение, срок
+    # наблюдения, откат, цель): набор её зовёт, а не повторяет; своя установка о наборе не знает и меняется без него
+    ("updates", "_fleet", "_self"): frozenset({"apply", "target"}),
+}
+BACK = "(обратная стрелка)"
 LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 27                                            # строк перечня
+CEILING = 0                                             # строк перечня
 
 
 def _private(name: str) -> bool:
@@ -73,6 +88,11 @@ def nested_imports(trees: Mapping[str, ast.Module], modules: tuple[str, ...] = N
                 is_module = _file_of(trees, ".".join(full)) is not None
                 path = full[4:] if is_module else head[4:]   # файлы внутри соседа до договора
                 closed = any(_private(seg) for seg in path) or (not is_module and _private(a.name))
+                if (bits[2], full[3], bits[3]) in ONE_WAY:
+                    out.append(Place(rel, node.lineno, f"{'.'.join(full)} {BACK}"))
+                    continue
+                if not closed and path and path[0] in ONE_WAY.get((bits[2], bits[3], full[3]), frozenset()):
+                    continue                                 # односторонняя зависимость по записи
                 if full[3] in ROLES and not closed:
                     continue                                 # файл модуля, разложенный пакетом
                 if closed or not path or not _contract(bits[2], full[3], path[-1]):
@@ -84,13 +104,32 @@ def nested_lines(places: list[Place]) -> set[str]:
     return {f"{p.file} → {p.what}" for p in places}
 
 
+def stale_entries(trees: Mapping[str, ast.Module]) -> list[str]:
+    """Записи `OWN_CONTRACT` и `ONE_WAY` на модуль или подпакет, которых в дереве нет."""
+    folders = {r.rpartition("/")[0] for r in trees}
+    out = [f"{AGENT}{m}/{who}" for m, who, _ in ONE_WAY if f"{AGENT}{m}/{who}" not in folders]
+    named = [*(((m, sub), names) for (m, sub), names in OWN_CONTRACT.items()),
+             *(((m, sub), names) for (m, _, sub), names in ONE_WAY.items())]
+    for (m, sub), names in named:
+        out += [f"awgbot.agent.{m}.{sub}.{n}" for n in sorted(names)
+                if _file_of(trees, f"awgbot.agent.{m}.{sub}.{n}") is None]
+    return sorted(set(out))
+
+
+def guard_problems(lines: set[str], listed: Path, ceiling: int) -> tuple[str, str]:
+    """(что выросло, что можно снять): перечень и потолок, плюс обратные стрелки — даже внесённые в перечень."""
+    grown, gone = closed_list_problems(lines, listed, ceiling)
+    back = "\n".join(f"  обратная стрелка: {ln}" for ln in sorted(lines) if ln.endswith(BACK))
+    return "\n".join(x for x in (grown, back) if x), gone
+
+
 def test_nothing_new_beyond_the_closed_list():
-    grown, _ = closed_list_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
+    grown, _ = guard_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
     assert not grown, "подпакет составного модуля берёт у соседнего не договор:\n" + grown
 
 
 def test_the_list_is_within_its_ceiling_and_holds_no_removed_imports():
-    _, gone = closed_list_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
+    _, gone = guard_problems(nested_lines(nested_imports(product_trees())), LIST, CEILING)
     assert not gone, gone
     head = LIST.read_text(encoding="utf-8").splitlines()[:3]
     assert all(ln.startswith("#") for ln in head), "у перечня нет шапки о правиле"
@@ -217,3 +256,53 @@ def test_the_guard_judges_every_compound_module():
         subs = {r.split("/")[3] for r in trees if r.startswith(f"{AGENT}{module}/") and len(r.split("/")) >= 5
                 and r.split("/")[3] not in ROLES}
         assert len(subs) >= 2, f"в модуле {module} меньше двух подпакетов — сторожу нечего проверять"
+
+
+def test_no_entry_names_a_missing_module():
+    stale = stale_entries(product_trees())
+    assert not stale, "устаревшие записи договора подпакетов:\n" + "\n".join(stale)
+
+
+def test_a_one_way_entry_lets_its_modules_through_and_never_the_back_arrow(monkeypatch):
+    """Запись `ONE_WAY` пропускает только названные модули соседа и только тому, кто назван; любой импорт в обратную
+    сторону — обратная стрелка, даже договора."""
+    monkeypatch.setitem(ONE_WAY, ("gw", "fleet", "own"), frozenset({"apply", "target"}))
+    trees = planted(
+        awgbot__agent__gw__api="", awgbot__agent__gw__fleet__common="", awgbot__agent__gw__fleet__api="",
+        awgbot__agent__gw__own__apply="", awgbot__agent__gw__own__target="", awgbot__agent__gw__own__other="",
+        awgbot__agent__gw__fleet__a="from awgbot.agent.gw.own.apply import guard, rolled\n"
+                                    "from awgbot.agent.gw.own import apply, target\n"
+                                    "from ..own.target import ceiling\n"
+                                    "from awgbot.agent.gw.own.apply import _hidden\n"               # закрытое
+                                    "from awgbot.agent.gw.own.other import x\n"                     # вне записи
+                                    "from awgbot.agent.gw import own\n",                            # пакет целиком
+        awgbot__agent__gw__own__b="from awgbot.agent.gw.fleet.common import Rec\n"                 # обратная
+                                  "from awgbot.agent.gw.fleet import api\n",                        # обратная, договор
+        awgbot__agent__gw__lane__c="from awgbot.agent.gw.own.apply import guard\n")                 # не тот, кто назван
+    assert sorted(nested_lines(nested_imports(trees))) == [
+        "awgbot/agent/gw/fleet/a.py → awgbot.agent.gw.own (не договор)",
+        "awgbot/agent/gw/fleet/a.py → awgbot.agent.gw.own.apply._hidden (закрытое)",
+        "awgbot/agent/gw/fleet/a.py → awgbot.agent.gw.own.other.x (не договор)",
+        "awgbot/agent/gw/lane/c.py → awgbot.agent.gw.own.apply.guard (не договор)",
+        f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.api {BACK}",
+        f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.common.Rec {BACK}"]
+
+
+def test_a_back_arrow_is_red_even_when_listed(tmp_path, monkeypatch):
+    listed = tmp_path / "list.txt"
+    line = f"awgbot/agent/gw/own/b.py → awgbot.agent.gw.fleet.common.Rec {BACK}"
+    listed.write_text(f"# шапка\n{line}\n", encoding="utf-8")
+    monkeypatch.setattr("tests5.kit.arch.ROOT", tmp_path)
+    assert closed_list_problems({line}, listed, 1) == ("", ""), "перечень сам по себе строку пропускает"
+    grown, gone = guard_problems({line}, listed, 1)
+    assert line in grown and not gone, "внесённая в перечень обратная стрелка прошла"
+
+
+def test_an_entry_on_a_missing_module_is_stale(monkeypatch):
+    monkeypatch.setitem(OWN_CONTRACT, ("gw", "lib"), frozenset({"release", "gone"}))
+    monkeypatch.setitem(ONE_WAY, ("gw", "fleet", "own"), frozenset({"apply", "lost"}))
+    monkeypatch.setitem(ONE_WAY, ("gw", "nobody", "own"), frozenset({"apply"}))
+    trees = planted(awgbot__agent__gw__lib__release="", awgbot__agent__gw__fleet__a="",
+                    awgbot__agent__gw__own__apply="")
+    assert [e for e in stale_entries(trees) if ".gw." in e or "/gw/" in e] == [
+        "awgbot.agent.gw.lib.gone", "awgbot.agent.gw.own.lost", "awgbot/agent/gw/nobody"]
