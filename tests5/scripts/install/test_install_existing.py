@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import etc_globals, fake_cmd, flat, put_core_env
+from tests5.kit.shell import etc_globals, fake_cmd, flat, put_core_env, parts_life
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / "install" / "awg-bot-install.sh"
@@ -699,7 +699,7 @@ class _PostUpdate:
         src = flat()
         stubs = " ".join(f"{n}() {{ :; }};" for n in (
             "require_root", "post_update_rescue", "ensure_python", "ensure_ping", "build_venv",
-            "install_unit", "ensure_host_autostart", "ensure_awg_module_loaded",
+            "parts_users", "parts_dirs", "install_unit", "ensure_host_autostart", "ensure_awg_module_loaded",
             "adopt_resolver", "seed_conf",
             "prune_old_kernel_builds", "update_done", "sleep",
             "prev_data_begin", "release_keep",             # снимок данных и пара выпуска — test_update_prev_data.py
@@ -708,12 +708,13 @@ class _PostUpdate:
         prog = (
             "set -euo pipefail\n"
             f'SELF_PATH="{self.self_path}"; SERVICE=awg-bot\n'
-            f'DATA_DIR="{self.tmp}/data"\n' + etc_globals(None, etc=self.tmp / "etc") + "\n"
+            f'DATA_DIR="{self.tmp}/data"; BOT_DATA_DIR="{self.tmp}/ui"\n' + etc_globals(None, etc=self.tmp / "etc") + "\n"
             f'UPDATE_POST="{self.tmp}/data/update-post"\n'
             + stubs + "\n"
             "update_guard_due() { return 1; }\n"      # сторож — tests/unit/test_update_guard.py
             "hold_id() { echo 0; }; update_hold_drop() { :; }; update_crosses_floor() { return 1; }\n"
             "systemctl() { return 0; }\n"
+            + parts_life(src) + "\n"
             "log() { echo \"LOG $*\"; }; ok() { echo \"OK $*\"; }; warn() { echo \"WARN $*\"; }\n"
             "die() { echo \"DIE $*\"; exit 1; }\n"
             + _func(src, "update_env_steps") + _func(src, "cmd_post_update") +

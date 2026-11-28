@@ -158,7 +158,7 @@ def test_an_unreadable_base_cancels_the_update_before_anything_is_rewritten(tmp_
                      r"снимок данных: обновление отменено, возвращаю прежнюю версию", r.stderr), r.stderr
     assert not host.snap.exists() and "install_unit" not in host.log(), "шаги новой версии начались без снимка"
     assert host.state() == host.before
-    assert host.log()[-1] == "systemctl start awg-bot" and not (host.data / "update-guard").exists()
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"] and not (host.data / "update-guard").exists()
 
 
 def test_a_wipe_does_not_read_the_schema(tmp_path):
@@ -203,7 +203,7 @@ def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snaps
 
 
 FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "schema_step", "schema_step_why",
-         "part_owner", "part_run", "db_schema_read", "schema_back_why", "cmd_update")
+         "part_owner", "part_run", "db_schema_read", "schema_back_why", "parts_stop", "cmd_update")
 
 
 def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | None) -> tuple[subprocess.CompletedProcess, list[str]]:
@@ -222,7 +222,7 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
     log = tmp_path / "calls"
     script = flat()
     prog = "\n".join([
-        f'INSTALL_DIR="{inst}"; DATA_DIR="{data}"; SERVICE=awg-bot; AWG_UPDATE_KEEP=1; PREV_DATA=""',
+        f'INSTALL_DIR="{inst}"; DATA_DIR="{data}"; SERVICE=awg-bot; AGENT_SERVICE=awg-agent; AWG_UPDATE_KEEP=1; PREV_DATA=""',
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",

@@ -383,6 +383,9 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         done
         rm -rf "$stage_gw"
     fi
+    # Снимок с хоста, где пользователей частей ещё не было: база и настройки в нём — root. Владельцы — до
+    # шагов ниже: порт sshd и отметки обновления в них читает и пишет пользователь агента
+    parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
     prev_host_put || rc=1                               # файлы настроек хоста: резолверы, sysctl, файервол
     # хост — к возвращённому: юниты интерфейсов и ядро, службы настроек хоста (после интерфейсов:
     # резолвер слушает их адреса), порт sshd в настройках
@@ -468,11 +471,14 @@ cmd_rollback() {  # rollback | rollback --forget
     local code="$PD_CODE" env="$PD_ENV" rc=0
     log "откат: v$(tree_version "$INSTALL_DIR") → v$prev"
     update_guard_disarm                    # неподтверждённое обновление решать больше некому
-    systemctl stop "$SERVICE" 2>/dev/null || true
+    parts_stop
     core_stop
+    parts_down
+    trap rollback_rescue EXIT              # отказ любой команды ниже — части снова вверх
     if ! restore_prev_code "$code" nounits; then        # юниты вернёт снимок (prev_data_put ниже)
         prev_data_unstage
-        systemctl start "$SERVICE" 2>/dev/null || true
+        trap 'rm -f "$UPDATE_RUNNING"' EXIT
+        parts_start || true
         die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
     fi
     rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — прочие копии прежнего прочь
@@ -488,12 +494,23 @@ cmd_rollback() {  # rollback | rollback --forget
         warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
     fi
     venv_prune
-    systemctl start "$SERVICE" 2>/dev/null || true
-    if systemctl is-active --quiet "$SERVICE"; then
+    # о каждой части — одна строка (parts_check), итог — одна строка после
+    local up=0
+    parts_start --quiet || true
+    parts_check "запущен" || up=$?
+    if [[ "$up" -eq 0 ]]; then
         ok "готово: службы прежней версии v$prev запущены"
     else
-        warn "v$prev возвращена, но $SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+        warn "v$prev возвращена, но запущены не все службы"
     fi
+}
+
+rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — части снова вверх
+    local rc=$?
+    rm -f "$UPDATE_RUNNING"
+    [[ "$rc" -eq 0 ]] && return 0
+    warn "откат прервался (код $rc) — запускаю службы на том, что есть"
+    parts_start || true
 }
 
 cmd_rollback_forget() {  # rollback --forget — снимок прочь: пути назад больше нет

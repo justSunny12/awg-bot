@@ -781,7 +781,7 @@ build_venv() {
     # обновление чистит его само, когда довело дело до конца
     [[ "${AWG_IN_UPDATE:-}" == "1" ]] || venv_prune
 }
-core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск бота поднимет его снова
+core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск агента поднимет его снова (Wants=)
     systemctl stop "$CORE_SERVICE" 2>/dev/null || true
 }
 
@@ -797,7 +797,8 @@ seed_conf() {  # шаблоны поставки conf/agent, conf/bot → $AGENT
     for part in agent bot; do
         src="$INSTALL_DIR/conf/$part"; dst="$AGENT_CONF"; owner="$AGENT_USER"
         if [[ "$part" == "bot" ]]; then dst="$BOT_CONF"; owner="$BOT_USER"; fi
-        ( umask 077; mkdir -p "$dst" ); chmod 0700 "$dst"; chown -h "$owner:$owner" "$dst"
+        { ( umask 077; mkdir -p "$dst" ) && chmod 0700 "$dst" && chown -h "$owner:$owner" "$dst"; } \
+            || die "каталог настроек $dst не приведён (0700, владелец $owner) — шаблоны настроек не скопированы"
         for f in "$src"/*.yaml; do
             [[ -f "$f" ]] || continue
             base="${f##*/}"
@@ -1805,7 +1806,10 @@ case "$VERB" in
     __post_update)    cmd_post_update "${1:-0}" ;;
     # pid в update-running — пока процесс под замком работает; дальше он ничего не значит
     # (снимает его только взявший замок: update_mark_clear — проверка --check и сторож без дела чужой pid не трогают)
-    __update_guard)   cmd_update_guard "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
+    # ExecStartPre (--start): части, остановленные прерванным откатом, поднимаются в конце любого исхода
+    __update_guard)   cmd_update_guard "$@" && _rc=0 || _rc=$?
+                      if [[ "${1:-}" == "--start" ]]; then parts_paused_left; fi
+                      update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     __update_revert)  cmd_update_revert "$@" && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
     rollback)         cmd_rollback "$@" ;;

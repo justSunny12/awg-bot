@@ -62,7 +62,7 @@ def test_a_revert_onto_an_incomplete_old_code_keeps_the_current_one(tmp_path):
     assert r.returncode == 1 and "неполон" in r.stderr
     assert host.whose() == "new" and (host.inst / "awgbot" / "__main__.py").exists(), "хост остался без кода"
     assert (host.inst / ".hold-code").is_dir() and (host.rootdir / "update-hold").exists(), "удержание снято"
-    assert host.log()[-1] == "systemctl start awg-bot"
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"]
 
 
 def test_a_source_below_the_compat_floor_is_no_source(tmp_path):

@@ -103,6 +103,37 @@ def sh_func(text: str, name: str) -> str:
     return m.group(0)
 
 
+# жизненный цикл частей в обновлении, откате и стороже (install/lib/parts.sh) — для обвязок, которые берут
+# функции по тексту: останов и запуск агента и бота, владельцы каталогов частей перед запуском
+PARTS_LIFE = ("parts_owners", "parts_give", "parts_stop", "parts_up", "parts_down", "parts_start", "parts_check",
+              "parts_pause", "parts_resume")
+
+
+def parts_life(text: str | None = None) -> str:
+    """Функции частей; признак паузы на диске — по PARTS_PAUSE_FILE обвязки (не задан — нигде)."""
+    src = text if text is not None else flat()
+    names = "; ".join(f'{n}="{core_value(n)}"' for n in ("SERVICE", "AGENT_SERVICE", "AGENT_USER", "BOT_USER"))
+    return "\n".join([names, "PARTS_PAUSED=0", 'PARTS_PAUSE_FILE="${PARTS_PAUSE_FILE:-/nonexistent/parts-paused}"',
+                      *(sh_func(src, n) for n in PARTS_LIFE)])
+
+
+# Владельцев частям отдаёт только то, чем владеет root (`find … -user 0 -o -group 0`); тест идёт не от root —
+# его файлы под этим `find` и есть «файлы root»: uid и gid 0 в условиях подменяются на свои, прочее — как есть
+_FIND_AS_ROOT = (
+    'n=$#; prev=""\n'
+    'for a in "$@"; do\n'
+    '  case "$prev" in -user) [ "$a" = 0 ] && a="$(id -u)" ;; -group) [ "$a" = 0 ] && a="$(id -g)" ;; esac\n'
+    '  set -- "$@" "$a"; prev="$a"\n'
+    'done\n'
+    'shift "$n"\n'
+    'exec /usr/bin/find "$@"\n')
+
+
+def find_as_root(bin_dir: str | os.PathLike[str]) -> Path:
+    """`find` в `bin_dir`, для которого файлы теста — файлы root (см. выше)."""
+    return fake_cmd(Path(bin_dir) / "find", _FIND_AS_ROOT)
+
+
 # функции файла окружения службы хоста — одним куском с отметкой смены, которую ведёт core_set
 CORE_FUNCS = ("core_form", "core_default", "core_get", "core_set", "core_env_seed")
 

@@ -34,6 +34,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
 CORE = core_value("CORE_SERVICE")
+AGENT = core_value("AGENT_SERVICE")
 TABLE = core_value("CORE_DROP_TABLE")
 ROUTE = core_value("CORE_ROUTE_TABLE")
 # связи, которые переносят остановку/перезапуск/падение одного юнита на другой
@@ -427,10 +428,9 @@ def test_exec_start_with_core_in_the_code_runs_python_m_awgbot_core(tmp_path, sc
 
 def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes(script):
     """Сторож по тексту всего скрипта: systemctl с именем core — только в
-    core_stop (стоп), install_unit (enable), снятии установки (disable --now),
-    статусе (is-active) и откате до старта бота: там сторож спрашивает,
-    работает ли core (is-active), а core_back поднимает остановленный им core
-    заново (start); core_start — запуск перед инструментом, которому нужны руки
+    core_stop (стоп), install_unit (enable), снятии установки (disable --now) и
+    статусе (is-active); откат из ExecStartPre службы хоста её саму не трогает
+    (останавливает и поднимает агента и бота); core_start — запуск перед инструментом, которому нужны руки
     на хосте (сопряжение шлюза: бот ещё не запускался и core не поднимал); первый прогон установки —
     запуск core и вопрос о нём для итоговой карты. core_stop зовут только пути смены кода. Новый
     `restart "$CORE_SERVICE"` где-то ещё — связанный жизненный цикл, который
@@ -439,17 +439,13 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     # install_unit: enable — и try-restart, если текст юнита сменился (перенастройка поменяла окружение
     # core); try-restart остановленный core не поднимает, а работающий core под ним код не меняет
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
-               "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
-               "core_start": ["start"],
+               "cmd_status": ["is-active"], "core_start": ["start"],
                # обновление: службе хоста и агенту — автозагрузка, если её нет (запуска здесь нет)
                "ensure_host_autostart": ["enable", "is-enabled"],
                # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
                # работает ничего; restart — повтор поверх стоящего берёт новое окружение) и по нему судит
                # итоговая карта; перенастройка, сменившая core.env, — try-restart работающего
-               "cmd_reconfigure": ["is-active", "restart", "try-restart"],
-               # возврат после перезагрузки посреди второй половины обновления — из ExecStartPre, как
-               # сторож на старте: спрашивает, работает ли core, и останавливает его только через core_stop
-               "update_post_return": ["is-active"]}
+               "cmd_reconfigure": ["is-active", "restart", "try-restart"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()
@@ -478,7 +474,8 @@ def _whose_systemctl(bin_dir: Path, inst: Path, calls_env: str = "$CALLS") -> No
          f'w=$(cat "{inst}/whose" 2>/dev/null || echo none)\n'
          f'echo "systemctl $* [$w]" >> "{calls_env}"\n'
          'case "$1 $3" in "is-active "*.timer) exit "${TIMER_RC:-3}" ;;\n'
-         ' "is-active awg-core") exit "${CORE_RC:-3}" ;; esac\nexit 0\n')
+         ' "is-active awg-core") exit "${CORE_RC:-3}" ;;\n'
+         ' "is-active awg-agent"|"is-active awg-bot") exit "${AGENT_RC:-0}" ;; esac\nexit 0\n')
 
 
 def _legacy_kernel(bin_dir: Path, state: Path, *, blocked: str = "", table: bool = True, route: bool = False,
@@ -532,19 +529,32 @@ def _at(log: list[str], prefix: str) -> int:
     raise AssertionError(f"нет «{prefix}» в журнале: {log}")
 
 
+def _stopped_in_order(log: list[str], code: str) -> int:
+    """Стоп бота → стоп агента → стоп core, все — пока в каталоге код `code`; ответ — место стопа core."""
+    bot, agent, core = (_at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {AGENT} ["),
+                        _at(log, f"systemctl stop {CORE} ["))
+    assert bot < agent < core, f"порядок останова не «бот → агент → служба хоста»: {_sys(log)}"
+    assert all(log[i].endswith(f"[{code}]") for i in (bot, agent, core)), f"остановлены не до подмены кода: {_sys(log)}"
+    return core
+
+
+def _started_in_order(log: list[str], after: int, code: str) -> None:
+    """Старт агента → старт бота, оба — после стопа core и уже на коде `code`."""
+    agent, bot = _at(log, f"systemctl start {AGENT} [{code}]"), _at(log, f"systemctl start awg-bot [{code}]")
+    assert after < agent < bot, f"порядок запуска не «агент → бот» после подмены кода: {_sys(log)}"
+
+
 def test_update_stops_core_after_the_bot_and_before_the_code_moves(tmp_path):
-    """Обновление: core — сразу после бота и до подмены кода (в момент стопа
-    в каталоге ещё прежний код): процесс прежней версии против нового бота не
-    примет привет."""
+    """Обновление: бот, агент, затем core — до подмены кода (в момент стопа
+    в каталоге ещё прежний код): процесс прежней версии против нового не
+    примет привет; запуск — агент, затем бот, на новом коде."""
     from tests5.scripts.update.test_review_fixes_update_run import _Box
     box = _Box(tmp_path)
     _whose_systemctl(box.bin, box.inst)
     box.update("3.4.1", "new")
     log = box.log()
-    bot, core = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {CORE} [")
-    assert bot < core, f"core остановлен раньше бота — бот остался без core: {_sys(log)}"
-    assert log[core].endswith("[old]"), f"core остановлен уже после подмены кода: {log[core]}"
-    assert _at(log, "systemctl start awg-bot [new]") > core, _sys(log)
+    core = _stopped_in_order(log, "old")
+    _started_in_order(log, core, "new")
     assert len([c for c in log if c.startswith(f"systemctl stop {CORE} ")]) == 1, _sys(log)
 
 
@@ -561,53 +571,59 @@ def _guarded(tmp_path: Path):
 
 
 def test_guard_rollback_stops_core_before_the_old_code_returns(tmp_path):
-    """Сторож откатывает: стоп бота → стоп core (код ещё новый) → прежний код
-    на месте → старт бота; состояние core в ядре возврат не трогает."""
+    """Сторож откатывает: стоп бота → стоп агента → стоп core (код ещё новый) →
+    прежний код на месте → старт агента → старт бота; состояние core в ядре
+    возврат не трогает."""
     host = _guarded(tmp_path)
     host.guard()
     log = host.log()
     assert host.whose() == "old", "откат не вернул прежний код"
-    bot, core = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {CORE} [")
-    assert bot < core and log[core].endswith("[new]"), _sys(log)
-    assert _at(log, "systemctl start awg-bot [old]") > core, _sys(log)
+    core = _stopped_in_order(log, "new")
+    _started_in_order(log, core, "old")
     assert not [c for c in log if c.startswith(("nft delete table", "iptables "))], log
 
 
-def test_guard_rollback_before_start_with_a_running_core_stops_it_and_brings_it_back(tmp_path):
-    """nostart из ExecStartPre бота, когда core уже работает (бот перезапущен
-    сам, сторож потерян): код сменится и под core — он останавливается на
-    новом коде до возврата прежнего, а после отката поднимается заново, не
-    дожидаясь (`--no-block` — из запуска бота ждать нельзя), уже на прежнем
-    коде; его состояние в ядре не трогается, бота не трогают (он запускается сам)."""
-    host = _guarded(tmp_path)
-    host.guard("--start", run_rc=1, core_rc=0)
-    log = host.log()
-    assert host.whose() == "old", "откат nostart не вернул прежний код"
-    stop = _at(log, f"systemctl stop {CORE} [")
-    start = _at(log, f"systemctl start --no-block {CORE} [")
-    assert stop < start and log[stop].endswith("[new]") and log[start].endswith("[old]"), _sys(log)
-    assert not [c for c in log if c.startswith(("nft delete table", "iptables "))], log
-    assert not [c for c in _sys(log) if c.startswith(("systemctl stop awg-bot ", "systemctl start awg-bot "))], \
-        _sys(log)
-
-
-def test_guard_rollback_from_exec_start_pre_does_not_stop_core(tmp_path):
-    """nostart — откат из ExecStartPre юнита (сторож потерян перезагрузкой и
-    не взводится), core ещё не работает (откат идёт из его же запуска либо до
-    него): systemctl из запуска ждал бы сам себя — ни бот, ни core не
-    останавливаются и не запускаются, прежний код всё равно на месте."""
+def test_guard_rollback_before_start_with_a_running_agent_stops_it_and_brings_it_back(tmp_path):
+    """nostart из ExecStartPre службы хоста, когда агент и бот уже работают (служба
+    упала и перезапускается, сторож потерян): код сменится и под ними — бот, затем
+    агент останавливаются на новом коде до возврата прежнего, а после отката
+    поднимаются заново, не дожидаясь (`--no-block` — агент идёт после службы хоста,
+    из её запуска ждать нельзя), уже на прежнем коде; саму службу хоста не трогают,
+    её состояние в ядре — тоже."""
     host = _guarded(tmp_path)
     host.guard("--start", run_rc=1)
     log = host.log()
     assert host.whose() == "old", "откат nostart не вернул прежний код"
+    bot, agent = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {AGENT} [")
+    up_agent = _at(log, f"systemctl start --no-block {AGENT} [")
+    up_bot = _at(log, "systemctl start --no-block awg-bot [")
+    assert bot < agent < up_agent < up_bot, _sys(log)
+    assert log[bot].endswith("[new]") and log[agent].endswith("[new]"), _sys(log)
+    assert log[up_agent].endswith("[old]") and log[up_bot].endswith("[old]"), _sys(log)
+    assert [c for c in _sys(log) if CORE in c and not c.startswith("systemctl is-active")] == [], _sys(log)
+    assert not [c for c in log if c.startswith(("nft delete table", "iptables "))], log
+
+
+def test_guard_rollback_from_exec_start_pre_does_not_stop_core(tmp_path):
+    """nostart — откат из ExecStartPre юнита службы хоста (сторож потерян
+    перезагрузкой и не взводится): core ещё не работает (откат идёт из его же
+    запуска), агент и бот — тоже (их запуск ждёт core): systemctl из запуска
+    ждал бы сам себя — ни бот, ни агент, ни core не останавливаются и не
+    запускаются, прежний код всё равно на месте."""
+    host = _guarded(tmp_path)
+    host.guard("--start", run_rc=1, agent_rc=3)
+    log = host.log()
+    assert host.whose() == "old", "откат nostart не вернул прежний код"
     touched = [c for c in _sys(log) if CORE in c and not c.startswith("systemctl is-active")]
     assert touched == [], f"nostart тронул core: {_sys(log)}"
-    assert not [c for c in _sys(log) if c.startswith(("systemctl stop awg-bot ", "systemctl start awg-bot "))], \
+    assert not [c for c in _sys(log) if c.startswith(("systemctl stop awg-bot ", "systemctl start awg-bot ",
+                                                      f"systemctl stop {AGENT} ", f"systemctl start {AGENT} "))], \
         _sys(log)
 
 
 def test_fleet_revert_stops_core_before_the_code_returns(tmp_path):
-    """Откат набора: стоп бота → стоп core (код ещё шага набора) → прежний код."""
+    """Откат набора: стоп бота → стоп агента → стоп core (код ещё шага набора) →
+    прежний код → старт агента → старт бота."""
     from tests5.scripts.update.test_review_fixes_update_run import _Box
     box = _Box(tmp_path)
     box.update("3.4.1", "mid", hold="a1b2c3d4")
@@ -621,9 +637,8 @@ def test_fleet_revert_stops_core_before_the_code_returns(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     log = box.log()
     assert box.whose() == "old"
-    bot, core = _at(log, "systemctl stop awg-bot ["), _at(log, f"systemctl stop {CORE} [")
-    assert bot < core and log[core].endswith("[mid]"), _sys(log)
-    assert _at(log, "systemctl start awg-bot [old]") > core, _sys(log)
+    core = _stopped_in_order(log, "mid")
+    _started_in_order(log, core, "old")
 
 
 # ── удаление ─────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.agent.updates._host.marks import ABORTED, Marks
 from awgbot.agent.updates._self.apply import ABORTED_VARIANTS
-from tests5.kit.shell import flat
+from tests5.kit.shell import flat, parts_life
 from tests5.scripts.update.test_cli_script import _extract_func
 
 pytestmark = pytest.mark.unit
@@ -40,8 +40,8 @@ def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[s
         (snap / "meta").write_text("PREV=5.0.0\n", encoding="utf-8")
     script = flat()
     prog = "\n".join([
-        f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/{ABORTED}"; SERVICE=awg-bot; UPDATE_POST=/nonexistent',
-        "AGENT_USER=awg-agent; UPDATE_RUNNING=/nonexistent",
+        f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/{ABORTED}"; UPDATE_POST=/nonexistent',
+        "UPDATE_RUNNING=/nonexistent", parts_life(script),
         f'AWG_UPDATE_PREV="{prev}"; PREV_DATA="{snap}"; PREV_DATA_NEW=1',
         'warn() { echo "WARN $*" >&2; }',
         # журнал службы — с тем, лежит ли метка в момент вызова
@@ -73,14 +73,14 @@ def test_each_outcome_leaves_a_mark_the_agent_takes(tmp_path, outcome):
 
 def test_the_mark_lies_before_the_service_starts(tmp_path):
     _r, _data, calls = _rescue(tmp_path, "reverted")
-    starts = [c for c in calls if c.startswith("systemctl start awg-bot")]
-    assert starts == ["systemctl start awg-bot mark=yes"], calls
+    starts = [c for c in calls if c.startswith("systemctl start ")]
+    assert starts == ["systemctl start awg-agent mark=yes", "systemctl start awg-bot mark=yes"], calls
 
 
 def test_a_mark_that_does_not_land_does_not_cancel_the_start(tmp_path):
     r, data, calls = _rescue(tmp_path, "partial", data_file=True)
     assert "WARN метка итога обновления не записана" in r.stderr, r.stderr
-    assert [c for c in calls if c.startswith("systemctl start awg-bot")], calls
+    assert [c for c in calls if c.startswith("systemctl start awg-agent")], calls
     assert data.is_file() and not (data / ABORTED).exists()
 
 

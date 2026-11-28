@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_value, etc_globals, fake_cmd, flat, sh_func
+from tests5.kit.shell import core_value, etc_globals, fake_cmd, find_as_root, flat, sh_func
 
 pytestmark = pytest.mark.unit
 
@@ -33,15 +33,18 @@ class _Root:
         self.bot_data = tmp_path / core_value("BOT_DATA_DIR").lstrip("/")
         self.log = tmp_path / "calls.log"
         self.bin = tmp_path / "bin"; self.bin.mkdir()
-        fake_cmd(self.bin / "getent", f'case " {" ".join(users)} " in *" $2 "*) exit 0 ;; esac\nexit 2\n')
+        fake_cmd(self.bin / "getent", f'case " {" ".join(users)} " in *" $2 "*) '
+                 'echo "$2:x:990:990::/nonexistent:/usr/sbin/nologin"; exit 0 ;; esac\nexit 2\n')
         fake_cmd(self.bin / "chown", f'echo "chown $*" >> "{self.log}"\nexit 0\n')
+        find_as_root(self.bin)                 # файлы теста для find — файлы root
 
     def run(self) -> subprocess.CompletedProcess:
         prog = "\n".join([
             "set -euo pipefail", etc_globals(self.tmp, etc=self.etc),
             f'DATA_DIR="{self.data}"; BOT_DATA_DIR="{self.bot_data}"; AGENT_USER="{AGENT}"; BOT_USER="{BOT}"',
             'die() { echo "DIE $*" >&2; exit 1; }',
-            sh_func(flat(), "parts_dirs"), "parts_dirs"])
+            sh_func(flat(), "parts_dirs"), sh_func(flat(), "parts_owners"), sh_func(flat(), "parts_give"),
+            'warn() { echo "WARN $*" >&2; }', "parts_dirs"])
         return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                               env={"PATH": f"{self.bin}:/usr/bin:/bin"})
 

@@ -30,11 +30,16 @@
 # Шаги окружения новой версии (update_env_steps) — шаг второй половины
 # update (cmd_post_update).
 #
-# core (юнит awg-core) останавливается везде, где под ним меняется код:
-# обновление (после остановки бота), ловушка второй половины, откат сторожем,
-# откат набора; поднимает его запуск бота (Wants). Обновление и откат
-# скриптами — только между выпусками 5.x: служба хоста есть в коде по обе
-# стороны, и её состояние возвращать в вид другой версии не нужно.
+# Части (install/lib/parts.sh) везде, где под ними меняется код, — обновление,
+# ловушки обеих половин, откат сторожем, откат набора, rollback: стоп — бот, затем
+# агент (parts_stop), затем служба хоста (core_stop); запуск — агент, который
+# поднимает и службу хоста (Wants=), затем бот (parts_start), а перед запуском —
+# владельцы файлов, которые root положил в каталоги частей (parts_owners). Откат
+# из ExecStartPre службы хоста саму её не трогает: работающих агента и бота
+# останавливает до подмены кода и поднимает после, не дожидаясь (parts_pause,
+# parts_resume). Обновление и откат скриптами — только между выпусками 5.x:
+# служба хоста есть в коде по обе стороны, и её состояние возвращать в вид
+# другой версии не нужно.
 #
 # Окно сторожа — настройка (agent/updates.yaml в каталоге настроек установки):
 # guard_minutes — за сколько минут новая версия должна выйти на связь (2…60,
@@ -255,13 +260,15 @@ cmd_update() {
     # Сторож прошлого обновления, если ещё стоит, — прочь: его прежний код
     # уходит ниже, откат теперь — на версию, работающую сейчас
     update_guard_disarm
-    log "останавливаю ${SERVICE}…"; systemctl stop "$SERVICE" 2>/dev/null || true
-    core_stop
     # Старый код — в сторону, а не под нож: отказ копирования (кончилось место,
-    # битый архив) возвращает его на место и поднимает сервис. Ловушка — сразу
+    # битый архив) возвращает его на место и поднимает сервис. Каталог под него —
+    # до остановки: не завёлся — отказ, а части ещё работают. Ловушка — сразу
     # после остановки: с этого момента любой выход не по плану = откат.
     UPDATE_PREV="$INSTALL_DIR/.prev-code"; UPDATE_TMP="$tmp"
     rm -rf "$UPDATE_PREV"; mkdir -p "$UPDATE_PREV"
+    log "останавливаю ${SERVICE}, ${AGENT_SERVICE} и ${CORE_SERVICE}…"; parts_stop
+    core_stop
+    parts_down
     trap update_rescue EXIT
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
         ! -name .prev-data ! -name .release \
@@ -418,14 +425,24 @@ version_lt() {  # version_lt A B — A строго старше B (X.Y.Z или
 }
 
 update_rescue() {  # ловушка первой половины обновления: прежний код назад, сервис вверх
-    local rc=$?
+    local rc=$? back=1
     [[ "$rc" -eq 0 ]] && return 0
     warn "обновление прервалось (код $rc) — возвращаю прежний код и поднимаю сервис"
     if [[ -n "${UPDATE_PREV:-}" && -d "$UPDATE_PREV" ]]; then
-        restore_prev_code "$UPDATE_PREV"
+        if [[ -z "$(ls -A "$UPDATE_PREV" 2>/dev/null)" ]]; then
+            rmdir "$UPDATE_PREV" 2>/dev/null || true    # отодвинуть не успели ничего: прежний код на месте целиком
+        else
+            restore_prev_code "$UPDATE_PREV" || back=0
+        fi
     fi
-    [[ -n "${UPDATE_TMP:-}" ]] && rm -rf "$UPDATE_TMP"
-    systemctl start "$SERVICE" 2>/dev/null || true
+    if [[ -n "${UPDATE_TMP:-}" ]]; then rm -rf "$UPDATE_TMP"; fi
+    # над деревом, где нет целого кода ни одной версии, части не поднимаются: упали бы на старте
+    # или пошли бы на смеси файлов двух версий
+    if [[ "$back" -eq 1 ]]; then
+        parts_start || true
+    else
+        warn "прежний код вернуть не удалось — части не запущены: код в $INSTALL_DIR неполон, остаток прежнего — в $UPDATE_PREV"
+    fi
     update_mark_clear                             # установщик кончился здесь: второй половины не будет
     update_sig_drop                               # подпись рядом с архивом — прочь; архив остаётся, как прежде
 }
@@ -511,11 +528,12 @@ post_update_rescue() {  # ловушка второй половины обно�
     # строит тот, кто показывает.
     local rc=$? back=0 data=0
     [[ "$rc" -eq 0 ]] && return 0
-    # Сбой мог случиться и после запуска сервиса (последние шаги второй половины): код под
-    # работающими ботом и core не меняют — и состояние core не возвращают в прежний вид, пока
-    # он жив (он поставил бы свои таблицы заново поверх откаченного кода)
-    systemctl stop "$SERVICE" 2>/dev/null || true
+    # Сбой мог случиться и после запуска частей (последние шаги второй половины): код под
+    # работающими частями не меняют — и состояние службы хоста не возвращают в прежний вид, пока
+    # она жива (она поставила бы свои таблицы заново поверх откаченного кода)
+    parts_stop
     core_stop
+    parts_down
     # Переход через версию совместимости или шаг схемы базы: этот прогон снял
     # снимок, а шаги после него могли переписать юниты, досеять настройки и
     # (после запуска) базу — прежнему коду возвращается всё, что было на момент
@@ -559,7 +577,7 @@ post_update_rescue() {  # ловушка второй половины обно�
     [[ "$back" -eq 1 ]] && variant=reverted
     [[ "$data" -eq 1 ]] && variant=reverted_with_data
     update_aborted_mark "$variant"
-    systemctl start "$SERVICE" 2>/dev/null || true
+    parts_start || true
 }
 update_aborted_mark() {  # update_aborted_mark ИСХОД — итог оборванной второй половины меткой для агента: partial | reverted | reverted_with_data; не легла — предупреждение
     # partial — прежняя версия не возвращена; reverted — возвращены код и
@@ -610,7 +628,7 @@ update_done() {  # обновление доведено: прежние код 
 # первой строкой вторая половина пишет отметку $UPDATE_POST (версии и время), а
 # снимает её, когда за возврат отвечает уже кто-то другой: сторож (записан до
 # старта службы), ловушка второй половины, итог по запросу wipe. Старт службы
-# (ExecStartPre обоих юнитов: `__update_guard --start`) с отметкой и без сторожа —
+# (ExecStartPre юнита службы хоста: `__update_guard --start`) с отметкой и без сторожа —
 # возврат прежней версии тем же путём, что у ловушки: данные снимка этого прогона
 # — рядом и первыми, затем окружение и код. Отметка не этой установки (версии не
 # сходятся с кодом на диске) — прочь без действий. Уведомления нет: итог называет
@@ -631,7 +649,7 @@ update_post_mark() {  # первой строкой второй половин�
 }
 
 update_post_return() {  # старт службы с отметкой второй половины и без сторожа: прежняя версия — на место (из ExecStartPre)
-    local ver prev cur was with_data=0 units="" core_was=0
+    local ver prev cur was with_data=0 units=""
     ver="$(post_get VERSION)"; prev="$(post_get PREV)"; cur="$(tree_version "$INSTALL_DIR")"
     AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
     was="$(tree_version "$AWG_UPDATE_PREV")"
@@ -657,12 +675,12 @@ update_post_return() {  # старт службы с отметкой второ
     fi
     # из ExecStartPre: юнит, которого у прежней версии не было, — только с автозагрузки (как у сторожа)
     PREV_UNITS_KEEP=1
-    if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
+    parts_pause
     venv_rollback
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         prev_data_unstage
         rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
-        core_back "$core_was"
+        parts_resume
         return 0
     fi
     if [[ "$with_data" -eq 1 ]]; then
@@ -674,7 +692,7 @@ update_post_return() {  # старт службы с отметкой второ
         fi
     fi
     rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
-    core_back "$core_was"
+    parts_resume
     return 0
 }
 
@@ -712,8 +730,8 @@ update_first_exit() {  # update_first_exit КОД — выход первой п
 # После старта нового сервиса прежние код (.prev-code), окружение (.venvs/.prev)
 # и сборка ядра не снимаются сразу: сторож —
 # таймер systemd через окно (UPDATE_GUARD_MIN минут, update_guard_window) — смотрит отметку жизни, которую
-# пишет новый процесс бота (основной бот — первый ответ Telegram на getUpdates,
-# агент — он же или первое подписанное слово сервера AWG в сессии канала).
+# пишет новый процесс агента (первый ответ Telegram на getUpdates или первое
+# подписанное слово сервера AWG в сессии канала).
 # Отметка этой версии — фиксация (update_done, prune ядра); нет — откат в той
 # же установке: прежние код и окружение на место, перезапуск, метка отката
 # для прежнего процесса. Переход через COMPAT_FLOOR (прежняя версия ниже
@@ -864,24 +882,17 @@ update_guard_disarm() {  # снять сторожа: таймер и его с�
     rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
 }
 
-core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
-    [[ "${1:-0}" == "1" ]] || return 0
-    systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
-}
-
 update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — новая не вышла на связь: прежняя на место
-    # nostart — из ExecStartPre юнита: сервис ещё не запущен, а systemctl для
-    # него из его же запуска ждал бы сам себя; запустится он сам, уже прежним кодом.
-    # Сторож стоит в ExecStartPre обоих юнитов. Из юнита core — core ещё не
-    # работает (он «запускается», а не «активен»). Из юнита бота core может уже
-    # работать: тогда код сменится и под ним — его останавливаем (это другой
-    # юнит, ждать себя не придётся) и после отката поднимаем заново, если в
-    # прежнем коде core есть.
+    # nostart — из ExecStartPre юнита службы хоста (сторож стоит только там): она
+    # ещё не запущена, а systemctl для неё из её же запуска ждал бы сам себя;
+    # запустится она сама, уже прежним кодом. Агент и бот могут уже работать —
+    # код сменится и под ними: их останавливаем до подмены и поднимаем после
+    # (parts_pause, parts_resume).
     # Из ExecStartPre юнит, которого у прежней версии не было, только снимается с
     # автозагрузки (PREV_UNITS_KEEP): его файл убирать нельзя, пока сам юнит
     # исполняет ExecStartPre, — systemd оставил бы его в failed («not-found»);
     # запуск без его кода выходит сам (код 78).
-    local ver="$1" prev="$2" how="${3:-}" core_was=0 with_data=0 was silent
+    local ver="$1" prev="$2" how="${3:-}" with_data=0 was silent
     silent="v$ver не вышла на связь за $(minutes_ru "$UPDATE_GUARD_MIN")"
     if [[ ! -d "$AWG_UPDATE_PREV" ]]; then
         warn "$silent, но прежнего кода нет — откатывать некуда"
@@ -914,18 +925,18 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     warn "$silent — возвращаю v$prev"
     if [[ "$how" == "nostart" ]]; then
         PREV_UNITS_KEEP=1
-        if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
+        parts_pause
     else
-        systemctl stop "$SERVICE" 2>/dev/null || true
+        parts_stop
         core_stop
+        parts_down
     fi
     local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
     if [[ "$with_data" -eq 1 ]]; then units="nounits"; fi
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         prev_data_unstage
         rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
-        [[ "$how" == "nostart" ]] || systemctl start "$SERVICE" 2>/dev/null || true
-        core_back "$core_was"
+        if [[ "$how" == "nostart" ]]; then parts_resume; else parts_start || true; fi
         return 1
     fi
     venv_rollback
@@ -946,9 +957,9 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     fi
     rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
     # окружение новой версии — прочь; из ExecStartPre — потом (следующая уборка)
-    if [[ "$how" == "nostart" ]]; then core_back "$core_was"; return 0; fi
+    if [[ "$how" == "nostart" ]]; then parts_resume; return 0; fi
     venv_prune
-    systemctl start "$SERVICE" || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
+    parts_start || true
     return 0
 }
 
@@ -1025,6 +1036,17 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
             return 0 ;;
     esac
     update_guard_rollback "$ver" "$prev"
+}
+
+parts_paused_left() {  # конец ExecStartPre службы хоста: агент и бот, которых остановил прерванный откат, — снова, не дожидаясь
+    # Откат из запуска службы хоста, убитый по сроку между остановом и запуском частей, оставил их
+    # стоять (признак — parts_pause); прошёл ли этот запуск откат сам, решать не нужно — снятый
+    # признак значит, что части уже подняты. Под замком: идущие обновление или откат поднимут их сами
+    [[ -f "$PARTS_PAUSE_FILE" ]] || return 0
+    [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]] || update_lock -n || return 0
+    log "агент и бот остановлены прерванным откатом — запускаю"
+    parts_start --no-block
+    return 0
 }
 
 # ── шаг набора: прежнее держится до фиксации или отката всего набора ──────────
@@ -1135,31 +1157,38 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     [[ "${1:-}" == "--check" ]] && return 0
     update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
+    local timed=0                          # таймер сторожа стоял: отказ ниже взводит его снова
+    if update_guard_timer_active; then timed=1; fi
     update_guard_timer_stop
-    systemctl stop "$SERVICE" 2>/dev/null || true
+    parts_stop
     core_stop
+    parts_down
     if ! revert_source; then
         warn "прежней версии нет — откатывать некуда"
-        systemctl start "$SERVICE" 2>/dev/null || true
+        update_guard_rearm "$timed"
+        parts_start || true
         return 2
     fi
     local src="$REV_SRC" env="$REV_ENV" prev="$REV_PREV" data="$REV_DATA"
     # путь окружения — из файла каталога данных: только каталог окружений самой установки
     if [[ -n "$env" ]] && ! venv_path_ok "$env"; then
         warn "окружение прежней версии ($env) — не из каталога окружений установки ($INSTALL_DIR/.venvs) — откат набора не выполнен"
-        systemctl start "$SERVICE" 2>/dev/null || true
+        update_guard_rearm "$timed"
+        parts_start || true
         return 1
     fi
     # снимок данных проверяется до подмены кода: прежний код без своих данных не возвращается
     if [[ "$data" -eq 1 ]] && ! prev_data_verify; then
         warn "снимок данных v${prev:-?} повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат набора не выполнен"
-        systemctl start "$SERVICE" 2>/dev/null || true
+        update_guard_rearm "$timed"
+        parts_start || true
         return 1
     fi
     # данные — рядом с нынешними до подмены кода: не легли — новая версия поднимается над своей базой
     if [[ "$data" -eq 1 ]] && ! prev_data_stage; then
         warn "$(prev_data_stage_refused) — откат набора не выполнен"
-        systemctl start "$SERVICE" 2>/dev/null || true
+        update_guard_rearm "$timed"
+        parts_start || true
         return 1
     fi
     # ход набора нынешней базы — нынешним кодом, пока он на месте: возвращённая база доведёт его до итога
@@ -1171,7 +1200,8 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     if ! restore_prev_code "$src" "$units"; then
         prev_data_unstage
-        systemctl start "$SERVICE" 2>/dev/null || true
+        update_guard_rearm "$timed"
+        parts_start || true
         return 1
     fi
     rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — второй (если был) прочь
@@ -1188,7 +1218,22 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     rm -f "$UPDATE_HOLD_FILE"
     venv_prune
     rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
-    systemctl start "$SERVICE" || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
+    parts_start || true
+    return 0
+}
+
+update_guard_rearm() {  # update_guard_rearm СТОЯЛ(0|1) — откат набора не состоялся: таймер сторожа, если он стоял, — снова, на остаток окна
+    # Остаток — от взвода (AT): не меньше минуты (окно, истёкшее за время отказа, решит сторож) и не
+    # больше окна. Сторож без таймера иначе ждал бы следующего запуска службы хоста
+    [[ "${1:-0}" == "1" && -f "$UPDATE_GUARD" ]] || return 0
+    update_guard_window
+    local at left
+    at="$(guard_get AT)"; [[ "$at" =~ ^[0-9]+$ ]] || at=0
+    left=$(( at + UPDATE_GUARD_MIN * 60 - $(date +%s) ))
+    (( left < 60 )) && left=60
+    (( left > UPDATE_GUARD_MIN * 60 )) && left=$(( UPDATE_GUARD_MIN * 60 ))
+    update_guard_arm $(( (left + 59) / 60 )) && return 0
+    warn "сторож обновления не взведён заново (systemd-run) — решит следующий запуск службы хоста"
     return 0
 }
 
@@ -1198,6 +1243,10 @@ update_env_steps() {  # окружение новой версии: вторая
     ensure_python
     ensure_ping
     build_venv
+    # пользователи и каталоги частей — до юнитов (юниты их называют) и до досева (его копирует
+    # пользователь части): хост, где частей ещё не заводили, получает их здесь, а не отказ запуска
+    parts_users
+    parts_dirs
     install_unit
     ensure_awg_module_loaded
     adopt_resolver                         # dns1 уже приватный — резолвер под опеку бота
@@ -1241,8 +1290,9 @@ cmd_post_update() {
     if [[ "$wipe" -eq 1 ]]; then
         warn "удаляю данные и настройки по твоему запросу…"
         rm -rf "$DATA_DIR"/*.db "$DATA_DIR"/*.db-* 2>/dev/null || true
-        # роль и пути хоста (core.env) остаются: без них перенастройка не поставит юнит службы хоста той роли
-        rm -rf "$AGENT_CONF" "$BOT_CONF" 2>/dev/null || true
+        # роль и пути хоста (core.env) остаются: без них перенастройка не поставит юнит службы хоста той роли;
+        # каталог данных бота уходит целиком, как и его настройки
+        rm -rf "$AGENT_CONF" "$BOT_CONF" "$BOT_DATA_DIR" 2>/dev/null || true
         rm -f "$CORE_CONF"/bot.env* 2>/dev/null || true
         warn "данные удалены — потребуется reconfigure перед стартом."
         update_done
@@ -1270,12 +1320,16 @@ cmd_post_update() {
 
     # за возврат отвечает сторож (он уже записан) — или его нет: отметка второй половины прочь
     rm -f "$UPDATE_POST"
-    systemctl start "$SERVICE"; sleep 1
-    if systemctl is-active --quiet "$SERVICE"; then
-        ok "$SERVICE перезапущен."
+    # Агент не запустился — отказ второй половины: ловушка вернёт прежнюю версию. Бот — нет: обновление
+    # он не решает (отметку жизни пишет агент), а его отказ виден строкой и чинится без отката
+    local up=0
+    parts_start || up=$?
+    if [[ "$up" -eq 1 ]]; then exit 1; fi
+    sleep 1
+    # отметку жизни пишет агент: прежняя сборка ядра уходит, когда на связи он
+    up=0; parts_check "перезапущен" || up=$?
+    if [[ "$up" -ne 1 ]]; then
         [[ "$guarded" -eq 1 ]] || prune_old_kernel_builds
-    else
-        warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
     fi
     if [[ "$guarded" -eq 1 ]]; then
         # прежние код, окружение и сборка ядра ждут отметку жизни нового процесса

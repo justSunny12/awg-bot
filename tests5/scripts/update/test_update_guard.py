@@ -32,7 +32,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "awg-bot.sh"
 
-_HEAVY = ("ensure_python", "ensure_ping", "build_venv", "install_unit", "ensure_host_autostart",
+_HEAVY = ("ensure_python", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "install_unit", "ensure_host_autostart",
           "ensure_awg_module_loaded", "adopt_resolver", "seed_conf", "update_signature_gate")   # подпись — test_update_signature.py
 
 
@@ -81,10 +81,19 @@ class _Host:
         self.core_env = put_core_env(self.etc, "server")
         self.bin = tmp / "bin"; self.bin.mkdir()
         # is-active таймера сторожа — по TIMER_RC (по умолчанию таймера нет),
-        # is-active core — по CORE_RC (по умолчанию core не работает)
+        # is-active core — по CORE_RC (по умолчанию core не работает), агента и бота — по AGENT_RC
+        # (по умолчанию работают), пока их не остановили (stop — стоят до start); start части по имени
+        # FAIL_START отказывает, и она стоит; ActiveState работающей части — ACT_STATE (по умолчанию пусто)
         _exe(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n'
-             'case "$1 $3" in "is-active "*.timer) exit "${TIMER_RC:-3}" ;;\n'
-             ' "is-active awg-core") exit "${CORE_RC:-3}" ;; esac\nexit 0\n')
+             'for u in "$@"; do :; done\nd="$CALLS.down"\n'
+             'case "$1" in\n'
+             ' stop) case "$u" in awg-agent|awg-bot) : > "$d.$u" ;; esac ;;\n'
+             ' start) case "$u" in awg-agent|awg-bot)\n'
+             '   if [ "$u" = "${FAIL_START:-}" ]; then : > "$d.$u"; exit 1; fi; rm -f "$d.$u" ;; esac ;;\n'
+             ' is-active) case "$u" in *.timer) exit "${TIMER_RC:-3}" ;; awg-core) exit "${CORE_RC:-3}" ;;\n'
+             '   awg-agent|awg-bot) [ -e "$d.$u" ] && exit 3; exit "${AGENT_RC:-0}" ;; esac ;;\n'
+             ' show) case "$u" in awg-agent|awg-bot) [ -e "$d.$u" ] || echo "${ACT_STATE:-}" ;; esac ;;\n'
+             'esac\nexit 0\n')
         _exe(self.bin / "systemd-run", '#!/bin/sh\necho "systemd-run $*" >> "$CALLS"\nexit "${RUN_RC:-0}"\n')
         _exe(self.bin / "timedatectl", "#!/bin/sh\necho Asia/Yekaterinburg\n")
         _exe(self.bin / "sleep", "#!/bin/sh\nexit 0\n")
@@ -108,10 +117,10 @@ class _Host:
         _exe(self.script, src)
 
     def run(self, *args: str, run_rc: int = 0, timer_rc: int = 3, hold: bool = False,
-            core_rc: int = 3) -> subprocess.CompletedProcess:
+            core_rc: int = 3, agent_rc: int = 0, env: dict | None = None) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "CALLS": str(self.calls),
-               "RUN_RC": str(run_rc), "TIMER_RC": str(timer_rc), "CORE_RC": str(core_rc),
-               "AWG_UPDATE_PREV": str(self.inst / ".prev-code"), "HOME": str(self.tmp)}
+               "RUN_RC": str(run_rc), "TIMER_RC": str(timer_rc), "CORE_RC": str(core_rc), "AGENT_RC": str(agent_rc),
+               "AWG_UPDATE_PREV": str(self.inst / ".prev-code"), "HOME": str(self.tmp), **(env or {})}
         if hold:
             env["AWG_UPDATE_HOLD"] = "1"
         return subprocess.run(["bash", str(self.script), *args], capture_output=True, text=True,
@@ -286,15 +295,17 @@ def test_reboot_after_the_window_gives_the_new_version_five_minutes(tmp_path):
 def test_reboot_after_the_window_without_the_mark_rolls_back_before_start(tmp_path):
     """Таймер унесла перезагрузка, окно истекло, отметки нет, а взвести сторожа
     заново нечем — откат прямо в ExecStartPre: без systemctl для самого
-    сервиса (его запуск ждал бы сам себя)."""
+    сервиса (его запуск ждал бы сам себя); после перезагрузки агент и бот ещё не работают — их не
+    трогают, они запустятся сами после службы хоста."""
     host = _Host(tmp_path)
     host.post_update()
     _age(host, 11)
-    host.guard("--start", run_rc=1)
+    host.guard("--start", run_rc=1, agent_rc=3)
     assert host.whose() == "old" and host.venv() == host.env_old
     assert host.app.read_text(encoding="utf-8") == host.app_text
     assert (host.data / "update-rolled-back").exists() and not (host.data / "update-guard").exists()
-    assert not any(c in ("systemctl stop awg-bot", "systemctl start awg-bot") for c in host.log()), host.log()
+    assert not any(c in ("systemctl stop awg-bot", "systemctl start awg-bot", "systemctl stop awg-agent",
+                         "systemctl start awg-agent") for c in host.log()), host.log()
 
 
 def test_reboot_after_the_window_with_the_mark_commits(tmp_path):

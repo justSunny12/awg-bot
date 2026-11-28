@@ -44,7 +44,9 @@ def _reboot_at(host: _Cross, step: str) -> subprocess.CompletedProcess:
 
 
 def _boot(host: _Cross, **kw) -> subprocess.CompletedProcess:
+    """Старт службы хоста после загрузки: агент и бот ещё не работают — их запуск ждёт её."""
     host.calls.write_text("", encoding="utf-8")
+    kw["env"] = {"AGENT_RC": "3", **kw.get("env", {})}
     return host.run("__update_guard", "--start", **kw)
 
 
@@ -60,12 +62,12 @@ def test_the_mark_is_on_disk_before_the_first_step_of_the_second_half(tmp_path):
 def test_the_mark_is_gone_before_the_service_starts(tmp_path):
     host = _line(tmp_path)
     _exe(host.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n'
-         'if [ "$1 $2" = "start awg-bot" ] && [ -f "$POST" ]; then echo "start-with-mark" >> "$CALLS"; fi\n'
+         'if [ "$1 $2" = "start awg-agent" ] && [ -f "$POST" ]; then echo "start-with-mark" >> "$CALLS"; fi\n'
          'case "$1 $3" in "is-active "*.timer) exit "${TIMER_RC:-3}" ;; "is-active awg-core") exit "${CORE_RC:-3}" ;; esac\n'
          'exit 0\n')
     r = host.run("__post_update", "0", env={"POST": str(host.rootdir / "update-post")})
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "systemctl start awg-bot" in host.log() and "start-with-mark" not in host.log()
+    assert "systemctl start awg-agent" in host.log() and "start-with-mark" not in host.log()
 
 
 def test_a_reboot_before_the_guard_brings_the_old_version_back_at_service_start(tmp_path):
@@ -82,7 +84,8 @@ def test_a_reboot_before_the_guard_brings_the_old_version_back_at_service_start(
         assert not (host.rootdir / name).exists(), name
     assert not (host.data / "update-rolled-back").exists()
     # из ExecStartPre сама служба не запускается и не останавливается (её запуск ждал бы сам себя)
-    assert not [c for c in host.log() if c in ("systemctl start awg-bot", "systemctl stop awg-bot")], host.log()
+    assert not [c for c in host.log() if c in ("systemctl start awg-bot", "systemctl stop awg-bot",
+                                                 "systemctl start awg-agent", "systemctl stop awg-agent")], host.log()
     assert not (host.inst / ".prev-code").exists()
 
 

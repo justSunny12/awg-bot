@@ -56,21 +56,162 @@ parts_dirs() {  # каталоги частей: владельцы и режи�
     # доступен шире, нет
     ( umask 077; mkdir -p "$ETC_DIR" "$CORE_CONF" "$AGENT_CONF" "$BOT_CONF" "$DATA_DIR" "$BOT_DATA_DIR" ) \
         || die "каталоги частей не созданы"
-    chown root:root "$ETC_DIR" "$CORE_CONF"
+    chown root:root "$ETC_DIR" "$CORE_CONF" \
+        || die "каталоги частей не приведены: владелец $ETC_DIR и $CORE_CONF не сменился на root (chown)"
     # Кэш сборки ядра прежде лежал здесь, в каталоге данных агента: что в нём — недоверенное, root из него
     # больше ничего не берёт и не переносит (свой кэш — SRC_CACHE_DIR, каталог root; недостающее он докачает).
     # rm не идёт по ссылкам внутри и на месте самого каталога снимает ссылку, а не цель
     rm -rf -- "$DATA_DIR/awg-src"
     # Каталог настроек — проход без чтения списка: агент и бот доходят до своих каталогов, а прочее
     # в нём (файлы службы хоста, состояние AmneziaWG) — root 0700 и 0600
-    chmod 0711 "$ETC_DIR"; chmod 0700 "$CORE_CONF"
-    # Владелец — рекурсивно: файлы, которые root положил в каталог части (досев, возврат снимка),
-    # иначе часть не прочла бы. -h: ссылка, которую часть поставила у себя, меняет владельца сама,
-    # а не файл, на который указывает
+    { chmod 0711 "$ETC_DIR" && chmod 0700 "$CORE_CONF"; } \
+        || die "каталоги частей не приведены: режим $ETC_DIR и $CORE_CONF не сменился (chmod)"
+    parts_owners || die "каталоги частей не приведены: владелец содержимого каталогов агента и бота не сменился (chown)"
+    chmod 0700 "$AGENT_CONF" "$DATA_DIR" "$BOT_CONF" "$BOT_DATA_DIR" \
+        || die "каталоги частей не приведены: режим каталогов агента и бота не сменился (chmod)"
+}
+
+parts_owners() {  # то, чем в каталогах агента и бота владеет root, — их пользователям; пользователя или каталога нет — не трогается; 1 — chown отказал
+    # Файлы, которые root кладёт в каталог части (досев, возврат снимка, метки), иначе часть не прочла бы —
+    # поэтому и перед каждым запуском частей (parts_start, parts_resume) и при возврате снимка, а не только
+    # при установке. Хост без пользователей частей (обновление, оборванное до их заведения) — каталоги
+    # остаются root: заводит пользователей только установка (parts_users)
     # (метки и замок установки, которые агент не читает, лежат в каталоге службы хоста — не здесь)
-    chown -R -h "$AGENT_USER:$AGENT_USER" "$AGENT_CONF" "$DATA_DIR"
-    chown -R -h "$BOT_USER:$BOT_USER" "$BOT_CONF" "$BOT_DATA_DIR"
-    chmod 0700 "$AGENT_CONF" "$DATA_DIR" "$BOT_CONF" "$BOT_DATA_DIR"
+    local rc=0
+    if getent passwd "$AGENT_USER" >/dev/null 2>&1; then
+        parts_give "$AGENT_CONF" "$AGENT_USER" || rc=1
+        parts_give "$DATA_DIR" "$AGENT_USER" || rc=1
+    fi
+    if getent passwd "$BOT_USER" >/dev/null 2>&1; then
+        parts_give "$BOT_CONF" "$BOT_USER" || rc=1
+        parts_give "$BOT_DATA_DIR" "$BOT_USER" || rc=1
+    fi
+    return "$rc"
+}
+
+parts_give() {  # parts_give КАТАЛОГ ПОЛЬЗОВАТЕЛЬ — то, чем в каталоге владеет root, — пользователю части; каталога нет — ничего; 1 — chown отказал
+    # Только root-овское: своё часть уже держит, а сплошной chown -R отдал бы ей и чужой файл, заведённый
+    # в её каталог жёсткой ссылкой (своего владельца у ссылки нет — сменился бы владелец цели). Обычный файл
+    # с несколькими ссылками, владелец которого не часть, пропускается строкой. Ссылки не трогаются вовсе;
+    # -xdev — в файловую систему, смонтированную внутрь каталога части, не спускаемся
+    local dir="$1" u="$2" uid f
+    [[ -d "$dir" ]] || return 0
+    uid="$(getent passwd "$u" 2>/dev/null)" || uid=""
+    uid="$(cut -d: -f3 <<<"$uid")"
+    [[ "$uid" =~ ^[0-9]{1,9}$ ]] || return 1
+    while IFS= read -r -d '' f; do
+        warn "владелец $f не сменён: у файла несколько жёстких ссылок — это может быть чужой файл, заведённый в каталог $u"
+    done < <(find "$dir" -xdev -type f -links +1 \( -user 0 -o -group 0 \) ! -user "$uid" -print0 2>/dev/null)
+    find "$dir" -xdev \( -user 0 -o -group 0 \) ! -type l ! \( -type f -links +1 ! -user "$uid" \) \
+        -exec chown -h "$u:$u" {} +
+}
+
+# ── части в обновлении, откате и стороже ─────────────────────────────────────
+# Под агентом и ботом меняется код (обновление, его ловушки, сторож, откат набора, rollback): обе части
+# стоят, пока он меняется, — части разного кода друг друга не примут (привет сверяет отпечаток
+# поставки). Останов — бот, затем агент: бот ходит в агента, и остановленный первым агент оставил бы
+# бота перезапускаться в пустой сокет; служба хоста — core_stop следом, там, где под ней меняется код,
+# и после него — проверка, что части стоят (parts_down).
+# Запуск — обратный: агент (поднимает и службу хоста: Wants=, After=), затем бот; бот без файла
+# окружения пропускается условием юнита. Цель (awg-bot.target) — для человека: её стоп унёс бы и службу
+# хоста там, где она остаётся (откат из её же ExecStartPre)
+
+parts_stop() {  # агент и бот — стоп: под ними сейчас сменится код; бот первым
+    systemctl stop "$SERVICE" 2>/dev/null || true
+    systemctl stop "$AGENT_SERVICE" 2>/dev/null || true
+}
+
+parts_up() {  # 0 — агент или бот работает или поднимается (в том числе ждёт перезапуска после падения)
+    # Упавшая часть между попытками — не active, а activating (auto-restart): через RestartSec она
+    # поднимется сама, на том коде, что будет на диске
+    local st
+    systemctl is-active --quiet "$AGENT_SERVICE" 2>/dev/null && return 0
+    systemctl is-active --quiet "$SERVICE" 2>/dev/null && return 0
+    st="$(systemctl show -p ActiveState --value "$AGENT_SERVICE" 2>/dev/null)" || st=""
+    [[ "$st" == "activating" ]] && return 0
+    st="$(systemctl show -p ActiveState --value "$SERVICE" 2>/dev/null)" || st=""
+    [[ "$st" == "activating" ]]
+}
+
+parts_down() {  # после core_stop: агент и бот должны стоять; поднятые за это время — снова стоп, строкой
+    # Операция, которую служба хоста начала до своего останова, могла запустить бота (файл окружения
+    # положен), а с ним по Wants= и агента — код сменился бы под ними
+    parts_up || return 0
+    warn "агент или бот запустился, пока останавливалась служба хоста, — останавливаю снова"
+    parts_stop
+}
+
+parts_start() {  # parts_start [--no-block | --quiet] — владельцы каталогов частей, затем агент и бот; 1 — агент не запустился, 2 — не запустился только бот
+    # --no-block — из ExecStartPre службы хоста: агент идёт после неё (After=), и ждущий запуск ждал
+    # бы конца её запуска — того, внутри которого он сам. --quiet — без строки об отказе запуска: её
+    # скажет проверка после (parts_check)
+    local rc=0
+    parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
+    if [[ "${1:-}" == "--no-block" ]]; then
+        systemctl start --no-block "$AGENT_SERVICE" 2>/dev/null || true
+        systemctl start --no-block "$SERVICE" 2>/dev/null || true
+        rm -f "$PARTS_PAUSE_FILE"
+        return 0
+    fi
+    if ! systemctl start "$AGENT_SERVICE" 2>/dev/null; then
+        rc=1
+        [[ "${1:-}" == "--quiet" ]] || warn "$AGENT_SERVICE не запустился — journalctl -u $AGENT_SERVICE -e -o short-iso"
+    fi
+    if ! systemctl start "$SERVICE" 2>/dev/null; then
+        [[ "$rc" -eq 1 ]] || rc=2
+        [[ "${1:-}" == "--quiet" ]] || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
+    fi
+    rm -f "$PARTS_PAUSE_FILE"
+    return "$rc"
+}
+
+parts_check() {  # parts_check СЛОВО — строка о каждой части после запуска («перезапущен», «запущен»); 1 — агент не активен, 2 — активен агент, а бот нет
+    local rc=0
+    if systemctl is-active --quiet "$AGENT_SERVICE" 2>/dev/null; then
+        ok "$AGENT_SERVICE $1"
+    else
+        warn "$AGENT_SERVICE не активен — journalctl -u $AGENT_SERVICE -e -o short-iso"; rc=1
+    fi
+    # без файла окружения (токена) бота нет — его запускает служба хоста, когда кладёт файл
+    if [[ -f "$BOT_ENV" ]]; then
+        if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
+            ok "$SERVICE $1"
+        else
+            warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+            [[ "$rc" -eq 1 ]] || rc=2
+        fi
+    fi
+    return "$rc"
+}
+
+PARTS_PAUSED=0                          # агент и бот остановлены откатом из ExecStartPre службы хоста
+# Тот же признак на диске: ExecStartPre, убитый по сроку между остановом и запуском частей, оставил бы их
+# стоять до перезагрузки — его снимает следующий запуск частей (parts_start), а поднимает их следующий
+# ExecStartPre (parts_resume, parts_paused_left)
+PARTS_PAUSE_FILE="$UPDATE_ROOT_DIR/parts-paused"
+parts_pause() {  # из ExecStartPre службы хоста: работающие агент и бот — стоп до подмены кода (поднимет parts_resume)
+    # Служба хоста ещё запускается, а агент и бот могут работать (служба упала и перезапускается, сторож
+    # потерян): код сменится и под ними. После загрузки они не работают — их запуск ждёт службу хоста
+    # (After=) и пойдёт уже на прежнем коде. Стоп из её запуска не ждёт его: останов зависимой части
+    # systemd ставит раньше запуска той, после которой она идёт. Признак на диске — до останова
+    PARTS_PAUSED=0
+    if [[ -f "$PARTS_PAUSE_FILE" ]] || parts_up; then
+        PARTS_PAUSED=1
+        ( umask 077; : > "$PARTS_PAUSE_FILE" ) 2>/dev/null || true
+        parts_stop
+    fi
+    return 0
+}
+
+parts_resume() {  # после подмены кода из ExecStartPre: владельцы каталогов частей; остановленные parts_pause (и прерванным откатом) — снова, не дожидаясь
+    if [[ "$PARTS_PAUSED" == "1" || -f "$PARTS_PAUSE_FILE" ]]; then
+        parts_start --no-block
+    else
+        # части запустятся сами после службы хоста — файлы, возвращённые root, им уже по владельцу
+        parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
+    fi
+    PARTS_PAUSED=0
+    return 0
 }
 
 install_unit() {  # юниты трёх частей и цель; автозагрузка — служба хоста и агент

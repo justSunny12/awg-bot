@@ -259,7 +259,8 @@ verify_archive() {  # verify_archive TGZ SRC_ROOT — сверить sha256 с �
 note_installed_digest() {  # архив совпал с выпуском — версия и sha256 в $DATA_DIR/installed-digest (0600)
     # Каталог данных стоящей установки — агента: временный файл — рядом с ним (каталог root, та же ФС)
     # и переименование поверх имени, чтобы ссылка на месте метки не увела запись root в чужой файл.
-    # Владельца метке даёт приведение каталогов частей (parts_dirs) дальше в установке
+    # Владельца метке даёт приведение каталогов частей дальше в установке: parts_dirs и parts_owners
+    # перед каждым запуском частей (install/lib/parts.sh)
     rm -f "$DATA_DIR/installed-digest"
     [[ -n "${INSTALLED_DIGEST:-}" ]] || return 0
     local tmp

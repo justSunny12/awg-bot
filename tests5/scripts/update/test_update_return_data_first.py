@@ -129,7 +129,7 @@ def test_the_revert_of_the_set_with_a_full_disk_is_not_a_return(tmp_path):
     _new_stays(host)
     assert (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "old"
     assert (host.rootdir / "update-hold").exists(), "удержание набора снято без отката"
-    assert host.log()[-1] == "systemctl start awg-bot", "новая версия не поднята обратно"
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"], "новая версия не поднята обратно"
     r = host.run("__update_revert")
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.state() == host.before
@@ -152,7 +152,7 @@ def test_the_trap_of_the_second_half_with_a_full_disk_keeps_the_new_code(tmp_pat
     assert host.whose() == "new" and host.venv() == host.env_new
     assert (host.snap / "meta").exists() and (host.inst / ".prev-code" / "whose").read_text(encoding="utf-8") == "old"
     assert not list(host.data.parent.glob(".*prev-data-in*"))
-    assert host.log()[-1] == "systemctl start awg-bot"
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"]
 
 
 def test_the_trap_of_the_second_half_lays_the_data_beside_before_the_code(tmp_path):

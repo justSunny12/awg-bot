@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env
+from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env, parts_life
 
 SCRIPT = Path(__file__).resolve().parents[3] / "awg-bot.sh"
 
@@ -455,7 +455,7 @@ def test_update_stops_the_service_only_when_nothing_can_fail_anymore(script):
     там раньше оставлял сервис остановленным. Дальше — ловушка и прежний код
     в стороне, а не под ножом: отказ копирования возвращает его."""
     upd = _extract_func(script, "cmd_update")
-    stop = upd.index('systemctl stop "$SERVICE"')
+    stop = upd.index("parts_stop")
     assert upd.index("tar xzf") < stop and upd.index("awg-kernel-install.sh") < stop
     assert "--no-same-owner" in upd and 'chown -R root:root "$src"' in upd, "владелец из архива — uid сборочной машины"
     assert stop < upd.index("trap update_rescue EXIT") < upd.index('cp -a "$src"/.')
@@ -475,9 +475,10 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
     upd_tmp = tmp_path / "upd"; upd_tmp.mkdir()
     log = tmp_path / "log"
     prog = (
-        f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; UPDATE_PREV="{prev}"; UPDATE_TMP="{upd_tmp}"\n'
+        f'INSTALL_DIR="{inst}"; UPDATE_PREV="{prev}"; UPDATE_TMP="{upd_tmp}"\n'
         'warn() { echo "WARN $*"; }\n'
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}\n'
+        + parts_life(script) + "\n"
         + _extract_func(script, "restore_prev_code") + "\n"
         + _extract_func(script, "update_rescue")
         + "\nfalse; update_rescue; echo RC=$?\n"
@@ -488,7 +489,7 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old", "прежний код не вернулся"
     assert (inst / ".env.example").exists() and (inst / "venv" / "keep").exists()
     assert not prev.exists() and not upd_tmp.exists()
-    assert log.read_text(encoding="utf-8").strip() == "systemctl start awg-bot"
+    assert log.read_text(encoding="utf-8").splitlines() == ["systemctl start awg-agent", "systemctl start awg-bot"]
     # без отказа ловушка молчит
     r = subprocess.run(["bash", "-c", prog.replace("\nfalse; update_rescue", "\ntrue; update_rescue")],
                        capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin"})
@@ -601,10 +602,11 @@ def _rescue(script, tmp_path, before: str):
     log = tmp_path / "log"
     whose = f'[$(cat "{inst}/awg-bot.sh")]'
     prog = "\n".join([
-        f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"',
+        f'INSTALL_DIR="{inst}"; AWG_UPDATE_PREV="{prev}"', parts_life(script),
         f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/update-aborted"',
         'warn() { echo "WARN $*"; }',
-        f'systemctl() {{ echo "systemctl $* {whose}" >> "{log}"; }}',
+        # остановленные части стоят: вопросы о состоянии — «не работает», в журнал не идут
+        f'systemctl() {{ case "$1" in is-active) return 3 ;; show) return 0 ;; esac; echo "systemctl $* {whose}" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
         _extract_func(script, "venv_path_ok"), _extract_func(script, "venv_rollback"),
         _extract_func(script, "restore_prev_code"), _extract_func(script, "update_sig_drop"),
@@ -627,8 +629,9 @@ def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp
     assert "возвращаю прежнюю версию" in r.stdout, r.stdout + r.stderr
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old" and not prev.exists()
     assert (inst / "venv").resolve() == old_env.resolve(), "окружение не вернулось"
-    assert calls == ["systemctl stop awg-bot [new]", "core_stop [new]", "systemctl start awg-bot [old]"], \
-        f"порядок ловушки: стоп бота и core на новом коде, старт на прежнем: {calls}"
+    assert calls == ["systemctl stop awg-bot [new]", "systemctl stop awg-agent [new]", "core_stop [new]",
+                     "systemctl start awg-agent [old]", "systemctl start awg-bot [old]"], \
+        f"порядок ловушки: стоп бота, агента и core на новом коде, старт агента и бота на прежнем: {calls}"
 
 
 def test_post_update_rescue_after_a_clean_second_half_touches_nothing(script, tmp_path):

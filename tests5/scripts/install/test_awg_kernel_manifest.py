@@ -463,8 +463,8 @@ def test_old_builds_are_pruned_only_when_no_generation_change_is_pending(
 
 def test_prune_runs_after_a_successful_start(bot_sh):
     post = bot_sh.split("cmd_post_update() {", 1)[1].split("\n}\n", 1)[0]
-    plain = post.split('systemctl start "$SERVICE"; sleep 1', 1)[1]
-    assert plain.index('systemctl is-active --quiet "$SERVICE"') < plain.index("prune_old_kernel_builds"), \
+    plain = post.split("parts_start || up=$?", 1)[1]
+    assert plain.index('parts_check "перезапущен"') < plain.index("prune_old_kernel_builds"), \
         "уборка раньше успешного старта"
 
 

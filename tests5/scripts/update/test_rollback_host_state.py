@@ -44,7 +44,7 @@ QUICK, LINK_UNIT = "awg-quick@awg0.service", "awg-link@awglink.service"
 SYSTEMCTL = r'''#!/bin/sh
 echo "systemctl $*" >> "$CALLS"
 u=""
-for a in "$@"; do case "$a" in awg-quick@*|awg-link@*|awg-link-gw*|awg-pair*|awg-rsv-gw*) u="$a" ;; esac; done
+for a in "$@"; do case "$a" in awg-quick@*|awg-link@*|awg-link-gw*|awg-pair*|awg-rsv-gw*|awg-agent|awg-bot) u="$a" ;; esac; done
 case "$1" in
     is-active)
         case "$3" in *.timer) exit "${TIMER_RC:-3}" ;; awg-core) exit "${CORE_RC:-3}" ;; esac

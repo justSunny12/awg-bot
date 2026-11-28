@@ -243,6 +243,6 @@ def test_update_checks_before_touching_the_service():
     upd = _func(src, "cmd_update")
     assert 'note_installed_digest "$tgz" "$newver"' in upd
     assert upd.index("откат ниже $floor невозможен") < upd.index("note_installed_digest") \
-        < upd.index('systemctl stop "$SERVICE"')
+        < upd.index("parts_stop")
 
 

@@ -60,7 +60,7 @@ def test_an_env_outside_the_install_refuses_the_revert_before_the_code_is_swappe
     assert "не из каталога окружений установки" in r.stderr and "откат набора не выполнен" in r.stderr
     assert host.whose() == "new" and host.venv() == host.env_new, "ссылка venv или код сменились"
     assert (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "old"
-    assert host.log()[-1] == "systemctl start awg-bot"
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"]
 
 
 def test_the_switch_of_the_link_takes_no_path_from_outside(tmp_path):

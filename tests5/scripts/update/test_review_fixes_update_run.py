@@ -245,14 +245,14 @@ def test_a_plain_update_still_asks_about_the_data(box):
 
 
 def test_a_failure_after_the_guard_is_armed_disarms_it_and_gives_the_old_one_back(tmp_path):
-    """Сторож уже взведён, а сервис на новом коде не стартовал (systemctl
+    """Сторож уже взведён, а агент на новом коде не стартовал (systemctl
     start отказал): ловушка возвращает прежнее, ключ пояса и снимает сторожа
     этого прогона — иначе через 10 минут он «откатил» бы уже прежний код."""
     host = _Host(tmp_path, prev="3.3.9", floor="3.3.0")
     flag = tmp_path / "start.failed"
     (host.bin / "systemctl").write_text(
         '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n'
-        f'if [ "$1 $2" = "start awg-bot" ] && [ ! -f "{flag}" ]; then : > "{flag}"; exit 1; fi\n'
+        f'if [ "$1 $2" = "start awg-agent" ] && [ ! -f "{flag}" ]; then : > "{flag}"; exit 1; fi\n'
         'case "$1 $3" in "is-active "*.timer) exit 3 ;; esac\nexit 0\n', encoding="utf-8")
     r = host.run("__post_update", "0")
     assert r.returncode != 0, "сценарий собран не так: старт не отказал"

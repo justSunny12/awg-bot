@@ -38,7 +38,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt",
          "update_stdin_tty", "release_verify_run", "release_describe", "release_key_note",
-         "update_signature_gate", "journal_line", "update_first_exit", "update_sig_drop", "agent_mark_put", "cmd_update")
+         "update_signature_gate", "journal_line", "update_first_exit", "update_sig_drop", "agent_mark_put", "parts_stop", "cmd_update")
 VERSION = "5.0.1"
 
 
@@ -108,7 +108,7 @@ class Stage:
         script = flat()
         quoted = " ".join(f'"{a}"' for a in (*args, str(self.tgz)))
         prog = "\n".join([
-            f'INSTALL_DIR="{self.inst}"; DATA_DIR="{self.tmp}/data"; SERVICE=awg-bot; AWG_UPDATE_KEEP=1; AGENT_USER=awg-agent',
+            f'INSTALL_DIR="{self.inst}"; DATA_DIR="{self.tmp}/data"; SERVICE=awg-bot; AGENT_SERVICE=awg-agent; AWG_UPDATE_KEEP=1; AGENT_USER=awg-agent',
             f'SELF_DIR="{self.tmp}"',
             'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",

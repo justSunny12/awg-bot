@@ -214,7 +214,7 @@ def test_a_refused_snapshot_cancels_the_update_before_anything_is_rewritten(tmp_
     assert not host.snap.exists(), "недоснятый снимок остался"
     assert "install_unit" not in host.log(), "шаги новой версии начались без снимка"
     assert host.state() == host.before
-    assert host.log()[-1] == "systemctl start awg-bot" and not (host.data / "update-guard").exists()
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"] and not (host.data / "update-guard").exists()
 
 
 def test_a_failure_after_the_snapshot_brings_back_units_and_settings_too(tmp_path):
@@ -302,7 +302,7 @@ def test_reverting_the_set_brings_back_the_data_too(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.state() == host.before
     assert not host.snap.exists() and not (host.inst / ".hold-code").exists() and not (host.rootdir / "update-hold").exists()
-    assert host.log()[-1] == "systemctl start awg-bot"
+    assert host.log()[-2:] == ["systemctl start awg-agent", "systemctl start awg-bot"]
 
 
 def test_reverting_a_step_not_yet_alive_brings_back_the_data_too(tmp_path):
