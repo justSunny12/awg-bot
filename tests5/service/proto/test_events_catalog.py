@@ -129,8 +129,7 @@ def test_every_sample_fits_its_kind():
 @pytest.mark.parametrize("kind, value", [
     ("int", True), ("int", "3"), ("str", 3), ("bool", 1), ("bytes_count", -1), ("duration", -5),
     ("moment", "2026-01-15 12:00"), ("moment", "2026-01-15T12:00:00"), ("address", "10.0.0.300"),
-    ("net", "192.0.2.1/24"), ("allow_entry", "192.0.2.1/24"), ("allow_entry", "10.0.0.300"), ("allow_entry", "2001:db8::/200"),
-    ("allow_entry", "bad name"), ("allow_entry", "-gw.example.org"), ("allow_entry", ""), ("allow_entry", 7),
+    ("net", "192.0.2.1/24"),
     ("op_name", "route"), ("op_name", "Route.put"), ("reason_code", "route.domains_put"), ("reason_code", "Bad Code"),
     ("os_text", "line\nnext"), ("os_text", "x" * 501),
     ("version", "v5"), ("actor", "root"), ("profile", {"id": 0, "name": "x"}), ("profile", {"id": 3}),
@@ -142,20 +141,15 @@ def test_a_value_not_of_its_kind_does_not_fit(kind, value):
 
 
 @pytest.mark.parametrize("kind, value", [
-    ("allow_entry", "192.0.2.10"), ("allow_entry", "198.51.100.0/24"), ("allow_entry", "2001:db8::1"),
-    ("allow_entry", "2001:db8::/48"), ("allow_entry", "gw.example.org"), ("allow_entry", "bastion"),
     ("op_name", "route.domains_put"),
     ("op_name", "gw.mon.push"),
 ])
-def test_an_entry_of_the_access_list_and_an_operation_name_fit_their_kinds(kind, value):
+def test_an_operation_name_fits_its_kind(kind, value):
     assert events_types.fits(kind, value) is True
 
 
 def test_the_shipped_records_named_in_the_header_use_these_kinds():
-    """Вход списка файервола — адрес, сеть или имя хоста; операция, на которой встала сверка, — имя с точкой."""
-    for name in ("evt_firewall_applied_unconfirmed", "evt_firewall_change_confirmed"):
-        assert SHIPPED[name]["fields"]["allow"] == "list<allow_entry>"
-        assert events_types.fits("list<allow_entry>", SHIPPED[name]["sample"]["allow"])
+    """Операция, на которой встала сверка, — имя с точкой."""
     assert SHIPPED["evt_regionalRouting_apply_failed"]["fields"]["op"] == "op_name"
     assert events_load.sample_problems(events_load.load()) == (), "образец каталога не своего вида"
 

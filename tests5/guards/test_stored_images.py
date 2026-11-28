@@ -104,7 +104,6 @@ IN_CORPUS: dict[str, tuple[str, ...]] = {
 }
 # имя на диске → почему его формы в корпусе нет
 NOT_STORED: dict[str, str] = {
-    "fw-host-trial": "отметка: значим только факт файла, содержимое не читается",
     "dns-records.pending": "отметка: значим только факт файла, содержимое не читается",
     "route-learned.json": "снимок наученных адресов: старше семи суток не возвращается, нечитаемый — пустой со "
                           "строкой журнала и заменяется следующим снимком, наборы снова научит резолвер",
@@ -182,7 +181,7 @@ def _core_sources() -> list[tuple[str, str]]:
 
 def test_every_state_file_of_the_host_service_is_in_the_corpus_or_named_not_stored():
     found = state_files(_core_sources(), _res_constants())
-    assert {"desired", "iface", "route-learned.json", "fw-host-trial"} <= set(found), \
+    assert {"desired", "iface", "route-learned.json"} <= set(found), \
         f"поиск файлов состояния по awgbot/core сломан: {sorted(found)}"
     assert not set(IN_CORPUS) & set(NOT_STORED)
     named = set(IN_CORPUS) | set(NOT_STORED)
@@ -245,7 +244,7 @@ def test_each_stored_type_is_read_from_its_file_by_its_reader(fresh, tmp_path, t
 # ── читатели: те же, что у кода ──────────────────────────────────────────────
 def _fw_host(desired: Desired, path: Path) -> None:
     # хосту и ядру таблицы чтение принятой не нужно: читает только образ
-    reader = guard.Guard(None, desired, mark=None, image_path=str(path), timers=False, kernel=object())  # type: ignore[arg-type]
+    reader = guard.Guard(None, desired, image_path=str(path), kernel=object())  # type: ignore[arg-type]
     try:
         reader.accepted()
     except ApiError as e:

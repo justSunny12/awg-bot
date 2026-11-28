@@ -20,12 +20,6 @@ class Core:
     def put(self, spec: HostSpec) -> HostPut:
         return self._fw.host_put(spec)
 
-    def try_(self, spec: HostSpec, seconds: int) -> None:
-        self._fw.host_try(spec, int(seconds))
-
-    def try_end(self) -> bool:
-        return bool(self._fw.host_try_end())
-
     def state(self) -> HostState:
         return self._fw.host_state()
 

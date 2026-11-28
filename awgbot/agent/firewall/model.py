@@ -17,31 +17,14 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import Addr4, Max, Min, Moment, Net4, Port, Seconds
-
-TRY_MIN: Final = 30                                      # срок пробы, с — пределы службы хоста (сверяет тест договора)
-TRY_MAX: Final = 900
-TRIAL_DEFAULT: Final = 180
+from awgbot.proto.types import Addr4, Max, Min, Net4, Port
 
 Entry = Annotated[str, Min(1), Max(253)]                 # адрес, сеть или имя хоста
 Entries = Annotated[list[Entry], Max(64)]
 NetAny = Annotated[str, Max(49)]                         # сеть или адрес IPv4/IPv6 записью CIDR
-OsUser = Annotated[str, Max(32)]                         # кто под sudo в терминале
-TrialSeconds = Annotated[int, Min(TRY_MIN), Max(TRY_MAX)]
-TrialId = Annotated[int, Min(1)]
-TableText = Annotated[str, Max(262_144)]                 # текст таблицы nft, как его поставит служба хоста
 
-Channel = Literal["terminal", "chat"]                    # откуда действие: по актору вызова
-Outcome = Literal["confirmed", "rolled", "expired", "cut"]
-TrialKind = Literal["on", "list"]                        # проба включает фильтр / меняет список при включённом
 Synced = Literal["ok", "applied", "nat"]                 # таблица совпала / переставлена / стоит только NAT
 EntryShape = Literal["empty", "chars", "net", "host", "ipv6"]   # чем запись не адрес, не сеть и не имя
-
-
-@dataclass(frozen=True)
-class By:
-    channel: Channel
-    user: OsUser
 
 
 @dataclass(frozen=True)
@@ -72,16 +55,13 @@ class Resolved:
 @dataclass(frozen=True)
 class HostTable:
     """Таблица на хосте: стоит ли, совпадает ли принятая с тем, что должно стоять, и файл загрузки с принятой, держит
-    ли NAT; `trial_left` — секунд до конца пробы (0 — пробы нет); `try_over` — проба кончилась, а принятая в ядро ещё
-    не вернулась; `admins` — устройства администратора, которым открыт вход из туннеля (правило стоит при любом
+    ли NAT; `admins` — устройства администратора, которым открыт вход из туннеля (правило стоит при любом
     положении фильтра); `admins_live` — они же в ядре (`None` — таблицы или набора нет); `tunnel4` — адреса списка
     из туннеля, которым открыт тот же вход; `tunnel_ports` — порты постоянного правила (порт таблицы и порты sshd)."""
     present: bool
     current: bool
     in_file: bool
     nat: bool
-    trial_left: Seconds
-    try_over: bool
     admins: list[Addr4]
     admins_live: list[Addr4] | None
     tunnel4: list[NetAny]
@@ -98,51 +78,8 @@ class Rivals:
 
 
 @dataclass(frozen=True)
-class Plan:
-    """Что встанет, если применить: разбор списка и текст таблицы; `tunnel_ports` — порты постоянного правила входа
-    из туннеля."""
-    filter: bool
-    resolved: Resolved
-    ssh_port: Port
-    admins: list[Addr4]
-    tunnel_ports: list[Port]
-    tunnel_nets4: list[Net4]
-    udp_ports: list[Port]
-    table: TableText
-
-
-@dataclass(frozen=True)
-class Trial:
-    """Идущая проба. `was` — список до пробы (`None` — фильтра не было)."""
-    id: TrialId
-    kind: TrialKind
-    allow: list[Entry]
-    was: list[Entry] | None
-    seconds: TrialSeconds
-    until: Moment
-    by: By
-
-
-@dataclass(frozen=True)
-class TrialEnd:
-    """Кончившаяся проба. `now` — что действует по настройкам на её конец (`None` — фильтр выключен); `ended_by` —
-    кто снял её своим действием."""
-    id: TrialId
-    outcome: Outcome
-    kind: TrialKind
-    allow: list[Entry]
-    was: list[Entry] | None
-    now: list[Entry] | None
-    by: By
-    ended_by: By | None
-    until: Moment
-
-
-@dataclass(frozen=True)
 class Off:
-    """Фильтр выключен в настройках. `trial` — проба, снятая вместе с ним; `applied` — таблица без фильтра стоит
-    (нет — её доставит сверка)."""
-    trial: TrialEnd | None
+    """Фильтр выключен в настройках. `applied` — таблица без фильтра стоит (нет — её доставит сверка)."""
     applied: bool
 
 
@@ -156,10 +93,8 @@ class Added:
 
 @dataclass(frozen=True)
 class Removed:
-    """`trial` — убрано пробой (терминал при включённом фильтре): настройки изменятся при
-    подтверждении; на шлюзе проб нет — всегда `None`."""
+    """Список после правки."""
     allow: list[Entry]
-    trial: Trial | None
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`)
@@ -175,10 +110,6 @@ NO_ADDRESS: Final = "no_address"                         # включить не
 LAST_ADDRESS: Final = "last_address"                     # убрать нельзя: последний адрес при включённом фильтре
 ABSENT: Final = "absent"                                 # убирать нечего
 ENTRY: Final = "entry"                                   # запись не адрес, не сеть и не имя (`data.entry`, `data.shape`)
-TRIAL_RUNNING: Final = "trial_running"
-TRIAL_GONE: Final = "trial_gone"                         # пробы с этим номером нет (`data.outcome` — чем кончилась)
-NOT_ACCEPTED: Final = "not_accepted"                     # служба хоста таблицу не приняла: проба идёт дальше
-                                                         # (`data` — поля отказа службы хоста `op`, `code`, `why`, `detail`)
 PORT: Final = "port"                                     # не порт (`data.port`)
 # сторона шлюза (`gw.sshaccess`): цепочки входа в обвязке нет; перевыставление обвязки не уложилось в
 # срок — файл оставлен, фильтр сменится, когда она доработает (`data.on`)

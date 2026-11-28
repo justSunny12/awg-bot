@@ -25,14 +25,8 @@
 
 Модуль объявляет ядру: такт `firewall.sync` (период `monitor`, первый — на старте: базу могли сменить без агента, образ —
 потерять; будится коммитами и правкой настроек `devices`, `users`, `peers`, `resolver`, `slots`): сверка таблицы и «вход открыт всем» раз на состав имён;
-такт `firewall.trial` (`Every(10)` со сдвигом до 5 с; без записи пробы службу хоста не спрашивает; ответ —
-срок идущей пробы + 2 с; начало пробы само просит такт к сроку — `Timer.after`); замечания
-(`remarks.RANKS`); логическое имя `firewall.open_told`; реакции на правку своих ключей руками
-(`setting_reacts`: сверка таблицы). Ключи состояния — `st_firewall` (`fw_trial`, `fw_trial_last`,
-`ssh_open_unresolved_seen`). Шагов старта нет.
-
-Отказ `failed{why: not_accepted}` подтверждения несёт поля отказа службы хоста `op`, `code`, `host_why`
-(причина службы хоста — под своим именем: `why` занят причиной отказа модуля), `detail`.
+замечания (`remarks.RANKS`); логическое имя `firewall.open_told`; реакции на правку своих ключей руками
+(`setting_reacts`: сверка таблицы). Ключи состояния — `st_firewall` (`ssh_open_unresolved_seen`). Шагов старта нет.
 """
 from __future__ import annotations
 
@@ -42,7 +36,6 @@ from typing import Callable, Final
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import open as fw_open
-from awgbot.agent.firewall import put as fw_put
 from awgbot.agent.firewall import remarks as fw_remarks
 from awgbot.agent.firewall._core import Core
 from awgbot.agent.firewall._host import Host
@@ -51,13 +44,12 @@ from awgbot.agent.firewall.api import Api
 from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.events import ONCE
 from awgbot.agent.firewall.model import SETTINGS
-from awgbot.agent.firewall.ops import TRIAL_JOB, Firewall
+from awgbot.agent.firewall.ops import Firewall
 from awgbot.agent.firewall.spec.facts import Gather
 from awgbot.agent.firewall.spec.resolve import Remembered
 from awgbot.agent.firewall.store import MODULE, Store
-from awgbot.agent.firewall.trial import tick as trial_tick
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.sched import Every, Job, Period
+from awgbot.agent.kernel.sched import Job, Period
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -69,32 +61,27 @@ log = logging.getLogger("awgbot.agent.firewall")
 
 NAME: Final = MODULE
 SYNC_JOB: Final = "firewall.sync"
-TRIAL_EVERY_S: Final = 10
-TRIAL_JITTER_S: Final = 5
 
 
 def build(base: Base, *, host: Host, devices: devices_api.Api, peers: peers_api.Ifaces, resolver: resolver_api.Api,
           slots: slots_api.Api, sshd: Bind[Sshd], names: Names,
           monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
-    core = Core(conf=base.conf, host=host, store=store, events=base.events, clock=base.clock, actor=base.actor,
+    core = Core(conf=base.conf, host=host, store=store, events=base.events,
                 gather=Gather(host=host, devices=devices, peers=peers, resolver=resolver, slots=slots),
                 names=Remembered(names, monotonic=monotonic),
                 sshd=sshd, slots=slots)
-    ops = Firewall(core, timer=base.timer)
+    ops = Firewall(core)
 
     def sync_tick() -> Moment | None:
         try:
             spec = core.spec()
-            fw_put.put(core, spec.host)
+            core.host.put(spec.host)
         except (HostRefused, ApiError) as e:
             log.warning("файервол: таблица не сверена: %s", e)
             return None
         fw_open.told(core, spec.allowed)
         return None
-
-    def trial() -> Moment | None:
-        return trial_tick.tick(core)
 
     def react() -> None:
         try:
@@ -107,8 +94,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, peers: peers_api.
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(SYNC_JOB, Period("monitor"), sync_tick,
-                                wake=("devices", "users", "peers", "resolver", "slots"), at_start=True),
-                            Job(TRIAL_JOB, Every(TRIAL_EVERY_S), trial, jitter=TRIAL_JITTER_S)),
+                                wake=("devices", "users", "peers", "resolver", "slots"), at_start=True),),
                       remarks=remarks, once=ONCE, setting_reacts={d.key: react for d in SETTINGS})
 
 

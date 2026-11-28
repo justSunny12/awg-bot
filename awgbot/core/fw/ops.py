@@ -17,12 +17,10 @@ from awgbot.proto.types import Addr4, Applied
 
 
 class Fw:
-    def __init__(self, host: Host, desired: Desired, *, mark: str | None, image_path: str, scale: float = 1.0) -> None:
-        """`mark` — путь хоста отметки «шла проба» таблицы хоста (`None` — без отметки);
-        `image_path` — путь образа принятой таблицы (для отказа чтения); `scale` — множитель
-        сроков процесса."""
+    def __init__(self, host: Host, desired: Desired, *, image_path: str) -> None:
+        """`image_path` — путь образа принятой таблицы (для отказа чтения)."""
         self.drop: Final = Drop(host, desired)
-        self.host: Final = Guard(host, desired, mark=mark, image_path=image_path, scale=scale)
+        self.host: Final = Guard(host, desired, image_path=image_path)
         self._acct: Final = Acct(host)                             # учёт РФ-трафика: таблица счётчиков
         self._gw: Final = GwTables(host)                           # таблицы шлюза: чтения и наборы с динамикой
         self._local: Final = GwLocalFile(host)                     # локальные настройки файервола шлюза
@@ -38,12 +36,6 @@ class Fw:
 
     def host_put(self, spec: HostSpec) -> HostPut:
         return self.host.put(spec)
-
-    def host_try(self, spec: HostSpec, seconds: int) -> None:
-        self.host.try_(spec, seconds)
-
-    def host_try_end(self) -> bool:
-        return self.host.try_end()
 
     def host_state(self) -> HostState:
         return self.host.state()
@@ -87,7 +79,7 @@ class Fw:
         try:
             self.drop.restore()
         finally:
-            self.host.restore()                          # оборванная проба файервола — к принятой таблице
+            self.host.restore()
 
     def check(self) -> None:
         """Такт сверки ограждающих ресурсов."""
@@ -95,6 +87,3 @@ class Fw:
             self.drop.check()
         finally:
             self.host.check()
-
-    def stop(self) -> None:
-        self.host.stop()

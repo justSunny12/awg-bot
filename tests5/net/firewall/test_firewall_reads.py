@@ -14,7 +14,7 @@ from awgbot.agent.firewall.model import Rivals
 from awgbot.core.host.model import Rivals as HostRivals
 from tests5.kit import refused
 
-from ._make import ADMIN, CHAT, SUBNET, TERMINAL, Names, filter_port, fw_stand, nat_port, nets, off, on, tick
+from ._make import ADMIN, CHAT, SUBNET, Names, filter_port, fw_stand, nat_port, nets, off, on, tick
 
 OPEN = "evt_firewall_ssh_open_to_all"
 
@@ -23,7 +23,7 @@ def test_the_table_reads_the_host_and_names_the_rule(tmp_path):
     st, w = fw_stand(tmp_path, settings=off("10.8.1.50"), sshd=[22, 2222])
     st.api.sync()
     got = st.api.table()
-    assert (got.present, got.current, got.nat, got.trial_left, got.try_over) == (True, True, True, 0, False)
+    assert (got.present, got.current, got.nat) == (True, True, True)
     assert nets(got.admins) == nets([ADMIN]) and nets(got.admins_live or []) == nets([ADMIN])
     assert nets(got.tunnel4) == nets(["10.8.1.50"]) and set(got.tunnel_ports) == {22, 2222}
     assert nets([SUBNET]) <= nets(got.tunnel_nets4)
@@ -40,42 +40,6 @@ def test_a_refused_host_state_is_a_refusal_not_an_absent_table(tmp_path):
     w.scene.refuse("fw.host_state", "unavailable", "connect")
     e = refused(st.api.table)
     assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "fw.host_state")
-
-
-def test_the_table_tells_how_long_the_trial_has_left(tmp_path):
-    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "198.51.100.7"))
-    st.api.sync()
-    st.act_as(TERMINAL)
-    st.api.trial_start(["192.0.2.10"], 120, "root")
-    st.clock.shift(seconds=20)
-    assert st.api.table().trial_left == 100
-
-
-def test_preview_changes_nothing_and_takes_the_list_and_the_filter_asked(tmp_path):
-    st, w = fw_stand(tmp_path, settings=off("192.0.2.10"))
-    st.act_as(TERMINAL)
-    plan = st.api.preview(["198.51.100.0/24", "10.8.1.50"], True)
-    assert plan.filter is True and nets(plan.resolved.allow4) == nets(["198.51.100.0/24", "10.8.1.50"])
-    assert nets(plan.resolved.tunnel4) == nets(["10.8.1.50"]) and nets(plan.admins) == nets([ADMIN])
-    assert plan.table, "текста таблицы нет"
-    assert w.scene.puts() == [] and w.scene.tries() == [], "предпросмотр тронул хост"
-    assert st.api.filter().allow == ["192.0.2.10"] and st.api.filter().enabled is False
-
-
-def test_preview_without_arguments_is_as_now(tmp_path):
-    st, _ = fw_stand(tmp_path, settings=on("192.0.2.10"))
-    st.act_as(TERMINAL)
-    plan = st.api.preview()
-    assert plan.filter is True and nets(plan.resolved.allow4) == nets(["192.0.2.10"])
-
-
-def test_preview_refuses_an_entry_out_of_shape(tmp_path):
-    from awgbot.proto.errors import ApiError
-    st, _ = fw_stand(tmp_path, settings=on("192.0.2.10"))
-    st.act_as(TERMINAL)
-    with pytest.raises(ApiError) as e:
-        st.api.preview(["not an address"], None)
-    assert (e.value.name, e.value.data.get("why")) == ("failed", "entry")
 
 
 @pytest.mark.parametrize(("host", "want"), [(HostRivals(True, False), Rivals(True, False)),

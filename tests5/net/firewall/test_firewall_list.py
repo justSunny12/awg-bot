@@ -22,12 +22,12 @@ def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
     return e.value.name, e.value.data.get("why")
 
 
-def test_enable_places_the_filter_at_once_without_a_trial(tmp_path):
+def test_enable_places_the_filter_at_once(tmp_path):
     st, w = fw_stand(tmp_path, settings=off("192.0.2.10"))
     st.act_as(CHAT)
     st.api.enable()
     assert st.api.filter().enabled is True
-    assert last_put(w).filter is True and w.scene.tries() == [], "включение пошло пробой"
+    assert last_put(w).filter is True
 
 
 def test_enable_with_an_empty_list_is_refused_and_changes_nothing(tmp_path):
@@ -52,7 +52,7 @@ def test_disable_keeps_nat_and_the_tunnel_rule(tmp_path):
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10"))
     st.act_as(CHAT)
     got = st.api.disable()
-    assert (got.trial, got.applied) == (None, True)
+    assert got.applied is True
     spec = last_put(w)
     assert spec.filter is False and spec.nat is True
     assert spec.tunnel_admin4, "выключение фильтра сняло правило входа из туннеля"
@@ -74,7 +74,7 @@ def test_adding_applies_at_once_and_answers_the_list(tmp_path):
     got = st.api.allow_add(["198.51.100.0/24"])
     assert got.applied is True and got.entries == ["192.0.2.10", "198.51.100.0/24"]
     assert st.api.filter().allow == ["192.0.2.10", "198.51.100.0/24"]
-    assert nets(last_put(w).ssh_allow4) == nets(["192.0.2.10", "198.51.100.0/24"]) and w.scene.tries() == []
+    assert nets(last_put(w).ssh_allow4) == nets(["192.0.2.10", "198.51.100.0/24"])
 
 
 def test_adding_known_entries_with_the_filter_on_still_places_the_table(tmp_path):
@@ -125,36 +125,21 @@ def test_the_list_takes_an_address_a_net_v6_and_a_host_name(tmp_path, entry):
     assert entry in st.api.allow_add([entry]).entries
 
 
-def test_removing_from_the_chat_goes_at_once(tmp_path):
+@pytest.mark.parametrize("actor", [CHAT, TERMINAL])
+def test_removing_goes_at_once_from_any_channel(tmp_path, actor):
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "198.51.100.7"))
-    st.act_as(CHAT)
+    st.act_as(actor)
     got = st.api.allow_remove(["198.51.100.7"])
-    assert (got.allow, got.trial) == (["192.0.2.10"], None)
-    assert st.api.filter().allow == ["192.0.2.10"] and w.scene.tries() == []
-
-
-def test_narrowing_from_the_terminal_goes_by_a_trial_and_leaves_the_settings(tmp_path):
-    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "198.51.100.7"))
-    st.act_as(TERMINAL)
-    got = st.api.allow_remove(["198.51.100.7"], 60, "root")
-    assert got.trial is not None and got.trial.kind == "list" and got.trial.seconds == 60
-    assert st.api.filter().allow == ["192.0.2.10", "198.51.100.7"], "настройки изменились до подтверждения"
-    spec, seconds = w.scene.tries()[-1]
-    assert seconds == 60 and nets(spec.ssh_allow4) == nets(["192.0.2.10"])
-
-
-def test_narrowing_from_the_terminal_without_a_term_takes_the_default_trial(tmp_path):
-    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "198.51.100.7"))
-    st.act_as(TERMINAL)
-    got = st.api.allow_remove(["198.51.100.7"])
-    assert got.trial is not None and got.trial.seconds == 180
+    assert got.allow == ["192.0.2.10"]
+    assert st.api.filter().allow == ["192.0.2.10"]
+    assert nets(last_put(w).ssh_allow4) == nets(["192.0.2.10"])
 
 
 def test_with_the_filter_off_removing_from_the_terminal_is_at_once_and_the_last_address_may_go(tmp_path):
     st, w = fw_stand(tmp_path, settings=off("192.0.2.10"))
     st.act_as(TERMINAL)
     got = st.api.allow_remove(["192.0.2.10"])
-    assert (got.allow, got.trial) == ([], None)
+    assert got.allow == []
 
 
 def test_the_last_address_with_the_filter_on_is_refused(tmp_path):
@@ -233,5 +218,5 @@ def test_a_removal_with_the_filter_off_is_not_refused_by_the_table(tmp_path):
     w.scene.refuse("fw.host_put")
     st.act_as(CHAT)
     got = st.api.allow_remove(["198.51.100.7"])
-    assert got.allow == ["192.0.2.10"] and got.trial is None
+    assert got.allow == ["192.0.2.10"]
     assert st.api.filter().allow == ["192.0.2.10"]

@@ -150,16 +150,13 @@ def test_a_listed_tunnel_subnet_inside_the_tunnel_is_accepted(core_system, core_
 BAD_TUNNEL = [("2001:db8::1",), ("10.9.0.5",), ("10.8.0.0/16",), ("0.0.0.0/0",), ("10.8.1.7/33",), ("x",)]
 
 
-@pytest.mark.parametrize("op", ["fw.host_put", "fw.host_try", "fw.host_render"])
+@pytest.mark.parametrize("op", ["fw.host_put", "fw.host_render"])
 @pytest.mark.parametrize("bad", BAD_TUNNEL, ids=[b[0] for b in BAD_TUNNEL])
 def test_a_tunnel_entry_not_ipv4_or_not_wholly_inside_the_tunnel_is_invalid(core_system, core_as, nft, op, bad):
     agent = core_as("agent")
-    if op == "fw.host_try":
-        agent.call("fw.host_put", spec=_make.SPEC)
     before = nft.changes()
     spec = replace(_make.SPEC, tunnel_ssh4=bad)
-    args = dict(spec=spec, seconds=60) if op == "fw.host_try" else dict(spec=spec)
-    err = agent.refused(op, **args)
+    err = agent.refused(op, spec=spec)
     assert err.name == "invalid", err
     assert nft.changes() == before, f"{op} с записью {bad} тронул ядро"
 
@@ -173,16 +170,6 @@ def test_the_accepted_spec_names_the_rule_fields_for_the_terminal(core_system, c
         (("10.8.1.0/24",), (ADMIN,), (LISTED,), (2222, 22)), got
 
 
-def test_the_trial_carries_the_same_rule(core_system, core_as, nft):
-    agent = core_as("agent")
-    agent.call("fw.host_put", spec=FORMS["nat-only"])
-    agent.call("fw.host_try", spec=replace(FORMS["nat-only"], filter=True, ssh_allow4=("198.51.100.9/32",)),
-               seconds=120)
-    table = nft.table(GUARD)
-    assert _v(table, OTHER_USER) == "drop" and _v(table, ADMIN) == "accept" and _v(table, LISTED) == "accept"
-    agent.call("fw.host_try_end")
-
-
 def test_render_shows_the_rule_in_both_forms(core_system, core_as, nft):
     from tests5.core.fw import _nftscript as S
     for spec in FORMS.values():
@@ -194,7 +181,7 @@ def test_render_shows_the_rule_in_both_forms(core_system, core_as, nft):
 def test_changing_only_the_listed_tunnel_addresses_is_another_table(core_system, core_as, nft):
     agent = core_as("agent")
     agent.call("fw.host_put", spec=FORMS["nat-only"])
-    assert agent.call("fw.host_put", spec=replace(FORMS["nat-only"], tunnel_ssh4=())) == HostPut(True, False)
+    assert agent.call("fw.host_put", spec=replace(FORMS["nat-only"], tunnel_ssh4=())) == HostPut(True)
     assert _v(nft.table(GUARD), LISTED) == "drop", "снятый из списка туннельный адрес пускают"
 
 

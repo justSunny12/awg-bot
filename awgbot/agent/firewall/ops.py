@@ -1,8 +1,7 @@
 """ops.py — исполнение договора модуля firewall на сервере: таблица файервола хоста и фильтр входа.
 
 Что должно стоять в таблице, решает сборка спецификации (`spec/`) по фактам соседей и настройкам; ставит
-таблицу служба хоста — одной функцией постановки (`put.py`), которая заодно закрывает запись пробы, если
-застала её конец. Политика пробы — `trial/`. Постоянное правило входа по SSH из туннеля держит любая форма
+таблицу служба хоста (`fw.host_put`). Постоянное правило входа по SSH из туннеля держит любая форма
 таблицы, поэтому правка списка ставит таблицу и при выключенном фильтре, если список изменился: туннельный
 адрес списка действует при любом положении фильтра.
 
@@ -15,27 +14,18 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.firewall import put as fw_put
 from awgbot.agent.firewall._core import Core, failed
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, PORT, TRIAL_DEFAULT, Added, By,
-                                         Entries, Filter, HostTable, Off, OsUser, Plan, Removed, Resolved,
-                                         Rivals,
-                                         Synced, Trial, TrialEnd, TrialId, TrialSeconds)
+from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, PORT, Added, Entries, Filter,
+                                         HostTable, Off, Removed, Resolved, Rivals, Synced)
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec.build import ports
-from awgbot.agent.firewall.trial import end as trial_end
-from awgbot.agent.firewall.trial import record
-from awgbot.agent.firewall.trial import start as trial_start
-from awgbot.agent.firewall.trial import tick as trial_tick
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.sched import Timer
 from awgbot.core.fw.model import HostPut, HostSpec
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Net4, Port, Seconds
+from awgbot.proto.types import Addr4, Net4, Port
 
 log = logging.getLogger("awgbot.agent.firewall")
 
-TRIAL_JOB: Final = "firewall.trial"
 ADMIN_SET: Final = "tunnel_admin4"                     # набор устройств администратора в таблице хоста
 
 
@@ -52,16 +42,15 @@ def checked(entries: list[str]) -> list[str]:
 
 
 class Firewall:
-    def __init__(self, core: Core, *, timer: Timer) -> None:
+    def __init__(self, core: Core) -> None:
         self._core: Final = core
-        self._timer: Final = timer
 
     # ── общее ────────────────────────────────────────────────────────────────
     def _spec(self, allow: list[str] | None = None, filter: bool | None = None) -> HostSpec:
         return self._core.spec(allow, filter).host
 
     def _put(self, allow: list[str] | None = None, filter: bool | None = None) -> HostPut:
-        return fw_put.put(self._core, self._spec(allow, filter))
+        return self._core.host.put(self._spec(allow, filter))
 
     def _touch(self, *, moved: bool) -> None:
         slots = self._core.slots
@@ -110,9 +99,8 @@ class Firewall:
             raise
         self._touch(moved=True)
 
-    def disable(self, user: OsUser = "") -> Off:
+    def disable(self) -> Off:
         c = self._core
-        ended = trial_end.cancel(c, c.by(user))          # шла проба — она снята первой: выключают то, что пробовали
         applied = True
         try:
             self._put(filter=False)                      # NAT и правило входа из туннеля таблица держит дальше
@@ -122,7 +110,7 @@ class Firewall:
         # настройка — и при отказе постановки: фильтр выключен по решению человека
         c.put(enabled=False)
         self._touch(moved=True)
-        return Off(trial=ended, applied=applied)
+        return Off(applied=applied)
 
     def allow_add(self, entries: Entries) -> Added:
         c = self._core
@@ -142,7 +130,7 @@ class Firewall:
             self._touch(moved=False)                     # и при отказе постановки: список в настройках уже новый
         return Added(entries=c.allow(), applied=applied)
 
-    def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: OsUser = "") -> Removed:
+    def allow_remove(self, entries: Entries) -> Removed:
         c = self._core
         cur = c.allow()
         gone = [e for e in entries if e in cur]
@@ -152,12 +140,6 @@ class Firewall:
         on = c.enabled()
         if on and not rest:
             raise failed(LAST_ADDRESS)                   # пустой список открыл бы вход всем
-        by = c.by(user)
-        if on and by.channel != "chat":
-            # кроме этого входа другого у вызывающего может не быть: сужение — пробой
-            term = int(seconds) if seconds is not None else TRIAL_DEFAULT
-            trial = self._start(rest, term, by)
-            return Removed(allow=rest, trial=trial)
         c.put(allow=rest)
         if on:
             self._put()
@@ -169,7 +151,7 @@ class Firewall:
             except (HostRefused, ApiError) as e:
                 log.warning("файервол: таблица по новому списку не поставлена (доставит сверка): %s", e)
         self._touch(moved=False)
-        return Removed(allow=rest, trial=None)
+        return Removed(allow=rest)
 
     def ssh_port_put(self, port: Port) -> Port:
         if not 1 <= int(port) <= 65535:
@@ -213,36 +195,14 @@ class Firewall:
             got = c.host.set_live(ADMIN_SET)
             live = sorted({Addr4(str(x)) for x in got.elems}) if got.present else None
         return HostTable(present=bool(st.table), current=accepted == spec, in_file=bool(st.in_file), nat=bool(st.nat),
-                         trial_left=Seconds(max(0, int(st.try_left))), try_over=bool(st.try_over),
                          admins=list(spec.tunnel_admin4), admins_live=live, tunnel4=list(spec.tunnel_ssh4),
                          tunnel_ports=list(spec.tunnel_ssh_ports or (spec.ssh_port,)),
                          tunnel_nets4=[Net4(str(n)) for n in spec.tunnel_nets4], udp_ports=list(spec.udp_ports))
 
-    def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Plan:
-        c = self._core
-        built = c.spec(None if allow is None else checked(list(allow)), filter)
-        host, a = built.host, built.allowed
-        resolved = Resolved(allow4=list(a.v4), allow6=list(a.v6), tunnel4=list(a.tunnel4), unresolved=list(a.bad),
-                            held=list(a.held), open_to_all=bool(host.filter) and not a.v4 and not a.v6)
-        return Plan(filter=bool(host.filter), resolved=resolved, ssh_port=Port(int(host.ssh_port)),
-                    admins=list(host.tunnel_admin4), tunnel_ports=list(host.tunnel_ssh_ports or (host.ssh_port,)),
-                    tunnel_nets4=[Net4(str(n)) for n in host.tunnel_nets4], udp_ports=list(host.udp_ports),
-                    table=c.host.render(host))
-
-    def trial(self) -> Trial | None:
-        with self._core.store.snapshot():
-            rec = record.live(self._core)
-        return None if rec is None else record.trial_of(rec)
-
-    def last(self) -> TrialEnd | None:
-        with self._core.store.snapshot():
-            done = self._core.store.last()
-        return None if done is None else record.end_of(done)
-
     # ── Table: действия ──────────────────────────────────────────────────────
     def sync(self) -> Synced:
         spec = self._spec()
-        if not fw_put.put(self._core, spec).changed:
+        if not self._core.host.put(spec).changed:
             return "ok"
         return "applied" if spec.filter else "nat"
 
@@ -251,22 +211,4 @@ class Firewall:
         self._core.put(open_tcp=[int(p) for p in tcp], open_udp=[int(p) for p in udp])
         return self.sync()
 
-    def trial_start(self, allow: Entries, seconds: TrialSeconds, user: OsUser = "") -> Trial:
-        return self._start(checked(list(allow)), int(seconds), self._core.by(user))
-
-    def _start(self, allow: list[str], seconds: int, by: By) -> Trial:
-        got = trial_start.start(self._core, allow, seconds, by)
-        self._timer.after(TRIAL_JOB, int(seconds) + trial_tick.DUE_SLACK_S)
-        return got
-
-    def confirm(self, trial: TrialId) -> TrialEnd:
-        end = trial_end.confirm(self._core, int(trial))
-        if end.outcome == record.CONFIRMED:
-            self._touch(moved=True)
-        return end
-
-    def rollback(self, trial: TrialId, user: OsUser = "") -> TrialEnd:
-        return trial_end.rollback(self._core, int(trial), self._core.by(user))
-
-
-__all__ = ["Firewall", "TRIAL_JOB", "checked"]
+__all__ = ["Firewall", "checked"]

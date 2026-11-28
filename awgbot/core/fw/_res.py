@@ -8,7 +8,6 @@ RULES_DIR: Final = "/etc/nftables.d"
 RULES_FILE: Final = RULES_DIR + "/awg-bot-guard.nft"
 MAIN_CONF: Final = "/etc/nftables.conf"                  # общий конфиг nftables: строка `include` каталога выше
 NFT_UNIT: Final = "nftables"                             # служба, которая грузит общий конфиг при старте системы
-TRIAL_MARK: Final = "fw-host-trial"                      # отметка «шла проба» в каталоге состояния службы хоста
 
 # таблицы сервера
 FAMILY: Final = "inet"

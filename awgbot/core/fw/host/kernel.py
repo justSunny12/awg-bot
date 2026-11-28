@@ -21,28 +21,11 @@ from awgbot.proto.errors import ApiError
 log = logging.getLogger("awgbot.core")
 
 # Потолки шагов: самая длинная команда (первая постановка — проверка, загрузка,
-# включение службы) и самая длинная проба (чтение метки, проверка, загрузка)
-# укладываются в свой класс времени с запасом на ответ об отказе.
+# включение службы) укладывается в свой класс времени с запасом на ответ об отказе.
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3
 ENABLE_S: Final = 10.0                                     # `systemctl enable` — короткий потолок, как у всех вызовов systemctl
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 READ_MAX: Final = 8 << 20
-
-# Пробная таблица несёт пустую цепочку-метку. Таблицу в ядре в окне пробы может
-# сменить не служба хоста (перезапуск службы nftables грузит файл с принятой, `nft flush
-# ruleset` сносит всё) — без метки служба хоста считала бы, что проба идёт, а человек
-# проверял бы вход на прежней таблице и подтвердил бы непроверенную.
-TRIAL_CHAIN: Final = "awg_trial"
-
-
-def trial_text(text: str) -> str:
-    return text + f"add chain {table.FAMILY} {table.NAME} {TRIAL_CHAIN}\n"
-
-
-def has_chain(doc: list[Any] | None, name: str) -> bool:
-    return any(isinstance(x, dict) and isinstance(x.get("chain"), dict) and x["chain"].get("name") == name
-               for x in doc or [])
-
 
 class HostTable:
     def __init__(self, host: Host, *, rules_file: str = RULES_FILE, main_conf: str = MAIN_CONF) -> None:
@@ -58,10 +41,6 @@ class HostTable:
 
     def table(self) -> list[Any] | None:
         return self.doc("table", table.FAMILY, table.NAME)
-
-    def marked(self) -> bool:
-        """Стоит ли в ядре метка пробной таблицы."""
-        return self.doc("chain", table.FAMILY, table.NAME, TRIAL_CHAIN) is not None
 
     def live(self, name: str) -> SetLive:
         doc = self.doc("set", table.FAMILY, table.NAME, name)
@@ -137,4 +116,4 @@ class HostTable:
             log.warning("файервол хоста: загрузка таблицы при старте не закреплена: %s", e)
 
 
-__all__ = ["APPLY_S", "READ_S", "TRIAL_CHAIN", "trial_text", "has_chain", "HostTable"]
+__all__ = ["APPLY_S", "READ_S", "HostTable"]

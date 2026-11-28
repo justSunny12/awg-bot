@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.agent.kernel.host import HostRefused
 
-from ._make import CHAT, TERMINAL, fw_stand, last_put, off, on, tick
+from ._make import CHAT, fw_stand, last_put, off, on, tick
 
 ACCEPTED = "fw.host_accepted"
 
@@ -51,21 +51,8 @@ def test_other_refusals_of_the_accepted_table_still_stop_the_build(tmp_path, cod
         st.api.sync()
 
 
-def test_the_sync_runs_first_at_the_start_and_the_trial_tick_does_not(tmp_path):
+def test_the_sync_runs_first_at_the_start(tmp_path):
     st, _ = fw_stand(tmp_path, settings=on("192.0.2.10"))
     assert st.sched.jobs["firewall.sync"].at_start is True, "первая сверка таблицы — не на старте агента"
-    assert st.sched.jobs["firewall.trial"].at_start is False
 
 
-def test_a_trial_starts_when_the_accepted_table_is_not_read(tmp_path):
-    """Битый образ принятой: служба хоста отвечает «принятой нет» в состоянии и `failed{read}` на чтение. Проба с
-    терминала сначала ставит таблицу (образ заменяется), потом начинается — а не застревает на непрочитанной."""
-    st, w = fw_stand(tmp_path, settings=off("192.0.2.10"))
-    w.scene.refuse(ACCEPTED, "failed", "read")
-    w.scene.accepted = None
-    st.act_as(TERMINAL)
-    trial = st.api.trial_start(["192.0.2.10"], 60, "root")
-    ops = w.scene.ops("fw.host_")
-    assert "fw.host_try" in ops and "fw.host_put" in ops[:ops.index("fw.host_try")], \
-        f"проба при непрочитанной принятой не поставила таблицу до пробной: {ops}"
-    assert st.api.trial() == trial

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.sched import Every, Period
+from awgbot.agent.kernel.sched import Period
 from awgbot.core.fw.model import HostNote, HostSpec
 
 from . import _make
@@ -146,17 +146,13 @@ def test_a_change_of_the_admin_profile_wakes_the_sync_too(tmp_path):
     assert "firewall.sync" in st.sched.woken()
 
 
-def test_the_two_ticks_of_the_module(tmp_path):
+def test_the_one_tick_of_the_module(tmp_path):
     st, _ = fw_stand(tmp_path, settings=off())
     jobs = {j.name: j for j in st.built.jobs}
-    assert set(jobs) == {"firewall.sync", "firewall.trial"}
+    assert set(jobs) == {"firewall.sync"}
     sync = jobs["firewall.sync"]
     assert (sync.when() if callable(sync.when) else sync.when) == Period("monitor")
     assert set(sync.wake) == {"devices", "users", "peers", "resolver", "slots"}
-    trial = jobs["firewall.trial"]
-    # срок идущей пробы такт называет сам (ответ запуска, `Timer.after` при старте); страховка — каждые 10 с со
-    # сдвигом: проба, начатая до перезапуска процесса, закрывается и без будильника
-    assert (trial.when() if callable(trial.when) else trial.when) == Every(10) and trial.jitter > 0
 
 
 def test_the_same_facts_place_no_second_table(tmp_path):

@@ -1,4 +1,4 @@
-"""model.py — типы договора модуля fw: таблицы nft сервера (защита хоста с пробой,
+"""model.py — типы договора модуля fw: таблицы nft сервера (защита хоста,
 блокировки адресов, учёт РФ-трафика), чтения таблиц шлюза и набор с динамикой,
 локальные настройки файервола шлюза."""
 from __future__ import annotations
@@ -12,8 +12,6 @@ HOST_NETS: Final = 4096                        # сетей или адресо�
 HOST_IFS: Final = 64                      # интерфейсов в одном перечне
 HOST_PORTS: Final = 64                      # портов в одном перечне
 HOST_NOTES: Final = 256                      # имён вайтлиста со своими адресами
-TRY_MIN: Final = 30                      # с — короче пробу не успеть проверить
-TRY_MAX: Final = 900                      # с — дольше проба уже не проба (столько даёт установщик)
 
 DROP_MAX: Final = 4096                   # адресов в списке блокировок
 TABLE_TEXT: Final = 1 << 18              # знаков текста таблицы хоста в `host_render`
@@ -103,17 +101,12 @@ class HostState:
     accepted: bool                                     # принятая спецификация есть
     in_file: bool                                      # файл загрузки совпадает с принятой
     nat: bool                                          # в таблице есть маскарад
-    try_left: int                                      # секунд до конца пробы; 0 — пробы нет
-    # проба кончилась (срок вышел или её оборвал перезапуск службы хоста), а принятая в ядро ещё не вернулась —
-    # в ядре пробная таблица; возврат повторяет такт службы хоста, снять сейчас — `host_try_end`
-    try_over: bool = False
 
 
 @dataclass(frozen=True)
 class HostPut:
     """Итог постановки принятой таблицы."""
     changed: bool                                      # таблица поставлена в ядро и в файл загрузки (другая — или та же, которой там не было)
-    try_ended: bool                                    # шла проба, и эта постановка её сняла
 
 
 @dataclass(frozen=True)
@@ -250,7 +243,7 @@ AcctLinks = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
 AcctSubnets = Annotated[tuple[Net4, ...], Max(ACCT_SUBNETS)]
 AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]
 
-__all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "TRY_MIN", "TRY_MAX", "DROP_MAX", "TABLE_TEXT",
+__all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "DROP_MAX", "TABLE_TEXT",
            "SET_ELEMS", "NetAny", "PortOrNone", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
            "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "GW_SETS",
            "GW_ELEMS", "GwElem", "GwDynSet", "GwChain", "ForwardPolicy", "GwSet", "GwPort", "GwTable", "GwCount",

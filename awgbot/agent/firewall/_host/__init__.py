@@ -2,7 +2,7 @@
 внешние интерфейсы хоста (`route.default_devs`), вторые владельцы правил (`host.fw_rivals`).
 
 Что ставить, решает модуль (одна спецификация `HostSpec`); служба хоста рендерит, проверяет и ставит,
-держит принятую спецификацию и срок пробы. Отказ службы хоста — `kernel.host.HostRefused` как есть:
+держит принятую спецификацию. Отказ службы хоста — `kernel.host.HostRefused` как есть:
 «не узнать» — не «таблицы нет». Исполнение — `core.Core` над клиентом службы хоста.
 """
 from __future__ import annotations
@@ -16,14 +16,6 @@ from awgbot.core.host.model import Rivals
 class Host(Protocol):
     def put(self, spec: HostSpec) -> HostPut:
         """Поставить таблицу принятой (`fw.host_put`)."""
-        ...
-
-    def try_(self, spec: HostSpec, seconds: int) -> None:
-        """Пробная таблица на срок (`fw.host_try`)."""
-        ...
-
-    def try_end(self) -> bool:
-        """Снять пробу сейчас (`fw.host_try_end`); `False` — пробы не было."""
         ...
 
     def state(self) -> HostState: ...

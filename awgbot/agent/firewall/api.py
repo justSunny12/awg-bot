@@ -1,9 +1,9 @@
 """api.py — договор модуля firewall: таблица файервола хоста и фильтр входа.
 
 Договор — два протокола одного файла: `Inbound` — вход на хост (фильтр, список, порт входа;
-его исполняет и шлюз — сторона `gw.sshaccess`, различия: проб нет, схлопывание
+его исполняет и шлюз — сторона `gw.sshaccess`, различия: схлопывание
 пересекающихся записей, включение перевыставлением обвязки; постоянное правило входа из туннеля и фильтр снаружи
-для IPv4 и IPv6 — те же по смыслу) и `Table` — таблица хоста и пробы входа (только сервер). `Api` сервера — оба.
+для IPv4 и IPv6 — те же по смыслу) и `Table` — таблица хоста (только сервер). `Api` сервера — оба.
 
 Вход по SSH из туннеля — постоянное правило таблицы, при включённом и при выключенном фильтре (форма «только NAT»
 тоже несёт его): из подсетей пользователей (`peers.ifaces()`) к порту sshd пускаются только адреса устройств
@@ -16,21 +16,15 @@
 незнанию не сужается и не переставляется на догадку.
 
 Постановка таблицы — одна на все случаи: правка списка, включение, сверка, смена фактов соседей. Таблица, собранная
-без факта, который не узнать, не ставится: принятая остаётся. Пока идёт проба, настройки не меняются; любая
-постановка, заставшая в ядре конец пробы, закрывает её запись — итогом «подтверждена», если шло подтверждение, иначе
-«оборвана» или «срок вышел». Подтвердить можно, только пока проба идёт; подтверждает и отменяет администратор любым
-каналом, номером пробы (чужая кнопка идущую пробу не трогает). Из чата адрес убирается и фильтр включается сразу: чат
-от входа по SSH не зависит. С терминала сужение идёт пробой. О начале и об итоге каждой пробы модуль
-выпускает событие тем же шагом, что открывает и закрывает её запись (ключ обновляемого сообщения — `trial:{trial}`);
-итог есть и в ответе операции, которая его получила.
+без факта, который не узнать, не ставится: принятая остаётся. Адрес убирается и фильтр включается сразу, любым
+каналом.
 
 Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`.
 
 Линки слотов модуль берёт у `slots` целиком (`fw_links`): линк слота, чей шлюз другой линии выпуска, остаётся в
 таблице, как любой (порт, NAT, карантин сопряжения) — сервер держит его линк и выход наружу.
 
-Модуль объявляет ядру (`firewall/build.py` → `Built`): такты `firewall.sync` (период `monitor`), `firewall.trial`
-(по сроку пробы), замечания (`RemarkCode`), логическое имя `firewall.open_told`. Исполняет порты `routing.Nat` и
+Модуль объявляет ядру (`firewall/build.py` → `Built`): такт `firewall.sync` (период `monitor`), замечания (`RemarkCode`), логическое имя `firewall.open_told`. Исполняет порты `routing.Nat` и
 `slots.Filter` (`refresh`, `enabled`). Порт у себя: `Sshd` (`sshaccess`).
 """
 from __future__ import annotations
@@ -38,13 +32,12 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.firewall.model import (Added, Entries, Filter, Off, OsUser, Plan, Removed, Resolved, HostTable, Rivals,
-                                         Synced, Trial, TrialEnd, TrialId, TrialSeconds)
+from awgbot.agent.firewall.model import Added, Entries, Filter, HostTable, Off, Removed, Resolved, Rivals, Synced
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Port
 
 # каналы действий — `access.model`: `ON_HOST` — чат и терминал хоста (на шлюзе — бот шлюза и его терминал) — у правки
-# списка, включения и итога пробы; `TERMINAL` — только терминал
+# списка и включения; `TERMINAL` — только терминал
 
 
 class Inbound(Protocol):
@@ -75,14 +68,14 @@ class Inbound(Protocol):
     @act
     @rule(ADMINS, via=ON_HOST)
     def enable(self) -> None:
-        """Включить фильтр сразу, без пробы. Список пуст — `failed{why: no_address}`. Служба хоста таблицу не
+        """Включить фильтр сразу. Список пуст — `failed{why: no_address}`. Служба хоста таблицу не
         поставила — настройка возвращена, отказ общей формы."""
 
     @act
     @rule(ADMINS, via=ON_HOST)
-    def disable(self, user: OsUser = "") -> Off:
-        """Снять фильтр; NAT пользователей и постоянное правило входа из туннеля таблица держит дальше. Идущая проба снимается первой (событие итога —
-        вариант `cancelled`). Настройка выключается и тогда, когда служба хоста таблицу без фильтра не поставила."""
+    def disable(self) -> Off:
+        """Снять фильтр; NAT пользователей и постоянное правило входа из туннеля таблица держит дальше. Настройка
+        выключается и тогда, когда служба хоста таблицу без фильтра не поставила."""
 
     @act
     @rule(ADMINS, via=ON_HOST)
@@ -92,10 +85,9 @@ class Inbound(Protocol):
 
     @act
     @rule(ADMINS, via=ON_HOST)
-    def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: OsUser = "") -> Removed:
-        """Убрать записи. Из чата — сразу; с терминала при включённом фильтре — пробой на `seconds`
-        (`None` — 180 с). Последний адрес при включённом фильтре — `failed{why: last_address}`; убирать нечего —
-        `failed{why: absent}`."""
+    def allow_remove(self, entries: Entries) -> Removed:
+        """Убрать записи — сразу. Последний адрес при включённом фильтре — `failed{why: last_address}`; убирать
+        нечего — `failed{why: absent}`."""
 
     @act
     @internal
@@ -108,29 +100,13 @@ class Inbound(Protocol):
 
 
 class Table(Protocol):
-    """Таблица файервола хоста и пробы входа. Исполняет только сервер."""
+    """Таблица файервола хоста. Исполняет только сервер."""
 
     @read
     @rule(ADMINS)
     def table(self) -> HostTable:
         """Таблица на хосте (`fw.host_state`, `fw.host_set(admin4)`). Служба хоста не ответила — отказ, а не
         «таблицы нет»."""
-
-    @read
-    @rule(ADMINS, via=TERMINAL)
-    def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Plan:
-        """Что встанет при таком списке и таком фильтре (`None` — как сейчас; текст — `fw.host_render`); ничего не
-        меняет. Запись не по форме — `failed{why: entry}`."""
-
-    @read
-    @rule(ADMINS)
-    def trial(self) -> Trial | None:
-        """Идущая проба; `None` — пробы нет. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def last(self) -> TrialEnd | None:
-        """Чем кончилась последняя проба. Мгновенная."""
 
     @act
     @rule(ADMINS, via=TERMINAL)
@@ -146,27 +122,6 @@ class Table(Protocol):
         """Прочие открытые порты хоста — оба списка целиком (свои настройки); таблица переставляется этим же
         вызовом."""
 
-    @act
-    @rule(ADMINS, via=TERMINAL)
-    def trial_start(self, allow: Entries, seconds: TrialSeconds, user: OsUser = "") -> Trial:
-        """Начать пробу: таблица с фильтром и списком `allow` — в ядро на срок (`fw.host_try`). Проба уже идёт —
-        `failed{why: trial_running}`. У службы хоста ещё нет принятой таблицы — сначала сверка. Прошлая проба с
-        несказанным итогом закрывается первой (её событие — раньше начала новой). Событие
-        `evt_firewall_applied_unconfirmed`."""
-
-    @act
-    @rule(ADMINS, via=ON_HOST)
-    def confirm(self, trial: TrialId) -> TrialEnd:
-        """Подтвердить идущую пробу: настройки записаны, таблица принята. Пробы с этим номером нет — `failed{why:
-        trial_gone, outcome}`. Срок вышел или проба оборвана — ответ с её итогом. Список в настройках за время пробы
-        правили — итог `cut`. Служба хоста таблицу не приняла — `failed{why: not_accepted}`, проба идёт дальше."""
-
-    @act
-    @rule(ADMINS, via=ON_HOST)
-    def rollback(self, trial: TrialId, user: OsUser = "") -> TrialEnd:
-        """«Откатить сейчас». Проба с этим номером уже кончилась — её итог, и ничего не откатывается. Проб не было —
-        `failed{why: trial_gone}`."""
-
 
 class Api(Inbound, Table, Protocol):
     """Договор `firewall` сервера."""
@@ -174,6 +129,5 @@ class Api(Inbound, Table, Protocol):
 
 _INBOUND: Final = frozenset({"filter", "enabled", "resolved", "rivals", "enable", "disable", "allow_add", "allow_remove",
                            "ssh_port_put"})
-_TABLE: Final = frozenset({"table", "preview", "trial", "last", "sync", "open_ports_put", "trial_start",
-                           "confirm", "rollback"})
+_TABLE: Final = frozenset({"table", "sync", "open_ports_put"})
 SERVED: Final = {"server": _INBOUND | _TABLE, "gateway": _INBOUND}

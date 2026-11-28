@@ -1,12 +1,8 @@
-"""Таблица файервола хоста `inet awg_bot_guard`: принятая постановка (`host_put`), проба
-(`host_try`, `host_try_end`), чтения (`host_state`, `host_set`,
-`host_accepted`) и предпросмотр (`host_render`).
+"""Таблица файервола хоста `inet awg_bot_guard`: принятая постановка (`host_put`), чтения
+(`host_state`, `host_set`, `host_accepted`) и предпросмотр (`host_render`).
 
 Цена ошибки — запертый сервер или фильтр, который тихо не стоит: текст, ушедший в ядро без
-проверки, — ядро отвергает его посреди транзакции и сервер остаётся без таблицы; пробная
-таблица в файле загрузки — непроверенный фильтр переживает перезагрузку и запирает вход,
-который проба должна была только примерить; проба, которую можно продлить, не кончается;
-отказ ядра, после которого файл загрузки уже новый, — после перезагрузки встаёт таблица,
+проверки, — ядро отвергает его посреди транзакции и сервер остаётся без таблицы; отказ ядра, после которого файл загрузки уже новый, — после перезагрузки встаёт таблица,
 которую ядро не приняло; та же таблица, переставленная на каждом такте агента, рвёт
 счётчики и журнал.
 """
@@ -18,11 +14,11 @@ from dataclasses import replace
 
 import pytest
 
-from awgbot.core.fw.model import TRY_MAX, TRY_MIN, HostNote, HostPut, HostState, SetLive
+from awgbot.core.fw.model import HostNote, HostPut, HostState, SetLive
 
 from tests5.core.fw import _make
 from tests5.core.fw import _nftscript as S
-from tests5.core.fw._make import GUARD, NFT_CONF, OTHER, SPEC, TRY, TRY2
+from tests5.core.fw._make import GUARD, NFT_CONF, OTHER, SPEC
 from tests5.kit.core import outcome
 from tests5.kit.core.system import CORE_STATE
 
@@ -35,7 +31,7 @@ def nft(core_system):
 @pytest.fixture()
 def accepted(core_system, core_as, nft):
     """Принятая таблица SPEC стоит."""
-    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True, False)
+    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True)
     return nft
 
 
@@ -52,7 +48,7 @@ def _norm(nets):
 # ── host_put ─────────────────────────────────────────────────────────────────
 def test_the_first_put_checks_then_places_the_table_in_the_kernel_and_the_load_file(core_system, core_as, nft):
     got = core_as("agent").call("fw.host_put", spec=SPEC)
-    assert got == HostPut(True, False), got
+    assert got == HostPut(True), got
     [placed] = _make.placed(nft)
     assert placed in _make.checked(nft), "в ядро ушёл текст, которого nft -c не проверял"
     assert nft.loads()[0]["check"] is True, "первым шёл не nft -c"
@@ -82,7 +78,7 @@ def test_every_placement_pins_the_load_at_boot(core_system, core_as, nft):
 
 def test_the_same_table_touches_nothing(core_system, core_as, accepted):
     before, files = accepted.changes(), core_system.tree("/etc")
-    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(False, False)
+    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(False)
     assert accepted.changes() == before and core_system.tree("/etc") == files
 
 
@@ -93,13 +89,13 @@ def test_the_same_table_lost_from_the_kernel_or_the_file_is_placed_again(core_sy
         accepted.reboot()
     else:
         core_system.remove(_make.load_file(core_system, placed))
-    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True, False)
+    assert core_as("agent").call("fw.host_put", spec=SPEC) == HostPut(True)
     assert _allow4(accepted) == ["203.0.113.7/32"]
     assert _make.load_file(core_system, placed) is not None
 
 
 def test_another_table_replaces_the_kernel_and_the_file(core_system, core_as, accepted):
-    assert core_as("agent").call("fw.host_put", spec=OTHER) == HostPut(True, False)
+    assert core_as("agent").call("fw.host_put", spec=OTHER) == HostPut(True)
     assert sorted(accepted.set_elems(GUARD, "tunnel_admin4")) == ["10.8.1.2", "10.8.1.3"]
     assert _make.load_file(core_system, _make.placed(accepted)[-1]) is not None
     assert core_as("agent").call("fw.host_accepted") == OTHER
@@ -114,7 +110,7 @@ def test_a_check_refusal_changes_nothing_and_the_accepted_stays(core_system, cor
     assert accepted.set_elems(GUARD, "tunnel_admin4") == ["10.8.1.2"]
     assert core_as("agent").call("fw.host_accepted") == SPEC
     accepted.heal()
-    assert core_as("agent").call("fw.host_put", spec=OTHER) == HostPut(True, False), "следующая попытка не прошла"
+    assert core_as("agent").call("fw.host_put", spec=OTHER) == HostPut(True), "следующая попытка не прошла"
 
 
 def test_a_kernel_refusal_gives_the_previous_load_file_back(core_system, core_as, accepted):
@@ -159,108 +155,14 @@ def test_without_nft_the_put_is_unavailable(core_system, core_as):
     outcome.assert_refusal(err, "unavailable", "program", program="nft")
 
 
-# ── host_try / host_try_end ──────────────────────────────────────────────────
-def test_a_trial_without_an_accepted_table_is_invalid(core_system, core_as, nft):
-    err = core_as("agent").refused("fw.host_try", spec=TRY, seconds=60)
-    assert err.name == "invalid", err
-    assert nft.changes() == 0
-
-
-@pytest.mark.parametrize("seconds, why", [(TRY_MIN - 1, "below_min"), (TRY_MAX + 1, "above_max")])
-def test_a_term_out_of_range_is_invalid(core_system, core_as, accepted, seconds, why):
-    outcome.assert_refusal(core_as("agent").refused("fw.host_try", spec=TRY, seconds=seconds), "invalid", why)
-
-
-def test_a_trial_goes_only_to_the_kernel_for_its_term(core_system, core_as, accepted):
-    files = core_system.tree("/etc")
-    agent = core_as("agent")
-    assert agent.call("fw.host_try", spec=TRY, seconds=600) is None
-    assert _allow4(accepted) == ["198.51.100.9/32"], "в ядре не пробная таблица"
-    assert core_system.tree("/etc") == files, "проба тронула файл загрузки"
-    state = agent.call("fw.host_state")
-    assert 0 < state.try_left <= 600 and state.try_over is False, state
-    assert state.in_file is True and state.accepted is True, "файл загрузки — по-прежнему принятая"
-    assert agent.call("fw.host_accepted") == SPEC, "проба стала принятой"
-
-
-def test_a_second_trial_changes_the_table_but_never_extends_the_term(core_system, core_as, accepted):
-    agent = core_as("agent")
-    agent.call("fw.host_try", spec=TRY, seconds=TRY_MIN)
-    agent.call("fw.host_try", spec=TRY2, seconds=TRY_MAX)
-    assert _allow4(accepted) == ["198.51.100.10/32"]
-    assert 0 < agent.call("fw.host_state").try_left <= TRY_MIN, "вторая проба продлила срок"
-
-
-def test_try_end_returns_the_accepted_table_and_a_second_one_says_there_was_none(core_system, core_as, accepted):
-    agent = core_as("agent")
-    agent.call("fw.host_try", spec=TRY, seconds=600)
-    assert agent.call("fw.host_try_end") is True
-    assert _allow4(accepted) == ["203.0.113.7/32"]
-    assert agent.call("fw.host_state").try_left == 0
-    assert agent.call("fw.host_try_end") is False, "пробы не было, а ответ — была"
-
-
-def test_the_same_accepted_table_inside_the_window_keeps_the_trial(core_system, core_as, accepted):
-    agent = core_as("agent")
-    agent.call("fw.host_try", spec=TRY, seconds=600)
-    assert agent.call("fw.host_put", spec=SPEC) == HostPut(False, False)
-    assert _allow4(accepted) == ["198.51.100.9/32"], "та же принятая сняла пробу"
-    assert agent.call("fw.host_state").try_left > 0
-
-
-def test_another_accepted_table_during_a_trial_ends_it_and_says_so(core_system, core_as, accepted):
-    agent = core_as("agent")
-    agent.call("fw.host_try", spec=TRY, seconds=600)
-    assert agent.call("fw.host_put", spec=OTHER) == HostPut(True, True)
-    assert agent.call("fw.host_state").try_left == 0
-    assert _allow4(accepted) == ["203.0.113.7/32"] and sorted(accepted.set_elems(GUARD, "tunnel_admin4")) == \
-        ["10.8.1.2", "10.8.1.3"]
-
-
-def test_a_failed_accepted_put_during_a_trial_keeps_the_trial(core_system, core_as, accepted):
-    agent = core_as("agent")
-    agent.call("fw.host_try", spec=TRY, seconds=600)
-    accepted.fail("check")
-    assert agent.refused("fw.host_put", spec=OTHER).name == "failed"
-    accepted.heal()
-    assert agent.call("fw.host_state").try_left > 0 and _allow4(accepted) == ["198.51.100.9/32"]
-
-
-@pytest.mark.parametrize("when", ["check", "load"])
-def test_a_refused_trial_is_failed_and_leaves_no_trial(core_system, core_as, accepted, when):
-    agent = core_as("agent")
-    accepted.fail(when, match="198.51.100.9")
-    assert agent.refused("fw.host_try", spec=TRY, seconds=600).name == "failed"
-    accepted.heal()
-    assert agent.call("fw.host_state").try_left == 0
-    assert _allow4(accepted) == ["203.0.113.7/32"]
-    assert agent.call("fw.host_try_end") is False
-
-
-def test_a_trial_cut_by_a_restart_is_not_running_after_it_and_ends_with_the_accepted(core_system, core_env,
-                                                                                     core_as, accepted):
-    """Перезапуск службы хоста посреди пробы: пробы после него нет (её срок не переживает
-    процесс), а `host_try_end` в любом случае оставляет в ядре принятую."""
-    core_as("agent").call("fw.host_try", spec=TRY, seconds=600)
-    lazy, agent = _make.restarted(core_env)
-    try:
-        assert agent.call("fw.host_state").try_left == 0
-        agent.call("fw.host_try_end")
-        assert _allow4(accepted) == ["203.0.113.7/32"], "после перезапуска в ядре осталась проба"
-        assert agent.call("fw.host_state").try_over is False
-    finally:
-        lazy.close()
-
-
-# ── host_state ───────────────────────────────────────────────────────────────
 def test_the_state_before_any_put_is_all_absent(core_system, core_as, nft):
     for cls in ("agent", "cli"):
-        assert core_as(cls).call("fw.host_state") == HostState(False, False, False, False, 0, False)
+        assert core_as(cls).call("fw.host_state") == HostState(False, False, False, False)
 
 
 def test_the_state_after_a_put_reports_table_file_and_masquerade(core_system, core_as, accepted):
     for cls in ("agent", "cli"):
-        assert core_as(cls).call("fw.host_state") == HostState(True, True, True, True, 0, False)
+        assert core_as(cls).call("fw.host_state") == HostState(True, True, True, True)
 
 
 def test_without_nat_the_state_says_no_masquerade(core_system, core_as, nft):
@@ -326,7 +228,7 @@ def test_the_accepted_spec_survives_a_restart(core_system, core_env, core_as, ac
     lazy, agent = _make.restarted(core_env)
     try:
         assert agent.call("fw.host_accepted") == SPEC
-        assert agent.call("fw.host_put", spec=SPEC) == HostPut(False, False), "после перезапуска та же — другая"
+        assert agent.call("fw.host_put", spec=SPEC) == HostPut(False), "после перезапуска та же — другая"
     finally:
         lazy.close()
 
@@ -334,7 +236,7 @@ def test_the_accepted_spec_survives_a_restart(core_system, core_env, core_as, ac
 def test_an_image_that_cannot_be_read_is_failed_read_not_none(core_system, core_env, core_as, accepted):
     """«Образ есть, а не прочитан» — не «принятой нет»: иначе шаг S8 решил бы, что правила входа
     из туннеля нет, а агент ставил бы таблицу как впервые."""
-    images = [p for p in core_system.tree(CORE_STATE) if "fw.host" in p and "trial" not in p]
+    images = [p for p in core_system.tree(CORE_STATE) if "fw.host" in p]
     assert images, f"образа fw.host в каталоге состояния нет: {sorted(core_system.tree(CORE_STATE))}"
     for p in images:
         core_system.unreadable(p)
@@ -373,7 +275,7 @@ def test_an_image_with_a_field_this_code_does_not_know_is_read(core_system, core
     принятая читается."""
     images = []
     for p, raw in core_system.tree(CORE_STATE).items():
-        if "fw.host" not in p or "trial" in p:
+        if "fw.host" not in p:
             continue
         doc = json.loads(raw)
         if isinstance(doc.get("body"), dict) and isinstance(doc["body"].get("spec"), dict):

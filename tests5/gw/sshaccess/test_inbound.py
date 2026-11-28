@@ -85,11 +85,11 @@ def test_enable_while_the_plumbing_is_applying_is_busy(tmp_path):
     assert _why(e) == ("busy", "applying")
 
 
-def test_disable_turns_the_filter_off_without_a_trial(tmp_path):
+def test_disable_turns_the_filter_off(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": True,
                                                       "ssh_allow": ("192.0.2.10",)}))
-    off = fw(st).disable("someone")
-    assert off.trial is None
+    off = fw(st).disable()
+    assert off.applied is True
     assert scene.file.get("ssh_filter") is False
     assert "ssh_filter" in scene.reasserted()
 
@@ -112,7 +112,7 @@ def test_disable_refused_by_the_plumbing_puts_the_filter_back_and_refuses(tmp_pa
     scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     with pytest.raises(ApiError) as e:
-        fw(st).disable("someone")
+        fw(st).disable()
     assert e.value.name == "unavailable" and e.value.data.get("op") == "link.gw_reassert"
     assert scene.file.get("ssh_filter") is True, "обвязка фильтр не сняла, а файл говорит «выключен»"
 
@@ -122,7 +122,7 @@ def test_disable_out_of_time_keeps_the_file_and_says_off(tmp_path):
     scene.reasserts = [Reasserted(state="timeout")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     with pytest.raises(ApiError) as e:
-        fw(st).disable("someone")
+        fw(st).disable()
     assert _why(e) == ("failed", "timeout") and e.value.data.get("on") is False
     assert scene.file.get("ssh_filter") is False, "файл откатили, хотя обвязка ещё дорабатывает"
 
@@ -168,16 +168,15 @@ def test_the_last_address_under_the_filter_can_go_since_the_lan_is_always_open(t
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": True,
                                                       "ssh_allow": ("192.0.2.10",)}))
     removed = fw(st).allow_remove(["192.0.2.10"])
-    assert removed.allow == [] and removed.trial is None
+    assert removed.allow == []
     assert tuple(scene.file.get("ssh_allow") or ()) == ()
 
 
-def test_a_remove_from_the_terminal_has_no_trial_on_the_gateway(tmp_path):
+def test_a_remove_from_the_terminal_goes_at_once_on_the_gateway(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": True,
                                                       "ssh_allow": ("192.0.2.10", "192.0.2.11")}))
     st.act_as(TERMINAL)
     removed = fw(st).allow_remove(["192.0.2.11"])
-    assert removed.trial is None, "на шлюзе проб нет"
     assert removed.allow == ["192.0.2.10"]
     assert tuple(scene.file.get("ssh_allow") or ()) == ("192.0.2.10",)
 

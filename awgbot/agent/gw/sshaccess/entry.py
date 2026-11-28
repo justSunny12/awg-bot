@@ -6,15 +6,15 @@
 `failed{why: old_plumbing}`, таблицу последний такт не прочитал — отказ общей формы службы хоста (`fw.gw_table`); перевыставление не уложилось в срок — `failed{why: timeout, on}`, файл оставлен: юнит доработает с
 ним, и откат файла показал бы «выключен» при фильтре в таблице; прочий отказ перевыставления — файл возвращён,
 отказ общей формы службы хоста (`link.gw_reassert`) либо `busy` как есть. Локальная сеть, сервер и подсети других
-шлюзов открыты всегда — запереться нельзя, поэтому ни пробы, ни запрета на пустой список нет.
+шлюзов открыты всегда — запереться нельзя, поэтому запрета на пустой список нет.
 """
 from __future__ import annotations
 
 import logging
 from typing import Final
 
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, OLD_PLUMBING, TIMEOUT, Added, Entries, Filter, Off, OsUser,
-                                         Removed, Resolved, Rivals, TrialSeconds)
+from awgbot.agent.firewall.model import (ABSENT, ENTRY, OLD_PLUMBING, TIMEOUT, Added, Entries, Filter, Off, Removed,
+                                         Resolved, Rivals)
 from awgbot.agent.gw.sshaccess import nets, sets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of, reassert_refusal, table_port
 from awgbot.agent.kernel.host import HostRefused
@@ -98,7 +98,7 @@ class Entry:
                 raise reassert_refusal(got)
             sets.sync(c, c.host.local())
 
-    def disable(self, user: OsUser = "") -> Off:
+    def disable(self) -> Off:
         c = self._ctx
         with c.lock:
             c.host.local_put(GwLocal(ssh_filter=False))
@@ -113,7 +113,7 @@ class Entry:
                 # таблица фильтрует по-прежнему — файл назад, иначе тумблер показал бы «выключен»
                 self._filter_back(True)
                 raise reassert_refusal(got)
-            return Off(trial=None, applied=True)
+            return Off(applied=True)
 
     def _filter_back(self, on: bool) -> None:
         try:
@@ -132,7 +132,7 @@ class Entry:
             applied = sets.sync(c, c.host.local())
         return Added(entries=cur, applied=applied)
 
-    def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: OsUser = "") -> Removed:
+    def allow_remove(self, entries: Entries) -> Removed:
         drop = set(checked(list(entries)))
         c = self._ctx
         with c.lock:
@@ -142,7 +142,7 @@ class Entry:
                 raise ApiError("failed", {"why": ABSENT})
             c.host.local_put(GwLocal(ssh_allow=tuple(left)))
             sets.sync(c, c.host.local())
-        return Removed(allow=left, trial=None)
+        return Removed(allow=left)
 
     # ── порт таблицы ─────────────────────────────────────────────────────────
     def ssh_port_put(self, port: Port) -> Port:

@@ -5,8 +5,6 @@ awgbot/agent/backups/store.py::get
 awgbot/agent/backups/store.py::put
 awgbot/agent/channels/telegram/store.py::get
 awgbot/agent/channels/telegram/store.py::put
-awgbot/agent/firewall/store.py::_load
-awgbot/agent/firewall/store.py::_save
 awgbot/agent/gw/cfg/store.py::_obj
 awgbot/agent/gw/cfg/store.py::_put
 awgbot/agent/gw/channel/store.py::_json

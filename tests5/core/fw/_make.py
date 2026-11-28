@@ -39,8 +39,6 @@ SPEC = HostSpec(ssh_port=2222, ssh_allow4=("203.0.113.7/32",), tunnel_nets4=("10
                 tunnel_admin4=("10.8.1.2",), tunnel_ifs=("awg0",), udp_ports=(51820,), nat_exclude_ifs=("awg0",),
                 wan_ifs=("eth0",))
 OTHER = replace(SPEC, tunnel_admin4=("10.8.1.2", "10.8.1.3"))
-TRY = replace(SPEC, ssh_allow4=("198.51.100.9/32",))
-TRY2 = replace(SPEC, ssh_allow4=("198.51.100.10/32",))
 
 
 def host(system: Any) -> Nft:
@@ -72,5 +70,5 @@ def load_file(system: Any, text: str) -> str | None:
     return found[0] if found else None
 
 
-__all__ = ["GUARD", "ACCT", "GW_GUARD", "GW_LAN", "FW_ENV", "NFT_CONF", "HOST_STATE_DIR", "SPEC", "OTHER", "TRY", "TRY2", "host",
+__all__ = ["GUARD", "ACCT", "GW_GUARD", "GW_LAN", "FW_ENV", "NFT_CONF", "HOST_STATE_DIR", "SPEC", "OTHER", "host",
            "restarted", "placed", "checked", "load_file"]

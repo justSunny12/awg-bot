@@ -3,9 +3,9 @@
 Что взято из договора: `firewall/api.py` — протоколы `Inbound` и `Table` (`Api` сервера — оба), порт у себя
 `Sshd` (`sshaccess`); нужды —
 `devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin()`, `slots.fw_links()`,
-`channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`, `host_try`,
-`host_try_end`, `host_state`, `host_set`, `host_accepted`, `host_render`, `route.default_devs`,
-`host.fw_rivals`; такты `firewall.sync` (период `monitor`) и `firewall.trial` (по сроку пробы); исполнения
+`channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`,
+`host_state`, `host_set`, `host_accepted`, `host_render`, `route.default_devs`, `host.fw_rivals`; такт
+`firewall.sync` (период `monitor`); исполнения
 портов нижних `routing.Nat`, `slots.Filter`; имена списка входа разрешаются из процесса агента (≤ 3 с на имя,
 память ответа 15 мин, DNS молчит — прежний ответ).
 
@@ -17,16 +17,13 @@
   адреса IPv4 и IPv6 записью без длины; имени нет — пусто; DNS молчит — `OSError`. Срок и память ответа —
   внутри модуля (по часам `Base.clock`);
 - `firewall/serves.py`: `Nat(firewall_api)` — исполнение `routing.Nat`, `Filter(firewall_api)` — исполнение
-  `slots.Filter`; конструкторы берут исполнителя `Api` модуля;
-- канал действия — по актору вызова: `cli:<пользователь>` — терминал, `telegram:<номер>` — чат (`firewall.model.By`).
+  `slots.Filter`; конструкторы берут исполнителя `Api` модуля.
 
-`Scene` — служба хоста таблицы глазами модуля: принятая спецификация, пробная в ядре и её срок по часам стенда,
-«срок вышел, а принятая не вернулась» (`stuck`), перезапуск службы хоста, оборвавший пробу (`cut_by_restart`).
+`Scene` — служба хоста таблицы глазами модуля: принятая спецификация и журнал вызовов.
 """
 from __future__ import annotations
 
 import ipaddress
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -67,17 +64,12 @@ class Scene:
         self.clock = clock
         self.host = FakeHost()
         self.accepted: HostSpec | None = None
-        self.trial: HostSpec | None = None
-        self.until: datetime | None = None
-        self.stuck = False                       # срок пробы вышел, а принятая в ядро не вернулась
         self.rivals = Rivals(ufw=False, firewalld=False)
         self.fail: dict[str, HostRefusal] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
         for op, fn in {
             "fw.host_put": self._put,
-            "fw.host_try": self._try,
-            "fw.host_try_end": self._try_end,
             "fw.host_state": self._state,
             "fw.host_set": self._set,
             "fw.host_accepted": lambda: self.accepted,
@@ -103,58 +95,20 @@ class Scene:
     def allow(self, op: str) -> None:
         self.fail.pop(op, None)
 
-    def _left(self) -> int:
-        if self.trial is None or self.until is None:
-            return 0
-        return max(0, int((self.until - self.clock.now()).total_seconds()))
-
-    def _settle(self) -> None:
-        """Срок пробы вышел — служба хоста сама возвращает принятую (если не `stuck`)."""
-        if self.trial is not None and self._left() == 0 and not self.stuck:
-            self.trial, self.until = None, None
-
-    def cut_by_restart(self) -> None:
-        """Служба хоста перезапустилась посреди пробы: в ядре — принятая, пробы нет."""
-        self.trial, self.until = None, None
-
     # ── операции ─────────────────────────────────────────────────────────────
     def _put(self, spec: HostSpec) -> HostPut:
-        self._settle()
-        if self.trial is not None and self._left() == 0:        # срок вышел, принятая не вернулась
-            self.trial, self.until, self.stuck = None, None, False
-            changed = spec != self.accepted
-            self.accepted = spec
-            return HostPut(changed=changed, try_ended=True)
         if spec == self.accepted:
-            return HostPut(changed=False, try_ended=False)       # в окне пробы хост не трогается
-        ended = self.trial is not None
-        self.trial, self.until = None, None
+            return HostPut(changed=False)
         self.accepted = spec
-        return HostPut(changed=True, try_ended=ended)
-
-    def _try(self, spec: HostSpec, seconds: int) -> None:
-        self._settle()
-        if self.accepted is None:
-            raise HostRefused(HostRefusal(op="fw.host_try", code="invalid", why="unknown", detail=""))
-        if self.trial is None:
-            self.until = self.clock.now() + timedelta(seconds=seconds)
-        self.trial = spec
-
-    def _try_end(self) -> bool:
-        self._settle()
-        had = self.trial is not None
-        self.trial, self.until, self.stuck = None, None, False
-        return had
+        return HostPut(changed=True)
 
     def _state(self) -> HostState:
-        self._settle()
-        over = self.trial is not None and self._left() == 0
-        live = self.trial or self.accepted
-        return HostState(table=live is not None, accepted=self.accepted is not None, in_file=self.accepted is not None,
-                         nat=bool(live is not None and live.nat), try_left=0 if over else self._left(), try_over=over)
+        live = self.accepted
+        return HostState(table=live is not None, accepted=live is not None, in_file=live is not None,
+                         nat=bool(live is not None and live.nat))
 
     def _set(self, name: str) -> SetLive:
-        live = self.trial or self.accepted
+        live = self.accepted
         if live is None:
             return SetLive(present=False)
         field = name if name in ("tunnel_admin4", "ssh_allow4", "ssh_allow6", "tunnel_nets4") else None   # `HostSet`
@@ -167,9 +121,6 @@ class Scene:
     def puts(self) -> list[HostSpec]:
         """Спецификации, которые модуль просил принять, по порядку."""
         return [a["spec"] for op, a in self.journal if op == "fw.host_put"]
-
-    def tries(self) -> list[tuple[HostSpec, int]]:
-        return [(a["spec"], a["seconds"]) for op, a in self.journal if op == "fw.host_try"]
 
     def accept(self, **fields: Any) -> HostSpec:
         """Принятая таблица прежнего процесса (как её отдаёт `host_accepted`)."""

@@ -1,4 +1,4 @@
-"""_core.py — общее исполнителя модуля firewall: настройки, кто действует, сборка спецификации.
+"""_core.py — общее исполнителя модуля firewall: настройки и сборка спецификации.
 
 Настройки фильтра — свои (`model.SETTINGS`): читаются при каждом обращении, пишутся записью владельца
 (`Conf.put`: своя реакция не зовётся, такты верхних будятся). Списки в файле — перечнями YAML: чтение и
@@ -8,17 +8,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Callable, Final, Mapping, Sequence
+from typing import Sequence
 
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.firewall.spec.resolve import Remembered
 from awgbot.agent.firewall.needs import Sshd
-from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT, By, Channel
+from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec import build as spec_build
 from awgbot.agent.firewall.spec.facts import Gather
 from awgbot.agent.firewall.store import Store
-from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
@@ -28,9 +27,6 @@ from awgbot.core.fw.model import HostSpec
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.firewall")
-
-_CHANNELS: Final[Mapping[str, Channel]] = {"telegram": "chat", "cli": "terminal"}
-
 
 def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
@@ -42,8 +38,6 @@ class Core:
     host: Host
     store: Store
     events: Emitter
-    clock: Clock
-    actor: Callable[[], str | None]
     gather: Gather
     names: Remembered
     sshd: Bind[Sshd]
@@ -79,17 +73,6 @@ class Core:
             self.conf.put(OPEN_UDP, [int(p) for p in open_udp])
         if ssh_port is not None:
             self.conf.put(SSH_PORT, int(ssh_port))
-
-    # ── кто действует ────────────────────────────────────────────────────────
-    def by(self, user: str = "") -> By:
-        """Канал — по актору вызова; имя — только с терминала. Актор не назван или не из известных —
-        терминал: от канала зависит, сузится ли список сразу или пробой, и безопасная ветка — проба."""
-        kind = (self.actor() or "").partition(":")[0]
-        channel = _CHANNELS.get(kind, "terminal")
-        return By(channel=channel, user=user[:32] if channel == "terminal" else "")
-
-    def epoch(self) -> float:
-        return self.clock.now().timestamp()
 
     # ── спецификация ─────────────────────────────────────────────────────────
     def allowed(self) -> spec_allow.Allowed:
