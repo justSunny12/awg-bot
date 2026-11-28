@@ -14,7 +14,8 @@
 #   stateprefix семейство ключей       backup
 #   conf       файл каталога части     owner, reads
 #   file       файл на хосте           owner, reads, writes
-#   sock       локальный сокет         owner, reads
+#   sock       локальный сокет         owner — его слушатель; клиенты зовут операции владельца — это вызов, не
+#                                      чтение чужого ресурса, поэтому `reads` у сокетов нет
 #   unit       юнит systemd            owner, reads
 #   nft        таблица nftables        owner, reads
 #   iface      сетевой интерфейс       owner, reads
@@ -645,7 +646,10 @@ data = []
 
 [sock."/run/awg-core/core.sock"]
 owner = "core"
-reads = ["agent.kernel"]
+
+# сокет агента: слушатель — провод агента; бот и терминал хоста зовут операции договоров агента
+[sock."/run/awg-agent/agent.sock"]
+owner = "agent.serve"
 
 # ── каталоги и файлы службы хоста ───────────────────────────────────────────
 

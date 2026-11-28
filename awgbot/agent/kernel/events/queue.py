@@ -120,6 +120,10 @@ class Queue:
             raise AssemblyError(f"действие после доставки {name!r} названо дважды")
         self._acks[name] = ack
 
+    def records(self) -> Mapping[str, Record]:
+        """События каталога очереди (`catalog` создающего либо каталог поставки)."""
+        return self._records()
+
     def mail_by(self, mailer: Mailer, *, text: Callable[[Row], str] | None = None) -> None:
         """Почтальон очереди (`Mailer.alert`): зовёт вход процесса один раз, до старта тактов. Ему
         уходят письма по сроку эскалации, «сразу» и «всегда». `text(row)` — простая форма события

@@ -178,12 +178,15 @@ class UnixServer:
     def __init__(self, path: str, dispatcher: Dispatcher, *, part: str, classify: Classify,
                  shares: Mapping[str, int], mode: int = 0o660, group: int | None = None,
                  max_peers: Mapping[str, int] | None = None,
-                 on_peer: Callable[[Peer], Awaitable[None]] | None = None) -> None:
+                 on_peer: Callable[[Peer], Awaitable[None]] | None = None,
+                 on_gone: Callable[[Peer], None] | None = None) -> None:
         """`shares` — доля потоков исполнителя на класс клиента (`{"bot": 8, "cli": 2}`),
         по записи на каждый класс диспетчера. `group` — группа файла сокета (сокет
         core — `root:<группа агента> 0660`). `max_peers` — сколько соединений
         одновременно держит класс (нет записи — 8). `on_peer` — клиент представился
-        (привет принят): с этого момента можно звать его операции. Извещения сервер
+        (привет принят): с этого момента можно звать его операции. `on_gone` — соединение
+        представившегося клиента закрыто (зовётся один раз, когда его уже нет в `peers`):
+        то, что `on_peer` поставил на это соединение, снимается здесь. Извещения сервер
         принимает только как вызовы своих операций."""
         if dispatcher.greeter is None:
             raise TypeError("серверу сокета нужен привет: без него версии частей не сверяются")
@@ -201,6 +204,7 @@ class UnixServer:
         self._group: Final = group
         self._max_peers: Final = dict(max_peers or {})
         self._on_peer: Final = on_peer
+        self._on_gone: Final = on_gone
         self._sock: socket.socket | None = None
         self._inode: tuple[int, int] | None = None
         self._accept: asyncio.Task[None] | None = None
@@ -232,27 +236,22 @@ class UnixServer:
                 raise OSError(f"на пути сокета {self._path} стоит не сокет")
         except FileNotFoundError:
             pass
+        # Сокет встаёт под временным именем в своём подкаталоге, закрытом для всех, кроме процесса,
+        # получает группу и права явно и только потом — одним переименованием — своё имя: подключиться
+        # к нему с не теми правами нельзя ни в какой момент, при любых правах самого каталога сокета
+        # (у службы хоста он открыт группе на чтение). umask процесса не трогается: он общий у всех
+        # потоков, а слушатель агента поднимается, когда они уже идут.
+        stage = os.path.join(folder, f".new.{os.getpid()}")
+        staged = os.path.join(stage, "s")
+        with _quiet():
+            os.unlink(staged)                                    # остаток прежнего процесса с тем же номером
+        with _quiet():
+            os.rmdir(stage)
+        os.mkdir(stage, 0o700)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        staged = f"{self._path}.{os.getpid()}.new"
         try:
-            os.unlink(staged)
-        except FileNotFoundError:
-            pass
-        # Каталог пишет только сам процесс, так что подменить путь некому. Сокет встаёт под временным
-        # именем закрытым для всех, получает группу и права и только потом — одним переименованием —
-        # своё имя: подключиться к нему с не теми правами нельзя ни в какой момент. umask действует на
-        # весь процесс, поэтому слушатель поднимают на старте, до потоков.
-        if st.st_mode & 0o077:
-            old = os.umask(0o177)
-            try:
-                sock.bind(staged)
-            finally:
-                os.umask(old)
-        else:
-            # каталог закрыт всем, кроме владельца: временное имя в нём никому не доступно при любых
-            # правах — umask процесса не трогаю (сокет агента поднимается, когда потоки уже работают)
+            os.chmod(stage, 0o700)                               # umask только снимает биты: права — явно
             sock.bind(staged)
-        try:
             if self._group is not None:
                 os.chown(staged, -1, self._group)
             os.chmod(staged, self._mode)
@@ -262,6 +261,9 @@ class UnixServer:
             with _quiet():
                 os.unlink(staged)
             raise
+        finally:
+            with _quiet():
+                os.rmdir(stage)
         made = os.lstat(self._path)
         self._inode = (made.st_dev, made.st_ino)
         sock.listen(64)
@@ -324,6 +326,11 @@ class UnixServer:
             await peer.serve()
         finally:
             self._peers.pop(peer, None)
+            if self._on_gone is not None and peer.session.greeted:
+                try:
+                    self._on_gone(peer)
+                except Exception:                                # noqa: BLE001 — уборка за одним клиентом не роняет сервер
+                    log.exception("локальный сокет %s: сбой обработчика закрытого соединения", self._path)
             await peer.aclose()
 
     @property

@@ -175,13 +175,17 @@ class Dispatcher:
 
     # ── регистрация ──────────────────────────────────────────────────────────
     def add(self, module: str, api: object, impl: object | None = None, *,
-            clients: Mapping[str, frozenset[str]] | None = None) -> None:
+            clients: Mapping[str, frozenset[str]] | None = None, only: frozenset[str] | None = None) -> None:
         """Все операции модуля под именами `модуль.метод`. `api` — договор:
         класс `Api` модуля (только сигнатуры), `impl` — объект, который их
         исполняет: те же методы с теми же параметрами и типами, иначе сборка
         отказывает. Одним объектом (`add("items", Items())`) — когда договор и
         исполнение в одном классе. `clients` — классы клиентов по операциям (из
-        реестра владения); операция без записи открыта только основным классам."""
+        реестра владения); операция без записи открыта только основным классам.
+        `only` — имена методов договора, которые этот исполнитель берёт (роль
+        исполняет не весь договор): прочих операций у диспетчера нет вовсе — ни в
+        `ops`, ни строкой журнала о чужом классе; имя не из договора — ошибка
+        регистрации. `None` — весь договор."""
         if isinstance(api, type):
             if impl is None:
                 raise TypeError(f"{module}: договору нужен исполнитель")
@@ -193,7 +197,12 @@ class Dispatcher:
                 raise TypeError(f"{module}: договор — класс Api, исполнитель — объект")
             contract, target = type(api), api
         grants = dict(clients or {})
-        for name, fn in ops_of(contract, module).items():
+        found = ops_of(contract, module)
+        if only is not None and not only <= set(found):
+            raise TypeError(f"{module}: в договоре нет операций {sorted(only - set(found))}")
+        for name, fn in found.items():
+            if only is not None and name not in only:
+                continue
             op_name = f"{module}.{name}"
             if op_name in self._ops:
                 raise TypeError(f"{op_name}: операция уже есть")

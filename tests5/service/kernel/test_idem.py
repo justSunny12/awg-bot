@@ -114,6 +114,33 @@ def test_a_full_scope_evicts_the_oldest_finished_and_never_a_running_one(k):
     assert (e.value.name, e.value.data.get("why")) == ("busy", "in_flight"), "исполняющиеся вытеснены"
 
 
+def test_an_actor_at_its_ceiling_evicts_only_its_own_finished_keys(k):
+    clock = Clock()
+    store = DbIdem(k, clock=clock, limit=100, actor_limit=4, check_every=1)
+
+    def done(key: str, n: int) -> None:
+        clock.now += 1
+        assert store.begin("bot", key, "p") is None
+        store.finish("bot", key, Outcome(result=n))
+    done("telegram:1|A", 1)
+    done("telegram:20|B", 2)                                       # актор с тем же началом имени — другой
+    for n in range(8):
+        done(f"telegram:2|N{n}", n)
+    assert store.begin("bot", "telegram:1|A", "p") == Outcome(result=1), "исход другого актора вытеснен"
+    assert store.begin("bot", "telegram:20|B", "p") == Outcome(result=2), "исход другого актора вытеснен"
+    assert store.begin("bot", "telegram:2|N0", "p") is None, "старейший свой не вытеснен"
+
+
+def test_an_actor_whose_keys_all_run_is_busy_and_another_actor_is_not(k):
+    store = DbIdem(k, limit=100, actor_limit=2, check_every=1)
+    store.begin("bot", "telegram:1|R1", "p")
+    store.begin("bot", "telegram:1|R2", "p")
+    with pytest.raises(ApiError) as e:
+        store.begin("bot", "telegram:1|R3", "p")
+    assert (e.value.name, e.value.data.get("why")) == ("busy", "in_flight")
+    assert store.begin("bot", "telegram:2|R1", "p") is None
+
+
 def test_writes_of_the_store_are_counters_not_data(k):
     kinds: list[str] = []
     k.on_commit(lambda c: kinds.append(c.kind))

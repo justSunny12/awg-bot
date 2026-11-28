@@ -179,7 +179,8 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
         access, identity, settings, eventq, mail, telegram, health, users, devices, peers, resolver, configs,
         blocks, traffic, subscription, people, slots, routing, firewall, sshaccess, migration, updates, backups)
     owners.put(settings_serves.Owners.of(built))
-    return Assembled("server", base, built, rules, _served(found, "server"), writes, ui)
+    return Assembled("server", base, built, rules, _served(found, "server"), writes, ui,
+                     access_build.guard(access))
 
 
 __all__ = ["server"]

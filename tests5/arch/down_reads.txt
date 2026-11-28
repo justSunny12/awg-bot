@@ -23,7 +23,6 @@ file /var/lib/awg-bot/backups/* ← installer
 file /var/lib/awg-bot/update-running ← core.update
 nft inet awg_gw_guard ← core.fw
 nft inet awg_lan ← core.fw
-sock /run/awg-core/core.sock ← agent.kernel
 unit avahi-daemon.service ← core.unit
 unit awg-agent.service ← core.unit
 unit awg-bot-routing.service ← core.dns

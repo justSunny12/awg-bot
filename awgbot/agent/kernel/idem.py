@@ -16,6 +16,9 @@
 своя. Базу агента открывает один процесс агента; второй живой процесс на той
 же базе читал бы исполняющиеся записи первого как прерванные.
 
+Ключ диспетчера — «<актор>|<ключ клиента>» (`proto.dispatch`): актор записи — до первой `|`; ключ без
+неё актора не называет и идёт только под потолок класса.
+
 Время — часы хоста, секунды эпохи: монотонные часы перезапуск не переживают.
 
 Записи хранилища — под именем владельца ядра (`db.KERNEL`): каждое действие пишет сюда дважды, и
@@ -40,6 +43,10 @@ log = logging.getLogger("awgbot.kernel")
 
 TTL_S: Final = 24 * 3600                # сколько помнится ключ
 SCOPE_MAX: Final = 50_000               # записей на класс клиента: все акторы класса делят потолок
+# записей одного актора внутри класса. Заполненный класс вытесняет старейшие завершённые записи любого
+# актора, и один актор, частящий новыми ключами, отнимал бы у остальных повтор их действий; со своим
+# потолком он вытесняет только свои, а класс заполнят не меньше восьми акторов разом
+ACTOR_MAX: Final = SCOPE_MAX // 8
 CHECK_EVERY: Final = 256                # потолок сверяется не каждым вызовом: счёт строк — обход индекса
 PURGE_BATCH: Final = 500                # строк за один DELETE уборки
 
@@ -52,15 +59,16 @@ class DbIdem:
     """Хранилище исходов в таблице `kernel_idem`."""
 
     def __init__(self, kernel: Kernel, *, clock: Callable[[], float] = time.time, ttl: int = TTL_S,
-                 limit: int = SCOPE_MAX, check_every: int = CHECK_EVERY) -> None:
+                 limit: int = SCOPE_MAX, actor_limit: int = ACTOR_MAX, check_every: int = CHECK_EVERY) -> None:
         self._kernel: Final = kernel
         self._clock: Final = clock
         self._ttl: Final = int(ttl)
         self._limit: Final = int(limit)
+        self._actor_limit: Final = int(actor_limit)
         self._check_every: Final = max(1, int(check_every))
         self._boot: Final = secrets.token_hex(8)
         self._lock: Final = threading.Lock()
-        self._since: dict[str, int] = {}             # область → занято ключей с последней сверки потолка
+        self._since: dict[tuple[str, str], int] = {}  # (область, актор; "" — вся) → занято с последней сверки
 
     # ── договор диспетчера ───────────────────────────────────────────────────
 
@@ -85,7 +93,12 @@ class DbIdem:
                             (DONE, _dump(kept), scope, key))
                 self._kernel.note(COUNTERS)
                 return kept
-            self._room(cur, scope, now)
+            actor, cut, _ = key.partition("|")
+            if cut:
+                # «<актор>|» … «<актор>}»: ключи актора — отрезок индекса (scope, key), `}` следует за `|`
+                self._room(cur, scope, actor, "AND key >= ? AND key < ?", (f"{actor}|", f"{actor}}}"),
+                           now, self._actor_limit)
+            self._room(cur, scope, "", "", (), now, self._limit)
             cur.execute("INSERT OR REPLACE INTO kernel_idem (scope, key, print, state, boot, outcome, at, expires) "
                         "VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
                         (scope, key, print_, RUN, self._boot, now, now + self._ttl))
@@ -110,34 +123,37 @@ class DbIdem:
 
     # ── потолок области ──────────────────────────────────────────────────────
 
-    def _room(self, cur: sqlite3.Cursor, scope: str, now: int) -> None:
-        """Место под новый ключ в области. Сначала уходят истёкшие, затем
-        старейшие завершённые (перерост и восьмая часть потолка); исполняющиеся своего процесса не
-        вытесняются никогда — места нет, значит `busy`."""
+    def _room(self, cur: sqlite3.Cursor, scope: str, actor: str, where: str, args: tuple[str, ...], now: int,
+              limit: int) -> None:
+        """Место под новый ключ в области (`actor` — у ключей одного актора: `where` и `args` их
+        отбирают). Сначала уходят истёкшие, затем старейшие завершённые (перерост и восьмая часть
+        потолка); исполняющиеся своего процесса не вытесняются никогда — места нет, значит `busy`."""
+        mark = (scope, actor)
         with self._lock:
-            since = self._since.get(scope)
+            since = self._since.get(mark)
             due = since is None or since + 1 >= self._check_every
             if not due:
-                self._since[scope] = (since or 0) + 1
+                self._since[mark] = (since or 0) + 1
                 return
-        if self._count(cur, scope) >= self._limit:
-            cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND expires <= ? AND NOT (state = ? AND boot = ?)",
-                        (scope, now, RUN, self._boot))
-            over = self._count(cur, scope) - self._limit
+        rows = f"scope = ? {where}"
+        if self._count(cur, rows, (scope, *args)) >= limit:
+            cur.execute(f"DELETE FROM kernel_idem WHERE {rows} AND expires <= ? AND NOT (state = ? AND boot = ?)",
+                        (scope, *args, now, RUN, self._boot))
+            over = self._count(cur, rows, (scope, *args)) - limit
             if over >= 0:
                 # между сверками область перерастает потолок — уходит перерост и ещё восьмая часть потолка
                 cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key IN ("
-                            "SELECT key FROM kernel_idem WHERE scope = ? AND state = ? ORDER BY at LIMIT ?)",
-                            (scope, scope, DONE, over + max(1, self._limit // 8)))
-            if self._count(cur, scope) >= self._limit:
+                            f"SELECT key FROM kernel_idem WHERE {rows} AND state = ? ORDER BY at LIMIT ?)",
+                            (scope, scope, *args, DONE, over + max(1, limit // 8)))
+            if self._count(cur, rows, (scope, *args)) >= limit:
                 # счётчик не сбрасывается: следующий вызов сверит потолок снова
                 raise ApiError("busy", {"retry": True, "why": "in_flight"})
         with self._lock:
-            self._since[scope] = 0
+            self._since[mark] = 0
 
     @staticmethod
-    def _count(cur: sqlite3.Cursor, scope: str) -> int:
-        return int(cur.execute("SELECT COUNT(*) FROM kernel_idem WHERE scope = ?", (scope,)).fetchone()[0])
+    def _count(cur: sqlite3.Cursor, rows: str, args: tuple[str, ...]) -> int:
+        return int(cur.execute(f"SELECT COUNT(*) FROM kernel_idem WHERE {rows}", args).fetchone()[0])
 
     # ── уборка ───────────────────────────────────────────────────────────────
 

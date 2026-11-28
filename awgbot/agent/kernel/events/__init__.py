@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Final, Mapping, Protocol, Sequence
 
 from awgbot.proto.eventq import Channel, Outcome, State, To, Urgency
+from awgbot.proto.events_records import Record
 
 SIGNALS_KEPT: Final = 256                    # сигналов в памяти процесса
 PAGE: Final = 50                             # строк за выдачу подписчику
@@ -123,6 +124,10 @@ class Events(Protocol):
     def on_ack(self, name: str, ack: Ack) -> None:
         """Подписать действие «после доставки»; имя не из каталога или чужого модуля —
         `AssemblyError` сборки."""
+
+    def records(self) -> Mapping[str, Record]:
+        """События каталога, по которому сверяется эта очередь: подписку действий сборка сверяет с ним же."""
+        ...
 
     def mail_by(self, mailer: Mailer) -> None: ...
 

@@ -194,7 +194,9 @@ class Assembled:
     роль исполняет (`api.SERVED[role]`; операция вне перечня не регистрируется); `writes` — порт ядра к положению
     сервера (пара либо `wiring.Solo`); `ui` — место порта интерфейса модуля канала, который исполняет бот:
     провод агента ставит исполнение, когда бот подключился, и снимает его с соединением, без бота модуль канала
-    видит исполнение «бота нет» владельца порта."""
+    видит исполнение «бота нет» владельца порта; `guard` — проверки прав и цель журнала действий для диспетчера
+    провода (`access_build.guard` над модулем `access` этой же сборки): провод не сборка и исполнения `access`
+    сам не берёт."""
     role: Role
     base: Base
     modules: tuple[Built[object], ...]
@@ -202,6 +204,7 @@ class Assembled:
     served: Mapping[str, frozenset[str]]
     writes: Bind[Writes]
     ui: Plug[telegram_api.Ui]
+    guard: access_api.Guard
 
     def of(self, name: str) -> Built[object]:
         """Собранный модуль по имени на проводе; нет — `AssemblyError`."""

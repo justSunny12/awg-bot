@@ -1,4 +1,3 @@
 # Файлы, где строгий mypy по mypy.ini находит ошибки: «файл число_ошибок». Число только
 # убывает; исправленный файл уходит из перечня (test_types.py).
-awgbot/agent/serve.py 1
 awgbot/render/clock.py 9

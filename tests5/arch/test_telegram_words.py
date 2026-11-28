@@ -26,6 +26,10 @@
 `telegram.api`); прочие слова той же строки — считаются: имя строкой, другое имя, аргумент вызова, который
 не сборка модуля.
 
+Провод агента (`agent/serve.py`) ставит исполнение порта модуля канала, когда бот подключился, и зовёт у модуля
+канала «бот на связи»: импорт договора модуля канала и привязанные им имена у него тоже не в счёт — это его работа.
+Имена аргументов сборок у провода в счёт: сборок он не зовёт. Прочие слова — как везде.
+
 Потолок по каталогу идёт только вниз и стоит ровно на нынешнем числе: выше — нарушение, ниже —
 тоже падение с просьбой опустить потолок, иначе освободившийся запас молча съест следующее
 место. Каталог без строки таблицы — ноль. Пересчитать таблицу на вершине:
@@ -57,14 +61,16 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # каталог первого уровня агента → потолок строк; только вниз, ровно по нынешнему числу.
 # У сборки ролей (`roles/`) импорт модуля канала, привязанные им имена, имена аргументов сборок модулей и равные
 # им локальные имена не в счёт; остальное — имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
+# У провода (`serve.py`) не в счёт импорт договора модуля канала и привязанные им имена.
 WORD_CEILINGS = {
     "access": 7, "backups": 29, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 7, "slots": 24,
+    "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 5, "slots": 24,
     "updates": 19, "users": 1, "wire": 7,
 }
 
 
 ASSEMBLY_DIR = "roles/"                        # сборка ролей: пакет, путь от `awgbot/agent/`
+WIRE_FILE = "serve.py"                        # провод агента: ставит исполнение порта модуля канала
 CHANNEL = "awgbot.agent.channels.telegram"
 
 
@@ -107,7 +113,16 @@ def assembly_lines(src: str) -> list[str]:
     for lineno, start, end in sorted(spans, key=lambda s: (s[0], -s[1])):  # с конца строки — места не съезжают
         b = raw[lineno - 1]
         raw[lineno - 1] = b[:start] + b" " * (end - start) + b[end:]
-    lines = [b.decode() for b in raw]
+    return _without_channel_import(tree, [b.decode() for b in raw])
+
+
+def wire_lines(src: str) -> list[str]:
+    """Строки провода агента без импорта модуля канала и привязанных им имён; имена аргументов — как есть."""
+    return _without_channel_import(ast.parse(src), src.splitlines())
+
+
+def _without_channel_import(tree: ast.AST, lines: list[str]) -> list[str]:
+    """Строки импорта модуля канала — пустые, привязанные им имена вырезаны из остальных строк."""
     bound: set[str] = set()
     for node in ast.walk(tree):
         names: list[str] = []
@@ -127,7 +142,8 @@ def assembly_lines(src: str) -> list[str]:
 
 def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[str, int]:
     """Каталог первого уровня под root → число строк `*.py`, где rx нашёлся; файлы под `free` — мимо;
-    у файлов сборки — без называния модуля канала (`assembly_lines`)."""
+    у файлов сборки — без называния модуля канала (`assembly_lines`), у провода — без импорта его договора
+    (`wire_lines`)."""
     out: dict[str, int] = {}
     for path in sorted(root.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -136,7 +152,12 @@ def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[
         if rel.as_posix().startswith(free):
             continue
         src = path.read_text(encoding="utf-8")
-        lines = assembly_lines(src) if rel.as_posix().startswith(ASSEMBLY_DIR) else src.splitlines()
+        if rel.as_posix().startswith(ASSEMBLY_DIR):
+            lines = assembly_lines(src)
+        elif rel.as_posix() == WIRE_FILE:
+            lines = wire_lines(src)
+        else:
+            lines = src.splitlines()
         n = sum(bool(rx.search(line)) for line in lines)
         if n:
             out[rel.parts[0]] = out.get(rel.parts[0], 0) + n
@@ -277,6 +298,28 @@ def test_a_local_name_without_a_build_argument_of_that_name_counts(tmp_path):
     (tmp_path / "roles").mkdir()
     (tmp_path / "roles" / "server.py").write_text("telegram = 1\nx = make(telegram=telegram)\n", encoding="utf-8")
     assert counts(tmp_path, WORDS) == {"roles": 2}
+
+
+_WIRE = ("from awgbot.agent.channels.telegram import api as telegram_api\n"
+         "ui: Plug[telegram_api.Ui] = Plug(None)\n"
+         "x = built.of('channels.telegram')\n"
+         "ACTORS = ('telegram:',)\n"
+         "telegram = 1\n"
+         "send(telegram=telegram_api)\n")
+
+
+def test_the_channel_import_in_the_wire_does_not_count_and_the_rest_does(tmp_path):
+    """Провод: импорт договора модуля канала и привязанное им имя — не в счёт; имя модуля строкой, актор,
+    локальное имя и имя аргумента — в счёт (сборок провод не зовёт)."""
+    (tmp_path / "serve.py").write_text(_WIRE, encoding="utf-8")
+    assert [bool(WORDS.search(ln)) for ln in wire_lines(_WIRE)] == [False, False, True, True, True, True]
+    assert counts(tmp_path, WORDS) == {"serve.py": 4}
+
+
+def test_the_wire_rule_is_only_for_the_wire_file(tmp_path):
+    """Тот же текст в другом файле самого `agent/` — всё в счёт."""
+    (tmp_path / "acks.py").write_text(_WIRE, encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"acks.py": 6}
 
 
 def test_the_same_import_in_a_plain_module_counts(tmp_path):

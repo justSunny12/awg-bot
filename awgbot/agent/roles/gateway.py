@@ -119,7 +119,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
         gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
         mon)
     owners.put(settings_serves.Owners.of(built))
-    return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, ui)
+    return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes, ui,
+                     access_build.guard(access))
 
 
 __all__ = ["gateway"]

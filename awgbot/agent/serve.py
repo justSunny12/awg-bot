@@ -2,26 +2,44 @@
 
 Договорная часть: классы клиентов и их акторы, доли потоков, форма хука отказов и подписи двух
 функций. Остаётся без правки (тело): путь и права сокета, классификация клиента по тому, кого
-назвало ядро (`SO_PEERCRED` + юнит, правило юнита — `core/dispatch.py`), хуки ядра `idem`, `on_act`,
-`read_scope`.
+назвало ядро (`SO_PEERCRED`, только uid: root — терминал, пользователь бота — бот, прочим класса нет),
+хуки ядра `idem`, `on_act`, `read_scope`.
 
-Чего здесь нет в итоге: перечней `ACTS`, `GW_ACTS`, `TERMINAL_ACTS`, `BOT_ACTS` (кому открыто
+Чего здесь нет в итоге: перечней открытых действий по классам (кому открыто
 действие — `via` правила операции у владельца, `access.model.Rule`), двух рукописных наборов
-модулей с `isinstance(agent, GwAgent)` (набор — `Assembled.modules`), подмены модулей прежним
+модулей по виду агента (набор — `Assembled.modules`), подмены модулей прежним
 слоем для терминала, строковых имён операций и поставщиков (сторож), процесса бота внутри агента
 (`inproc` уходит в `tests/agentkit.py`).
 """
 from __future__ import annotations
 
-from typing import Callable, Final, Mapping
+import asyncio
+import logging
+import os
+import stat
+from typing import Any, Callable, Final, Mapping, cast
 
-from awgbot.agent.kernel.events import Events
+from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.agent.kernel.actlog import ActionLog
+from awgbot.agent.kernel.errors import WriteHeld
+from awgbot.agent.kernel.host import HostRefused, api_error
+from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.kernel.wiring import AssemblyError, Plug
 from awgbot.agent.roles import Assembled
+from awgbot.proto.client import remote
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError
+from awgbot.proto.hello import Greeter
+from awgbot.proto.transport.bridge import Bridge
+from awgbot.proto.transport.fds import Cred
+from awgbot.proto.transport.local import UnixServer
+from awgbot.proto.transport.peer import Peer
+
+log = logging.getLogger("awgbot.agent.serve")
 
 SOCK: Final = "/run/awg-agent/agent.sock"
 PART: Final = "agent"
+BOT: Final = "bot"                     # имя модуля бота на проводе: порт интерфейса агент зовёт `bot.<операция>`
 
 # Классы клиентов слушателя агента:
 #   cli   терминал хоста (root): `tools/agentcli`, команды `awg-bot`; актор `cli:root`. Пока администратора нет,
@@ -49,6 +67,9 @@ SHARES: Final[Mapping[str, int]] = {"cli": 2, "bot": 8}
 DIR_MODE: Final = 0o700
 SOCK_MODE: Final = 0o660                         # группа агента: бот — её член
 
+# какой частью вправе назваться клиент каждого класса в привете
+_PARTS: Final[Mapping[str, frozenset[str]]] = {"cli": frozenset({"cli"}), "bot": frozenset({"bot"})}
+
 # Хук диспетчера `refuse` (новый, `proto/dispatch.Dispatcher(refuse=…)`): исключение исполнителя,
 # которое хук узнал, уходит клиенту этим отказом, а не `internal`. Здесь он узнаёт два:
 # `kernel.errors.WriteHeld` → `Assembled.writes.get().held()` (`failed{why: away, peer}`);
@@ -57,23 +78,156 @@ SOCK_MODE: Final = 0o660                         # группа агента: б
 Refuse = Callable[[BaseException], ApiError | None]
 
 
-def dispatcher(built: Assembled, queue: Events) -> Dispatcher:
+def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog) -> Dispatcher:
     """Диспетчер роли: для каждого `m` из `built.modules` — `add(m.name, m.contract, m.api,
-    clients=…)`, где классы клиентов операции выведены из `via` её правила (`VIA_CLASSES`);
-    операции вне `built.served[m.name]` не регистрируются; без правила операция не открыта никому. Возможности в
-    привете — имена модулей роли и слово роли. Авторизация — `access.authorize` с таблицей
-    `built.rules`; хук `refuse` — по `Refuse` выше."""
-    ...
+    clients=…, only=…)`, где классы клиентов операции выведены из `via` её правила
+    (`VIA_CLASSES`; пустой `via` — оба класса). Не регистрируются операции вне `built.served[m.name]`
+    и операции `@internal` (правило без ролей и без `anyone`): их зовут модули агента в своём процессе,
+    с провода они не открыты никому, и их типы не обязаны проходить провод. Возможности в
+    привете — имена модулей роли и слово роли. Авторизация — проверки `built.guard` над таблицей
+    `built.rules`; хук `refuse` — по `Refuse` выше. `idem` и `log` — хранилище ключей идемпотентности и
+    журнал действий процесса: по одному на процесс, их создаёт вход процесса и отдаёт и сюда, и тактам —
+    у двух хранилищ над одной базой были бы две метки процесса, и исполняющиеся записи одного второе
+    читало бы прерванными."""
+    guard, kernel = built.guard, built.base.kernel
+    out = Dispatcher(classes=CLASSES, primary=frozenset(),
+                     greeter=Greeter(PART, parts=_PARTS, caps=(*(m.name for m in built.modules), built.role)),
+                     actor_rules=ACTORS, authorize=guard.authorize, authorize_args=guard.authorize_args,
+                     idem=idem, on_act=log.on_act,
+                     read_scope=kernel.snapshot, refuse=_refuse(built))
+    for module in built.modules:
+        served = built.served.get(module.name)
+        if served is None:
+            raise AssemblyError(f"у модуля {module.name} нет перечня исполняемых операций")
+        opened = {op: _classes(built, f"{module.name}.{op}") for op in served}
+        wired = frozenset(op for op, classes in opened.items() if classes)
+        out.add(module.name, module.contract, module.api, only=wired,
+                clients={f"{module.name}.{op}": opened[op] for op in wired})
+    return out
 
 
-def listener(built: Assembled, queue: Events, path: str = SOCK) -> object:
-    """Слушатель сокета агента над `dispatcher`. Привет принят — готовность (слушатель
-    поднимается после шагов схемы и шагов старта без `after_listen`): на это опирается
-    `tools/agentcli.ensure()`. Подключился бот — провод ставит заглушки портов, которые он
-    исполняет (`Plug` модуля: `channels.telegram.Ui`), и зовёт
-    `channels.telegram.adapter_up`; соединение пропало — снимает."""
-    ...
+def _classes(built: Assembled, op: str) -> frozenset[str]:
+    """Классы клиентов операции по её правилу; пусто — `@internal`."""
+    found = built.rules.get(op)
+    if found is None:
+        raise AssemblyError(f"у операции {op} нет правила")
+    if not found.roles and not found.anyone:
+        return frozenset()
+    if not found.via:
+        return CLASSES
+    unknown = sorted(set(found.via) - set(VIA_CLASSES))
+    if unknown:
+        raise AssemblyError(f"у операции {op} вход {unknown} не открыт ни одному классу подключений")
+    return frozenset().union(*(VIA_CLASSES[v] for v in found.via))
 
 
-__all__ = ["ACTORS", "CLASSES", "DIR_MODE", "PART", "Refuse", "SHARES", "SOCK", "SOCK_MODE", "VIA_CLASSES",
-           "dispatcher", "listener"]
+def _refuse(built: Assembled) -> Refuse:
+    def refuse(e: BaseException) -> ApiError | None:
+        if isinstance(e, WriteHeld):
+            return built.writes.get().held()
+        if isinstance(e, HostRefused):
+            return api_error(e.refusal)
+        return None
+    return refuse
+
+
+def classify(bot_uid: int) -> Callable[[Cred], str | None]:
+    """Класс клиента по uid со слов ядра: root — `cli`, пользователь бота — `bot`, прочим класса нет
+    (соединение закрывается без привета). Пользователь бота — не root: иначе бот получил бы права терминала."""
+    if bot_uid == 0:
+        raise ValueError("пользователь бота не может быть root")
+
+    def of(cred: Cred) -> str | None:
+        if cred.uid == 0:
+            return "cli"
+        if cred.uid == bot_uid:
+            return "bot"
+        return None
+    return of
+
+
+def listener(built: Assembled, *, bot_uid: int, idem: DbIdem, log: ActionLog, seat: Seat, path: str = SOCK,
+             group: int | None = None) -> UnixServer:
+    """Слушатель сокета агента над `dispatcher` (не запущен: `await start()` зовёт вход процесса). Каталог
+    сокета создаётся `DIR_MODE`; готовый — только свой и не открытый на запись группе и остальным, иначе
+    `OSError` до сокета. `bot_uid` — пользователь бота (`classify`), `group` — группа файла сокета (`None` —
+    группа процесса). Привет принят — готовность (слушатель поднимается после шагов схемы и шагов старта
+    без `after_listen`): на это опирается проба терминала (`tools/firewall.py`, `Link.ready`). Представился
+    бот — `seat` (`Seat` этой же роли) ставит в `built.ui` заглушку порта интерфейса модуля канала по этому
+    соединению (последнее представившееся соединение бота) и зовёт у модуля канала `adapter_up`; это
+    соединение закрылось — исполнение снимается. `idem`, `log` — как у `dispatcher`."""
+    _folder(path)
+    return UnixServer(path, dispatcher(built, idem=idem, log=log), part=PART, classify=classify(bot_uid), shares=SHARES,
+                      mode=SOCK_MODE, group=group, on_peer=seat.up, on_gone=seat.gone)
+
+
+def _folder(path: str) -> None:
+    here = os.path.dirname(os.path.abspath(path))
+    try:
+        os.mkdir(here, DIR_MODE)
+    except FileExistsError:
+        pass
+    st = os.lstat(here)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise OSError(f"каталог сокета агента {here} — не каталог этого процесса")
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise OSError(f"каталог сокета агента {here} открыт на запись группе или остальным")
+
+
+def _channel(built: Assembled) -> telegram_api.Api:
+    for module in built.modules:
+        if module.contract is telegram_api.Api:
+            return cast(telegram_api.Api, module.api)
+    raise AssemblyError(f"в роли {built.role} нет модуля канала")
+
+
+class Seat:
+    """Чьё соединение исполняет порт интерфейса: последнего представившегося бота. Закрылось не оно —
+    ничего не меняется; закрылось оно — порт снова «бота нет», пока бот не представится заново: на другое
+    живое соединение исполнение не перескакивает (бот переподключается сам).
+
+    Один на слушатель; создаёт вход процесса и после остановки слушателя, до закрытия базы, ждёт
+    `drain`: `adapter_up` идёт в потоке и пишет запись адаптера, отмена ожидающей задачи поток не
+    останавливает."""
+
+    def __init__(self, built: Assembled) -> None:
+        self._ui: Final[Plug[telegram_api.Ui]] = built.ui
+        self._channel: Final = _channel(built)
+        self._holder: Peer | None = None
+        self._running: Final[set[asyncio.Future[None]]] = set()
+
+    async def up(self, peer: Peer) -> None:
+        if peer.session.client != "bot" or peer.closed:
+            return
+        contract: Any = telegram_api.Ui                          # порт — протокол, `remote` ждёт класс
+        stub: telegram_api.Ui = remote(contract, BOT, Bridge(peer, asyncio.get_running_loop(), via=BOT))
+        self._ui.plug(stub)
+        self._holder = peer
+        # в потоке: модуль спрашивает бота по этому же соединению, и цикл событий должен быть свободен
+        run = asyncio.ensure_future(asyncio.to_thread(self._channel.adapter_up))
+        self._running.add(run)
+        run.add_done_callback(self._ended)
+        await asyncio.wait((run,))                               # отмена ждущего — не отмена потока
+
+    def _ended(self, run: asyncio.Future[None]) -> None:
+        self._running.discard(run)
+        if not run.cancelled() and run.exception() is not None:  # соединение живёт и без этого
+            log.error("представился бот: адаптер канала не обновлён", exc_info=run.exception())
+
+    def gone(self, peer: Peer) -> None:
+        if peer is self._holder:
+            self._holder = None
+            self._ui.plug(None)
+
+    async def drain(self, limit: float) -> bool:
+        """Дождаться начатых `adapter_up`, не дольше `limit` секунд; `False` — не дождался."""
+        if self._running:
+            await asyncio.wait(set(self._running), timeout=limit)
+        if self._running:
+            log.warning("остановка: обновление адаптера канала не кончилось за %.0f с", limit)
+            return False
+        return True
+
+
+__all__ = ["ACTORS", "BOT", "CLASSES", "DIR_MODE", "PART", "Refuse", "SHARES", "SOCK", "SOCK_MODE", "Seat",
+           "VIA_CLASSES", "classify", "dispatcher", "listener"]
