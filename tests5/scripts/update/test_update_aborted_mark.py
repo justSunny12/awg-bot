@@ -41,6 +41,7 @@ def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[s
     script = flat()
     prog = "\n".join([
         f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/{ABORTED}"; SERVICE=awg-bot; UPDATE_POST=/nonexistent',
+        "AGENT_USER=awg-agent; UPDATE_RUNNING=/nonexistent",
         f'AWG_UPDATE_PREV="{prev}"; PREV_DATA="{snap}"; PREV_DATA_NEW=1',
         'warn() { echo "WARN $*" >&2; }',
         # журнал службы — с тем, лежит ли метка в момент вызова
@@ -50,6 +51,7 @@ def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[s
         "prev_data_stage() { :; }; prev_data_put() { :; }; prev_data_stage_refused() { echo DUMMY; }",
         "restore_prev_code() { :; }",
         _extract_func(script, "post_update_rescue"), _extract_func(script, "update_aborted_mark"),
+        _extract_func(script, "agent_mark_put"),
         # ловушкой выхода, как во второй половине: код прогона остаётся кодом отказа
         (f'rmdir "{data}"; printf DUMMY > "{data}"; ' if data_file else "") + "trap post_update_rescue EXIT; exit 1",
     ])

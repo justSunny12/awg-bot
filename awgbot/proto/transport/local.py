@@ -181,8 +181,9 @@ class UnixServer:
                  on_peer: Callable[[Peer], Awaitable[None]] | None = None,
                  on_gone: Callable[[Peer], None] | None = None) -> None:
         """`shares` — доля потоков исполнителя на класс клиента (`{"bot": 8, "cli": 2}`),
-        по записи на каждый класс диспетчера. `group` — группа файла сокета (сокет
-        core — `root:<группа агента> 0660`). `max_peers` — сколько соединений
+        по записи на каждый класс диспетчера. `group` — группа файла сокета и его каталога
+        (сокет core — `root:<группа агента> 0660`): без группы на каталоге клиент группы до
+        файла не дойдёт, а каталог юнит заводит с группой процесса. `max_peers` — сколько соединений
         одновременно держит класс (нет записи — 8). `on_peer` — клиент представился
         (привет принят): с этого момента можно звать его операции. `on_gone` — соединение
         представившегося клиента закрыто (зовётся один раз, когда его уже нет в `peers`):
@@ -218,6 +219,10 @@ class UnixServer:
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             raise OSError(f"каталог сокета {folder} должен принадлежать процессу и не быть доступным "
                           f"на запись группе и остальным")
+        # Группа каталога — та же, что у файла сокета, одним правилом у всех слушателей: режим каталога
+        # (у юнита — 0750) пропускает её к сокету, а права самого файла решают остальное
+        if self._group is not None and st.st_gid != self._group:
+            os.chown(folder, -1, self._group)
         try:
             if stat.S_ISSOCK(os.lstat(self._path).st_mode):
                 probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

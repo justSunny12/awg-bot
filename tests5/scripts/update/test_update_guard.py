@@ -97,6 +97,9 @@ class _Host:
             src, n = re.subn(rf'^{var}="[^"]*"', f'{var}="{val}"', src, count=1, flags=re.M)
             assert n == 1, var
         src = core_paths_into(src, tmp)
+        # метки и замок установки, которые агент не читает, — в каталоге состояния службы хоста
+        self.rootdir = tmp / "var" / "lib" / "awg-core"
+        self.rootdir.mkdir(parents=True, exist_ok=True)      # каталог состояния службы хоста стоит до обновления
         src, n = re.subn(r"^require_root\(\) \{.*$", "require_root() { :; }", src, count=1, flags=re.M)
         assert n == 1
         src = src.replace('VERB="${1:-}"; shift || true',
@@ -226,7 +229,7 @@ def _age(host: _Host, minutes: int) -> None:
     import time
     st = _guard_state(host)
     st["AT"] = str(int(time.time()) - minutes * 60)
-    (host.data / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
+    (host.rootdir / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
 
 
 def test_the_bot_commits_at_once_after_its_mark(tmp_path):
@@ -307,7 +310,7 @@ def test_reboot_after_the_window_with_the_mark_commits(tmp_path):
 def test_the_unit_checks_the_guard_before_every_start(script):
     unit = _func(script, "install_unit")
     pre = unit.index("ExecStartPre=-$INSTALL_DIR/awg-bot.sh __update_guard --start")
-    assert pre < unit.index("ExecStart=$INSTALL_DIR/venv/bin/python -m awgbot")
+    assert pre < unit.index('ExecStart="$INSTALL_DIR/venv/bin/python" -m awgbot core')
 
 
 # ── без сторожа ─────────────────────────────────────────────────────────────
@@ -389,7 +392,7 @@ def test_with_hold_the_mark_lifts_the_guard_but_keeps_the_old_one(tmp_path):
     assert not (host.inst / ".prev-code").exists()
     assert host.env_old.is_dir(), "прежнее окружение снято до фиксации набора"
     assert "kernel prune" not in host.log(), "сборка ядра снята до фиксации набора"
-    hold = dict(ln.split("=", 1) for ln in (host.data / "update-hold").read_text(encoding="utf-8").splitlines())
+    hold = dict(ln.split("=", 1) for ln in (host.rootdir / "update-hold").read_text(encoding="utf-8").splitlines())
     assert hold["PREV"] == host.prev and hold["ENV"] == str(host.env_old)
 
 
@@ -399,7 +402,7 @@ def test_commit_drops_the_held_old_one_and_kernel_builds(tmp_path):
     r = host.run("__update_commit")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (host.inst / ".hold-code").exists() and not host.env_old.exists()
-    assert not (host.data / "update-hold").exists()
+    assert not (host.rootdir / "update-hold").exists()
     assert "kernel prune" in host.log() and host.whose() == "new" and host.venv() == host.env_new
 
 
@@ -411,7 +414,7 @@ def test_revert_brings_the_held_one_back_without_network(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.whose() == "old" and host.venv() == host.env_old and not host.env_new.exists()
     assert host.app.read_text(encoding="utf-8") == host.app_text, "ключ пояса не вернулся"
-    assert not (host.inst / ".hold-code").exists() and not (host.data / "update-hold").exists()
+    assert not (host.inst / ".hold-code").exists() and not (host.rootdir / "update-hold").exists()
     log = host.log()
     assert log.index("systemctl stop awg-bot") < log.index("systemctl start awg-bot")
 

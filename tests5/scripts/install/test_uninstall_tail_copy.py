@@ -53,10 +53,11 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
     (tmp / "t").mkdir()
     prog = "\n".join([
         "set -euo pipefail",
-        f'INSTALL_DIR="{inst}"; SERVICE=awg-bot', etc_globals(tmp, etc=tmp / "etc"),
+        f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; DATA_DIR="{tmp / "data"}"', etc_globals(tmp, etc=tmp / "etc"),
         f'SELF_PATH="{inst}/awg-bot.sh"; SELF_DIR="{inst}"',
         f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
+        "userdel() { :; }",
         'warn() { echo "WARN $*" >&2; }; ok() { :; }; log() { :; }',
         # exec — журнал: настоящий хвост на машине прогона не запускается
         f'exec() {{ {{ echo "role=$AWG_ROLE"; echo "zone=$AWG_ZONE_SCRIPT"; echo "dir=$AWG_UNINSTALL_DIR"; '

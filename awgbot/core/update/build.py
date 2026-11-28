@@ -4,7 +4,8 @@
 Что сборка берёт из `Base`: хост (архив и копия файла восстановления — в своём каталоге под
 его `/tmp`, программы `systemd-run` и установщик поставки), пути — `paths.awg_bot` (установщик
 поставки, полный путь), `paths.agent_data` (каталог данных агента: его каталог резервных копий
-`backups/` и отметка установщика `update-running` — читаются без следования ссылкам),
+`backups/` — читается без следования ссылкам), `paths.state` (каталог состояния службы хоста:
+отметка установщика `update-running` — там, куда агент не пишет),
 `paths.keys_dir` (ключи подписи выпусков, путь хоста — его задаёт только стенд с подставным
 корнем; `None` — ключи установленной поставки, `core/keys/`). Сверх `Base`: установленная
 версия — выпуск самой поставки (`proto/release.py::VERSION`): с ней сверяется версия
@@ -27,4 +28,4 @@ def build(base: Base) -> Built:
     p = base.paths
     keys = Path(base.real(str(p.keys_dir))) if p.keys_dir is not None else verify.KEYS_DIR
     return Built("update", api.Api, Update(base.host, awg_bot=p.awg_bot, agent_data=p.agent_data,
-                                           installed=own_release.VERSION, keys_dir=keys))
+                                           state=None if p.state is None else str(p.state), installed=own_release.VERSION, keys_dir=keys))

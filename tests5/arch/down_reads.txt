@@ -20,7 +20,10 @@ file /root/gw-* ← core.files
 file /usr/local/bin/awg-bot ← core.update
 file /var/lib/awg-bot/backups/* ← core.update
 file /var/lib/awg-bot/backups/* ← installer
-file /var/lib/awg-bot/update-running ← core.update
+# отметку жизни пишет агент, сторож обновления читает её до старта службы хоста и агента (ExecStartPre):
+# операцию агента позвать некому — файл читается от пользователя агента, обычным и с пределом
+file /var/lib/awg-bot/update-ok ← installer
+file /var/lib/awg-core/update-running ← core.update
 nft inet awg_gw_guard ← core.fw
 nft inet awg_lan ← core.fw
 unit avahi-daemon.service ← core.unit

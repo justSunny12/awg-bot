@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
 
 _LOGGED = ("require_root", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_ping", "seed_conf", "core_env_seed",
            "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "install_unit",
-           "optional_steps", "print_map", "cleanup_delivery", "venv_prune")
+           "optional_steps", "print_map", "cleanup_delivery", "venv_prune", "parts_users", "parts_dirs", "agent_up")
 
 
 def _python(path: Path, marker: Path, log: Path) -> None:
@@ -188,9 +188,10 @@ def test_a_gateway_wipe_from_the_menu_without_a_join_command_is_refused_before_t
 
 @pytest.mark.parametrize("role, token", [("server", ""), ("gateway", "AWGJ1.DUMMY")], ids=["server", "gateway-join"])
 def test_the_settings_and_data_directories_are_root_only(tmp_path, role, token):
+    """Каталог настроек — проход без чтения списка (агент и бот доходят до своих каталогов), данные — root."""
     host = _Host(tmp_path)
     r = host.run(role, token)
     assert r.returncode == 0 and "LAID_OUT" in r.stdout, r.stdout + r.stderr
-    assert stat.S_IMODE(host.etc.stat().st_mode) == 0o700
+    assert stat.S_IMODE(host.etc.stat().st_mode) == 0o711
     assert stat.S_IMODE(host.data.stat().st_mode) == 0o700
     assert host.inst.is_dir()

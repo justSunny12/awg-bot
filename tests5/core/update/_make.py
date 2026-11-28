@@ -21,7 +21,7 @@
   служба хоста);
 - архив выпуска — tar.gz с `awgbot/__version__.py` (форма `core/verify.py`); подпись —
   JSON `core/verify.py` (поля `v`, `key`, `version`, `sha256`, `sig`);
-- замок установки держит живой процесс, чей номер записан в `<данные агента>/update-running`
+- замок установки держит живой процесс, чей номер записан в `<состояние службы хоста>/update-running`
   (так его кладёт установщик: `update_lock`); служба хоста узнаёт «жив ли» по `/proc/<номер>`
   корня; номер в тестах — живой процесс теста (жив и для `kill(pid, 0)`), мёртвый — номер
   дождавшегося конца дочернего процесса;
@@ -45,13 +45,13 @@ from awgbot.core import verify
 from awgbot.proto.release import VERSION
 
 from tests5.kit.core import models
-from tests5.kit.core.system import AGENT_DATA, FakeSystem
+from tests5.kit.core.system import AGENT_DATA, CORE_STATE, FakeSystem
 
 INSTALLER = "/usr/local/bin/awg-bot"
 SPAWN = "systemd-run"
 KEYS_ENV = "AWG_CORE_KEYS"                     # каталог ключей подписи стенда (путь хоста под корнем)
 KEYS_DIR = "/opt/awg-bot/awgbot/core/keys"     # где тест кладёт ключи «поставки» под корнем
-MARK = f"{AGENT_DATA}/update-running"
+MARK = f"{CORE_STATE}/update-running"
 BACKUPS = f"{AGENT_DATA}/backups"
 
 # семена тестовых ключей подписи (не ключи выпусков: собраны в коде)

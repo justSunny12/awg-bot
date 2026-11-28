@@ -43,7 +43,7 @@ def _new_stays(host: _Cross) -> None:
     assert host.venv() == host.env_new, "окружение сменено, а код — нет"
     assert (host.data / "bot.db").read_bytes() == MIGRATED, "база новой версии тронута"
     assert (host.snap / "meta").exists(), "снимок потерян — возврат не повторить"
-    assert not list(host.data.glob(".prev-data-in*")) and not list(host.etc.parent.glob(".*prev-data-in*")), \
+    assert not list(host.data.parent.glob(".*prev-data-in*")) and not list(host.etc.parent.glob(".*prev-data-in*")), \
         "раскладка рядом осталась после отказа"
 
 
@@ -99,7 +99,7 @@ def test_the_guard_at_service_start_with_a_full_disk_leaves_the_new_version(tmp_
     host.live()
     st = _guard_state(host)
     st["AT"] = str(int(time.time()) - 11 * 60)
-    (host.data / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
+    (host.rootdir / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
     _disk(host)
     r = host.run("__update_guard", "--start", run_rc=1, env=FULL)
     assert "откат невозможен, новая версия оставлена" in r.stderr, r.stdout + r.stderr
@@ -128,7 +128,7 @@ def test_the_revert_of_the_set_with_a_full_disk_is_not_a_return(tmp_path):
     assert "данные снимка не легли рядом с нынешними" in r.stderr and "откат набора не выполнен" in r.stderr
     _new_stays(host)
     assert (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "old"
-    assert (host.data / "update-hold").exists(), "удержание набора снято без отката"
+    assert (host.rootdir / "update-hold").exists(), "удержание набора снято без отката"
     assert host.log()[-1] == "systemctl start awg-bot", "новая версия не поднята обратно"
     r = host.run("__update_revert")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -151,7 +151,7 @@ def test_the_trap_of_the_second_half_with_a_full_disk_keeps_the_new_code(tmp_pat
     assert "прежняя версия не возвращена" in r.stderr, r.stderr
     assert host.whose() == "new" and host.venv() == host.env_new
     assert (host.snap / "meta").exists() and (host.inst / ".prev-code" / "whose").read_text(encoding="utf-8") == "old"
-    assert not list(host.data.glob(".prev-data-in*"))
+    assert not list(host.data.parent.glob(".*prev-data-in*"))
     assert host.log()[-1] == "systemctl start awg-bot"
 
 

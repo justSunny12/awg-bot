@@ -38,7 +38,7 @@ from awgbot.proto.transport.sync import SyncClient
 ACTOR: Final = "cli:root"
 PART: Final = "cli"
 VIA: Final = "agent"
-SERVICE: Final = "awg-bot"                     # юнит процесса, который держит сокет агента
+SERVICE: Final = "awg-agent"                   # юнит процесса, который держит сокет агента
 DL_MS: Final = int(timeouts.LOCAL_CALL_MAX * 1000)   # класса операции инструмент не знает: ждёт самый длинный
 RETRIES: Final = 3                             # повторов действия с неизвестным исходом под тем же ключом
 BUSY_WAIT: Final = 1.0                         # с — пауза перед повтором, пока прежний запрос с ключом ещё исполняется

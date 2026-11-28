@@ -191,8 +191,9 @@ def _update(tmp: Path, curl: str, *, stale: bool = False, env: dict | None = Non
     prog = "\n".join([
         "set -euo pipefail", 'log() { echo "LOG $*"; }',
         f'DATA_DIR="{data}"; AGENT_CONF="{conf}"; INSTALL_DIR="{tmp / "opt"}"',
-        f'INSTALLED_DIGEST_FILE="{f}"',
-        _func(src, "yaml_get"), _func(src, "release_sha256s"), _func(src, "note_installed_digest"),
+        f'INSTALLED_DIGEST_FILE="{f}"; AGENT_USER=awg-agent',
+        *(_func(src, n) for n in ("part_owner", "part_run", "part_read", "yaml_get")), _func(src, "release_sha256s"), _func(src, "note_installed_digest"),
+        _func(src, "agent_mark_put"),
         f'note_installed_digest "{tgz}" 3.4.0', "echo DONE",
     ])
     r = _run(prog, tmp, curl, env)

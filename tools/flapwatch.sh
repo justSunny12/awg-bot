@@ -69,7 +69,7 @@ snapshot() {   # полный снимок в журнал — в момент �
         echo "· ip rule / route"; ip rule show 2>&1 | grep -i fwmark | sed 's/^/    /'; ip route show table all 2>/dev/null | grep "$LINK_IF" | head -3 | sed 's/^/    /'
         echo "· AWGBOT_RT"; iptables -t mangle -S AWGBOT_RT -v 2>&1 | sed 's/^/    /'
         echo "· dnsmasq"; systemctl is-active dnsmasq 2>&1 | sed 's/^/    /'
-        echo "· журнал бота (5 мин)"; journalctl -u awg-bot --since '-5min' --no-pager 2>/dev/null | tail -15 | sed 's/^/    /'
+        echo "· журнал агента (5 мин)"; journalctl -u awg-agent --since '-5min' --no-pager 2>/dev/null | tail -15 | sed 's/^/    /'
         echo "· ядро (5 мин)"; journalctl -k --since '-5min' --no-pager 2>/dev/null | tail -10 | sed 's/^/    /'
         echo "────────"
     } >> "$LOG"
@@ -99,7 +99,7 @@ rt_counters()    { iptables -t mangle -L AWGBOT_RT -v -n -x 2>/dev/null | awk 'N
 fw_rule()        { ip rule show 2>/dev/null | grep -c fwmark; }
 in_srcset()      { local s; for s in $(ipset list -n 2>/dev/null | grep '^rt_src_'); do ipset test "$s" "$ME" >/dev/null 2>&1 && { echo 1; return; }; done; echo 0; }
 kmsgs()          { journalctl -k --since "-$((INTERVAL + 2))sec" --no-pager 2>/dev/null | grep -ciE 'amnezia|awg|conntrack|link (is )?(up|down)' ; }
-botmsgs()        { journalctl -u awg-bot --since "-$((INTERVAL + 2))sec" --no-pager 2>/dev/null | grep -iE 'restart|syncconf|awg_bot_guard — (applied|restored|resynced)|переезд|rebuild' | head -3; }
+botmsgs()        { journalctl -u awg-agent --since "-$((INTERVAL + 2))sec" --no-pager 2>/dev/null | grep -iE 'restart|syncconf|awg_bot_guard — (applied|restored|resynced)|переезд|rebuild' | head -3; }
 load_hi()        { local l n; l="$(cut -d' ' -f1 /proc/loadavg)"; n="$(nproc)"; awk -v l="$l" -v n="$n" 'BEGIN{exit !(l > 2*n)}'; }
 new_flows()      { timeout "$INTERVAL" conntrack -E -e NEW -s "$ME" 2>/dev/null | grep -oE 'dst=[0-9.]+' | awk 'NR%2==1' | cut -d= -f2; }
 is_private()     { [[ "$1" =~ ^10\. || "$1" =~ ^192\.168\. || "$1" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. || "$1" =~ ^127\. ]]; }

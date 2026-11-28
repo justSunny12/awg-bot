@@ -56,7 +56,8 @@ class _Install:
                 f'DATA_DIR="{self.tmp / "data"}"; SERVICE=awg-bot; CORE_SERVICE=awg-core; GW_JOIN=""; CORE_ENV_CHANGED=0\n'
                 'ADVANCED=0\ndie() { echo "DIE $*" >&2; exit 1; }\nok() { echo "OK $*"; }\n' + stubs + steps
                 + "\n".join(_func(src, n) for n in ("core_get", "install_role", "is_gateway_role",
-                                                     "bot_tool", "cmd_reconfigure"))
+                                                     "part_owner", "part_run", "bot_tool", "agent_tool",
+                                                     "cmd_reconfigure"))
                 + "\ncmd_reconfigure " + " ".join(args) + "\n")
         return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=20,
                               env={"PATH": "/usr/bin:/bin"})

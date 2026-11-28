@@ -122,10 +122,11 @@ def _spawn_failed(program: str, **more: object) -> ApiError:
 
 
 class Update:
-    def __init__(self, host: Host, *, awg_bot: str, agent_data: str, installed: str,
+    def __init__(self, host: Host, *, awg_bot: str, agent_data: str, state: str | None, installed: str,
                  keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR) -> None:
         """`awg_bot` — установщик поставки (полный путь хоста); `agent_data` — каталог данных
-        агента (каталог резервных копий и отметка установщика); `installed` — версия
+        агента (каталог резервных копий); `state` — каталог состояния службы хоста (в нём
+        отметка установщика; `None` — каталога нет, установщика тоже); `installed` — версия
         установленной поставки; `keys_dir` — ключи подписи установленной поставки;
         `tmp_dir` — куда ложится архив (установщик убирает его только из `/tmp`)."""
         self._host: Final = host
@@ -135,7 +136,8 @@ class Update:
         self._tmp: Final = tmp_dir.rstrip("/") or "/"
         self._data: Final = agent_data.rstrip("/")
         self._backups: Final = f"{self._data}/{BACKUPS}"
-        self._running: Final = f"{agent_data.rstrip('/')}/{RUNNING}"
+        self._state: Final = None if state is None else state.rstrip("/")
+        self._running: Final = f"{self._state}/{RUNNING}"
         self._busy: Final = threading.Lock()        # архив проверяется и уходит юниту
 
     # ── установка выпуска ────────────────────────────────────────────────────
@@ -254,8 +256,10 @@ class Update:
         и установщик всё равно возьмут замок сами). Отметки нет, она пуста или pid не по
         форме — свободен; есть, а не прочитана — `failed{why: read}`: «не узнать» — не
         «свободно»."""
+        if self._state is None:
+            return False
         try:
-            raw = self._host.read_in(self._data, RUNNING, limit=RUNNING_MAX)
+            raw = self._host.read_in(self._state, RUNNING, limit=RUNNING_MAX)
         except FileNotFoundError:
             return False
         except OSError as e:

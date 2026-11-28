@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.shell import core_funcs, core_globals, etc_globals, flat, put_core_env
+from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env
 
 SCRIPT = Path(__file__).resolve().parents[3] / "awg-bot.sh"
 
@@ -147,8 +147,8 @@ def _extract_func(text: str, name: str) -> str:
     return m.group(0)
 
 
-def _render_unit(tmp_path, script: str, role: str = "server") -> str:
-    """Прогоняет НАСТОЯЩУЮ install_unit из awg-bot.sh и возвращает юнит.
+def _render_unit(tmp_path, script: str, role: str = "server", which: str = "UNIT_PATH") -> str:
+    """Прогоняет НАСТОЯЩУЮ install_unit из awg-bot.sh и возвращает юнит (`which` — глобальная его пути).
 
     Не грепаем исходник, а рендерим: проверять надо то, что доедет до systemd,
     вместе с подстановками и heredoc'ом.
@@ -173,7 +173,9 @@ def _render_unit(tmp_path, script: str, role: str = "server") -> str:
     r = subprocess.run(["bash", "-c", harness], capture_output=True,
                        text=True, errors="replace")
     assert r.returncode == 0, r.stderr
-    return unit.read_text(encoding="utf-8")
+    if which == "UNIT_PATH":
+        return unit.read_text(encoding="utf-8")
+    return (tmp_path / core_value(which).lstrip("/")).read_text(encoding="utf-8")
 
 
 def test_unit_requires_no_foreign_service(tmp_path, script):
@@ -186,7 +188,7 @@ def test_unit_requires_no_foreign_service(tmp_path, script):
     # остальное на месте — не сломали шаблон, вырезая строки
     assert "After=network-online.target" in unit
     assert "Wants=network-online.target" in unit
-    assert "ExecStart=/opt/awg-bot/venv/bin/python -m awgbot" in unit
+    assert 'ExecStart="/opt/awg-bot/venv/bin/python" -m awgbot bot' in unit
     assert "WantedBy=multi-user.target" in unit
 
 
@@ -196,11 +198,14 @@ def test_gateway_agent_starts_after_the_plumbing_unit(tmp_path, script):
     Без упорядочивания агент успевал сделать проверки раньше и первым
     сообщением после каждой перезагрузки говорил «таблицы нет, шлюз открыт
     пользователям туннеля». Requires не ставим: не отработавшая обвязка не должна
-    уносить агента — через него её и чинят."""
-    unit = _render_unit(tmp_path, script, role="gateway")
+    уносить агента — через него её и чинят. Порядок — цепочкой: после обвязки служба
+    хоста, после неё агент."""
+    unit = _render_unit(tmp_path, script, role="gateway", which="CORE_UNIT_PATH")
     assert "After=network-online.target awg-link-gw.service" in unit
     assert "Wants=network-online.target awg-link-gw.service" in unit
     assert "Requires=awg-link-gw.service" not in unit
+    agent = _render_unit(tmp_path, script, role="gateway", which="AGENT_UNIT_PATH")
+    assert "awg-core.service" in next(ln for ln in agent.splitlines() if ln.startswith("After=")).split()
 
 
 def test_main_bot_unit_knows_nothing_about_gateway_plumbing(tmp_path, script):
@@ -315,10 +320,11 @@ def _run_autostart(tmp_path, script: str, *, role: str,
             .replace("/etc/systemd/system", str(units)))
     harness = "\n".join([
         "set -uo pipefail",
-        etc_globals(tmp_path, etc=tmp_path / "etc"), f'INSTALL_DIR="{inst}"', 'SERVICE="awg-bot"',
+        etc_globals(tmp_path, etc=tmp_path / "etc"), f'INSTALL_DIR="{inst}"', core_globals(tmp_path),
         "ok() { echo \"ok: $*\"; }", "warn() { echo \"warn: $*\"; }",
         # реальный systemctl тут нечего делать: юниты этой ветки не трогаются
         "systemctl() { case \"$1\" in is-enabled) echo enabled ;; esac; return 0; }",
+        _extract_func(script, "part_owner"), _extract_func(script, "part_run"), _extract_func(script, "part_read"),
         _extract_func(script, "yaml_get_in"), core_funcs(script),
         _extract_func(script, "install_role"),
         _extract_func(script, "is_gateway_role"),

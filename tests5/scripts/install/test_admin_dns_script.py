@@ -283,7 +283,8 @@ def _admin_addr(tmp_path, admin_dns=None):
     (agent / "network.yaml").write_text("client_config:\n  dns1: \"10.9.1.1\"\n"
                                         + (f'  admin_dns: "{admin_dns}"\n' if admin_dns is not None else ""),
                                         encoding="utf-8")
-    prog = "\n".join([f'AGENT_CONF="{agent}"', _extract_func(src, "yaml_get"), _extract_func(src, "admin_dns_addr"),
+    prog = "\n".join([f'AGENT_CONF="{agent}"', *(_extract_func(src, n) for n in ("part_owner", "part_run", "part_read", "yaml_get")),
+                      _extract_func(src, "admin_dns_addr"),
                       "admin_dns_addr"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
 

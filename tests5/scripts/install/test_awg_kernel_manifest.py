@@ -375,7 +375,7 @@ def test_failed_reload_does_not_break_the_update(tmp_path):
 
 
 _BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_get_in",
-                "yaml_set", "lock_get", "install_role", "is_gateway_role")
+                "part_owner", "part_run", "part_read", "yaml_set", "lock_get", "install_role", "is_gateway_role")
 
 
 def _bot_func(script: str, name: str) -> str:
@@ -537,7 +537,8 @@ def _run_resolver_func(tmp_path, name, *, app_yaml, script_rc=0, resolver_conf_e
         'log(){ printf "[log] %s\\n" "$*"; }', 'warn(){ printf "[warn] %s\\n" "$*"; }',
         'ok(){ printf "[ok] %s\\n" "$*"; }', 'die(){ printf "[die] %s\\n" "$*"; exit 1; }',
         f'AGENT_CONF="{conf}"', f'INSTALL_DIR="{tmp_path}"',
-        _bot_func(script, "yaml_get"), _bot_func(script, "yaml_set"),
+        _bot_func(script, "yaml_get"), _bot_func(script, "part_owner"), _bot_func(script, "part_run"),
+        _bot_func(script, "part_read"), _bot_func(script, "yaml_set"),
         _bot_func(script, "resolver_addr"), body, name, "echo ДОШЛИ",
     ])
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")

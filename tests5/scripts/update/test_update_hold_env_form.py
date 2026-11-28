@@ -30,7 +30,7 @@ def _held(tmp_path) -> _Host:
 
 
 def _hold_env(host: _Host, env: str) -> None:
-    path = host.data / "update-hold"
+    path = host.rootdir / "update-hold"
     text = "".join(f"ENV={env}\n" if ln.startswith("ENV=") else ln + "\n"
                    for ln in path.read_text(encoding="utf-8").splitlines())
     path.write_text(text, encoding="utf-8")

@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[3]
 UNIT_DIR = "/etc/systemd/system/"
 # Чужие юниты, которые продукт только дополняет (drop-in в <имя>.service.d) или зовёт, — не его
 NOT_OURS = {"dnsmasq.service", "ssh.socket", "multi-user.target.wants", "awg-quick@"}
+# юниты частей (install_unit) — снятием названы глобальными путей, а не именами
+BY_PATH = {"awg-bot.service": "UNIT_PATH", "awg-core.service": "CORE_UNIT_PATH", "awg-agent.service": "AGENT_UNIT_PATH"}
 
 
 def _installed() -> set[str]:
@@ -38,7 +40,7 @@ def _installed() -> set[str]:
     for text in texts:
         for m in re.finditer(r"/etc/systemd/system/([A-Za-z0-9@_.-]+?\.service)(?![.\w])", text):
             names.add(m.group(1))
-    names |= {"awg-bot.service", "awg-core.service"}          # юниты приложения — через UNIT_PATH, CORE_UNIT_PATH
+    names |= set(BY_PATH)                                     # юниты частей — через глобальные путей
     return names - NOT_OURS
 
 
@@ -53,8 +55,7 @@ def test_the_guard_sees_the_units_the_product_puts():
 def test_every_unit_the_product_puts_is_removed_by_uninstall():
     removal = _func(CLI, "cmd_uninstall") + _func(CLI, "cmd_post_uninstall")
     missing = sorted(n for n in _installed()
-                     if n not in removal and not (n in ("awg-bot.service", "awg-core.service")
-                                                  and '"$UNIT_PATH" "$CORE_UNIT_PATH"' in removal))
+                     if n not in removal and not (n in BY_PATH and f'"${BY_PATH[n]}"' in removal))
     assert missing == [], f"uninstall не снимает юниты продукта: {missing}"
 
 
@@ -129,3 +130,32 @@ def test_the_routing_values_reach_the_rollback_although_the_settings_go_first(tm
     r = _post(h, "server", yes=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert got.read_text(encoding="utf-8").split() == ["10.8.1.0/24", "awg0", "--rollback"], r.stdout + r.stderr
+
+
+# ── части: юниты и пользователи ──────────────────────────────────────────────
+
+def test_uninstall_takes_the_four_part_units_and_the_part_users_down():
+    """`awg-bot uninstall`: четыре файла юнитов частей и цели прочь, затем пользователи агента и бота —
+    после остановки их юнитов (userdel не снимает пользователя с идущими процессами)."""
+    body = _func(CLI, "cmd_uninstall")
+    rm = next(ln for ln in body.splitlines() if ln.strip().startswith("rm -f \"$UNIT_PATH\""))
+    for var in ("$UNIT_PATH", "$CORE_UNIT_PATH", "$AGENT_UNIT_PATH", "$TARGET_PATH"):
+        assert f'"{var}"' in rm, (var, rm)
+    for var in ("$SERVICE", "$AGENT_SERVICE", "$CORE_SERVICE"):
+        assert f'systemctl disable --now "{var}"' in body, var
+    users = [body.index(f'userdel "{v}"') for v in ("$BOT_USER", "$AGENT_USER")]
+    assert body.index(rm) < min(users), "пользователи сняты раньше юнитов"
+
+
+def test_the_wiping_installer_takes_the_part_units_and_users_down_too(tmp_path):
+    from tests5.scripts._parts import _wipe
+    h = _Host(tmp_path)
+    r = _wipe(h)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = h.calls()
+    rms = " ".join(c for c in calls if c.startswith("rm "))
+    for name in ("awg-bot.service", "awg-agent.service", "awg-core.service", "awg-bot.target"):
+        assert f"{UNIT_DIR}{name}" in rms, (name, rms)
+    assert "systemctl disable --now awg-agent" in calls, calls
+    assert "userdel awg-bot" in calls and "userdel awg-agent" in calls, calls
+    assert calls.index("systemctl disable --now awg-agent") < calls.index("userdel awg-agent"), calls

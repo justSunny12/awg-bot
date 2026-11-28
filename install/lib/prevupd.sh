@@ -35,7 +35,7 @@ prev_data_carry_take() {  # откат набора, до подмены код�
     PD_CARRY=""
     [[ -f "$DATA_DIR/bot.db" ]] || return 0
     local out rc=0
-    out="$(prev_code_py -c 'import json, os, pathlib, sqlite3, sys
+    out="$(prev_code_py_agent -c 'import json, os, pathlib, sqlite3, sys
 from awgbot.agent.kernel import state
 uri = pathlib.Path(os.path.abspath(sys.argv[1])).as_uri() + "?mode=ro"
 con = sqlite3.connect(uri, uri=True, timeout=5)
@@ -58,7 +58,7 @@ print(json.dumps(run, ensure_ascii=False))' "$DATA_DIR/bot.db" 2>/dev/null)" || 
 prev_data_updates_settle() {  # prev_data_updates_settle none|pending|carry — отметки обновления в возвращённой базе (после её возврата); пусто — как есть
     local how="${1:-}" out rc=0
     [[ -n "$how" && -f "$DATA_DIR/bot.db" ]] || return 0
-    out="$(prev_code_py -c 'import json, sqlite3, sys
+    out="$(prev_code_py_agent -c 'import json, sqlite3, sys
 how, carry = sys.argv[2], sys.argv[3]
 con = sqlite3.connect(sys.argv[1], timeout=5)
 try:

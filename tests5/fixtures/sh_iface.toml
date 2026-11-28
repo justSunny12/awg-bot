@@ -541,7 +541,7 @@ env = ["ADMIN_ADDR"]
 who = "установщик"
 modes = ["install", "reload"]
 dynamic = []
-env = ["AWG_LOCK"]
+env = ["AWG_LOCK", "SRC_CACHE"]
 
 [shell."awg-bot.sh"."awg-resolver-setup.sh"]
 who = "установщик (ensure_resolver, adopt_resolver)"
@@ -597,4 +597,4 @@ env = ["LINK_IF"]
 who = "обновление"
 modes = ["install", "prune"]
 dynamic = []
-env = ["AWG_LOCK"]
+env = ["AWG_LOCK", "SRC_CACHE"]

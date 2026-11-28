@@ -20,7 +20,8 @@ INSTALLER = (ROOT / "install" / "awg-bot-install.sh").read_text(encoding="utf-8"
 
 # шаги установщика, которые перенастройка роли шлюза заменяет журналом
 STUBS = ("require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_venv_ready", "seed_conf",
-         "core_env_seed", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log", "sleep")
+         "core_env_seed", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log", "sleep",
+         "parts_users", "parts_dirs", "agent_up")
 
 
 def _func(text: str, name: str) -> str:
@@ -68,6 +69,7 @@ class _Host:
             f'_j() {{ echo "$*" | sed "s#$R##g" >> "{log}"; }}',
             'rm() { _j "rm $*"; }', 'systemctl() { _j "systemctl $*"; }', 'nft() { _j "nft $*"; return 1; }',
             'sh() { _j "sh $*"; }', 'umount() { _j "umount $*"; }', 'awg-quick() { _j "awg-quick $*"; }',
+            'userdel() { _j "userdel $*"; }',
             'mountpoint() { return 0; }', 'setsid() { :; }',
             # ip rule del: правило снимается, пока стоит; остальное — журнал
             f'ip() {{ _j "ip $*"; if [ "$1 $2" = "rule del" ]; then n=$(cat "{self.rules}"); '

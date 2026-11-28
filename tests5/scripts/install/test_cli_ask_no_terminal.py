@@ -62,7 +62,7 @@ def test_the_topology_wizard_without_a_terminal_changes_nothing(no_tty, tmp_path
     text = "network:\n  server_host:          # адрес\n  server_name:\n  server_port: 51820\n"
     app.write_text(text, encoding="utf-8")
     r = _no_tty("\n".join(["set -euo pipefail", DIE, QUIET, f'AGENT_CONF="{conf}"',
-                           *(_func(SRC, n) for n in ("ask", "yaml_get", "yaml_set", "configure_topology")),
+                           *(_func(SRC, n) for n in ("ask", "part_owner", "part_run", "part_read", "yaml_get", "yaml_set", "configure_topology")),
                            "configure_topology"]))
     _refused(r)
     assert app.read_text(encoding="utf-8") == text

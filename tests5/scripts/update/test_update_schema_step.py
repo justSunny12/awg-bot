@@ -121,7 +121,7 @@ def test_a_schema_step_drops_the_hold_of_the_set_and_its_old_snapshot(tmp_path):
     вернул бы его на базу, переделанную после его снимка; держится версия перед шагом."""
     host = _Step(tmp_path)
     _tree(host.inst / ".hold-code", "4.9.9", FLOOR, "older")
-    (host.data / "update-hold").write_text("PREV=4.9.9\nENV=\nAT=0\nRUN=1\n", encoding="utf-8")
+    (host.rootdir / "update-hold").write_text("PREV=4.9.9\nENV=\nAT=0\nRUN=1\n", encoding="utf-8")
     r = host.post_update(hold=True)
     assert "удержание прежней версии v4.9.9 снято" in r.stdout, r.stdout
     assert host.meta()["PREV"] == OLD
@@ -203,7 +203,7 @@ def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snaps
 
 
 FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "schema_step", "schema_step_why",
-         "db_schema_read", "schema_back_why", "cmd_update")
+         "part_owner", "part_run", "db_schema_read", "schema_back_why", "cmd_update")
 
 
 def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | None) -> tuple[subprocess.CompletedProcess, list[str]]:
@@ -271,7 +271,8 @@ def _sh(tmp_path: Path, body: str, *, python: bool = True) -> subprocess.Complet
         (inst / "venv" / "bin").mkdir(parents=True); (inst / "venv" / "bin" / "python").symlink_to(sys.executable)
     script = flat()
     prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path}/data"',
-                      _extract_func(script, "schema_step"), _extract_func(script, "db_schema_read"), body])
+                      _extract_func(script, "schema_step"), _extract_func(script, "part_owner"),
+                      _extract_func(script, "part_run"), _extract_func(script, "db_schema_read"), body])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=60,
                           env={"PATH": "/usr/bin:/bin"})
 

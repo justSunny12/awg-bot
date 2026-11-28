@@ -54,7 +54,7 @@ def _sh(tmp_path: Path, body: str) -> subprocess.CompletedProcess:
     if not py.exists():
         py.symlink_to(sys.executable)
     prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path}/data"',
-                      _extract_func(flat(), "db_schema_read"), body])
+                      *(_extract_func(flat(), n) for n in ("part_owner", "part_run", "db_schema_read")), body])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
 
 

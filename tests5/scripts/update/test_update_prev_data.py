@@ -301,7 +301,7 @@ def test_reverting_the_set_brings_back_the_data_too(tmp_path):
     r = host.run("__update_revert")
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.state() == host.before
-    assert not host.snap.exists() and not (host.inst / ".hold-code").exists() and not (host.data / "update-hold").exists()
+    assert not host.snap.exists() and not (host.inst / ".hold-code").exists() and not (host.rootdir / "update-hold").exists()
     assert host.log()[-1] == "systemctl start awg-bot"
 
 
@@ -333,7 +333,7 @@ def test_committing_the_set_seals_the_snapshot_with_the_held_code(tmp_path):
     host = _held(tmp_path)
     assert host.run("__update_commit").returncode == 0
     assert (host.snap / "code" / "whose").read_text(encoding="utf-8") == "old"
-    assert not (host.inst / ".hold-code").exists() and not (host.data / "update-hold").exists()
+    assert not (host.inst / ".hold-code").exists() and not (host.rootdir / "update-hold").exists()
     assert host.meta()["ENV"] == str(host.env_old) and host.env_old.is_dir()
 
 
@@ -375,7 +375,7 @@ def test_rollback_with_the_typed_word_brings_everything_back(tmp_path):
     assert f"готово: службы прежней версии v{OLD} запущены" in r.stdout
     log = host.log()
     assert log.index("systemctl stop awg-bot") < log.index("systemctl daemon-reload") < log.index("systemctl start awg-bot")
-    assert not (host.data / "update-running").exists()
+    assert not (host.rootdir / "update-running").exists()
 
 
 def test_rollback_before_the_update_is_committed_uses_the_guarded_code(tmp_path):
@@ -460,7 +460,7 @@ def test_the_sweep_drops_the_snapshot_after_seven_days_only(tmp_path):
     r = host.run("__prev_data_sweep")
     assert (r.returncode, r.stdout) == (0, f"dropped {OLD}\n"), r.stdout + r.stderr
     assert not host.snap.exists() and not host.env_old.exists() and host.whose() == "new"
-    assert not (host.data / "update-running").exists()
+    assert not (host.rootdir / "update-running").exists()
     assert host.run("__prev_data_sweep").stdout == "none\n"
 
 
@@ -600,7 +600,7 @@ def test_asking_commands_leave_the_mark_of_a_running_updater(tmp_path, args, sou
     host = _Cross(tmp_path)
     if source:
         host.post_update(hold=True)
-    mark = host.data / "update-running"
+    mark = host.rootdir / "update-running"
     mark.write_text("4242\n", encoding="utf-8")
     r = host.run(*args)
     assert r.returncode in (0, 2), r.stdout + r.stderr
@@ -611,4 +611,4 @@ def test_a_revert_that_did_the_work_clears_its_own_mark(tmp_path):
     host = _Cross(tmp_path)
     host.post_update(hold=True)
     assert host.run("__update_revert").returncode == 0
-    assert not (host.data / "update-running").exists()
+    assert not (host.rootdir / "update-running").exists()

@@ -42,7 +42,7 @@ def _held(tmp_path, run_id: str = "a1b2c3d4") -> _Host:
     assert _guard_state(host)["HOLD"] == run_id, "удержание без id хода"
     host.mark(host.new)
     host.guard("--alive")
-    hold = dict(ln.split("=", 1) for ln in (host.data / "update-hold").read_text(encoding="utf-8").splitlines())
+    hold = dict(ln.split("=", 1) for ln in (host.rootdir / "update-hold").read_text(encoding="utf-8").splitlines())
     assert hold["RUN"] == run_id
     return host
 
@@ -61,7 +61,7 @@ def test_a_revert_onto_an_incomplete_old_code_keeps_the_current_one(tmp_path):
     r = host.run("__update_revert")
     assert r.returncode == 1 and "неполон" in r.stderr
     assert host.whose() == "new" and (host.inst / "awgbot" / "__main__.py").exists(), "хост остался без кода"
-    assert (host.inst / ".hold-code").is_dir() and (host.data / "update-hold").exists(), "удержание снято"
+    assert (host.inst / ".hold-code").is_dir() and (host.rootdir / "update-hold").exists(), "удержание снято"
     assert host.log()[-1] == "systemctl start awg-bot"
 
 
@@ -78,7 +78,7 @@ def test_crossing_the_floor_drops_the_hold(tmp_path):
     _tree(host.inst / ".prev-code", host.new, "3.4.0", "new")
     _tree(host.inst, "3.5.0", "3.5.0", "third")           # новый код поднял версию совместимости выше прежней
     assert _run(host, "__post_update", "0", hold="b1b2c3d4").returncode == 0
-    assert not (host.inst / ".hold-code").exists() and not (host.data / "update-hold").exists()
+    assert not (host.inst / ".hold-code").exists() and not (host.rootdir / "update-hold").exists()
 
 
 def test_a_step_of_another_run_drops_the_old_hold(tmp_path):
@@ -87,7 +87,7 @@ def test_a_step_of_another_run_drops_the_old_hold(tmp_path):
     assert _run(host, "__post_update", "0", hold="b1b2c3d4").returncode == 0
     host.mark("3.4.2")
     host.guard("--alive")
-    hold = dict(ln.split("=", 1) for ln in (host.data / "update-hold").read_text(encoding="utf-8").splitlines())
+    hold = dict(ln.split("=", 1) for ln in (host.rootdir / "update-hold").read_text(encoding="utf-8").splitlines())
     assert hold["RUN"] == "b1b2c3d4" and hold["PREV"] == host.new, "удержание прошлого хода пережило новый"
     assert (host.inst / ".hold-code" / "whose").read_text(encoding="utf-8") == "new"
 
@@ -131,9 +131,10 @@ def test_the_updater_leaves_its_pid_under_the_lock(tmp_path):
     from tests5.scripts.update.test_update_guard import _func
     host = _Host(tmp_path)
     # сам замок: пока процесс под ним — в файле его pid
-    prog = ("set -euo pipefail\n" f'DATA_DIR="{host.data}"; UPDATE_LOCK="{host.data}/update-guard.lock"\n'
+    prog = ("set -euo pipefail\n" f'DATA_DIR="{host.data}"; UPDATE_ROOT_DIR="{host.rootdir}"\n'
+            'UPDATE_RUNNING="$UPDATE_ROOT_DIR/update-running"; UPDATE_LOCK="$UPDATE_ROOT_DIR/update-guard.lock"\n'
             + _func(flat(), "update_lock") + "\n"
-            + 'update_lock -n; cat "$DATA_DIR/update-running"; echo "me $$"\n')
+            + 'update_lock -n; cat "$UPDATE_RUNNING"; echo "me $$"\n')
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10)
     assert r.returncode == 0, r.stderr
     pid, me = r.stdout.split()[0], r.stdout.split()[-1]
@@ -142,7 +143,7 @@ def test_the_updater_leaves_its_pid_under_the_lock(tmp_path):
     host.post_update(hold=True)
     host.mark(host.new)
     host.guard("--alive")
-    assert not (host.data / "update-running").exists(), "pid отработавшего сторожа остался"
+    assert not (host.rootdir / "update-running").exists(), "pid отработавшего сторожа остался"
 
 
 @pytest.mark.skipif(shutil.which("flock") is None, reason="нет flock")
@@ -156,7 +157,7 @@ def test_a_second_update_while_one_holds_the_lock_is_refused(tmp_path):
     py = host.env_new / "bin" / "python"
     py.parent.mkdir(parents=True)
     py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8"); py.chmod(0o755)
-    lock = host.data / "update-guard.lock"
+    lock = host.rootdir / "update-guard.lock"
     ready = tmp_path / "held"
     # держатель — своей группой: замок у дочернего sleep, не у самого flock
     holder = subprocess.Popen(["flock", str(lock), "sh", "-c", f'touch "{ready}"; exec sleep 30'],

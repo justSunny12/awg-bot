@@ -397,7 +397,7 @@ def test_a_copy_that_fails_leaves_the_host_with_its_present_configs(tmp_path):
     assert (host.snap / "awg" / "awg0.conf").read_text(encoding="utf-8") == AWG0, "снимок потерян"
     assert not [c for c in host.did() if c.startswith(("systemctl disable --now awg-", "awg ", "systemctl restart awg-"))]
     assert host.unit_state("awg-link@awglink2.service") == (True, True)
-    assert not list(host.awg.parent.glob(".*prev-data-in*")) and not list(host.data.glob(".prev-data-in*"))
+    assert not list(host.awg.parent.glob(".*prev-data-in*")) and not list(host.data.parent.glob(".*prev-data-in*"))
 
 
 def test_a_snapshot_that_lost_its_configs_is_refused_before_anything_is_touched(tmp_path):

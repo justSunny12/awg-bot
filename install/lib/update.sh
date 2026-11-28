@@ -246,7 +246,7 @@ cmd_update() {
     # кодом и старым ядром, то есть в состоянии, которого мы нигде не проверяем.
     if [[ -f "$src/install/awg.lock" ]]; then
         log "AmneziaWG: версия из поставки — собираю до подмены кода…"
-        if ! AWG_LOCK="$src/install/awg.lock" bash "$src/install/awg-kernel-install.sh" install; then
+        if ! SRC_CACHE="$SRC_CACHE_DIR" AWG_LOCK="$src/install/awg.lock" bash "$src/install/awg-kernel-install.sh" install; then
             rm -rf "$tmp"
             die "ядро AmneziaWG из поставки не собралось — код НЕ подменён, версия прежняя, сервис не трогали"
         fi
@@ -267,7 +267,8 @@ cmd_update() {
         ! -name .prev-data ! -name .release \
         -exec mv -t "$UPDATE_PREV" {} + \
         || die "прежний код не отодвинулся — обновление отменено"
-    cp -a "$src"/. "$INSTALL_DIR"/ || die "новый код не лёг целиком — возвращаю прежний"
+    # код читают агент и бот: каталоги, которые копия заводит, — не под унаследованным umask (sudo с 077)
+    ( umask 022; cp -a "$src"/. "$INSTALL_DIR"/ ) || die "новый код не лёг целиком — возвращаю прежний"
     install_dir_open
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "новый код лёг не полностью — возвращаю прежний"
@@ -325,7 +326,7 @@ note_installed_digest() {  # note_installed_digest TGZ VER — архив сов
     fi
     if [[ -n "$have" ]] && grep -qxF "$have" <<<"$sums"; then
         mkdir -p "$DATA_DIR"
-        ( umask 077; printf '%s %s\n' "$ver" "$have" > "$INSTALLED_DIGEST_FILE" )
+        agent_mark_put "$INSTALLED_DIGEST_FILE" "$ver $have"$'\n'
         log "целостность: sha256 архива совпал с выпуском v$ver"
     else
         log "целостность: архив не сверен с выпуском v$ver (нет ответа GitHub или своя сборка)"
@@ -367,7 +368,8 @@ db_schema_read() {  # номер схемы базы (PRAGMA user_version) → D
     py="$(command -v python3 2>/dev/null || true)"
     if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then py="$INSTALL_DIR/venv/bin/python"; fi
     if [[ -z "$py" ]]; then DB_SCHEMA_WHY="нет Python"; return 1; fi
-    out="$("$py" -I -c 'import os, pathlib, sqlite3, sys
+    # база — агента: открывает её он сам, с пределом времени (part_read — почему)
+    out="$(part_run "$(part_owner "$db")" timeout 10 "$py" -I -c 'import os, pathlib, sqlite3, sys
 try:
     uri = pathlib.Path(os.path.abspath(sys.argv[1])).as_uri() + "?mode=ro"
     con = sqlite3.connect(uri, uri=True, timeout=5)
@@ -550,7 +552,7 @@ post_update_rescue() {  # ловушка второй половины обно�
         fi
     fi
     update_guard_disarm                    # сторож этого прогона, если успел встать: откат уже здесь
-    rm -f "$DATA_DIR/update-running" "$UPDATE_POST"
+    rm -f "$UPDATE_RUNNING" "$UPDATE_POST"
     update_sig_drop                        # подпись рядом с архивом — прочь; архив остаётся, как прежде
     # метка — до запуска: агент читает и снимает её на старте
     local variant=partial
@@ -561,20 +563,33 @@ post_update_rescue() {  # ловушка второй половины обно�
 }
 update_aborted_mark() {  # update_aborted_mark ИСХОД — итог оборванной второй половины меткой для агента: partial | reverted | reverted_with_data; не легла — предупреждение
     # partial — прежняя версия не возвращена; reverted — возвращены код и
-    # окружение; reverted_with_data — и данные на момент обновления. Метка ложится
-    # целиком (временный файл того же каталога и переименование): половину метки
-    # агент прочёл бы как испорченную. Отказ записи запуск службы не отменяет.
-    if ( umask 077
-         tmp="$(mktemp "$DATA_DIR/.update-aborted.XXXXXX")" || exit 1
-         { printf '{"variant": "%s"}\n' "$1" > "$tmp" && mv -f "$tmp" "$UPDATE_ABORTED"; } || { rm -f "$tmp"; exit 1; }
-       ) 2>/dev/null; then
+    # окружение; reverted_with_data — и данные на момент обновления. Отказ записи
+    # запуск службы не отменяет.
+    if agent_mark_put "$UPDATE_ABORTED" "$(printf '{"variant": "%s"}' "$1")"$'\n'; then
         return 0
     fi
     warn "метка итога обновления не записана ($UPDATE_ABORTED) — агент не узнает, что обновление прервалось"
     return 0
 }
+agent_mark_put() {  # agent_mark_put ПУТЬ ТЕКСТ — метка агенту в его каталог данных, целиком и его владельцем; 1 — не легла
+    # Каталог данных — агента: на месте имени метки он может держать ссылку, и запись root по имени
+    # (переадресацией) переписала бы её цель. Временный файл — уровнем выше, в каталоге root на той же
+    # файловой системе (в каталоге агента его подменили бы ссылкой между созданием и записью), затем
+    # владелец — агент (метку root 0600 он не прочёл бы) и переименование поверх имени: ссылка на
+    # месте метки заменяется, её цель цела, половину метки агент не увидит
+    # Пользователя агента нет (хост до заведения частей) — метка остаётся root. Переименование: GNU mv — -T,
+    # BSD mv — -h; без них ссылка на каталог на месте имени приняла бы файл внутрь своей цели
+    local dst="$1" up
+    up="$(dirname "$(dirname "$dst")")"
+    ( umask 077
+      tmp="$(mktemp "$up/.awg-mark.XXXXXX")" || exit 1
+      { printf '%s' "$2" > "$tmp" \
+          && { ! getent passwd "$AGENT_USER" >/dev/null 2>&1 || chown -h "$AGENT_USER:$AGENT_USER" "$tmp"; } \
+          && { mv -fT "$tmp" "$dst" 2>/dev/null || mv -fh "$tmp" "$dst"; }; } || { rm -f "$tmp"; exit 1; }
+    ) 2>/dev/null
+}
 update_done() {  # обновление доведено: прежние код и окружение больше не нужны
-    rm -f "$DATA_DIR/update-running"       # апдейтер отработал — pid в файле больше ничего не значит
+    rm -f "$UPDATE_RUNNING"       # апдейтер отработал — pid в файле больше ничего не значит
     # Обновление со снимком данных (переход через версию совместимости, шаг
     # схемы базы): прежний код не снимается, а уходит в снимок вместе со своим
     # окружением — с этого момента идёт срок хранения, назад — `awg-bot rollback`
@@ -601,13 +616,13 @@ update_done() {  # обновление доведено: прежние код 
 # сходятся с кодом на диске) — прочь без действий. Уведомления нет: итог называет
 # прежний процесс по отметке ожидания итога («не обновился до …») и шаг набора
 # («сервер не применил ступень»).
-UPDATE_POST="$DATA_DIR/update-post"              # вторая половина идёт: VERSION=, PREV=, AT=
+UPDATE_POST="$UPDATE_ROOT_DIR/update-post"       # вторая половина идёт: VERSION=, PREV=, AT=
 
 post_get() { local v=""; [[ -f "$UPDATE_POST" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_POST")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 
 update_post_mark() {  # первой строкой второй половины: отметка «вторая половина идёт» (переживает перезагрузку)
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
-    mkdir -p "$DATA_DIR"
+    ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" ) 2>/dev/null || true
     ( umask 077
       printf 'VERSION=%s\nPREV=%s\nAT=%s\n' "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
           "$(date +%s)" > "$UPDATE_POST.part" && mv -f "$UPDATE_POST.part" "$UPDATE_POST" ) \
@@ -631,12 +646,12 @@ update_post_return() {  # старт службы с отметкой второ
         with_data=1; units="nounits"
         if ! prev_data_verify; then
             warn "снимок данных v$prev повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
-            rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+            rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
             return 0
         fi
         if ! prev_data_stage; then
             warn "$(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
-            rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+            rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
             return 0
         fi
     fi
@@ -646,7 +661,7 @@ update_post_return() {  # старт службы с отметкой второ
     venv_rollback
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         prev_data_unstage
-        rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+        rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
         core_back "$core_was"
         return 0
     fi
@@ -658,7 +673,7 @@ update_post_return() {  # старт службы с отметкой второ
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
     fi
-    rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+    rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
     core_back "$core_was"
     return 0
 }
@@ -687,7 +702,7 @@ update_first_exit() {  # update_first_exit КОД — выход первой п
     if [[ -n "${UPDATE_TMP:-}" ]]; then rm -rf "$UPDATE_TMP"; fi
     # отказ у взявшего замок: этот установщик — последний, отметка ожидания итога — о нём
     if [[ "$rc" -ne 0 && "${UPDATE_LOCK_MINE:-0}" == "1" && -n "${UPDATE_EARLY_FAIL:-}" ]]; then
-        ( umask 077; printf '%s\n' "${UPDATE_NEWVER:-}" > "$UPDATE_EARLY_FAIL" ) 2>/dev/null || true
+        agent_mark_put "$UPDATE_EARLY_FAIL" "${UPDATE_NEWVER:-}"$'\n' || true
     fi
     update_mark_clear
     update_sig_drop
@@ -706,8 +721,9 @@ update_first_exit() {  # update_first_exit КОД — выход первой п
 # больше, чем у базы) сторож прикрывает только со снимком данных прежней версии
 # (install/lib/rollback.sh): откат возвращает и данные с юнитами из снимка;
 # снимка нет — сторожа нет, прежнее снимается сразу после старта.
-UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
-UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
+UPDATE_GUARD="$UPDATE_ROOT_DIR/update-guard"     # сторож взведён: VERSION= и PREV= (пишет post_update)
+UPDATE_GUARD_SEEN="$DATA_DIR/update-guard"       # та же отметка для агента: по ней он видит взведённого сторожа; root её не читает
+UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет агент; root читает part_read)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
 UPDATE_ABORTED="$DATA_DIR/update-aborted"        # итог оборванной второй половины (JSON) — прочтёт и снимет агент на старте
 UPDATE_GUARD_UNIT="awg-bot-update-guard"
@@ -766,12 +782,12 @@ update_lock() {  # update_lock -n | -w СЕК — замок установки 
     # нет flock — без замка, как раньше; замок не взят — 1.
     # Взят — pid в update-running: бот видит, что апдейтер ещё жив (шаг набора
     # ждёт его факта, а не запускает второй); exec сохраняет pid
-    mkdir -p "$DATA_DIR" 2>/dev/null || true
+    ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" ) 2>/dev/null || true
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$UPDATE_LOCK"
         flock "$@" 9 || return 1
     fi
-    printf '%s\n' "$$" > "$DATA_DIR/update-running" 2>/dev/null || true
+    printf '%s\n' "$$" > "$UPDATE_RUNNING" 2>/dev/null || true
     UPDATE_LOCK_MINE=1
     return 0
 }
@@ -780,7 +796,7 @@ update_mark_clear() {  # отметку работающего установщ�
     # Служебная команда, которая замка не брала (__update_revert --check, сторож
     # без состояния, --start при занятом замке), чужую отметку не трогает: по
     # ней бот видит, что установщик ещё жив.
-    if [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]]; then rm -f "$DATA_DIR/update-running"; fi
+    if [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]]; then rm -f "$UPDATE_RUNNING"; fi
     return 0
 }
 
@@ -804,11 +820,13 @@ update_guard_write() {  # update_guard_write — до старта сервис�
     local ver prev
     ver="$(tree_version "$INSTALL_DIR")"; prev="$(tree_version "$AWG_UPDATE_PREV")"
     rm -f "$UPDATE_OK"                     # отметка прошлых запусков не в счёт — только новый процесс
-    mkdir -p "$DATA_DIR"
+    ( umask 077; mkdir -p "$UPDATE_ROOT_DIR" )
     # AT — секунды эпохи: по ним проверка на старте сервиса считает, истекло ли окно
     # HOLD — id хода или команды набора (0 — не шаг набора)
     ( umask 077; printf 'VERSION=%s\nPREV=%s\nAT=%s\nHOLD=%s\n' "$ver" "$prev" "$(date +%s)" \
         "$(hold_id)" > "$UPDATE_GUARD" )
+    agent_mark_put "$UPDATE_GUARD_SEEN" "$(cat "$UPDATE_GUARD")"$'\n' \
+        || warn "отметка сторожа для агента не записана ($UPDATE_GUARD_SEEN) — агент не увидит, что идёт проверка обновления"
 }
 
 update_guard_arm() {  # update_guard_arm [МИНУТ] — таймер сторожа; отказ systemd-run — 1
@@ -843,7 +861,7 @@ update_guard_disarm() {  # снять сторожа: таймер и его с�
     update_guard_timer_stop
     systemctl reset-failed "$UPDATE_GUARD_UNIT.timer" "$UPDATE_GUARD_UNIT.service" \
         "$UPDATE_GUARD_UNIT_AGAIN.timer" "$UPDATE_GUARD_UNIT_AGAIN.service" 2>/dev/null || true
-    rm -f "$UPDATE_GUARD"
+    rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
 }
 
 core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
@@ -867,7 +885,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     silent="v$ver не вышла на связь за $(minutes_ru "$UPDATE_GUARD_MIN")"
     if [[ ! -d "$AWG_UPDATE_PREV" ]]; then
         warn "$silent, но прежнего кода нет — откатывать некуда"
-        rm -f "$UPDATE_GUARD"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         return 1
     fi
     # Переход через версию совместимости или шаг схемы базы: прежний код без
@@ -879,18 +897,18 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         with_data=1
         if ! prev_data_verify; then
             warn "$silent, но снимок данных v$was повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
-            rm -f "$UPDATE_GUARD"
+            rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
             return 1
         fi
         # данные — рядом с нынешними до остановки и подмены кода: не легли — новая версия остаётся над своей базой
         if ! prev_data_stage; then
             warn "$silent, но $(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
-            rm -f "$UPDATE_GUARD"
+            rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
             return 1
         fi
     elif version_lt "$was" "$(compat_floor)"; then
         warn "$silent, но снимка данных v$was нет — откат ниже версии совместимости невозможен, новая версия оставлена"
-        rm -f "$UPDATE_GUARD"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         return 1
     fi
     warn "$silent — возвращаю v$prev"
@@ -905,7 +923,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     if [[ "$with_data" -eq 1 ]]; then units="nounits"; fi
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         prev_data_unstage
-        rm -f "$UPDATE_GUARD"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         [[ "$how" == "nostart" ]] || systemctl start "$SERVICE" 2>/dev/null || true
         core_back "$core_was"
         return 1
@@ -915,8 +933,8 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # удаления окружения дело может не дойти, а прежнему процессу она нужна. Окно, за
     # которое новая версия не вышла на связь, — в метке: уведомление пишет вернувшийся
     # код, и своё умолчание он назвал бы вместо настроенного окна
-    ( umask 077; printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}\n' "$(json_str "$ver")" "$(json_str "$prev")" \
-        "$(json_str "$(date -Iseconds)")" "$UPDATE_GUARD_MIN" > "$UPDATE_ROLLED" ) || true
+    agent_mark_put "$UPDATE_ROLLED" "$(printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}' "$(json_str "$ver")" \
+        "$(json_str "$prev")" "$(json_str "$(date -Iseconds)")" "$UPDATE_GUARD_MIN")"$'\n' || true
     if [[ "$with_data" -eq 1 ]]; then
         # исход называет метка отката: отметка ожидания итога в возвращённой базе — прочь
         if prev_data_put pending; then
@@ -926,7 +944,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
     fi
-    rm -f "$UPDATE_GUARD" "$UPDATE_OK"
+    rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
     # окружение новой версии — прочь; из ExecStartPre — потом (следующая уборка)
     if [[ "$how" == "nostart" ]]; then core_back "$core_was"; return 0; fi
     venv_prune
@@ -964,11 +982,11 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     ver="$(guard_get VERSION)"; prev="$(guard_get PREV)"; at="$(guard_get AT)"; cur="$(tree_version "$INSTALL_DIR")"
     if [[ -z "$ver" || "$ver" != "$cur" ]]; then
         # установку сменили мимо сторожа (новое обновление, чистая установка) — сторожить нечего
-        rm -f "$UPDATE_GUARD"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         return 0
     fi
     AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
-    mark="$(awk 'NR == 1 { print $1 }' "$UPDATE_OK" 2>/dev/null || true)"
+    mark="$(part_read "$UPDATE_OK" 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
     if [[ "$mark" == "$ver" ]]; then
         update_guard_timer_stop
         local hold; hold="$(guard_get HOLD)"
@@ -976,11 +994,11 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
             # шаг набора: прежнее ждёт фиксации или отката всего набора
             log "v$ver вышла на связь — прежняя версия держится до фиксации набора"
             update_hold_take "$hold"
-            rm -f "$UPDATE_GUARD" "$UPDATE_OK"
+            rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
             return 0
         fi
         log "v$ver вышла на связь — прежняя версия v$prev больше не нужна"
-        rm -f "$UPDATE_GUARD" "$UPDATE_OK"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
         prune_old_kernel_builds
         update_done
         return 0
@@ -1016,7 +1034,7 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
 # сети. Цепочка ступеней под той же командой держит самое первое прежнее:
 # промежуточные ступени снимаются, когда следующая вышла на связь. Фиксация
 # набора (__update_commit) — прежнее и сборки ядра прочь.
-UPDATE_HOLD_FILE="$DATA_DIR/update-hold"         # PREV= (версия), ENV= (окружение), AT=, RUN= (id хода/команды)
+UPDATE_HOLD_FILE="$UPDATE_ROOT_DIR/update-hold"  # PREV= (версия), ENV= (окружение), AT=, RUN= (id хода/команды)
 UPDATE_HOLD_CODE="$INSTALL_DIR/.hold-code"
 
 hold_get() { local v=""; [[ -f "${UPDATE_HOLD_FILE:-}" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_HOLD_FILE")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
@@ -1169,7 +1187,7 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     rm -f "$UPDATE_HOLD_FILE"
     venv_prune
-    rm -f "$UPDATE_GUARD" "$UPDATE_OK"
+    rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
     systemctl start "$SERVICE" || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
     return 0
 }
@@ -1246,7 +1264,7 @@ cmd_post_update() {
             guarded=1
         else
             warn "сторож обновления не взведён (systemd-run) — прежняя версия снимается сразу"
-            rm -f "$UPDATE_GUARD"
+            rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         fi
     fi
 
@@ -1283,8 +1301,8 @@ cmd_post_update() {
     # половиной, exec сохранил pid): без сторожа её уже сняло update_done, под
     # сторожем — снять здесь, установщик кончил работу. Повторно выданный pid
     # иначе выглядел бы для бота идущей установкой до фиксации.
-    if [[ "$(head -n1 "$DATA_DIR/update-running" 2>/dev/null || true)" == "$$" ]]; then
-        rm -f "$DATA_DIR/update-running"
+    if [[ "$(head -n1 "$UPDATE_RUNNING" 2>/dev/null || true)" == "$$" ]]; then
+        rm -f "$UPDATE_RUNNING"
     fi
     # Шлюз, подключаемый командой поверх стоящего агента другой версии
     # (установщик --join): подключение — теперь, новым кодом
@@ -1314,7 +1332,7 @@ prune_old_kernel_builds() {
         log "прежняя сборка ядра оставлена до финала переезда профилей"
         return 0
     fi
-    AWG_LOCK="$AWG_LOCK_FILE" bash "$INSTALL_DIR/install/awg-kernel-install.sh" prune \
+    SRC_CACHE="$SRC_CACHE_DIR" AWG_LOCK="$AWG_LOCK_FILE" bash "$INSTALL_DIR/install/awg-kernel-install.sh" prune \
         || log "прежние сборки ядра не убраны — уберёт следующее обновление"
 }
 

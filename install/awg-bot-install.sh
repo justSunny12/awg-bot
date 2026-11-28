@@ -257,9 +257,16 @@ verify_archive() {  # verify_archive TGZ SRC_ROOT — сверить sha256 с �
 }
 
 note_installed_digest() {  # архив совпал с выпуском — версия и sha256 в $DATA_DIR/installed-digest (0600)
+    # Каталог данных стоящей установки — агента: временный файл — рядом с ним (каталог root, та же ФС)
+    # и переименование поверх имени, чтобы ссылка на месте метки не увела запись root в чужой файл.
+    # Владельца метке даёт приведение каталогов частей (parts_dirs) дальше в установке
     rm -f "$DATA_DIR/installed-digest"
     [[ -n "${INSTALLED_DIGEST:-}" ]] || return 0
-    ( umask 077; printf '%s\n' "$INSTALLED_DIGEST" > "$DATA_DIR/installed-digest" )
+    local tmp
+    tmp="$( umask 077; mktemp "$(dirname "$DATA_DIR")/.awg-mark.XXXXXX" )"
+    { printf '%s\n' "$INSTALLED_DIGEST" > "$tmp" \
+        && { mv -fT "$tmp" "$DATA_DIR/installed-digest" 2>/dev/null || mv -fh "$tmp" "$DATA_DIR/installed-digest"; }; } \
+        || { rm -f "$tmp"; return 1; }
 }
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
@@ -446,12 +453,17 @@ wipe_previous() {
     local role dns_ours=""; role="$(installed_role)"
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
     systemctl disable --now awg-bot 2>/dev/null || true
+    systemctl disable --now awg-agent 2>/dev/null || true
     # core — часть, которая трогает хост за бота: свой юнит, таблица блокировок
     # устройств и принятое состояние. Оставь их — снесённый core поднялся бы при
     # загрузке, а новая установка получила бы блокировки прошлой
     systemctl disable --now awg-core 2>/dev/null || true
-    rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-core.service
+    rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-agent.service \
+          /etc/systemd/system/awg-core.service /etc/systemd/system/awg-bot.target
     systemctl daemon-reload 2>/dev/null || true
+    # пользователи частей — после их юнитов (userdel не снимает пользователя с идущими процессами)
+    userdel awg-bot 2>/dev/null || true
+    userdel awg-agent 2>/dev/null || true
     nft delete table inet awg_bot_drop 2>/dev/null || true
     nft delete table inet awg_bot_route 2>/dev/null || true
     rm -rf /var/lib/awg-core
@@ -547,7 +559,7 @@ wipe_previous() {
         nft delete table inet awg_lan_map 2>/dev/null || true
         rm -f /etc/nftables.d/awg-bot-guard.nft
     fi
-    rm -rf "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR"
+    rm -rf "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR" /var/lib/awg-bot-ui     # данные бота — вместе с данными агента
     # отметка «dnsmasq поставил awg-bot» переходит в новую установку: пакет по-прежнему
     # поставлен продуктом, а её резолвер найдёт его на месте и второй раз не поставит
     if [[ -n "$dns_ours" ]]; then mkdir -p "$ETC_DIR" && touch "$ETC_DIR/dnsmasq.installed" || true; fi
@@ -734,7 +746,10 @@ if [[ -e "$INSTALL_DIR" ]]; then
 fi
 log "создаю каталоги ($INSTALL_DIR, $ETC_DIR, $DATA_DIR)…"
 mkdir -p "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR"
-chmod 700 "$ETC_DIR" "$DATA_DIR"          # настройки — только root: в каталоге токен бота и ключи
+# Каталог настроек — проход без чтения списка: агент и бот доходят до своих каталогов (их владельцев
+# и режимы ставит awg-bot reconfigure), а файлы службы хоста с токеном бота и ключами в нём — root 0700
+chmod 711 "$ETC_DIR"
+chmod 700 "$DATA_DIR"
 
 if [[ -n "$SRC_ROOT" ]]; then
     # Сорвалась установка на полпути (нет root, не та система, отказ визарда) —
@@ -744,7 +759,8 @@ if [[ -n "$SRC_ROOT" ]]; then
     verify_archive "$TGZ" "$SRC_ROOT"
     note_installed_digest
     log "раскладываю код в ${INSTALL_DIR}…"
-    ( shopt -s dotglob; cp -a "$SRC_ROOT"/. "$INSTALL_DIR"/ )
+    # код читают агент и бот: каталоги, которые копия заводит, — не под унаследованным umask (sudo с 077)
+    ( umask 022; shopt -s dotglob; cp -a "$SRC_ROOT"/. "$INSTALL_DIR"/ )
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
     chmod 0755 "$INSTALL_DIR"              # cp -a несёт и режим корня архива: в каталог кода заходит гостевой экземпляр
     # Установщик остаётся в /opt вместе с остальной поставкой: основной бот

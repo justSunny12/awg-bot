@@ -128,7 +128,7 @@ def _lock_taken_by_first_half(host: _Cross, pid: str = "$$") -> None:
     """Замок брала первая половина того же процесса (exec сохраняет pid)."""
     with (host.tmp / "hook.sh").open("a", encoding="utf-8") as f:
         f.write(f'if [[ "${{1:-}}" == "__post_update" ]]; then\n'
-                f'    printf "%s\\n" "{pid}" > "$DATA_DIR/update-running"\nfi\n')
+                f'    printf "%s\\n" "{pid}" > "$UPDATE_RUNNING"\nfi\n')
 
 
 def test_a_guarded_second_half_clears_its_own_mark_when_it_is_done(tmp_path):
@@ -136,14 +136,14 @@ def test_a_guarded_second_half_clears_its_own_mark_when_it_is_done(tmp_path):
     _lock_taken_by_first_half(host)
     r = host.post_update()
     assert (host.data / "update-guard").exists() and "Обновление завершено." in r.stdout
-    assert not (host.data / "update-running").exists(), "pid отработавшего установщика остался до фиксации"
+    assert not (host.rootdir / "update-running").exists(), "pid отработавшего установщика остался до фиксации"
 
 
 def test_the_second_half_does_not_clear_a_mark_of_another_process(tmp_path):
     host = _line(tmp_path)
     _lock_taken_by_first_half(host, "4242")
     host.post_update()
-    assert (host.data / "update-running").read_text(encoding="utf-8") == "4242\n"
+    assert (host.rootdir / "update-running").read_text(encoding="utf-8") == "4242\n"
 
 
 # ── rollback --forget ───────────────────────────────────────────────────────
@@ -160,7 +160,7 @@ def test_forget_without_the_word_of_a_human_changes_nothing(tmp_path, typed, wor
     r = host.run("rollback", "--forget", typed=typed)
     assert r.returncode == 1 and words in r.stderr, r.stdout + r.stderr
     assert (host.snap / "code").is_dir() and host.env_old.is_dir() and host.state() == was
-    assert not (host.data / "update-running").exists()
+    assert not (host.rootdir / "update-running").exists()
 
 
 def test_forget_names_what_is_lost_before_the_word(tmp_path):
@@ -169,7 +169,7 @@ def test_forget_names_what_is_lost_before_the_word(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     warn = f"убираю снимок данных v{OLD} — вернуться на v{OLD} после этого будет нельзя"
     assert warn in r.stderr and r.stderr.index(warn) < r.stderr.index("Для подтверждения набери forget")
-    assert not host.snap.exists() and not (host.data / "update-running").exists()
+    assert not host.snap.exists() and not (host.rootdir / "update-running").exists()
 
 
 def test_the_help_says_forget_needs_the_word():

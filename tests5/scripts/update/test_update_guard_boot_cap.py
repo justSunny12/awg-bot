@@ -28,7 +28,7 @@ def _boot(tmp_path, shift_s: int) -> int:
     host.post_update()
     st = _guard_state(host)
     st["AT"] = str(int(time.time()) + shift_s)
-    (host.data / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
+    (host.rootdir / "update-guard").write_text("".join(f"{k}={v}\n" for k, v in st.items()), encoding="utf-8")
     host.guard("--start")
     run = [c for c in host.log() if c.startswith("systemd-run")]
     assert len(run) == 1, host.log()

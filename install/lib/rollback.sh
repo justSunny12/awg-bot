@@ -92,7 +92,7 @@ prev_data_for() {  # prev_data_for ВЕРСИЯ — 0: целый снимок (
     [[ -n "${1:-}" && -f "${PREV_DATA:-}/meta" && "$(prev_data_get PREV)" == "$1" ]]
 }
 prev_data_sealed() { [[ -f "${PREV_DATA:-}/meta" && -d "$PREV_DATA/code" ]]; }   # обновление зафиксировано
-prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH"; }             # юниты, которые пишет install_unit
+prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH"; }   # юниты, которые пишет install_unit
 prev_data_db_files() {  # файлы базы в $DATA_DIR, по строке (тот же набор, что снимает wipe)
     local f
     for f in "$DATA_DIR"/*.db "$DATA_DIR"/*.db-*; do
@@ -298,8 +298,10 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     fi
     # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
     # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
-    mkdir -p "$DATA_DIR" "$ETC_DIR"
-    PD_STAGE_DB="$DATA_DIR/.prev-data-in.$$"; PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
+    ( umask 077; mkdir -p "$DATA_DIR" "$ETC_DIR" )
+    # стадия базы — рядом с каталогом данных, а не в нём: каталог данных — агента, и подменить в нём
+    # каталог стадии между созданием и копированием root он мог бы; рядом — каталог root, та же ФС
+    PD_STAGE_DB="$(dirname "$DATA_DIR")/.$(basename "$DATA_DIR").prev-data-in.$$"; PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
     if [[ -n "$awg" ]]; then PD_STAGE_AWG="$(dirname "$awg")/.$(basename "$awg").prev-data-in.$$"; fi
     if [[ "$sides" == "1" ]]; then PD_STAGE_GW="$GW_SIDES_DIR/.gw-prev-data-in.$$"; fi
     PD_AWG="$awg"
@@ -442,7 +444,7 @@ cmd_rollback() {  # rollback | rollback --forget
         update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
         prev_data_drop "прошло $PREV_DATA_DAYS дней после обновления"
         venv_prune
-        rm -f "$DATA_DIR/update-running"
+        rm -f "$UPDATE_RUNNING"
         die "снимок данных v$prev старше $PREV_DATA_DAYS дней — убран, вернуться на v$prev больше нельзя"
     fi
     prev_data_source \
@@ -455,7 +457,7 @@ cmd_rollback() {  # rollback | rollback --forget
     read -r -p "Для подтверждения набери rollback: " typed || typed=""
     [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
-    trap 'rm -f "$DATA_DIR/update-running"' EXIT
+    trap 'rm -f "$UPDATE_RUNNING"' EXIT
     # под замком — заново: пока ждали слово, сторож или следующее обновление могли решить своё
     [[ -f "$PREV_DATA/meta" && "$(prev_data_get PREV)" == "$prev" ]] && prev_data_source \
         || die "снимок данных v$prev за это время убран — откат отменён, ничего не менялось"
@@ -509,7 +511,7 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
     read -r -p "Для подтверждения набери forget: " typed || typed=""
     [[ "$typed" == "forget" ]] || die "слово не совпало — снимок не убран, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
-    trap 'rm -f "$DATA_DIR/update-running"' EXIT
+    trap 'rm -f "$UPDATE_RUNNING"' EXIT
     # под замком — заново: пока ждали слово, следующее обновление могло снять свой снимок
     if [[ ! -d "$PREV_DATA" || "$(prev_data_get PREV)" != "$prev" ]] \
        || { ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; }; then
@@ -517,7 +519,7 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
     fi
     rm -rf "$PREV_DATA"
     venv_prune                             # прежнее окружение держал только снимок
-    rm -f "$DATA_DIR/update-running"
+    rm -f "$UPDATE_RUNNING"
     ok "снимок данных v${prev:-?} убран — вернуться на v${prev:-?} больше нельзя"
 }
 
@@ -537,7 +539,7 @@ cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; �
     if ! update_lock -n; then echo "busy"; return 0; fi
     rm -rf "$PREV_DATA"
     venv_prune
-    rm -f "$DATA_DIR/update-running"
+    rm -f "$UPDATE_RUNNING"
     echo "dropped ${prev:-?}"
 }
 

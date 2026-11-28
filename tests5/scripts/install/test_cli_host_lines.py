@@ -106,7 +106,9 @@ def _set(tmp_path: Path, text: str, *pairs: tuple[str, str]) -> str:
     if not bin_dir.exists():
         _sed_shim(bin_dir)
     sets = "\n".join(f"yaml_set \"{f}\" {k} '{v}'" for k, v in pairs)
-    r = _bash("\n".join(["set -euo pipefail", 'die() { echo "DIE $*" >&2; exit 1; }', _func(SRC, "yaml_set"), sets]),
+    r = _bash("\n".join(["set -euo pipefail", 'die() { echo "DIE $*" >&2; exit 1; }',
+                         etc_globals(tmp_path, etc=tmp_path / "etc"), "AGENT_USER=awg-agent; BOT_USER=awg-bot",
+                         _func(SRC, "part_owner"), _func(SRC, "yaml_set"), sets]),
               path=f"{bin_dir}:/usr/bin:/bin")
     assert r.returncode == 0, r.stderr
     return f.read_text(encoding="utf-8")

@@ -32,10 +32,12 @@ def flat() -> str:
 
 # ── глобальные core ──────────────────────────────────────────────────────────
 # Обвязки, которые берут функции по тексту, задают глобальные скрипта сами.
-# Имена core (служба, таблицы блокировок и транзита) — дословно из awg-bot.sh; пути (файл юнита, каталог принятого состояния) — под base, чтобы
-# ни один тест не тронул настоящие /etc/systemd/system и /var/lib/awg-core.
-CORE_NAMES = ("CORE_SERVICE", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE")
-CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR")
+# Имена core и частей (службы, цель, пользователи, таблицы блокировок и транзита) — дословно из awg-bot.sh; пути
+# (файлы юнитов, каталог принятого состояния, данные бота) — под base, чтобы ни один тест не тронул настоящие
+# /etc/systemd/system, /var/lib/awg-core и /var/lib/awg-bot-ui.
+CORE_NAMES = ("CORE_SERVICE", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE", "SERVICE", "AGENT_SERVICE", "TARGET_UNIT",
+              "AGENT_USER", "BOT_USER")
+CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR", "AGENT_UNIT_PATH", "TARGET_PATH", "BOT_DATA_DIR")
 # Пути хоста вне каталогов установки, которые трогают снимок данных и возврат на
 # прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
 # обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —

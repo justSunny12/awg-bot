@@ -77,6 +77,13 @@ prev_code_py() {  # prev_code_py АРГУМЕНТЫ… — Python окружен
         && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
         && ./venv/bin/python "$@" )
 }
+prev_code_py_agent() {  # prev_code_py_agent АРГУМЕНТЫ… — то же от пользователя агента (его нет — от root) с пределом времени
+    # Настройки и база — агента: запись root (временный файл и переименование) оставила бы файл root 0600,
+    # и агент его больше не прочёл бы; открытие root'ом пошло бы по ссылке на месте файла и повисло бы на FIFO
+    ( cd "$INSTALL_DIR" \
+        && export AWG_BOT_ETC_DIR="$ETC_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && part_run "$(part_owner "$DATA_DIR/bot.db")" timeout 30 ./venv/bin/python "$@" )
+}
 
 # ── каталог конфигов AWG ─────────────────────────────────────────────────────
 prev_data_dir_ok() {  # prev_data_dir_ok КАТАЛОГ — 0: путь по форме и не каталог самой системы
@@ -418,7 +425,7 @@ prev_data_sshd_port() {  # после возврата данных: порт ss
     local want ports fact
     # чтение и запись — модулем файлов настроек агента возвращённого кода по объявлению порта:
     # путь ключа в файле и форму значения знает он, а не этот скрипт
-    want="$(prev_code_py -c 'import sys
+    want="$(prev_code_py_agent -c 'import sys
 from awgbot.agent.firewall.model import SSH_PORT
 from awgbot.agent.kernel.conf import Files
 files = Files(sys.argv[1])
@@ -440,7 +447,7 @@ print(files.files().get(SSH_PORT.file, {}).get(SSH_PORT.key, ""))' "$ETC_DIR" 2>
         if [[ -n "$p" ]]; then all="${all:+$all, }$p"; fi
     done <<< "$ports"
     # запись — тем же модулем: файл остаётся таким, каким его пишет он сам (комментарии и порядок целы)
-    if prev_code_py -c 'import sys
+    if prev_code_py_agent -c 'import sys
 from awgbot.agent.firewall.model import SSH_PORT
 from awgbot.agent.kernel.conf import Files
 Files(sys.argv[1]).put(SSH_PORT, int(sys.argv[2]))' "$ETC_DIR" "$fact" >/dev/null 2>&1; then

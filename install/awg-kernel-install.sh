@@ -58,7 +58,10 @@ set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AWG_LOCK="${AWG_LOCK:-$SELF_DIR/awg.lock}"
-SRC_CACHE="${SRC_CACHE:-/var/lib/awg-bot/awg-src}"     # тарболы и распакованные тулзы
+# Кэш исходников — тарболы, распаковка и сборка — в каталоге root (тот же путь, что SRC_CACHE_DIR в
+# awg-bot.sh): root качает сюда, сверяет sha256 и собирает из распакованного модуль ядра и тулзы, и
+# каталог, куда может писать часть, дал бы ей подменить код между сверкой и сборкой
+SRC_CACHE="${SRC_CACHE:-/var/lib/awg-core/awg-src}"
 DKMS_SRC_ROOT="${DKMS_SRC_ROOT:-/usr/src}"
 MODULE="amneziawg"
 
@@ -296,10 +299,26 @@ step_deps() {
 }
 
 # 2) тарбол по манифесту, sha256 обязателен
+cache_dir() {  # кэш исходников: свой каталог без ссылки на его месте, только владельцу; иначе отказ
+    ( umask 077; mkdir -p "$SRC_CACHE" ) || die "кэш исходников $SRC_CACHE не создан"
+    [[ -d "$SRC_CACHE" && ! -L "$SRC_CACHE" && -O "$SRC_CACHE" ]] \
+        || die "кэш исходников $SRC_CACHE — ссылка или чужой каталог: собирать из него не буду"
+    chmod 700 "$SRC_CACHE"
+}
+cache_entry_clear() {  # cache_entry_clear ПУТЬ — на месте файла кэша не обычный файл (ссылка, каталог) — убрать
+    # Загрузка пишет по имени, а переименование кладёт файл внутрь каталога, на который указывает имя:
+    # на месте файла кэша — только обычный файл или ничего
+    [[ "$PLAN" -eq 1 ]] && return 0
+    if [[ -L "$1" ]] || { [[ -e "$1" ]] && [[ ! -f "$1" ]]; }; then rm -rf -- "$1"; fi
+    return 0
+}
 fetch() {   # fetch NAME URL SHA → путь к файлу
     local name="$1" url="$2" sha="$3" f="$SRC_CACHE/$1.tar.gz"
-    mkdir -p "$SRC_CACHE"; chmod 700 "$SRC_CACHE"
+    cache_dir
+    cache_entry_clear "$f"
     if [[ ! -f "$f" ]] || ! printf '%s  %s\n' "$sha" "$f" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        # недокачанное прошлого раза — не продолжается: файл заводит эта загрузка
+        [[ "$PLAN" -eq 1 ]] || rm -rf -- "$f.part"
         run curl -4 -fsSL --retry 3 --connect-timeout 5 --speed-time 10 --speed-limit 1024 -o "$f.part" "$url"
         [[ "$PLAN" -eq 1 ]] && { printf '%s' "$f"; return 0; }
         printf '%s  %s\n' "$sha" "$f.part" | sha256sum -c --quiet - \
@@ -311,7 +330,7 @@ fetch() {   # fetch NAME URL SHA → путь к файлу
 
 cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в кэше; 0 — был или докачан
     local name="$1" url="$2" sha="$3" f="$SRC_CACHE/$1.tar.gz"
-    [[ -f "$f" ]] && printf '%s  %s\n' "$sha" "$f" | sha256sum -c --quiet - >/dev/null 2>&1 && return 0
+    [[ -f "$f" && ! -L "$f" ]] && printf '%s  %s\n' "$sha" "$f" | sha256sum -c --quiet - >/dev/null 2>&1 && return 0
     if [[ "$PLAN" -eq 1 ]]; then
         printf '  would: докачать %s в кэш исходников\n' "$name" >&2
         return 0

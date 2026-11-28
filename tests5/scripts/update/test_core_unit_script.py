@@ -103,9 +103,14 @@ class _Units:
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)
         self.core = tmp / core_value("CORE_UNIT_PATH").lstrip("/")
+        self.agent = tmp / core_value("AGENT_UNIT_PATH").lstrip("/")
+        self.target = tmp / core_value("TARGET_PATH").lstrip("/")
+
+    def path(self, which: str) -> Path:
+        return {"core": self.core, "bot": self.bot, "agent": self.agent, "target": self.target}[which]
 
     def text(self, which: str) -> str:
-        return (self.core if which == "core" else self.bot).read_text(encoding="utf-8")
+        return self.path(which).read_text(encoding="utf-8")
 
     def lines(self, which: str) -> list[str]:
         return self.text(which).splitlines()
@@ -288,7 +293,9 @@ def test_a_changed_core_unit_restarts_a_running_core_once(tmp_path, script):
     again = _Units(tmp_path, script, role="gateway")
     assert again.run.returncode == 0, again.run.stderr
     new = again.calls()[n:]
-    assert [c for c in new if c.startswith("systemctl try-restart")] == [f"systemctl try-restart {CORE}"], new
+    # роль — и в юните агента: его перезапуск — test_parts_units.py
+    assert [c for c in new if c.startswith("systemctl try-restart") and c.split()[-1] == CORE] \
+        == [f"systemctl try-restart {CORE}"], new
     assert new.index("systemctl daemon-reload") < new.index(f"systemctl try-restart {CORE}"), new
 
 
@@ -339,13 +346,13 @@ def test_the_core_unit_runs_the_update_guard_first_and_then_python_directly(unit
 
 
 def test_the_core_unit_orders_after_the_gateway_plumbing_only_on_a_gateway(units):
-    """На шлюзе core, как и бот, — после юнита обвязки; на сервере про
-    обвязку шлюза ни один юнит не знает."""
-    for which in ("core", "bot"):
+    """На шлюзе core — после юнита обвязки, агент и бот — после core цепочкой (сами обвязку
+    не называют); на сервере про обвязку шлюза ни один юнит не знает."""
+    for which in ("core", "agent", "bot"):
         after, wants = units.values(which, "After"), units.values(which, "Wants")
         assert len(after) == 1 and len(wants) == 1, (which, after, wants)
         assert after[0].split()[0] == "network-online.target" and wants[0].split()[0] == "network-online.target"
-        if units.role == "gateway":
+        if units.role == "gateway" and which == "core":
             assert "awg-link-gw.service" in after[0].split() and "awg-link-gw.service" in wants[0].split(), \
                 (which, after, wants)
         else:
@@ -353,20 +360,29 @@ def test_the_core_unit_orders_after_the_gateway_plumbing_only_on_a_gateway(units
 
 
 def test_no_unit_links_the_lifecycle_of_the_other(units):
-    """Жизненные циклы частей не связаны: ни у бота, ни у core нет
+    """Жизненные циклы частей между собой не связаны: ни у одной части нет
     PartOf/BindsTo/Requires и прочих связей, переносящих остановку или
-    перезапуск, и core не называет бота вовсе."""
-    for which in ("core", "bot"):
-        linked = [ln for ln in units.lines(which) if ln.startswith(LINKED)]
+    перезапуск, к другой части — только PartOf= к цели, которую перезапускает
+    человек; у самой цели связей нет; core не называет ни агента, ни бота."""
+    target = f"PartOf={core_value('TARGET_UNIT')}"
+    for which in ("core", "agent", "bot", "target"):
+        linked = [ln for ln in units.lines(which) if ln.startswith(LINKED) and ln != target]
         assert linked == [], f"юнит {which} связан с чужим жизненным циклом: {linked}"
-    assert "awg-bot.service" not in units.text("core"), units.text("core")
+    for which in ("core", "agent", "bot"):
+        assert units.values(which, "PartOf") == [core_value("TARGET_UNIT")], (which, units.text(which))
+    assert "awg-bot.service" not in units.text("core") and "awg-agent" not in units.text("core"), units.text("core")
 
 
-def test_the_bot_wants_core_and_starts_after_it(units):
-    """Бот хочет core (его запуск поднимает core, если тот не запущен) и
-    стартует после него — первый же вызов бота находит сокет."""
-    assert f"{CORE}.service" in units.values("bot", "Wants")[0].split(), units.text("bot")
-    assert f"{CORE}.service" in units.values("bot", "After")[0].split(), units.text("bot")
+def test_the_agent_wants_core_and_the_bot_wants_the_agent(units):
+    """Агент хочет core (его запуск поднимает core, если тот не запущен) и
+    стартует после него, бот так же — после агента: первый же вызов каждой
+    части находит сокет той, к которой она ходит. Бот к core не ходит."""
+    agent = f"{core_value('AGENT_SERVICE')}.service"
+    assert f"{CORE}.service" in units.values("agent", "Wants")[0].split(), units.text("agent")
+    assert f"{CORE}.service" in units.values("agent", "After")[0].split(), units.text("agent")
+    assert agent in units.values("bot", "Wants")[0].split(), units.text("bot")
+    assert agent in units.values("bot", "After")[0].split(), units.text("bot")
+    assert f"{CORE}.service" not in units.text("bot"), units.text("bot")
 
 
 def test_a_failed_enable_of_core_is_a_warning_not_a_failure(tmp_path, script):
@@ -379,7 +395,7 @@ def test_a_failed_enable_of_core_is_a_warning_not_a_failure(tmp_path, script):
 
 
 def test_unit_files_are_world_readable_not_writable(units):
-    for path in (units.core, units.bot):
+    for path in (units.core, units.agent, units.bot, units.target):
         assert path.stat().st_mode & 0o777 == 0o644, (path, oct(path.stat().st_mode))
 
 
@@ -425,6 +441,8 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
                "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
                "core_start": ["start"],
+               # обновление: службе хоста и агенту — автозагрузка, если её нет (запуска здесь нет)
+               "ensure_host_autostart": ["enable", "is-enabled"],
                # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
                # работает ничего; restart — повтор поверх стоящего берёт новое окружение) и по нему судит
                # итоговая карта; перенастройка, сменившая core.env, — try-restart работающего
@@ -611,8 +629,8 @@ def test_fleet_revert_stops_core_before_the_code_returns(tmp_path):
 # ── удаление ─────────────────────────────────────────────────────────────────
 
 def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
-    """`awg-bot uninstall`: core снят с автозагрузки и остановлен, оба файла
-    юнитов удалены — иначе core поднимался бы при загрузке над пустым каталогом."""
+    """`awg-bot uninstall`: core снят с автозагрузки и остановлен, файлы
+    юнитов частей и цели удалены — иначе core поднимался бы при загрузке над пустым каталогом."""
     from tests5.scripts._parts import CLI, _func as rfunc
     inst = tmp_path / "opt"; (inst / "install").mkdir(parents=True)
     (tmp_path / "install" / "lib").mkdir(parents=True)
@@ -624,11 +642,16 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
     globs = core_globals(tmp_path)
     core_unit = tmp_path / core_value("CORE_UNIT_PATH").lstrip("/")
     core_unit.write_text("[Unit]\n", encoding="utf-8")
+    others = [tmp_path / core_value(n).lstrip("/") for n in ("AGENT_UNIT_PATH", "TARGET_PATH")]
+    for p in others:
+        p.write_text("[Unit]\n", encoding="utf-8")
     prog = "\n".join([
         "set -euo pipefail",
-        f'INSTALL_DIR="{inst}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp_path}"', etc_globals(tmp_path, etc=tmp_path / "etc"),
+        f'INSTALL_DIR="{inst}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp_path}"; DATA_DIR="{tmp_path / "data"}"',
+        etc_globals(tmp_path, etc=tmp_path / "etc"),
         f'SERVICE=awg-bot; UNIT_PATH="{bot_unit}"; SELF_LINK="{tmp_path / "link"}"', globs,
         "require_root() { :; }; confirm() { return 0; }; update_guard_disarm() { :; }",
+        f'userdel() {{ echo "userdel $*" >> "{log}"; }}',
         'warn() { :; }; ok() { :; }; log() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         rfunc(CLI, "cmd_uninstall"), "cmd_uninstall"])
@@ -638,6 +661,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
     calls = log.read_text(encoding="utf-8").splitlines()
     assert f"systemctl disable --now {CORE}" in calls, calls
     assert not bot_unit.exists() and not core_unit.exists(), "файл юнита пережил снятие"
+    assert not any(p.exists() for p in others), "файл юнита агента или цели пережил снятие"
     assert calls.index(f"systemctl disable --now {CORE}") < calls.index("systemctl daemon-reload"), calls
 
 

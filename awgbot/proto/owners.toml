@@ -335,7 +335,8 @@ backup = { migration_prepare_iface = "current" }
 
 # метки установщика: договор «установщик ↔ агент» файлами
 # установка свежая: установщик кладёт метку до первого старта агента, вход процесса агента снимает её после
-# шагов старта (по ней шаги старта узнают первую установку и тогда, когда база осталась от прерванной)
+# шагов старта (по ней шаги старта узнают первую установку и тогда, когда база осталась от прерванной).
+# Установщик этой поставки метку пока не кладёт: writes — договор для его шага свежей установки
 [file."/var/lib/awg-bot/.fresh-install"]
 owner = "agent.main"
 writes = ["installer"]
@@ -344,20 +345,27 @@ writes = ["installer"]
 owner = "agent.updates"
 writes = ["installer"]
 
+# отметка взведённого сторожа для агента — копия отметки установщика в каталоге состояния службы хоста;
+# решения установщик берёт только из своей
 [file."/var/lib/awg-bot/update-guard"]
 owner = "agent.updates"
 writes = ["installer"]
 
+# отметка жизни «<версия> <время>»: пишет агент, сторож обновления читает (от пользователя агента, только
+# обычный файл, с пределом времени и размера) и убирает. Доверие — ровно слову агента о себе: подложенной
+# отметкой он может назвать себя живым, а решить за root что-то сверх «прежний код не возвращать» — нет
 [file."/var/lib/awg-bot/update-ok"]
 owner = "agent.updates"
+reads = ["installer"]
 writes = ["installer"]
 
 # номер процесса, держащего замок установки: пишет установщик, служба хоста пробует его сама (`update.state`,
 # занятость у `update.apply` и `update.restore`); читает без следования ссылкам, неблокирующим открытием и только
-# обычным файлом
-[file."/var/lib/awg-bot/update-running"]
-owner = "agent.updates"
-writes = ["installer"]
+# обычным файлом. Лежит в каталоге состояния службы хоста (root): агент его не читает, а в своём каталоге
+# подменил бы. Там же — прочие метки и замок установки, которые агенту не нужны (update-post, update-hold,
+# сторож update-guard и его замок): их пишет и читает только установщик
+[file."/var/lib/awg-core/update-running"]
+owner = "installer"
 reads = ["core.update"]
 
 [file."/var/lib/awg-bot/update-rolled-back"]
@@ -819,6 +827,17 @@ reads = ["core.unit"]
 [unit."awg-bot.service"]
 owner = "installer"
 reads = ["core.unit", "core.link"]
+
+# цель трёх частей — для человека (systemctl restart awg-bot.target); части связаны с ней PartOf=
+[unit."awg-bot.target"]
+owner = "installer"
+
+# пользователи агента и бота — заводит и снимает установщик; под ними работают юниты частей
+[user."awg-agent"]
+owner = "installer"
+
+[user."awg-bot"]
+owner = "installer"
 
 [unit."awg-quick@*"]
 owner = "core.iface"

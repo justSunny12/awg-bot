@@ -20,4 +20,4 @@ UNIT_COMMIT: Final = "awg-bot-update-commit"     # и фиксация набо�
 UNIT_REVERT: Final = "awg-bot-update-revert"
 UNIT_RESTORE: Final = "awg-bot-restore"          # восстановление из резервной копии
 BACKUPS: Final = "backups"                       # каталог резервных копий в каталоге данных агента
-RUNNING: Final = "update-running"                # pid установщика под замком установки (пишет установщик)
+RUNNING: Final = "update-running"                # pid установщика под замком установки (пишет установщик в каталог состояния службы хоста)

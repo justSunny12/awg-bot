@@ -13,7 +13,7 @@
     AWG_CORE_AGENT_DATA    каталог данных части агента            /var/lib/awg-bot
     AWG_CORE_BOT_CONF      каталог части бота                     /etc/awg-bot/bot
     AWG_CORE_AGENT_UID     пользователь агента                    uid пользователя awg-agent
-    AWG_CORE_SOCK_GID      группа файла сокета (группа агента)    группа процесса
+    AWG_CORE_SOCK_GID      группа файла сокета и его каталога     основная группа пользователя агента
     AWG_CORE_ROLE          роль хоста: server | gateway           (обязательна)
     AWG_CORE_ROOT          корень хоста (стенды и тесты)          /
     AWG_CORE_TIME_SCALE    множитель сроков (стенды и тесты)      1
@@ -21,6 +21,9 @@
                                                                   ключи поставки, `awgbot/core/keys/`
 Пользователь агента — не root: root на сокете — терминал (класс `cli`). Пользователя агента
 на хосте нет и uid не назван — класса `agent` нет, служба хоста отвечает только терминалу.
+Файл сокета и его каталог — в основной группе пользователя агента (как сокет агента — в группе
+бота): без неё агент до сокета не дотянется; пользователя агента нет в учётных записях и группа
+не названа — группа процесса.
 Роль хоста умолчания не имеет: служба хоста сервера ведёт конфиг интерфейса сервера своей
 моделью и пересобирает его, а у шлюза в том же каталоге — аплинк, который так пересобирать
 нельзя; роль, угаданная неверно, переписала бы конфиг шлюза, поэтому без неё служба хоста
@@ -121,9 +124,7 @@ def settings(env: Mapping[str, str]) -> Settings:
 
     root = _root(env.get("AWG_CORE_ROOT", "/"))
     scripts = path("AWG_CORE_SCRIPTS", d.scripts or "/opt/awg-bot/install/")
-    uid = number("AWG_CORE_AGENT_UID")
-    if uid is None:
-        uid = _agent_uid()
+    uid, agent_gid = _agent(number("AWG_CORE_AGENT_UID"))
     if uid == 0:
         raise ValueError("AWG_CORE_AGENT_UID: агент не работает от root — root на сокете службы хоста терминал")
     paths = Paths(state=Path(path("AWG_CORE_STATE", str(d.state))),
@@ -137,7 +138,8 @@ def settings(env: Mapping[str, str]) -> Settings:
                   bot_conf=path("AWG_CORE_BOT_CONF", d.bot_conf).rstrip("/"))
     sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
     paths = replace(paths, keys_dir=_keys(env.get("AWG_CORE_KEYS"), root))
-    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths,
+    gid = number("AWG_CORE_SOCK_GID")
+    return Settings(sock=sock, agent_uid=uid, sock_gid=agent_gid if gid is None else gid, paths=paths,
                     role=_role(env.get("AWG_CORE_ROLE")), root=root, scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
 
 
@@ -190,11 +192,14 @@ def _scale(raw: str | None) -> float:
     return value
 
 
-def _agent_uid() -> int | None:
+def _agent(uid: int | None) -> tuple[int | None, int | None]:
+    """Пользователь агента: uid (названный или найденный по имени) и его основная группа; нет в
+    учётных записях — `None`."""
     try:
-        return pwd.getpwnam(AGENT_USER).pw_uid
+        entry = pwd.getpwnam(AGENT_USER) if uid is None else pwd.getpwuid(uid)
     except KeyError:
-        return None
+        return uid, None
+    return entry.pw_uid, entry.pw_gid
 
 
 def configured(env: Mapping[str, str]) -> Settings:

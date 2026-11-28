@@ -32,6 +32,11 @@ def _sh(tmp: Path, *lines: str, path: str = "/usr/bin:/bin") -> subprocess.Compl
     prog = "\n".join(["set -euo pipefail", etc_globals(tmp, etc=tmp / "etc"),
                       f'AWG_CONF_DEFAULT="{core_value("AWG_CONF_DEFAULT")}"',
                       'die() { echo "DIE $*" >&2; exit 1; }; log() { echo "LOG $*"; }',
+                      f'AGENT_USER="{core_value("AGENT_USER")}"; BOT_USER="{core_value("BOT_USER")}"',
+                      # владельцев на машине прогона не сменить: журнал вызовов
+                      'chown() { echo "CHOWN $*"; }',
+                      # копию делает пользователь части: журнал, затем сама команда
+                      'runuser() { echo "RUNUSER $2 ${*: -1}"; shift 3; "$@"; }',
                       core_funcs(src), _func(src, "seed_conf"), *lines])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": path, "TMPDIR": str(tmp)})
@@ -166,6 +171,16 @@ def test_seed_conf_lays_out_both_parts_with_root_only_modes(tmp_path):
             assert (dst / name).read_bytes() == (ROOT / "conf" / part / name).read_bytes(), name
             assert (dst / name).stat().st_mode & 0o777 == 0o600, name
     assert not (tmp_path / "etc" / "conf").exists()
+    # каталог — пользователю своей части (без следования ссылке), каждый файл копирует он сам: root по
+    # пути в каталоге части не пишет и владельца с режимом там не меняет
+    owned = [[w for w in ln.split()[1:] if w != "-h"] for ln in r.stdout.splitlines() if ln.startswith("CHOWN ")]
+    assert all("-h" in ln.split() for ln in r.stdout.splitlines() if ln.startswith("CHOWN ")), r.stdout
+    copied = [ln.split()[1:] for ln in r.stdout.splitlines() if ln.startswith("RUNUSER ")]
+    for part, user in (("agent", core_value("AGENT_USER")), ("bot", core_value("BOT_USER"))):
+        dst = tmp_path / "etc" / part
+        files = sorted(str(dst / p.name) for p in (ROOT / "conf" / part).glob("*.yaml"))
+        assert [path for who, path in owned if path.startswith(f"{dst}")] == [str(dst)], (part, owned)
+        assert sorted(path for who, path in copied if path.startswith(f"{dst}/") and who == user) == files, (part, copied)
 
 
 def test_seed_conf_leaves_the_files_that_are_there(tmp_path):
@@ -183,7 +198,8 @@ def test_seed_conf_leaves_the_files_that_are_there(tmp_path):
 
 _INIT = "#!/bin/sh\necho CREATED=1\necho LISTEN_PORT=51820\necho SUBNET_PREFIX=192.0.2\necho SERVER_ADDR=192.0.2.1\necho AWG_IF=awg0\n"
 _STEPS = ("require_root", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "ensure_ping",
-          "build_venv", "ensure_resolver", "configure_topology_auto", "optional_steps", "print_map", "cleanup_delivery")
+          "build_venv", "ensure_resolver", "configure_topology_auto", "optional_steps", "print_map", "cleanup_delivery",
+          "parts_users", "parts_dirs", "agent_up")
 
 
 def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path):
@@ -202,8 +218,10 @@ def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path
         stubs, 'ok() { :; }; warn() { :; }; sleep() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         f'install_unit() {{ cat "$CORE_ENV" >> "{log}"; echo install_unit >> "{log}"; }}',
-        *(_func(src, n) for n in ("yaml_get", "yaml_set", "yaml_get_in", "awg_state_set", "install_role",
-                                  "is_gateway_role", "bot_tool", "ensure_awg_server", "cmd_reconfigure")),
+        "AGENT_USER=awg-agent; BOT_USER=awg-bot",
+        *(_func(src, n) for n in ("yaml_get", "part_owner", "part_run", "part_read", "yaml_set", "yaml_get_in", "awg_state_set",
+                                  "install_role", "is_gateway_role", "bot_tool", "agent_tool", "ensure_awg_server",
+                                  "cmd_reconfigure")),
         "lock_get() { :; }",
         "cmd_reconfigure --first-run",
     ])
