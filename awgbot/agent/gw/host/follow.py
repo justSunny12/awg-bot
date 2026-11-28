@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Final, Protocol
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig
 from awgbot.agent.gw.host.model import UPLINK_STALE_S, Followed
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.store import Store
@@ -37,8 +37,9 @@ class Names(Protocol):
 
 
 class Follower:
-    def __init__(self, *, host: Host, store: Store, names: Names, clock: Clock, prober: Prober) -> None:
-        self._host: Final = host
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, names: Names, clock: Clock, prober: Prober) -> None:
+        self._rig: Final = rig
+        self._ifaces: Final = ifaces
         self._store: Final = store
         self._names: Final = names
         self._clock: Final = clock
@@ -54,12 +55,12 @@ class Follower:
     # ── общее ───────────────────────────────────────────────────────────────
     def _conf(self) -> tuple[str, int]:
         """(хост, порт) `Endpoint` стоящего конфига аплинка; не прочитан — ("", 0)."""
-        return reads.conf_endpoint(reads.uplink_conf(self._host))
+        return reads.conf_endpoint(reads.uplink_conf(self._rig))
 
     def _peer(self, iface: str) -> tuple[str, str]:
         """(хост второй стороны в ядре, ключ пира) одним чтением; не узнать — пусто."""
         try:
-            peers = self._host.show(iface)
+            peers = self._ifaces.show(iface)
         except HostRefused:
             return "", ""
         return _of(peers)
@@ -72,7 +73,7 @@ class Follower:
 
     def _set(self, iface: str, pub: str, ip: str, port: int) -> bool:
         try:
-            self._host.peer_endpoint_live(iface, pub, f"{ip}:{port}")
+            self._ifaces.peer_endpoint_live(iface, pub, f"{ip}:{port}")
         except HostRefused as e:
             log.warning("аплинк %s: адрес %s:%s не применился: %s", iface, ip, port, e)
             return False
@@ -83,7 +84,7 @@ class Follower:
         iface = self._prober.uplink_if()
         if not iface:
             return Followed("skip", "no_uplink")
-        hs, age = reads.handshake(self._host, iface, self._clock, UPLINK_STALE_S)
+        hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S)
         if hs in ("fresh", "stale") and age is not None and age < UPLINK_STALE_S:
             return Followed("fresh")
         if hs == "absent":

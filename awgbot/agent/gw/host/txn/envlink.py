@@ -21,7 +21,7 @@ import logging
 from typing import Callable, Final, Literal, TypeVar
 
 from awgbot.agent.gw.host import lock as lk
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, LINK_PROBE_S, REASSERT_WAIT_S, UNIT_WAIT_S, Applied,
                                         ApplyBack, ApplyHow, ApplyWhy, Reasserted)
@@ -57,9 +57,11 @@ def why_of(r: HostRefusal) -> str:
 
 
 class EnvLink:
-    def __init__(self, *, host: Host, reasserter: Reasserter, prober: Prober, clock: Clock,
-                 monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
-        self._host: Final = host
+    def __init__(self, *, rig: Rig, routes: Routes, ifaces: Ifaces, reasserter: Reasserter, prober: Prober,
+                 clock: Clock, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+        self._rig: Final = rig
+        self._routes: Final = routes
+        self._ifaces: Final = ifaces
         self._clock: Final = clock
         self._rs: Final = reasserter
         self._prober: Final = prober
@@ -71,8 +73,8 @@ class EnvLink:
         """Подсети интерфейса шлюза по умолчанию — с ними `AllowedIPs` линка пересекаться не вправе; тот же список
         уходит второму рубежу (скрипту). Не прочитать — правило без этой части."""
         try:
-            dev = self._host.default_route().dev
-            return tuple(self._host.link_routes(str(dev)))[:16] if dev else ()
+            dev = self._routes.default_route().dev
+            return tuple(self._routes.link_routes(str(dev)))[:16] if dev else ()
         except HostRefused:
             return ()
 
@@ -81,7 +83,7 @@ class EnvLink:
         момент по часам стены перед постановкой): рукопожатие прежнего конфига — не довод, что новый поднялся."""
         deadline = self._monotonic() + LINK_PROBE_S
         while True:
-            hs, age = reads.handshake(self._host, link_if, self._clock, FRESH_S)
+            hs, age = reads.handshake(self._ifaces, link_if, self._clock, FRESH_S)
             if hs == "fresh" and age is not None and self._clock.now().timestamp() - int(age) >= int(since):
                 return True
             if self._monotonic() >= deadline:
@@ -105,7 +107,7 @@ class EnvLink:
         deadline = self._monotonic() + UNIT_BACK_S
         while True:
             try:
-                self._host.gw_env_put(before.prev, before.dropped)
+                self._rig.gw_env_put(before.prev, before.dropped)
                 return True
             except HostRefused as e:
                 if e.refusal.code != "busy" or self._monotonic() >= deadline:
@@ -124,7 +126,7 @@ class EnvLink:
             back = "unit_restore"
         if prev is not None:
             try:
-                got = self._host.gw_link_apply(prev, nets, None)
+                got = self._rig.gw_link_apply(prev, nets, None)
                 if got.end != "ok":
                     log.warning("gateway: прежний конфиг линка не вернулся: %s %s", got.why, got.text[-200:])
             except HostRefused as e:
@@ -162,7 +164,7 @@ class EnvLink:
         (иначе повреждённый юнит не починить никогда); юнита нет или строки не по форме — служба хоста уже
         отдаёт их незаданными."""
         try:
-            return self._host.gw_env()
+            return self._rig.gw_env()
         except HostRefused as e:
             if e.refusal.code != "failed":
                 raise
@@ -171,7 +173,7 @@ class EnvLink:
 
     def _apply_locked(self, put: EnvPut, link: LinkConf | None, keys: tuple[EnvKey, ...], link_new: bool,
                       changed: Changed) -> Applied:
-        host = self._host
+        host = self._rig
         if self._rs.settled(SETTLE_BEFORE_S) == "activating":
             raise lk.busy(ACTIVATING)
         before: GwEnvPut | None = None
@@ -242,7 +244,7 @@ class EnvLink:
 
     def _link_differs(self, text: str) -> bool:
         try:
-            now = self._host.gw_link_get("link")
+            now = self._rig.gw_link_get("link")
         except HostRefused:
             return True                                     # не прочитан — сравнивать не с чем: ставим
         return prints.link_print(text) != prints.link_print(wgconf.from_lines(now) if now is not None else "")

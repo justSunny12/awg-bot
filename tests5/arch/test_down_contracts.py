@@ -37,7 +37,7 @@ BAGS_LIST = HERE / "down_bag_ports.txt"
 EXECUTORS: dict[str, int] = {}                          # сейчас — ни одного
 # договоры (`api.py` с классом `Api`), которых ни одна сборка не отдаёт исполнителю, — только убывает
 NO_ASSEMBLY: frozenset[str] = frozenset()
-BAGS_CEILING = 1                                        # портов-мешков
+BAGS_CEILING = 0                                        # портов-мешков
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)
 

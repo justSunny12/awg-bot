@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Final
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
 from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, Mark, NamedSet, Plumbing, SshPort, Table,
                                         UnitState, Uplink)
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
@@ -43,14 +43,14 @@ def moment_of(clock: Clock, epoch: int) -> Moment:
 
 
 # ── юнит и параметры обвязки ─────────────────────────────────────────────────
-def state(host: Host) -> GwState | None:
+def state(host: Rig) -> GwState | None:
     try:
         return host.gw_state()
     except HostRefused:
         return None
 
 
-def env(host: Host) -> GwEnv | None:
+def env(host: Rig) -> GwEnv | None:
     try:
         return host.gw_env()
     except HostRefused:
@@ -61,7 +61,7 @@ def link_if(gw_env: GwEnv | None) -> str:
     return str(gw_env.link_if) if gw_env is not None and gw_env.link_if else LINK_IF
 
 
-def unit(host: Host) -> CoreUnit | None:
+def unit(host: Rig) -> CoreUnit | None:
     """Юнит обвязки со слов systemd; служба хоста или systemd не ответили — `None`."""
     try:
         got = host.unit_state()
@@ -97,7 +97,7 @@ def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
 
 
 # ── подсети интерфейса маршрута по умолчанию, штамп договора линка ──────────
-def lan_nets(host: Host, route: DefaultRoute | None) -> tuple[tuple[Net4, ...] | None, tuple[str, ...] | None]:
+def lan_nets(host: Routes, route: DefaultRoute | None) -> tuple[tuple[Net4, ...] | None, tuple[str, ...] | None]:
     """(подсети IPv4, префиксы IPv6) интерфейса маршрута по умолчанию — внешнего интерфейса шлюза. Маршрут не
     прочитан — оба «не узнать»; маршрута нет — подсетей IPv4 нет, сегмента IPv6 нет («не узнать»: набор `lan6`
     тогда не трогают, как и прежде); отказ одного из двух чтений — «не узнать» только у него."""
@@ -119,7 +119,7 @@ def lan_nets(host: Host, route: DefaultRoute | None) -> tuple[tuple[Net4, ...] |
     return v4, v6
 
 
-def link_facts(host: Host) -> LinkFacts:
+def link_facts(host: Rig) -> LinkFacts:
     """Несекретное о стоящем конфиге линка одним его чтением: штамп договора из шапки, отпечаток раздела `link` тем
     же правилом, что у снимка (`prints.link_print` текста конфига), хост `Endpoint` без порта. Конфига нет — все
     три `""`; не прочитан — все три `None`. Сам конфиг (с ключами) из обхода никуда не уходит."""
@@ -134,7 +134,7 @@ def link_facts(host: Host) -> LinkFacts:
 
 
 # ── таблица ──────────────────────────────────────────────────────────────────
-def table(host: Host) -> tuple[Table | None, bool]:
+def table(host: Routes) -> tuple[Table | None, bool]:
     """Таблица `awg_gw_guard` одним чтением: (таблица или `None`, не прочиталась ли)."""
     try:
         got = host.gw_table()
@@ -161,7 +161,7 @@ def set_items(tab: Table | None, name: str) -> frozenset[str]:
 
 
 # ── интерфейсы ───────────────────────────────────────────────────────────────
-def endpoint_host(host: Host, iface: str) -> str:
+def endpoint_host(host: Ifaces, iface: str) -> str:
     """Хост адреса второй стороны первого пира интерфейса, у которого он есть; не узнать — пусто."""
     try:
         peers = host.show(iface)
@@ -189,7 +189,7 @@ def forced(value: object) -> str:
     return name if name and SHAPES[IfName](name) else ""
 
 
-def uplink_if(host: Host, st: GwState | None, link: str, named: str = "") -> str:
+def uplink_if(host: Ifaces, st: GwState | None, link: str, named: str = "") -> str:
     """Туннель-аплинк к серверу: заданный настройкой (`named`); иначе тот, что решил скрипт обвязки при
     применении; иначе интерфейс AWG с тем же хостом второй стороны, что у линка (тот же сервер); иначе единственный
     не-линк. Не нашли — пусто."""
@@ -220,14 +220,14 @@ def conf_endpoint(conf: Conf | None) -> tuple[str, int]:
     return "", 0
 
 
-def uplink_conf(host: Host) -> Conf | None:
+def uplink_conf(host: Rig) -> Conf | None:
     try:
         return host.gw_link_get("uplink")
     except HostRefused:
         return None
 
 
-def link(host: Host, name: str, clock: Clock, max_age: int, month: tuple[str, int, int]) -> Link:
+def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, int, int]) -> Link:
     """Линк по `iface.show` одним вопросом (рукопожатия и счётчики в нём же), свой адрес — `iface.live_addrs`."""
     now = clock.now().timestamp()
     at = clock.moment()
@@ -255,7 +255,7 @@ def link(host: Host, name: str, clock: Clock, max_age: int, month: tuple[str, in
                 month_tx=Bytes(mtx), at=at)
 
 
-def handshake(host: Host, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
+def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
     try:
         got = host.handshake(iface)
     except HostRefused:
@@ -268,22 +268,22 @@ def handshake(host: Host, iface: str, clock: Clock, fresh_s: int) -> tuple[Hands
     return ("fresh" if age <= fresh_s else "stale"), age
 
 
-def uplink(host: Host, iface: str, clock: Clock) -> Uplink:
+def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -> Uplink:
     """Аплинк: рукопожатие (свежее — не старше `UPLINK_STALE_S`), хост Endpoint из его конфига, отпечаток
     открытого ключа устройства, политика «Telegram → аплинк» (`None` — не узнать)."""
     if not iface:
         return Uplink(iface=None, handshake="absent", age=None, endpoint="", endpoint_is_ip=False, device="",
                       rule=None, route=None)
-    hs, age = handshake(host, iface, clock, UPLINK_STALE_S)
-    ep, _port = conf_endpoint(uplink_conf(host))
+    hs, age = handshake(ifaces, iface, clock, UPLINK_STALE_S)
+    ep, _port = conf_endpoint(uplink_conf(rig))
     try:
-        device = str(host.params(iface).pub)[:8]
+        device = str(ifaces.params(iface).pub)[:8]
     except HostRefused:
         device = ""
     rule: bool | None
     route: bool | None
     try:
-        pol = host.gw_policy(UPLINK_TABLE, TG_MARK, iface)
+        pol = routes.gw_policy(UPLINK_TABLE, TG_MARK, iface)
         rule, route = bool(pol.rule), bool(pol.route)
     except HostRefused:
         rule = route = None

@@ -2,7 +2,7 @@
 администратора не отвечают и снова отвечают, предложение своего резолвера.
 
 Слова те же, что у строк на месте выпуска (`domain/privatedns`,
-`agent/slots/smb/_admindns`) и у экрана решения (`bot/texts/settings/server`):
+`agent/slots/snapshot/smb.py`) и у экрана решения (`bot/texts/settings/server`):
 там они теперь берутся отсюда.
 """
 from __future__ import annotations

@@ -4,9 +4,10 @@
 `peer_svc_ack`, `lists_ack`) — `Part(ctx)`. Устройство:
 - `snapshot/take.py` — снимок и дельты, разрыв нумерации, непрочитанное; `snapshot/sess.py` — память о сессиях и
   ответы шлюза на доставки;
-- `snapshot/srvep.py` — подстановка адреса сервера; `keep/block.py` — копия настроек шлюза;
-- `own/canon.py` — свои списки; `svc/peers.py` — службы соседних сетей; `smb/tunnel.py` — «SMB в туннеле»;
-- `feeds/held.py` — фиды локальной сети.
+- `snapshot/srvep.py` — подстановка адреса сервера; `snapshot/keep.py` — копия настроек шлюза;
+- `snapshot/own.py` — свои списки; `snapshot/svc.py` — службы соседних сетей; `snapshot/smb.py` — «SMB в
+  туннеле»;
+- `snapshot/feeds.py` — фиды локальной сети.
 
 На открытии сессии (после `role`) шлюзу сразу: ответ на поля копии настроек (до документа: своя почта шлюза
 ложится раньше раздела `mail`), фиды, записи соседей, канон своих списков. Принятый снимок — верхним модулям
@@ -24,16 +25,13 @@ from typing import Callable, Final, Sequence
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.feeds import held as feeds
-from awgbot.agent.slots.keep import block as keep
 from awgbot.agent.slots.model import (Delivery, FeedsHeld, FeedText, Keep, KeepBlock, OwnLists, SlotId, Smb,
                                       SmbTunnel)
-from awgbot.agent.slots.own import canon as own
-from awgbot.agent.slots.smb import tunnel
-from awgbot.agent.slots.snapshot import srvep, take
+from awgbot.agent.slots.snapshot import feeds, keep, own, srvep, take
+from awgbot.agent.slots.snapshot import smb as tunnel
 from awgbot.agent.slots.snapshot.sess import Memory, Sess, ack_put
 from awgbot.agent.slots.store import SlotRow
-from awgbot.agent.slots.svc import peers
+from awgbot.agent.slots.snapshot import svc as peers
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.proto.types import Addr4, Moment, Net4, WgKey
 

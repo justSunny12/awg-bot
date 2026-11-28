@@ -14,7 +14,7 @@ import logging
 from datetime import datetime
 from typing import Callable, Final
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.store import Store
 from awgbot.agent.kernel.clock import Clock
@@ -28,9 +28,10 @@ UNMARKED: Final = ("unmarked", "foreign", "unconfirmed")    # пометка, п
 
 
 class Issued:
-    def __init__(self, *, host: Host, store: Store, clock: Clock, prober: Prober,
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, clock: Clock, prober: Prober,
                  hostname: Callable[[], str]) -> None:
-        self._host: Final = host
+        self._rig: Final = rig
+        self._ifaces: Final = ifaces
         self._store: Final = store
         self._clock: Final = clock
         self._prober: Final = prober
@@ -46,7 +47,7 @@ class Issued:
         """Старшая из своего ключа и метки хоста. Хост не ответил — своя (её одну и знаем)."""
         own = self._at(self._store.issued_at())
         try:
-            on_host = self._at(self._host.gw_issued())
+            on_host = self._at(self._rig.gw_issued())
         except HostRefused:
             on_host = None
         best = max((m for m in (own, on_host) if m is not None), default=None)
@@ -63,13 +64,13 @@ class Issued:
         moment = self._clock.moment(want)
         self._store.issued_at_put(moment)
         try:
-            self._host.gw_issued_put(moment)
+            self._rig.gw_issued_put(moment)
         except HostRefused as e:
             log.warning("gateway: метка выпуска не записана в обвязку: %s", e)
 
     def claim(self) -> str | None:
         """Токен пометки, если шлюз у сервера не помечен; иначе (и «не узнать») — `None`."""
-        st = reads.state(self._host)
+        st = reads.state(self._rig)
         mark = st.mark if st is not None and st.applied else "unknown"
         if mark not in UNMARKED:
             return None
@@ -77,8 +78,8 @@ class Issued:
         if not iface:
             return None
         try:
-            pub = str(self._host.params(iface).pub)
-            conf = self._host.gw_link_get("link")
+            pub = str(self._ifaces.params(iface).pub)
+            conf = self._rig.gw_link_get("link")
         except HostRefused as e:
             log.warning("gateway: claim для канала не собран: %s", e)
             return None

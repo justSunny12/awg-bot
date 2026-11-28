@@ -17,7 +17,7 @@ import logging
 import threading
 from typing import Callable, Final, TypeVar
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Rig
 from awgbot.agent.gw.host.model import ACTIVATING, APPLYING, REASSERT_GAP_S, ReassertWhy, Reasserted
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.model import Ran
@@ -38,8 +38,8 @@ def busy(why: str) -> ApiError:
 class Reasserter:
     """Замок применения, отметка перевыставления и сам перезапуск юнита обвязки."""
 
-    def __init__(self, *, host: Host, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
-        self._host: Final = host
+    def __init__(self, *, rig: Rig, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+        self._rig: Final = rig
         self._monotonic: Final = monotonic
         self._sleep: Final = sleep
         self.lock: Final = threading.Lock()       # замок применения процесса
@@ -58,7 +58,7 @@ class Reasserter:
     def unit_active(self) -> str:
         """`ActiveState` юнита обвязки; служба хоста или systemd не ответили — пусто."""
         try:
-            return str(self._host.unit_state().active)
+            return str(self._rig.unit_state().active)
         except HostRefused:
             return ""
 
@@ -77,7 +77,7 @@ class Reasserter:
         """Перезапуск юнита обвязки без замка (его держит вызывающий). Юнит не уложился в срок вызова и ещё
         работает — `timeout`: своё поверх не откатывать."""
         try:
-            got = self._host.gw_reassert()
+            got = self._rig.gw_reassert()
         except HostRefused as e:
             r = e.refusal
             if r.code == "timeout":

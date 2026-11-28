@@ -28,7 +28,7 @@ import logging
 from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host import lock as lk
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S, Recovered, UplinkPut, UplinkState
 from awgbot.agent.gw.host.probe import Prober, reads
@@ -87,9 +87,10 @@ def state_of(back: Back) -> UplinkState:
 
 
 class UplinkTxn:
-    def __init__(self, *, host: Host, store: Store, reasserter: Reasserter, prober: Prober, clock: Clock,
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, reasserter: Reasserter, prober: Prober, clock: Clock,
                  monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
-        self._host: Final = host
+        self._rig: Final = rig
+        self._ifaces: Final = ifaces
         self._store: Final = store
         self._rs: Final = reasserter
         self._prober: Final = prober
@@ -121,7 +122,7 @@ class UplinkTxn:
         self._back_why = self._back_detail = ""
         restore = UplinkKeys(_key(j.pub or "") if j else None, _key(j.prev_pub or "") if j else None)
         try:
-            got = self._host.gw_uplink_end(iface, False, restore)
+            got = self._rig.gw_uplink_end(iface, False, restore)
         except HostRefused as e:
             if _undone(e.refusal):
                 self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
@@ -183,7 +184,7 @@ class UplinkTxn:
         """Только ключи признания — строки юнита; стоящий конфиг аплинка ими признаётся, переподнимать нечего.
         Под замком обвязки у службы хоста: прогон юнита не перепишет их старыми."""
         try:
-            now = self._host.gw_env()
+            now = self._rig.gw_env()
             if (str(now.gateway_pubkey or ""), str(now.gateway_prev_pubkey or "")) == (up.pubkey, up.prev_pubkey):
                 return UplinkPut("applied")
         except HostRefused:
@@ -195,7 +196,7 @@ class UplinkTxn:
             parts: tuple[tuple[GwEnvKey, str], ...] = (("gateway_pubkey", up.pubkey),
                                                        ("gateway_prev_pubkey", up.prev_pubkey))
             drop = tuple(n for n, v in parts if not v)
-            self._host.gw_env_put(GwEnv(gateway_pubkey=_key(up.pubkey), gateway_prev_pubkey=_key(up.prev_pubkey)),
+            self._rig.gw_env_put(GwEnv(gateway_pubkey=_key(up.pubkey), gateway_prev_pubkey=_key(up.prev_pubkey)),
                                   drop)
         except Busy:
             raise lk.busy(APPLYING) from None
@@ -227,7 +228,7 @@ class UplinkTxn:
             self._rs.lock.release()
 
     def _txn(self, up: UplinkConf, iface: str, wait: int) -> UplinkPut:
-        host = self._host
+        host = self._rig
         try:
             conf = wgconf.to_lines(up.conf, "uplink")
         except wgconf.WgConfError as e:
@@ -289,7 +290,7 @@ class UplinkTxn:
         не дозовёт, а замок обвязки без итога остался бы у службы хоста до предельного срока."""
         for left in range(COMMIT_TRIES - 1, -1, -1):
             try:
-                got = self._host.gw_uplink_end(iface, True, None)
+                got = self._rig.gw_uplink_end(iface, True, None)
             except HostRefused as e:
                 if _soon(e.refusal) and left:
                     self._sleep(COMMIT_RETRY_S)
@@ -303,7 +304,7 @@ class UplinkTxn:
     def _probe(self, iface: str) -> bool:
         deadline = self._monotonic() + UPLINK_PROBE_S
         while True:
-            hs, age = reads.handshake(self._host, iface, self._clock, FRESH_S)
+            hs, age = reads.handshake(self._ifaces, iface, self._clock, FRESH_S)
             if hs == "fresh" and age is not None:
                 return True
             if self._monotonic() >= deadline:

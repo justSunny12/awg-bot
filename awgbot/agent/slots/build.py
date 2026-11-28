@@ -66,7 +66,7 @@
 | `links`, `link`, `link_state`, `ping`, `fw_links`; `drop`, `tidy` | `parts.link` | `LinkPart` | `link/**` |
 | `lan`, `lan_space`, `lan_twins`, `peers`, `peer_nets`, `lan_nets`, `lan_mode`; `ensure`, `tick` | `parts.lan` | `LanPart` | `lanmap/**` |
 | `cfg`, `drift`, `channel_ports`, `old_uplink`; `settle`, `deliver`, `deliver_tick`, `drift_tick`, `words`, `reacts` | `parts.cfg` | `CfgPart`, `Words` | `cfg/**` |
-| `smb`, `smb_tunnel`, `smb_tunnel_put`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/`, `keep/`, `own/`, `svc/`, `smb/`, `feeds/` |
+| `smb`, `smb_tunnel`, `smb_tunnel_put`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/**` |
 | `joins`, `join`, `join_wait`, `join_command`, `join_peek`, `candidates`, `join_issue`, `join_code`, `join_cancel`; `forget`, `tick`, `pairing` | `parts.join` | `JoinPart`, `Pairing` | `join/**` |
 | `rekey_state`, `rekey_slots`, `rekey`, `rekey_cancel`; `abort`, `boot`, `tick`, `i1_tick`, `words` | `parts.rekey` | `RekeyPart`, `Words` | `rekey/**` |
 | `bot`, `token_slots`, `bot_put`, `bot_off`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
@@ -130,7 +130,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts.link = Link(ctx)                         # link/**
     parts.lan = Lan(ctx)                           # lanmap/**
     parts.cfg = Cfg(ctx)                           # cfg/**
-    parts.gw = Gw(ctx)                             # snapshot/, keep/, own/, svc/, smb/, feeds/
+    parts.gw = Gw(ctx)                             # snapshot/**
     parts.join = Join(ctx)                         # join/**
     parts.rekey = Rekey(ctx)                       # rekey/**
     parts.bot = Bot(ctx)                           # bot/**

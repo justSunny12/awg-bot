@@ -4,7 +4,9 @@
 соседнего подпакета только его договор; иное — файл-не-договор («не договор») либо имя
 `_имя` («закрытое»). Правило «от чужого модуля — только договор» действует между модулями
 агента; внутри составного модуля подпакеты так же могли бы брать друг у друга внутренности.
-Файлы прямо в пакете модуля (его собственная сборка) не считаются.
+Файлы прямо в пакете модуля (его собственная сборка) не считаются. Каталог модуля с именем роли файла модуля из
+закрытого набора `ROLES` (`api`, `model`, `store`, `_host`, `needs`) — тот же файл, разложенный пакетом по порогу
+длины, а не подпакет: его импорты и импорты из него не считаются, кроме закрытого файла внутри («закрытое»).
 
 Договор подпакета:
 - `api` и `model` (файл либо пакет);
@@ -27,10 +29,12 @@ from tests5.kit.arch import ROOT, Place, _relative, closed_list_problems, packag
 AGENT = "awgbot/agent/"
 NESTED = ("gw", "slots", "updates")
 CONTRACT = frozenset({"api", "model", "needs"})
+# роли файла модуля: такой каталог прямо в пакете модуля — его файл, разложенный пакетом, а не подпакет
+ROLES = frozenset({"api", "model", "store", "_host", "needs"})
 # подпакет без договора `api` по устройству → модули, которые соседям отданы договором
 OWN_CONTRACT: dict[tuple[str, str], frozenset[str]] = {}
 LIST = ROOT / "tests5" / "arch" / "nested_imports.txt"
-CEILING = 254                                           # строк перечня
+CEILING = 35                                            # строк перечня
 
 
 def _private(name: str) -> bool:
@@ -53,8 +57,8 @@ def nested_imports(trees: Mapping[str, ast.Module], modules: tuple[str, ...] = N
     out = []
     for rel, tree in trees.items():
         bits = rel.split("/")
-        if not (rel.startswith(AGENT) and len(bits) >= 5 and bits[2] in modules):
-            continue
+        if not (rel.startswith(AGENT) and len(bits) >= 5 and bits[2] in modules) or bits[3] in ROLES:
+            continue                                         # пакет роли судится, как файл модуля
         pkg = package_of(ROOT / rel, ROOT)
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom):
@@ -69,6 +73,8 @@ def nested_imports(trees: Mapping[str, ast.Module], modules: tuple[str, ...] = N
                 is_module = _file_of(trees, ".".join(full)) is not None
                 path = full[4:] if is_module else head[4:]   # файлы внутри соседа до договора
                 closed = any(_private(seg) for seg in path) or (not is_module and _private(a.name))
+                if full[3] in ROLES and not closed:
+                    continue                                 # файл модуля, разложенный пакетом
                 if closed or not path or not _contract(bits[2], full[3], path[-1]):
                     out.append(Place(rel, node.lineno, f"{'.'.join(full)} ({'закрытое' if closed else 'не договор'})"))
     return out
@@ -139,6 +145,49 @@ def test_the_guard_sees_planted_imports_between_subpackages():
         "awgbot/agent/gw/lan/a.py → awgbot.agent.gw.host.model._Row (закрытое)"]
 
 
+def test_a_role_package_is_the_module_file_in_both_directions():
+    """Пакет роли модуля — его файл, разложенный пакетом: импорт из него подпакетом и им из подпакета не считается;
+    закрытый файл пакета роли — «закрытое»."""
+    trees = planted(
+        awgbot__agent__slots__api="", awgbot__agent__slots__model____init__="", awgbot__agent__slots__model___base="",
+        awgbot__agent__slots__store____init__="", awgbot__agent__slots__store__state="",
+        awgbot__agent__slots___host____init__="", awgbot__agent__slots__needs____init__="",
+        awgbot__agent__slots__feeds__held="", awgbot__agent__slots__feeds___x="",
+        awgbot__agent__slots__snap__a="from awgbot.agent.slots.model import Row, Kind\n"
+                                      "from awgbot.agent.slots import model, store, needs\n"
+                                      "from awgbot.agent.slots.store import SlotRow\n"
+                                      "from awgbot.agent.slots.store.state import SlotKey\n"
+                                      "from awgbot.agent.slots._host import ran_refused\n"
+                                      "from awgbot.agent.slots.needs import Traffic\n"
+                                      "from ..model import Kind\n"
+                                      "from awgbot.agent.slots.model._base import Base\n"      # закрытое
+                                      "from awgbot.agent.slots.model import _base\n",          # закрытое
+        awgbot__agent__slots__model__kinds="from awgbot.agent.slots.feeds.held import Held\n"
+                                           "from awgbot.agent.slots.feeds._x import y\n",
+        awgbot__agent__slots__store__rows="from awgbot.agent.slots.feeds import held\n",
+        awgbot__agent__slots___host__run="from awgbot.agent.slots.feeds._x import y\n")
+    assert sorted(nested_lines(nested_imports(trees))) == [
+        "awgbot/agent/slots/snap/a.py → awgbot.agent.slots.model._base (закрытое)",
+        "awgbot/agent/slots/snap/a.py → awgbot.agent.slots.model._base.Base (закрытое)"]
+
+
+def test_a_role_package_is_a_closed_set_of_names():
+    """Каталог модуля с именем вне набора ролей — подпакет, как был: его импорты и импорты из него судятся."""
+    trees = planted(
+        awgbot__agent__slots__api="", awgbot__agent__slots__feeds__held="", awgbot__agent__slots__jobs__tick="",
+        awgbot__agent__slots__models__kinds="", awgbot__agent__slots__snap__a=(
+            "from awgbot.agent.slots.feeds.held import Held\n"
+            "from awgbot.agent.slots.jobs.tick import Tick\n"
+            "from awgbot.agent.slots.models.kinds import Kind\n"),
+        awgbot__agent__slots__jobs__tock="from awgbot.agent.slots.feeds.held import Held\n")
+    assert sorted(nested_lines(nested_imports(trees))) == [
+        "awgbot/agent/slots/jobs/tock.py → awgbot.agent.slots.feeds.held.Held (не договор)",
+        "awgbot/agent/slots/snap/a.py → awgbot.agent.slots.feeds.held.Held (не договор)",
+        "awgbot/agent/slots/snap/a.py → awgbot.agent.slots.jobs.tick.Tick (не договор)",
+        "awgbot/agent/slots/snap/a.py → awgbot.agent.slots.models.kinds.Kind (не договор)"]
+    assert "store" in ROLES and "jobs" not in ROLES and "models" not in ROLES
+
+
 def test_an_own_contract_is_its_named_modules_only(monkeypatch):
     """Договор подпакета без `api` — только названные модули и только у него: тот же файл у другого
     подпакета договором не становится."""
@@ -165,5 +214,6 @@ def test_the_guard_judges_every_compound_module():
     """Сторож не зелёный по пустоте: в каждом составном модуле есть подпакеты, чьи импорты он судит."""
     trees = product_trees()
     for module in NESTED:
-        subs = {r.split("/")[3] for r in trees if r.startswith(f"{AGENT}{module}/") and len(r.split("/")) >= 5}
+        subs = {r.split("/")[3] for r in trees if r.startswith(f"{AGENT}{module}/") and len(r.split("/")) >= 5
+                and r.split("/")[3] not in ROLES}
         assert len(subs) >= 2, f"в модуле {module} меньше двух подпакетов — сторожу нечего проверять"

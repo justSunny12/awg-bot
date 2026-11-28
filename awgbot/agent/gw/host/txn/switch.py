@@ -17,7 +17,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.gw.host import lock as lk
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Rig
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
@@ -43,8 +43,8 @@ def _known(r: HostRefusal) -> bool:
 
 
 class Switch:
-    def __init__(self, *, host: Host, reasserter: Reasserter, prober: Prober, envlink: EnvLink) -> None:
-        self._host: Final = host
+    def __init__(self, *, rig: Rig, reasserter: Reasserter, prober: Prober, envlink: EnvLink) -> None:
+        self._rig: Final = rig
         self._rs: Final = reasserter
         self._prober: Final = prober
         self._envlink: Final = envlink
@@ -57,7 +57,7 @@ class Switch:
         extra = envmap.join_env(conf.conf) if joining else None
         self._rs.lock.acquire()                         # идёт применение — смена конфига линка ждёт его конца
         try:
-            ran = self._host.gw_link_apply(lines, self._envlink.iface_nets(), extra)
+            ran = self._rig.gw_link_apply(lines, self._envlink.iface_nets(), extra)
         except HostRefused as e:
             if e.refusal.code == "busy":
                 raise lk.busy(APPLYING) from None
@@ -87,7 +87,7 @@ class Switch:
         if not self._rs.lock.acquire(blocking=False):
             raise lk.busy(APPLYING)
         try:
-            ran = self._host.gw_join(lines, channel_port)
+            ran = self._rig.gw_join(lines, channel_port)
         except HostRefused as e:
             if e.refusal.code == "busy":
                 raise lk.busy(APPLYING) from None
@@ -111,7 +111,7 @@ class Switch:
         if not self._rs.lock.acquire(blocking=False):
             raise lk.busy(APPLYING)
         try:
-            ran = self._host.gw_join_finish(channel_port, extra, INSTALL_WAIT_S)
+            ran = self._rig.gw_join_finish(channel_port, extra, INSTALL_WAIT_S)
         except HostRefused as e:
             if e.refusal.code == "busy":
                 raise lk.busy(APPLYING) from None

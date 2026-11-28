@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces
 from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.kernel.clock import Clock
@@ -23,8 +23,8 @@ SILENT: Final = frozenset({"unavailable", "timeout", "busy"})   # служба �
 
 
 class Service:
-    def __init__(self, *, host: Host, facts: Facts, prober: Prober, clock: Clock) -> None:
-        self._host: Final = host
+    def __init__(self, *, ifaces: Ifaces, facts: Facts, prober: Prober, clock: Clock) -> None:
+        self._ifaces: Final = ifaces
         self._facts: Final = facts
         self._prober: Final = prober
         self._clock: Final = clock
@@ -35,7 +35,7 @@ class Service:
 
     def alive_refresh(self) -> Alive:
         try:
-            self._host.show(self._prober.link_if())
+            self._ifaces.show(self._prober.link_if())
             ok = True
         except HostRefused as e:
             if e.refusal.code in SILENT:
@@ -46,7 +46,7 @@ class Service:
         return self.alive()
 
     def restart(self) -> None:
-        self._host.restart(self._prober.link_if())
+        self._ifaces.restart(self._prober.link_if())
 
 
 __all__ = ["SILENT", "Service"]

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Final
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig
 from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
@@ -30,10 +30,11 @@ from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port, WgKey
 
 
 class GwHost:
-    def __init__(self, *, host: Host, clock: Clock, facts: Facts, prober: Prober, reasserter: Reasserter,
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, clock: Clock, facts: Facts, prober: Prober, reasserter: Reasserter,
                  envlink: EnvLink, uplink: UplinkTxn, switch: Switch, follower: Follower, issued: Issued,
                  month: Month) -> None:
-        self._host: Final = host
+        self._rig: Final = rig
+        self._ifaces: Final = ifaces
         self._clock: Final = clock
         self._facts: Final = facts
         self._prober: Final = prober
@@ -63,17 +64,17 @@ class GwHost:
         return self._prober.probe()
 
     def env(self) -> Env:
-        return envmap.model_env(self._host.gw_env())
+        return envmap.model_env(self._rig.gw_env())
 
     def link_conf(self) -> LinkConf | None:
-        conf = self._host.gw_link_get("link")
+        conf = self._rig.gw_link_get("link")
         return None if conf is None else LinkConf(conf=wgconf.from_lines(conf))
 
     def uplink_conf(self) -> UplinkConf | None:
-        conf = self._host.gw_link_get("uplink")
+        conf = self._rig.gw_link_get("uplink")
         if conf is None:
             return None
-        env = self._host.gw_env()
+        env = self._rig.gw_env()
         # PostUp/PostDown политики дописывает скрипт обвязки: в присланном сервером конфиге их нет
         text = wgconf.render(wgconf.drop_keys(wgconf.parse(wgconf.from_lines(conf)), ("PostUp", "PostDown")),
                              "uplink", conf.stamp)
@@ -81,7 +82,7 @@ class GwHost:
 
     def link_peer(self) -> LinkPeer | None:
         try:
-            peers = self._host.show(self._prober.link_if())
+            peers = self._ifaces.show(self._prober.link_if())
         except HostRefused as e:
             if e.refusal.code == "failed":
                 return None                                # интерфейса линка в ядре нет

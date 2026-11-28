@@ -7,8 +7,10 @@
 `gw.host`. Портов модуль не объявляет и не исполняет; привязок у сборки нет.
 
 Аргументы (договор сборки сверх общего вида):
-- `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`;
-  у `Core` есть `monotonic` — часы срока ожидания задания полной обвязки `link.gw_join_finish`);
+- `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — тот же `Core` над подставным
+  клиентом); сборка раздаёт его частям под протоколами `_host.Rig`, `_host.Routes`, `_host.Ifaces` — каждой
+  только те стороны, что она зовёт; у `Core` есть `monotonic` — часы срока ожидания задания полной обвязки
+  `link.gw_join_finish`);
 - `net` — сеть наружу по протоколу `follow.Names`: `resolve4(host, timeout)` — первый IPv4 имени через системный
   резолвер (пусто — не разрешилось за `timeout`, потолок `follow.RESOLVE_S` = 3 с); у сборки умолчания нет, в
   роли — `common.dnsauth.Names()` (системный резолвер, сеть — швом `dnsauth.Net`);
@@ -44,7 +46,7 @@ import socket
 import time
 from typing import Callable
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host.core import Core
 from awgbot.agent.gw.host.api import Api
 from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower, Names
@@ -70,22 +72,23 @@ FOLLOW_EVERY_S = 60
 FOLLOW_JITTER_S = 24
 
 
-def build(base: Base, *, host: Host, net: Names, monotonic: Callable[[], float] = time.monotonic,
+def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] = time.monotonic,
           sleep: Callable[[float], None] = time.sleep,
           hostname: Callable[[], str] = socket.gethostname) -> tuple[Built[Api], Built[peers_api.Service]]:
     store = Store(base.kernel, strict=base.strict, clock=base.clock)
     month = Month(store=store, clock=base.clock, conf=base.conf)
     facts = Facts(store=store, month=month, clock=base.clock)
-    rs = Reasserter(host=host, monotonic=monotonic, sleep=sleep)
-    prober = Prober(host=host, store=store, month=month, conf=base.conf, clock=base.clock, reasserter=rs,
-                    monotonic=monotonic)
-    envlink = EnvLink(host=host, reasserter=rs, prober=prober, clock=base.clock, monotonic=monotonic, sleep=sleep)
-    follower = Follower(host=host, store=store, names=net, clock=base.clock, prober=prober)
-    ops = GwHost(host=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
-                 uplink=UplinkTxn(host=host, store=store, reasserter=rs, prober=prober, clock=base.clock,
+    rs = Reasserter(rig=host, monotonic=monotonic, sleep=sleep)
+    prober = Prober(rig=host, routes=host, ifaces=host, store=store, month=month, conf=base.conf, clock=base.clock,
+                    reasserter=rs, monotonic=monotonic)
+    envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, clock=base.clock,
+                      monotonic=monotonic, sleep=sleep)
+    follower = Follower(rig=host, ifaces=host, store=store, names=net, clock=base.clock, prober=prober)
+    ops = GwHost(rig=host, ifaces=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
+                 uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, clock=base.clock,
                                   monotonic=monotonic, sleep=sleep),
-                 switch=Switch(host=host, reasserter=rs, prober=prober, envlink=envlink), follower=follower,
-                 issued=Issued(host=host, store=store, clock=base.clock, prober=prober, hostname=hostname),
+                 switch=Switch(rig=host, reasserter=rs, prober=prober, envlink=envlink), follower=follower,
+                 issued=Issued(rig=host, ifaces=host, store=store, clock=base.clock, prober=prober, hostname=hostname),
                  month=month)
 
     def follow() -> None:
@@ -95,7 +98,7 @@ def build(base: Base, *, host: Host, net: Names, monotonic: Callable[[], float] 
                                                jitter=FOLLOW_JITTER_S, acts="host"),),
                      setting_checks={UPLINK_INTERFACE.key: reads.uplink_named})
     service = Built[peers_api.Service](PEERS, peers_api.Service,
-                                       Service(host=host, facts=facts, prober=prober, clock=base.clock))
+                                       Service(ifaces=host, facts=facts, prober=prober, clock=base.clock))
     return own, service
 
 

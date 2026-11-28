@@ -25,7 +25,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import SMB, SMB_TUNNEL, SmbBlock, SmbTunnel
 from awgbot.agent.slots.snapshot.sess import Memory
 from awgbot.agent.slots.store import SlotRow
-from awgbot.agent.slots.svc import peers
+from awgbot.agent.slots.snapshot import svc as peers
 from awgbot.agent.wire.gwchan import services
 from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import Addr4, Net4, Port

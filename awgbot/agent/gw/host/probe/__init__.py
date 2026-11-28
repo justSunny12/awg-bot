@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from typing import Callable, Final, Literal
 
-from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale
 from awgbot.agent.gw.host.month import Month
@@ -36,9 +36,11 @@ log = logging.getLogger("awgbot.gateway")
 
 
 class Prober:
-    def __init__(self, *, host: Host, store: Store, month: Month, conf: Conf, clock: Clock,
-                 reasserter: Reasserter, monotonic: Callable[[], float]) -> None:
-        self._host: Final = host
+    def __init__(self, *, rig: Rig, routes: Routes, ifaces: Ifaces, store: Store, month: Month, conf: Conf,
+                 clock: Clock, reasserter: Reasserter, monotonic: Callable[[], float]) -> None:
+        self._rig: Final = rig
+        self._routes: Final = routes
+        self._ifaces: Final = ifaces
         self._store: Final = store
         self._month: Final = month
         self._conf: Final = conf
@@ -56,18 +58,18 @@ class Prober:
 
     def _forward(self) -> Forward | None:
         try:
-            return self._host.gw_forward()
+            return self._routes.gw_forward()
         except HostRefused:
             return None
 
     def _route(self) -> DefaultRoute | None:
         try:
-            return self._host.default_route()
+            return self._routes.default_route()
         except HostRefused:
             return None
 
     def link_if(self) -> str:
-        return reads.link_if(reads.env(self._host))
+        return reads.link_if(reads.env(self._rig))
 
     def uplink_named(self) -> str:
         """Интерфейс аплинка, заданный настройкой; не задан — пусто (читается на каждом обращении)."""
@@ -78,21 +80,21 @@ class Prober:
         named = self.uplink_named()
         if named:
             return named
-        env = reads.env(self._host)
-        return reads.uplink_if(self._host, reads.state(self._host), reads.link_if(env))
+        env = reads.env(self._rig)
+        return reads.uplink_if(self._ifaces, reads.state(self._rig), reads.link_if(env))
 
     # ── обход ───────────────────────────────────────────────────────────────
     def probe(self) -> Probe:
-        host = self._host
-        st, env = reads.state(host), reads.env(host)
+        rig, routes, ifaces = self._rig, self._routes, self._ifaces
+        st, env = reads.state(rig), reads.env(rig)
         link_if = reads.link_if(env)
-        unit = reads.unit(host)
+        unit = reads.unit(rig)
         if unit is not None:
             self._enabled = reads.enabled_of(unit)
-        tab, unread = reads.table(host)
+        tab, unread = reads.table(routes)
         route = self._route()
-        link = reads.link(host, link_if, self._clock, self.max_age(), self._month.current())
-        up = reads.uplink(host, reads.uplink_if(host, st, link_if, self.uplink_named()), self._clock)
+        link = reads.link(ifaces, link_if, self._clock, self.max_age(), self._month.current())
+        up = reads.uplink(rig, routes, ifaces, reads.uplink_if(ifaces, st, link_if, self.uplink_named()), self._clock)
         fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
         out: list[Check] = [checks.ip_forward(fwd)]
         g = checks.guard(tab, unread)
@@ -115,8 +117,8 @@ class Prober:
         out.append(checks.link_check(link))
         stale = Stale(tg_missing=() if unread else marks.tg_missing(tab), client_masq=client_stale,
                       router_masq=router_stale)
-        plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(host, route),
-                                  link=reads.link_facts(host))
+        plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
+                                  link=reads.link_facts(rig))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
 
     # ── самолечение ─────────────────────────────────────────────────────────
@@ -154,14 +156,14 @@ class Prober:
             if not iface:
                 return ()
             try:
-                now = self._host.gw_policy(reads.UPLINK_TABLE, reads.TG_MARK, iface)
+                now = self._routes.gw_policy(reads.UPLINK_TABLE, reads.TG_MARK, iface)
             except HostRefused:
                 return ()
             rule, route = bool(now.rule), bool(now.route)
         if rule is None or route is None or (rule and route):
             return ()
         try:
-            got = self._host.gw_policy_put(reads.UPLINK_TABLE, reads.TG_MARK, iface)
+            got = self._routes.gw_policy_put(reads.UPLINK_TABLE, reads.TG_MARK, iface)
         except HostRefused as e:
             log.warning("gateway: политика аплинка не перевыставлена: %s", e)
             return ()
@@ -184,12 +186,12 @@ class Prober:
         увидит следующий такт."""
         if self._rs.unit_active() == "activating":
             return False
-        tab, unread = reads.table(self._host)
+        tab, unread = reads.table(self._routes)
         route = self._route()
         if unread or route is None:
             log.warning("gateway: перепроверка маскарада к роутеру не удалась")
             return False
-        _check, stale = marks.router_check(tab, reads.state(self._host), reads.env(self._host), route)
+        _check, stale = marks.router_check(tab, reads.state(self._rig), reads.env(self._rig), route)
         return stale
 
 
