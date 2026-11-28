@@ -24,7 +24,7 @@ from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
-from awgbot.proto.release import VERSION
+from awgbot.proto import release as own_release
 from awgbot.proto.types import Addr4, IfName, Moment, Seconds
 
 log = logging.getLogger("awgbot.agent.slots")
@@ -115,7 +115,7 @@ def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
     version = (snap.agent_version if snap is not None and snap.agent_version else "") or \
         (sess.agent if sess is not None else "")
     other = _bare.other(ctx, slot)
-    outdated = bool(other is None and line.ver(version) and line.ver(version) < line.ver(VERSION))
+    outdated = bool(other is None and line.ver(version) and line.ver(version) < line.ver(own_release.VERSION))
     bot, no_bot = bots(ctx, slot, snap)
     attn = snap.attn if snap is not None and not no_bot and snap.attn else None
     since = rec.get("since") if rec is not None else None

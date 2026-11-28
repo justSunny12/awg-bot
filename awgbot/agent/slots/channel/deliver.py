@@ -17,7 +17,7 @@ from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.forms import LABEL_MAX
 from awgbot.agent.wire.gwchan.kinds import Json
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -38,8 +38,8 @@ def body(ctx: Ctx, slot: int) -> dict[str, Json] | None:
     if row.label:
         name = f"{name} ({row.label})"
     return {"active": active is not None and int(active) == int(slot), "standby": any(r.id != row.id for r in rows),
-            "name": " ".join(name.split())[:LABEL_MAX], "lan_virtual": _virtual(ctx, slot), "server": VERSION,
-            "line": LINE, "adapters": _adapters(ctx)}
+            "name": " ".join(name.split())[:LABEL_MAX], "lan_virtual": _virtual(ctx, slot),
+            "server": own_release.VERSION, "line": own_release.LINE, "adapters": _adapters(ctx)}
 
 
 def _virtual(ctx: Ctx, slot: int) -> list[Json]:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from awgbot.core.update.model import Accepted
 
-from ._make import NEWER, NEWEST, VERSION, Gw, accept_apply, bare, installed_as, ports, releases_port, rider, \
+from ._make import NEWER, NEWEST, VERSION, Gw, accept_apply, bare, release_as, ports, releases_port, rider, \
     upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
@@ -37,7 +37,7 @@ def _gateway_stepped(make, version: str = NEWER):
 
 def test_a_gateway_step_to_the_command_target_tells_updated_once(make):
     u = _gateway_stepped(make)
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
     told = u.st.events.of("evt_gateway_updated")
@@ -68,7 +68,7 @@ def test_an_intermediate_gateway_step_is_silent(make):
     u.p.host.answer_with("update.apply", lambda archive, sig, hold, sha256: Accepted(version=NEWER,
                                                                                     sha256=sha256, signed=True))
     u.api.apply(_step_ref(u, NEWER), hold="ab12cd34", goal=_step_ref(u, NEWEST).tag)   # команда — к NEWEST
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
     assert u.st.events.of("evt_gateway_updated") == [], "промежуточная ступень сказана как «шлюз обновился»"
@@ -84,7 +84,7 @@ def test_the_last_step_of_a_command_says_the_gateway_is_updated_once(make):
                                                                                     sha256=sha256, signed=True))
     ref = _step_ref(u, NEWER)
     u.api.apply(ref, hold="ab12cd34", goal=ref.tag)
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
     assert len(u.st.events.of("evt_gateway_updated")) == 1, "цель команды поставлена — шлюз промолчал"
@@ -107,7 +107,7 @@ def _to_server_step(make):
 
 
 def _new_server(u):
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.p.marks.guard(NEWER)
     u.p.host.answer("update.alive", None)
     u.p.host.answer("update.commit", None)
@@ -153,7 +153,7 @@ def test_a_catchup_failing_past_its_retries_is_final(make):
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
     u.api.check()
-    installed_as(u.monkeypatch, NEWER)                   # сервер встал на NEWER сам — шлюз следует за ним
+    release_as(u.monkeypatch, NEWER)                   # сервер встал на NEWER сам — шлюз следует за ним
     u.p.gh.asked.clear()
     u.restart()
     u.st.start()

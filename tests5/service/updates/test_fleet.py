@@ -16,7 +16,7 @@ from awgbot.agent.slots.model import JoinRelease
 from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
-from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, installed_as, \
+from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, release_as, \
     releases_port, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
@@ -299,7 +299,7 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     _done(u, s1, c1)
     u.st.tick("updates.fleet")
     assert "update.apply" in u.p.host.ops()
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.p.marks.guard(NEWER)
     u.p.host.answer("update.alive", None)
     u.p.host.answer("update.commit", None)
@@ -428,7 +428,7 @@ def test_a_gateway_that_missed_the_run_catches_up_and_is_told_once(make):
     _done(u, s1, c1)
     accept_apply(u.p)
     u.st.tick("updates.fleet")                           # шаг сервера
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.p.marks.guard(NEWER)
     u.p.host.answer("update.alive", None)
     u.p.host.answer("update.commit", None)

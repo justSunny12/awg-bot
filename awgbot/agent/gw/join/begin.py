@@ -24,8 +24,8 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.token import TokenError
+from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from awgbot.proto.release import LINE
 from awgbot.proto.types import Moment, Port
 
 PHASES: Final[tuple[Phase, ...]] = ("pairing", "accepted", "linked", "refused", "done")
@@ -47,9 +47,9 @@ def begin(ctx: Ctx, token: str) -> Progress:
         raise ApiError("invalid", {"why": "token", "check": e.why}) from None
     if ctx.now() > tok.expires:
         raise ApiError("failed", {"why": "expired"})
-    if ver(tok.version) < ver(LINE):
+    if ver(tok.version) < ver(own_release.LINE):
         # выпуск, названный сервером, ниже своей линии — сервер другой (прежней) линии: сопряжения нет
-        raise ApiError("failed", {"why": "version", "need": LINE})
+        raise ApiError("failed", {"why": "version", "need": own_release.LINE})
     with ctx.lock:
         st = ctx.store.join()
         if st.get("id") == tok.join_id and st.get("phase") in GOING:

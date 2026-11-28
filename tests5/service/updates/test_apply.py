@@ -149,8 +149,8 @@ def test_the_new_version_tells_applied_once_after_restart(u):
     t = _target(u)
     accept_apply(u.p)
     u.api.apply(t)
-    from ._make import installed_as
-    installed_as(u.monkeypatch, NEWER)
+    from ._make import release_as
+    release_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start(after_listen=False)
     told = u.st.events.of("evt_softwareUpdate_applied")

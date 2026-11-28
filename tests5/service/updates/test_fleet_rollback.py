@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from awgbot.core.update.model import UpdateState
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, installed_as, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, release_as, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
@@ -132,7 +132,7 @@ def test_after_the_server_step_the_rollback_reverts_the_server_once_to_the_versi
     upd_ack(u.st, s1, c1, "done", version=NEWER)
     u.st.tick("updates.fleet")                           # шаг сервера
     assert len(applied) == 1 and applied[0].hold == run, "шаг сервера не встал под удержанием этого хода"
-    installed_as(u.monkeypatch, NEWER)
+    release_as(u.monkeypatch, NEWER)
     u.p.marks.guard(NEWER)
     u.p.host.answer("update.alive", None)
     u.p.host.answer("update.commit", None)
@@ -151,7 +151,7 @@ def test_after_the_server_step_the_rollback_reverts_the_server_once_to_the_versi
     assert u.p.host.ops().count("update.revert") == 1, "откат сервера не запущен (или запущен не один раз)"
     assert u.p.fleet.words("upd_revert") == [], "шлюз 1 откачен раньше сервера — откат не с конца"
     # прежний процесс сервера встал: версия до хода
-    installed_as(u.monkeypatch, VERSION)
+    release_as(u.monkeypatch, VERSION)
     u.p.host.reset("update.state").answer("update.state", UpdateState(busy=False))
     u.restart()
     u.st.start()

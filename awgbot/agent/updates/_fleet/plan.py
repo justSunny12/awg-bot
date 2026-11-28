@@ -19,7 +19,7 @@ from awgbot.agent.updates._fleet.common import ACTIVE_RUN, IN_FLIGHT, Rec
 from awgbot.agent.updates._self import cache
 from awgbot.agent.updates.github import pick as pk
 from awgbot.agent.updates.github.release import Release, parse_version, tag_of
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 
 def releases(c: Ctx) -> Optional[list[Release]]:
@@ -39,10 +39,10 @@ def release(c: Ctx) -> str:
     kept = c.store.get(st.RELEASE)
     want = parse_version(kept)
     if want is not None and want > inst:
-        main = pk.role_target(got, "main", want, LINE)
+        main = pk.role_target(got, "main", want, own_release.LINE)
         if main is not None and main.version == inst:
             return tag_of(kept)
-    return tag_of(VERSION)
+    return tag_of(own_release.VERSION)
 
 
 def gw_target(c: Ctx, rel: str = "") -> Release | None:
@@ -51,7 +51,7 @@ def gw_target(c: Ctx, rel: str = "") -> Release | None:
     got = releases(c)
     if ver is None or got is None:
         return None
-    return pk.role_target(got, "gateway", ver, LINE)
+    return pk.role_target(got, "gateway", ver, own_release.LINE)
 
 
 def pick(c: Ctx, inst: tuple[int, ...], got: list[Release], ceiling: Optional[int]) -> Release | None:
@@ -62,7 +62,7 @@ def pick(c: Ctx, inst: tuple[int, ...], got: list[Release], ceiling: Optional[in
     for r in got:
         if r.version <= base or (stop is not None and r.version >= stop):
             continue
-        if r.not_target or r.line() != LINE or not (r.applies_to("main") or r.applies_to("gateway")):
+        if r.not_target or r.line() != own_release.LINE or not (r.applies_to("main") or r.applies_to("gateway")):
             continue
         if ceiling is not None and r.awg_generation() > ceiling:
             continue
@@ -112,17 +112,17 @@ def server_step(c: Ctx, tgt: Release | None) -> Release | None:
     got = releases(c) or []
     if inst is None or tgt is None:
         return None
-    want = pk.role_target(got, "main", tgt.version, LINE)
+    want = pk.role_target(got, "main", tgt.version, own_release.LINE)
     if want is None or want.version <= inst:
         return None
     capped = [r for r in got if r.version <= tgt.version]
-    return pk.pick_target(inst, capped, "main", LINE, ceiling(c))
+    return pk.pick_target(inst, capped, "main", own_release.LINE, ceiling(c))
 
 
 def main_target(c: Ctx, tgt: Release | None) -> Release | None:
     if tgt is None:
         return None
-    mt = pk.role_target(releases(c) or [], "main", tgt.version, LINE)
+    mt = pk.role_target(releases(c) or [], "main", tgt.version, own_release.LINE)
     inst = cache.installed()
     return mt if mt is not None and inst is not None and mt.version > inst else None
 

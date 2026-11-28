@@ -49,7 +49,7 @@ from awgbot.agent.wire import envelope, keys
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.slots")
@@ -393,7 +393,8 @@ class Server:
             return False
 
     def _need_release(self, sess: Sess) -> None:
-        sess.send("need_release", {"need": VERSION, "line": LINE}, self._ctx.clock.now().timestamp())
+        sess.send("need_release", {"need": own_release.VERSION, "line": own_release.LINE},
+                  self._ctx.clock.now().timestamp())
         sess.close()
 
     def _hello(self, sess: Sess, raw: dict[str, Json]) -> kinds.Message | None:
@@ -423,7 +424,7 @@ class Server:
             # постоянной части нет — то же, что приветствие не по форме: ни поставщика, ни отдельной ветки
             self._damaged(sess, "first")
             return
-        if first.line != LINE:
+        if first.line != own_release.LINE:
             if not self._nonce(sess, raw):
                 record.fault(ctx, row.id, "nonce")
                 sess.close()
@@ -445,15 +446,16 @@ class Server:
             # постоянной части нет — то же, что приветствие не по форме: отдельной ветки нет
             self._damaged(sess, "first")
             return
-        if first.line != LINE:
+        if first.line != own_release.LINE:
             need, _gateway = line.need_of(first)
             if ctx.live.tell_once(f"{slot}:join_line:{first.version}:{first.line}"):
                 log.info("slots: сопряжение слота %s — шлюз на другой линии (выпуск %s, линия %s), ответ «нужен "
-                         "выпуск %s»", slot, first.version, first.line, VERSION)
+                         "выпуск %s»", slot, first.version, first.line, own_release.VERSION)
             try:
                 pairing.refused(slot, first.version, need)
                 if self._nonce(sess, raw):
-                    sess.send("need_release", {"need": VERSION, "line": LINE}, ctx.clock.now().timestamp())
+                    sess.send("need_release", {"need": own_release.VERSION, "line": own_release.LINE},
+                              ctx.clock.now().timestamp())
             finally:
                 sess.close()
             return

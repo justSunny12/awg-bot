@@ -23,7 +23,7 @@ from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
 from awgbot.agent.wire.gwchan.reasons import parse_reason
-from awgbot.proto.release import VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -33,7 +33,7 @@ NO_ANSWER = Reason(why="gw_no_answer")
 def begin(c: Ctx, tgt: Release) -> str:
     """Новый ход к `tgt` (замок — у вызывающего); ответ — номер хода."""
     rid = new_id()
-    run_set(c, {"id": rid, "tag": tgt.tag, "prev": plan.release(c), "main_prev": v_(VERSION),
+    run_set(c, {"id": rid, "tag": tgt.tag, "prev": plan.release(c), "main_prev": v_(own_release.VERSION),
                 "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "", "why": "button", "at": now_iso(c),
                 "state": RUNNING, "steps": [], "undo": 0, "failed_on": "", "reason": "", "revert_failed": []})
     log.info("набор: ход до %s начат", tgt.tag)

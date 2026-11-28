@@ -25,7 +25,7 @@ from awgbot.agent.backups import model as m
 from awgbot.agent.backups._label import SCHEMA
 from awgbot.agent.kernel import migrate
 from awgbot.common import version as _version
-from awgbot.proto.release import LINE
+from awgbot.proto import release as own_release
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ def decide(label: Mapping[str, Any] | None, *, db_head: tuple[int, int] | None, 
     ver = str(label.get("version") or "")
     if label.get("schema") != SCHEMA:
         return Verdict(m.TOO_OLD, version=ver)
-    got, line = _version.parse(ver), _version.parse(LINE)
+    got, line = _version.parse(ver), _version.parse(own_release.LINE)
     if got is None or line is None or got < line:
         return Verdict(m.TOO_OLD, version=ver)
     here = _version.parse(installed)

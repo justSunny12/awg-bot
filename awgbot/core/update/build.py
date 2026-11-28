@@ -20,11 +20,11 @@ from awgbot.core import verify
 from awgbot.core.os.base import Base, Built
 from awgbot.core.update import api
 from awgbot.core.update.ops import Update
-from awgbot.proto.release import VERSION
+from awgbot.proto import release as own_release
 
 
 def build(base: Base) -> Built:
     p = base.paths
     keys = Path(base.real(str(p.keys_dir))) if p.keys_dir is not None else verify.KEYS_DIR
-    return Built("update", api.Api, Update(base.host, awg_bot=p.awg_bot, agent_data=p.agent_data, installed=VERSION,
-                                           keys_dir=keys))
+    return Built("update", api.Api, Update(base.host, awg_bot=p.awg_bot, agent_data=p.agent_data,
+                                           installed=own_release.VERSION, keys_dir=keys))

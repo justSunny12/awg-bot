@@ -11,7 +11,7 @@ from awgbot.agent.updates._fleet.state import gw, run
 from awgbot.agent.updates.github.release import tag_of
 from awgbot.agent.updates.model import (CommandWhy, Expect, FleetGw, GwState, GwStep, Plan, RunState, RunStep, Wait,
                                         Run)
-from awgbot.proto.release import VERSION
+from awgbot.proto import release as own_release
 from awgbot.proto.types import Moment
 
 _RUN_STATES = get_args(RunState)
@@ -105,7 +105,7 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     r = run(c)
     expect = order.expect_view(c, r, plan.gateways(c)) if r.get("state") == "running" else None
     return Plan(release=rel, tag=tgt.tag if tgt is not None else "", body=tgt.body if tgt is not None else "",
-                server=tag_of(VERSION), server_want=mt.tag if mt is not None else "",
+                server=tag_of(own_release.VERSION), server_want=mt.tag if mt is not None else "",
                 gw_changes=gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),
                 settled=server.settled(c), wait=_wait(c.mem.waits.get(str(r.get("id") or ""))),
                 expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None)

@@ -19,9 +19,9 @@
   `RestoreReport` / `RestoreFailed` (`dataclasses.asdict`);
 - соседи отвечают на всё, что тело зовёт по их договорам (у слотов — ещё `get`, `link`, `bot`, `channel`,
   `channel_ports`, `rekey_state`: отпечатки копии по изменению и подпись копии);
-- выпуск в метке копии — `proto.release.VERSION`; дерево ветки несёт внутреннюю отметку 4.9.0 (ниже своей
-  линии 5.0.0), поэтому стенд ставит выпуск 5.0.0 — на месте имени в `awgbot.proto.release` и в уже
-  загруженных модулях пакета `backups`, взявших его импортом (`release_as`);
+- выпуск в метке копии — `updates.installed().version` (вместе с поколением и digest); дерево ветки несёт
+  внутреннюю отметку 4.9.0 (ниже своей линии 5.0.0), поэтому стенд ставит выпуск 5.0.0 — в ответе
+  `updates.installed` и в `awgbot.proto.release` (`release_as` обвязки);
 - порт `slots.Rider` семейства `restore` — `backups/serves.py::Rider(backups_api)`.
 """
 from __future__ import annotations
@@ -31,7 +31,6 @@ import dataclasses
 import io
 import json
 import os
-import sys
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -58,7 +57,7 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Fd, IfName, Moment, Net4
-from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, stand
+from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, release_as, stand
 
 RELEASE = "5.0.0"                                 # выпуск стенда: своя линия
 PHRASE = "DUMMY-phrase-of-copies"                 # ключевая фраза-заглушка (не короче 8 знаков)
@@ -123,23 +122,6 @@ def sealed(inner: bytes, phrase: str) -> bytes:
     восстановления на любом хосте) — «расшифровывается, а что внутри — решает осмотр»."""
     from awgbot.agent.backups import _crypto
     return _crypto.encrypt(inner, phrase)
-
-
-# ── выпуск стенда ────────────────────────────────────────────────────────────
-
-def release_as(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
-    """Выпуск этой поставки — `version`: в `awgbot.proto.release` и в загруженных модулях пакета `backups`,
-    которые взяли `VERSION` импортом. Модули тела загружены импортом этого файла — до первой подмены: модуль,
-    впервые загруженный посреди теста с подменённым выпуском, держал бы чужой выпуск во всех следующих."""
-    import awgbot.proto.release as release
-    old = release.VERSION
-    monkeypatch.setattr(release, "VERSION", version)
-    for name, mod in list(sys.modules.items()):
-        if mod is None or not name.startswith("awgbot.agent.backups"):
-            continue
-        for attr in ("VERSION", "_VERSION", "RELEASE"):
-            if getattr(mod, attr, None) == old:
-                monkeypatch.setattr(mod, attr, version)
 
 
 def kernel_line(st: Stand, line: str) -> None:

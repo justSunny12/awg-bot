@@ -16,8 +16,8 @@ from awgbot.agent.gw.upd.model import RETRY_STEPS, AckState, Cause, State, Upd
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
+from awgbot.proto import release as own_release
 from awgbot.proto.events_types import fits
-from awgbot.proto.release import VERSION
 from awgbot.proto.types import sys_text
 
 ACK_STATES: Final[tuple[AckState, ...]] = ("accepted", "done", "refused", "failed", "rolled_back", "reverted",
@@ -50,10 +50,10 @@ def tag(ver: object) -> str:
 def installed(ctx: Ctx) -> str:
     """Установленная версия (без «v»); не прочитать — своя версия поставки."""
     try:
-        return plain(ctx.updates.installed().version) or VERSION
+        return plain(ctx.updates.installed().version) or own_release.VERSION
     except Exception as e:                                # noqa: BLE001 — чтение без хоста: своя поставка
         log.info("набор: установленная версия не прочитана: %s", e)
-        return VERSION
+        return own_release.VERSION
 
 
 def body(ctx: Ctx, cmd: Rec, state: AckState, rid: str = "") -> dict[str, Json]:

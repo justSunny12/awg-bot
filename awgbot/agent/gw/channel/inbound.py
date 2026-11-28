@@ -23,7 +23,7 @@ from awgbot.agent.gw.channel.transport import Conn, TooLong
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import First, Json, Message
-from awgbot.proto.release import LINE
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 
@@ -65,7 +65,7 @@ class Inbound:
         if first.kind == "join_refused":
             self._refused(raw, joining, table)
             return False
-        if first.kind == "need_release" or first.line != LINE:
+        if first.kind == "need_release" or first.line != own_release.LINE:
             self._need(first, raw)
             return False
         self._need_clear()

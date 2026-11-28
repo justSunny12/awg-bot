@@ -17,7 +17,7 @@ from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import parse_version
 from awgbot.agent.updates.model import CHANGED, CHECK, INSTALLING, LINE, LINKS, NOTHING, RUNNING, RunId
-from awgbot.proto.release import LINE as OWN_LINE
+from awgbot.proto import release as own_release
 
 
 def _installing(c: Ctx) -> None:
@@ -58,8 +58,8 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
         rel = plan.release_of(c, tag)
         # линию называют метаданные выпуска: без них (не прочитаны или не читались — своя установленная версия
         # ниже линии) выпуск не другой линии, а не цель — это скажет выбор цели (`nothing`)
-        if rel is not None and rel.usable() and rel.line() != OWN_LINE:
-            raise own.failed(LINE, line=rel.line(), own=OWN_LINE)
+        if rel is not None and rel.usable() and rel.line() != own_release.LINE:
+            raise own.failed(LINE, line=rel.line(), own=own_release.LINE)
         rid = _begin(c, tag)
     kick(c)
     return rid

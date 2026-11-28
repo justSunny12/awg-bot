@@ -25,15 +25,14 @@
    и берёт `updates.releases()`; сцена — `Scene.releases`: установленный, цель, выпуск другой линии), sha256
    сверяется с digest команды; `hold` — номер команды, если команда держит прежнее (`hold: true`), иначе пусто;
    `goal` — цель команды.
-5. «Встал новый выпуск» — подмена `awgbot.proto.release.VERSION` и одноимённых имён модулей пакета `awgbot.agent.gw.upd`
-   и ответ `updates.installed().version` (`installed_as`); перезапуск — сборка заново над той же базой (`restart`).
+5. «Встал новый выпуск» — подмена `awgbot.proto.release.VERSION` (`release_as` обвязки) и ответ
+   `updates.installed().version` (`installed_as`); перезапуск — сборка заново над той же базой (`restart`).
 6. Отказ `apply` кодом `updates` (`fetch_failed`, `older`, …) уходит серверу кодом провода `UpdWhy`
    (`fetch_failed` → `fetch`).
 7. Вариант события неудачи — по причине команды: `why: fleet` → `fleet`; догон (`catchup`) — `retry` или `final`.
 """
 from __future__ import annotations
 
-import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -48,7 +47,7 @@ from awgbot.agent.updates.model import Checked, Gate, Install, Installed, Releas
 from awgbot.agent.wire.gwchan import kinds, reasons
 from awgbot.proto import release
 from awgbot.proto.errors import ApiError
-from tests5.kit import FakeClock, Stand, fake, stand
+from tests5.kit import FakeClock, Stand, fake, release_as, stand
 
 NAME = "gw.upd"
 TASK = "gw.upd.run"
@@ -276,10 +275,7 @@ def _deps(scene: Scene, waiter: Waiter) -> dict[str, Any]:
 def installed_as(monkeypatch: Any, scene: Scene, version: str) -> None:
     """Встал выпуск `version` (догадка 5)."""
     scene.version = version
-    monkeypatch.setattr(release, "VERSION", version)
-    for name, mod in list(sys.modules.items()):
-        if name.startswith("awgbot.agent.gw.upd") and mod is not None and getattr(mod, "VERSION", None) is not None:
-            monkeypatch.setattr(mod, "VERSION", version)
+    release_as(monkeypatch, version)
 
 
 def upd_stand(tmp_path: str | Path, scene: Scene | None = None, *,

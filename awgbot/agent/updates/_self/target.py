@@ -27,7 +27,7 @@ from awgbot.agent.updates.model import (ASSET, GENERATION, META_ASSET, REPO, Blo
                                         UpdatesState)
 from awgbot.common import version
 from awgbot.proto import events as ev
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -56,7 +56,7 @@ def ceiling(c: Ctx) -> Optional[int]:
 def choose(c: Ctx, inst: tuple[int, ...], releases: list[Release]) -> Release | None:
     if c.fleet:
         return fleet_plan.pick(c, inst, releases, ceiling(c))
-    return pick.pick_target(inst, releases, role(c), LINE, ceiling(c))
+    return pick.pick_target(inst, releases, role(c), own_release.LINE, ceiling(c))
 
 
 def scan(c: Ctx) -> tuple[Release | None, bool]:
@@ -97,7 +97,7 @@ def available(c: Ctx) -> str:
     """Последняя найденная цель, если она новее установленной (у набора — выпуска набора); пусто — иначе."""
     tag = c.store.get(st.AVAILABLE)
     base = fleet_plan.release(c) if c.fleet else ""
-    have = parse_version(base or VERSION)
+    have = parse_version(base or own_release.VERSION)
     want = parse_version(tag)
     if tag and have is not None and want is not None and want <= have:
         return ""
@@ -112,7 +112,7 @@ def target(c: Ctx) -> Release | None:
     got = cache.cached(c)
     if inst is None or got is None or not pick.is_release_build(inst, got):
         return None
-    return pick.pick_target(inst, got, role(c), LINE, ceiling(c))
+    return pick.pick_target(inst, got, role(c), own_release.LINE, ceiling(c))
 
 
 def blocked_by(c: Ctx, tag: str, generation: int) -> Blocked | None:
@@ -133,7 +133,7 @@ def blocked(c: Ctx, rel: Release | None) -> Blocked | None:
         got = cache.cached(c)
         if inst is None or got is None:
             return None
-        rel = pick.pick_target(inst, got, role(c), LINE, None)
+        rel = pick.pick_target(inst, got, role(c), own_release.LINE, None)
         if rel is None:
             return None
     return blocked_by(c, rel.tag, rel.awg_generation())
@@ -143,7 +143,7 @@ def gate(c: Ctx, tag: str) -> Gate | None:
     inst = cache.installed()
     want = parse_version(tag)
     if inst is not None and want is not None and want < inst:
-        return Gate(why="older", need=VERSION)
+        return Gate(why="older", need=own_release.VERSION)
     # своя сборка не из выпуска — раньше прочих сверок (как ступень шлюза 4.2.0): у такой сборки метаданных выпусков
     # нет, и сверка линии назвала бы не ту причину; судит список этой же версии (прежней — ещё не знает новой)
     own = cache.cached(c)
@@ -152,7 +152,7 @@ def gate(c: Ctx, tag: str) -> Gate | None:
     rel = cache.release_of(c, tag)
     if rel is None or inst is None:
         return None                                    # выпуска нет в сохранённом списке — сверять не с чем
-    if rel.line() != LINE:
+    if rel.line() != own_release.LINE:
         return Gate(why="line", need=rel.line())
     req = rel.requires(role(c))
     if req is not None and inst < req:
@@ -203,7 +203,7 @@ def notify(c: Ctx, found: Release | None) -> bool:
             c.store.put(st.NOTIFIED, found.tag)
             if str(run.get("tag") or "") == found.tag and run.get("state") in _ROLLED:
                 return False
-            fields: dict[str, object] = {"version": plain(found.tag), "installed": plain(VERSION),
+            fields: dict[str, object] = {"version": plain(found.tag), "installed": plain(own_release.VERSION),
                                          "repo": str(c.conf.get(REPO))}
             if found.body:
                 fields["body"] = found.body

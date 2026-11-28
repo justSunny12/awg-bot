@@ -32,15 +32,13 @@
   `updates.asset_name`, подпись — ассет `<архив>.sig`, описание выпуска — `updates.meta_asset_name` (схема 1:
   `version`, `awg_gen`, `compat_floor`, `roles.main/gw.requires`);
 - «перезапуск агента» — новая сборка над той же базой и тем же каталогом меток; «встал новый выпуск» — подмена
-  `awgbot.proto.release.VERSION` и одноимённых имён, взятых модулями пакета `awgbot.agent.updates` при импорте;
+  `awgbot.proto.release.VERSION` (`release_as` обвязки): модули пакета читают его атрибутом модуля;
 - второй стенд в одном тесте (`make` второй раз) — в своём подкаталоге: база стенда — файл каталога.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -63,7 +61,7 @@ from awgbot.core.update.model import Accepted, UpdateState
 from awgbot.proto import release
 from awgbot.proto.eventq import To
 from awgbot.proto.types import Moment
-from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, stand
+from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, release_as, stand
 from tests5.kit.stand import Bind
 
 from ._github import Asked, GitHub, archive_of, sha_of
@@ -72,7 +70,7 @@ ORIGINAL = release.VERSION                       # отметка дерева: 
 LINE = release.LINE
 # Установленный выпуск стенда — внутри своей линии (как у любой поставки: инструмент выпуска не выпустит версию ниже её
 # `compat_floor`). Отметка дерева ветки ниже своей линии, и с ней «своя версия» выпадала бы из своей же линии —
-# стенд ставит выпуск линии (`installed_as` в `updates_stand`).
+# стенд ставит выпуск линии (`release_as` в `updates_stand`).
 VERSION = LINE.rsplit(".", 1)[0] + "." + str(int(LINE.rsplit(".", 1)[1]) + 1)   # «5.0.1» при линии «5.0.0»
 REPO = str(updates_model.REPO.default)
 ASSET = str(updates_model.ASSET.default)
@@ -278,7 +276,7 @@ def updates_stand(tmp_path: Path, monkeypatch: Any, *, role: str = "server", p: 
     """Модуль своей сборкой; сеть GitHub подменена на `p.gh`."""
     from awgbot.agent.updates import build as updates_build
     p = p or ports(tmp_path)
-    installed_as(monkeypatch, VERSION)
+    release_as(monkeypatch, VERSION)
     monkeypatch.setattr(net4, "urlopen", p.gh.urlopen)
     st = stand(updates_build.build, "updates", tmp_path, role=role, settings=settings, clock=clock,  # type: ignore[arg-type]
                **_deps(p, role))
@@ -294,16 +292,6 @@ def restart(st: Stand, p: Ports) -> Stand:
     st.sched.add_all(built.jobs)
     st.events.clear()
     return Stand(built, (), st.base, st.kernel, st.clock, st.events, st.conf, st.sched, st.definition, st._actor)
-
-
-def installed_as(monkeypatch: Any, version: str) -> None:
-    """Встал выпуск `version`: своя версия поставки — новая (и у модулей пакета, взявших её при импорте)."""
-    importlib.import_module("awgbot.agent.updates.build")   # модули пакета берут версию при импорте — все загружены
-    cur = release.VERSION
-    monkeypatch.setattr(release, "VERSION", version)
-    for name, mod in list(sys.modules.items()):
-        if name.startswith("awgbot.agent.updates") and getattr(mod, "VERSION", None) == cur:
-            monkeypatch.setattr(mod, "VERSION", version)
 
 
 # ── служба хоста ─────────────────────────────────────────────────────────────
@@ -387,6 +375,6 @@ def code(e: Any) -> tuple[str, object]:
 _ = (Bind,)
 
 __all__ = ["ORIGINAL", "ASSET", "Applied", "bare", "Asked", "Fleet", "GitHub", "Gw", "LINE", "META", "Marks", "NEWER", "NEWEST", "OLDER",
-           "OTHER_LINE", "Ports", "REPO", "VERSION", "accept_apply", "ack", "archive_of", "code", "installed_as", "job",
-           "moment", "ports", "releases_port", "restart", "rider", "row", "sha_of", "side", "step", "upd_ack",
+           "OTHER_LINE", "Ports", "REPO", "VERSION", "accept_apply", "ack", "archive_of", "code", "job",
+           "moment", "ports", "release_as", "releases_port", "restart", "rider", "row", "sha_of", "side", "step", "upd_ack",
            "updates_stand"]

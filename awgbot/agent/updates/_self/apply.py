@@ -25,8 +25,8 @@ from awgbot.agent.updates.github.release import UpdateError, parse_version, plai
 from awgbot.agent.updates.model import (ARCHIVE, FETCH_FAILED, GENERATION, GUARD_MINUTES, NO_PREV, OLDER, REPO,
                                         ReleaseRef, Rolled)
 from awgbot.proto import events as ev
+from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from awgbot.proto.release import VERSION
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -43,7 +43,7 @@ def failed(why: str, **data: object) -> ApiError:
 def older(tag: str) -> ApiError | None:
     inst, want = cache.installed(), parse_version(tag)
     if inst is not None and want is not None and want < inst:
-        return failed(OLDER, installed=plain(VERSION), target=plain(tag))
+        return failed(OLDER, installed=plain(own_release.VERSION), target=plain(tag))
     return None
 
 
@@ -74,7 +74,7 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
         if r.code == "denied" and r.why in ARCHIVE_CHECKS:
             raise failed(ARCHIVE, check=r.why, signed=bool(sig)) from None
         if r.code == "denied" and r.why == "older":
-            raise failed(OLDER, installed=plain(VERSION), target=plain(target.tag)) from None
+            raise failed(OLDER, installed=plain(own_release.VERSION), target=plain(target.tag)) from None
         raise
     except BaseException:
         c.store.put(st.PENDING, "")
@@ -88,11 +88,11 @@ def alive(c: Ctx, reason: str) -> bool:
         c.mem.alive_done = True
     if not c.host.guard_armed():
         return False                               # новый сторож бывает только с новым процессом
-    if not c.host.ok_put(f"{VERSION} {c.clock.moment()}\n"):
+    if not c.host.ok_put(f"{own_release.VERSION} {c.clock.moment()}\n"):
         with c.mem.alive_lock:
             c.mem.alive_done = False               # следующий признак попробует снова
         return False
-    log.info("обновление: v%s на связи (%s) — отметка для сторожа", VERSION, reason)
+    log.info("обновление: v%s на связи (%s) — отметка для сторожа", own_release.VERSION, reason)
     try:
         c.host.alive()
     except HostRefused as e:
@@ -159,20 +159,20 @@ def confirm(c: Ctx) -> None:
         if c.role == "gateway":
             # промежуточная ступень к цели команды идёт молча: «обновился» — о выпуске, который просили
             if ok and (not goal or parse_version(goal) == cache.installed()):
-                c.events.emit(ev.evt_gateway_updated, "", {"version": plain(VERSION)})
+                c.events.emit(ev.evt_gateway_updated, "", {"version": plain(own_release.VERSION)})
             return
         if c.fleet and c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN:
             # шаг сервера внутри хода набора: об итоге говорит ход (его сообщение и его откат), отдельного слова нет
             return
         if ok:
-            fields: dict[str, object] = {"version": plain(VERSION), "repo": str(c.conf.get(REPO))}
+            fields: dict[str, object] = {"version": plain(own_release.VERSION), "repo": str(c.conf.get(REPO))}
             rel = cache.release_of(c, pending)
             if rel is not None and rel.body:
                 fields["body"] = rel.body
             c.events.emit(ev.evt_softwareUpdate_applied, "", fields)
         else:
             c.events.emit(ev.evt_softwareUpdate_not_applied, "", {"version": plain(pending),
-                                                                  "installed": plain(VERSION)})
+                                                                  "installed": plain(own_release.VERSION)})
 
 
 def aborted(c: Ctx) -> None:

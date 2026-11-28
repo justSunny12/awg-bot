@@ -25,8 +25,8 @@ from awgbot.agent.slots.join import _accept, _close, _rec
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan.kinds import Json, Message
+from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from awgbot.proto.release import LINE, VERSION
 from awgbot.proto.types import Addr4, IfName, Net4
 
 log = logging.getLogger("awgbot.agent.slots")
@@ -147,7 +147,8 @@ class Pairing:
                 _rec.put(c, slot, rec)
                 _rec.progress(c, event, rec)
         log.info("slots: сопряжение слота %s — сессия %s (%s)", slot, rec["sessions"], event)
-        reply: dict[str, Json] = {"eph": envelope.b64u(s_pub), "server": VERSION, "line": LINE, "slot": int(slot),
+        reply: dict[str, Json] = {"eph": envelope.b64u(s_pub), "server": own_release.VERSION, "line": own_release.LINE,
+                                  "slot": int(slot),
                                   "slot_name": str(rec.get("name") or "")[:_NAME_MAX],
                                   "until": str(rec.get("expires") or "")}
         out: list[Out] = []

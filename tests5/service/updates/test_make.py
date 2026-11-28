@@ -20,7 +20,7 @@ from awgbot.common import net4
 from awgbot.proto import release
 
 from ._make import (ASSET, META, NEWER, ORIGINAL, OTHER_LINE, REPO, VERSION, Fleet, GitHub, Gw, Marks, accept_apply,
-                    archive_of, bare, installed_as, ports, sha_of)
+                    archive_of, bare, release_as, ports, sha_of)
 
 
 def test_github_lists_releases_newest_first_with_assets_by_api_form():
@@ -114,7 +114,7 @@ def test_the_accepted_archive_is_read_from_the_descriptor(tmp_path):
 
 
 def test_the_new_version_replaces_the_own_one(monkeypatch):
-    installed_as(monkeypatch, NEWER)
+    release_as(monkeypatch, NEWER)
     assert release.VERSION == NEWER
     monkeypatch.undo()
     assert release.VERSION == ORIGINAL

@@ -19,7 +19,7 @@ from awgbot.agent.gw.channel.model import Role, Server, Version
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.agent.wire.gwchan.wgconf import split_list
-from awgbot.proto.release import LINE
+from awgbot.proto import release as own_release
 from awgbot.proto.types import Net4
 
 VERSION_MAX: Final = 24
@@ -97,9 +97,9 @@ def need_of(first: First, need_field: str) -> tuple[str, bool]:
     """Какой выпуск нужен и кому обновляться. `need_field` — выпуск сервера из его слова (`need` у `need_release`,
     `server` у прочих первых слов). Линия сервера новее своей — этому шлюзу до выпуска сервера; иначе серверу — до
     линии шлюза."""
-    if ver(first.line) > ver(LINE):
+    if ver(first.line) > ver(own_release.LINE):
         return need_field[:VERSION_MAX], True
-    return LINE, False
+    return own_release.LINE, False
 
 
 def server_addr(own: str | None) -> str:

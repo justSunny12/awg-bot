@@ -19,7 +19,6 @@ from typing import Any, Final, Mapping, Sequence
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.slots.model import Slot
 from awgbot.proto.errors import ApiError
-from awgbot.proto.release import VERSION
 
 SCHEMA: Final = 3                          # метка с полями базы: db_step, db_rev
 NAME: Final = "state/backup-meta.json"
@@ -117,7 +116,7 @@ def build(ctx: Ctx, slots: Sequence[Slot], files: Mapping[str, bytes], raw_db: b
     step, rev = got if got is not None else (migrate.latest(), migrate.STEPS[-1].rev if migrate.STEPS else 0)
     inst = ctx.updates.installed()
     label: Rec = {"schema": SCHEMA, "role": ROLE, "created_at": ctx.clock.moment(), "hostname": socket.gethostname(),
-                  "version": VERSION, "awg_gen": int(inst.generation), "digest": str(inst.digest),
+                  "version": inst.version, "awg_gen": int(inst.generation), "digest": str(inst.digest),
                   "db_line": line, "db_step": step, "db_rev": rev, "admins": list(admins(ctx)),
                   "gateways": gateways(ctx, slots, files, devs)}
     if raw_db is None:

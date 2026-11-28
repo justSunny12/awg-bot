@@ -19,7 +19,7 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.store.state import Line
 from awgbot.agent.wire.gwchan.kinds import First
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -36,9 +36,9 @@ def ver(text: str) -> tuple[int, ...]:
 def need_of(first: First) -> tuple[str, bool]:
     """Какой выпуск нужен и кому обновляться: линия шлюза новее — серверу до неё (`gateway = False`), иначе —
     шлюзу до выпуска этого сервера."""
-    if ver(first.line) > ver(LINE):
+    if ver(first.line) > ver(own_release.LINE):
         return first.line, False
-    return VERSION, True
+    return own_release.VERSION, True
 
 
 def _name(ctx: Ctx, slot: int) -> str:

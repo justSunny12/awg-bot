@@ -25,7 +25,7 @@ from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import Reason
 from awgbot.proto import events as ev
-from awgbot.proto.release import VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -168,7 +168,7 @@ def rolled(c: Ctx) -> Out:
             c.host.rolled_drop(str(mark.get("at") or ""))        # метку без момента сказать нечем
             return out
         out.emits.insert(0, Emit(ev.evt_softwareUpdate_rolled_back, "",
-                                 {"version": plain(tag or ver), "prev": got.prev or plain(VERSION),
+                                 {"version": plain(tag or ver), "prev": got.prev or plain(own_release.VERSION),
                                   "window": minutes * 60, "mark": got.at}))
         return out
 

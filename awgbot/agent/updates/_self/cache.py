@@ -23,7 +23,7 @@ from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import POLL_SCHEDULE
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
 
@@ -34,11 +34,11 @@ _HEX: Final = re.compile(r"[0-9a-f]{64}")
 
 
 def installed() -> tuple[int, ...] | None:
-    return parse_version(VERSION)
+    return parse_version(own_release.VERSION)
 
 
 def line() -> tuple[int, ...]:
-    return parse_version(LINE) or (0, 0, 0)
+    return parse_version(own_release.LINE) or (0, 0, 0)
 
 
 def meta_cache(c: Ctx) -> dict[str, Any]:
@@ -55,9 +55,9 @@ def save(c: Ctx, releases: list[Release], cache: dict[str, Any]) -> None:
     c.store.put(st.META, json.dumps({t: v for t, v in cache.items() if t in tags}, ensure_ascii=False))
     own = next((r for r in releases if r.version == inst and r.sha256), None)
     if own is not None:
-        adopt_release_digest(c, VERSION, own.sha256)
+        adopt_release_digest(c, own_release.VERSION, own.sha256)
     c.store.put(st.RELEASES, json.dumps({
-        "installed": VERSION,
+        "installed": own_release.VERSION,
         "releases": [{"tag": r.tag, "title": r.title, "body": (r.body or "")[:BODY_MAX], "asset_url": r.asset_url,
                       "sha256": r.sha256, "sig_url": r.sig_url, "meta": r.meta, "meta_bad": r.meta_bad,
                       "withdrawn": r.withdrawn, "prerelease": bool(r.prerelease)} for r in keep],
@@ -68,7 +68,7 @@ def cached(c: Ctx, strict: bool = True) -> Optional[list[Release]]:
     """Сохранённый список по возрастанию; `None` — проверки не было или (`strict`) она была на другой
     установленной версии. Набору годится и список прежней версии: выпуски линии в нём те же."""
     data = c.store.get_dict(st.RELEASES)
-    if not data or (strict and data.get("installed") != VERSION):
+    if not data or (strict and data.get("installed") != own_release.VERSION):
         return None
     out: list[Release] = []
     for r in data.get("releases") or []:
@@ -96,13 +96,13 @@ def release_of(c: Ctx, tag: str) -> Release | None:
 
 def check_note(c: Ctx) -> None:
     """Проверка идёт в сеть — отметить момент и версию до запроса: оборванный остановкой поход тоже в счёт."""
-    c.store.put(st.CHECKED, json.dumps({"version": VERSION, "at": int(c.clock.now().timestamp())}))
+    c.store.put(st.CHECKED, json.dumps({"version": own_release.VERSION, "at": int(c.clock.now().timestamp())}))
 
 
 def checked_at(c: Ctx) -> Optional[int]:
     """Секунды эпохи последнего похода этой версии; `None` — эта версия ещё не ходила."""
     data = c.store.get_dict(st.CHECKED)
-    if data.get("version") != VERSION:
+    if data.get("version") != own_release.VERSION:
         return None
     at = data.get("at")
     return at if isinstance(at, int) and not isinstance(at, bool) else None
@@ -125,7 +125,7 @@ def digest(c: Ctx) -> str:
     """«sha256:<hex>» установленного выпуска; пусто — сборка не из выпуска или digest не известен."""
     ver, _, hexd = c.store.get(st.DIGEST).partition(" ")
     hexd = hexd.strip()
-    return f"sha256:{hexd}" if ver == VERSION and _HEX.fullmatch(hexd) else ""
+    return f"sha256:{hexd}" if ver == own_release.VERSION and _HEX.fullmatch(hexd) else ""
 
 
 def adopt_release_digest(c: Ctx, version: str, sha256: Optional[str]) -> bool:
@@ -144,10 +144,10 @@ def adopt_release_digest(c: Ctx, version: str, sha256: Optional[str]) -> bool:
 
 def _shift(c: Ctx) -> None:
     cur = c.store.get(st.DIGEST)
-    if cur.partition(" ")[0] == VERSION:
+    if cur.partition(" ")[0] == own_release.VERSION:
         return
     kept = [x.strip() for x in c.store.get(st.DIGEST_PREV).splitlines() if x.strip()]
-    back = next((x for x in kept if x.partition(" ")[0] == VERSION), "")
+    back = next((x for x in kept if x.partition(" ")[0] == own_release.VERSION), "")
     if not cur and not back:
         return
     kept = [x for x in kept if x != back]
@@ -155,7 +155,7 @@ def _shift(c: Ctx) -> None:
         kept = [cur] + [x for x in kept if x.partition(" ")[0] != cur.partition(" ")[0]]
     if back:
         c.store.put(st.DIGEST, back)
-        log.info("digest выпуска v%s возвращён после отката", VERSION)
+        log.info("digest выпуска v%s возвращён после отката", own_release.VERSION)
     c.store.put(st.DIGEST_PREV, "\n".join(kept[:DIGEST_PREV_MAX]))
 
 
@@ -168,7 +168,7 @@ def adopt_installed_digest(c: Ctx) -> bool:
         return False
     ver, _, hexd = raw.partition(" ")
     hexd = hexd.strip().lower()
-    if ver == VERSION and _HEX.fullmatch(hexd):
+    if ver == own_release.VERSION and _HEX.fullmatch(hexd):
         c.store.put(st.DIGEST, f"{ver} {hexd}")
         log.info("установка из выпуска v%s: digest известен", ver)
         return True

@@ -27,7 +27,6 @@ from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
-from awgbot.proto.release import VERSION
 from awgbot.proto.types import Fd
 
 log = logging.getLogger("awgbot.agent.backups")
@@ -128,7 +127,7 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
         _restore.failed(WRONG_PHRASE)
     label = _label.read(plain)
     db = member(plain, _archive.DB_NAME)
-    verdict = _accept.decide(label, db_head=_label.head(db), installed=VERSION,
+    verdict = _accept.decide(label, db_head=_label.head(db), installed=ctx.updates.installed().version,
                              generation=lambda: int(ctx.updates.installed().generation), chat=True,
                              copy_admins=lambda: _label.label_admins(label) if label else None,
                              here_admins=lambda: _label.admins(ctx))

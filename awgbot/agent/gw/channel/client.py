@@ -50,7 +50,7 @@ from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds, wgconf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.link import DEFAULT_PORT
-from awgbot.proto.release import LINE, VERSION
+from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 
@@ -200,7 +200,8 @@ class Client:
     def _hello(self, conn: Conn, key: bytes, table: parts_mod.Table) -> bool:
         ctx = self._ctx
         cn = envelope.new_nonce()
-        body: dict[str, Json] = {"proto": envelope.PROTO, "agent": VERSION, "line": LINE, "nonce": envelope.nonce_b64(cn),
+        body: dict[str, Json] = {"proto": envelope.PROTO, "agent": own_release.VERSION, "line": own_release.LINE,
+                                 "nonce": envelope.nonce_b64(cn),
                                  **{k: "" for k in HELLO_EMPTY}}
         try:
             for part in table.parts:
