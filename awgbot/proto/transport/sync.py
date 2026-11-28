@@ -71,6 +71,18 @@ class SyncClient:
         with self._lock:
             return self._guarded(method, lambda: self._call(method, params, actor, idem, dl, fds))
 
+    def greet(self) -> hello.Welcome:
+        """Соединение и привет без вызова — проба соседа (вход процесса агента ждёт так службу хоста на
+        старте); уже соединён — прежний привет. Отказ — `RemoteError`: `unavailable{why: connect}` (соседа
+        нет на сокете, соединение или привет не приняты) либо отказ привета соседом. Соединение остаётся
+        для следующего вызова; не нужно — `close`."""
+        with self._lock:
+            return self._guarded("hello", self._welcome)
+
+    def _welcome(self) -> hello.Welcome:
+        assert self.welcome is not None                          # `_guarded` соединился и поздоровался
+        return self.welcome
+
     def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
         """Пачка вызовов одной строкой; на месте отказанного — его `RemoteError`."""
         for method, _params in calls:

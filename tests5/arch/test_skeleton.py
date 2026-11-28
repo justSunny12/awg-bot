@@ -5,9 +5,10 @@
 - пакеты core, agent, render, proto, common существуют и описаны в `__init__.py`;
 - `owners.toml` загружается, владелец каждой записи — существующий модуль своей
   части (`agent.backups` → awgbot/agent/backups);
-- `python -m awgbot <часть>`: core стартует своим процессом, агент и бот в этой
-  сборке отказывают кодом 2 и ничего не создают; ни одна часть не читает при этом
-  конфигурацию установки и не грузит aiogram.
+- `python -m awgbot <часть>`: core и агент стартуют своим процессом (без окружения
+  юнита агент отказывает кодом 2 одной строкой), бот в этой сборке отказывает
+  кодом 2; отказ ничего не создаёт; ни одна часть не читает при этом конфигурацию
+  установки и не грузит aiogram.
 
 Цена ошибки: юнит части, запущенный раньше срока, поднял бы полупустой процесс
 от root; запись реестра на несуществующий модуль даёт сторожу владения пустое
@@ -26,7 +27,7 @@ from tests5.kit.arch import PKG, ROOT
 
 PARTS_PKGS = ("core", "agent", "render", "proto", "common")
 # слово, которым отказ называет часть: человек в журнале должен понять, что не запустилось
-PART_WORD = {"agent": "агент", "bot": "бот"}
+PART_WORD = {"agent": "awg-agent", "bot": "бот"}
 
 
 # ── пакеты ──────────────────────────────────────────────────────────────────
@@ -89,13 +90,19 @@ def test_running_a_part_refuses_with_code_2_and_touches_nothing(tmp_path, part):
     cwd, home = tmp_path / "cwd", tmp_path / "home"
     cwd.mkdir()
     home.mkdir()
-    env = {**os.environ, "PYTHONPATH": str(ROOT), "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**_without_agent_env(), "PYTHONPATH": str(ROOT), "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
     r = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=cwd, env=env,
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 2, f"python -m awgbot {part}: код {r.returncode}, ждали 2\n{r.stderr[-2000:]}"
     assert PART_WORD[part] in r.stderr, "отказ называет часть — человек в журнале должен понять, что не запустилось"
+    assert len(r.stderr.strip().splitlines()) == 1 and "Traceback" not in r.stderr, r.stderr[-2000:]
     left = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
     assert left == [], f"отказ части оставил файлы: {left}"
+
+
+def _without_agent_env() -> dict[str, str]:
+    """Окружение теста без переменных юнита агента: без роли агент отказывает кодом 2."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("AWG_AGENT_")}
 
 
 @pytest.mark.parametrize("part,code", [("core", 1), ("agent", 2), ("bot", 2)])
@@ -110,7 +117,7 @@ def test_running_a_part_loads_no_install_config(tmp_path, part, code):
               "print(code, sorted(m for m in sys.modules if m.startswith(('awgbot.common.config', "
               "'awgbot.common.settings', 'aiogram'))))\n")
     r = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                       env={**_without_agent_env(), "PYTHONDONTWRITEBYTECODE": "1",
                             "AWG_CORE_STATE": str(tmp_path / "state"), "AWG_CORE_ROLE": "server",
                             "AWG_CORE_SOCK": str(tmp_path / "нет-такого" / "core.sock")})
     assert r.stdout.strip() == f"{code} []", f"python -m awgbot {part}: {r.stdout.strip()!r}\n{r.stderr[-2000:]}"
@@ -120,7 +127,7 @@ def test_running_a_part_loads_no_install_config(tmp_path, part, code):
 def test_a_part_refuses_cleanly_even_with_a_broken_environment(tmp_path, part):
     """Негодный ADMIN_ID и несуществующий каталог конфигурации запуск части не читает —
     код 2 и одна строка, без трассы."""
-    env = {**os.environ, "PYTHONPATH": str(ROOT), "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1",
+    env = {**_without_agent_env(), "PYTHONPATH": str(ROOT), "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1",
            "ADMIN_ID": "x", "AWG_BOT_CONF_DIR": str(tmp_path / "нет-такого"),
            "AWG_CORE_AGENT_UID": "x"}                        # core читает только своё окружение: негодное — тоже код 2
     r = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=tmp_path, env=env,

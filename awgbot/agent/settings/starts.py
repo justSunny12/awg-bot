@@ -2,8 +2,9 @@
 
 `settings.load` — первый шаг старта роли (до шагов модулей выше; порт `Owners` к нему уже привязан):
 первая сверка каталога — принять значения, незнакомое и не прошедшее правила оставить на умолчании,
-замечания — одним событием `start`. До него `Conf.get` отдаёт умолчания. `settings.watch` —
-наблюдатель каталога: правка руками → сверка → принятые изменившиеся ключи (с `hot`) → реакция
+замечания — одним событием `start`. До него `Conf.get` отдаёт умолчания. `settings.watch` — долгая
+задача наблюдателя каталога (встаёт с планировщиком, после шагов старта; остановка процесса её
+останавливает): правка руками → сверка → принятые изменившиеся ключи (с `hot`) → реакция
 владельца, повод планировщику (пересчёт расписаний, «разбудить такт»), сигнал интерфейсам; не
 принятые — прежнее значение и событие `edit`.
 
@@ -15,10 +16,12 @@
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.sched import Task
 from awgbot.agent.kernel.wiring import Start
 from awgbot.agent.settings._sweep import Swept, Sweeper, hot_only
 from awgbot.agent.settings._watch import Watch
@@ -45,22 +48,32 @@ class Steps:
         self._busy: Final = busy
         self._changed: Final = changed
         self._told = False                        # прошлая сверка назвала непринятое
-        self._watch: Watch | None = None
 
     def starts(self) -> tuple[Start, ...]:
-        return (Start("settings.load", self.load), Start("settings.watch", self.watch))
+        return (Start("settings.load", self.load),)
+
+    def tasks(self) -> tuple[Task, ...]:
+        return (Task("settings.watch", self.watch),)
 
     # ── шаги ─────────────────────────────────────────────────────────────────
 
     def load(self) -> None:
         self._tell("start", self._sweeper.sweep())
 
-    def watch(self) -> None:
+    def watch(self, stop: threading.Event) -> None:
+        """Наблюдатель до остановки процесса. Не поднялся (каталог частей не назван, нет библиотеки или
+        inotify) — задача всё равно ждёт остановки: вышедшую раньше раннер задач перезапускал бы с паузой и
+        строкой журнала каждый раз."""
         if not self._dirs:
             log.info("настройки: каталог частей не назван — правка руками подхватится при перезапуске")
+            stop.wait()
             return
-        self._watch = Watch(self._dirs, self.edit, self._busy)
-        self._watch.start()
+        watch = Watch(self._dirs, self.edit, self._busy)
+        watch.start()
+        try:
+            stop.wait()
+        finally:
+            watch.stop()
 
     def edit(self) -> None:
         """Правка руками подхвачена наблюдателем: сверка и путь принятых изменений."""

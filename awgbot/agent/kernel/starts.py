@@ -25,9 +25,11 @@ from .wiring import Built, Remark
 log = logging.getLogger("awgbot.kernel.starts")
 
 
-def run(modules: Sequence[Built[object]], *, after_listen: bool) -> None:
+def run(modules: Sequence[Built[object]], *, after_listen: bool) -> frozenset[str]:
     """Шаги старта модулей своей группы — по порядку. Отказ шага с `fatal` — исключение наружу
-    (процесс останавливается); прочие — строка журнала и следующий шаг."""
+    (процесс останавливается); прочие — строка журнала и следующий шаг. Ответ — имена шагов, которые не
+    прошли: вход процесса по нему решает, снимать ли то, что шаг должен был принять."""
+    failed: list[str] = []
     for module in modules:
         for step in module.starts:
             if step.after_listen != after_listen:
@@ -39,6 +41,8 @@ def run(modules: Sequence[Built[object]], *, after_listen: bool) -> None:
                     log.error("шаг старта %s не прошёл — процесс останавливается", step.name)
                     raise
                 log.exception("шаг старта %s не прошёл — дальше следующий", step.name)
+                failed.append(step.name)
+    return frozenset(failed)
 
 
 def remarks(modules: Sequence[Built[object]], events: Emitter) -> int:

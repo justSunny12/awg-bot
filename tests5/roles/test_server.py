@@ -259,13 +259,13 @@ def test_owner_keys_are_declared_by_their_own_module_and_named_once(rig):
 def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, monkeypatch):
     """Ключ с экраном — записью `settings.set`; ключ без экрана (пишется только руками) — сверкой файла шагом старта
     `settings.load` (проверка) и путём правки руками (реакция): у сервера каталог частей назван, правку подхватывает
-    наблюдатель шага `settings.watch` и зовёт `edit` — сам наблюдатель тест не поднимает, зовёт то же `edit`."""
+    наблюдатель долгой задачи `settings.watch` и зовёт `edit` — сам наблюдатель тест не поднимает, зовёт то же `edit`."""
     reached = watch_owners(monkeypatch)
     rig = assemble(tmp_path, monkeypatch, role="server")
     decls = {d.key: d for d in settings_model.collect(tuple(d.model for d in rig.defs))}
     settings = rig.assembled.of("settings")
     load = [s for s in settings.starts if s.name == "settings.load"]
-    watch = [s for s in settings.starts if s.name == "settings.watch"]
+    watch = [t for t in settings.tasks if t.name == "settings.watch"]
     assert len(load) == len(watch) == 1, "у настроек нет шага сверки или наблюдения — ключ без экрана не дойдёт"
     edit = watch[0].run.__self__.edit
     owned = [(m.name, kind, key) for m in rig.assembled.modules

@@ -75,10 +75,10 @@ class _ByOp:
 @dataclass(frozen=True)
 class Lanes:
     """Вызывающие стороны клиента над одной фабрикой соединений: `calls` — обычные вызовы (ожидания
-    заданий внутри неё идут своим пулом), `long` — длинные чтения, `parts` — всё, что закрывается."""
+    заданий внутри неё идут своим пулом), `long` — длинные чтения, `parts` — пулы соединений, их закрывает клиент."""
     calls: Caller
     long: Caller
-    parts: tuple[Caller, ...]
+    parts: tuple[Pool, ...]
 
 
 def lanes(one: Callable[[], Caller], *, connections: int = CONNECTIONS, jobs: int = JOB_CONNECTIONS,
@@ -124,15 +124,8 @@ class HostClient:
             return remote(api, module, got.long if waiting else got.calls)
 
         def close() -> None:
-            # у вызывающих сторон провода закрытия нет — соединения закрываются с процессом; что умеет
-            # закрыться само, закрывается сейчас
-            for caller in got.parts:
-                shut = getattr(caller, "close", None)
-                if callable(shut):
-                    try:
-                        shut()
-                    except OSError:
-                        pass
+            for pool in got.parts:
+                pool.close()
         return cls(make, close)
 
     def of(self, module: str, api: Callable[..., T]) -> T:

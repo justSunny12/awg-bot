@@ -145,6 +145,8 @@ def _role(raw: str | None) -> Role:
     for role in ROLES:
         if raw == role:
             return role
+    if raw is None:
+        raise ValueError(f"AWG_CORE_ROLE: нужна роль хоста ({' или '.join(ROLES)}), а она не задана")
     raise ValueError(f"AWG_CORE_ROLE: нужна роль хоста ({' или '.join(ROLES)}), а не {raw!r}")
 
 

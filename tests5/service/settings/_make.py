@@ -7,12 +7,14 @@
 
 Сборка — по докстроке `settings/build.py`:
 - `settings.build.build(base, *, declared, owners, table, root, changed)`; `root` — каталог частей (его
-  каталоги с файлами раскладки наблюдает шаг `settings.watch`), `changed` — повод планировщику о
+  каталоги с файлами раскладки наблюдает долгая задача `settings.watch`), `changed` — повод планировщику о
   принятых изменившихся ключах (здесь — `ManualSched.setting_changed` стенда);
 - `declared` — таблица объявлений роли кортежем `Setting` (то, что отдаёт `settings.model.collect`);
 - вход процесса зовёт `Files.declare(declared)` до сборки (`_make.conf` тестов ядра делает так же);
 - `settings.serves.Owners.of(built)` — исполнение порта `Owners` над `Built.setting_checks/_reacts`;
-- шаги старта модуля называются `settings.load` и `settings.watch`.
+- шаг старта модуля — `settings.load`, долгая задача — `settings.watch`; поднятую тестом задачу стенд
+  останавливает после теста (`stop_watches`): иначе наблюдатели копились бы на воркере, и отложенная сверка
+  шла бы над базой следующего теста.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from awgbot.agent.kernel.conf import Files, place
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.sched import Task
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.roles import SERVER_ORDER
 from awgbot.agent.settings import needs as settings_needs
@@ -162,9 +165,19 @@ class SettingsStand:
         """Первая сверка каталога — шаг старта `settings.load`."""
         self.step(LOAD).run()
 
+    def task(self, name: str) -> Task:
+        found = [t for t in self.built.tasks if t.name == name]
+        assert found, f"у модуля нет долгой задачи {name!r} (есть {[t.name for t in self.built.tasks]})"
+        return found[0]
+
     def watch(self) -> None:
-        """Наблюдатель каталога — шаг старта `settings.watch`."""
-        self.step(WATCH).run()
+        """Наблюдатель каталога — долгая задача `settings.watch` в своём потоке; ответ — когда задача дошла до
+        ожидания остановки (наблюдатель уже поднят)."""
+        from tests5.roles._make import LIMIT_S, Stop
+        stop = Stop()
+        _WATCHING.append(stop)
+        threading.Thread(target=self.task(WATCH).run, args=(stop,), daemon=True).start()
+        assert stop.looked.wait(LIMIT_S), "наблюдатель настроек не дошёл до ожидания остановки"
 
     def wait_changed(self, key: str, timeout: float = 10.0) -> bool:
         """Дождаться реакции владельца на ключ (`Owners.changed`) — событием, а не паузой."""
@@ -175,6 +188,15 @@ class SettingsStand:
         with self.heard:
             return self.heard.wait_for(lambda: any(e.variant == variant for e in self.events.of(REFUSED)),
                                        timeout=timeout)
+
+
+_WATCHING: list[threading.Event] = []
+
+
+def stop_watches() -> None:
+    """Остановить наблюдатели, поднятые тестом (`SettingsStand.watch`)."""
+    while _WATCHING:
+        _WATCHING.pop().set()
 
 
 REFUSED = "evt_service_settings_refused"

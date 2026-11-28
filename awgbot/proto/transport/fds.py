@@ -30,8 +30,9 @@ def peer_cred(sock: socket.socket) -> Cred | None:
     (такому соединению класс клиента не выдаётся)."""
     try:
         if sys.platform.startswith("linux"):
-            raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-            pid, uid, gid = struct.unpack("3i", raw)
+            # uid_t и gid_t беззнаковые: (uid_t)-1 знаковым разбором стал бы -1 и совпал бы с числом «нет такого»
+            raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3I"))
+            pid, uid, gid = struct.unpack("3I", raw)
             return Cred(uid, gid, pid)
         if sys.platform == "darwin":                       # тестовая зона: LOCAL_PEERCRED, struct xucred
             raw = sock.getsockopt(0, 0x001, 76)

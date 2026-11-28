@@ -86,6 +86,7 @@ class Scheduler:
         self._due: dict[str, float] = {}          # такт → когда исполнить вне расписания (монотонно)
         self._tasks: list[Task] = []
         self._threads: list[threading.Thread] = []
+        self._ticks: set[threading.Thread] = set()     # идущие запуски вне расписания: остановка их ждёт
         self._stop: Final = threading.Event()
         self._started = False
         self._role: Final = role
@@ -141,8 +142,8 @@ class Scheduler:
         except Exception:                                # noqa: BLE001 — настройка не читается: умолчание
             return default
 
-    def _schedule(self, job: Job, when: When) -> None:
-        """Поставить расписание такта в исполнитель (повторно — заменить)."""
+    def _schedule(self, job: Job, when: When, *, monitor: bool = True) -> None:
+        """Поставить расписание такта в исполнитель (повторно — заменить); `monitor=False` — без периода."""
         common: dict[str, Any] = {"id": job.name, "name": job.name, "coalesce": True, "max_instances": 1,
                                   "replace_existing": True}
         if job.jitter:
@@ -162,7 +163,7 @@ class Scheduler:
         elif isinstance(when, Monthly):
             self._engine.add_job(fire, "cron", day=when.day, hour=when.hour, minute=when.minute,
                                  misfire_grace_time=late_cron, **common)
-        elif isinstance(when, Period):
+        elif isinstance(when, Period) and monitor:
             self._monitor_job()
 
     def _monitor_job(self) -> None:
@@ -292,9 +293,7 @@ class Scheduler:
         return _Timer(self)
 
     def committed(self, commit: Commit) -> None:
-        with self._lock:
-            slots = list(self._slots.values())
-        for slot in slots:
+        for slot in self._listed():
             job = slot.job
             if not job.wake or (commit.kind == COUNTERS and not job.wake_counters):
                 continue
@@ -305,9 +304,7 @@ class Scheduler:
     def setting_changed(self, keys: Sequence[str]) -> None:
         changed = set(keys)
         owners = {self._key_owner[k] for k in changed if k in self._key_owner}
-        with self._lock:
-            slots = list(self._slots.values())
-        for slot in slots:
+        for slot in self._listed():
             job = slot.job
             if job.rethink and changed & {d.key for d in job.rethink}:
                 try:
@@ -319,9 +316,9 @@ class Scheduler:
         if self._decl[2] is not None and self._decl[2].key in changed:
             self._monitor_job()
 
-    def _rethink(self, slot: _Slot) -> None:
-        """Расписание по новой настройке — той же проверкой, что при регистрации; отказ — прежнее
-        остаётся. Сдвиг периодического такта, который новый период не вмещает, — та же доля нового
+    def _rethink(self, slot: _Slot, *, start: bool = False) -> None:
+        """Расписание по нынешним настройкам — той же проверкой, что при регистрации; отказ — прежнее
+        остаётся (`start` — пересчёт старта: без строки журнала, период `monitor` ставит он сам). Сдвиг периодического такта, который новый период не вмещает, — та же доля нового
         периода, что была у сдвига при регистрации. Вид сменился — прежнее задание исполнителя снято."""
         job, when = slot.job, self._when(slot.job)
         if isinstance(when, Every) and slot.every and job.jitter >= when.seconds:
@@ -337,8 +334,9 @@ class Scheduler:
             if callable(drop):
                 drop(job.name)
         slot.when = when
-        self._schedule(job, when)
-        log.info("расписание такта %s пересчитано по настройке", job.name)
+        self._schedule(job, when, monitor=not start)
+        if not start:
+            log.info("расписание такта %s пересчитано по настройке", job.name)
 
     def _poke(self, slot: _Slot) -> None:
         """Разбудить такт: не чаще раза в `MIN_WAKE_GAP_S`; поводы за это время схлопываются."""
@@ -358,8 +356,17 @@ class Scheduler:
                     self._cond.wait(timeout=max(0.05, min(wait, 60)))
                     continue
             for name in ready:
-                fire = self._fire(name)
-                threading.Thread(target=fire, name=f"tick:{name}", daemon=True).start()
+                thread = threading.Thread(target=self._tick, args=(name,), name=f"tick:{name}", daemon=True)
+                with self._lock:
+                    self._ticks.add(thread)
+                thread.start()
+
+    def _tick(self, name: str) -> None:
+        try:
+            self._fire(name)()
+        finally:
+            with self._lock:
+                self._ticks.discard(threading.current_thread())
 
     # ── долгие задачи ────────────────────────────────────────────────────────
 
@@ -388,6 +395,8 @@ class Scheduler:
         if self._started:
             return
         self._started = True
+        if not getattr(self._engine, "running", False):
+            self._settle()
         loop = threading.Thread(target=self._loop, name="kernel.sched", daemon=True)
         loop.start()
         self._threads.append(loop)
@@ -397,9 +406,7 @@ class Scheduler:
             thread = threading.Thread(target=self._task, args=(task,), name=f"task:{task.name}", daemon=True)
             thread.start()
             self._threads.append(thread)
-        with self._lock:
-            slots = list(self._slots.values())
-        for slot in slots:
+        for slot in self._listed():
             when = self._when(slot.job)
             if isinstance(when, OnStart):
                 self._defer(slot.job.name, when.delay, slot.job.jitter if slot.job.network else 0)
@@ -409,16 +416,35 @@ class Scheduler:
         if callable(begin) and not getattr(self._engine, "running", False):
             begin()
 
+    def _settle(self) -> None:
+        """Расписания по настройкам на момент старта: такты регистрируются до первой сверки настроек, по
+        умолчаниям, а сверка исполнителю не сообщает — настройка из файла не действовала бы до первой правки."""
+        for slot in self._listed():
+            try:
+                self._rethink(slot, start=True)
+            except Exception:                            # noqa: BLE001 — остаётся расписание по умолчаниям
+                log.exception("такт %s: расписание по настройкам не поставлено", slot.job.name)
+        if any(isinstance(s.when, Period) for s in self._listed()):
+            self._monitor_job()
+
+    def _listed(self) -> list[_Slot]:
+        with self._lock:
+            return list(self._slots.values())
+
     def stop(self) -> None:
+        """Остановить и ждать задач, идущих ходов и исполнителя — вместе не дольше `TASK_STOP_S`."""
         self._stop.set()
         with self._cond:
             self._cond.notify_all()
         deadline = time.monotonic() + TASK_STOP_S
-        for thread in self._threads:
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        with self._lock:
+            waits = self._threads + list(self._ticks)
         end = getattr(self._engine, "shutdown", None)
-        if callable(end) and getattr(self._engine, "running", False):
-            end(wait=False)
+        if callable(end) and getattr(self._engine, "running", False):   # его ожидание ходов предела не знает
+            waits.append(threading.Thread(target=end, kwargs={"wait": True}, name="kernel.sched.end", daemon=True))
+            waits[-1].start()
+        for thread in waits:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
     # ── для самопроверки ─────────────────────────────────────────────────────
 

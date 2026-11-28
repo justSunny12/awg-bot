@@ -18,7 +18,7 @@ links)`; `links` — `Bind`; сторона хоста — `traffic/_host/core.p
 Свойства стенда:
 - счётчики пира ядра ложатся в поля `Flow` прямо: `Live.rx` (принято сервером) — `Flow.rx` («от
   устройства»), `Live.tx` — `Flow.tx`; расход для предела — их сумма;
-- календарный сдвиг периода (`Clock.add_period`) — сборки: день, неделя (7 суток), месяц и год —
+- календарный сдвиг периода — правило `subscription`: день, неделя (7 суток), месяц и год —
   календарно в поясе показа (`Conf.tz()`); на стенде пояс показа — `ZONE` (UTC+5), не пояс хранения;
 - «перезагрузка хоста» — `health.boot()` отвечает новым номером загрузки; ядро после неё отдаёт
   счётчики пиров с нуля (тест задаёт их сам);
@@ -58,7 +58,7 @@ SUBNET = {MAIN: Net4("192.0.2.0/24"), NEXT: Net4("198.51.100.0/24")}
 
 
 def calendar(tz: str) -> Any:
-    """Календарный сдвиг периода, который отдаёт сборка (`Clock.add_period`): месяц и год — в поясе показа."""
+    """Календарный сдвиг периода, которым тесты сверяют сроки подписки: месяц и год — в поясе показа."""
     step = {"day": relativedelta(days=1), "week": relativedelta(days=7), "month": relativedelta(months=1),
             "year": relativedelta(years=1)}
 
@@ -148,7 +148,7 @@ class Area(People):
         self.names = AREA[:AREA.index(upto) + 1]
         self.role = "server"
         self.tz = tz
-        self.clock = FakeClock(start, add_period=calendar(tz))
+        self.clock = FakeClock(start)
         self.kernel = kernel_db(Path(tmp_path) / "agent.db", tuple(module_def(m) for m in self.names))
         self._actor: list[str | None] = [None]
         self.layers = {}

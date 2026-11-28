@@ -4,6 +4,7 @@
 потоков: с одним соединением долгое действие задержало бы каждое чтение.
 Вызов берёт свободное соединение, новое заводится, пока их меньше `size`;
 все заняты — вызов ждёт в пределах своего срока и отказывает `busy`.
+Закрытие пула закрывает свободные соединения, занятые — когда вызов их вернёт.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ class Pool:
         self._slots: Final = threading.BoundedSemaphore(size)
         self._lock: Final = threading.Lock()
         self._free: list[Caller] = []
+        self._closed = False
 
     @property
     def via(self) -> str:
@@ -46,6 +48,28 @@ class Pool:
                 return client.call(method, params, actor=actor, idem=idem, dl=int(left * 1000) or 1, fds=fds)
             finally:
                 with self._lock:
-                    self._free.append(client)                    # последним вернулось — первым возьмут: меньше простоявших
+                    done = self._closed
+                    if not done:
+                        self._free.append(client)                # последним вернулось — первым возьмут: меньше простоявших
+                if done:
+                    _shut(client)
         finally:
             self._slots.release()
+
+    def close(self) -> None:
+        """Закрыть соединения пула. Вызов после закрытия не отвергается — идёт новым соединением и закрывает
+        его за собой: поток, не дождавшийся остановки процесса, доделывает своё, а не падает."""
+        with self._lock:
+            self._closed = True
+            free, self._free = self._free, []
+        for client in free:
+            _shut(client)
+
+
+def _shut(client: Caller) -> None:
+    shut = getattr(client, "close", None)                # закрытие — не часть договора вызывающей стороны
+    if callable(shut):
+        try:
+            shut()
+        except OSError:
+            pass

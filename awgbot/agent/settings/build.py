@@ -11,13 +11,14 @@
   `sig_settings_changed` и повод `changed` на каждую запись — `settings.set`, копию настроек шлюза,
   своя запись владельца) и называет ему пояс показа (`zone_by` → `settings.zone`). Вход процесса на
   `on_put` сам планировщик не подписывает — о любом изменении ему говорит этот модуль;
-- `root` — каталог частей (`/etc/awg-bot`): его каталоги с файлами раскладки наблюдает шаг старта
+- `root` — каталог частей (`/etc/awg-bot`): его каталоги с файлами раскладки наблюдает долгая задача
   `settings.watch`; не назван — наблюдателя нет (правка руками — при перезапуске);
 - `changed` — кому сказать о принятых изменившихся ключах (`Sched.setting_changed`: пересчёт
   расписаний `rethink`, «разбудить такт» владельцев); не назван — никому.
 
-Шаги старта: `settings.load` (первая сверка, событие `evt_service_settings_refused` варианта
-`start`), `settings.watch` (наблюдатель; сверка после правки — вариант `edit`). Тактов нет.
+Шаг старта `settings.load` (первая сверка, событие `evt_service_settings_refused` варианта `start`);
+долгая задача `settings.watch` (наблюдатель до остановки процесса; сверка после правки — вариант
+`edit`). Тактов нет.
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owner
                   busy=table.self_writing.is_set, changed=changed)
     table.on_put(steps.heard)
     table.zone_by(lambda: ops.zone().name)
-    return Built[Api](NAME, Api, ops, starts=steps.starts())
+    return Built[Api](NAME, Api, ops, starts=steps.starts(), tasks=steps.tasks())
 
 
 __all__ = ["NAME", "build"]

@@ -21,29 +21,17 @@ def _now() -> datetime:
     return datetime.now(STORE_TZ)
 
 
-# конец периода вида `kind` от момента, плюс секунды: календарный сдвиг считает сборка
-PeriodAdd = Callable[[datetime, str, int], datetime]
-
-
 @dataclass(frozen=True)
 class Clock:
-    """`now` — текущий момент (с поясом; хранится в поясе хранения). `add_period` —
-    календарный сдвиг на период подписки: месяц и год считаются в поясе показа
-    установки, поэтому функцию отдаёт сборка; модулю без сроков она не нужна."""
+    """`now` — текущий момент (с поясом; хранится в поясе хранения). Календарный сдвиг
+    периода подписки — правило модуля `subscription`, не часов."""
 
     now: Callable[[], datetime] = _now
-    add_period: PeriodAdd | None = None
 
     def parse(self, moment: str) -> datetime:
         """Момент хранения — в дату с поясом. Не разбирается — `ValueError`."""
         value = datetime.fromisoformat(moment)
         return value if value.tzinfo is not None else value.replace(tzinfo=STORE_TZ)
-
-    def shift(self, at: datetime, kind: str, extra_seconds: int = 0) -> datetime:
-        """Конец периода вида `kind`, начатого в `at`, плюс `extra_seconds`."""
-        if self.add_period is None:
-            raise RuntimeError("часам модуля не отдан календарный сдвиг периода")
-        return self.add_period(at, kind, extra_seconds)
 
     def moment(self, at: datetime | None = None) -> Moment:
         """Момент строкой хранения: ISO 8601 до секунд со смещением пояса хранения."""

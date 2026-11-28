@@ -74,3 +74,9 @@ def test_no_remarks_no_event():
     log = EventLog("kernel")
     assert starts.remarks([mod("health", remarks=()), mod("settings")], log) == 0
     assert log.emitted == [], "пустое сообщение о замечаниях"
+
+
+def test_the_run_names_the_steps_that_failed():
+    modules = [mod("a", step("a.one", fails=True), step("a.two"), step("a.three", after_listen=True, fails=True))]
+    assert starts.run(modules, after_listen=False) == frozenset({"a.one"})
+    assert starts.run(modules, after_listen=True) == frozenset({"a.three"})

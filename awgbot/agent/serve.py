@@ -65,7 +65,7 @@ VIA_CLASSES: Final[Mapping[str, frozenset[str]]] = {
 # ожидание очереди
 SHARES: Final[Mapping[str, int]] = {"cli": 2, "bot": 8}
 DIR_MODE: Final = 0o700
-SOCK_MODE: Final = 0o660                         # группа агента: бот — её член
+SOCK_MODE: Final = 0o660                         # группа файла — основная группа бота: в группу агента его не включают
 
 # какой частью вправе назваться клиент каждого класса в привете
 _PARTS: Final[Mapping[str, frozenset[str]]] = {"cli": frozenset({"cli"}), "bot": frozenset({"bot"})}
@@ -131,22 +131,24 @@ def _refuse(built: Assembled) -> Refuse:
     return refuse
 
 
-def classify(bot_uid: int) -> Callable[[Cred], str | None]:
+def classify(bot_uid: int | None) -> Callable[[Cred], str | None]:
     """Класс клиента по uid со слов ядра: root — `cli`, пользователь бота — `bot`, прочим класса нет
-    (соединение закрывается без привета). Пользователь бота — не root: иначе бот получил бы права терминала."""
+    (соединение закрывается без привета). Пользователь бота — не root: иначе бот получил бы права терминала.
+    `None` — пользователя бота на хосте нет: класса `bot` нет (числом «нет бота» не назвать — любое число
+    uid может прийти от ядра)."""
     if bot_uid == 0:
         raise ValueError("пользователь бота не может быть root")
 
     def of(cred: Cred) -> str | None:
         if cred.uid == 0:
             return "cli"
-        if cred.uid == bot_uid:
+        if bot_uid is not None and cred.uid == bot_uid:
             return "bot"
         return None
     return of
 
 
-def listener(built: Assembled, *, bot_uid: int, idem: DbIdem, log: ActionLog, seat: Seat, path: str = SOCK,
+def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: ActionLog, seat: Seat, path: str = SOCK,
              group: int | None = None) -> UnixServer:
     """Слушатель сокета агента над `dispatcher` (не запущен: `await start()` зовёт вход процесса). Каталог
     сокета создаётся `DIR_MODE`; готовый — только свой и не открытый на запись группе и остальным, иначе

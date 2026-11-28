@@ -1,9 +1,10 @@
 """Точка входа пакета: `python -m awgbot <часть>`.
 
-`core` — процесс, владеющий хостом (awgbot/core/main.py). Агент и бот в этой
-сборке ещё не собраны: запуск без части или с их именем отказывает одной
-строкой в stderr с кодом 2 и ничего не трогает — systemd видит сбой, а не
-молча работающий пустой процесс.
+`core` — процесс, владеющий хостом (awgbot/core/main.py); `agent` — процесс
+агента (awgbot/agent/main.py), окружение юнита он читает сам. Бот в этой сборке
+ещё не собран: запуск без части или с именем бота отказывает одной строкой в
+stderr с кодом 2 и ничего не трогает — systemd видит сбой, а не молча
+работающий пустой процесс.
 """
 import sys
 
@@ -20,6 +21,9 @@ if __name__ == "__main__":
     if part == "core":
         from awgbot.core.main import main as core_main
         sys.exit(core_main())
-    word = "бот" if part == "bot" else "агент"
-    print(f"[awg-bot] {word} этой сборки не собран", file=sys.stderr)
+    if part == "agent":
+        from awgbot.agent.main import main as agent_main
+        sys.exit(agent_main())
+    print("[awg-bot] бот этой сборки не собран" if part == "bot" else f"[awg-bot] нужна часть: {' | '.join(PARTS)}",
+          file=sys.stderr)
     sys.exit(2)
