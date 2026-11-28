@@ -34,10 +34,11 @@ from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S, Recovered, Upli
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.store import Journal, Store, WriteFailed
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import UplinkConf
 from awgbot.core.link.model import GwEnv, GwEnvKey, UplinkKeys
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import WgKey, sys_text
 
 log = logging.getLogger("awgbot.gateway")

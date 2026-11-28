@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.fw import api as fw_api
 from awgbot.core.host import api as host_api
 from awgbot.core.job import api as job_api
 from awgbot.core.job.model import Job
 from awgbot.core.model import Ran
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeHost, Unprogrammed, refused
 
 JOB = "DUMMY0123456789a"

@@ -44,7 +44,7 @@ from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.link import feeds_hash
 from awgbot.core.dns.model import Upstream
@@ -54,6 +54,7 @@ from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import ListsState
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB = "0123456789abcdef"

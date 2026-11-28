@@ -14,10 +14,10 @@ import logging
 from typing import Final, Sequence
 
 from awgbot.agent.devices.model import Wire
-from awgbot.agent.kernel.host import HostRefusal
 from awgbot.agent.traffic.model import RfFault, RfFaultCode, delta
 from awgbot.agent.traffic.store import Store
 from awgbot.core.fw.model import ACCT_DEVICES, ACCT_DN, ACCT_UP, AcctDevice, AcctImage
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Addr4, Net4, sys_text
 
 # прежнее имя журнала и прежние начала строк: строки об учёте ищут по ним

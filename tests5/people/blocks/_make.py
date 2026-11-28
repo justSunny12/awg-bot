@@ -43,7 +43,8 @@ class Drops:
         if tuple(addrs) == self.addrs:
             return Applied(changed=False, gen=self.gen)
         if gen <= self.gen:
-            from awgbot.agent.kernel.host import HostRefusal, HostRefused
+            from awgbot.agent.kernel.host import HostRefused
+            from awgbot.proto.errors import HostRefusal
             raise HostRefused(HostRefusal(op="fw.drop_put", code="stale", why="", detail=""))
         self.gen, self.addrs = gen, tuple(addrs)
         self.live = None

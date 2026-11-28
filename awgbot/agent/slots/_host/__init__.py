@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from typing import Protocol, Sequence, TypeVar
 
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.link.model import (I1, Conf, JoinId, SlotJoinHow, SlotJoinStep, SlotLink, SlotPutHow, SlotPutStep,
                                     SlotRekeyHow, SlotRekeyStep, SlotResetHow, SlotRollbackHow)
 from awgbot.core.model import Ran
 from awgbot.core.route.model import LanEntry, LanPrefix
+from awgbot.proto.errors import HostCode, HostRefusal
 from awgbot.proto.types import Net4
 
 H = TypeVar("H")

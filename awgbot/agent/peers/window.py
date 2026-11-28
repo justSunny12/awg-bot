@@ -15,13 +15,13 @@ from typing import Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes, no_iface
 from awgbot.agent.peers.model import (AWG_INTERFACE, DOWN, MAIN, SCRIPT, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX,
                                       Defined, SubnetPrefix)
 from awgbot.agent.peers.store import Store
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import IfName, Port
 
 log = logging.getLogger("awgbot.agent.peers")

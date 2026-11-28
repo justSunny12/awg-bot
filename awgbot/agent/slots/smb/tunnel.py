@@ -18,7 +18,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Final
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, api_error
+from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.agent.resolver.model import Record
 from awgbot.agent.settings.model import UNWRITABLE
 from awgbot.agent.slots._ctx import Ctx
@@ -27,7 +27,7 @@ from awgbot.agent.slots.snapshot.sess import Memory
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.slots.svc import peers
 from awgbot.agent.wire.gwchan import services
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import Addr4, Net4, Port
 
 log = logging.getLogger("awgbot.agent.slots")

@@ -17,7 +17,7 @@ import logging
 import secrets
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _keylink, _numbers, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.join import _rec
@@ -26,7 +26,7 @@ from awgbot.agent.wire import token as tw
 from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.core.link.model import Conf
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 
 log = logging.getLogger("awgbot.agent.slots")
 

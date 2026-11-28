@@ -10,9 +10,9 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.upd import model as upd_model
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import reasons
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 
 from ._make import DIGEST, FAILED, TARGET_V, UPD_ID, applied, bare, upd_word
 

@@ -162,7 +162,8 @@ def _script_refused(f):
 
 
 def _host_refused(f):
-    from awgbot.agent.kernel.host import HostRefusal, HostRefused
+    from awgbot.agent.kernel.host import HostRefused
+    from awgbot.proto.errors import HostRefusal
     f.raises("iface_define", HostRefused(HostRefusal(op="iface.define", code="failed", why="DUMMY", detail="",
                                                      path="")))
 

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
-from awgbot.proto.errors import ApiError
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import ApiError, HostRefusal
 
 from ._make import PHRASE, why
 

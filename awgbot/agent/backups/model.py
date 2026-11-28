@@ -276,7 +276,7 @@ NO_FILE: Final = "no_file"                               # файла нет, с
 RUNNING: Final = "running"                               # восстановление уже запущено
 INSTALLING: Final = "installing"                     # идёт обновление, фиксация или откат
 # служба хоста не отдала файлы копии / не приняла запуск восстановления: `data.op`, `data.code`, `data.host_why`,
-# `data.detail`, `data.path` — поля `kernel.host.HostRefusal` (его `why` — под именем `host_why`: ключ `why` занят
+# `data.detail`, `data.path` — поля `proto.errors.HostRefusal` (его `why` — под именем `host_why`: ключ `why` занят
 # кодом самого отказа; конфиг не прочитан при выгрузке — `host_why: read`, `path` — какой: копия не снимается без
 # него)
 HOST: Final = "host"

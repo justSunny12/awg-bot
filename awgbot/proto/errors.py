@@ -5,7 +5,10 @@
 """
 from __future__ import annotations
 
-from typing import Final, Mapping
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal, Mapping
+
+from awgbot.proto.types import Max, SysText
 
 JsonData = Mapping[str, object]
 
@@ -82,6 +85,27 @@ class RemoteError(ApiError):
     def of(cls, error: ApiError, via: str) -> "RemoteError":
         """Отказ вызова соседа `via` с кодом и данными `error`."""
         return cls(error.name, error.data, via=via)
+
+
+# Вид отказа службы хоста — имя отказа провода. `limit` — ответ или вход больше предела договора
+# («уменьши запрос»); `stale` — поколение не новее принятого («перечитай и повтори»).
+HostCode = Literal["unavailable", "busy", "invalid", "failed", "timeout", "denied", "limit", "stale"]
+
+
+@dataclass(frozen=True)
+class HostRefusal:
+    """Отказ службы хоста. `op` — операция службы хоста («update.apply»); `code` — вид отказа;
+    `why` — её код причины из закрытых перечней `core/model.py` (`BusyWhy`, `UnavailableWhy`,
+    `FailedWhy`, `InvalidWhy`, `DeniedWhy`, `LimitWhat`; пусто — не назван); `detail` — текст
+    ошибки системы (слово errno, хвост вывода программы): показывается отдельной обрезанной
+    строкой, решений по нему нет; `path` — файл хоста, который служба хоста назвала в данных
+    отказа (`failed{why: read | write, path}`: какой конфиг не прочитан при выгрузке копии, какой
+    файл не записан); пусто — не назван."""
+    op: Annotated[str, Max(64)]
+    code: HostCode
+    why: Annotated[str, Max(64)] = ""
+    detail: SysText = ""
+    path: Annotated[str, Max(4096)] = ""
 
 
 def clip(text: object, limit: int = 64) -> str:

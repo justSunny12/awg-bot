@@ -18,7 +18,7 @@ from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import Config
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
@@ -32,6 +32,7 @@ from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.core.link.model import Conf, SlotPing
 from awgbot.core.model import Ran
 from awgbot.core.update.model import UpdateState
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.release import VERSION
 from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, WgKey
 from tests5.kit import FakeHost, fake

@@ -26,7 +26,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, closed_list_problems, contract_imports, data_lines, module_name
 
 LIST = ROOT / "tests5" / "arch" / "contract_imports.txt"
-CEILING = 17                                            # строк перечня
+CEILING = 16                                            # строк перечня
 # договоры, которые сегодня тянут тяжёлое при импорте: перечень закрыт в обе стороны
 HEAVY_LIST = frozenset(data_lines(ROOT / "tests5" / "arch" / "contract_heavy.txt"))
 

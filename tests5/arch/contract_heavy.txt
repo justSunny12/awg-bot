@@ -1,7 +1,3 @@
 # Договоры агента, которые при импорте тянут sqlite3, aiogram, ядро агента или config/settings
 # (файл). Строка снимается, как только договор чист; новый — обязан быть чистым
 # (test_imports_contract.py).
-awgbot/agent/gw/sshaccess/api.py
-awgbot/agent/gw/sshaccess/model.py
-awgbot/agent/sshaccess/api.py
-awgbot/agent/sshaccess/model.py

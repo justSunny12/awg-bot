@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots._ctx import Ctx, main_subnet
 from awgbot.agent.slots._host import ran_refused
 from awgbot.agent.slots.model import SlotId
@@ -23,7 +23,7 @@ from awgbot.agent.wire import envelope, keys
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.link.model import NEIGHBOURS, Conf, SlotLink
 from awgbot.core.model import Ran
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import IfName, Net4, Port
 
 log = logging.getLogger("awgbot.agent.slots")

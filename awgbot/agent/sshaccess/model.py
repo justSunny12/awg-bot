@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from awgbot.agent.kernel.host import HostRefusal
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Max, Port
 
 OwnerKind = Literal["none", "omv", "generator"]          # кто владеет конфигом sshd: никто (правит агент) / OMV / иная

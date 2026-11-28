@@ -26,10 +26,11 @@ from typing import Any, Callable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret, Wire
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Handshake, Opt, Params, Peer, PeerState
 from awgbot.core.unit.model import UnitState
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
 MAIN = "awg0"

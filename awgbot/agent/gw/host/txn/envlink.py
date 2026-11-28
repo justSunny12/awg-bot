@@ -28,11 +28,12 @@ from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, LINK_PROBE_S, REAS
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import prints, wgconf
 from awgbot.agent.wire.gwchan.doc import LINK_CONTRACT, EnvKey, EnvPut, LinkConf
 from awgbot.core.link.model import Conf, GwEnv, GwEnvPut
 from awgbot.core.model import Ran
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Net4, sys_text
 
 log = logging.getLogger("awgbot.gateway")

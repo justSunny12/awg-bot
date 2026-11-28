@@ -374,7 +374,7 @@ class FeedsHeld:
     checked_at: Moment | None
 
 
-# ── отказы `failed{why}` (общая форма отказа службы хоста — `kernel.host.HostRefusal`) ──
+# ── отказы `failed{why}` (общая форма отказа службы хоста — `proto.errors.HostRefusal`) ──
 NO_SLOT: Final = "no_slot"                 # такого слота нет
 NO_ADMIN: Final = "no_admin"               # профиля администратора ещё нет
 LIMIT: Final = "limit"                     # слот не завести; data: {limit: <CanAdd.why>, max: int}

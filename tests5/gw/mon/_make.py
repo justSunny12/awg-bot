@@ -76,7 +76,7 @@ from awgbot.agent.health.model import Hardware as HwRaw
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.kernel.events import Row
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Installed
@@ -84,6 +84,7 @@ from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints, Snapshot
 from awgbot.core.host.model import AwgGen
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 from tests5.kit.clock import T0

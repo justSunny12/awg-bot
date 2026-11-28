@@ -7,11 +7,12 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from awgbot.agent.gw.host.model import Env, Link, Uplink
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire.gwchan import doc, kinds, prints
 from awgbot.agent.wire.gwchan.check_conf import check_doc
 from awgbot.agent.wire.keys import pubkey_of
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock
 
 

@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey import model as rekey_model
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 
 from ._make import FAILED, K_NEW, K_OLD, RID, STANDING, Crash, asked_and_ready, keys_of, restart, server_word
 

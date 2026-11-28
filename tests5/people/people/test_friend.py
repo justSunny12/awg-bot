@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
-from awgbot.proto.errors import ApiError
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import ApiError, HostRefusal
 
 from ..traffic._make import GB
 

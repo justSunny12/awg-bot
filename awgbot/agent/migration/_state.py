@@ -22,7 +22,7 @@ import re
 from datetime import timedelta
 from typing import Final, cast
 
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, PREPARING, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE,
@@ -31,7 +31,7 @@ from awgbot.agent.peers.model import DOWN, Defined, Head
 from awgbot.common import version
 from awgbot.core.host.model import AwgGen
 from awgbot.core.iface.model import DEFINE_S
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 from awgbot.proto.types import IfName, Moment, Port
 
 log = logging.getLogger("awgbot.agent.migration")

@@ -184,7 +184,7 @@ TARGET_GONE: Final = "target_gone"                       # код `identity` (д
 ISSUED: Final = "issued"                                 # первое устройство администратора уже выдано
 # место под устройство добавляет только администратор: владельцу — `denied{why: role}` (код модуля прав)
 # пир не встал или не снялся — отказ службы хоста общей формы `unavailable{via: "core", op, code, why, detail}`
-# (`kernel.host.HostRefusal`): его поднимает порт `Peering`, модуль откатывает своё и пропускает отказ как есть
+# (`proto.errors.HostRefusal`): его поднимает порт `Peering`, модуль откатывает своё и пропускает отказ как есть
 
 
 @dataclass(frozen=True)

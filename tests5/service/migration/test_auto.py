@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import OnStart
 from awgbot.agent.migration.store import Store
 from awgbot.agent.peers.model import Defined
 from awgbot.core.job.model import Job
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import refused
 
 from ._make import MAIN, NEXT

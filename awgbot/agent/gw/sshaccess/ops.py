@@ -18,9 +18,9 @@ from awgbot.agent.gw.sshaccess import follow as follow_step
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of
 from awgbot.agent.gw.sshaccess.model import Always, Followed, Saved
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, api_error
+from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.core.fw.model import GwLocal
-from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.errors import ApiError, HostRefusal, invalid
 from awgbot.proto.types import Addr4, Net4
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")

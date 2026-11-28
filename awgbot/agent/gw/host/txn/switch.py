@@ -23,9 +23,10 @@ from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.gw.host.txn.envlink import EnvLink, ran_text, stamped, why_of
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Port, sys_text
 
 log = logging.getLogger("awgbot.gateway")

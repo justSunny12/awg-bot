@@ -10,11 +10,11 @@ import threading
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused, api_error, later, refusal, wait
+from awgbot.agent.kernel.host import HostRefused, api_error, later, refusal, wait
 from awgbot.core.job.model import WAIT_MAX, Job, Started
 from awgbot.core.model import Ran
 from awgbot.proto.client import options
-from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.errors import ApiError, HostRefusal, RemoteError
 from tests5.kit import FakeHost
 
 JOB = "DUMMY0123456789a"

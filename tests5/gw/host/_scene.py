@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import ENV_KEYS, LinkConf, UplinkConf
 from awgbot.core.fw.model import Forward, GwPort, GwSet, GwTable
@@ -23,6 +23,7 @@ from awgbot.core.link.model import Conf, GwEnv, GwEnvPut, GwState
 from awgbot.core.model import Ran
 from awgbot.core.route.model import DefaultRoute, GwPolicy
 from awgbot.core.unit.model import UnitState
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost
 
 ROOT = Path(__file__).resolve().parents[3]

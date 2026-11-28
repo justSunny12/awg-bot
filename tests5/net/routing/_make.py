@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
@@ -49,6 +49,7 @@ from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from awgbot.core.route.model import Facts, Members, PolicyResult, PolicyState, Probe, Provisioned, SetState, \
     SlotState, State, SubnetRoute
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeHost, fake, kernel_db, module_def
 from tests5.kit.clock import T0
 from tests5.people.devices._make import MAIN, PREFIX, Window, Wires

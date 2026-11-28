@@ -25,7 +25,8 @@ from typing import Any
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lane, Relocating
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import IfName
 from tests5.kit import fake
 from tests5.kit.neighbour import fake_call

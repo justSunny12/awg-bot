@@ -9,9 +9,10 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.health.model import Boot
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.traffic.model import delta
 from awgbot.core.fw.model import AcctImage
+from awgbot.proto.errors import HostRefusal
 
 from ..blocks._make import BOOT_AT
 

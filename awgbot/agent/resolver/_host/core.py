@@ -4,11 +4,12 @@ from __future__ import annotations
 import time
 from typing import Callable, Final, Sequence
 
-from awgbot.agent.kernel.host import HostClient, HostRefusal, HostRefused, wait
+from awgbot.agent.kernel.host import HostClient, HostRefused, wait
 from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.model import USERS_DNS_S, AdminDns, AdminHow, SmbService, UsersDns
 from awgbot.core.job.model import JobHow, Started
 from awgbot.core.model import Ran
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Addr4, Net4
 
 

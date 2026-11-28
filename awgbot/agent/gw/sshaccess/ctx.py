@@ -21,11 +21,11 @@ from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S
 from awgbot.agent.gw.sshaccess.names import Remembered
 from awgbot.agent.gw.sshaccess.store import Store
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, api_error
+from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.agent.sshaccess.model import OwnerKind
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.host.model import SshdOwner
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")
 

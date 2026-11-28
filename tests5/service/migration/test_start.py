@@ -61,7 +61,8 @@ def test_a_refused_interface_is_script_with_the_executor_outcome(w):
 
 
 def test_a_host_refusal_of_the_interface_is_script_with_the_refusal_fields(w):
-    from awgbot.agent.kernel.host import HostRefusal, HostRefused
+    from awgbot.agent.kernel.host import HostRefused
+    from awgbot.proto.errors import HostRefusal
     err = HostRefused(HostRefusal(op="iface.define", code="failed", why="exit", detail="DUMMY"))
     w.peers.api.reset("iface_define").raises("iface_define", err)
     e = refused(_admin, w, w.migration.prepare, None, "")

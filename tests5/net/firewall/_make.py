@@ -32,7 +32,7 @@ from typing import Any, Callable, Iterable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import api as firewall_api
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface
 from awgbot.agent.resolver import api as resolver_api
@@ -41,6 +41,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import ChannelPorts, LinkFact
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.host.model import Rivals
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
 MAIN, MOVING = "awg0", "awg1"

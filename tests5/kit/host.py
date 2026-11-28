@@ -23,8 +23,8 @@ from __future__ import annotations
 import importlib
 from typing import Any, Callable, Mapping, TypeVar
 
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, api_error
-from awgbot.proto.errors import ApiError
+from awgbot.agent.kernel.host import HostRefused, api_error
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 
 from .neighbour import bind_args, check_wire, methods_of
 from .script import Call, Outcome, Script

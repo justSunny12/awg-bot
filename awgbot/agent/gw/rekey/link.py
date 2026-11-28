@@ -25,11 +25,11 @@ from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey.conf import priv_of
 from awgbot.agent.gw.rekey.ctx import Ctx, log
 from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, RekeyWhy, pack_reason
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 from awgbot.proto.types import sys_text
 
 Put = Literal["ok", "wait", "failed"]

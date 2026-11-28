@@ -8,7 +8,8 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import HostRefusal
 
 from ._make import JID, JID2, SERVER, ServerSide, linked, paired, restart, server_word, token
 

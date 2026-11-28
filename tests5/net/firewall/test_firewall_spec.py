@@ -212,7 +212,8 @@ def test_each_quarantined_link_gets_its_own_pair(tmp_path):
 
 
 def test_an_unread_fact_places_no_table_and_names_the_operation(tmp_path):
-    from awgbot.agent.kernel.host import HostRefusal, HostRefused
+    from awgbot.agent.kernel.host import HostRefused
+    from awgbot.proto.errors import HostRefusal
     from tests5.kit import refused
     st, w = fw_stand(tmp_path, settings=off())
     w.peers.reset("heads").raises("heads", HostRefused(HostRefusal(op="iface.heads", code="failed", why="read")))

@@ -37,11 +37,12 @@ from zoneinfo import ZoneInfo
 
 from dateutil.relativedelta import relativedelta
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, Live
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.core.fw.model import AcctImage
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Bytes, IfName, Moment, Net4, WgKey
 from tests5.kit import DictConf, EventLog, FakeClock, FakeHost, ManualSched, fake, kernel_db, module_def
 from tests5.kit.clock import T0

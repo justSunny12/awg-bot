@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal
 from awgbot.agent.sshaccess.model import Busy, PortFact, SshdOwner
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import refused
 
 from ._make import Scene, sshaccess_stand, sshd_port

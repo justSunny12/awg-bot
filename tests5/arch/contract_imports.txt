@@ -17,4 +17,3 @@ awgbot/agent/gw/rekey/api.py → awgbot.agent.wire.gwchan.doc
 awgbot/agent/gw/upd/model.py → awgbot.agent.wire.gwchan.reasons
 awgbot/agent/slots/api.py → awgbot.agent.wire.gwchan.kinds
 awgbot/agent/slots/api.py → awgbot.agent.wire.gwchan.snapshot
-awgbot/agent/sshaccess/model.py → awgbot.agent.kernel.host

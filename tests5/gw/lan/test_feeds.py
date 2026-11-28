@@ -12,10 +12,11 @@ import json
 import zlib
 from dataclasses import replace
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.agent.wire.gwchan.link import feeds_hash
 from awgbot.core.lan.model import FEED_MAX
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock
 
 from ._make import DOMAINS, NETS, Scene, handler, lan_stand, lists_word, server_word, zblob

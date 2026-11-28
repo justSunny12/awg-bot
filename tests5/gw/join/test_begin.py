@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire import token as wtoken
 from awgbot.agent.wire.gwchan import wgconf
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import refused
 
 from ._make import (CHANNEL_PORT, GW_ADDR, GW_PRIV, JID, JID2, LINK_PORT, SERVER_HOST, VPS_PUB, ServerSide, b64,

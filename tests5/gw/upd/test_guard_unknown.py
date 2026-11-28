@@ -6,8 +6,9 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import GuardMinutes
+from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Max
 
 from ._make import SERVER, TARGET_V, UPD_ID, applied, installed_as, restart

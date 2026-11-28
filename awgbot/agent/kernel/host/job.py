@@ -12,9 +12,10 @@ from typing import Callable, Final
 
 from awgbot.core.job import api as job_api
 from awgbot.core.job.model import WAIT_MAX, Job, Started
+from awgbot.proto.errors import HostRefusal
 
 from .client import HostClient
-from .errors import HostRefusal, HostRefused
+from .errors import HostRefused
 
 SLACK_S: Final = 60                   # запас к сроку программ у службы хоста: снятие по сроку, шаг опроса
 

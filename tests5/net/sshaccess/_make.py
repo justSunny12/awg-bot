@@ -21,10 +21,11 @@ from typing import Any, Callable
 
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.firewall.model import Filter
-from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.host.model import PortHolder, PortPut, SshdOwner
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
+from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB = "0123456789abcdef"

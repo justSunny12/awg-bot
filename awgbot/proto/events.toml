@@ -1143,7 +1143,7 @@ escalate = "mail:15m"
 mail_now = true
 [evt_regionalRouting_apply_failed.fields]
 op = "op_name"
-reason = "reason_code"                  # kernel.host.HostCode
+reason = "reason_code"                  # proto.errors.HostCode
 os = "os_text?"
 [evt_regionalRouting_apply_failed.sample]
 op = "route.domains_put"

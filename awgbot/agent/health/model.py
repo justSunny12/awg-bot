@@ -112,7 +112,7 @@ class Streak:
 RemarkCode = Literal["disk_low"]
 DISK_LOW_MB: Final = 200                                 # порог замечания о месте под каталогом данных
 
-# ── причины отказов `unavailable{via: core, op, code, why, detail}` — общей формы (`kernel.host.HostRefusal`) ──
+# ── причины отказов `unavailable{via: core, op, code, why, detail}` — общей формы (`proto.errors.HostRefusal`) ──
 # своих кодов отказа у модуля нет: «не прочитана загрузка» — отказ `host.boot` как есть
 
 # ── настройки ────────────────────────────────────────────────────────────────

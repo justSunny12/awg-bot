@@ -110,7 +110,8 @@ def test_a_device_whose_peer_stays_keeps_the_profile_and_the_rest_go(w):
 
     def refuse_one(iface, pub):
         if pub == stuck:
-            from awgbot.agent.kernel.host import HostRefusal, HostRefused
+            from awgbot.agent.kernel.host import HostRefused
+            from awgbot.proto.errors import HostRefusal
             raise HostRefused(HostRefusal(op="peers.drop", code="failed", why="exit", detail="DUMMY"))
         return drop(iface, pub)
 
