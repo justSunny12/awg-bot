@@ -4,12 +4,17 @@
 Рычаг — одно действие за раз: включение, завершение и отмена идут из пула потоков вызовов, и двойное нажатие
 или кнопка со старого экрана запускали бы второе включение параллельно первому (каждое устройство получило бы по
 два двойника). Захват неблокирующий: второму — отказ с тем, что идёт, а не ожидание и повтор того же.
+
+Подготовка второго интерфейса — тоже одна за раз: её зовут и кнопка, и такт `migration.prepare`, а два подъёма разом
+выбрали бы одно имя. Отметка «свежий подъём уже был», причина отказа и первое наблюдение «юнит поднимается» живут в
+памяти процесса: причины требуют человека, повтор — кнопкой или следующим стартом.
 """
 from __future__ import annotations
 
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Literal
 
@@ -21,7 +26,7 @@ from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.migration._host import Host
-from awgbot.agent.migration.model import BUSY
+from awgbot.agent.migration.model import BLOCKED, BUSY, PREPARING
 from awgbot.agent.migration.store import Store
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -51,6 +56,28 @@ class Lever:
             self._lock.release()
 
 
+class Prep:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # попытка этой жизни процесса уже была — свежий подъём (такт или кнопка), отказ кнопки по хосту до имени
+        # или сказанный тактом исход: дальше поднимает только кнопка
+        self.tried = False
+        self.why = ""                           # причина отказа, оставившего имя занятым: скажет исход сверки
+        self.rising: tuple[str, datetime] | None = None   # имя, чей юнит «поднимается» без задания, и с какого момента
+
+    def busy(self) -> bool:
+        return self._lock.locked()
+
+    @contextmanager
+    def __call__(self) -> Iterator[None]:
+        if not self._lock.acquire(blocking=False):
+            raise ApiError("failed", {"why": BLOCKED, "blocked": PREPARING})
+        try:
+            yield
+        finally:
+            self._lock.release()
+
+
 @dataclass(frozen=True)
 class Ctx:
     store: Store
@@ -70,6 +97,7 @@ class Ctx:
     lock: Path | None
     listeners: sshaccess_api.Api | None = None   # кто слушает порт на хосте; нет — судим только по конфигам AWG
     lever: Lever = field(default_factory=Lever)
+    prep: Prep = field(default_factory=Prep)
 
 
-__all__ = ["Ctx", "Doing", "Lever"]
+__all__ = ["Ctx", "Doing", "Lever", "Prep"]

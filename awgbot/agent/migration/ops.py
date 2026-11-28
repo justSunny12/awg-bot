@@ -9,14 +9,15 @@ from __future__ import annotations
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices.model import Relocating
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.migration import _exits, _promote, _report, _start, _state, _watch
+from awgbot.agent.migration import _auto, _exits, _promote, _report, _start, _state, _watch
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import failed, window
-from awgbot.agent.migration.model import (NOT_PREPARED, PEER, DeviceName, DeviceRow, Finished, FinishPreview,
+from awgbot.agent.migration.jobs import PREPARE_JOB
+from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, DeviceName, DeviceRow, Finished, FinishPreview,
                                           Generation, MigrationState, Orphan, Overview, Prepared, PreparePreview,
                                           ProfileProgress, Progress, Started, StartPreview)
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, Port
+from awgbot.proto.types import IfName, Moment, Port
 
 
 class Migration:
@@ -62,7 +63,12 @@ class Migration:
 
     # ── действия администратора ──────────────────────────────────────────────
     def prepare(self, port: Port | None, subnet_prefix: str) -> Prepared:
-        return _state.prepare(self._c, port, subnet_prefix)
+        try:
+            return _state.prepare(self._c, port, subnet_prefix)
+        except (ApiError, HostRefused):
+            if self._c.store.prep()[0]:         # начатое досверит такт, а не следующее нажатие
+                self._c.timer.after(PREPARE_JOB, PREPARE_AGAIN_S)
+            raise
 
     def start(self) -> Started:
         return _start.start(self._c)
@@ -114,6 +120,9 @@ class Migration:
 
     def _restart_tick(self) -> None:
         _promote.restart_tick(self._c)
+
+    def _prepare_tick(self) -> Moment | None:
+        return _auto.tick(self._c)
 
     def _after_restart(self) -> None:
         _promote.after_restart(self._c)

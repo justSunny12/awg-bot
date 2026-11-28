@@ -363,8 +363,9 @@ backup = { updates_muted = "current", fleet_target = "current", fleet_release = 
 [state.st_migration]
 owner = "agent.migration"
 keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed",
-        "migration_restart_at"]
+        "migration_restart_at", "migration_prepare_iface"]
 data = ["migration_state", "migration_ready_announced"]
+backup = { migration_prepare_iface = "current" }
 
 # ── файлы каталога данных агента ────────────────────────────────────────────
 

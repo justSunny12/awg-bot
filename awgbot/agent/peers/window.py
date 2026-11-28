@@ -10,20 +10,21 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Final
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes, no_iface
-from awgbot.agent.peers.model import (AWG_INTERFACE, MAIN, SCRIPT, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX, Defined,
-                                      SubnetPrefix)
+from awgbot.agent.peers.model import (AWG_INTERFACE, DOWN, MAIN, SCRIPT, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX,
+                                      Defined, SubnetPrefix)
 from awgbot.agent.peers.store import Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Port
 
 log = logging.getLogger("awgbot.agent.peers")
-
 
 def _main_refused(iface: str) -> ApiError:
     return ApiError("failed", {"why": MAIN, "iface": iface})
@@ -43,11 +44,28 @@ class Window:
         ran, made = self._host.define(iface, subnet_prefix, port)
         if ran.end != "ok" or made is None:
             raise ApiError("failed", {"why": SCRIPT, "end": ran.end, "ran_why": ran.why or "", "detail": ran.text})
+        if not made.created:
+            self._up(iface)
         with self._store.tx():
             self._store.row_put(iface, "moving", str(subnet_prefix), self._clock.moment())
         self._lanes.forget(iface)
         lane = self._lanes.lane(iface)
-        return Defined(iface=self._lanes.iface(lane), created=bool(made.created))
+        # порт — итог задания: скрипт без порта приёма задание не кончает, а чтение параметров может не удаться,
+        # и окно, поднятое на хосте, осталось бы без порта
+        return Defined(iface=replace(self._lanes.iface(lane), port=made.port), created=bool(made.created),
+                       port=Port(int(made.port)))
+
+    def _up(self, iface: IfName) -> None:
+        """Строка интерфейса пишется только поднятому интерфейсу. Конфиг уже был — скрипт в этой ветке юнит не
+        поднимает (выходит раньше), и оборванный между конфигом и `enable --now` подъём стал бы окном без
+        интерфейса. Поднят — значит активен: включённость влияет только на подъём после перезагрузки, а незнакомое
+        слово о ней служба хоста отдаёт пустым, и погасить по нему живое окно нельзя. Слово systemd — данными
+        отказа; systemd о юните молчит — отказ службы хоста."""
+        st = self._host.iface_state(iface)
+        if not st.active:
+            raise HostRefused(HostRefusal(op="unit.iface_state", code="unavailable"))
+        if st.active != "active":
+            raise ApiError("failed", {"why": DOWN, "active": st.active})
 
     def promote(self, iface: IfName) -> None:
         lane = next((x for x in self._lanes.lanes() if x.name == iface and x.role == "moving"), None)

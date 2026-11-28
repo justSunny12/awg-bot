@@ -12,7 +12,10 @@
 устройство окна) получает строку с `frozen = 0` только ради отметки. Ключи состояния — через шов ядра:
 `migration_state` («running» — переезд идёт, пусто — нет), `migration_ready_announced` («1» — готовность
 доложена), `awg_promoted_iface` и `awg_restart_needed` (интерфейс, ставший основным на финале, и отметка
-«ждёт перезапуска» — имя того же интерфейса), `migration_restart_at` (когда перезапуск назначен).
+«ждёт перезапуска» — имя того же интерфейса), `migration_restart_at` (когда перезапуск назначен),
+`migration_prepare_iface` (имя, под которым начат подъём второго интерфейса, с отметкой «гасить» — `имя:retire`;
+подсеть и порт не хранятся: их несёт сам конфиг). Занятое имя относится к диску этого хоста — копия с другого
+хоста его не приносит.
 """
 from __future__ import annotations
 
@@ -33,6 +36,8 @@ PROMOTED: Final = "awg_promoted_iface"
 RESTART: Final = "awg_restart_needed"
 RESTART_AT: Final = "migration_restart_at"
 RUNNING: Final = "running"
+PREP_IFACE: Final = "migration_prepare_iface"
+_RETIRE: Final = ":retire"
 
 COHORT: Final = Table("migration_cohort", ("""
 CREATE TABLE migration_cohort (
@@ -87,6 +92,16 @@ class Store:
     def restart_put(self, iface: str, at: str) -> None:
         self._state.put(RESTART, iface, skip_same=True)
         self._state.put(RESTART_AT, at, skip_same=True)
+
+    def prep(self) -> tuple[str, bool]:
+        """Занятое имя начатого подъёма (пусто — нет) и отметка «гасить»."""
+        raw = self._state.get(PREP_IFACE) or ""
+        if raw.endswith(_RETIRE):
+            return raw[:-len(_RETIRE)], True
+        return raw, False
+
+    def prep_put(self, iface: str, *, retire: bool = False) -> None:
+        self._state.put(PREP_IFACE, iface + (_RETIRE if retire and iface else ""), skip_same=True)
 
     # ── когорта и отметки ────────────────────────────────────────────────────
 

@@ -7,9 +7,20 @@
 """
 from __future__ import annotations
 
+from typing import Final
+
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.words import esc_q, name_of, num, text
+
+# почему второй интерфейс не поднялся — коды `agent.migration.model`
+_WHY: Final = {
+    "no_name": "не нашлось свободного имени интерфейса",
+    "subnet": "не нашлось свободной подсети",
+    "script": "служба хоста не смогла завести интерфейс",
+    "timeout": "служба хоста не уложилась в срок",
+    "unavailable": "служба хоста не отвечает",
+}
 
 
 def migration_hello(device_name: str) -> str:
@@ -39,9 +50,14 @@ def migration_ready(clients_done: int, clients_total: int, devices_done: int, de
             "безопасна")
 
 
-def migration_generation_pending() -> str:
-    """Переезд завершён, а смена поколения ядра ещё ждёт своей очереди."""
-    return ("🚚 Новое ядро AmneziaWG ждёт переезда профилей\n\n"
+def migration_generation_pending(why: str = "") -> str:
+    """Поставка привезла ядро нового поколения, а второй интерфейс сам не поднялся (`why` — код причины; незнакомый
+    код — строка без слов причины); кнопка под сообщением повторяет подготовку."""
+    reason = ""
+    if why:
+        said = _WHY.get(why)
+        reason = "Новый интерфейс не поднялся" + (f": {said}" if said else "") + ".\n"
+    return ("🚚 Новое ядро AmneziaWG ждёт переезда профилей\n" + reason + "\n"
             "Для переезда нужен новый интерфейс на новых параметрах ядра — подниму его по кнопке, "
             "потом предложу начать переезд")
 
@@ -84,7 +100,7 @@ def _ready(s: Shown) -> str:
 
 @template(ev.evt_migration_needed, variants=["interface_pending"])
 def _pending(s: Shown) -> str:
-    return migration_generation_pending()
+    return migration_generation_pending(text(s, "why"))
 
 
 @template(ev.evt_migration_needed, variants=["ready"])

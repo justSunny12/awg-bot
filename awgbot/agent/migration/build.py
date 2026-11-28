@@ -11,7 +11,7 @@
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`:
-  `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`);
+  `awg_gen`, `awg_gen_put`, `restart`, `awg_prune`, `defining` — над `host.*`, `unit.restart`, `job.running`);
 - `peers` — `ifaces` (основной первым; окно переезда — роль `moving`), `heads`, `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `devices` — `all`, `wire`, `of_profile`, `twin_add`, `twin_drop`,
   `twin_keep`; `users` — `service`, `person`; `traffic` — `handshakes`; `resolver` — `moving_start`,
@@ -27,7 +27,7 @@
 Из `base`: ядро (таблица `migration_cohort`, состояние `st_migration`), часы, настройка `model.WATCH_S`, выпуск
 событий `events.EMITS`, просьбы планировщику (`migration.restart` — `Timer.after`).
 
-Модуль объявляет ядру: такты `migration.watch`, `migration.restart` (`jobs.py`); шаги старта
+Модуль объявляет ядру: такты `migration.watch`, `migration.restart`, `migration.prepare` (`jobs.py`); шаги старта
 `migration.after_restart` (перезапуск после завершения состоялся) и `migration.needed` («ядро ждёт переезда»),
 оба до подъёма сокета; «один раз» `migration.ready`. Действий «после доставки» и замечаний нет. Исполнения
 портов нижних (`serves.Relocation`, `serves.Window`, `serves.Generation`) строятся над `Built.api` этой сборки.
@@ -69,7 +69,8 @@ def build(base: Base, *, host: Host, peers: peers_api.Api,
               traffic=traffic, resolver=resolver, configs=configs, slots=slots, identity=identity,
               lock=Path(lock) if lock is not None else None, listeners=sshaccess)
     ops = Migration(ctx)
-    return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, watch=ops._watch_tick, restart=ops._restart_tick),
+    return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, watch=ops._watch_tick, restart=ops._restart_tick,
+                                                prepare=ops._prepare_tick),
                       starts=(Start("migration.after_restart", ops._after_restart),
                               Start("migration.needed", ops._needed)),
                       once=ONCE)

@@ -189,7 +189,7 @@ def test_a_second_start_during_the_first_is_busy(w):
 
 def test_a_migration_started_by_a_kernel_change_cannot_be_started_by_hand_or_cancelled(make):
     from ._make import host_fake
-    w = make(host=host_fake(applied=1, target=2))
+    w = make(supply=(2, "DUMMY-PROTO-2"), host=host_fake(applied=1, target=2))
     st = w.migration.state()
     assert (st.generation, st.blocked) == (None, None), "цель поколения без идущего переезда — не переезд сменой ядра"
     w.started()

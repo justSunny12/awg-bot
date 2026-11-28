@@ -1585,6 +1585,9 @@ actions = ["do:migration_prepare", "do:migration_start"]
 [evt_migration_needed.fields]
 generation = "int?"
 applied = "int?"
+# почему второй интерфейс не поднялся — migration.model (NO_NAME, SUBNET, SCRIPT, TIMEOUT, UNAVAILABLE)
+[evt_migration_needed.variant.interface_pending]
+fields = { why = "reason_code" }
 [evt_migration_needed.sample]
 generation = 2
 applied = 1

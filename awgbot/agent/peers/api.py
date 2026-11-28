@@ -113,7 +113,10 @@ class Ifaces(Protocol):
     def iface_define(self, iface: IfName, subnet_prefix: SubnetPrefix, port: Port | None) -> Defined:
         """Завести интерфейс окна переезда (`iface.define` → `job.wait` до 180 с → `iface.define_result`):
         конфиг с ключами и обфускацией, юнит включён и поднят; `port` — порт приёма, `None` — выберет служба
-        хоста. Запись строки `peer_iface` — в этой же операции. Имя основного — `failed{why: main}`; исполнитель
+        хоста. Запись строки `peer_iface` — в этой же операции и только поднятому интерфейсу: конфиг уже был
+        (`created` ложно) — юнит не активен — `failed{why: down, active}` (`active` — слово systemd, `activating` — ещё
+        поднимается; включённость не проверяется), systemd о юните молчит — отказ службы хоста `unit.iface_state`.
+        Порт приёма в ответе — итог задания. Имя основного — `failed{why: main}`; исполнитель
         отказал или снят по сроку — `failed{why: script, end, ran_why, detail}`; идёт такое же задание —
         `unavailable{via: core, code: busy, why: job}`."""
 

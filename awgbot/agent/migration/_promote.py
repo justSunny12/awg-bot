@@ -149,17 +149,14 @@ def retire_old(c: Ctx) -> None:
 
 
 def needed(c: Ctx) -> None:
-    """Шаг старта: поставка несёт поколение новее основного интерфейса, а переезд не идёт — сказать, что ядро
-    ждёт переезда (второй интерфейс уже поднят — переезд можно начинать; нет — его надо поднять)."""
-    if _state.running(c):
+    """Шаг старта: поставка несёт поколение новее основного интерфейса, переезд не идёт, а второй интерфейс уже
+    поднят — напомнить, что переезд можно начинать (на каждом старте, как в 4.2.0). Окна нет — молчит: его поднимает
+    такт `migration.prepare`, он и скажет итог."""
+    if _state.running(c) or window(c) is None:
         return
     g = _state.generation(c)
-    if not g.pending:
-        return
-    if window(c) is not None:
+    if g.pending:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
-    else:
-        c.events.emit(ev.evt_migration_needed, "interface_pending", {"generation": g.target, "applied": g.applied})
 
 
 __all__ = ["Promoted", "after_restart", "needed", "promote", "restart_tick"]

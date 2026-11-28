@@ -91,9 +91,12 @@ class LinkLive:
 
 @dataclass(frozen=True)
 class Defined:
-    """Интерфейс окна переезда заведён: `created` — конфиг создан этим вызовом (нет — он уже был и не тронут)."""
+    """Интерфейс окна переезда заведён: `created` — конфиг создан этим вызовом (нет — он уже был и не тронут);
+    `port` — порт приёма итогом задания подъёма (скрипт без него задание не кончает; чтение параметров интерфейса
+    может не удаться, и `iface.port` тогда пуст)."""
     iface: Iface
     created: bool
+    port: Port
 
 
 @dataclass(frozen=True)
@@ -152,7 +155,8 @@ RemarkCode = Literal["autostart_off", "silent", "conf_unreadable"]
 NO_IFACE: Final = "no_iface"                             # такого интерфейса сервера нет (`data.iface`)
 ADDRESS: Final = "address"                               # адрес пира не из подсети интерфейса (`data.address`)
 MAIN: Final = "main"                                     # основной интерфейс так не трогается (`data.iface`)
-SCRIPT: Final = "script"                                 # заведение интерфейса не удалось: `data.end`, `data.ran_why`
+DOWN: Final = "down"                                     # конфиг уже был, а юнит не включён или не активен (`data.active` — слово systemd)
+SCRIPT: Final = "script"                               # заведение интерфейса не удалось: `data.end`, `data.ran_why`
                                                          # (`core.model.Why`), `data.detail` (SysText)
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «занято тем же заданием» —
 # её `busy{why: job}` как есть

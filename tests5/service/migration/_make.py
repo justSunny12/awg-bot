@@ -11,16 +11,17 @@
   health, lock)`; `configs` — `protocol_put` (финал переезда сменой
   ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
   `supply=`, `None` — манифеста нет); сторона хоста — `migration/_host/core.py::Core` над клиентом службы хоста
-  (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`; `HostGen` — файл поколения: читается то,
-  что записано);
+  (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`, `job.running` — идёт ли задание подъёма
+  интерфейса, по умолчанию нет; `HostGen` — файл поколения: читается то, что записано);
 - `peers` — `ifaces`, `heads` (конфиги каталога AWG: занятые порты и подсети), `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `traffic` — `handshakes`; `resolver` — `moving_start`, `moving_promote`,
   `moving_cancel`, `users`;
 - исполнения портов нижних (`migration/serves.py`): `Relocation(migration_api)` — порт `devices.Relocation`,
   `Window(migration_api)` — порт `peers.Window`, `Generation(migration_api)` — порт `configs.Generation`;
 - такты `migration.watch` (`Every(WATCH_S)`, сдвиг 30 %, `wake=("traffic",)`, `wake_counters`, `acts="decision"`) и
-  `migration.restart` (`OnDemand`, `Timer.after(RESTART_AFTER_S)` из `finish`); шаги старта `migration.after_restart`,
-  `migration.needed`; отметка «один раз» `migration.ready`.
+  `migration.restart` (`OnDemand`, `Timer.after(RESTART_AFTER_S)` из `finish`), `migration.prepare` (`OnStart` через
+  `PREPARE_AFTER_S`, `acts="host"`, повтор моментом возврата; будит его и `prepare`, оставивший имя занятым); шаги
+  старта `migration.after_restart`, `migration.needed`; отметка «один раз» `migration.ready`.
 
 Догадки (на стыке правится только этот файл):
 - порт `devices.Relocation` на стенде исполняет `migration/serves.py::Relocation` (место `devices.relocation`
@@ -93,6 +94,7 @@ class Peers:
         self.main = MAIN
         self.window: str | None = None
         self.retired: list[str] = []
+        self.confs: dict[str, Head] = {}              # конфиги каталога AWG без строки интерфейса (остаются и погашенными)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
         self.api.answer_with("iface_define", self._define)
@@ -115,13 +117,22 @@ class Peers:
 
     def _heads(self) -> list[Head]:
         """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет)."""
-        return [Head(name=i.name, port=i.port, table_off=False, joining=False,  # type: ignore[arg-type]
-                     addrs=(f"{PREFIX.get(i.name, '203.0.113')}.1/24",)) for i in self._ifaces()]
+        rows = self._ifaces()
+        names = {str(i.name) for i in rows}
+        out = [Head(name=i.name, port=i.port, table_off=False, joining=False,  # type: ignore[arg-type]
+                    addrs=(f"{PREFIX.get(i.name, '203.0.113')}.1/24",)) for i in rows]
+        return out + [h for n, h in self.confs.items() if n not in names]
+
+    def conf(self, name: str, prefix: str = "198.51.100", port: int | None = 51900) -> None:
+        """Конфиг в каталоге AWG без строки интерфейса (оборванный подъём, погашенный прежний)."""
+        self.confs[name] = Head(name=name, port=port, table_off=False, joining=False,  # type: ignore[arg-type]
+                                addrs=(f"{prefix}.1/24",) if prefix else ())  # type: ignore[arg-type]
 
     def _define(self, iface: str, subnet_prefix: str, port: Any) -> Defined:
         self.window = iface
         self.wires.window()
-        return Defined(iface=self._iface(iface, "moving"), created=True)
+        made = self._iface(iface, "moving")
+        return Defined(iface=made, created=True, port=made.port if port is None else port)
 
     def _promote(self, iface: str) -> None:
         if iface != self.window:
@@ -192,6 +203,7 @@ def host_fake(applied: int = 1, target: int | None = None) -> HostGen:
     host = HostGen(applied, target)
     host.answer("host.awg_prune", Ran(end="ok", how="nothing"))
     host.answer("unit.restart", None)
+    host.answer("job.running", ())
     return host
 
 

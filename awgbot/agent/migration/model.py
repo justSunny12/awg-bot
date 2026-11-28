@@ -23,12 +23,13 @@ from awgbot.proto.types import IfName, Max, Min, Moment, Port
 Name = Annotated[str, Max(64)]
 Count = Annotated[int, Min(0)]
 
-# off — второго интерфейса нет; prepared — он поднят, переезд не включён; running — переезд идёт
-Stage = Literal["off", "prepared", "running"]
+# off — второго интерфейса нет; preparing — этот процесс его как раз поднимает (кнопкой или сам, когда ядро ждёт
+# переезда); prepared — он поднят, переезд не включён; running — переезд идёт
+Stage = Literal["off", "preparing", "prepared", "running"]
 # почему переезд по кнопке сейчас не затеять: generation — идёт переезд на новое поколение ядра, он
 # начат сменой ядра и завершится первым; running — переезд уже идёт; prepared — второй интерфейс уже
-# поднят (начать или отменить)
-Blocked = Literal["generation", "running", "prepared"]
+# поднят (начать или отменить); preparing — второй интерфейс как раз поднимается
+Blocked = Literal["generation", "running", "prepared", "preparing"]
 
 
 @dataclass(frozen=True)
@@ -201,7 +202,11 @@ class Orphan:
 RESTART_AFTER_S: Final = 60                              # перезапуск службы — через столько секунд после завершения
 
 # Причины отказа `failed` (`data.why`)
-BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked`: generation, running, prepared)
+BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked` — `Blocked`)
+PREPARING: Final = "preparing"                           # `data.blocked`: второй интерфейс как раз поднимается
+# цель окна — поколение новее того, что несёт поставка (код откатился после подготовки): `data.generation` — цель
+# окна, `data.supply` — поколение поставки (0 — манифест не прочитан)
+SUPPLY: Final = "supply"
 NOT_PREPARED: Final = "not_prepared"                     # второго интерфейса нет: сначала `prepare`
 NOT_RUNNING: Final = "not_running"                       # переезд не идёт
 PORT: Final = "port"                                     # порт занят или не число 1…65535
@@ -216,6 +221,17 @@ RESOLVER: Final = "resolver"                             # резолвер на
 NO_NAME: Final = "no_name"                               # свободного имени второго интерфейса не нашлось
 CONFLICT: Final = "conflict"                             # база не приняла строку двойника
 PEER: Final = "peer"                                     # пир двойника не встал (`data` — отказ `devices.twin_add`)
+
+# Почему второй интерфейс не поднялся (поле `why` у `evt_migration_needed.interface_pending`): `NO_NAME`, `SUBNET`,
+# `SCRIPT` — как отказ `prepare`, и ещё два
+TIMEOUT: Final = "timeout"                               # исполнитель снят по сроку
+UNAVAILABLE: Final = "unavailable"                       # служба хоста не ответила
+
+# Подготовка второго интерфейса без кнопки (ядро ждёт переезда): такт `migration.prepare` — через столько секунд после
+# старта процесса; пока есть что досверить (идёт задание подъёма, служба хоста молчит, отказ оставил имя занятым) —
+# снова через `PREPARE_AGAIN_S`
+PREPARE_AFTER_S: Final = 30
+PREPARE_AGAIN_S: Final = 60
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # такт наблюдения переезда — 20 с, сдвиг 30 %; `app.awg.migration_dns` — у `resolver`. Второй интерфейс в настройках

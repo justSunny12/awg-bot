@@ -142,10 +142,11 @@ def test_the_prepare_under_the_same_generation_drops_a_stale_target(make):
     assert w.host.gen == {"applied": 1, "target": None}, "залежалая цель осталась окну без смены ядра"
 
 
-def test_without_a_manifest_the_prepare_leaves_the_generation_file(make):
+def test_without_a_manifest_the_prepare_drops_a_stale_target(make):
+    """Залежалая цель прежней подготовки иначе пережила бы новое окно, и включение отказывало бы по ней."""
     w = make(supply=None, host=host_fake(applied=1, target=2))
     w.prepared()
-    assert w.host.calls_of("host.awg_gen_put") == [] and w.host.gen == {"applied": 1, "target": 2}
+    assert w.host.gen == {"applied": 1, "target": None}
 
 
 def test_an_unread_generation_refuses_the_prepare_and_defines_nothing(make):
@@ -167,25 +168,15 @@ def _host_refused(f):
 
 
 @pytest.mark.parametrize("fail", [_script_refused, _host_refused], ids=["script", "host"])
-def test_a_refused_interface_puts_the_generation_file_back(make, fail):
+def test_a_refused_interface_leaves_the_target_written(make, fail):
+    """Отказ подъёма цель не возвращает: цель без окна безвредна, а возврат при неузнанном исходе дал бы доводке
+    окно без цели при ждущем поколении."""
     w = make(supply=(2, PROTO), host=host_fake(applied=1, target=3))
     fail(w.peers.api.reset("iface_define"))
     e = refused(_admin, w, w.migration.prepare, None, "")
     assert (e.name, e.data["why"]) == ("failed", "script")
-    assert w.host.gen == {"applied": 1, "target": 3}, "отказ подъёма оставил цель, которой окна нет"
-    assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}, {"applied": 1, "target": 3}]
-
-
-def test_a_failed_put_back_is_logged_and_the_refusal_stands(make, caplog):
-    w = make(supply=(2, PROTO))
-    w.host.reset("host.awg_gen_put").answer_with("host.awg_gen_put", w.host._put)
-    w.host.refuse("host.awg_gen_put", "failed", why="write")
-    w.peers.api.reset("iface_define").refuse("iface_define", "failed", {"why": "no_iface"})
-    with caplog.at_level("WARNING", logger="awgbot.agent.migration"):
-        e = refused(_admin, w, w.migration.prepare, None, "")
-    assert (e.name, e.data["why"]) == ("failed", "no_iface")
     assert w.host.gen == {"applied": 1, "target": 2}
-    assert [r for r in caplog.records if r.levelname == "WARNING"], "невозвращённая цель не попала в журнал"
+    assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}]
 
 
 def test_a_window_prepared_before_an_update_is_not_retargeted(make):
@@ -206,7 +197,9 @@ def test_a_window_prepared_before_an_update_is_not_retargeted(make):
     assert w.configs.calls_of("protocol_put") == [] and "host.awg_prune" not in w.host.ops()
     w.rebuild()
     w.start("migration")
-    assert [e.variant for e in w.mig_events.of("evt_migration_needed")] == ["interface_pending"]
+    assert w.mig_events.of("evt_migration_needed") == [], "шаг старта без окна говорит за такт"
+    w.tick("migration.prepare")
+    assert [e.variant for e in w.mig_events.of("evt_migration_needed")] == ["ready"]
 
 
 def test_the_overview_of_a_button_window_under_a_newer_supply_names_no_generation(make):
@@ -217,12 +210,11 @@ def test_the_overview_of_a_button_window_under_a_newer_supply_names_no_generatio
 
 # ── «ядро ждёт переезда» ─────────────────────────────────────────────────────
 
-def test_the_kernel_waits_for_an_interface_first(make):
+def test_the_start_step_without_a_window_leaves_the_word_to_the_tick(make):
     w = make(supply=(2, PROTO))
     w.events("migration").clear()
     w.start("migration")
-    got = w.mig_events.of("evt_migration_needed")
-    assert [(e.variant, e.fields) for e in got] == [("interface_pending", {"generation": 2, "applied": 1})]
+    assert w.mig_events.of("evt_migration_needed") == []
 
 
 def test_the_kernel_waits_for_a_start_once_the_interface_is_up(make):

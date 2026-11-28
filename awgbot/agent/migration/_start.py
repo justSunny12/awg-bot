@@ -23,7 +23,8 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import Names, failed, handshakes, live, migratable, pairs, window
-from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, DeviceName, Started, StartPreview
+from awgbot.agent.migration._state import driven_target, supply
+from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, SUPPLY, DeviceName, Started, StartPreview
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName
@@ -64,11 +65,24 @@ def _resolver_refused(e: Exception) -> ApiError:
     return failed(RESOLVER, code=e.name, cause=str(e.data.get("why") or ""), detail=str(e.data.get("detail") or ""))
 
 
+def _supply_ok(c: Ctx) -> None:
+    """Цель окна новее поколения поставки (код откатился после подготовки) — переезд не включается: двойники
+    родились бы под ядро, которого эта поставка не несёт, а финал взял бы её идентификатор протокола. Поставка не
+    прочитана (0) — тот же отказ: «не узнать» — не «нет». Файл поколения не прочитан — отказ как есть."""
+    target = driven_target(c.host.awg_gen())
+    if target is None:
+        return
+    have = int(supply(c).generation)
+    if target > have:
+        raise failed(SUPPLY, generation=target, supply=have)
+
+
 def start(c: Ctx) -> Started:
     with c.lever("starting"):
         win = window(c)
         if win is None:
             raise failed(NOT_PREPARED)
+        _supply_ok(c)
         # свой DNS двойников — до рождения: конфиг двойника рождается с этим адресом, и выдать его раньше,
         # чем на нём кто-то отвечает, нельзя
         try:

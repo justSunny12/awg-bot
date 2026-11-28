@@ -125,6 +125,13 @@ def test_a_kernel_not_beyond_the_migration_target_does_not_wait(u):
     assert u.api.state().blocked is None
 
 
+def test_a_second_interface_being_prepared_does_not_hold_the_update(u):
+    """Подъём окна переезда — ещё не переезд: обновление его не ждёт (обрыв подъёма досверяется)."""
+    u.p.migration.reset("state").answer("state", MigrationState(stage="preparing", blocked="preparing"))
+    _target(u, gen=3)
+    assert u.api.state().blocked is None
+
+
 def test_a_refused_installation_leaves_no_files_behind(u, tmp_path):
     """При отказе не остаётся ни отметки, ни файла, ни подписи — ни в каталоге меток, ни рядом с базой."""
     before = {p.relative_to(tmp_path) for p in tmp_path.rglob("*") if p.is_file()}
