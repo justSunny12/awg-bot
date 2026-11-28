@@ -18,6 +18,7 @@ from typing import Any, Mapping
 import pytest
 
 from awgbot.agent import roles
+from awgbot.agent.roles import gateway as gateway_role
 from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import EmitError, Queue
@@ -136,10 +137,10 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     sched.layers(roles.GATEWAY_ORDER)
     base = Base(role="gateway", kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,
                 timer=sched.timer(), actor=lambda: None, strict=True)
-    monkeypatch.setattr(roles, "Bind", Recorded)
+    monkeypatch.setattr(gateway_role, "Bind", Recorded)
     site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
                       data_dir=Path(tmp_path) / "data", conf_dir=None, ui_dir=None, fresh=lambda: True)
-    assembled = roles.gateway(base, down_host(), site)
+    assembled = gateway_role.gateway(base, down_host(), site)
     return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, places)
 
 

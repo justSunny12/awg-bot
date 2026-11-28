@@ -112,14 +112,18 @@ OWN_PACKAGES = frozenset({"agent", "core"})
 # (единственное место запуска процессов) и `keys`.
 MODULE_PARTS = frozenset({"agent", "core"})
 # сборка части — место, где договоры модулей получают исполнителей (`core/server.py`, точка входа
-# `main.py`, сборка ролей агента `agent/roles.py`): им исполнение модулей своей части импортировать можно
+# `main.py`, сборка ролей агента — пакет `agent/roles/`): им исполнение модулей своей части импортировать
+# можно. Сборка-файл — только на верхнем уровне части; у сборки-пакета сборка — каждый его файл.
 ASSEMBLY = frozenset({"server", "main", "roles"})
+ASSEMBLY_PACKAGES: dict[str, frozenset[str]] = {"agent": frozenset({"roles"})}
 # Закрытое модулей своей части, которое сборке всё же можно: исполнители портов наружу (хост, сеть,
 # файлы). Сборка — единственное место, где модуль получает исполнителя порта; прочее закрытое
 # (`_ctx`, `_relay`, …) — внутренность модуля, сборке тоже нельзя.
 ASSEMBLY_EXECUTORS = frozenset({"_host", "_net", "_files"})
+# Пакет сборки ролей агента — не модуль с договором: его договорную часть (`Assembled`, порядки ролей)
+# берут провод и ядро агента, как брали плоский файл; закрыты у него, как у общих слоёв, store и `_…`.
 NOT_MODULES: dict[str, frozenset[str]] = {
-    "agent": frozenset({"kernel", "wire"}),
+    "agent": frozenset({"kernel", "wire", "roles"}),
     "core": frozenset({"os", "keys"}),
 }
 
@@ -139,6 +143,14 @@ def _assembly_reach(segs: list[str]) -> bool:
     return True
 
 
+def _is_assembly(s: list[str]) -> bool:
+    """Источник (сегменты пути) — сборка части: файл `ASSEMBLY` на её верхнем уровне либо любой файл
+    пакета `ASSEMBLY_PACKAGES`."""
+    if s[1] not in MODULE_PARTS or len(s) < 3:
+        return False
+    return (len(s) == 3 and s[2] in ASSEMBLY) or s[2] in ASSEMBLY_PACKAGES.get(s[1], frozenset())
+
+
 def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     """Чужой модуль и чужое закрытое. В частях с модулями (agent, core) модуль
     `<часть>.<Y>` от чужого модуля `<часть>.<X>` берёт только договор —
@@ -154,7 +166,7 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
         return None
     if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
         return None
-    if s[1] in MODULE_PARTS and len(s) == 3 and s[2] in ASSEMBLY and _assembly_reach(t[2:]):
+    if _is_assembly(s) and _assembly_reach(t[2:]):
         return None                                   # сборка части: единственное место, где встречаются исполнители
     own, other = (s[2] if len(s) > 2 else ""), t[2]
     if own == other:

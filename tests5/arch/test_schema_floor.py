@@ -37,8 +37,8 @@ from awgbot.agent.kernel import schema
 from tests5.kit.arch import ROOT, data_lines
 
 HERE = Path(__file__).resolve().parent
-# Роли, чьи модули объявлены в `roles.defs`: у сервера объявлений модулей в дереве пока нет.
-ROLES: dict[str, str] = {"gateway": "schema_floor_gateway.sql"}
+# Роли, чьи модули объявлены в `roles.defs`, и пол каждой.
+ROLES: dict[str, str] = {"gateway": "schema_floor_gateway.sql", "server": "schema_floor_server.sql"}
 HEADER = (
     "-- Пол схемы роли {role}: DDL свежей базы текущего кода, по строке на объект (tests5/arch/test_schema_floor.py).\n"
     "-- Правка DDL — только с шагом схемы и с обновлением этого файла в том же коммите:\n"
@@ -112,11 +112,13 @@ def test_normal_form_ignores_layout_and_comments_but_not_definitions():
     assert "- CREATE INDEX a" in diff and "+ CREATE INDEX b" in diff, diff
 
 
-def test_the_floor_sees_tables_and_indexes(tmp_path):
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_the_floor_sees_tables_and_indexes(tmp_path, role):
     """Пол не только про таблицы: индексы — тоже часть схемы; сторож не зелёный по пустоте."""
-    now = current(tmp_path, "gateway")
-    assert sum(s.startswith("CREATE TABLE ") for s in now) >= 10, "в схеме шлюза меньше 10 таблиц"
-    assert any(s.startswith(("CREATE INDEX ", "CREATE UNIQUE INDEX ")) for s in now), "в схеме нет индексов"
+    now = current(tmp_path, role)
+    assert sum(s.startswith("CREATE TABLE ") for s in now) >= 10, f"в схеме роли {role} меньше 10 таблиц"
+    assert any(s.startswith(("CREATE INDEX ", "CREATE UNIQUE INDEX ")) for s in now), (
+        f"в схеме роли {role} нет индексов")
 
 
 # ── DDL в литералах ─────────────────────────────────────────────────────────

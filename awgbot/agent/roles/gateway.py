@@ -1,0 +1,121 @@
+"""gateway.py — сборка роли шлюза (правила сборки — шапка пакета `roles`)."""
+from __future__ import annotations
+
+from awgbot.agent.access import build as access_build, model as access_model
+from awgbot.agent.access import needs as access_needs, serves as access_serves
+from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
+from awgbot.agent.channels.telegram import serves as telegram_serves
+from awgbot.agent.channels.telegram._host import core as telegram_core
+from awgbot.agent.gw.ask import build as ask_build, needs as ask_needs
+from awgbot.agent.gw.cfg import build as cfg_build, serves as cfg_serves
+from awgbot.agent.gw.channel import build as channel_build, needs as channel_needs
+from awgbot.agent.gw.host import build as gwhost_build
+from awgbot.agent.gw.host._host import core as gwhost_core
+from awgbot.agent.gw.join import build as join_build, serves as join_serves
+from awgbot.agent.gw.keep import build as keep_build, serves as keep_serves
+from awgbot.agent.gw.lan import build as lan_build, serves as lan_serves
+from awgbot.agent.gw.lan._host import core as lan_core
+from awgbot.agent.gw.mon import build as mon_build, serves as mon_serves
+from awgbot.agent.gw.mon._host import core as mon_core
+from awgbot.agent.gw.own import build as own_build, serves as own_serves
+from awgbot.agent.gw.own._host import core as own_core
+from awgbot.agent.gw.rekey import build as rekey_build, needs as rekey_needs, serves as rekey_serves
+from awgbot.agent.gw.sshaccess import build as gwssh_build, names as gwssh_names
+from awgbot.agent.gw.sshaccess._host import core as gwssh_core
+from awgbot.agent.gw.svc import build as svc_build, serves as svc_serves
+from awgbot.agent.gw.svc._host import core as svc_core
+from awgbot.agent.gw.upd import build as upd_build, serves as upd_serves
+from awgbot.agent.health import build as health_build
+from awgbot.agent.health._host import core as health_core
+from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
+from awgbot.agent.kernel.host import HostClient
+from awgbot.agent.kernel.wiring import Base, Bind, Built, Plug, Solo, Writes
+from awgbot.agent.notify.eventq import build as eventq_build, needs as eventq_needs
+from awgbot.agent.notify.mail import build as mail_build, needs as mail_needs, serves as mail_serves
+from awgbot.agent.notify.mail._net import Smtp
+from awgbot.agent.roles import Assembled, Site, _apis, _models, _served, defs
+from awgbot.agent.settings import build as settings_build, model as settings_model
+from awgbot.agent.settings import needs as settings_needs, serves as settings_serves
+from awgbot.agent.updates import build as updates_build
+from awgbot.agent.updates._host import core as updates_core
+from awgbot.common import dnsauth
+from awgbot.render.mail import WORDS as mail_words
+
+
+def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
+    """Шлюз: те же конструкторы модулей области «сервис», пары нет — `writes.put(Solo())`,
+    порты пары — исполнения «пары нет» их владельцев; порт `notify.mail.Egress` — исполнение
+    `gw/mon/serves.py::Egress` (живая проба выхода наружу). Адаптер Telegram выключен — шлюз «без
+    бота»: разница только в факте `channels.telegram.adapter().on`, отдельной сборки нет.
+    Перезапуска агента после сопряжения и нового токена нет."""
+    found = defs("gateway")
+    rules = access_model.table(_apis(found))
+    writes: Bind[Writes] = Bind("kernel.writes")
+    actors: Bind[access_needs.Actors] = Bind("access.actors")
+    access_owners: Bind[access_needs.Owners] = Bind("access.owners")
+    access = access_build.build(base, rules=rules, actors=actors, owners=access_owners)
+    invites: Bind[identity_needs.Completes] = Bind("identity.completes.profile")
+    handovers: Bind[identity_needs.Completes] = Bind("identity.completes.holder")
+    identity = identity_build.build(base, access=access.api, completes={"profile": invites, "holder": handovers})
+    owners: Bind[settings_needs.Owners] = Bind("settings.owners")
+    settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
+                                    table=site.files, root=site.conf_dir, changed=site.setting_changed)
+    mailer: Bind[eventq_needs.Mailer] = Bind("notify.eventq.mailer")
+    presence: Bind[eventq_needs.Presence] = Bind("notify.eventq.presence")
+    dialog: Bind[eventq_needs.Dialog] = Bind("notify.eventq.dialog")
+    eventq = eventq_build.build(base, queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
+                                identity=identity.api)
+    egress: Bind[mail_needs.Egress] = Bind("notify.mail.egress")
+    mail = mail_build.build(base, net=Smtp(), egress=egress, words=mail_words)
+    ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), ui=ui, ui_dir=site.ui_dir)
+    health = health_build.build(base, host=health_core.Core(host))
+    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), telegram=telegram.api)
+    gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
+    askers: Bind[tuple[ask_needs.Asker, ...]] = Bind("gw.ask.askers")
+    ask = ask_build.build(base, askers=askers, queue=site.queue)
+    parts: Bind[tuple[channel_needs.Part, ...]] = Bind("gw.channel.parts")
+    channel = channel_build.build(base, host=gw_host.api, updates=updates.api, parts=parts)
+    gw_ssh, sshaccess, firewall = gwssh_build.build(base, host=gwssh_core.Core(host), gwhost=gw_host.api,
+                                                    names=gwssh_names.Dns())
+    lan = lan_build.build(base, host=lan_core.Core(host), gwhost=gw_host.api, channel=channel.api)
+    own = own_build.build(base, host=own_core.Core(host), gwhost=gw_host.api, channel=channel.api)
+    svc = svc_build.build(base, host=svc_core.Core(host), gwhost=gw_host.api, channel=channel.api)
+
+    rekey_join: Bind[rekey_needs.JoinSide] = Bind("gw.rekey.join")
+    rekey = rekey_build.build(base, host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
+    join = join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
+                            fresh=site.fresh)
+    cfg = cfg_build.build(base, host=gw_host.api, join=join.api, ask=ask.api,
+                          channel=channel.api, identity=identity.api, mail=mail.api, telegram=telegram.api)
+    keep = keep_build.build(base, host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
+                            join=join.api, ask=ask.api, channel=channel.api)
+    upd = upd_build.build(base, updates=updates.api, rekey=rekey.api, channel=channel.api)
+    mon = mon_build.build(base, host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
+                          sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
+                          keep=keep.api, health=health.api, updates=updates.api, eventq=eventq.api,
+                          telegram=telegram.api, identity=identity.api)
+
+    # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — исполнения владельцев ──
+    writes.put(Solo())
+    actors.put(identity_serves.Actors(identity.api))
+    access_owners.put(access_serves.NoOwners())
+    invites.put(identity_serves.NoCompletes())
+    handovers.put(identity_serves.NoCompletes())
+    mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
+    presence.put(mon_serves.Presence(mon.api))
+    dialog.put(telegram_serves.Dialog(telegram.api))
+    egress.put(mon_serves.Egress(mon.api))
+    askers.put((rekey_serves.Asker(rekey.api), cfg_serves.Asker(cfg.api), keep_serves.Asker(keep.api)))
+    parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
+               rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
+    rekey_join.put(join_serves.JoinSide(join.api))
+    built: tuple[Built[object], ...] = (
+        access, identity, settings, eventq, mail, telegram, health, updates,
+        gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,
+        mon)
+    owners.put(settings_serves.Owners.of(built))
+    return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes)
+
+
+__all__ = ["gateway"]

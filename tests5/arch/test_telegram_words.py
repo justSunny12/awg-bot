@@ -17,8 +17,8 @@
 `admin_id` в любом регистре (словом: `ADMIN_ID` и `config.ADMIN_ID` — да, `peer_admin_id`,
 `admin_id_copy` — нет).
 
-Сборка ролей (`agent/roles.py`) — место, где адаптер канала получает исполнителей: назвать модуль
-канала по пути — её работа, а не знание о Telegram. Поэтому у файла сборки (и только у него)
+Сборка ролей (пакет `agent/roles/`) — место, где адаптер канала получает исполнителей: назвать модуль
+канала по пути — её работа, а не знание о Telegram. Поэтому у файлов сборки (и только у них)
 слова не считаются в импорте модуля канала (`awgbot.agent.channels.telegram…`) и в именах,
 которые этот импорт привязал; прочие слова той же строки — считаются.
 
@@ -51,16 +51,16 @@ TG_ID = re.compile(r"\btg_id\b", re.I)
 ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 
 # каталог первого уровня агента → потолок строк; только вниз, ровно по нынешнему числу.
-# У сборки ролей (`roles.py`) импорт модуля канала и привязанные им имена не в счёт; остальное —
+# У сборки ролей (`roles/`) импорт модуля канала и привязанные им имена не в счёт; остальное —
 # имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
     "access": 7, "backups": 30, "devices": 2, "firewall": 1, "gw": 71, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "roles.py": 13, "routing": 1, "serve.py": 7, "slots": 25,
+    "notify": 21, "people": 1, "roles": 13, "routing": 1, "serve.py": 7, "slots": 25,
     "updates": 20, "users": 1, "wire": 7,
 }
 
 
-ASSEMBLY_FILE = "roles.py"                     # сборка ролей: путь от `awgbot/agent/`
+ASSEMBLY_DIR = "roles/"                        # сборка ролей: пакет, путь от `awgbot/agent/`
 CHANNEL = "awgbot.agent.channels.telegram"
 
 
@@ -87,7 +87,7 @@ def assembly_lines(src: str) -> list[str]:
 
 def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[str, int]:
     """Каталог первого уровня под root → число строк `*.py`, где rx нашёлся; файлы под `free` — мимо;
-    у файла сборки — без называния модуля канала (`assembly_lines`)."""
+    у файлов сборки — без называния модуля канала (`assembly_lines`)."""
     out: dict[str, int] = {}
     for path in sorted(root.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -96,7 +96,7 @@ def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[
         if rel.as_posix().startswith(free):
             continue
         src = path.read_text(encoding="utf-8")
-        lines = assembly_lines(src) if rel.as_posix() == ASSEMBLY_FILE else src.splitlines()
+        lines = assembly_lines(src) if rel.as_posix().startswith(ASSEMBLY_DIR) else src.splitlines()
         n = sum(bool(rx.search(line)) for line in lines)
         if n:
             out[rel.parts[0]] = out.get(rel.parts[0], 0) + n
@@ -191,8 +191,10 @@ _ASSEMBLY = ("from awgbot.agent.channels.telegram import api as telegram_api,\\\
 
 def test_the_channel_import_in_the_assembly_does_not_count(tmp_path):
     """Сборка называет модуль канала по пути — не в счёт; слово в строке или в другом имени — в счёт."""
-    (tmp_path / "roles.py").write_text(_ASSEMBLY, encoding="utf-8")
-    assert counts(tmp_path, WORDS) == {"roles.py": 2}, "в счёт только строка со словом и имя вне импорта"
+    (tmp_path / "roles").mkdir()
+    for name in ("__init__.py", "gateway.py"):
+        (tmp_path / "roles" / name).write_text(_ASSEMBLY, encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"roles": 4}, "в счёт только строка со словом и имя вне импорта"
 
 
 def test_the_same_import_in_a_plain_module_counts(tmp_path):

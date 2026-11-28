@@ -255,6 +255,16 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.agent.zzusr.jobs", "awgbot.agent.zzdev._host", True),        # не сборка — чужой исполнитель нельзя
     ("awgbot.agent.zzusr.jobs", "awgbot.agent.zzgw.zzlan._host.core.Core", True),
     ("awgbot.agent.zzusr.roles", "awgbot.agent.zzdev._host", True),       # то же имя глубже — не сборка
+    # сборка ролей — пакет: каждый его файл — сборка; сборка-файл core глубже не бывает
+    ("awgbot.agent.roles.gateway", "awgbot.agent.zzdev._host", False),
+    ("awgbot.agent.roles.server", "awgbot.agent.zznotify.zzmail._net.Smtp", False),
+    ("awgbot.agent.roles.server", "awgbot.agent.zzdev.build", False),
+    ("awgbot.agent.roles.gateway", "awgbot.agent.zzdev._ctx", True),
+    ("awgbot.agent.roles.server", "awgbot.core.zziface._host", True),
+    ("awgbot.core.server.zz", "awgbot.core.zziface._host", True),
+    # договорную часть пакета ролей берут провод и ядро агента, закрытое пакета — нет
+    ("awgbot.agent.zzserve", "awgbot.agent.roles.Assembled", False),
+    ("awgbot.agent.zzserve", "awgbot.agent.roles._apis", True),
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор модуля."""
