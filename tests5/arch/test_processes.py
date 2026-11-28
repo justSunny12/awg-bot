@@ -22,8 +22,7 @@ _ASYNC = frozenset({"create_subprocess_exec", "create_subprocess_shell", "subpro
 
 # модуль → почему ему можно запускать процессы самому
 ALLOWED: dict[str, str] = {
-    # команды терминала от root и инструменты выпуска
-    "tools/firewall.py": "команда терминала: постановка пакета nftables и выключение ufw по слову человека",
+    # инструменты выпуска
     "tools/release_sign.py": "инструмент выпуска (в поставку не идёт): связка ключей сборщика",
 }
 

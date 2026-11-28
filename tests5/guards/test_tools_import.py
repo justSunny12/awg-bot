@@ -21,9 +21,9 @@ pytestmark = pytest.mark.unit
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-# Только вниз: файлы удаляет подключение аварийных команд (их импорт сломан снятыми именами договора стены).
-BROKEN = frozenset({"tools.firewall", "tools.firewall_trial"})
-BROKEN_CEILING = 2
+# Только вниз: битых нет, и перечень не растёт.
+BROKEN: frozenset[str] = frozenset()
+BROKEN_CEILING = 0
 
 _PROBE = """
 import importlib, json, sys

@@ -15,7 +15,7 @@ import pytest
 from tests5.kit.shell import SCRIPT
 from tests5.scripts.update.test_cli_script import _extract_func
 
-HUMAN = frozenset({"reconfigure", "uninstall", "update", "rollback", "status", "admin", "repair"})
+HUMAN = frozenset({"reconfigure", "uninstall", "update", "rollback", "status", "admin", "firewall", "repair"})
 HELP = frozenset({"-h", "--help", "help", '""'})     # справка, а не команда
 
 
