@@ -7,8 +7,8 @@ devices`, `routing_domain.profile_id → clients`), поэтому стенд �
 
 Что взято из договора: `routing/api.py` — 26 операций, порт у себя `Nat` (firewall), исполнения
 портов нижних в `routing/serves.py` (`slots.Traffic`, `slots.Policy`, `users.Dependents`, `devices.Lifecycle`,
-`traffic.Links`); нужды от нижних модулей: `health.boot`, `users`, `devices`, `slots.list/get/base_link/link_state/
-feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs.server_host`, `notify.mail.box`;
+`traffic.Links`); нужды от нижних модулей: `health.boot`, `users`, `devices`, `slots.list/get/base_link/base_link_put/
+link_state/feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs.server_host`, `notify.mail.box`;
 сторона хоста — `route.*` и `job.wait`; такты `routing.liveness`, `routing.sync`, `routing.lists`, `routing.feeds`,
 шаг старта `routing.cold_start`; списки и фиды качаются из процесса агента.
 
@@ -340,6 +340,7 @@ class World(People):
         self.slots.answer_with("link_state", self._link_state)
         self.slots.answer_with("feeds", lambda: self.feeds_held)
         self.slots.answer("feeds_put", True)
+        self.slots.answer("base_link_put", None)
         self.resolver = fake(resolver_api.Api)
         self.resolver.answer("users", Users(dns1="192.0.2.1", dns2=None, own="192.0.2.1", mode="private",
                                             decision="none", installed=True, listen=["192.0.2.1"], active=True))

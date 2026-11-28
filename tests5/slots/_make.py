@@ -224,6 +224,8 @@ class Slots(LinkFacts, People):
         new.wires, new.window, new.reserved = Wires(), Window(), Late()
         new.ports = {"wires": new.wires, "window": new.window, "reserved": new.reserved}
         new.extra_dependents = ()
+        # записанное модулем в свои настройки переживает перезапуск: файл тот же
+        new._settings = {**self._settings, **dict(self.conf("slots").puts)}
         new._build()
         new.trail.clear()
         return new

@@ -86,7 +86,8 @@ class Api(Protocol):
     @rule(ADMINS, via=CHAT)
     def provision(self) -> None:
         """Развернуть обвязку доступа через шлюзы (`route.provision` → `job.wait` до 2 400 с →
-        `route.provision_result`). Шаг отказал — `failed{why: script, step, end, ran_why, detail}`; идёт такое же
+        `route.provision_result`). Шаг отказал — `failed{why: script, step, end, ran_why, detail}`; шаги прошли, а линк
+        обвязки не записан (`slots.base_link_put`) — `failed{why: base_link, os}`, доступ не включается; идёт такое же
         развёртывание — `unavailable{via: core, code: busy, why: job}`."""
 
     @act

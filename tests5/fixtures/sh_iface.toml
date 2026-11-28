@@ -529,7 +529,7 @@ env_from = {"awgbot.core.route.hostenv:ENV_NAMES" = ["ADMIN_DNS", "AWG_IF", "CLI
 
 [core."awgbot/core/route/provision.py".calls."routing-link-setup.sh"]
 modes = ["--apply"]
-env = ["AWG_CONF_DIR", "CLIENT_SUBNET", "LINK_KEEPALIVE"]
+env = ["AWG_CONF_DIR", "CLIENT_SUBNET", "LINK_IF", "LINK_KEEPALIVE"]
 
 [shell."awg-bot.sh"."awg-admin-dns-setup.sh"]
 who = "установщик (ensure_resolver)"

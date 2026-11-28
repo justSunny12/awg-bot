@@ -250,6 +250,8 @@ GATEWAY: Final = "gateway"                               # устройству 
 LINE: Final = "line"                                     # шлюз слота другой линии выпуска — в выбор не входит (`data.slot`)
 SCRIPT: Final = "script"                                 # развёртывание отказало: `data.step` — `core.route.model.ProvStep`,
                                                          # `data.end`, `data.ran_why`, `data.detail` (SysText)
+BASE_LINK: Final = "base_link"                           # обвязка развёрнута, а линк обвязки не записан
+                                                         # в настройки (`data.os`): доступ не включён
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
 
 UP_STREAK: Final = 3                                     # хороших замеров подряд: «стабильно жив»

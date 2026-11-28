@@ -10,29 +10,49 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Mapping
+from typing import Callable, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import GW_INTERFACE, NO_SLOT, Slot, SlotId
 from awgbot.agent.slots.store import SlotRow
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import IfName, Moment, Net4
 
 log = logging.getLogger("awgbot.agent.slots")
 
 LABEL_KEEP = 20                        # подпись режется до стольких знаков (как в 4.2.0; договор вмещает 32)
 _NO_LABEL = ("-", "—")                  # такая подпись — «убрать подпись»
+CONF: Final = "conf"                    # файл настроек линка обвязки не записан
 
 
 def no_slot() -> ApiError:
     return ApiError("failed", {"why": NO_SLOT})
 
 
+def _base_form(raw: object) -> str | None:
+    got = str(raw or "").strip()
+    return got or None
+
+
 def base_link(ctx: Ctx) -> str | None:
     """Линк обвязки маршрутизации (линк первого слота); пусто в настройках — слоты не развёрнуты."""
-    got = str(ctx.conf.get(GW_INTERFACE) or "").strip()
-    return got or None
+    return _base_form(ctx.conf.get(GW_INTERFACE))
+
+
+def base_link_put(ctx: Ctx, link: str) -> None:
+    """Записать линк обвязки. Принимается только то, что чтение вернуло бы как есть, и что примет настройка
+    на следующем старте: значение, отвергнутое при старте, оставило бы слоты неразвёрнутыми без следа."""
+    limit = GW_INTERFACE.limits.max
+    if not isinstance(link, str) or _base_form(link) != link or (limit is not None and len(link) > limit):
+        raise invalid("link", "shape")
+    if base_link(ctx) == link:
+        return
+    try:
+        ctx.conf.put(GW_INTERFACE, link)
+    except OSError as e:
+        raise ApiError("failed", {"why": CONF, "os": str(e.strerror or e)[:64]}) from None
+    log.info("slots: линк обвязки маршрутизации — %s (действует после перезапуска)", link)
 
 
 def link_name(base: str, n: int) -> str:
@@ -107,5 +127,5 @@ def ref_of(ctx: Ctx, slot: int) -> dict[str, object]:
     return ref(slot, device_name(ctx, row.device) if row is not None else "")
 
 
-__all__ = ["LABEL_KEEP", "base_link", "device_name", "device_names", "first", "label_norm", "later", "link_name",
+__all__ = ["CONF", "LABEL_KEEP", "base_link", "base_link_put", "device_name", "device_names", "first", "label_norm", "later", "link_name",
            "no_slot", "ref", "ref_of", "replacing", "row_of", "to_slot", "usable"]

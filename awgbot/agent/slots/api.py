@@ -144,6 +144,15 @@ class Api(Protocol):
         `None` — слоты не развёрнуты: доступ через шлюзы спит целиком (`routing`: `Engine.awake`, самопроверка,
         `traffic.Links.rf_links`)."""
 
+    @act
+    @internal
+    def base_link_put(self, link: IfName) -> None:
+        """Линк обвязки маршрутизации — `link` (`app.routing.gw_interface`; зовёт `routing.provision` после
+        удачного развёртывания). Настройка читается на старте: `base_link` назовёт линк после перезапуска агента.
+        Тот же линк уже действует — ничего не пишется. Имя — то, что вернуло бы чтение: непустое, без пробелов по
+        краям, не длиннее предела настройки; иначе — `invalid{path: link, why: shape}`. Файл настроек не
+        записан — `failed{why: conf, os}`."""
+
     @read
     @rule(ADMINS)
     def by_device(self, device: DeviceId) -> SlotId | None:
@@ -496,7 +505,7 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join", "join_wait",
                            "join_command", "join_peek", "candidates", "bot", "token_slots", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})
-_ACTS: Final = frozenset({"prefer", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
+_ACTS: Final = frozenset({"base_link_put", "prefer", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
                           "say", "lan_nets", "lan_mode", "feeds_put", "smb_tunnel_put", "smb_sync",
                           "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put",
                           "bot_off"})

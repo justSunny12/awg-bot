@@ -54,6 +54,9 @@ class Slots:
         got = _slot.base_link(self._ctx)
         return None if got is None else IfName(got)
 
+    def base_link_put(self, link: IfName) -> None:
+        _slot.base_link_put(self._ctx, link)
+
     def by_device(self, device: DeviceId) -> SlotId | None:
         c = self._ctx
         ids = [int(d.id) for d in c.devices.pair(device)] or [int(device)]

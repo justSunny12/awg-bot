@@ -18,7 +18,8 @@
 Прошли все — исход последнего шага.
 
 Значения скриптам — окружением из принятого `route.host` (подсеть, адреса DNS, резолвер
-администратора, интерфейс AWG) и, линку, период поддержания связи и каталог конфигов AWG;
+администратора, интерфейс AWG) и, линку, его имя (`model.LINK`), период поддержания связи и каталог
+конфигов AWG;
 своих умолчаний у скриптов нет. Остальное окружение — только хоста (свой `PATH`, локаль
 `C`): от запускающего ничего не достаётся.
 """
@@ -33,7 +34,7 @@ from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE, RESOLVER_UNIT
-from awgbot.core.route.model import ProvStep, Provisioned
+from awgbot.core.route.model import LINK, ProvStep, Provisioned
 from awgbot.proto.errors import ApiError, invalid
 
 JOB: Final = "routeprov"
@@ -83,7 +84,8 @@ class Provision:
     def _link_step(self, folder: str, subnet: str, keepalive: str) -> tuple[ProvStep, list[str], Mapping[str, str]]:
         # подсеть пользователей идёт в AllowedIPs шлюзовой стороны; период и каталог конфигов — как в 4.2.0
         return ("link", [folder + LINK_SCRIPT, "--apply"],
-                {"CLIENT_SUBNET": subnet, "LINK_KEEPALIVE": keepalive, "AWG_CONF_DIR": self._awg_dir})
+                {"LINK_IF": LINK, "CLIENT_SUBNET": subnet, "LINK_KEEPALIVE": keepalive,
+                 "AWG_CONF_DIR": self._awg_dir})
 
     def _work(self, folder: str, host_env: Mapping[str, str], keepalive: str) -> Outcome[Provisioned]:
         listed = self._step(["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)

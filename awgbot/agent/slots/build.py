@@ -62,7 +62,7 @@
 
 | операции `Api` и шаги | часть | протокол (`_ports.py`) | подпакет |
 |---|---|---|---|
-| `list`, `get`, `can_add`, `base_link`, `by_device`, `prefer`, `label`, `remove`, `device_put`, `snapshot`, `trusted_addresses`, `channel_touch`; уход записи устройства, хвосты, такт `slots.links`, шаги старта | основа | — | `ops.py`, `_slot.py`, `_numbers.py`, `_tails.py`, `_remove.py`, `_bare.py`, `serves.py`, `starts.py` |
+| `list`, `get`, `can_add`, `base_link`, `base_link_put`, `by_device`, `prefer`, `label`, `remove`, `device_put`, `snapshot`, `trusted_addresses`, `channel_touch`; уход записи устройства, хвосты, такт `slots.links`, шаги старта | основа | — | `ops.py`, `_slot.py`, `_numbers.py`, `_tails.py`, `_remove.py`, `_bare.py`, `serves.py`, `starts.py` |
 | `links`, `link`, `link_state`, `ping`, `fw_links`; `drop`, `tidy` | `parts.link` | `LinkPart` | `link/**` |
 | `lan`, `lan_space`, `lan_twins`, `peers`, `peer_nets`, `lan_nets`, `lan_mode`; `ensure`, `tick` | `parts.lan` | `LanPart` | `lanmap/**` |
 | `cfg`, `drift`, `channel_ports`, `old_uplink`; `settle`, `deliver`, `deliver_tick`, `drift_tick`, `words`, `reacts` | `parts.cfg` | `CfgPart`, `Words` | `cfg/**` |

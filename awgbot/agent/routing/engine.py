@@ -23,10 +23,10 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import window
-from awgbot.agent.routing.model import ENABLED, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
+from awgbot.agent.routing.model import BASE_LINK, ENABLED, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
 from awgbot.agent.routing.store import LINK_OK
 from awgbot.proto.errors import ApiError
-from awgbot.core.route.model import HostParams
+from awgbot.core.route.model import LINK, HostParams
 from awgbot.proto.types import Addr4, IfName, Net4, Seconds, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
@@ -138,8 +138,11 @@ def engine(c: Core) -> Engine:
 
 
 def provision(c: Core) -> None:
-    """Развернуть обвязку заданием службы хоста; удачно — доступ включается (иначе кнопка назначения шлюза
-    осталась бы спрятанной, а до назначения включённый доступ ничего не меняет: метить некуда)."""
+    """Развернуть обвязку заданием службы хоста; удачно — сначала линк обвязки в настройках слотов (без него
+    после перезапуска обвязка снова «не развёрнута»), затем доступ включается (иначе кнопка назначения шлюза
+    осталась бы спрятанной, а до назначения включённый доступ ничего не меняет: метить некуда). Линк не
+    записан — отказ: включённый доступ без линка спал бы после перезапуска, а развёртывание выглядело бы
+    удачным."""
     host_put(c)
     # настройка не по форме (правили руками) — ритм по умолчанию, как у линка слота и у 4.2.0: отказ
     # развёртывания из-за неё был бы непоследователен — смена ключей при той же настройке проходит
@@ -148,9 +151,14 @@ def provision(c: Core) -> None:
     if got.ran.end != "ok":
         raise ApiError("failed", {"why": SCRIPT, "step": got.step, "end": got.ran.end, "ran_why": got.ran.why,
                                   "detail": sys_text(got.ran.text) if got.ran.text else ""})
+    invalidate(c)                                  # окружение уже изменено шагами, что бы ни вышло дальше
+    try:
+        c.slots.base_link_put(IfName(LINK))
+    except ApiError as e:
+        log.warning("routing: обвязка развёрнута, но линк обвязки не записан: %s %s", e.name, e.data.get("why"))
+        raise ApiError("failed", {"why": BASE_LINK, "os": str(e.data.get("os") or e.name)[:64]}) from None
     c.mem.provisioned = True
     c.conf.put(ENABLED, True)
-    invalidate(c)
     log.info("routing: обвязка развёрнута")
 
 

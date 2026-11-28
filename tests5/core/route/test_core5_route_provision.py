@@ -142,6 +142,14 @@ def test_every_step_gets_the_accepted_values_and_the_link_its_own(core_system, c
     assert link.get("AWG_CONF_DIR"), link
 
 
+def test_the_link_step_names_the_link_the_agent_records(core_system, core_as, scripts):
+    """Агент записывает линком обвязки `model.LINK`: шаг называет скрипту то же имя, а не полагается на его умолчание."""
+    from awgbot.core.route.model import LINK
+    _run(core_as)
+    (link,) = _env_of(core_system, LINK_SCRIPT, "--apply")
+    assert link.get("LINK_IF") == LINK, link
+
+
 def test_without_accepted_values_nothing_starts(core_system, core_as, scripts):
     outcome.assert_refusal(core_as("agent").refused("route.provision", keepalive="25-35"), "unavailable", "params")
     assert _steps(core_system) == []
