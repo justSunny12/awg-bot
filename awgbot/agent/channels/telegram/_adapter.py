@@ -1,7 +1,8 @@
 """_adapter.py — адаптер Telegram установки: включён ли, кто бот, смена токена.
 
-Токен бота установки пишут только `adapter_put` (с ожиданием итога) и `adapter_lay` (без ожидания, ниже). Файл части бота пишет служба хоста
-и перезапускает её (агент не перезапускается); бот на новом токене называет себя у Telegram и,
+Токен бота установки пишут только `adapter_put` (с ожиданием итога) и `adapter_lay` (без ожидания, ниже).
+Файл части бота пишет служба хоста и перезапускает её (агент не перезапускается); бот на новом токене называет
+себя у Telegram и,
 подключившись к агенту, — агенту (провод агента зовёт `adapter_up` после привета бота → `Ui.identity`):
 это и есть сверка токена, другой нет. Назвал себя — новый токен остаётся (`adapter_settle(accepted)`);
 сказал, что Telegram токен не принял, — отказ `refused`; сказал, что Telegram не ответил, или не назвал
@@ -19,6 +20,13 @@
 бы ни прошло: поток канала, принёсший документ, не держится, и «Telegram не ответил» не возвращает прежний токен.
 Ожидание и «Telegram не принял» лежат ключом `bot_link` (номер бота, не токен) — переживают перезапуск агента; итог
 выносит только соединение бота, открытое после постановки: прежний бот в окне перезапуска о новом токене не судит.
+«Не принят» помнится до вызова службы хоста (`{wait, refused: true}`): агент, остановленный между её ответом и
+записью итога, на следующем привете повторяет `adapter_settle(False)` без вопроса боту — повтор уже вынесенного
+итога служба хоста отвечает `idle`. Её отказ `failed{why: restart | stop}` — итог всё же вынесен (прежний файл уже
+на месте или юнит не остановился): ожидание прочь, отметка стоит; прочие отказы — ждать следующего привета.
+Вторая постановка до итога, которой служба хоста отказала после того, как файл лёг (`failed{why: enable |
+restart}`: в ожидании отложенное на место не возвращается), ждёт итога своего номера; отказ до файла — прежнее
+ожидание.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -127,44 +135,58 @@ class Adapters:
 
     def _laid_outcome(self) -> None:
         """Слово бота об итоге положенного токена (замок постановки взят, ожидание есть)."""
-        wait, _ = self._link()
-        ui = self._ui.get()
-        if self._laid_ui is not None and ui is self._laid_ui:
-            log.info("адаптер Telegram: ответ прежнего соединения бота — итог положенного токена ждёт нового")
-            return
+        wait, decided = self._link()
+        if not decided:
+            ui = self._ui.get()
+            if self._laid_ui is not None and ui is self._laid_ui:
+                log.info("адаптер Telegram: ответ прежнего соединения бота — итог положенного токена ждёт нового")
+                return
+            try:
+                info = ui.identity()
+            except ApiError as e:
+                log.info("адаптер Telegram: бот не назвал себя (%s) — итог положенного токена ждёт", e.name)
+                return
+            if info.ok and info.bot_id == wait:
+                self._accept_laid(info)
+                return
+            if info.ok or info.why != "refused":
+                log.info("адаптер Telegram: итог положенного токена ждёт (%s)",
+                         info.why or ("другой бот" if info.ok else "unreachable"))
+                return
+            # итог вынесен до вызова службы хоста: остановка между её ответом и записью не теряет его
+            self._store.put(LINK, {"wait": wait, "refused": True})
+        self._refuse_laid()
+
+    def _accept_laid(self, info: AdapterInfo) -> None:
         try:
-            info = ui.identity()
-        except ApiError as e:
-            log.info("адаптер Telegram: бот не назвал себя (%s) — итог положенного токена ждёт", e.name)
+            self._host.adapter_settle(True)
+        except Refused as e:
+            log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
             return
-        if info.ok and info.bot_id == wait:
-            try:
-                how = self._host.adapter_settle(True)
-            except Refused as e:
+        self._store.put(LINK, {})
+        self._store.put(BOT, {"on": True, "number": int(info.bot_id or 0), "handle": info.username[:64],
+                              "name": info.name[:128]})
+        self._laid_ui = None
+        log.info("адаптер Telegram: положенный токен принят")
+
+    def _refuse_laid(self) -> None:
+        """Итог «Telegram не принял» — службе хоста. Отказ перезапуска или остановки — итог всё равно вынесен
+        (прежний файл уже на месте, отложенное снято); иной отказ — отметка остаётся, итог повторит следующий
+        привет."""
+        try:
+            how = self._host.adapter_settle(False)
+        except Refused as e:
+            if e.code != "failed" or e.why not in ("restart", "stop"):
                 log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
                 return
-            self._store.put(LINK, {})
-            self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
-                                  "name": info.name[:128]})
-            self._laid_ui = None
-            log.info("адаптер Telegram: положенный токен принят")
-        elif not info.ok and info.why == "refused":
-            try:
-                how = self._host.adapter_settle(False)
-            except Refused as e:
-                log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
-                return
-            self._store.put(LINK, {"refused": True})
-            if how == "restored":                       # прежний бот на месте; кто он — скажет его привет
-                self._store.put(BOT, {"on": True, "number": 0})
-            elif how == "off":
-                self._store.put(BOT, {"on": False})
-            self._laid_ui = None
-            log.info("адаптер Telegram: Telegram не принял положенный токен — %s",
-                     "прежний вернулся" if how == "restored" else "адаптер выключен")
-        else:
-            log.info("адаптер Telegram: итог положенного токена ждёт (%s)",
-                     info.why or ("другой бот" if info.ok else "unreachable"))
+            log.warning("адаптер Telegram: Telegram не принял положенный токен, служба хоста не довела итог (%s)", e)
+            how = "restored"
+        self._store.put(LINK, {"refused": True})
+        # прежний бот на месте (или итог уже вынесен раньше — `idle`): кто он — скажет его привет
+        self._store.put(BOT, {"on": False} if how == "off" else {"on": True, "number": 0})
+        self._laid_ui = None
+        log.info("адаптер Telegram: Telegram не принял положенный токен — %s",
+                 "адаптер выключен" if how == "off" else "прежний вернулся")
 
     # ── включить, сменить, выключить ─────────────────────────────────────────
 
@@ -176,14 +198,19 @@ class Adapters:
             raise _token("shape")
         number = _bot_of(token)
         with self._put_lock:
-            before, was = self.adapter(), self._store.get(LINK)
+            before, was, waited = self.adapter(), self._store.get(LINK), self._link()[0]
             laid_before = self._laid_ui
             self._laid_ui = self._ui.get()
             self._store.put(LINK, {"wait": number, "refused": False})
             try:
                 self._host.adapter_put(token)
             except Refused as e:
-                if e.code != "timeout":                # перезапуск не уложился в срок: итог всё равно скажет бот
+                # перезапуск не уложился в срок — итог всё равно скажет бот; поверх ждущей итога файл уже лёг и
+                # служба хоста отложенное на место не вернула — итог за новым номером, отказ всё равно отказ
+                if e.code != "timeout":
+                    if bool(waited) and e.code == "failed" and e.why in ("enable", "restart"):
+                        log.warning("адаптер Telegram: токен положен, юнит не перезапущен (%s) — итог скажет бот", e)
+                        raise e.error from None
                     if was:
                         self._store.put(LINK, was)
                     else:

@@ -9,6 +9,8 @@ Telegram (без ожидания слова бота), «без бота» — 
 """
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from awgbot.agent.channels.telegram.model import Adapter
@@ -229,3 +231,27 @@ def test_the_token_never_reaches_events_or_the_answer(rig):
     rig.send(document(bot=_bot()))
     told = repr([(e.kind, e.fields) for e in rig.events.emitted]) + repr(rig.scene.calls("channel.queue"))
     assert TOKEN.split(":")[1] not in told, "токен бота в событии или ответе серверу"
+
+
+def test_a_new_token_after_a_late_refusal_is_told_after_its_acceptance(rig):
+    """Вернувшийся прежний бот ещё не назвал номера: стоит не положенный бот — о новом сказать после итога."""
+    rig.send(document(bot=_bot()))
+    rig.scene.late_refusal()
+    rig.send(document(gen=8, bot=_bot(TOKEN2)))
+    rig.scene.accept()
+    rig.tick()
+    assert len(rig.events.of(SWITCHED)) == 1, rig.events.kinds()
+
+
+def test_a_late_refusal_keeps_the_token_out_of_answers_events_and_the_log(rig, caplog):
+    secret = TOKEN.split(":", 1)[1]
+    d = document(bot=_bot())
+    with caplog.at_level(logging.DEBUG):
+        rig.send(d)
+        rig.scene.late_refusal()
+        rig.tick()
+        ack = rig.send(d)
+    assert ack is not None and ack.failed["bot"].c == "bot_refused", ack
+    told = (repr([(e.kind, e.fields) for e in rig.events.emitted]) + repr(rig.scene.calls("channel.queue"))
+            + caplog.text)
+    assert secret not in told, "токен бота в ответе серверу, событии или журнале"

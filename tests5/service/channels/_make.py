@@ -51,34 +51,55 @@ class Absent:
 def bot_host() -> FakeHost:
     """Служба хоста с частью бота: `unit.adapter_put` принимает токен дескриптором (`secrets` — что пришло),
     «перезапускает» бота — зовёт `restarted` (провод агента: привет бота → `adapter_up`), `unit.adapter_settle`
-    держит новый файл либо возвращает прежний (`kept` — есть ли принятый прежний)."""
+    держит новый файл либо возвращает прежний (`kept` — есть ли принятый прежний). `file` — что лежит файлом
+    (`[]` — ничего); `fail_after` — причины отказа `failed` после того, как файл лёг (`enable` | `restart`, по одной
+    на вызов): не в ожидании итога отложенное возвращается на место, в ожидании — нет, как у службы хоста."""
     from awgbot.core.unit.model import AdapterPut
+    from awgbot.agent.kernel.host import HostRefused
+    from awgbot.proto.errors import HostRefusal
     h = FakeHost()
     secrets: list[bytes] = []
     kept: list[bool] = []
     restarted: list[Callable[[], None]] = []
+    file: list[bytes] = []
+    aside: list[bytes] = []
+    pending: list[bool] = []
+    fail_after: list[str] = []
 
     def put(adapter: str, secret: int) -> AdapterPut:
         try:
             os.lseek(secret, 0, os.SEEK_SET)
         except OSError:
             pass                                          # канал, а не файл: читаем с текущего места
-        secrets.append(os.read(secret, 4096))
+        token = os.read(secret, 4096)
+        secrets.append(token)
+        if not pending:
+            aside[:] = file
+        file[:] = [token]
+        if fail_after:
+            if not pending:
+                file[:] = aside
+            raise HostRefused(HostRefusal(op="unit.adapter_put", code="failed", why=fail_after.pop(0)))
+        pending[:] = [True]
         prev = bool(kept)
         for hello in restarted:
             hello()
         return AdapterPut(prev=prev)
 
     def settle(adapter: str, accepted: bool) -> str:
+        pending.clear()
         if accepted:
             kept.append(True)
             return "kept"
+        file[:] = aside
         return "restored" if kept else "off"
 
     h.answer_with("unit.adapter_put", put)
     h.answer_with("unit.adapter_settle", settle)
     h.secrets = secrets                                   # type: ignore[attr-defined]
     h.restarted = restarted                               # type: ignore[attr-defined]
+    h.file = file                                         # type: ignore[attr-defined]
+    h.fail_after = fail_after                             # type: ignore[attr-defined]
     return h
 
 

@@ -180,7 +180,8 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
             return
         out.ok("bot", changed=before.on)
         out.switched, out.bot_memo, out.bot_set = before.on, None, True
-        log.info("шлюз: бот шлюза выключен с сервера AWG")
+        if before.on:                                     # снята одна отметка «не принят» — бот не выключался
+            log.info("шлюз: бот шлюза выключен с сервера AWG")
         return
     theirs = prints.bot_print(sec)
     had = standing.bot_print(ctx)
@@ -205,7 +206,10 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
         out.failed["bot"] = reply.refused(e)
         return
     out.ok("bot", changed=True)
-    other = not before.on or bool(had) or (bool(before.number) and before.number != after.number)
+    # отметка «не принят»: стоит не положенный бот (прежний или никакого) — о новом сказать после итога, даже если
+    # вернувшийся прежний ещё не назвал своего номера
+    other = (before.refused or not before.on or bool(had)
+             or (bool(before.number) and before.number != after.number))
     memo: dict[str, object] = {"print": theirs, "number": int(after.number)}
     if other and not joining:
         memo["tell"] = True                              # событие о новом боте — после итога «принят»
@@ -217,7 +221,8 @@ def told(ctx: Ctx) -> None:
     """Такт: положенный токен ждёт события о новом боте (памятка `tell`) — итог «принят» (адаптер включён, итога
     больше не ждёт, мессенджер не отказал, номер тот же) говорит событием `evt_gateway_bot_token_switched` (второе не
     выпускается, пока отметка `token_note` стоит); «не принят» или бот сменён мимо документа — памятка прочь молча;
-    итога ещё нет — ждать."""
+    итога ещё нет — ждать. Известное окно: новая постановка между чтением адаптера и транзакцией (микросекунды) —
+    её памятка сверяется с итогом прежней и снимается молча, событие о новом боте не выходит."""
     if not standing.bot_memo(ctx)[2]:
         return
     a = ctx.telegram.adapter()
