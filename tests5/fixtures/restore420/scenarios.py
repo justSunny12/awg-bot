@@ -143,6 +143,16 @@ def digest(sc: Scenario) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+# Факты этого хоста, которые 4.2.0 на другой линии брал из копии: отметки, счётчики и признаки хоста
+# (поколение и образец счётчиков учёта через шлюзы, момент опроса трафика, замеры живости службы AWG,
+# замер ресурсов, живость линков, расхождение порта SSH и незакрытый вход, интерфейс переезда и нужда
+# перезапуска, порт канала шлюзов, туннель общих папок). Обе стороны держат их разными значениями, чтобы
+# корпус видел, с какой базы ключ пришёл.
+HOST_FACTS = ("rf_acct_gen", "rf_total_sample", "online_polled_at", "last_server_ok", "service_down_since",
+              "host_metrics", "routing_link_ok", "ssh_port_drift_seen", "ssh_open_unresolved_seen",
+              "awg_promoted_iface", "awg_restart_needed", "gw_chport_cur", "gw_chport_prev", "smb_tunnel_applied")
+
+
 # ── копия: сервер A на момент копии ─────────────────────────────────────────
 
 _C_ADMIN = Profile(2, "2026-01-10T10:00:00+03:00", "Администратор", ADMIN, device_limit=0,
@@ -186,7 +196,7 @@ _C_STATE = (
     ("update_pending", "copy-update"),
     ("gw_join_1", "copy-join"),
     ("res_alert_cpu", "copy"),
-)
+) + tuple((k, "copy-" + k) for k in HOST_FACTS)
 
 COPY = Side("a1a1a1a1a1a1a1a1", ADMIN, (_C_ADMIN, _IVAN, _OLGA, _PETR, _ANNA, _GUEST), _C_DEVICES,
             (_C_SLOT,), _C_STATE, phrase="DUMMY copy phrase")
@@ -206,7 +216,7 @@ _LIVE_STATE = (
     ("update_pending", "live-update"),
     ("gw_join_1", "live-join"),
     ("res_alert_cpu", "live"),
-)
+) + tuple((k, "live-" + k) for k in HOST_FACTS)
 
 
 # ── живой той же линии: тот же сервер после копии ──────────────────────────

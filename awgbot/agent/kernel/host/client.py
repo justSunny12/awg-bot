@@ -112,6 +112,18 @@ class _Refusing:
         return call
 
 
+class _Absent:
+    """Договор модуля службы хоста, которой нет: любой вызов — отказ провода `unavailable`."""
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            raise RemoteError("unavailable", {"why": "absent"}, via=VIA)
+        return call
+
+
 class _ByOp:
     """Вызывающая сторона обычных вызовов: ожидание задания — по своему малому пулу, прочее — по общему.
     Четыре одновременных ожидания по общему пулу заняли бы его на десятки секунд, и любое чтение службы
@@ -191,6 +203,13 @@ class HostClient:
             for pool in got.parts:
                 pool.close()
         return cls(make, close, flight=flight)
+
+    @classmethod
+    def absent(cls) -> "HostClient":
+        """Клиент без службы хоста: любой вызов — отказ `unavailable` (`why: absent`), соединений нет. Им
+        собирается роль там, где службы хоста у процесса нет (слияние копии вне процесса агента): модуль
+        отвечает «не узнать», исход не выдумывает."""
+        return cls(lambda module, api, waiting: _Absent(), lambda: None)
 
     def of(self, module: str, api: Callable[..., T]) -> T:
         """Договор модуля службы хоста (`awgbot.core.<модуль>.api.Api`): заглушка по сокету.

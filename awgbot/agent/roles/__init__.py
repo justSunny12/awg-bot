@@ -177,7 +177,8 @@ class Site:
     сервер без любого из двух не собирается (`AssemblyError`); у шлюза каталог данных — метки установщика,
     каталог частей — наблюдатель правок руками, не назван — того, что на нём стоит, нет. `fresh` — база создана
     этим стартом после установщика (шаг `gw.join.first_start`; метку установщика снимает вход процесса после
-    шагов старта)."""
+    шагов старта). `read_only` — сборка каталог частей только читает (вход восстановления из копии): файл
+    секретов агента — без записи."""
 
     queue: Queue
     files: SettingFiles
@@ -185,6 +186,7 @@ class Site:
     data_dir: Path | None = None
     conf_dir: Path | None = None
     fresh: Callable[[], bool] = _not_fresh
+    read_only: bool = False
 
 
 @dataclass(frozen=True)

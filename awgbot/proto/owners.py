@@ -27,6 +27,7 @@ from awgbot.proto.owners_records import (_CLASS, _FORM, _MODULE, _OP, _PREFIX, _
                                          OwnersError, Prefix, Record, StateKey, names)
 
 PATH: Final[Path] = Path(__file__).with_name("owners.toml")
+SLOT: Final = "slot"                                        # правило копии ключа по судьбе слота его номера
 
 
 def _record(kind: str, name: str, body: object) -> Record:
@@ -99,6 +100,10 @@ def _state_keys(where: str, body: Mapping[str, object], table: str, owner: str) 
     cols = {fld: _by_form(body, fld, forms, where) for fld in STATE_FIELDS}
     if table and "data" not in body:
         raise OwnersError(f"{where}.data: поле обязательно — перечень ключей-данных или []")
+    # правило по судьбе слота читает номер слота из ключа: у формы без `N` номера нет
+    unnumbered = [f for f in forms if cols["backup"][f] == SLOT and "N" not in f]
+    if unnumbered:
+        raise OwnersError(f"{where}.backup: {SLOT} — только у форм с N, а {unnumbered[0]!r} без номера")
     marked = {fld: names(body.get(fld, []), f"{where}.{fld}", _FORM) for fld in ("data", "secret")}
     for fld, listed in marked.items():
         stray = [s for s in listed if s not in forms]

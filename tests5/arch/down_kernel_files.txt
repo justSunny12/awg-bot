@@ -20,6 +20,7 @@ awgbot/agent/kernel/host/client.py
 awgbot/agent/kernel/host/errors.py
 awgbot/agent/kernel/host/job.py
 awgbot/agent/kernel/idem.py
+awgbot/agent/kernel/merging.py
 awgbot/agent/kernel/migrate.py
 awgbot/agent/kernel/sched.py
 awgbot/agent/kernel/schedrun.py

@@ -61,17 +61,42 @@ def valid(value: str) -> bool:
     return _VALUE.fullmatch(value) is not None and not (_BARRED & set(value))
 
 
+def _names(names: Sequence[str]) -> frozenset[str]:
+    bad = [n for n in names if _NAME.fullmatch(n) is None]
+    if bad:
+        raise ValueError(f"имя записи секрета не по форме: {bad[0]}")
+    return frozenset(names)
+
+
+def _form(name: str, value: str) -> None:
+    if not valid(value):
+        raise ValueError(f"значение записи {name} не по форме: одна строка печатных знаков без кавычек и «=»")
+
+
+def _value(lines: Sequence[str], name: str) -> str | None:
+    for line in lines:
+        key, sep, value = line.partition("=")
+        if sep and key.strip() == name:
+            return value.strip() or None
+    return None
+
+
+def _without(lines: Sequence[str], name: str) -> list[str]:
+    """Строки без записи `name`; чужие строки, пустые и комментарии — как были."""
+    return [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
+
+
 class EnvFile:
     """`SecretFile` одного владельца над файлом `path` (`<каталог агента>/secrets.env`): строки
     `ИМЯ=значение`; чужие строки, пустые и комментарии запись не трогает. `names` — имена записей из
     объявлений владельца; запись не из них — `KeyError` (имя в тексте — не секрет)."""
 
-    def __init__(self, path: str | Path, names: Sequence[str]) -> None:
-        bad = [n for n in names if _NAME.fullmatch(n) is None]
-        if bad:
-            raise ValueError(f"имя записи секрета не по форме: {bad[0]}")
+    def __init__(self, path: str | Path, names: Sequence[str], *, read_only: bool = False) -> None:
+        """`read_only` — файл только читается (вход восстановления: секреты результата кладёт раскладка
+        слияния рядом с живым файлом): `put`/`drop` — `PermissionError`, файл не тронут."""
         self._path: Final = Path(path)
-        self._names: Final = frozenset(names)
+        self._names: Final = _names(names)
+        self._read_only: Final = read_only
 
     def _check(self, name: str) -> None:
         if name not in self._names:
@@ -85,27 +110,19 @@ class EnvFile:
 
     def get(self, name: Name) -> Secret | None:
         self._check(name)
-        for line in self._lines():
-            key, sep, value = line.partition("=")
-            if sep and key.strip() == name:
-                return value.strip() or None
-        return None
+        return _value(self._lines(), name)
 
     def put(self, name: Name, value: Secret) -> None:
         self._check(name)
-        if not valid(value):
-            raise ValueError(f"значение записи {name} не по форме: одна строка печатных знаков без кавычек и «=»")
+        _form(name, value)
         with _lock(self._path):
-            lines = self._lines()
-            out = [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
-            out.append(f"{name}={value}")
-            self._store(out)
+            self._store([*_without(self._lines(), name), f"{name}={value}"])
 
     def drop(self, name: Name) -> bool:
         self._check(name)
         with _lock(self._path):
             lines = self._lines()
-            out = [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
+            out = _without(lines, name)
             if len(out) == len(lines):
                 return False
             self._store(out)
@@ -113,6 +130,8 @@ class EnvFile:
 
     def _store(self, lines: Sequence[str]) -> None:
         """Атомарно: свой временный файл рядом (0600 с первого байта), fsync, подмена, fsync каталога."""
+        if self._read_only:
+            raise PermissionError(f"{self._path.name}: файл секретов открыт только на чтение")
         fd, tmp = tempfile.mkstemp(prefix=f".{self._path.name}.", suffix=".tmp", dir=str(self._path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -140,3 +159,35 @@ class EnvFile:
 
 
 __all__ = ["EnvFile", "Name", "PATH_IN_PART", "Secret", "SecretFile", "valid"]
+
+
+class EnvBytes:
+    """`SecretFile` одного владельца над содержимым файла секретов в памяти — шагу слияния копии: файл копии
+    или живой читается и правится, не касаясь диска; `data()` — байты результата для раскладки
+    (`kernel.merging.Merging.put`). Права и атомарность — забота того, кто кладёт раскладку."""
+
+    def __init__(self, data: bytes, names: Sequence[str]) -> None:
+        self._names: Final = _names(names)
+        self._lines = data.decode("utf-8").splitlines()
+
+    def _check(self, name: str) -> None:
+        if name not in self._names:
+            raise KeyError(f"запись {name} — не этого владельца")
+
+    def get(self, name: Name) -> Secret | None:
+        self._check(name)
+        return _value(self._lines, name)
+
+    def put(self, name: Name, value: Secret) -> None:
+        self._check(name)
+        _form(name, value)
+        self._lines = [*_without(self._lines, name), f"{name}={value}"]
+
+    def drop(self, name: Name) -> bool:
+        self._check(name)
+        out = _without(self._lines, name)
+        had, self._lines = len(out) != len(self._lines), out
+        return had
+
+    def data(self) -> bytes:
+        return "".join(f"{ln}\n" for ln in self._lines).encode("utf-8")

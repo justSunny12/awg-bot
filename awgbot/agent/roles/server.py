@@ -122,7 +122,8 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slots_releases: Bind[slots_needs.Releases] = Bind("slots.releases")
     slots_riders: Bind[tuple[slots_needs.Rider, ...]] = Bind("slots.riders")
     slots = slots_build.build(base, host=slots_core.Core(host),
-                              secrets=EnvFile(conf / PATH_IN_PART, [s.key for s in slots_model.BOT_TOKENS]),
+                              secrets=EnvFile(conf / PATH_IN_PART, [s.key for s in slots_model.BOT_TOKENS],
+                                              read_only=site.read_only),
                               identity=identity.api, mail=mail.api, telegram=telegram.api, health=health.api,
                               users=users.api, devices=devices.api, peers=peers.api, resolver=resolver.api,
                               configs=configs.api, traffic=slots_traffic, policy=slots_policy, filter=slots_filter,

@@ -48,7 +48,10 @@
 # Поля — строкой на все ключи записи или таблицей «ключ = значение» с умолчанием "*":
 #   backup     что делает восстановление копии: "line" (на той же линии базы — текущий, на другой — из копии),
 #              "copy" (из копии и на той же линии), "reset" (сбрасывается), "current" (текущий на любой линии),
-#              "phrase" (фраза копий: заданная сейчас остаётся), "out" (в копию не идёт).
+#              "phrase" (фраза копий: заданная сейчас остаётся), "out" (в копию не идёт), "slot" (только у форм
+#              с `N`: по судьбе слота N в плане — на той же линии слот, встающий из копии, — из копии; на другой
+#              линии текущий слот — текущий, снятый — ключ прочь, и у ключей его семейств `stateprefix`; прочее —
+#              по основе результата).
 #   data       ключи-данные: `["private_dns_decision"]` — их запись шов отмечает видом транзакции «данные»
 #              (она будит такты, ждущие изменений владельца); запись прочих ключей — «счётчики». Поле обязательно:
 #              у записи без ключей-данных — `data = []` (выбор сделан, а не забыт).
@@ -240,18 +243,22 @@ backup = "reset"
 data = []
 
 # учёт трафика и онлайна пишет опрос трафика; `online_polled_at` — опорный момент «на связи»; `rf_acct_error` —
-# код и обрезанный текст службы хоста (`RfFault`), не фраза
+# код и обрезанный текст службы хоста (`RfFault`), не фраза. Отметка загрузки, поколение и образец счётчиков
+# учёта через шлюзы и момент опроса — о ядре этого хоста: из копии они дали бы ложную перезагрузку и скачок
+# расхода первым опросом
 [state.st_traffic]
 owner = "agent.traffic"
 keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
         "online_count", "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
+backup = { traffic_boot_id = "current", rf_acct_gen = "current", rf_total_sample = "current", online_polled_at = "current" }
 data = []
 
 # отметка начисления дней объявления (профили, дни, момент, план)
 [state.st_subscription]
 owner = "agent.subscription"
 keys = ["days_grant"]
-backup = "reset"
+# на той же линии остаётся живая отметка однократности: дни объявления, уже начисленные, второй раз не придут
+backup = "line"
 data = []
 
 # ── таблицы базы ────────────────────────────────────────────────────────────
@@ -320,8 +327,25 @@ owner = "agent.updates"
 keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",
         "update_meta", "update_notified_tag", "update_pending", "update_releases", "updates_muted", "fleet_target",
         "fleet_release", "gwupd_N"]
-backup = { updates_muted = "current", fleet_target = "current", fleet_release = "current" }
+# выбор обновления шлюза слота (`gwupd_N`) — по судьбе слота; ключи `update_…` — правилом их семейства
+backup."*" = "slot"
+backup.updates_muted = "current"
+backup.fleet_target = "current"
+backup.fleet_release = "current"
+backup.update_available_tag = "current"
+backup.update_checked_at = "current"
+backup.update_installed_digest = "current"
+backup.update_installed_digest_prev = "current"
+backup.update_meta = "current"
+backup.update_notified_tag = "current"
+backup.update_pending = "current"
+backup.update_releases = "current"
 data = []
+
+# сведения об установленном и доступных выпусках — о коде этого хоста: копия чужого или прежнего кода их не
+# приносит
+[stateprefix."update_"]
+backup = "current"
 
 # окно переезда профилей; окно устройствам — портом `devices.Relocation` (чтения `reads` у записи больше нет)
 [state.st_migration]
@@ -329,7 +353,8 @@ owner = "agent.migration"
 keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed",
         "migration_restart_at", "migration_prepare_iface"]
 data = ["migration_state", "migration_ready_announced"]
-backup = { migration_prepare_iface = "current" }
+# интерфейс, поднятый переездом, и нужда перезапуска — о службе AWG этого хоста
+backup = { migration_prepare_iface = "current", awg_promoted_iface = "current", awg_restart_needed = "current" }
 
 # ── файлы каталога данных агента ────────────────────────────────────────────
 
@@ -403,6 +428,13 @@ writes = ["installer"]
 owner = "agent.backups"
 writes = ["installer"]
 
+# результат слияния копии рядом с живым (база, следы интерфейса): пишет вход восстановления агента
+# (`python -m awgbot agent restore`) от пользователя агента, на место ставит сценарий восстановления
+# переименованием
+[file."/var/lib/awg-bot/*.restore-new"]
+owner = "agent.backups"
+writes = ["installer"]
+
 # ждущая часть интерфейса (восстановленная копия — её файл `state/ui.json`):
 # пишет и отдаёт боту модуль канала операцией `ui_take` — бот файлов агента не читает, агент части не разбирает
 [file."/var/lib/awg-bot/ui-wait/*"]
@@ -420,6 +452,11 @@ reads = ["agent.slots"]
 # настроек (наблюдатель, запись с сохранением комментариев)
 [conf."agent/*.yaml"]
 owner = "agent.settings"
+
+# файлы настроек и секретов агента после слияния копии — рядом с живыми: пишет вход восстановления агента, на
+# место ставит сценарий восстановления переименованием
+[conf."agent/*.restore-new"]
+owner = "agent.backups"
 
 # ── таблицы базы ────────────────────────────────────────────────────────────
 
@@ -462,13 +499,15 @@ backup = "out"
 [state.st_health]
 owner = "agent.health"
 keys = ["host_boot_id", "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*"]
-backup = { host_boot_id = "current" }
+backup = { host_boot_id = "current", host_metrics = "current" }
 data = []
 
-# живость службы AWG; `alive_at` — момент последнего замера
+# живость службы AWG; `alive_at` — момент последнего замера; замеры — о службе этого хоста
 [state.st_peers]
 owner = "agent.peers"
 keys = ["last_server_ok", "alive_at", "service_down_since", "service_alert_sent"]
+# `service_alert_sent` — пара `service_down_since`: тревога о простое этого хоста сказана или нет
+backup = { last_server_ok = "current", alive_at = "current", service_down_since = "current", service_alert_sent = "current" }
 data = []
 
 [state.st_resolver]
@@ -487,17 +526,21 @@ keys = [
     "rt_infra_bad", "rt_infra_announced",
     "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",
 ]
-backup = { routing_host_boot_id = "current", routing_lists_cache = "out" }
+# живость линков — замер этого хоста
+backup = { routing_host_boot_id = "current", routing_lists_cache = "out", routing_link_ok = "current" }
 data = ["routing_active_gateway", "routing_manual_hold"]
 
+# расхождение порта SSH и незакрытый вход — увиденное на этом хосте
 [state.st_sshaccess]
 owner = "agent.sshaccess"
 keys = ["ssh_port_drift_seen"]
+backup = "current"
 data = []
 
 [state.st_firewall]
 owner = "agent.firewall"
 keys = ["ssh_open_unresolved_seen"]
+backup = "current"
 data = []
 
 # ── таблица базы ────────────────────────────────────────────────────────────
@@ -530,7 +573,19 @@ keys = [
     "lanmap_text", "lanmap_error",
     "smb_tunnel_applied",
 ]
-backup = { gw_removed = "current", gwlink_own_lists = "copy" }
+# ключ с номером слота — по судьбе слота в плане восстановления (`slot`); у ключей без номера — свои правила
+backup."*" = "slot"
+backup.gw_removed = "current"
+backup.gwlink_own_lists = "copy"
+# порт канала шлюзов и поднятый туннель общих папок — о сети этого хоста
+backup.gw_chport_cur = "current"
+backup.gw_chport_prev = "current"
+backup.gw_claim_nonces = "line"
+backup.gw_i1_none_told = "line"
+backup.gwlink_lan_feeds_checked = "line"
+backup.lanmap_text = "line"
+backup.lanmap_error = "line"
+backup.smb_tunnel_applied = "current"
 data = []
 
 # ── семейства ключей ────────────────────────────────────────────────────────

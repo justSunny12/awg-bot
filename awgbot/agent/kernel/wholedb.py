@@ -66,6 +66,32 @@ def copy_out(kernel: Kernel, path: str | Path) -> None:
     _remove(target, _SIDES)
 
 
+def copy_file(src: str | Path, dst: str | Path) -> None:
+    """Файл базы `src` — в новый файл `dst` (0600; есть — `FileExistsError`) как есть, без вычистки, в режиме
+    журнала DELETE. `src` открывается только на чтение (`mode=ro`): его байты и время изменения не меняются — так
+    результат восстановления берёт основу из живой базы остановленного агента. Отказ — файла нет; отказ базы —
+    `DbFileError`."""
+    source, target = str(src), str(dst)
+    if not os.path.exists(source):
+        raise DbFileError("нет файла базы")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    try:
+        con = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+        try:
+            out = sqlite3.connect(target)
+            try:
+                con.backup(out)
+                out.execute("PRAGMA journal_mode = DELETE")
+            finally:
+                out.close()
+        finally:
+            con.close()
+    except BaseException as e:
+        _refused(target, e)
+    _remove(target, _SIDES)
+
+
 class Ro:
     """Файл базы, открытый только на чтение: исполняет запросы вызывающего и читает ключи состояния. Закрывается
     выходом из `with` или `close()`; закрытый — каждый запрос `DbFileError`."""
@@ -107,6 +133,15 @@ class Ro:
         got = self.rows(tables, sql, args)
         return got[0] if got else None
 
+    def state_items(self) -> list[tuple[str, str, str, str]]:
+        """Все ключи состояния базы: (таблица, ключ, значение, момент записи) — по таблицам состояния реестра,
+        которые в базе есть; отказ базы — `DbFileError`."""
+        out: list[tuple[str, str, str, str]] = []
+        for t in seam.tables():
+            for r in self.rows((t.name,), f"SELECT key, value, updated_at FROM {t.ref()}"):
+                out.append((t.name, str(r[0]), str(r[1]), str(r[2])))
+        return out
+
     def state(self, key: str) -> str:
         """Значение ключа состояния; ключа нет или база его не отдаёт — пусто."""
         try:
@@ -135,4 +170,4 @@ def open_ro(path: str | Path, *, probe: bool = True) -> Ro:
     return Ro(con)
 
 
-__all__ = ["DbFileError", "Ro", "Row", "copy_out", "open_ro"]
+__all__ = ["DbFileError", "Ro", "Row", "copy_file", "copy_out", "open_ro"]

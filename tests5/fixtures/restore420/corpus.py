@@ -41,6 +41,14 @@ ALLOWED: tuple[Allowed, ...] = (
             ("recheck", "recheck/*", "blocked", "profiles/*/block", "profiles/*/sub/status", "profiles/*/sub/notified",
              "profiles/*/quota/notified", "devices/*/block"),
             "пересчёт сроков и учёта идёт на любой линии; 4.2.0 пересчитывал только на другой"),
+    Allowed(("clean_*", "foreign_*", "unreadable_*"), ("state/email_check",),
+            "итог проверки ящика сбрасывается и на другой линии: ящик проверяется на этом хосте заново"),
+    Allowed(("clean_removed_added", "foreign_removed_added"), ("state/gwkeep_1",),
+            "слот, снятый и назначенный заново после копии, берёт копию настроек шлюза живой базы: новому шлюзу — "
+            "его настройки, а не копии снятого"),
+    Allowed(("clean_*", "foreign_*"), tuple(f"state/{k}" for k in scenarios.HOST_FACTS),
+            "факты хоста на другой линии — текущие: отметки, счётчики и признаки этого хоста, а не того, где снята "
+            "копия"),
 )
 # Признак шлюза в проекции — «устройство слота или его двойник» по таблице слотов: колонка
 # is_gateway в 4.2.0 пуста с 2.24.0, и устройство снятого слота у 4.2.0 уже не шлюз — снятие

@@ -97,8 +97,11 @@ def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> 
             f.write(db)
         host_cur = ctx.configs.server_host() if ctx.configs is not None else ""
         host_copy = conf_host(member(plain, place(SERVER_HOST)[0])) or str(host_cur)
-        return _plan.plan(label, str(copy_db), ctx.kernel.path, pubs=current_pubs(ctx), now=ctx.clock.now(),
-                          host_copy=host_copy, host_cur=str(host_cur))
+        pubs = current_pubs(ctx)
+        p = _plan.plan(label, str(copy_db), ctx.kernel.path, pubs=pubs, now=ctx.clock.now(),
+                       host_copy=host_copy, host_cur=str(host_cur))
+        p.pubs = dict(pubs)                            # слияние вне процесса агента построит план по ним же
+        return p
 
 
 TERMINAL: Final = "cli:"                 # актор терминала хоста

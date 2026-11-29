@@ -40,6 +40,11 @@ class Plan:
     first_slot_back: bool = False       # база не читается: слот 1 по файлам — мог быть снят
     created_at: str = ""
     version: str = ""                   # выпуск, на котором снята копия
+    # ключи текущих линков (линк → ключ шлюзовой стороны, ключ стороны сервера), по которым план строился в
+    # вопросе: слияние вне процесса агента строит план заново по ним — конфигов линков у него нет. В `signature`
+    # не входят: смена ключей линка между вопросом и запуском на слияние не влияет («same» и «rekeyed» сливаются
+    # одинаково)
+    pubs: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -52,6 +57,9 @@ class Plan:
         got = _known(cls, d)
         got["slots"] = [SlotPlan(**_known(SlotPlan, s)) for s in got.get("slots") or [] if isinstance(s, dict)]
         got["replaced"] = tuple(got.get("replaced") or (0, 0))
+        pubs = got.get("pubs")
+        got["pubs"] = {str(k): (str(v[0]), str(v[1])) for k, v in pubs.items()
+                       if isinstance(v, (list, tuple)) and len(v) == 2} if isinstance(pubs, dict) else {}
         return cls(**got)
 
     def signature(self) -> tuple[Any, ...]:

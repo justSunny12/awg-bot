@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any, Final, Mapping
+from typing import Any, Final, Iterable, Mapping
 
 from awgbot.agent.backups._plantypes import (C_ADDED, C_DEVICE, C_REKEYED, C_REMOVED, C_RESTORED, C_SAME, C_TWIN,
                                              CLEAN, FOREIGN, SAME, UNREADABLE, Plan, SlotPlan)
@@ -124,6 +124,22 @@ def _admin_devices(cur: Ro, slots: Mapping[int, Any]) -> int:
                                   "WHERE c.is_service = 0") if int(r[0]) not in slot_devs)
 
 
+def slot_devices(con: Ro, slots: Iterable[int]) -> frozenset[int]:
+    """Записи устройств базы на местах слотов `slots`: устройство слота и его двойники переезда (в обе стороны)."""
+    out: set[int] = set()
+    for n in slots:
+        row = con.one(("gateways", "devices"), "SELECT g.device_id, d.twin_of FROM gateways g "
+                      "LEFT JOIN devices d ON d.id = g.device_id WHERE g.id = ?", (n,))
+        if row is None or row[0] is None:
+            continue
+        dev = int(row[0])
+        out.add(dev)
+        if row[1] is not None:
+            out.add(int(row[1]))
+        out.update(int(r[0]) for r in con.rows(("devices",), "SELECT id FROM devices WHERE twin_of = ?", (dev,)))
+    return frozenset(out)
+
+
 def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: LinkPubs, now: datetime,
          host_copy: str = "", host_cur: str = "") -> Plan:
     """План по метке и базе копии и по текущей базе (`None` или не читается — по файлам линков: на них
@@ -190,4 +206,5 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: Lin
     return p
 
 
-__all__ = ["CLEAN", "FOREIGN", "LinkPubs", "SAME", "UNREADABLE", "plan", "profiles_besides_admin", "removed_journal"]
+__all__ = ["CLEAN", "FOREIGN", "LinkPubs", "SAME", "UNREADABLE", "plan", "profiles_besides_admin", "removed_journal",
+           "slot_devices"]

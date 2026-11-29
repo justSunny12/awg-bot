@@ -1,5 +1,5 @@
 {
- "digest": "8db3e86caf7098fcebea93442d79843ca5352738b0fa035105ddef3da86f3765",
+ "digest": "bd363daa635c00e4f9468bd735f5953bc4bda8ae438bd473deace9f5d781c40e",
  "now": "2026-11-20T12:00:00+03:00",
  "projection": {
   "admin": "2026-01-10T10:00:00+03:00",
@@ -334,6 +334,8 @@
   },
   "slots": {},
   "state": {
+   "awg_promoted_iface": "copy-awg_promoted_iface",
+   "awg_restart_needed": "copy-awg_restart_needed",
    "backup_key": "DUMMY-key-DUMMY copy phrase",
    "backup_passphrase": "DUMMY copy phrase",
    "bot_identity": "copy-bot",
@@ -341,11 +343,23 @@
    "email_check": "ok",
    "email_login": "box@example.org",
    "fleet_target": "copy-target",
+   "gw_chport_cur": "copy-gw_chport_cur",
+   "gw_chport_prev": "copy-gw_chport_prev",
    "gwlink_own_lists": "copy-lists",
    "host_boot_id": "copy-boot",
+   "host_metrics": "copy-host_metrics",
    "last_monthly_reset": "2026-11",
+   "last_server_ok": "copy-last_server_ok",
+   "online_polled_at": "copy-online_polled_at",
    "private_dns_decision": "copy",
    "res_alert_cpu": "copy",
+   "rf_acct_gen": "copy-rf_acct_gen",
+   "rf_total_sample": "copy-rf_total_sample",
+   "routing_link_ok": "copy-routing_link_ok",
+   "service_down_since": "copy-service_down_since",
+   "smb_tunnel_applied": "copy-smb_tunnel_applied",
+   "ssh_open_unresolved_seen": "copy-ssh_open_unresolved_seen",
+   "ssh_port_drift_seen": "copy-ssh_port_drift_seen",
    "update_pending": "copy-update"
   }
  },

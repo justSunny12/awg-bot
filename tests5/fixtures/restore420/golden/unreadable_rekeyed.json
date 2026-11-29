@@ -1,5 +1,5 @@
 {
- "digest": "7e745e23d863d4d92a1754910a0e8a97d890cc9ea8757f5dd256bfe4842e31dd",
+ "digest": "38c2def533cfcb1861c187dfbde09b8538afc32dae589ef329d25ad0ecc93a01",
  "now": "2026-11-20T12:00:00+03:00",
  "projection": {
   "admin": "2026-01-10T10:00:00+03:00",
@@ -345,6 +345,8 @@
    }
   },
   "state": {
+   "awg_promoted_iface": "copy-awg_promoted_iface",
+   "awg_restart_needed": "copy-awg_restart_needed",
    "backup_key": "DUMMY-key-DUMMY copy phrase",
    "backup_passphrase": "DUMMY copy phrase",
    "bot_identity": "copy-bot",
@@ -352,15 +354,27 @@
    "email_check": "ok",
    "email_login": "box@example.org",
    "fleet_target": "copy-target",
+   "gw_chport_cur": "copy-gw_chport_cur",
+   "gw_chport_prev": "copy-gw_chport_prev",
    "gw_join_1": "copy-join",
    "gwcfg_hash_1": "copy-hash",
    "gwkeep_1": "{\"v\": 1, \"at\": \"2026-11-01T00:00:00+03:00\", \"hash\": \"copy\", \"traffic\": {\"rx\": 1}, \"offer\": \"restore\", \"offer_from\": \"2026-11-12T03:00:00+03:00\"}",
    "gwlink_own_lists": "copy-lists",
    "gwlink_seen_1": "2026-11-11T00:00:00+03:00",
    "host_boot_id": "copy-boot",
+   "host_metrics": "copy-host_metrics",
    "last_monthly_reset": "2026-11",
+   "last_server_ok": "copy-last_server_ok",
+   "online_polled_at": "copy-online_polled_at",
    "private_dns_decision": "copy",
    "res_alert_cpu": "copy",
+   "rf_acct_gen": "copy-rf_acct_gen",
+   "rf_total_sample": "copy-rf_total_sample",
+   "routing_link_ok": "copy-routing_link_ok",
+   "service_down_since": "copy-service_down_since",
+   "smb_tunnel_applied": "copy-smb_tunnel_applied",
+   "ssh_open_unresolved_seen": "copy-ssh_open_unresolved_seen",
+   "ssh_port_drift_seen": "copy-ssh_port_drift_seen",
    "update_pending": "copy-update"
   }
  },

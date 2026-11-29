@@ -52,7 +52,8 @@ def test_the_line_key_goes_into_the_backup_as_current_and_the_proven_address_sta
     assert REG["stateprefix"]["gwlink_line_"] == {"backup": "current"}
     assert REG["stateprefix"]["gwlink_srv_ep_"] == {"backup": "out"}
     assert REG["stateprefix"]["gw_join_"] == {"backup": "current"}
-    assert REG["state"]["st_slots"]["backup"] == {"gw_removed": "current", "gwlink_own_lists": "copy"}
+    backup = REG["state"]["st_slots"]["backup"]
+    assert (backup["*"], backup["gw_removed"], backup["gwlink_own_lists"]) == ("slot", "current", "copy")
 
 
 def test_the_feeds_file_belongs_to_the_slots():

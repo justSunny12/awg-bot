@@ -1,5 +1,5 @@
 {
- "digest": "8269f0b6bde6337f5f91d937eac0960e457cce283acddf7f66f79eabbae81c60",
+ "digest": "f971446df58522bd3fc31e6deaf36c9ca3e336050f36dfaed4ad9a3ffba0aa97",
  "now": "2026-11-20T12:00:00+03:00",
  "projection": {
   "admin": "2026-01-10T10:00:00+03:00",
@@ -351,6 +351,8 @@
    }
   },
   "state": {
+   "awg_promoted_iface": "copy-awg_promoted_iface",
+   "awg_restart_needed": "copy-awg_restart_needed",
    "backup_key": "DUMMY-key-DUMMY foreign phrase",
    "backup_passphrase": "DUMMY foreign phrase",
    "bot_identity": "live-bot",
@@ -358,6 +360,8 @@
    "email_check": "ok",
    "email_login": "box@example.org",
    "fleet_target": "live-target",
+   "gw_chport_cur": "copy-gw_chport_cur",
+   "gw_chport_prev": "copy-gw_chport_prev",
    "gw_join_1": "live-join",
    "gw_removed": "[{\"slot\": 1, \"at\": \"2026-11-15T10:00:00+03:00\"}]",
    "gwcfg_hash_1": "live-hash",
@@ -365,9 +369,19 @@
    "gwlink_own_lists": "copy-lists",
    "gwlink_seen_1": "2026-11-19T00:00:00+03:00",
    "host_boot_id": "live-boot",
+   "host_metrics": "copy-host_metrics",
    "last_monthly_reset": "2026-11",
+   "last_server_ok": "copy-last_server_ok",
+   "online_polled_at": "copy-online_polled_at",
    "private_dns_decision": "copy",
    "res_alert_cpu": "copy",
+   "rf_acct_gen": "copy-rf_acct_gen",
+   "rf_total_sample": "copy-rf_total_sample",
+   "routing_link_ok": "copy-routing_link_ok",
+   "service_down_since": "copy-service_down_since",
+   "smb_tunnel_applied": "copy-smb_tunnel_applied",
+   "ssh_open_unresolved_seen": "copy-ssh_open_unresolved_seen",
+   "ssh_port_drift_seen": "copy-ssh_port_drift_seen",
    "update_pending": "live-update"
   }
  },

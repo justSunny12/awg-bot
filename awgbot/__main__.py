@@ -1,7 +1,9 @@
 """Точка входа пакета: `python -m awgbot <часть>`.
 
 `core` — процесс, владеющий хостом (awgbot/core/main.py); `agent` — процесс
-агента (awgbot/agent/main.py), окружение юнита он читает сам. Бот в этой сборке
+агента (awgbot/agent/main.py), окружение юнита он читает сам; `agent restore` — вход
+слияния восстанавливаемой копии вне процесса агента (awgbot/agent/restore.py), его зовёт
+сценарий восстановления. Бот в этой сборке
 ещё не собран: запуск без части или с именем бота отказывает одной строкой в
 stderr с кодом 2 и ничего не трогает — systemd видит сбой, а не молча
 работающий пустой процесс.
@@ -21,6 +23,9 @@ if __name__ == "__main__":
     if part == "core":
         from awgbot.core.main import main as core_main
         sys.exit(core_main())
+    if part == "agent" and sys.argv[2:3] == ["restore"]:
+        from awgbot.agent.restore import main as restore_main
+        sys.exit(restore_main())
     if part == "agent":
         from awgbot.agent.main import main as agent_main
         sys.exit(agent_main())

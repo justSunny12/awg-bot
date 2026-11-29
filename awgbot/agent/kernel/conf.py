@@ -140,8 +140,11 @@ class Files:
     `on_put` — слушатели своей записи владельца (планировщик будит такты, `settings` называет
     сигнал интерфейсам), `drop` — снять ключ из файла (модуль `settings`: откат копии настроек)."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, read_only: bool = False) -> None:
+        """`read_only` — каталог частей только читается (вход восстановления: настройки результата кладёт
+        раскладка слияния рядом с живыми, а живые файлы трогает только сценарий): `put`/`drop` — `PermissionError`."""
         self._root: Final = Path(root)
+        self._read_only: Final = read_only
         self._lock: Final = threading.RLock()
         self._decls: dict[str, Declared[object]] = {}
         self._accepted: dict[str, object] = {}
@@ -248,6 +251,8 @@ class Files:
         править нечего, файл не трогается), записать атомарно. Подмена — как у файла секретов: свой
         временный файл рядом, fsync его до подмены и fsync каталога после — правка переживает потерю
         питания целиком либо не случается. Файла нет и `create` ложно — ложь."""
+        if self._read_only:
+            raise PermissionError(f"{name}: каталог частей открыт только на чтение")
         from ruamel.yaml import YAML                     # ленивый импорт: на старте не нужен
         path = self._root / name
         ruamel = YAML()

@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from types import ModuleType
-from typing import Callable, Final, Generic, Literal, Mapping, Protocol, TypeVar
+from typing import TYPE_CHECKING, Callable, Final, Generic, Literal, Mapping, Protocol, TypeVar
 
 from awgbot.proto.errors import ApiError
 
@@ -26,6 +26,9 @@ from .db import Kernel
 from .errors import KernelError
 from .events import Ack, Emitter
 from .sched import Job, Task, Timer
+
+if TYPE_CHECKING:
+    from .merging import Merging
 
 Role = Literal["server", "gateway"]
 
@@ -192,7 +195,8 @@ class Built(Generic[A]):
     значение для файла», отказ — `ApiError` владельца; её зовут и запись `settings.set`, и сверка
     файла, исправленного руками: не прошло — значение не принято); `setting_reacts` — реакции на изменение своих
     ключей (записью операции `settings.set` и правкой файла руками; своя запись владельца через
-    `Conf.put` реакцию не зовёт)."""
+    `Conf.put` реакцию не зовёт); `merge` — шаг слияния восстанавливаемой копии (`kernel.merging`): свои таблицы
+    результата по своему правилу, вторая база — только чтением; объявляется замыканием, как `starts`."""
 
     name: str
     contract: type
@@ -205,6 +209,7 @@ class Built(Generic[A]):
     once: frozenset[str] = frozenset()
     setting_checks: Mapping[str, Callable[[str], object]] = field(default_factory=dict)
     setting_reacts: Mapping[str, Callable[[], None]] = field(default_factory=dict)
+    merge: Callable[[Merging], None] | None = None
 
 
 @dataclass(frozen=True)
