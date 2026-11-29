@@ -34,12 +34,12 @@ from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import local_of
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.fds import Cred, close_all
-from awgbot.proto.transport.local import UnixServer
+from awgbot.proto.transport.local import AGENT_SOCK, UnixServer
 from awgbot.proto.transport.peer import Peer
 
 log = logging.getLogger("awgbot.agent.serve")
 
-SOCK: Final = "/run/awg-agent/agent.sock"
+SOCK: Final = AGENT_SOCK                # путь — общий с терминалом и ботом (`proto/transport/local.py`)
 PART: Final = "agent"
 BOT: Final = "bot"                     # имя модуля бота на проводе: порт интерфейса агент зовёт `bot.<операция>`
 

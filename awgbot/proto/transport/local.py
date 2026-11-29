@@ -28,6 +28,10 @@ from awgbot.proto.workers import Workers
 
 log = logging.getLogger("awgbot.proto")
 
+# Сокет агента — одно место для агента, терминала и бота: бот тела агента не импортирует, а путь у всех
+# троих должен совпадать (юнит агента ставит его же в `AWG_AGENT_SOCK`, `install/lib/parts.sh`)
+AGENT_SOCK: Final = "/run/awg-agent/agent.sock"
+
 _CHUNK: Final = 65536
 CLOSE_S: Final = 2.0                    # сколько закрытие сервера ждёт начатые исполнения
 # ошибки приёма соединения, после которых слушать надо дальше: дескрипторы кончились, память, обрыв до приёма

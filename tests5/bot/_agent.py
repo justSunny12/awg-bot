@@ -1,0 +1,174 @@
+"""Подставной агент для тестов бота: настоящий слушатель сокета (`UnixServer`) на временном пути, привет —
+настоящий `Greeter` с заданными возможностями, договоры модулей — `tests5.kit.neighbour.fake(Api)`.
+
+    agent = Agent(path, caps=("server", "access"))
+    agent.module("access", access_api.Api).answer("whoami", who)
+    await agent.start()
+    …
+    await agent.stop()           # и снова `start()` — агент перезапущен на том же сокете
+
+Что видит тест: кто звал какую операцию (`actors` — пары «операция, актор», в порядке прихода), какие ключи
+действий пришли (`keys` — `актор|ключ`, как их видит диспетчер), сколько пачек и какого размера (`batches`),
+что бот ответил на `bot.identity` при каждом приветствии (`named`). Ключи держит `MemoryIdem` — повтор под тем
+же ключом получает прежний исход, а подставной модуль второй раз не зовётся. Класс соединения — `bot` для своего
+uid (бот в тесте — тот же процесс).
+"""
+from __future__ import annotations
+
+import asyncio
+import functools
+import os
+import shutil
+import tempfile
+from typing import Any, Callable, Iterator, Sequence
+
+import pytest
+
+from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.proto.client import remote
+from awgbot.proto.dispatch import Dispatcher, Op, Session
+from awgbot.proto.errors import ApiError
+from awgbot.proto.frame import Request, Response
+from awgbot.proto.hello import Greeter, Welcome
+from awgbot.proto.idem import MemoryIdem, Outcome
+from awgbot.proto.ops import ops_of
+from awgbot.proto.transport.bridge import Bridge
+from awgbot.proto.transport.local import UnixServer
+from awgbot.proto.transport.peer import Peer
+from tests5.kit.neighbour import fake
+
+LIMIT_S = 10.0
+
+
+async def until(fact: Callable[[], bool], limit: float = LIMIT_S) -> None:
+    """Ждать факта до предела провала."""
+    for _ in range(int(limit / 0.01)):
+        if fact():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("факт не наступил")
+
+
+@pytest.fixture
+def sockdir() -> Iterator[str]:
+    here = tempfile.mkdtemp(prefix="awg", dir="/tmp")            # путь сокета короче предела AF_UNIX
+    try:
+        yield here
+    finally:
+        shutil.rmtree(here, ignore_errors=True)
+
+
+def serving(api: type, module: str, target: Any) -> Any:
+    """Исполнитель договора для диспетчера поверх подставного соседа: методы с подписью договора."""
+    members: dict[str, Any] = {}
+    for name, fn in ops_of(api, module).items():
+        def make(name: str = name, fn: Callable[..., Any] = fn) -> Callable[..., Any]:
+            @functools.wraps(fn)
+            def method(self: Any, *args: Any, **kwargs: Any) -> Any:
+                return getattr(target, name)(*args, **kwargs)
+            return method
+        members[name] = make()
+    return type(f"Serving{api.__name__}", (), members)()
+
+
+class _Keys(MemoryIdem):
+    def __init__(self, seen: list[str]) -> None:
+        super().__init__()
+        self._seen = seen
+
+    def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
+        self._seen.append(key)
+        return super().begin(scope, key, print_)
+
+
+class _Greeter(Greeter):
+    """Привет агента; `refuse_v` — отвечать отказом `version` с этим значением версии."""
+
+    def __init__(self, caps: tuple[str, ...]) -> None:
+        super().__init__("agent", parts={"bot": frozenset({"bot"})}, caps=caps)
+        self.refuse_v: str | None = None
+        self.tries = 0
+
+    def greet(self, session: Session, params: Any) -> Welcome:
+        self.tries += 1
+        if self.refuse_v is not None:
+            raise ApiError("version", {"v": self.refuse_v, "build": "b" * 12})
+        return super().greet(session, params)
+
+
+class _Dispatcher(Dispatcher):
+    def __init__(self, batches: list[int], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._batches = batches
+
+    def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
+        self._batches.append(len(reqs))
+        return super().handle_batch(session, reqs)
+
+
+class Agent:
+    def __init__(self, path: str, *, caps: tuple[str, ...] = ("server",)) -> None:
+        self.path = path
+        self.greeter = _Greeter(caps)
+        self.actors: list[tuple[str, str | None]] = []
+        self.keys: list[str] = []
+        self.batches: list[int] = []
+        self.named: list[Any] = []                               # ответ бота на `bot.identity` или его отказ
+        self.peers: list[Peer] = []
+        self._idem = _Keys(self.keys)
+        self._modules: list[tuple[str, type, Any]] = []
+        self._server: UnixServer | None = None
+        self._asked: set[asyncio.Future[None]] = set()
+
+    def module(self, name: str, api: type) -> Any:
+        """Подставной модуль `name` по договору `api` (`fake(api)`): тест задаёт его ответы."""
+        found = fake(api)
+        self._modules.append((name, api, found))
+        return found
+
+    def _authorize(self, session: Session, actor: str | None, op: Op) -> None:
+        self.actors.append((op.name, actor))
+
+    def _dispatcher(self) -> Dispatcher:
+        out = _Dispatcher(self.batches, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
+                          actor_rules={"bot": ("telegram:", "adapter:")}, authorize=self._authorize, idem=self._idem)
+        for name, api, found in self._modules:
+            out.add(name, api, serving(api, name, found))
+        return out
+
+    async def start(self) -> None:
+        own = os.getuid()
+        self._server = UnixServer(self.path, self._dispatcher(), part="agent",
+                                  classify=lambda cred: "bot" if cred.uid == own else None,
+                                  shares={"bot": 8}, on_peer=self._up)
+        await self._server.start()
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            await self._server.close()
+            self._server = None
+        if self._asked:
+            await asyncio.wait(set(self._asked), timeout=LIMIT_S)
+
+    def ui(self, peer: Peer | None = None) -> Any:
+        """Заглушка порта интерфейса по соединению бота (как у агента: `remote(Ui, "bot", Bridge(…))`)."""
+        held = peer if peer is not None else self.peers[-1]
+        contract: Any = telegram_api.Ui
+        return remote(contract, "bot", Bridge(held, asyncio.get_running_loop(), via="bot"))
+
+    async def _up(self, peer: Peer) -> None:
+        self.peers.append(peer)
+        stub = self.ui(peer)
+
+        def ask() -> None:                                       # как `Seat`: спросить, кто бот, — в потоке
+            try:
+                self.named.append(stub.identity())
+            except ApiError as e:
+                self.named.append(e)
+
+        run = asyncio.ensure_future(asyncio.to_thread(ask))
+        self._asked.add(run)
+        run.add_done_callback(self._asked.discard)
+
+
+__all__ = ["Agent", "LIMIT_S", "serving", "sockdir", "until"]

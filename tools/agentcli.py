@@ -41,11 +41,12 @@ from awgbot.agent.access.model import ROLE
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.host.errors import GONE
-from awgbot.agent.serve import CLOSING, SOCK
+from awgbot.agent.serve import CLOSING
 from awgbot.common import timeouts
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
+from awgbot.proto.transport.local import AGENT_SOCK as SOCK
 from awgbot.proto.transport.patient import Patient
 from awgbot.proto.transport.sync import SyncClient
 

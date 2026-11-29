@@ -1,0 +1,311 @@
+"""Провод бота к агенту (`bot/agent.py`) против подставного агента на настоящем сокете: привет и роль по
+возможностям привета, порт интерфейса на том же соединении (ответ из памяти, часть порта не исполняется),
+переподключение после перезапуска агента и пережидание вызовов в его окне, отказ `version` на привете,
+актор из контекста, ключи действий обновления и их повтор, пачка чтений.
+
+Цена ошибки: бот, который не переподключился, оставляет агента без исполнителя порта; два действия одного
+нажатия под одним ключом — второе отвергнуто как конфликт; ключ, разный у повтора доставки, — действие
+исполнено дважды; действие в пачке — без ключа.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from typing import Any
+
+import pytest
+
+from awgbot.agent.access import api as access_api
+from awgbot.agent.access.model import Who
+from awgbot.agent.channels.telegram.model import AdapterInfo
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.settings import api as settings_api
+from awgbot.agent.settings.model import Zone
+from awgbot.agent.updates import api as updates_api
+from awgbot.bot.agent import Link, acting, pressed, written
+from awgbot.bot.api import Port
+from awgbot.common import timeouts
+from awgbot.proto.client import options
+from awgbot.proto.errors import RemoteError
+from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
+from tests5.kit.tg import Tg
+
+INFO = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+WHO = Who(actor="telegram:42", participant=None, roles=[], profile=None, holder=None, held=[], name="", state="none")
+ZONE = Zone(name="UTC", source="host", host="UTC")
+FAST = 4.0                       # часы пережидания вызовов идут вчетверо быстрее настоящих
+
+
+def _path(sockdir: str) -> str:
+    return os.path.join(sockdir, "agent.sock")
+
+
+def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> Agent:
+    agent = Agent(_path(sockdir), caps=caps)
+    agent.module("access", access_api.Api).answer("whoami", WHO)
+    return agent
+
+
+def _link(sockdir: str, tg: Tg | None = None, *, fast: bool = False) -> Link:
+    port = Port(asyncio.get_running_loop(), sessions=lambda: tg if tg is not None else Tg())
+    port.named(INFO)
+    if not fast:
+        return Link(port, path=_path(sockdir), pause=(0.01, 0.05))
+    return Link(port, path=_path(sockdir), pause=(0.01, 0.05), clock=lambda: time.monotonic() * FAST,
+                sleep=lambda s: time.sleep(s / FAST))
+
+
+# ── привет, роль, порт ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("role", ["server", "gateway"])
+async def test_the_role_is_the_role_word_of_the_welcome(sockdir, role):
+    agent = _agent(sockdir, caps=("access", role))
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        assert await link.start() == role and link.role == role
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_without_a_role_word_the_bot_exits_with_code_1(sockdir):
+    agent = _agent(sockdir, caps=("access", "slots"))
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        with pytest.raises(SystemExit) as out:
+            await link.start()
+        assert out.value.code == 1
+        assert link.held() is None
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_the_agent_asks_who_the_bot_is_and_gets_the_memory_without_the_network(sockdir):
+    agent, tg = _agent(sockdir), Tg()
+    await agent.start()
+    link = _link(sockdir, tg)
+    try:
+        await link.start()
+        await until(lambda: len(agent.named) == 1)
+        assert agent.named == [INFO]
+        assert tg.sent == [], "ответ на identity ходил в Telegram"
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_the_ui_part_of_the_port_is_not_served_yet(sockdir):
+    agent = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        await until(lambda: bool(agent.peers))
+        with pytest.raises(RemoteError) as out:
+            await asyncio.to_thread(agent.ui().ui_export)
+        assert out.value.name == "unknown_op"
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_after_the_agent_restarts_the_bot_reconnects_and_names_itself_again(sockdir):
+    agent = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        await until(lambda: len(agent.named) == 1)
+        await agent.stop()
+        await until(lambda: link.held() is None)
+        await agent.start()
+        await until(lambda: len(agent.named) == 2)
+        assert agent.named == [INFO, INFO]
+        assert await link.of(access_api.Api, "access").whoami() == WHO
+        assert link.role == "server"
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_a_call_in_the_restart_window_waits_and_passes(sockdir):
+    agent = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir, fast=True)
+    try:
+        await link.start()
+        await agent.stop()
+        await until(lambda: link.held() is None)
+        call = asyncio.ensure_future(link.of(access_api.Api, "access").whoami())
+        await asyncio.sleep(0.05)
+        assert not call.done()
+        await agent.start()
+        assert await call == WHO
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_a_call_longer_than_the_ride_is_refused_as_absent(sockdir):
+    agent = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir, fast=True)
+    try:
+        await link.start()
+        await agent.stop()
+        await until(lambda: link.held() is None)
+        began = time.monotonic()
+        with options(dl=60_000), pytest.raises(RemoteError) as out:
+            await link.of(access_api.Api, "access").whoami()
+        spent = (time.monotonic() - began) * FAST
+        assert (out.value.name, out.value.data.get("why")) == ("unavailable", "absent")
+        assert spent < 60, "вызов ждал свой срок, а не окно перезапуска"
+        assert spent >= timeouts.LOCAL_RETRY_FIRST, "отказ без единой пробы после первой"
+    finally:
+        await link.close()
+
+
+async def test_a_version_refusal_is_retried_with_one_log_line_per_value(sockdir, caplog):
+    caplog.set_level(logging.WARNING, logger="awgbot.bot.agent")
+    agent = _agent(sockdir)
+    agent.greeter.refuse_v = "9.9.1"
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        started = asyncio.ensure_future(link.start())
+        await until(lambda: agent.greeter.tries >= 3)
+        agent.greeter.refuse_v = "9.9.2"
+        tries = agent.greeter.tries
+        await until(lambda: agent.greeter.tries >= tries + 3)
+        assert not started.done()
+        agent.greeter.refuse_v = None
+        assert await started == "server"
+        lines = [r.getMessage() for r in caplog.records]
+        assert sum("9.9.1" in line for line in lines) == 1
+        assert sum("9.9.2" in line for line in lines) == 1
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+# ── актор и ключи ────────────────────────────────────────────────────────────
+
+async def test_each_call_carries_the_actor_set_by_the_context(sockdir):
+    agent = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        access = link.of(access_api.Api, "access")
+        await access.whoami()
+        with acting("telegram:42"):
+            await access.whoami()
+            with acting("adapter:telegram"):
+                await access.whoami()
+            await access.whoami()
+        assert [a for op, a in agent.actors if op == "access.whoami"] == \
+            ["adapter:telegram", "telegram:42", "adapter:telegram", "telegram:42"]
+        for wrong in ("cli:root", "telegram:", "42"):
+            with pytest.raises(ValueError):
+                with acting(wrong):
+                    pass
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+def _keyed_agent(sockdir: str) -> tuple[Agent, Any, Any]:
+    agent = _agent(sockdir)
+    names = agent.module("identity", identity_api.Api).answer("label_refresh", True).answer("label_refresh", False)
+    names.answer("seen", True)
+    alive = agent.module("updates", updates_api.Api).answer("alive", True)
+    return agent, names, alive
+
+
+async def _two_actions(link: Link, update: str) -> list[bool]:
+    identity, updates = link.of(identity_api.Api, "identity"), link.of(updates_api.Api, "updates")
+    with acting("telegram:42", update):
+        first = await identity.label_refresh("telegram", "42", "Ann", "ann")
+        await identity.seen("telegram", "42", "Ann", "ann", "telegram:4242")
+        await updates.alive("telegram")
+        second = await identity.label_refresh("telegram", "42", "Bob", "bob")
+    return [first, second]
+
+
+async def test_two_actions_of_one_update_get_two_keys_and_a_repeat_gets_the_same_keys_and_outcomes(sockdir):
+    agent, names, _ = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        assert await _two_actions(link, pressed("777")) == [True, False]
+        assert agent.keys == ["telegram:42|cb:777:1", "telegram:42|cb:777:2"], "seen и alive — без ключа и без номера"
+        assert await _two_actions(link, pressed("777")) == [True, False], "повтор доставки получил не прежние исходы"
+        assert agent.keys[2:] == agent.keys[:2]
+        assert len(names.calls_of("label_refresh")) == 2, "повтор исполнил действие второй раз"
+        assert len(names.calls_of("seen")) == 2
+        await _two_actions(link, written(88, 9))
+        assert agent.keys[4:] == ["telegram:42|msg:88:9:1", "telegram:42|msg:88:9:2"]
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_an_action_outside_an_update_has_no_key(sockdir):
+    agent, names, _ = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
+        with acting("adapter:telegram"):
+            await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
+        assert agent.keys == [] and len(names.calls_of("label_refresh")) == 2
+        assert [a for op, a in agent.actors if op == "identity.label_refresh"] == ["adapter:telegram"] * 2
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+# ── пачка ────────────────────────────────────────────────────────────────────
+
+async def test_a_batch_is_one_line_with_answers_in_order_and_a_refusal_in_its_place(sockdir):
+    agent = _agent(sockdir)
+    agent.module("settings", settings_api.Api).answer("zone", ZONE)
+    agent.module("identity", identity_api.Api).refuse("stale", "denied", {"why": "role"})
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        access, settings = link.of(access_api.Api, "access"), link.of(settings_api.Api, "settings")
+        identity = link.of(identity_api.Api, "identity")
+        with acting("telegram:42"):
+            got = await link.batch(access.whoami.call(), identity.stale.call("telegram", "2026-11-05T14:05:00+03:00"), settings.zone.call())
+        assert agent.batches == [3]
+        assert got[0] == WHO and got[2] == ZONE
+        assert isinstance(got[1], RemoteError) and got[1].name == "denied"
+        assert {a for op, a in agent.actors} == {"telegram:42"}
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_a_batch_takes_no_action(sockdir):
+    agent, _, _ = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        identity = link.of(identity_api.Api, "identity")
+        with pytest.raises(ValueError):
+            await link.batch(identity.stale.call("telegram", "2026-11-05T14:05:00+03:00"),
+                             identity.label_refresh.call("telegram", "42", "Ann", "ann"))
+        assert agent.batches == [] and agent.actors == []
+    finally:
+        await link.close()
+        await agent.stop()

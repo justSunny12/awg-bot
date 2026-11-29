@@ -1,0 +1,119 @@
+"""Порт интерфейса у бота (`bot/api.py`): кто бот — из памяти, проба чужого токена — `getMe` временной сессией
+с потолком ниже класса чтения у заглушки агента; токен не принят — `failed{why: token}`, Telegram не ответил —
+`None`; токен — ни в журнале, ни в данных отказа.
+
+Цена ошибки: ответ пробы позже 5 с — агент видит свой `timeout` и не отличает «не принят» от «не ответил»;
+токен в журнале или отказе — секрет бота в файлах и в выводе терминала.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+
+import pytest
+
+from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity
+from awgbot.bot import api as bot_api
+from awgbot.bot.agent import Link
+from awgbot.bot.api import GETME_S, Port, ask
+from awgbot.common import timeouts
+from awgbot.proto.errors import ApiError, RemoteError
+from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
+from tests5.kit.tg import Tg, hang, net, not_found, ok, unauthorized
+
+TOKEN = "4242:" + "DUMMY" * 5
+ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
+
+
+def _port(tg: Tg) -> Port:
+    return Port(asyncio.get_running_loop(), sessions=lambda: tg)
+
+
+async def test_identity_is_the_memory_and_starts_as_unnamed():
+    port = _port(Tg())
+    first = await asyncio.to_thread(port.identity)
+    assert (first.ok, first.why, first.bot_id) == (False, "unreachable", None)
+    info = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+    port.named(info)
+    assert await asyncio.to_thread(port.identity) == info
+
+
+async def test_an_accepted_token_names_the_bot_and_closes_the_session():
+    tg = Tg().on("getMe", ok(ME))
+    got = await asyncio.to_thread(_port(tg).getme, TOKEN)
+    assert got == BotIdentity(id=4242, username="alpha_bot", name="Alpha")
+    assert tg.names() == ["getMe"] and tg.closed == 1
+
+
+@pytest.mark.parametrize("reply", [unauthorized(), not_found()])
+async def test_a_refused_token_is_failed_token(reply):
+    tg = Tg().on("getMe", reply)
+    with pytest.raises(ApiError) as out:
+        await asyncio.to_thread(_port(tg).getme, TOKEN)
+    assert (out.value.name, out.value.data) == ("failed", {"why": "token"})
+    assert tg.closed == 1
+
+
+@pytest.mark.parametrize("connect", [True, False])
+async def test_a_network_failure_is_none(connect):
+    tg = Tg().on("getMe", net(connect=connect))
+    assert await asyncio.to_thread(_port(tg).getme, TOKEN) is None
+    assert tg.closed == 1
+
+
+async def test_a_token_of_a_wrong_shape_is_failed_token_shape():
+    tg = Tg()
+    with pytest.raises(ApiError) as out:
+        await asyncio.to_thread(_port(tg).getme, "DUMMY")
+    assert out.value.data == {"why": "token", "check": "shape"}
+    assert tg.sent == []
+
+
+async def test_an_answer_slower_than_the_ceiling_is_none_before_the_read_class_runs_out():
+    assert GETME_S < timeouts.LOCAL_READ
+    tg = Tg().on("getMe", hang())
+    began = time.monotonic()
+    assert await asyncio.to_thread(_port(tg).getme, TOKEN) is None
+    assert time.monotonic() - began < timeouts.LOCAL_READ
+    await until(lambda: tg.closed == 1)
+
+
+async def test_the_agent_gets_the_refusal_over_the_wire_without_the_token(sockdir, caplog):
+    caplog.set_level(logging.DEBUG)
+    agent, tg = Agent(os.path.join(sockdir, "agent.sock")), Tg().on("getMe", unauthorized(), net(connect=False))
+    await agent.start()
+    link = Link(_port(tg), path=os.path.join(sockdir, "agent.sock"), pause=(0.01, 0.05))
+    try:
+        await link.start()
+        await until(lambda: bool(agent.peers))
+        with pytest.raises(RemoteError) as out:
+            await asyncio.to_thread(agent.ui().getme, TOKEN)
+        assert (out.value.name, out.value.data.get("why")) == ("failed", "token")
+        assert await asyncio.to_thread(agent.ui().getme, TOKEN) is None
+        assert TOKEN not in repr(out.value.data)
+        assert TOKEN not in caplog.text and TOKEN.split(":")[1] not in caplog.text
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+@pytest.mark.parametrize("reply, why", [(unauthorized(), "refused"), (not_found(), "refused"),
+                                        (net(connect=True), "unreachable"), (net(connect=False), "unreachable")])
+async def test_the_own_getme_names_why_it_failed(reply, why, caplog):
+    from aiogram import Bot
+    caplog.set_level(logging.DEBUG)
+    info = await ask(Bot(TOKEN, session=Tg().on("getMe", reply)))
+    assert (info.ok, info.why, info.bot_id) == (False, why, None)
+    assert TOKEN not in caplog.text
+
+
+async def test_the_own_getme_accepted():
+    from aiogram import Bot
+    info = await ask(Bot(TOKEN, session=Tg().on("getMe", ok(ME))))
+    assert info == AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+
+
+def test_the_port_serves_only_identity_and_getme():
+    assert bot_api.SERVED == frozenset({"identity", "getme"})

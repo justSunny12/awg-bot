@@ -36,6 +36,7 @@ LEGACY: dict[str, frozenset[str]] = {
     "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
     # группы состояний диалогов: имена «Группа:поле» для памяти диалогов собирает метакласс предка
     "awgbot/bot/states.py": frozenset({"StatesGroup"}),
+    "awgbot/bot/tg/session.py": frozenset({"AiohttpSession"}),   # сессия Bot API с коротким соединением и повтором
 }
 
 # файл → предки-исключения вне `awgbot` и вне встроенных: определения предка в дереве нет,

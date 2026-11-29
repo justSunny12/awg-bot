@@ -66,6 +66,10 @@ ALLOWED_PY: dict[tuple[str, str, str], str] = {
     ("awgbot/agent/gw/mon/build.py", "create_connection", "timeout=timeout"):
         "исполнитель шва `Dial` (gw/mon/egress.py): срок — параметр без умолчания, его называет вызывающий шва "
         "(`float(EGRESS_PROBE_S)`), разбор его не видит; срок на шве сверяет tests5/gw/mon/test_egress.py:177",
+    ("awgbot/bot/tg/session.py", "ClientTimeout", "total=float(total)"):
+        "long polling getUpdates: предел — TOTAL_S (tests5/bot/test_tg_session.py "
+        "test_the_default_total_limit_is_ten_seconds) либо явный timeout aiogram длинного опроса — "
+        "единственное законное исключение",
 }
 # (файл, кусок строки) → почему это не вызов curl
 ALLOWED_SH: dict[tuple[str, str], str] = {
