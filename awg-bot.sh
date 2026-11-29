@@ -1886,8 +1886,14 @@ cmd_status() {
     else
         echo "$SERVICE: не запускается — токен бота не задан"
     fi
+    # цель — для перезапуска всех частей разом: части запускаются без неё, и неактивная цель на здоровом
+    # хосте — обычное дело, а не сбой с журналом
     st="$(systemctl is-active "$TARGET_UNIT" 2>/dev/null)" || true
-    status_part "$TARGET_UNIT" "$st" || true
+    if [[ "$st" == "active" ]]; then
+        echo "$TARGET_UNIT: active"
+    else
+        echo "$TARGET_UNIT: ${st:-unknown} — цель только для перезапуска всех частей разом, части работают без неё"
+    fi
     v="$(tree_version "$INSTALL_DIR")" || v=""
     echo "версия поставки: ${v:-не узнать}"
     if am_root; then

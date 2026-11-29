@@ -20,6 +20,12 @@ tools/agentcli.py — общее у инструментов терминала,
 новых вызовов он не берёт и этот не исполнял, а ждать его внутри команды
 незачем — `Absent` сразу, без повтора, код 3 у каждого инструмента. Ушёл ли
 до этого запрос по сроку ответа — исход прежней попытки неизвестен (`sent`).
+
+Отказ, который агент передал от службы хоста (`unavailable{via: core}`), — ответ
+агента, а не его отсутствие: тот же вид и те же причины транспорта (`connect`,
+`io`…) говорят о связи агента со службой хоста, не о связи терминала с агентом.
+Такой отказ не повторяется и не становится `Absent`: код 1, слова — о службе
+хоста (`core_gone`).
 """
 from __future__ import annotations
 
@@ -34,6 +40,7 @@ from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, ca
 from awgbot.agent.access.model import ROLE
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.identity import api as identity_api
+from awgbot.agent.kernel.host.errors import GONE
 from awgbot.agent.serve import CLOSING, SOCK
 from awgbot.common import timeouts
 from awgbot.proto.client import remote
@@ -46,6 +53,8 @@ ACTOR: Final = "cli:root"
 PART: Final = "cli"
 VIA: Final = "agent"
 SERVICE: Final = "awg-agent"                   # юнит процесса, который держит сокет агента
+CORE_SERVICE: Final = "awg-core"               # юнит службы хоста: к ней ходит агент, не терминал
+CORE_SILENT: Final = "служба хоста не отвечает"
 DL_MS: Final = int(timeouts.LOCAL_CALL_MAX * 1000)   # класса операции инструмент не знает: ждёт самый длинный
 RETRIES: Final = 3                             # повторов действия с неизвестным исходом под тем же ключом
 BUSY_WAIT: Final = 1.0                         # с — пауза перед повтором, пока прежний запрос с ключом ещё исполняется
@@ -122,6 +131,9 @@ class Keyed:
                 return self._inner.call(method, params, actor=actor or ACTOR, idem=key, dl=dl or DL_MS, fds=fds)
             except RemoteError as e:
                 why = e.data.get("why")
+                if e.data.get("via") == "core":
+                    # агент ответил: не ответила ему служба хоста — ни повтор, ни «агента нет» тут не правда
+                    raise
                 if e.name == "unavailable" and why == CLOSING:
                     # повтор под тем же ключом застал бы тот же отказ: останавливающийся агент новых вызовов не берёт
                     raise Absent(self._path, missing=False, sent=tries > 0, closing=True) from None
@@ -170,6 +182,14 @@ def mon(caller: Caller) -> mon_api.Api:
 
 # ── отказы словами ───────────────────────────────────────────────────────────
 
+def core_gone(e: RemoteError) -> bool:
+    """Отказ агента «служба хоста не отвечает»: агент до неё не достучался (её нет на сокете, соединение не
+    принято или оборвалось). Отказ живой службы хоста (её код, сбой) — не он."""
+    d = e.data
+    return e.name == "unavailable" and d.get("via") == "core" and d.get("code") == "unavailable" \
+        and d.get("why") in GONE
+
+
 def refusal(op: str, e: RemoteError, *, host: str = "сервера", caller: Caller | None = None) -> str:
     """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале).
     `host` — чей терминал: «сервера» или «шлюза». `caller` — связь той же команды с агентом: отказ
@@ -193,6 +213,8 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера", caller: Ca
         return f"{op}: ответа нет в срок — исход неизвестен, проверь результат"
     if e.name == "busy" and e.data.get("retry"):
         return f"{op}: прежний запрос этой команды ещё исполняется — исход неизвестен, проверь результат позже"
+    if core_gone(e):
+        return f"{op}: {CORE_SILENT} — проверь: systemctl status {CORE_SERVICE}"
     if e.name == "unavailable" and e.data.get("via") == "core":
         return f"{op}: служба хоста не ответила ({e.data.get('code') or 'unavailable'})"
     tail = f" ({why})" if why else ""

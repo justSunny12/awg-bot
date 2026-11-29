@@ -3,7 +3,8 @@
 Свойства: агент или служба хоста отказали — код инструмента терминала, журнал юнита не ведётся; имя юнита не
 по форме после удачного запуска — итог не узнать (4), журнал не ведётся; журнал юнита показывается, пока юнит работает; итог — по строке сценария этого же запуска
 юнита (имя юнита со случайным хвостом): удача — 0, отказ — 1, строки нет или она от другого юнита — 4 с советом
-смотреть журнал этого юнита; Ctrl+C прерывает только показ — код 4, юнит не останавливается.
+смотреть журнал этого юнита; Ctrl+C прерывает только показ — код 4, юнит не останавливается; в показе — только
+потоки самого сценария, без строк сессий PAM.
 """
 from __future__ import annotations
 
@@ -30,7 +31,10 @@ def _follow(st: Stand, *, tool_rc: int = 0, unit: str = UNIT, result: str | None
         'systemctl() { J "systemctl $*"; case "$*" in',
         f'  "show -p ActiveState --value "*) if [[ -e "$T/journal-started" ]]; then {gone}; else echo active; fi ;;',
         '  esac; }',
-        'journalctl() { J "journalctl $*"; echo "DUMMY journal line"; touch "$T/journal-started"; exec sleep 30; }',
+        # строки сессий PAM (runuser в действиях частей) — в журнале юнита, но не в потоках сценария
+        'journalctl() { J "journalctl $*"; [[ " $* " == *" _TRANSPORT=stdout "* ]] || '
+        'echo "pam_unix(runuser:session): session opened for user DUMMY"; echo "DUMMY journal line"; '
+        'touch "$T/journal-started"; exec sleep 30; }',
         'sleep() { :; }',
     ])
     return st.run(extra=extra, call='cmd_restore_follow "/root/DUMMY.awgbk"')
@@ -44,8 +48,9 @@ def test_the_result_is_read_for_this_very_run_of_the_unit(st, result, rc):
         assert f"journalctl -u {UNIT} -o cat" in r.stderr, "итог не узнать — а журнала этого юнита не названо"
     assert r.returncode == rc, r.stdout + r.stderr
     assert "cli_tool restore /root/DUMMY.awgbk" in st.calls
-    assert f"journalctl -fu {UNIT} -o cat" in st.calls
+    assert f"journalctl -f _SYSTEMD_UNIT={UNIT}.service _TRANSPORT=stdout -o cat" in st.calls
     assert "DUMMY journal line" in r.stdout, "журнал юнита не показан"
+    assert "pam_unix" not in r.stdout, "в показе хода — строки сессий PAM"
     assert not [c for c in st.calls if c.startswith("systemctl stop")], st.calls
 
 

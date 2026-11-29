@@ -186,14 +186,14 @@ def _off_via(capsys, fw: Fw, *errors: RemoteError, role: str = "server"):
 @pytest.mark.parametrize("role", ["server", "gateway"])
 def test_off_without_the_agent_says_how_to_raise_it_and_where_the_manual_removal_is(capsys, role):
     rc, out, err = _run(capsys, None, "off", role=role)
-    assert rc == agentcli.RC_ABSENT and not out and err.strip() == cli._off_absent()
+    assert rc == agentcli.RC_ABSENT and not out and err.strip() == cli._off_absent(agentcli.Absent(SOCK, missing=True))
     _rc, _out, status_err = _run(capsys, None, "status", role=role)
     assert status_err.strip() != err.strip(), "у off — общие слова, без пути снятия"
 
 
 def test_off_on_a_closing_agent_is_three_with_its_words_and_nothing_disabled(capsys, fw):
     rc, _out, err = _off_via(capsys, fw, RemoteError("unavailable", {"why": CLOSING}, via="agent"))
-    assert rc == agentcli.RC_ABSENT and err.strip() == cli._off_absent()
+    assert rc == agentcli.RC_ABSENT and err.strip() == cli._off_absent(agentcli.Absent(SOCK, False, closing=True))
     assert fw.on is True and "disable" not in fw.ops()
 
 

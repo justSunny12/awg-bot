@@ -102,10 +102,20 @@ def _off_hung() -> str:
             f"Проверь: awg-bot firewall status; служба: systemctl status {agentcli.SERVICE}")
 
 
-def _off_absent() -> str:
-    """Выключение: агента нет, он не отвечает или останавливается — снять фильтр некому, человеку — как быть."""
-    return (f"агент не отвечает — фильтр снимает он: подними его (sudo systemctl start {agentcli.SERVICE}) "
-            "и повтори; не поднимается — ручное снятие описано в README (§6b)")
+def _off_absent(e: agentcli.Absent) -> str:
+    """Выключение: агента нет, он не отвечает или останавливается — снять фильтр некому, человеку — как быть.
+    Сокет на месте, а соединения агент не принимает, — процесс жив, но завис: нужен перезапуск, `start`
+    работающему юниту ничего не сделает."""
+    if e.missing or e.closing:
+        how = f"подними его (sudo systemctl start {agentcli.SERVICE})"
+    else:
+        how = f"перезапусти его (sudo systemctl restart {agentcli.SERVICE})"
+    return f"агент не отвечает — фильтр снимает он: {how} и повтори; не поднимается — ручное снятие описано в README (§6b)"
+
+
+def _why(e: RemoteError, op: str) -> str:
+    """Почему чтение не удалось: служба хоста агенту не ответила — так и сказать, иначе — слова отказа."""
+    return agentcli.CORE_SILENT if agentcli.core_gone(e) else words(e, op)
 
 
 # ── команды ──────────────────────────────────────────────────────────────────
@@ -115,7 +125,7 @@ def _list_lines(fw: fw_api.Api, link: Link) -> None:
     try:
         r = fw.resolved()
     except RemoteError as e:
-        print(f"разбор списка    : не узнать — {words(e, link.op)}")
+        print(f"разбор списка    : не узнать — {_why(e, link.op)}")
         return
     lost = [n for n in r.unresolved if n not in r.held]
     held = [n for n in r.unresolved if n in r.held]
@@ -132,7 +142,7 @@ def _table_lines(fw: fw_api.Api, link: Link) -> None:
     try:
         tab = fw.table()
     except RemoteError as e:
-        print(f"таблица на хосте : не узнать — {words(e, link.op)}")
+        print(f"таблица на хосте : не узнать — {_why(e, link.op)}")
         return
     print("таблица на хосте : " + ("нет" if not tab.present else "стоит" if tab.current else
                                    "стоит, но расходится с настройками — служба поставит должную сама"))
@@ -159,7 +169,14 @@ def _status(_args: list[str], run: _Run) -> int:
     _list_lines(fw, run.link)
     if not run.gateway:
         _table_lines(fw, run.link)
-    ufw = fw.rivals().ufw
+    try:
+        ufw = fw.rivals().ufw
+    except RemoteError as e:
+        # о соседях спрашивают службу хоста: её отказ — «не узнать», а не конец всего состояния
+        if e.data.get("via") != "core":
+            raise
+        print(f"ufw              : не узнать — {_why(e, run.link.op)}")
+        return agentcli.RC_OK
     print(f"ufw              : {'не узнать' if ufw is None else 'активен — второй владелец правил' if ufw else 'нет'}")
     return agentcli.RC_OK
 
@@ -175,7 +192,7 @@ def _off(_args: list[str], run: _Run) -> int:
     except agentcli.Absent as e:
         if e.sent:
             raise
-        agentcli.say(_off_absent())
+        agentcli.say(_off_absent(e))
         return agentcli.RC_ABSENT
     except RemoteError as e:
         if e.name != "timeout":

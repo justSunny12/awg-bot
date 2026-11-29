@@ -141,7 +141,9 @@ class _Host:
         (self.data / "update-ok").write_text(f"{version} 2026-10-18T12:00:00+03:00\n", encoding="utf-8")
 
     def log(self) -> list[str]:
-        return [ln for ln in self.calls.read_text(encoding="utf-8").splitlines() if ln]
+        # вопрос запуска частей «включён ли юнит бота» ничего не меняет — в журнале действий его нет
+        return [ln for ln in self.calls.read_text(encoding="utf-8").splitlines()
+                if ln and not ln.startswith("systemctl is-enabled --quiet awg-bot")]
 
     def whose(self) -> str:
         return (self.inst / "whose").read_text(encoding="utf-8")

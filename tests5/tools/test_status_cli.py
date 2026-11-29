@@ -277,8 +277,10 @@ def test_an_inactive_part_is_one_and_its_line_names_it_and_its_journal(tmp_path,
 
 
 def test_an_inactive_target_alone_is_not_a_failed_part(tmp_path):
+    """Цель никто не тянет: неактивна она и на здоровом хосте — строка без журнала, как у сбоя, не печатается."""
     rc, lines, _calls = _status(tmp_path, inactive=(TARGET,))
-    assert rc == 0 and f"journalctl -u {TARGET}" in _of(lines, TARGET)[0]
+    line = _of(lines, TARGET)
+    assert rc == 0 and len(line) == 1 and "inactive" in line[0] and "journalctl" not in line[0], lines
 
 
 def test_an_agent_that_does_not_answer_is_three_and_the_part_lines_stay(tmp_path):

@@ -172,7 +172,9 @@ cat <&3 > "{self.t}/seen-copy"; cat <&4 > "{self.t}/seen-plan"
             ' start|restart) touch "$T/active/$u" ;;'
             ' try-restart) : ;;'
             ' is-active) [[ -e "$T/active/$u" ]] ;;'
-            ' is-enabled) [[ -e "$T/active/$u" ]] ;;'
+            # части включены, пока нет файла disabled/<юнит>; прочие юниты — по active/<юнит>
+            ' is-enabled) case "$u" in "$CORE_SERVICE"|"$AGENT_SERVICE"|"$SERVICE") [[ ! -e "$T/disabled/$u" ]] ;;'
+            ' *) [[ -e "$T/active/$u" ]] ;; esac ;;'
             ' show) [[ -e "$T/active/$u" ]] && echo active || echo inactive ;;'
             ' esac; }',
             'ip() { [[ "$1" == link && -e "$T/links/${3:-}" ]]; }',

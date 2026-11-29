@@ -51,6 +51,8 @@ case "$1" in
         if [ -n "$u" ]; then [ -e "$SD/active/$u" ]; exit $?; fi ;;
     is-enabled)
         case "$3" in ssh.socket) exit "${SOCKET_RC:-1}" ;; esac
+        # части включены, пока нет файла disabled/<юнит>
+        case "$u" in awg-agent|awg-bot) [ ! -e "$SD/disabled/$u" ]; exit $? ;; esac
         if [ -n "$u" ]; then [ -e "$SD/enabled/$u" ]; exit $?; fi ;;
     enable) [ -n "$u" ] && : > "$SD/enabled/$u" ;;
     disable)

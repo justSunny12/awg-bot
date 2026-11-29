@@ -115,8 +115,10 @@ parts_give() {  # parts_give КАТАЛОГ ПОЛЬЗОВАТЕЛЬ — то, �
 # бота перезапускаться в пустой сокет; служба хоста — core_stop следом, там, где под ней меняется код,
 # и после него — проверка, что части стоят (parts_down).
 # Запуск — обратный: агент (поднимает и службу хоста: Wants=, After=), затем бот; бот без файла
-# окружения пропускается условием юнита. Цель (awg-bot.target) — для человека: её стоп унёс бы и службу
-# хоста там, где она остаётся (откат из её же ExecStartPre)
+# окружения пропускается условием юнита. Бот с выключенным юнитом не запускается вовсе: включает и
+# выключает его служба хоста (адаптер Telegram выключен — юнит снят с автозагрузки), и запуск мимо неё
+# крутил бы бота по кругу Restart= при каждом обновлении, откате и восстановлении. Цель (awg-bot.target) —
+# для человека: её стоп унёс бы и службу хоста там, где она остаётся (откат из её же ExecStartPre)
 
 parts_stop() {  # агент и бот — стоп: под ними сейчас сменится код; бот первым
     systemctl stop "$SERVICE" 2>/dev/null || true
@@ -151,7 +153,9 @@ parts_start() {  # parts_start [--no-block | --quiet] — владельцы к�
     parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
     if [[ "${1:-}" == "--no-block" ]]; then
         systemctl start --no-block "$AGENT_SERVICE" 2>/dev/null || true
-        systemctl start --no-block "$SERVICE" 2>/dev/null || true
+        if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then
+            systemctl start --no-block "$SERVICE" 2>/dev/null || true
+        fi
         rm -f "$PARTS_PAUSE_FILE"
         return 0
     fi
@@ -159,7 +163,7 @@ parts_start() {  # parts_start [--no-block | --quiet] — владельцы к�
         rc=1
         [[ "${1:-}" == "--quiet" ]] || warn "$AGENT_SERVICE не запустился — journalctl -u $AGENT_SERVICE -e -o short-iso"
     fi
-    if ! systemctl start "$SERVICE" 2>/dev/null; then
+    if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null && ! systemctl start "$SERVICE" 2>/dev/null; then
         [[ "$rc" -eq 1 ]] || rc=2
         [[ "${1:-}" == "--quiet" ]] || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
     fi
@@ -174,8 +178,9 @@ parts_check() {  # parts_check СЛОВО — строка о каждой ча�
     else
         warn "$AGENT_SERVICE не активен — journalctl -u $AGENT_SERVICE -e -o short-iso"; rc=1
     fi
-    # без файла окружения (токена) бота нет — его запускает служба хоста, когда кладёт файл
-    if [[ -f "$BOT_ENV" ]]; then
+    # без файла окружения (токена) бота нет — его запускает служба хоста, когда кладёт файл; выключенный
+    # юнит бота запуск частей не поднимал — его молчание не сбой
+    if [[ -f "$BOT_ENV" ]] && systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then
         if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
             ok "$SERVICE $1"
         else

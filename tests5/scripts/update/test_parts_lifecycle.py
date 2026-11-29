@@ -73,7 +73,8 @@ def _stopped_then_started(log: list[str]) -> None:
 def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_functions():
     """systemctl с юнитом бота или агента — только в функциях частей, юнитах установки, автозагрузке, снятии и
     статусе; новый `systemctl start "$SERVICE"` где-то ещё — запуск мимо порядка и мимо приведения владельцев."""
-    allowed = {"parts_stop": ["stop"], "parts_start": ["start"], "parts_check": ["is-active"],
+    # is-enabled у запуска и проверки: выключенный юнит бота (его выключает служба хоста) не поднимается
+    allowed = {"parts_stop": ["stop"], "parts_start": ["is-enabled", "start"], "parts_check": ["is-active", "is-enabled"],
                "parts_up": ["is-active", "show"], "install_unit": ["enable", "try-restart"],
                # агент, остановленный человеком, перенастройка не поднимает — строкой говорит, как поднять
                "agent_up": ["is-active", "start"],

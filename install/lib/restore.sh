@@ -160,7 +160,10 @@ restore_merge_run() {  # вход слияния в песочнице аген�
     # дескрипторами 3 и 4 по порядку
     props+=("--property=OpenFile=$RESTORE_WORK/$RESTORE_COPY_NAME:copy:read-only"
             "--property=OpenFile=$RESTORE_WORK/$RESTORE_PLAN_NAME:plan:read-only")
-    systemd-run --pipe --wait --collect --quiet --unit="$RESTORE_ENTRY_UNIT" "${props[@]}" "${envs[@]}" \
+    # oneshot: у простой службы смерть от SIGTERM (и HUP, INT, PIPE) для systemd — чистый выход, и
+    # systemd-run --wait отдал бы 0, как удача входа; у oneshot сигнал — отказ, код 255. Сам вход по TERM
+    # и HUP выходит кодом 128+N, но сигнал, пришедший до его обработчика (пока грузится код), убил бы молча
+    systemd-run --pipe --wait --collect --quiet --service-type=oneshot --unit="$RESTORE_ENTRY_UNIT" "${props[@]}" "${envs[@]}" \
         -- "$INSTALL_DIR/venv/bin/python" -m awgbot agent restore --copy-fd 3 --plan-fd 4 </dev/null >"$out" 2>"$err" || rc=$?
     if [[ "$rc" -eq 0 ]]; then
         [[ -f "$DATA_DIR/bot.db$RESTORE_NEW" ]] || restore_fail merge "слияние не оставило базы — ничего не изменилось" "bot.db"
@@ -383,7 +386,9 @@ cmd_restore_follow() {  # awg-bot restore <файл>: запуск инстру�
         exit 4
     fi
     log "восстановление идёт юнитом $unit; Ctrl+C прервёт только показ — ход: journalctl -fu $unit"
-    journalctl -fu "$unit" -o cat & jp=$!
+    # только вывод самого сценария (его потоки stdout и stderr): действия частей идут через runuser, и
+    # каждое пишет в журнал юнита пару строк сессии PAM — ход тонул бы в них
+    journalctl -f _SYSTEMD_UNIT="$unit.service" _TRANSPORT=stdout -o cat & jp=$!
     trap 'kill "$jp" 2>/dev/null; echo; log "показ прерван — восстановление идёт дальше: journalctl -fu $unit"; exit 4' INT
     while restore_unit_live "$unit"; do sleep 1; done
     sleep 1                                          # хвост журнала — на экран до остановки показа

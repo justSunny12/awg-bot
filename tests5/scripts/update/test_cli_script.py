@@ -494,7 +494,8 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old", "прежний код не вернулся"
     assert (inst / ".env.example").exists() and (inst / "venv" / "keep").exists()
     assert not prev.exists() and not upd_tmp.exists()
-    assert log.read_text(encoding="utf-8").splitlines() == ["systemctl start awg-agent", "systemctl start awg-bot"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["systemctl start awg-agent", "systemctl is-enabled --quiet awg-bot",
+                                                            "systemctl start awg-bot"]
     # без отказа ловушка молчит
     r = subprocess.run(["bash", "-c", prog.replace("\nfalse; update_rescue", "\ntrue; update_rescue")],
                        capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin"})
@@ -635,7 +636,8 @@ def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old" and not prev.exists()
     assert (inst / "venv").resolve() == old_env.resolve(), "окружение не вернулось"
     assert calls == ["systemctl stop awg-bot [new]", "systemctl stop awg-agent [new]", "core_stop [new]",
-                     "systemctl start awg-agent [old]", "systemctl start awg-bot [old]"], \
+                     "systemctl start awg-agent [old]", "systemctl is-enabled --quiet awg-bot [old]",
+                     "systemctl start awg-bot [old]"], \
         f"порядок ловушки: стоп бота, агента и core на новом коде, старт агента и бота на прежнем: {calls}"
 
 

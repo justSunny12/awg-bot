@@ -42,6 +42,9 @@ def words(e: RemoteError, op: str, caller: Caller | None = None) -> str:
     d = e.data
     if e.name == "unavailable" and d.get("via") == "core" and d.get("op") == _FACTS:
         return _s(d, "detail")
+    if agentcli.core_gone(e):
+        return (core_words(_s(d, "op"), _s(d, "code"), _s(d, "why"), _s(d, "detail"))
+                + f" — проверь: systemctl status {agentcli.CORE_SERVICE}")
     if e.name == "unavailable" and d.get("via") == "core":
         return core_words(_s(d, "op"), _s(d, "code"), _s(d, "why"), _s(d, "detail"))
     if e.name == "failed" and d.get("why") == ENTRY:

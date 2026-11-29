@@ -32,6 +32,8 @@ GATEWAY: Final = "gateway"
 
 
 def _unknown(label: str, op: str, e: RemoteError, link: agentcli.Keyed, gateway: bool) -> str:
+    if agentcli.core_gone(e):
+        return f"{label}: не узнать — {agentcli.CORE_SILENT}"
     return f"{label}: не узнать — {agentcli.refusal(op, e, host='шлюза' if gateway else 'сервера', caller=link)}"
 
 
