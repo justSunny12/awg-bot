@@ -21,8 +21,13 @@ ShowMain = Callable[..., Awaitable[object]]
 
 async def answer_stale(cb: CallbackQuery, show_main: ShowMain, **ctx: Any) -> None:
     """Ответ на устаревшую кнопку — один на всех; его зовут и обработчики, которые узнают снятое
-    действие своего экрана. Кнопки не снялись — главная всё равно."""
-    await cb.answer(chat.STALE_MENU)
+    действие своего экрана. Кнопки не снялись — главная всё равно. Нажатие уже отвечено (обработчик
+    ответил до отказа агента) — Telegram второй ответ отвергает, и слова всплывашки теряются, как в
+    4.2.0; гашение и главная от этого не зависят."""
+    try:
+        await cb.answer(chat.STALE_MENU)
+    except Exception:                                          # noqa: BLE001 — всплывашка не важнее главной
+        pass
     bot, chat_id, mid = show.origin(cb)
     await show.dim(bot, chat_id, mid)
     await show_main(cb.message, **ctx)

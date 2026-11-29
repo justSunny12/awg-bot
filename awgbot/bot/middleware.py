@@ -10,18 +10,24 @@
   вместе с разбором отказа: вызов агента вне `acting` агент отвергает, а ключи действий обработчика и его
   отказа идут одним счётом;
 - `whoami` — из кэша на актора до сброса: отказ `denied` любого вызова обновления сбрасывает запись актора,
-  `forget` — снаружи (сигнал перемены прав);
-- с участником — `identity.seen` (имя и короткое имя из Telegram, адаптер — номер своего бота); его отказ
-  показа не останавливает;
+  `forget` — снаружи (сигнал перемены прав) и на каждом привете соединения (без связи права могли смениться);
+  обновление со словом `activation` — после обработки (активация меняет роль); `seen` ответил «привязки нет»
+  или `denied` — к следующему обновлению. Ответ, пришедший после сброса, в кэш не ложится (счёт поколений):
+  иначе права, снятые посреди вызова, вернулись бы из кэша;
+- со словом маршрута и участником — `identity.seen` (имя и короткое имя из Telegram, адаптер — номер своего
+  бота); его отказ показа не останавливает;
 - незнакомцу (ролей нет) — только `/start` и `/code` (и `/start@имя`) словом `activation`: иначе активация
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
-- в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища).
+- в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
+  раз и держится в памяти до `forget(None)`).
 Упавший обработчик и отказ агента вход разбирает сам (`errors.py`): агент не ответил — нажатию всплывашка,
 сообщению строка не чаще раза в минуту на чат (иначе каждое сообщение — та же строка); диалог и хранилище
-не трогаются.
+не трогаются. Агент не ответил на `whoami` того, кого нет в кэше, — строка только команде активации
+(прочий текст — молча: бот незнакомцу себя не выдаёт); нажатию — всплывашка (кнопки видели только знакомые).
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from datetime import datetime, timezone, tzinfo
@@ -72,7 +78,7 @@ def opening(event: TelegramObject) -> bool:
     """Команда активации: `/start`, `/code`, в том числе `/start@имя` (так шлют некоторые клиенты)."""
     if not isinstance(event, Message) or not event.text:
         return False
-    return event.text.split(maxsplit=1)[0].split("@", 1)[0] in OPEN
+    return (event.text.split(maxsplit=1) or [""])[0].split("@", 1)[0] in OPEN
 
 
 def _utc_now() -> datetime:
@@ -94,12 +100,18 @@ class Gate(BaseMiddleware):
         self._now: Final = now
         self._mono: Final = mono
         self._who: dict[str, Who] = {}
+        self._gen = 0                                          # сбросы кэша: ответ старого поколения не кладётся
+        self._tz: tzinfo | None = None                         # пояс показа; None — перечитать из хранилища
+        self._zones: dict[str, tzinfo] = {}                    # имя пояса → пояс (не найден — UTC), раз на имя
         self._told: dict[int, float] = {}                      # чат → когда сказали «агент не отвечает»
+        link.on_connect(lambda: self.forget(None))
 
     def forget(self, actor: str | None = None) -> None:
-        """Сбросить кэш `whoami`: актора или всех (`None`)."""
+        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа)."""
+        self._gen += 1
         if actor is None:
             self._who.clear()
+            self._tz = None
         else:
             self._who.pop(actor, None)
 
@@ -118,23 +130,29 @@ class Gate(BaseMiddleware):
             try:
                 who = await self._whoami(actor)
             except Exception as e:                             # noqa: BLE001 — разбор отказа ниже
+                if errors.kind_of(e) == "agent" and isinstance(event, Message) and not opening(event):
+                    errors.note(e, "agent")                    # незнакомец ли это — не узнать: молча
+                    return None
                 await self._refuse(event, data, actor, e)
                 return None
-            if who.participant is not None:
-                await self._seen(user, number)
             role = route(who)
+            if role is not None and who.participant is not None:
+                await self._seen(user, number, actor)
             if role is None:
                 if not opening(event):
                     return None
                 role = ACTIVATION
             try:
-                data.update(actor=actor, who=who, role=role, clock=self._clock())
+                data.update(actor=actor, who=who, role=role, clock=await self._clock())
                 return await handler(event, data)
             except (SkipHandler, CancelHandler):
                 raise
             except Exception as e:                             # noqa: BLE001 — разбор отказа ниже
                 await self._refuse(event, data, actor, e)
                 return None
+            finally:
+                if role == ACTIVATION:                         # активация меняет роль: следующее — по новому ответу
+                    self.forget(actor)
 
     def _number(self, bot: Bot) -> int:
         """Номер своего бота: из `getMe`; не прошёл — из токена (Telegram даёт его тем же числом)."""
@@ -143,31 +161,51 @@ class Gate(BaseMiddleware):
 
     async def _whoami(self, actor: str) -> Who:
         known = self._who.get(actor)
-        if known is not None:
-            return known
-        who: Who = await self._access.whoami()
-        if len(self._who) >= CACHE_CAP:
-            self._who.pop(next(iter(self._who)))
-        self._who[actor] = who
-        return who
+        if known is None:
+            gen = self._gen
+            known = await self._access.whoami()
+            if gen == self._gen:                               # сброс посреди вызова: ответ мог устареть
+                if len(self._who) >= CACHE_CAP:
+                    self._who.pop(next(iter(self._who)))
+                self._who[actor] = known
+        # списки ответа — свои у каждого обновления: правка одного обработчика не доходит до кэша
+        return dataclasses.replace(known, roles=list(known.roles), held=list(known.held))
 
-    async def _seen(self, user: User, number: int) -> None:
+    async def _seen(self, user: User, number: int, actor: str) -> None:
         label = (user.full_name or user.username or "").strip()[:128]
         handle = (user.username or "").strip()[:64]
         try:
-            await self._identity.seen("telegram", str(user.id), label, handle, f"telegram:{number}")
+            bound = await self._identity.seen("telegram", str(user.id), label, handle, f"telegram:{number}")
         except Exception as e:                                 # noqa: BLE001 — отметка не важнее показа
             log.info("отметка «написал» не записана: %s", type(e).__name__)
+            bound = errors.kind_of(e) != "denied"
+        if not bound:                                          # привязки нет или чужая: права уже другие
+            self.forget(actor)
 
-    def _clock(self) -> Clock:
-        name = meta.zone(self._db)
+    async def _clock(self) -> Clock:
+        if self._tz is None:
+            gen = self._gen
+            tz = self._zone(await self._db.run(meta.zone))
+            if gen != self._gen:                               # сброс посреди чтения — этот ответ не держать
+                return Clock(tz, self._now())
+            self._tz = tz
+        return Clock(self._tz, self._now())
+
+    def _zone(self, name: str | None) -> tzinfo:
+        if not name:
+            return timezone.utc
+        known = self._zones.get(name)
+        if known is not None:
+            return known
         tz: tzinfo = timezone.utc
-        if name:
-            try:
-                tz = ZoneInfo(name)
-            except (ZoneInfoNotFoundError, ValueError, OSError) as e:                 # имя без пояса в базе хоста — показ в UTC
-                log.warning("пояс показа %r не найден (%s) — показ в UTC", name, type(e).__name__)
-        return Clock(tz, self._now())
+        try:
+            tz = ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as e:  # имя без пояса в базе хоста — показ в UTC
+            log.warning("пояс показа %r не найден (%s) — показ в UTC", name, type(e).__name__)
+        if len(self._zones) >= CACHE_CAP:
+            self._zones.clear()
+        self._zones[name] = tz
+        return tz
 
     async def _refuse(self, event: Message | CallbackQuery, data: dict[str, Any], actor: str,
                       e: BaseException) -> None:
@@ -193,7 +231,8 @@ class Gate(BaseMiddleware):
         if role is None:
             return False
         data.update(actor=actor, who=who, role=role)
-        data.setdefault("clock", self._clock())
+        if "clock" not in data:
+            data["clock"] = await self._clock()
         try:
             await stale.answer_stale(cb, self._main, **data)
         except Exception as e:                                 # noqa: BLE001 — колбэк уже отвечен, главная не ушла

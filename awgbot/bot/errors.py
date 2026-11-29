@@ -6,9 +6,14 @@
   устаревшей кнопки — главная роли новым сообщением по новому ответу агента;
 - `agent` — агент не ответил (соединения нет, закрывается, версия разошлась): бот жив, агент — нет;
 - `host` — агент не достучался до службы хоста (`unavailable{via: core}`): текст системы (`detail`) идёт
-  только в журнал — экраны разделов, где он нужен человеку, показывают его сами;
+  только в журнал — экраны разделов, где он нужен человеку, показывают его сами; служба хоста занята
+  (`code: busy`) — `host_busy`: повторить позже;
+- `stale` — состояние ушло вперёд: кнопка устарела, раздел открыть заново;
 - `timeout`, `interrupted` — исход неизвестен: проверить результат, прежде чем повторять;
-- `repeat` — тот же ключ ещё исполняется (двойное нажатие): молча, нажатию — пустой ответ, иначе спиннер;
+- `repeat` — повтор доставки того же обновления, пока его ключ ещё исполняется (`busy{retry}` без `why`):
+  молча, нажатию — пустой ответ, иначе спиннер. Ключ нажатия — его уникальный id: два касания одной кнопки —
+  два нажатия, и от второго касания этот вид не защищает. Прочий `busy{retry}` (исполнитель агента занят,
+  таблица ключей полна) — как `agent`: агент сейчас не принимает;
 - `internal` — прочее (сбой исполнителя, аргумент не по форме, предметный отказ без своих слов, исключение
   бота): «внутренняя ошибка», трасса — в журнал.
 Путь файла хоста (`path`) и сырой текст исключения человеку не показываются никогда.
@@ -30,7 +35,7 @@ from awgbot.render.textfmt.atoms import fail, toast_cap
 
 log = logging.getLogger("awgbot.bot.errors")
 
-Kind = Literal["denied", "agent", "host", "timeout", "interrupted", "repeat", "internal"]
+Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "repeat", "internal"]
 
 HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
 
@@ -38,6 +43,8 @@ _WORDS: Final[dict[str, str]] = {
     "denied": chat.DENIED,
     "agent": chat.AGENT_SILENT,
     "host": chat.HOST_SILENT,
+    "host_busy": chat.HOST_BUSY,
+    "stale": chat.STALE,
     "timeout": chat.TIMED_OUT,
     "interrupted": chat.INTERRUPTED,
     "internal": chat.INTERNAL,
@@ -55,16 +62,19 @@ def kind_of(e: BaseException) -> Kind:
         hop = d.get("via")
         if hop is None:                  # своё соединение: агента нет на сокете, закрытие, запись не ушла
             return "agent"
-        # сосед агента, кроме службы хоста, человеку ничего не говорит — как прочее
-        return "host" if hop == HOST else "internal"
+        if hop != HOST:                  # сосед агента, кроме службы хоста, человеку ничего не говорит — как прочее
+            return "internal"
+        return "host_busy" if d.get("code") == "busy" else "host"
     if e.name == "version":
         return "agent"
     if e.name == "timeout":
         return "timeout"
     if e.name == "failed" and d.get("why") == "interrupted":
         return "interrupted"
+    if e.name == "stale":
+        return "stale"
     if e.name == "busy" and d.get("retry"):
-        return "repeat"
+        return "repeat" if d.get("why") is None else "agent"
     return "internal"
 
 

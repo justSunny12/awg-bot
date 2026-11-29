@@ -1,9 +1,12 @@
 """Отказ словами человеку (`bot/errors.py`) через вход и настоящий диспетчер: у нажатия — всплывашка, у сообщения —
 строка «⚠️ …», слова — по виду отказа; сырой текст исключения, текст системы и путь файла хоста человеку не идут;
-`denied` у нажатия — главная роли новым сообщением по новому ответу агента; двойное нажатие — молча.
+`denied` у нажатия — главная роли новым сообщением по новому ответу агента (и когда обработчик уже ответил на
+нажатие); повтор доставки того же обновления под исполняющимся ключом — молча, прочая занятость агента — «агент не
+отвечает».
 
 Цена ошибки: человек видит трассу или путь файла хоста; упавшая кнопка крутит спиннер; после отзыва прав кнопка
-отвечает словами прежней роли; повтор под исполняющимся ключом пугает отказом.
+отвечает словами прежней роли или, уже отвеченная, остаётся без главной; повтор под исполняющимся ключом пугает
+отказом, а занятый агент молчит.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from awgbot.render import chat as words
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry, sent_texts, stranger, who
+from tests5.kit.tg import bad, ok
 
 UID = 7
 SECRET = "/etc/amnezia/secret.conf"
@@ -34,7 +38,11 @@ CASES = [
     (agent("unavailable", op="x", why="closing"), words.AGENT_SILENT),
     (agent("version", v="5.0.0", build="b" * 12), words.AGENT_SILENT),
     (agent("unavailable", via="core", code="failed", why="io", detail=RAW, path=SECRET), words.HOST_SILENT),
+    (agent("unavailable", via="core", code="busy", detail=RAW), words.HOST_BUSY),
     (agent("unavailable", via="gw", code="timeout"), words.INTERNAL),
+    (agent("stale"), words.STALE),
+    (agent("busy", retry=True, why="executor"), words.AGENT_SILENT),
+    (agent("busy", retry=True, why="in_flight"), words.AGENT_SILENT),
     (agent("timeout"), words.TIMED_OUT),
     (agent("failed", why="interrupted"), words.INTERRUPTED),
     (agent("failed", why="read", path=SECRET), words.INTERNAL),
@@ -44,7 +52,8 @@ CASES = [
     (ApiError("failed", {"why": "token"}), words.INTERNAL),
     (KeyError("raw-trace-text"), words.INTERNAL),
 ]
-IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "other-hop", "timeout", "interrupted",
+IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop", "stale",
+       "busy-executor", "busy-in-flight", "timeout", "interrupted",
        "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 
 
@@ -105,6 +114,21 @@ async def test_a_denied_press_shows_the_main_of_the_new_role_once(sockdir):
         assert s.tg.sent[0].text == words.STALE_MENU and s.tg.sent[1].reply_markup is None
 
 
+async def test_a_denied_press_already_answered_by_the_handler_still_dims_and_shows_the_main(sockdir):
+    async with entry(sockdir) as s:
+        s.tg.reset("answerCallbackQuery").on("answerCallbackQuery", ok(True), bad("query is too old"))
+        s.access.answer("whoami", who(UID, "user"))
+
+        async def act(data):
+            await data["event_update"].callback_query.answer()
+            raise agent("denied", why="role")
+
+        s.act = act
+        await s.feed(s.presses(UID, mid=555))
+        assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery", "editMessageReplyMarkup"]
+        assert len(s.main) == 1 and s.main[0][0] == 555 and s.main[0][1]["role"] == "client"
+
+
 async def test_a_denied_press_of_someone_who_became_a_stranger_is_only_told_no(sockdir):
     async with entry(sockdir, admin()) as s:
         s.access.answer("whoami", stranger())
@@ -139,3 +163,4 @@ async def test_the_dispatcher_fallback_answers_without_calling_the_agent(sockdir
 def test_a_refusal_of_another_link_is_internal():
     assert errors.kind_of(RemoteError("denied", {}, via="core")) == "internal"
     assert errors.kind_of(agent("busy", retry=True)) == "repeat"
+    assert errors.kind_of(agent("busy", retry=True, why="executor")) == "agent"

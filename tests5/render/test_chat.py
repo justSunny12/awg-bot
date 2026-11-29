@@ -1,7 +1,8 @@
 """Слова каркаса бота — те же, что у выпущенного бота.
 
 Перенесённые слова сверяются с исходником тега `v4.2.0` (константы и литералы своих мест: ответ на
-устаревшую кнопку, внутренняя ошибка, подписи хвостов, отмены и «скрыть», описание команды меню) —
+устаревшую кнопку и снятое действие раздела, внутренняя ошибка, подписи хвостов, отмены и «скрыть», описание
+команды меню) —
 читаются из тега, а не цитируются. Всплывашки каркаса не длиннее предела Telegram.
 
 Цена ошибки: после обновления та же кнопка подписана иначе, чем в прежних сообщениях чата; длинная
@@ -71,6 +72,17 @@ def test_named_words_are_the_release_words(ours, path, name):
     assert getattr(chat, ours) == _const(path, name)
 
 
+def test_the_stale_action_words_are_the_release_toast():
+    for node in _tag_tree("awgbot/util/textfmt/atoms.py").body:
+        if isinstance(node, ast.ClassDef) and node.name == "Toast":
+            found = [st.value.value for st in node.body if isinstance(st, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == "stale" for t in st.targets)
+                     and isinstance(st.value, ast.Constant)]
+            assert found == [chat.STALE]
+            return
+    raise AssertionError("в теге нет Toast")
+
+
 @pytest.mark.parametrize("ours, path, name", [
     ("HIDE", "awgbot/bot/keyboards/common.py", "hide_only"),
     ("HIDE", "awgbot/bot/keyboards/common.py", "append_hide_row"),
@@ -82,7 +94,8 @@ def test_inline_words_are_the_release_words(ours, path, name):
     assert _words_in(path, name) == [getattr(chat, ours)]
 
 
-TOASTS = ("STALE_MENU", "INTERNAL", "DENIED", "HOST_SILENT", "TIMED_OUT", "INTERRUPTED", "AGENT_SILENT")
+TOASTS = ("STALE_MENU", "STALE", "INTERNAL", "DENIED", "HOST_SILENT", "HOST_BUSY", "TIMED_OUT", "INTERRUPTED",
+          "AGENT_SILENT")
 
 
 @pytest.mark.parametrize("name", TOASTS)
