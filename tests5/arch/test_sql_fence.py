@@ -17,6 +17,10 @@
   восстановления, сверка расхода);
 - закрытый перечень исключений `(файл, таблица)` с причиной.
 
+У бота своя база (`ui.db`, вся — его запись реестра): SQL в коде бота стоит только в его хранилище
+`awgbot/bot/store/` — любой запрос, не только к таблицам реестра; таблица реестра агента в хранилище
+бота — находка по общему правилу (хранилище бота — не хранилище её владельца).
+
 Колонки идентичности (аккаунт Telegram профиля и его имя, коды приглашения и передачи)
 в SQL стоят у хранилищ модулей, которым реестр открывает таблицы идентичности (владелец и
 `reads`), и в закрытых перечнях зон и исключений.
@@ -254,6 +258,52 @@ def test_the_fence_covers_every_owned_table():
     names = fenced(reg)
     assert {r.name for r in reg.records if r.kind in ("db", "state")} == set(names)
     assert {"clients", "devices", "gateways", "claims", "action_log", "st_mail"} <= set(names)
+
+
+# ── сторож: SQL бота ─────────────────────────────────────────────────────────
+
+BOT = "awgbot/bot/"
+BOT_STORE = "awgbot/bot/store/"
+
+
+def bot_queries(code: str) -> list[int]:
+    """Строки литералов со словом SQL и таблицей на месте таблицы — любой, не только реестра."""
+    return [line for line, text in sqlscan.literals(code) if any(sqlscan.tables(text))]
+
+
+def scan_bot() -> dict[str, list[int]]:
+    found: dict[str, list[int]] = {}
+    for path in _files(("awgbot/bot",)):
+        rel = path.relative_to(REPO).as_posix()
+        lines = bot_queries(path.read_text(encoding="utf-8"))
+        if lines:
+            found[rel] = lines
+    return found
+
+
+def bot_problems(found: dict[str, list[int]]) -> list[str]:
+    return [f"{f}:{lines[0]}: SQL в коде бота мимо его хранилища — запрос к своей базе пишется в {BOT_STORE}"
+            for f, lines in sorted(found.items()) if f.startswith(BOT) and not f.startswith(BOT_STORE)]
+
+
+def test_the_bot_writes_sql_only_in_its_store():
+    found = scan_bot()
+    bad = bot_problems(found)
+    assert not bad, "SQL бота вне его хранилища:\n" + "\n".join(bad)
+    assert any(f.startswith(BOT_STORE) for f in found), "в хранилище бота запросов не видно — сторож смотрит не туда"
+
+
+def test_a_planted_bot_query_outside_its_store_fails_the_fence():
+    found = {"awgbot/bot/store/nav.py": [3], "awgbot/bot/store/later/x.py": [1]}
+    assert bot_problems(found) == []
+    assert bot_problems({**found, "awgbot/bot/show.py": [7]}) == [
+        "awgbot/bot/show.py:7: SQL в коде бота мимо его хранилища — запрос к своей базе пишется в awgbot/bot/store/"]
+    assert bot_problems({**found, "awgbot/bot/zzstore.py": [2]}), "похожее имя — не хранилище"
+    assert bot_queries('con.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (1,))\n') == [1]
+    assert bot_queries('x = "menu from the list"\n# SELECT * FROM ui_nav\n') == []
+    owner_of = {"clients": "agent.users"}
+    assert problems({("awgbot/bot/store/nav.py", "clients"): [1]}, {}, {}, owner_of), \
+        "таблица агента в хранилище бота — находка, как прежде"
 
 
 # ── сторож: колонки идентичности ─────────────────────────────────────────────

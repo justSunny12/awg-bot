@@ -18,7 +18,8 @@
 `CREATE TABLE|INDEX|TRIGGER|VIEW`, `ALTER TABLE`, `DROP …` в строках кода `awgbot/`.
 Таблицы описывает их владелец: DDL законен в описании таблиц модуля агента
 (`awgbot/agent/**/store/schema.py`) и в схеме ядра (`awgbot/agent/kernel/schema.py`) —
-это правило. Вне правила — только места перечня `DDL_FILES` (каждое с причиной), и
+это правило. Своя база бота (`ui.db`) — не база агента и под пол не идёт: её таблицы описаны в
+одном месте, `awgbot/bot/store/schema.py`, — тоже по правилу. Вне правила — только места перечня `DDL_FILES` (каждое с причиной), и
 каждому — только его виды операторов. DDL в новом месте — схема, которую пол не
 увидит: провал.
 """
@@ -128,11 +129,12 @@ _DDL = re.compile(r"\b(CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s
 
 # Где живёт DDL по правилу: описание таблиц модуля агента и схема ядра.
 SCHEMA_KERNEL = "awgbot/agent/kernel/schema.py"
+SCHEMA_BOT = "awgbot/bot/store/schema.py"
 
 
 def schema_home(path: str) -> bool:
-    """Файл, где DDL законен по правилу: `<модуль агента>/store/schema.py` или схема ядра."""
-    return path == SCHEMA_KERNEL or (path.startswith("awgbot/agent/") and path.endswith("/store/schema.py"))
+    """Файл, где DDL законен по правилу: `<модуль агента>/store/schema.py`, схема ядра или схема базы бота."""
+    return path in (SCHEMA_KERNEL, SCHEMA_BOT) or (path.startswith("awgbot/agent/") and path.endswith("/store/schema.py"))
 
 
 # Места вне правила и какие операторы там стоят. Новое место — только вместе с шагом схемы и
@@ -222,13 +224,15 @@ def test_the_ddl_scan_sees_every_statement_and_spares_docstrings():
 
 
 def test_ddl_lives_in_the_owner_schema_by_rule_and_is_caught_elsewhere():
-    """Сторож сторожа: DDL в описании таблиц модуля (`store/schema.py`) и в схеме ядра — по правилу,
-    без строки перечня; в хранилище модуля, в его операциях и в `schema.py` вне `store/` — провал."""
+    """Сторож сторожа: DDL в описании таблиц модуля (`store/schema.py`), в схеме ядра и в схеме базы
+    бота — по правилу, без строки перечня; в хранилище модуля, в его операциях, в `schema.py` вне
+    `store/` и в прочих файлах хранилища бота — провал."""
     src = "def f(cur):\n    cur.execute('CREATE TABLE IF NOT EXISTS t (a INTEGER)')\n"
-    for home in ("awgbot/agent/zz/store/schema.py", "awgbot/agent/zz/yy/store/schema.py", SCHEMA_KERNEL):
+    for home in ("awgbot/agent/zz/store/schema.py", "awgbot/agent/zz/yy/store/schema.py", SCHEMA_KERNEL, SCHEMA_BOT):
         assert ddl_outside({home: src}, {}) == [], home
     for stray in ("awgbot/agent/zz/store/__init__.py", "awgbot/agent/zz/ops.py", "awgbot/agent/zz/schema.py",
-                  "awgbot/core/store/schema.py"):
+                  "awgbot/core/store/schema.py", "awgbot/bot/store/nav.py", "awgbot/bot/schema.py",
+                  "awgbot/bot/store/zz/schema.py"):
         assert ddl_outside({stray: src}, {}) == [f"{stray}:2: CREATE TABLE"], stray
 
 
