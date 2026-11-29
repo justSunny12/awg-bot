@@ -1,5 +1,9 @@
 # Исключения забора колонок идентичности (test_sql_fence.py): «файл: колонка». tests5/fixtures/db420/build.py
-# строит базы 4.2.0 — колонки там прежние. Закрыт в обе стороны, только убывает.
+# строит базы 4.2.0 — колонки там прежние; tests5/fixtures/restore420/scenario_restore_420.py исполняется кодом
+# тега и кладёт описание корпуса восстановления в базы схемы 4.2.0 — колонки тоже прежние. Закрыт в обе
+# стороны, только убывает.
 tests5/fixtures/db420/build.py: friend_code
 tests5/fixtures/db420/build.py: invite_code
 tests5/fixtures/db420/build.py: tg_id
+tests5/fixtures/restore420/scenario_restore_420.py: invite_code
+tests5/fixtures/restore420/scenario_restore_420.py: tg_id

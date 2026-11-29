@@ -79,7 +79,7 @@ ID_ZONES: dict[str, str] = {
 
 ID_EXCEPTIONS_LIST = HERE / "sql_fence_ids.txt"
 ID_EXCEPTIONS = _pairs(ID_EXCEPTIONS_LIST)
-ID_EXCEPTIONS_MAX = 3
+ID_EXCEPTIONS_MAX = 5
 
 
 # ── разбор ───────────────────────────────────────────────────────────────────
