@@ -37,6 +37,12 @@ def test_begin_puts_the_link_on_the_token_keys_with_the_quarantine(w):
     assert w.p.api.progress() == got and w.p.api.phase() == "pairing"
 
 
+def test_the_progress_names_the_number_of_the_token(w):
+    assert w.p.api.begin(token(w.st.clock)).id == JID and w.p.api.progress().id == JID
+    w.p.api.begin(token(w.st.clock, join_id=JID2))
+    assert w.p.api.progress().id == JID2, "ход другой команды назван номером прежней"
+
+
 def test_the_whole_command_line_is_taken_as_the_token(w):
     """Человек вставляет команду целиком, как её показал бот сервера."""
     assert w.p.api.begin(command(w.st.clock)).phase == "pairing"

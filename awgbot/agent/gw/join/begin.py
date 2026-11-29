@@ -1,5 +1,5 @@
-"""begin.py — подключение командой (`awg-bot join <токен>`): разбор токена, линк на его ключах в карантине, запись
-сопряжения; ход для терминала.
+"""begin.py — подключение командой (установщик шлюза `--join` через `tools/join.py`): разбор токена, линк на его
+ключах в карантине, запись сопряжения; ход для терминала.
 
 Агент один и тот же до и после сопряжения: перезапуска нет. Токен с вышедшим сроком — отказ до первого действия.
 Повтор той же команды (тот же номер, ход уже идёт) линк не трогает — ответ ход; исключение — фаза `pairing`, а
@@ -134,8 +134,8 @@ def progress(ctx: Ctx) -> Progress | None:
         elif ctx.now() > float(str(st.get("expires") or 0)):
             why = "expired"
     return Progress(phase=ph, code=code, tries_left=live.left if ph == "pairing" else None,
-                    until=until_of(ctx, st), why=why, refused_why=str(st.get("refused_why") or "")[:16],
-                    need=need[:24], detail=str(st.get("detail") or "")[:300])
+                    until=until_of(ctx, st), id=str(st.get("id") or "")[:16], why=why,
+                    refused_why=str(st.get("refused_why") or "")[:16], need=need[:24], detail=str(st.get("detail") or "")[:300])
 
 
 __all__ = ["GOING", "PHASES", "WHYS", "begin", "progress", "until_of", "ver"]

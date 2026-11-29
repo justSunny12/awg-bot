@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import tomllib
 import typing
 from pathlib import Path
@@ -55,6 +56,16 @@ def test_terms_and_codes_are_the_contract_ones():
     assert set(get_args(m.Phase)) == {"pairing", "accepted", "linked", "refused", "done"}
     assert set(get_args(m.JoinWhy)) == {"", "expired", "refused", "version", "link", "plumbing"}, \
         "кривой токен — отказ invalid{why: token}, а не причина хода"
+
+
+def test_the_progress_carries_the_number_of_the_pairing_without_a_default():
+    """Терминал отличает «эта же команда уже идёт» от «шлюз подключён другой командой» только по номеру."""
+    f = {x.name: x for x in dataclasses.fields(join_model.Progress)}["id"]
+    assert f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+    hints = typing.get_type_hints(join_model.Progress, include_extras=True)
+    meta = typing.get_args(hints["id"])
+    assert meta[0] is str and any(isinstance(x, Max) and x.n == 16 for x in meta[1:])
+    assert not any(isinstance(x, Hidden) for x in meta[1:]), "номер сопряжения — не секрет"
 
 
 def test_the_record_of_the_pairing_is_a_secret_and_out_of_backups():

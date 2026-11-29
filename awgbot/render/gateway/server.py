@@ -148,7 +148,7 @@ def join_stuck(name: str, replace: bool) -> str:
 def join_stale(name: str) -> str:
     """Линк на постоянных ключах, а агент за сутки не доложил конец подключения."""
     return (f"⚠️ {name}: линк на постоянных ключах, но агент шлюза за сутки так и не доложил, что подключение "
-            "доведено. Проверь шлюз: <code>sudo awg-bot join --status</code>")
+            "доведено. Проверь шлюз: <code>sudo awg-bot status</code>")
 
 
 def join_revert_failed(name: str, err: str) -> str:

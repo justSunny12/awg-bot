@@ -13,16 +13,21 @@ from pathlib import Path
 
 import pytest
 
+from datetime import datetime, timedelta, timezone
+
 from awgbot.agent import serve
+from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.proto import release
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
+from awgbot.proto.types import Moment
 from tests5.kit.shell import LIB_DIR, core_globals, core_value, etc_globals, flat, sh_func
 from tests5.roles._make import Rig, assemble
 from tools import agentcli
+from tools import join as join_cli
 from tools import status as cli
 
 pytestmark = pytest.mark.unit
@@ -54,8 +59,13 @@ class Closing:
         raise RemoteError("unavailable", {"why": serve.CLOSING}, via="agent")
 
 
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone(timedelta(hours=3)))
+UNTIL = Moment("2026-11-29T13:07:00+03:00")
+PAIRING = "подключение командой"                  # метка строки хода подключения на шлюзе
+
+
 def _run(capsys, caller, role: str, *argv: str) -> tuple[int, list[str], str]:
-    rc = cli.main(list(argv), caller=caller, role=lambda: role)
+    rc = cli.main(list(argv), caller=caller, role=lambda: role, now=lambda: NOW)
     out = capsys.readouterr()
     return rc, out.out.splitlines(), out.err
 
@@ -142,6 +152,57 @@ def test_a_refused_read_of_the_channel_is_unknown(gateway, capsys, monkeypatch):
     rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
     assert rc == agentcli.RC_OK
     assert UNKNOWN in lines[0] and _labels(lines)[0] == "связь с сервером AWG"
+
+
+def _progress(rig: Rig, monkeypatch, got: Progress | None) -> None:
+    monkeypatch.setattr(rig.assembled.of("gw.join").api, "progress", lambda: got)
+
+
+def _p(phase: str, code: str = "", left: int | None = None, **kw) -> Progress:
+    return Progress(phase=phase, code=code, tries_left=left, until=UNTIL, id="0123456789abcdef", **kw)  # type: ignore
+
+
+@pytest.mark.parametrize("got, line", [
+    (_p("pairing", "4321", 3), True), (_p("pairing"), True), (_p("accepted"), True), (_p("linked"), True),
+    (_p("done"), False), (_p("refused", why="refused", refused_why="code"), False), (None, False),
+], ids=["code", "waiting", "accepted", "linked", "done", "refused", "none"])
+def test_the_pairing_line_on_a_gateway_before_the_admin_precedes_the_hint(gateway, capsys, monkeypatch, got, line):
+    _progress(gateway, monkeypatch, got)
+    rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
+    assert rc == agentcli.RC_OK and lines[-1] == agentcli.unclaimed_hint(True)
+    assert _labels(lines[:-1]) == ([PAIRING] if line else [])
+    assert ("4321" in "\n".join(lines)) == (got is not None and got.code == "4321")
+    if got is not None and got.code:
+        assert join_cli.until_text(UNTIL, NOW) in lines[0]
+
+
+def test_the_three_pairing_lines_differ(gateway, capsys, monkeypatch):
+    seen = set()
+    for got in (_p("pairing", "4321", 3), _p("pairing"), _p("accepted"), _p("linked")):
+        _progress(gateway, monkeypatch, got)
+        seen.add(_run(capsys, _cli(gateway), "gateway")[1][0])
+    assert len(seen) == 3, "ожидание кода, ожидание ответа и настройка после кода — разные строки"
+
+
+def test_with_the_admin_the_pairing_line_comes_first(gateway, capsys, monkeypatch):
+    gateway.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
+    _progress(gateway, monkeypatch, _p("linked"))
+    rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
+    assert rc == agentcli.RC_OK and _labels(lines) == [PAIRING, "связь с сервером AWG", "сервер AWG"]
+
+
+def test_a_refused_read_of_the_pairing_is_unknown_not_its_absence(gateway, capsys, monkeypatch):
+    def refused():
+        raise ApiError("failed", {"why": "io"})
+    monkeypatch.setattr(gateway.assembled.of("gw.join").api, "progress", refused)
+    rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
+    assert rc == agentcli.RC_OK and _labels(lines)[0] == PAIRING and UNKNOWN in lines[0]
+
+
+def test_the_server_does_not_ask_for_the_pairing(server, capsys, monkeypatch):
+    server.assembled.of("identity").api.admin_ensure()
+    _rc, lines, _err = _run(capsys, _cli(server), "server")
+    assert PAIRING not in _labels(lines)
 
 
 def test_without_the_agent_it_is_absent(capsys):

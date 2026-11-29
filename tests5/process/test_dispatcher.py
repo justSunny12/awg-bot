@@ -176,7 +176,7 @@ def counted_put(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, list[st
 
     def begin(token: str) -> Progress:
         calls.append(token)
-        return Progress("pairing", "", None, None)
+        return Progress("pairing", "", None, None, "0123456789abcdef")
     monkeypatch.setattr(rig.assembled.of(module).api, name, put if name == "adapter_put" else begin)
     return f"{module}.{name}", calls
 

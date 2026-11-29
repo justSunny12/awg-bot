@@ -2,7 +2,8 @@
 tools/status.py — строки агента в `awg-bot status`: назначен ли администратор, версия агента и канал.
 
   сервер   бот: включён ли адаптер Telegram и его имя
-  шлюз     связь с сервером AWG, чья сторона должна обновиться; что сервер сказал о себе
+  шлюз     подключение командой, пока оно идёт (код сверки и срок — и до назначения администратора); связь с
+           сервером AWG, чья сторона должна обновиться; что сервер сказал о себе
 
 Строки частей (юниты, версия поставки) печатает обёртка `awg-bot.sh` — до этой команды и без
 агента. Коды: 0 — агент ответил, 1 — не узнать, назначен ли администратор, 2 — не по форме,
@@ -15,13 +16,16 @@ from __future__ import annotations
 # неответившем модуле отправил бы человека менять токен, который в порядке.
 
 import sys
+from datetime import datetime
 from typing import Callable, Final, cast
 
 from awgbot.agent.channels.telegram import api as tg_api
 from awgbot.agent.gw.channel import api as chan_api
+from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.proto.errors import RemoteError
 from tools import agentcli
+from tools import join as join_cli
 
 USAGE: Final = "usage: awg-bot status"
 GATEWAY: Final = "gateway"
@@ -80,6 +84,25 @@ def _channel(link: agentcli.Keyed) -> None:
     print(f"сервер AWG: выпуск {ver}{name}")
 
 
+def _pairing(link: agentcli.Keyed, now: datetime) -> None:
+    """Ход подключения командой: код — только пока сервер ждёт его ввода. Доведено, отказано или подключения
+    нет — строки нет. Чтение открыто терминалу и до администратора: код нужен именно тогда."""
+    try:
+        got = cast(join_api.Api, agentcli.of(join_api.Api, "gw.join", link)).progress()
+    except RemoteError as e:
+        print(_unknown("подключение командой", "gw.join.progress", e, link, True))
+        return
+    if got is None:
+        return
+    if got.phase == "pairing" and got.code:
+        until = join_cli.until_text(got.until, now)
+        print(f"подключение командой: ждёт кода — код {got.code}" + (f", до {until}" if until else ""))
+    elif got.phase == "pairing":
+        print("подключение командой: ждёт ответа сервера AWG")
+    elif got.phase in ("accepted", "linked"):
+        print("подключение командой: код подтверждён, настройка идёт")
+
+
 def _tree(args: list[str]) -> str | None:
     """Версия поставки из `--tree <версия>` (пусто — обёртка её не прочла); не по форме — `None`."""
     if not args:
@@ -90,9 +113,9 @@ def _tree(args: list[str]) -> str | None:
 
 
 def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
-         role: Callable[[], str] | None = None) -> int:
+         role: Callable[[], str] | None = None, now: Callable[[], datetime] | None = None) -> int:
     """`caller` — связь с агентом (тесты); не названа — сокет агента. `role` — роль хоста (тесты); не названа —
-    роль установки."""
+    роль установки. `now` — часы показа срока команды подключения (тесты)."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
@@ -104,6 +127,8 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
     gateway = (role or agentcli.install_role)() == GATEWAY
     try:
         link = caller if caller is not None else agentcli.connect()
+        if gateway:
+            _pairing(link, (now or join_cli.host_now)())
         try:
             admin = agentcli.identity(link).admin()
         except RemoteError as e:

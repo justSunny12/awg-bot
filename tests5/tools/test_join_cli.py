@@ -1,0 +1,358 @@
+"""Подключение шлюза командой с терминала: `tools/join.py` над собранной ролью шлюза и настоящим диспетчером провода
+агента классом `cli`; исполнитель `gw.join` подменён сценарием хода, правила доступа — настоящие.
+
+Цена ошибки: ход печатается на каждом опросе — рамка с кодом тонет в повторах; смена кода (шлюз переподключился)
+не показана — человек вводит погасший код; итог 0 при отказе сервера — установщик говорит «подключён»; «не узнали
+имя бота» выдано за «бота нет»; токен — закрытый ключ линка — в выводе или в аргументах вызовов, которые пишет журнал;
+Ctrl-C снимает подключение или кончается трассировкой; `--going` печатает номер отказанного сопряжения — установщик
+молча повторяет мёртвую команду вместо вопроса.
+"""
+from __future__ import annotations
+
+import dataclasses
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+
+from awgbot.agent import serve
+from awgbot.agent.channels.telegram.model import Adapter
+from awgbot.agent.gw.join import begin as join_begin
+from awgbot.agent.gw.join.model import Progress
+from awgbot.agent.identity.model import BindingRef
+from awgbot.agent.kernel.actlog import ActionLog
+from awgbot.agent.kernel.idem import DbIdem
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.transport.inproc import InProc
+from awgbot.proto.types import Moment
+from tests5.roles._make import Rig, assemble
+from tools import agentcli
+from tools import join as cli
+
+pytestmark = pytest.mark.unit
+
+SOCK = "/nonexistent/awg-agent/agent.sock"
+JID = "0123456789abcdef"
+TOKEN = "AWGJ1." + "DUMMY" * 12
+CMD = f"curl -fsSL https://example.org/i.sh | sudo bash -s -- --join {TOKEN}"
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone(timedelta(hours=3)))
+UNTIL = Moment("2026-11-29T13:07:00+03:00")
+RULE = cli.RULE
+
+
+def P(phase: str, code: str = "", left: int | None = None, *, why: str = "", refused_why: str = "",
+      need: str = "", detail: str = "", jid: str = JID) -> Progress:
+    return Progress(phase=phase, code=code, tries_left=left, until=UNTIL, id=jid, why=why,     # type: ignore[arg-type]
+                    refused_why=refused_why, need=need, detail=detail)
+
+
+class Script:
+    """Исполнитель `gw.join`: `begin` отвечает первым ходом (или отказом), `progress` — по очереди, последний ход
+    повторяется. Разрез связи (`cut`) — на опросе с этим номером агент перестаёт принимать команды."""
+
+    def __init__(self, first: Progress | ApiError, *rest: Progress | None) -> None:
+        self.first = first
+        self.rest = list(rest)
+        self.tokens: list[str] = []
+        self.polls = 0
+
+    def begin(self, token: str) -> Progress:
+        self.tokens.append(token)
+        if isinstance(self.first, ApiError):
+            raise self.first
+        return self.first
+
+    def progress(self) -> Progress | None:
+        self.polls += 1
+        if len(self.rest) > 1:
+            return self.rest.pop(0)
+        return self.rest[0] if self.rest else (self.first if isinstance(self.first, Progress) else None)
+
+
+class Recorded:
+    """Связь, которая пишет каждый кадр (имя операции и аргументы) и рвётся на `cut_at`-м вызове `method`."""
+
+    def __init__(self, inner: InProc, *, cut: str = "", cut_at: int = 0) -> None:
+        self._inner = inner
+        self.via = inner.via
+        self.frames: list[tuple[str, dict[str, Any]]] = []
+        self._cut, self._cut_at = cut, cut_at
+
+    def call(self, method: str, params: Any = None, **kw: Any) -> Any:
+        self.frames.append((method, dict(params or {})))
+        if method == self._cut and sum(1 for m, _ in self.frames if m == method) >= self._cut_at:
+            raise RemoteError("unavailable", {"why": "connect"}, via="agent")
+        return self._inner.call(method, params, **kw)
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch) -> Rig:
+    return assemble(tmp_path, monkeypatch, role="gateway")
+
+
+def _link(rig: Rig, cls: str = "cli") -> InProc:
+    found = serve.dispatcher(rig.assembled, idem=DbIdem(rig.kernel),
+                             log=ActionLog(rig.kernel, target_of=rig.assembled.guard.target_of))
+    client = InProc(found, client=cls, part=cls, via=serve.PART)
+    client.hello()
+    return client
+
+
+def _script(rig: Rig, monkeypatch, script: Script) -> Script:
+    api = rig.assembled.of("gw.join").api
+    monkeypatch.setattr(api, "begin", script.begin)
+    monkeypatch.setattr(api, "progress", script.progress)
+    return script
+
+
+def _admin(rig: Rig) -> None:
+    rig.assembled.of("identity").api.admin_put([BindingRef(provider="telegram", subject="1", label="", handle="")])
+
+
+def _named(rig: Rig, monkeypatch, *, slot: str | None = "Офис", bot: str | None = "awg_gw_bot") -> None:
+    """Что ответят чтения итога; `None` — чтение отказывает."""
+    def fail():
+        raise ApiError("failed", {"why": "io"})
+    chan = rig.assembled.of("gw.channel").api
+    real = chan.server
+    if slot is None:
+        monkeypatch.setattr(chan, "server", fail)
+    else:
+        monkeypatch.setattr(chan, "server", lambda: dataclasses.replace(real(), slot_name=slot))
+    tg = rig.assembled.of("channels.telegram").api
+    monkeypatch.setattr(tg, "adapter", fail if bot is None else (lambda: Adapter(on=True, number=7, handle=bot)))
+
+
+class Run:
+    def __init__(self, rc: int, out: str, err: str, link: Recorded, sleeps: int) -> None:
+        self.rc, self.out, self.err, self.link, self.sleeps = rc, out, err, link, sleeps
+
+    @property
+    def lines(self) -> list[str]:
+        return self.out.splitlines()
+
+
+def _run(rig: Rig, capsys, *argv: str, env: dict[str, str] | None = None, cut: str = "", cut_at: int = 0,
+         interrupt_at: int = 0) -> Run:
+    link = Recorded(_link(rig), cut=cut, cut_at=cut_at)
+    sleeps = [0]
+
+    def sleep(_s: float) -> None:
+        sleeps[0] += 1
+        if interrupt_at and sleeps[0] >= interrupt_at:
+            raise KeyboardInterrupt
+        if sleeps[0] > 50:
+            raise AssertionError("ход не кончился")
+    rc = cli.main(list(argv), caller=agentcli.Keyed(link, SOCK, sleep=lambda _s: None),      # type: ignore[arg-type]
+                  env={cli.ENV: CMD} if env is None else env, sleep=sleep, now=lambda: NOW)
+    got = capsys.readouterr()
+    return Run(rc, got.out, got.err, link, sleeps[0])
+
+
+def _frames(run: Run) -> int:
+    return sum(1 for ln in run.lines if ln == RULE) // 2
+
+
+# ── ход ─────────────────────────────────────────────────────────────────────
+
+def test_each_change_is_printed_once_and_equal_polls_print_nothing(rig, monkeypatch, capsys):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    s = _script(rig, monkeypatch, Script(P("pairing"), P("pairing"), P("pairing", "1234", 3), P("pairing", "1234", 3),
+                                         P("pairing", "1234", 2), P("pairing", "1234", 2), P("accepted"),
+                                         P("accepted"), P("linked"), P("linked"), P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and not run.err
+    assert s.tokens == [CMD]
+    assert _frames(run) == 1 and sum("1234" in ln for ln in run.lines) == 1
+    assert cli.until_text(UNTIL, NOW) in run.out
+    assert sum("2" in ln and ln.startswith("[awg-bot]") and "1234" not in ln for ln in run.lines) == 1
+    tail = run.lines[-4:]
+    assert len(set(tail)) == 4, "фаза напечатана дважды"
+    assert "Офис" in tail[-1] and "@awg_gw_bot" in tail[-1]
+
+
+def test_a_new_code_is_a_new_frame(rig, monkeypatch, capsys):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("pairing", "1111", 3), P("pairing", "1111", 2), P("pairing", "2222", 3),
+                                     P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and _frames(run) == 2
+    assert run.out.index("1111") < run.out.index("2222")
+
+
+def test_a_broken_plumbing_is_one_line_and_the_follow_goes_on(rig, monkeypatch, capsys):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("accepted"), P("linked"), P("linked", why="plumbing", detail="nft: DUMMY"),
+                                     P("linked", why="plumbing", detail="nft: DUMMY"), P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK
+    assert sum("nft: DUMMY" in ln for ln in run.lines) == 1
+    assert "nft: DUMMY" not in run.lines[-1]
+
+
+@pytest.mark.parametrize("slot, bot", [(None, "awg_gw_bot"), ("Офис", None), (None, None), ("Офис", "")],
+                         ids=["no_slot", "bot_read_failed", "neither", "bot_not_named_yet"])
+def test_the_result_without_an_answer_has_no_tail_and_no_negative_fact(rig, monkeypatch, capsys, slot, bot):
+    _admin(rig)
+    _named(rig, monkeypatch, slot=slot, bot=bot)
+    _script(rig, monkeypatch, Script(P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and not run.err
+    last = run.lines[-1]
+    assert ("Офис" in last) == (slot is not None)
+    assert ("@" in last) == bool(bot)
+    assert "не узнать" not in last and "нет" not in last.split()
+
+
+# ── итоговые коды ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("why", ["code", "cancel", "gone", "bad", "sessions", "expired", ""])
+def test_a_refusal_of_the_server_is_one_with_its_words(rig, monkeypatch, capsys, why):
+    _script(rig, monkeypatch, Script(P("pairing", "1234", 3), P("refused", why="refused", refused_why=why)))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_REFUSED and run.err and "ОШИБКА" in run.err
+    if why in cli._WHY:
+        assert cli._WHY[why].splitlines()[0] in run.err
+    else:
+        assert cli._GONE in run.err
+
+
+def test_the_words_of_a_code_refusal_differ_from_a_cancel_and_from_the_rest(rig, monkeypatch, capsys):
+    errs = set()
+    for why in ("code", "cancel", "gone"):
+        _script(rig, monkeypatch, Script(P("refused", why="refused", refused_why=why)))
+        errs.add(_run(rig, capsys).err)
+    assert len(errs) == 3
+
+
+@pytest.mark.parametrize("progress", [P("pairing", "1234", 3, why="expired"), P("pairing", why="version", need="5.0.0")],
+                         ids=["expired", "version"])
+def test_an_expired_command_or_another_line_ends_the_follow_with_one(rig, monkeypatch, capsys, progress):
+    _script(rig, monkeypatch, Script(P("pairing", "1234", 3), progress))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_REFUSED and run.err
+    if progress.why == "version":
+        assert "5.0.0" in run.err
+
+
+@pytest.mark.parametrize("err, word", [
+    (ApiError("invalid", {"why": "token", "check": "sum"}), cli._DAMAGED),
+    (ApiError("failed", {"why": "expired"}), cli._GONE),
+    (ApiError("failed", {"why": "version", "need": "5.0.0"}), "5.0.0"),
+    (ApiError("failed", {"why": "link", "detail": "first\nwg: DUMMY failed"}), "wg: DUMMY failed"),
+    (ApiError("failed", {"why": "other"}), "gw.join.begin"),
+], ids=["token", "expired", "version", "link", "other"])
+def test_a_refusal_of_begin_is_one_with_its_words_and_nothing_is_followed(rig, monkeypatch, capsys, err, word):
+    s = _script(rig, monkeypatch, Script(err))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_REFUSED and word in run.err
+    assert s.polls == 0 and run.out == ""
+
+
+def test_an_absent_agent_on_begin_is_three(rig, monkeypatch, capsys):
+    s = _script(rig, monkeypatch, Script(P("pairing")))
+    run = _run(rig, capsys, cut="gw.join.begin", cut_at=1)
+    assert run.rc == agentcli.RC_ABSENT and run.err and s.tokens == []
+
+
+def test_an_agent_gone_in_the_middle_of_the_follow_is_three(rig, monkeypatch, capsys):
+    _script(rig, monkeypatch, Script(P("pairing"), P("pairing", "1234", 3)))
+    run = _run(rig, capsys, cut="gw.join.progress", cut_at=3)
+    assert run.rc == agentcli.RC_ABSENT and _frames(run) == 1 and run.err
+
+
+def test_ctrl_c_is_130_with_a_line_and_the_pairing_is_not_touched(rig, monkeypatch, capsys):
+    s = _script(rig, monkeypatch, Script(P("pairing", "1234", 3)))
+    run = _run(rig, capsys, interrupt_at=2)
+    assert run.rc == cli.RC_INTERRUPTED and run.lines[-1] == cli._INTERRUPTED
+    assert "sudo awg-bot status" in run.lines[-1]
+    assert [m for m, _ in run.link.frames if m != "gw.join.progress"] == ["gw.join.begin"] and s.tokens == [CMD]
+
+
+@pytest.mark.parametrize("argv, env", [((), {}), ((), {cli.ENV: "  "}), (("extra",), None),
+                                       (("--going", "x"), None), (("--status",), None)],
+                         ids=["no_token", "blank_token", "extra_arg", "going_extra", "old_status"])
+def test_out_of_form_is_two_and_the_agent_is_not_called(rig, monkeypatch, capsys, argv, env):
+    s = _script(rig, monkeypatch, Script(P("pairing")))
+    run = _run(rig, capsys, *argv, env=env)
+    assert run.rc == agentcli.RC_USAGE and run.err and run.link.frames == [] and s.tokens == []
+
+
+def test_the_token_is_only_in_the_argument_of_begin(rig, monkeypatch, capsys):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("pairing", "1234", 3), P("accepted"), P("linked"), P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK
+    assert TOKEN not in run.out and TOKEN not in run.err
+    carry = [(m, p) for m, p in run.link.frames if TOKEN in repr(p)]
+    assert carry == [("gw.join.begin", {"token": CMD})]
+
+
+def test_the_token_is_not_in_the_words_of_a_refusal(rig, monkeypatch, capsys):
+    _script(rig, monkeypatch, Script(ApiError("invalid", {"why": "token", "check": "sum"})))
+    run = _run(rig, capsys)
+    assert TOKEN not in run.out + run.err
+
+
+# ── --going ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("phase", sorted(cli.GOING))
+def test_going_prints_the_number_for_each_going_phase(rig, monkeypatch, capsys, phase):
+    _admin(rig)
+    s = _script(rig, monkeypatch, Script(P("pairing"), P(phase)))
+    run = _run(rig, capsys, "--going", env={})
+    assert run.rc == agentcli.RC_OK and run.lines == [JID] and s.tokens == []
+
+
+@pytest.mark.parametrize("got", [P("refused", why="refused", refused_why="code"), None], ids=["refused", "none"])
+def test_going_prints_nothing_for_a_refused_or_missing_pairing(rig, monkeypatch, capsys, got):
+    _script(rig, monkeypatch, Script(P("pairing"), got))
+    run = _run(rig, capsys, "--going", env={})
+    assert run.rc == agentcli.RC_OK and run.out == ""
+
+
+def test_going_without_the_agent_is_three(rig, monkeypatch, capsys):
+    _script(rig, monkeypatch, Script(P("pairing")))
+    run = _run(rig, capsys, "--going", env={}, cut="gw.join.progress", cut_at=1)
+    assert run.rc == agentcli.RC_ABSENT and run.out == ""
+
+
+def test_the_going_phases_are_those_of_the_agent():
+    assert cli.GOING == frozenset(join_begin.GOING)
+
+
+def test_the_deadline_is_in_the_host_zone_and_another_day_carries_the_date():
+    today = cli.until_text(UNTIL, NOW)
+    other = cli.until_text(UNTIL, NOW + timedelta(days=2))
+    assert today and len(other) > len(today) and today.split()[0] in other
+    assert cli.until_text(None, NOW) == "" and cli.until_text(Moment("garbage"), NOW) == ""
+
+
+# ── права: настоящие правила, без подмены ───────────────────────────────────
+
+def test_before_the_admin_begin_and_progress_are_open_to_the_terminal_and_closed_to_the_chat(rig, monkeypatch):
+    s = _script(rig, monkeypatch, Script(P("pairing")))
+    assert rig.assembled.of("identity").api.admin() is None
+    term = _link(rig, "cli")
+    term.call("gw.join.begin", {"token": CMD}, actor=agentcli.ACTOR, idem="k-1")
+    term.call("gw.join.progress", {}, actor=agentcli.ACTOR)
+    bot = _link(rig, "bot")
+    for op, params in (("gw.join.begin", {"token": CMD}), ("gw.join.progress", {})):
+        with pytest.raises(RemoteError) as caught:
+            bot.call(op, params, actor="telegram:5", idem="k-2")
+        assert caught.value.name in ("denied", "unknown_op"), op
+    assert s.tokens == [CMD]
+
+
+def test_after_the_admin_named_by_the_pairing_the_terminal_stays_admin(rig):
+    _admin(rig)
+    term = _link(rig, "cli")
+    for op in ("gw.join.progress", "gw.channel.server", "channels.telegram.adapter", "gw.mon.repair"):
+        try:
+            term.call(op, {}, actor=agentcli.ACTOR, idem=f"k-{op}")
+        except RemoteError as e:                 # служба хоста в сборке не отвечает — это уже не правило доступа
+            assert e.name not in ("denied", "unknown_op"), (op, e.data)
