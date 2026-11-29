@@ -1,0 +1,90 @@
+"""ui.py — кнопки и ряды клавиатур, общие у экранов обеих ролей.
+
+Клавиатура пишется рядами как есть (`rows`): ряд — список кнопок, кнопка — `(подпись, данные[,
+"danger"])` или готовая кнопка `btn` (ссылка, копирование); хвосты `back` и `to_menu`, сетка
+`grid`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
+
+Подписи — из `render.chat`, атомы текста экрана — из `render.textfmt` (обработчики берут их прямо,
+отсюда они не переэкспортируются).
+"""
+from __future__ import annotations
+
+from typing import Any, Sequence, TypeVar
+
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+
+from awgbot.render import chat
+
+# данные кнопки: упакованная строка или объект данных кнопки
+Cb = str | CallbackData
+# кнопка в раскладке: (подпись, данные) / (подпись, данные, "danger") / готовая кнопка
+Button = tuple[str, Cb] | tuple[str, Cb, str] | InlineKeyboardButton
+Row = Button | Sequence[Button | None] | None
+
+T = TypeVar("T")
+
+
+def btn(text: str, cb: Cb | None = None, *, danger: bool = False, url: str | None = None,
+        copy: str | None = None) -> InlineKeyboardButton:
+    """Кнопка: данные (строка или объект данных кнопки), ссылка (url) или копирование текста
+    (copy); danger — красная (Bot API 9.x, старые клиенты рисуют обычную)."""
+    # поля, которых у кнопки нет, не передаются вовсе: разметка уходит в Telegram без пустых ключей
+    kw: dict[str, Any] = {}
+    if url is not None:
+        kw["url"] = url
+    elif copy is not None:
+        kw["copy_text"] = CopyTextButton(text=copy)
+    elif isinstance(cb, str):
+        kw["callback_data"] = cb
+    elif cb is not None:
+        kw["callback_data"] = cb.pack()
+    else:
+        raise ValueError(f"{text!r}: no callback, url or copy")
+    if danger:
+        kw["style"] = "danger"
+    return InlineKeyboardButton(text=text, **kw)
+
+
+def _button(b: Button) -> InlineKeyboardButton:
+    if isinstance(b, InlineKeyboardButton):
+        return b
+    text, cb, *flags = b
+    if set(flags) - {"danger"}:
+        # ссылка и копирование — через btn: в кортеже флагом их не выразить
+        raise ValueError(f"{text!r}: {flags}")
+    return btn(text, cb, danger="danger" in flags)
+
+
+def rows(*spec: Row) -> InlineKeyboardMarkup:
+    """Ряды кнопок как есть. Ряд — список кнопок; одиночная кнопка (кортеж или готовая кнопка) —
+    свой ряд. None вместо кнопки или ряда — пропуск, пустой ряд выпадает: условные кнопки пишутся
+    прямо в раскладке."""
+    out: list[list[InlineKeyboardButton]] = []
+    for row in spec:
+        if row is None:
+            continue
+        items: Sequence[Button | None] = [row] if isinstance(row, (tuple, InlineKeyboardButton)) else row
+        buttons = [_button(b) for b in items if b is not None]
+        if buttons:
+            out.append(buttons)
+    return InlineKeyboardMarkup(inline_keyboard=out)
+
+
+def grid(buttons: Sequence[T | None], per: int) -> list[list[T]]:
+    """Плоский список кнопок — рядами по per (None пропускаются)."""
+    present = [b for b in buttons if b is not None]
+    return [present[i:i + per] for i in range(0, len(present), per)]
+
+
+def back(cb: Cb, text: str = chat.BACK) -> tuple[str, Cb]:
+    """Хвост «назад» — на экран cb."""
+    return (text, cb)
+
+
+def to_menu(cb: Cb, text: str = chat.TO_MENU) -> tuple[str, Cb]:
+    """Хвост «в меню» — на главную роли cb."""
+    return (text, cb)
+
+
+__all__ = ["Cb", "Button", "Row", "btn", "rows", "grid", "back", "to_menu"]
