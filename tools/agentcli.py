@@ -141,12 +141,8 @@ def _remote(api: object, module: str, caller: Caller) -> Any:
     return remote(cast("type[Any]", api), module, caller, actor=lambda: ACTOR)
 
 
-def of(api: object, module: str, caller: Caller, *, only: Sequence[str] = ()) -> Any:
-    """Договор модуля `module` у агента — от имени терминала (тип ответа называет вызывающий). `only` — только эти
-    операции договора: заглушка строится по каждой названной, а у договора бывают внутренние операции с типами,
-    которых провод не передаёт (их терминал и не зовёт)."""
-    if only:
-        api = type(f"{getattr(api, '__name__', 'Api')}Part", (), {n: getattr(api, n) for n in only})
+def of(api: object, module: str, caller: Caller) -> Any:
+    """Договор модуля `module` у агента — от имени терминала (тип ответа называет вызывающий)."""
     return _remote(api, module, caller)
 
 

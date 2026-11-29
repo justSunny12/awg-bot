@@ -31,6 +31,7 @@ from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
+from awgbot.proto.ops import local_of
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.fds import Cred, close_all
 from awgbot.proto.transport.local import UnixServer
@@ -135,7 +136,7 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
         served = built.served.get(module.name)
         if served is None:
             raise AssemblyError(f"у модуля {module.name} нет перечня исполняемых операций")
-        opened = {op: _classes(built, f"{module.name}.{op}") for op in served}
+        opened = {op: _classes(built, f"{module.name}.{op}", getattr(module.contract, op)) for op in served}
         wired = frozenset(op for op, classes in opened.items() if classes)
         out.add(module.name, module.contract, module.api, only=wired,
                 clients={f"{module.name}.{op}": opened[op] for op in wired})
@@ -143,12 +144,12 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight
     return cast(Dispatcher, _Halting(out, built.base.halt, flight if flight is not None else Flight()))
 
 
-def _classes(built: Assembled, op: str) -> frozenset[str]:
-    """Классы клиентов операции по её правилу; пусто — `@internal`."""
+def _classes(built: Assembled, op: str, fn: object) -> frozenset[str]:
+    """Классы клиентов операции по её правилу; пусто — `@internal` (пометка `local` операции `fn`)."""
     found = built.rules.get(op)
     if found is None:
         raise AssemblyError(f"у операции {op} нет правила")
-    if not found.roles and not found.anyone:
+    if callable(fn) and local_of(fn):
         return frozenset()
     if not found.via:
         return CLASSES

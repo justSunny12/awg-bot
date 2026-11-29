@@ -99,7 +99,8 @@ def _release_keep(tmp_path: Path, env: dict[str, str]) -> tuple[subprocess.Compl
         "set -euo pipefail",
         f'INSTALL_DIR="{root}"; RELEASE_DIR="$INSTALL_DIR/.release"',
         'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }; is_gateway_role() { return 1; }',
-        _extract_func(src, "tree_version"), _extract_func(src, "release_keep"), "release_keep",
+        _extract_func(src, "tree_version"), _extract_func(src, "release_keep"), _extract_func(src, "release_drop"),
+        "release_keep",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", **env})

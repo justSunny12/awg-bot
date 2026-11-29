@@ -1,7 +1,8 @@
 # install/lib/rollback.sh — часть awg-bot.sh: снимок данных перед переходом
 # через версию совместимости или шагом схемы базы, возврат на прежнюю версию
 # (`rollback`, `rollback --forget`), уборка снимка по сроку
-# (`__prev_data_sweep`) и архив последнего выпуска для набора шлюза.
+# (`__prev_data_sweep`). Архив последнего выпуска для набора шлюза — в
+# соседней части release.sh.
 #
 # Не запускается сам: awg-bot.sh читает его при разборе вслед за update.sh —
 # пути, утилиты, замок установки, сторож и удержание набора — оттуда.
@@ -69,7 +70,6 @@ PREV_DATA="$INSTALL_DIR/.prev-data"
 PREV_DATA_DAYS=7                                 # срок после фиксации обновления
 PREV_DATA_SPARE_KB=16384                         # сколько должно остаться свободным сверх снимка
 PREV_DATA_NEW=0                                  # снимок снят этим прогоном второй половины (ловушке)
-RELEASE_DIR="$INSTALL_DIR/.release"              # awg-bot.tgz, awg-bot.tgz.sig, version — пара последнего выпуска
 PD_CODE=""; PD_ENV=""; PD_BAD=""
 
 prev_data_get() {  # prev_data_get КЛЮЧ → первое значение ключа в meta снимка; нет — пусто
@@ -558,36 +558,4 @@ cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; �
     venv_prune
     rm -f "$UPDATE_RUNNING"
     echo "dropped ${prev:-?}"
-}
-
-# ── архив последнего выпуска — для набора шлюза ──────────────────────────────
-# Набор шлюза из кода установки — не архив выпуска (другой tar, другое время):
-# подпись выпуска к нему не подходит. Поэтому архив, которым ставилась версия,
-# и его подпись (если она была и принята) остаются в $RELEASE_DIR; tools/gwkit.py
-# берёт пару, когда версия архива — версия сервера. Прежняя пара заменяется.
-release_keep() {  # конец второй половины обновления; отказ сохранить — не помеха обновлению
-    local tgz="${AWG_UPDATE_TGZ:-}" sig="" new="$RELEASE_DIR.new"
-    if is_gateway_role; then rm -rf "$RELEASE_DIR"; return 0; fi   # наборы собирает сервер AWG
-    if [[ -n "$tgz" && "${AWG_UPDATE_SIG:-0}" == "1" && -f "$tgz.sig" ]]; then sig="$tgz.sig"; fi
-    if [[ -z "$tgz" || ! -f "$tgz" ]]; then
-        rm -rf "$RELEASE_DIR"              # архива этой версии нет — пара прежней версии набору не годится
-        return 0
-    fi
-    rm -rf "$new"
-    if ( umask 077
-         mkdir -p "$new" && chmod 700 "$new" && cp "$tgz" "$new/awg-bot.tgz" || exit 1
-         if [[ -n "$sig" ]]; then cp "$sig" "$new/awg-bot.tgz.sig" || exit 1; fi
-         printf '%s\n' "$(tree_version "$INSTALL_DIR")" > "$new/version" ); then
-        rm -rf "$RELEASE_DIR"
-        mv "$new" "$RELEASE_DIR"
-        if [[ -n "$sig" ]]; then
-            log "архив выпуска с подписью сохранён для набора шлюза: $RELEASE_DIR"
-        else
-            log "архив выпуска сохранён для набора шлюза без подписи: $RELEASE_DIR"
-        fi
-    else
-        rm -rf "$new"
-        warn "архив выпуска не сохранён в $RELEASE_DIR — набор шлюза соберётся из кода установки"
-    fi
-    return 0
 }

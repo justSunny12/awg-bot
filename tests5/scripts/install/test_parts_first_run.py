@@ -30,15 +30,16 @@ BOT = core_value("SERVICE")
 LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_awg_kernel", "ensure_python",
           "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
-          "cleanup_delivery")
+          "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_tool", "install_unit", "agent_up",
         "bot_step", "bot_step_why", "admin_first_code", "cmd_reconfigure")
 
 
 def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int = 0, rc: int = 0, tty_rc: int = 0,
-         token_file: bool = False, code_rc: int = 0) -> list[str]:
+         token_file: bool = False, code_rc: int = 0, keep_rc: int = 0) -> list[str]:
     """`put_rc` — исход инструмента токена, `ready_rc` — дождались ли сокета агента, `rc` — ожидаемый код прогона;
-    `tty_rc` — есть ли терминал, `token_file` — лежит ли файл токена бота, `code_rc` — исход выпуска кода."""
+    `tty_rc` — есть ли терминал, `token_file` — лежит ли файл токена бота, `code_rc` — исход выпуска кода,
+    `keep_rc` — исход сохранения пары выпуска."""
     inst = tmp_path / "opt"
     (inst / "awgbot").mkdir(parents=True)
     (inst / "awgbot" / "__main__.py").write_text("# main\n", encoding="utf-8")
@@ -53,6 +54,7 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
     steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
     steps += f'agent_ready() {{ echo agent_ready >> "{log}"; return {ready_rc}; }}\n'
     steps += f'tty_here() {{ echo tty_here >> "{log}"; return {tty_rc}; }}\n'
+    steps += f'release_first_keep() {{ echo release_first_keep >> "{log}"; return {keep_rc}; }}\n'
     steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 $2" != "adapter put" ]] || return {put_rc}; '
               f'[[ "$1 $2" != "admin code" ]] || return {code_rc}; }}\n')
     prog = "\n".join([
@@ -80,8 +82,8 @@ def test_the_first_server_run_takes_the_token_from_a_running_agent_then_prints_t
     steps = _run(tmp_path, "server", "--first-run")
     _order(steps, ["tty_here", "ensure_awg_kernel", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
                    f"systemctl enable {CORE}", f"systemctl enable {AGENT}", f"systemctl restart {CORE}",
-                   f"systemctl restart {AGENT}", "agent_ready", "cli_tool adapter put", "print_map",
-                   "cli_tool admin code", "cleanup_delivery"])
+                   f"systemctl restart {AGENT}", "release_first_keep", "agent_ready", "cli_tool adapter put",
+                   "print_map", "cli_tool admin code", "cleanup_delivery"])
     assert not [s for s in steps if s.startswith("systemctl") and s.split()[-1] == BOT], \
         f"установщик тронул бота — его включает служба хоста: {steps}"
     assert not [s for s in steps if "firewall" in s], f"установка тронула файервол: {steps}"
@@ -93,7 +95,15 @@ def test_the_first_server_run_without_an_accepted_token_stops_before_the_code_an
     assert steps[-1].startswith("DIE"), steps
     assert "cli_tool admin code" not in steps and "print_map" not in steps, steps
     assert "cleanup_delivery" in steps, "каталог распаковки остался во временном"
+    assert steps.index("release_first_keep") < steps.index("cleanup_delivery"), "пары выпуска для набора шлюза нет"
     assert ("cli_tool adapter put" in steps) is (ready_rc == 0), steps
+
+
+def test_a_release_pair_that_did_not_land_does_not_stop_the_first_run(tmp_path):
+    steps = _run(tmp_path, "server", "--first-run", keep_rc=1)
+    _order(steps, ["release_first_keep", "agent_ready", "cli_tool adapter put", "print_map", "cli_tool admin code",
+                   "cleanup_delivery"])
+    assert not [s for s in steps if s.startswith("DIE")], steps
 
 
 def test_a_refused_first_code_does_not_stop_the_first_run_and_says_how_to_get_it(tmp_path):
@@ -164,6 +174,7 @@ def test_the_gateway_lays_out_the_parts_and_starts_the_agent(tmp_path):
                    f"systemctl enable {AGENT}", f"systemctl restart {AGENT}", "cleanup_delivery"])
     assert not [s for s in steps if s.startswith("systemctl") and s.split()[-1] == BOT], steps
     assert not [s for s in steps if s.startswith("cli_tool")], "токен бота шлюза ведёт сервер AWG"
+    assert "release_first_keep" not in steps, "набор шлюза собирает сервер AWG"
 
 
 def test_a_reconfigure_lays_out_the_parts_and_restarts_only_a_running_agent(tmp_path):
@@ -173,6 +184,99 @@ def test_a_reconfigure_lays_out_the_parts_and_restarts_only_a_running_agent(tmp_
     assert f"systemctl restart {AGENT}" not in steps, steps
     assert not [s for s in steps if s.startswith("systemctl") and s.split()[-1] == BOT], steps
     assert not [s for s in steps if s.startswith("cli_tool")], "перенастройка токен не спрашивает"
+
+
+# ── пара выпуска для набора шлюза ────────────────────────────────────────────
+
+def _keep(tmp_path: Path, *, verify_rc: int = 0, verify_out: str = "ok 5.0.1 DUMMY main", sig: bool = True,
+          gateway: bool = False, relative: bool = False, prior: bool = False,
+          mv_fails: bool = False) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """Настоящие `release_first_keep`, `release_keep`, `release_drop`; проверку подписи (`release_verify_run`)
+    подменяет журнал: `verify_rc` и `verify_out` — её исход и ответ. `prior` — пара прошлой установки на месте,
+    `mv_fails` — переименование отказывает."""
+    root = tmp_path / "opt"; (root / "awgbot").mkdir(parents=True)
+    (root / "awgbot" / "__version__.py").write_text('__version__ = "5.0.1"\n', encoding="utf-8")
+    if prior:
+        (root / ".release").mkdir()
+        (root / ".release" / "awg-bot.tgz").write_bytes(b"DUMMY prior archive")
+    dl = tmp_path / "dl"; dl.mkdir()
+    tgz = dl / "awg-bot.tgz"; tgz.write_bytes(b"DUMMY archive")
+    if sig:
+        (dl / "awg-bot.tgz.sig").write_bytes(b"DUMMY signature")
+    vlog = tmp_path / "verify.log"
+    src = flat()
+    prog = "\n".join([
+        "set -euo pipefail", f'INSTALL_DIR="{root}"; RELEASE_DIR="$INSTALL_DIR/.release"',
+        'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
+        f"is_gateway_role() {{ return {0 if gateway else 1}; }}",
+        "mv() { return 1; }" if mv_fails else "",
+        f'release_verify_run() {{ echo "$*" >> "{vlog}"; printf "%s\\n" "{verify_out}"; return {verify_rc}; }}',
+        *(sh_func(src, n) for n in ("tree_version", "release_keep", "release_drop", "release_first_keep")),
+        f'cd "{dl}"', f'release_first_keep "{"awg-bot.tgz" if relative else tgz}"', 'echo "rc=$?"'])
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0 and "rc=0" in r.stdout, r.stdout + r.stderr
+    return r, root / ".release", vlog
+
+
+@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+def test_the_first_run_keeps_the_archive_and_the_accepted_signature(tmp_path, relative):
+    _r, rel, vlog = _keep(tmp_path, relative=relative)
+    assert {p.name: p.read_bytes() for p in rel.iterdir()} == {
+        "awg-bot.tgz": b"DUMMY archive", "awg-bot.tgz.sig": b"DUMMY signature", "version": b"5.0.1\n"}
+    tgz = tmp_path / "dl" / "awg-bot.tgz"
+    assert vlog.read_text(encoding="utf-8").split() == [str(tgz), f"{tgz}.sig"], "подпись сверена не по этому архиву"
+
+
+@pytest.mark.parametrize(("verify_out", "verify_rc"), [
+    ("подпись выпуска не принята: DUMMY", 1), ("подпись выпуска не проверена: DUMMY", 1), ("", 127)],
+    ids=["refused", "unreadable", "not-run"])
+def test_a_signature_not_accepted_leaves_no_pair_at_all(tmp_path, verify_out, verify_rc):
+    """Архив без подписи шлюз с установленным агентом не примет: пары нет — ни новой, ни прежней; строка
+    одна, слова модуля проверки в ней не удваиваются."""
+    r, rel, _vlog = _keep(tmp_path, verify_out=verify_out, verify_rc=verify_rc, prior=True)
+    assert not rel.exists()
+    warns = [ln for ln in r.stderr.splitlines() if ln.startswith("WARN")]
+    assert len(warns) == 1, r.stderr
+    if verify_out:
+        assert warns[0].count(verify_out.split(":")[0]) == 1 and "DUMMY" in warns[0]
+
+
+def test_the_three_outcomes_say_different_things(tmp_path):
+    said = []
+    for n, (out, rc) in enumerate([("подпись выпуска не принята: DUMMY", 1),
+                                   ("подпись выпуска не проверена: DUMMY", 1), ("", 127)]):
+        here = tmp_path / str(n); here.mkdir()
+        said.append(_keep(here, verify_out=out, verify_rc=rc)[0].stderr.replace("DUMMY", ""))
+    assert len(set(said)) == 3
+
+
+def test_without_a_signature_the_archive_is_kept_alone_and_nothing_is_verified(tmp_path):
+    r, rel, vlog = _keep(tmp_path, sig=False)
+    assert sorted(p.name for p in rel.iterdir()) == ["awg-bot.tgz", "version"] and not vlog.exists()
+    assert not r.stderr
+
+
+def test_on_a_gateway_the_first_run_keeps_nothing_and_checks_nothing(tmp_path):
+    r, rel, vlog = _keep(tmp_path, gateway=True, prior=True)
+    assert not rel.exists() and not vlog.exists() and not r.stderr
+
+
+def test_a_pair_that_cannot_be_put_in_place_is_a_warning_and_not_a_failure(tmp_path):
+    r, rel, _vlog = _keep(tmp_path, mv_fails=True)
+    assert "WARN" in r.stderr and not rel.exists()
+    assert not (rel.parent / ".release.new").exists(), "недоложенная пара осталась рядом"
+
+
+def test_the_delivery_cleanup_takes_the_signature_beside_the_archive_too(tmp_path):
+    unpacked = tmp_path / "tmp" / "awg-bot-install.X"; unpacked.mkdir(parents=True)
+    tgz = tmp_path / "dl" / "awg-bot.tgz"; tgz.parent.mkdir()
+    tgz.write_bytes(b"DUMMY archive"); (tgz.parent / "awg-bot.tgz.sig").write_bytes(b"DUMMY signature")
+    (tgz.parent / "other").write_bytes(b"DUMMY")
+    prog = "\n".join(["set -euo pipefail", "log() { :; }", sh_func(flat(), "cleanup_delivery"),
+                      f'cleanup_delivery "{unpacked}" "{tgz}"'])
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0, r.stderr
+    assert [p.name for p in tgz.parent.iterdir()] == ["other"], "подпись выпуска осталась рядом с убранным архивом"
 
 
 # ── агент на связи ───────────────────────────────────────────────────────────

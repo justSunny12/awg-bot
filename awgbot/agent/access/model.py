@@ -17,7 +17,7 @@ import inspect
 from dataclasses import dataclass
 from typing import Annotated, Callable, Final, Literal, Mapping, TypeVar
 
-from awgbot.proto.ops import kind_of, ops_of
+from awgbot.proto.ops import kind_of, local, ops_of
 from awgbot.proto.types import Actor, Max, Min
 
 # ── идентификаторы области людей ─────────────────────────────────────────────
@@ -112,10 +112,13 @@ def rule(roles: Roles = NOBODY, *, anyone: bool = False, unclaimed: bool = False
         def rename(self, device: DeviceId, name: Name) -> Device: ...
     """
     made = Rule(roles=roles, anyone=anyone, unclaimed=unclaimed, owning=owning, arg=arg, via=via, target=target)
+    # правило без адресатов — операция не для провода: пометку `proto.ops.local` ставит само правило, и
+    # диспетчер, заглушки соседа и сторож провода судят по ней одной
+    inner = not roles and not anyone
 
     def mark(fn: F) -> F:
         setattr(fn, _ATTR, made)
-        return fn
+        return local(fn) if inner else fn
     return mark
 
 

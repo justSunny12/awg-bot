@@ -22,6 +22,8 @@ F = TypeVar("F", bound=Callable[..., Any])
 _KIND_ATTR: Final = "__op_kind__"
 _TIME_ATTR: Final = "__op_time__"
 _SECRET_ATTR: Final = "__op_secret__"
+_LOCAL_ATTR: Final = "__op_local__"
+_T = TypeVar("_T")
 
 
 def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None, secret: bool = False) -> Any:
@@ -69,14 +71,28 @@ def secret_of(fn: Callable[..., Any]) -> bool:
     return bool(getattr(fn, _SECRET_ATTR, False))
 
 
+def local(fn: _T) -> _T:
+    """Операцию зовут только модули своего процесса: на провод она не выходит, и её типы не обязаны его
+    проходить. Пометку ставит правило договора без адресатов (`rule()` модуля `access`, в том числе
+    `@internal`); диспетчер агента такую операцию не открывает, заглушки соседа
+    (`proto/client.py`) такой операции не строят — кодек над её типами не собрался бы."""
+    setattr(fn, _LOCAL_ATTR, True)
+    return fn
+
+
+def local_of(fn: Callable[..., Any]) -> bool:
+    """Операция помечена `local`: с провода её не зовут."""
+    return bool(getattr(fn, _LOCAL_ATTR, False))
+
+
 def time_ms(fn: Callable[..., Any]) -> int:
     """Потолок времени операции по её классу, мс."""
     return timeouts.CLASS_MS[getattr(fn, _TIME_ATTR, "read")]
 
 
 def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
-    """Операции класса `Api`: публичные функции с видом. Один перечень для
-    диспетчера и для заглушки клиента."""
+    """Операции класса `Api`: публичные функции с видом — все, и провода, и помеченные
+    `local`. Перечень провода (заглушки клиента) — `wire_ops`."""
     found: dict[str, Callable[..., Any]] = {}
     for name, fn in inspect.getmembers(api, inspect.isfunction):
         if name.startswith("_"):
@@ -92,6 +108,11 @@ def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
     if not found:
         raise TypeError(f"{module}: у Api нет операций")
     return found
+
+
+def wire_ops(api: type, module: str) -> dict[str, Callable[..., Any]]:
+    """Операции класса `Api`, которые ходят по проводу: `ops_of` без помеченных `local`."""
+    return {name: fn for name, fn in ops_of(api, module).items() if not local_of(fn)}
 
 
 def kind_of(fn: Callable[..., Any]) -> OpKind:

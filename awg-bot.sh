@@ -30,7 +30,8 @@
 # Обновление со сторожем и набором (update, __post_update, __update_*) — частью
 # в install/lib (update.sh): скрипт читает её при разборе. Там же
 # rollback.sh — снимок данных перед переходом через версию совместимости или
-# шагом схемы базы, `rollback`, уборка снимка по сроку и архив выпуска для набора шлюза — и
+# шагом схемы базы, `rollback` и уборка снимка по сроку; release.sh — архив
+# выпуска с подписью для набора шлюза и запуск проверки подписи; и
 # prevhost.sh: что возврат приводит в соответствие с возвращёнными данными
 # (конфиги AWG, юниты интерфейсов, порт sshd в настройках), и prevetc.sh —
 # файлы настроек хоста, которыми владеет продукт (резолверы, пересылка пакетов,
@@ -48,6 +49,10 @@
 #                          юниты, запуск службы хоста и агента, токен бота —
 #                          обязательно, без него установка не кончается; файл
 #                          токена уже на месте — сначала «оставить?», —
+#                          пара выпуска для набора шлюза — архив поставки и
+#                          подпись, если её приняли ключи поставки, в
+#                          $INSTALL_DIR/.release, до шага токена (не легла —
+#                          строкой, установка идёт дальше; шлюз пары не держит),
 #                          карта, код первого администратора, уборка);
 #                          --bot — только токен бота (tools/adapter.py: ввод
 #                          без эха с терминала, принимает агент; на шлюзе —
@@ -345,6 +350,16 @@
 #                          шлюза; на сервере AWG — отказ.
 #   status                 состояние сервиса и пути; строкой — состояние core и
 #                          команда его журнала (journalctl -u awg-core).
+#   first-device [--no-qr] сервер: конфигурация первого устройства администратора
+#                          в терминал (tools/first_device.py, через сокет агента) —
+#                          ссылка, QR и файл /root/awg-bot-first-device.conf (0600);
+#                          на шлюзе — отказ.
+#   gw-kit --stdout        сервер: поставка для шлюза без доступа к GitHub одним
+#                          sh-файлом в трубу (tools/gwkit.py) — архив выпуска из
+#                          $INSTALL_DIR/.release (с подписью, если она принята) и
+#                          исходники AmneziaWG по install/awg.lock из кэша
+#                          $CORE_STATE_DIR/awg-src (нет там — с GitHub); на шлюзе —
+#                          отказ при любых аргументах.
 
 set -euo pipefail
 
@@ -1012,6 +1027,8 @@ cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <ар�
         rm -f "$what" && log "удалён установщик: $what"
     fi
     [[ -n "$tgz" && -f "$tgz" ]] && { rm -f "$tgz" && log "удалён архив: $tgz"; }
+    # подпись выпуска едет рядом с архивом (установщик кладёт её туда же) — уходит вместе с ним
+    [[ -n "$tgz" && -f "$tgz.sig" ]] && rm -f "$tgz.sig"
     return 0
 }
 
@@ -1127,6 +1144,9 @@ cmd_reconfigure() {
         systemctl is-active --quiet "$CORE_SERVICE" && { svc_state="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
             || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
         agent_up
+        # пара выпуска для набора шлюза — до шага токена: установка, оборванная на нём, код уже поставила,
+        # а архив поставки уберёт cleanup_delivery
+        release_first_keep "$cleanup_tgz" || true
         # Фильтр входа по SSH установка не ставит: его включает администратор в боте
         local brc=0
         bot_step || brc=$?
@@ -1164,6 +1184,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/parts.sh"
 . "$SELF_DIR/install/lib/update.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
+. "$SELF_DIR/install/lib/release.sh"
 . "$SELF_DIR/install/lib/prevhost.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/prevupd.sh"
@@ -1682,6 +1703,14 @@ server_tool() {
     cli_tool "$@"
 }
 cmd_first_device() { server_tool first_device "$@"; }
+# gw-kit — поставка для шлюза без доступа к GitHub собирается на сервере AWG; кэш исходников AmneziaWG — у root,
+# путь к нему знает обёртка
+cmd_gw_kit() {
+    ! is_gateway_role || die "awg-bot gw-kit — команда сервера AWG, а здесь шлюз"
+    [[ $# -eq 1 && "$1" == "--stdout" ]] \
+        || die "usage: awg-bot gw-kit --stdout | ssh root@ШЛЮЗ 'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'"
+    server_tool gwkit --stdout --cache "$SRC_CACHE_DIR"
+}
 
 ensure_awg_kernel() {  # первичная установка обеих ролей: AmneziaWG версии манифеста
     echo; log "─── AmneziaWG (версия прибита к поставке: install/awg.lock) ───"
@@ -1849,6 +1878,9 @@ awg-bot — управление установленным ботом.
   awg-bot first-device [--no-qr]
                              сервер: конфигурация первого устройства администратора в терминал — ссылка,
                              QR и файл /root/awg-bot-first-device.conf (права 600)
+  awg-bot gw-kit --stdout    сервер: поставка для шлюза без доступа к GitHub — архив выпуска (с подписью,
+                             если она принята) и исходники AmneziaWG, без ключей и токенов:
+                             sudo awg-bot gw-kit --stdout | ssh root@ШЛЮЗ 'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'
   awg-bot reconfigure        перенастроить топологию (wizard); на шлюзе — без вопросов
   awg-bot reconfigure --bot  сменить токен бота (ввод без эха); на шлюзе — с сервера AWG
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
@@ -1895,6 +1927,7 @@ case "$VERB" in
     __post_uninstall) cmd_post_uninstall ;;
     status)      cmd_status ;;
     first-device) cmd_first_device "$@" ;;
+    gw-kit)      cmd_gw_kit "$@" ;;
     admin)       cmd_admin "$@" ;;
     firewall)    cmd_firewall "$@" ;;
     repair)      cmd_repair "$@" ;;

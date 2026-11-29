@@ -57,7 +57,7 @@ def _bot(link: agentcli.Keyed) -> None:
 
 
 def _channel(link: agentcli.Keyed) -> None:
-    chan = cast(chan_api.Api, agentcli.of(chan_api.Api, "gw.channel", link, only=("state", "server")))
+    chan = cast(chan_api.Api, agentcli.of(chan_api.Api, "gw.channel", link))
     try:
         st = chan.state()
     except RemoteError as e:

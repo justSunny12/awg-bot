@@ -3,7 +3,8 @@
 `remote(Api, "devices", caller)` возвращает объект с теми же методами, что у
 `Api` модуля: аргументы кодируются по сигнатуре, вызов уходит транспортом,
 ответ разбирается обратно в типы модуля. Проверка типов видит обычный `Api`,
-ручных описаний провода нет.
+ручных описаний провода нет. Операций, помеченных `local` (`proto/ops.py`), у
+заглушки нет: по проводу их не зовут, и кодек над их типами не строится.
 
 `aremote` — то же для кода в цикле событий: методы — корутины с подписью
 метода `Api`, синхронный вызов транспорта идёт в нити (`asyncio.to_thread`),
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Mapping, TypeVar, cast
 
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.ops import OpKind, kind_of, ops_of, time_ms
+from awgbot.proto.ops import OpKind, kind_of, time_ms, wire_ops
 from awgbot.proto.errors import PATH_MAX, ApiError, RemoteError, clip
 from awgbot.proto.transport.base import Caller
 from awgbot.proto.transport.fds import close_all
@@ -105,7 +106,7 @@ def remote(api: type[T], module: str, caller: Caller, *,
     """Заглушка `Api` модуля `module` у соседа. `actor` — кто действует (у
     клиентов агента); у клиентов core актора нет."""
     members = {name: staticmethod(_stub(name, fn, module, caller, actor))
-               for name, fn in ops_of(api, module).items()}
+               for name, fn in wire_ops(api, module).items()}
     return cast(T, type(f"Remote{api.__name__}", (), members)())
 
 
@@ -173,5 +174,5 @@ def aremote(api: type[T], module: str, caller: Caller, *,
     метода договора, ответ — типы модуля. Тип — `Any`: «тот же `Api`, но корутины»
     проверка типов не выражает; подпись держат `signature.bind` при вызове и сторож заглушек."""
     members = {name: staticmethod(_async(api, name, fn, module, caller, actor))
-               for name, fn in ops_of(api, module).items()}
+               for name, fn in wire_ops(api, module).items()}
     return type(f"AsyncRemote{api.__name__}", (), members)()

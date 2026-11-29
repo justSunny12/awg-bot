@@ -41,11 +41,10 @@ def _in_parts(name: str) -> list[Path]:
 # ── сериализуемость сигнатур ────────────────────────────────────────────────
 
 def _internal(fn: Any) -> bool:
-    """`@internal`: пометка правила есть, адресатов нет — операцию зовут модули агента в своём процессе. Операция
-    без пометки (договор службы хоста, всё вне агента) — операция провода."""
-    from awgbot.agent.access.model import rule_of
-    found = rule_of(fn)
-    return found is not None and not found.roles and not found.anyone
+    """Операция не для провода — пометка `local` (её ставит правило без адресатов, `@internal`): операцию зовут
+    модули агента в своём процессе. Без пометки (договор службы хоста, всё вне агента) — операция провода."""
+    from awgbot.proto.ops import local_of
+    return local_of(fn)
 
 
 def wire_roots(module: ModuleType) -> list[Any]:
@@ -114,6 +113,30 @@ def api_problems(module: ModuleType) -> list[str]:
 
 def _api_modules() -> list[str]:
     return sorted(module_name(p) for p in _in_parts("api.py"))
+
+
+class _Dead:
+    via = "agent"
+
+    def call(self, *_a: Any, **_kw: Any) -> Any:
+        raise AssertionError("заглушка позвала провод при постройке")
+
+
+def _agent_api_modules() -> list[str]:
+    return [m for m in _api_modules() if m.startswith(f"{PKG.name}.agent.")]
+
+
+@pytest.mark.parametrize("mod", _agent_api_modules())
+def test_every_agent_contract_builds_its_neighbour_stubs(mod):
+    """Заглушки соседа (`remote`, `aremote`) строятся для каждого договора агента: операция не для провода
+    помечена `local` и заглушкой не строится — обходить договор перечнем операций некому не нужно."""
+    from awgbot.proto.client import aremote, remote
+    api = getattr(importlib.import_module(mod), "Api", None)
+    if not isinstance(api, type):
+        pytest.skip("в модуле нет Api — его называет сторож выше")
+    name = mod.removeprefix(f"{PKG.name}.agent.").removesuffix(".api")
+    remote(api, name, _Dead())
+    aremote(api, name, _Dead())
 
 
 @pytest.mark.parametrize("mod", _api_modules() or ["(api.py пока нет)"])
