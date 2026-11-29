@@ -52,22 +52,6 @@ def test_the_bot_unit_is_skipped_without_its_environment_file(tmp_path):
     assert "ConditionPathExists" not in core, "служба хоста стартует и без токена бота"
 
 
-# ── awg-bot status ──────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("rc, warned", [(0, False), (3, False), (4, True)], ids=["active", "inactive", "no-unit"])
-def test_status_says_the_unit_is_missing_only_when_systemd_does_not_know_it(tmp_path, rc, warned):
-    prog = "\n".join([
-        "set -euo pipefail", f'INSTALL_DIR=/opt/awg-bot; ETC_DIR=/etc/awg-bot; DATA_DIR=/var/lib/awg-bot',
-        f'SERVICE=awg-bot; CORE_SERVICE=awg-core; CORE_UNIT_PATH="{tmp_path}/none.service"',
-        'warn() { echo "WARN $*"; }',
-        f'systemctl() {{ echo "awg-bot.service - AmneziaWG Telegram bot"; return {rc}; }}',
-        _func(SRC, "cmd_status"), "cmd_status"])
-    r = _bash(prog)
-    assert r.returncode == 0, r.stderr
-    assert ("WARN" in r.stdout) is warned, r.stdout
-    assert "AmneziaWG Telegram bot" in r.stdout
-
-
 # ── запись значения в шаблон настроек ───────────────────────────────────────
 
 def _sed_shim(bin_dir: Path) -> None:

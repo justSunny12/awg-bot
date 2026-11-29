@@ -713,29 +713,3 @@ def test_the_wiping_installer_takes_core_down_too(tmp_path):
         assert f"nft delete table {ROUTE}" in calls, (role, calls)
         rms = " ".join(c for c in calls if c.startswith("rm "))
         assert core_value("CORE_UNIT_PATH") in rms and core_value("CORE_STATE_DIR") in rms, (role, rms)
-
-
-# ── статус ───────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("unit", [True, False], ids=["core-unit", "no-core-unit"])
-def test_status_names_core_only_where_its_unit_is(tmp_path, script, unit):
-    """`awg-bot status`: строка о core — с его состоянием и командой журнала,
-    когда юнит есть; на установке без core строки нет (а не «inactive»,
-    сбивающее с толку)."""
-    globs = core_globals(tmp_path)
-    core_unit = tmp_path / core_value("CORE_UNIT_PATH").lstrip("/")
-    if unit:
-        core_unit.write_text("[Unit]\n", encoding="utf-8")
-    prog = "\n".join([
-        "set -euo pipefail", "SERVICE=awg-bot; INSTALL_DIR=/opt/awg-bot; ETC_DIR=/c; DATA_DIR=/d",
-        globs, 'warn() { echo "WARN $*" >&2; }',
-        'systemctl() { case "$1" in is-active) [ "$2" = "awg-core" ] && { echo active; return 0; }; return 3 ;; '
-        'status) echo "awg-bot.service - bot" ;; esac; }',
-        _func(script, "cmd_status"), "cmd_status"])
-    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0, r.stderr
-    core = [ln for ln in r.stdout.splitlines() if ln.startswith("core:")]
-    if unit:
-        assert core == [f"core: active — journalctl -u {CORE} -e -o short-iso"], r.stdout
-    else:
-        assert core == [], r.stdout

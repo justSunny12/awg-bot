@@ -1,7 +1,7 @@
 """
 tools/agentcli.py — общее у инструментов терминала, которые зовут агента по его
-сокету: аварийных команд `awg-bot admin`, `firewall` и (на шлюзе) `repair` и токена
-бота шагом установки (`tools/adapter.py`).
+сокету: аварийных команд `awg-bot admin`, `firewall`, `status`, `first-device` и (на
+шлюзе) `repair` и токена бота шагом установки (`tools/adapter.py`).
 
 Команда не открывает базу сама: операцию исполняет процесс службы теми же
 объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
@@ -141,6 +141,15 @@ def _remote(api: object, module: str, caller: Caller) -> Any:
     return remote(cast("type[Any]", api), module, caller, actor=lambda: ACTOR)
 
 
+def of(api: object, module: str, caller: Caller, *, only: Sequence[str] = ()) -> Any:
+    """Договор модуля `module` у агента — от имени терминала (тип ответа называет вызывающий). `only` — только эти
+    операции договора: заглушка строится по каждой названной, а у договора бывают внутренние операции с типами,
+    которых провод не передаёт (их терминал и не зовёт)."""
+    if only:
+        api = type(f"{getattr(api, '__name__', 'Api')}Part", (), {n: getattr(api, n) for n in only})
+    return _remote(api, module, caller)
+
+
 def identity(caller: Caller) -> identity_api.Api:
     """Договор модуля identity у агента — от имени терминала."""
     return cast(identity_api.Api, _remote(identity_api.Api, "identity", caller))
@@ -159,11 +168,7 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера", caller: Ca
     ролью до назначения администратора называет, как его назначить (агент спрошен, назначен ли)."""
     why = e.data.get("why")
     if e.name == "denied" and why == ROLE and caller is not None and _unclaimed(caller):
-        # администратора шлюза назначает его подключение с сервера AWG: кода с терминала шлюза для этого нет
-        if where() == "шлюза":
-            return (f"{op}: администратор ещё не назначен — его назначает подключение шлюза из бота сервера AWG "
-                    "(«🛰 Шлюзы» → «🛰 Подключить шлюз»)")
-        return f"{op}: администратор ещё не назначен — код: sudo awg-bot admin code"
+        return f"{op}: {unclaimed_hint(where() == 'шлюза')}"
     if e.name == "denied":
         return f"{op}: терминалу {host} нельзя ({why or 'denied'})"
     if e.name == "unknown_op":
@@ -186,6 +191,15 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера", caller: Ca
     return f"{op}: отказ {e.name}{tail}"
 
 
+def unclaimed_hint(gateway: bool) -> str:
+    """Администратора ещё нет — как его назначить. Администратора шлюза назначает его подключение с сервера AWG:
+    кода с терминала шлюза для этого нет."""
+    if gateway:
+        return ("администратор ещё не назначен — его назначает подключение шлюза из бота сервера AWG "
+                "(«🛰 Шлюзы» → «🛰 Подключить шлюз»)")
+    return "администратор ещё не назначен — код: sudo awg-bot admin code"
+
+
 def _unclaimed(caller: Caller) -> bool:
     """Администратора ещё нет (`identity.admin` терминалу открыт и до назначения). Не узнать — ложь: слова
     отказа остаются прежними, а не выдумывают причину."""
@@ -203,6 +217,16 @@ def where() -> str:
         return "шлюза" if config.role() == "gateway" else "сервера"
     except Exception:                                    # noqa: BLE001 — слово отказа не роняет команду
         return "сервера"
+
+
+def install_role() -> str:
+    """Роль установки (`server`, `gateway`) из файла окружения службы хоста. Не узнать — пустая строка: команда
+    ведёт себя как на сервере, как и слова отказа (`where`)."""
+    try:
+        from awgbot.common import config
+        return config.role()
+    except Exception:                                    # noqa: BLE001 — роль не узнать, это не повод падать
+        return ""
 
 
 def say(text: str, out: TextIO | None = None) -> None:

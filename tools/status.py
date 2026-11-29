@@ -1,0 +1,128 @@
+"""
+tools/status.py — строки агента в `awg-bot status`: назначен ли администратор, версия агента и канал.
+
+  сервер   бот: включён ли адаптер Telegram и его имя
+  шлюз     связь с сервером AWG, чья сторона должна обновиться; что сервер сказал о себе
+
+Строки частей (юниты, версия поставки) печатает обёртка `awg-bot.sh` — до этой команды и без
+агента. Коды: 0 — агент ответил, 1 — не узнать, назначен ли администратор, 2 — не по форме,
+3 — служба не принимает команды.
+"""
+from __future__ import annotations
+
+# Команда только читает: зовёт агента по его сокету от имени терминала (`tools/agentcli.py`), базу не открывает.
+# Отказ одного чтения — строка «не узнать» на месте факта, а не отрицательный факт: «бот не настроен» при
+# неответившем модуле отправил бы человека менять токен, который в порядке.
+
+import sys
+from typing import Callable, Final, cast
+
+from awgbot.agent.channels.telegram import api as tg_api
+from awgbot.agent.gw.channel import api as chan_api
+from awgbot.agent.updates import api as updates_api
+from awgbot.proto.errors import RemoteError
+from tools import agentcli
+
+USAGE: Final = "usage: awg-bot status"
+GATEWAY: Final = "gateway"
+
+
+def _unknown(label: str, op: str, e: RemoteError, link: agentcli.Keyed, gateway: bool) -> str:
+    return f"{label}: не узнать — {agentcli.refusal(op, e, host='шлюза' if gateway else 'сервера', caller=link)}"
+
+
+def _version(link: agentcli.Keyed, tree: str, gateway: bool) -> None:
+    """Версия агента — только если расходится с поставкой: совпадающую обёртка уже напечатала."""
+    try:
+        got = cast(updates_api.Api, agentcli.of(updates_api.Api, "updates", link)).installed().version
+    except RemoteError as e:
+        print(_unknown("версия агента", "updates.installed", e, link, gateway))
+        return
+    if tree and got != tree:
+        print(f"версия агента: {got}, в поставке — {tree}")
+
+
+def _bot(link: agentcli.Keyed) -> None:
+    try:
+        a = cast(tg_api.Api, agentcli.of(tg_api.Api, "channels.telegram", link)).adapter()
+    except RemoteError as e:
+        print(_unknown("бот", "channels.telegram.adapter", e, link, False))
+        return
+    if not a.on:
+        print("бот: не настроен — токен: sudo awg-bot reconfigure --bot")
+    elif a.handle:
+        print(f"бот: включён, @{a.handle}")
+    else:
+        print("бот: включён, имя ещё не известно")
+
+
+def _channel(link: agentcli.Keyed) -> None:
+    chan = cast(chan_api.Api, agentcli.of(chan_api.Api, "gw.channel", link, only=("state", "server")))
+    try:
+        st = chan.state()
+    except RemoteError as e:
+        print(_unknown("связь с сервером AWG", "gw.channel.state", e, link, True))
+    else:
+        print("связь с сервером AWG: " + ("есть" if st.online else "нет"))
+        if st.need is not None:
+            who = "этот шлюз" if st.need_here else "сервер AWG"
+            print(f"линии выпусков разошлись — обновить {who} до {st.need}")
+    try:
+        srv = chan.server()
+    except RemoteError as e:
+        print(_unknown("сервер AWG", "gw.channel.server", e, link, True))
+        return
+    if srv.role is None:
+        print("сервер AWG: ещё не говорил о себе")
+        return
+    ver = srv.version or "не узнать"
+    name = f", шлюз у него — «{srv.slot_name}»" if srv.slot_name else ""
+    print(f"сервер AWG: выпуск {ver}{name}")
+
+
+def _tree(args: list[str]) -> str | None:
+    """Версия поставки из `--tree <версия>` (пусто — обёртка её не прочла); не по форме — `None`."""
+    if not args:
+        return ""
+    if len(args) == 2 and args[0] == "--tree":
+        return args[1]
+    return None
+
+
+def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
+         role: Callable[[], str] | None = None) -> int:
+    """`caller` — связь с агентом (тесты); не названа — сокет агента. `role` — роль хоста (тесты); не названа —
+    роль установки."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return agentcli.RC_OK
+    tree = _tree(args)
+    if tree is None:
+        agentcli.say(USAGE)
+        return agentcli.RC_USAGE
+    gateway = (role or agentcli.install_role)() == GATEWAY
+    try:
+        link = caller if caller is not None else agentcli.connect()
+        try:
+            admin = agentcli.identity(link).admin()
+        except RemoteError as e:
+            print(_unknown("администратор", "identity.admin", e, link, gateway))
+            return agentcli.RC_REFUSED
+        if admin is None:
+            # прочие чтения — администратору: до назначения они ответили бы отказом ролью
+            print(agentcli.unclaimed_hint(gateway))
+            return agentcli.RC_OK
+        _version(link, tree, gateway)
+        if gateway:
+            _channel(link)
+        else:
+            _bot(link)
+    except agentcli.Absent as e:
+        agentcli.say(agentcli.absent_text(e))
+        return agentcli.RC_ABSENT
+    return agentcli.RC_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

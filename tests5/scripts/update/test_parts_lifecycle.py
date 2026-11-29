@@ -78,7 +78,7 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
                # агент, остановленный человеком, перенастройка не поднимает — строкой говорит, как поднять
                "agent_up": ["is-active", "start"],
                "ensure_host_autostart": ["enable", "is-enabled"], "cmd_uninstall": ["disable"],
-               "cmd_status": ["status"]}
+               "cmd_status": ["is-active"]}
     seen: dict[str, set[str]] = {}
     for m in re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", SRC, re.S | re.M):
         for v in re.findall(r'systemctl\s+(?:--\S+\s+)*([a-z-]+)[^\n]*'

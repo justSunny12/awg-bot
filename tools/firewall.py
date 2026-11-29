@@ -30,16 +30,6 @@ USAGE: Final = "usage: awg-bot firewall status | off"
 GATEWAY: Final = "gateway"
 
 
-def install_role() -> str:
-    """Роль установки (`server`, `gateway`) из файла окружения службы хоста. Не узнать — пустая строка: команда
-    ведёт себя как на сервере, как и слова отказа (`agentcli.where`)."""
-    try:
-        from awgbot.common import config
-        return config.role()
-    except Exception:                                    # noqa: BLE001 — роль не узнать, это не повод падать
-        return ""
-
-
 # ── связь с агентом ─────────────────────────────────────────────────────────
 
 class _Named:
@@ -199,7 +189,7 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
     if cmd is None:
         agentcli.say(USAGE)
         return agentcli.RC_USAGE
-    run = _Run(link if link is not None else Link(caller), (role or install_role)() == GATEWAY)
+    run = _Run(link if link is not None else Link(caller), (role or agentcli.install_role)() == GATEWAY)
     try:
         return cmd(args[1:], run)
     except agentcli.Absent as e:

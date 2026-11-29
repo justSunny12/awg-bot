@@ -988,6 +988,7 @@ print_map() {  # print_map "active"|"failed" — по службе хоста: �
     echo "     awg-bot reconfigure         перенастроить топологию"
     echo "     awg-bot reconfigure --bot   сменить токен бота"
     echo "     awg-bot admin code          код администратора"
+    is_gateway_role || echo "     awg-bot first-device        конфигурация первого устройства в терминал"
     echo "     awg-bot update [tgz]        обновить код из архива"
     echo "     awg-bot rollback            вернуть версию до обновления"
     echo "     awg-bot uninstall           снять сервис"
@@ -1674,6 +1675,13 @@ gateway_tool() {
     cli_tool "$@"
 }
 cmd_repair()  { gateway_tool repair "$@"; }
+# first-device — команда сервера AWG поверх его агента: первое устройство выдаёт сервер, у шлюза её нет
+server_tool() {
+    require_root
+    ! is_gateway_role || die "awg-bot ${VERB:-$1} — команда сервера AWG, а здесь шлюз"
+    cli_tool "$@"
+}
+cmd_first_device() { server_tool first_device "$@"; }
 
 ensure_awg_kernel() {  # первичная установка обеих ролей: AmneziaWG версии манифеста
     echo; log "─── AmneziaWG (версия прибита к поставке: install/awg.lock) ───"
@@ -1794,24 +1802,53 @@ adopt_resolver() {  # обновление: dns1 уже <подсеть>.1 — �
         || warn "резолвер не взят под опеку"
 }
 
+am_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]]; }
+
+status_part() {  # status_part ЮНИТ СОСТОЯНИЕ — строка части; 1 — не активна (строка называет журнал)
+    if [[ "$2" == "active" ]]; then echo "$1: active"; return 0; fi
+    echo "$1: ${2:-unknown} — journalctl -u $1 -e -o short-iso"
+    return 1
+}
+
+# status — части, цель, версия поставки и строки агента (tools/status.py): 0 — части активны и агент ответил,
+# 1 — часть не активна, 3 — агент не принимает команды. Сокет агента пускает только root: без него — строки частей.
+# Бот без файла окружения (токена нет: «настроить позже», шлюз без бота) не запускается — это не сбой части
 cmd_status() {
     echo "Пути: код=$INSTALL_DIR настройки=$ETC_DIR data=$DATA_DIR"
-    # двенадцать строк статуса — без конвейера в head (под pipefail длинный статус ронял бы systemctl SIGPIPE)
-    local st rc=0 n=0 line
-    st="$(systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null)" || rc=$?
-    [[ -z "$st" ]] || while [[ $n -lt 12 ]] && IFS= read -r line; do printf '%s\n' "$line"; n=$((n + 1)); done <<<"$st"
-    # 3 — юнит стоит, но не запущен (бот без токена до шага установки); «не найден» — только 4
-    [[ $rc -ne 4 ]] || warn "юнит $SERVICE не найден"
-    if [[ -f "$CORE_UNIT_PATH" ]]; then
-        echo "core: $(systemctl is-active "$CORE_SERVICE" 2>/dev/null || true) — journalctl -u $CORE_SERVICE -e -o short-iso"
+    local st rc=0 trc=0 v
+    st="$(systemctl is-active "$CORE_SERVICE" 2>/dev/null)" || true
+    status_part "$CORE_SERVICE" "$st" || rc=1
+    st="$(systemctl is-active "$AGENT_SERVICE" 2>/dev/null)" || true
+    status_part "$AGENT_SERVICE" "$st" || rc=1
+    if [[ -f "$BOT_ENV" ]]; then
+        st="$(systemctl is-active "$SERVICE" 2>/dev/null)" || true
+        status_part "$SERVICE" "$st" || rc=1
+    else
+        echo "$SERVICE: не запускается — токен бота не задан"
     fi
+    st="$(systemctl is-active "$TARGET_UNIT" 2>/dev/null)" || true
+    status_part "$TARGET_UNIT" "$st" || true
+    v="$(tree_version "$INSTALL_DIR")" || v=""
+    echo "версия поставки: ${v:-не узнать}"
+    if am_root; then
+        cli_tool status --tree "$v" || trc=$?
+        # агент молчит — это главное: части без него не управляются; прочий отказ — не узнать, а не «всё в порядке»
+        if [[ $trc -eq 3 ]]; then rc=3; elif [[ $trc -ne 0 && $rc -eq 0 ]]; then rc=1; fi
+    else
+        echo "строки агента — от root: sudo awg-bot status"
+    fi
+    return "$rc"
 }
 
 usage() {
     cat <<EOF
 awg-bot — управление установленным ботом.
 
-  awg-bot status             состояние сервиса
+  awg-bot status             состояние частей (служба хоста, агент, бот), версия, бот или связь шлюза
+                             с сервером AWG; код 1 — часть не активна, 3 — агент не принимает команды
+  awg-bot first-device [--no-qr]
+                             сервер: конфигурация первого устройства администратора в терминал — ссылка,
+                             QR и файл /root/awg-bot-first-device.conf (права 600)
   awg-bot reconfigure        перенастроить топологию (wizard); на шлюзе — без вопросов
   awg-bot reconfigure --bot  сменить токен бота (ввод без эха); на шлюзе — с сервера AWG
   awg-bot update [tgz]       обновить код из архива (по умолч. awg-bot.tgz рядом)
@@ -1857,6 +1894,7 @@ case "$VERB" in
     __prev_data_sweep) cmd_prev_data_sweep ;;
     __post_uninstall) cmd_post_uninstall ;;
     status)      cmd_status ;;
+    first-device) cmd_first_device "$@" ;;
     admin)       cmd_admin "$@" ;;
     firewall)    cmd_firewall "$@" ;;
     repair)      cmd_repair "$@" ;;
