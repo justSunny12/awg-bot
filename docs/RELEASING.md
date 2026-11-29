@@ -70,7 +70,7 @@ GitHub `vX.Y.Z.P — …`.
 - Условий одной роли на версию другой у формы 2 нет: поля, которых разбор
   не знает, пропускаются, как и неизвестные роли (нужна хотя бы одна из
   `main`, `gw`).
-- **Закрытый список настроек шлюза** (`awgbot/domain/gwkeep.py`: `CONF_KEYS`,
+- **Закрытый список настроек шлюза** (`awgbot/agent/wire/gwchan/keep.py`:
   `FW_KEYS`, `MAIL_KEYS`, пределы и отпечаток) обязан совпадать у сервера и
   агента: при разных списках отпечатки блока расходятся, и агент шлёт свой
   блок на каждом такте, а сервер задаёт вопросы о «других» настройках. Любая
@@ -127,313 +127,46 @@ GitHub `vX.Y.Z.P — …`.
 
 Адресаты и минимумы (общие правила метаданных и строк тела):
 
-- `#requires_main_…` — релиз адресован основному боту (ВПС);
-  `#requires_gw_…` — агенту шлюза. **Строка ставится только той роли, чей
-  код релиз меняет.** Только основной бот (механика пользователей, резолвер
-  пользователей, резолвер администратора — `install/awg-admin-dns-setup.sh` и
-  `infra/admindns.py`, переезд, файервол ВПС — `infra/nftguard/` и команда
-  терминала поверх агента `tools/firewall.py` (`status`, `off`; общий для
-  обеих ролей — его правка адресуется обеим), токен бота с терминала
-  `tools/adapter.py` (`reconfigure --bot` и шаг установки; на шлюзе команда
-  отказывает), пакеты
-  сервисного слоя `domain/services/gateway_link/` (слоты, линк, смена ключей
-  линка и токена бота шлюза) и `domain/services/traffic/` (опрос трафика,
-  лимиты, бонус), резервная копия — модуль агента `agent/backups/` (секрет
-  шифрования, снимок базы и состав копии, запись и ротация, осмотр копии из
-  чата, план и запуск восстановления, копия на почту и по событию, кто держит
-  копию, ожидание шлюзов после восстановления; кроме `relay.py` — ниже, в
-  общем коде) и `domain/backup/` (метка `meta.py`, слияние `merge/`; файлы
-  `crypto.py`, `archive.py`, `inspect.py`, `plan.py`, `restore.py` только
-  собирают прежние имена из модуля агента — правка тела идёт в файл агента),
-  `domain/services/backups.py` (уведомления и тексты копий; сами действия —
-  в модуле агента через `domain/services/agentports_backups.py`),
-  `runtime/scheduler/backup.py`, `handlers/restore.py`, `bot/sections/backup.py`,
-  `domain/services/gwchannel/keep.py` (приём настроек шлюза) и `tools/snapshot.py`,
-  `tools/check_backup.py`, `tools/restore_merge.py`, `tools/restore_release.py` (у шлюза бэкапов нет),
-  набор обновлений — `domain/fleet/` (ход, порядок, откат, догон, переход на
-  выпуск бэкапа), `handlers/fleet.py`, тексты `bot/texts/fleet.py`, смена ключей
-  ради `I1` — `gateway_link/linki1.py`, `gateway_link/rekey_i1.py` (в пакете
-  выше), подключение шлюза командой — `domain/services/gwjoin/` (команда,
-  сессия сопряжения и код, верный код, карантин, возврат),
-  `runtime/linkserver/join.py`, `handlers/settings/gwjoin.py`, тексты
-  `bot/texts/routing/join.py` и `tools/gwkit.py` (кит для шлюза без GitHub
-  собирается на сервере), `handlers/settings/` — ролевые разделы
-  настроек основного бота, `handlers/admin/`, тексты и клавиатуры основного
-  бота, скрипт линка, обвязка ВПС `install/routing-host-setup.sh` — её
-  режим `--dns-table` зовёт и core; команды терминала сервера поверх сокета
-  агента — `tools/admin.py`, `tools/apikey.py` (сам сокет и общий слой команд —
-  в общем коде ниже: его поднимают службы обеих ролей); аккаунты администратора и код
-  администратора в чате — `bot/handlers/admincode.py`,
-  `domain/services/adminaccess.py`, `domain/notices/adminaccess.py`, сведение
-  файла окружения `domain/adminid.py`) —
-  одна строка `main`. Только агент
-  (`handlers/gateway/`, `domain/gateway/` — с подпакетом `cfg/` (применение
-  документа конфигурации на агенте), `keep.py` (настройки шлюза для бэкапа
-  сервера) и `upd.py` (команда набора обновлений на агенте: проверки, ступень,
-  ответ), `runtime/linkclient/keep.py`, `runtime/linkclient/upd.py`, `domain/gwchecks.py`,
-  `infra/gwguard/` (фасад агента к core на стороне шлюза; линк по токену и
-  полный прогон в конце сопряжения — в `script.py`), сопряжение на агенте — `domain/gateway/join.py`,
-  `runtime/linkclient/join.py`, `runtime/main/join.py` (режим сопряжения без
-  Telegram; сам пакет `runtime/main/` — общий) и `tools/join.py` (`awg-bot
-  join` на шлюзе), команды терминала шлюза поверх сокета агента — `tools/ask.py`,
-  `tools/repair.py`, сборка модулей агента шлюза — `agent/gwserver.py`, шлюз без бота — `runtime/gwmail.py` (уведомления письмом
-  и в журнал) и `tools/gwjoined.py` (признак «подключён» для `awg-bot
-  reconfigure`), тексты и
-  клавиатуры агента, `runtime/scheduler/gateway.py` — планировщик роли gateway) — одна
-  строка `gw`. Общий код (`domain/selfupdate/`, выпуски на GitHub `agent/updates/github/` (клиент процесса —
-  `domain/releases.py`), договор модуля обновлений `agent/updates/api.py` и `model.py` (тел в нём
-  пока нет), правило «что едет письмом» `common/alertmail.py` (запасное письмо
-  бота и письмо шлюза без бота), передача копии сервера частями через канал шлюза `agent/backups/relay.py` с прежним
-  путём `domain/backup/relay.py` (нарезку на шлюзе и сборку на сервере правят вместе), `common.py`,
-  `handlers/stale.py` — обработчик устаревших кнопок, его включают оба бота,
-  `bot/routers.py` — роутеры и диспетчер обеих ролей, `bot/paging.py` —
-  листание списков, `bot/sections/` — общие разделы настроек обеих ролей,
-  `bot/roles.py` — словарь роли, `bot/ui.py` — клавиатуры описанием и
-  ре-экспорт атомов, `util/textfmt/` — атомы экрана и форматтеры (заголовки,
-  итоги, всплывашки, объёмы, склонения), `domain/notices/` — тексты
-  уведомлений домена,
-  `bot/screens.py` — реестр экранов обеих ролей, `handlers/reply_commands.py`
-  — «✖️ Отмена» под вводом у обеих ролей,
-  `keyboards/common.py` — тумблеры ✅/☑️ и листание у обеих ролей,
-  `util/timeutil.py`, сокет агента `/run/awg-agent/agent.sock` и общий слой команд
-  терминала — `agent/serve.py`, `runtime/agentsock.py`, `tools/agentcli.py`,
-  `tools/call.py`, `tools/actions.py` (сокет поднимают служба сервера AWG и служба
-  шлюза, с ботом и без; перечень модулей и действий на нём выбирает сборка роли),
-  `runtime/main/` — сборка и запуск обеих ролей (там же
-  `alive.py` — отметка жизни для сторожа обновления), `awg-bot.sh` с частями
-  `install/lib/parts.sh` (пользователи, каталоги и юниты трёх частей),
-  `install/lib/update.sh`, `install/lib/rollback.sh`, `install/lib/prevhost.sh`, `install/lib/prevetc.sh`,
-  `install/lib/prevzone.sh` и `install/lib/restore.sh` (сторож, удержание,
-  фиксация и откат набора, снимок данных и `rollback` с приведением хоста к снимку — у обеих ролей; файлы
-  настроек хоста в снимке и снятие гостевой зоны при возврате делают что-то только на сервере, но части
-  общие; restore — только сервер), установщик, preflight, `notifier.py`, `db/*`,
-  ядро агента `agent/kernel/` (соединение и транзакции, шаги схемы базы `steps/`, шов состояния
-  `state.py` с таблицами по реестру владения `proto/owners.toml`, исходы действий, журнал действий —
-  база есть у обеих ролей, и шаг схемы исполняет старт службы каждой), правило «юнит → класс»
-  `common/callers.py` (прежнее место `core/callers.py` — реэкспорт; по нему служба хоста выдаёт класс
-  вызывающему, а клиент выбирает свою часть — одно на обе стороны сокета; по нему же сокет агента не
-  пускает процессы гостевой зоны), планировщик `runtime/scheduler/common.py` и сводка пропусков
-  `runtime/scheduler/skiplog.py` (все роли),
-  `common/compat.py` и маяк `core/compat.py` — версия совместимости и номер схемы базы (маяк читает `awg-bot update` обеих
-  ролей), процесс `core/` (юнит `awg-core` стоит на обеих ролях; блокировки,
-  VPN-транзит, перехват DNS и файервол хоста `awg_bot_guard` он держит на ВПС,
-  таблицы и юнит обвязки, скрипты обвязки и линка к резерву — на шлюзе
-  (`core/fw/gw/`, `core/link/`, `core/route/gw.py`); общие группы обеих ролей —
-  `core/host/` (порт sshd, чтения sshd и OMV, метрики, модуль ядра),
-  `core/update/` и `core/verify.py` с ключами `core/keys/` (установка выпуска и
-  проверка подписи — её же файлом зовёт `awg-bot update` обеих ролей), `core/lan/`
-  (помощники локальной сети шлюза) и `core/link/slot.py`, `pair.py`,
-  `core/route/provision.py`, `core/iface/life.py`, `core/zone/net.py` (скрипты
-  сервера AWG); код едет в обе поставки; `tools/release_sign.py` в поставку
-  не идёт) и
-  провод `proto/` с клиентом core `infra/coreclient.py`, `handlers/updates_flow.py` и
-  `handlers/settingscore/` — шаги обновления и настроек у обеих ролей,
-  `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
-  `infra/hostmetrics.py`, `infra/hostfacts.py`, `infra/corejob.py`,
-  `infra/corewords.py`, `domain/updinstall.py`,
-  `infra/bootid.py`, вообще `util/…` (`util/kvfile.py`, `util/nets.py`,
-  `util/lanspace.py` — адреса в туннеле: вычисляет сервер, показывает агент,
-  и перевод с показом не должны разойтись; `util/jointoken.py` — токен
-  подключения: выпускает сервер, разбирают `awg-bot join` и установщик на sh
-  по тем же смещениям, поэтому правка формата — ещё и правка
-  `install/awg-bot-install.sh`; его кадр `util/tokenwire.py` общий с
-  приглашением пары — правка кадра задевает оба вида; `util/joinsas.py` — код подтверждения и ключ
-  сопряжения, обязан совпадать на концах), общие тексты,
-  `domain/selfupdate/marks.py` (digest установки и отметка жизни для
-  сторожа) и `domain/notices/fleet.py` (строки набора обновлений у сервера и
-  у агента)) — обе. `handlers/devcore.py` (шаги диалогов устройства) —
-  только `main`. `install/routing-link-setup.sh` живёт только на ВПС —
-  строка `main` (его копию в `/usr/local/sbin`, которую выполняет юнит
-  `awg-link@<if>` при загрузке, `awg-bot update` на ВПС тоже освежает).
-  `install/routing-gw-setup.sh` живёт только на шлюзе и едет туда только в
-  поставке агента: установкой по команде подключения (выпуск или кит сервера
-  той же версии) и обновлением агента — оно переустанавливает копию в
-  `/usr/local/sbin`, которую выполняет юнит при загрузке (README §9). Файла
-  первого применения с 3.4.0 нет, ВПС этот скрипт не зовёт (кит везёт его
-  в составе своей поставки, той же версии, что сервер) — строка `gw`; скрипт обвязки на шлюзе всегда той же версии,
-  что агент. Если правка должна встать на шлюзе сразу, а не со следующим
-  запуском, — отдельной строкой сказать: «🚑 Восстановить» в чате бота шлюза
-  после обновления агента; строки юнита обвязки (`ADMIN_IPS`,
-  `LAN_SUBNETS`, …) доезжают каналом документом конфигурации.
-  Режимы `--link-apply`, `--uplink` и `--join` этого скрипта по просьбе агента
-  запускает core, а
-  белые списки для них лежат в `install/gw-wg-allow.list` (`--join` — тем же
-  разделом `link`, только `AllowedIPs` — /30 линка) — правку списка адресуют
-  обеим ролям (см. ниже).
-  Канал ВПС ↔ шлюз внутри линка разложен по ролям так: `runtime/linkserver/`
-  и `domain/services/gwchannel/` живут только на ВПС — строка `main`;
-  `runtime/linkclient/` только на шлюзе — строка `gw`. Но `util/gwlink.py`
-  (конверт и подпись), `domain/gwsnapshot.py` (состав снимка) и общие модули
-  данных, которые ездят каналом, — `domain/gwservices.py` (сервисы соседних
-  сетей), `domain/gwownlists.py` (свои списки, общие для шлюзов),
-  `domain/gwcfg/` (формат документа конфигурации и ответа на него, проверки,
-  отпечатки), `domain/gwkeep.py` (закрытый список и отпечаток настроек шлюза
-  в бэкапе сервера), `util/wgconf.py` (разбор конфигов WireGuard, белые списки,
-  правило `AllowedIPs`) и данные к нему `install/gw-wg-allow.list` (их же
-  читают `--link-apply` и `--uplink` скрипта обвязки на шлюзе) — **обе роли**:
-  формат обязан совпадать на концах линка, и обновлённая половина со старой
-  разговаривать не будет, даже если видимая часть правки на одной стороне.
-  Новый вид сообщения канала (фиды, роль, раздел документа конфигурации,
-  команда набора `upd` — `runtime/linkserver/upd.py` и `runtime/linkclient/upd.py`,
-  сопряжение — `hello` с полями `join`/`eph`/`host`, `join_eph`, `join_wrong`,
-  `join_refused`, `join_ok`, итог `join_done`/`join_done_ok` в
-  `runtime/linkserver/join.py`, `inbound.py` и `runtime/linkclient/join.py`,
-  `dispatch.py`)
-  живёт в `linkserver/` и `linkclient/` разом: старая половина его пропускает,
-  не рвя сессию, но и не выполняет. Такой релиз адресуют обеим ролям, а в теле
-  записи для основного бота говорят, что агента шлюза нужно обновить следом.
-  Сессия сопряжения возможностей не объявляет (`join1` есть только в `hello`
-  полного агента): агент, подключаемый командой, стоит ровно на выпуске,
-  который назвал сервер в токене, — поэтому правку её сообщений и формата
-  токена адресуют обеим ролям одним релизом.
-  Взаимный резерв серверов AWG (с 4.0.0) разложен так. Тела частей резерва
-  с 5.0.0 живут в модулях агента, а пути `domain/services/reserve/…` и
-  `domain/gateway/reserve/…`, названные ниже, только собирают из них прежние
-  классы: правка тела — правка файла агента, адресат — тот же, что у прежнего
-  пути. Соответствие: кворум — `agent/reserve/quorum/`; `opening`, `codewin`,
-  `codewait` — `agent/reserve/opening/`; `outbound*`, `inbound*` (кроме
-  `inbound_tgwait`), `openproc`, `notify`, `traffic`, `away` —
-  `agent/reserve/move/`; `dns` — `agent/reserve/record/`; `rfzone`,
-  `zonelinks` — `agent/reserve/zone/`; `compat`, `compat_after`, `invite`,
-  `keys`, `pairing`, `peeradmin`, `screen`, `state`, `unpair`, `floor` (вторая
-  сторона без новой формы канала) — `agent/reserve/pair/`, форма канала и пол
-  пары — `common/pairid1.py`; договор резерва — `agent/reserve/ops.py` и
-  `agent/reserve/_main.py`; `session`, `liveness`, `gwside`, `gwguest` —
-  `agent/reserve/session/`; `rfpeer/` — `agent/reserve/rfpeer/`; `package`,
-  `merge_ops` — `agent/reserve/package/`; `guest` — `agent/reserve/guest/`;
-  `journal/` — `agent/reserve/journal/`; `tgpool` —
-  `agent/channels/telegram/pool/`, `pult/` — `agent/channels/telegram/pult/`,
-  `inbound_tgwait` — `agent/channels/telegram/tgwait/`, передать и забрать канал
-  Telegram пары — `agent/channels/telegram/ops.py`, `right.py` и мост к поллингу
-  `runtime/tgexec.py` (всё это — строка
-  `main`); сторона шлюза `domain/gateway/reserve/` — `agent/gw/reserve/`, её
-  `tgvia` — `agent/channels/telegram/gwvia/` (обе роли, как прежний путь).
-  Только основной бот —
-  строка `main`: сервисный слой `domain/services/reserve/`, канал пары
-  `runtime/pairlink/`, задания `runtime/scheduler/reserve.py`, раздел
-  «🛟 Резерв» `handlers/settings/reserve/`, экран администратора второго сервера
-  `handlers/peeradmin.py`, тексты `bot/texts/reserve/` и клавиатуры
-  `keyboards/reserve.py`, слияние `domain/backup/merge/reserve.py`,
-  `domain/services/selfhost.py` (собственный адрес сервера для линков
-  шлюзов и токена подключения), пакет переезда `agent/reserve/package/` (упаковка, части
-  VPN, бота и настроек, таблица раскладки настроек `conftable.py`; прежний путь `util/rsvpkg/` отдаёт
-  те же модули), администратор гостевого экземпляра по его базе — `infra/rsvproc/guestadmin.py`, приглашение в
-  пару `util/pairtoken.py`, API провайдеров DNS `util/dnsapi/` (тела — в
-  `agent/reserve/record/dnsapi/`), хранилище пары `agent/reserve/pair/store.py`
-  (прежний путь — `infra/db/reserve.py`), сетевые
-  пространства `util/netns.py` и скрипты зоны и пары
-  (`install/reserve-zone-setup.sh`, `install/reserve-pair-setup.sh`): их не зовёт ни один агент, и общее
-  правило «`util/…` — обе» к ним не относится. Туда же — пакет переезда
-  (сборка у основы и приём у резерва — `domain/services/reserve/package.py`),
-  гость (`config.GUEST`: `domain/services/reserve/guest.py`,
-  `runtime/main/guest.py`, `runtime/webhook.py`, локальный канал
-  `runtime/pairlink/guestctl.py`, планировщик `runtime/scheduler/guest.py` и
-  вынесенные из основного задания данных пользователей `runtime/scheduler/jobs.py`,
-  `bot/handlers/guest.py`, тексты `bot/texts/reserve/guest.py`), слияние при
-  возврате (`domain/backup/merge/policy.py`, `reserve.py`), процесс открытия
-  `tools/rsvopen.py` с частями без ключей `infra/rsvproc/`, сторож обновления, восстановления и отката `tools/rsvbusy.py` и предупреждение о паре после смены выпуска `tools/rsvafter.py` (их зовёт общий
-  `install/lib/update.sh` на обеих ролях, но у агента пары нет — он всегда «свободен»), запасной путь рычага «вернуть
-  пользователей без резерва» из терминала (с 4.2.0, `awg-bot reserve home --force`):
-  `tools/rsvhome.py` и его исполнитель в процессе бота `runtime/rsvhome.py`, обёртка зоны `infra/rsvzone.py` и файервол резерва в
-  `infra/nftguard/`. Туда же — запись DNS, переезд кнопкой и возврат:
-  автоматы `domain/services/reserve/{dns,outbound,outbound_move,outbound_health,outbound_return,merge_ops,inbound,inbound_go,openproc,notify,traffic,away}.py`,
-  уведомления `domain/notices/reserve*.py` (в том числе `reserve_tail.py`)
-  (журнал правок: хвост старой эпохи, сбои журнала, потерянные правки), управляемый поллинг `runtime/pollctl.py`
-  (право отвечать в Telegram) и исполнитель действий `runtime/rsvactions.py`,
-  экраны `handlers/settings/reserve/{move,dns}.py`. Туда же — шлюзы и аварийный
-  код: стороны основы и резерва
-  `domain/services/reserve/{gwside,zonelinks,gwguest,opening,codewin,codewait}.py` (ключи шлюзовых сторон, `slots`/`slots_ok`,
-  стороны зоны, гостевой канал у резерва, предусловия открытия, окно и приём аварийного кода),
-  слушатель гостевого канала в зоне `runtime/pairlink/guest.py`, ввод кода в
-  роли администратора второго сервера `handlers/peercode.py`, ключи без `awg genkey`
-  `util/wgkeys.py` (его зовёт только сервер). Туда же — РФ-доступ в зоне и
-  пул адресов Telegram: `domain/services/reserve/{rfzone,tgpool,peeradmin}.py`,
-  запасной слот в маршрутизации (`domain/services/gateway_link/slots.py`,
-  `domain/services/routing/`), кэш списков в пакете (`agent/reserve/package/bot.py`),
-  экран роли общего администратора (`bot/filters.py` — `PeerAdminFilter`,
-  `handlers/settings/reserve/card.py`). Туда же — РФ-доступ через второй сервер
-  (с 4.2.0): `domain/services/reserve/rfpeer/` (согласие транзитного, виртуальный
-  слот 29 просящего, строки карточки), `infra/routing/rfpeer.py` (файл согласия
-  `DATA_DIR/reserve/rfpeer.json`, правило `ip rule … pref 151`, `AllowedIPs`
-  линка пары рантаймом), правила транзита в `infra/nftguard/` (их читают и
-  `awg-bot firewall apply`, поэтому файл согласия — без базы), счётчики
-  `rfp_up`/`rfp_dn` в `core/fw/acct.py` и `infra/rfacct.py`, строки `rfpeer=`/`allowed=` в
-  `awg-bot reserve status` (`awg-bot.sh` — общий скрипт поставки, но у агента
-  пары нет). Туда же — журнал данных резерва (с 4.1.0):
-  `domain/services/reserve/journal/` (эпоха, следование, доставка к резерву
-  и хранение у него, передача права записи, хвост старой эпохи, журнал
-  гостя), возможности `jrn1`/`pkg4` в `common/pairid1.py` и `agent/reserve/pair/compat.py`,
-  снимок журнала в пакете (часть `jrn`, `agent/reserve/package/package.py`) и открытие по журналу в
-  `tools/rsvopen.py`. А нижний слой журнала — `util/rsvjrn/` (тела с 5.0.0 — в
-  `agent/reserve/journal/store/`, прежний путь отдаёт тот же модуль; классы данных,
-  временные триггеры, записи, сегменты, применение, перебазирование) и
-  `infra/db/jrn.py` и `infra/db/jrntail.py` (тела там же, в
-  `agent/reserve/journal/store/`) с таблицами `jrn_*` — общий код базы: триггеры запрета
-  ставятся на каждое соединение `infra/db` и у агента, поэтому их правка, как
-  всякий `db/*`, адресуется обеим ролям. Правка `jobs.py` задевает и обычный основной бот (те же
-  задания), но не агента. `bot/middleware.py` и `agent/access_cache.py` (роль
-  администратора второго сервера и его «👤 Меню пользователя» на полчаса) собирают обе роли —
-  их правка, как всякий общий код, адресуется обеим, даже когда меняет только
-  поведение основного бота. **Только агент** — строка `gw`: скрипт линка к
-  резерву `install/reserve-gw-setup.sh` (на ВПС его не зовут; на шлюзе юнит
-  `awg-rsv-gw.service` выполняет копию в `/usr/local/sbin`, которую кладёт сам
-  скрипт при `--up`), его обёртка `infra/gwguard/rsv.py` и клиент гостевого
-  канала `runtime/guestlink.py`. **Обе роли**: код агента
-  `domain/gateway/reserve/` вместе с разделом `reserve` документа
-  конфигурации (`domain/gwcfg/`, белый список `rsvlink` в
-  `install/gw-wg-allow.list`), полем `rsv` снимка (`domain/gwsnapshot.py`),
-  пробой `ping`/`pong` канала конфигурации (`runtime/linkserver/inbound.py` и
-  `runtime/linkclient/dispatch.py`), машиной живости `util/livestep.py` и словарём сообщений
-  пары и гостевого канала `util/pairproto.py` (гостевым каналом говорят
-  агенты; поля `st`, добавленные внутри линии, — необязательные
-  (`pairproto.OPTIONAL`), поэтому старая сторона их не отвергает), ключи — `util/shamir.py`, `util/rsvkeys.py` (точка
-  ключа кворума шлюза едет в разделе `quorum`), месячный накопитель `util/monthacc.py` (им
-  копят трафик линка агент и трафик через резерв сервер) — формат обязан
-  совпадать на концах, как у канала. Файл `conf/reserve.yaml` (до 4.2.0 —
-  раздел `reserve` в `conf/app.yaml`) и ключ `network.self_host` — шаблон
-  конфига, общий для поставки; читает их основной бот (цифры кворума из
-  `reserve.yaml` уходят шлюзам документом, а гостю — частью пакета, так что
-  их разбор `util/quorum/timing.py` — общий код обеих ролей), а ключи резерва в разделе `gateway` (`reserve_suspect_seconds`,
-  `reserve_probe_seconds`, `guest_channel_port`, `rf_block_minutes`) — агент. Стенд `tests/lab/` (в том числе сценарии зоны) в поставку хостов не входит — адресата
-  у его правки нет.
-  Кворум резерва (с 4.2.0) разложен так же. Только основной бот — строка
-  `main`: `domain/services/reserve/quorum/` (состав линии, ключи кворума,
-  пиры-зонды, лидер, голосующий, кандидат, ограждение, ничья, возвраты, данные
-  карточки), второй адрес интерфейса AWG `infra/awg/addrs.py`, загородка
-  лишённого кворума `bot/handlers/fenced.py` и её строки
-  `bot/texts/reserve/quorum.py`, правила ответчика и veth `awggx` в
-  `infra/nftguard/`, режимы `--shell`/`--take` скрипта зоны. **Обе роли**:
-  чистые правила `util/quorum/` (цифры и их связка, состав, формат пробы и
-  ответа, лидер, кандидат, голосующий), блок зондов `util/probenet.py`,
-  многочлен `util/shamir.py` и ящики `util/rsvkeys.py`, сокеты ответчика и
-  проб `runtime/quorum.py` (их держат и сервер, и агент), обёртка
-  `infra/quoprobe.py` и зонды пространства `awg-quo` у службы хоста
-  `core/zone/quo` (одна механика зондов на сервере и шлюзе),
-  раздел `quorum` и флаг `tg` раздела `reserve` документа конфигурации
-  (`domain/gwcfg/`), поле `quo` снимка (`domain/gwsnapshot.py`), новые виды
-  канала конфигурации (`qview`, `qshare` от шлюза; `qask`, `qtake`, `qrel`,
-  `qneed`, `qpause`, `qstate` от сервера —
-  `runtime/linkserver/inbound.py`, `runtime/linkclient/dispatch.py`), пары и
-  гостевого канала (`util/pairproto.py`), код агента
-  `domain/gateway/reserve/{quorum,tgvia,uplink}.py` и `bot/middleware.py`.
-  Возможности — `quo1` у обеих ролей (канал пары — `compat.py`, канал
-  конфигурации и гостевой канал — возможности агента) и `rsvtg1` (агент; второй
-  сервер объявляет его, пока оболочка его зоны с `awggx`); новые виды сообщений
-  уходят собеседнику только при его возможности — незнакомый вид рвёт сессию
-  канала пары и гостевого канала. **Только агент**: режим `--tg` скрипта
-  `install/reserve-gw-setup.sh`, выход агента в Telegram через `awgrsv` в
-  `runtime/guestlink.py`. Порядок наката — сначала серверы, затем шлюзы;
-  `needs_*` кворуму не нужны: сервер 4.2.0 со шлюзами ниже — голосует один
-  второй сервер (переезд кнопкой и по коду), обновлённый шлюз входит в состав
-  сам. **Совместимость пары** с 4.2.0 — правило кода, а не метаданных: пары
-  создаются только между серверами 4.2.0 и новее (принявший отказывает
-  приглашению сервера ниже 4.2.0, пригласивший — принявшему без `quo1`), у
-  сопряжённой пары `quo1` обязателен для направления (`_NEEDED_TO_HOST` в
-  `domain/services/reserve/compat.py`: `zone1`, `guest1`, `quo1`), матрицы
-  взглядов и шимов «второй сервер 4.1.x» нет. Новая возможность, без которой
-  вторая сторона не примет пользователей, добавляется в `_NEEDED_TO_HOST` —
-  это и есть строка «пары только с X+» для выпуска; минимумы `requires` её не
-  заменяют (они о прыжке версий одного хоста, не о паре).
+- `roles.main` (до 3.3.2 — `#requires_main_…`) — релиз адресован серверу AWG;
+  `roles.gw` (`#requires_gw_…`) — шлюзу. **Роль ставится только той, чьё
+  поведение релиз меняет.** Поставка одна на обе роли, и код едет на оба
+  хоста; адресат решается по тому, где правка исполняется. Какой путь — какая
+  роль (по нынешнему дереву; сборки ролей — `awgbot/agent/roles/server.py` и
+  `awgbot/agent/roles/gateway.py`, направление импортов частей —
+  `tests5/kit/arch/parts.py`):
+
+  | Путь | Роль |
+  |---|---|
+  | `awgbot/agent/{backups,blocks,configs,devices,firewall,migration,peers,people,resolver,routing,slots,sshaccess,subscription,traffic,users}/`, вход слияния копии `awgbot/agent/restore.py` | `main` |
+  | `awgbot/agent/gw/` (подключение командой, документ конфигурации, канал, монитор, свои списки, локальная сеть, SSH-доступ шлюза, смена ключей линка, набор обновлений на шлюзе) | `gw` |
+  | `awgbot/agent/{access,health,identity,settings,updates}/`, `awgbot/agent/channels/`, `awgbot/agent/notify/`, ядро агента `awgbot/agent/kernel/`, сборка ролей `awgbot/agent/roles/`, `awgbot/agent/{main,serve,engine,acks}.py` | обе |
+  | Провод канала сервер ↔ шлюз `awgbot/agent/wire/` (конверт и подпись, токен подключения, документ конфигурации, снимок, закрытый список настроек шлюза, свои списки, белые списки `AllowedIPs`) и данные к нему `install/gw-wg-allow.list` | обе: формат обязан совпадать на концах линка |
+  | `awgbot/core/` — служба хоста (`awg-core` стоит на обеих ролях); по исполнителю: `core/fw/gw/`, `core/link/gw*.py`, `core/route/gw.py`, `core/lan/` — шлюз, `core/dns/`, `core/iface/`, `core/fw/` (кроме `gw/`), `core/link/slot.py`, остальное `core/route/` — сервер AWG, `core/{host,update,unit,files,job,net,os,keys}/`, `core/verify.py`, `core/compat.py` — обе | по исполнителю правки |
+  | `awgbot/proto/` (провод между частями, реестр владения `owners.toml`, события `events.toml`) и `awgbot/common/` (`compat.py` — версия совместимости и минимум обновления, настройки, сети, сроки) | обе |
+  | `awgbot/render/` — тексты экранов и событий; `render/gateway/server.py` — сервер AWG о слотах, `render/gateway/{own,doc}.py` — шлюз о себе, `render/gateway/{drift,join}.py` — обе стороны | по тому, чей текст |
+  | `tools/first_device.py`, `tools/gwkit.py`, `tools/gwkit_fetch.py`, `tools/restore.py`, `tools/restorefiles.py`, `tools/fwdrop.py`, `tools/adapter.py` (`reconfigure --bot`; на шлюзе команда отказывает), `tools/flapwatch.sh` | `main` |
+  | `tools/repair.py`, `tools/gwjoined.py` | `gw` |
+  | `tools/status.py`, `tools/admin.py`, `tools/firewall.py`, `tools/firewall_words.py`, `tools/agentcli.py` | обе |
+  | `tools/release_meta.py`, `tools/release_sign.py` | не поставка (сборка их вырезает) |
+  | `install/routing-host-setup.sh`, `install/routing-link-setup.sh`, `install/awg-resolver-setup.sh`, `install/awg-admin-dns-setup.sh`, `install/awg-server-init.sh`, `install/lib/restore.sh`, `install/lib/restoreswap.sh` | `main` |
+  | `install/routing-gw-setup.sh` | `gw` |
+  | `awg-bot.sh`, `install/awg-bot-install.sh`, `install/awg-kernel-install.sh`, `install/awg.lock`, `install/lib/{parts,update,rollback,release,prevupd,prevhost,prevetc}.sh` | обе |
+
+  Правка общего (строка «обе») адресуется обеим ролям. Скрипт, который
+  исполняет копия в `/usr/local/sbin` (`routing-host-setup.sh`,
+  `routing-link-setup.sh` на сервере, `routing-gw-setup.sh` на шлюзе), встаёт
+  при следующем запуске юнита: если правка должна встать на шлюзе сразу —
+  отдельной строкой сказать «🚑 Восстановить» в чате бота шлюза после
+  обновления; строки юнита обвязки (`ADMIN_IPS`, `LAN_SUBNETS`, …) доезжают
+  каналом документом конфигурации.
+  Новый вид сообщения канала сервер ↔ шлюз (раздел документа конфигурации,
+  команда набора обновлений, слова сопряжения) правит обе стороны разом:
+  старая половина его пропускает, не рвя сессию, но и не выполняет. Такой
+  релиз адресуют обеим ролям, а в теле записи для сервера AWG говорят, что
+  шлюзы нужно обновить следом. Сессия сопряжения возможностей не объявляет:
+  шлюз, подключаемый командой, стоит ровно на выпуске, который назвал сервер
+  в токене, — поэтому правку её сообщений и формата токена адресуют обеим
+  ролям одним релизом.
 - Число в строке — **минимальная версия роли**, с которой на этот релиз
   прыгают напрямую; хост ниже сначала обновляется на неё. Минимум — только
   версия, которая этой роли была адресована и раскатана. Минимум сдвигается,
@@ -588,10 +321,9 @@ GitHub `vX.Y.Z.P — …`.
   `install/lib/prevetc.sh`), и `meta` (версии, время, sha256 каждого файла,
   перечень включённых и активных юнитов интерфейсов и интерфейсов в ядре);
   возврат приводит к снимку и хост (`install/lib/prevhost.sh`: юниты
-  интерфейсов, ядро, порт sshd в настройках, отметки пары в базе;
+  интерфейсов, ядро, порт sshd в настройках;
   `prevetc.sh`: файлы настроек хоста и перезапуск служб, чьи настройки
-  вернулись другими; `prevzone.sh`: гостевой экземпляр и зона резерва — до
-  подмены кода). Новый файл, который продукт пишет на хост вне своих
+  вернулись другими). Новый файл, который продукт пишет на хост вне своих
   каталогов, — строка в `prev_host_files` тем же коммитом (сторож
   `tests/unit/test_rollback_host_files.py`). Юниты приложения новая версия
   переписывает при любом обновлении, поэтому вторая половина каждого
