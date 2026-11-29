@@ -11,18 +11,24 @@
 хоста перезапускалась) — правкой не считается: сверка и сброс, событие — только `restored`. Прошлая
 сверка не довела дело — сверка на следующем ответе и без правки. Ответы разных интерфейсов
 разбираются по одному: сверка охватывает все интерфейсы сразу. Отметки ответов — память задачи:
-после перезапуска агента первый вызов идёт без отметки и даёт одну сверку.
+после перезапуска агента первый вызов идёт без отметки и даёт одну сверку. Служба хоста не ответила —
+отказ уходит планировщику (он говорит о пропаже одной строкой и перезапускает задачу), а первый ответ после
+пропажи — строка «на связи».
 """
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Final
 
+from awgbot.agent.kernel.host.errors import HostRefused, gone
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes
 from awgbot.agent.peers.sweep import Sweeper
 from awgbot.core.iface.model import WATCH_MAX
 from awgbot.proto.types import IfName
+
+log = logging.getLogger("awgbot.peers")
 
 WATCH_S: Final = WATCH_MAX
 
@@ -37,12 +43,14 @@ class Watcher:
         self._cond: Final = threading.Condition()          # поток интерфейса кончился — повод задаче
         self._threads: dict[str, threading.Thread] = {}
         self._failed: list[BaseException] = []
+        self._away = False                                 # служба хоста не ответила
 
     def run(self, stop: threading.Event) -> None:
         """Цикл до `stop`: поток на интерфейс, интерфейсы перечитываются по ходу. Поток интерфейса
         проверяет `stop` перед каждым длинным чтением и кончается, когда интерфейса не стало.
         Отказ службы хоста в потоке интерфейса — наружу задачи: планировщик перезапустит её с паузой,
-        отметки останутся, потоки прочих интерфейсов ждут дальше."""
+        отметки останутся, потоки прочих интерфейсов ждут дальше. Остановка планировщика будит ожидание
+        сразу (`poke` — побудка задачи)."""
         while not stop.is_set():
             names = self._names()
             with self._lock:
@@ -72,15 +80,25 @@ class Watcher:
                 self.once(name)
         except BaseException as e:                        # noqa: BLE001 — отказ отдаётся задаче
             with self._cond:
+                if isinstance(e, HostRefused) and gone(e.refusal):
+                    self._away = True
                 self._failed.append(e)
         finally:
             with self._cond:
                 self._cond.notify_all()
 
+    def poke(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
     def once(self, name: IfName) -> None:
         with self._lock:
             seen = self._seen.get(name)
         got = self._host.conf_wait(name, seen, WATCH_S)
+        with self._cond:
+            if self._away:
+                self._away = False
+                log.info("служба хоста на связи")
         with self._lock:
             self._seen[name] = got.rev
             if got.foreign:

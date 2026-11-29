@@ -76,9 +76,9 @@ class Journal:
                 await started()
                 self.note("listener", "start")
 
-            async def close() -> None:
+            async def close(*a: Any, **kw: Any) -> None:
                 self.note("listener", "close")
-                await closed()
+                await closed(*a, **kw)
             server.start, server.close = start, close
             return server
         monkeypatch.setattr(agent_serve, "listener", listener)
@@ -150,4 +150,13 @@ def host_reached(monkeypatch: pytest.MonkeyPatch, journal: Journal) -> None:
     monkeypatch.setattr(main.HostClient, "connect", staticmethod(lambda path, **kw: down_host(journal)))
 
 
-__all__ = ["Journal", "WATCH", "conf_of", "down_host", "host_reached", "until", "watchers_alive"]
+def exit_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`main.main` под тестом: выход, бросивший потоки (`os._exit`), убил бы исполнитель тестов — вместо него
+    провал теста; предел ожидания своих потоков — короткий."""
+    def hard(rc: int) -> None:
+        raise AssertionError(f"выход процесса бросил свои потоки (код {rc})")
+    monkeypatch.setattr(main.os, "_exit", hard)
+    monkeypatch.setattr(main, "EXIT_WORK_S", 2.0)
+
+
+__all__ = ["Journal", "WATCH", "conf_of", "down_host", "exit_held", "host_reached", "until", "watchers_alive"]

@@ -13,11 +13,11 @@ from __future__ import annotations
 import ipaddress
 import random
 import socket
+import threading
 import struct
 import time
-from concurrent import futures
 from dataclasses import dataclass
-from typing import Callable, Final, Literal, Protocol
+from typing import Any, Callable, Final, Literal, Protocol
 
 TIMEOUT: Final = 3.0                     # с на один запрос и одно разрешение имени
 BUDGET_S: Final = 10.0                   # с на весь поход к авторитетному серверу
@@ -78,10 +78,7 @@ class Net(Protocol):
 
 class SystemNet:
     """Настоящая сеть: сокет UDP, `getaddrinfo` с потолком ожидания (своего срока у него нет — запрос идёт в
-    отдельном потоке, просроченный бросается), `/etc/resolv.conf`."""
-
-    def __init__(self) -> None:
-        self._pool: futures.ThreadPoolExecutor | None = None
+    отдельном потоке-демоне, просроченный бросается: простаивающий поток пула держал бы выход процесса), `/etc/resolv.conf`."""
 
     def ask(self, server: str, packet: bytes, timeout: float) -> bytes:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -94,15 +91,26 @@ class SystemNet:
             s.close()
 
     def lookup(self, name: str, timeout: float) -> list[str]:
-        if self._pool is None:
-            self._pool = futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="awg-dnsauth")
-        fut = self._pool.submit(socket.getaddrinfo, name, None, socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            infos = fut.result(timeout=timeout)
-        except futures.TimeoutError:
-            fut.cancel()
+        box: dict[str, Any] = {}
+        done = threading.Event()
+
+        def ask() -> None:
+            try:
+                box["out"] = socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_DGRAM)
+            except (OSError, UnicodeError):
+                box["out"] = []
+            except BaseException as e:                   # noqa: BLE001 — иной сбой отдаётся вызывающему как есть
+                box["fault"] = e
+            finally:
+                done.set()
+
+        threading.Thread(target=ask, name="awg-dnsauth", daemon=True).start()
+        if not done.wait(timeout):
             return []
-        except (OSError, UnicodeError):
+        if "fault" in box:
+            raise box["fault"]
+        infos = box["out"]
+        if not infos:
             return []
         return sorted({str(i[4][0]) for i in infos})
 

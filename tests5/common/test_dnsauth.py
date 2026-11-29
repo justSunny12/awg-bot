@@ -276,3 +276,11 @@ def test_names_read_from_two_threads_gives_each_its_own_outcome():
     ta.join(5)
     tb.join(5)
     assert got == {"a": (("203.0.113.5",), 60), "b": "no_zone"}, got
+
+
+def test_a_lookup_fault_other_than_the_system_one_comes_out_as_it_is(monkeypatch):
+    def broken(*a, **kw):
+        raise ValueError("DUMMY")
+    monkeypatch.setattr(dnsauth.socket, "getaddrinfo", broken)
+    with pytest.raises(ValueError, match="DUMMY"):
+        dnsauth.SystemNet().lookup("localhost", 3.0)

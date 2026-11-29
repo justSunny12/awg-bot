@@ -279,6 +279,9 @@ class Queue:
     def wait(self, seconds: float, *, since: int) -> bool:
         return self._ring.wait(seconds, since=since)
 
+    def poke(self) -> None:
+        self._ring.poke()
+
     def signals(self, after: int) -> tuple[Signal, ...]:
         return self._ring.after(after)
 

@@ -144,7 +144,7 @@ def test_a_token_not_accepted_says_how_to_set_it(tmp_path):
 
 def test_the_bot_flag_runs_only_the_token_step(tmp_path):
     steps = _run(tmp_path, "server", "--bot")
-    assert steps == ["require_root", "require_installed", "agent_ready", "cli_tool adapter put"], steps
+    assert steps == ["require_root", "require_installed", "tty_here", "agent_ready", "cli_tool adapter put"], steps
 
 
 def test_the_bot_flag_without_an_accepted_token_fails(tmp_path):

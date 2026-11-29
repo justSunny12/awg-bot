@@ -25,6 +25,12 @@
 по файлам рядом: `bot.env.prev` — прежний файл, `bot.env.none` — прежнего не было
 (отказ выключит адаптер). Второе включение до итога прежним считает тот же
 отложенный файл — последний принятый, а не ещё не проверенный.
+
+Юнит, выключенный до включения (`put` или `on`), служба хоста помнит до итога отметкой `bot.env.off` рядом
+(свежий `is-enabled` на каждой новой команде; её перезапуск до итога отметку не теряет): отказ итога
+останавливает и выключает юнит снова — иначе непринятый бот крутился бы на автозагрузке; у смены токена
+прежний файл при этом на месте, у включения без смены (`on`, файлов не трогает) файл остаётся. Был включён —
+итог юнит не трогает.
 """
 from __future__ import annotations
 
@@ -47,6 +53,7 @@ T = TypeVar("T")
 ENV_KEY: Final = "BOT_TOKEN"
 PREV: Final = ENV_NAME + ".prev"          # прежний файл до итога
 NONE: Final = ENV_NAME + ".none"          # отметка «прежнего не было» до итога
+OFF: Final = ENV_NAME + ".off"            # отметка «юнит был выключен до включения» до итога
 ADAPTER_UNITS: Final[dict[str, str]] = {"telegram": BOT_UNIT}   # адаптер → юнит части бота
 # та же форма, что у токена на сервере (номер бота, двоеточие, тело), но цифры — только ASCII:
 # в строку файла окружения не попадёт ни перевод строки, ни кавычка, ни пробел
@@ -104,8 +111,9 @@ class Adapters:
             try:
                 self._fs(lambda: self._host.place(self._dir, ENV_NAME, body, mode=0o600, owner=None,
                                                   limit=len(body)))
-                self._systemctl("enable", unit)
-                self._restart(unit)
+                # смена поверх ждущей итога — та же череда: юнит, выключенный до первой, помнится её отметкой
+                off = (waiting and self._off()) or self._note_off(unit)
+                self._enable(adapter, unit, off)
             except ApiError as e:
                 # перезапуск не уложился в срок — юнит ещё работает: файлы как есть, итог — за агентом;
                 # иной отказ — включение не состоялось, отложенное возвращается на место
@@ -116,8 +124,8 @@ class Adapters:
                         log.error("адаптер %s: отложенный файл не вернулся на место (%s)", adapter,
                                   undo.data.get("detail"))
                 raise
-        log.info("адаптер %s: файл записан, юнит перезапускается (прежний %s до итога)", adapter,
-                 "отложен" if prev else "не было")
+        log.info("адаптер %s: файл записан, юнит перезапускается (%s)", adapter,
+                 "прежний отложен" if prev else "прежнего не было")
         return AdapterPut(prev)
 
     def on(self, adapter: Adapter) -> None:
@@ -126,16 +134,38 @@ class Adapters:
             # пока ждёт итога смена токена, нынешний файл — ещё не принятый: включать его как прежний нельзя
             if self._waiting()[0] or not self._usable():
                 raise ApiError("failed", {"why": "absent"})
+            self._enable(adapter, unit, self._note_off(unit))
+        log.info("адаптер %s: включён по лежащему файлу, юнит перезапускается", adapter)
+
+    def _enable(self, adapter: Adapter, unit: str, off: bool) -> None:
+        """Включить и перезапустить юнит. Отказ, а не срок, — итога не будет: юнит, выключенный до шага, снова
+        выключается (`enable` мог пройти, а `restart` отказать — юнит остался бы на автозагрузке), отметка
+        прочь. Не уложился в срок — юнит ещё поднимается: итог за агентом, отметка остаётся."""
+        try:
             self._systemctl("enable", unit)
             self._restart(unit)
-        log.info("адаптер %s: включён по лежащему файлу, юнит перезапускается", adapter)
+        except ApiError as e:
+            if e.name != "timeout":
+                if off:
+                    try:
+                        self._stop(unit)
+                    except ApiError as undo:
+                        log.warning("адаптер %s: после отказа включения юнит не выключен снова (%s)", adapter,
+                                    undo.name)
+                try:                                     # уборка отметки не подменяет отказ самого шага
+                    self._fs(lambda: self._host.remove(self._path(OFF)))
+                except ApiError as undo:
+                    log.warning("адаптер %s: после отказа включения отметка выключенного юнита не снята (%s)",
+                                adapter, undo.data.get("detail"))
+            raise
 
     def settle(self, adapter: Adapter, accepted: bool) -> Settle:
         unit = _unit(adapter)
         with self._lock:
             waiting, prev = self._waiting()
+            off = self._off()
             if not waiting:
-                return "idle"
+                return self._settle_on(adapter, unit, accepted, off)
             if accepted:
                 self._fs(self._drop_marks)
                 log.info("адаптер %s: новый файл принят", adapter)
@@ -150,9 +180,28 @@ class Adapters:
             if not self._host.regular(self._path(PREV)):
                 raise ApiError("failed", {"why": "prev"})
             self._fs(lambda: self._back(True))
+            if off:
+                self._stop(unit)
+                self._fs(lambda: self._host.remove(self._path(OFF)))
+                log.info("адаптер %s: новый файл не принят — прежний вернулся, юнит снова выключен", adapter)
+                return "off"
             log.info("адаптер %s: новый файл не принят — прежний вернулся, юнит перезапускается", adapter)
             self._restart(unit)
         return "restored"
+
+    def _settle_on(self, adapter: Adapter, unit: str, accepted: bool, off: bool) -> Settle:
+        """Итог включения без смены: юнит был выключен — отказ выключает его снова, файл остаётся."""
+        if not off:
+            return "idle"
+        if accepted:
+            self._fs(lambda: self._host.remove(self._path(OFF)))
+            log.info("адаптер %s: включение по лежащему файлу принято", adapter)
+            return "kept"
+        self._stop(unit)
+        self._fs(lambda: self._host.remove(self._path(OFF)))
+        log.info("адаптер %s: включение по лежащему файлу не принято — юнит снова выключен, файл на месте",
+                 adapter)
+        return "off"
 
     def off(self, adapter: Adapter) -> bool:
         unit = _unit(adapter)
@@ -200,6 +249,22 @@ class Adapters:
     def _drop_marks(self) -> None:
         self._host.remove(self._path(PREV))
         self._host.remove(self._path(NONE))
+        self._host.remove(self._path(OFF))
+
+    def _off(self) -> bool:
+        return self._host.exists(self._path(OFF))
+
+    def _note_off(self, unit: str) -> bool:
+        """Отметка «юнит выключен до включения» по свежему `is-enabled`; ответ — выключен ли."""
+        off = not self._enabled(unit)
+
+        def note() -> None:
+            if off:
+                self._host.place(self._dir, OFF, b"", mode=0o600, owner=None, limit=0)
+            else:
+                self._host.remove(self._path(OFF))
+        self._fs(note)
+        return off
 
     def _drop_all(self) -> bool:
         """Файл адаптера и отметки ожидания — прочь; ответ — был ли файл."""
@@ -208,6 +273,10 @@ class Adapters:
         return had
 
     # ── юнит ─────────────────────────────────────────────────────────────────
+    def _enabled(self, unit: str) -> bool:
+        return self._host.run(["systemctl", "is-enabled", "--quiet", unit], timeout=SYSTEMCTL_S,
+                              ok=range(256)).code == 0
+
     def _systemctl(self, verb: str, unit: str) -> None:
         done = self._host.run(["systemctl", verb, unit], timeout=SYSTEMCTL_S, ok=range(256))
         if done.code != 0:

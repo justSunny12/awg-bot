@@ -18,7 +18,7 @@ from awgbot.agent.kernel import migrate
 from awgbot.agent.users import starts as users_starts
 from awgbot.common import timeouts
 from awgbot.proto.errors import RemoteError
-from tests5.process._agent import Journal, conf_of, host_reached, until, watchers_alive
+from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until, watchers_alive
 
 ROLES = ("server", "gateway")
 SERVER_AT_START = ("routing.sync", "slots.lanmap", "slots.smb")
@@ -178,10 +178,11 @@ async def test_a_database_of_the_former_line_is_refused_and_left_as_it_was(tmp_p
 
 
 def test_a_start_that_failed_is_code_1_in_one_line(monkeypatch, capsys):
+    exit_held(monkeypatch)
     monkeypatch.setenv("AWG_AGENT_ROLE", "server")
     monkeypatch.setenv("AWG_AGENT_BOT_UID", str(os.geteuid() + 1))
 
-    async def refused(conf, stop):
+    async def refused(conf, stop, **kw):
         raise main.NotUp("DUMMY")
     monkeypatch.setattr(main, "serve", refused)
     assert main.main() == 1

@@ -37,18 +37,21 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Literal, Protocol, Sequence
+from typing import Iterable, Any, Callable, Final, Literal, Protocol, Sequence
 
 from awgbot.proto.types import Moment
 
 from .conf import Declared
 from .db import Commit
+from .host.errors import HostRefused, gone
 
 GRACE_EVERY_S: Final = 120              # на сколько периодический такт вправе опоздать (умолчание настройки)
 GRACE_DAILY_S: Final = 3600             # на сколько вправе опоздать суточный и реже (умолчание настройки)
 MIN_WAKE_GAP_S: Final = 2               # такт, разбуженный коммитом, — не чаще; поводы за это время схлопываются
 TASK_PAUSE_S: Final = (1, 60)           # пауза перезапуска долгой задачи: от и до, сдвиг 30 %
 TASK_STOP_S: Final = 5                  # сколько остановка процесса ждёт долгую задачу
+
+_log = logging.getLogger("awgbot.kernel.sched")
 
 
 # ── расписание ───────────────────────────────────────────────────────────────
@@ -113,8 +116,8 @@ class Job:
     `name` — «модуль.такт» (модуль — свой). `when` — расписание либо функция, которая считает
     его из своих настроек (`rethink` — какие это настройки; новое расписание проходит те же
     проверки, что при регистрации, иначе остаётся прежнее). `run` вправе вернуть момент, когда
-    такт разбудить вне расписания ещё раз (ближайший срок, который он сам увидел: проба входа,
-    повтор догона, ответ шлюза); `None` — не нужно. Момент — с поясом и по часам ядра; без пояса —
+    такт разбудить вне расписания ещё раз (ближайший срок, который он сам увидел: повтор догона,
+    ответ шлюза); `None` — не нужно. Момент — с поясом и по часам ядра; без пояса —
     сбой хода; раньше `MIN_WAKE_GAP_S` от начала хода он не исполняется (и прошедший тоже), а
     стоящий более ранний запуск не отодвигает. `wake` — имена нижних модулей: после коммита
     их транзакции (или изменения их настроек) такт будится; `wake_counters` — будит и коммит
@@ -146,10 +149,12 @@ class Task:
     или упала — строка журнала и перезапуск с растущей паузой (`TASK_PAUSE_S`, сдвиг 30 %;
     проработала дольше верхней паузы — снова с нижней); остановка процесса ставит `stop` и ждёт
     задачу до `TASK_STOP_S`. Задача — владелец своих сокетов; планировщик о ней не знает. `roles` —
-    как у `Job`."""
+    как у `Job`. `wake` — побудка на остановку: задача, которая ждёт своего условия, а не `stop`, кончается
+    сразу, а не по сроку своего ожидания."""
     name: str
     run: Callable[[threading.Event], None]
     roles: frozenset[str] = frozenset()
+    wake: Callable[[], None] | None = None
 
 
 class Timer(Protocol):
@@ -394,10 +399,55 @@ class SkipLog:
         return getattr(self._base, name)
 
 
+def wake_tasks(tasks: Iterable[Task]) -> None:
+    """Побудки задач на остановку (`Task.wake`); отказ одной — строка журнала, остальные будятся."""
+    for task in tasks:
+        if task.wake is not None:
+            try:
+                task.wake()
+            except Exception:                            # noqa: BLE001 — побудка одной задачи не держит остановку
+                _log.exception("задача %s: побудка на остановку не прошла", task.name)
+
+
+class _Timer:
+    """`Timer` модулям: просьбы о своих тактах."""
+
+    def __init__(self, sched: "Scheduler") -> None:
+        self._sched: Final = sched
+
+    def wake(self, name: str) -> None:
+        self._sched._check_name(name)
+        self._sched._defer(name, 0.0, replace=False)
+
+    def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
+        self._sched._check_name(name)
+        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
+
+    def cancel(self, name: str) -> None:
+        self._sched._check_name(name)
+        with self._sched._cond:
+            self._sched._due.pop(name, None)
+
+
 # исполнение `Sched` — после форм выше: оно берёт их отсюда
+def task_failed(name: str, e: BaseException, pause: float, away: bool) -> bool:
+    """Строка журнала об упавшей долгой задаче; ответ — сказана ли пропажа службы хоста. Служба хоста пропала
+    (отказ транспорта: перезапуск, падение) — это не сбой задачи: строка одна на пропажу, без трассы; `away` —
+    пропажа уже сказана (задача, прожившая дольше своей паузы, его сбрасывает: это уже новая пропажа). Иной
+    отказ — и отказ живой службы хоста тоже — строка с трассой."""
+    if not (isinstance(e, HostRefused) and gone(e.refusal)):
+        _log.error("задача %s упала — перезапуск через %.0f с", name, pause, exc_info=e)
+        return False
+    if not away:
+        _log.warning("задача %s: служба хоста не отвечает — жду", name)
+    return True
+
+
+
 from .schedrun import Scheduler  # noqa: E402
+
 
 __all__ = ["Acts", "Daily", "Engine", "Every", "GRACE_DAILY_S", "GRACE_EVERY_S", "Job", "JobError",
            "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "Scheduler", "SkipLog",
-           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem",
-           "wake_problem"]
+           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "task_failed", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem",
+           "wake_problem", "wake_tasks"]

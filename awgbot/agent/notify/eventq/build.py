@@ -43,7 +43,8 @@ IDENTITY = "identity"                 # чей коммит может откр�
 
 def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
           identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
-    ops = EventQ(queue=queue, held=Held(identity, dialog), clock=base.clock, actor=base.actor, monotonic=monotonic)
+    ops = EventQ(queue=queue, held=Held(identity, dialog), clock=base.clock, actor=base.actor, monotonic=monotonic,
+                 halt=base.halt)
 
     def text(row: Row) -> str:
         return _text.plain(row, _text.zone(base.conf.tz()))

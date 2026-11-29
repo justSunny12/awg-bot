@@ -39,13 +39,14 @@ import pwd
 import signal
 import sys
 import threading
+import time
 from dataclasses import dataclass
-from datetime import tzinfo
 from pathlib import Path
-from typing import Any, Callable, Final, Mapping
+from typing import Callable, Final, Mapping
 
 from awgbot.agent import acks, roles, serve as agent_serve
 from awgbot.agent.gw.join.build import FIRST_START
+from awgbot.agent.engine import Engine as _Engine
 from awgbot.agent.kernel import migrate, schema, starts
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.actor import call_actor
@@ -53,20 +54,25 @@ from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Queue
-from awgbot.agent.kernel.host import HostClient
+from awgbot.agent.kernel.host import Flight, HostClient
 from awgbot.agent.kernel.host.client import PART as HOST_PART, VIA as HOST_VIA
 from awgbot.agent.kernel.idem import DbIdem
-from awgbot.agent.kernel.sched import TASK_STOP_S, Scheduler, SkipLog, own_jobs
-from awgbot.agent.kernel.wiring import Base, ModuleDef, Role
+from awgbot.agent.kernel.sched import TASK_STOP_S, Scheduler, own_jobs
+from awgbot.agent.kernel.wiring import Base, Halt, ModuleDef, Role
 from awgbot.agent.roles import gateway as gateway_role, server as server_role
 from awgbot.agent.settings import model as settings_model
 from awgbot.common import log as reqlog, timeouts
 from awgbot.common.clock import show_zone
 from awgbot.proto import hello
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport.local import CLOSE_S
 from awgbot.proto.transport.sync import SyncClient
 
 log = logging.getLogger("awgbot.agent")
+# один срок на весь хвост остановки от сигнала: начатая работа, шаги стека и выход — меньше срока остановки юнита
+# (TimeoutStopSec, 90 с), иначе процесс добил бы systemd; последние `TAIL_S` — шагам стека после начатой работы
+EXIT_WORK_S: Final = 80.0
+TAIL_S: Final = 10.0
 
 ROLES: Final[tuple[Role, ...]] = ("server", "gateway")
 CORE_SOCK: Final = "/run/awg-core/core.sock"
@@ -169,59 +175,7 @@ class _Core:
     queue: Queue
     sched: Scheduler
     base: Base
-
-
-class _Engine:
-    """Исполнитель расписания — APScheduler в поясе показа установки. Пояс известен только после первой
-    сверки настроек (шаг старта `settings.load`), а такты регистрируются до шагов старта, поэтому задания
-    до старта копятся (то же имя — заменяет прежнее) и ставятся при старте; поставленные после него
-    (пересчёт расписания) идут сразу. Замок: пересчёт по правке настройки приходит из другого потока и
-    во время старта — без замка задание, дописанное между перекладкой и подменой, терялось бы молча."""
-
-    def __init__(self, zone: Callable[[], tzinfo]) -> None:
-        self._zone: Final = zone
-        self._lock: Final = threading.Lock()
-        self._held: list[tuple[Callable[[], None], str, dict[str, Any]]] = []
-        self._real: Any = None
-
-    @property
-    def running(self) -> bool:
-        with self._lock:
-            return self._real is not None and bool(self._real.running)
-
-    def add_job(self, func: Callable[[], None], trigger: str, **kw: Any) -> None:
-        with self._lock:
-            if self._real is None:
-                self._held = [h for h in self._held if h[2].get("id") != kw.get("id")] + [(func, trigger, kw)]
-            else:
-                self._real.add_job(func, trigger, **kw)
-
-    def remove_job(self, job_id: str) -> None:
-        with self._lock:
-            if self._real is None:
-                self._held = [h for h in self._held if h[2].get("id") != job_id]
-                return
-            with contextlib.suppress(LookupError):       # JobLookupError — наследник KeyError
-                self._real.remove_job(job_id)
-
-    def start(self) -> None:
-        from apscheduler.events import EVENT_JOB_SUBMITTED
-        from apscheduler.schedulers.background import BackgroundScheduler
-        skips = SkipLog(logging.getLogger("apscheduler.scheduler"))
-        real = BackgroundScheduler(timezone=self._zone(), logger=skips)
-        real.add_listener(skips.submitted, EVENT_JOB_SUBMITTED)
-        with self._lock:
-            for func, trigger, kw in self._held:
-                real.add_job(func, trigger, **kw)
-            self._held.clear()
-            self._real = real
-            real.start()
-
-    def shutdown(self, wait: bool = False) -> None:
-        with self._lock:
-            real = self._real
-        if real is not None:                             # вне замка: ожидание хода не держит пересчёт
-            real.shutdown(wait=wait)
+    flight: Flight                               # начатая работа процесса: её ждёт остановка
 
 
 def _schema(kernel: Kernel, found: tuple[ModuleDef, ...]) -> bool:
@@ -246,16 +200,16 @@ def _open(conf: Settings) -> _Core:
     except Exception as e:                           # noqa: BLE001 — база не открылась: что бы ни отказало, процесс не поднят
         kernel.close()
         raise NotUp(f"база агента {conf.data / DB_FILE}: {e}") from None
-    clock = Clock()
+    clock, flight = Clock(), Flight()
     queue = Queue(kernel, clock=clock, owner=QUEUE_OWNER)
     sched = Scheduler(_Engine(lambda: show_zone(files.tz(), STORE_TZ)), files,
                       grace_every=settings_model.GRACE_INTERVAL_S, grace_cron=settings_model.GRACE_CRON_S,
-                      monitor=settings_model.MONITOR_MINUTES, role=conf.role, clock=clock)
+                      monitor=settings_model.MONITOR_MINUTES, role=conf.role, clock=clock, flight=flight)
     sched.layers(roles.ORDER[conf.role])
     # ключи ядра объявляет модуль `settings` своими — их владелец он же
     sched.key_owners({s.key: d.name for d in found for s in getattr(d.model, "SETTINGS", ())})
     base = Base(conf.role, kernel, clock, queue.emitter, files, sched.timer(), call_actor)
-    return _Core(found, files, kernel, created, clock, queue, sched, base)
+    return _Core(found, files, kernel, created, clock, queue, sched, base, flight)
 
 
 def _assemble(conf: Settings, core: _Core, host: HostClient) -> roles.Assembled:
@@ -359,17 +313,19 @@ async def _reach(path: str, stop: asyncio.Event) -> bool:
 
 # ── процесс ──────────────────────────────────────────────────────────────────
 
-async def serve(conf: Settings, stop: asyncio.Event) -> None:
+async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | None = None) -> None:
     """Поднять агента и держать до `stop`. Не поднялся — `NotUp` (или `OSError` каталога сокета); всё, что
-    успело подняться, остановлено в обратном порядке."""
+    успело подняться, остановлено в обратном порядке, каждый шаг — не дольше остатка до конца остановки
+    (`_left`). `signalled` — когда пришёл сигнал: от него и считается конец."""
     await asyncio.to_thread(hello.fingerprint)          # до остальной работы: отпечаток — кода в памяти, не на диске
     async with contextlib.AsyncExitStack() as later:
         core = await asyncio.to_thread(_open, conf)
         later.callback(core.kernel.close)
         if not await _reach(conf.core_sock, stop):
             return
-        host = HostClient.connect(conf.core_sock)
+        host = HostClient.connect(conf.core_sock, flight=core.flight)
         later.callback(host.close)
+        halt = core.base.halt
         built = await asyncio.to_thread(_assemble, conf, core, host)
         if stop.is_set():
             return
@@ -381,11 +337,13 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
         if conf.bot_uid is None:
             log.warning("пользователя бота %s нет: сокет агента открыт только терминалу", BOT_USER)
         seat = agent_serve.Seat(built)
-        later.push_async_callback(seat.drain, float(TASK_STOP_S))
+        later.push_async_callback(lambda: seat.drain(_left(halt, TASK_STOP_S)))
         listener = agent_serve.listener(built, bot_uid=conf.bot_uid, idem=idem, log=actions, seat=seat,
-                                        path=conf.sock, group=conf.sock_gid)
+                                        path=conf.sock, group=conf.sock_gid, flight=core.flight)
         await listener.start()
-        later.push_async_callback(listener.close)
+        later.push_async_callback(lambda: listener.close(_left(halt, CLOSE_S)))
+        later.push_async_callback(_drain, halt, core.flight)
+        later.callback(halt.set)                         # и при отказе ниже: ждущие вызовы отвечают до закрытия
         log.info("агент слушает %s", conf.sock)
         failed |= await _steps(built, after_listen=True)
         # метку читает шаг первого старта шлюза; не прошёл — метка ждёт следующего старта, иначе отметки
@@ -399,18 +357,48 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
             return
         # остановка — в стек до старта: старт запускает поток и задачи раньше исполнителя, и отказ исполнителя
         # не должен оставить их без `stop`
-        later.push_async_callback(asyncio.to_thread, core.sched.stop)
+        later.push_async_callback(lambda: asyncio.to_thread(core.sched.stop, _left(halt, TASK_STOP_S)))
         core.sched.start()
         await stop.wait()
+        halt.set(signalled.at if signalled is not None else None)   # первым: ждущие отвечают, пока соединения открыты
     log.info("агент остановлен")
 
 
-async def _run(conf: Settings) -> None:
+def _end(halt: Halt) -> float:
+    """Конец остановки по монотонным часам: `EXIT_WORK_S` от неё."""
+    return (halt.at if halt.at is not None else time.monotonic()) + EXIT_WORK_S
+
+
+def _left(halt: Halt, limit: float) -> float:
+    """Срок шага стека остановки: свой предел, но не дольше остатка до её конца."""
+    return max(0.0, min(limit, _end(halt) - time.monotonic()))
+
+
+async def _drain(halt: Halt, flight: Flight) -> None:
+    """Работа, начатая до остановки, дорабатывает — до конца остановки без `TAIL_S` (они — шагам стека после неё):
+    служба хоста начатое доделает и без агента, а ответ клиенту и запись агента должны лечь до закрытия
+    соединений и базы. Новой работы к этому времени нет: вход закрыт остановкой, планировщик остановлен."""
+    if not await asyncio.to_thread(flight.settle, _end(halt) - TAIL_S - time.monotonic()):
+        log.warning("остановка: начатая работа не кончилась за %.0f с", EXIT_WORK_S - TAIL_S)
+
+
+@dataclass
+class _Signal:
+    at: float | None = None                         # когда пришёл сигнал остановки (монотонные часы)
+
+
+async def _run(conf: Settings, signalled: _Signal | None = None) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
+    got = signalled if signalled is not None else _Signal()
+
+    def on_signal() -> None:
+        if got.at is None:
+            got.at = time.monotonic()
+        stop.set()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
-    await serve(conf, stop)
+        loop.add_signal_handler(sig, on_signal)
+    await serve(conf, stop, signalled=got)
 
 
 def _journal() -> None:
@@ -423,6 +411,32 @@ def _journal() -> None:
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
 
+def unfinished(limit: float, *, before: frozenset[threading.Thread] = frozenset(),
+               monotonic: Callable[[], float] = time.monotonic) -> list[str]:
+    """Дождаться потоков процесса, которых интерпретатор ждал бы на выходе (не демонов: потоки
+    исполнителя), — вместе не дольше `limit` секунд; ответ — имена не кончившихся. `before` — потоки, что
+    были до входа процесса: их не ждём (чужие входу)."""
+    deadline = monotonic() + limit
+    here = threading.current_thread()
+
+    def ours() -> list[threading.Thread]:
+        return [t for t in threading.enumerate() if t is not here and not t.daemon and t not in before]
+    for thread in ours():
+        thread.join(timeout=max(0.0, deadline - monotonic()))
+    return sorted(t.name for t in ours() if t.is_alive())
+
+
+def _leave(rc: int, since: float, before: frozenset[threading.Thread]) -> int:
+    """Выход с пределом `EXIT_WORK_S` от `since` (сигнал остановки): поток, который так и не кончился,
+    держал бы процесс до срока systemd и его SIGKILL — такой процесс выходит без него."""
+    left = unfinished(since + EXIT_WORK_S - time.monotonic(), before=before)
+    if left:
+        log.warning("остановка: потоки %s не кончились за %.0f с — выход без них", ", ".join(left), EXIT_WORK_S)
+        logging.shutdown()
+        os._exit(rc)
+    return rc
+
+
 def main() -> int:
     _journal()
     try:
@@ -430,15 +444,17 @@ def main() -> int:
     except ValueError as e:
         print(f"[awg-agent] {e}", file=sys.stderr)
         return 2
+    before, signalled, rc = frozenset(threading.enumerate()), _Signal(), 1
     try:
-        asyncio.run(_run(conf))
+        asyncio.run(_run(conf, signalled))
+        rc = 0
     except Barred as e:
         print(f"[awg-agent] {e}", file=sys.stderr)
-        return 1
     except (NotUp, OSError) as e:
         print(f"[awg-agent] не поднялся: {e}", file=sys.stderr)
-        return 1
-    return 0
+    finally:
+        _leave(rc, signalled.at if signalled.at is not None else time.monotonic(), before)
+    return rc
 
 
 __all__ = ["Barred", "CORE_SOCK", "DATA_DIR", "DB_FILE", "ETC_DIR", "FRESH", "NotUp", "Settings", "main", "serve", "settings"]

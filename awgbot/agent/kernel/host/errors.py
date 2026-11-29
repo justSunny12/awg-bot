@@ -74,4 +74,14 @@ def later(refusal: HostRefusal) -> bool:
     return refusal.code == "busy" or (refusal.code == "unavailable" and refusal.why in _LATER)
 
 
-__all__ = ["HostRefused", "api_error", "later", "os_word", "refusal"]
+# отказы транспорта: службы хоста на сокете нет или соединение с ней оборвалось — она пропала (перезапуск,
+# падение), а не отказала живой (`internal`, `version`, `frame`, `parse`, `limit`, `scripts`, … — это сбой)
+GONE: Final = frozenset({"absent", "connect", "unsent", "io", "closed"})
+
+
+def gone(r: HostRefusal) -> bool:
+    """Служба хоста пропала, а не отказала: `unavailable` с причиной транспорта."""
+    return r.code == "unavailable" and r.why in GONE
+
+
+__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal"]

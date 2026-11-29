@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Callable, Final, Generic, Literal, Mapping, Protocol, TypeVar
@@ -38,6 +40,47 @@ class AssemblyError(KernelError):
     why = "assembly"
 
 
+class Halt:
+    """Остановка процесса агента: признак и побудка тех, кто ждёт до своего срока. Вызов в потоке
+    исполнителя, который ждёт чужого ответа до срока (бот на новом токене называет себя — до минуты),
+    пережил бы остановку: интерпретатор на выходе ждёт потоки исполнителя, и процесс добивал бы systemd
+    по своему сроку. Ждущий заводит побудку (`on`); `set` будит всех разом — ожидание кончается сразу,
+    как по сроку, и вызов отвечает, пока соединение клиента ещё открыто."""
+    def __init__(self) -> None:
+        self._lock: Final = threading.Lock()
+        self._set = False
+        self._at: float | None = None
+        self._wakes: list[Callable[[], None]] = []
+
+    def is_set(self) -> bool:
+        return self._set
+
+    @property
+    def at(self) -> float | None:
+        """Когда пришла остановка — по монотонным часам процесса; `None` — ещё не пришла."""
+        return self._at
+
+    def on(self, wake: Callable[[], None]) -> None:
+        """Побудка на остановку; остановка уже идёт — будит сразу."""
+        with self._lock:
+            if not self._set:
+                self._wakes.append(wake)
+                return
+        wake()
+
+    def set(self, at: float | None = None) -> None:
+        """Остановка: признак и все побудки (повтор — без них). `at` — когда она пришла (сигнал раньше, чем его
+        увидел вход процесса), не назван — сейчас."""
+        with self._lock:
+            if self._set:
+                return
+            self._set = True
+            self._at = time.monotonic() if at is None else at
+            wakes, self._wakes = self._wakes, []
+        for wake in wakes:
+            wake()
+
+
 @dataclass(frozen=True)
 class Base:
     """Что конструктор модуля получает от ядра.
@@ -46,7 +89,8 @@ class Base:
     выпуск своих событий и сигналов (только его, чтения очереди здесь нет); `conf` — чтение и
     запись своих объявленных настроек; `timer` — просьбы планировщику о своих тактах;
     `actor` — актор текущего вызова (`kernel.actor.call_actor`); `strict` — прогон тестов:
-    событие не по каталогу и ключ состояния без владельца — отказ на месте."""
+    событие не по каталогу и ключ состояния без владельца — отказ на месте; `halt` — остановка процесса:
+    вызов, который ждёт чужого ответа до срока, будится ею и не держит выход процесса."""
 
     role: Role
     kernel: Kernel
@@ -56,6 +100,7 @@ class Base:
     timer: Timer
     actor: Callable[[], str | None]
     strict: bool = False
+    halt: Halt = field(default_factory=Halt)
 
 
 class Bind(Generic[P]):
@@ -213,5 +258,5 @@ class Solo:
         raise AssemblyError("сторож записи без пары")
 
 
-__all__ = ["A", "AssemblyError", "Base", "Bind", "Built", "ModuleDef", "P", "Plug", "Remark", "Remarks", "Role", "Solo",
+__all__ = ["A", "AssemblyError", "Base", "Bind", "Built", "Halt", "ModuleDef", "P", "Plug", "Remark", "Remarks", "Role", "Solo",
            "Start", "Writes"]

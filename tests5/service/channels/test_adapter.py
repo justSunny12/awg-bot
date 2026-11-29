@@ -284,7 +284,8 @@ def test_adapter_on_raises_the_bot_on_the_lying_token_without_changing_it(tmp_pa
     st = _make.stand_tg(tmp_path, host=_on_host(host), ui=bot(info(BOT_ID)))
     got = st.api.adapter_on()
     assert (got.on, got.number) == (True, BOT_ID) and st.api.adapter() == got
-    assert host.ops() == ["unit.adapter_on"], "включение без смены писало токен или ждало итога смены"
+    assert host.ops() == ["unit.adapter_on", "unit.adapter_settle"], "включение без смены писало токен"
+    assert [c["accepted"] for c in host.calls_of("unit.adapter_settle")] == [True]
     assert host.secrets == []
 
 
@@ -292,7 +293,8 @@ def test_adapter_on_a_token_telegram_refused_is_a_refusal_and_nothing_is_rolled_
     st = _make.stand_tg(tmp_path, host=_on_host(host), ui=bot(info(BOT_ID, ok=False, why="refused")))
     err = _refusal(st.api.adapter_on)
     assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", "refused")
-    assert host.ops() == ["unit.adapter_on"] and st.api.adapter().on is False
+    assert host.ops() == ["unit.adapter_on", "unit.adapter_settle"] and st.api.adapter().on is False
+    assert [c["accepted"] for c in host.calls_of("unit.adapter_settle")] == [False] and host.secrets == []
 
 
 def test_adapter_on_a_bot_silent_past_the_term_is_unreachable(tmp_path, host):

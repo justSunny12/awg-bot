@@ -21,9 +21,11 @@ from .clock import Clock
 from .conf import Conf, Declared
 from .db import COUNTERS, Commit
 from .errors import WriteHeld
+from .host.client import Flight
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, MONITOR_ID, MONITOR_JITTER, TASK_PAUSE_S,
                     TASK_STOP_S, _NAME, Daily, Engine, Every, Job, JobError, Monthly, OnDemand, OnStart, Period, Task,
-                    Timer, Weekly, When, _when_problem, module_of, problem, wake_problem)
+                    Timer, Weekly, When, _Timer, _when_problem, module_of, problem, task_failed, wake_problem,
+                    wake_tasks)
 
 log = logging.getLogger("awgbot.kernel.sched")
 
@@ -61,7 +63,9 @@ class Scheduler:
     - `monotonic` — часы сроков запусков вне расписания (тестам — свои; по ним же схлопываются
       поводы «разбудить такт»);
     - `clock` — часы ядра: по ним момент, который вернул ход такта, переводится в срок (не названы —
-      настоящие).
+      настоящие);
+    - `flight` — начатая работа процесса (`kernel.host.Flight`, та же, что у клиента службы хоста): ход такта и
+      долгая задача идут работой, и остановка процесса их ждёт; после `stop` ход не начинается.
 
     Порядок вызовов входа процесса: `layers`, `key_owners` — до `add_all`; `writes_by` — до
     `start`; подписка `committed` на коммиты ядра и `setting_changed` на правки настроек — после
@@ -70,7 +74,7 @@ class Scheduler:
     def __init__(self, engine: Engine, conf: Conf, *, grace_every: Declared[int] | None = None,
                  grace_cron: Declared[int] | None = None, monitor: Declared[int] | None = None,
                  role: str = "", monotonic: Callable[[], float] = time.monotonic,
-                 clock: Clock | None = None) -> None:
+                 clock: Clock | None = None, flight: Flight | None = None) -> None:
         self._mono: Final = monotonic
         self._clock: Final = clock if clock is not None else Clock()
         self._engine: Final = engine
@@ -90,6 +94,7 @@ class Scheduler:
         self._stop: Final = threading.Event()
         self._started = False
         self._role: Final = role
+        self._flight: Final = flight if flight is not None else Flight()
 
     # ── регистрация ──────────────────────────────────────────────────────────
 
@@ -219,21 +224,25 @@ class Scheduler:
         return True
 
     def _run(self, slot: _Slot) -> None:
-        """Единственное правило сбоя такта; один запуск за раз."""
+        """Единственное правило сбоя такта; один запуск за раз. Ход — работа процесса: признак остановки сверяется
+        внутри работы — ожидание остановки не разминётся с ходом, что начался между ними."""
         with slot.lock:
             if slot.running:
                 slot.again = True
                 return
             slot.running = True
         try:
-            while True:
-                slot.again = False
-                slot.started = self._mono()
-                self._once(slot)
-                with slot.lock:
-                    if not slot.again:
-                        slot.running = False
-                        return
+            with self._flight.work():
+                while not self._stop.is_set():
+                    slot.again = False
+                    slot.started = self._mono()
+                    self._once(slot)
+                    with slot.lock:
+                        if not slot.again:
+                            slot.running = False
+                            return
+            with slot.lock:
+                slot.running = False
         except BaseException:
             with slot.lock:
                 slot.running = False
@@ -290,7 +299,7 @@ class Scheduler:
             raise JobError(f"такт {name!r}: такого нет")
 
     def timer(self) -> Timer:
-        return _Timer(self)
+        return _Timer(self)                              # `sched._Timer`: просьбы модулей о своих тактах
 
     def committed(self, commit: Commit) -> None:
         for slot in self._listed():
@@ -372,17 +381,20 @@ class Scheduler:
 
     def _task(self, task: Task) -> None:
         pause = float(TASK_PAUSE_S[0])
+        away = False                                     # пропажа службы хоста уже сказана
         while not self._stop.is_set():
             began = self._mono()
             try:
-                task.run(self._stop)
+                with self._flight.work():
+                    task.run(self._stop)
                 if self._stop.is_set():
                     return
-                pause = self._task_pause(pause, began)
+                pause, away = self._task_pause(pause, began), False
                 log.warning("задача %s вышла — перезапуск через %.0f с", task.name, pause)
-            except Exception:                            # noqa: BLE001 — задача перезапускается
+            except Exception as e:                       # noqa: BLE001 — задача перезапускается
+                away = away and self._mono() - began <= pause   # прожила дольше паузы: пропажа, если она, — новая
                 pause = self._task_pause(pause, began)
-                log.exception("задача %s упала — перезапуск через %.0f с", task.name, pause)
+                away = task_failed(task.name, e, pause, away)
             if self._stop.wait(pause * random.uniform(0.7, 1.3)):
                 return
             pause = min(float(TASK_PAUSE_S[1]), pause * 2)
@@ -431,12 +443,14 @@ class Scheduler:
         with self._lock:
             return list(self._slots.values())
 
-    def stop(self) -> None:
-        """Остановить и ждать задач, идущих ходов и исполнителя — вместе не дольше `TASK_STOP_S`."""
+    def stop(self, limit: float = TASK_STOP_S) -> None:
+        """Остановить и ждать задач, идущих ходов и исполнителя — вместе не дольше `limit` (умолчание —
+        `TASK_STOP_S`; вход процесса даёт меньше, если до конца остановки осталось меньше)."""
         self._stop.set()
         with self._cond:
             self._cond.notify_all()
-        deadline = time.monotonic() + TASK_STOP_S
+        wake_tasks(self._tasks)
+        deadline = time.monotonic() + limit
         with self._lock:
             waits = self._threads + list(self._ticks)
         end = getattr(self._engine, "shutdown", None)
@@ -472,26 +486,6 @@ class Scheduler:
         if slot is None:
             raise JobError(f"такт {name!r}: такого нет")
         self._run(slot)
-
-
-class _Timer:
-    """`Timer` модулям: просьбы о своих тактах."""
-
-    def __init__(self, sched: Scheduler) -> None:
-        self._sched: Final = sched
-
-    def wake(self, name: str) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, 0.0, replace=False)
-
-    def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
-
-    def cancel(self, name: str) -> None:
-        self._sched._check_name(name)
-        with self._sched._cond:
-            self._sched._due.pop(name, None)
 
 
 __all__ = ["Scheduler"]

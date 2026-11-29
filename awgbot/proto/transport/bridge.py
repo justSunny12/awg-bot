@@ -2,12 +2,16 @@
 
 Исполнитель зовёт операции соседа синхронно из своих потоков (`Caller`), а соединение с соседом — асинхронный
 `Peer` в цикле событий процесса. Мост отдаёт вызов циклу и ждёт ответа в своём потоке. Из потока самого цикла
-ждать нельзя: цикл ждал бы ответа сам от себя, — такой вызов отвергается сразу, а не по сроку.
+ждать нельзя: цикл ждал бы ответа сам от себя, — такой вызов отвергается сразу, а не по сроку. Цикл закрыли,
+пока вызов ждал (выход процесса), — отказ сразу, а не по сроку вызова: о закрытии цикл не извещает, и ждущий
+сверяется с ним шагом `CLOSED_STEP_S`.
 """
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import inspect
+import time
 from typing import Any, Final, Mapping, Sequence
 
 from awgbot.common import timeouts
@@ -18,6 +22,7 @@ from awgbot.proto.transport.peer import Peer
 # Соединение само отвечает `timeout` по сроку вызова; мост ждёт чуть дольше — на перескок между потоком и
 # циклом, иначе он отказал бы раньше, чем соединение успело сказать, чем кончилось.
 SPARE_S: Final = 2.0
+CLOSED_STEP_S: Final = 0.25
 
 
 class Bridge:
@@ -49,11 +54,23 @@ class Bridge:
         except RuntimeError:                                     # цикл закрыт: соединения больше нет
             coro.close()
             raise RemoteError("unavailable", {"why": "closed"}, via=self._via) from None
+        deadline = time.monotonic() + timeouts.call_ms(dl) / 1000 + SPARE_S
         try:
-            return future.result(timeouts.call_ms(dl) / 1000 + SPARE_S)
-        except concurrent.futures.TimeoutError:
-            future.cancel()
-            raise RemoteError("timeout", {"op": clip(method)}, via=self._via) from None
+            while True:
+                try:
+                    return future.result(min(CLOSED_STEP_S, max(0.0, deadline - time.monotonic())))
+                except concurrent.futures.TimeoutError:
+                    pass
+                if future.done():                                # ответ пришёл на границе шага: забрать его
+                    continue
+                if self._loop.is_closed():
+                    future.cancel()
+                    if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
+                        coro.close()                             # цикл его так и не начал
+                    raise RemoteError("unavailable", {"why": "closed"}, via=self._via)
+                if time.monotonic() >= deadline:
+                    future.cancel()
+                    raise RemoteError("timeout", {"op": clip(method)}, via=self._via)
         except concurrent.futures.CancelledError:                # цикл остановлен, не дождавшись ответа
             raise RemoteError("unavailable", {"why": "closed"}, via=self._via) from None
         except RemoteError as e:

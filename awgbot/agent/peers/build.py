@@ -77,7 +77,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Wind
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(ALIVE_JOB, Period("monitor"), liveness.tick),),
-                      tasks=(Task(WATCH_TASK, watch),),
+                      tasks=(Task(WATCH_TASK, watch, wake=watcher.poke),),
                       starts=(Start("peers.sweep", start_sweep),),
                       remarks=remarks, once=ONCE)
 

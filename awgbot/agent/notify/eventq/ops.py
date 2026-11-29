@@ -17,6 +17,7 @@ from typing import Callable, Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.events import Events, Row
+from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Count, Entry, Event, Kind,
@@ -39,12 +40,15 @@ def _prefix(area: str) -> str:
 
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, clock: Clock, actor: Callable[[], str | None],
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
+                 monotonic: Callable[[], float] = time.monotonic, halt: Halt | None = None) -> None:
         self._queue: Final = queue
         self._held: Final = held
         self._clock: Final = clock
         self._actor: Final = actor
         self._mono: Final = monotonic
+        # остановка процесса будит длинный опрос: он отвечает тем, что есть, и не держит выход
+        self._halt: Final = halt if halt is not None else Halt()
+        self._halt.on(queue.poke)
 
     # ── подписчик-интерфейс ──────────────────────────────────────────────────
 
@@ -58,7 +62,7 @@ class EventQ:
             since = self._queue.mark()
             batch = self._batch(channel, int(signal), tuple(kinds or ()))
             left = deadline - self._mono()
-            if batch.events or batch.digests or batch.signals or left <= 0:
+            if batch.events or batch.digests or batch.signals or left <= 0 or self._halt.is_set():
                 return batch
             self._queue.wait(left, since=since)
 

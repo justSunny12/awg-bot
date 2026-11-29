@@ -17,21 +17,22 @@ import asyncio
 import logging
 import os
 import stat
-from typing import Any, Callable, Final, Mapping, cast
+from typing import Any, Callable, Final, Mapping, Sequence, cast
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.errors import WriteHeld
-from awgbot.agent.kernel.host import HostRefused, api_error
+from awgbot.agent.kernel.host import Flight, HostRefused, api_error
 from awgbot.agent.kernel.idem import DbIdem
-from awgbot.agent.kernel.wiring import AssemblyError, Plug
+from awgbot.agent.kernel.wiring import AssemblyError, Halt, Plug
 from awgbot.agent.roles import Assembled
 from awgbot.proto.client import remote
-from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.errors import ApiError
+from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.bridge import Bridge
-from awgbot.proto.transport.fds import Cred
+from awgbot.proto.transport.fds import Cred, close_all
 from awgbot.proto.transport.local import UnixServer
 from awgbot.proto.transport.peer import Peer
 
@@ -46,7 +47,7 @@ BOT: Final = "bot"                     # имя модуля бота на пр�
 #         тот же класс и тот же актор проходят только операции с `unclaimed=True` (решает `access` по таблице правил,
 #         не провод): «назначен ли», первый код и первое устройство администратора, токен бота установки
 #         (`identity.admin`, `identity.admin_code`, `people.admin_bootstrap`, `channels.telegram.adapter_put`,
-#         `adapter_on`)
+#         `adapter_on`, `backups.inspect`, `restore`, `restore_drop`, `restore_ready`)
 #   bot   процесс юнита `awg-bot.service` (часть бота): актор человека `telegram:<id>` либо актор
 #         цикла интерфейса `adapter:<имя>` (подписка очереди, части интерфейса,
 #         отметка жизни)
@@ -77,9 +78,42 @@ _PARTS: Final[Mapping[str, frozenset[str]]] = {"cli": frozenset({"cli"}), "bot":
 # `kernel.host.HostRefused` → `kernel.host.api_error(refusal)`
 # (`unavailable{via: "core", op, code, why, detail}`). Прочее — `None` (провод отдаёт `internal`).
 Refuse = Callable[[BaseException], ApiError | None]
+CLOSING: Final = "closing"                       # `unavailable{why}`: процесс останавливается, новых вызовов не берёт
 
 
-def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog) -> Dispatcher:
+class _Halting:
+    """Диспетчер на время остановки (обёртка над `Dispatcher`): после `Halt` новый вызов любого класса —
+    `unavailable{why: closing}`, а не исполнение, которое оборвали бы на полпути; начатые доводятся. Каждый
+    вызов — работа клиента службы хоста (`Flight.work`): побывавший у службы хоста остановка ждёт до конца, с
+    ответом клиенту. Прочее — как у обёрнутого."""
+
+    def __init__(self, inner: Dispatcher, halt: Halt, flight: Flight) -> None:
+        self._inner: Final = inner
+        self._halt: Final = halt
+        self._flight: Final = flight
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def handle(self, session: Session, req: Request, fds: Sequence[int] = ()) -> tuple[Response | None, list[int]]:
+        if req.method != "hello" and self._halt.is_set():
+            close_all(fds)
+            return (None if req.id is None else Response(req.id, error=_closing())), []
+        with self._flight.work():
+            return self._inner.handle(session, req, fds)
+
+    def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
+        if self._halt.is_set():
+            return [Response(r.id, error=_closing()) for r in reqs if r.id is not None]
+        with self._flight.work():
+            return self._inner.handle_batch(session, reqs)
+
+
+def _closing() -> ApiError:
+    return ApiError("unavailable", {"why": CLOSING})
+
+
+def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog, flight: Flight | None = None) -> Dispatcher:
     """Диспетчер роли: для каждого `m` из `built.modules` — `add(m.name, m.contract, m.api,
     clients=…, only=…)`, где классы клиентов операции выведены из `via` её правила
     (`VIA_CLASSES`; пустой `via` — оба класса). Не регистрируются операции вне `built.served[m.name]`
@@ -89,7 +123,8 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog) -> Dispatcher:
     `built.rules`; хук `refuse` — по `Refuse` выше. `idem` и `log` — хранилище ключей идемпотентности и
     журнал действий процесса: по одному на процесс, их создаёт вход процесса и отдаёт и сюда, и тактам —
     у двух хранилищ над одной базой были бы две метки процесса, и исполняющиеся записи одного второе
-    читало бы прерванными."""
+    читало бы прерванными. `flight` — признак «у службы хоста» её клиента (остановка процесса ждёт такие
+    вызовы); после остановки (`built.base.halt`) новые вызовы — `unavailable{why: closing}`."""
     guard, kernel = built.guard, built.base.kernel
     out = Dispatcher(classes=CLASSES, primary=frozenset(),
                      greeter=Greeter(PART, parts=_PARTS, caps=(*(m.name for m in built.modules), built.role)),
@@ -104,7 +139,8 @@ def dispatcher(built: Assembled, *, idem: DbIdem, log: ActionLog) -> Dispatcher:
         wired = frozenset(op for op, classes in opened.items() if classes)
         out.add(module.name, module.contract, module.api, only=wired,
                 clients={f"{module.name}.{op}": opened[op] for op in wired})
-    return out
+    # провод зовёт у диспетчера только его методы: обёртка их отдаёт, остановку решает сама
+    return cast(Dispatcher, _Halting(out, built.base.halt, flight if flight is not None else Flight()))
 
 
 def _classes(built: Assembled, op: str) -> frozenset[str]:
@@ -150,7 +186,7 @@ def classify(bot_uid: int | None) -> Callable[[Cred], str | None]:
 
 
 def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: ActionLog, seat: Seat, path: str = SOCK,
-             group: int | None = None) -> UnixServer:
+             group: int | None = None, flight: Flight | None = None) -> UnixServer:
     """Слушатель сокета агента над `dispatcher` (не запущен: `await start()` зовёт вход процесса). Каталог
     сокета создаётся `DIR_MODE`; готовый — только свой и не открытый на запись группе и остальным, иначе
     `OSError` до сокета. `bot_uid` — пользователь бота (`classify`), `group` — группа файла сокета (`None` —
@@ -158,9 +194,9 @@ def listener(built: Assembled, *, bot_uid: int | None, idem: DbIdem, log: Action
     без `after_listen`): на это опирается проба терминала (`tools/firewall.py`, `Link.ready`). Представился
     бот — `seat` (`Seat` этой же роли) ставит в `built.ui` заглушку порта интерфейса модуля канала по этому
     соединению (последнее представившееся соединение бота) и зовёт у модуля канала `adapter_up`; это
-    соединение закрылось — исполнение снимается. `idem`, `log` — как у `dispatcher`."""
+    соединение закрылось — исполнение снимается. `idem`, `log`, `flight` — как у `dispatcher`."""
     _folder(path)
-    return UnixServer(path, dispatcher(built, idem=idem, log=log), part=PART, classify=classify(bot_uid), shares=SHARES,
+    return UnixServer(path, dispatcher(built, idem=idem, log=log, flight=flight), part=PART, classify=classify(bot_uid), shares=SHARES,
                       mode=SOCK_MODE, group=group, on_peer=seat.up, on_gone=seat.gone)
 
 
@@ -232,5 +268,5 @@ class Seat:
         return True
 
 
-__all__ = ["ACTORS", "BOT", "CLASSES", "DIR_MODE", "PART", "Refuse", "SHARES", "SOCK", "SOCK_MODE", "Seat",
+__all__ = ["ACTORS", "BOT", "CLASSES", "CLOSING", "DIR_MODE", "PART", "Refuse", "SHARES", "SOCK", "SOCK_MODE", "Seat",
            "VIA_CLASSES", "classify", "dispatcher", "listener"]

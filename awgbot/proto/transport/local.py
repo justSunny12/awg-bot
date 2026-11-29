@@ -13,6 +13,7 @@ import logging
 import os
 import socket
 import stat
+import time
 from typing import Awaitable, Callable, Final, Mapping, Sequence
 
 from awgbot.common import log as reqlog
@@ -28,6 +29,7 @@ from awgbot.proto.workers import Workers
 log = logging.getLogger("awgbot.proto")
 
 _CHUNK: Final = 65536
+CLOSE_S: Final = 2.0                    # сколько закрытие сервера ждёт начатые исполнения
 # ошибки приёма соединения, после которых слушать надо дальше: дескрипторы кончились, память, обрыв до приёма
 _ACCEPT_RETRY: Final = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM,
                                   errno.ECONNABORTED, errno.EINTR, errno.EAGAIN})
@@ -212,6 +214,7 @@ class UnixServer:
         self._peers: dict[Peer, asyncio.Task[None]] = {}
         self._sparse: Final = reqlog.Sparse(log)                 # один на сервер: и приём, и все соединения
         self._closing = False
+        self._close_by: float | None = None              # закрытие идёт: до какого момента ждать исполнения
 
     async def start(self) -> None:
         folder = os.path.dirname(os.path.abspath(self._path))
@@ -336,14 +339,20 @@ class UnixServer:
                     self._on_gone(peer)
                 except Exception:                                # noqa: BLE001 — уборка за одним клиентом не роняет сервер
                     log.exception("локальный сокет %s: сбой обработчика закрытого соединения", self._path)
-            await peer.aclose()
+            # закрытие сервера ждёт исполнения своим сроком: соединение — только его остатком, а не своим
+            if self._close_by is None:
+                await peer.aclose()
+            else:
+                await peer.aclose(wait=max(0.0, min(CLOSE_S, self._close_by - time.monotonic())))
 
     @property
     def peers(self) -> tuple[Peer, ...]:
         return tuple(self._peers)
 
-    async def close(self) -> None:
+    async def close(self, limit: float = CLOSE_S) -> None:
+        """Снять сокет и соединения; начатые исполнения ждутся не дольше `limit` секунд."""
         self._closing = True
+        self._close_by = time.monotonic() + max(0.0, limit)
         if self._accept is not None:
             self._accept.cancel()
             await asyncio.gather(self._accept, return_exceptions=True)
@@ -354,7 +363,7 @@ class UnixServer:
             peer.shut()                                          # сначала закрыть всех, потом ждать — одним сроком
         working = [task for peer in peers for task in peer.tasks()]
         if working:
-            await asyncio.wait(working, timeout=2.0)
+            await asyncio.wait(working, timeout=max(0.0, limit))
         if runs:
             await asyncio.gather(*runs, return_exceptions=True)
         self._workers.close()

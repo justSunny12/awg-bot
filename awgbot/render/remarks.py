@@ -54,7 +54,7 @@ SSH_OPEN_EMPTY: Final = ("список адресов для SSH пуст. SSH-�
 NO_LISTEN_PORT: Final = ("файервол: не найден ListenPort ни в одном conf интерфейса — "
                          "входящий порт AWG может быть закрыт — пользователи не подключатся")
 UFW_BESIDE: Final = ("ufw активен рядом с таблицей awg_bot_guard — два владельца "
-                     "правил; после проверки входа: `awg-bot firewall confirm --disable-ufw`")
+                     "правил; выключи его: `sudo ufw disable`")
 FIREWALLD_BESIDE: Final = ("firewalld активен рядом с таблицей awg_bot_guard — два владельца "
                            "правил; порт SSH и порты awg открывай и в нём или выключи его")
 CONF_MISSING: Final = "файла нет"

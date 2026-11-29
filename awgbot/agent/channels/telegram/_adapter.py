@@ -8,31 +8,33 @@
 себя за срок — отказ `unreachable` (токен не проверен); в обоих отказах прежний токен на место (прежнего
 не было — адаптер выключен). Срок меряется монотонными часами сборки от передачи токена службе хоста.
 Бот установки уже на связи — токен сначала показывается ему (`Ui.getme`): Telegram его не принял —
-отказ сразу, файл не тронут. Включение без смены (`adapter_on`) ждёт того же ответа бота, но токен не
-меняется, и откатывать нечего: не назвал себя — отказ, файл как есть.
+отказ сразу, файл не тронут. Включение без смены (`adapter_on`) ждёт того же ответа бота, токен не
+меняется; итог называется службе хоста так же (`adapter_settle`): не назвал себя — отказ, файл как есть, а
+юнит части бота, выключенный до включения, снова выключен (иначе он крутился бы на автозагрузке).
+Остановка процесса (`Halt`) будит ожидание ответа бота: итог — как по сроку. Перезапуск части бота не
+уложился в срок службы хоста (`timeout`) — итог всё равно за ботом: ожидание и итог — как при ответе.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 from typing import Callable, Final
 
 from awgbot.agent.channels.telegram._host import Host, Refused
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, Adapter, AdapterInfo, BotIdentity,
+from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, TOKEN_FORM, Adapter, AdapterInfo,
+                                                  BotIdentity,
                                                   TokenCheck)
 from awgbot.agent.channels.telegram.store import BOT, Store
-from awgbot.agent.kernel.wiring import Plug
+from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.telegram")
 
 # форма токена бота: номер бота, двоеточие, не меньше 20 знаков (та же, что у службы хоста)
-SHAPE: Final = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,}")
 NAME_WAIT_S: Final = 60                 # сколько ждать, что бот на новом токене назовёт себя
 
 
@@ -46,7 +48,7 @@ def _no_adapter() -> ApiError:
 
 class Adapters:
     def __init__(self, *, store: Store, host: Host, ui: Plug[Ui], monotonic: Callable[[], float] = time.monotonic,
-                 wait_s: float = NAME_WAIT_S) -> None:
+                 wait_s: float = NAME_WAIT_S, halt: Halt | None = None) -> None:
         self._store: Final = store
         self._host: Final = host
         self._ui: Final = ui
@@ -56,6 +58,8 @@ class Adapters:
         self._put_lock: Final = threading.Lock()
         self._gen = 0                                  # сколько раз бот называл себя за процесс
         self._named: AdapterInfo | None = None         # что он ответил в последний раз
+        self._halt: Final = halt or Halt()
+        self._halt.on(self._wake)
 
     # ── кто бот ──────────────────────────────────────────────────────────────
 
@@ -85,7 +89,7 @@ class Adapters:
     # ── чей токен ────────────────────────────────────────────────────────────
 
     def probe(self, token: str) -> BotIdentity:
-        if SHAPE.fullmatch(token.strip()) is None:
+        if TOKEN_FORM.fullmatch(token.strip()) is None:
             raise _token("shape")
         try:
             got = self._ui.get().getme(token.strip())
@@ -111,10 +115,11 @@ class Adapters:
             except Refused as e:
                 if e.code == "invalid":
                     raise _token("shape") from None
-                raise e.error from None
+                if e.code != "timeout":                # перезапуск не уложился в срок: итог всё равно скажет бот
+                    raise e.error from None
             named = self._named_since(start, deadline, _bot_of(token))
             accepted = named is not None and named.ok and bool(named.bot_id)
-            self._settle(accepted)
+            self._settle(accepted, "смена токена")
             if not accepted:
                 raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
             return self.adapter()
@@ -129,17 +134,19 @@ class Adapters:
             except Refused as e:
                 if e.code == "failed" and e.why == "absent":
                     raise ApiError("failed", {"why": NO_FILE}) from None
-                raise e.error from None
+                if e.code != "timeout":                # перезапуск не уложился в срок: итог всё равно скажет бот
+                    raise e.error from None
             # номер бота лежащего токена агенту не известен: итог — первый ответ после перезапуска
             named = self._named_since(start, deadline, None)
-            if named is None or not named.ok or not named.bot_id:
+            accepted = named is not None and named.ok and bool(named.bot_id)
+            self._settle(accepted, "включение по лежащему токену", lenient=True)
+            if not accepted:
                 raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
-            log.info("адаптер Telegram: включён по лежащему токену")
             return self.adapter()
 
     def _shown(self, token: str) -> None:
         """Токен не по форме — отказ; бот на связи и Telegram токен не принял — отказ до записи."""
-        if SHAPE.fullmatch(token) is None:
+        if TOKEN_FORM.fullmatch(token) is None:
             raise _token("shape")
         try:
             self._ui.get().getme(token)
@@ -153,7 +160,8 @@ class Adapters:
         монотонных часов. Ответ бота — итог (назвал себя или сказал, почему нет); `None` — не ответил
         за срок. Назвался другой бот (номер не тот, что в токене: прежний бот ещё на связи, пока
         служба хоста его перезапускает) — это ответ не о новом токене: ждать дальше. `bot` не назван —
-        годится любой ответ."""
+        годится любой ответ. Остановка процесса — `None` сразу, если ответа ещё нет: ответ, пришедший вместе с
+        ней, — всё равно итог."""
         with self._cond:
             while True:
                 named = self._named
@@ -162,19 +170,28 @@ class Adapters:
                         return named
                     start = self._gen
                 left = deadline - self._mono()
-                if left <= 0:
+                if left <= 0 or self._halt.is_set():
                     return None
                 self._cond.wait(left)
 
-    def _settle(self, accepted: bool) -> None:
+    def _wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    def _settle(self, accepted: bool, what: str, *, lenient: bool = False) -> None:
+        """Итог — службе хоста. `lenient` — принятому итогу отказ службы хоста не помеха: бот уже назвал себя,
+        а отметку «юнит был выключен» снимет следующая команда адаптера."""
         try:
             how = self._host.adapter_settle(accepted)
         except Refused as e:
-            log.error("адаптер Telegram: итог смены токена не принят службой хоста (%s)", e)
+            if lenient and accepted:
+                log.warning("адаптер Telegram: итог (%s) не принят службой хоста (%s)", what, e)
+                return
+            log.error("адаптер Telegram: итог (%s) не принят службой хоста (%s)", what, e)
             raise e.error from None
         if how == "off":
             self._store.put(BOT, {"on": False})
-        log.info("адаптер Telegram: смена токена — %s (%s)", "принята" if accepted else "не принята", how)
+        log.info("адаптер Telegram: %s — итог: %s (%s)", what, "принят" if accepted else "не принят", how)
 
     def adapter_off(self) -> bool:
         try:
@@ -197,4 +214,4 @@ def _int(value: object) -> int:
         return 0
 
 
-__all__ = ["Adapters", "NAME_WAIT_S", "SHAPE"]
+__all__ = ["Adapters", "NAME_WAIT_S"]

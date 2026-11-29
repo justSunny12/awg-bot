@@ -39,7 +39,8 @@ UI_WAIT: Final = "ui-wait"
 def build(base: Base, *, host: Host, ui: Plug[Ui], ui_dir: str | Path | None = None,
           monotonic: Callable[[], float] = time.monotonic, name_wait_s: float = NAME_WAIT_S) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
-    ops = Telegram(adapters=Adapters(store=store, host=host, ui=ui, monotonic=monotonic, wait_s=name_wait_s),
+    ops = Telegram(adapters=Adapters(store=store, host=host, ui=ui, monotonic=monotonic, wait_s=name_wait_s,
+                                           halt=base.halt),
                    parts=Parts(store=store, ui=ui, root=Path(ui_dir) if ui_dir is not None else None))
     return Built[Api](NAME, Api, ops)
 

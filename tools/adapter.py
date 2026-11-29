@@ -24,7 +24,7 @@ import sys
 from typing import Any, Final, Protocol, TextIO, cast
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import NO_FILE, TOKEN, Adapter
+from awgbot.agent.channels.telegram.model import NO_FILE, TOKEN, TOKEN_FORM, Adapter
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
@@ -74,6 +74,9 @@ class _DevTty:
         if not got:
             raise EOFError
         return got.strip()
+
+    def close(self) -> None:
+        self._f.close()
 
 
 def open_tty() -> Tty | None:
@@ -149,6 +152,10 @@ def _put(tg: telegram_api.Api, tty: Tty, link: Caller) -> int:
             if not token:
                 agentcli.say(EMPTY)
                 continue
+            if TOKEN_FORM.fullmatch(token) is None:   # не по форме — без «проверяю токен» и вызова
+                agentcli.say(SHAPE)
+                token = ""
+                continue
         agentcli.say(CHECKING)
         try:
             got = tg.adapter_put(token)
@@ -198,6 +205,9 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
     except (EOFError, KeyboardInterrupt):
         agentcli.say("\n" + NOT_SET)
         return agentcli.RC_REFUSED
+    finally:
+        if tty is None and isinstance(term, _DevTty):     # открыл сам — сам и закрывает
+            term.close()
 
 
 if __name__ == "__main__":

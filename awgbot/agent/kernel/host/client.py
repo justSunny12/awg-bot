@@ -7,10 +7,11 @@
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Mapping, Sequence, TypeVar, cast
+from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TypeVar, cast
 
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
@@ -31,12 +32,69 @@ VIA: Final = "core"
 PART: Final = "agent"                 # часть, которой агент здоровается со службой хоста
 
 
-class _Refusing:
-    """Договор модуля службы хоста, чей любой отказ — `HostRefused` (одна форма у всех модулей)."""
+class Flight:
+    """Начатая работа процесса: вызов провода агента, ход такта, долгая задача (`work`) и вызов службы хоста вне
+    такой работы. Остановка процесса ждёт, пока её нет (`settle`), а не обрывает: служба хоста начатое доделает и
+    без агента, а ответ клиенту и запись агента между вызовами (транзакция над несколькими шагами) должны лечь до
+    закрытия соединений и базы — и у работы, что к службе хоста ещё не ходила. Длинное чтение (`park`) остановку
+    не держит: оно ждёт перемены, а не делает работу, и его поток на это время не в счёте. Перечня мест нет —
+    работу открывают вход провода, планировщик и сам клиент службы хоста на каждом вызове."""
 
-    def __init__(self, target: object, module: str) -> None:
+    def __init__(self) -> None:
+        self._cond: Final = threading.Condition()
+        self._open = 0                                   # потоков с начатой работой (вложенная — тот же поток)
+        self._mine: Final = threading.local()
+
+    def _count(self, step: int) -> None:
+        with self._cond:
+            self._open += step
+            self._cond.notify_all()
+
+    @contextlib.contextmanager
+    def work(self) -> Iterator[None]:
+        depth = getattr(self._mine, "depth", 0)
+        if not depth:
+            self._count(1)
+        self._mine.depth = depth + 1
+        try:
+            yield
+        finally:
+            self._mine.depth = depth
+            if not depth:
+                self._count(-1)
+
+    @contextlib.contextmanager
+    def park(self) -> Iterator[None]:
+        depth = getattr(self._mine, "depth", 0)
+        if depth:
+            self._count(-1)
+        self._mine.depth = 0
+        try:
+            yield
+        finally:
+            self._mine.depth = depth
+            if depth:
+                self._count(1)
+
+    def busy(self) -> bool:
+        with self._cond:
+            return bool(self._open)
+
+    def settle(self, limit: float) -> bool:
+        """Ждать, пока начатой работы нет, не дольше `limit` секунд; `False` — не дождался."""
+        with self._cond:
+            return self._cond.wait_for(lambda: not self._open, timeout=max(0.0, limit))
+
+
+class _Refusing:
+    """Договор модуля службы хоста, чей любой отказ — `HostRefused` (одна форма у всех модулей). Вызов — работа
+    (`Flight.work`), у длинного чтения (`long`) — ожидание вне счёта (`Flight.park`)."""
+
+    def __init__(self, target: object, module: str, flight: Flight, long: bool) -> None:
         self._target: Final = target
         self._module: Final = module
+        self._flight: Final = flight
+        self._long: Final = long
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._target, name)
@@ -47,7 +105,8 @@ class _Refusing:
         @functools.wraps(attr)
         def call(*args: Any, **kwargs: Any) -> Any:
             try:
-                return attr(*args, **kwargs)
+                with self._flight.park() if self._long else self._flight.work():
+                    return attr(*args, **kwargs)
             except RemoteError as e:
                 raise HostRefused(refusal(op, e)) from None
         return call
@@ -97,12 +156,15 @@ class HostClient:
     (`proto/transport/patient.py`); частью в привете называет ту, что служба хоста разрешит
     классу процесса по его юниту (класс `agent`)."""
 
-    def __init__(self, make: Callable[[str, type[Any], bool], object], close: Callable[[], None]) -> None:
-        """Собирает `connect`: `make(модуль, Api, длинное)` — исполнитель договора."""
+    def __init__(self, make: Callable[[str, type[Any], bool], object], close: Callable[[], None], *,
+                 flight: Flight | None = None) -> None:
+        """Собирает `connect`: `make(модуль, Api, длинное)` — исполнитель договора; `flight` — начатая работа
+        процесса (один на процесс: его ждёт остановка), не назван — свой."""
         self._make: Final = make
         self._close: Final = close
         self._lock: Final = threading.Lock()
         self._stubs: dict[tuple[str, bool], object] = {}
+        self.flight: Final = flight if flight is not None else Flight()
 
     def _stub(self, module: str, api: Callable[..., T], waiting: bool) -> T:
         with self._lock:
@@ -110,14 +172,16 @@ class HostClient:
             if got is None:
                 # `api` — класс-протокол договора (см. `of`): заглушке провода он и нужен классом
                 contract = cast("type[Any]", api)
-                got = self._stubs[(module, waiting)] = _Refusing(self._make(module, contract, waiting), module)
+                got = self._stubs[(module, waiting)] = _Refusing(self._make(module, contract, waiting), module,
+                                                               self.flight, waiting)
         return cast(T, got)
 
     @classmethod
-    def connect(cls, path: str, *, connections: int = CONNECTIONS) -> "HostClient":
+    def connect(cls, path: str, *, connections: int = CONNECTIONS, flight: Flight | None = None) -> "HostClient":
         """Над сокетом службы хоста (сервер, шлюз). Сверх `connections` — малый пул под ожидания
         заданий (`job.wait`) и малый пул под длинные чтения (`iface.conf_wait`, срок 10 с, по одному на
-        интерфейс сервера): ожидания не занимают соединений обычных вызовов (`lanes`)."""
+        интерфейс сервера): ожидания не занимают соединений обычных вызовов (`lanes`). `flight` — как у
+        конструктора."""
         got = lanes(lambda: SyncClient(path, part=PART, via=VIA), connections=connections)
 
         def make(module: str, api: type[Any], waiting: bool) -> object:
@@ -126,7 +190,7 @@ class HostClient:
         def close() -> None:
             for pool in got.parts:
                 pool.close()
-        return cls(make, close)
+        return cls(make, close, flight=flight)
 
     def of(self, module: str, api: Callable[..., T]) -> T:
         """Договор модуля службы хоста (`awgbot.core.<модуль>.api.Api`): заглушка по сокету.
@@ -145,4 +209,4 @@ class HostClient:
         self._close()
 
 
-__all__ = ["CONNECTIONS", "HostClient", "JOB_CONNECTIONS", "LONG_CONNECTIONS", "Lanes", "lanes"]
+__all__ = ["CONNECTIONS", "Flight", "HostClient", "JOB_CONNECTIONS", "LONG_CONNECTIONS", "Lanes", "lanes"]

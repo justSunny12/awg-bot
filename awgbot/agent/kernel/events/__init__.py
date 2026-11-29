@@ -160,6 +160,9 @@ class Events(Protocol):
         номер сменился (в том числе до вызова). Условная переменная, не опрос."""
         ...
 
+    def poke(self) -> None:
+        """Повод ожидающим без события и сигнала: остановка процесса будит длинный опрос подписчика."""
+
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
                 ) -> tuple[tuple[Row, ...], tuple[tuple[To, Mapping[str, int], tuple[int, ...], int], ...]]:

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
@@ -21,6 +22,10 @@ class BotIdentity:
     username: Annotated[str, Max(64)]
     name: Annotated[str, Max(128)]
 
+
+# форма токена бота: номер бота (5–20 цифр ASCII), двоеточие, тело — одна у агента и команды установки, та же,
+# что у службы хоста (`core/unit/adapter.py`): токен, который пропустил агент, служба хоста не отвергнет формой
+TOKEN_FORM: Final = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,}")
 
 # токен бота — секрет на входе: в журнал действий, данные отказа и хранилище идемпотентности не идёт
 Token = Annotated[str, Min(20), Max(128), Hidden()]

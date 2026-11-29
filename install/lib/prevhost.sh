@@ -406,14 +406,23 @@ sshd_socket_ports() {  # вывод `ss -Hltnp` со stdin → порты сок
 }
 
 sshd_ports_fact() {  # порты, которые sshd слушает по факту, по строке; 1 — не узнать
-    # Сокет держит systemd (ssh.socket), а не sshd — порт называет `sshd -T`
-    local out ports
+    # Порты — объединением: сокеты настоящего sshd (ss) и, если ssh.socket запущен или включён, порты
+    # самого юнита сокета (строки `[::]:22 (Stream)`, `0.0.0.0:2222 (Stream)`) — их держит systemd, а
+    # не sshd. `sshd -T` — только запасным, когда юнит сокета портов не назвал: пока ssh.service не
+    # запущен, каталога /run/sshd нет, и на Ubuntu 24.04 `sshd -T` падает
+    local out ports sock=""
     command -v ss >/dev/null 2>&1 || return 1
     out="$(ss -Hltnp 2>/dev/null)" || return 1
     ports="$(printf '%s\n' "$out" | sshd_socket_ports | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
-    if [[ -z "$ports" ]] && systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
-        ports="$( { sshd -T 2>/dev/null || true; } | awk '$1 == "port" && $2 ~ /^[0-9]+$/ { print $2 }' | sort -un)" || ports=""
+    if systemctl is-active --quiet ssh.socket 2>/dev/null || systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
+        sock="$( { systemctl show -p Listen --value ssh.socket 2>/dev/null || true; } \
+            | awk '$2 == "(Stream)" { n = split($1, a, ":"); print a[n] }' \
+            | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || sock=""
+        if [[ -z "$sock" ]]; then
+            sock="$( { sshd -T 2>/dev/null || true; } | awk '$1 == "port" && $2 ~ /^[0-9]+$/ { print $2 }' | sort -un)" || sock=""
+        fi
     fi
+    ports="$(printf '%s\n%s\n' "$ports" "$sock" | { grep -E '^[0-9]{1,5}$' || true; } | sort -un)" || ports=""
     [[ -n "$ports" ]] || return 1
     printf '%s\n' "$ports"
 }

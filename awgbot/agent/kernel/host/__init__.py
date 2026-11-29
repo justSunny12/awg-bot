@@ -1,8 +1,8 @@
 """host — клиент службы хоста в ядре агента: `HostClient`, ожидание задания, отказ одной формы."""
 from __future__ import annotations
 
-from .client import CONNECTIONS, HostClient
+from .client import CONNECTIONS, Flight, HostClient
 from .errors import HostRefused, api_error, later, refusal
 from .job import wait
 
-__all__ = ["CONNECTIONS", "HostClient", "HostRefused", "api_error", "later", "refusal", "wait"]
+__all__ = ["CONNECTIONS", "Flight", "HostClient", "HostRefused", "api_error", "later", "refusal", "wait"]

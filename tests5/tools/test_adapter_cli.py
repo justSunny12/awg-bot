@@ -144,11 +144,12 @@ def test_an_accepted_token_names_the_bot_and_goes_only_as_the_call_parameter(cap
 
 @pytest.mark.parametrize("check", ["shape", "refused"])
 def test_a_token_not_in_shape_or_not_accepted_is_asked_again(capsys, check):
+    shaped = "987654321:" + "DUMMY" * 7                  # по форме команды: отказ формы — у агента
     tg = Tg(token_err(check), BOT)
-    tty = Tty([BAD, GOOD])
+    tty = Tty([shaped, GOOD])
     rc, out, err = _run(capsys, tg, tty)
     assert rc == agentcli.RC_OK and err and BOT.handle in out
-    assert tg.got == [BAD, GOOD] and tty.asked == 2
+    assert tg.got == [shaped, GOOD] and tty.asked == 2
 
 
 def test_an_empty_answer_is_asked_again_without_calling_the_agent(capsys):
@@ -347,3 +348,23 @@ def test_a_role_refusal_keeps_its_words_when_the_admin_is_not_known():
     caller = _caller(Tg(), Ident(fail=True))
     e = RemoteError("denied", {"why": "role"}, via="agent")
     assert agentcli.refusal("firewall.filter", e, caller=caller) == agentcli.refusal("firewall.filter", e)
+
+
+def test_a_token_off_the_form_is_refused_before_the_check_line_and_without_a_call(capsys):
+    """«Проверяю токен…» — только перед вызовом агента: токен не по форме отвергается в команде сразу."""
+    class Term:
+        def __init__(self) -> None:
+            self.answers = [BAD, GOOD]
+
+        def secret(self, prompt: str) -> str:
+            return self.answers.pop(0)
+
+        def line(self, prompt: str) -> str:
+            raise EOFError
+
+    tg = Tg(BOT)
+    assert cli._put(tg, Term(), None) == agentcli.RC_OK      # type: ignore[arg-type]
+    said = capsys.readouterr()
+    text = said.out + said.err
+    assert tg.got == [GOOD], "токен не по форме ушёл агенту"
+    assert text.count(cli.CHECKING) == 1 and text.index(cli.SHAPE) < text.index(cli.CHECKING)

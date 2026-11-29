@@ -26,7 +26,7 @@ from awgbot.proto import hello
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.local import connect_unix
-from tests5.process._agent import Journal, conf_of, host_reached, until, watchers_alive
+from tests5.process._agent import Journal, conf_of, exit_held, host_reached, until, watchers_alive
 from tests5.process.test_main_start import _refusing, _up
 from tests5.roles._make import LIMIT_S
 
@@ -148,11 +148,12 @@ async def test_a_refusal_of_the_engine_still_stops_the_tasks(tmp_path, sockdir, 
 
 
 def test_a_signal_stops_the_process_with_code_0(monkeypatch):
+    exit_held(monkeypatch)
     monkeypatch.setenv("AWG_AGENT_ROLE", "server")
     monkeypatch.setenv("AWG_AGENT_BOT_UID", str(OTHER))
     seen: list[bool] = []
 
-    async def held(conf, stop):
+    async def held(conf, stop, **kw):
         os.kill(os.getpid(), signal.SIGTERM)
         await stop.wait()
         seen.append(True)
@@ -223,6 +224,7 @@ async def test_each_os_reason_of_the_wait_is_its_own_line(monkeypatch, caplog):
 
 
 def test_a_host_service_that_bars_the_agent_is_code_1_in_one_line(tmp_path, monkeypatch, capsys):
+    exit_held(monkeypatch)
     for d in ("data", "etc/agent"):
         (tmp_path / d).mkdir(parents=True)
     for key, value in (("ROLE", "server"), ("BOT_UID", str(OTHER)), ("DATA", str(tmp_path / "data")),
