@@ -34,6 +34,9 @@ PARTS = ("agent", "core", "bot")
 LEGACY: dict[str, frozenset[str]] = {
     # данные кнопок: разбор и упаковку строки по префиксу и полям даёт только предок библиотеки
     "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
+    # вход и фильтр маршрутов: диспетчер зовёт только наследников своих предков
+    "awgbot/bot/filters.py": frozenset({"BaseFilter"}),
+    "awgbot/bot/middleware.py": frozenset({"BaseMiddleware"}),
     # группы состояний диалогов: имена «Группа:поле» для памяти диалогов собирает метакласс предка
     "awgbot/bot/states.py": frozenset({"StatesGroup"}),
     "awgbot/bot/tg/session.py": frozenset({"AiohttpSession"}),   # сессия Bot API с коротким соединением и повтором

@@ -1,0 +1,116 @@
+"""errors.py — отказ словами человеку: один способ на весь бот.
+
+Отказ агента — код провода, а не фраза: слова рисует бот, и называют они то, что человек может сделать с
+исходом. Вид отказа (`kind_of`):
+- `denied` — права сменились: «нельзя»; вход сбрасывает кэш `whoami` актора, а у нажатия ведёт себя как у
+  устаревшей кнопки — главная роли новым сообщением по новому ответу агента;
+- `agent` — агент не ответил (соединения нет, закрывается, версия разошлась): бот жив, агент — нет;
+- `host` — агент не достучался до службы хоста (`unavailable{via: core}`): текст системы (`detail`) идёт
+  только в журнал — экраны разделов, где он нужен человеку, показывают его сами;
+- `timeout`, `interrupted` — исход неизвестен: проверить результат, прежде чем повторять;
+- `repeat` — тот же ключ ещё исполняется (двойное нажатие): молча, нажатию — пустой ответ, иначе спиннер;
+- `internal` — прочее (сбой исполнителя, аргумент не по форме, предметный отказ без своих слов, исключение
+  бота): «внутренняя ошибка», трасса — в журнал.
+Путь файла хоста (`path`) и сырой текст исключения человеку не показываются никогда.
+
+Нажатие — всплывашка, сообщение — строка «⚠️ …». Отказы обработчиков разбирает вход (`middleware.py`): он
+знает актора и держит кэш; `on_error` — страховка диспетчера на то, что упало мимо входа, и агента не зовёт.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Final, Literal
+
+from aiogram.types import CallbackQuery, ErrorEvent, Message
+
+from awgbot.bot.agent import VIA
+from awgbot.proto.errors import RemoteError
+from awgbot.render import chat
+from awgbot.render.textfmt.atoms import fail, toast_cap
+
+log = logging.getLogger("awgbot.bot.errors")
+
+Kind = Literal["denied", "agent", "host", "timeout", "interrupted", "repeat", "internal"]
+
+HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
+
+_WORDS: Final[dict[str, str]] = {
+    "denied": chat.DENIED,
+    "agent": chat.AGENT_SILENT,
+    "host": chat.HOST_SILENT,
+    "timeout": chat.TIMED_OUT,
+    "interrupted": chat.INTERRUPTED,
+    "internal": chat.INTERNAL,
+}
+
+
+def kind_of(e: BaseException) -> Kind:
+    """Вид отказа для слов. Отказ не от агента (свой `ApiError`, исключение) — `internal`."""
+    if not isinstance(e, RemoteError) or e.via != VIA:
+        return "internal"
+    d = e.data
+    if e.name == "denied":
+        return "denied"
+    if e.name == "unavailable":
+        hop = d.get("via")
+        if hop is None:                  # своё соединение: агента нет на сокете, закрытие, запись не ушла
+            return "agent"
+        # сосед агента, кроме службы хоста, человеку ничего не говорит — как прочее
+        return "host" if hop == HOST else "internal"
+    if e.name == "version":
+        return "agent"
+    if e.name == "timeout":
+        return "timeout"
+    if e.name == "failed" and d.get("why") == "interrupted":
+        return "interrupted"
+    if e.name == "busy" and d.get("retry"):
+        return "repeat"
+    return "internal"
+
+
+def toast(kind: Kind) -> str:
+    """Всплывашка отказа: с заглавной, не длиннее предела Telegram."""
+    return toast_cap(_WORDS[kind])
+
+
+def line(kind: Kind) -> str:
+    """Строка отказа в сообщении: «⚠️ …» — действие не выполнено."""
+    return fail(_WORDS[kind])
+
+
+def note(e: BaseException, kind: Kind) -> None:
+    """Строка журнала об отказе: здесь — код и данные отказа целиком (вместе с текстом системы), трасса — у
+    исключения бота."""
+    if isinstance(e, RemoteError):
+        level = logging.INFO if kind == "repeat" else logging.WARNING
+        log.log(level, "обработчик: отказ агента %s %s", e.name, dict(e.data))
+    else:
+        log.error("обработчик упал: %s", type(e).__name__, exc_info=e)
+
+
+async def say(event: Message | CallbackQuery, kind: Kind) -> None:
+    """Ответ человеку об отказе. Колбэк уже отвечен или протух, чат недоступен — строка журнала."""
+    try:
+        if isinstance(event, CallbackQuery):
+            if kind == "repeat":
+                await event.answer()
+            else:
+                await event.answer(toast(kind), show_alert=True)
+        elif kind != "repeat":
+            await event.answer(line(kind))
+    except Exception as e:                                       # noqa: BLE001 — ответ об отказе не важнее отказа
+        log.info("ответ об отказе не ушёл: %s", type(e).__name__)
+
+
+async def on_error(event: ErrorEvent) -> bool:
+    """Обработчик ошибок диспетчера: то, что упало мимо входа, не оставляет человека без ответа."""
+    e = event.exception
+    kind = kind_of(e)
+    note(e, kind)
+    target: Message | CallbackQuery | None = event.update.callback_query or event.update.message
+    if target is not None:
+        await say(target, kind)
+    return True
+
+
+__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "say", "toast"]

@@ -1,0 +1,141 @@
+"""Отказ словами человеку (`bot/errors.py`) через вход и настоящий диспетчер: у нажатия — всплывашка, у сообщения —
+строка «⚠️ …», слова — по виду отказа; сырой текст исключения, текст системы и путь файла хоста человеку не идут;
+`denied` у нажатия — главная роли новым сообщением по новому ответу агента; двойное нажатие — молча.
+
+Цена ошибки: человек видит трассу или путь файла хоста; упавшая кнопка крутит спиннер; после отзыва прав кнопка
+отвечает словами прежней роли; повтор под исполняющимся ключом пугает отказом.
+"""
+from __future__ import annotations
+
+import logging
+
+import pytest
+from aiogram.types import ErrorEvent
+
+from awgbot.bot import errors
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.render import chat as words
+from awgbot.render.textfmt.atoms import fail, toast_cap
+from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
+from tests5.bot._entry import admin, entry, sent_texts, stranger, who
+
+UID = 7
+SECRET = "/etc/amnezia/secret.conf"
+RAW = "KeyError: 'raw-trace-text'"
+
+
+def agent(name: str, **data: object) -> RemoteError:
+    return RemoteError(name, data, via="agent")
+
+
+CASES = [
+    (agent("denied", why="role"), words.DENIED),
+    (agent("unavailable", op="x", why="absent"), words.AGENT_SILENT),
+    (agent("unavailable", op="x", why="closing"), words.AGENT_SILENT),
+    (agent("version", v="5.0.0", build="b" * 12), words.AGENT_SILENT),
+    (agent("unavailable", via="core", code="failed", why="io", detail=RAW, path=SECRET), words.HOST_SILENT),
+    (agent("unavailable", via="gw", code="timeout"), words.INTERNAL),
+    (agent("timeout"), words.TIMED_OUT),
+    (agent("failed", why="interrupted"), words.INTERRUPTED),
+    (agent("failed", why="read", path=SECRET), words.INTERNAL),
+    (agent("busy", why="locked"), words.INTERNAL),
+    (agent("internal"), words.INTERNAL),
+    (agent("invalid", path="$.name", why="max"), words.INTERNAL),
+    (ApiError("failed", {"why": "token"}), words.INTERNAL),
+    (KeyError("raw-trace-text"), words.INTERNAL),
+]
+IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "other-hop", "timeout", "interrupted",
+       "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
+
+
+def _raising(e: BaseException):
+    async def act(data):
+        raise e
+    return act
+
+
+@pytest.mark.parametrize("e, word", CASES, ids=IDS)
+async def test_a_message_gets_a_line_with_the_words_of_the_refusal(sockdir, e, word):
+    async with entry(sockdir) as s:
+        s.act = _raising(e)
+        await s.feed(s.says(UID, "x"))
+        assert sent_texts(s.tg) == [fail(word)]
+
+
+@pytest.mark.parametrize("e, word", [c for c in CASES if c[1] != words.DENIED],
+                         ids=[i for i, c in zip(IDS, CASES) if c[1] != words.DENIED])
+async def test_a_press_gets_an_alert_with_the_words_of_the_refusal(sockdir, e, word):
+    async with entry(sockdir) as s:
+        s.act = _raising(e)
+        await s.feed(s.presses(UID))
+        assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == \
+            [("answerCallbackQuery", toast_cap(word), True)]
+
+
+async def test_no_raw_text_detail_or_path_reaches_the_person_and_the_trace_goes_to_the_log(sockdir, caplog):
+    async with entry(sockdir) as s:
+        for e in (KeyError("raw-trace-text"), agent("unavailable", via="core", code="failed", detail=RAW, path=SECRET),
+                  agent("failed", why="write", path=SECRET)):
+            s.act = _raising(e)
+            with caplog.at_level(logging.INFO, logger="awgbot.bot.errors"):
+                await s.feed(s.says(UID, "x"))
+                await s.feed(s.presses(UID))
+        said = " ".join(sent_texts(s.tg))
+        assert "raw-trace-text" not in said and SECRET not in said
+        assert any(r.exc_info for r in caplog.records), "трасса исключения не в журнале"
+        assert any(SECRET in r.getMessage() for r in caplog.records), "данные отказа не в журнале"
+
+
+async def test_a_repeated_press_under_a_running_key_is_answered_silently(sockdir):
+    async with entry(sockdir) as s:
+        s.act = _raising(agent("busy", retry=True))
+        await s.feed(s.presses(UID))
+        await s.feed(s.says(UID, "x"))
+        assert [(m.__api_method__, m.text) for m in s.tg.sent] == [("answerCallbackQuery", None)]
+
+
+async def test_a_denied_press_shows_the_main_of_the_new_role_once(sockdir):
+    async with entry(sockdir) as s:
+        s.access.answer("whoami", who(UID, "user"))
+        s.act = _raising(agent("denied", why="role"))
+        await s.feed(s.presses(UID, mid=555))
+        assert s.whoami_calls() == 2, "кэш не сброшен"
+        assert len(s.main) == 1 and s.main[0][0] == 555 and s.main[0][1]["role"] == "client"
+        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageReplyMarkup"]
+        assert s.tg.sent[0].text == words.STALE_MENU and s.tg.sent[1].reply_markup is None
+
+
+async def test_a_denied_press_of_someone_who_became_a_stranger_is_only_told_no(sockdir):
+    async with entry(sockdir, admin()) as s:
+        s.access.answer("whoami", stranger())
+        s.act = _raising(agent("denied", why="role"))
+        await s.feed(s.presses(UID))
+        assert s.main == []
+        assert [(m.__api_method__, m.text) for m in s.tg.sent] == [("answerCallbackQuery", toast_cap(words.DENIED))]
+
+
+async def test_a_reply_that_cannot_be_sent_does_not_raise(sockdir):
+    async with entry(sockdir) as s:
+        s.tg.reset("sendMessage").on("sendMessage", lambda tg, bot, m: _boom())
+        s.act = _raising(KeyError("x"))
+        await s.feed(s.says(UID, "x"))
+        assert s.tg.names() == ["sendMessage"]
+
+
+async def _boom():
+    raise RuntimeError("chat is gone")
+
+
+async def test_the_dispatcher_fallback_answers_without_calling_the_agent(sockdir):
+    async with entry(sockdir) as s:
+        press = s.presses(UID)
+        assert await errors.on_error(ErrorEvent(update=press, exception=ValueError(RAW))) is True
+        message = s.says(UID, "x")
+        await errors.on_error(ErrorEvent(update=message, exception=agent("timeout")))
+        assert sent_texts(s.tg) == [toast_cap(words.INTERNAL), fail(words.TIMED_OUT)]
+        assert s.agent.actors == []
+
+
+def test_a_refusal_of_another_link_is_internal():
+    assert errors.kind_of(RemoteError("denied", {}, via="core")) == "internal"
+    assert errors.kind_of(agent("busy", retry=True)) == "repeat"
