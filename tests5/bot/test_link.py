@@ -24,7 +24,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Zone
 from awgbot.agent.updates import api as updates_api
-from awgbot.bot.agent import Link, acting, pressed, written
+from awgbot.bot.agent import SELF, Link, acting, pressed, written
 from awgbot.bot.api import Port
 from awgbot.common import timeouts
 from awgbot.proto.client import options
@@ -35,7 +35,7 @@ from tests5.kit.tg import Tg
 INFO = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
 WHO = Who(actor="telegram:42", participant=None, roles=[], profile=None, holder=None, held=[], name="", state="none")
 ZONE = Zone(name="UTC", source="host", host="UTC")
-FAST = 4.0                       # часы пережидания вызовов идут вчетверо быстрее настоящих
+RIDE = 0.3                       # окно пережидания вызовов в тестах — короче настоящего
 
 
 def _path(sockdir: str) -> str:
@@ -48,13 +48,10 @@ def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> Agent:
     return agent
 
 
-def _link(sockdir: str, tg: Tg | None = None, *, fast: bool = False) -> Link:
+def _link(sockdir: str, tg: Tg | None = None, *, ride: float = timeouts.LOCAL_RIDE) -> Link:
     port = Port(asyncio.get_running_loop(), sessions=lambda: tg if tg is not None else Tg())
     port.named(INFO)
-    if not fast:
-        return Link(port, path=_path(sockdir), pause=(0.01, 0.05))
-    return Link(port, path=_path(sockdir), pause=(0.01, 0.05), clock=lambda: time.monotonic() * FAST,
-                sleep=lambda s: time.sleep(s / FAST))
+    return Link(port, path=_path(sockdir), pause=(0.01, 0.05), ride=ride)
 
 
 # ── привет, роль, порт ───────────────────────────────────────────────────────
@@ -126,7 +123,8 @@ async def test_after_the_agent_restarts_the_bot_reconnects_and_names_itself_agai
         await agent.start()
         await until(lambda: len(agent.named) == 2)
         assert agent.named == [INFO, INFO]
-        assert await link.of(access_api.Api, "access").whoami() == WHO
+        with acting(SELF):
+            assert await link.of(access_api.Api, "access").whoami() == WHO
         assert link.role == "server"
     finally:
         await link.close()
@@ -136,12 +134,13 @@ async def test_after_the_agent_restarts_the_bot_reconnects_and_names_itself_agai
 async def test_a_call_in_the_restart_window_waits_and_passes(sockdir):
     agent = _agent(sockdir)
     await agent.start()
-    link = _link(sockdir, fast=True)
+    link = _link(sockdir)
     try:
         await link.start()
         await agent.stop()
         await until(lambda: link.held() is None)
-        call = asyncio.ensure_future(link.of(access_api.Api, "access").whoami())
+        with acting(SELF):
+            call = asyncio.ensure_future(link.of(access_api.Api, "access").whoami())
         await asyncio.sleep(0.05)
         assert not call.done()
         await agent.start()
@@ -154,18 +153,18 @@ async def test_a_call_in_the_restart_window_waits_and_passes(sockdir):
 async def test_a_call_longer_than_the_ride_is_refused_as_absent(sockdir):
     agent = _agent(sockdir)
     await agent.start()
-    link = _link(sockdir, fast=True)
+    link = _link(sockdir, ride=RIDE)
     try:
         await link.start()
         await agent.stop()
         await until(lambda: link.held() is None)
         began = time.monotonic()
-        with options(dl=60_000), pytest.raises(RemoteError) as out:
+        with acting(SELF), options(dl=60_000), pytest.raises(RemoteError) as out:
             await link.of(access_api.Api, "access").whoami()
-        spent = (time.monotonic() - began) * FAST
+        spent = time.monotonic() - began
         assert (out.value.name, out.value.data.get("why")) == ("unavailable", "absent")
         assert spent < 60, "вызов ждал свой срок, а не окно перезапуска"
-        assert spent >= timeouts.LOCAL_RETRY_FIRST, "отказ без единой пробы после первой"
+        assert spent >= RIDE, "отказ раньше окна перезапуска"
     finally:
         await link.close()
 
@@ -202,7 +201,8 @@ async def test_each_call_carries_the_actor_set_by_the_context(sockdir):
     try:
         await link.start()
         access = link.of(access_api.Api, "access")
-        await access.whoami()
+        with acting(SELF):
+            await access.whoami()
         with acting("telegram:42"):
             await access.whoami()
             with acting("adapter:telegram"):
@@ -210,7 +210,7 @@ async def test_each_call_carries_the_actor_set_by_the_context(sockdir):
             await access.whoami()
         assert [a for op, a in agent.actors if op == "access.whoami"] == \
             ["adapter:telegram", "telegram:42", "adapter:telegram", "telegram:42"]
-        for wrong in ("cli:root", "telegram:", "42"):
+        for wrong in ("cli:root", "telegram:", "42", "telegram:abc", "adapter:cli"):
             with pytest.raises(ValueError):
                 with acting(wrong):
                     pass
@@ -249,8 +249,8 @@ async def test_two_actions_of_one_update_get_two_keys_and_a_repeat_gets_the_same
         assert agent.keys[2:] == agent.keys[:2]
         assert len(names.calls_of("label_refresh")) == 2, "повтор исполнил действие второй раз"
         assert len(names.calls_of("seen")) == 2
-        await _two_actions(link, written(88, 9))
-        assert agent.keys[4:] == ["telegram:42|msg:88:9:1", "telegram:42|msg:88:9:2"]
+        await _two_actions(link, written(4242, 88, 9))
+        assert agent.keys[4:] == ["telegram:42|msg:4242:88:9:1", "telegram:42|msg:4242:88:9:2"]
     finally:
         await link.close()
         await agent.stop()
@@ -262,7 +262,8 @@ async def test_an_action_outside_an_update_has_no_key(sockdir):
     link = _link(sockdir)
     try:
         await link.start()
-        await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
+        with acting(SELF):
+            await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
         with acting("adapter:telegram"):
             await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
         assert agent.keys == [] and len(names.calls_of("label_refresh")) == 2

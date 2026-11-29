@@ -8,10 +8,11 @@
     await agent.stop()           # и снова `start()` — агент перезапущен на том же сокете
 
 Что видит тест: кто звал какую операцию (`actors` — пары «операция, актор», в порядке прихода), какие ключи
-действий пришли (`keys` — `актор|ключ`, как их видит диспетчер), сколько пачек и какого размера (`batches`),
+действий пришли (`keys` — `актор|ключ`, как их видит диспетчер), сколько пачек, какого размера и с каким
+сроком (`batches`, `batch_dls`),
 что бот ответил на `bot.identity` при каждом приветствии (`named`). Ключи держит `MemoryIdem` — повтор под тем
 же ключом получает прежний исход, а подставной модуль второй раз не зовётся. Класс соединения — `bot` для своего
-uid (бот в тесте — тот же процесс).
+uid (бот в тесте — тот же процесс); правила акторов и доли потоков — те же, что у агента (`agent/serve.py`).
 """
 from __future__ import annotations
 
@@ -20,11 +21,13 @@ import functools
 import os
 import shutil
 import tempfile
+import threading
 from typing import Any, Callable, Iterator, Sequence
 
 import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.agent.serve import ACTORS, SHARES
 from awgbot.proto.client import remote
 from awgbot.proto.dispatch import Dispatcher, Op, Session
 from awgbot.proto.errors import ApiError
@@ -82,27 +85,33 @@ class _Keys(MemoryIdem):
 
 
 class _Greeter(Greeter):
-    """Привет агента; `refuse_v` — отвечать отказом `version` с этим значением версии."""
+    """Привет агента; `refuse_v` — отвечать отказом `version` с этим значением версии; `stall` — не отвечать,
+    пока событие не поставят."""
 
     def __init__(self, caps: tuple[str, ...]) -> None:
         super().__init__("agent", parts={"bot": frozenset({"bot"})}, caps=caps)
         self.refuse_v: str | None = None
+        self.stall: threading.Event | None = None
         self.tries = 0
 
     def greet(self, session: Session, params: Any) -> Welcome:
         self.tries += 1
+        if self.stall is not None:
+            self.stall.wait(LIMIT_S)
         if self.refuse_v is not None:
             raise ApiError("version", {"v": self.refuse_v, "build": "b" * 12})
         return super().greet(session, params)
 
 
 class _Dispatcher(Dispatcher):
-    def __init__(self, batches: list[int], **kwargs: Any) -> None:
+    def __init__(self, batches: list[int], dls: list[int | None], **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._batches = batches
+        self._dls = dls
 
     def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
         self._batches.append(len(reqs))
+        self._dls.append(reqs[0].meta.dl if reqs else None)
         return super().handle_batch(session, reqs)
 
 
@@ -113,6 +122,7 @@ class Agent:
         self.actors: list[tuple[str, str | None]] = []
         self.keys: list[str] = []
         self.batches: list[int] = []
+        self.batch_dls: list[int | None] = []                    # срок, с которым пришла каждая пачка, мс
         self.named: list[Any] = []                               # ответ бота на `bot.identity` или его отказ
         self.peers: list[Peer] = []
         self._idem = _Keys(self.keys)
@@ -130,8 +140,8 @@ class Agent:
         self.actors.append((op.name, actor))
 
     def _dispatcher(self) -> Dispatcher:
-        out = _Dispatcher(self.batches, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
-                          actor_rules={"bot": ("telegram:", "adapter:")}, authorize=self._authorize, idem=self._idem)
+        out = _Dispatcher(self.batches, self.batch_dls, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
+                          actor_rules={"bot": ACTORS["bot"]}, authorize=self._authorize, idem=self._idem)
         for name, api, found in self._modules:
             out.add(name, api, serving(api, name, found))
         return out
@@ -140,7 +150,7 @@ class Agent:
         own = os.getuid()
         self._server = UnixServer(self.path, self._dispatcher(), part="agent",
                                   classify=lambda cred: "bot" if cred.uid == own else None,
-                                  shares={"bot": 8}, on_peer=self._up)
+                                  shares={"bot": SHARES["bot"]}, on_peer=self._up)
         await self._server.start()
 
     async def stop(self) -> None:

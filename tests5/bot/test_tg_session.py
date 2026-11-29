@@ -58,14 +58,20 @@ def _net(cause: BaseException | None) -> TelegramNetworkError:
     return e
 
 
-def _bot() -> Bot:
-    return Bot(TOKEN, session=tg_session.make())
+@pytest.fixture
+async def bot():
+    """Бот на сессии бота; сессия закрывается после теста — без «Unclosed client session»."""
+    out = Bot(TOKEN, session=tg_session.make())
+    try:
+        yield out
+    finally:
+        await out.session.close()
 
 
-async def test_a_connect_timeout_is_retried_three_times_with_a_short_connect_limit(monkeypatch):
+async def test_a_connect_timeout_is_retried_three_times_with_a_short_connect_limit(monkeypatch, bot):
     api = _Api(monkeypatch, *(_net(aiohttp.ServerTimeoutError("connect")) for _ in range(3)))
     with pytest.raises(TelegramNetworkError):
-        await _bot()(GetMe())
+        await bot(GetMe())
     assert api.calls == 3, "неудачное соединение не повторилось положенные три раза"
     for tmo in api.timeouts:
         assert isinstance(tmo, aiohttp.ClientTimeout)
@@ -73,30 +79,30 @@ async def test_a_connect_timeout_is_retried_three_times_with_a_short_connect_lim
         assert tmo.total == timeouts.OUT_TOTAL == 10.0
 
 
-async def test_a_refused_route_is_retried_and_the_second_attempt_returns_the_answer(monkeypatch):
+async def test_a_refused_route_is_retried_and_the_second_attempt_returns_the_answer(monkeypatch, bot):
     api = _Api(monkeypatch, _net(connect_refused()), {"id": 1, "is_bot": True, "first_name": "b"})
-    assert await _bot()(GetMe()) == {"id": 1, "is_bot": True, "first_name": "b"}
+    assert await bot(GetMe()) == {"id": 1, "is_bot": True, "first_name": "b"}
     assert api.calls == 2, "после удачной попытки сессия продолжила пробовать"
 
 
-async def test_a_timeout_of_a_sent_request_is_not_retried(monkeypatch):
+async def test_a_timeout_of_a_sent_request_is_not_retried(monkeypatch, bot):
     api = _Api(monkeypatch, _net(asyncio.TimeoutError()), {"id": 1})
     with pytest.raises(TelegramNetworkError):
-        await _bot()(GetMe())
+        await bot(GetMe())
     assert api.calls == 1, "таймаут уже отправленного запроса повторился"
 
 
-async def test_an_api_error_is_not_retried(monkeypatch):
+async def test_an_api_error_is_not_retried(monkeypatch, bot):
     api = _Api(monkeypatch, TelegramBadRequest(method=GetMe(), message="Bad Request: chat not found"), {"id": 1})
     with pytest.raises(TelegramBadRequest):
-        await _bot()(GetMe())
+        await bot(GetMe())
     assert api.calls == 1, "ошибка Bot API повторилась как сетевая"
 
 
-async def test_a_network_error_without_a_cause_is_not_retried(monkeypatch):
+async def test_a_network_error_without_a_cause_is_not_retried(monkeypatch, bot):
     api = _Api(monkeypatch, _net(None), {"id": 1})
     with pytest.raises(TelegramNetworkError):
-        await _bot()(GetMe())
+        await bot(GetMe())
     assert api.calls == 1
 
 
@@ -110,21 +116,21 @@ def test_the_default_total_limit_is_ten_seconds():
     assert tg_session.make().timeout == 10.0, "сессия не взяла TOTAL_S общим пределом запроса"
 
 
-async def test_an_explicit_timeout_becomes_the_total_limit(monkeypatch):
+async def test_an_explicit_timeout_becomes_the_total_limit(monkeypatch, bot):
     """Явный таймаут вызова (длинный опрос `getUpdates`) — общий предел запроса вместо `TOTAL_S`, соединение
     при этом остаётся коротким."""
     api = _Api(monkeypatch, {"id": 1})
-    await _bot()(GetMe(), request_timeout=60)
+    await bot(GetMe(), request_timeout=60)
     assert api.timeouts[0].total == 60.0
     assert api.timeouts[0].sock_connect == 5.0
 
 
-async def test_the_test_suite_network_guard_still_closes_the_subclass(monkeypatch):
+async def test_the_test_suite_network_guard_still_closes_the_subclass(monkeypatch, bot):
     """Сторож сети тестов срабатывает и через наследника `AiohttpSession`: ни один тест не ходит в Telegram."""
     monkeypatch.setattr(tg_session, "RETRY_PAUSE_S", 0)
     guard = sys.modules["tests5.conftest"]
     with pytest.raises(TelegramNetworkError):
-        await _bot()(GetMe())
+        await bot(GetMe())
     tried = list(guard._attempts)                                # noqa: SLF001 — сторож ведёт свой список
     guard._attempts.clear()                                      # noqa: SLF001 — попытка здесь — и есть проверка
     assert tried and all("api.telegram.org" in t for t in tried)

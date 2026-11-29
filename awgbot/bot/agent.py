@@ -5,23 +5,32 @@
 соединением «последнее представившееся» и «единственное» совпадают: порт не скачет между соединениями.
 Порвалось — новое с отступом от `LOCAL_RETRY_FIRST` до `LOCAL_RETRY_LAST` со сдвигом, привет заново; агент на
 привете снова спрашивает бота, кто он. Отказ `version` на привете — окно обновления: повтор тем же отступом,
-строка журнала — раз на значение версии.
+строка журнала — раз на значение версии. Непредвиденный сбой задачи соединения — выход с кодом 1: держать бота
+без соединения хуже, чем дать юниту его перезапустить.
 
 Роль установки — слово роли в возможностях привета (`server`, `gateway`): по нему бот выбирает набор маршрутов.
 Слова нет или оно сменилось у переподключения — бот этой установке не годится: выход с кодом 1 (юнит
 перезапустит его, и он соберётся заново по новому привету).
 
-Вызов — `link.of(Api, "модуль").операция(…)`: синхронный вызов транспорта идёт в нити через пережидание соседа
-(`Patient`: окно перезапуска агента до `LOCAL_RIDE`; соединения нет — для него это отказ соединения, и вызов
-ждёт следующей пробы). Актор — из контекста `acting`: человек обновления `telegram:<id>` или цикл бота
-`adapter:telegram` (по умолчанию). Ключ действия — по обновлению: `cb:<id нажатия>:<n>` / `msg:<чат>:<номер>:<n>`,
-`n` — порядковый номер действия в обработке обновления. Повтор доставки того же обновления проходит тот же путь
-и получает те же ключи — агент отдаёт прежний исход, а не исполняет второй раз; поэтому порядок действий
-обработчика детерминирован. `identity.seen`, `updates.alive` и действия циклов — без ключа и номера не
-занимают: их повтор безвреден по договору.
+Вызов — `link.of(Api, "модуль").операция(…)`: синхронный вызов транспорта идёт в нити. Соединения нет — вызов
+ждёт его поднятия, но не дольше `LOCAL_RIDE` (окно перезапуска агента) и своего срока; одно правило у одиночного
+вызова и у пачки, и первый же вызов после возврата связи проходит. Запрос, чья запись в соединение не удалась
+(`unavailable{write}`), агент не получал — он повторяется новым соединением с тем же ключом в пределах срока;
+прочие отказы — как есть. После `close()` вызовы отказывают сразу (`unavailable{closing}`).
+
+Актор — из контекста `acting`: человек обновления `telegram:<id>` или цикл бота `adapter:telegram` (`SELF`).
+Умолчания нет: вызов вне `acting` уходит без актора, и агент его отвергает (`denied{actor}`) — права цикла
+не достаются коду, который забыл назвать, от чьего имени действует. Ключ действия — по обновлению:
+`cb:<id нажатия>:<n>` / `msg:<бот>:<чат>:<номер>:<n>`, `n` — порядковый номер действия в обработке обновления.
+Номер сообщения уникален лишь в чате одного бота: после смены токена новый бот начинает свои номера, и без
+номера бота его сообщение получило бы прежний исход чужого. Id нажатия Telegram даёт уникальным сам. Повтор
+доставки того же обновления проходит тот же путь и получает те же ключи — агент отдаёт прежний исход, а не
+исполняет второй раз; поэтому порядок действий обработчика детерминирован. `identity.seen`, `updates.alive` и
+действия циклов — без ключа и номера не занимают: их повтор безвреден по договору.
 
 Пачка — `await link.batch(a.op.call(…), b.op.call(…))`: одна строка провода текущим соединением, только чтения
-(у действия в пачке ключа нет), ответы по порядку, на месте отказа — его `RemoteError`.
+класса «чтение» (у действия в пачке ключа нет, ожидание держало бы всю строку), ответы по порядку, на месте
+отказа — его `RemoteError`.
 """
 from __future__ import annotations
 
@@ -29,6 +38,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Final, Iterator, Mapping, Sequence
@@ -37,13 +47,13 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.common import backoff, timeouts
 from awgbot.proto.client import Call, aremote
 from awgbot.proto.dispatch import Dispatcher
-from awgbot.proto.errors import RemoteError
+from awgbot.proto.errors import RemoteError, clip
 from awgbot.proto.ops import kind_of, wire_ops
 from awgbot.proto.transport.base import BatchCall, Result
 from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.local import AGENT_SOCK, connect_unix
-from awgbot.proto.transport.patient import Patient
 from awgbot.proto.transport.peer import Peer
+from awgbot.proto.types import SHAPES, Actor
 
 log = logging.getLogger("awgbot.bot.agent")
 
@@ -51,11 +61,12 @@ PART: Final = "bot"
 VIA: Final = "agent"
 PORT: Final = "bot"                      # имя порта интерфейса на проводе: агент зовёт `bot.<операция>`
 ROLES: Final = ("server", "gateway")     # слово роли в возможностях привета агента
-SELF: Final = "adapter:telegram"         # актор циклов бота
-ACTORS: Final = ("telegram:", "adapter:")
+SELF: Final = "adapter:telegram"         # актор циклов бота — единственный адаптер этого процесса
 KEYLESS: Final = frozenset({"identity.seen", "updates.alive"})
 SHARES: Final[Mapping[str, int]] = {"agent": 2}
-_NOT_RUN: Final = frozenset({"connect", "unsent"})              # агент запрос не исполнял
+# операции порта, которые исполняет бот; `ui_export`/`ui_import` не регистрируются (`bot/api.py`)
+SERVED: Final = frozenset({"identity", "getme"})
+_READ_MS: Final = timeouts.CLASS_MS["read"]
 
 
 @dataclass
@@ -65,7 +76,7 @@ class _Turn:
     n: int = 0
 
 
-_actor: contextvars.ContextVar[str] = contextvars.ContextVar("awgbot_bot_actor", default=SELF)
+_actor: contextvars.ContextVar[str | None] = contextvars.ContextVar("awgbot_bot_actor", default=None)
 _turn: contextvars.ContextVar[_Turn | None] = contextvars.ContextVar("awgbot_bot_turn", default=None)
 _key: contextvars.ContextVar[str | None] = contextvars.ContextVar("awgbot_bot_key", default=None)
 
@@ -75,16 +86,18 @@ def pressed(callback: str) -> str:
     return f"cb:{callback}"
 
 
-def written(chat: int, message: int) -> str:
-    """Префикс ключей сообщения: `msg:<чат>:<номер>`."""
-    return f"msg:{chat}:{message}"
+def written(bot: int, chat: int, message: int) -> str:
+    """Префикс ключей сообщения: `msg:<бот>:<чат>:<номер>`; `bot` — номер бота из своего `getMe`
+    (`Port.identity().bot_id`)."""
+    return f"msg:{bot}:{chat}:{message}"
 
 
 @contextlib.contextmanager
 def acting(actor: str, update: str | None = None) -> Iterator[None]:
-    """Вызовы внутри — от имени `actor` (`telegram:<id>`, `adapter:<имя>`); `update` — префикс ключей действий
-    обновления (`pressed`, `written`), без него действия — без ключа (циклы)."""
-    if not actor.startswith(ACTORS) or actor in ACTORS:
+    """Вызовы внутри — от имени `actor`: человек `telegram:<id>` или цикл бота `SELF`; другой формы и других
+    адаптеров у бота нет — `ValueError` до вызова. `update` — префикс ключей действий обновления (`pressed`,
+    `written`), без него действия — без ключа (циклы)."""
+    if not SHAPES[Actor](actor) or not (actor.startswith("telegram:") or actor == SELF):
         raise ValueError(f"actor {actor!r}")
     said = _actor.set(actor)
     turn = _turn.set(_Turn(update) if update is not None else None)
@@ -118,8 +131,13 @@ def _keyed(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any
     return call
 
 
+def _unsent(e: RemoteError) -> bool:
+    """Запись в соединение не удалась: агент запроса не получал, повтор безопасен (действие — под ключом)."""
+    return e.name == "unavailable" and e.data.get("why") == "write"
+
+
 class _Wire:
-    """`Caller` над текущим соединением: соединения нет — отказ соединения (его пережидает `Patient`)."""
+    """`Caller` над текущим соединением: ждёт его поднятия и повторяет неотправленное (`Link._held`)."""
 
     def __init__(self, link: Link) -> None:
         self._link: Final = link
@@ -130,30 +148,43 @@ class _Wire:
 
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
              idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
-        held = self._link.held()
-        if held is None:
-            raise RemoteError("unavailable", {"why": "connect"}, via=VIA)
-        return held.call(method, params, actor=actor, idem=idem if idem is not None else _key.get(), dl=dl, fds=fds)
+        limit = timeouts.call_ms(dl) / 1000
+        began = time.monotonic()
+        until = began + limit
+        key = idem if idem is not None else _key.get()
+        while True:
+            _, bridge = self._link.held_or_wait(method, began + min(self._link.ride, limit))
+            left = max(0.001, until - time.monotonic())             # срок — на вызов целиком, вместе с ожиданием
+            try:
+                return bridge.call(method, params, actor=actor, idem=key, dl=int(left * 1000) or 1, fds=fds)
+            except RemoteError as e:
+                if not _unsent(e) or time.monotonic() >= until:
+                    raise
 
 
 class Link:
     """Соединение бота с агентом. `port` — исполнитель порта интерфейса (`bot/api.py` `Port`); `pause` — отступ
-    переподключения (первый, последний); `clock`, `sleep` — часы пережидания вызовов."""
+    переподключения (первый, последний); `ride` — сколько вызов ждёт поднятия соединения."""
 
     def __init__(self, port: telegram_api.Ui, *, path: str = AGENT_SOCK,
                  pause: tuple[float, float] = (timeouts.LOCAL_RETRY_FIRST, timeouts.LOCAL_RETRY_LAST),
-                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+                 ride: float = timeouts.LOCAL_RIDE) -> None:
         self._path: Final = path
         self._first, self._last = pause
+        self.ride: Final = float(ride)
         self._own: Final = Dispatcher(classes=frozenset({"agent"}), primary=frozenset({"agent"}))
         contract: Any = telegram_api.Ui                          # порт — протокол, `add` ждёт класс
-        self._own.add(PORT, contract, port, only=frozenset({"identity", "getme"}))
-        self._patient: Final = Patient(_Wire(self), clock=clock, sleep=sleep)
+        self._own.add(PORT, contract, port, only=SERVED)
+        self._wire: Final = _Wire(self)
+        self._stubs: dict[tuple[type, str], Any] = {}
+        # соединение меняет цикл событий, а ждут его нити вызовов: под замком — пара «соединение, мост» и флаг
+        # «поднято»; замок не держится через `await`
+        self._lock: Final = threading.Lock()
+        self._ready: Final = threading.Event()
         self._peer: Peer | None = None
         self._bridge: Bridge | None = None
         self._serving: asyncio.Task[None] | None = None
         self._keeper: asyncio.Task[None] | None = None
-        self._up: asyncio.Event | None = None
         self._exit: asyncio.Future[int] | None = None
         self._role = ""
         self._said: set[tuple[str, str]] = set()                 # отказы привета, уже названные в журнале
@@ -165,15 +196,38 @@ class Link:
 
     def held(self) -> Bridge | None:
         """Мост к текущему соединению; `None` — соединения нет (или оно уже закрыто)."""
-        peer, bridge = self._peer, self._bridge
-        return bridge if peer is not None and not peer.closed else None
+        got = self._current()
+        return got[1] if got is not None else None
+
+    def _current(self) -> tuple[Peer, Bridge] | None:
+        with self._lock:
+            peer, bridge = self._peer, self._bridge
+            if peer is not None and bridge is not None and not peer.closed:
+                return peer, bridge
+            if not self._closing:
+                self._ready.clear()                              # закрытое ещё не убрано: ждать следующего
+            return None
+
+    def held_or_wait(self, method: str, until: float) -> tuple[Peer, Bridge]:
+        """Текущее соединение; нет — ждать его поднятия до `until` (`time.monotonic`), иначе
+        `unavailable{absent}`; после `close()` — сразу `unavailable{closing}`. Блокирует: из нити."""
+        while True:
+            if self._closing:
+                raise RemoteError("unavailable", {"op": clip(method), "why": "closing"}, via=VIA)
+            got = self._current()
+            if got is not None:
+                return got
+            left = until - time.monotonic()
+            if left <= 0 or not self._ready.wait(left):
+                if self._closing:
+                    continue
+                raise RemoteError("unavailable", {"op": clip(method), "why": "absent"}, via=VIA)
 
     # ── жизнь соединения ─────────────────────────────────────────────────────
     async def start(self) -> str:
         """Соединиться и представиться (агента нет — ждать его с отступом); слово роли — ответ. Слова роли
         нет — `SystemExit(1)`."""
-        loop = asyncio.get_running_loop()
-        self._up, self._exit = asyncio.Event(), loop.create_future()
+        self._exit = asyncio.get_running_loop().create_future()
         role = await self._connect()
         if role is None:
             raise SystemExit(1)
@@ -181,13 +235,15 @@ class Link:
         return role
 
     async def ended(self) -> int:
-        """Код выхода, когда соединение больше не восстановить (роль пропала или сменилась)."""
+        """Код выхода, когда соединение больше не восстановить (роль пропала или сменилась, сбой задачи)."""
         assert self._exit is not None, "start() first"
         return await asyncio.shield(self._exit)
 
     async def close(self) -> None:
-        """Закрыть соединение и дождаться его задач."""
-        self._closing = True
+        """Закрыть соединение и дождаться его задач; ждущие вызовы отказывают сразу."""
+        with self._lock:
+            self._closing = True
+            self._ready.set()                                    # разбудить ждущих: они увидят закрытие
         if self._keeper is not None:
             self._keeper.cancel()
             await asyncio.gather(self._keeper, return_exceptions=True)
@@ -197,11 +253,12 @@ class Link:
             await asyncio.gather(serving, return_exceptions=True)
 
     def _drop(self) -> None:
-        if self._peer is not None:
-            self._peer.shut()
-        self._peer = self._bridge = None
-        if self._up is not None:
-            self._up.clear()
+        with self._lock:
+            peer, self._peer, self._bridge = self._peer, None, None
+            if not self._closing:
+                self._ready.clear()
+        if peer is not None:
+            peer.shut()
 
     async def _connect(self) -> str | None:
         delay = self._first
@@ -219,10 +276,10 @@ class Link:
             await asyncio.gather(task, return_exceptions=True)
             return None
         self._said.clear()
-        self._role, self._peer, self._serving = role, peer, task
-        self._bridge = Bridge(peer, asyncio.get_running_loop(), via=VIA)
-        assert self._up is not None
-        self._up.set()
+        bridge = Bridge(peer, asyncio.get_running_loop(), via=VIA)
+        with self._lock:
+            self._role, self._peer, self._bridge, self._serving = role, peer, bridge, task
+            self._ready.set()
         log.info("соединение с агентом установлено, роль %s", role)
         return role
 
@@ -237,8 +294,7 @@ class Link:
         try:
             welcome = await peer.hello()
         except RemoteError as e:
-            peer.shut()
-            await asyncio.gather(task, return_exceptions=True)
+            await _shut(peer, task)
             if e.name == "version":
                 v, build = str(e.data.get("v", "")), str(e.data.get("build", ""))
                 if self._new("version", f"{v}/{build}"):
@@ -246,6 +302,9 @@ class Link:
             elif self._new(e.name, str(e.data.get("why", ""))):
                 log.warning("агент не принял привет (%s %s) — повтор", e.name, e.data.get("why", ""))
             return None
+        except BaseException:                                    # отмена на привете: соединение не оставлять
+            await _shut(peer, task)
+            raise
         return peer, task, next((word for word in welcome.caps if word in ROLES), "")
 
     def _new(self, kind: str, value: str) -> bool:
@@ -258,66 +317,74 @@ class Link:
 
     async def _keep(self) -> None:
         assert self._exit is not None
-        while not self._closing:
-            if self._serving is not None:
-                await asyncio.gather(self._serving, return_exceptions=True)
-            self._drop()
-            if self._closing:
-                return
-            log.warning("соединение с агентом закрылось — переподключаюсь")
-            await asyncio.sleep(backoff.jitter(self._first))
-            if await self._connect() is None:
-                self._exit.set_result(1)
-                return
+        try:
+            while not self._closing:
+                if self._serving is not None:
+                    await asyncio.gather(self._serving, return_exceptions=True)
+                self._drop()
+                if self._closing:
+                    return
+                log.warning("соединение с агентом закрылось — переподключаюсь")
+                await asyncio.sleep(backoff.jitter(self._first))
+                if await self._connect() is None:
+                    self._ended(1)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:                                        # noqa: BLE001 — без задачи соединения бот глух
+            log.exception("сбой задачи соединения с агентом — выход")
+            self._ended(1)
+
+    def _ended(self, code: int) -> None:
+        assert self._exit is not None
+        if not self._exit.done():
+            self._exit.set_result(code)
 
     # ── вызовы ───────────────────────────────────────────────────────────────
     def of(self, api: Any, module: str) -> Any:
         """Асинхронная заглушка договора `api` модуля `module` у агента: актор — из контекста, действия
-        обновления — под его ключами."""
-        base = aremote(api, module, self._patient, actor=_actor.get)
+        обновления — под его ключами. Заглушка строится раз на договор и модуль."""
+        known = self._stubs.get((api, module))
+        if known is not None:
+            return known
+        base = aremote(api, module, self._wire, actor=_actor.get)
         members: dict[str, Any] = {}
         for name, fn in wire_ops(api, module).items():
             method = getattr(base, name)
             keyed = kind_of(fn) == "act" and f"{module}.{name}" not in KEYLESS
             members[name] = staticmethod(_keyed(method) if keyed else method)
-        return type(f"Agent{api.__name__}", (), members)()
+        stub = self._stubs[(api, module)] = type(f"Agent{api.__name__}", (), members)()
+        return stub
 
     async def batch(self, *calls: Call) -> list[Any]:
-        """Пачка чтений одной строкой; на месте отказа — его `RemoteError`. Соединения нет — ждать его не
-        дольше `LOCAL_RIDE` и срока пачки, иначе `unavailable{why: absent}`."""
+        """Пачка чтений одной строкой; на месте отказа — его `RemoteError`. Действие или ожидание в пачке —
+        `ValueError` до отправки. Соединения нет — ждать его, как одиночный вызов."""
         for one in calls:
-            if one.kind != "read":
-                raise ValueError(f"{one.op}: no actions in a batch")
+            if one.kind != "read" or one.dl > _READ_MS:
+                raise ValueError(f"{one.op}: only plain reads in a batch")
         if not calls:
             return []
-        dl = max(one.dl for one in calls)
+        limit = max(one.dl for one in calls) / 1000
         wire: list[BatchCall] = [(one.op, one.params) for one in calls]
-        loop = asyncio.get_running_loop()
-        until = loop.time() + min(timeouts.LOCAL_RIDE, dl / 1000)
+        began = time.monotonic()
+        until, ride = began + limit, began + min(self.ride, limit)
         while True:
-            peer = self._peer
-            if peer is None or peer.closed:
-                assert self._up is not None, "start() first"
-                self._up.clear()                                 # закрытое ещё не убрано: ждать нового
-                await self._wait_up(until)
-                continue
+            got = self._current()
+            if got is None:
+                got = await asyncio.to_thread(self.held_or_wait, "batch", ride)
+            left = max(0.001, until - time.monotonic())
             try:
-                got = await peer.call_batch(wire, actor=_actor.get(), dl=dl)
+                answers = await got[0].call_batch(wire, actor=_actor.get(), dl=int(left * 1000) or 1)
             except RemoteError as e:
-                if e.name == "unavailable" and e.data.get("why") in _NOT_RUN and peer.closed:
-                    continue                                     # не ушла в оборванное соединение — новым
+                if _unsent(e) and time.monotonic() < until:
+                    continue                                     # строка не ушла: новым соединением
                 raise e if e.via == VIA else RemoteError.of(e, VIA) from None
-            return [x if isinstance(x, RemoteError) else one.result(x, VIA) for one, x in zip(calls, got)]
-
-    async def _wait_up(self, until: float) -> None:
-        assert self._up is not None
-        left = until - asyncio.get_running_loop().time()
-        if left > 0:
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._up.wait(), left)
-            if self._up.is_set():
-                return
-        raise RemoteError("unavailable", {"why": "absent"}, via=VIA)
+            return [x if isinstance(x, RemoteError) else one.result(x, VIA) for one, x in zip(calls, answers)]
 
 
-__all__ = ["ACTORS", "KEYLESS", "Link", "PART", "PORT", "ROLES", "SELF", "VIA", "acting", "pressed", "written"]
+async def _shut(peer: Peer, task: asyncio.Task[None]) -> None:
+    peer.shut()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+__all__ = ["KEYLESS", "Link", "PART", "PORT", "ROLES", "SELF", "SERVED", "VIA", "acting", "pressed", "written"]

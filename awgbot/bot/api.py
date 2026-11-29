@@ -10,8 +10,8 @@
 `failed{why: token}`; не ответил — `None` (агент поставит токен без пробы, итог скажет бот на новом токене).
 Токен не идёт ни в журнал, ни в данные отказа.
 
-`ui_export`/`ui_import` здесь не исполняются: порт регистрируется частью (`SERVED`), агент на них получает
-`unknown_op` — копия снимается без части интерфейса, ждущая часть остаётся у агента файлом.
+`ui_export`/`ui_import` здесь не исполняются: порт регистрируется частью (`SERVED` — из `bot/agent.py`, где он
+регистрируется), агент на них получает `unknown_op` — копия снимается без части интерфейса, ждущая часть остаётся у агента файлом.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from aiogram.exceptions import TelegramNotFound, TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError
 
 from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, Token
+from awgbot.bot.agent import SERVED
 from awgbot.bot.tg import session as tg_session
 from awgbot.proto.errors import ApiError
 
@@ -33,7 +34,6 @@ log = logging.getLogger("awgbot.bot.api")
 
 GETME_S: Final = 4.0                     # проба чужого токена: ниже 5 с класса чтения у заглушки агента
 SPARE_S: Final = 0.5                     # перескок между потоком исполнителя и циклом событий
-SERVED: Final = frozenset({"identity", "getme"})
 
 Sessions = Callable[[], BaseSession]
 

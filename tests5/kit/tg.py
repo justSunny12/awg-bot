@@ -61,7 +61,7 @@ def not_found() -> Reply:
 
 def connect_refused() -> aiohttp.ClientConnectorError:
     """Отказ маршрута при установлении соединения — так aiohttp называет «соединение не установилось»."""
-    fields = ["api.telegram.org", 443, True] + [None] * (len(ConnectionKey._fields) - 3)
+    fields: list[Any] = ["api.telegram.org", 443, True] + [None] * (len(ConnectionKey._fields) - 3)
     return aiohttp.ClientConnectorError(ConnectionKey(*fields), OSError(113, "No route to host"))
 
 
