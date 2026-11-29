@@ -39,6 +39,8 @@ LEGACY: dict[str, frozenset[str]] = {
     "awgbot/bot/middleware.py": frozenset({"BaseMiddleware"}),
     # группы состояний диалогов: имена «Группа:поле» для памяти диалогов собирает метакласс предка
     "awgbot/bot/states.py": frozenset({"StatesGroup"}),
+    # отметка жизни по ответу на опрос: посредник запросов сессия зовёт только у наследника своего предка
+    "awgbot/bot/tg/alive.py": frozenset({"BaseRequestMiddleware"}),
     "awgbot/bot/tg/session.py": frozenset({"AiohttpSession"}),   # сессия Bot API с коротким соединением и повтором
 }
 

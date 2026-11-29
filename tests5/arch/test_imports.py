@@ -294,6 +294,8 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.zzshow", "aiohttp", False),
     ("awgbot.bot.zzshow", "yaml", True),
     ("awgbot.bot.zzshow", "qrcode", True),
+    ("awgbot.bot.display", "yaml", False),                                # свой файл показа — только этому модулю
+    ("awgbot.bot.display", "ruamel.yaml", True),
     # агент и прочие части бота не знают; aiogram — только боту
     ("awgbot.agent.zzusr.ops", "awgbot.bot", True),
     ("awgbot.agent.zzusr.api", "awgbot.bot.zzshow", True),

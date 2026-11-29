@@ -25,6 +25,10 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
     "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset(),
     "bot": frozenset({"aiogram", "aiohttp"}),
 }
+# сторонний пакет одному модулю части сверх её правила: `bot.display` читает файл показа `bot/display.yaml`,
+# который правят руками (YAML, как прочие настройки установки), а читателя YAML в `common` нет; прочему боту
+# YAML не нужен — его настройки приходят API агента
+THIRD_PARTY_AT: dict[str, frozenset[str]] = {"awgbot.bot.display": frozenset({"yaml"})}
 STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя
@@ -244,6 +248,6 @@ def breaks(source: str, target: str) -> str | None:
     if top in STDLIB:
         return None
     allowed = THIRD_PARTY.get(part)
-    if allowed is not None and top not in allowed:
+    if allowed is not None and top not in allowed and top not in THIRD_PARTY_AT.get(source, ()):
         return f"{part}: сторонний пакет {top}"
     return None

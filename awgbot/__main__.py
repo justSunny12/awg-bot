@@ -3,10 +3,10 @@
 `core` — процесс, владеющий хостом (awgbot/core/main.py); `agent` — процесс
 агента (awgbot/agent/main.py), окружение юнита он читает сам; `agent restore` — вход
 слияния восстанавливаемой копии вне процесса агента (awgbot/agent/restore.py), его зовёт
-сценарий восстановления. Бот в этой сборке
-ещё не собран: запуск без части или с именем бота отказывает одной строкой в
-stderr с кодом 2 и ничего не трогает — systemd видит сбой, а не молча
-работающий пустой процесс.
+сценарий восстановления; `bot` — процесс бота (awgbot/bot/main.py), токен он
+берёт из окружения юнита. Запуск без части отказывает одной строкой в stderr с
+кодом 2 и ничего не трогает — systemd видит сбой, а не молча работающий пустой
+процесс.
 """
 import sys
 
@@ -29,6 +29,8 @@ if __name__ == "__main__":
     if part == "agent":
         from awgbot.agent.main import main as agent_main
         sys.exit(agent_main())
-    print("[awg-bot] бот этой сборки не собран" if part == "bot" else f"[awg-bot] нужна часть: {' | '.join(PARTS)}",
-          file=sys.stderr)
+    if part == "bot":
+        from awgbot.bot.main import main as bot_main
+        sys.exit(bot_main())
+    print(f"[awg-bot] нужна часть: {' | '.join(PARTS)}", file=sys.stderr)
     sys.exit(2)
