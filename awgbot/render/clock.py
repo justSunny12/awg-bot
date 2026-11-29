@@ -24,8 +24,9 @@ from awgbot.render.timeutil.fmt import age_ago, fmt_remaining_short
 
 INFINITY: Final = "∞"                            # конец бессрочного периода
 # ввод — стенные часы пояса показа; секунды — только как их показывает `fmt_input` (ненулевые), хвост метки
-# пояса — как его копирует человек из приглашения вместе с вводимой частью
-_INPUT: Final = re.compile(r"(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}(?::\d{2})?)(?: \((UTC[^)]*)\))?")
+# пояса — как его копирует человек из приглашения вместе с вводимой частью, а приглашение даты без времени не
+# показывает; дата без времени — короткий ввод «с начала дня»
+_INPUT: Final = re.compile(r"(\d{2}\.\d{2}\.\d{4})(?: (\d{2}:\d{2}(?::\d{2})?)(?: \((UTC[^)]*)\))?)?")
 
 
 @dataclass(frozen=True)
@@ -77,19 +78,24 @@ class Clock:
         return f"<code>{text}</code>" + _m.tz_tail(wall, self.tz)
 
     def parse_input(self, text: str) -> Moment | None:
-        """Ввод `ДД.ММ.ГГГГ ЧЧ:ММ` в поясе показа → момент; не по форме — `None`. Принимается и то, что
-        человек копирует из приглашения: секунды и метка пояса после времени — только метка этого пояса в этот
-        момент (чужая — не по форме: момент вышел бы другим)."""
+        """Ввод в поясе показа → момент; не по форме — `None`. Три формы: `ДД.ММ.ГГГГ ЧЧ:ММ:СС`,
+        `ДД.ММ.ГГГГ ЧЧ:ММ` и `ДД.ММ.ГГГГ` (недостающее время — нули: полночь). Принимается и то, что человек
+        копирует из приглашения: метка пояса после времени — только метка этого пояса в этот момент (чужая — не
+        по форме: момент вышел бы другим); после даты без времени метка — не по форме."""
         found = _INPUT.fullmatch(" ".join(text.split()))
         if found is None:
             return None
-        raw, label = found.groups()
+        day, time, label = found.groups()
+        if time is None:
+            raw, fmt = day, "%d.%m.%Y"
+        else:
+            raw, fmt = f"{day} {time}", "%d.%m.%Y %H:%M:%S" if time.count(":") == 2 else "%d.%m.%Y %H:%M"
         try:
-            wall = datetime.strptime(raw, "%d.%m.%Y %H:%M:%S" if raw.count(":") == 2 else "%d.%m.%Y %H:%M")
+            wall = datetime.strptime(raw, fmt)
         except ValueError:
             return None
-        # fold=0: повторный час — первое из двух, пропавший — по смещению до перехода; круг через UTC даёт
-        # настоящие стенные часы этого момента
+        # fold=0: повторный час — первое из двух, пропавший (и полночь дня, где переход в полночь) — по смещению
+        # до перехода, то есть вперёд на величину перехода; круг через UTC даёт настоящие стенные часы момента
         at = wall.replace(tzinfo=self.tz).astimezone(timezone.utc).astimezone(self.tz)
         if label is not None and label != _m.tz_label(at, self.tz):
             return None

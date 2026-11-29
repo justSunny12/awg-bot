@@ -84,11 +84,49 @@ def test_the_repeated_autumn_hour_is_read_as_the_first_of_two():
     assert clock.parse_input("01.11.2026 01:30") == at(first)
 
 
-@pytest.mark.parametrize("text", ["", "15.09.26 12:00", "15.09.2026", "32.09.2026 12:00", "15.13.2026 12:00",
+@pytest.mark.parametrize("text", ["", "15.09.26 12:00", "15.09.26", "32.09.2026 12:00", "32.09.2026", "15.13.2026",
                                   "15.09.2026 24:00", "15.09.2026 12:60", "15.09.2026 12:00 (UTC+3)",
-                                  "15.09.2026 12:00 UTC+5", "завтра", "15/09/2026 12:00", "<code>15.09.2026 12:00</code>"])
+                                  "15.09.2026 (UTC+5)", "15.09.2026 12", "15.09.2026 12:00 UTC+5", "завтра",
+                                  "15/09/2026 12:00", "<code>15.09.2026 12:00</code>", "<code>15.09.2026</code>"])
 def test_input_not_by_the_form_is_none(text):
     assert C.parse_input(text) is None
+
+
+def test_a_date_without_time_is_midnight_of_the_zone_of_the_display():
+    assert C.parse_input("15.09.2026") == at(datetime(2026, 9, 15, 0, 0, tzinfo=PLUS5))
+    assert C.parse_input(" 15.09.2026 ") == C.parse_input("15.09.2026 00:00") == C.parse_input("15.09.2026 00:00:00")
+
+
+def test_midnight_of_the_spring_day_is_shifted_forward_only_where_the_change_is_at_midnight():
+    beirut = ZoneInfo("Asia/Beirut")                     # 29.03.2026 часы идут с 00:00 сразу на 01:00
+    assert Clock(beirut, NOW).parse_input("29.03.2026") == at(datetime(2026, 3, 29, 1, 0, tzinfo=beirut))
+    berlin = ZoneInfo("Europe/Berlin")                   # тот же день, переход в 02:00 — полночь обычная
+    assert Clock(berlin, NOW).parse_input("29.03.2026") == at(datetime(2026, 3, 29, 0, 0, tzinfo=berlin))
+
+
+def parse_dt_sec(s: str, tz) -> datetime:
+    """Прежний разбор ввода срока, один в один, с поясом показа аргументом вместо модульного."""
+    raw = " ".join(s.split())
+    for fmt in ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y"):
+        try:
+            wall = datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+        return wall.replace(tzinfo=tz).astimezone(timezone.utc).astimezone(tz)
+    raise ValueError(f"не дата: {s!r}")
+
+
+THREE_FORMS = [form for dt in CIRCLE for form in (dt.strftime("%d.%m.%Y %H:%M:%S"), dt.strftime("%d.%m.%Y %H:%M"),
+                                                  dt.strftime("%d.%m.%Y"))]
+
+
+@pytest.mark.parametrize("tz", [PLUS5, timezone.utc, ZoneInfo("Europe/Berlin"), ZoneInfo("America/New_York"),
+                                ZoneInfo("Asia/Beirut"), ZoneInfo("America/Santiago")])
+def test_the_same_moment_as_the_old_input_on_all_three_forms(tz):
+    clock = Clock(tz, NOW)
+    edges = ["29.03.2026", "29.03.2026 00:30", "06.09.2026", "08.03.2026 02:30", "01.11.2026 01:30:15"]
+    for text in THREE_FORMS + edges:
+        assert clock.parse_input(text) == at(parse_dt_sec(text, tz)), text
 
 
 def test_spaces_around_the_input_do_not_matter():
