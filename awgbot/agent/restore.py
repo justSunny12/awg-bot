@@ -40,7 +40,7 @@ from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Files, place, value_in
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Queue
+from awgbot.agent.kernel.events import KERNEL, Queue
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wholedb import Ro, copy_file, open_ro
 from awgbot.agent.kernel.errors import DbFileError
@@ -148,7 +148,7 @@ def assemble(conf: Settings, kernel: Kernel, clock: Clock) -> roles.Assembled:
     files = Files(conf.etc, read_only=True)
     files.declare(settings_model.collect(tuple(d.model for d in found)))
     queue = Queue(kernel, clock=clock, owner=QUEUE_OWNER)
-    base = Base("server", kernel, clock, queue.emitter, files, _Idle(), call_actor)
+    base = Base("server", kernel, clock, queue.emitter_of(KERNEL), files, _Idle(), call_actor)
     site = roles.Site(queue=queue, files=files, setting_changed=_unchanged, data_dir=conf.data, conf_dir=conf.etc,
                       read_only=True)
     assembled = server_role.server(base, HostClient.absent(), site)

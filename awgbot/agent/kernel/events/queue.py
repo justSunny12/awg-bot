@@ -41,7 +41,7 @@ from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as Signal
 
 from ..clock import Clock
 from ..db import Commit, Kernel
-from . import PAGE, Ack, EmitError, Mailer, Row, Signal
+from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
 from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To
 from .outbox import CLAIM, Outbox
 from .signals import Ring
@@ -71,8 +71,8 @@ Digest = tuple[To, Mapping[str, int], tuple[int, ...], int]
 
 class Queue:
     """Очередь событий процесса агента — исполнение `events.Events`; один объект на процесс, его
-    создаёт вход процесса (`agent/main.py`) и отдаёт модулям `emitter`, модулю `notify.eventq` —
-    целиком.
+    создаёт вход процесса (`agent/main.py`) и отдаёт каждому модулю его выпускающего (`emitter_of`
+    с именем модуля — сборка роли), ядру — выпускающего ядра, модулю `notify.eventq` — целиком.
 
     Что обещано создающему:
     - `clock` — часы ядра (не названы — настоящие); `strict` — режим прогона тестов (`Base.strict`):
@@ -104,7 +104,19 @@ class Queue:
 
     @property
     def emitter(self) -> "Queue":
+        """Выпуск без сверки владельца — подписчикам (`notify.eventq` снимает нить) и тестам очереди;
+        модулям сборка отдаёт `emitter_of`."""
         return self
+
+    def emitter_of(self, owner: str) -> Owned:
+        """Выпускающий модуля `owner` (имя на проводе; ядро — `KERNEL`): выпуск и сигнал записи, чей
+        владелец в каталоге очереди — другой модуль, в строгом режиме — `EmitError` на месте, в работе —
+        строка журнала и выпуск как есть."""
+        return Owned(self, owner, owner_of=self._owner_of, strict=self._strict)
+
+    def _owner_of(self, name: str) -> str | None:
+        record = self._records().get(name) or self._signals().get(name)
+        return None if record is None else record.owner
 
     # ── вход процесса ────────────────────────────────────────────────────────
 

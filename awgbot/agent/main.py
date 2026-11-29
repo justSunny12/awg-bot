@@ -56,7 +56,7 @@ from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Queue
+from awgbot.agent.kernel.events import KERNEL, Queue
 from awgbot.agent.kernel.host import Flight, HostClient
 from awgbot.agent.kernel.host.client import PART as HOST_PART, VIA as HOST_VIA
 from awgbot.agent.kernel.idem import DbIdem
@@ -211,7 +211,8 @@ def _open(conf: Settings) -> _Core:
     sched.layers(roles.ORDER[conf.role])
     # ключи ядра объявляет модуль `settings` своими — их владелец он же
     sched.key_owners({s.key: d.name for d in found for s in getattr(d.model, "SETTINGS", ())})
-    base = Base(conf.role, kernel, clock, queue.emitter, files, sched.timer(), call_actor)
+    # основание ядра: модули получают своё в сборке роли (`roles._based`)
+    base = Base(conf.role, kernel, clock, queue.emitter_of(KERNEL), files, sched.timer(), call_actor)
     return _Core(found, files, kernel, created, clock, queue, sched, base, flight)
 
 
@@ -355,7 +356,7 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
             _unmark(conf.data / FRESH)
         if stop.is_set():
             return
-        await asyncio.to_thread(starts.remarks, built.modules, core.queue.emitter)
+        await asyncio.to_thread(starts.remarks, built.modules, core.queue.emitter_of(KERNEL))
         if stop.is_set():
             return
         # остановка — в стек до старта: старт запускает поток и задачи раньше исполнителя, и отказ исполнителя

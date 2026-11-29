@@ -8,11 +8,12 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
 
-from awgbot.agent.kernel.events import Ack, EmitError
+from awgbot.agent.kernel.events import KERNEL, Ack, EmitError
 from awgbot.proto import events_load
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, kernel_db
@@ -503,3 +504,51 @@ def test_signals_are_checked_by_the_catalog_the_queue_was_given(w):
     with pytest.raises(EmitError):
         w.ev.signal("sig_settings_changed", {"keys": ["a"]})       # есть в поставке, нет в каталоге очереди
     assert [s.name for s in w.q.signals(0)] == ["sig_health_changed"]
+
+
+# ── выпускающий модуля: владелец записи сверяется на месте выпуска ────────────
+
+def test_a_module_emits_its_own_records_as_before(w):
+    own = w.q.emitter_of("health")
+    seq, = own.emit("evt_health_note", "", {"n": 1})
+    own.signal("sig_health_changed", {"keys": ["a"]})
+    assert w.seqs() == [seq] and [s.name for s in w.q.signals(0)] == ["sig_health_changed"]
+    assert own.withdraw("health_link:1") == 0
+
+
+def test_in_tests_a_record_of_another_module_fails_at_the_place_and_writes_nothing(w):
+    other = w.q.emitter_of("backups")
+    with pytest.raises(EmitError, match="evt_health_note"):
+        other.emit("evt_health_note", "", {"n": 1})
+    with pytest.raises(EmitError, match="sig_health_changed"):
+        other.signal("sig_health_changed", {"keys": ["a"]})
+    assert w.q.recent(10) == () and w.q.signals(0) == ()
+
+
+def test_at_work_a_record_of_another_module_is_a_log_line_and_still_goes(tmp_path, caplog):
+    world = World(tmp_path, strict=False)
+    try:
+        other = world.q.emitter_of("backups")
+        with caplog.at_level(logging.ERROR, logger="awgbot.kernel.events"):
+            seq, = other.emit("evt_health_note", "", {"n": 1})
+            other.signal("sig_health_changed", {"keys": ["a"]})
+        lines = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any("evt_health_note" in line and "backups" in line for line in lines), "строки журнала нет"
+        assert any("sig_health_changed" in line for line in lines), "строки журнала о сигнале нет"
+        row, = world.q.recent(10)
+        assert row.seq == seq and not row.flaw, "событие с чужим владельцем потеряно или помечено"
+        assert [s.name for s in world.q.signals(0)] == ["sig_health_changed"]
+    finally:
+        world.kernel.close()
+
+
+def test_a_name_out_of_the_catalog_is_judged_by_the_catalog_check_not_by_the_owner(w):
+    with pytest.raises(EmitError, match="не по каталогу"):
+        w.q.emitter_of("backups").emit("evt_health_nosuch", "", {})
+
+
+def test_the_kernel_view_names_its_owner_and_refuses_records_of_modules(w):
+    view = w.q.emitter_of(KERNEL)
+    assert view.owner == KERNEL
+    with pytest.raises(EmitError):
+        view.emit("evt_health_note", "", {"n": 1})

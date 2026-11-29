@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Callable, Final, Mapping, Sequence
@@ -159,6 +159,15 @@ def _models(found: Sequence[ModuleDef]) -> tuple[ModuleType, ...]:
 
 def _served(found: Sequence[ModuleDef], role: Role) -> dict[str, frozenset[str]]:
     return {d.name: frozenset(d.api.SERVED[role]) for d in found}
+
+
+def _based(base: Base, queue: Queue) -> Callable[[str], Base]:
+    """Основание модуля по имени на проводе: то же `base`, выпуск событий — вид очереди с этим владельцем
+    (`Queue.emitter_of`): чужую запись каталога очередь сверяет на месте выпуска. Сборка, отдающая несколько
+    `Built` (`gw.host`, `gw.sshaccess`), получает основание по первому — события выпускает только он."""
+    def of(name: str) -> Base:
+        return replace(base, events=queue.emitter_of(name))
+    return of
 
 
 def _not_fresh() -> bool:

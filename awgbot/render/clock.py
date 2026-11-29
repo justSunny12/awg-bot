@@ -13,10 +13,19 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timezone, tzinfo
+from typing import Final
 
 from awgbot.proto.types import Moment
+from awgbot.render import moment as _m
+from awgbot.render.timeutil.fmt import age_ago, fmt_remaining_short
+
+INFINITY: Final = "∞"                            # конец бессрочного периода
+# ввод — стенные часы пояса показа; секунды — только как их показывает `fmt_input` (ненулевые), хвост метки
+# пояса — как его копирует человек из приглашения вместе с вводимой частью
+_INPUT: Final = re.compile(r"(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}(?::\d{2})?)(?: \((UTC[^)]*)\))?")
 
 
 @dataclass(frozen=True)
@@ -24,45 +33,76 @@ class Clock:
     tz: tzinfo
     now: datetime                                # осведомлённый момент «сейчас» этого показа
 
+    def _at(self, at: Moment) -> datetime:
+        return _m.parse_iso(at, self.tz)
+
     def dt(self, at: Moment) -> str:
-        """«12.10 18:00» (год — только не текущий)."""
-        ...
+        """«12.10 18:00 (UTC+5)» (год — только не текущий)."""
+        return _m.fmt_dt_ui(self._at(at), self.tz, self.now)
 
     def date(self, at: Moment) -> str:
         """«12.10» / «12.10.25»."""
-        ...
+        return _m.fmt_date_ui(self._at(at), self.tz, self.now)
 
     def clock(self, at: Moment) -> str:
-        """«18:00»."""
-        ...
+        """«18:00 (UTC+5)»."""
+        return _m.fmt_clock_ui(self._at(at), self.tz)
 
     def end(self, at: Moment | None) -> str:
         """Конец периода словами показа; `None` — «∞»."""
-        ...
+        if at is None:
+            return INFINITY
+        return _m.fmt_end_ui(self._at(at), self.tz, self.now)
 
     def ago(self, at: Moment) -> str:
         """Сколько прошло до «сейчас» — словами показа («5 мин назад»)."""
-        ...
+        return age_ago(int((self.now - self._at(at)).total_seconds()))
 
     def remaining(self, seconds: int) -> str:
         """Остаток словами показа по готовым секундам владельца (`Sub.left_s`, `Pause.frozen_s`)."""
-        ...
+        return fmt_remaining_short(seconds)
 
     def label(self) -> str:
         """Метка пояса показа: «UTC+5»."""
-        ...
+        return _m.tz_label(self.now, self.tz)
 
     def fmt_input(self, at: Moment | None) -> str:
-        """Вводимая часть приглашения: «`15.09.2026 12:00` (UTC+5)»."""
-        ...
+        """Вводимая часть приглашения: «`15.09.2026 12:00` (UTC+5)» — моноширинно, чтобы скопировать и
+        отправить обратно; секунды — только ненулевые (`parse_input` вернёт тот же момент). `None` — пусто:
+        текущего значения нет."""
+        if at is None:
+            return ""
+        wall = self._at(at)
+        text = wall.strftime("%d.%m.%Y %H:%M") + (wall.strftime(":%S") if wall.second else "")
+        return f"<code>{text}</code>" + _m.tz_tail(wall, self.tz)
 
     def parse_input(self, text: str) -> Moment | None:
-        """Ввод `ДД.ММ.ГГГГ ЧЧ:ММ` в поясе показа → момент; не по форме — `None`."""
-        ...
+        """Ввод `ДД.ММ.ГГГГ ЧЧ:ММ` в поясе показа → момент; не по форме — `None`. Принимается и то, что
+        человек копирует из приглашения: секунды и метка пояса после времени — только метка этого пояса в этот
+        момент (чужая — не по форме: момент вышел бы другим)."""
+        found = _INPUT.fullmatch(" ".join(text.split()))
+        if found is None:
+            return None
+        raw, label = found.groups()
+        try:
+            wall = datetime.strptime(raw, "%d.%m.%Y %H:%M:%S" if raw.count(":") == 2 else "%d.%m.%Y %H:%M")
+        except ValueError:
+            return None
+        # fold=0: повторный час — первое из двух, пропавший — по смещению до перехода; круг через UTC даёт
+        # настоящие стенные часы этого момента
+        at = wall.replace(tzinfo=self.tz).astimezone(timezone.utc).astimezone(self.tz)
+        if label is not None and label != _m.tz_label(at, self.tz):
+            return None
+        return Moment(at.astimezone(_m.STORE_TZ).isoformat(timespec="seconds"))
 
     def quiet(self, start_hour: int, end_hour: int) -> bool:
-        """«Сейчас» в тихих часах (окно может переходить через полночь)."""
-        ...
+        """«Сейчас» в тихих часах (окно может переходить через полночь; начало равно концу — окна нет)."""
+        hour = self.now.astimezone(self.tz).hour
+        if start_hour == end_hour:
+            return False
+        if start_hour < end_hour:
+            return start_hour <= hour < end_hour
+        return hour >= start_hour or hour < end_hour
 
 
-__all__ = ["Clock"]
+__all__ = ["Clock", "INFINITY"]

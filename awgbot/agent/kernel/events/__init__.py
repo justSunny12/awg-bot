@@ -19,14 +19,18 @@
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable, Final, Mapping, Protocol, Sequence
 
 from awgbot.proto.eventq import Channel, Outcome, State, To, Urgency
 from awgbot.proto.events_records import Record
 
+_log = logging.getLogger("awgbot.kernel.events")
+
 SIGNALS_KEPT: Final = 256                    # сигналов в памяти процесса
 PAGE: Final = 50                             # строк за выдачу подписчику
+KERNEL: Final = "kernel"                     # владелец записей ядра в каталоге — «agent.kernel»
 
 
 class EmitError(ValueError):
@@ -36,7 +40,9 @@ class EmitError(ValueError):
 
 class Emitter(Protocol):
     """Что получает модуль в `Base.events`. Выпускать вправе только записи каталога, чей
-    `owner` — этот модуль (сторож: `events.EMITS` модуля ⊆ записей с его `owner`)."""
+    `owner` — этот модуль: проверяет очередь на месте выпуска (вид `Events.emitter_of` с именем
+    модуля; чужая запись в строгом режиме — `EmitError`, в работе — строка журнала и выпуск как
+    есть), а сторож — что `events.EMITS` модуля ровно записи с его `owner`."""
 
     def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
              to: Sequence[To] | None = None, quiet: bool = False,
@@ -118,7 +124,15 @@ class Events(Protocol):
     """Очередь процесса — входу процесса и модулю `notify.eventq`."""
 
     @property
-    def emitter(self) -> Emitter: ...
+    def emitter(self) -> Emitter:
+        """Выпуск без сверки владельца — подписчикам (снятие нити) и тестам очереди."""
+        ...
+
+    def emitter_of(self, owner: str) -> Emitter:
+        """Выпускающий модуля `owner` (имя на проводе; ядро — `KERNEL`): запись каталога другого
+        владельца в строгом режиме — `EmitError` на месте, в работе — строка журнала и выпуск как
+        есть (событие не теряется)."""
+        ...
 
     # вход процесса
     def on_ack(self, name: str, ack: Ack) -> None:
@@ -194,7 +208,52 @@ class Events(Protocol):
     def purge(self) -> int: ...
 
 
+OWNER_PREFIX: Final = "agent."               # владелец записи каталога — «agent.<имя модуля на проводе>»
+
+
+class Owned:
+    """Выпускающий модуля `owner` (имя на проводе; ядро — `KERNEL`) над выпуском очереди `to` — то, что модуль
+    получает в `Base.events` (`Queue.emitter_of`). Владельца записи сверяет очередь на месте выпуска: имя
+    события бывает вычисляемым, и по строкам кода чужой выпуск не доказать. Чужая запись в строгом режиме —
+    `EmitError`, в работе — строка журнала и выпуск как есть: молча событие не пропадает. `owner_of(name)` —
+    владелец записи каталога очереди; `None` — имени в каталоге нет, остальное решает сверка выпуска очереди.
+    Снятие нити не сверяется: ключ нити — не запись каталога."""
+
+    def __init__(self, to: Emitter, owner: str, *, owner_of: Callable[[str], str | None], strict: bool) -> None:
+        self._to: Final = to
+        self._owner: Final = owner
+        self._owner_of: Final = owner_of
+        self._strict: Final = strict
+
+    @property
+    def owner(self) -> str:
+        return self._owner
+
+    def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
+             to: Sequence[To] | None = None, quiet: bool = False,
+             actions: Sequence[str] | None = None) -> tuple[int, ...]:
+        self._check("событие", kind)
+        return self._to.emit(kind, variant, fields, to=to, quiet=quiet, actions=actions)
+
+    def withdraw(self, thread: str, to: To | None = None) -> int:
+        return self._to.withdraw(thread, to)
+
+    def signal(self, name: str, fields: Mapping[str, object] | None = None) -> None:
+        self._check("сигнал", name)
+        self._to.signal(name, fields)
+
+    def _check(self, what: str, name: str) -> None:
+        owner = self._owner_of(name)
+        if owner is None or owner == OWNER_PREFIX + self._owner:
+            return
+        if self._strict:
+            raise EmitError(f"{what} {name} в каталоге за {owner}, выпускает модуль {self._owner}")
+        _log.error("%s %s в каталоге за %s, выпускает модуль %s — выпущено как есть", what, name, owner,
+                   self._owner)
+
+
 # исполнение `Events` — после форм выше: тела пакета берут их отсюда
 from .queue import Queue  # noqa: E402
 
-__all__ = ["Ack", "EmitError", "Emitter", "Events", "Mailer", "PAGE", "Queue", "Row", "SIGNALS_KEPT", "Signal"]
+__all__ = ["Ack", "EmitError", "Emitter", "Events", "KERNEL", "Mailer", "OWNER_PREFIX", "Owned", "PAGE", "Queue",
+           "Row", "SIGNALS_KEPT", "Signal"]

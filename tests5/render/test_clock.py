@@ -1,0 +1,145 @@
+"""Часы показа `render.clock.Clock`: правила показа от переданных пояса и «сейчас», ввод даты по кругу, тихие часы,
+и те же строки, что у прежних форматтеров `render/timeutil` в поясе хоста."""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from awgbot.proto.types import Moment
+from awgbot.render import moment as _m
+from awgbot.render import timeutil
+from awgbot.render.clock import INFINITY, Clock
+from awgbot.render.timeutil import fmt as old
+from awgbot.render.timeutil import zone as old_zone
+
+PLUS5 = timezone(timedelta(hours=5))
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=PLUS5)
+
+
+def at(dt: datetime) -> Moment:
+    return Moment(dt.astimezone(_m.STORE_TZ).isoformat(timespec="seconds"))
+
+
+def copied(shown: str) -> str:
+    """Что человек получает, скопировав строку сообщения: разметки нет."""
+    return re.sub(r"<[^>]+>", "", shown)
+
+
+C = Clock(PLUS5, NOW)
+
+
+def test_the_year_is_shown_only_when_it_is_not_the_current_one():
+    this_year = at(datetime(2026, 10, 12, 18, 0, tzinfo=PLUS5))
+    last_year = at(datetime(2025, 10, 12, 18, 0, tzinfo=PLUS5))
+    assert C.date(this_year).count(".") == 1 and C.date(last_year).endswith(".25")
+    assert C.dt(this_year).startswith(C.date(this_year) + " ") and C.dt(last_year).startswith(C.date(last_year) + " ")
+
+
+def test_no_seconds_on_the_screen_and_in_the_input_only_when_not_zero():
+    even = at(datetime(2026, 10, 12, 18, 0, tzinfo=PLUS5))
+    odd = at(datetime(2026, 10, 12, 18, 0, 37, tzinfo=PLUS5))
+    assert C.dt(even) == C.dt(odd) and C.clock(even) == C.clock(odd)
+    assert copied(C.fmt_input(even)).split(" (")[0].count(":") == 1
+    assert copied(C.fmt_input(odd)).split(" (")[0].count(":") == 2
+
+
+@pytest.mark.parametrize("tz, label", [(PLUS5, "UTC+5"), (timezone(timedelta(hours=-3, minutes=-30)), "UTC-3:30"),
+                                       (timezone.utc, "UTC"), (timezone(timedelta(hours=5, minutes=30)), "UTC+5:30")])
+def test_the_label_is_the_offset_of_the_zone_of_the_display(tz, label):
+    clock = Clock(tz, NOW)
+    assert clock.label() == label
+    assert C.dt(at(NOW)).endswith(f"({C.label()})") and C.fmt_input(at(NOW)).endswith(f"({C.label()})")
+
+
+def test_the_label_follows_summer_time_of_the_moment():
+    berlin = ZoneInfo("Europe/Berlin")
+    assert Clock(berlin, datetime(2026, 7, 1, 12, tzinfo=berlin)).label() == "UTC+2"
+    assert Clock(berlin, datetime(2026, 1, 1, 12, tzinfo=berlin)).label() == "UTC+1"
+
+
+CIRCLE = [datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc) + timedelta(hours=37 * i, seconds=(0 if i % 3 else 41))
+          for i in range(240)]
+
+
+@pytest.mark.parametrize("tz", [PLUS5, timezone.utc, timezone(timedelta(hours=-9, minutes=-30)),
+                                ZoneInfo("Europe/Berlin"), ZoneInfo("America/New_York")])
+def test_the_input_part_read_back_is_the_same_moment(tz):
+    clock = Clock(tz, NOW)
+    for dt in CIRCLE:
+        if dt.astimezone(tz).fold or (dt.astimezone(tz) + timedelta(hours=1)).fold:
+            continue                                     # повторный час осени — первое из двух, отдельно ниже
+        m = at(dt)
+        shown = copied(clock.fmt_input(m))
+        assert clock.parse_input(shown) == m, shown
+        assert clock.parse_input(shown.split(" (")[0]) == m
+
+
+def test_the_repeated_autumn_hour_is_read_as_the_first_of_two():
+    ny = ZoneInfo("America/New_York")
+    clock = Clock(ny, NOW)
+    first = datetime(2026, 11, 1, 1, 30, tzinfo=ny)                     # 01:30 бывает дважды
+    assert clock.parse_input("01.11.2026 01:30") == at(first)
+
+
+@pytest.mark.parametrize("text", ["", "15.09.26 12:00", "15.09.2026", "32.09.2026 12:00", "15.13.2026 12:00",
+                                  "15.09.2026 24:00", "15.09.2026 12:60", "15.09.2026 12:00 (UTC+3)",
+                                  "15.09.2026 12:00 UTC+5", "завтра", "15/09/2026 12:00", "<code>15.09.2026 12:00</code>"])
+def test_input_not_by_the_form_is_none(text):
+    assert C.parse_input(text) is None
+
+
+def test_spaces_around_the_input_do_not_matter():
+    assert C.parse_input("  15.09.2026   12:00 ") == C.parse_input("15.09.2026 12:00") is not None
+
+
+def test_no_current_value_gives_an_empty_input_part():
+    assert C.fmt_input(None) == ""
+
+
+@pytest.mark.parametrize("start, end, hour, quiet", [
+    (20, 7, 21, True), (20, 7, 3, True), (20, 7, 7, False), (20, 7, 12, False), (20, 7, 20, True),
+    (1, 5, 1, True), (1, 5, 4, True), (1, 5, 5, False), (1, 5, 0, False), (8, 8, 8, False)])
+def test_quiet_hours_with_and_without_midnight(start, end, hour, quiet):
+    assert Clock(PLUS5, NOW.replace(hour=hour)).quiet(start, end) is quiet
+
+
+def test_quiet_hours_are_by_the_zone_of_the_display_not_by_the_offset_of_now():
+    now = datetime(2026, 11, 29, 21, 0, tzinfo=timezone.utc)                # 02:00 следующего дня в UTC+5
+    assert Clock(PLUS5, now).quiet(1, 5) and not Clock(timezone.utc, now).quiet(1, 5)
+
+
+def test_an_endless_period_ends_with_infinity():
+    assert C.end(None) == INFINITY
+
+
+def test_ago_and_remaining_are_counted_from_now_of_the_clock():
+    assert C.ago(at(NOW - timedelta(minutes=5))) == old.age_ago(300)
+    assert C.ago(at(NOW)) == old.age_ago(0)
+    assert C.remaining(3 * 86400 + 7200) == old.fmt_remaining_short(3 * 86400 + 7200)
+
+
+HOST_REF = datetime(2026, 6, 15, 10, 0, tzinfo=timezone.utc)
+MOMENTS = [HOST_REF + timedelta(days=d, hours=h, seconds=s)
+           for d in (-400, -40, -1, 0, 1, 2, 17, 45, 200) for h in (0, 5, 23) for s in (0, 41)]
+
+
+def test_the_same_strings_as_the_old_formatters_in_the_zone_of_the_host():
+    tz = timeutil.TZ
+    ref = HOST_REF.astimezone(tz)
+    clock = Clock(tz, ref)
+    for dt in MOMENTS:
+        m = at(dt)
+        assert clock.dt(m) == old.fmt_dt_ui(dt, ref)
+        assert clock.date(m) == old.fmt_date_ui(dt, ref)
+        assert clock.clock(m) == old.fmt_clock_ui(dt)
+        assert clock.end(m) == old.fmt_end_ui(dt, ref)
+        assert copied(clock.fmt_input(m)) == timeutil.fmt_dt_input(dt) + old_zone.tz_tail(dt)
+        assert clock.parse_input(timeutil.fmt_dt_input(dt)) == timeutil.to_iso(dt)
+        if dt <= ref:
+            assert clock.ago(m) == old.age_ago(int((ref - dt).total_seconds()))
+    assert clock.label() == old_zone.tz_label(ref)
+    for start, end in ((20, 7), (1, 5), (9, 18), (6, 6)):
+        assert clock.quiet(start, end) == old.in_quiet_hours(start, end, ref)
