@@ -36,6 +36,10 @@ SelfcheckCode = Literal["no_ip", "no_table", "no_dnsmasq", "no_nftset", "no_link
 # почему трафик переложен: рукой / слот молчит / шлюз отвечает, а наружу нет / выбор после перезагрузки / слот
 # снят / шлюз слота перешёл на другую линию выпуска («требует обновления»)
 SwitchWhy = Literal["manual", "down", "path", "cold_start", "released", "line"]
+# доступ глазами субъекта: off — доступа нет (не разрешено, выключено администратором, обвязка не развёрнута или
+# самопроверка не прошла); down — разрешено и обвязка цела, а трафик через шлюз по последнему замеру не проходит
+# (в том числе замера ещё не было и слотов нет); up — разрешено и трафик проходит
+SubjectState = Literal["off", "down", "up"]
 SourceBad = Literal["down", "gone", "empty"]
 DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
 
@@ -116,11 +120,11 @@ class Switch:
 
 @dataclass(frozen=True)
 class Subject:
-    """Доступ глазами профиля: `visible` — разрешён и доступ работает; переключатели субъекта (свои
+    """Доступ глазами профиля: `state` — доступ глазами субъекта (`SubjectState`); переключатели субъекта (свои
     непереданные, затем удерживаемые); `lent` — свои устройства, переданные другим (ими управляет держатель);
     `on`/`total` — по видимым записям."""
     profile: ProfileId
-    visible: bool
+    state: SubjectState
     devices: list[Switch]
     lent: list[DeviceId]
     on: Count

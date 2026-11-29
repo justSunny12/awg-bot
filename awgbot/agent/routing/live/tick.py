@@ -92,7 +92,7 @@ def tick(c: Core) -> Moment | None:
     beat = c.mem.tick % POLICY_EVERY == 0
     if engaged and found and not first and (verdict != last or beat):
         policy(c, found, act)
-    was_on = c.store.get(LINK_OK) == "1"
+    was_on = engine.passing(c)
     with c.switch:
         raw_now = c.store.get(ACTIVE)
         hand_moved = raw_now != raw_active

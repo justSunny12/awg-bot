@@ -142,7 +142,7 @@ class Api(Protocol):
     @read
     @rule(HANDS, owning="self", arg="profile")
     def subject(self, profile: ProfileId) -> Subject:
-        """Доступ глазами профиля: виден ли, переключатели, переданные, счёт. Без обращений к хосту."""
+        """Доступ глазами профиля: состояние доступа, переключатели, переданные, счёт. Без обращений к хосту."""
 
     @read
     @rule(ADMINS)

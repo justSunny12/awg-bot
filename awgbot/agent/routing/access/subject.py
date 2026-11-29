@@ -12,7 +12,7 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.access.roster import Roster, load
-from awgbot.agent.routing.model import GATEWAY, NO_DEVICE, NOT_ALLOWED, DeviceSwitch, Subject, Switch
+from awgbot.agent.routing.model import GATEWAY, NO_DEVICE, NOT_ALLOWED, DeviceSwitch, Subject, SubjectState, Switch
 from awgbot.proto.errors import ApiError
 
 
@@ -29,22 +29,30 @@ def switch_of(r: Roster, d: Device) -> Switch:
                   allowed=r.allowed(d.profile), gateway=bool(d.gateway))
 
 
-def subject_of(c: Core, r: Roster, profile: int, works: bool) -> Subject:
+def state_of(r: Roster, profile: int, works: bool, passes: bool) -> SubjectState:
+    """«Доступа нет» — ровно прежняя невидимость раздела (не разрешено или обвязка не работает); «проходит ли
+    трафик» — то же определение, что у администратора, поэтому оба видят одно."""
+    if not (r.allowed_for(profile) and works):
+        return "off"
+    return "up" if passes else "down"
+
+
+def subject_of(c: Core, r: Roster, profile: int, works: bool, passes: bool) -> Subject:
     rows = r.subject_devices(profile)
     switches = [switch_of(r, d) for d in rows]
-    return Subject(profile=ProfileId(int(profile)), visible=r.allowed_for(profile) and works, devices=switches,
+    return Subject(profile=ProfileId(int(profile)), state=state_of(r, profile, works, passes), devices=switches,
                    lent=[DeviceId(int(d.id)) for d in r.lent(profile)], on=sum(1 for s in switches if s.on),
                    total=len(switches))
 
 
 def subject(c: Core, profile: ProfileId) -> Subject:
-    return subject_of(c, load(c), int(profile), working(c))
+    return subject_of(c, load(c), int(profile), working(c), engine.passing(c))
 
 
 def subjects(c: Core) -> list[Subject]:
     r = load(c)
-    works = working(c)
-    return [subject_of(c, r, p, works) for p in r.subjects()]
+    works, passes = working(c), engine.passing(c)
+    return [subject_of(c, r, p, works, passes) for p in r.subjects()]
 
 
 def device(c: Core, dev: DeviceId) -> Switch:

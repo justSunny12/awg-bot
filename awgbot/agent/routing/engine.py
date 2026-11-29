@@ -112,6 +112,12 @@ def available(c: Core) -> bool:
     return selfcheck(c)[0]
 
 
+def passing(c: Core) -> bool:
+    """Трафик проходит по последнему замеру такта живости; замера ещё не было — не проходит. Одно определение
+    для администратора (`Engine.passing`) и для субъекта (`Subject.state`): иначе они разошлись бы во мнении."""
+    return c.store.get(LINK_OK) == "1"
+
+
 def engine(c: Core) -> Engine:
     link = c.slots.base_link()
     awake = link is not None
@@ -134,7 +140,7 @@ def engine(c: Core) -> Engine:
             why = "selfcheck"
     return Engine(provisioned=provisioned, awake=awake, enabled=enabled, working=why is None, why=why,
                   layer=layer if why == "selfcheck" else None, net=net if why == "selfcheck" else None,
-                  passing=c.store.get(LINK_OK) == "1")
+                  passing=passing(c))
 
 
 def provision(c: Core) -> None:
@@ -197,4 +203,5 @@ def monitor(c: Core) -> Monitor:
                    standby_probe=Seconds(60 * c.standby_minutes()), idle_probe=Seconds(int(c.idle_seconds())))
 
 
-__all__ = ["available", "engine", "host_params", "host_put", "invalidate", "monitor", "provision", "selfcheck"]
+__all__ = ["available", "engine", "host_params", "host_put", "invalidate", "monitor", "passing", "provision",
+           "selfcheck"]
