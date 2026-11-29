@@ -6,8 +6,8 @@ tools/restore.py — `awg-bot restore <файл>`: восстановление 
 Ключевая фраза копии вводится без эха (пусто — фраза, заданная на этом сервере); затем
 план восстановления и подтверждение словом restore. Агент осматривает копию и запускает
 сценарий восстановления; имя его юнита — единственная строка вывода (слова — в stderr).
-Коды: 0 — запущено; 1 — отказ или отменено, ничего не изменилось; 3 — агент не отвечает, ничего
-не тронуто; 4 — запрос запуска ушёл, а внятного отказа нет: исход неизвестен.
+Коды: 0 — запущено; 1 — отказ или отменено, ничего не изменилось; 3 — агент не отвечает или
+останавливается, ничего не тронуто; 4 — запрос запуска ушёл, а внятного отказа нет: исход неизвестен.
 """
 from __future__ import annotations
 
@@ -174,6 +174,11 @@ def unknown() -> int:
     return RC_UNKNOWN
 
 
+def _absent(e: agentcli.Absent) -> str:
+    """Запрос к агенту не ушёл: останавливается он — общие слова об этом, иначе — как его поднять."""
+    return agentcli.absent_text(e) if e.closing else ABSENT
+
+
 def _drop(api: backups_api.Api, fp: str) -> None:
     """Отложенная копия с ключами на диске не задерживается; не убралась — уберёт её срок."""
     try:
@@ -202,7 +207,7 @@ def _run(api: backups_api.Api, fd: int, path: str, tty: adapter.Tty, link: Calle
         return agentcli.RC_REFUSED
     except agentcli.Absent as e:
         _drop(api, fp)
-        agentcli.say(agentcli.absent_text(e) if e.sent else ABSENT)
+        agentcli.say(agentcli.absent_text(e) if e.sent else _absent(e))
         return agentcli.RC_ABSENT
 
 
@@ -215,7 +220,7 @@ def _steps(api: backups_api.Api, fd: int, fp: str, path: str, tty: adapter.Tty, 
         return refused(op, e, link)
     except agentcli.Absent as e:
         if not e.sent:                                     # осмотр к агенту не ушёл: откладывать было нечего
-            agentcli.say(ABSENT)
+            agentcli.say(_absent(e))
             return agentcli.RC_ABSENT
         raise
     try:
@@ -253,7 +258,7 @@ def _launch(api: backups_api.Api, fp: str, link: Caller) -> int:
     except agentcli.Absent as e:
         if e.sent:
             return unknown()
-        agentcli.say(ABSENT)
+        agentcli.say(_absent(e))
         return agentcli.RC_ABSENT
     except (Interrupted, KeyboardInterrupt):
         return unknown()

@@ -19,7 +19,7 @@ from awgbot.agent.access.model import rule_of
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups.model import (FileName, Fingerprint, Inspection, Phrase, RestorePlan, RestoreReady, RestoreUnit,
                                         SlotPlan)
-from awgbot.agent.serve import ACTORS, CLASSES, VIA_CLASSES
+from awgbot.agent.serve import ACTORS, CLASSES, CLOSING, VIA_CLASSES
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
@@ -402,6 +402,18 @@ def test_a_launch_that_did_not_leave_is_code_3_and_touches_nothing(capsys, copy)
     rc, out, err = _run(capsys, link, Tty([PHRASE], [cli.WORD]), copy)
     assert rc == agentcli.RC_ABSENT and not out and err
     assert bk.calls == ["inspect", "restore_ready"], "к лежащему агенту пошли второй раз"
+
+
+@pytest.mark.parametrize("method, called", [("backups.restore", ["inspect", "restore_ready"]),
+                                             ("backups.inspect", [])], ids=["launch", "inspect"])
+def test_a_closing_agent_is_code_3_not_an_unknown_outcome(capsys, copy, method, called):
+    """Останавливающийся агент запрос не принял: исход известен — ничего не тронуто."""
+    bk = Bk()
+    closing = RemoteError("unavailable", {"why": CLOSING}, via="agent")
+    link = agentcli.Keyed(_Breaks(_caller(bk), method, closing), SOCK, sleep=lambda _s: None)  # type: ignore[arg-type]
+    rc, out, err = _run(capsys, link, Tty([PHRASE], [cli.WORD]), copy)
+    assert rc == agentcli.RC_ABSENT and not out and err
+    assert bk.calls == called, bk.calls
 
 
 class BkSignalled(Bk):

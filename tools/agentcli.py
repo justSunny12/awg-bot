@@ -14,6 +14,11 @@ tools/agentcli.py — общее у инструментов терминала,
 отдаёт прежний исход (его он помнит и после перезапуска). Не ушедший запрос и
 отказ соединения пережидает `Patient` — так же, как вызовы агента к службе
 хоста.
+
+Агент останавливается (`unavailable{why: closing}`) — то же, что агента нет:
+новых вызовов он не берёт и этот не исполнял, а ждать его внутри команды
+незачем — `Absent` сразу, без повтора, код 3 у каждого инструмента. Ушёл ли
+до этого запрос по сроку ответа — исход прежней попытки неизвестен (`sent`).
 """
 from __future__ import annotations
 
@@ -28,7 +33,7 @@ from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, ca
 from awgbot.agent.access.model import ROLE
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.serve import SOCK
+from awgbot.agent.serve import CLOSING, SOCK
 from awgbot.common import timeouts
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
@@ -47,26 +52,29 @@ BUSY_WAIT: Final = 1.0                         # с — пауза перед п
 RC_OK: Final = 0
 RC_REFUSED: Final = 1                          # агент отказал (права, аргументы, предметная причина)
 RC_USAGE: Final = 2
-RC_ABSENT: Final = 3                           # агент не принимает соединение
+RC_ABSENT: Final = 3                           # агент не принимает команды: не запущен, не отвечает или останавливается
 
 _NOT_RUN: Final = frozenset({"connect", "unsent", "absent"})
 
 
 class Absent(Exception):
-    """Агент не принимает команды: сокета нет или соединение не принято. `sent` —
-    до этого запрос уже уходил и оборвался без ответа: исход его неизвестен."""
+    """Агент не принимает команды: сокета нет, соединение не принято или агент останавливается (`closing`).
+    `sent` — до этого запрос уже уходил и оборвался без ответа: исход его неизвестен."""
 
-    def __init__(self, path: str, missing: bool, sent: bool = False) -> None:
+    def __init__(self, path: str, missing: bool, sent: bool = False, closing: bool = False) -> None:
         super().__init__(path)
         self.path: Final = path
         self.missing: Final = missing
         self.sent: Final = sent
+        self.closing: Final = closing
 
 
 def absent_text(e: Absent) -> str:
     if e.sent:
         return (f"связь со службой {SERVICE} оборвалась после отправки — исполнено действие или нет, "
                 f"неизвестно. Проверь результат, прежде чем повторять; служба: systemctl status {SERVICE}")
+    if e.closing:
+        return f"служба {SERVICE} останавливается и команд не принимает — проверь: systemctl status {SERVICE}"
     if e.missing:
         return (f"служба {SERVICE} не принимает команды: сокета {e.path} нет — служба не запущена "
                 f"или ещё стартует. Проверь: systemctl status {SERVICE}")
@@ -77,7 +85,7 @@ def absent_text(e: Absent) -> str:
 class Keyed:
     """Вызывающая сторона одной команды: у каждого вызова свой ключ
     идемпотентности (`<ключ команды>.<номер>`), повтор с неизвестным исходом —
-    под тем же ключом. Отказ соединения — `Absent`."""
+    под тем же ключом. Отказ соединения и остановка агента — `Absent`."""
 
     def __init__(self, inner: Caller, path: str, *, key: str | None = None,
                  sleep: Callable[[float], None] = time.sleep) -> None:
@@ -113,6 +121,9 @@ class Keyed:
                 return self._inner.call(method, params, actor=actor or ACTOR, idem=key, dl=dl or DL_MS, fds=fds)
             except RemoteError as e:
                 why = e.data.get("why")
+                if e.name == "unavailable" and why == CLOSING:
+                    # повтор под тем же ключом застал бы тот же отказ: останавливающийся агент новых вызовов не берёт
+                    raise Absent(self._path, missing=False, sent=tries > 0, closing=True) from None
                 if e.name == "unavailable" and why in _NOT_RUN:
                     raise Absent(self._path, missing=not os.path.exists(self._path), sent=tries > 0) from None
                 unknown = e.name == "timeout" or (e.name == "unavailable" and why == "io")

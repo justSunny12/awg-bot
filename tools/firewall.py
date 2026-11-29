@@ -2,17 +2,21 @@
 tools/firewall.py — `awg-bot firewall …`: аварийные команды фильтра входа по SSH.
 
   status        фильтр входа, список, таблица на хосте
-  off           снять фильтр: вход по SSH откроется со всех адресов
+  off           снять фильтр: вход по SSH снаружи откроется со всех адресов
 
 На шлюзе таблицы хоста нет — status без неё.
 
-Включение фильтра, список адресов и прочие порты — в боте.
+Включение фильтра, список адресов и прочие порты — в боте. Фильтр снимает агент: не отвечает
+он — off отказывает и говорит, как его поднять; без агента фильтр снимается вручную (README, §6b).
+
+Коды: 0 — сделано, 1 — отказ агента, 2 — форма вызова, 3 — агент не принимает команды.
 """
 from __future__ import annotations
 
 # Команда ходит к модулю файервола агента по его сокету (`tools/agentcli.py`) от имени терминала: базу и
 # настройки не открывает, таблицу не ставит, в Telegram не пишет. Всё, что команда печатает и на чём решает, — из
-# ответов агента.
+# ответов агента. Обхода агента нет и у `off`: решение о фильтре пишет только агент, и только он зовёт службу
+# хоста: снятая мимо него таблица разошлась бы с его настройкой.
 
 import contextlib
 import sys
@@ -26,7 +30,8 @@ from awgbot.proto.transport.base import Caller, Result
 from tools import agentcli
 from tools.firewall_words import words
 
-USAGE: Final = "usage: awg-bot firewall status | off"
+USAGE: Final = ("usage: awg-bot firewall status | off\n"
+                "коды: 0 — сделано, 1 — отказ агента, 2 — форма, 3 — агент не принимает команды")
 GATEWAY: Final = "gateway"
 
 
@@ -97,6 +102,12 @@ def _off_hung() -> str:
             f"Проверь: awg-bot firewall status; служба: systemctl status {agentcli.SERVICE}")
 
 
+def _off_absent() -> str:
+    """Выключение: агента нет, он не отвечает или останавливается — снять фильтр некому, человеку — как быть."""
+    return (f"агент не отвечает — фильтр снимает он: подними его (sudo systemctl start {agentcli.SERVICE}) "
+            "и повтори; не поднимается — ручное снятие описано в README (§6b)")
+
+
 # ── команды ──────────────────────────────────────────────────────────────────
 
 def _list_lines(fw: fw_api.Api, link: Link) -> None:
@@ -155,11 +166,17 @@ def _status(_args: list[str], run: _Run) -> int:
 
 def _off(_args: list[str], run: _Run) -> int:
     """Снять фильтр. Агент принял запрос и не ответил в срок — одна попытка, без повторов: исход неизвестен, и
-    человеку сразу говорится, что проверить."""
-    fw = run.link.fw()
+    человеку сразу говорится, что проверить. Агент не принял запрос — код 3 и как его поднять; оборвался ушедший
+    запрос — исход неизвестен, слова общие (`agentcli.absent_text`)."""
     try:
+        fw = run.link.fw()
         with run.link.impatient():
             off = fw.disable()
+    except agentcli.Absent as e:
+        if e.sent:
+            raise
+        agentcli.say(_off_absent())
+        return agentcli.RC_ABSENT
     except RemoteError as e:
         if e.name != "timeout":
             raise
@@ -167,7 +184,8 @@ def _off(_args: list[str], run: _Run) -> int:
         return agentcli.RC_REFUSED
     print("  фильтр снят, выход пользователей в интернет (NAT) оставлен" if off.applied else
           "  таблица без фильтра ещё не встала — служба поставит её сама")
-    print("Фильтр выключен — вход по SSH открыт со всех адресов (доступ не потерян).")
+    print("Фильтр выключен — вход по SSH снаружи открыт со всех адресов, из VPN — только с устройств администратора "
+          "(доступ не потерян).")
     print("Старые слои (ufw и т.п.) не возвращаются сами.")
     return agentcli.RC_OK
 

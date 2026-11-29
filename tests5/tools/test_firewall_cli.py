@@ -13,7 +13,7 @@ import pytest
 from awgbot.agent.firewall import api as fw_api
 from awgbot.agent.firewall.model import Filter, HostTable, Off, Resolved, Rivals
 from awgbot.agent.access.model import rule_of
-from awgbot.agent.serve import ACTORS, CLASSES, VIA_CLASSES
+from awgbot.agent.serve import ACTORS, CLASSES, CLOSING, VIA_CLASSES
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.ops import ops_of
@@ -160,6 +160,53 @@ def test_status_when_the_host_service_does_not_answer_the_table_still_prints(cap
 def test_every_subcommand_without_the_agent_is_absent_in_words(capsys, argv):
     rc, _out, err = _run(capsys, None, *argv)
     assert rc == agentcli.RC_ABSENT and err
+
+
+class Fails:
+    """Связь, которая отказывает на одной операции; остальные — к подставному модулю."""
+    via = "agent"
+
+    def __init__(self, inner, method: str, *errors: RemoteError) -> None:
+        self.inner, self.method, self.errors = inner, method, list(errors)
+
+    def call(self, method, params=None, **kw):
+        if method == self.method and self.errors:
+            raise self.errors.pop(0)
+        return self.inner.call(method, params, **kw)
+
+
+def _off_via(capsys, fw: Fw, *errors: RemoteError, role: str = "server"):
+    caller = agentcli.Keyed(Fails(_caller(fw, role), "firewall.disable", *errors), SOCK,  # type: ignore[arg-type]
+                            sleep=lambda _s: None)
+    rc = cli.main(["off"], caller=caller, role=lambda: role)
+    out = capsys.readouterr()
+    return rc, out.out, out.err
+
+
+@pytest.mark.parametrize("role", ["server", "gateway"])
+def test_off_without_the_agent_says_how_to_raise_it_and_where_the_manual_removal_is(capsys, role):
+    rc, out, err = _run(capsys, None, "off", role=role)
+    assert rc == agentcli.RC_ABSENT and not out and err.strip() == cli._off_absent()
+    _rc, _out, status_err = _run(capsys, None, "status", role=role)
+    assert status_err.strip() != err.strip(), "у off — общие слова, без пути снятия"
+
+
+def test_off_on_a_closing_agent_is_three_with_its_words_and_nothing_disabled(capsys, fw):
+    rc, _out, err = _off_via(capsys, fw, RemoteError("unavailable", {"why": CLOSING}, via="agent"))
+    assert rc == agentcli.RC_ABSENT and err.strip() == cli._off_absent()
+    assert fw.on is True and "disable" not in fw.ops()
+
+
+def test_off_broken_after_sending_keeps_the_outcome_unknown(capsys, fw):
+    rc, _out, err = _off_via(capsys, fw, RemoteError("unavailable", {"why": "io"}, via="agent"),
+                             RemoteError("unavailable", {"why": "connect"}, via="agent"))
+    assert rc == agentcli.RC_ABSENT
+    assert err.strip() == agentcli.absent_text(agentcli.Absent(SOCK, False, sent=True))
+
+
+def test_the_usage_names_the_codes(capsys, fw):
+    rc, _out, err = _run(capsys, fw, "allow")
+    assert rc == agentcli.RC_USAGE and len(err.strip().splitlines()) == 2
 
 
 # ── правила доступа ──────────────────────────────────────────────────────────

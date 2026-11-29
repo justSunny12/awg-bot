@@ -46,6 +46,14 @@ class Gone:
         raise RemoteError("unavailable", {"why": "connect"}, via="agent")
 
 
+class Closing:
+    """Агент останавливается: новых вызовов не берёт."""
+    via = "agent"
+
+    def call(self, method, params=None, **_kw):
+        raise RemoteError("unavailable", {"why": serve.CLOSING}, via="agent")
+
+
 def _run(capsys, caller, role: str, *argv: str) -> tuple[int, list[str], str]:
     rc = cli.main(list(argv), caller=caller, role=lambda: role)
     out = capsys.readouterr()
@@ -138,6 +146,11 @@ def test_a_refused_read_of_the_channel_is_unknown(gateway, capsys, monkeypatch):
 
 def test_without_the_agent_it_is_absent(capsys):
     rc, lines, err = _run(capsys, agentcli.Keyed(Gone(), SOCK), "server")  # type: ignore[arg-type]
+    assert rc == agentcli.RC_ABSENT and lines == [] and err
+
+
+def test_a_closing_agent_is_absent(capsys):
+    rc, lines, err = _run(capsys, agentcli.Keyed(Closing(), SOCK), "server")  # type: ignore[arg-type]
     assert rc == agentcli.RC_ABSENT and lines == [] and err
 
 
