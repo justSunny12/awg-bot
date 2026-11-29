@@ -1,5 +1,5 @@
 {
- "digest": "0c7a96a22beba594e7ea073302dbe202e21dcfaf2e9e1bb8f4d86ed7d599a535",
+ "digest": "96f5d1ddcde5c83a544732207c1cb0b16a1ce70d222c6ce2d3870cdd64c25a0b",
  "now": "2026-11-20T12:00:00+03:00",
  "projection": {
   "admin": "2026-01-10T10:00:00+03:00",
@@ -156,6 +156,7 @@
     "twin": null
    }
   },
+  "liveness": {},
   "lost": [],
   "plan": {
    "cases": [

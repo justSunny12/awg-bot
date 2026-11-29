@@ -1,5 +1,5 @@
 {
- "digest": "f971446df58522bd3fc31e6deaf36c9ca3e336050f36dfaed4ad9a3ffba0aa97",
+ "digest": "1b2799b9858e96f0b751d77d8e12cb7b3564128eab4d5b013ca6ce04f1b32b3e",
  "now": "2026-11-20T12:00:00+03:00",
  "projection": {
   "admin": "2026-01-10T10:00:00+03:00",
@@ -157,6 +157,13 @@
      "tx_period": 0
     },
     "twin": null
+   }
+  },
+  "liveness": {
+   "1": {
+    "announced": false,
+    "down_since": "",
+    "up": 1
    }
   },
   "lost": [],
@@ -377,6 +384,9 @@
    "res_alert_cpu": "copy",
    "rf_acct_gen": "copy-rf_acct_gen",
    "rf_total_sample": "copy-rf_total_sample",
+   "routing_gw_1_announced": "0",
+   "routing_gw_1_down_since": "",
+   "routing_gw_1_up_streak": "1",
    "routing_link_ok": "copy-routing_link_ok",
    "service_down_since": "copy-service_down_since",
    "smb_tunnel_applied": "copy-smb_tunnel_applied",

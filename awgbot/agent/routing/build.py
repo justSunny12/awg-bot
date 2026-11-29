@@ -40,7 +40,7 @@
 по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
 60 с; будится коммитом `slots`), `routing.sync` (период `monitor`, первый — на старте; будится коммитами `users`,
 `devices`, `slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
-обвязки хоста — `route.host_put`); шаги старта `routing.host` (то же) и `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
+обвязки хоста — `route.host_put`); шаги старта `routing.host` (то же) и `routing.cold_start`; шаг слияния восстанавливаемой копии (`_merge.py`); замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
 реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
 `clients`, `devices`: внешние ключи); ключи — `st_routing`.
 
@@ -62,7 +62,7 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.routing import engine, feeds, lists, remarks as rt_remarks, sync
+from awgbot.agent.routing import _merge, engine, feeds, lists, remarks as rt_remarks, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
@@ -147,7 +147,8 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
                                 wake=("peers", "resolver"))),
                       starts=(Start(HOST_JOB, host_start),
                               Start("routing.cold_start", lambda: coldstart.start(core))),
-                      remarks=remarks, once=ONCE, setting_reacts={ENABLED.key: react})
+                      remarks=remarks, once=ONCE, setting_reacts={ENABLED.key: react},
+                      merge={"main": lambda m: _merge.step(core.store, m)})
 
 
 __all__ = ["FEEDS_JOB", "HOST_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "SYNC_JOB", "build"]

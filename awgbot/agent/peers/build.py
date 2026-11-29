@@ -21,7 +21,10 @@
 - шаг старта `peers.sweep`: снять строки `main` прежнего процесса (`window.Window.settle`), сверка
   (вернула пиры — `restored`), отметка живости без скачка;
 - замечания при запуске `autostart_off`, `silent`, `conf_unreadable` (места — `remarks.*_RANK`);
-- логическое имя «один раз на простой» `peers.down_told`.
+- логическое имя «один раз на простой» `peers.down_told`;
+- шаги слияния восстанавливаемой копии (`_merge.py`): строки `main` на другой линии прочь (фаза
+  `main`), конфиги основного интерфейса и окна переезда (фаза `last` — по таблице устройств, какой её
+  оставили шаги всех модулей).
 
 Память параметров интерфейсов — на `lanes.MEMO_S` по часам ядра (`base.clock`).
 """
@@ -32,7 +35,7 @@ import threading
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.kernel.sched import Job, Period, Task
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
-from awgbot.agent.peers import remarks as peers_remarks
+from awgbot.agent.peers import _merge, remarks as peers_remarks
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.alive import Liveness
 from awgbot.agent.peers.api import Api
@@ -79,7 +82,8 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Wind
                       jobs=(Job(ALIVE_JOB, Period("monitor"), liveness.tick),),
                       tasks=(Task(WATCH_TASK, watch, wake=watcher.poke),),
                       starts=(Start("peers.sweep", start_sweep),),
-                      remarks=remarks, once=ONCE)
+                      remarks=remarks, once=ONCE, merge={"main": lambda m: _merge.mains(store, m),
+                                                  "last": lambda m: _merge.config(devices, base.conf, store, m)})
 
 
 __all__ = ["ALIVE_JOB", "NAME", "WATCH_TASK", "build"]

@@ -114,6 +114,8 @@ class Side:
     state: tuple[tuple[str, str], ...] = ()
     phrase: str = ""
     removed: tuple[tuple[int, str], ...] = ()      # журнал снятых слотов: (номер, когда)
+    # живость слотов: (номер, замеров «жив» подряд, о падении сказано, лежит с — секунды эпохи или "")
+    liveness: tuple[tuple[int, int, bool, str], ...] = ()
     unreadable: bool = False        # база на месте, но не читается (слоты — по файлам линков)
 
 
@@ -199,7 +201,9 @@ _C_STATE = (
 ) + tuple((k, "copy-" + k) for k in HOST_FACTS)
 
 COPY = Side("a1a1a1a1a1a1a1a1", ADMIN, (_C_ADMIN, _IVAN, _OLGA, _PETR, _ANNA, _GUEST), _C_DEVICES,
-            (_C_SLOT,), _C_STATE, phrase="DUMMY copy phrase")
+            (_C_SLOT,), _C_STATE, phrase="DUMMY copy phrase", liveness=((1, 0, True, "1763400000"),))
+# живость слотов живого сервера — другими значениями, чем у копии: корпус видит, с какой базы она пришла
+_LIVE_UP = (1, 3, False, "")
 
 _LIVE_STATE = (
     ("last_monthly_reset", MONTH),
@@ -230,7 +234,7 @@ def _same_live() -> Side:
             for d in devs]
     devs.append(Device(7, key(7), 8, "Телефон Марии", "10.8.1.8", "2026-11-14T10:05:00+03:00"))
     return Side(COPY.line, ADMIN, (_C_ADMIN, ivan, _OLGA, _PETR, _ANNA, _GUEST, maria), tuple(devs),
-                (_C_SLOT,), _LIVE_STATE, phrase="DUMMY live phrase")
+                (_C_SLOT,), _LIVE_STATE, phrase="DUMMY live phrase", liveness=(_LIVE_UP,))
 
 
 # ── живой другой линии ──────────────────────────────────────────────────────
@@ -243,7 +247,8 @@ _L_ADMIN_DEV = Device(1, key(20), 2, "Телефон администратор�
 def _clean_live() -> Side:
     """Новый сервер: только администратор; слот 1 — тот же шлюз."""
     gw = replace(_C_DEVICES[-1], id=2, profile=2, created_at="2026-11-18T09:10:00+03:00")
-    return Side("b2b2b2b2b2b2b2b2", ADMIN, (_L_ADMIN,), (_L_ADMIN_DEV, gw), (_C_SLOT,), _LIVE_STATE)
+    return Side("b2b2b2b2b2b2b2b2", ADMIN, (_L_ADMIN,), (_L_ADMIN_DEV, gw), (_C_SLOT,), _LIVE_STATE,
+                liveness=(_LIVE_UP,))
 
 
 def _foreign_live() -> Side:
@@ -252,7 +257,7 @@ def _foreign_live() -> Side:
     sdev = Device(3, key(21), 3, "Телефон Сергея", "10.8.1.3", "2026-06-01T10:05:00+03:00")
     gw = replace(_C_DEVICES[-1], id=2, profile=2, created_at="2026-11-18T09:10:00+03:00")
     return Side("c3c3c3c3c3c3c3c3", ADMIN, (_L_ADMIN, serg), (_L_ADMIN_DEV, gw, sdev), (_C_SLOT,), _LIVE_STATE,
-                phrase="DUMMY foreign phrase")
+                phrase="DUMMY foreign phrase", liveness=(_LIVE_UP,))
 
 
 def _unreadable_live() -> Side:
@@ -284,21 +289,22 @@ def _case(side: Side, case: str) -> Side:
                       iface="", twin=key(10))
         return replace(side, devices=side.devices + (twin,))
     if case == "removed":                # слот снят после копии, устройство осталось
-        return replace(side, slots=(), removed=((1, AFTER),))
+        return replace(side, slots=(), removed=((1, AFTER),), liveness=())
     if case == "removed_added":          # снят после копии и назначен заново другим шлюзом
         devs = tuple(d for d in side.devices if d.pub != key(10))
         new = Device(_next_id(side), key(13), 2, "Шлюз 1 (заново)", "10.8.1.13", "2026-11-16T10:00:00+03:00",
                      iface="")
         return replace(side, devices=devs + (new,), removed=((1, AFTER),),
-                       slots=(Slot(1, key(13), key(113), key(123), label="Склад"),))
+                       slots=(Slot(1, key(13), key(113), key(123), label="Склад"),), liveness=((1, 1, False, ""),))
     if case == "added":                  # слот 2 заведён после копии
         new = Device(_next_id(side), key(14), 2, "Шлюз 2", "10.8.1.14", "2026-11-16T10:00:00+03:00",
                      iface="")
         return replace(side, devices=side.devices + (new,),
-                       slots=side.slots + (Slot(2, key(14), key(114), key(124), label="Дача"),))
+                       slots=side.slots + (Slot(2, key(14), key(114), key(124), label="Дача"),),
+                       liveness=side.liveness + ((2, 2, False, ""),))
     if case == "restored":               # пустой сервер: ни слотов, ни журнала снятых
         devs = tuple(d for d in side.devices if d.pub != key(10))
-        return replace(side, devices=devs, slots=())
+        return replace(side, devices=devs, slots=(), liveness=())
     raise ValueError(case)
 
 
@@ -417,7 +423,7 @@ def _pairs() -> list[Scenario]:
     live = _case(_clean_live(), "removed")
     live = replace(live, devices=live.devices + (
         Device(5, key(14), 2, "Шлюз 2", "10.8.1.10", "2026-11-16T10:00:00+03:00", iface=""),),
-        slots=(Slot(2, key(14), key(114), key(124), label="Дача"),))
+        slots=(Slot(2, key(14), key(114), key(124), label="Дача"),), liveness=((2, 2, False, ""),))
     live = replace(live, devices=tuple(d for d in live.devices if d.pub != key(10)))
     out.append(Scenario("clean_removed_added_address", "clean", ((1, "removed"), (2, "added")), COPY, live,
                         note="устройство снятого слота копии не встаёт, слот при этом не снимается второй раз"))

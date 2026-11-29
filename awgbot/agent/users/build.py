@@ -46,7 +46,7 @@ def build(base: Base, *, identity: identity_api.Api, access: access_api.Api,
                 dependents=dependents)
     steps = (Start("users.service_profile", lambda: starts.service_profile(store, base.clock), fatal=True),
              Start("users.admin_profile", lambda: starts.admin_profile(api)))
-    return Built(name=MODULE, contract=Api, api=api, starts=steps, merge=lambda m: _merge.step(store, m))
+    return Built(name=MODULE, contract=Api, api=api, starts=steps, merge={"main": lambda m: _merge.step(store, m)})
 
 
 __all__ = ["build"]

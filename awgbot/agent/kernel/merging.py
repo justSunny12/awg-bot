@@ -9,9 +9,12 @@
 восстановления ядро не знает: судьбу слотов из плана выводит модуль копий.
 
 Шаги идут после читателя ключей: владелец уточняет ключ, который правило реестра выразить не может.
-Ранние шаги (`Built.merge_first`) всех модулей идут до обычных: так уходят строки, которые обычный шаг
-нижнего соседа иначе застал бы и сказал о них верхнему владельцу (уход записи устройства под строкой
-слота копии — «слот снят»).
+Шаги разложены по фазам (`MergePhase`), фаза идёт у всех модулей, прежде чем начнётся следующая:
+- `first` — уходят строки, которые шаг нижнего соседа иначе застал бы и сказал о них верхнему владельцу
+  (уход записи устройства под строкой слота копии — «слот снят»);
+- `main` — таблицы модулей;
+- `last` — то, что строится по готовым таблицам чужих модулей: так владелец берёт итог, а не повторяет
+  у себя чужое правило (пиры конфига основного интерфейса — по таблице устройств после снятий слотов).
 Всё — одной транзакцией вызывающего (`run` открывает уровень, вызывающий может продолжить ту же
 транзакцией над ним): отказ любого шага — результата нет.
 """
@@ -20,7 +23,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from typing import Final, Iterable, Literal, Mapping, Sequence
+from typing import Final, Iterable, Literal, Mapping, Sequence, get_args
 
 from awgbot.proto import owners
 
@@ -32,6 +35,7 @@ from .wiring import Built
 Fate = Literal["live", "added", "copy", "gone"]   # слот N: текущий, текущий добавленный после копии, встаёт из копии, снят
 Kind = Literal["participant", "profile", "device"]
 Side = Literal["copy", "live"]                    # чей номер: строки копии или живой базы
+MergePhase = Literal["first", "main", "last"]     # фазы шагов модулей — в этом порядке
 
 KEEP: Final = "base"                              # исход правила ключа: значение основы остаётся
 TAKE: Final = "other"                             # значение второй базы (нет там ключа — ключ прочь)
@@ -85,6 +89,9 @@ class Merging:
     replaced: frozenset[int]          # записи устройств копии на местах слотов live/added (замещает перенос)
     created_at: str                   # момент копии — `offer_from` копии настроек шлюза
     copy: Mapping[str, bytes]         # файлы копии под именами архива (`agent/…`, `awg/…`, `root/…`, `bot/…`)
+    # копия′ только чтением на любой линии (на той же она же `other`): на другой линии читатель ключей уже
+    # заменил в основе значения, которые шаг владельца уточняет по копии (копия настроек шлюза текущего слота)
+    copy_db: Ro
     ids: Ids = field(default_factory=Ids)
     lost: list[Lost] = field(default_factory=list)
     files: dict[str, bytes] = field(default_factory=dict)
@@ -187,17 +194,16 @@ def keys(con: sqlite3.Connection, m: Merging, reg: owners.Registry | None = None
 
 def run(kernel: Kernel, modules: Sequence[Built[object]], m: Merging) -> None:
     """Слияние одной транзакцией (`tx(immediate=True)`; внутри транзакции вызывающего — её уровнем): читатель
-    ключей, затем ранние шаги модулей, затем обычные — и те и другие в порядке слоёв роли (`modules` — как
-    их собрала функция роли). Отказ шага — откат всего."""
+    ключей, затем фазы шагов по порядку, в каждой — модули в порядке слоёв роли (`modules` — как их собрала
+    функция роли). Отказ шага — откат всего."""
     with kernel.tx(immediate=True):
         keys(kernel.conn(), m)
-        for built in modules:
-            if built.merge_first is not None:
-                built.merge_first(m)
-        for built in modules:
-            if built.merge is not None:
-                built.merge(m)
+        for phase in get_args(MergePhase):
+            for built in modules:
+                step = built.merge.get(phase)
+                if step is not None:
+                    step(m)
 
 
-__all__ = ["DROP", "Fate", "Ids", "KEEP", "Kind", "Lost", "MergeError", "Merging", "Side", "TAKE", "decide", "keys",
-           "rule", "run"]
+__all__ = ["DROP", "Fate", "Ids", "KEEP", "Kind", "Lost", "MergeError", "MergePhase", "Merging", "Side", "TAKE",
+           "decide", "keys", "rule", "run"]

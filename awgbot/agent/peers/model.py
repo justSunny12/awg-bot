@@ -166,10 +166,10 @@ SCRIPT: Final = "script"                               # заведение ин
 # подсеть и порт читаются на старте (`hot=False`): меняет их финал переезда (`iface_promote`) с перезапуском службы
 _NET: Final = "agent/network.yaml"
 _MON: Final = "agent/monitoring.yaml"
-AWG_INTERFACE: Final = Setting("app.awg.interface", "awg0", Limits("str", max=15), _NET, hot=False)
-SUBNET_PREFIX: Final = Setting("app.network.subnet_prefix", "10.8.1", Limits("str", max=11), _NET, hot=False)
-SUBNET_CIDR: Final = Setting("app.network.subnet_cidr", "", Limits("str", form="net4"), _NET, hot=False)
-SERVER_PORT: Final = Setting("app.network.server_port", 0, Limits("int", 0, 65535), _NET, hot=False)
+AWG_INTERFACE: Final = Setting("app.awg.interface", "awg0", Limits("str", max=15), _NET, hot=False, restore="current")
+SUBNET_PREFIX: Final = Setting("app.network.subnet_prefix", "10.8.1", Limits("str", max=11), _NET, hot=False, restore="line")
+SUBNET_CIDR: Final = Setting("app.network.subnet_cidr", "", Limits("str", form="net4"), _NET, hot=False, restore="line")
+SERVER_PORT: Final = Setting("app.network.server_port", 0, Limits("int", 0, 65535), _NET, hot=False, restore="line")
 DOWN_ALERT_MINUTES: Final = Setting("app.monitoring.service_failure_alert_minutes", 5,
                                     Limits("int", 1, 1440, unit="min"), _MON, screen=True)
 DOWN_ALERT_LOUD: Final = Setting("app.monitoring.service_failure_alert_loud", True, Limits("bool"), _MON, screen=True)

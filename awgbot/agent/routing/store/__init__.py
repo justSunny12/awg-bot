@@ -14,6 +14,7 @@ from typing import ContextManager, Final
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
 from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.wholedb import Ro
 from awgbot.proto import owners
 
 OWNER: Final = "agent.routing"
@@ -158,6 +159,33 @@ class Store:
 
     def slot_drop(self, slot: int) -> None:
         self._w("DELETE FROM routing_slot WHERE slot_id = ?", (int(slot),), counters=True)
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_grants(other: Ro) -> dict[int, str]:
+        """Разрешения второй базы: профиль → момент."""
+        return {int(r[0]): str(r[1]) for r in other.rows(("routing_grant",),
+                                                          "SELECT profile_id, granted_at FROM routing_grant")}
+
+    @staticmethod
+    def other_switches(other: Ro) -> dict[int, bool]:
+        return {int(r[0]): bool(r[1]) for r in other.rows(("routing_device",),
+                                                           "SELECT device_id, is_on FROM routing_device")}
+
+    @staticmethod
+    def other_domains(other: Ro) -> dict[int, list[tuple[str, str]]]:
+        """Личные списки второй базы: профиль → (адрес, момент) по порядку."""
+        out: dict[int, list[tuple[str, str]]] = {}
+        for r in other.rows(("routing_domain",), "SELECT profile_id, domain, added_at FROM routing_domain "
+                            "ORDER BY profile_id, added_at, domain"):
+            out.setdefault(int(r[0]), []).append((str(r[1]), str(r[2])))
+        return out
+
+    @staticmethod
+    def other_slots(other: Ro) -> dict[int, SlotRow]:
+        return {int(r[0]): SlotRow(int(r[1]), r[2] == "1", str(r[3] or "")) for r in other.rows(
+            ("routing_slot",), "SELECT slot_id, up_streak, announced, down_since FROM routing_slot")}
 
     # ── источники общих списков ──────────────────────────────────────────────
     def source(self, url: str) -> SourceRow:

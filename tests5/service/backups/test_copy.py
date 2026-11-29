@@ -17,7 +17,9 @@ import tarfile
 
 import pytest
 
+from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import IfName, Net4
 from tests5.kit import T0
 
 from ._make import BOX, MAIN, PHRASE, at, slot, why
@@ -72,7 +74,20 @@ def test_the_export_asks_the_main_interface_and_no_links_when_there_are_none(rea
     calls = ready.w.host.calls_of("files.export")
     assert len(calls) == 1, "выгрузка файлов хоста — не один раз на копию"
     assert calls[0]["kind"] == "backup" and calls[0]["main"] == MAIN
-    assert tuple(calls[0]["links"]) == () and set(calls[0]) == {"kind", "main", "links"}
+    assert tuple(calls[0]["links"]) == () and tuple(calls[0]["windows"]) == ()
+    assert set(calls[0]) == {"kind", "main", "links", "windows"}
+
+
+def test_the_window_interface_goes_to_the_export_by_its_own_field_not_among_the_links(ready):
+    """Окно переезда — в выгрузке своим полем: восстановление на другом сервере берёт его конфиг из копии,
+    а перечень линков — только линки слотов."""
+    main = Iface(name=MAIN, role="main", subnet=Net4("192.0.2.0/24"), port=None, declared=None)
+    window = Iface(name=IfName("awg1"), role="moving", subnet=Net4("198.51.100.0/24"), port=None, declared=None)
+    ready.w.peers.reset("ifaces").answer_with("ifaces", lambda: [main, window])
+    ready.api.make()
+    calls = ready.w.host.calls_of("files.export")
+    assert calls[0]["main"] == MAIN and tuple(calls[0]["windows"]) == ("awg1",)
+    assert tuple(calls[0]["links"]) == (), "окно переезда ушло перечнем линков"
 
 
 def test_the_interface_traces_are_asked_from_the_bot_once(ready):

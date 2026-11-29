@@ -41,7 +41,7 @@ def build(base: Base, *, access: access_api.Api, completes: Mapping[TargetPurpos
     store = Store(base.kernel, strict=base.strict)
     say = Say(events=base.events, access=access)
     api = Identity(store, clock=base.clock, actor=base.actor, say=say, completes=completes)
-    return Built(name=MODULE, contract=Api, api=api, merge=lambda m: _merge.step(store, m, base.clock))
+    return Built(name=MODULE, contract=Api, api=api, merge={"main": lambda m: _merge.step(store, m, base.clock)})
 
 
 __all__ = ["build"]

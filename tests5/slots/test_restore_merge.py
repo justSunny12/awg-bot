@@ -1,26 +1,48 @@
-"""Ранний шаг слияния восстанавливаемой копии у слотов: строки слотов копии, которые не встают из копии, уходят
-до шагов модулей — без журнала снятых и без вызова службы хоста.
+"""Шаги слияния восстанавливаемой копии у слотов. Ранний: строки слотов копии, которые не встают из копии,
+уходят до шагов модулей — без журнала снятых и без вызова службы хоста. Обычный: строки текущих слотов —
+живые с перенесённым устройством, записи копии на их местах, не занятые переносом, — прочь, токены ботов
+шлюзов и файлы линков — по судьбе слота.
 
 Цена ошибки: уход записи устройства под строкой слота копии читается как снятие слота — в журнале снятых
 появляется слот, которого никто не снимал, его ключи пропадают, а после старта сверка зовёт службу хоста
-снимать линк живого шлюза; устройство снятого слота остаётся «шлюзом» без слота.
+снимать линк живого шлюза; устройство снятого слота остаётся «шлюзом» без слота; запись копии с ключами
+прежнего шлюза остаётся пиром; живой шлюз теряет токен своего бота или получает чужой.
 """
 from __future__ import annotations
 
+import json
+
+import pytest
+
+from awgbot.agent.kernel.merging import MergeError
+from awgbot.agent.slots import _merge
 from tests5.fixtures.restore420 import scenarios as S
 from tests5.service.backups import _corpus as C
 
 SLOTS = "SELECT id, device_id FROM gateways ORDER BY id"
 REMOVED = "SELECT value FROM st_slots WHERE key = 'gw_removed'"
+ENV = "agent/secrets.env"
+COPY_TOKENS = b"GW_BOT_TOKEN_1=111:DUMMYcopy\nGW_BOT_TOKEN_3=333:DUMMYcopy\n"
+ROW = "SELECT id, device_id, link_if, link_port, link_cidr, label FROM gateways"
 
 
 def _gateway(path, key):
     return C.rows(path, ("devices",), "SELECT is_gateway FROM devices WHERE public_key = ?", (key,))
 
 
+def _live_env(text: str):
+    def put(etc):
+        (etc / "agent" / "secrets.env").write_text(text, encoding="utf-8")
+    return put
+
+
+def _env(got) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in got.m.files[ENV].decode().splitlines())
+
+
 def test_on_the_other_line_the_rows_of_the_current_slots_of_the_copy_go_before_the_devices(tmp_path):
-    got = C.merge(tmp_path, S.by_name("clean_same"))
-    assert C.rows(got.result, ("gateways",), SLOTS) == []
+    got = C.merge(tmp_path, S.by_name("clean_restored"))
+    assert C.rows(got.result, ("gateways",), SLOTS) == C.rows(got.copy, ("gateways",), SLOTS)
     assert C.rows(got.result, ("st_slots",), REMOVED) == C.rows(tmp_path / "live.db", ("st_slots",), REMOVED)
 
 
@@ -44,7 +66,81 @@ def test_on_the_same_line_the_live_rows_stay(tmp_path):
     assert C.rows(got.result, ("gateways",), SLOTS) == C.rows(tmp_path / "live.db", ("gateways",), SLOTS)
 
 
-def test_the_early_step_emits_no_events(tmp_path):
+def test_the_steps_emit_no_events(tmp_path):
     got = C.merge(tmp_path, S.by_name("clean_removed_added_address"))
     q = "SELECT COUNT(*) FROM ev_outbox"
     assert C.rows(got.result, ("ev_outbox",), q) == C.rows(got.copy, ("ev_outbox",), q)
+
+
+# ── обычный шаг ─────────────────────────────────────────────────────────────
+
+def test_the_live_row_of_a_current_slot_comes_with_the_moved_device(tmp_path):
+    got = C.merge(tmp_path, S.by_name("clean_same"))
+    live = C.rows(tmp_path / "live.db", ("gateways",), ROW)
+    have = C.rows(got.result, ("gateways",), ROW)
+    assert [r[0] for r in have] == [r[0] for r in live] == [1]
+    assert have[0][1] == got.m.ids.get("device", "live", live[0][1])
+    assert have[0][2:] == live[0][2:]
+
+
+def test_the_copy_records_on_the_places_of_current_slots_not_taken_go_without_the_journal(tmp_path):
+    got = C.merge(tmp_path, S.by_name("clean_device"))
+    assert _gateway(got.result, S.key(10)) == []
+    assert C.rows(got.result, ("st_slots",), REMOVED) == C.rows(tmp_path / "live.db", ("st_slots",), REMOVED)
+
+
+def test_a_live_row_that_does_not_fit_fails_the_merge(tmp_path):
+    def clash(copy, _live):
+        C.write(copy, "INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, label, created_at) "
+                "VALUES (2, 2, 'awglink2', 999, '10.99.99.8/30', '', '2026-06-01T10:00:00+03:00')")
+        C.write(_live, "UPDATE gateways SET link_if = 'awglink2' WHERE id = 1")
+    with pytest.raises(MergeError):
+        C.merge(tmp_path, S.by_name("clean_same"), before=clash)
+
+
+def test_the_tokens_of_current_slots_are_live_the_rest_from_the_copy(tmp_path):
+    got = C.merge(tmp_path, S.by_name("clean_added"), files={ENV: COPY_TOKENS},
+                  etc=_live_env("GW_BOT_TOKEN_1=111:DUMMYlive\nGW_BOT_TOKEN_2=222:DUMMYlive\n"))
+    assert _env(got) == {"GW_BOT_TOKEN_1": "111:DUMMYlive", "GW_BOT_TOKEN_2": "222:DUMMYlive",
+                         "GW_BOT_TOKEN_3": "333:DUMMYcopy"}
+
+
+def test_the_token_of_a_removed_slot_goes_and_a_current_without_a_live_token_too(tmp_path):
+    removed = C.merge(tmp_path / "removed", S.by_name("clean_removed"), files={ENV: COPY_TOKENS})
+    assert _env(removed) == {"GW_BOT_TOKEN_3": "333:DUMMYcopy"}
+    bare = C.merge(tmp_path / "bare", S.by_name("clean_same"), files={ENV: COPY_TOKENS}, etc=_live_env(""))
+    assert _env(bare) == {"GW_BOT_TOKEN_3": "333:DUMMYcopy"}
+
+
+def test_on_the_same_line_the_live_secrets_stay(tmp_path):
+    got = C.merge(tmp_path, S.by_name("same_same"), files={ENV: COPY_TOKENS})
+    assert ENV not in got.m.files
+
+
+def test_the_link_files_come_from_the_copy_only_for_a_slot_restored_from_it(tmp_path):
+    files = {"awg/awglink.conf": b"[Interface]\n", "root/gw-awglink.conf": b"[Interface]\n# gw\n"}
+    restored = C.merge(tmp_path / "restored", S.by_name("clean_restored"), files=files)
+    assert {k: restored.m.files[k] for k in files} == files
+    current = C.merge(tmp_path / "current", S.by_name("clean_same"), files=files)
+    assert not set(files) & set(current.m.files)
+
+
+def test_the_gateway_settings_copy_of_a_current_slot_is_offered_with_the_live_traffic():
+    copy = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}, "asked": True})
+    got = json.loads(_merge.offer(copy, json.dumps({"traffic": {"rx": 9}}), "2026-11-12", live=True) or "")
+    assert got == {"v": 1, "hash": "copy", "traffic": {"rx": 9}, "offer": "restore", "offer_from": "2026-11-12"}
+    assert "traffic" not in json.loads(_merge.offer(copy, None, "x", live=True) or "")
+    assert json.loads(_merge.offer(copy, None, "x", live=False) or "")["traffic"] == {"rx": 1}
+    assert _merge.offer("not json", None, "x", live=True) is None
+
+
+def test_with_no_token_put_or_dropped_the_secrets_of_the_copy_stay_byte_for_byte(tmp_path):
+    raw = b"# copy secrets\nGW_BOT_TOKEN_3=333:DUMMYcopy\n\nOTHER = kept as written\n"
+    got = C.merge(tmp_path, S.by_name("clean_restored"), files={ENV: raw}, etc=_live_env(""))
+    assert got.m.files[ENV] == raw
+
+
+def test_a_live_token_out_of_form_fails_the_merge(tmp_path):
+    with pytest.raises(MergeError):
+        C.merge(tmp_path, S.by_name("clean_same"), files={ENV: COPY_TOKENS},
+                etc=_live_env("GW_BOT_TOKEN_1=111 DUMMY=live\n"))

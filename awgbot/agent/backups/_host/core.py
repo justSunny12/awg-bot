@@ -17,8 +17,9 @@ class Core:
         self._files: Final = host.of("files", files_api.Api)
         self._update: Final = host.of("update", update_api.Api)
 
-    def export(self, main: str, links: Sequence[str]) -> Fd:
-        return self._files.export(BACKUP_SET, IfName(main), tuple(IfName(x) for x in links))
+    def export(self, main: str, links: Sequence[str], windows: Sequence[str]) -> Fd:
+        return self._files.export(BACKUP_SET, IfName(main), tuple(IfName(x) for x in links),
+                                  tuple(IfName(x) for x in windows))
 
     def restore(self, copy: str) -> str:
         return str(self._update.restore(HostPath(copy)))

@@ -9,22 +9,25 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.files.model import LINKS, ExportSet
+from awgbot.core.files.model import LINKS, WINDOWS, ExportSet
 from awgbot.proto.ops import read
 from awgbot.proto.types import Fd, IfName, Max
 
 
 class Api(Protocol):
     @read(time="apply", secret=True)
-    def export(self, kind: ExportSet, main: IfName, links: Annotated[tuple[IfName, ...], Max(LINKS)]) -> Fd:
+    def export(self, kind: ExportSet, main: IfName, links: Annotated[tuple[IfName, ...], Max(LINKS)],
+               windows: Annotated[tuple[IfName, ...], Max(WINDOWS)] = ()) -> Fd:
         """Выгрузка набора `kind` — `tar` (без сжатия) с файлами по порядку, каждый под
         именем, каким он лежит в резервной копии, с правами `0600`: конфиг интерфейса
         сервера `main` (`awg/<имя>.conf`; нет — `invalid{why: unknown}`), затем по каждому
         линку из `links` его шлюзовая сторона (`root/gw-<линк>.conf`) и сторона сервера
-        (`awg/<линк>.conf`), затем файлы части
-        бота: токен адаптера (`bot/bot.env`; лежит в каталоге настроек службы хоста) и
+        (`awg/<линк>.conf`), затем по каждому интерфейсу окна переезда из `windows` его
+        конфиг (`awg/<имя>.conf`; шлюзовой стороны у окна нет; имя, уже выгруженное как
+        основной или линк, второй раз не кладётся), затем файлы части бота: токен адаптера (`bot/bot.env`; лежит в каталоге настроек службы хоста) и
         настройки показа из её каталога (`bot/display.yaml`). Файла линка или части
-        бота нет — его нет и в выгрузке (линк без выданной стороны, бот не ставился). Файл есть, а не прочитан — отказ всей выгрузки `failed{why: read, path}`
+        бота нет — его нет и в выгрузке (линк без выданной стороны, окно без конфига, бот
+        не ставился). Файл есть, а не прочитан — отказ всей выгрузки `failed{why: read, path}`
         (`detail` — слово errno): выгрузка без него выглядела бы полной. Исключение — файл
         каталога части бота, на месте которого не обычный файл (ссылка, канал, устройство,
         каталог) или файл больше предела: его подложил пользователь части бота, и он

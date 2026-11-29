@@ -37,8 +37,8 @@
 Модуль объявляет ядру: такт `slots.links` (основа, `starts.py`) и такты и задачу канала (`ChannelPart.jobs`,
 `tasks`: `slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.smb`, `slots.rekey_commit` —
 переключение ключей по просьбе `Timer.after` из `base.timer`, задача `slots.channel`);
-шаги старта `slots.rekey_boot`, `slots.links`, `slots.settle` (`starts.py`); ранний шаг слияния
-восстанавливаемой копии (`_merge.py`); отметку «один раз»
+шаги старта `slots.rekey_boot`, `slots.links`, `slots.settle` (`starts.py`); шаги слияния восстанавливаемой копии
+фаз `first` и `main` (`_merge.py`); отметку «один раз»
 `slots.i1_none_told`; реакции на правку своих настроек (`CfgPart.reacts`). Исполнения портов нижних (`serves.py`)
 строятся над `Built.api` этой сборки.
 
@@ -129,7 +129,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
                       tasks=parts.channel.tasks(),
                       starts=starts.starts(ctx),
                       once=ONCE, setting_reacts=dict(parts.cfg.reacts()),
-                      merge_first=lambda m: _merge.early(ctx, m))
+                      merge={"first": lambda m: _merge.early(ctx, m), "main": lambda m: _merge.step(ctx, m)})
 
 
 __all__ = ["NAME", "build"]

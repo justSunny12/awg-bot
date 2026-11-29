@@ -198,8 +198,8 @@ class Donor:
 # Адреса выдаются не раньше `.2` (`.1` — у сервера): начало пула — `max(IP_HOST_START, 2)` при чтении; записанное
 # человеком в файле не правится, ключ пишет только человек
 _NET: Final = "agent/network.yaml"
-IP_HOST_START: Final = Setting("app.network.ip_host_start", 2, Limits("int", 1, 254), _NET, hot=False)
-IP_HOST_END: Final = Setting("app.network.ip_host_end", 254, Limits("int", 1, 254), _NET, hot=False)
+IP_HOST_START: Final = Setting("app.network.ip_host_start", 2, Limits("int", 1, 254), _NET, hot=False, restore="line")
+IP_HOST_END: Final = Setting("app.network.ip_host_end", 254, Limits("int", 1, 254), _NET, hot=False, restore="line")
 SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
 
 __all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "Device", "Donor", "Failed", "GATEWAY", "HELD", "HOLDER", "Held",

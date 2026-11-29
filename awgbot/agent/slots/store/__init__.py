@@ -10,6 +10,7 @@ from typing import Callable, ContextManager, Final
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.wholedb import Ro, Row
 from awgbot.agent.slots.store.rows import Rows, SlotRow
 from awgbot.agent.slots.store.state import State
 
@@ -35,6 +36,18 @@ class Store:
         """`fn` — если внешняя транзакция потока откатится (в том же потоке, сразу после отката); вне транзакции —
         ничего."""
         self._kernel.after_rollback(fn)
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_rows(other: Ro) -> list[Row]:
+        """Строки слотов второй базы всеми колонками, по номеру."""
+        return other.rows(("gateways",), "SELECT * FROM gateways ORDER BY id")
+
+    @staticmethod
+    def other_text(other: Ro, key: str) -> str | None:
+        """Значение ключа состояния второй базы; нет — `None`."""
+        return next((v for _t, k, v, _at in other.state_items() if k == key), None)
 
 
 __all__ = ["MODULE", "SlotRow", "Store"]

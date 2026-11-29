@@ -13,7 +13,8 @@
      обязаны совпасть с описанием (описание не расходится с планировщиком);
   4. слияние — `merge.data.merge_same` / `merge_other` и, на другой линии,
      `merge.recheck.recheck`, ровно как `merge.run` тега;
-  5. проекция итоговой базы — в $RESTORE420_OUT/<сценарий>.json.
+  5. проекция итоговой базы — в $RESTORE420_OUT/<сценарий>.json (живость слотов —
+     по ключам `routing_gw_<N>_*`).
 
 Часы тега стоят на NOW описания, ADMIN_ID — администратор живого сервера
 сценария: эталон от времени сборки не зависит.
@@ -23,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -87,6 +89,10 @@ def _fill(path: str, side) -> None:
             state["backup_key"] = "DUMMY-key-" + side.phrase
         if side.removed:
             state["gw_removed"] = json.dumps([{"slot": n, "at": at} for n, at in side.removed])
+        for n, up, told, down in side.liveness:            # живость слота у 4.2.0 — ключи состояния
+            state[f"routing_gw_{n}_up_streak"] = str(up)
+            state[f"routing_gw_{n}_announced"] = "1" if told else "0"
+            state[f"routing_gw_{n}_down_since"] = down
         for k, v in state.items():
             con.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
                         "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
@@ -161,9 +167,16 @@ def project(path: str, admin_tg: int) -> dict:
                                 "lan_mode": g["lan_mode"], "preferred": g["preferred"]}
                  for g in con.execute("SELECT * FROM gateways ORDER BY id")}
         state = {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM server_state ORDER BY key")}
+        alive: dict = {}
+        for k, v in state.items():
+            got = re.fullmatch(r"routing_gw_([0-9]+)_(up_streak|announced|down_since)", k)
+            if got:
+                alive.setdefault(got.group(1), {})[got.group(2)] = v
+        liveness = {n: {"up": int(v.get("up_streak") or 0), "announced": v.get("announced") == "1",
+                        "down_since": v.get("down_since") or ""} for n, v in alive.items()}
         admin = con.execute("SELECT created_at FROM clients WHERE tg_id = ?", (admin_tg,)).fetchone()
         blocked = [r[0] for r in con.execute("SELECT address FROM devices WHERE block_reason != 0 ORDER BY address")]
-        return {"profiles": profiles, "devices": devices, "slots": slots, "state": state,
+        return {"profiles": profiles, "devices": devices, "slots": slots, "state": state, "liveness": liveness,
                 "admin": admin[0] if admin is not None else None, "blocked": blocked}
     finally:
         con.close()

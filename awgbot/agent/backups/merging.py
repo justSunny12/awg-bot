@@ -160,7 +160,7 @@ def context(opened: Opened, other: Ro | None, copy: Ro) -> Merging:
     got = fates(p)
     replaced = _plan.slot_devices(copy, [n for n, f in got.items() if f in ("live", "added")])
     return Merging(same=p.same_line, other=other, fates=got, replaced=replaced, created_at=p.created_at,
-                   copy=dict(opened.files))
+                   copy=dict(opened.files), copy_db=copy)
 
 
 def own_files(m: Merging) -> bytes | None:

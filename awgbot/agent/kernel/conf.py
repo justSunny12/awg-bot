@@ -124,6 +124,21 @@ def place(decl: Declared[object]) -> tuple[str, str]:
     return (name, inner) if name == decl.file else (decl.file, decl.key.partition(".")[2])
 
 
+def value_in(raw: bytes | None, decl: Declared[V]) -> V:
+    """Значение объявления `decl` по байтам его файла части, а не по каталогу частей (файл копии при
+    слиянии): файла или ключа нет, значение не того вида, что умолчание, — умолчание. Файл не разбирается
+    — `ValueError`."""
+    if raw is None:
+        return decl.default
+    try:
+        doc = _load(raw.decode("utf-8"))
+    except Exception as e:                               # noqa: BLE001 — иерархия ошибок ruamel и кодека
+        raise ValueError(f"файл {decl.file} не разбирается: {type(e).__name__}") from None
+    got = _walk(doc, place(decl)[1])
+    default = decl.default
+    return got if got is not _MISS and type(got) is type(default) else default
+
+
 def _walk(obj: object, path: str) -> object:
     for seg in path.split(".") if path else ():
         if not isinstance(obj, dict) or seg not in obj:
@@ -406,4 +421,4 @@ def _key_of(stem: str, name: str, inner: str) -> str | None:
     return None
 
 
-__all__ = ["Conf", "Declared", "DeclaredLimits", "Files", "Table", "place"]
+__all__ = ["Conf", "Declared", "DeclaredLimits", "Files", "Table", "place", "value_in"]

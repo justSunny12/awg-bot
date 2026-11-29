@@ -55,7 +55,7 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
         return None
     return Built(name=MODULE, contract=Api, api=api, jobs=(Job("blocks.sync", when=Period("monitor"), run=tick,
                                                                          at_start=True),),
-                 merge=lambda m: _merge.step(store, m))
+                 merge={"main": lambda m: _merge.step(store, m)})
 
 
 __all__ = ["build"]

@@ -104,7 +104,7 @@ def test_a_step_writing_live_settings_or_secrets_drops_the_entry_and_leaves_them
             made[-1].put(SECRET, "DUMMY-other")
         else:
             made[-1].drop(SECRET)
-    steps(monkeypatch, Built("probe", object, None, merge=step))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": step}))
     rc, out, err = rig.run(rig.prepare(same=False))
     assert (rc, out, refusal(err)["code"]) == (1, b"", "merge")
     assert {p: (p.read_bytes(), os.stat(p).st_mtime_ns) for p in (conf, secrets)} == before
@@ -129,8 +129,8 @@ def test_the_decrypted_copy_lies_in_the_data_folder_and_no_work_folder_outlives_
     stale.mkdir()
     (stale / bk.COPY_DB).write_bytes(b"left")
     seen: list[list[str]] = []
-    steps(monkeypatch, Built("probe", object, None, merge=lambda m: seen.append(
-        sorted(p.name for d in rig.data.glob(entry.WORK + "*") for p in d.iterdir()))))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": lambda m: seen.append(
+        sorted(p.name for d in rig.data.glob(entry.WORK + "*") for p in d.iterdir()))}))
     rc, _out, err = rig.run(rig.prepare(same=False))
     assert rc == 0, err
     assert seen == [[bk.COPY_DB]], "копия′ — не в каталоге данных или прежний каталог не убран"
@@ -141,7 +141,7 @@ def test_an_exit_by_signal_cleans_the_result_and_the_work_folder(rig, monkeypatc
     def stop(m: Merging) -> None:
         m.put("agent/schedule.yaml", b"x")
         raise SystemExit(128 + signal.SIGTERM)
-    steps(monkeypatch, Built("probe", object, None, merge=stop))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": stop}))
     with pytest.raises(SystemExit):
         rig.run(rig.prepare(same=False))
     assert rig.news() == [] and list(rig.data.glob(entry.WORK + "*")) == []

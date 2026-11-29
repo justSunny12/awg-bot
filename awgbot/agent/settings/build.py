@@ -18,7 +18,7 @@
 
 Шаг старта `settings.load` (первая сверка, событие `evt_service_settings_refused` варианта `start`);
 долгая задача `settings.watch` (наблюдатель до остановки процесса; сверка после правки — вариант
-`edit`). Тактов нет.
+`edit`). Тактов нет. Шаг слияния восстанавливаемой копии — файлы настроек по `Setting.restore` (`_merge.py`).
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from typing import Callable, Sequence
 
 from awgbot.agent.kernel.conf import place
 from awgbot.agent.kernel.wiring import Base, Bind, Built
+from awgbot.agent.settings import _merge
 from awgbot.agent.settings._files import Files
 from awgbot.agent.settings._sweep import Sweeper
 from awgbot.agent.settings.api import Api
@@ -49,7 +50,8 @@ def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owner
                   busy=table.self_writing.is_set, changed=changed)
     table.on_put(steps.heard)
     table.zone_by(lambda: ops.zone().name)
-    return Built[Api](NAME, Api, ops, starts=steps.starts(), tasks=steps.tasks())
+    return Built[Api](NAME, Api, ops, starts=steps.starts(), tasks=steps.tasks(),
+                      merge={"main": lambda m: _merge.step(decls, table, m)})
 
 
 __all__ = ["NAME", "build"]

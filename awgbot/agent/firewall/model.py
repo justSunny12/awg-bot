@@ -122,9 +122,9 @@ APPLYING: Final = "applying"
 # ── настройки ────────────────────────────────────────────────────────────────
 # файл — `agent/network.yaml`
 _NET: Final = "agent/network.yaml"
-ENABLED: Final = Setting("app.firewall.enabled", False, Limits("bool"), _NET)
-ALLOW: Final = Setting("app.firewall.ssh_allow", (), Limits("list"), _NET)
-OPEN_TCP: Final = Setting("app.firewall.open_tcp", (), Limits("list"), _NET)
-OPEN_UDP: Final = Setting("app.firewall.open_udp", (), Limits("list"), _NET)
-SSH_PORT: Final = Setting("app.network.ssh_port", 22, Limits("int", 1, 65535), _NET)
+ENABLED: Final = Setting("app.firewall.enabled", False, Limits("bool"), _NET, restore="current")
+ALLOW: Final = Setting("app.firewall.ssh_allow", (), Limits("list"), _NET, restore="current")
+OPEN_TCP: Final = Setting("app.firewall.open_tcp", (), Limits("list"), _NET, restore="current")
+OPEN_UDP: Final = Setting("app.firewall.open_udp", (), Limits("list"), _NET, restore="current")
+SSH_PORT: Final = Setting("app.network.ssh_port", 22, Limits("int", 1, 65535), _NET, restore="current")
 SETTINGS: Final = (ENABLED, ALLOW, OPEN_TCP, OPEN_UDP, SSH_PORT)

@@ -57,7 +57,7 @@ def test_the_outcome_carries_the_plan_the_lost_with_profile_numbers_and_the_clos
 
     def lost(m: Merging) -> None:
         m.lost.append(Lost(device="phone", profile="Anna", profile_id=7, address="192.0.2.5/32"))
-    steps(monkeypatch, Built("probe", object, None, merge=lost))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": lost}))
     rc, out, err = rig.run(rig.prepare(same=False))
     assert rc == 0, err
     doc = json.loads(members(out)[bk.MERGE])
@@ -71,7 +71,7 @@ def test_agent_files_go_beside_the_live_ones_and_host_files_into_the_archive(rig
     def put(m: Merging) -> None:
         m.put("agent/schedule.yaml", b"agent-file")
         m.put("awg/awg0.conf", b"host-file")
-    steps(monkeypatch, Built("probe", object, None, merge=put))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": put}))
     raw = rig.prepare(same=False, extra={UI_NAME: b"ui-bytes", bk.DISPLAY: b"display", "bot/bot.env": b"BOT_TOKEN=DUMMY"})
     rc, out, err = rig.run(raw)
     assert rc == 0, err
@@ -100,7 +100,7 @@ def test_the_assembly_writes_nothing_in_the_live_folders(rig):
 def test_the_merge_adds_no_events_to_the_queue_of_the_result(rig, monkeypatch):
     def step(m: Merging) -> None:
         pass
-    steps(monkeypatch, Built("probe", object, None, merge=step))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": step}))
     with open_ro(rig.tmp / "other.db") as base:
         had = base.one(("ev_outbox",), "SELECT COUNT(*) FROM ev_outbox")
     rc, _out, err = rig.run(rig.prepare(same=False))
@@ -182,8 +182,8 @@ def test_a_copy_of_a_newer_release_is_refused(rig, monkeypatch):
 def test_a_step_failing_in_the_middle_leaves_no_result(rig, monkeypatch):
     def broken(m: Merging) -> None:
         raise RuntimeError("step")
-    steps(monkeypatch, Built("probe", object, None, merge=lambda m: m.put("agent/schedule.yaml", b"x")),
-           Built("broken", object, None, merge=broken))
+    steps(monkeypatch, Built("probe", object, None, merge={"main": lambda m: m.put("agent/schedule.yaml", b"x")}),
+           Built("broken", object, None, merge={"main": broken}))
     stale = rig.etc / ("agent/old.yaml" + bk.SUFFIX)
     stale.write_bytes(b"old")
     nested = rig.etc / "agent" / "sub" / ("deep.yaml" + bk.SUFFIX)

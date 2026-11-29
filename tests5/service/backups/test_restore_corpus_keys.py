@@ -57,7 +57,7 @@ def _merged(sc: scenarios.Scenario) -> tuple[dict[str, str], set[str]]:
     assert here is not None
     plan = Plan(sc.line, slots=[SlotPlan(n, case) for n, case in sc.cases])
     m = Merging(same=same, other=None if there is None else cast(Ro, object()), fates=fates(plan),
-                replaced=frozenset(), created_at=sc.created_at, copy={})
+                replaced=frozenset(), created_at=sc.created_at, copy={}, copy_db=cast(Ro, object()))
     second = there or {}
     phrase = any(v for k, v in second.items() if (t := _table(k)) is not None
                  and merging.rule(REG, t, k)[0] == "phrase")

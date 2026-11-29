@@ -65,14 +65,18 @@ class Written:
     prints: _prints.Prints
 
 
-def _main_iface(ctx: Ctx) -> str:
-    """Основной интерфейс сервера — его конфиг идёт в копию."""
-    return next((str(i.name) for i in ctx.peers.ifaces() if i.role == "main"), "")
+def _ifaces(ctx: Ctx) -> tuple[str, list[str]]:
+    """Основной интерфейс сервера и интерфейс окна переезда, пока он заведён, — их конфиги идут в копию."""
+    got = ctx.peers.ifaces()
+    return (next((str(i.name) for i in got if i.role == "main"), ""),
+            [str(i.name) for i in got if i.role == "moving"])
 
 
 def host_files(ctx: Ctx, links: list[str]) -> list[tuple[str, bytes]]:
     """Файлы набора `backup` по порядку выгрузки; отказ службы хоста — `HostRefused` как есть."""
-    fd = ctx.host.export(_main_iface(ctx), links)
+    main, window = _ifaces(ctx)
+    # окно переезда — в копии: восстановление на другом сервере берёт его конфиг из копии
+    fd = ctx.host.export(main, links, window)
     out: list[tuple[str, bytes]] = []
     # потоком: дескриптор бывает трубой, по которой назад не прочесть
     with os.fdopen(fd, "rb") as f, tarfile.open(fileobj=f, mode="r|") as tar:

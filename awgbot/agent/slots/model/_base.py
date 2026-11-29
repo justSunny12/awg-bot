@@ -54,7 +54,7 @@ Unbuilt = Literal["no_device", "conf", "wide_net", "admin", "host"]   # поче
 
 # ── настройки модуля ─────────────────────────────────────────────────────────
 GW_INTERFACE: Final = Setting("app.routing.gw_interface", "", Limits("str", max=15), file="agent/routing.yaml",
-                              hot=False)                 # линк первого слота; пусто — слоты не развёрнуты
+                              hot=False, restore="line")                 # линк первого слота; пусто — слоты не развёрнуты
 GATEWAYS_MAX: Final = Setting("app.routing.gateways_max", 2, Limits("int", 1, 15), file="agent/gateways.yaml",
                               hot=False)                 # 15 — предел пространства адресов в туннеле
 LINK_PORTS: Final = Setting("app.routing.link_ports", [443, 8443], Limits("list"), file="agent/gateways.yaml",
@@ -62,9 +62,9 @@ LINK_PORTS: Final = Setting("app.routing.link_ports", [443, 8443], Limits("list"
 LINK_CIDRS: Final = Setting("app.routing.link_cidrs", ["10.99.99.0/30", "10.99.99.4/30"], Limits("list"),
                             file="agent/gateways.yaml", hot=False)
 LAN_SPACE: Final = Setting("app.routing.lan_space", "10.240.0.0/12", Limits("str", form="net4"),
-                           file="agent/gateways.yaml", hot=False)   # негодное — умолчание и причина (`Space.problem`)
+                           file="agent/gateways.yaml", hot=False, restore="line")   # негодное — умолчание и причина (`Space.problem`)
 CHANNEL_PORT: Final = Setting("app.routing.link_channel_port", 8787, Limits("int", 1, 65535),
-                              file="agent/gateways.yaml")
+                              file="agent/gateways.yaml", restore="line")
 SMB_TUNNEL: Final = Setting("app.routing.smb_tunnel", False, Limits("bool"), file="agent/gateways.yaml")
 SLOTS_MAX: Final = 15
 BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",

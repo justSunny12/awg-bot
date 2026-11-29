@@ -54,7 +54,7 @@ def build(base: Base, *, users: users_api.Api, devices: devices_api.Api, blocks:
               access=access, words=words)
     ops = Subscription(ctx)
     return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, expiry=ops._expiry_tick, mail=ops._mail_tick), once=ONCE,
-                      merge=lambda m: _merge.step(ctx.store, m))
+                      merge={"main": lambda m: _merge.step(ctx.store, m)})
 
 
 __all__ = ["NAME", "build"]

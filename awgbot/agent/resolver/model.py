@@ -87,8 +87,8 @@ SCRIPT: Final = "script"                                 # исполнител�
 # проверки `dns_first`, `dns_second` —
 # `Built.setting_checks` модуля; адрес двойников окна переезда пишет сам модуль (`moving_start`, `Conf.put`)
 _NET: Final = "agent/network.yaml"
-DNS1: Final = Setting("app.client_config.dns1", "1.1.1.1", Limits("str", form="ip"), _NET, screen=True)
-DNS2: Final = Setting("app.client_config.dns2", "1.0.0.1", Limits("str", form="ip_or_empty"), _NET, screen=True)
-ADMIN_DNS: Final = Setting("app.client_config.admin_dns", ADMIN_DEFAULT, Limits("str", form="ip"), _NET)
-MOVING_DNS: Final = Setting("app.awg.migration_dns", "", Limits("str", form="ip_or_empty"), _NET)
+DNS1: Final = Setting("app.client_config.dns1", "1.1.1.1", Limits("str", form="ip"), _NET, screen=True, restore="line")
+DNS2: Final = Setting("app.client_config.dns2", "1.0.0.1", Limits("str", form="ip_or_empty"), _NET, screen=True, restore="line")
+ADMIN_DNS: Final = Setting("app.client_config.admin_dns", ADMIN_DEFAULT, Limits("str", form="ip"), _NET, restore="line")
+MOVING_DNS: Final = Setting("app.awg.migration_dns", "", Limits("str", form="ip_or_empty"), _NET, restore="line")
 SETTINGS: Final = (DNS1, DNS2, ADMIN_DNS, MOVING_DNS)

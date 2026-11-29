@@ -37,6 +37,7 @@ DeclKind = Literal["bool", "int", "str", "list", "map", "custom"]
 Form = Literal["", "host", "ip", "ip_or_empty", "net4", "mail_or_empty", "name"]
 # единица ввода значения человеком (для приглашения к вводу): файл хранит `ввод × scale`
 Unit = Literal["", "s", "min", "h", "d", "pct", "gb", "c"]
+Restore = Literal["copy", "line", "current"]  # правило значения после восстановления копии (`Setting.restore`)
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,9 @@ class Setting(Generic[T]):
     `settings.set`; без него операция пишет только тумблер поверх тумблера. `secret` — значение
     лежит в файле секретов части и через настройки не читается и не пишется (`kernel.secretfile`).
     `keep` — едет в копию настроек шлюза на сервере (`keep1`): перечень — объявлениями
-    владельцев, а не списком в проводе."""
+    владельцев, а не списком в проводе. `restore` — откуда значение после восстановления копии: `copy` —
+    из файла копии; `line` — на той же линии живое (роздано в конфиги устройств и линки), на другой — из
+    копии; `current` — живое на любой линии (факт этого хоста). Живого ключа нет — нет и в итоге."""
     key: str
     default: T
     limits: Limits
@@ -77,6 +80,7 @@ class Setting(Generic[T]):
     screen: bool = False
     secret: bool = False
     keep: bool = False
+    restore: Restore = "copy"
 
 
 def collect(defs: Sequence[ModuleType]) -> tuple[Setting[object], ...]:

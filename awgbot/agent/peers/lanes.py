@@ -76,6 +76,9 @@ class Lanes:
         self._clock: Final = clock
         self._lock: Final = threading.Lock()
         self._memo: dict[str, _Memo] = {}
+        # интерфейсы, о которых «параметры не прочитаны» уже сказано: строка — одна до первого удачного
+        # чтения, а не на каждое обращение (без службы хоста их десятки за шаг)
+        self._unread: set[str] = set()
 
     # ── какие интерфейсы ─────────────────────────────────────────────────────
 
@@ -152,8 +155,14 @@ class Lanes:
             m = self._remembered(lane.name)
             port = m.params.port
             subnet = user_subnet(m.addrs)
+            with self._lock:
+                self._unread.discard(lane.name)
         except HostRefused as e:
-            log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
+            with self._lock:
+                first = lane.name not in self._unread
+                self._unread.add(lane.name)
+            if first:
+                log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
         return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,
                      declared=self.declared() if lane.role == "main" else None)
 

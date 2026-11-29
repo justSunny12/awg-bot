@@ -28,7 +28,7 @@ from .events import Ack, Emitter
 from .sched import Job, Task, Timer
 
 if TYPE_CHECKING:
-    from .merging import Merging
+    from .merging import Merging, MergePhase
 
 Role = Literal["server", "gateway"]
 
@@ -195,11 +195,9 @@ class Built(Generic[A]):
     значение для файла», отказ — `ApiError` владельца; её зовут и запись `settings.set`, и сверка
     файла, исправленного руками: не прошло — значение не принято); `setting_reacts` — реакции на изменение своих
     ключей (записью операции `settings.set` и правкой файла руками; своя запись владельца через
-    `Conf.put` реакцию не зовёт); `merge` — шаг слияния восстанавливаемой копии (`kernel.merging`): свои таблицы
-    результата по своему правилу, вторая база — только чтением; объявляется замыканием, как `starts`;
-    `merge_first` — ранний шаг того же слияния: ранние шаги всех модулей идут до обычных — владелец убирает
-    строки, без которых обычные шаги нижних не должны его будить (строка слота копии под записью
-    устройства, которую снимает перенос)."""
+    `Conf.put` реакцию не зовёт); `merge` — шаги слияния восстанавливаемой копии (`kernel.merging`) по фазам:
+    свои таблицы и файлы результата по своему правилу, вторая база — только чтением; объявляются
+    замыканиями, как `starts`. Фазы идут одна за другой у всех модулей (`kernel.merging.MergePhase`)."""
 
     name: str
     contract: type
@@ -212,8 +210,7 @@ class Built(Generic[A]):
     once: frozenset[str] = frozenset()
     setting_checks: Mapping[str, Callable[[str], object]] = field(default_factory=dict)
     setting_reacts: Mapping[str, Callable[[], None]] = field(default_factory=dict)
-    merge: Callable[[Merging], None] | None = None
-    merge_first: Callable[[Merging], None] | None = None
+    merge: Mapping[MergePhase, Callable[[Merging], None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

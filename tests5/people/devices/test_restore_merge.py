@@ -55,9 +55,8 @@ def test_the_copy_row_of_the_slot_on_the_same_address_is_taken_by_the_move(tmp_p
 def test_the_other_copy_rows_of_the_slot_are_left_to_the_slots(tmp_path):
     got = C.merge(tmp_path, S.by_name("clean_device"))
     assert got.m.replaced == frozenset({10})
-    assert _dev(got.result, S.key(10)) == (10, 2, "10.8.1.10", 1)
-    assert C.rows(got.result, ("gateways",), "SELECT id, device_id FROM gateways") == [], \
-        "строка слота копии дожила до шага устройств"
+    assert _dev(got.result, S.key(10)) is None, "запись копии на месте слота не снял шаг слотов"
+    assert C.rows(got.result, ("gateways",), "SELECT id FROM gateways") == [(1,)]
 
 
 def _twin_of(path, key):
@@ -79,8 +78,7 @@ def test_the_twin_of_the_copy_on_a_taken_place_is_unhooked_and_left_to_the_slots
     got = C.merge(tmp_path, S.by_name("foreign_copy_twin"))
     assert got.m.ids.pairs("device", "live") == [(2, 10)]
     assert 12 in got.m.replaced
-    assert _twin_of(got.result, S.key(12)) is None, "двойник копии остался парой перенесённого устройства"
-    _forget(got.result, tmp_path, 12)
+    assert _twin_of(got.result, S.key(12)) == "нет записи", "двойник копии на занятом месте остался"
     assert _dev(got.result, S.key(10)) == (10, 2, "10.8.1.10", 1), "снятие записи копии унесло перенесённое"
 
 
@@ -88,7 +86,7 @@ def test_a_live_twin_comes_with_its_pair_and_the_twin_of_the_copy_is_unhooked(tm
     got = C.merge(tmp_path, S.by_name("foreign_copy_twin_other"))
     first = got.m.ids.get("device", "live", 2)
     assert _twin_of(got.result, S.key(12)) == first
-    assert _twin_of(got.result, S.key(15)) is None
+    assert _twin_of(got.result, S.key(15)) == "нет записи"
 
 
 def test_an_address_conflict_with_the_twin_of_a_user_takes_off_only_the_twin(tmp_path):

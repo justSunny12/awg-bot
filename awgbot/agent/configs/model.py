@@ -44,13 +44,13 @@ NO_KEY: Final = "no_key"                                 # закрытого к
 # проверки адреса и имени
 # сервера (`_server_host`, `_server_name`) — `Built.setting_checks`; `allowed_ips` и `protocol_id` читаются на старте
 _NET: Final = "agent/network.yaml"
-SERVER_HOST: Final = Setting("app.network.server_host", "", Limits("str", form="host", max=253), _NET, screen=True)
-SELF_HOST: Final = Setting("app.network.self_host", "", Limits("str", form="host", max=253), _NET)
+SERVER_HOST: Final = Setting("app.network.server_host", "", Limits("str", form="host", max=253), _NET, screen=True, restore="current")
+SELF_HOST: Final = Setting("app.network.self_host", "", Limits("str", form="host", max=253), _NET, restore="current")
 SERVER_NAME: Final = Setting("app.client_config.server_name", "Сервер 1", Limits("str", form="name", max=64), _NET,
                              screen=True)
 MTU: Final = Setting("app.client_config.mtu", 1376, Limits("int", 1280, 1500), _NET, screen=True)
 KEEPALIVE: Final = Setting("app.client_config.keepalive_seconds", "25-35", Limits("str", max=16), _NET)
 ALLOWED_IPS: Final = Setting("app.client_config.allowed_ips", "0.0.0.0/0, ::/0", Limits("str", max=512), _NET,
                              hot=False)
-PROTOCOL_ID: Final = Setting("app.awg.protocol_id", "amnezia-awg2", Limits("str", max=32), _NET, hot=False)
+PROTOCOL_ID: Final = Setting("app.awg.protocol_id", "amnezia-awg2", Limits("str", max=32), _NET, hot=False, restore="line")
 SETTINGS: Final = (SERVER_HOST, SELF_HOST, SERVER_NAME, MTU, KEEPALIVE, ALLOWED_IPS, PROTOCOL_ID)

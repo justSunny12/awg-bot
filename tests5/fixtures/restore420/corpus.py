@@ -5,7 +5,7 @@ build.py). Сторона текущего кода строит ту же пр�
 и зовёт `diff`: отличие, которого нет в ALLOWED, — ошибка слияния.
 
 Пути проекции — через «/»: `profiles/<время создания>/sub/status`,
-`devices/<ключ>/gateway`, `slots/<номер>/device`, `state/<ключ>`, `lost`,
+`devices/<ключ>/gateway`, `slots/<номер>/device`, `state/<ключ>`, `liveness/<номер>/up`, `lost`,
 `dead`, `blocked`, `admin`, `plan/cases`, `recheck`. Списки — листья.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from tests5.fixtures.restore420 import scenarios
 
 HERE = Path(__file__).resolve().parent
 GOLDEN = HERE / "golden"
-PARTS = ("profiles", "devices", "slots", "state", "admin", "blocked", "lost", "dead", "plan", "recheck")
+PARTS = ("profiles", "devices", "slots", "state", "liveness", "admin", "blocked", "lost", "dead", "plan", "recheck")
 
 
 @dataclass(frozen=True)

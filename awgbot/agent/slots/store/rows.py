@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from typing import Final, Iterable
+from typing import Final, Iterable, Mapping
 
 from awgbot.agent.kernel import storebase
 
@@ -88,6 +88,17 @@ class Rows:
 
     def device_put(self, slot: int, device: int) -> None:
         self._q("UPDATE gateways SET device_id = ? WHERE id = ?", (int(device), int(slot)))
+
+    def copy_put(self, row: Mapping[str, object]) -> bool:
+        """Строка слота всеми колонками, как лежит во второй базе (слияние восстанавливаемой копии: устройство —
+        уже номером результата); занятый номер, устройство, линк, порт или /30 — `False`, ничего не записано."""
+        cols = [c.strip() for c in _COLS.split(",")]
+        try:
+            self._q(f"INSERT INTO gateways ({_COLS}) VALUES ({', '.join('?' for _ in cols)})",
+                    tuple(row[c] for c in cols))
+        except sqlite3.IntegrityError:
+            return False
+        return True
 
     def delete(self, slot: int) -> None:
         self._q("DELETE FROM gateways WHERE id = ?", (int(slot),))
