@@ -124,7 +124,8 @@ THREE_FORMS = [form for dt in CIRCLE for form in (dt.strftime("%d.%m.%Y %H:%M:%S
                                 ZoneInfo("Asia/Beirut"), ZoneInfo("America/Santiago")])
 def test_the_same_moment_as_the_old_input_on_all_three_forms(tz):
     clock = Clock(tz, NOW)
-    edges = ["29.03.2026", "29.03.2026 00:30", "06.09.2026", "08.03.2026 02:30", "01.11.2026 01:30:15"]
+    edges = ["29.03.2026", "29.03.2026 00:30", "06.09.2026", "08.03.2026 02:30", "01.11.2026 01:30:15",
+             "1.9.2026", "1.9.2026 7:05", "01.9.2026 7:5:3", "5.11.2026 1:30", "9.3.2026 0:0"]
     for text in THREE_FORMS + edges:
         assert clock.parse_input(text) == at(parse_dt_sec(text, tz)), text
 
