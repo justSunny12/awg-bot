@@ -195,6 +195,19 @@ def test_the_steps_see_the_keys_already_merged(tmp_path):
     assert got == [O]
 
 
+def test_the_early_steps_of_all_modules_go_before_the_usual_ones(tmp_path):
+    result = _db(tmp_path / "result.db", {})
+    _db(tmp_path / "other.db", {}).close()
+    seen: list[str] = []
+    steps = (Built("a", object, None, merge=lambda m: seen.append("a"), merge_first=lambda m: seen.append("a!")),
+             Built("b", object, None, merge=lambda m: seen.append("b")),
+             Built("c", object, None, merge_first=lambda m: seen.append("c!")))
+    with open_ro(tmp_path / "other.db") as other:
+        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), created_at="", copy={})
+        merging.run(result, steps, m)
+    assert seen == ["a!", "c!", "a", "b"]
+
+
 def test_ids_keep_one_number_per_row_and_tell_the_born():
     ids = Ids()
     ids.put("profile", "live", 7, 1, born=True)

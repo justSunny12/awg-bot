@@ -13,12 +13,15 @@ from typing import ContextManager, Final
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.wholedb import Ro
 
 MODULE: Final = "blocks"
 BOOT: Final = "blocks_boot"
 
 Row = sqlite3.Row
 
+
+_MINE: Final = ("block_profile", "block_device")
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -100,6 +103,32 @@ class Store:
 
     def boot_put(self, boot: str) -> None:
         self._state.put(BOOT, boot, skip_same=True)
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_profile(other: Ro, profile: int) -> int:
+        row = other.one(_MINE, "SELECT reasons FROM block_profile WHERE profile_id = ?", (profile,))
+        return 0 if row is None else int(row["reasons"])
+
+    @staticmethod
+    def other_device(other: Ro, device: int) -> int:
+        row = other.one(_MINE, "SELECT reasons FROM block_device WHERE device_id = ?", (device,))
+        return 0 if row is None else int(row["reasons"])
+
+    def profile_set(self, profile: int, mask: int) -> None:
+        self._set("block_profile", "profile_id", profile, mask)
+
+    def device_set(self, device: int, mask: int) -> None:
+        self._set("block_device", "device_id", device, mask)
+
+    def _set(self, table: str, key: str, target: int, mask: int) -> None:
+        """Маска строки как есть; ноль — строки нет (то же, что «причин нет»)."""
+        if mask:
+            self._q(f"INSERT INTO {table} ({key}, reasons) VALUES (?, ?) ON CONFLICT({key}) DO UPDATE SET "
+                    "reasons = excluded.reasons", (target, mask))
+        else:
+            self._q(f"DELETE FROM {table} WHERE {key} = ?", (target,))
 
 
 __all__ = ["BOOT", "MODULE", "Row", "Store"]

@@ -185,6 +185,15 @@ class Api(Protocol):
         журнала, `False`: вызывающий выходит со своим отказом шага, а не с отказом отката."""
 
     @act
+    @internal
+    def forget(self, device: DeviceId) -> Removed | None:
+        """Снять одну запись `device` без пира, без архива и без слов — слияние восстанавливаемой копии: в
+        ядре пира нет, пиры даст конфиг результата. Вторая запись пары остаётся, её ссылка двойника
+        обнуляется. Строки соседей — `Lifecycle.device_leaving(…, archive=False)` этой записи, коды
+        передачи на неё гаснут. Строку слота над записью снимать до вызова: иначе модуль слотов сочтёт
+        уход записи снятием слота. Записи нет — `None`."""
+
+    @act
     @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
     def rename(self, device: DeviceId, name: Name) -> Device:
         """Переименовать (у пары — обе записи)."""
@@ -283,7 +292,7 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "seats", "unassigned", "unassigned_count",
                          "owners", "parties", "move_targets", "wire", "pair", "secret", "by_pubkey", "admin_addresses",
-                         "names", "add", "remove", "remove_with_profile", "discard", "rename", "rekey", "move",
+                         "names", "add", "remove", "remove_with_profile", "discard", "forget", "rename", "rekey", "move",
                          "handover", "handover_regenerate", "rehome", "quarantine", "gateway_put",
                          "admin_device", "twin_add", "twin_drop", "twin_keep"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

@@ -37,7 +37,8 @@
 Модуль объявляет ядру: такт `slots.links` (основа, `starts.py`) и такты и задачу канала (`ChannelPart.jobs`,
 `tasks`: `slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.smb`, `slots.rekey_commit` —
 переключение ключей по просьбе `Timer.after` из `base.timer`, задача `slots.channel`);
-шаги старта `slots.rekey_boot`, `slots.links`, `slots.settle` (`starts.py`); отметку «один раз»
+шаги старта `slots.rekey_boot`, `slots.links`, `slots.settle` (`starts.py`); ранний шаг слияния
+восстанавливаемой копии (`_merge.py`); отметку «один раз»
 `slots.i1_none_told`; реакции на правку своих настроек (`CfgPart.reacts`). Исполнения портов нижних (`serves.py`)
 строятся над `Built.api` этой сборки.
 
@@ -73,7 +74,7 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.slots import starts
+from awgbot.agent.slots import _merge, starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._net import Names
@@ -127,7 +128,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
                       jobs=(starts.links_job(ctx), *parts.channel.jobs()),
                       tasks=parts.channel.tasks(),
                       starts=starts.starts(ctx),
-                      once=ONCE, setting_reacts=dict(parts.cfg.reacts()))
+                      once=ONCE, setting_reacts=dict(parts.cfg.reacts()),
+                      merge_first=lambda m: _merge.early(ctx, m))
 
 
 __all__ = ["NAME", "build"]

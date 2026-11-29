@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.access.model import OWNER, DeviceId, DeviceSet, ProfileId, Who
+from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
 from awgbot.agent.blocks import _life, _sync
 from awgbot.agent.blocks._bits import BITS, reasons_of
 from awgbot.agent.blocks._core import Core, closure, failed
@@ -214,9 +214,6 @@ class Blocks:
     # ── сверки ───────────────────────────────────────────────────────────────
     def sync(self, prune: bool = False) -> int:
         return _sync.sync(self._core, prune)
-
-    def merge(self, devices: DeviceSet) -> None:
-        _life.merge(self._core, devices)
 
 
 __all__ = ["Blocks"]

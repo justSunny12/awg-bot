@@ -13,6 +13,7 @@ from typing import ContextManager, Final, Mapping
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State as StateKeys
+from awgbot.agent.kernel.wholedb import Ro, Row
 from awgbot.proto import owners
 
 OWNER: Final = "agent.subscription"
@@ -89,6 +90,9 @@ def _state(row: sqlite3.Row) -> State:
                  pause_used=int(row["pause_used_days"] or 0), pause_balance=int(row["pause_balance_days"] or 0),
                  pause_mode=row["pause_mode"], pause_saved_end=row["pause_saved_end"])
 
+
+_MINE: Final = ("client_subscription",)
+_SUB_COLS: Final = "period_start, period_end, period_kind, status, notified_thresholds"
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -230,6 +234,19 @@ class Store:
 
     def sub_drop(self, profile: int) -> None:
         self._q("DELETE FROM client_subscription WHERE client_id = ?", (int(profile),))
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_sub(other: Ro, profile: int) -> Row | None:
+        return other.one(_MINE, f"SELECT {_SUB_COLS} FROM client_subscription WHERE client_id = ?", (profile,))
+
+    def sub_put_row(self, profile: int, row: Row | None) -> None:
+        """Строка срока — заменой строкой второй базы; там её нет — нет и здесь (подписка без срока)."""
+        self._q("DELETE FROM client_subscription WHERE client_id = ?", (profile,))
+        if row is not None:
+            self._q(f"INSERT INTO client_subscription (client_id, {_SUB_COLS}) VALUES (?{', ?' * len(row)})",
+                    (profile, *row))
 
 
 __all__ = ["DAYS_GRANT", "MODULE", "OWNER", "State", "Store", "table_of"]

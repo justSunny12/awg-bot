@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.devices import _merge
 from awgbot.agent.devices._core import Core
 from awgbot.agent.devices._say import Say
 from awgbot.agent.devices.api import Api
@@ -45,7 +46,7 @@ def build(base: Base, *, users: users_api.Api, identity: identity_api.Api, acces
     core = Core(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, users=users,
                 identity=identity, access=access, say=Say(events=base.events, users=users), actor=base.actor,
                 peering=peering, lifecycle=lifecycle, relocation=relocation, reserved=reserved)
-    return Built(name=MODULE, contract=Api, api=Devices(core))
+    return Built(name=MODULE, contract=Api, api=Devices(core), merge=lambda m: _merge.step(core, m))
 
 
 __all__ = ["build"]

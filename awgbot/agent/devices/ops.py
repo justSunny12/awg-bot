@@ -206,6 +206,9 @@ class Devices:
     def discard(self, device: DeviceId) -> bool:
         return _remove.discard(self._core, device)
 
+    def forget(self, device: DeviceId) -> Removed | None:
+        return _remove.forget(self._core, device)
+
     def rename(self, device: DeviceId, name: Name) -> Device:
         core = self._core
         with core.store.tx(immediate=True):

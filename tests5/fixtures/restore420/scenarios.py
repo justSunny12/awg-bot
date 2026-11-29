@@ -355,6 +355,11 @@ def _extras() -> list[Scenario]:
                         note="профиль администратора живого переносится вместе с подпиской и квотой"))
     out.append(Scenario("foreign_admin_not_in_copy", "foreign", _CASES["twin"], copy,
                         _case(_foreign_live(), "twin")))
+    # Telegram администратора живого в копии — у пользователя со своим профилем: он и становится администратором
+    copy = replace(copy, profiles=tuple(replace(p, tg=ADMIN) if p.id == 3 else p for p in copy.profiles))
+    out.append(Scenario("clean_admin_is_user_in_copy", "clean", _CASES["device"], copy,
+                        _case(_clean_live(), "device"),
+                        note="профиль пользователя становится профилем администратора, профиль копии — обычный"))
     # на живом администратора нет вовсе: новый сервер до первого входа
     live = replace(_case(_clean_live(), "restored"), admin=None, profiles=(),
                    devices=())
@@ -371,6 +376,51 @@ def _extras() -> list[Scenario]:
                                  if d.id == 4 else d for d in live.devices))
     out.append(Scenario("same_reused_number", "same", _CASES["same"], COPY, live,
                         note="другое время создания — другая сущность: значения живой"))
+    out += _pairs()
+    return out
+
+
+def _pairs() -> list[Scenario]:
+    """Пары переезда и адреса у записей, которые переносит слияние другой линии."""
+    out = []
+    # в копии у устройства слота двойник; живое — то же устройство без двойника
+    twin = Device(12, key(12), 2, "Шлюз 1", "10.8.1.12", "2026-11-01T10:00:00+03:00", iface="", twin=key(10))
+    copy = replace(COPY, devices=COPY.devices + (twin,))
+    out.append(Scenario("foreign_copy_twin", "foreign", _CASES["twin"], copy, _foreign_live(),
+                        note="двойник копии на месте слота не становится парой перенесённого"))
+    # в копии двойник один, у живого — другой
+    twin = Device(12, key(15), 2, "Шлюз 1", "10.8.1.15", "2026-11-01T10:00:00+03:00", iface="", twin=key(10))
+    copy = replace(COPY, devices=COPY.devices + (twin,))
+    out.append(Scenario("foreign_copy_twin_other", "foreign", _CASES["twin"], copy,
+                        _case(_foreign_live(), "twin"), note="пара — живая, двойник копии отцеплен"))
+    # адрес нового шлюза занят двойником устройства пользователя копии
+    twin = Device(12, key(16), 3, "Телефон", "10.8.1.11", "2026-11-01T10:00:00+03:00", iface="awg1", twin=key(2))
+    copy = replace(COPY, devices=COPY.devices + (twin,))
+    out.append(Scenario("foreign_user_twin_address_conflict", "foreign", _CASES["device"], copy,
+                        _case(_foreign_live(), "device"),
+                        note="не встаёт одна запись — двойник; основная запись пользователя остаётся"))
+    # ключ нового устройства слота — у записи копии вне слотов, адрес — прежнего устройства слота
+    spare = Device(11, key(11), 2, "Запасной шлюз", "10.8.1.40", "2026-09-01T10:00:00+03:00", iface="")
+    copy = replace(COPY, devices=COPY.devices + (spare,))
+    live = _case(_foreign_live(), "device")
+    live = replace(live, devices=tuple(replace(d, address="10.8.1.10") if d.pub == key(11) else d
+                                       for d in live.devices))
+    out.append(Scenario("foreign_same_key_on_slot_address", "foreign", _CASES["device"], copy, live,
+                        note="перенос занимает запись на адресе, запись копии с тем же ключом снята"))
+    # новое устройство слота на адресе прежнего
+    live = _case(_clean_live(), "device")
+    live = replace(live, devices=tuple(replace(d, address="10.8.1.10") if d.pub == key(11) else d
+                                       for d in live.devices))
+    out.append(Scenario("clean_device_on_slot_address", "clean", _CASES["device"], COPY, live,
+                        note="запись копии своего слота занята переносом"))
+    # слот снят после копии, другой заведён после неё; устройство нового — на адресе устройства снятого
+    live = _case(_clean_live(), "removed")
+    live = replace(live, devices=live.devices + (
+        Device(5, key(14), 2, "Шлюз 2", "10.8.1.10", "2026-11-16T10:00:00+03:00", iface=""),),
+        slots=(Slot(2, key(14), key(114), key(124), label="Дача"),))
+    live = replace(live, devices=tuple(d for d in live.devices if d.pub != key(10)))
+    out.append(Scenario("clean_removed_added_address", "clean", ((1, "removed"), (2, "added")), COPY, live,
+                        note="устройство снятого слота копии не встаёт, слот при этом не снимается второй раз"))
     return out
 
 

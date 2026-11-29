@@ -15,6 +15,7 @@ from typing import ContextManager, Final, Iterable, Mapping, Sequence
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
 from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.wholedb import Ro, Row
 from awgbot.proto import owners
 
 OWNER: Final = "agent.traffic"
@@ -88,6 +89,11 @@ def _slots(ids: Sequence[int]) -> str:
 _ROW: Final = "INSERT OR IGNORE INTO device_traffic (device_id) VALUES (?)"
 _QUOTA_ROW: Final = "INSERT OR IGNORE INTO client_quota (client_id) VALUES (?)"
 
+
+_MINE: Final = ("device_traffic", "client_quota")
+_COUNTER_COLS: Final = ("traffic_limit, traffic_rx_month, traffic_tx_month, traffic_rx_period, traffic_tx_period, "
+                         "rf_rx_month, rf_tx_month, last_handshake")
+_QUOTA_COLS: Final = "traffic_limit, bonus_bytes, bonus_granted_month, traffic_notified"
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -328,6 +334,34 @@ class Store:
     def quota_drop(self, profile: int) -> None:
         with self.tx():
             self._q("DELETE FROM client_quota WHERE client_id = ?", (int(profile),))
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_counters(other: Ro, device: int) -> Row | None:
+        return other.one(_MINE, f"SELECT {_COUNTER_COLS} FROM device_traffic WHERE device_id = ?", (device,))
+
+    @staticmethod
+    def other_quota(other: Ro, profile: int) -> Row | None:
+        return other.one(_MINE, f"SELECT {_QUOTA_COLS} FROM client_quota WHERE client_id = ?", (profile,))
+
+    def counters_set(self, device: int, row: Row | None) -> None:
+        """Строка счётчиков устройства — заменой строкой второй базы; там её нет — нет и здесь."""
+        self._q("DELETE FROM device_traffic WHERE device_id = ?", (device,))
+        if row is not None:
+            self._q(f"INSERT INTO device_traffic (device_id, {_COUNTER_COLS}) VALUES (?{', ?' * len(row)})",
+                    (device, *row))
+
+    def samples_drop(self, device: int) -> None:
+        """Базы опроса и учёта через шлюзы записи — прочь: первый опрос заведёт их заново, как новой записи."""
+        self._q("DELETE FROM traffic_samples WHERE device_id = ?", (device,))
+        self._q("DELETE FROM rf_samples WHERE device_id = ?", (device,))
+
+    def quota_set(self, profile: int, row: Row | None) -> None:
+        self._q("DELETE FROM client_quota WHERE client_id = ?", (profile,))
+        if row is not None:
+            self._q(f"INSERT INTO client_quota (client_id, {_QUOTA_COLS}) VALUES (?{', ?' * len(row)})",
+                    (profile, *row))
 
 
 __all__ = ["Counters", "MODULE", "NONE", "NO_QUOTA", "OWNER", "Quota", "Sample", "Store", "table_of"]

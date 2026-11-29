@@ -18,6 +18,7 @@ from typing import ContextManager, Final, Iterable, Mapping
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.wholedb import Ro
 
 MODULE: Final = "devices"
 BOOTSTRAP: Final = "admin_bootstrap_device"
@@ -32,6 +33,8 @@ _OLD_ONLY: Final = "(d.twin_of IS NULL OR NOT EXISTS (SELECT 1 FROM devices o WH
 # колонки, которые модуль правит точечно
 FIELDS: Final = frozenset({"name", "private_key", "public_key", "client_id", "holder_client_id", "iface", "twin_of",
                            "is_gateway"})
+# колонки, которые переносит слияние восстанавливаемой копии (запись второй базы на место строки результата)
+RECORD: Final = FIELDS | {"preshared_key", "address", "created_at"}
 
 Row = sqlite3.Row
 
@@ -43,6 +46,8 @@ def _visible(show_new: bool) -> str:
 def _marks(n: int) -> str:
     return ", ".join("?" for _ in range(n))
 
+
+_MINE: Final = ("devices",)
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -202,5 +207,29 @@ class Store:
     def bootstrap_drop(self) -> None:
         self._state.delete(BOOTSTRAP)
 
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
 
-__all__ = ["BOOTSTRAP", "FIELDS", "MODULE", "Row", "Store"]
+    @staticmethod
+    def other_records(other: Ro) -> list[Row]:
+        return other.rows(_MINE, f"SELECT {_COLS} FROM devices d ORDER BY d.id")
+
+    @staticmethod
+    def other_gateways(other: Ro) -> list[Row]:
+        """Записи в слотах второй базы с их парами переезда (в обе стороны): первые записи пар — раньше
+        двойников, чтобы номер первой был известен, когда переносится вторая."""
+        return other.rows(_MINE, f"SELECT {_COLS} FROM devices d WHERE d.is_gateway = 1 "
+                          "OR d.twin_of IN (SELECT id FROM devices WHERE is_gateway = 1) "
+                          "OR d.id IN (SELECT twin_of FROM devices WHERE is_gateway = 1 AND twin_of IS NOT NULL) "
+                          "ORDER BY d.twin_of IS NOT NULL, d.id")
+
+    def record_put(self, device: int, cols: Mapping[str, object]) -> None:
+        """Все колонки записи разом (перенос записи второй базы на место строки результата; имена — из
+        `RECORD`)."""
+        bad = set(cols) - RECORD
+        if bad:
+            raise ValueError(f"devices: неизвестные колонки {sorted(bad)}")
+        sets = ", ".join(f"{c} = ?" for c in cols)
+        self._q(f"UPDATE devices SET {sets} WHERE id = ?", (*cols.values(), device))
+
+
+__all__ = ["BOOTSTRAP", "FIELDS", "MODULE", "RECORD", "Row", "Store"]

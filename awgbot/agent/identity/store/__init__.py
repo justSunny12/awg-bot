@@ -14,6 +14,7 @@ from typing import ContextManager, Final, Mapping, Sequence
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
 from awgbot.agent.kernel.state import State
+from awgbot.agent.kernel.wholedb import Ro
 
 MODULE: Final = "identity"
 MISSES: Final = "admin_code_misses"                     # актор → моменты его неверных кодов администратора
@@ -28,6 +29,8 @@ class AdminTaken(RuntimeError):
     """Вторая роль `admin`: администратор на установке один, и ни один путь модуля не вправе
     завести второго — это ошибка исполнителя, а не отказ."""
 
+
+_MINE: Final = ("participants", "participant_roles", "identities", "claims")
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -194,6 +197,39 @@ class Store:
                 self._state.delete(MISSES)
         if wrote:
             self._kernel.note(COUNTERS)
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_admin(other: Ro) -> Row | None:
+        """Участник с ролью `admin` второй базы; их несколько (роль правили руками) — с меньшим номером, а
+        не какой попался: тот же выбор на каждом прогоне того же плана."""
+        return other.one(_MINE, "SELECT p.id, p.name, p.created_at FROM participant_roles r JOIN participants p "
+                         "ON p.id = r.participant_id WHERE r.role = 'admin' ORDER BY p.id LIMIT 1")
+
+    @staticmethod
+    def other_bindings(other: Ro, pid: int) -> list[Row]:
+        return other.rows(_MINE, f"SELECT {_BINDING} FROM identities i WHERE i.participant_id = ? ORDER BY i.id",
+                          (pid,))
+
+    @staticmethod
+    def other_admin_claims(other: Ro) -> list[Row]:
+        return other.rows(_MINE, "SELECT code_sha256, mode, expires_at, created_by, created_at FROM claims "
+                          "WHERE purpose = 'admin' ORDER BY code_sha256")
+
+    def binding_put(self, pid: int, row: Row) -> None:
+        """Привязка — участнику `pid` со всеми колонками `row`; была у другого — переходит."""
+        self._q("INSERT INTO identities (participant_id, provider, subject, label, handle, seen_at, seen_by, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(provider, subject) DO UPDATE SET "
+                "participant_id = excluded.participant_id, label = excluded.label, handle = excluded.handle, "
+                "seen_at = excluded.seen_at, seen_by = excluded.seen_by, created_at = excluded.created_at",
+                (pid, row["provider"], row["subject"], row["label"], row["handle"], row["seen_at"], row["seen_by"],
+                 row["created_at"]))
+
+    def admin_only(self, pid: int) -> None:
+        """Роль `admin` — участнику `pid` и больше никому."""
+        self._q("DELETE FROM participant_roles WHERE role = 'admin' AND participant_id != ?", (pid,))
+        self._q("INSERT OR IGNORE INTO participant_roles (participant_id, role) VALUES (?, 'admin')", (pid,))
 
 
 __all__ = ["AdminTaken", "MISSES", "MODULE", "Row", "Store"]

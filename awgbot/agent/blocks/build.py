@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.blocks import _merge
 from awgbot.agent.blocks._core import Core
 from awgbot.agent.blocks._gate import Gate
 from awgbot.agent.blocks._host import Host
@@ -53,7 +54,8 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
         api.sync(prune=True)
         return None
     return Built(name=MODULE, contract=Api, api=api, jobs=(Job("blocks.sync", when=Period("monitor"), run=tick,
-                                                                         at_start=True),))
+                                                                         at_start=True),),
+                 merge=lambda m: _merge.step(store, m))
 
 
 __all__ = ["build"]

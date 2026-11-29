@@ -30,6 +30,7 @@ from __future__ import annotations
 from awgbot.agent.access import api as access_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
+from awgbot.agent.users import _merge
 from awgbot.agent.users import starts
 from awgbot.agent.users._say import Say
 from awgbot.agent.users.api import Api
@@ -45,7 +46,7 @@ def build(base: Base, *, identity: identity_api.Api, access: access_api.Api,
                 dependents=dependents)
     steps = (Start("users.service_profile", lambda: starts.service_profile(store, base.clock), fatal=True),
              Start("users.admin_profile", lambda: starts.admin_profile(api)))
-    return Built(name=MODULE, contract=Api, api=api, starts=steps)
+    return Built(name=MODULE, contract=Api, api=api, starts=steps, merge=lambda m: _merge.step(store, m))
 
 
 __all__ = ["build"]

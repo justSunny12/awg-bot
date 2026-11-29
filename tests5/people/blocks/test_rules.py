@@ -37,16 +37,15 @@ def test_rules_open_to_people(rules, op, want):
     assert rules[op] == want, f"blocks.{op}: правило не по договору"
 
 
-@pytest.mark.parametrize("op", ["closed", "profile_block", "profile_unblock", "device_put", "profile_put", "sync",
-                                "merge"])
+@pytest.mark.parametrize("op", ["closed", "profile_block", "profile_unblock", "device_put", "profile_put", "sync"])
 def test_operations_for_modules_are_internal(rules, op):
     """Блокировка профиля — вход `people.block` (с приостановкой); следствия подписки — у владельцев."""
     assert rules[op] == Rule(), f"blocks.{op} открыта с провода"
 
 
-def test_the_contract_has_the_fourteen_operations_and_serves_the_server():
+def test_the_contract_has_the_thirteen_operations_and_serves_the_server():
     assert set(OPS) == {"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
-                        "profile_block", "profile_unblock", "device_put", "profile_put", "sync", "merge"}
+                        "profile_block", "profile_unblock", "device_put", "profile_put", "sync"}
     assert set(blocks_api.SERVED["server"]) == set(OPS)
     assert blocks_api.SERVED["gateway"] == frozenset()
 

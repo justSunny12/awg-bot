@@ -99,17 +99,6 @@ def test_the_tick_is_on_the_monitor_period_and_not_a_decision_writer(w):
     assert job.wake == (), "такт сверки будится коммитом (решение — без wake)"
 
 
-def test_merge_restores_what_the_profile_hands_out(w):
-    p = w.user(700)
-    d = w.dev(p)
-    w.blocks.device_put(d, "user", True)
-    w.blocks.profile_put(p, "expiry", True)
-    w.blocks.merge([d])
-    assert w.reasons(d) == ["expiry", "user"], "после слияния копий устройство не получило причин профиля"
-    assert w.addr(d) in w.closed()
-    assert w.events("blocks").emitted == [], "слияние копий заговорило"
-
-
 def test_the_sync_runs_first_at_the_start(w):
     """Базу могли сменить без агента (возврат копии) — список хоста сверяется на старте, а не через период."""
     job = next(j for j in w.layers["blocks"].built.jobs if j.name == "blocks.sync")

@@ -11,6 +11,7 @@ from typing import ContextManager, Final, Sequence
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.wholedb import Ro
 
 MODULE: Final = "users"
 _FK: Final = "SQLITE_CONSTRAINT_FOREIGNKEY"
@@ -22,6 +23,8 @@ _BY_NAME: Final = "ORDER BY (participant_id IS NOT NULL AND participant_id = ?) 
 
 Row = sqlite3.Row
 
+
+_MINE: Final = ("clients",)
 
 class Store:
     def __init__(self, kernel: Kernel) -> None:
@@ -113,6 +116,21 @@ class Store:
                 "archived_at, close_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (row["id"], who, row["name"], row["device_limit"], row["is_service"], row["created_at"], at,
                  reason))
+
+    # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
+
+    @staticmethod
+    def other_profiles(other: Ro) -> list[Row]:
+        return other.rows(_MINE, f"SELECT {_COLS} FROM clients WHERE is_service = 0 ORDER BY id")
+
+    @staticmethod
+    def other_of_participant(other: Ro, participant: int) -> Row | None:
+        return other.one(_MINE, f"SELECT {_COLS} FROM clients WHERE participant_id = ? AND is_service = 0",
+                         (participant,))
+
+    def terms_put(self, profile: int, name: str, device_limit: int, kind: str) -> None:
+        self._q("UPDATE clients SET name = ?, device_limit = ?, kind = ? WHERE id = ?",
+                (name, device_limit, kind, profile))
 
 
 __all__ = ["MODULE", "Row", "Store"]

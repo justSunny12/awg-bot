@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Final, Protocol
 
-from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
+from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, ProfileId, internal, rule
 from awgbot.agent.blocks.model import (Blocked, Closure, DeviceClosure, ManualDevice, ManualDevices, ManualProfile,
                                        ManualProfiles, ProfileClosure, Reason)
 from awgbot.proto.ops import act, read
@@ -130,17 +130,9 @@ class Api(Protocol):
         сверки (`health.boot().id` не тот, что в отметке `blocks_boot`) — список ставится заново
         целиком. Ответ — число исправлений. Зовёт такт `blocks.sync`. Ходит к службе хоста."""
 
-    @act
-    @internal
-    def merge(self, devices: DeviceSet) -> None:
-        """После восстановления из копии: причины, которые профиль
-        раздаёт устройствам, на записях `devices` — по их нынешним владельцам (как `device_born`;
-        собственные причины устройства остаются), затем доступ адресов в ядре — после коммита.
-        Причины по трафику и срокам сверяют `traffic.recheck`, `subscription.recheck`. Без слов."""
-
 
 _ALL: Final = frozenset({"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
-                         "profile_block", "profile_unblock", "device_put", "profile_put", "sync", "merge"})
+                         "profile_block", "profile_unblock", "device_put", "profile_put", "sync"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

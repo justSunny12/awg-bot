@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import Mapping
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.identity import _merge
 from awgbot.agent.identity._say import Say
 from awgbot.agent.identity.api import Api
 from awgbot.agent.identity.needs import Completes
@@ -40,7 +41,7 @@ def build(base: Base, *, access: access_api.Api, completes: Mapping[TargetPurpos
     store = Store(base.kernel, strict=base.strict)
     say = Say(events=base.events, access=access)
     api = Identity(store, clock=base.clock, actor=base.actor, say=say, completes=completes)
-    return Built(name=MODULE, contract=Api, api=api)
+    return Built(name=MODULE, contract=Api, api=api, merge=lambda m: _merge.step(store, m, base.clock))
 
 
 __all__ = ["build"]

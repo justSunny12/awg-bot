@@ -1,6 +1,5 @@
-"""_life.py — причины записи вокруг её жизни: рождение, смена владельца, снятие; уход профиля; слияние
-копий. Зовутся в транзакции записи соседа (`devices`, `users`) или своей (`merge`); адрес в ядре — после
-коммита.
+"""_life.py — причины записи вокруг её жизни: рождение, смена владельца, снятие; уход профиля.
+Зовутся в транзакции записи соседа (`devices`, `users`); адрес в ядре — после коммита.
 
 Что устройство получает от владельца, такты заново не раздают: истечение ставится при смене статуса,
 предел профиля — до отметки исчерпания. Поэтому всё нужное ложится сразу — с первой записи (закрытый
@@ -10,7 +9,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
+from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks._bits import PAUSED, mask_of
 from awgbot.agent.blocks._core import FOLLOW, MANUAL_PROFILE, OWED, Core
 from awgbot.agent.blocks.model import FROM_OWNER
@@ -86,17 +85,4 @@ def profile_leaving(core: Core, profile: ProfileId, why: Leaving) -> None:
         core.store.profile_drop(profile)
 
 
-def merge(core: Core, devices: DeviceSet) -> None:
-    """Что профиль раздаёт, — на записи набора по их нынешним владельцам. Вызывающего нет; назначение —
-    переналожение после восстановления."""
-    with core.store.tx(immediate=True):
-        for device in dict.fromkeys(int(d) for d in devices):
-            pair = core.pair(device)
-            if not pair or pair[0].gateway:
-                continue
-            mask = core.owed(pair[0].profile)
-            if mask & ~core.store.device(pair[0].id):
-                core.record(pair[0], mask, 0)
-
-
-__all__ = ["DELETED", "born", "leaving", "merge", "moved", "profile_leaving"]
+__all__ = ["DELETED", "born", "leaving", "moved", "profile_leaving"]

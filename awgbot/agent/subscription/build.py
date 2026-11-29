@@ -33,6 +33,7 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.subscription import _merge
 from awgbot.agent.subscription._ctx import Ctx
 from awgbot.agent.subscription._words import Words
 from awgbot.agent.subscription.api import Api
@@ -52,7 +53,8 @@ def build(base: Base, *, users: users_api.Api, devices: devices_api.Api, blocks:
               actor=base.actor, users=users, devices=devices, blocks=blocks, traffic=traffic, mail=mail,
               access=access, words=words)
     ops = Subscription(ctx)
-    return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, expiry=ops._expiry_tick, mail=ops._mail_tick), once=ONCE)
+    return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, expiry=ops._expiry_tick, mail=ops._mail_tick), once=ONCE,
+                      merge=lambda m: _merge.step(ctx.store, m))
 
 
 __all__ = ["NAME", "build"]

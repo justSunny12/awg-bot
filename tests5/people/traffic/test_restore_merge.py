@@ -1,0 +1,48 @@
+"""Шаг слияния восстанавливаемой копии у учёта: у перенесённых устройств — живые счётчики и предел, у
+заведённого профиля администратора — живая квота; базы дельт опроса не переносятся.
+
+Цена ошибки: расход шлюза за месяц — из копии (ложное исчерпание или его потеря); первая дельта опроса
+после старта — от чужого отсчёта.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+from tests5.fixtures.restore420 import scenarios as S
+from tests5.service.backups import _corpus as C
+
+Q = "SELECT traffic_limit, traffic_rx_month, traffic_tx_month FROM device_traffic WHERE device_id = ?"
+
+
+def test_a_moved_device_takes_the_live_counters_in_place_of_those_of_the_copy(tmp_path):
+    sc = S.by_name("foreign_same")
+    copy = replace(S.COPY, devices=tuple(replace(d, rx=5, limit=1) if d.pub == S.key(10) else d
+                                         for d in S.COPY.devices))
+    live = replace(sc.live, devices=tuple(replace(d, rx=70, tx=7) if d.pub == S.key(10) else d
+                                          for d in sc.live.devices))
+    got = C.merge(tmp_path, sc, copy=copy, live=live)
+    assert C.rows(got.result, ("device_traffic",), Q, (10,)) == [(0, 70, 7)]
+
+
+def test_the_samples_of_the_poll_are_not_moved_and_those_of_the_copy_on_a_taken_place_are_dropped(tmp_path):
+    def sample(copy, live):
+        C.write(live, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update) VALUES (2, 9, 9, ?)",
+                (S.NOW,))
+        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update, public_key) "
+                "VALUES (10, 5, 5, ?, ?)", (S.NOW, S.key(10)))
+        C.write(copy, "INSERT INTO rf_samples (device_id, last_up, last_dn, last_update) VALUES (10, 5, 5, ?)",
+                (S.NOW,))
+        C.write(copy, "INSERT INTO traffic_samples (device_id, last_rx, last_tx, last_update) VALUES (3, 4, 4, ?)",
+                (S.NOW,))
+    got = C.merge(tmp_path, S.by_name("foreign_same"), before=sample)
+    assert got.m.ids.pairs("device", "live") == [(2, 10)]
+    assert C.rows(got.result, ("traffic_samples",), "SELECT device_id FROM traffic_samples") == [(3,)], \
+        "база опроса копии на занятом месте осталась"
+    assert C.rows(got.result, ("rf_samples",), "SELECT COUNT(*) FROM rf_samples") == [(0,)]
+
+
+def test_a_made_admin_profile_takes_its_live_quota(tmp_path):
+    got = C.merge(tmp_path, S.by_name("clean_admin_not_in_copy"))
+    (_old, new), = got.m.ids.pairs("profile", "live", born=True)
+    assert C.rows(got.result, ("client_quota",), "SELECT traffic_limit FROM client_quota WHERE client_id = ?",
+                  (new,)) == [(777,)]

@@ -196,7 +196,10 @@ class Built(Generic[A]):
     файла, исправленного руками: не прошло — значение не принято); `setting_reacts` — реакции на изменение своих
     ключей (записью операции `settings.set` и правкой файла руками; своя запись владельца через
     `Conf.put` реакцию не зовёт); `merge` — шаг слияния восстанавливаемой копии (`kernel.merging`): свои таблицы
-    результата по своему правилу, вторая база — только чтением; объявляется замыканием, как `starts`."""
+    результата по своему правилу, вторая база — только чтением; объявляется замыканием, как `starts`;
+    `merge_first` — ранний шаг того же слияния: ранние шаги всех модулей идут до обычных — владелец убирает
+    строки, без которых обычные шаги нижних не должны его будить (строка слота копии под записью
+    устройства, которую снимает перенос)."""
 
     name: str
     contract: type
@@ -210,6 +213,7 @@ class Built(Generic[A]):
     setting_checks: Mapping[str, Callable[[str], object]] = field(default_factory=dict)
     setting_reacts: Mapping[str, Callable[[], None]] = field(default_factory=dict)
     merge: Callable[[Merging], None] | None = None
+    merge_first: Callable[[Merging], None] | None = None
 
 
 @dataclass(frozen=True)

@@ -33,6 +33,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.traffic import _merge
 from awgbot.agent.traffic import _bonus
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic._host import Host
@@ -55,7 +56,8 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
     ops = Traffic(ctx)
     return Built[Api](NAME, Api, ops,
                       jobs=jobs(base.conf, poll=ops._poll_tick, month=ops._month_tick, catchup=ops._catchup_tick),
-                      once=ONCE, setting_checks={BONUS_SETTING.key: _bonus.check})
+                      once=ONCE, setting_checks={BONUS_SETTING.key: _bonus.check},
+                      merge=lambda m: _merge.step(ctx.store, m))
 
 
 __all__ = ["NAME", "build"]

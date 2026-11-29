@@ -93,6 +93,22 @@ def drop(core: Core, row: Row, *, archive: str | None, inside: Callable[[], None
     return _removed(row)
 
 
+def forget(core: Core, device: DeviceId) -> Removed | None:
+    """Одна запись — без пира, без архива и без слов: вторая запись пары остаётся без ссылки двойника.
+    Уходит и она — отдельным вызовом."""
+    with core.store.tx(immediate=True):
+        row = core.store.get(device)
+        if row is None:
+            return None
+        core.leaving(device, archive=False)
+        core.identity.code_drop("holder", device)
+        twin = core.store.twin(device)
+        if twin is not None:
+            core.store.put(int(twin["id"]), {"twin_of": None})
+        core.store.delete(device)
+    return _removed(row)
+
+
 def remover(core: Core, row: Row) -> By:
     who = core.who()
     if who is None:
@@ -157,4 +173,4 @@ def discard(core: Core, device: DeviceId) -> bool:
     return True
 
 
-__all__ = ["DELETED", "discard", "drop", "remove", "remove_with_profile", "remover", "who_of"]
+__all__ = ["DELETED", "discard", "drop", "forget", "remove", "remove_with_profile", "remover", "who_of"]
