@@ -31,7 +31,12 @@ from tests5.kit.arch import PKG, ROOT, inherit_bases, inherit_problems
 PARTS = ("agent", "core", "bot")
 
 # файл → предки, которых требует библиотека интерфейса
-LEGACY: dict[str, frozenset[str]] = {}
+LEGACY: dict[str, frozenset[str]] = {
+    # данные кнопок: разбор и упаковку строки по префиксу и полям даёт только предок библиотеки
+    "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
+    # группы состояний диалогов: имена «Группа:поле» для памяти диалогов собирает метакласс предка
+    "awgbot/bot/states.py": frozenset({"StatesGroup"}),
+}
 
 # файл → предки-исключения вне `awgbot` и вне встроенных: определения предка в дереве нет,
 # поэтому сторож видит лишь имя и не судит его по определению
