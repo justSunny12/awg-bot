@@ -224,7 +224,7 @@ def test_a_token_refused_by_the_messenger_is_said_once_per_document(w):
 
 def test_a_temporary_token_refusal_is_silent(w):
     s, d = _token_doc(w)
-    s.ack(d, applied=["env"], failed={"bot": Reason("bot_unreachable")}, retry=True)
+    s.ack(d, applied=["env"], failed={"bot": Reason("host")}, retry=True)
     s.settle()
     assert _ev(w, "evt_gateway_token_apply_failed") == [], "временный отказ мессенджера сказан как отказ токена"
 

@@ -17,6 +17,7 @@ from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
 from awgbot.agent.wire.gwchan.doc import ENV_KEYS, BotSec, EnvPut, LinkConf, MailSec
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
 
@@ -151,13 +152,14 @@ def admin(ctx: Ctx, out: Outcome, entries: tuple[ident.Entry, ...] | None) -> No
 # ── бот шлюза ────────────────────────────────────────────────────────────────
 def bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     """Раздел `bot`: «без бота» — адаптер выключается; с токеном — тот же бот (отпечаток совпал) ничего не меняет,
-    иначе проба токена и `adapter_put` (агент не перезапускается). Новый бот говорит о себе событием, кроме шлюза в
-    сопряжении (новому шлюзу «бот на новом токене» ни к чему) и токена, о котором не известно, что он другой (бот
-    включили мимо документа, номер тот же). Токен не встал по существу — пояснение итога `bot_failed`: бот на прежнем
-    токене может быть жив и скажет об этом; Telegram не ответил — только повтор сервером."""
+    иначе проба токена и `adapter_lay` (агент не перезапускается, слова бота не ждём: итог скажет бот, когда бы
+    ни заговорил). Новый бот говорит о себе событием после итога «принят» (такт `tick`), кроме шлюза в сопряжении
+    (новому шлюзу «бот на новом токене» ни к чему) и токена, о котором не известно, что он другой (бот включили
+    мимо документа, номер тот же). Раздел не встал — пояснение итога `bot_failed`: бот на прежнем токене может быть
+    жив и скажет об этом."""
     _bot(ctx, out, sec, joining)
     why = out.failed.get("bot")
-    if why is not None and why.c != "bot_unreachable":
+    if why is not None:
         out.note("bot_failed", why.d)
 
 
@@ -168,16 +170,16 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
         out.failed["bot"] = reply.refused(e)
         return
     if not sec.p:
-        if not before.on:
+        if not before.on and not before.refused:
             out.ok("bot")                                 # бота и так нет
             return
         try:
-            ctx.telegram.adapter_off()
+            ctx.telegram.adapter_off()                    # и отметку «не принят» снять
         except (ApiError, HostRefused) as e:
             out.failed["bot"] = reply.refused(e)
             return
-        out.ok("bot", changed=True)
-        out.switched, out.bot_memo, out.bot_set = True, None, True
+        out.ok("bot", changed=before.on)
+        out.switched, out.bot_memo, out.bot_set = before.on, None, True
         log.info("шлюз: бот шлюза выключен с сервера AWG")
         return
     theirs = prints.bot_print(sec)
@@ -185,17 +187,17 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     if had == theirs:
         out.ok("bot")
         return
+    if before.refused and standing.bot_memo(ctx)[0] == theirs:
+        # мессенджер этот токен уже не принял: заново не ставим — сервер держит отказ на этом отпечатке документа
+        out.failed["bot"] = reply.reason("bot_refused", k="refused")
+        return
     if not _probe(ctx, out, sec.token):
         return
     try:
-        after = ctx.telegram.adapter_put(sec.token)
+        after = ctx.telegram.adapter_lay(sec.token)
     except ApiError as e:
-        check = str(e.data.get("check") or "")
-        if e.data.get("why") == TOKEN and check == "unreachable":
-            out.failed["bot"] = reply.reason("bot_unreachable")
-            out.retry = True                              # Telegram не ответил — токен не проверен, сервер повторит
-        elif e.data.get("why") == TOKEN:
-            out.failed["bot"] = reply.reason("bot_refused", k=check)
+        if e.data.get("why") == TOKEN:
+            out.failed["bot"] = reply.reason("bot_refused", k=str(e.data.get("check") or ""))
         else:
             out.failed["bot"] = reply.refused(e)
         return
@@ -203,15 +205,41 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
         out.failed["bot"] = reply.refused(e)
         return
     out.ok("bot", changed=True)
-    out.switched, out.bot_memo, out.bot_set = True, {"print": theirs, "number": int(after.number)}, True
     other = not before.on or bool(had) or (bool(before.number) and before.number != after.number)
-    out.token_note = other and not joining
-    log.info("шлюз: токен бота шлюза сменён с сервера AWG")
+    memo: dict[str, object] = {"print": theirs, "number": int(after.number)}
+    if other and not joining:
+        memo["tell"] = True                              # событие о новом боте — после итога «принят»
+    out.switched, out.bot_memo, out.bot_set = True, memo, True
+    log.info("шлюз: токен бота шлюза положен с сервера AWG — итог скажет бот")
+
+
+def told(ctx: Ctx) -> None:
+    """Такт: положенный токен ждёт события о новом боте (памятка `tell`) — итог «принят» (адаптер включён, итога
+    больше не ждёт, мессенджер не отказал, номер тот же) говорит событием `evt_gateway_bot_token_switched` (второе не
+    выпускается, пока отметка `token_note` стоит); «не принят» или бот сменён мимо документа — памятка прочь молча;
+    итога ещё нет — ждать."""
+    if not standing.bot_memo(ctx)[2]:
+        return
+    a = ctx.telegram.adapter()
+    if a.on and a.waiting and not a.refused:
+        return
+    with ctx.store.tx():
+        rec = ctx.store.doc()
+        memo = rec.get("bot")
+        if not isinstance(memo, dict) or memo.get("tell") is not True:
+            return
+        accepted = a.on and not a.refused and memo.get("number") == a.number
+        rec["bot"] = {k: v for k, v in memo.items() if k != "tell"}
+        ctx.store.doc_put(rec)
+        if accepted and not ctx.store.token_note():
+            ctx.store.token_note_put(True)
+            ctx.events.emit(ev.evt_gateway_bot_token_switched)
+    log.info("шлюз: итог токена бота шлюза — %s", "принят" if accepted else "не принят")
 
 
 def _probe(ctx: Ctx, out: Outcome, token: str) -> bool:
-    """Токен живой и того бота, что в нём назван. Бот установки не ответил — ставим без пробы: итог скажет
-    `adapter_put`."""
+    """Токен живой и того бота, что в нём назван. Бот установки не ответил — ставим без пробы: итог скажет бот
+    на новом токене."""
     try:
         who = ctx.telegram.probe(token)
     except ApiError as e:
@@ -227,4 +255,4 @@ def _probe(ctx: Ctx, out: Outcome, token: str) -> bool:
     return True
 
 
-__all__ = ["admin", "bot", "env_link", "mail", "mail_put", "server"]
+__all__ = ["admin", "bot", "env_link", "mail", "mail_put", "server", "told"]

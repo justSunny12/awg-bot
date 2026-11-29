@@ -302,10 +302,11 @@ data = ["email_check", "email_login", "email_password"]
 secret = ["email_password"]
 
 # кто бот установки и включён ли адаптер (адаптера может не быть — шлюз «без бота», сервер «настроить позже»);
-# ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
+# итог токена, положенного без ожидания (номер, которого ждём, и «Telegram не принял»; о живом хосте — в копию не
+# идёт); ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
 [state.st_channel_telegram]
 owner = "agent.channels.telegram"
-keys = ["bot_identity", "tg_ui"]
+keys = ["bot_identity", "bot_link", "tg_ui"]
 backup = { bot_identity = "current", "*" = "out" }
 data = []
 

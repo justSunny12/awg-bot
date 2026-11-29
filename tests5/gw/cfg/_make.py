@@ -8,7 +8,7 @@
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink`, `uplink_conf`, `link_conf`,
   `env`, `reassert("first_uplink")`), `gw.join` (`phase`,
   `fresh_uplink`, `doc_applied`), `gw.ask`, `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
-  `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_put`, `adapter_off`, `adapter`);
+  `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_lay`, `adapter_off`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
 
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
@@ -27,6 +27,8 @@
 6. «Стоящее» для «молча или вопрос»: аплинк — `gw.host.uplink_conf()`, почта — `notify.mail.secret()`,
    администратор — привязки Telegram `identity.admin()`, бот — `channels.telegram.adapter()` и памятка применённого
    раздела; проба `probe(token)` называет номер бота, он обязан совпасть с номером в токене; env — `gw.host.env()`.
+   Итог положенного токена (`adapter_lay`) сцена выносит по правилу модуля канала — `Scene.accept()` / `late_refusal()`:
+   до итога адаптер `waiting`, номер — из токена.
 7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), соседи те же.
 8. Порядок действий снимается журналом вызовов соседей (`Scene.journal`): запись — «сосед.операция».
 9. `gw.host.apply` сравнивает со стоящим сам и зовётся на каждом документе; сцена отвечает «без изменений»,
@@ -172,7 +174,7 @@ class Scene:
         t.answer_with("adapter", lambda: self.adapter)
         self._on(t, "telegram", "probe", lambda token: BotIdentity(id=self._bot_id(token), username="gw_new_bot",
                                                                    name="New"))
-        self._on(t, "telegram", "adapter_put", self._adapter_put)
+        self._on(t, "telegram", "adapter_lay", self._adapter_lay)
         self._on(t, "telegram", "adapter_off", self._adapter_off)
 
     # ── исполнение действий соседей ──────────────────────────────────────────
@@ -215,13 +217,27 @@ class Scene:
     def _bot_id(self, token: str) -> int:
         return self.probe_id if self.probe_id is not None else int(token.split(":", 1)[0])
 
-    def _adapter_put(self, token: str) -> Adapter:
-        self.adapter = Adapter(on=True, number=self._bot_id(token), handle="gw_new_bot", name="New")
+    def _adapter_lay(self, token: str) -> Adapter:
+        number = int(token.split(":", 1)[0])
+        same = self.adapter.on and self.adapter.number == number
+        self.adapter = Adapter(on=True, number=number, handle=self.adapter.handle if same else "",
+                               name=self.adapter.name if same else "", waiting=True)
         return self.adapter
+
+    def accept(self) -> None:
+        """Бот на положенном токене назвал себя этим номером — итог «принят»."""
+        assert self.adapter.waiting, "итога никто не ждёт"
+        self.adapter = Adapter(on=True, number=self.adapter.number, handle="gw_new_bot", name="New")
+
+    def late_refusal(self, *, restored: bool = True) -> None:
+        """Бот на положенном токене сказал, что Telegram токен не принял: прежний на месте (номер ещё не назван) или
+        адаптер выключен."""
+        assert self.adapter.waiting, "итога никто не ждёт"
+        self.adapter = Adapter(on=True, refused=True) if restored else Adapter(on=False, refused=True)
 
     def _adapter_off(self) -> bool:
         was = self.adapter.on
-        self.adapter = Adapter(on=False)
+        self.adapter = Adapter(on=False)                 # и отметка «не принят» прочь
         return was
 
     # ── выборки журнала ──────────────────────────────────────────────────────
@@ -247,7 +263,7 @@ class Scene:
     def writes(self) -> list[str]:
         """Действия, меняющие шлюз (без чтений и без вопросов/ответов серверу)."""
         keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "mail.put",
-                "identity.admin_put", "telegram.adapter_put", "telegram.adapter_off"}
+                "identity.admin_put", "telegram.adapter_lay", "telegram.adapter_off"}
         return [n for n in self.journal if n in keep]
 
 

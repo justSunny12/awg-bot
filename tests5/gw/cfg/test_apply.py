@@ -72,7 +72,7 @@ def test_sections_are_applied_in_the_order_of_the_contract(rig):
                  mail=mail(), admin=ADMIN, bot=doc.BotSec(p="telegram", token=TOKEN),
                  uplink=uplink(prev=uplink(twin=True).pubkey))
     ack = rig.send(d)
-    want = ["gwhost.apply", "mail.put", "telegram.adapter_put", "gwhost.uplink_keys_put"]
+    want = ["gwhost.apply", "mail.put", "telegram.adapter_lay", "gwhost.uplink_keys_put"]
     got = [w for w in rig.scene.writes() if w in want]
     assert got == want, f"порядок разделов нарушен: {got}"
     assert ack is not None and set(ack.applied) >= {"env", "link", "mail", "bot", "uplink"}, ack
@@ -85,8 +85,8 @@ def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token
     s.up, s.fresh, s.phase = None, True, "linked"
     rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN), uplink=STANDING_UPLINK))
     w = s.writes()
-    assert "gwhost.uplink_put" in w and "telegram.adapter_put" in w, w
-    assert w.index("gwhost.uplink_put") < w.index("telegram.adapter_put"), f"токен раньше первого аплинка: {w}"
+    assert "gwhost.uplink_put" in w and "telegram.adapter_lay" in w, w
+    assert w.index("gwhost.uplink_put") < w.index("telegram.adapter_lay"), f"токен раньше первого аплинка: {w}"
     assert s.calls("gwhost.uplink_put")[0]["fresh"] is True, "первый аплинк поставлен без признака fresh"
     whys = [a["why"] for a in s.calls("gwhost.reassert")]
     assert "first_uplink" in whys, f"после первого аплинка обвязка не перевыставлена: {whys}"
@@ -96,7 +96,7 @@ def test_a_gateway_without_an_uplink_takes_its_first_uplink_before_the_bot_token
 def test_a_gateway_with_an_uplink_keeps_the_bot_before_the_uplink(rig):
     rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN), uplink=uplink(prev=uplink(twin=True).pubkey)))
     w = rig.scene.writes()
-    assert w.index("telegram.adapter_put") < w.index("gwhost.uplink_keys_put"), w
+    assert w.index("telegram.adapter_lay") < w.index("gwhost.uplink_keys_put"), w
 
 
 # ── транзакция env + link ────────────────────────────────────────────────────
@@ -309,4 +309,4 @@ def test_bot_token_of_another_bot_is_probed_before_it_is_put(rig):
     rig.scene.probe_id = NEW_BOT
     rig.send(document(bot=doc.BotSec(p="telegram", token=TOKEN)))
     j = rig.scene.journal
-    assert j.index("telegram.probe") < j.index("telegram.adapter_put"), j
+    assert j.index("telegram.probe") < j.index("telegram.adapter_lay"), j

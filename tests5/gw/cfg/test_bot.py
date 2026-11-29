@@ -1,12 +1,15 @@
-"""Раздел `bot` документа (`gw/cfg/api.py`): токен — пробой и `adapter_put` модуля канала
-Telegram, «без бота» — `adapter_off`; агент не перезапускается; только бот сменён — итог говорит новый бот; действие
-после доставки `gw.cfg.token_note_shown`.
+"""Раздел `bot` документа (`gw/cfg/api.py`): токен — пробой и `adapter_lay` модуля канала
+Telegram (без ожидания слова бота), «без бота» — `adapter_off`; агент не перезапускается; только бот сменён — итог
+говорит новый бот, событие о нём — после итога «принят» (такт); действие после доставки `gw.cfg.token_note_shown`.
 
 Цена ошибки: итог документа говорит отозванный бот — администратор его не увидит; новый бот не открывает висящие
 вопросы заново (прежний их показывал) — ответить негде, сервер вечно «ждёт решения на шлюзе»; мёртвый токен ставится
-поверх живого — шлюз остаётся без бота.
+поверх живого — шлюз остаётся без бота; «Telegram не ответил» гоняет документ по кругу (юнит бота дёргается на
+каждом круге, поколение не пишется никогда); отвергнутый токен ставится заново на каждом снимке.
 """
 from __future__ import annotations
+
+import pytest
 
 from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.wire.gwchan import doc, prints
@@ -22,16 +25,51 @@ def _bot(token: str = TOKEN) -> doc.BotSec:
 def test_a_token_of_another_bot_switches_the_adapter_without_a_restart(rig):
     rig.scene.probe_id = NEW_BOT
     ack = rig.send(document(bot=_bot()))
-    assert [a["token"] for a in rig.scene.calls("telegram.adapter_put")] == [TOKEN]
+    assert [a["token"] for a in rig.scene.calls("telegram.adapter_lay")] == [TOKEN]
     assert ack is not None and "bot" in ack.applied and not ack.failed, ack
+    assert rig.events.of(SWITCHED) == [], "«бот на новом токене» сказан до итога"
+    rig.scene.accept()
+    rig.tick()
     assert len(rig.events.of(SWITCHED)) == 1, rig.events.kinds()
 
 
 def test_only_the_bot_changed_is_told_by_the_new_bot_not_by_a_document_note(rig):
-    """Итог «документ применён» уходил бы отозванным ботом: только бот сменён — одно событие смены бота."""
+    """Итог «документ применён» уходил бы отозванным ботом: только бот сменён — одно событие смены бота, после
+    итога «принят»."""
     rig.scene.probe_id = NEW_BOT
     rig.send(document(bot=_bot()))
+    assert rig.events.kinds() == [], rig.events.kinds()
+    rig.tick()
+    assert rig.events.kinds() == [], "событие о новом боте до его итога"
+    rig.scene.accept()
+    rig.tick()
+    rig.tick()
     assert rig.events.kinds() == [(SWITCHED, "")], rig.events.kinds()
+
+
+def test_a_late_refusal_drops_the_switch_event_silently(rig):
+    rig.send(document(bot=_bot()))
+    rig.scene.late_refusal()
+    rig.tick()
+    rig.scene.adapter = Adapter(on=True, number=NEW_BOT, handle="gw_new_bot", name="New")
+    rig.tick()
+    assert rig.events.of(SWITCHED) == [], "о боте, чей токен Telegram не принял, сказано «новый бот»"
+
+
+def test_the_switch_event_waits_out_an_agent_restart(rig):
+    rig.send(document(bot=_bot()))
+    rig.restart()
+    rig.scene.accept()
+    rig.tick()
+    assert len(rig.events.of(SWITCHED)) == 1, rig.events.kinds()
+
+
+def test_a_gateway_in_pairing_is_not_told_of_a_new_bot(rig):
+    rig.scene.phase = "pairing"
+    rig.send(document(bot=_bot()))
+    rig.scene.accept()
+    rig.tick()
+    assert rig.events.of(SWITCHED) == []
 
 
 def test_a_token_with_other_changes_tells_the_rest_too(rig):
@@ -39,6 +77,8 @@ def test_a_token_with_other_changes_tells_the_rest_too(rig):
     rig.scene.box = None
     from ._make import mail
     rig.send(document(bot=_bot(), mail=mail()))
+    rig.scene.accept()
+    rig.tick()
     kinds = [k for k, _ in rig.events.kinds()]
     assert SWITCHED in kinds and APPLIED in kinds, kinds
     [ev] = rig.events.of(APPLIED)
@@ -49,13 +89,13 @@ def test_the_same_bot_document_twice_puts_the_token_once(rig):
     d = document(bot=_bot())
     rig.send(d)
     rig.send(d)
-    assert len(rig.scene.calls("telegram.adapter_put")) == 1
+    assert len(rig.scene.calls("telegram.adapter_lay")) == 1
 
 
 def test_a_bot_section_without_a_provider_turns_the_adapter_off(rig):
     ack = rig.send(document(bot=doc.BotSec(p="")))
     assert rig.scene.calls("telegram.adapter_off") == [{}], rig.scene.journal
-    assert rig.scene.calls("telegram.adapter_put") == []
+    assert rig.scene.calls("telegram.adapter_lay") == []
     assert ack is not None and "bot" in ack.applied, ack
 
 
@@ -63,29 +103,36 @@ def test_a_token_telegram_refuses_fails_the_section_and_keeps_the_running_bot(ri
     code = "bot_refused"
     rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "token", "check": "refused"})
     ack = rig.send(document(bot=_bot()))
-    assert rig.scene.calls("telegram.adapter_put") == [], "мёртвый токен поставлен поверх живого"
+    assert rig.scene.calls("telegram.adapter_lay") == [], "мёртвый токен поставлен поверх живого"
     assert ack is not None and ack.failed.get("bot") is not None and ack.failed["bot"].c == code, ack
     assert rig.scene.adapter.number == OLD_BOT
 
 
-def test_a_refused_token_is_told_by_the_running_bot_and_an_unreachable_one_is_only_repeated(rig):
-    """Токен не принят — итог документа с пояснением `bot_failed` (бот на прежнем токене жив и скажет); Telegram не
-    ответил — ни слова человеку, только повтор сервером."""
+def test_a_refused_token_is_told_by_the_running_bot(rig):
+    """Токен не принят — итог документа с пояснением `bot_failed` (бот на прежнем токене жив и скажет)."""
     rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "token", "check": "refused"})
     rig.send(document(bot=_bot()))
     [ev] = rig.events.of(APPLIED)
     assert note_codes(ev.fields) == ["bot_failed"], ev.fields
-    del rig.scene.fail["telegram.probe"]
-    rig.scene.fail["telegram.adapter_put"] = ApiError("failed", {"why": "token", "check": "unreachable"})
-    rig.send(document(gen=8, bot=_bot()))
-    assert len(rig.events.of(APPLIED)) == 1, rig.events.kinds()
+
+
+@pytest.mark.parametrize("err,code", [
+    (ApiError("failed", {"why": "token", "check": "shape"}), "bot_refused"),
+    (ApiError("unavailable", {"via": "core", "why": "restart"}), "host"),
+])
+def test_a_lay_refusal_fails_the_section_with_a_note_and_without_retry(rig, err, code):
+    rig.scene.fail["telegram.adapter_lay"] = err
+    ack = rig.send(document(bot=_bot()))
+    assert ack is not None and ack.failed["bot"].c == code and not ack.retry, ack
+    [ev] = rig.events.of(APPLIED)
+    assert note_codes(ev.fields) == ["bot_failed"], ev.fields
 
 
 def test_a_token_whose_probe_names_another_bot_is_not_put(rig):
     """Токен живой, но проба называет не тот номер, что в самом токене, — токен не принят, бот не тронут."""
     rig.scene.probe_id = THIRD_BOT
     ack = rig.send(document(bot=_bot()))
-    assert rig.scene.calls("telegram.adapter_put") == [], "токен поставлен, хотя проба назвала другого бота"
+    assert rig.scene.calls("telegram.adapter_lay") == [], "токен поставлен, хотя проба назвала другого бота"
     assert ack is not None and ack.failed.get("bot") is not None and ack.failed["bot"].c == "bot_refused", ack
     assert not ack.retry and rig.events.of(SWITCHED) == []
 
@@ -95,7 +142,7 @@ def test_a_token_of_a_wrong_shape_at_the_probe_is_refused_like_any_bad_token(rig
     сменит только новый документ."""
     rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "token", "check": "shape"})
     ack = rig.send(document(bot=_bot()))
-    assert rig.scene.calls("telegram.adapter_put") == []
+    assert rig.scene.calls("telegram.adapter_lay") == []
     assert ack is not None and ack.failed["bot"].c == "bot_refused" and not ack.retry, ack
 
 
@@ -104,22 +151,69 @@ def test_without_a_bot_to_probe_the_token_is_put_unprobed(rig):
     rig.scene.adapter = Adapter(on=False)
     rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "no_adapter"})
     ack = rig.send(document(bot=_bot()))
-    assert [a["token"] for a in rig.scene.calls("telegram.adapter_put")] == [TOKEN]
+    assert [a["token"] for a in rig.scene.calls("telegram.adapter_lay")] == [TOKEN]
     assert ack is not None and "bot" in ack.applied, ack
 
 
-def test_telegram_unreachable_while_putting_fails_the_section_with_its_code(rig):
-    rig.scene.fail["telegram.adapter_put"] = ApiError("failed", {"why": "token", "check": "unreachable"})
-    ack = rig.send(document(bot=_bot()))
-    assert ack is not None and ack.failed.get("bot") is not None, ack
-    assert ack.failed["bot"].c == "bot_unreachable", ack.failed
-    assert rig.events.of(SWITCHED) == []
+def test_telegram_silent_before_and_after_the_lay_still_applies_the_document(rig):
+    """Ни проба, ни бот на новом токене не дошли до Telegram — раздел применён, без повтора, поколение записано."""
+    rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "no_adapter"})
+    d = document(gen=9, bot=_bot())
+    ack = rig.send(d)
+    assert ack is not None and "bot" in ack.applied and not ack.failed and not ack.retry, ack
+    got = rig.api.document()
+    assert (got.gen, got.digest) == (9, d.hash), got
+    rig.send(d)
+    assert len(rig.scene.calls("telegram.adapter_lay")) == 1, "тот же документ поставил токен снова"
+
+
+def test_a_late_refusal_is_answered_from_the_mark_without_a_new_lay(rig):
+    d = document(bot=_bot())
+    rig.send(d)
+    rig.scene.late_refusal()
+    assert rig.api.prints().prints.get("bot") == "", "стоящий отпечаток — об отвергнутом токене"
+    before = len(rig.events.of(APPLIED))
+    ack = rig.send(d)
+    assert ack is not None and ack.failed["bot"].c == "bot_refused" and not ack.retry, ack
+    assert len(rig.scene.calls("telegram.adapter_lay")) == 1, "отвергнутый токен поставлен снова"
+    evs = rig.events.of(APPLIED)[before:]
+    assert [note_codes(e.fields) for e in evs] == [["bot_failed"]], evs
+
+
+def test_no_loop_after_a_late_refusal(rig):
+    """Документ → поздний отказ → снимок с новым отпечатком → тот же документ ещё трижды: постановка одна, ответов
+    `bot_refused` — три."""
+    d = document(bot=_bot())
+    rig.send(d)
+    rig.scene.late_refusal()
+    acks = [rig.send(d) for _ in range(3)]
+    assert len(rig.scene.calls("telegram.adapter_lay")) == 1
+    assert [a.failed["bot"].c for a in acks if a is not None] == ["bot_refused"] * 3, acks
+
+
+def test_a_late_refusal_and_a_new_token_lays_it(rig):
+    rig.send(document(bot=_bot()))
+    rig.scene.late_refusal()
+    ack = rig.send(document(gen=8, bot=_bot(TOKEN2)))
+    assert [a["token"] for a in rig.scene.calls("telegram.adapter_lay")] == [TOKEN, TOKEN2]
+    assert ack is not None and "bot" in ack.applied, ack
+
+
+@pytest.mark.parametrize("restored", [True, False])
+def test_no_bot_after_a_late_refusal_turns_the_adapter_off(rig, restored):
+    rig.send(document(bot=_bot()))
+    rig.scene.late_refusal(restored=restored)
+    ack = rig.send(document(gen=8, bot=doc.BotSec(p="")))
+    assert rig.scene.calls("telegram.adapter_off") == [{}], "отметка «не принят» не снята выключением"
+    assert ack is not None and "bot" in ack.applied, ack
 
 
 def test_the_delivered_switch_event_reannounces_hanging_questions_for_the_new_bot(rig):
     """Новый бот вопрос не показывал: доставка события смены бота — `gw.ask.announce(again=True)`."""
     rig.scene.probe_id = NEW_BOT
     rig.send(document(bot=_bot()))
+    rig.scene.accept()
+    rig.tick()
     [ev] = rig.events.of(SWITCHED)
     rig.ack_action(ev)
     assert [a["again"] for a in rig.scene.calls("ask.announce")] == [True], rig.scene.journal

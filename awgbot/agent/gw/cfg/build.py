@@ -26,7 +26,8 @@
 - `channel` — `gw.channel.api.Api`: `queue("cfg_ack", …)` — ответ серверу (обязан дойти, по порядку);
 - `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (принятый ответ `admin`);
 - `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (раздел `mail`);
-- `telegram` — `channels.telegram.api.Api`: `adapter()`, `probe(token)`, `adapter_put(token)`, `adapter_off()`;
+- `telegram` — `channels.telegram.api.Api`: `adapter()` (стоящий бот, `waiting`/`refused` — итог положенного токена),
+  `probe(token)`, `adapter_lay(token)`, `adapter_off()`;
 - `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы аварийной постановки
   (`model.EMERGENCY_GAP_S`); тестам — `FakeClock.monotonic`.
 Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `declined`, `pending`, `wait`, `token_note`; запись — в
@@ -54,17 +55,20 @@
   постановка не встала (обвязка занята, скрипт не принял, не поднялся, откат не удался или отложен) — пояснение
   `uplink_busy` / `uplink_refused` / `uplink_reverted` / `uplink_revert_failed` / `uplink_revert_pending`, раздел
   ждёт как вопрос (`asked` заново), серверу `wait`;
-- бот: отпечаток стоящего — памятка применённого раздела (`doc.bot`), пока адаптер включён и номер бота тот же;
-  совпал — ничего; иначе `probe` (токен не принят или проба назвала другого бота, чем номер в токене, —
-  `bot_refused`, пояснение `bot_failed`) и `adapter_put` (Telegram не ответил — `bot_unreachable` с `retry`, без
-  пояснения); «без бота» — `adapter_off`; новый бот, о котором известно, что он другой, вне
-  сопряжения — отметка `token_note` и событие `evt_gateway_bot_token_switched` (второе не выпускается, пока
-  отметка стоит);
+- бот: отпечаток стоящего — памятка применённого раздела (`doc.bot`), пока адаптер включён, номер бота тот же и
+  мессенджер не отверг положенный токен (`refused` — пусто); совпал — ничего; мессенджер отверг токен с тем же
+  отпечатком — `bot_refused` без постановки; иначе `probe` (токен не принят или проба назвала другого бота, чем номер
+  в токене, — `bot_refused`) и `adapter_lay` (без ожидания слова бота: мессенджер не ответил — раздел применён;
+  не по форме — `bot_refused`, служба хоста — `host`); любой отказ раздела — пояснение `bot_failed`; `retry` у
+  раздела нет никогда; «без бота» — `adapter_off` (и при отметке `refused`); новый бот, о котором известно, что он
+  другой, вне сопряжения — памятка `tell`, а после итога «принят» (`tick`) — отметка `token_note` и событие
+  `evt_gateway_bot_token_switched` (второе не выпускается, пока отметка стоит);
 - итог: `evt_gateway_cfg_applied{sections, notes}` — сменившиеся разделы, вместо `env` — сменившиеся строки юнита
   строчными именами (только если отказов нет; в порядке документа), и пояснения
   `{code, os?}`; только бот сменён (или документ довёл сопряжение) — итога нет; поколение документа (снимок, `gen`)
   — только когда отказов нет;
-- `tick`: вопросы, потерявшие смысл после ручной правки, — сняты (`how=hand`); `uplink_recover()` — исход событием
+- `tick`: вопросы, потерявшие смысл после ручной правки, — сняты (`how=hand`); положенный токен с памяткой `tell`
+  принят — событие о новом боте (выше), не принят — памятка прочь молча; `uplink_recover()` — исход событием
   (`evt_gateway_uplink_rolled_back`/`_rollback_failed`, вариант `interrupted`/`deferred`); вопрос об аплинке
   висит, аплинк мёртв, с прошлой аварийной попытки прошло `EMERGENCY_GAP_S`, памятки нет — `uplink_put(wait=0)`:
   встал — вопрос снят, `evt_gateway_uplink_emergency_applied{same_device}` и `cfg_ack` с `applied: [uplink]` на

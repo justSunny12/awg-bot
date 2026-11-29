@@ -33,12 +33,18 @@ Token = Annotated[str, Min(20), Max(128), Hidden()]
 
 @dataclass(frozen=True)
 class Adapter:
-    """Адаптер Telegram установки: `on` — включён (у шлюза «без бота» — нет); `number`,
-    `handle`, `name` — бот, как назвал себя после `getMe` (0 и пусто — ещё не называл)."""
+    """Адаптер Telegram установки: `on` — включён (у шлюза «без бота» — нет; на шлюзе — токен положен и юнит
+    части бота включён, а не «бот назвал себя»); `number`, `handle`, `name` — бот, как назвал себя после `getMe`
+    (0 и пусто — ещё не называл; у положенного токена номер — из токена, имя — прежнее при том же номере).
+    `waiting` — токен положен (`adapter_lay`), итога ещё нет: бот на нём не назвал себя этим номером и не сказал,
+    что Telegram токен не принял. `refused` — Telegram не принял токен, положенный последним (`adapter_lay`):
+    прежний возвращён или адаптер выключен; снимается следующей постановкой и выключением."""
     on: bool
     number: Annotated[int, Min(0)] = 0
     handle: Annotated[str, Max(64)] = ""
     name: Annotated[str, Max(128)] = ""
+    waiting: bool = False
+    refused: bool = False
 
 
 # почему бот не назвал себя (`AdapterInfo.why`): refused — Telegram ответил на `getMe` и токен не принял (токен

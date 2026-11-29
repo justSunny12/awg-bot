@@ -134,9 +134,6 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
             else:
                 rec["bot"] = dict(out.bot_memo)
         ctx.store.doc_put(rec)
-        if out.token_note and not ctx.store.token_note():
-            ctx.store.token_note_put(True)
-            ctx.events.emit(ev.evt_gateway_bot_token_switched)
         if (changed or out.notes) and not quiet:
             notes: list[dict[str, str]] = [{"code": n.code, **({"os": n.detail} if n.detail else {}),
                                             **({"names": ", ".join(n.names)} if n.names else {})}

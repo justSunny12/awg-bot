@@ -4,8 +4,9 @@
 только расходящееся. Всё из локального: строки юнита, конфиг аплинка — у `gw.host`; отпечаток конфига линка — тоже
 у `gw.host`, но несекретным полем обхода (`plumbing().link_print`): снимок собирается часто, и секретный конфиг линка
 ради него по проводу агент ↔ служба хоста не ходит; ящик — у
-`notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит: отпечаток раздела `bot` — памятка применённого раздела, пока адаптер
-включён и бот тот же; бот включили мимо документа (установщик) — отпечаток пуст («не знаю»), сервер пришлёт раздел.
+`notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
+отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
+(установщик) или мессенджер не принял положенный токен — отпечаток пуст («не знаю»), сервер пришлёт раздел.
 """
 from __future__ import annotations
 
@@ -61,21 +62,32 @@ def admin_entries(ctx: Ctx) -> tuple[ident.Entry, ...]:
 
 
 def bot_print(ctx: Ctx) -> Print:
-    """Отпечаток раздела `bot` по стоящему: адаптер выключен — «без бота»; включён — памятка раздела, применённого
-    с токеном, если бот тот же (номер не назван — тоже он); иначе — пусто."""
+    """Отпечаток раздела `bot` по стоящему: мессенджер не принял положенный токен — пусто («не знаю»: стоит прежний
+    бот или никакого, а памятка — об отвергнутом); адаптер выключен — «без бота»; включён — памятка раздела,
+    применённого с токеном, если бот тот же (номер не назван — тоже он); иначе — пусто."""
     adapter = ctx.telegram.adapter()
+    if adapter.refused:
+        return ""
     if not adapter.on:
         return prints.bot_print(BotSec(p=""))
-    memo = ctx.store.doc().get("bot")
-    if not isinstance(memo, dict):
-        return ""
-    got, number = memo.get("print"), memo.get("number")
-    number = number if isinstance(number, int) and not isinstance(number, bool) else 0
-    if not isinstance(got, str) or not got:
+    got, number, _ = bot_memo(ctx)
+    if not got:
         return ""
     if number and adapter.number and number != adapter.number:
         return ""
     return got
+
+
+def bot_memo(ctx: Ctx) -> tuple[Print, int, bool]:
+    """Памятка раздела `bot`, применённого с токеном: отпечаток, номер бота и ждёт ли событие о новом боте итога
+    «принят». Памятки нет или не разобрана — пусто, 0, нет."""
+    memo = ctx.store.doc().get("bot")
+    if not isinstance(memo, dict):
+        return "", 0, False
+    got, number = memo.get("print"), memo.get("number")
+    return (got if isinstance(got, str) else "",
+            number if isinstance(number, int) and not isinstance(number, bool) else 0,
+            memo.get("tell") is True)
 
 
 def uplink(ctx: Ctx) -> UplinkConf | None:
@@ -151,5 +163,5 @@ def _link_print(ctx: Ctx) -> Print | None:
     return ctx.host.plumbing().link_print
 
 
-__all__ = ["POLICY_KEYS", "admin_entries", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",
+__all__ = ["POLICY_KEYS", "admin_entries", "bot_memo", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",
            "mine", "peer_pub", "snapshot", "uplink"]

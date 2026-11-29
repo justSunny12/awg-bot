@@ -1,6 +1,6 @@
 """_adapter.py — адаптер Telegram установки: включён ли, кто бот, смена токена.
 
-Токен бота установки — один путь и один писатель: `adapter_put`. Файл части бота пишет служба хоста
+Токен бота установки пишут только `adapter_put` (с ожиданием итога) и `adapter_lay` (без ожидания, ниже). Файл части бота пишет служба хоста
 и перезапускает её (агент не перезапускается); бот на новом токене называет себя у Telegram и,
 подключившись к агенту, — агенту (провод агента зовёт `adapter_up` после привета бота → `Ui.identity`):
 это и есть сверка токена, другой нет. Назвал себя — новый токен остаётся (`adapter_settle(accepted)`);
@@ -13,6 +13,12 @@
 юнит части бота, выключенный до включения, снова выключен (иначе он крутился бы на автозагрузке).
 Остановка процесса (`Halt`) будит ожидание ответа бота: итог — как по сроку. Перезапуск части бота не
 уложился в срок службы хоста (`timeout`) — итог всё равно за ботом: ожидание и итог — как при ответе.
+
+Постановка без ожидания (`adapter_lay`, шлюз: раздел `bot` документа) кладёт токен тем же путём службы хоста, но
+ответ — сразу, а итог (`adapter_settle`) называется, когда бот на новом токене скажет о себе (`adapter_up`), сколько
+бы ни прошло: поток канала, принёсший документ, не держится, и «Telegram не ответил» не возвращает прежний токен.
+Ожидание и «Telegram не принял» лежат ключом `bot_link` (номер бота, не токен) — переживают перезапуск агента; итог
+выносит только соединение бота, открытое после постановки: прежний бот в окне перезапуска о новом токене не судит.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -28,7 +34,7 @@ from awgbot.agent.channels.telegram.api import Ui
 from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, TOKEN_FORM, Adapter, AdapterInfo,
                                                   BotIdentity,
                                                   TokenCheck)
-from awgbot.agent.channels.telegram.store import BOT, Store
+from awgbot.agent.channels.telegram.store import BOT, LINK, Store
 from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.errors import ApiError
 
@@ -60,17 +66,35 @@ class Adapters:
         self._named: AdapterInfo | None = None         # что он ответил в последний раз
         self._halt: Final = halt or Halt()
         self._halt.on(self._wake)
+        # соединение бота, бывшее на месте порта при постановке без ожидания: его ответ — не итог нового токена
+        # (память процесса — после перезапуска агента прежнего соединения нет, итог выносит первый привет)
+        self._laid_ui: object | None = None
 
     # ── кто бот ──────────────────────────────────────────────────────────────
 
     def adapter(self) -> Adapter:
         got = self._store.get(BOT)
+        wait, refused = self._link()
         if not got.get("on"):
-            return Adapter(on=False)
+            return Adapter(on=False, refused=refused)
         return Adapter(on=True, number=max(0, _int(got.get("number"))), handle=str(got.get("handle") or "")[:64],
-                       name=str(got.get("name") or "")[:128])
+                       name=str(got.get("name") or "")[:128], waiting=bool(wait), refused=refused)
+
+    def _link(self) -> tuple[int, bool]:
+        """Итог положенного токена: номер бота, которого ждём (0 — не ждём), и «Telegram не принял». Не разобрано —
+        как нет."""
+        got = self._store.get(LINK)
+        wait = got.get("wait")
+        return (wait if isinstance(wait, int) and not isinstance(wait, bool) and wait > 0 else 0,
+                got.get("refused") is True)
 
     def adapter_up(self) -> None:
+        if self._link()[0]:
+            # итог положенного токена — под замком постановки: вторая постановка не разминётся с итогом первой
+            with self._put_lock:
+                if self._link()[0]:
+                    self._laid_outcome()
+                    return
         try:
             info = self._ui.get().identity()
         except ApiError as e:
@@ -101,11 +125,83 @@ class Adapters:
             raise _no_adapter()
         return got
 
+    def _laid_outcome(self) -> None:
+        """Слово бота об итоге положенного токена (замок постановки взят, ожидание есть)."""
+        wait, _ = self._link()
+        ui = self._ui.get()
+        if self._laid_ui is not None and ui is self._laid_ui:
+            log.info("адаптер Telegram: ответ прежнего соединения бота — итог положенного токена ждёт нового")
+            return
+        try:
+            info = ui.identity()
+        except ApiError as e:
+            log.info("адаптер Telegram: бот не назвал себя (%s) — итог положенного токена ждёт", e.name)
+            return
+        if info.ok and info.bot_id == wait:
+            try:
+                how = self._host.adapter_settle(True)
+            except Refused as e:
+                log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
+                return
+            self._store.put(LINK, {})
+            self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
+                                  "name": info.name[:128]})
+            self._laid_ui = None
+            log.info("адаптер Telegram: положенный токен принят")
+        elif not info.ok and info.why == "refused":
+            try:
+                how = self._host.adapter_settle(False)
+            except Refused as e:
+                log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
+                return
+            self._store.put(LINK, {"refused": True})
+            if how == "restored":                       # прежний бот на месте; кто он — скажет его привет
+                self._store.put(BOT, {"on": True, "number": 0})
+            elif how == "off":
+                self._store.put(BOT, {"on": False})
+            self._laid_ui = None
+            log.info("адаптер Telegram: Telegram не принял положенный токен — %s",
+                     "прежний вернулся" if how == "restored" else "адаптер выключен")
+        else:
+            log.info("адаптер Telegram: итог положенного токена ждёт (%s)",
+                     info.why or ("другой бот" if info.ok else "unreachable"))
+
     # ── включить, сменить, выключить ─────────────────────────────────────────
+
+    def adapter_lay(self, token: str) -> Adapter:
+        """Положить токен без ожидания слова бота: ожидание пишется до службы хоста — бот на новом токене может
+        поздороваться раньше, чем она ответит, и его привет тогда ждёт замка постановки, а не теряется."""
+        token = token.strip()
+        if TOKEN_FORM.fullmatch(token) is None:
+            raise _token("shape")
+        number = _bot_of(token)
+        with self._put_lock:
+            before, was = self.adapter(), self._store.get(LINK)
+            laid_before = self._laid_ui
+            self._laid_ui = self._ui.get()
+            self._store.put(LINK, {"wait": number, "refused": False})
+            try:
+                self._host.adapter_put(token)
+            except Refused as e:
+                if e.code != "timeout":                # перезапуск не уложился в срок: итог всё равно скажет бот
+                    if was:
+                        self._store.put(LINK, was)
+                    else:
+                        self._unlink()
+                    self._laid_ui = laid_before
+                    if e.code == "invalid":
+                        raise _token("shape") from None
+                    raise e.error from None
+            same = before.on and before.number == number
+            self._store.put(BOT, {"on": True, "number": number, "handle": before.handle if same else "",
+                                  "name": before.name if same else ""})
+            log.info("адаптер Telegram: токен положен — итог скажет бот")
+            return self.adapter()
 
     def adapter_put(self, token: str) -> Adapter:
         token = token.strip()
         with self._put_lock:
+            self._unlink()                             # смена с ожиданием снимает итог постановки без ожидания
             self._shown(token)
             with self._cond:
                 start = self._gen
@@ -194,12 +290,20 @@ class Adapters:
         log.info("адаптер Telegram: %s — итог: %s (%s)", what, "принят" if accepted else "не принят", how)
 
     def adapter_off(self) -> bool:
-        try:
-            was = self._host.adapter_off()
-        except Refused as e:
-            raise e.error from None
-        self._store.put(BOT, {"on": False})
-        return was
+        with self._put_lock:
+            try:
+                was = self._host.adapter_off()
+            except Refused as e:
+                raise e.error from None
+            self._store.put(BOT, {"on": False})
+            self._unlink()
+            return was
+
+    def _unlink(self) -> None:
+        """Ожидание итога и отметка «не принят» — прочь; ключа не было — и не пишется (на сервере его нет)."""
+        self._laid_ui = None
+        if self._store.get(LINK):
+            self._store.put(LINK, {})
 
 
 def _bot_of(token: str) -> int:

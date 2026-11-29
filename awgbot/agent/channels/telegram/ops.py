@@ -32,6 +32,9 @@ class Telegram:
     def adapter_put(self, token: Token) -> Adapter:
         return self._adapters.adapter_put(token)
 
+    def adapter_lay(self, token: Token) -> Adapter:
+        return self._adapters.adapter_lay(token)
+
     def adapter_on(self) -> Adapter:
         return self._adapters.adapter_on()
 

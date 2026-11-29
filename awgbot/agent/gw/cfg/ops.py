@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Final, get_args
 
-from awgbot.agent.gw.cfg import decide, standing, uplink
+from awgbot.agent.gw.cfg import decide, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SERVER_NAME, Asked, Document, SectionDone, SectionState
 from awgbot.agent.kernel.host import HostRefused
@@ -54,6 +54,10 @@ class Cfg:
             uplink.tick(self._ctx)
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: такт документа: %s", e)
+        try:                                              # своим шагом: адаптер не прочитан — аплинк не ждёт
+            sections.told(self._ctx)
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: такт документа, итог токена бота: %s", e)
 
 
 __all__ = ["Cfg"]

@@ -100,8 +100,8 @@ def test_a_bot_silent_on_export_is_no_adapter_and_not_a_failure_of_the_copy(tmp_
 
 # ── состав договора ──────────────────────────────────────────────────────────
 
-ADAPTER_AND_UI = {"adapter_up", "adapter", "probe", "adapter_put", "adapter_on", "adapter_off", "ui_pending", "ui_take",
-                  "ui_taken", "ui_put", "ui_export"}
+ADAPTER_AND_UI = {"adapter_up", "adapter", "probe", "adapter_put", "adapter_lay", "adapter_on", "adapter_off",
+                  "ui_pending", "ui_take", "ui_taken", "ui_put", "ui_export"}
 
 
 def test_both_roles_serve_the_adapter_and_the_ui_part_and_the_gateway_not_the_token_change():
