@@ -8,6 +8,9 @@
 """
 from __future__ import annotations
 
+import os
+import signal
+
 import pytest
 
 from tests5.scripts.restore._stand import UNIT, Stand
@@ -24,18 +27,24 @@ def st(tmp_path):
 def _follow(st: Stand, *, tool_rc: int = 0, unit: str = UNIT, result: str | None = None, interrupt: bool = False):
     if result is not None:
         (st.core_state / "restore-result").write_text(result, encoding="utf-8")
-    # юнит работает, пока показ журнала не начался: выход юнита — событием, а не сроком
-    gone = 'kill -INT $$; echo active' if interrupt else "echo inactive"
+    # юнит работает, пока показ журнала не начался: выход юнита и Ctrl+C — событием, а не сроком. Первая пауза
+    # цикла показа ждёт, пока показ журнала начнётся (канал `started`: показ пишет в него после своих строк), и
+    # только тогда юнит выходит или приходит INT; вторая пауза после INT — ловушка не сработала: провал сразу,
+    # а не круги цикла до срока прогона
+    os.mkfifo(st.t / "started")
+    live = "echo active" if interrupt else 'if [[ -e "$T/journal-started" ]]; then echo inactive; else echo active; fi'
+    after = 'kill "$jp"; echo "DUMMY trap INT did not fire" >&2; exit 98' if interrupt else ":"
     extra = "\n".join([
         f'cli_tool() {{ J "cli_tool $*"; [[ {tool_rc} -eq 0 ]] && echo "{unit}"; return {tool_rc}; }}',
         'systemctl() { J "systemctl $*"; case "$*" in',
-        f'  "show -p ActiveState --value "*) if [[ -e "$T/journal-started" ]]; then {gone}; else echo active; fi ;;',
+        f'  "show -p ActiveState --value "*) {live} ;;',
         '  esac; }',
         # строки сессий PAM (runuser в действиях частей) — в журнале юнита, но не в потоках сценария
         'journalctl() { J "journalctl $*"; [[ " $* " == *" _TRANSPORT=stdout "* ]] || '
         'echo "pam_unix(runuser:session): session opened for user DUMMY"; echo "DUMMY journal line"; '
-        'touch "$T/journal-started"; exec sleep 30; }',
-        'sleep() { :; }',
+        'touch "$T/journal-started"; echo > "$T/started"; exec sleep 30; }',
+        'sleep() { if [[ -e "$T/slept" ]]; then ' + after + '; return 0; fi; : > "$T/slept"; '
+        'read -r _ < "$T/started" || true; ' + ('kill -INT $$; ' if interrupt else '') + '}',
     ])
     return st.run(extra=extra, call='cmd_restore_follow "/root/DUMMY.awgbk"')
 
@@ -73,3 +82,14 @@ def test_ctrl_c_stops_only_the_display(st):
     assert (st.t / "journal-started").exists()
     assert not [c for c in st.calls if c.startswith(("systemctl stop", "systemctl kill"))], st.calls
     assert r.stdout.count(f"journalctl -fu {UNIT}") >= 2, "после прерывания не сказано, как смотреть ход дальше"
+
+
+def test_ctrl_c_is_caught_even_when_the_tests_run_with_int_ignored(st):
+    """Тесты, запущенные фоном (`&`) из неинтерактивной оболочки, получают INT игнорируемым и передали бы это
+    сценарию — его ловушка не встала бы, и прерывание показа не проверялось бы вовсе."""
+    kept = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        r = _follow(st, interrupt=True, result=f"{UNIT} ok\n")
+    finally:
+        signal.signal(signal.SIGINT, kept)
+    assert r.returncode == 4, r.stdout + r.stderr

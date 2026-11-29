@@ -45,6 +45,11 @@ HELPERS = ("part_run", "agent_env", "agent_sandbox", "agent_mark_put", "json_str
            "iface_was_up", "iface_up_check", "iface_units_settle", "core_stop")
 
 
+_BASH_WITH_DEFAULT_INT = ("import os, signal, sys\n"
+                          "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
+                          "os.execvp(sys.argv[1], sys.argv[1:])\n")
+
+
 def merge_doc(blocked: list[str] | None = None) -> dict:
     return {"line": "same", "empty": False, "created_at": "2026-11-01T12:00:00+00:00", "slots": [],
             "lost": [{"device": "phone", "profile": "Anna", "profile_id": 7, "address": "10.8.1.9/32"}],
@@ -205,8 +210,12 @@ cat <&3 > "{self.t}/seen-copy"; cat <&4 > "{self.t}/seen-plan"
             extra,
             call if call is not None else f'cmd_restore_yes "{self.work}/{COPY}"',
         ])
-        r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=60,
-                           env={"PATH": "/usr/bin:/bin", "AWG_RESTORE_UNIT": UNIT})
+        # сценарий на хосте идёт из терминала или юнитом — INT у него по умолчанию; прогон же наследует
+        # расположение сигналов от процесса тестов, а запущенный фоном (`&`) из неинтерактивной оболочки
+        # получает INT игнорируемым, и тогда `trap … INT` в bash молча не ставится (POSIX: сигнал,
+        # игнорируемый при входе, не перехватить) — Ctrl+C показа не проверить. Сброс — до exec bash
+        r = subprocess.run([sys.executable, "-c", _BASH_WITH_DEFAULT_INT, "bash", "-c", prog], capture_output=True,
+                           text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "AWG_RESTORE_UNIT": UNIT})
         log = t / "log"
         self.calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         return r
