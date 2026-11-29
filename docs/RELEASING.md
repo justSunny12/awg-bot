@@ -145,7 +145,7 @@ GitHub `vX.Y.Z.P — …`.
   | `awgbot/proto/` (провод между частями, реестр владения `owners.toml`, события `events.toml`) и `awgbot/common/` (`compat.py` — версия совместимости и минимум обновления, настройки, сети, сроки) | обе |
   | `awgbot/render/` — тексты экранов и событий; `render/gateway/server.py` — сервер AWG о слотах, `render/gateway/{own,doc}.py` — шлюз о себе, `render/gateway/{drift,join}.py` — обе стороны | по тому, чей текст |
   | `tools/first_device.py`, `tools/gwkit.py`, `tools/gwkit_fetch.py`, `tools/restore.py`, `tools/restorefiles.py`, `tools/fwdrop.py`, `tools/adapter.py` (`reconfigure --bot`; на шлюзе команда отказывает), `tools/flapwatch.sh` | `main` |
-  | `tools/repair.py`, `tools/gwjoined.py` | `gw` |
+  | `tools/repair.py`, `tools/join.py` (подключение шлюза командой) | `gw` |
   | `tools/status.py`, `tools/admin.py`, `tools/firewall.py`, `tools/firewall_words.py`, `tools/agentcli.py` | обе |
   | `tools/release_meta.py`, `tools/release_sign.py` | не поставка (сборка их вырезает) |
   | `install/routing-host-setup.sh`, `install/routing-link-setup.sh`, `install/awg-resolver-setup.sh`, `install/awg-admin-dns-setup.sh`, `install/awg-server-init.sh`, `install/lib/restore.sh`, `install/lib/restoreswap.sh` | `main` |
