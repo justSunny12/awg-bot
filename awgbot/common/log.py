@@ -28,8 +28,9 @@ LETTERS: Final[dict[str, str]] = {"bot": "b", "agent": "a", "core": "c", "cli": 
 _req: contextvars.ContextVar[str] = contextvars.ContextVar("awgbot_req", default="")
 
 # Токен Bot API: «<id бота>:<секрет>» — и сам по себе, и в адресе запроса после «bot».
-# Id бота не секрет (его несёт имя бота), секретная часть скрывается целиком.
-_BOT_TOKEN: Final = re.compile(r"(?<![A-Za-z0-9_-])((?:bot)?\d{6,}):[A-Za-z0-9_-]{6,}")
+# Id бота не секрет (его несёт имя бота), секретная часть скрывается целиком. Id — от пяти цифр: та же
+# форма токена, что принимают служба хоста и агент, — токен, который они пропустили, журнал не выдаст.
+_BOT_TOKEN: Final = re.compile(r"(?<![A-Za-z0-9_-])((?:bot)?\d{5,}):[A-Za-z0-9_-]{6,}")
 HIDDEN: Final = "<скрыт>"
 
 

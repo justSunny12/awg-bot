@@ -4,13 +4,15 @@
 старте не в счёт — процесс, ответивший на него, ещё может до опроса не дойти. Отметку ставит агент вызовом
 `updates.alive("telegram")` от имени цикла бота; без неё каждое обновление откатывается.
 
-Отказ `getUpdates` (сеть, 401) — исключение запроса, отметки нет. Агент не принял вызов — строка журнала и
-повтор на следующем ответе опроса; принял — больше не зовётся до конца процесса. Вызов ждёт ответа агента
-прямо в запросе опроса: обновления этого ответа разбираются после — так отметка не обгоняет свой ответ и не
-идёт второй раз, пока первая в пути.
+Отказ `getUpdates` (сеть, 401) — исключение запроса, отметки нет. Отметка уходит своей задачей после удачного
+ответа: ответ опроса её не ждёт — агент, которого нет (перезапуск), не держит разбор обновлений окно
+переподключения. Пока она в пути, вторая не идёт. Агент не принял вызов — повтор на следующем ответе опроса,
+строка журнала — раз на причину (отказ на каждом ответе раз в 50 с иначе затопил бы журнал); принял —
+больше не зовётся до конца процесса.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
@@ -36,24 +38,42 @@ class Alive(BaseRequestMiddleware):
     def __init__(self, link: Link) -> None:
         self._updates: Final[Any] = link.of(updates_api.Api, "updates")
         self.done = False
+        self._flight: asyncio.Task[None] | None = None
+        self._said: set[str] = set()                             # причины отказа, уже названные в журнале
+
+    @property
+    def in_flight(self) -> bool:
+        """Отметка в пути: вызов агента ещё не ответил."""
+        return self._flight is not None
 
     async def __call__(self, make_request: NextRequestMiddlewareType[TelegramType], bot: Bot,
                        method: TelegramMethod[TelegramType]) -> Response[TelegramType]:
         result = await make_request(bot, method)
-        if not self.done and isinstance(method, GetUpdates):
-            await self._mark()
+        if not self.done and self._flight is None and isinstance(method, GetUpdates):
+            self._flight = asyncio.ensure_future(self._mark())
         return result
 
     async def _mark(self) -> None:
         try:
             with acting(SELF):
                 await self._updates.alive(REASON)
+            self.done = True
         except Exception as e:                                   # noqa: BLE001 — повтор на следующем ответе
             why = e.name if isinstance(e, RemoteError) else type(e).__name__
-            log.warning("отметка жизни агенту не ушла (%s) — повторю на следующем ответе Telegram", why)
+            if why not in self._said:
+                self._said.add(why)
+                log.warning("отметка жизни агенту не ушла (%s) — повторю на следующем ответе Telegram", why)
             return
-        self.done = True
+        finally:
+            self._flight = None
         log.info("Telegram ответил на опрос — отметка жизни передана агенту")
+
+    async def close(self) -> None:
+        """Снять отметку в пути: процесс останавливается, соединение с агентом сейчас закроется."""
+        flight = self._flight
+        if flight is not None:
+            flight.cancel()
+            await asyncio.gather(flight, return_exceptions=True)
 
 
 __all__ = ["Alive", "REASON"]

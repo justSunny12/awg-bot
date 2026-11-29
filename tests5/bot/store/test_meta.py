@@ -122,7 +122,7 @@ def _no_mark(path):
 
 
 @pytest.mark.parametrize("make, found", [
-    (_foreign_text, None), (_foreign_tables, None), (_other_kind, "awg-bot-ui/1"), (_no_mark, None)])
+    (_foreign_tables, None), (_other_kind, "awg-bot-ui/1"), (_no_mark, None)])
 def test_foreign_file_is_refused_and_left_untouched(tmp_path, make, found):
     path = tmp_path / FILE
     make(path)
@@ -154,3 +154,29 @@ def test_data_directory_comes_from_the_unit_or_the_registry():
     assert where({}) == DEFAULT_DIR and where({"STATE_DIRECTORY": ""}) == DEFAULT_DIR
     files = {r.name: r.owner for r in owners.load().records if r.kind == "file"}
     assert files.get((DEFAULT_DIR / FILE).as_posix()) == "bot"
+
+
+def test_a_file_that_is_not_a_base_is_put_aside_and_a_clean_base_starts(tmp_path, caplog):
+    path = tmp_path / FILE
+    _foreign_text(path)
+    (tmp_path / (FILE + "-wal")).write_bytes(b"old wal")
+    before = _print(path)
+    d = open_store(tmp_path, now=lambda: 86400.0 * 365)
+    try:
+        assert meta.zone(d) is None
+    finally:
+        d.close()
+    aside = tmp_path / f"{FILE}.broken-19710101000000"
+    assert _print(aside) == before, "отложен как есть, переименованием"
+    wal = tmp_path / (FILE + "-wal")
+    assert not wal.exists() or wal.read_bytes() != b"old wal", "чужой журнал при новой базе не остался"
+    assert aside.name in caplog.text
+    open_store(tmp_path).close()                                 # новая база — своя
+
+
+def test_a_base_that_cannot_be_opened_is_refused_as_io_and_left_alone(tmp_path):
+    (tmp_path / FILE).mkdir()
+    with pytest.raises(Refused) as e:
+        open_store(tmp_path)
+    assert e.value.why == "io" and e.value.found
+    assert sorted(p.name for p in tmp_path.iterdir()) == [FILE] and (tmp_path / FILE).is_dir()

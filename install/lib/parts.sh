@@ -344,7 +344,9 @@ EOF
     # Бот. ConditionPathExists: файл окружения с токеном кладёт служба хоста (в свой каталог, не в
     # каталог бота — пользователь бота не подменит его ссылкой); без файла EnvironmentFile валил бы
     # запуск, и Restart= крутил бы отказ каждые RestartSec. Условие — тихий пропуск. На автозагрузку
-    # бота ставит и с неё снимает служба хоста, когда кладёт и убирает этот файл
+    # бота ставит и с неё снимает служба хоста, когда кладёт и убирает этот файл. Код 2 — бот сам знает, что
+    # перезапуск не поможет (пустой токен, база чужого вида): юнит остаётся failed, и это видят parts_check и
+    # status, а не бот, перезапускаемый каждые RestartSec
     cat > "$UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG Telegram bot
@@ -378,6 +380,7 @@ UMask=0077
 ExecStart="$INSTALL_DIR/venv/bin/python" -m awgbot bot
 Restart=always
 RestartSec=5
+RestartPreventExitStatus=2
 
 [Install]
 WantedBy=multi-user.target

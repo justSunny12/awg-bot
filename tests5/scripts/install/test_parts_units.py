@@ -126,6 +126,12 @@ def test_every_part_starts_by_its_own_name_and_restarts_always(units, which, par
     assert units.values(which, "WantedBy") == ["multi-user.target"]
 
 
+def test_only_the_bot_stays_down_on_its_code_2(units):
+    """Код 2 — бот знает, что перезапуск не поможет (пустой токен, база чужого вида): юнит остаётся failed."""
+    assert units.values("bot", "RestartPreventExitStatus") == ["2"]
+    assert units.values("agent", "RestartPreventExitStatus") == []
+
+
 def test_the_update_guard_runs_only_before_the_host_service(units):
     """Сторож обновления — только у службы хоста: агент и бот стартуют после неё."""
     assert units.values("core", "ExecStartPre") == [f"-{INST}/awg-bot.sh __update_guard --start"]

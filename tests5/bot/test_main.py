@@ -1,7 +1,7 @@
 """Процесс бота (`bot/main.py`) в одном цикле событий: подставной агент на настоящем сокете, подставная сессия
 Bot API, хранилище на временном каталоге.
 
-Порядок старта: `getMe` до привета, опрос — после привета, пояса и показа профиля; агента нет — ждать с
+Порядок старта: `getMe` до привета, опрос — после привета и пояса, показ профиля — после опроса; агента нет — ждать с
 отступом без опроса; агент перезапустился — опрос идёт, соединение вернулось, агент снова узнал бота; остановка
 и SIGTERM — код 0, соединение закрыто; токен отвергнут или не по форме — бот не выходит, называет агенту
 `refused` и не опрашивает; Telegram не ответил — `unreachable`, опрос всё равно; роль шлюза — диспетчер шлюза;
@@ -17,10 +17,13 @@ import contextlib
 import logging
 import os
 import signal
+import sqlite3
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 import pytest
+from aiogram import Dispatcher
+from aiogram.enums import ParseMode
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.access.model import Who
@@ -28,8 +31,8 @@ from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Zone
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot import main as bot_main
-from awgbot.bot import routers
-from awgbot.bot.agent import SHARES
+from awgbot.bot import display, routers
+from awgbot.agent import serve as agent_serve
 from awgbot.bot.store import meta, open_store
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.kit.tg import Reply, Tg, hang, net, ok, unauthorized
@@ -50,7 +53,7 @@ def noting(fact: Callable[[], None], reply: Reply) -> Reply:
 
 def _tg(me: Reply | None = None) -> Tg:
     return Tg().on("getMe", me or ok(ME)).on("deleteMyCommands", ok(True)).on("setMyCommands", ok(True)) \
-        .on("getUpdates", ok([]), hang())
+        .on("deleteWebhook", ok(True)).on("getUpdates", ok([]), hang())
 
 
 class Stand:
@@ -94,11 +97,11 @@ async def stand(sockdir: str, tg: Tg, **kw: Any) -> AsyncIterator[Stand]:
         await s.agent.stop()
 
 
-async def test_getme_before_the_welcome_and_polling_after_zone_and_profile(sockdir):
+async def test_getme_before_the_welcome_and_polling_after_zone_then_the_profile(sockdir):
     seen: dict[str, Any] = {}
     s = Stand(sockdir, Tg())
     s.tg.on("getMe", noting(lambda: seen.setdefault("hello_at_getme", s.agent.greeter.tries), ok(ME))) \
-        .on("deleteMyCommands", ok(True)).on("setMyCommands", ok(True)) \
+        .on("deleteMyCommands", ok(True)).on("setMyCommands", ok(True)).on("deleteWebhook", ok(True)) \
         .on("getUpdates", noting(lambda: seen.setdefault("at_poll", (
             s.agent.greeter.tries, len(s.settings.calls_of("zone")), list(s.tg.names()))), ok([])), hang())
     await s.agent.start()
@@ -108,7 +111,8 @@ async def test_getme_before_the_welcome_and_polling_after_zone_and_profile(sockd
         assert seen["hello_at_getme"] == 0, "getMe — до привета"
         tries, zones, before = seen["at_poll"]
         assert tries >= 1 and zones == 1, "опрос — после привета и пояса"
-        assert "setMyCommands" in before, "опрос — после показа профиля"
+        assert "deleteWebhook" in before, "до опроса снят вебхук"
+        await until(lambda: "setMyCommands" in s.tg.names())
         await until(lambda: len(s.agent.named) == 1)
         named = s.agent.named[0]
         assert named.ok and named.bot_id == 4242, "агент на привете получил итог getMe из памяти"
@@ -148,7 +152,8 @@ async def test_an_agent_restart_keeps_polling_and_the_link_comes_back(sockdir):
         await s.agent.start()
         await until(lambda: len(s.agent.named) == 2)
         assert s.agent.named[1].ok, "после переподключения агент снова узнал бота"
-        assert not s.task.done() and s.tg.names().count("getMe") == 2, "опрос не поднимался заново"
+        assert not s.task.done() and s.tg.names().count("getMe") == 1, \
+            "опрос не поднимался заново и взял ответ getMe старта, а не спросил второй раз"
         await until(lambda: len(s.settings.calls_of("zone")) == 2)
 
 
@@ -235,17 +240,174 @@ async def test_without_a_role_word_the_code_is_1(sockdir):
         assert s.polls() == 0
 
 
+def _foreign_base(path: Path) -> bytes:
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE ui_state (chat_id INTEGER PRIMARY KEY)")
+    con.commit()
+    con.close()
+    return path.read_bytes()
+
+
 async def test_a_foreign_store_gives_code_2_and_is_not_touched(sockdir):
     async with stand(sockdir, _tg()) as s:
         s.store.mkdir(mode=0o700)
         foreign = s.store / "ui.db"
-        foreign.write_bytes(b"not a database at all" * 8)
+        before = _foreign_base(foreign)
         s.run()
         assert await s.code() == 2
-        assert foreign.read_bytes() == b"not a database at all" * 8
+        assert foreign.read_bytes() == before
         assert s.tg.sent == [] and s.agent.greeter.tries == 0, "до хранилища — ни Telegram, ни агента"
 
 
-def test_threads_cover_the_agent_share_the_event_wait_the_store_and_the_port():
-    assert bot_main.THREADS >= bot_main.AGENT_CALLS + 2 + SHARES["agent"]
+def test_threads_cover_the_agent_share_the_store_the_batch_wait_the_resolver_and_the_fingerprint():
+    assert bot_main.THREADS >= bot_main.AGENT_CALLS + 4
     assert bot_main.THREADS > 5, "стандартный исполнитель на одном ядре — пять нитей"
+
+
+def test_the_agent_calls_are_the_bot_share_at_the_agent():
+    assert bot_main.AGENT_CALLS == agent_serve.SHARES["bot"]
+
+
+UPDATE = {"update_id": 1, "message": {"message_id": 7, "date": 0, "chat": {"id": 42, "type": "private"},
+                                      "from": {"id": 42, "is_bot": False, "first_name": "A"}, "text": "hi"}}
+
+
+def _slow_handler(monkeypatch: pytest.MonkeyPatch, enter: Callable[[], Any]) -> None:
+    """Каждое обновление держит обработчик, пока не отпустит `enter()` (корутина); вход и маршруты не зовутся."""
+    real = routers.make_dispatcher
+
+    def spy(word: str, **kw: Any) -> Dispatcher:
+        dp = real(word, **kw)
+
+        async def hold(handler: Any, event: Any, data: Any) -> None:
+            await enter()
+        dp.update.middleware(hold)
+        return dp
+    monkeypatch.setattr(routers, "make_dispatcher", spy)
+
+
+def _leftovers() -> list[str]:
+    names = ("_polling", "_process_update", "feed_update")
+    return [repr(t) for t in asyncio.all_tasks() if any(n in repr(t.get_coro()) for n in names)]
+
+
+async def test_stop_lets_a_started_handler_finish_before_the_link_closes(sockdir, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="aiogram.dispatcher")
+    release = asyncio.Event()
+    seen: list[bool] = []
+    s = Stand(sockdir, _tg().reset("getUpdates").on("getUpdates", ok([UPDATE]), hang()))
+
+    async def enter() -> None:
+        seen.append(True)
+        await release.wait()
+        seen.append(not s.agent.peers[-1].closed)
+    _slow_handler(monkeypatch, enter)
+    await s.agent.start()
+    try:
+        s.run()
+        await until(lambda: seen == [True])
+        s.stop.set()
+        await until(lambda: "Polling stopped" in caplog.text)
+        assert not s.task.done(), "остановка ждёт начатый обработчик"
+        release.set()
+        assert await s.code() == 0
+        assert seen == [True, True], "обработчик дошёл до конца при живом соединении"
+        assert _leftovers() == [], "после остановки нет задач опроса и обработчиков"
+    finally:
+        s.stop.set()
+        await asyncio.gather(*(t for t in [s.task] if t is not None), return_exceptions=True)
+        await s.agent.stop()
+
+
+async def test_a_handler_past_the_limit_is_taken_off_and_the_stop_still_ends(sockdir, monkeypatch):
+    seen: list[str] = []
+
+    async def enter() -> None:
+        seen.append("in")
+        await asyncio.Event().wait()
+    _slow_handler(monkeypatch, enter)
+    async with stand(sockdir, _tg().reset("getUpdates").on("getUpdates", ok([UPDATE]), hang())) as s:
+        s.run(step_s=0.2)
+        await until(lambda: seen == ["in"])
+        s.stop.set()
+        assert await s.code() == 0
+        assert _leftovers() == []
+        await until(lambda: s.agent.peers[0].closed)
+
+
+async def test_a_stop_while_waiting_for_the_agent_gives_code_0(sockdir, caplog):
+    caplog.set_level(logging.INFO, logger="awgbot.bot")
+    s = Stand(sockdir, _tg())
+    s.run()
+    await until(lambda: "агента нет на сокете" in caplog.text)
+    s.stop.set()
+    assert await s.code() == 0
+    assert s.polls() == 0 and s.tg.closed >= 1
+
+
+async def test_a_stop_while_telegram_hangs_on_getme_gives_code_0(sockdir):
+    async with stand(sockdir, _tg(hang())) as s:
+        s.run()
+        await until(lambda: "getMe" in s.tg.names())
+        s.stop.set()
+        assert await s.code() == 0
+        assert s.agent.greeter.tries == 0, "SIGTERM не ждёт getMe и до агента не дошёл"
+
+
+async def test_a_webhook_left_on_the_token_is_removed_and_a_refusal_does_not_stop_polling(sockdir):
+    tg = _tg().reset("deleteWebhook").on("deleteWebhook", net(connect=True))
+    async with stand(sockdir, tg) as s:
+        s.run()
+        await until(lambda: s.polls() >= 1)
+        sent = [m for m in s.tg.sent if m.__api_method__ == "deleteWebhook"]
+        assert sent and sent[0].drop_pending_updates is False, "очередь обновлений не сбрасывается"
+
+
+@pytest.mark.parametrize("role, profile", [("server", True), ("gateway", False)])
+async def test_only_the_server_shows_the_profile_and_both_set_the_menu(sockdir, role, profile):
+    tg = _tg().on("getMyName", ok({"name": "Old"})).on("setMyName", ok(True)) \
+        .on("getMyDescription", ok({"description": "D"})).on("getMyShortDescription", ok({"short_description": "S"}))
+    async with stand(sockdir, tg, caps=(role,)) as s:
+        s.conf.mkdir()
+        (s.conf / display.FILE).write_text('bot_identity:\n  name: "Alpha"\n', encoding="utf-8")
+        s.run()
+        await until(lambda: "setMyCommands" in s.tg.names())
+        assert ("setMyName" in s.tg.names()) is profile
+
+
+def test_the_bot_speaks_html_without_link_previews():
+    bot = bot_main._bot(TOKEN, Tg)
+    assert bot is not None
+    assert bot.default.parse_mode == ParseMode.HTML and bot.default.link_preview_is_disabled is True
+
+
+async def test_a_store_that_is_not_a_base_is_put_aside_and_the_bot_starts_clean(sockdir, caplog):
+    caplog.set_level(logging.WARNING, logger="awgbot.bot.store")
+    async with stand(sockdir, _tg()) as s:
+        s.store.mkdir(mode=0o700)
+        (s.store / "ui.db").write_bytes(b"not a database at all" * 8)
+        s.run(now=lambda: 0.0)
+        await until(lambda: s.polls() >= 1)
+        aside = s.store / "ui.db.broken-19700101000000"
+        assert aside.read_bytes() == b"not a database at all" * 8
+        assert "ui.db.broken-19700101000000" in caplog.text
+
+
+async def test_a_store_that_cannot_be_opened_gives_code_1(sockdir):
+    async with stand(sockdir, _tg()) as s:
+        (s.store / "ui.db").mkdir(parents=True)
+        s.run()
+        assert await s.code() == 1
+        assert s.tg.sent == [] and s.agent.greeter.tries == 0
+
+
+def test_the_store_is_opened_before_aiogram_is_imported(tmp_path):
+    import subprocess
+    import sys
+    _foreign_base(tmp_path / "ui.db")
+    code = ("import asyncio, sys; from pathlib import Path; from awgbot.bot import main; "
+            "rc = asyncio.run(main.run('4242:x', store=Path(sys.argv[1]))); "
+            "print(rc, 'aiogram' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True,
+                         cwd=str(Path(__file__).resolve().parents[2]), timeout=60)
+    assert out.stdout.split() == ["2", "False"], out.stderr

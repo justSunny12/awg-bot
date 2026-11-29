@@ -51,9 +51,10 @@ def _unnamed(why: AdapterWhy) -> AdapterInfo:
 
 async def ask(bot: Bot) -> AdapterInfo:
     """`getMe` своего токена — итог для `Port.named`. Токен не принят — `why=refused`, не ответил —
-    `why=unreachable`; одна строка журнала без текста ответа."""
+    `why=unreachable`; одна строка журнала без текста ответа. Ответ aiogram запоминает в боте (`me()`): опрос
+    на старте берёт его оттуда, а не вторым `getMe`."""
     try:
-        me = await bot.get_me()
+        me = await bot.me()
     except _REFUSED as e:
         log.warning("getMe: Telegram не принял токен бота (%s)", type(e).__name__)
         return _unnamed("refused")

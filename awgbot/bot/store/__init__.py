@@ -7,7 +7,8 @@
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from . import content, meta, nav, schema
@@ -26,9 +27,10 @@ def where(env: Mapping[str, str]) -> Path:
     return Path(first) if first else DEFAULT_DIR
 
 
-def open_store(directory: Path) -> Db:
-    """Открыть базу бота со всеми таблицами `schema`; чужой файл — `Refused`, файл не тронут."""
-    return open_db(directory)
+def open_store(directory: Path, *, now: Callable[[], float] = time.time) -> Db:
+    """Открыть базу бота со всеми таблицами `schema`. База чужого вида — `Refused("foreign")`, файл не тронут;
+    файл не база — отложен в сторону, база начата чистой; сбой диска или замок — `Refused("io")`."""
+    return open_db(directory, now=now)
 
 
 __all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "Refused", "content", "meta", "nav", "open_store",

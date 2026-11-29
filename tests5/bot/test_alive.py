@@ -1,6 +1,7 @@
 """Отметка жизни по Telegram (`bot/tg/alive.py`): первый удачный ответ на опрос — `updates.alive("telegram")`
-от имени цикла бота, один раз на процесс; отказ опроса — не признак жизни; агент не принял — повтор на следующем
-ответе. Подставной агент на настоящем сокете, подставная сессия Bot API.
+от имени цикла бота, один раз на процесс, своей задачей — ответ опроса её не ждёт; отказ опроса — не признак
+жизни; агент не принял — повтор на следующем ответе, строка журнала — раз на причину. Подставной агент на
+настоящем сокете, подставная сессия Bot API.
 
 Цена ошибки: без отметки сторож откатывает каждое обновление с включённым адаптером; отметка по `getMe` или по
 отказу опроса пропустила бы процесс, который до опроса не дошёл.
@@ -43,6 +44,7 @@ class Stand:
         return self
 
     async def __aexit__(self, *_: object) -> None:
+        await self.alive.close()
         await self.link.close()
         await self.agent.stop()
 
@@ -58,6 +60,7 @@ async def test_the_first_answer_to_polling_marks_once_as_the_bot_cycle(sockdir):
         assert s.marks() == [], "getMe — не опрос: отметки нет"
         for _ in range(3):
             await s.bot.get_updates()
+        await until(lambda: s.alive.done and not s.alive.in_flight)
         assert s.marks() == ["adapter:telegram"], "одна отметка на процесс, от имени цикла бота"
         assert s.updates.calls_of("alive") == [{"reason": "telegram"}]
         assert s.agent.keys == [], "отметка — без ключа действия"
@@ -71,8 +74,9 @@ async def test_a_refused_poll_is_not_a_sign_of_life(sockdir, refusal):
         s.updates.answer("alive", True)
         with pytest.raises((TelegramNetworkError, TelegramUnauthorizedError)):
             await s.bot.get_updates()
-        assert s.marks() == [] and not s.alive.done
+        assert s.marks() == [] and not s.alive.done and not s.alive.in_flight
         await s.bot.get_updates()
+        await until(lambda: s.alive.done)
         assert s.marks() == ["adapter:telegram"]
 
 
@@ -81,10 +85,12 @@ async def test_an_agent_that_did_not_take_the_mark_is_asked_again_on_the_next_an
     async with Stand(sockdir, tg) as s:
         s.updates.refuse("alive", "busy", {"why": "lock"}).answer("alive", True)
         assert await s.bot.get_updates() == [], "отказ агента не ломает ответ опроса"
-        assert len(s.marks()) == 1 and not s.alive.done
+        await until(lambda: len(s.marks()) == 1 and not s.alive.in_flight)
+        assert not s.alive.done
         await s.bot.get_updates()
+        await until(lambda: s.alive.done)
         await s.bot.get_updates()
-        assert len(s.marks()) == 2 and s.alive.done
+        assert len(s.marks()) == 2
 
 
 async def test_without_the_agent_the_poll_answer_still_comes_and_the_mark_waits(sockdir):
@@ -94,8 +100,21 @@ async def test_without_the_agent_the_poll_answer_still_comes_and_the_mark_waits(
         await s.agent.stop()
         await until(lambda: s.link.held() is None)
         assert await s.bot.get_updates() == []
+        assert s.alive.in_flight, "ответ опроса пришёл, пока отметка ждёт агента"
+        await until(lambda: not s.alive.in_flight)
         assert not s.alive.done
         await s.agent.start()
         await until(lambda: s.link.held() is not None)
         await s.bot.get_updates()
-        assert s.alive.done and s.marks() == ["adapter:telegram"]
+        await until(lambda: s.alive.done)
+        assert s.marks() == ["adapter:telegram"]
+
+
+async def test_a_repeated_refusal_is_said_once_per_reason(sockdir, caplog):
+    tg = Tg().on("getUpdates", ok([]))
+    async with Stand(sockdir, tg) as s:
+        s.updates.refuse("alive", "busy", {"why": "lock"})
+        for n in range(1, 4):
+            await s.bot.get_updates()
+            await until(lambda n=n: len(s.marks()) == n and not s.alive.in_flight)
+        assert caplog.text.count("busy") == 1 and not s.alive.done

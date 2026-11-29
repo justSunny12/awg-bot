@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.arch import PKG, ROOT, breaks, imports, module_name
+from tests5.kit.arch.parts import THIRD_PARTY_AT
 
 
 def _sources() -> list[Path]:
@@ -294,8 +295,9 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.zzshow", "aiohttp", False),
     ("awgbot.bot.zzshow", "yaml", True),
     ("awgbot.bot.zzshow", "qrcode", True),
-    ("awgbot.bot.display", "yaml", False),                                # свой файл показа — только этому модулю
-    ("awgbot.bot.display", "ruamel.yaml", True),
+    ("awgbot.bot.display", "ruamel.yaml", False),                         # свой файл показа — только этому модулю
+    ("awgbot.bot.display", "yaml", True),                                 # PyYAML — не боту
+    ("awgbot.bot.show", "ruamel.yaml", True),
     # агент и прочие части бота не знают; aiogram — только боту
     ("awgbot.agent.zzusr.ops", "awgbot.bot", True),
     ("awgbot.agent.zzusr.api", "awgbot.bot.zzshow", True),
@@ -308,6 +310,17 @@ def test_string_imports_resolve_against_the_named_package():
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор модуля."""
     assert (breaks(source, target) is not None) is bad, (source, target, breaks(source, target))
+
+
+def test_every_package_granted_to_one_module_is_really_imported_there():
+    """Исключение «сторонний пакет одному модулю» не переживает своего модуля: пакет из записи модуль на деле
+    импортирует, иначе запись — дыра для следующего, кто придёт с тем же пакетом."""
+    assert THIRD_PARTY_AT, "перечень пуст — проверке не на чем стоять"
+    for mod, packages in THIRD_PARTY_AT.items():
+        path = ROOT / (mod.replace(".", "/") + ".py")
+        assert path.is_file(), f"{mod}: модуля записи нет"
+        tops = {imp.target.split(".")[0] for imp in imports(path)}
+        assert packages <= tops, f"{mod}: не импортирует {sorted(packages - tops)}"
 
 
 def test_assembly_does_not_lift_the_direction_between_parts():

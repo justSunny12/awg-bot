@@ -1,16 +1,25 @@
 """Своя база бота `ui.db`: одно соединение на процесс, запись — в потоке, вид файла — отметкой.
 
 База держит только показ (живое меню, история меню, служебные сообщения, служебные отметки процесса);
-решений о предмете в ней нет — они у агента. Файл чужого вида не открывается и не трогается: схему
-поверх чужих таблиц бот не накатывает, иначе испорченный или подложенный файл молча стал бы «своим».
+решений о предмете в ней нет — они у агента. Три исхода открытия, кроме своей базы:
+- файл — база sqlite чужого вида (чужие таблицы, чужая отметка или её нет) — отказ `foreign`, файл не тронут:
+  схему поверх чужих таблиц бот не накатывает, иначе подложенный файл молча стал бы «своим», а перезапуск
+  этого не исправит;
+- файл — не база sqlite либо не читается как база (испорчен) — откладывается в сторону рядом
+  (`ui.db.broken-<UTC ГГГГММДДччммсс>`, переименованием — владелец и права те же), бот начинает с чистой:
+  в базе только показ, потерять его — меньше, чем стоять; строка журнала называет отложенный файл;
+- сбой диска или замок (`OperationalError`: «database is locked», «unable to open») — отказ `io`: файл не
+  чужой, и перезапуск может помочь.
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sqlite3
 import stat
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,14 +31,17 @@ FILE = "ui.db"
 FILE_MODE = 0o600
 DIR_MODE = 0o700
 
-Why = Literal["foreign"]
+Why = Literal["foreign", "io"]
+
+log = logging.getLogger("awgbot.bot.store")
 
 P = ParamSpec("P")
 T = TypeVar("T")
 
 
 class Refused(Exception):
-    """База не открыта: `why` — код причины, `found` — отметка вида в файле (None — её нет или файл не база)."""
+    """База не открыта: `why` — код причины (`foreign` — база чужого вида, `io` — сбой диска или замок);
+    `found` — у `foreign` отметка вида в файле (None — её нет), у `io` — текст ошибки sqlite."""
 
     def __init__(self, why: Why, path: Path, found: str | None) -> None:
         super().__init__(why, str(path), found)
@@ -90,28 +102,38 @@ def _file(path: Path) -> None:
         path.chmod(FILE_MODE)
 
 
+class _Broken(Exception):
+    """Файл не читается как база sqlite (не база или испорчен)."""
+
+
 def _kind(con: sqlite3.Connection, path: Path) -> str | None:
-    """Отметка вида; None — база пустая (своя, ещё не размеченная). Файл не база или чужой вид — отказ."""
+    """Отметка вида; None — база пустая (своя, ещё не размеченная). Чужой вид — отказ, файл не база — `_Broken`;
+    сбой диска или замок (`OperationalError`) — наверх как есть."""
     try:
         names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        row = con.execute("SELECT value FROM ui_meta WHERE key = ?", (KIND_KEY,)).fetchone() \
+            if "ui_meta" in names else None
+    except sqlite3.OperationalError:
+        raise
     except sqlite3.DatabaseError:
-        raise Refused("foreign", path, None) from None
+        raise _Broken() from None
     if not names:
         return None
-    row = con.execute("SELECT value FROM ui_meta WHERE key = ?", (KIND_KEY,)).fetchone() \
-        if "ui_meta" in names else None
     found = str(row[0]) if row else None
     if found != KIND:
         raise Refused("foreign", path, found)
     return found
 
 
-def open_db(directory: Path, ddl: Sequence[str] = DDL) -> Db:
-    """Открыть (создать) `ui.db` в каталоге данных бота и досоздать таблицы `ddl` одной транзакцией.
+def _aside(path: Path, now: float) -> Path:
+    """Отложить испорченный файл рядом под именем с моментом UTC; ответ — новое имя. Журналы sqlite при нём
+    (`-wal`, `-shm`) sqlite снимает сам, закрывая соединение, которое файл не прочло."""
+    aside = path.with_name(f"{path.name}.broken-{time.strftime('%Y%m%d%H%M%S', time.gmtime(now))}")
+    os.replace(path, aside)
+    return aside
 
-    Отметка вида ставится только при разметке пустой базы; у размеченной — досоздаются недостающие таблицы."""
-    _dir(directory)
-    path = directory / FILE
+
+def _open(path: Path, ddl: Sequence[str]) -> Db:
     fresh = not path.exists()
     if fresh:
         _file(path)
@@ -135,3 +157,26 @@ def open_db(directory: Path, ddl: Sequence[str] = DDL) -> Db:
         con.close()
         raise
     return Db(con, path)
+
+
+def open_db(directory: Path, ddl: Sequence[str] = DDL, *, now: Callable[[], float] = time.time) -> Db:
+    """Открыть (создать) `ui.db` в каталоге данных бота и досоздать таблицы `ddl` одной транзакцией.
+
+    Отметка вида ставится только при разметке пустой базы; у размеченной — досоздаются недостающие таблицы.
+    Чужой вид — `Refused("foreign")`, файл не тронут; файл не база — отложен в сторону (момент — по `now`),
+    база начата чистой; сбой диска или замок — `Refused("io")`."""
+    _dir(directory)
+    path = directory / FILE
+    try:
+        try:
+            return _open(path, ddl)
+        except _Broken:
+            aside = _aside(path, now())
+            log.warning("база бота %s не читается как база sqlite — отложена в %s, начинаю с чистой", path,
+                        aside.name)
+        try:
+            return _open(path, ddl)
+        except _Broken:                                          # свежий файл не читается: диск, а не файл
+            raise Refused("io", path, "fresh base unreadable") from None
+    except sqlite3.OperationalError as e:
+        raise Refused("io", path, str(e)) from None
