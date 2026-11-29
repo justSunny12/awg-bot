@@ -130,9 +130,10 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                               releases=slots_releases, riders=slots_riders, feeds_path=data / slots_build.FEEDS,
                               names=slots_net.Dns(), transport=Tcp())
     nat: Bind[routing_needs.Nat] = Bind("routing.nat")
+    provisioning: Bind[routing_needs.Provisioning] = Bind("routing.provisioning")
     routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
                                   slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
-                                  health=health.api, mail=mail.api, nat=nat, net=Web())
+                                  health=health.api, mail=mail.api, nat=nat, provisioning=provisioning, net=Web())
     sshd: Bind[firewall_needs.Sshd] = Bind("firewall.sshd")
     firewall = firewall_build.build(base, host=firewall_core.Core(host), devices=devices.api, peers=peers.api,
                                     resolver=resolver.api, slots=slots.api, sshd=sshd, names=firewall_net.Dns())
@@ -145,7 +146,8 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                                   routing=routing.api, migration=migration.api, telegram=telegram.api)
     backups = backups_build.build(base, host=backups_core.Core(host), identity=identity.api, mail=mail.api,
                                   telegram=telegram.api, slots=slots.api, peers=peers.api, updates=updates.api,
-                                  configs=configs.api, words=mail_words, data=data, copies=copies, conf_root=conf)
+                                  configs=configs.api, words=mail_words, data=data, copies=copies, conf_root=conf,
+                                  routing=routing.api)
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — `Solo` ──
     writes.put(Solo())
@@ -175,6 +177,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     slots_releases.put(updates_serves.Releases(updates.api))
     slots_riders.put((updates_serves.Rider(updates.api), backups_serves.Rider(backups.api)))
     nat.put(firewall_serves.Nat(firewall.api))
+    provisioning.put(backups_serves.Provisioning(backups.api))
     sshd.put(sshaccess_serves.Sshd(sshaccess.api))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, users, devices, peers, resolver, configs,

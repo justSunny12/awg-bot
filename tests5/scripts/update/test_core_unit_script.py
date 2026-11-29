@@ -99,7 +99,7 @@ class _Units:
             'log() { :; }; warn() { echo "WARN $*" >&2; }; die() { echo "DIE $*" >&2; exit 1; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
             core_funcs(script), _func(script, "install_role"),
-            _func(script, "is_gateway_role"), _func(script, "install_unit"), pre, "install_unit",
+            _func(script, "is_gateway_role"), _func(script, "agent_env"), _func(script, "agent_sandbox"), _func(script, "install_unit"), pre, "install_unit",
         ])
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)
@@ -445,7 +445,12 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
                # работает ничего; restart — повтор поверх стоящего берёт новое окружение) и по нему судит
                # итоговая карта; перенастройка, сменившая core.env, — try-restart работающего
-               "cmd_reconfigure": ["is-active", "restart", "try-restart"]}
+               "cmd_reconfigure": ["is-active", "restart", "try-restart"],
+               # восстановление из резервной копии меняет файлы под службой хоста: стоит ли она после
+               # core_stop, и в ловушке — поднята ли перед подъёмом частей
+               "cmd_restore_yes": ["is-active"], "restore_settle_up": ["is-active"],
+               # и её запуск после замены: отказ — откат из дублей, а не выход, как у core_start
+               "restore_core_start": ["start"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()
@@ -458,9 +463,10 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
             callers.add(m.group(1))
     assert {k: sorted(set(v)) for k, v in seen.items()} == allowed, seen
     # post_update_rescue — ловушка второй половины обновления: сбой мог случиться уже после запуска
-    # сервиса, а прежний код возвращается и под core
+    # сервиса, а прежний код возвращается и под core; restore_settle — возврат прерванной замены
+    # восстановления: служба хоста могла подняться на новых файлах или ждать перезапуска
     assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert",
-                       "post_update_rescue", "cmd_rollback"}, callers
+                       "post_update_rescue", "cmd_rollback", "cmd_restore_yes", "restore_settle"}, callers
 
 
 # ── core_stop в путях смены кода ─────────────────────────────────────────────

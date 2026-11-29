@@ -36,7 +36,7 @@ def _units(tmp_path: Path) -> tuple[str, str, str]:
         "set -euo pipefail", f'UNIT_PATH="{unit}"', core_globals(tmp_path), etc_globals(tmp_path, etc=tmp_path / "etc"),
         'INSTALL_DIR="/opt/awg-bot"; SELF_LINK="/usr/local/bin/awg-bot"; DATA_DIR="/var/lib/awg-bot"',
         "log() { :; }; warn() { :; }; systemctl() { :; }", core_funcs(SRC),
-        *(_func(SRC, n) for n in ("install_role", "is_gateway_role", "install_unit")),
+        *(_func(SRC, n) for n in ("install_role", "is_gateway_role", "agent_env", "agent_sandbox", "install_unit")),
         "install_unit", 'printf "%s\\n%s\\n" "$CORE_UNIT_PATH" "$BOT_ENV"'])
     r = _bash(prog)
     assert r.returncode == 0, r.stderr

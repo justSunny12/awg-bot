@@ -1,4 +1,5 @@
-"""Исполнение порта слотов у модуля копий: `Rider` семейства `restore`; своих портов у модуля нет.
+"""Исполнения портов нижних у модуля копий: `Rider` семейства `restore` (слоты) и `Provisioning` (маршруты); своих
+портов у модуля нет.
 
 Цена ошибки: слова восстановления шлюзам возит не тот модуль — шлюз после восстановления не узнаёт о нём; на
 сервере снова появляется вопрос «мешает ли пара» — восстановление и осмотр отказывают без причины.
@@ -17,7 +18,7 @@ def _serves():
 def test_there_are_no_ports_of_the_pair():
     for name in ("Hold", "Pair"):
         assert not hasattr(backups_api, name), f"порт пары {name} вернулся в договор копий"
-    assert backups_serves.__all__ == ["Rider"], "у модуля копий снова свои исполнения портов"
+    assert backups_serves.__all__ == ["Provisioning", "Rider"], "у модуля копий снова свои исполнения портов"
 
 
 def test_the_rider_of_backups_carries_the_restore_family(b):

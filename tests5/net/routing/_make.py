@@ -5,7 +5,7 @@ devices`, `routing_domain.profile_id → clients`), поэтому стенд �
 `identity`, `users`, `devices` — их сборками, `tests5/people/users/_make.py::People`) и `routing` над той же базой.
 Профили и устройства заводятся операциями договоров людей; прочие соседи — подставные по `Protocol`.
 
-Что взято из договора: `routing/api.py` — 26 операций, порт у себя `Nat` (firewall), исполнения
+Что взято из договора: `routing/api.py` — 26 операций, порты у себя `Nat` (firewall) и `Provisioning` (backups), исполнения
 портов нижних в `routing/serves.py` (`slots.Traffic`, `slots.Policy`, `users.Dependents`, `devices.Lifecycle`,
 `traffic.Links`); нужды от нижних модулей: `health.boot`, `users`, `devices`, `slots.list/get/base_link/base_link_put/
 link_state/feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs.server_host`, `notify.mail.box`;
@@ -13,8 +13,8 @@ link_state/feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs
 шаг старта `routing.cold_start`; списки и фиды качаются из процесса агента.
 
 Догадки (на стыке правится только этот файл):
-- `routing/build.py::build(base, *, users, devices, health, slots, resolver, peers, configs, mail, host, nat, net,
-  sleep)` (докстрока сборки); место порта `nat` — `Bind`; `sleep` — пауза диагностики, у стенда — без
+- `routing/build.py::build(base, *, users, devices, health, slots, resolver, peers, configs, mail, host, nat,
+  provisioning, net, sleep)` (докстрока сборки); места портов `nat` и `provisioning` — `Bind`; `sleep` — пауза диагностики, у стенда — без
   ожидания по часам (`World.naps`, `World.on_nap`);
 - сторона хоста — `routing._host.core.Core(host_client)`;
 - сеть наружу — порт сети модуля (аргумент сборки `net`, протокол `routing/_net.py::Net`): `fetch(url) -> (тело
@@ -362,6 +362,8 @@ class World(People):
         self.mail.answer("box", None)
         self.nat = fake(routing_needs.Nat)
         self.nat.answer("covers", True)
+        self.provisioning = fake(routing_needs.Provisioning)
+        self.provisioning.answer("pending", False)
 
     def _link_state(self, slot: int) -> LinkState:
         """Линк слота, через который зонд проходит (или чей линк жив — `route.shaking`), — рукопожатие сейчас;
@@ -397,7 +399,9 @@ class World(People):
         made = routing_build.build(self.base("routing"), users=self.users, devices=self.devices, health=self.health,
                                    slots=self.slots, resolver=self.resolver, peers=self.peers, configs=self.configs,
                                    mail=self.mail, host=routing_host.Core(self.route.host),
-                                   nat=self._place("routing.nat", self.nat), net=self.web, sleep=self._nap)
+                                   nat=self._place("routing.nat", self.nat),
+                                   provisioning=self._place("routing.provisioning", self.provisioning), net=self.web,
+                                   sleep=self._nap)
         own: Built[Any] = made[0] if isinstance(made, tuple) else made
         assert own.name == "routing", f"сборка отдала {own.name!r}"
         self._put("routing", own)

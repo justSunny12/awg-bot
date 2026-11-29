@@ -61,6 +61,7 @@ TABLE: dict[str, tuple[type, ...]] = {
     "slots.releases": (updates_serves.Releases,),
     "slots.riders": (updates_serves.Rider, backups_serves.Rider),
     "routing.nat": (firewall_serves.Nat,),
+    "routing.provisioning": (backups_serves.Provisioning,),
     "firewall.sshd": (sshaccess_serves.Sshd,),
 }
 # Исполнение своего же модуля законно только там, где верхнего нет по природе: «всегда» очереди событий и почты

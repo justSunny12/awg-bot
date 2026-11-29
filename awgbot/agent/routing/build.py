@@ -1,15 +1,18 @@
 """build.py — сборка модуля routing (сервер; шлюз модуль не собирает).
 
     routing_nat: Bind[routing_needs.Nat] = Bind("routing.nat")
+    routing_provisioning: Bind[routing_needs.Provisioning] = Bind("routing.provisioning")
     routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
                                   slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
-                                  health=health.api, mail=mail.api, nat=routing_nat, net=routing_net.Web())
+                                  health=health.api, mail=mail.api, nat=routing_nat, provisioning=routing_provisioning,
+                                  net=routing_net.Web())
     …
     slots_traffic.put(routing_serves.Traffic(routing.api))            # порт `slots.Traffic`
     slots_policy.put(routing_serves.Policy(routing.api))              # порт `slots.Policy`
     traffic_links.put(routing_serves.Links(routing.api))              # порт `traffic.Links`
     # перечни `devices.Lifecycle`, `users.Dependents` — routing_serves.Lifecycle, routing_serves.Dependents
-    routing_nat.put(firewall_serves.Nat(firewall.api))              
+    routing_nat.put(firewall_serves.Nat(firewall.api))
+    routing_provisioning.put(backups_serves.Provisioning(backups.api))              
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `route.*`, ожидание задания
   развёртывания и чтение таблицы учёта `fw.acct_get` диагностике; у `Core` есть `monotonic`; тестам — по
@@ -27,6 +30,8 @@
   поддержания связи линка развёртыванию (`configs.keepalive`);
 - `health` — номер загрузки хоста (`boot`) — холодному старту;
 - `nat` — место своего порта: берётся в такте и операциях, не при сборке;
+- `provisioning` — место своего порта `Provisioning` (идёт ли развёртывание обвязки после восстановления из
+  копии): берётся в ответе `engine`, не при сборке;
 - `net` — порт сети (`_net.Web()`; тестам — по протоколу `_net.Net`): `fetch(url) -> (тело | None, текст
   ошибки, код HTTP; 0 — ответа не было)`, `ask(server, domain, timeout) -> bool` (A-запрос досева: в ответе
   есть адреса);
@@ -67,7 +72,7 @@ from awgbot.agent.routing._core import Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
 from awgbot.agent.routing.api import Api
-from awgbot.agent.routing.needs import Nat
+from awgbot.agent.routing.needs import Nat, Provisioning
 from awgbot.agent.routing.events import ONCE
 from awgbot.agent.routing.live import coldstart
 from awgbot.agent.routing.live import tick as live_tick
@@ -96,13 +101,13 @@ FEEDS_JITTER_S: Final = 60
 
 def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, slots: slots_api.Api,
           resolver: resolver_api.Api, peers: peers_api.Ifaces, configs: configs_api.Api, health: health_api.Api,
-          mail: mail_api.Api, nat: Bind[Nat], net: Net,
+          mail: mail_api.Api, nat: Bind[Nat], provisioning: Bind[Provisioning], net: Net,
           monotonic: Callable[[], float] = time.monotonic,
           spread: Callable[[float], float] = jitter,
           sleep: Callable[[float], None] = time.sleep) -> Built[Api]:
     core = Core(conf=base.conf, store=Store(base.kernel, strict=base.strict), host=host, clock=base.clock,
                 events=base.events, timer=base.timer, role=base.role, users=users, devices=devices, slots=slots,
-                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, nat=nat, net=net, monotonic=monotonic, spread=spread, sleep=sleep)
+                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, nat=nat, net=net, provisioning=provisioning, monotonic=monotonic, spread=spread, sleep=sleep)
     ops = Routing(core)
 
     def guarded(what: str, fn: Callable[[], object]) -> Callable[[], Moment | None]:

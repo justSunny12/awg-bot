@@ -18,6 +18,7 @@ CORE = {op: rec for op, rec in REG.items() if str(rec.get("owner", "")).startswi
 # чтения и действия, открытые терминалу (аварийный путь при остановленном агенте и шаг S8 переходного пакета)
 CLI_OPS = {
     "fw.host_state", "fw.host_set", "fw.host_accepted", "fw.drop_get", "fw.drop_live",
+    "fw.drop_put",                                   # запрет закрытым из сценария восстановления, пока агент стоит
     "fw.gw_table", "fw.gw_forward", "fw.gw_local",
     "route.state", "dns.intercept_present", "unit.state", "unit.iface_state", "job.running", "update.state",
 }
@@ -43,9 +44,10 @@ def test_the_terminal_gets_exactly_its_list():
 
 
 def test_the_terminal_has_no_actions():
-    """Всё, что меняет хост, идёт через агента; у `cli` — только чтения."""
+    """Всё, что меняет хост, идёт через агента; у `cli` — только чтения, кроме запрета закрытым устройствам
+    восстановленной копии: его ставит сценарий восстановления, пока агент стоит."""
     acts = {op for op in CLI_OPS if contract.kind(op) == "act"}
-    assert acts == set(), acts
+    assert acts == {"fw.drop_put"}, acts
 
 
 

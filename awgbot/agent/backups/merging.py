@@ -172,13 +172,15 @@ def own_files(m: Merging) -> bytes | None:
     return None if m.same else m.copy.get(UI_NAME)
 
 
-def outcome(p: Plan, m: Merging, blocked: Sequence[str]) -> dict[str, Any]:
+def outcome(p: Plan, m: Merging, blocked: Sequence[str], *, provision: bool = False,
+            windows: Sequence[str] = ()) -> dict[str, Any]:
     """Итог слияния — форма `model.RestoreMerge`; запись `lost` несёт ещё номер профиля (`profile_id`)."""
     return {"line": p.line, "empty": bool(p.empty), "created_at": p.created_at,
             "slots": [asdict(s) for s in p.slots],
             "lost": [{"device": x.device, "profile": x.profile, "profile_id": x.profile_id, "address": x.address}
                      for x in m.lost],
-            "expired": int(p.expired_now), "blocked": [str(a) for a in blocked]}
+            "expired": int(p.expired_now), "blocked": [str(a) for a in blocked], "provision": bool(provision),
+            "windows": [str(w) for w in windows]}
 
 
 def layout(m: Merging, merge: Mapping[str, Any]) -> tuple[dict[str, bytes], bytes]:

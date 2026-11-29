@@ -23,8 +23,10 @@ Count = Annotated[int, Min(0)]
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
 Standing = Literal["alive", "unavailable", "dead", "unknown"]
 # почему доступ не работает: обвязка не развёрнута / выключен администратором / слотов нет / самопроверка обвязки
-# не прошла (`Engine.layer`)
-WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck"]
+# не прошла (`Engine.layer`) / обвязка разворачивается — итог восстановления из копии просил её развернуть, а
+# развёртывание после старта агента ещё не кончилось (отказ самопроверки до тех пор — не поломка, а ещё не
+# развёрнутое; кончилось отказом — снова `selfcheck`)
+WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck", "provisioning"]
 # слой самопроверки обвязки, на котором она встала:
 # no_ip — нет `ip`; no_table — таблица транзита nftables недоступна (виртуализация уровня ОС); no_dnsmasq — резолвер
 # не установлен; no_nftset — резолвер без наборов nftables; no_link — интерфейса линка нет; subnets — служба хоста
@@ -48,7 +50,8 @@ DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty"
 class Engine:
     """Доступ целиком. `provisioned` — обвязка развёрнута; `awake` — линк обвязки известен процессу (читается на
     старте: после развёртывания функция спит до перезапуска); `enabled` — включён администратором; `working` —
-    работает (`why` — код, когда нет; `layer`, `net` — слой самопроверки и подсеть, когда `why = selfcheck`);
+    работает (`why` — код, когда нет; `layer`, `net` — слой самопроверки и подсеть, когда `why = selfcheck`; при
+    `why = provisioning` их нет: слой ещё разворачивается);
     `passing` — трафик проходит по последнему замеру такта."""
     provisioned: bool
     awake: bool

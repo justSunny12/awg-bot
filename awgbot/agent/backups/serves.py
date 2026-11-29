@@ -1,8 +1,10 @@
-"""serves.py — исполнение порта нижнего модуля.
+"""serves.py — исполнение портов нижних модулей.
 
-Порт нижнего: `Rider` — `slots.Rider` семейства `restore`: копия сервера, присланная в чат бота шлюза,
-едет частями каналом слота; сборка, осмотр и ответ `rst_done` — `_relay`. Строится над `Api`, который
-отдала `backups/build.py`: над чужим объектом — отказ сборки (`AssemblyError`).
+Порты нижних: `Rider` — `slots.Rider` семейства `restore`: копия сервера, присланная в чат бота шлюза,
+едет частями каналом слота; сборка, осмотр и ответ `rst_done` — `_relay`. `Provisioning` — `routing.Provisioning`:
+просьба итога восстановления развернуть обвязку доступа через шлюзы ещё не снята тактом
+`backups.restore_provision` (ключ `restore_provision`). Строятся над `Api`, который отдала
+`backups/build.py`: над чужим объектом — отказ сборки (`AssemblyError`).
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ from typing import Final, Literal, Mapping, Sequence
 
 from awgbot.agent.backups.api import Api
 from awgbot.agent.backups.ops import Backups
+from awgbot.agent.backups.store import PROVISION
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.slots.model import SlotId, Version
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
@@ -41,4 +44,12 @@ class Rider:
         self._relay.closed(int(slot))
 
 
-__all__ = ["Rider"]
+class Provisioning:
+    def __init__(self, backups: Api) -> None:
+        self._store: Final = _own(backups)._ctx.store
+
+    def pending(self) -> bool:
+        return self._store.get(PROVISION) == "1"
+
+
+__all__ = ["Provisioning", "Rider"]

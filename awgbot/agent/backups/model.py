@@ -25,6 +25,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import Label, SlotId
+from awgbot.common import conflayout
 from awgbot.proto.types import Addr4, Hidden, Max, Min, Moment, SysText
 
 Count = Annotated[int, Min(0)]
@@ -230,8 +231,12 @@ class LostDevice:
 class RestoreMerge:
     """Итог слияния: линия, каждый слот, устройства, которые не встали, подписки, истёкшие к
     моменту восстановления, и `blocked` — адреса закрытых устройств собранной базы (чтение
-    `blocks.closed()`): сценарий восстановления ставит на них запрет до подъёма интерфейсов и
-    повторяет после — доступа без причины нет ни секунды."""
+    `blocks.closed()`): сценарий восстановления ставит на них запрет у службы хоста до подъёма
+    интерфейсов — доступа без причины нет ни секунды. `provision` — обвязку доступа через
+    шлюзы развернуть: в результате линк обвязки задан, а на этом сервере его не было (новый сервер) — агент
+    разворачивает её на старте, прочтя маркер итога. `windows` — интерфейсы окна переезда результата (интерфейсы
+    роли `moving` у `peers`): их конфиги из копии сценарий восстановления, как и линки слотов, не называет
+    «положенными, но не поднятыми» — окном ведает переезд, а не человек."""
     line: PlanLine
     empty: bool
     created_at: Text
@@ -239,14 +244,26 @@ class RestoreMerge:
     lost: list[LostDevice]
     expired: Count = 0
     blocked: Annotated[list[Addr4], Max(65_536)] = field(default_factory=list)
+    provision: bool = False
+    windows: list[Annotated[str, Max(15)]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class RestoreReport:
-    """Восстановление завершено: `source` — имя файла копии."""
+    """Восстановление завершено: `created_at` — момент копии, `merge` — итог слияния."""
     created_at: Text
-    source: FileName
     merge: RestoreMerge | None
+
+
+def conf_names() -> tuple[str, ...]:
+    """Файлы настроек агента в каталоге частей, которые едут в копию и которые вход слияния кладёт рядом с
+    живыми под `.restore-new` (имена `agent/<файл>`): файлы раскладки части агента и файл секретов агента. Один
+    перечень у снятия копии и у сценария восстановления (root берёт цели замены отсюда, а не из каталога агента)."""
+    from awgbot.agent.kernel.secretfile import PATH_IN_PART      # ядро агента договору не нужно при импорте
+    names = [f for f in conflayout.files() if f.startswith("agent/")]
+    if PATH_IN_PART not in names:
+        names.append(PATH_IN_PART)
+    return tuple(dict.fromkeys(names))
 
 
 # причина отказа восстановления кодом — по месту отказа в сценарии восстановления:

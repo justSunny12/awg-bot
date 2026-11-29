@@ -28,7 +28,9 @@ OPS = contract.all_ops(MODULES)
 READINESS = {"fw.host_accepted", "fw.host_state", "fw.drop_get", "fw.drop_live", "route.state",
              "dns.intercept_present"}
 # всё, что в этих модулях открыто терминалу (реестр `[op.*]`)
-CLI = READINESS | {"fw.host_set", "fw.gw_table", "fw.gw_forward", "fw.gw_local"}
+# единственное действие, открытое терминалу: запрет на закрытые устройства восстановленной копии, пока агент стоит
+CLI_ACTS = {"fw.drop_put"}
+CLI = READINESS | CLI_ACTS | {"fw.host_set", "fw.gw_table", "fw.gw_forward", "fw.gw_local"}
 CLI_OPS = sorted(op for op in OPS if "cli" in contract.clients(op))
 
 
@@ -37,7 +39,7 @@ def test_the_terminal_gets_exactly_the_readiness_and_state_reads():
     assert READINESS <= set(CLI_OPS)
 
 
-@pytest.mark.parametrize("op", sorted(CLI), ids=sorted(CLI))
+@pytest.mark.parametrize("op", sorted(CLI - CLI_ACTS), ids=sorted(CLI - CLI_ACTS))
 def test_what_the_terminal_gets_is_a_read(op):
     assert contract.kind(op) == "read", f"{op} открыт терминалу, а это действие"
 

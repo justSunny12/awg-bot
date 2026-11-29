@@ -29,7 +29,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
-from awgbot.agent.routing.needs import Nat
+from awgbot.agent.routing.needs import Nat, Provisioning
 from awgbot.agent.routing.model import (DENYLIST, ENABLED, FAILOVER, FWMARK, LISTS_HOURS, LISTS_URLS, MIN_AVAIL,
                                         MIN_INTERVAL, PROBE_IDLE, PROBE_PORT, PROBE_SECONDS, PROBE_TARGETS,
                                         STANDBY_PROBE, TABLE, WINDOW)
@@ -74,6 +74,7 @@ class Core:
     mail: mail_api.Api
     nat: Bind[Nat]
     net: Net
+    provisioning: Bind[Provisioning]
     monotonic: Callable[[], float] = time.monotonic
     spread: Callable[[float], float] = jitter
     sleep: Callable[[float], None] = time.sleep

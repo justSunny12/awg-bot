@@ -27,8 +27,9 @@ root. Установщик читает архив уже после того, �
 Поэтому принимается только файл прямо в каталоге резервных копий приложения, и служба хоста
 сама открывает его без следования ссылкам, обычным файлом, и копирует в свой файл (0600) в
 своём каталоге под `/tmp` (0700) — сценарию восстановления уходит путь её копии
-(`AWG_RESTORE_CLEANUP` — он же: копию с каталогом убирает установщик по окончании; юнит не
-запустился — служба хоста). Копию из чата (`restore-pending.tgz.enc`) сценарий узнаёт по
+(`AWG_RESTORE_CLEANUP` — он же: копию с каталогом убирает установщик по окончании, а сверх него —
+сам юнит по выходе, `ExecStopPost=`, при любом исходе сценария, перед этим доведя прерванное по журналу
+замены; юнит не запустился — служба хоста; имя юнита — в его окружении, `AWG_RESTORE_UNIT`). Копию из чата (`restore-pending.tgz.enc`) сценарий узнаёт по
 имени и берёт план из вопроса рядом с ней — план копируется рядом тем же правилом, а
 подлинники обоих служба хоста убирает из каталога копий, когда юнит поставлен (прежде их
 убирал сценарий по окончании). Другого файла восстановление не берёт: копию из чата или терминала
@@ -54,7 +55,7 @@ from datetime import datetime
 from pathlib import Path
 import json
 import os
-from typing import Final, Mapping
+from typing import Final, Mapping, Sequence
 
 from awgbot.core import verify
 from awgbot.core.os.host import Host, errno_word, read_failed, tail
@@ -69,6 +70,8 @@ from awgbot.proto.types import Fd, Moment
 log = logging.getLogger("awgbot.core")
 
 SPAWN_S: Final = 20.0                    # запуск временного юнита: работы установщика не ждёт
+RESTORE_STOP_S: Final = 900              # останов юнита восстановления: ловушка и возврат по журналу — до десятка
+                                         # остановов и запусков частей и интерфейсов, у каждого свой срок до 90 с
 CHECK_S: Final = 30.0                    # `__update_revert --check`
 SWEEP_S: Final = 30.0                    # `__prev_data_sweep`: снимок и прежнее окружение убираются на месте
 RUNNING_MAX: Final = 64                  # байт отметки установщика: pid и время
@@ -353,8 +356,14 @@ class Update:
                 work = self._stage(opened)
                 staged = f"{work}/{name}"
                 try:
+                    # По выходе юнит сам доводит прерванное по журналу замены (сценарий, убитый KILL посреди
+                    # замены, оставил бы хост наполовину заменённым, а части — стоящими) и убирает каталог копии
+                    # (иначе в `/tmp` осталась бы расшифровываемая копия с ключом в плане). Срок останова — на
+                    # ловушку сценария и на этот возврат: их шаги — остановы и запуски частей и интерфейсов
                     unit = self._detach(UNIT_RESTORE, [self._bin, "restore", "--yes", staged],
-                                        {"AWG_RESTORE_CLEANUP": staged})
+                                        {"AWG_RESTORE_CLEANUP": staged}, unit_env="AWG_RESTORE_UNIT",
+                                        after=[["-" + self._bin, "restore", "--settle"], ["/bin/rm", "-rf", "--", work]],
+                                        stop_s=RESTORE_STOP_S)
                 except BaseException:
                     self._drop(work)
                     raise
@@ -435,15 +444,22 @@ class Update:
         if not self._host.exists(self._bin):
             raise _spawn_failed("awg-bot", detail="absent")
 
-    def _detach(self, prefix: str, argv: list[str], env: Mapping[str, str]) -> str:
+    def _detach(self, prefix: str, argv: list[str], env: Mapping[str, str], *, unit_env: str = "",
+                after: Sequence[Sequence[str]] = (), stop_s: int = 0) -> str:
         """Команда установщика временным юнитом; имя юнита — со случайным хвостом
-        (повтор не упрётся в «юнит уже есть»). Не запустился — `failed{why: spawn}`;
-        `systemd-run` не ответил в срок — отказ срока как есть (поставлен ли юнит, не
-        известно)."""
+        (повтор не упрётся в «юнит уже есть»). `unit_env` — переменная окружения с именем юнита;
+        `after` — команды юнита после выхода основной при любом её исходе (`ExecStopPost=`, по
+        порядку); `stop_s` — срок его останова (`TimeoutStopSec=`). Не запустился —
+        `failed{why: spawn}`; `systemd-run` не ответил в срок — отказ срока как есть (поставлен ли
+        юнит, не известно)."""
         unit = f"{prefix}-{secrets.token_hex(4)}"
-        setenv = [f"--setenv={key}={value}" for key, value in env.items()]
+        setenv = [f"--setenv={key}={value}" for key, value in {**env, **({unit_env: unit} if unit_env else {})}.items()]
+        props = [f"--property=ExecStopPost={' '.join(cmd)}" for cmd in after]
+        if stop_s:
+            props.append(f"--property=TimeoutStopSec={stop_s}")
         try:
-            self._host.run(["systemd-run", "--collect", "--quiet", *setenv, f"--unit={unit}", *argv], timeout=SPAWN_S)
+            self._host.run(["systemd-run", "--collect", "--quiet", *setenv, *props, f"--unit={unit}", *argv],
+                           timeout=SPAWN_S)
         except ApiError as e:
             if e.name == "unavailable":                  # systemd-run нет на хосте — тот же исход: не запустился
                 raise _spawn_failed("systemd-run", detail="absent") from None

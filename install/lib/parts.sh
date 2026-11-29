@@ -216,6 +216,23 @@ parts_resume() {  # после подмены кода из ExecStartPre: вла
     return 0
 }
 
+agent_env() {  # agent_env РОЛЬ → окружение агента строками КЛЮЧ=значение
+    # Одно на юнит агента и на вход восстановления, который сценарий запускает от пользователя агента
+    # мимо юнита: разойдись они — вход читал бы базу и настройки не там, где их держит агент
+    printf '%s\n' "AWG_AGENT_ROLE=$1" "AWG_AGENT_SOCK=/run/$AGENT_SERVICE/agent.sock" \
+        "AWG_AGENT_CORE_SOCK=/run/$CORE_SERVICE/core.sock" "AWG_AGENT_DATA=$DATA_DIR" "AWG_AGENT_ETC=$ETC_DIR"
+}
+
+agent_sandbox() {  # песочница агента строками КЛЮЧ=значение юнита
+    # Одна на юнит агента и на вход восстановления, который сценарий запускает временным юнитом мимо юнита
+    # агента: вход разбирает копию из чата, и root даёт ему ровно те права, что у самого агента
+    printf '%s\n' "User=$AGENT_USER" "SupplementaryGroups=$BOT_USER" "WorkingDirectory=$INSTALL_DIR" \
+        "NoNewPrivileges=yes" "ProtectSystem=strict" "ReadWritePaths=$DATA_DIR $AGENT_CONF" "PrivateTmp=yes" \
+        "CapabilityBoundingSet=" "ProtectHome=yes" "PrivateDevices=yes" "ProtectKernelTunables=yes" \
+        "ProtectKernelModules=yes" "ProtectKernelLogs=yes" "ProtectControlGroups=yes" "RestrictSUIDSGID=yes" \
+        "LockPersonality=yes" "RestrictNamespaces=yes" "UMask=0077" "LimitNOFILE=4096"
+}
+
 install_unit() {  # юниты трёх частей и цель; автозагрузка — служба хоста и агент
     log "ставлю systemd-юниты частей (${CORE_SERVICE}, ${AGENT_SERVICE}, ${SERVICE}) и цель ${TARGET_UNIT}…"
     # Роль у службы хоста и агента умолчания не имеет (без неё обе выходят кодом 2 и перезапускаются
@@ -295,6 +312,10 @@ EOF
     # пользователей у агента нет: в нём все чужие uid стали бы 65534, и бота на сокете он не узнал бы.
     # Песочница: на запись — только его данные и настройки, без единой привилегии ядра, без устройств,
     # домашних каталогов, настроек ядра и своих пространств имён; файлы — только себе (UMask=0077).
+    local agent_unit_env agent_unit_sandbox
+    agent_unit_env="$(agent_env "$role" | sed 's/^.*$/Environment="&"/')" \
+        || die "окружение агента не собрано — юниты частей не записаны"
+    agent_unit_sandbox="$(agent_sandbox)" || die "песочница агента не собрана — юниты частей не записаны"
     cat > "$AGENT_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: agent
@@ -304,32 +325,10 @@ PartOf=$TARGET_UNIT
 
 [Service]
 Type=simple
-User=$AGENT_USER
-SupplementaryGroups=$BOT_USER
-WorkingDirectory=$INSTALL_DIR
-Environment="AWG_AGENT_ROLE=$role"
-Environment="AWG_AGENT_SOCK=/run/$AGENT_SERVICE/agent.sock"
-Environment="AWG_AGENT_CORE_SOCK=$core_sock"
-Environment="AWG_AGENT_DATA=$DATA_DIR"
-Environment="AWG_AGENT_ETC=$ETC_DIR"
+$agent_unit_sandbox
+$agent_unit_env
 RuntimeDirectory=$AGENT_SERVICE
 RuntimeDirectoryMode=0750
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=$DATA_DIR $AGENT_CONF
-PrivateTmp=yes
-CapabilityBoundingSet=
-ProtectHome=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-RestrictNamespaces=yes
-UMask=0077
-LimitNOFILE=4096
 ExecStart="$INSTALL_DIR/venv/bin/python" -m awgbot agent
 Restart=always
 RestartSec=5

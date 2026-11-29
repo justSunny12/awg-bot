@@ -37,11 +37,14 @@ def test_python_is_run_from_the_install_dir(script):
             continue                    # у юнита каталог задаёт WorkingDirectory
         # cd может стоять на этой же строке или на предыдущей (перенос строки)
         window = " ".join(lines[max(0, i - 2):i + 1])
+        if "systemd-run" in window and '"${props[@]}"' in window:
+            continue                    # временный юнит в песочнице агента: каталог — её WorkingDirectory
         if 'cd "$INSTALL_DIR"' not in window:
             bad.append(ln.strip())
     assert not bad, "запуск python вне $INSTALL_DIR:\n" + "\n".join(bad)
     # исключение для ExecStart законно ровно до тех пор, пока юнит задаёт каталог
     assert "WorkingDirectory=$INSTALL_DIR" in script
+    assert '"WorkingDirectory=$INSTALL_DIR"' in _extract_func(script, "agent_sandbox")
 
 
 def test_conf_dir_env_var_is_spelled_the_way_config_reads_it(script):
@@ -167,6 +170,8 @@ def _render_unit(tmp_path, script: str, role: str = "server", which: str = "UNIT
         core_funcs(script),
         _extract_func(script, "install_role"),
         _extract_func(script, "is_gateway_role"),
+        _extract_func(script, "agent_env"),
+        _extract_func(script, "agent_sandbox"),
         _extract_func(script, "install_unit"),
         "install_unit",
     ])

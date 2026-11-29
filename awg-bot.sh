@@ -349,6 +349,18 @@
 #                          Включение, список адресов и порты — только в боте;
 #                          установка фильтр не ставит. Коды: 0 — сделано, 1 —
 #                          отказ агента, 2 — форма, 3 — агент не принимает команды.
+#   restore <файл>         сервер: восстановление из резервной копии (tools/restore.py, через
+#                          сокет агента: фраза без эха, план, подтверждение словом
+#                          restore); запуск ставит служба хоста временным юнитом
+#                          awg-bot-restore-*, а команда ведёт его журнал до выхода и
+#                          печатает итог. Копии сервера лежат в /var/lib/awg-bot/backups.
+#                          Коды: 0 — восстановлено, 1 — отказ или отменено, 2 — форма
+#                          вызова, 3 — агент не принимает команды, 4 — итог не узнать
+#                          (и имя юнита не разобрано после удачного запуска).
+#                          restore --yes <копия> — сам сценарий (install/lib/restore.sh),
+#                          его зовёт только юнит службы хоста; restore --settle — возврат
+#                          прерванного по журналу (ExecStopPost= того же юнита); оборванное
+#                          вместе с хостом доводит старт службы хоста (__update_guard --start).
 #   repair                 шлюз: восстановить обвязку (tools/repair.py, через сокет
 #                          агента шлюза) — то же, что «🚑 Восстановить» в чате бота
 #                          шлюза; на сервере AWG — отказ.
@@ -492,7 +504,8 @@ part_owner() {  # part_owner ФАЙЛ → пользователь части, �
 }
 part_run() {  # part_run ПОЛЬЗОВАТЕЛЬ КОМАНДА… — команда от пользователя части; пусто — от root
     local u="$1"; shift
-    if [[ -n "$u" ]]; then runuser -u "$u" -- "$@"; else "$@"; fi
+    # замок установки (fd 9) части не наследуют: процесс части, переживший команду, держал бы его за root
+    if [[ -n "$u" ]]; then runuser -u "$u" -- "$@" 9>&-; else "$@"; fi
 }
 part_read() {  # part_read ФАЙЛ → содержимое (не больше 1 МиБ: настройки и метки — килобайты); не обычный файл — 1, ничего не прочитано
     # Каталог части — её: на месте файла она может поставить ссылку (root прочёл бы чужой файл) или FIFO
@@ -509,8 +522,9 @@ yaml_set() {  # yaml_set FILE KEY VALUE
     local -a as=()
     [[ -z "$owner" ]] || as=(runuser -u "$owner" --)
     local text
+    # замок установки (fd 9) пользователю части не достаётся — как у part_run
     # «x» в конце: подстановка команды срезала бы хвостовые переводы строк файла
-    text="$(${as[@]+"${as[@]}"} cat -- "$file" 2>/dev/null; printf x)"
+    text="$(${as[@]+"${as[@]}"} cat -- "$file" 2>/dev/null 9>&-; printf x)"
     text="${text%x}"
     grep -qE "^[[:space:]]*${key}:" <<<"$text" || die "в $file нет ключа '$key' — шаблон конфига не тот?"
     local noted="^([[:space:]]*)${key}:([^#]*[^[:space:]#])?([[:space:]]+)(#.*)$" bare="^([[:space:]]*)${key}:"
@@ -534,7 +548,7 @@ yaml_set() {  # yaml_set FILE KEY VALUE
         [[ "$full" -eq 1 ]] || break
         out+=$'\n'
     done < <(printf '%s' "$text")
-    printf '%s' "$out" | ${as[@]+"${as[@]}"} tee -- "$file" >/dev/null
+    printf '%s' "$out" | ${as[@]+"${as[@]}"} tee -- "$file" >/dev/null 9>&-
 }
 yaml_get() {  # yaml_get FILE KEY → печатает значение (снимает кавычки и хвостовой # коммент)
     local file="$1" key="$2" line
@@ -844,7 +858,7 @@ seed_conf() {  # шаблоны поставки conf/agent, conf/bot → $AGENT
             # Копирует пользователь части: каталог — его, и ссылка, поставленная им на месте файла, увела
             # бы копию root (и смену владельца с режимом) в чужой файл; cp -n не пишет поверх стоящего
             if [[ ! -e "$dst/$base" && ! -L "$dst/$base" ]]; then
-                runuser -u "$owner" -- sh -c 'umask 077; exec cp -n -- "$1" "$2"' sh "$f" "$dst/$base" \
+                runuser -u "$owner" -- sh -c 'umask 077; exec cp -n -- "$1" "$2"' sh "$f" "$dst/$base" 9>&- \
                     || die "шаблон настроек $base не скопирован в $dst"
                 copied=1
             fi
@@ -1194,6 +1208,8 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/release.sh"
 . "$SELF_DIR/install/lib/prevhost.sh"
+. "$SELF_DIR/install/lib/restore.sh"
+. "$SELF_DIR/install/lib/restoreswap.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/prevupd.sh"
 
@@ -1911,6 +1927,10 @@ awg-bot — управление установленным ботом.
   awg-bot firewall status | off
                              фильтр входа по SSH: состояние; снять фильтр (вход снаружи откроется со всех адресов);
                              код 1 — отказ агента, 3 — агент не принимает команды
+  awg-bot restore <файл>     сервер: восстановить из резервной копии — фраза копии, план и подтверждение
+                             словом restore; ход и итог — в терминал; копии — в /var/lib/awg-bot/backups
+                             (коды: 0 — восстановлено, 1 — отказ, 2 — форма вызова, 3 — агент не принимает
+                             команды, 4 — итог не узнать)
   awg-bot repair             шлюз: восстановить обвязку — правила шлюза заново, линк переподнимается
                              (то же, что «🚑 Восстановить» в чате бота шлюза)
   awg-bot uninstall          удалить приложение (опционально: данные приложения)
@@ -1926,7 +1946,9 @@ case "$VERB" in
     # pid в update-running — пока процесс под замком работает; дальше он ничего не значит
     # (снимает его только взявший замок: update_mark_clear — проверка --check и сторож без дела чужой pid не трогают)
     # ExecStartPre (--start): части, остановленные прерванным откатом, поднимаются в конце любого исхода
-    __update_guard)   cmd_update_guard "$@" && _rc=0 || _rc=$?
+    # и восстановление из копии, оборванное вместе с хостом, — по его журналу, пока служба хоста не поднялась
+    __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; fi
+                      cmd_update_guard "$@" && _rc=0 || _rc=$?
                       if [[ "${1:-}" == "--start" ]]; then parts_paused_left; fi
                       update_mark_clear; exit "$_rc" ;;
     __update_commit)  cmd_update_commit      && _rc=0 || _rc=$?; update_mark_clear; exit "$_rc" ;;
@@ -1940,6 +1962,7 @@ case "$VERB" in
     admin)       cmd_admin "$@" ;;
     firewall)    cmd_firewall "$@" ;;
     repair)      cmd_repair "$@" ;;
+    restore)     cmd_restore "$@" ;;
     -h|--help|help|"") usage ;;
     *) usage; die "неизвестная команда: $VERB" ;;
 esac

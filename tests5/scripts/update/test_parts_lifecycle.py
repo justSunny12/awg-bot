@@ -78,7 +78,10 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
                # агент, остановленный человеком, перенастройка не поднимает — строкой говорит, как поднять
                "agent_up": ["is-active", "start"],
                "ensure_host_autostart": ["enable", "is-enabled"], "cmd_uninstall": ["disable"],
-               "cmd_status": ["is-active"]}
+               "cmd_status": ["is-active"],
+               # отказ восстановления до остановки частей: работающий агент скажет причину из маркера только
+               # новым процессом (замок установки занят — части ведёт обновление, их не трогают)
+               "restore_exit": ["try-restart"]}
     seen: dict[str, set[str]] = {}
     for m in re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", SRC, re.S | re.M):
         for v in re.findall(r'systemctl\s+(?:--\S+\s+)*([a-z-]+)[^\n]*'
@@ -97,10 +100,14 @@ def test_the_parts_are_stopped_only_where_the_code_changes_and_the_host_service_
         if at and m.group(1) != "parts_stop":
             callers[m.group(1)] = [lines[i + 1:i + 3] for i in at]
     assert set(callers) == {"cmd_update", "post_update_rescue", "update_guard_rollback", "cmd_update_revert",
-                            "cmd_rollback", "parts_pause", "parts_down"}, callers
+                            "cmd_rollback", "parts_pause", "parts_down", "cmd_restore_yes"}, callers
     for name, after in callers.items():
-        if name not in ("parts_pause", "parts_down"):
+        # восстановление из копии: между остановом частей и службы хоста — вход слияния агента, который
+        # служба хоста не трогает; core_stop и parts_down идут следом за ним
+        if name not in ("parts_pause", "parts_down", "cmd_restore_yes"):
             assert after == [["core_stop", "parts_down"]], (name, after)
+    body = re.search(r"^cmd_restore_yes\(\) \{.*?^\}$", SRC, re.S | re.M).group(0)
+    assert re.search(r"^\s*parts_stop\n.*^\s*core_stop\n\s*parts_down$", body, re.S | re.M), body
 
 
 # ── пути обновления и отката: порядок и владельцы ────────────────────────────

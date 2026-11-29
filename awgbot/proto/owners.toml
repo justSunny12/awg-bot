@@ -310,12 +310,14 @@ backup = { bot_identity = "current", "*" = "out" }
 data = []
 
 # `backup_prints` — отпечатки того, что лежит в последней полной копии (по слоту: ключи линка, устройство, токен,
-# момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт
+# момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт; `restore_provision` — просьба
+# итога восстановления развернуть обвязку доступа через шлюзы на этом хосте, пока такт развёртывания её не снял, —
+# тоже о живом сервере
 [state.st_backups]
 owner = "agent.backups"
 keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase",
-        "last_backup", "backup_nokey_noticed", "backup_prints"]
-backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_prints = "out" }
+        "last_backup", "backup_nokey_noticed", "backup_prints", "restore_provision"]
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_prints = "out", restore_provision = "out" }
 data = []
 secret = ["backup_passphrase"]
 
@@ -392,6 +394,22 @@ writes = ["installer"]
 [file."/var/lib/awg-core/update-running"]
 owner = "installer"
 reads = ["core.update"]
+
+# итог сценария восстановления для хода в терминале (`awg-bot restore <файл>`): строка «<юнит> <код|ok>»
+# — временный юнит собирается сразу по выходе, и его исход иначе не узнать; пишет и читает только установщик
+[file."/var/lib/awg-core/restore-result"]
+owner = "installer"
+
+# журнал восстановления из копии: цели замены и их владельцы, шаги, точка невозврата — по нему прерванную
+# замену откатывает или довершает установщик (ловушка сценария, `awg-bot restore --settle` из ExecStopPost=)
+[file."/var/lib/awg-core/restore-swap"]
+owner = "installer"
+
+# данные довершения восстановления рядом с его журналом (каталог root, 0700): итог слияния и состояние
+# интерфейсов до замены — по ним довершение и доводка на старте службы хоста сводят интерфейсы и пишут маркер
+# итога, когда каталога копии под /tmp уже нет (обрыв питания); убирается вместе с журналом
+[file."/var/lib/awg-core/restore-data"]
+owner = "installer"
 
 [file."/var/lib/awg-bot/update-rolled-back"]
 owner = "agent.updates"
@@ -994,6 +1012,13 @@ clients = ["agent", "cli"]
 # готовность постоянного правила входа из туннеля: прежние ворота SSH снимаются, только когда принятая
 # спецификация есть и несёт правило (`host_accepted()` не `None`, `tunnel_nets4` не пуст)
 [op."fw.host_accepted"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+# восстановление из резервной копии (`awg-bot restore --yes`): запрет на закрытые устройства восстановленной
+# базы ставит сценарий, пока агент стоит, — после старта службы хоста и до подъёма интерфейсов с новыми конфигами;
+# поколение — следующее за принятым (`drop_get`), агент на старте ставит своё следующее
+[op."fw.drop_put"]
 owner = "core.fw"
 clients = ["agent", "cli"]
 

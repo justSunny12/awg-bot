@@ -134,7 +134,8 @@ _BY_INPUT: Final = {          # (из чата, с терминала)
     "no_file": ("резервная копия больше не отложена (срок вышел) — пришли файл снова",
                 "резервная копия больше не отложена (срок вышел) — запусти восстановление заново"),
 }
-UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: systemctl list-units 'awg-bot-restore-*'"
+# юнит сценария ставится с `--collect` и после выхода из перечня юнитов уходит, а журнал его остаётся
+UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: journalctl -u 'awg-bot-restore-*' -o cat"
 # причина отказа службы хоста при запуске (`data.host_why`) → слова
 _LAUNCH_WHY: Final = {
     "copy": "файл восстановления не принят",
@@ -182,7 +183,7 @@ RESTORE_WHY: Final = {
     "newer": ("резервная копия снята на более новой версии — сначала обнови сервер AWG кнопкой «⬆️ Обновить», "
               "затем восстанови резервную копию"),
     "plan": "план восстановления не построен — ничего не изменилось",
-    "awg_dir": "каталог конфигов AWG в резервной копии не по форме — ничего не изменилось",
+    "awg_dir": "каталог конфигов AWG в настройках службы хоста не по форме — ничего не изменилось",
     "stop": "служба не остановилась — ничего не изменилось",
     "copy_lost": "распакованная резервная копия потерялась по дороге",
     "merge": "слияние не прошло — изменения отменены, сервис поднят",
@@ -192,6 +193,17 @@ RESTORE_WHY: Final = {
     "aborted": "операция прервана",
 }
 WHY_UNNAMED: Final = "причина не названа"
+# слияние сверило план заново, а он разошёлся с тем, что человек видел в вопросе (`merge` + «plan changed»)
+PLAN_CHANGED: Final = "с момента вопроса изменились шлюзы или база — запусти восстановление заново"
+_PLAN_CHANGED_DETAIL: Final = "plan changed"
+
+
+def restore_why(code: str, detail: str = "") -> str:
+    """Причина отказа восстановления словами — одна у чата и у сценария восстановления в терминале; код вне
+    перечня — `WHY_UNNAMED`."""
+    if code == "merge" and detail == _PLAN_CHANGED_DETAIL:
+        return PLAN_CHANGED
+    return RESTORE_WHY.get(code, WHY_UNNAMED)
 
 
 def failed_text(reason: str, os: str = "") -> str:
@@ -272,4 +284,4 @@ def _done(s: Shown) -> str:
 
 @template(ev.evt_backup_restore_failed)
 def _failed(s: Shown) -> str:
-    return failed_text(RESTORE_WHY.get(text(s, "reason"), WHY_UNNAMED), os_line(s))
+    return failed_text(restore_why(text(s, "reason"), text(s, "os")), os_line(s))

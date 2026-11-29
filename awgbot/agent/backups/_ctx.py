@@ -26,6 +26,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
 
@@ -83,6 +84,7 @@ class Ctx:
     monotonic: Callable[[], float]
     actor: Callable[[], str | None] = lambda: None     # актор текущего вызова (`kernel.actor.call_actor`)
     live: Live = field(default_factory=Live)
+    routing: routing_api.Api | None = None             # обвязка доступа через шлюзы после восстановления
 
 
 __all__ = ["Ctx", "Live", "Paths"]

@@ -30,7 +30,7 @@ import signal
 import sys
 import tempfile
 from pathlib import Path
-from typing import IO, Any, Final, Iterator, Sequence, cast
+from typing import IO, Any, Final, Iterator, Mapping, Sequence, cast
 
 from awgbot.agent import roles
 from awgbot.agent.backups import _files, merging as bk
@@ -38,7 +38,7 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.kernel import merging, migrate, schema
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.conf import Files
+from awgbot.agent.kernel.conf import Files, place, value_in
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Queue
 from awgbot.agent.kernel.host import HostClient
@@ -46,8 +46,11 @@ from awgbot.agent.kernel.wholedb import Ro, copy_file, open_ro
 from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.kernel.wiring import Base
 from awgbot.agent.main import DB_FILE, QUEUE_OWNER, Settings, settings
+from awgbot.agent.peers import api as peers_api
 from awgbot.agent.roles import server as server_role
 from awgbot.agent.settings import model as settings_model
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import GW_INTERFACE
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
@@ -173,6 +176,23 @@ def _recheck(assembled: roles.Assembled) -> list[str]:
     return [str(a) for a in cast(blocks_api.Api, assembled.of("blocks").api).closed()]
 
 
+def provision_due(assembled: roles.Assembled, files: Mapping[str, bytes]) -> bool:
+    """Обвязку доступа через шлюзы развернуть после замены: в результате линк обвязки задан, а на этом сервере
+    его нет (новый сервер — линк пришёл из копии; так решал и прежний выпуск). Без этого агент поднялся бы с
+    линком, которому не на чем стоять, и самопроверка обвязки не прошла бы. Живое — каталогом частей,
+    результат — файлом раскладки (нет его в раскладке — остаётся живой)."""
+    live = cast(slots_api.Api, assembled.of("slots").api).base_link()
+    name = place(GW_INTERFACE)[0]
+    got = value_in(files[name], GW_INTERFACE) if name in files else live
+    return live is None and bool(str(got or "").strip())
+
+
+def windows_of(assembled: roles.Assembled) -> list[str]:
+    """Интерфейсы окна переезда результата — чтением договора `peers` над собранной базой: их конфиги из копии
+    сценарий не называет человеку «положенными, но не поднятыми» (окном ведает переезд)."""
+    return [str(i.name) for i in cast(peers_api.Ifaces, assembled.of("peers").api).ifaces() if i.role == "moving"]
+
+
 @contextlib.contextmanager
 def _second(opened: bk.Opened, live: Path) -> Iterator[tuple[Ro | None, Ro]]:
     """Вторая база (на той же линии — копия′, на другой — живая, не читается — нет) и копия′ — только чтением."""
@@ -222,6 +242,8 @@ def merge(conf: Settings, raw: bytes, plan: bytes, clock: Clock) -> bytes:
                     merging.run(kernel, assembled.modules, m)
                     blocked = _recheck(assembled)
             ui = bk.own_files(m)
+            provision = provision_due(assembled, m.files)
+            windows = windows_of(assembled)
             _delete_journal(kernel.conn())
         except bk.Refused:
             raise
@@ -232,7 +254,7 @@ def merge(conf: Settings, raw: bytes, plan: bytes, clock: Clock) -> bytes:
             kernel.close()
     for side in _SIDES:
         _files.remove(Path(str(result) + side))
-    agent, out = bk.layout(m, bk.outcome(opened.plan, m, blocked))
+    agent, out = bk.layout(m, bk.outcome(opened.plan, m, blocked, provision=provision, windows=windows))
     for name, data in agent.items():
         _files.write_private(conf.etc / (name + bk.SUFFIX), data)
     if ui is not None:
@@ -297,4 +319,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return run(conf, raw, plan, sys.stdout.buffer, sys.stderr, Clock())
 
 
-__all__ = ["BATCH", "PART", "WORK", "assemble", "fds", "main", "merge", "run", "signals"]
+__all__ = ["BATCH", "PART", "WORK", "assemble", "fds", "main", "merge", "provision_due", "run", "signals",
+           "windows_of"]

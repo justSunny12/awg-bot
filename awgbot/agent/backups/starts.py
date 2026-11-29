@@ -4,22 +4,30 @@
 нельзя — база как раз и подменяется), читает этот шаг и убирает. Форма — `model.RestoreFailed` и
 `model.RestoreReport` (JSON с полями этих типов): договор «установщик ↔ агент».
 
-- `restore-failed.json` — восстановление, запущенное из чата, не прошло: событие
+- `restore-failed.json` — восстановление (из чата или с терминала) не прошло: событие
   `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы;
 - `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния, затем
   ожидание шлюзов (`_wait.start`); файл следов интерфейса восстановленной копии (`restore-ui.json`,
-  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put`), тот отдаст его боту.
+  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put`), тот отдаст его боту; итог просит
+  развернуть обвязку доступа через шлюзы (`RestoreMerge.provision`) — просьба ложится ключом `restore_provision`,
+  её разворачивает такт `backups.restore_provision` после старта (`routing.provision`, как кнопкой в чате) и
+  снимает ключ по итогу; перезапуск агента до такта просьбу не теряет.
+
+Оба маркера сразу бывают, когда прежнее восстановление доведено по его журналу перед новым: они говорятся в
+порядке записи (время изменения файла), иначе отказ нового запуска встал бы перед итогом прежнего.
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Final, Mapping, get_args
 
 from awgbot.agent.backups import _files, _wait
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import LostDevice, RestoreCode, RestoreMerge, SlotPlan
+from awgbot.agent.backups.store import PROVISION
 from awgbot.agent.kernel.wiring import Start
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -65,7 +73,33 @@ def merge_of(d: object) -> RestoreMerge | None:
                        address=_text(x.get("address"), 43)) for x in d.get("lost") or [] if isinstance(x, dict)]
     blocked = [Addr4(a) for a in d.get("blocked") or [] if isinstance(a, str)]
     return RestoreMerge(line=d["line"], empty=bool(d.get("empty")), created_at=_text(d.get("created_at"), 40),
-                        slots=slots, lost=lost, expired=int(d.get("expired") or 0), blocked=blocked)
+                        slots=slots, lost=lost, expired=int(d.get("expired") or 0), blocked=blocked,
+                        provision=d.get("provision") is True,
+                        windows=[_text(w, 15) for w in d.get("windows") or [] if isinstance(w, str)])
+
+
+def _written(path: Path) -> int | None:
+    """Время изменения маркера (нс) — только для порядка между маркерами; нет файла — `None`."""
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def provision(ctx: Ctx) -> None:
+    """Такт после старта: итог восстановления просил развернуть обвязку доступа через шлюзы — разворачивает
+    операция модуля маршрутов; отказ — строка журнала (обвязку развернёт администратор из чата). Просьба
+    снимается по итогу, а не до него: пока она стоит, доступ говорит «обвязка разворачивается», а обрыв процесса
+    посреди развёртывания повторит его на следующем старте."""
+    if ctx.routing is None or ctx.store.get(PROVISION) != "1":
+        return
+    try:
+        ctx.routing.provision()
+    except ApiError as e:
+        log.warning("обвязка доступа через шлюзы после восстановления не развёрнута: %s %s", e.name,
+                    e.data.get("why") or "")
+    with ctx.store.tx(immediate=True):
+        ctx.store.drop(PROVISION)
 
 
 def _profile_ids(d: Mapping[str, Any]) -> list[int]:
@@ -81,21 +115,33 @@ class Steps:
         return (Start("backups.restore_done", self.restore_done),)
 
     def restore_done(self) -> None:
+        data = self._ctx.paths.data
+        found = [(at, p) for p in (data / FAILED, data / DONE) if (at := _written(p)) is not None]
+        for _at, path in sorted(found, key=lambda x: x[0]):          # равные — отказ первым, как прежде
+            if path.name == FAILED:
+                self._failed(_pop(path))
+            else:
+                self._done(_pop(path))
+
+    def _failed(self, failed: Mapping[str, Any] | None) -> None:
+        if failed is None:
+            return
+        code = str(failed.get("code") or "")
+        fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
+        detail = sys_text(str(failed.get("detail") or ""))
+        if detail:
+            fields["os"] = detail
+        self._ctx.events.emit(ev.evt_backup_restore_failed, "", fields)
+
+    def _done(self, done: Mapping[str, Any] | None) -> None:
         ctx = self._ctx
-        data = ctx.paths.data
-        failed = _pop(data / FAILED)
-        if failed is not None:
-            code = str(failed.get("code") or "")
-            fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
-            detail = sys_text(str(failed.get("detail") or ""))
-            if detail:
-                fields["os"] = detail
-            ctx.events.emit(ev.evt_backup_restore_failed, "", fields)
-        done = _pop(data / DONE)
         if done is None:
             return
         merge = merge_of(done.get("merge"))
         self._report(done, merge)
+        if merge is not None and merge.provision:
+            with ctx.store.tx(immediate=True):
+                ctx.store.put(PROVISION, "1")
         if merge is not None:
             try:
                 _wait.start(ctx, merge)
@@ -140,4 +186,4 @@ class Steps:
         _files.remove(path)
 
 
-__all__ = ["DONE", "FAILED", "Steps", "UI", "merge_of"]
+__all__ = ["DONE", "FAILED", "Steps", "UI", "merge_of", "provision"]

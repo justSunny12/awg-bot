@@ -31,8 +31,8 @@ LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_a
           "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")
-REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_tool", "install_unit", "agent_up",
-        "bot_step", "bot_step_why", "admin_first_code", "cmd_reconfigure")
+REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_tool", "agent_env", "agent_sandbox", "install_unit",
+        "agent_up", "bot_step", "bot_step_why", "admin_first_code", "cmd_reconfigure")
 
 
 def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int = 0, rc: int = 0, tty_rc: int = 0,

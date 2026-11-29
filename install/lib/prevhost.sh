@@ -338,8 +338,9 @@ iface_up_check() {  # iface_up_check ЮНИТ ИМЯ — после запуск
     warn "интерфейс $2 не поднялся после запуска $1 — подними его руками: systemctl restart $1, проверка — ip link show $2, причина — journalctl -u $1 -e -o short-iso"
 }
 
-iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫЕ» — после замены файлов: юниты к перечню снимка, ядро — к вернувшимся конфигам
-    local dir="$1" changed="$2" line u en ac started=" " n how owner
+iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫЕ» [КОГДА] — после замены файлов: юниты к перечню снимка, ядро — к вернувшимся конфигам
+    # КОГДА — о каком моменте перечень, словами вызывающего (откат — снимок, восстановление — до него)
+    local dir="$1" changed="$2" when="${3:-на момент снимка}" line u en ac started=" " n how owner
     while IFS= read -r line; do
         case "$line" in UNIT=*) ;; *) continue ;; esac
         line="${line#UNIT=}"; u="${line%% *}"; line="${line#* }"; en="${line%% *}"; ac="${line#* }"
@@ -355,7 +356,7 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
         if ! systemctl is-active --quiet "$u" 2>/dev/null; then
             if systemctl start "$u" >/dev/null 2>&1; then
                 started="$started$u "
-                log "юнит $u запущен: на момент снимка он работал"
+                log "юнит $u запущен: $when он работал"
                 iface_up_check "$u" "$n"
             else
                 warn "юнит $u не запустился — journalctl -u $u -e -o short-iso"
@@ -364,7 +365,7 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
             # «active» без интерфейса: опущен мимо юнита — запуск не поднимет, только перезапуск
             if systemctl restart "$u" >/dev/null 2>&1; then
                 started="$started$u "
-                log "юнит $u перезапущен: на момент снимка он работал, а интерфейса $n в ядре нет"
+                log "юнит $u перезапущен: $when он работал, а интерфейса $n в ядре нет"
                 iface_up_check "$u" "$n"
             else
                 warn "юнит $u не перезапустился — интерфейса $n в ядре нет: journalctl -u $u -e -o short-iso"

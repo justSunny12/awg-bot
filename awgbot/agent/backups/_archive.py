@@ -31,13 +31,13 @@ from typing import Final
 
 from awgbot.agent.backups import _crypto, _files, _label, _prints
 from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.model import conf_names
 from awgbot.agent.backups.plan import DB_LINE
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.kernel.secretfile import PATH_IN_PART
 from awgbot.agent.kernel.wholedb import Ro, copy_out, open_ro
-from awgbot.common import conflayout
 from awgbot.common.clock import show_zone
 from awgbot.proto.errors import ApiError
 
@@ -132,15 +132,6 @@ def _ui(ctx: Ctx) -> bytes | None:
         return f.read()
 
 
-def conf_names() -> tuple[str, ...]:
-    """Файлы настроек агента в каталоге частей, которые едут в копию: файлы раскладки части агента и
-    файл секретов агента."""
-    names = [f for f in conflayout.files() if f.startswith(AGENT_PART)]
-    if PATH_IN_PART not in names:
-        names.append(PATH_IN_PART)
-    return tuple(dict.fromkeys(names))
-
-
 def _confs(ctx: Ctx) -> list[tuple[str, bytes]]:
     root = ctx.paths.conf
     if root is None:
@@ -222,5 +213,5 @@ def rotate(folder: Path) -> None:
             _files.remove(old)
 
 
-__all__ = ["DB_NAME", "KEEP", "NoPhrase", "PATTERN", "UI_NAME", "Written", "archive", "conf_names", "copies",
+__all__ = ["DB_NAME", "KEEP", "NoPhrase", "PATTERN", "UI_NAME", "Written", "archive", "copies",
            "host_files", "rotate", "write"]

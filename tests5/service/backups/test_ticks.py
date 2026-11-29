@@ -38,9 +38,9 @@ def done(b) -> list:
 
 # ── расписание ───────────────────────────────────────────────────────────────
 
-def test_the_five_ticks_are_declared(b):
+def test_the_six_ticks_are_declared(b):
     assert set(b.st.sched.jobs) == {"backups.monthly", "backups.catchup", "backups.event", "backups.restore_wait",
-                                    "backups.sweep"}
+                                    "backups.sweep", "backups.restore_provision"}
 
 
 def test_the_monthly_copy_follows_the_day_and_hour_settings(make):

@@ -51,7 +51,7 @@ def test_a_done_restore_names_the_devices_that_did_not_come_back(b):
     merge = RestoreMerge(line="same", empty=True, created_at="2026-01-10 09:00", slots=[],
                          lost=[LostDevice(device="Phone", profile="Ann", address="192.0.2.10")], expired=0,
                          blocked=["192.0.2.20"])
-    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", source="awg-backup.tar.gpg", merge=merge),
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=merge),
              profile_ids=(7,))
     run_step(b)
     ev = b.events.of("evt_backup_restore_done")
@@ -72,7 +72,7 @@ def _done_with_slots(b, *slots: int, empty: bool = False) -> None:
     merge = RestoreMerge(line="same", empty=empty, created_at="2026-01-10 09:00",
                          slots=[SlotPlan(slot=n, case="same", name=f"Gw{n}", link_if=f"awglink{n}") for n in slots],
                          lost=[])
-    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", source="awg-backup.tar.gpg", merge=merge))
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=merge))
 
 
 def test_a_gateway_that_comes_back_is_told_once(b):

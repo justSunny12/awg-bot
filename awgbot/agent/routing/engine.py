@@ -137,7 +137,9 @@ def engine(c: Core) -> Engine:
     else:
         ok, layer, net = selfcheck(c)
         if not ok:
-            why = "selfcheck"
+            # после восстановления из копии линк обвязки уже задан, а слой ещё разворачивается: «не прошла» было
+            # бы ложной тревогой
+            why = "provisioning" if c.provisioning.get().pending() else "selfcheck"
     return Engine(provisioned=provisioned, awake=awake, enabled=enabled, working=why is None, why=why,
                   layer=layer if why == "selfcheck" else None, net=net if why == "selfcheck" else None,
                   passing=passing(c))

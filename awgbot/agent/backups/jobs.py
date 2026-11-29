@@ -32,6 +32,7 @@ CATCHUP: Final = "backups.catchup"
 EVENT: Final = "backups.event"
 WAIT: Final = "backups.restore_wait"
 SWEEP: Final = "backups.sweep"
+PROVISION: Final = "backups.restore_provision"
 MONTHLY_JITTER_S: Final = 1800
 CATCHUP_JITTER_S: Final = 60
 EVENT_EVERY_S: Final = 300
@@ -51,7 +52,8 @@ def _run(fn: Callable[[], None]) -> Callable[[], Moment | None]:
 
 
 def jobs(conf: Conf, *, monthly: Callable[[], None], catchup: Callable[[], None], event: Callable[[], None],
-         wait: Callable[[], None], sweep: Callable[[], None]) -> tuple[Job, ...]:
+         wait: Callable[[], None], sweep: Callable[[], None],
+         provision: Callable[[], None] = lambda: None) -> tuple[Job, ...]:
     def month_when() -> When:
         return Monthly(int(conf.get(DAY)), int(conf.get(HOUR)))
 
@@ -62,7 +64,10 @@ def jobs(conf: Conf, *, monthly: Callable[[], None], catchup: Callable[[], None]
                 acts="host", roles=SERVER),
             Job(WAIT, Every(WAIT_EVERY_S), _run(wait), jitter=WAIT_JITTER_S, wake=("slots",), wake_counters=True,
                 roles=SERVER),
-            Job(SWEEP, Every(SWEEP_EVERY_S), _run(sweep), jitter=SWEEP_JITTER_S, roles=SERVER))
+            Job(SWEEP, Every(SWEEP_EVERY_S), _run(sweep), jitter=SWEEP_JITTER_S, roles=SERVER),
+            # после шагов старта: шаг итога восстановления просит развернуть обвязку, а развёртывание идёт
+            # минутами — старт агента его не ждёт
+            Job(PROVISION, OnStart(), _run(provision), late="run", acts="host", roles=SERVER))
 
 
-__all__ = ["CATCHUP", "EVENT", "MONTHLY", "SWEEP", "WAIT", "jobs"]
+__all__ = ["CATCHUP", "EVENT", "MONTHLY", "PROVISION", "SWEEP", "WAIT", "jobs"]
