@@ -91,11 +91,11 @@ def test_a_gateway_install_without_the_key_is_reconfigured_as_a_gateway(tmp_path
 
 def test_a_gateway_reconfigure_needs_the_installation_and_asks_the_agent_about_the_admin_last(tmp_path):
     """Признака «подключён» в базе больше не читают: роль шлюза и есть «пришёл командой»; подключён ли он —
-    строки status (там `identity.admin`) после частей и запуска агента."""
+    чтение `status --joined` (там `identity.admin`) после частей и запуска агента."""
     inst = _Install(tmp_path, "gateway")
     assert inst.run().returncode == 0
     steps = inst.steps()
-    assert steps[-1] == "cli_tool status" and steps.index("agent_up") < steps.index("agent_ready"), steps
+    assert steps[-1] == "cli_tool status --joined" and steps.index("agent_up") < steps.index("agent_ready"), steps
     assert "join_step" not in steps and "agent_mark_put" not in steps, "перенастройка не подключает и не метит"
 
 

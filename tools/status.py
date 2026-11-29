@@ -8,6 +8,9 @@ tools/status.py — строки агента в `awg-bot status`: назнач�
 Строки частей (юниты, версия поставки) печатает обёртка `awg-bot.sh` — до этой команды и без
 агента. Коды: 0 — агент ответил, 1 — не узнать, назначен ли администратор, 2 — не по форме,
 3 — служба не принимает команды.
+
+`--joined` — для обёртки (конец перенастройки шлюза): одно чтение «администратор есть», без вывода.
+Коды: 0 — есть, 1 — нет, 2 — не узнать (отказ чтения), 3 — служба не принимает команды.
 """
 from __future__ import annotations
 
@@ -29,6 +32,11 @@ from tools import join as join_cli
 
 USAGE: Final = "usage: awg-bot status"
 GATEWAY: Final = "gateway"
+JOINED: Final = "--joined"
+# коды `--joined`: «нет» и «не узнать» — разные исходы, обёртка говорит «не подключён» только на первом
+RC_ADMIN: Final = 0
+RC_NO_ADMIN: Final = 1
+RC_ADMIN_UNKNOWN: Final = 2
 
 
 def _unknown(label: str, op: str, e: RemoteError, link: agentcli.Keyed, gateway: bool) -> str:
@@ -105,6 +113,18 @@ def _pairing(link: agentcli.Keyed, now: datetime) -> None:
         print("подключение командой: код подтверждён, настройка идёт")
 
 
+def _joined(caller: agentcli.Keyed | None) -> int:
+    """Назначен ли администратор — тем же чтением, что у строк (`identity.admin`); молча: слова — у обёртки."""
+    try:
+        link = caller if caller is not None else agentcli.connect()
+        admin = agentcli.identity(link).admin()
+    except agentcli.Absent:
+        return agentcli.RC_ABSENT
+    except RemoteError:
+        return RC_ADMIN_UNKNOWN
+    return RC_NO_ADMIN if admin is None else RC_ADMIN
+
+
 def _tree(args: list[str]) -> str | None:
     """Версия поставки из `--tree <версия>` (пусто — обёртка её не прочла); не по форме — `None`."""
     if not args:
@@ -122,6 +142,8 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
     if args and args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return agentcli.RC_OK
+    if args == [JOINED]:
+        return _joined(caller)
     tree = _tree(args)
     if tree is None:
         agentcli.say(USAGE)

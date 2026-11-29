@@ -48,7 +48,8 @@ class Run:
 
 def run(tmp_path: Path, *, how: str = "env", join_rc: int = 0, ready_rc: int = 0, mark_rc: int = 0,
         token: str = TOKEN) -> Run:
-    """`how` — откуда токен: `env` (установщик: голый `--join` и AWG_JOIN_TOKEN), `argv` (`--join <токен>`);
+    """`how` — откуда токен: `env` (установщик: голый `--join` и AWG_JOIN_TOKEN), `argv` (`--join <токен>` — отказ
+    формы);
     `join_rc` — исход инструмента сопряжения, `ready_rc` — дождались ли сокета агента, `mark_rc` — легла ли метка."""
     inst = tmp_path / "opt"
     (inst / "awgbot").mkdir(parents=True)
@@ -81,9 +82,8 @@ def run(tmp_path: Path, *, how: str = "env", join_rc: int = 0, ready_rc: int = 0
     return Run(r.returncode, got, tokens, r.stderr)
 
 
-@pytest.mark.parametrize("how", ["env", "argv"])
-def test_the_first_gateway_run_goes_in_order_and_ends_with_the_join(tmp_path, how):
-    got = run(tmp_path, how=how)
+def test_the_first_gateway_run_goes_in_order_and_ends_with_the_join(tmp_path):
+    got = run(tmp_path)
     assert got.rc == 0 and not got.die(), got.steps
     assert got.names() == ORDER, got.steps
     assert f"core_env_seed gateway" in got.steps
@@ -96,9 +96,8 @@ def test_no_step_asks_the_terminal_or_does_what_only_the_server_does(tmp_path):
     assert not [s for s in got.steps if s.split()[0] in SERVER_ONLY], got.steps
 
 
-@pytest.mark.parametrize("how", ["env", "argv"])
-def test_the_token_reaches_the_join_only_in_the_environment(tmp_path, how):
-    got = run(tmp_path, how=how)
+def test_the_token_reaches_the_join_only_in_the_environment(tmp_path):
+    got = run(tmp_path)
     assert got.tokens == [TOKEN], got.tokens
     assert not [s for s in got.steps if TOKEN in s], f"токен в аргументах шага: {got.steps}"
 

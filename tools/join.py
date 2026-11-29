@@ -9,7 +9,8 @@ tools/join.py — подключение шлюза к серверу AWG ком
 Токен — только окружением: argv виден в `ps` и в журнале sudo, а в выводе команды его нет. Линк по ключам токена,
 запись сопряжения и сессию с сервером ведёт агент шлюза; команда печатает ход — рамку с кодом сверки, неверный код,
 ход после кода, итог или отказ сервера словами. Закрыть терминал можно: подключение продолжится в агенте, код и
-ход покажет `sudo awg-bot status`. Повтор той же команды линк не трогает — только ход (так решает `begin`).
+ход покажет `sudo awg-bot status`. Повтор той же команды линк не трогает — только ход (так решает `begin`), и строки
+«линк поднят» нет: её печатает только начатое заново сопряжение.
 
 `--going` — для установщика: номер печатается, пока сопряжение идёт или доведено (та же команда — без вопроса
 «ключи будут заменены»); отказ сервера и «сопряжения нет» — пусто.
@@ -54,6 +55,7 @@ _GONE: Final = ("сервер AWG не отвечает по этой коман
                 "боте сервера AWG")
 _DAMAGED: Final = "команда подключения повреждена — скопируй её из бота сервера AWG целиком"
 _INTERRUPTED: Final = "[awg-bot] подключение продолжается в агенте; ход — sudo awg-bot status"
+_LINK_UP: Final = "[awg-bot] линк до сервера AWG поднят по команде подключения — жду ответа…"
 
 
 def host_now() -> datetime:
@@ -183,14 +185,26 @@ class _Follow:
         return None
 
 
+def _before(api: join_api.Api) -> Progress | None:
+    """Сопряжение до `begin`: ответ `begin` не говорит, начал ли он новое, — тот же номер идущего говорит, что нет.
+    Чтение отказало — как «не было»: строка о линке лишней будет, но ход не теряется."""
+    try:
+        return api.progress()
+    except RemoteError:
+        return None
+
+
 def _join(link: agentcli.Keyed, token: str, sleep: Callable[[float], None], now: Callable[[], datetime]) -> int:
     api = cast(join_api.Api, agentcli.of(join_api.Api, "gw.join", link))
+    was = _before(api)
     try:
         got: Progress | None = api.begin(token)
     except RemoteError as e:
         _err(_begin_refused(e, link))
         return agentcli.RC_REFUSED
-    _p("[awg-bot] линк до сервера AWG поднят по команде подключения — жду ответа…")
+    # повтор той же команды линк не трогал (4.2.0 тоже): строка о поднятом линке — только новому сопряжению
+    if not (was is not None and was.phase in GOING and got is not None and got.id == was.id):
+        _p(_LINK_UP)
     follow = _Follow(link, now)
     # срока после кода нет (как и раньше): ход кончается итогом либо отказом, а до кода — сроком команды в `why`
     while (rc := follow.step(got)) is None:

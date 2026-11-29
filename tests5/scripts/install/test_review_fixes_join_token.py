@@ -75,10 +75,18 @@ def test_the_installer_hands_the_token_on_only_in_the_environment(tmp_path, how)
 
 # ── дальше по цепочке: первый прогон, повтор на стоящем агенте, обновление ──
 
-@pytest.mark.parametrize("how", ["env", "argv"])
-def test_the_first_run_hands_the_token_to_the_join_only_in_the_environment(tmp_path, how):
-    got = first_run.run(tmp_path, how=how)
+def test_the_first_run_hands_the_token_to_the_join_only_in_the_environment(tmp_path):
+    got = first_run.run(tmp_path, how="env")
     assert got.rc == 0 and got.tokens == [first_run.TOKEN], got.steps
+    assert not [s for s in got.steps if first_run.TOKEN in s], got.steps
+
+
+def test_a_token_in_the_argv_of_the_first_run_is_refused_before_any_step_and_not_repeated(tmp_path):
+    """`--join <токен>` — значение argv больше не берётся: отказ формы раньше любого шага, и в его строке токена
+    нет (он уже был в ps — повторять его в журнал незачем)."""
+    got = first_run.run(tmp_path, how="argv")
+    assert got.rc == 1 and got.die(), got.steps
+    assert got.names() == [] and got.tokens == [], got.steps
     assert not [s for s in got.steps if first_run.TOKEN in s], got.steps
 
 

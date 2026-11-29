@@ -1,4 +1,4 @@
-"""Граница доверия root ↔ агент на чтении и сборке (awg-bot.sh `part_read`, `part_run`, `agent_tool`;
+"""Граница доверия root ↔ агент на чтении и сборке (awg-bot.sh `part_read`, `part_run`;
 install/lib/prevhost.sh `prev_code_py_agent`; install/awg-kernel-install.sh кэш исходников; parts.sh `parts_dirs`).
 
 root читает файлы и базу агента от пользователя агента, только обычный файл и с пределом времени; настройки

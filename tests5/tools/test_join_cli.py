@@ -48,11 +48,13 @@ def P(phase: str, code: str = "", left: int | None = None, *, why: str = "", ref
 
 class Script:
     """Исполнитель `gw.join`: `begin` отвечает первым ходом (или отказом), `progress` — по очереди, последний ход
-    повторяется. Разрез связи (`cut`) — на опросе с этим номером агент перестаёт принимать команды."""
+    повторяется. Разрез связи (`cut`) — на опросе с этим номером агент перестаёт принимать команды. `progress` до
+    `begin` — сопряжение, что было до команды (`before`, по умолчанию нет); опросом он не считается."""
 
-    def __init__(self, first: Progress | ApiError, *rest: Progress | None) -> None:
+    def __init__(self, first: Progress | ApiError, *rest: Progress | None, before: Progress | None = None) -> None:
         self.first = first
         self.rest = list(rest)
+        self.before = before
         self.tokens: list[str] = []
         self.polls = 0
 
@@ -63,6 +65,8 @@ class Script:
         return self.first
 
     def progress(self) -> Progress | None:
+        if not self.tokens:
+            return self.before
         self.polls += 1
         if len(self.rest) > 1:
             return self.rest.pop(0)
@@ -303,14 +307,14 @@ def test_the_token_is_not_in_the_words_of_a_refusal(rig, monkeypatch, capsys):
 @pytest.mark.parametrize("phase", sorted(cli.GOING))
 def test_going_prints_the_number_for_each_going_phase(rig, monkeypatch, capsys, phase):
     _admin(rig)
-    s = _script(rig, monkeypatch, Script(P("pairing"), P(phase)))
+    s = _script(rig, monkeypatch, Script(P("pairing"), before=P(phase)))
     run = _run(rig, capsys, "--going", env={})
     assert run.rc == agentcli.RC_OK and run.lines == [JID] and s.tokens == []
 
 
 @pytest.mark.parametrize("got", [P("refused", why="refused", refused_why="code"), None], ids=["refused", "none"])
 def test_going_prints_nothing_for_a_refused_or_missing_pairing(rig, monkeypatch, capsys, got):
-    _script(rig, monkeypatch, Script(P("pairing"), got))
+    _script(rig, monkeypatch, Script(P("pairing"), before=got))
     run = _run(rig, capsys, "--going", env={})
     assert run.rc == agentcli.RC_OK and run.out == ""
 
@@ -356,3 +360,37 @@ def test_after_the_admin_named_by_the_pairing_the_terminal_stays_admin(rig):
             term.call(op, {}, actor=agentcli.ACTOR, idem=f"k-{op}")
         except RemoteError as e:                 # служба хоста в сборке не отвечает — это уже не правило доступа
             assert e.name not in ("denied", "unknown_op"), (op, e.data)
+
+
+# ── повтор той же команды ────────────────────────────────────────────────────
+
+def _done_after(first: Progress, *, before: Progress | None) -> Script:
+    return Script(first, P("pairing", "1234", 3), P("accepted"), P("linked"), P("done"), before=before)
+
+
+def test_a_new_pairing_says_the_link_is_up(rig, monkeypatch, capsys):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, _done_after(P("pairing"), before=None))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and run.lines.count(cli._LINK_UP) == 1, run.lines
+
+
+def test_a_repeat_of_the_same_command_shows_the_follow_without_the_link_line(rig, monkeypatch, capsys):
+    """Тот же номер идущего сопряжения до и после `begin` — линк не тронут: строки о нём нет, ход и рамка — есть."""
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, _done_after(P("pairing", "1234", 3), before=P("pairing", "1234", 3)))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and cli._LINK_UP not in run.lines, run.lines
+    assert _frames(run) == 1 and run.lines[-1].startswith("[awg-bot] ✅"), run.lines
+
+
+@pytest.mark.parametrize("before", [P("pairing", "1234", 3, jid="fedcba9876543210"), P("refused", refused_why="code")],
+                         ids=["other-pairing", "refused-same-id"])
+def test_a_begin_that_replaced_or_restarted_the_pairing_says_the_link_is_up(rig, monkeypatch, capsys, before):
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, _done_after(P("pairing"), before=before))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and run.lines.count(cli._LINK_UP) == 1, run.lines
