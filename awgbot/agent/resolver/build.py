@@ -9,7 +9,7 @@
 - `net` — проба `UDP :53` (`_net.Udp53()`; тестам — по протоколу `_net.Net`).
 
 Модуль объявляет ядру: такт `resolver.watch` (период `monitor`, только сервер: резолвер пользователей,
-затем администратора), шаг старта `resolver.dropin` (сервер), замечание `users_silent` (данные
+затем администратора), шаги старта `resolver.dropin`, затем `resolver.admin` (сервер), замечание `users_silent` (данные
 `addrs` — адреса через запятую, `hint` — `model.Hint`; место строки — `USERS_SILENT_RANK`),
 действия «после доставки» `resolver.admin_alert_armed` / `_disarmed`, проверки настроек
 `app.client_config.dns1` / `dns2` (`Built.setting_checks`).
@@ -56,6 +56,11 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
     def dropin() -> None:
         users.dropin()
 
+    def admin_ensure_step() -> None:
+        # живые хосты установщик заново не проходит: юнит и конфиг резолвера администратора из новой поставки
+        # доезжают только так, иначе — лишь финалом ближайшего переезда; отказ — строка журнала, старт идёт дальше
+        admin.ensure()
+
     def remarks() -> tuple[Remark, ...]:
         found = users.silent()
         if found is None:
@@ -65,7 +70,8 @@ def build(base: Base, *, host: Host, peers: peers_api.Ifaces, net: Net) -> Built
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(WATCH_JOB, Period("monitor"), watch, roles=SERVER),),
-                      starts=(Start("resolver.dropin", dropin, after_listen=True),),
+                      starts=(Start("resolver.dropin", dropin, after_listen=True),
+                              Start("resolver.admin", admin_ensure_step, after_listen=True)),
                       remarks=remarks, acks=resolver_events.acks(store), once=resolver_events.ONCE,
                       setting_checks={DNS1.key: checks.dns_first, DNS2.key: checks.dns_second})
 

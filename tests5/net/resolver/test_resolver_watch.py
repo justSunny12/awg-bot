@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from awgbot.agent.resolver import model as resolver_model
+from awgbot.core.model import Ran
 from tests5.kit import FakeHost
 
 from . import _make
@@ -103,6 +104,7 @@ def test_the_dropin_is_brought_to_the_shipped_version_when_the_resolver_is_insta
     host.answer("dns.admin_state", _make.admin_dns(installed=False, upstream=None))
     _make.started(host, "dns.users_dropin")
     _make.job_done(host, "unit")
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))         # следующий шаг старта — резолвер администратора
     st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
     assert "resolver.dropin" in st.start()
     assert len(host.calls_of("dns.users_dropin")) == 1

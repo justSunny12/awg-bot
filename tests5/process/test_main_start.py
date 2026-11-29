@@ -68,6 +68,9 @@ async def test_the_first_runs_of_the_start_ticks_come_after_every_start_step(tmp
         assert first > max(steps), f"такт {name} пошёл раньше шага старта: {journal.lines}"
     assert journal.index("job", "routing.sync") > journal.index("step", "routing.cold_start")
     assert journal.index("job", "slots.smb") > journal.index("step", "resolver.dropin")
+    # резолвер администратора — за дополнением юнита и до первого такта записей сервисов, как в выпуске 4.2
+    assert journal.index("step", "resolver.dropin") < journal.index("step", "resolver.admin") \
+        < journal.index("job", "slots.smb")
 
 
 async def test_the_fresh_install_mark_is_taken_after_the_start_steps(tmp_path, sockdir, monkeypatch):
