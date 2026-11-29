@@ -5,22 +5,43 @@
 `pending-<отпечаток>.bin` (0600) и рядом его план с моментом, когда копию отложили. Срок — час, одна за
 раз: новая вытесняет прежнюю (её вопрос уже помечен «не актуально»).
 
-Запуск: копия — на место восстановления (`restore-pending.tgz.enc` прямо в каталоге копий, 0600) и
-рядом план, который человек видел в вопросе (после остановки службы слияние сверит его с текущим);
-затем служба хоста ставит сценарий восстановления установленным кодом (`update.restore`) вне процесса
-агента. Не принят — подготовленное и отложенная копия убираются этим же вызовом: файл с ключами на
-диске не задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском)
-убирает такт `backups.sweep`.
+Отложенная копия лежит не под фразой, которой её прислали, а под одноразовым ключом (`_crypto`, режим
+'K'; ключ — в файле плана отложенной): фраза из терминала нигде не хранится, а фраза базы между
+осмотром и запуском может смениться. Запуск перешифровывает копию ещё одним свежим ключом: копия — на
+место восстановления (`restore-pending.tgz.enc` прямо в каталоге копий, 0600) и рядом план, который
+человек видел в вопросе, с этим ключом (`restore-pending.plan.json`, 0600, ключ — `PLAN_KEY`, base64).
+Сценарий восстановления расшифровывает копию ключом плана: фраза процесс агента не покидает ни в каком
+виде. После остановки службы слияние сверит план с текущим. Затем служба хоста ставит сценарий
+восстановления установленным кодом (`update.restore`) вне процесса агента и называет его юнит. Не
+принят — подготовленное и отложенная копия убираются этим же вызовом: файл с ключами на диске не
+задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском) убирает такт
+`backups.sweep`.
+
+Признак «идёт» (`Live.running`) после принятого запуска живёт до конца процесса: сценарий
+восстановления останавливает агента и поднимает его при любом исходе, новый процесс начинает без
+признака. Служба хоста не ответила на запуск в срок или недоступна — юнит мог встать: признак остаётся,
+подготовленное и отложенная копия не убираются, а следующее обращение (`ready`, `restore`, такт уборки
+по сроку подготовленного) спрашивает занятость установщика — замок установки держит и сценарий
+восстановления. Не занят — запуск не состоялся: признак снимается, подготовленное убирается.
+
+Отказ от отложенной копии (`revoke`) помнится в памяти процесса до `STASH_TTL`: осмотр того же файла,
+начатый раньше отказа (ждал замка осмотров или расшифровки), копию уже не откладывает — человек,
+бросивший команду, не оставляет на диске копию с ключами. Осмотр, начатый после отказа, откладывает её
+как обычно.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NoReturn
 
-from awgbot.agent.backups import _files
+from nacl.exceptions import CryptoError
+
+from awgbot.agent.backups import _crypto, _files
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import INSTALLING, LAUNCH, NO_FILE, RUNNING, RestoreReady
 from awgbot.agent.kernel.host import HostRefused
@@ -31,7 +52,10 @@ STASH_TTL: Final = 3600
 PENDING: Final = "restore-pending.tgz.enc"
 PLAN: Final = "restore-pending.plan.json"
 PREPARED_AT: Final = "prepared_at"         # момент подготовки в файле плана — такту уборки
+PLAN_KEY: Final = "copy_key"               # одноразовый ключ подготовленной копии в файле плана, base64
+_STASH_KEY: Final = "key"                  # одноразовый ключ отложенной копии в её файле плана, base64
 ORPHAN_S: Final = 3600
+UNSURE: Final = frozenset({"timeout", "unavailable"})   # коды отказа службы хоста, после которых юнит мог встать
 
 
 def failed(why: str, **data: Any) -> NoReturn:
@@ -47,9 +71,21 @@ def host_data(e: HostRefused) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Stashed:
-    blob: bytes
+    blob: bytes                            # копия под одноразовым ключом `key`
+    key: bytes
     plan: dict[str, Any]
     created_at: str
+
+
+def _b64(key: bytes) -> str:
+    return base64.b64encode(key).decode("ascii")
+
+
+def _unb64(raw: object) -> bytes | None:
+    try:
+        return base64.b64decode(str(raw), validate=True) if raw else None
+    except (binascii.Error, ValueError):
+        return None
 
 
 def _dir(ctx: Ctx) -> Path:
@@ -61,18 +97,49 @@ def _paths(ctx: Ctx, fp: str) -> tuple[Path, Path]:
     return d / f"pending-{fp}.bin", d / f"pending-{fp}.json"
 
 
-def stash(ctx: Ctx, fp: str, blob: bytes, plan: dict[str, Any], created_at: str) -> None:
-    """Отложить копию под отпечатком; прежние — прочь."""
+def begun(ctx: Ctx) -> int:
+    """Отметка начала осмотра — до ожидания замка осмотров: отказ от копии после неё копию не отложит."""
+    with ctx.live.restoring:
+        ctx.live.seq += 1
+        return ctx.live.seq
+
+
+def revoke(ctx: Ctx, fp: str) -> None:
+    """Отказ от отложенной копии: она убирается, а осмотр того же файла, начатый раньше, её не отложит."""
+    with ctx.live.restoring:
+        ctx.live.seq += 1
+        now = ctx.monotonic()
+        live = ctx.live.revoked
+        for old in [k for k, (_n, at) in live.items() if now - at > STASH_TTL]:
+            del live[old]
+        if fp:
+            live[fp] = (ctx.live.seq, now)
+    drop(ctx, fp)
+
+
+def _revoked(ctx: Ctx, fp: str, since: int) -> bool:
+    got = ctx.live.revoked.get(fp)
+    return got is not None and got[0] > since and ctx.monotonic() - got[1] <= STASH_TTL
+
+
+def stash(ctx: Ctx, fp: str, plain: bytes, plan: dict[str, Any], created_at: str, *, since: int) -> None:
+    """Отложить расшифрованную копию `plain` под отпечатком — под свежим одноразовым ключом; прежние —
+    прочь. От копии отказались после начала осмотра (`since` — его отметка `begun`) — не откладывается."""
     d = _dir(ctx)
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    keep = {p.name for p in _paths(ctx, fp)}
-    for old in d.glob("pending-*"):
-        if old.name not in keep:
-            _files.remove(old)
-    bin_p, meta_p = _paths(ctx, fp)
-    _files.write_private(bin_p, blob)
-    meta = {"plan": plan, "created_at": created_at, "at": ctx.clock.moment()}
-    _files.write_private(meta_p, json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+    key = _crypto.new_key()
+    sealed = _crypto.seal(plain, key)
+    meta = {"plan": plan, "created_at": created_at, "at": ctx.clock.moment(), _STASH_KEY: _b64(key)}
+    with ctx.live.restoring:                               # одна за раз: два осмотра разом не оставят двух
+        if _revoked(ctx, fp, since):
+            return
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        keep = {p.name for p in _paths(ctx, fp)}
+        for old in d.glob("pending-*"):
+            if old.name not in keep:
+                _files.remove(old)
+        bin_p, meta_p = _paths(ctx, fp)
+        _files.write_private(bin_p, sealed)
+        _files.write_private(meta_p, json.dumps(meta, ensure_ascii=False).encode("utf-8"))
 
 
 def _expired(ctx: Ctx, at: object) -> bool:
@@ -82,23 +149,41 @@ def _expired(ctx: Ctx, at: object) -> bool:
         return True
 
 
+def _meta(ctx: Ctx, fp: str) -> dict[str, Any] | None:
+    """План отложенной копии по отпечатку; нет или срок вышел (тогда она убирается) — `None`."""
+    try:
+        meta = json.loads(_files.read(_paths(ctx, fp)[1]).decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    if _expired(ctx, meta.get("at")):
+        drop(ctx, fp)
+        return None
+    return meta
+
+
+def present(ctx: Ctx, fp: str) -> bool:
+    """Отложена ли копия под отпечатком — без чтения самой копии (кнопке хватает факта)."""
+    return bool(fp) and _meta(ctx, fp) is not None and _paths(ctx, fp)[0].is_file()
+
+
 def stashed(ctx: Ctx, fp: str) -> Stashed | None:
     """Отложенная копия по отпечатку; нет или срок вышел (тогда она убирается) — `None`."""
     if not fp:
         return None
-    bin_p, meta_p = _paths(ctx, fp)
+    meta = _meta(ctx, fp)
+    if meta is None:
+        return None
     try:
-        meta = json.loads(_files.read(meta_p).decode("utf-8"))
-        if not isinstance(meta, dict):
-            return None
-        if _expired(ctx, meta.get("at")):
-            drop(ctx, fp)
-            return None
-        blob = _files.read(bin_p)
-    except (OSError, ValueError):
+        blob = _files.read(_paths(ctx, fp)[0])
+    except OSError:
+        return None
+    key = _unb64(meta.get(_STASH_KEY))
+    if key is None:
         return None
     plan = meta.get("plan")
-    return Stashed(blob, plan if isinstance(plan, dict) else {}, str(meta.get("created_at") or ""))
+    return Stashed(blob, key, plan if isinstance(plan, dict) else {}, str(meta.get("created_at") or ""))
 
 
 def drop(ctx: Ctx, fp: str) -> None:
@@ -106,12 +191,20 @@ def drop(ctx: Ctx, fp: str) -> None:
         _files.remove(p)
 
 
-def _prepare(ctx: Ctx, blob: bytes, plan: dict[str, Any]) -> Path:
+def _prepare(ctx: Ctx, fp: str, got: Stashed) -> Path:
+    """Отложенная копия — на место восстановления под новым одноразовым ключом, ключ — в план рядом.
+    Отложенная не расшифровалась своим ключом (файл испорчен на диске) — она убирается: `no_file`."""
+    try:
+        plain = _crypto.unseal(got.blob, got.key)
+    except (CryptoError, _crypto.NotCopy):
+        drop(ctx, fp)
+        failed(NO_FILE)
+    key = _crypto.new_key()
     folder = ctx.paths.copies
     dst = folder / PENDING
-    _files.write_private(dst, blob)
-    _files.write_private(folder / PLAN, json.dumps({**plan, PREPARED_AT: ctx.clock.moment()},
-                                                   ensure_ascii=False).encode("utf-8"))
+    _files.write_private(dst, _crypto.seal(plain, key))
+    plan = {**got.plan, PREPARED_AT: ctx.clock.moment(), PLAN_KEY: _b64(key)}
+    _files.write_private(folder / PLAN, json.dumps(plan, ensure_ascii=False).encode("utf-8"))
     return dst
 
 
@@ -124,36 +217,60 @@ def _installing(ctx: Ctx) -> bool:
     return bool(ctx.updates.install().busy)
 
 
+def _settled(ctx: Ctx) -> bool:
+    """Признак «идёт» поднят запуском без ответа службы хоста, а установщик не занят: запуск не
+    состоялся — признак снят, подготовленное убрано. Замок `restoring` держит вызывающий; не узнать
+    занятость — отказ службы хоста, признак остаётся."""
+    if not (ctx.live.running and ctx.live.unsure) or _installing(ctx):
+        return False
+    ctx.live.unsure = ctx.live.running = False
+    _unprepare(ctx)
+    return True
+
+
 def ready(ctx: Ctx, fp: str) -> RestoreReady:
     """Флаг «запущено», отложенная копия, занятость установщика — последняя спрашивается, только когда
     первые два пропускают (тем же порядком, что у запуска)."""
+    if ctx.live.unsure:
+        with ctx.live.restoring:
+            _settled(ctx)
     running = ctx.live.running
-    file = not running and stashed(ctx, fp) is not None
+    file = not running and present(ctx, fp)
     return RestoreReady(running=running, file=file, installing=file and _installing(ctx))
 
 
-def restore(ctx: Ctx, fp: str) -> None:
-    if ctx.live.running:
-        failed(RUNNING)
-    got = stashed(ctx, fp)
-    if got is None:
-        failed(NO_FILE)
-    if _installing(ctx):
-        failed(INSTALLING)
-    ctx.live.running = True                                # повтор во время подготовки — «уже запущено»
-    try:
-        path = _prepare(ctx, got.blob, got.plan)
+def restore(ctx: Ctx, fp: str) -> str:
+    """Запуск; ответ — имя юнита сценария восстановления, как его назвала служба хоста."""
+    with ctx.live.restoring:                               # два нажатия разом — один запуск
+        if ctx.live.running and not _settled(ctx):
+            failed(RUNNING)
+        ctx.live.running = True                            # повтор во время подготовки — «уже запущено»
+    prepared = False
+    try:                                                   # признак снимает только поставивший его вызов
+        got = stashed(ctx, fp)
+        if got is None:
+            failed(NO_FILE)
+        if _installing(ctx):
+            failed(INSTALLING)
+        prepared = True
+        path = _prepare(ctx, fp, got)
         try:
-            ctx.host.restore(str(path))
+            unit = ctx.host.restore(str(path))
         except HostRefused as e:
-            _unprepare(ctx)
-            drop(ctx, fp)
+            if e.refusal.code in UNSURE:                   # юнит мог встать: ничего не убираем
+                ctx.live.unsure = True
+            else:
+                _unprepare(ctx)
+                drop(ctx, fp)
             failed(LAUNCH, **host_data(e))
     except BaseException:
-        ctx.live.running = False
-        _unprepare(ctx)
+        if not ctx.live.unsure:
+            ctx.live.running = False
+            if prepared:
+                _unprepare(ctx)
         raise
     drop(ctx, fp)                                          # запущено: службы остановит сценарий
+    return unit
 
 
 def sweep(ctx: Ctx) -> None:
@@ -170,19 +287,29 @@ def sweep(ctx: Ctx) -> None:
     for orphan in d.glob("pending-*.bin") if d.exists() else ():
         if not orphan.with_suffix(".json").exists():
             _files.remove(orphan)
-    if ctx.live.running:
+    if ctx.live.running and not ctx.live.unsure or not _prepared_old(ctx):
         return
+    if not ctx.live.unsure:
+        _unprepare(ctx)
+        return
+    with ctx.live.restoring:                               # запуск без ответа: убирает только сверка
+        try:
+            _settled(ctx)
+        except HostRefused:
+            pass                                           # не узнать — до следующего такта
+
+
+def _prepared_old(ctx: Ctx) -> bool:
+    """Подготовленное лежит дольше `ORPHAN_S`."""
     pending = ctx.paths.copies / PENDING
     if not pending.exists():
-        return
+        return False
     try:
         at = json.loads(_files.read(ctx.paths.copies / PLAN).decode("utf-8")).get(PREPARED_AT)
-        old = ctx.clock.now().timestamp() - ctx.clock.parse(str(at)).timestamp() > ORPHAN_S
+        return ctx.clock.now().timestamp() - ctx.clock.parse(str(at)).timestamp() > ORPHAN_S
     except (OSError, ValueError, AttributeError):
-        old = (_files.age(pending, time.time()) or 0.0) > ORPHAN_S
-    if old:
-        _unprepare(ctx)
+        return (_files.age(pending, time.time()) or 0.0) > ORPHAN_S
 
 
-__all__ = ["PENDING", "PLAN", "STASH_TTL", "Stashed", "drop", "failed", "host_data", "ready", "restore", "stash",
-           "stashed", "sweep"]
+__all__ = ["PENDING", "PLAN", "PLAN_KEY", "STASH_TTL", "UNSURE", "Stashed", "begun", "drop", "failed", "host_data", "present",
+           "ready", "restore", "revoke", "stash", "stashed", "sweep"]

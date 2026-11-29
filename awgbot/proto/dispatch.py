@@ -50,6 +50,7 @@ from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, secret_of, time_ms
 from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
+from awgbot.proto import masks
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import SHAPES, Actor
 
@@ -355,7 +356,7 @@ class Dispatcher:
                 # действие под этим ключом исполнено, а его исход записать не удалось: второй раз не
                 # исполняем, чем кончилось — сказать не можем
                 raise ApiError("failed", {"why": "interrupted"})
-            kept = self._idem.begin(session.client, key, _print(req))
+            kept = self._idem.begin(session.client, key, _print(req, op.codec.secret_types))
             if kept is not None:
                 return kept.unwrap(), []
         started = time.monotonic()
@@ -474,8 +475,13 @@ def _open_fd(value: object) -> bool:
     return True
 
 
-def _print(req: Request) -> str:
-    body = json.dumps([req.method, req.params], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+def _print(req: Request, secret: Mapping[str, Any] | None = None) -> str:
+    """Отпечаток запроса под ключом идемпотентности. Значения секретов (`WgPriv`, `Hidden()`) в него не
+    входят: отпечаток хранится сутки, а хэш короткой фразы перебирается; `secret` — аргументы с секретом и их
+    типы (`MethodCodec.secret_types`), пометкой заменяются только секретные листья. Повтор с другим секретом
+    под тем же ключом получает прежний исход — как повтор, у которого совпало всё, что в отпечатке."""
+    params = masks.printable(secret or {}, req.params)
+    body = json.dumps([req.method, params], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

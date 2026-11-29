@@ -205,7 +205,11 @@ def dead_pid() -> int:
     return p.pid
 
 
-def backup(system: FakeSystem, name: str = "awg-bot-backup-DUMMY.tar.gz") -> str:
+def backup(system: FakeSystem, name: str = "restore-pending.tgz.enc", *, plan: bool = True) -> str:
+    """Копия, приготовленная агентом к восстановлению, и план рядом с её ключом (другой файл служба хоста
+    не берёт)."""
     path = f"{BACKUPS}/{name}"
     system.file(path, b"DUMMY backup\n", 0o600)
+    if plan:
+        system.file(f"{BACKUPS}/restore-pending.plan.json", '{"copy_key": "DUMMY"}', 0o600)
     return path

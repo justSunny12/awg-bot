@@ -15,7 +15,7 @@ from typing import get_args
 import pytest
 
 import awgbot.proto as proto_pkg
-from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, Rule, table
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, Rule, table
 from awgbot.agent.backups import _accept, _crypto
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups import model as m
@@ -44,15 +44,22 @@ def test_only_the_server_runs_backups():
     assert backups_api.SERVED["gateway"] == frozenset(), "копии попали в сборку шлюза"
 
 
-@pytest.mark.parametrize("op", ["state", "open", "restore_ready"])
+@pytest.mark.parametrize("op", ["state", "open"])
 def test_reads_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"backups.{op}: чтение открыто не только администратору"
 
 
-@pytest.mark.parametrize("op", ["phrase_set", "make", "inspect", "restore", "restore_drop"])
-def test_actions_of_the_admin_go_only_from_the_chat(rules, op):
-    """С терминала фразу, копию и восстановление не трогают: вход — только чат бота."""
+@pytest.mark.parametrize("op", ["phrase_set", "make"])
+def test_the_phrase_and_a_new_copy_go_only_from_the_chat(rules, op):
+    """С терминала фразу и снятие копии не трогают: вход — только чат бота."""
     assert rules[op] == Rule(roles=ADMINS, via=CHAT), f"backups.{op}: не только администратору из чата"
+
+
+@pytest.mark.parametrize("op", ["inspect", "restore_ready", "restore", "restore_drop"])
+def test_restore_is_open_to_the_terminal_of_the_host_before_the_admin(rules, op):
+    """Восстановление на новом сервере — главный аварийный путь: терминал хоста зовёт его и до назначения
+    администратора; чужой роли и чужому входу оно по-прежнему закрыто."""
+    assert rules[op] == Rule(roles=ADMINS, via=ON_HOST, unclaimed=True), f"backups.{op}: не открыто терминалу хоста"
 
 
 def test_delivery_is_closed_by_the_admin_or_the_interface_cycle(rules):
@@ -78,7 +85,9 @@ def test_signatures_carry_no_release_switch_and_no_marks():
     sig = {n: list(inspect.signature(f).parameters)[1:] for n, f in ops_of(backups_api.Api, "backups").items()}
     assert sig["restore"] == ["fp"] and sig["restore_ready"] == ["fp"] and sig["restore_drop"] == ["fp"]
     assert sig["delivered"] == ["made_at", "refused"]
-    assert sig["inspect"] == ["blob", "filename"]
+    assert sig["inspect"] == ["blob", "filename", "phrase"]
+    assert inspect.signature(backups_api.Api.inspect).parameters["phrase"].default is None, \
+        "фраза осмотра обязательна — чат без неё копию не осмотрит"
     assert sig["make"] == [] and sig["phrase_set"] == ["phrase"]
     assert inspect.signature(backups_api.Api.delivered).parameters["refused"].default is False
 

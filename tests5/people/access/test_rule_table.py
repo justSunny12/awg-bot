@@ -80,8 +80,10 @@ def test_the_terminal_gets_only_the_admin_code_of_the_area_on_the_gateway(gatewa
 
 
 def test_unclaimed_opens_only_what_appointing_the_first_admin_needs(server, gateway):
-    """Пока администратора нет, терминалу — «назначен ли», первый код, первое устройство и токен бота."""
+    """Пока администратора нет, терминалу — «назначен ли», первый код, первое устройство, токен бота и
+    восстановление из резервной копии (на новом сервере — главный аварийный путь)."""
     assert sorted(n for n, r in server.items() if r.unclaimed) == [
+        "backups.inspect", "backups.restore", "backups.restore_drop", "backups.restore_ready",
         "channels.telegram.adapter_on", "channels.telegram.adapter_put", "identity.admin", "identity.admin_code",
         "people.admin_bootstrap"]
     got = sorted(n for n, r in gateway.items() if r.unclaimed and n.split(".")[0] in AREA)

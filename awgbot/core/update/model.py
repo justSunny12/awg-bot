@@ -20,6 +20,7 @@ Sha256 = Annotated[str, Min(64), Max(64)]    # sha256 строчными hex
 SigText = Annotated[str, Max(SIG_MAX)]   # текст файла подписи; пусто — подписи у выпуска нет
 Version = Annotated[str, Max(32)]
 HostPath = Annotated[str, Max(PATH_MAX)]  # полный путь файла на хосте; пусто — файла нет
+UnitId = Annotated[str, Max(64)]         # имя временного юнита, который поставила служба хоста
 PrevState = Literal["none", "pending", "kept", "dropped", "busy"]   # итог уборки снимка прежних данных
 
 
@@ -54,5 +55,5 @@ class UpdateState:
     busy: bool
 
 
-__all__ = ["ARCHIVE_MAX", "SIG_MAX", "HOLD", "PATH_MAX", "Hold", "Sha256", "SigText", "Version", "HostPath", "PrevState",
-           "Accepted", "PrevData", "UpdateState"]
+__all__ = ["ARCHIVE_MAX", "SIG_MAX", "HOLD", "PATH_MAX", "Hold", "Sha256", "SigText", "Version", "HostPath", "UnitId",
+           "PrevState", "Accepted", "PrevData", "UpdateState"]

@@ -25,7 +25,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import Label, SlotId
-from awgbot.proto.types import Addr4, Max, Min, Moment, SysText
+from awgbot.proto.types import Addr4, Hidden, Max, Min, Moment, SysText
 
 Count = Annotated[int, Min(0)]
 Name = Annotated[str, Max(64)]                           # имя шлюза, профиля, устройства — как в базе
@@ -35,7 +35,11 @@ Text = Annotated[str, Max(40)]                           # момент из м�
 Fingerprint = Annotated[str, Min(12), Max(12)]           # отпечаток присланного файла: начало sha256, hex
 CopyName = Annotated[str, Min(1), Max(128)]              # имя файла копии в каталоге копий
 FileName = Annotated[str, Max(255)]                      # имя присланного файла, как его назвал человек
-Phrase = Annotated[str, Min(1)]                          # ключевая фраза — только на вход, ни в одном ответе её нет
+Phrase = Annotated[str, Min(1), Hidden()]                # ключевая фраза — только на вход, ни в одном ответе её нет
+# присланный файл копии — не больше: как у файла из чата бота сервера и копии через шлюз (предел Bot API на
+# скачивание файла ботом); копия больше не пришла бы ни одним из путей, и терминал держится того же
+COPY_IN_MAX: Final = 20 * 1024 * 1024
+RestoreUnit = Annotated[str, Max(64)]                    # юнит сценария восстановления, как его назвала служба хоста
 Month = Annotated[str, Max(7)]                           # «ГГГГ-ММ» месячной копии; пусто — не было или не месячная
 MailTo = Annotated[str, Max(254)]                        # ящик, куда ушла копия
 
@@ -298,6 +302,9 @@ OTHER_ADMIN: Final = "other_admin"                       # копия друго
 BUILD_COPY: Final = "build_copy"                         # снята промежуточной сборкой
 SCHEMA_NEWER: Final = "schema_newer"                     # база копии новее кода
 DB_UNREADABLE: Final = "db_unreadable"                   # база в копии не читается
+TOO_BIG: Final = "too_big"                               # файл больше `COPY_IN_MAX`: не читается дальше предела
+# файл — копия, которую модуль сам приготовил к восстановлению (под одноразовым ключом), а не резервная копия
+PREPARED: Final = "prepared"
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # канал — своя проверка владельца: значение из `Channel`, «почта» — только при настроенном ящике

@@ -1,10 +1,12 @@
 """_inspect.py — осмотр присланной копии и план восстановления для вопроса.
 
 Принимается только шифрованная копия сервера AWG (распознаётся по содержимому, не по имени), годная
-правилу приёма (`_accept`). Годная копия
-откладывается под отпечатком на час (`_restore.stash`); ответ несёт план — тот же, что исполнит
-слияние после остановки службы, с выпуском, на котором снята копия. Сети не ходит; к службе хоста —
-за ключами текущих линков (сопоставить их с описью копии).
+правилу приёма (`_accept`). Расшифровывается фразой, названной вызовом (терминал нового сервера знает
+фразу, а база — нет; фраза базы при этом не трогается), не названа — фразой базы. Из чата или с
+терминала — решает актор вызова: у терминала (`cli:`) правило приёма не сверяет администратора копии.
+Годная копия откладывается под отпечатком на час (`_restore.stash`); ответ несёт план — тот же, что
+исполнит слияние после остановки службы, с выпуском, на котором снята копия. Сети не ходит; к службе
+хоста — за ключами текущих линков (сопоставить их с описью копии).
 """
 from __future__ import annotations
 
@@ -20,8 +22,8 @@ from typing import Any, Final, Mapping, cast
 from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, plan as _plan
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._plantypes import Plan
-from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, OPEN, TOO_OLD, WRONG_PHRASE, Inspection, PlanLine,
-                                        NEWER, RestorePlan, SlotCase, SlotPlan)
+from awgbot.agent.backups.model import (COPY_IN_MAX, DB_UNREADABLE, NO_PHRASE, OPEN, PREPARED, TOO_BIG, TOO_OLD,
+                                        WRONG_PHRASE, Inspection, PlanLine, NEWER, RestorePlan, SlotCase, SlotPlan)
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
@@ -99,36 +101,77 @@ def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> 
                           host_copy=host_copy, host_cur=str(host_cur))
 
 
-def inspect(ctx: Ctx, blob: Fd, filename: str) -> Inspection:
-    """Файл — из дескриптора (он закрывается здесь и при отказе)."""
+TERMINAL: Final = "cli:"                 # актор терминала хоста
+
+
+def from_chat(ctx: Ctx) -> bool:
+    """Зовёт не терминал хоста. Вызов внутри процесса (копия через шлюз) — из чата, как и прежде."""
+    return not (ctx.actor() or "").startswith(TERMINAL)
+
+
+def inspect(ctx: Ctx, blob: Fd, filename: str, phrase: str | None = None) -> Inspection:
+    """Файл — из дескриптора (он закрывается здесь и при отказе). Сначала заголовок: не копия —
+    отказ без чтения остального; затем не больше `COPY_IN_MAX` (сверх — `too_big`): дескриптор
+    называет вызывающий, и файл на гигабайты в память не берётся."""
+    since = _restore.begun(ctx)
     with os.fdopen(blob, "rb") as f:
-        raw = f.read()
-    return inspect_raw(ctx, raw, filename)
+        raw = f.read(_crypto.HEAD)
+        if len(raw) == _crypto.HEAD:
+            _mode_of(raw)
+            raw += f.read(COPY_IN_MAX + 1 - len(raw))
+    if len(raw) > COPY_IN_MAX:
+        _restore.failed(TOO_BIG)
+    return inspect_raw(ctx, raw, filename, phrase=phrase, chat=from_chat(ctx), since=since)
 
 
-def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
-    """Осмотр байтов копии; годится — отложена под отпечатком.
-
-    «Не копия» — двумя кодами по тому, где файл споткнулся: `open` — файл не зашифрован как копия (нет
-    заголовка шифрованной копии: открытый архив, мусор, пустой файл); `not_backup` —
-    расшифрован своей фразой, а внутри не копия сервера AWG (нет метки, база не 5.x)."""
+def _mode_of(raw: bytes) -> None:
+    """Годен ли режим файла к осмотру: не копия — `open`; приготовленная модулем к восстановлению — своя
+    причина; другой режим бывал только у копий до 5.0.0."""
     try:
         mode = _crypto.mode(raw)
     except _crypto.NotCopy:
         _restore.failed(OPEN)
+    if _crypto.sealed(raw):
+        _restore.failed(PREPARED)
     if mode != "passphrase":
-        _restore.failed(TOO_OLD, version="")             # другой режим бывал только у копий до 5.0.0
-    phrase = ctx.store.get(PHRASE)
-    if not phrase:
-        _restore.failed(NO_PHRASE)
+        _restore.failed(TOO_OLD, version="")
+
+
+def inspect_raw(ctx: Ctx, raw: bytes, filename: str, *, phrase: str | None = None, chat: bool = True,
+                since: int | None = None) -> Inspection:
+    """Осмотр байтов копии под замком осмотров (`Live.inspecting`); `since` — отметка начала осмотра
+    (`_restore.begun`), не названа — сейчас, до ожидания замка."""
+    since = _restore.begun(ctx) if since is None else since
+    with ctx.live.inspecting:
+        return inspect_locked(ctx, raw, filename, phrase=phrase, chat=chat, since=since)
+
+
+def inspect_locked(ctx: Ctx, raw: bytes, filename: str, *, phrase: str | None = None,
+                   chat: bool = True, since: int | None = None) -> Inspection:
+    """Осмотр байтов копии; годится — отложена под отпечатком. Замок осмотров держит вызывающий;
+    `since` — отметка начала осмотра, не названа — сейчас.
+
+    «Не копия» — двумя кодами по тому, где файл споткнулся: `open` — файл не зашифрован как копия (нет
+    заголовка шифрованной копии: открытый архив, мусор, пустой файл); `not_backup` —
+    расшифрован своей фразой, а внутри не копия сервера AWG (нет метки, база не 5.x)."""
+    since = _restore.begun(ctx) if since is None else since
+    _mode_of(raw)
+    if phrase is None:
+        key = ctx.store.get(PHRASE)
+        if not key:
+            _restore.failed(NO_PHRASE)
+    else:
+        key = _crypto.normalized(phrase)
+        if not key:                                    # названа, а пуста: «не задана» тут не бывает
+            _restore.failed(WRONG_PHRASE)
     try:
-        plain = _crypto.decrypt(raw, phrase)
+        plain = _crypto.decrypt(raw, key)
     except Exception:                                  # noqa: BLE001 — фраза не подходит или файл подделан
         _restore.failed(WRONG_PHRASE)
     label = _label.read(plain)
     db = member(plain, _archive.DB_NAME)
     verdict = _accept.decide(label, db_head=_label.head(db), installed=ctx.updates.installed().version,
-                             generation=lambda: int(ctx.updates.installed().generation), chat=True,
+                             generation=lambda: int(ctx.updates.installed().generation), chat=chat,
                              copy_admins=lambda: _label.label_admins(label) if label else None,
                              here_admins=lambda: _label.admins(ctx))
     if not verdict.ok:
@@ -147,8 +190,9 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
         _restore.failed(DB_UNREADABLE, version=verdict.version)
     fp = fingerprint(raw)
     created_at = str(meta.get("created_at") or "")
-    _restore.stash(ctx, fp, raw, p.to_dict(), created_at)
+    _restore.stash(ctx, fp, plain, p.to_dict(), created_at, since=since)
     return Inspection(fp=fp, created_at=created_at[:40], plan=contract_plan(p))
 
 
-__all__ = ["conf_host", "contract_plan", "current_pubs", "fingerprint", "inspect", "inspect_raw", "member"]
+__all__ = ["TERMINAL", "conf_host", "contract_plan", "current_pubs", "fingerprint", "from_chat", "inspect",
+           "inspect_locked", "inspect_raw", "member"]

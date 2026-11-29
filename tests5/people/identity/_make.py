@@ -68,17 +68,19 @@ def rebuild(st: Stand, ports: Ports, *, role: str = "server") -> Built[Any]:
     return made[0] if isinstance(made, tuple) else made
 
 
-def with_access(st: Stand, ports: Ports, *, owners: Any) -> tuple[Built[Any], Any]:
+def with_access(st: Stand, ports: Ports, *, owners: Any,
+                apis: Mapping[str, type] | None = None) -> tuple[Built[Any], Any]:
     """Модуль access над той же базой, с портом участников — исполнением `identity/serves.py::Actors` над
     собранным identity: «кто я» и проверки диспетчера идут по настоящим привязкам и ролям. Отдаёт собранный
-    access и его `Guard`. Сигналы access — в свой `EventLog` (`built_events`)."""
+    access и его `Guard`. Сигналы access — в свой `EventLog` (`built_events`); `apis` — договоры сверх
+    access и identity, чьи правила тоже проверяет страж."""
     from awgbot.agent.access import build as access_build
     from awgbot.agent.access.model import table
     from awgbot.agent.identity import api as identity_api
     from awgbot.agent.identity import serves as identity_serves
     events = EventLog("access", kernel=st.kernel)
     base: Base = dataclasses.replace(st.base, events=events)
-    rules = dict(table({"access": access_api.Api, "identity": identity_api.Api}))
+    rules = dict(table({"access": access_api.Api, "identity": identity_api.Api, **(apis or {})}))
     built = access_build.build(base, rules=rules, actors=bound(identity_serves.Actors(st.api), "access.actors"),
                                owners=bound(owners, "access.owners"))
     built = built[0] if isinstance(built, tuple) else built

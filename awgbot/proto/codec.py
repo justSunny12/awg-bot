@@ -18,9 +18,8 @@ Python в JSON-совместимое, `dec` — обратно. Обе стор
 `wire_problem` кодек зовёт его после сборки значения с провода и перед отправкой;
 непустой ответ — `invalid{why: shape}` с путём (на стороне исполнителя ответ не
 по сигнатуре диспетчер отдаёт клиенту `internal`). Секрет (`WgPriv`, пометка
-`Hidden()`) кодек передаёт как обычное значение — помечает только, в каких
-аргументах и в ответе он есть (`MethodCodec.secret_params`, `secret_result`):
-хранилищу исходов и журналу.
+`Hidden()`) кодек передаёт как обычное значение — помечает только, в каких аргументах
+(`MethodCodec.secret_params`, их типы — `secret_types`) и в ответе (`secret_result`) он есть — хранилищу исходов и журналу.
 """
 from __future__ import annotations
 
@@ -434,7 +433,7 @@ class MethodCodec:
             raise SchemaError(f"{label}: аннотация не разрешается ({e})") from None
         params: list[_Param] = []
         fd_params: list[str] = []
-        secret: list[str] = []
+        secret: dict[str, Any] = {}
         for name, p in inspect.signature(fn).parameters.items():
             if name == "self":
                 continue
@@ -454,7 +453,7 @@ class MethodCodec:
                 raise SchemaError(f"{label}({name}): {e}") from None
             params.append(_Param(name, item, p.default is p.empty))
             if secret_in(hints[name]):
-                secret.append(name)
+                secret[name] = hints[name]
         if "return" not in hints:
             raise SchemaError(f"{label}: нет аннотации ответа")
         self.fd_result: Final[bool] = hints["return"] is Fd
@@ -466,6 +465,7 @@ class MethodCodec:
         self.fd_params: Final[tuple[str, ...]] = tuple(fd_params)
         # аргументы и ответ с секретом (`WgPriv`, `Hidden()`): в журнал и в хранилище исходов не идут
         self.secret_params: Final[tuple[str, ...]] = tuple(secret)
+        self.secret_types: Final[dict[str, Any]] = secret
         self.secret_result: Final[bool] = not self.fd_result and secret_in(hints["return"])
         self.label: Final[str] = label
         self.params: Final[tuple[_Param, ...]] = tuple(params)

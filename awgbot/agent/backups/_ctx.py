@@ -47,8 +47,19 @@ class Live:
     events: dict[str, str] = field(default_factory=dict)      # момент снятия копии по отметке → момент отметки
     event_sent: str = ""                                       # отметка, чья копия уже отдана на доставку
     running: bool = False                                      # восстановление в этом процессе запущено или готовится
+    # запрос запуска ушёл службе хоста, а ответа нет (срок, служба недоступна): юнит мог встать — признак
+    # «идёт» не снят, подготовленное лежит; следующее обращение сверит это с занятостью установщика
+    unsure: bool = False
+    seq: int = 0                                               # счёт начал осмотров и отзывов отложенных копий
+    # отпечаток → (счёт, момент монотонных часов) отзыва: осмотр, начатый до отзыва, копию не откладывает
+    revoked: dict[str, tuple[int, float]] = field(default_factory=dict)
     host_told: str = ""                                        # отказ службы хоста копии по отметке, о котором сказано
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # признак «идёт» и отложенные копии: проверка и установка признака, вытеснение прежних отложенных
+    restoring: threading.Lock = field(default_factory=threading.Lock)
+    # осмотр — расшифровка фразой (argon2, сотни мегабайт памяти): один на весь сервер за раз — из чата,
+    # с терминала и через шлюз
+    inspecting: threading.Lock = field(default_factory=threading.Lock)
 
 
 @dataclass(frozen=True)
@@ -70,6 +81,7 @@ class Ctx:
     words: Words | None
     paths: Paths
     monotonic: Callable[[], float]
+    actor: Callable[[], str | None] = lambda: None     # актор текущего вызова (`kernel.actor.call_actor`)
     live: Live = field(default_factory=Live)
 
 

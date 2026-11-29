@@ -15,7 +15,7 @@ import pytest
 from awgbot.agent.backups import _crypto, _label
 from awgbot.proto.errors import ApiError
 
-from ._make import OTHER_TG, PHRASE, RELEASE, export_tar, participant, plain_tar, sealed, why
+from ._make import ADMIN, OTHER_PHRASE, OTHER_TG, PHRASE, RELEASE, export_tar, participant, plain_tar, sealed, why
 
 
 def copy_of(b) -> bytes:
@@ -259,3 +259,63 @@ def test_inspection_does_not_go_to_the_net(ready):
     data = copy_of(ready)
     ready.api.inspect(ready.blob(data), "a")
     assert ready.w.mail.calls_of("send") == [], "осмотр копии отправил письмо"
+
+
+# ── терминал хоста и фраза аргументом ────────────────────────────────────────
+TERMINAL = "cli:root"
+
+
+def test_from_the_terminal_a_copy_of_another_admin_is_accepted(ready):
+    """С терминала чужую копию восстановить можно: администратор копии не сверяется."""
+    data = copy_of(ready)
+    ready.w.admin = participant(2, OTHER_TG)
+    ready.st.act_as(TERMINAL)
+    assert ready.api.inspect(ready.blob(data), "a").fp, "терминалу отказано в чужой копии"
+
+
+def test_a_phrase_named_by_the_call_opens_a_copy_on_a_server_without_a_phrase(b, make):
+    """Новый сервер: фразы в базе нет, терминал её знает — копия открывается ею, фраза базы не появляется."""
+    b.phrase(PHRASE)
+    data = copy_of(b)
+    fresh = make("fresh")
+    fresh.w.admin = None
+    fresh.st.act_as(TERMINAL)
+    got = fresh.api.inspect(fresh.blob(data), "a", PHRASE)
+    assert got.plan.line == "clean" and fresh.api.restore_ready(got.fp).file is True
+    fresh.st.act_as(ADMIN)
+    assert fresh.api.state().encryption is False, "фраза из вызова осмотра стала фразой копий сервера"
+
+
+def test_a_phrase_named_by_the_call_wins_over_the_phrase_of_the_base_and_leaves_it(ready):
+    data = copy_of(ready)
+    ready.phrase(OTHER_PHRASE)
+    assert ready.api.inspect(ready.blob(data), "a", PHRASE).fp, "фраза из вызова не расшифровала копию"
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(data), "a")
+    assert why(e) == ("failed", "wrong_phrase"), "фраза базы сменилась на фразу из вызова"
+    fresh = copy_of(ready)
+    assert _crypto.decrypt(fresh, OTHER_PHRASE), "новая копия снята не фразой базы"
+
+
+@pytest.mark.parametrize("phrase", ["DUMMY-not-that-phrase", "   "], ids=["other", "blank"])
+def test_a_wrong_phrase_named_by_the_call_is_wrong_phrase_never_no_phrase(b, make, phrase):
+    b.phrase(PHRASE)
+    data = copy_of(b)
+    fresh = make("fresh")
+    with pytest.raises(ApiError) as e:
+        fresh.api.inspect(fresh.blob(data), "a", phrase)
+    assert why(e) == ("failed", "wrong_phrase")
+    assert not any(n.startswith("backups/restore/") for n in fresh.files()), "отвергнутая копия отложена"
+
+
+def test_the_deferred_copy_is_not_under_the_phrase(ready):
+    """Отложенная копия лежит под одноразовым ключом: фраза её не открывает, а фразы на диске нет."""
+    fp = ready.api.inspect(ready.blob(copy_of(ready)), "a").fp
+    stashed = sorted((ready.dir / "restore").iterdir())
+    assert [p.name for p in stashed] == [f"pending-{fp}.bin", f"pending-{fp}.json"]
+    blob = stashed[0].read_bytes()
+    with pytest.raises(Exception):
+        _crypto.decrypt(blob, PHRASE)
+    for p in stashed:
+        assert PHRASE.encode() not in p.read_bytes(), f"{p.name}: фраза на диске"
+        assert p.stat().st_mode & 0o777 == 0o600

@@ -17,15 +17,20 @@
 Восстановление выпуск сервера не меняет: копию, снятую на выпуске не новее установленного,
 восстанавливает установленный код; копия с выпуска новее — отказ `newer` (сначала обновиться).
 
+Восстановление открыто и терминалу этого хоста (`awg-bot restore <файл>`), в том числе до назначения
+администратора: на новом сервере это главный аварийный путь. Путь один — осмотр, запуск, отказ от
+копии — те же операции; терминал отличает актор вызова (`cli:`), а не параметр: из терминала правило
+приёма не сверяет администратора копии, и фразу терминал называет сам.
+
 Отказы — `failed{why}` кодами `model.py`.
 """
 from __future__ import annotations
 
 from typing import Final, Protocol
 
-from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, rule
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, rule
 from awgbot.agent.backups.model import (BackupsState, CopyName, FileName, Fingerprint, Inspection, Made, Phrase,
-                                        RestoreReady)
+                                        RestoreReady, RestoreUnit)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd, Moment
 
@@ -77,37 +82,42 @@ class Api(Protocol):
         доставки» их события (`backups.delivered`, `backups.refused`). Мгновенная."""
 
     @act(time="script")
-    @rule(ADMINS, via=CHAT)
-    def inspect(self, blob: Fd, filename: FileName = "") -> Inspection:
-        """Присланный файл: расшифровать своей фразой, проверить метку и план, отложить под
-        отпечатком на час (прежний отложенный — прочь). Ответ — план для вопроса (с выпуском, на
-        котором снята копия). Отказы `failed{why}`: `open` (файл не зашифрован как копия: открытый
-        архив, мусор, пустой), `not_backup` (расшифрован, а внутри не копия), `no_phrase`,
-        `wrong_phrase`, `too_old` (снята ниже своей линии — у 5.0.0 копии 4.x не принимаются),
-        `newer` (снята на выпуске новее установленного: `data.version`, `data.installed`),
-        `copy_generation`, `other_admin`, `build_copy`, `schema_newer`, `db_unreadable` (у правила
-        приёма — `data.version`). Сети не ходит."""
+    @rule(ADMINS, via=ON_HOST, unclaimed=True)
+    def inspect(self, blob: Fd, filename: FileName = "", phrase: Phrase | None = None) -> Inspection:
+        """Присланный файл: расшифровать, проверить метку и план, отложить под отпечатком на час
+        (прежний отложенный — прочь). `phrase` названа — расшифровка ею (`no_phrase` тогда не
+        бывает; заданная фраза копий не трогается); не названа — заданной фразой копий. Ответ —
+        план для вопроса (с выпуском, на котором снята копия). Отказы `failed{why}`: `open` (файл не
+        зашифрован как копия: открытый архив, мусор, пустой), `not_backup` (расшифрован, а внутри не
+        копия), `no_phrase`, `wrong_phrase`, `too_old` (снята ниже своей линии — у 5.0.0 копии 4.x
+        не принимаются), `newer` (снята на выпуске новее установленного: `data.version`,
+        `data.installed`), `copy_generation`, `other_admin` (только из чата: с терминала чужую копию
+        восстановить можно), `build_copy`, `schema_newer`, `db_unreadable` (у правила приёма —
+        `data.version`), `too_big` (файл больше `COPY_IN_MAX`: дальше предела не читается),
+        `prepared` (файл — копия, приготовленная к восстановлению, а не резервная копия). Осмотры
+        из чата, с терминала и через шлюз идут по одному. Сети не ходит."""
 
     @read
-    @rule(ADMINS)
+    @rule(ADMINS, via=ON_HOST, unclaimed=True)
     def restore_ready(self, fp: Fingerprint) -> RestoreReady:
         """Что кнопке восстановления знать до ответа на нажатие: идёт ли восстановление,
         отложена ли копия под отпечатком и не занят ли установщик. Ничего не готовит и не
         скачивает. Ходит к службе хоста (занятость установщика)."""
 
     @act(time="script")
-    @rule(ADMINS, via=CHAT)
-    def restore(self, fp: Fingerprint) -> None:
-        """Восстановить отложенную копию установленным кодом: копия и план — на месте
-        восстановления; запуск вне процесса агента (`update.restore` службы хоста: остановит
-        службы, сольёт копию с текущим, запустит службы; итог скажет событие после старта).
-        Отложенная копия убирается. Отказы: `no_file`, `running`, `installing`; запуск не принят — `failed{why: launch, op, code,
+    @rule(ADMINS, via=ON_HOST, unclaimed=True)
+    def restore(self, fp: Fingerprint) -> RestoreUnit:
+        """Восстановить отложенную копию установленным кодом: копия под одноразовым ключом и план с
+        этим ключом — на месте восстановления (фраза копий туда не уходит ни в каком виде); запуск вне
+        процесса агента (`update.restore` службы хоста: остановит службы, сольёт копию с текущим,
+        запустит службы; итог скажет событие после старта). Ответ — имя юнита сценария
+        восстановления (терминал ведёт по нему ход). Отложенная копия убирается. Отказы: `no_file`, `running`, `installing`; запуск не принят — `failed{why: launch, op, code,
         host_why, detail, path}`: подготовленное (копия на месте восстановления, план) и отложенная копия убраны
         этим же вызовом — файл с ключами на диске не задерживается. Осиротевшее подготовленное
         убирает такт `backups.sweep`."""
 
     @act
-    @rule(ADMINS, via=CHAT)
+    @rule(ADMINS, via=ON_HOST, unclaimed=True)
     def restore_drop(self, fp: Fingerprint) -> None:
         """Отказаться от отложенной копии: файл с ключами на диске не задерживается. Нет такой —
         ничего не делает. Мгновенная."""

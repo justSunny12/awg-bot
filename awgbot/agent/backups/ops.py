@@ -16,7 +16,7 @@ from awgbot.agent.backups import _archive, _copy, _crypto, _inspect, _mail, _res
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._relay import Relay
 from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, FileName, Fingerprint,
-                                        Inspection, Made, Phrase, RestoreReady)
+                                        Inspection, Made, Phrase, RestoreReady, RestoreUnit)
 from awgbot.agent.backups.store import EVENT, MONTH, PHRASE
 from awgbot.agent.kernel.events import Row
 from awgbot.proto.types import Fd, Moment
@@ -67,17 +67,17 @@ class Backups:
     def delivered(self, made_at: Moment, refused: bool = False) -> None:
         _copy.delivered(self._ctx, made_at, refused)
 
-    def inspect(self, blob: Fd, filename: FileName = "") -> Inspection:
-        return _inspect.inspect(self._ctx, blob, filename)
+    def inspect(self, blob: Fd, filename: FileName = "", phrase: Phrase | None = None) -> Inspection:
+        return _inspect.inspect(self._ctx, blob, filename, phrase)
 
     def restore_ready(self, fp: Fingerprint) -> RestoreReady:
         return _restore.ready(self._ctx, fp)
 
-    def restore(self, fp: Fingerprint) -> None:
-        _restore.restore(self._ctx, fp)
+    def restore(self, fp: Fingerprint) -> RestoreUnit:
+        return RestoreUnit(_restore.restore(self._ctx, fp))
 
     def restore_drop(self, fp: Fingerprint) -> None:
-        _restore.drop(self._ctx, fp)
+        _restore.revoke(self._ctx, fp)
 
     # ── такты, действия «после доставки», порт слотов ────────────────────────
     def _monthly(self) -> None:

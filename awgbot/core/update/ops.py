@@ -31,7 +31,10 @@ root. Установщик читает архив уже после того, �
 запустился — служба хоста). Копию из чата (`restore-pending.tgz.enc`) сценарий узнаёт по
 имени и берёт план из вопроса рядом с ней — план копируется рядом тем же правилом, а
 подлинники обоих служба хоста убирает из каталога копий, когда юнит поставлен (прежде их
-убирал сценарий по окончании). Выпуск копии здесь не сверяется: копию со старшего выпуска
+убирал сценарий по окончании). Другого файла восстановление не берёт: копию из чата или терминала
+агент перешифровывает одноразовым ключом, и без ключа в плане сценарию её не открыть; оба файла —
+агента (владелец — владелец каталога копий) и без второй жёсткой ссылки: чужой файл, на который агент
+сослался бы ссылкой, root не прочтёт. Выпуск копии здесь не сверяется: копию со старшего выпуска
 отвергает сценарий восстановления до остановки служб.
 
 Занятость установки: замок установки держит живой процесс (pid в отметке установщика) либо
@@ -49,6 +52,8 @@ import secrets
 import threading
 from datetime import datetime
 from pathlib import Path
+import json
+import os
 from typing import Final, Mapping
 
 from awgbot.core import verify
@@ -72,7 +77,6 @@ PLAN_MAX: Final = 1 << 20                # байт плана из вопрос
 _HOLD: Final = re.compile(r"[0-9A-Za-z]{0,16}")
 _SHA: Final = re.compile(r"[0-9a-f]{64}")
 _VERSION: Final = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2,3}")    # номер версии без «v»: 4.2.0, 4.9.0.12
-_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")     # имя файла в каталоге копий: без «..» и скрытых
 # итог `__prev_data_sweep` — одна строка; версия «?» — в снимке она не записана
 _SWEEP: Final = re.compile(r"(?P<state>none|busy)|(?P<state_v>pending|dropped) (?P<ver>\S{1,32})"
                            r"|(?P<state_u>kept) (?P<ver_u>\S{1,32}) (?P<until>[0-9]{1,12})")
@@ -115,6 +119,23 @@ def _restore_denied(why: str) -> ApiError:
 def _word(e: ApiError | OSError) -> str:
     """Причина для строки журнала: слово errno или имя отказа — без путей."""
     return errno_word(e) if isinstance(e, OSError) else e.name
+
+
+def _keyed(fd: int) -> bool:
+    """План из вопроса несёт ключ копии: без него сценарий копию не откроет. Читается с начала, не
+    сдвигая дескриптор (его затем копирует `take`)."""
+    raw, off = b"", 0
+    while len(raw) <= PLAN_MAX:
+        chunk = os.pread(fd, 65536, off)
+        if not chunk:
+            break
+        raw, off = raw + chunk, off + len(chunk)
+    try:
+        plan = json.loads(raw.decode("utf-8")) if len(raw) <= PLAN_MAX else None
+    except (ValueError, RecursionError):               # вложенность глубже стека разборщика — тоже не план
+        return False
+    key = plan.get("copy_key") if isinstance(plan, dict) else None
+    return isinstance(key, str) and bool(key)
 
 
 def _spawn_failed(program: str, **more: object) -> ApiError:
@@ -319,7 +340,7 @@ class Update:
         return got
 
     # ── восстановление из резервной копии ────────────────────────────────────
-    def restore(self, copy: str) -> None:
+    def restore(self, copy: str) -> str:
         name = self._backup_name(copy)
         opened = self._open_copy(name)
         try:
@@ -344,12 +365,13 @@ class Update:
         if name == PENDING:
             self._unpend()
         log.info("восстановление: копия %s — `awg-bot restore` запущен юнитом %s", name, unit)
+        return unit
 
     def _backup_name(self, path: str) -> str:
-        """Имя файла восстановления: прямо в каталоге копий (без подкаталогов и обхода), по
-        форме имени. Иначе — `denied{why: copy}`."""
+        """Имя файла восстановления: прямо в каталоге копий (без подкаталогов и обхода), и только
+        копия, приготовленная агентом (`restore-pending.tgz.enc`). Иначе — `denied{why: copy}`."""
         if (not path or posixpath.normpath(path) != path or posixpath.dirname(path) != self._backups
-                or _NAME.fullmatch(posixpath.basename(path)) is None):
+                or posixpath.basename(path) != PENDING):
             raise _restore_denied("copy")
         return posixpath.basename(path)
 
@@ -357,19 +379,21 @@ class Update:
         """Файл восстановления (и план рядом с копией из чата) — открытыми дескрипторами:
         `(имя, дескриптор, предел)`; закрывает вызывающий. Файл открывается в каталоге копий
         без следования ссылкам на любом звене и только обычным: нет его, ссылка, канал, не
-        файл, ссылка на месте каталога копий — `denied{why: copy}`. Плана рядом нет — копия
-        идёт без него (сценарий сверяет план, только если он есть)."""
-        wanted = [(name, COPY_MAX, True)] + ([(PENDING_PLAN, PLAN_MAX, False)] if name == PENDING else [])
+        файл, ссылка на месте каталога копий, владелец не тот, что у каталога копий, вторая жёсткая ссылка,
+        плана нет или в нём нет ключа копии — `denied{why: copy}`."""
+        owner = self._host.owner(self._backups)
         opened: list[tuple[str, int, int]] = []
         try:
-            for member, limit, required in wanted:
+            for member, limit in ((name, COPY_MAX), (PENDING_PLAN, PLAN_MAX)):
                 try:
                     opened.append((member, self._host.open_in(self._backups, member), limit))
-                except FileNotFoundError:
-                    if required:
-                        raise _restore_denied("copy") from None
                 except OSError:
                     raise _restore_denied("copy") from None
+                st = os.fstat(opened[-1][1])
+                if owner is None or st.st_uid != owner or st.st_nlink != 1:
+                    raise _restore_denied("copy")
+            if not _keyed(opened[-1][1]):
+                raise _restore_denied("copy")
         except BaseException:
             close_all(tuple(fd for _, fd, _ in opened))
             raise

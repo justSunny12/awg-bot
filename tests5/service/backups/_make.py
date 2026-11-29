@@ -57,6 +57,7 @@ from awgbot.proto.types import Addr4, Fd, IfName, Moment, Net4
 from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, release_as, stand
 
 RELEASE = "5.0.0"                                 # выпуск стенда: своя линия
+UNIT = "awg-bot-restore-0123abcd"                 # юнит сценария восстановления, который называет служба хоста
 PHRASE = "DUMMY-phrase-of-copies"                 # ключевая фраза-заглушка (не короче 8 знаков)
 OTHER_PHRASE = "DUMMY-another-phrase"
 ADMIN_TG = "100200300"
@@ -229,7 +230,7 @@ class World:
 
         self.host = FakeHost()
         self.host.answer_with("files.export", lambda **kw: fd_of(export_tar(), self.tmp / "export", "tar"))
-        self.host.answer("update.restore", None)
+        self.host.answer("update.restore", UNIT)
         from awgbot.agent.backups import _words
         self.words = fake(_words.Words)
         self.words.answer("copy_letter", ("DUMMY subject", "DUMMY body"))
@@ -359,6 +360,6 @@ def why(e: Any) -> tuple[str, object]:
 
 
 __all__ = ["ADMIN", "ADMIN_TG", "BOT", "BOX", "Bk", "CONF_BYTES", "MAIN", "OTHER_PHRASE", "OTHER_TG", "PHRASE",
-           "RELEASE", "UI_BYTES", "World", "at", "build_backups", "channel", "data_root", "export_tar", "fd_of",
+           "RELEASE", "UI_BYTES", "UNIT", "World", "at", "build_backups", "channel", "data_root", "export_tar", "fd_of",
            "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as", "rider",
            "sealed", "slot", "why"]

@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import base64
+import json
 import os
 from pathlib import Path
 
@@ -16,7 +18,7 @@ import pytest
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError, HostRefusal
 
-from ._make import PHRASE, why
+from ._make import PHRASE, UNIT, why
 
 
 def deferred(b) -> str:
@@ -67,7 +69,7 @@ def test_an_unknown_installer_is_not_free(ready):
 
 def test_restore_hands_the_copy_to_the_host_in_the_catalog(ready):
     fp = deferred(ready)
-    assert ready.api.restore(fp) is None
+    assert ready.api.restore(fp) == UNIT
     calls = ready.w.host.calls_of("update.restore")
     assert len(calls) == 1, "запуск восстановления — не один"
     copy = Path(calls[0]["copy"])
@@ -157,3 +159,76 @@ def test_drop_of_nothing_does_nothing_and_twice_is_harmless(ready):
     ready.api.restore_drop(fp)
     ready.api.restore_drop(fp)
     assert ready.api.restore_ready(fp).file is False
+
+
+# ── одноразовый ключ, ответ запуска, терминал ────────────────────────────────
+
+def _prepared(b) -> tuple[bytes, dict]:
+    from awgbot.agent.backups import _restore
+    return (b.dir / _restore.PENDING).read_bytes(), json.loads((b.dir / _restore.PLAN).read_text())
+
+
+def test_the_launch_answers_with_the_unit_the_host_named(ready):
+    assert ready.api.restore(deferred(ready)) == UNIT, "запуск не назвал юнит сценария восстановления"
+
+
+def test_the_prepared_copy_opens_with_the_key_of_the_plan_and_not_with_the_phrase(ready):
+    """Сценарий восстановления расшифровывает копию ключом плана: фраза в него не уходит ни в каком виде."""
+    from awgbot.agent.backups import _crypto, _restore
+    made = ready.api.make()
+    sent = ready.copy_bytes(made.names[0])
+    ready.api.restore(ready.api.inspect(ready.blob(sent), "a").fp)
+    blob, plan = _prepared(ready)
+    with pytest.raises(Exception):
+        _crypto.decrypt(blob, PHRASE)
+    key = base64.b64decode(plan[_restore.PLAN_KEY])
+    assert _crypto.unseal(blob, key) == _crypto.decrypt(sent, PHRASE), "ключ плана не открывает ту же копию"
+    for name in (_restore.PENDING, _restore.PLAN):
+        assert (ready.dir / name).stat().st_mode & 0o777 == 0o600, f"{name}: не 0600"
+        assert PHRASE.encode() not in (ready.dir / name).read_bytes(), f"{name}: фраза на диске"
+    assert plan["line"] == "same", "план из вопроса не лёг рядом с копией"
+
+
+def test_two_launches_never_share_a_key(make):
+    keys = []
+    for sub in ("a", "b"):
+        bk = make(sub)
+        bk.phrase(PHRASE)
+        bk.api.restore(deferred(bk))
+        keys.append(_prepared(bk)[1]["copy_key"])
+    assert keys[0] != keys[1], "ключ подготовленной копии не одноразовый"
+
+
+def test_the_running_mark_lives_until_the_process_ends(ready):
+    """Признак «идёт» после принятого запуска не сбрасывается: сценарий сам остановит и поднимет агента."""
+    ready.api.restore(deferred(ready))
+    ready.st.clock.shift(hours=3)
+    ready.st.tick("backups.sweep")
+    fp = deferred(ready)
+    assert ready.api.restore_ready(fp).running is True, "признак «идёт» сброшен до конца процесса"
+    with pytest.raises(ApiError) as e:
+        ready.api.restore(fp)
+    assert why(e) == ("failed", "running")
+
+
+def test_a_damaged_deferred_copy_is_no_file_and_is_removed(ready):
+    fp = deferred(ready)
+    (ready.dir / "restore" / f"pending-{fp}.bin").write_bytes(b"DUMMY damaged")
+    with pytest.raises(ApiError) as e:
+        ready.api.restore(fp)
+    assert why(e) == ("failed", "no_file")
+    assert ready.w.host.calls_of("update.restore") == []
+    assert not any("restore" in n for n in ready.files()), "испорченная копия или подготовленное остались"
+    assert ready.api.restore_ready(fp).running is False
+
+
+def test_the_terminal_restores_a_copy_on_a_new_server_before_the_admin(b, make):
+    """Новый сервер без администратора и фразы: терминал осматривает копию своей фразой и запускает её."""
+    b.phrase(PHRASE)
+    data = b.copy_bytes(b.api.make().names[0])
+    fresh = make("fresh")
+    fresh.w.admin = None
+    fresh.st.act_as("cli:root")
+    fp = fresh.api.inspect(fresh.blob(data), "awg-backup.tgz.enc", PHRASE).fp
+    assert fresh.api.restore(fp) == UNIT
+    assert len(fresh.w.host.calls_of("update.restore")) == 1

@@ -23,7 +23,8 @@
 Исполнение порта нижнего (`serves.Rider`) строится над `Built.api` этой сборки.
 
 Из `base`: ядро (снимок базы `Kernel.copy_to`, состояние `st_backups`), часы, настройки `model.SETTINGS`
-(пояс показа — `base.conf.tz()`), выпуск событий `events.EMITS`, просьбы планировщику.
+(пояс показа — `base.conf.tz()`), выпуск событий `events.EMITS`, просьбы планировщику, актор вызова (из
+чата или с терминала — у осмотра копии).
 
 Модуль объявляет ядру: такты `backups.monthly`, `backups.catchup`, `backups.event`, `backups.restore_wait`,
 `backups.sweep` (`jobs.py`); шаг старта `backups.restore_done` (`starts.py`); действия «после доставки»
@@ -84,7 +85,7 @@ def build(base: Base, *, host: Host, identity: identity_api.Api,
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), kernel=base.kernel, clock=base.clock, conf=base.conf,
               events=base.events, timer=base.timer, host=host, identity=identity, mail=mail,
               telegram=telegram, slots=slots, peers=peers, updates=updates,
-              configs=configs, words=words, paths=paths, monotonic=monotonic)
+              configs=configs, words=words, paths=paths, monotonic=monotonic, actor=base.actor)
     ops = Backups(ctx)
 
     def acked(row: Row) -> None:

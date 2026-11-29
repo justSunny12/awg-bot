@@ -1,5 +1,6 @@
-"""restore.py — тексты событий восстановления из резервной копии: отчёт после
-восстановления (итог по шлюзам и устройства, которые не встали) и отказ.
+"""restore.py — тексты восстановления из резервной копии: план в вопросе перед восстановлением
+и причины отказа осмотра (общие у бота и терминала `awg-bot restore`), события после
+восстановления — отчёт (итог по шлюзам и устройства, которые не встали) и отказ.
 
 Слова те же, что у прежних функций текста (`domain/notices/backup`,
 `bot/texts/settings/backup`) и причин отказа сценария восстановления: там они
@@ -9,14 +10,16 @@
 from __future__ import annotations
 
 from datetime import datetime, tzinfo
-from typing import Any, Final, Sequence
+from typing import Any, Callable, Final, Mapping, Sequence
 
 from awgbot.proto import events as ev
+from awgbot.proto import release
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.moment import iso_dt
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, os_line, text
 
 LOST_SHOWN: Final = 5
+COPY_IN_MB: Final = 20                      # `backups.model.COPY_IN_MAX` в мегабайтах (показ части агента не берёт)
 LOST_TITLE: Final = "⚠️ Не восстановлено из резервной копии"
 WAITING: Final = "🟡 жду выхода на связь"
 
@@ -27,6 +30,142 @@ DONE_CASE: Final = {
     "added": "добавлен после создания резервной копии — оставлен как есть",
     "restored": "восстановлен из резервной копии",
 }
+
+
+# ── план в вопросе ───────────────────────────────────────────────────────────
+
+PLAN_CASE: Final = {
+    "same": "без изменений",
+    "rekeyed": "ключи линка сменились после создания резервной копии — останутся текущие",
+    "device": "в резервной копии другое устройство — связь останется текущей",
+    "twin": "устройство в переезде — останется текущим",
+    "removed": "снят после создания резервной копии — она к нему не применится",
+    "restored": "встанет из резервной копии",
+    "added": "добавлен после создания резервной копии — останется как есть",
+}
+
+
+def _plain(value: str) -> str:
+    return value
+
+
+def plan_lines(plan: Any, when: str, *, quote: Callable[[str], str] = _plain) -> list[str]:
+    """План восстановления (`backups.RestorePlan`) абзацами вопроса: `when` — момент копии готовыми
+    словами, `quote` — как показать имя и адрес (бот экранирует разметку, терминал вычищает
+    управляющие знаки). Что вернётся, что останется текущим, что будет со шлюзами; нули не выводятся."""
+    def name(s: Any) -> str:
+        return f"«{quote(str(s.name or s.label or s.slot))}»"
+
+    version = f" (v{quote(str(plan.version))})" if plan.version else ""
+    head = f"♻️ Восстановить резервную копию от {when}{version}?"
+    out: list[str] = []
+    if plan.line == "same":
+        head += ("\nВернутся к тому моменту настройки профилей, устройств и сервера; профили и устройства, "
+                 "созданные или удалённые после создания резервной копии, останутся как сейчас.\n"
+                 "Статистика расхода трафика сохранится.")
+        out.append("Не откатятся: сроки и блокировки — истёкшее и заблокированное останется таким; "
+                   "бонусы и отметки сброса трафика")
+    elif plan.line == "clean":
+        out.append("🆕 Сервер AWG новый: всё — из резервной копии, включая ключ сервера, порт и подсеть "
+                   "пользователей, — устройства и шлюзы подключатся со своими прежними конфигами")
+    elif plan.line == "unreadable":
+        kept = [name(s) for s in plan.slots if s.case not in ("removed", "restored")]
+        line = "⚠️ Текущая база не читается — сопоставлять не с чем: всё возьму из резервной копии"
+        if kept:
+            line += f". Шлюзы — по файлам линков на сервере: {', '.join(kept)} останутся на текущих ключах"
+            first = next((s for s in plan.slots if int(s.slot) == 1), None)
+            if plan.first_slot_back and first is not None:
+                line += (f"; {name(first)} мог быть снят после создания резервной копии — тогда он вернётся, "
+                         "сними его снова")
+        out.append(line)
+    else:
+        what = " и ".join(x for x in (f"профили ({plan.replaced_profiles})" if plan.replaced_profiles else "",
+                                       f"устройства ({plan.replaced_devices})" if plan.replaced_devices else "")
+                           if x)
+        lost = f": текущие {what} будут удалены и потеряют доступ, их место займут профили и устройства из " \
+               "резервной копии" if what else ""
+        out.append(f"⚠️ Резервная копия снята на другом сервере{lost}. Шлюзы этого сервера останутся как есть")
+    if plan.line != "same" and plan.expired_now:
+        out.append(f"Подписки, истёкшие после создания резервной копии ({plan.expired_now}), сразу станут "
+                   "истёкшими — доступа у них не будет ни минуты")
+    back = [name(s) for s in plan.slots if s.case == "restored"]
+    if plan.empty and back:
+        host = quote(str(plan.host_copy or plan.host_cur))
+        out.append(f"🛰 Шлюзы из резервной копии вернутся: {', '.join(back)}. Они найдут сервер по адресу {host} — "
+                   "если сервер AWG переехал, этот адрес должен вести сюда. Линки поднимутся, если ключи на "
+                   "шлюзах те же, что в резервной копии: после восстановления проверю каждый")
+    elif plan.line != "unreadable" and plan.slots:
+        rows = [f"• {name(s)} — {PLAN_CASE.get(str(s.case), str(s.case))}" for s in plan.slots]
+        out.append("\n".join(["🛰 Шлюзы — связь с сервером AWG останется текущей:", *rows]))
+    if plan.host_copy and plan.host_cur and plan.host_copy != plan.host_cur:
+        out.append(f"⚠️ В резервной копии адрес сервера {quote(str(plan.host_copy))}, сейчас — "
+                   f"{quote(str(plan.host_cur))}. Устройства и шлюзы ищут сервер по прежнему: пока он не ведёт "
+                   "сюда, они не подключатся. Шлюзам новый адрес придёт сам, как только они выйдут на связь; "
+                   "устройствам — только с перевыпущенным конфигом")
+    return [head, *out]
+
+
+# причина отказа осмотра и запуска (`backups.model`) → слова; у причин, чей выход из чата и с терминала
+# разный, — по входу (`terminal`). Каждая фраза самостоятельна: терминал показывает её без приставки
+INSPECT_WHY: Final = {
+    "open": "резервная копия не зашифрована — восстанавливаются только шифрованные резервные копии (.tgz.enc)",
+    "not_backup": "не похоже на резервную копию сервера AWG",
+    "copy_generation": "резервная копия снята на другом поколении AmneziaWG — восстановление из неё невозможно",
+    "build_copy": "резервная копия снята промежуточной сборкой — её база этой версии не подходит",
+    "schema_newer": "база резервной копии новее установленной версии — сначала обнови сервер AWG",
+    "db_unreadable": "база в резервной копии не читается — восстанавливать нечего",
+    "too_big": f"файл больше {COPY_IN_MB} МБ — резервная копия такой не бывает",
+    "prepared": "это файл, приготовленный к восстановлению, а не резервная копия — пришли сам файл резервной "
+                "копии (.tgz.enc)",
+    "running": "восстановление уже запущено",
+    "installing": "уже идёт обновление, фиксация или откат — ничего не изменилось",
+}
+_BY_INPUT: Final = {          # (из чата, с терминала)
+    "no_phrase": ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
+                  "и пришли файл снова",
+                  "ключевая фраза резервных копий на этом сервере не задана — введи фразу, которой зашифрована "
+                  "резервная копия"),
+    "wrong_phrase": ("не удалось расшифровать — ключевая фраза не подходит: резервную копию, снятую с прежней "
+                     "фразой, восстанови в терминале сервера: sudo awg-bot restore <файл>",
+                     "не удалось расшифровать — ключевая фраза не подходит или файл повреждён"),
+    "other_admin": ("резервная копия другого администратора — из чата её не восстановить; на сервере: "
+                    "sudo awg-bot restore <файл>",
+                    "резервная копия другого администратора"),
+    "no_file": ("резервная копия больше не отложена (срок вышел) — пришли файл снова",
+                "резервная копия больше не отложена (срок вышел) — запусти восстановление заново"),
+}
+UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: systemctl list-units 'awg-bot-restore-*'"
+# причина отказа службы хоста при запуске (`data.host_why`) → слова
+_LAUNCH_WHY: Final = {
+    "copy": "файл восстановления не принят",
+    "installing": "идёт обновление, фиксация или откат",
+    "store": "копия не легла во временный каталог — места на диске нет или файл больше предела",
+    "spawn": "юнит сценария не запустился",
+}
+
+
+def inspect_why(why: str, data: Mapping[str, Any] | None = None, *, terminal: bool = False,
+                quote: Callable[[str], str] = _plain) -> str:
+    """Причина отказа осмотра и запуска словами; код вне перечня — пусто (показ решает сам). Данные отказа
+    (версии, причина службы хоста) — через `quote`, как имена в плане: они пришли из копии и с провода."""
+    d = data or {}
+    version, installed = quote(str(d.get("version") or "")), quote(str(d.get("installed") or ""))
+    if why == "too_old":
+        if version:
+            return f"резервная копия снята версией {version} — резервные копии версий до {release.LINE} не применяются"
+        return f"резервная копия снята версией до {release.LINE} — восстановиться из неё не получится"
+    if why == "newer":
+        here = f", а здесь установлена {installed}" if installed else ""
+        return (f"резервная копия снята версией {version or 'новее установленной'}{here} — сначала обнови "
+                "сервер AWG, затем восстанови резервную копию")
+    if why == "launch":
+        if d.get("code") in ("timeout", "unavailable"):
+            return UNKNOWN_LAUNCH
+        cause = _LAUNCH_WHY.get(str(d.get("host_why") or ""), quote(str(d.get("host_why") or d.get("code") or WHY_UNNAMED)))
+        return f"служба хоста не запустила восстановление: {cause} — ничего не изменилось"
+    if why in _BY_INPUT:
+        return _BY_INPUT[why][1 if terminal else 0]
+    return INSPECT_WHY.get(why, "")
 
 
 # ── отказ ────────────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ from typing import Final, Sequence
 from awgbot.agent.kernel.host import HostClient
 from awgbot.core.files import api as files_api
 from awgbot.core.update import api as update_api
+from awgbot.core.update.model import HostPath
 from awgbot.proto.types import Fd, IfName
 
 BACKUP_SET: Final = "backup"
@@ -19,8 +20,8 @@ class Core:
     def export(self, main: str, links: Sequence[str]) -> Fd:
         return self._files.export(BACKUP_SET, IfName(main), tuple(IfName(x) for x in links))
 
-    def restore(self, copy: str) -> None:
-        self._update.restore(copy)
+    def restore(self, copy: str) -> str:
+        return str(self._update.restore(HostPath(copy)))
 
 
 __all__ = ["BACKUP_SET", "Core"]

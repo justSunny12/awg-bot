@@ -46,7 +46,6 @@ class Relay:
         self._ctx: Final = ctx
         self._monotonic: Final = monotonic
         self._lock: Final = threading.Lock()                   # сборки и сроки слотов
-        self._inspect: Final = threading.Lock()                # один осмотр на сервер
         self._asm: dict[int, tuple[str, relay.Assembly]] = {}
         self._next: dict[int, float] = {}
 
@@ -99,10 +98,10 @@ class Relay:
         left = self._gate(slot)
         if left:
             return _done(tid, "rate", n=left)
-        with self._inspect:
+        with self._ctx.live.inspecting:                         # один осмотр на сервер (`Live`)
             why, fp = "", ""
             try:
-                fp = _inspect.inspect_raw(self._ctx, blob, name).fp
+                fp = _inspect.inspect_locked(self._ctx, blob, name).fp
             except ApiError as e:
                 why = str(e.data.get("why") or e.name)
             except Exception as e:                              # noqa: BLE001 — копия не разобрана
