@@ -1,0 +1,135 @@
+"""Устаревшая кнопка и «Скрыть» — через настоящий диспетчер aiogram.
+
+Свойства: устаревшая — всплывашка каркаса, кнопки под сообщением прочь, главная роли позвана один раз
+и получает данные обновления; отказ снятия кнопок — главная всё равно; маршрутизатор устаревшей
+ловит только то, что не взял никто раньше. «Скрыть» — сообщение удалено, было живым меню — указатель
+снят; отказ удаления — молча, ответ на нажатие есть.
+
+Цена ошибки: кнопка прежней версии крутит спиннер; скрытое меню остаётся указателем и следующий
+показ правит пустоту; «Скрыть» без ответа — спиннер до таймаута Telegram.
+"""
+from __future__ import annotations
+
+import pytest
+from aiogram import Dispatcher, F, Router
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+
+from awgbot.bot import show
+from awgbot.bot.callbacks import HideCB
+from awgbot.bot.handlers import hide, stale
+from awgbot.bot.store import nav, open_store
+from awgbot.render import chat as words
+from tests5.bot._chat import telegram
+
+CH = 7
+
+
+def menu(label: str = "a") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, callback_data=label)]])
+
+
+@pytest.fixture
+def db(tmp_path):
+    d = open_store(tmp_path / "ui")
+    yield d
+    d.close()
+
+
+@pytest.fixture
+def chat():
+    return telegram()
+
+
+class Main:
+    """Главная роли: новым сообщением через помощник показа, вызовы записаны."""
+
+    def __init__(self, db):
+        self.db = db
+        self.calls: list[tuple[int, dict]] = []
+
+    async def __call__(self, message, **ctx):
+        self.calls.append((message.message_id, ctx))
+        await show.send_menu(message, self.db, "main", menu("main"))
+
+
+def dispatcher(main) -> tuple[Dispatcher, list[str]]:
+    taken: list[str] = []
+    section = Router(name="section")
+
+    @section.callback_query(F.data == "known")
+    async def known(cb: CallbackQuery) -> None:
+        taken.append(cb.data or "")
+        await cb.answer()
+
+    dp = Dispatcher()
+    dp.include_router(hide.make_router())
+    dp.include_router(section)
+    dp.include_router(stale.make_router(main))
+    return dp, taken
+
+
+# ── устаревшая кнопка ───────────────────────────────────────────────────
+
+async def test_answer_stale_toasts_dims_and_shows_main_once(chat, db):
+    bot, tg = chat
+    old = await show.send_menu_to(bot, db, CH, "old", menu())
+    main = Main(db)
+    await stale.answer_stale(tg.press(CH, old), main, role="admin")
+    assert tg.toasts == [words.STALE_MENU]
+    assert main.calls == [(old, {"role": "admin"})]
+    assert tg.alive(CH) == [nav.live(db, CH)] and nav.live(db, CH) != old
+
+
+async def test_answer_stale_shows_main_when_buttons_cannot_be_removed(chat, db):
+    bot, tg = chat
+    old = await show.send_menu_to(bot, db, CH, "old", menu())
+    tg.fail["editMessageReplyMarkup"] = ["Bad Request: message to edit not found"]
+    main = Main(db)
+    await stale.answer_stale(tg.press(CH, old), main)
+    assert len(main.calls) == 1 and tg.toasts == [words.STALE_MENU]
+
+
+async def test_stale_router_takes_only_what_nobody_else_took(chat, db):
+    bot, tg = chat
+    mid = await show.send_menu_to(bot, db, CH, "m", menu())
+    main = Main(db)
+    dp, taken = dispatcher(main)
+    await dp.feed_update(bot, tg.update(CH, mid, "known"), db=db)
+    assert taken == ["known"] and main.calls == []
+    await dp.feed_update(bot, tg.update(CH, mid, "m:legacy:1"), db=db)
+    assert len(main.calls) == 1 and main.calls[0][1]["db"] is db
+    assert tg.toasts[-1] == words.STALE_MENU and tg.alive(CH) == [nav.live(db, CH)]
+
+
+# ── «Скрыть» ────────────────────────────────────────────────────────────
+
+async def test_hide_deletes_live_menu_and_forgets_pointer(chat, db):
+    bot, tg = chat
+    mid = await show.send_menu_to(bot, db, CH, "m", menu())
+    main = Main(db)
+    dp, _ = dispatcher(main)
+    await dp.feed_update(bot, tg.update(CH, mid, HideCB().pack()), db=db)
+    assert not tg.has(CH, mid) and nav.live(db, CH) is None
+    assert tg.toasts == [None] and main.calls == []
+
+
+async def test_hide_of_notice_keeps_live_menu(chat, db):
+    bot, tg = chat
+    live = await show.send_menu_to(bot, db, CH, "m", menu())
+    notice = tg.post(CH, "n", menu("hd"))
+    await hide.on_hide(tg.press(CH, notice, HideCB().pack()), db)
+    assert not tg.has(CH, notice) and nav.live(db, CH) == live and tg.toasts == [None]
+
+
+async def test_hide_refused_is_silent_and_answered(chat, db):
+    bot, tg = chat
+    mid = await show.send_menu_to(bot, db, CH, "m", menu())
+    tg.fail["deleteMessage"] = ["Bad Request: message can't be deleted"]
+    await hide.on_hide(tg.press(CH, mid, HideCB().pack()), db)
+    assert tg.has(CH, mid) and nav.live(db, CH) == mid and tg.toasts == [None]
+
+
+async def test_routers_are_fresh_per_dispatcher(db):
+    main = Main(db)
+    assert hide.make_router() is not hide.make_router()
+    assert stale.make_router(main) is not stale.make_router(main)
