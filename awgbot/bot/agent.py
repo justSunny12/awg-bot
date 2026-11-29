@@ -164,7 +164,7 @@ class _Wire:
 
 class Link:
     """Соединение бота с агентом. `port` — исполнитель порта интерфейса (`bot/api.py` `Port`); `pause` — отступ
-    переподключения (первый, последний); `ride` — сколько вызов ждёт поднятия соединения."""
+    переподключения (первый, последний); `ride` — сколько вызов ждёт поднятия соединения, считая от разрыва."""
 
     def __init__(self, port: telegram_api.Ui, *, path: str = AGENT_SOCK,
                  pause: tuple[float, float] = (timeouts.LOCAL_RETRY_FIRST, timeouts.LOCAL_RETRY_LAST),
@@ -181,6 +181,9 @@ class Link:
         # «поднято»; замок не держится через `await`
         self._lock: Final = threading.Lock()
         self._ready: Final = threading.Event()
+        # момент разрыва (`time.monotonic`); `None` — соединение есть. Окно ожидания — от него, а не от вызова:
+        # пока агента нет долго (обновление), нажатие отказывает сразу, а не держит нить бота окно за окном
+        self._lost: float | None = None
         self._peer: Peer | None = None
         self._bridge: Bridge | None = None
         self._serving: asyncio.Task[None] | None = None
@@ -210,14 +213,16 @@ class Link:
 
     def held_or_wait(self, method: str, until: float) -> tuple[Peer, Bridge]:
         """Текущее соединение; нет — ждать его поднятия до `until` (`time.monotonic`), иначе
-        `unavailable{absent}`; после `close()` — сразу `unavailable{closing}`. Блокирует: из нити."""
+        `unavailable{absent}`, но не дольше `ride` от разрыва (разрыв старше — отказ сразу); после `close()` —
+        сразу `unavailable{closing}`. Блокирует: из нити."""
         while True:
             if self._closing:
                 raise RemoteError("unavailable", {"op": clip(method), "why": "closing"}, via=VIA)
             got = self._current()
             if got is not None:
                 return got
-            left = until - time.monotonic()
+            lost = self._lost
+            left = (until if lost is None else min(until, lost + self.ride)) - time.monotonic()
             if left <= 0 or not self._ready.wait(left):
                 if self._closing:
                     continue
@@ -228,6 +233,9 @@ class Link:
         """Соединиться и представиться (агента нет — ждать его с отступом); слово роли — ответ. Слова роли
         нет — `SystemExit(1)`."""
         self._exit = asyncio.get_running_loop().create_future()
+        with self._lock:
+            if self._peer is None and self._lost is None:
+                self._lost = time.monotonic()                    # соединения ещё не было: окно — от старта
         role = await self._connect()
         if role is None:
             raise SystemExit(1)
@@ -255,6 +263,8 @@ class Link:
     def _drop(self) -> None:
         with self._lock:
             peer, self._peer, self._bridge = self._peer, None, None
+            if peer is not None and self._lost is None:
+                self._lost = time.monotonic()
             if not self._closing:
                 self._ready.clear()
         if peer is not None:
@@ -279,6 +289,7 @@ class Link:
         bridge = Bridge(peer, asyncio.get_running_loop(), via=VIA)
         with self._lock:
             self._role, self._peer, self._bridge, self._serving = role, peer, bridge, task
+            self._lost = None
             self._ready.set()
         log.info("соединение с агентом установлено, роль %s", role)
         return role

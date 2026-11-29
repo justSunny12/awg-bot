@@ -156,9 +156,9 @@ async def test_a_call_longer_than_the_ride_is_refused_as_absent(sockdir):
     link = _link(sockdir, ride=RIDE)
     try:
         await link.start()
+        began = time.monotonic()                                 # окно — от разрыва, он не раньше этой отметки
         await agent.stop()
         await until(lambda: link.held() is None)
-        began = time.monotonic()
         with acting(SELF), options(dl=60_000), pytest.raises(RemoteError) as out:
             await link.of(access_api.Api, "access").whoami()
         spent = time.monotonic() - began

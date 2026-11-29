@@ -107,11 +107,62 @@ async def test_after_an_absence_longer_than_the_ride_the_first_call_after_the_re
             with pytest.raises(RemoteError) as out:
                 await _whoami(link)
             assert out.value.data.get("why") == "absent"
-        waiting = asyncio.ensure_future(_whoami(link))            # начат до возврата: дожидается его
         await agent.start()
-        assert await waiting == WHO
         await until(lambda: link.held() is not None)
         assert await _whoami(link) == WHO
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_after_a_break_older_than_the_ride_a_call_and_a_batch_are_refused_at_once(sockdir):
+    agent, access = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir, ride=RIDE)
+    try:
+        await link.start()
+        await agent.stop()
+        await until(lambda: link.held() is None)
+        with pytest.raises(RemoteError):                         # дожидается конца окна от разрыва
+            await _whoami(link)
+        began = time.monotonic()
+        with pytest.raises(RemoteError) as out:
+            await _whoami(link)
+        assert (out.value.name, out.value.data.get("why")) == ("unavailable", "absent")
+        with acting(SELF), pytest.raises(RemoteError) as out:
+            await link.batch(link.of(access_api.Api, "access").whoami.call())
+        assert (out.value.name, out.value.data.get("why")) == ("unavailable", "absent")
+        assert time.monotonic() - began < RIDE / 4, "вызов после окна от разрыва ждал своё окно"
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+@pytest.mark.parametrize("back", [True, False])
+async def test_a_call_begun_inside_the_window_waits_only_up_to_the_break_plus_the_ride(sockdir, back):
+    ride = 1.0
+    agent, _ = _agent(sockdir)
+    await agent.start()
+    link = _link(sockdir, ride=ride)
+    try:
+        await link.start()
+        before = time.monotonic()                                # разрыв — не раньше этой отметки
+        await agent.stop()
+        await until(lambda: link.held() is None)
+        await asyncio.sleep(ride / 2)
+        began = time.monotonic()
+        call = asyncio.ensure_future(_whoami(link))
+        if back:
+            await agent.start()
+            assert await call == WHO
+            assert time.monotonic() - before < ride
+            return
+        with pytest.raises(RemoteError) as out:
+            await call
+        ended = time.monotonic()
+        assert out.value.data.get("why") == "absent"
+        assert ended - before >= ride, "отказ раньше конца окна от разрыва"
+        assert ended - began < ride * 0.9, "вызов ждал окно от своего начала, а не от разрыва"
     finally:
         await link.close()
         await agent.stop()
