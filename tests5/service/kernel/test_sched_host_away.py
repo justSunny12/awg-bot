@@ -62,11 +62,13 @@ def test_a_task_the_host_service_does_not_answer_says_so_once_without_a_trace(mo
 def test_the_watch_says_the_host_service_is_back_once_after_it_answers_again(caplog):
     from types import SimpleNamespace
 
-    import pytest
-
     from awgbot.agent.peers.watch import Watcher
 
-    stop = threading.Event()
+    class Stop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            return self.is_set()                          # пауза пережидания пропажи — без часов
+
+    stop = Stop()
     answers = iter([_away(), "r1", "r2"])
 
     class Host:
@@ -82,9 +84,7 @@ def test_the_watch_says_the_host_service_is_back_once_after_it_answers_again(cap
     sweeper = SimpleNamespace(pending=lambda: False, sweep=lambda noted=None: None)
     w = Watcher(lanes=lanes, host=Host(), sweeper=sweeper)  # type: ignore[arg-type]
     with caplog.at_level(logging.INFO, logger="awgbot.peers"):
-        with pytest.raises(HostRefused):
-            w.run(stop)                                   # отказ — планировщику, как прежде
-        w.run(stop)
+        w.run(stop)                                       # пропажу поток интерфейса пережидает сам
     back = [r for r in caplog.records if r.name == "awgbot.peers" and r.levelno == logging.INFO]
     assert len(back) == 1, "возврат службы хоста не сказан или сказан не один раз"
 
