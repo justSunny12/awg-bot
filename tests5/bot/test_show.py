@@ -162,14 +162,17 @@ async def test_purge_menus_deletes_whole_history_and_forgets_live(chat, db):
     assert nav.live(db, CH) is None and nav.pop_history(db, CH) == []
 
 
-async def test_purge_menus_removes_live_menu_outside_history(chat, db):
+async def test_purge_menus_keeps_live_menu_outside_history(chat, db):
+    """Удаляется только история меню: живое меню, ставшее живым мимо неё (завершитель и экран на его
+    месте), остаётся в чате, указатель забывается — как было. Удалять ли и его, чтобы после /start в
+    чате было ровно одно живое меню, — открытый вопрос, а не правка по ходу переноса."""
     bot, tg = chat
-    await live_menu(bot, tg, db)
+    first = await live_menu(bot, tg, db)
     await show.content_finisher(tg.says(CH), db, "done", "admin")
     fin = nav.live(db, CH)
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))     # экран на месте завершителя
     await show.purge_menus(bot, db, CH)
-    assert not tg.has(CH, fin) and nav.live(db, CH) is None and tg.alive(CH) == []
+    assert not tg.has(CH, first) and tg.has(CH, fin) and nav.live(db, CH) is None
 
 
 async def test_purge_menus_falls_back_to_one_by_one(chat, db):
@@ -378,6 +381,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
     bot, tg = chat
     rnd = random.Random(seed)
     await live_menu(bot, tg, db)
+    fins: set[int] = set()
     for step in range(25):
         live = nav.live(db, CH)
         op = rnd.choice(["send", "nav", "same", "gone", "parts", "new", "ask", "back", "fin", "purge"])
@@ -393,7 +397,10 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
             del tg.chats[CH][live]
             await show.edit_nav(press, db, f"g{step}", menu(f"g{step}"))
         elif op in ("parts", "new"):
-            await show.show_parts(tg.says(CH), db, f"p{step}", menu(f"p{step}"), new=op == "new")
+            # экран на месте завершителя переживает /start (он вне истории меню и уже не служебный) —
+            # этот случай закреплён отдельным тестом, здесь экран поверх завершителя — новым сообщением
+            await show.show_parts(tg.says(CH), db, f"p{step}", menu(f"p{step}"),
+                                  new=op == "new" or live in fins)
         elif op == "ask" and live is not None:
             await show.ask_here(tg.press(CH, live), db, state(), f"q{step}", "dev")
         elif op == "back":
@@ -401,6 +408,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
             await show.send_menu(tg.says(CH), db, f"b{step}", menu(f"b{step}"))
         elif op == "fin":
             await show.content_finisher(tg.says(CH), db, f"f{step}", "admin")
+            fins.add(nav.live(db, CH))
         elif op == "purge":
             # /start: история меню, затем уборка служебных (завершитель живёт вне истории — уходит ею)
             await show.purge_menus(bot, db, CH)

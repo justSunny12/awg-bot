@@ -138,11 +138,6 @@ async def purge_menus(bot: Bot, db: Db, chat: int) -> None:
     (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Что
     Telegram удалить не даст (старше 48 ч), молча остаётся — оно и так мёртвое."""
     ids = await db.run(nav.pop_history, chat)
-    # живое меню, ставшее живым мимо истории (завершитель под выдачей и экран на его месте), — тоже
-    # меню: без него оно пережило бы /start с кнопками, а следующее меню его уже не погасит
-    live = await db.run(nav.live, chat)
-    if live is not None and live not in ids:
-        ids.append(live)
     await delete_many(bot, chat, ids)
     await db.run(nav.set_live, chat, None)
 
