@@ -117,10 +117,10 @@ def test_the_list_guards_catch_newcomers_new_bases_and_stale_lines():
 def test_the_scan_has_classes_to_judge_in_every_part():
     """Сторож не зелёный по пустоте: в каждой части есть наследники, и
     разрешённые он пропускает по определению, а не потому что не видит."""
-    # Бота в дереве нет до его сборки; сторож следит за ним с первого файла, а «не зелёный по пустоте»
-    # требуется от частей, которые уже есть.
+    # Бот до первых модулей — пакет с одним описанием (`__init__.py`); сторож следит за ним с первого
+    # файла, а «не зелёный по пустоте» требуется от частей, где модули уже есть.
     assert (PKG / "agent").is_dir() and (PKG / "core").is_dir()
-    for part in (p for p in PARTS if (PKG / p).is_dir()):
+    for part in (p for p in PARTS if any(f.name != "__init__.py" for f in (PKG / p).rglob("*.py"))):
         heirs = [p for p in (PKG / part).rglob("*.py")
                  if any(isinstance(n, ast.ClassDef) and n.bases for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
         assert heirs, f"в части {part} нет ни одного наследника — сторожу нечего проверять"

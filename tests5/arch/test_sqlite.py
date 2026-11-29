@@ -1,7 +1,10 @@
-"""Сторож «базу открывает только ядро агента» — по всему коду `awgbot/` и `tools/`.
+"""Сторож «базу агента открывает только ядро; своя база бота — только её хранилище» — по всему коду
+`awgbot/` и `tools/`.
 
 - соединение с рабочей базой, его настройки и транзакции — у ядра агента
   (`awgbot/agent/kernel/`); хранилища модулей агента берут `sqlite3` свободно;
+- у бота своя база (живое меню, история меню, служебные отметки): её открывает только пакет
+  `awgbot/bot/store/`, в базу агента бот ходит API агента;
 - сам открывает базу только закрытый перечень `OPERATORS` — операторы всей
   базы: работают с файлом целиком (копия, слияние, реплика) или с чужим файлом,
   мимо соединения процесса;
@@ -116,3 +119,12 @@ def test_the_guards_catch_newcomers_new_openers_and_stale_lines():
     assert stale({k: v for k, v in found.items() if "plan" not in k}, ops)
     assert stale({**found, "awgbot/agent/zzbak/plan.py": ([1], [])}, ops)
     assert stale(found, {**ops, "awgbot/agent/kernel/db.py": "ядро"})
+
+
+def test_the_bot_opens_only_its_own_base_in_its_store():
+    """Своя база бота — только в пакете `bot/store`: прочие файлы бота с `sqlite3` — нарушение."""
+    found = {"awgbot/bot/store/db.py": ([1], [4]), "awgbot/bot/store/menus.py": ([1], [])}
+    assert problems(found, OPERATORS) == []
+    assert problems({**found, "awgbot/bot/show.py": ([1], [])}, OPERATORS)
+    assert problems({**found, "awgbot/bot/zzstore.py": ([1], [3])}, OPERATORS), "похожее имя — не хранилище"
+    assert problems({**found, "awgbot/agent/zzbot/store.py": ([1], [3])}, OPERATORS) == [], "хранилище агента — как прежде"

@@ -24,10 +24,12 @@ def _under(module: str, base: str) -> bool:
 
 
 def sqlite_allowed(module: str) -> bool:
-    """`sqlite3` — только ядро агента и хранилище модуля агента (файл или пакет `store`)."""
+    """`sqlite3` — только ядро агента, хранилище модуля агента (файл или пакет `store`) и хранилище
+    бота (`bot.store`): у бота своя база живого меню, в базу агента он ходит только API агента."""
     bits = module.split(".")
     return (_under(module, "awgbot.agent.kernel")
-            or (bits[:2] == ["awgbot", "agent"] and "store" in bits[3:]))
+            or (bits[:2] == ["awgbot", "agent"] and "store" in bits[3:])
+            or _under(module, "awgbot.bot.store"))
 
 
 def _os_process(attr: str) -> bool:
@@ -58,7 +60,7 @@ def host_problems(module: str, src: str) -> list[str]:
         elif top in PROCESS_MODULES and not procs_ok:
             hit(node, f"{top} — процессы запускает только core/os/")
         elif top in ("sqlite3", "_sqlite3") and not sqlite_allowed(module):
-            hit(node, f"{top} — только agent/kernel и хранилище модуля агента")
+            hit(node, f"{top} — только agent/kernel, хранилище модуля агента и bot/store")
 
     def is_sys_path(v: ast.expr) -> bool:
         return isinstance(v, ast.Attribute) and v.attr == "path" and isinstance(v.value, ast.Name) \

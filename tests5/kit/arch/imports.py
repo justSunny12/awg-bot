@@ -6,8 +6,8 @@ import typing
 from pathlib import Path
 from typing import NamedTuple
 
-from .parts import (STDLIB, foreign_private, is_agent_contract, is_core_contract, is_core_shared_contract,
-                    is_heavy_common, part_of)
+from .parts import (STDLIB, foreign_private, is_agent_contract, is_bot_agent_contract, is_core_contract,
+                    is_core_shared_contract, is_heavy_common, part_of)
 from .paths import ROOT, _is_module, _relative, module_name, package_of
 from .syntax import _arg, _call_name, _import_time, _literal
 
@@ -80,9 +80,11 @@ def _node_imports(node: ast.AST, pkg: str, root: Path) -> list[Imp]:
 
 def _forbidden_path(source: str, full: str) -> bool:
     """Путь цепочки или импортированного имени упирается в запретное: у чужого
-    модуля своей части — не договор; из агента в core — не договор."""
+    модуля своей части — не договор; из агента в core и из бота в агент — не договор."""
     if foreign_private(source, full, tail=True) is not None:
         return True
+    if part_of(source) == "bot" and full.startswith("awgbot.agent."):
+        return not is_bot_agent_contract(full, tail=True)
     return part_of(source) == "agent" and full.startswith("awgbot.core.") and not (
         is_core_contract(full, tail=True) or is_core_shared_contract(full))
 

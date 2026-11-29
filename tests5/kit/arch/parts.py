@@ -15,11 +15,15 @@ RULES: dict[str, frozenset[str]] = {
     "render": frozenset({"proto", "common", "render"}),
     "core": frozenset({"proto", "common", "core"}),
     "agent": frozenset({"proto", "common", "render", "agent"}),
+    # бот — клиент API агента: от агента ему только договоры модулей (`is_bot_agent_contract`)
+    "bot": frozenset({"proto", "common", "render", "bot"}),
 }
 # сторонние пакеты: в proto и common — ни одного, в core — только PyNaCl
-# (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет)
+# (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет); бот — Bot API
+# библиотекой aiogram и её сетью aiohttp (сессия с потолками соединения и запроса)
 THIRD_PARTY: dict[str, frozenset[str] | None] = {
     "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset(),
+    "bot": frozenset({"aiogram", "aiohttp"}),
 }
 STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
@@ -97,6 +101,25 @@ def is_core_shared_contract(target: str, prefix: str = "awgbot") -> bool:
     if target == head:
         return True
     return target.startswith(head + ".") and not any(_private(b) for b in target[len(head) + 1:].split("."))
+
+
+# Договор модуля агента, который берёт бот: сигнатуры операций (`api`) и типы (`model`). Порты `needs` —
+# между модулями агента, исполнитель порта живёт в агенте; тела, провод агента (`agent.serve`, `agent.wire`),
+# ядро и сборка ролей — исполнение, боту не положены.
+BOT_CONTRACT = frozenset({"api", "model"})
+
+
+def is_bot_agent_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
+    """Договор агента по `is_agent_contract`, у которого договорный сегмент — `api` или `model`
+    (не `needs`), а модуль — не плоский файл агента (`serve`, `main`, …: тело, а не договор)."""
+    if not is_agent_contract(target, prefix, tail):
+        return False
+    bits = target.split(".")
+    if prefix == "awgbot" and (PKG / "agent" / f"{bits[2]}.py").is_file():
+        return False
+    rest = bits[3:]
+    head = next(b for b in rest if b in CONTRACT) if tail else rest[-1]
+    return head in BOT_CONTRACT
 
 
 # плоские файлы агента, общие всем его модулям: не пакеты модулей, правило чужого модуля к ним не относится
@@ -195,8 +218,8 @@ def breaks(source: str, target: str) -> str | None:
     """Чем импорт `target` из модуля `source` нарушает направление; `None` — ничем."""
     part = part_of(source)
     top = target.split(".")[0]
-    if top == "aiogram":
-        return "aiogram — ни одной части пакета"
+    if top == "aiogram" and part != "bot":
+        return "aiogram — только часть бота"
     if part not in RULES:
         return None                                       # корень пакета (`__main__`) не ограничивается
     if top == "awgbot":
@@ -205,6 +228,10 @@ def breaks(source: str, target: str) -> str | None:
         bits = target.split(".")
         if part == "agent" and (is_core_contract(target) or is_core_shared_contract(target)):
             return None                                   # типы и сигнатуры операций core — агенту, его клиенту, можно
+        if part == "bot" and bits[1:2] == ["agent"]:
+            if is_bot_agent_contract(target):
+                return None                               # бот — клиент агента: его договоры, не исполнение
+            return f"bot → {target}: от агента боту — только договор модуля (api, model)"
         dest = bits[1] if len(bits) > 1 else ""
         if dest not in RULES[part]:
             return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"

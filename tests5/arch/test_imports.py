@@ -11,7 +11,10 @@
     agent  → proto, common, render, agent и договоры модулей core
              (`core.<модуль>….api` / `….model`, не общий слой, не `_…`)
              и общий договор службы хоста `core.model` (исход `Ran`, причины)
-    aiogram — ни одной части
+    bot    → proto, common, render, bot и договоры модулей агента
+             (`agent.<модуль>….api` / `….model`: не `needs`, не тела, не `agent.serve`,
+             `agent.kernel`, `agent.wire`, `agent.roles`); сторонние — aiogram и aiohttp
+    aiogram — только часть бота; агент и прочие части бота не импортируют
 
 В счёт идут ленивые импорты внутри функций, относительные и строковые
 (`importlib.import_module("…", "пакет")`, `__import__("…")`, позиционно и по
@@ -265,6 +268,40 @@ def test_string_imports_resolve_against_the_named_package():
     # договорную часть пакета ролей берут провод и ядро агента, закрытое пакета — нет
     ("awgbot.agent.zzserve", "awgbot.agent.roles.Assembled", False),
     ("awgbot.agent.zzserve", "awgbot.agent.roles._apis", True),
+    # бот — клиент агента: от агента только договоры модулей, тела и общие слои — нет
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr.api", False),
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr.model", False),
+    ("awgbot.bot.zzshow", "awgbot.agent.zzchan.zztg.api", False),         # вложенный модуль
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr.needs", True),              # порт — между модулями агента
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr.ops", True),                # тело агента
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr", True),
+    ("awgbot.bot.zzshow", "awgbot.agent", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr.store.api", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.zzusr._x.model", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.serve", True),                    # провод агента
+    ("awgbot.bot.zzshow", "awgbot.agent.serve.model", True),              # плоский файл — не модуль с договором
+    ("awgbot.bot.zzshow", "awgbot.agent.kernel.api", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.wire.envelope", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.roles.api", True),
+    ("awgbot.bot.zzshow", "awgbot.agent.enums", True),
+    ("awgbot.bot.zzshow", "awgbot.core.zziface.api", True),               # core — не боту
+    ("awgbot.bot.zzshow", "awgbot.core.model", True),
+    ("awgbot.bot.zzshow", "awgbot.proto.client", False),
+    ("awgbot.bot.zzshow", "awgbot.render.textfmt", False),
+    ("awgbot.bot.zzshow", "awgbot.common.log", False),
+    ("awgbot.bot.zzshow", "awgbot.bot.zzstore", False),
+    ("awgbot.bot.zzshow", "aiogram.types", False),
+    ("awgbot.bot.zzshow", "aiohttp", False),
+    ("awgbot.bot.zzshow", "yaml", True),
+    ("awgbot.bot.zzshow", "qrcode", True),
+    # агент и прочие части бота не знают; aiogram — только боту
+    ("awgbot.agent.zzusr.ops", "awgbot.bot", True),
+    ("awgbot.agent.zzusr.api", "awgbot.bot.zzshow", True),
+    ("awgbot.core.zzfw", "awgbot.bot.zzshow", True),
+    ("awgbot.render.zzx", "awgbot.bot", True),
+    ("awgbot.render.zzx", "aiogram", True),
+    ("awgbot.proto.zzx", "aiogram.types", True),
+    ("awgbot.proto.zzx", "aiohttp", True),
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор модуля."""
@@ -279,6 +316,24 @@ def test_assembly_does_not_lift_the_direction_between_parts():
 
 
 FOREIGN_SOURCE = PKG / "agent" / "zzusr" / "probe.py"
+BOT_SOURCE = PKG / "bot" / "zzshow" / "probe.py"
+
+
+@pytest.mark.parametrize("src, flagged", [
+    ("from awgbot.agent.zzusr import api\napi.Api.get\n", []),
+    ("from awgbot.agent.zzusr import api\napi._cache.clear()\n", ["awgbot.agent.zzusr.api._cache.clear"]),
+    ("import awgbot.agent.zzusr.api\nawgbot.agent.zzusr.store.insert()\n", ["awgbot.agent.zzusr.store.insert"]),
+    # пакет агента целиком — тоже не договор: боту он нарушение и сам по себе
+    ("from awgbot.agent import zzusr\nzzusr.ops.run()\n",
+     ["awgbot.agent", "awgbot.agent.zzusr", "awgbot.agent.zzusr.ops.run"]),
+    ("from awgbot.agent.zzusr import needs\n", ["awgbot.agent.zzusr.needs"]),
+])
+def test_the_bot_reaches_the_agent_only_through_contracts(src, flagged):
+    """Импорт договора агента боту законен, а закрытое и тела за ним, достанные цепочкой атрибутов, —
+    нет: цепочка от импортированного имени судится как импорт."""
+    mod = module_name(BOT_SOURCE)
+    got = [i.target for i in imports(BOT_SOURCE, src) if breaks(mod, i.target)]
+    assert got == flagged, (src, got)
 
 
 @pytest.mark.parametrize("src, flagged", [
