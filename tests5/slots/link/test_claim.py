@@ -14,6 +14,7 @@ import logging
 import pytest
 
 from awgbot.agent.wire.gwchan import sign
+from tests5.slots._pipe import wait
 
 LOGGER = "awgbot.agent.slots"
 
@@ -28,15 +29,26 @@ def _pub(w, device) -> str:
     return next(str(x.public_key) for x in w.devices.wire() if x.device == device)
 
 
-def _open(w, n=1, device=None):
+def _listened(w, log) -> bool:
+    """Слушатель каждого слота стенда уже назвался в журнале. Первый подъём слушателей идёт своим потоком, и строка
+    слушателя пишется после того, как он встал: подключение к первому слоту может пройти раньше, чем назовётся
+    слушатель соседнего, и его строка попала бы в окно разбора слова."""
+    want = {(str(w.srv_side(n)), int(w.port)) for n in w.gws}
+    said = {(str(r.args[0]), int(r.args[1])) for r in log.records
+            if r.name == LOGGER and r.module == "server" and isinstance(r.args, tuple) and len(r.args) == 2}
+    return want <= said
+
+
+def _open(w, log, n=1, device=None):
     """Слот `n` на `device` (по умолчанию — новое устройство администратора) и его открытая сессия, разобранная
-    сервером до конца. Прочие слоты заводятся до неё: слушатель нового слота встаёт своим потоком, и его строки
-    журнала не должны попасть в окно разбора слова."""
+    сервером до конца. Прочие слоты заводятся до неё, и окно разбора слова открывается только после того, как
+    слушатели всех слотов назвались (`_listened`): их строки журнала в окно не попадают."""
     device = w.admin_device(f"Pi{n}") if device is None else device
     gw = w.usable_slot(n, device)
     conn = w.connect(n, gw)
     conn.open()
     conn.end.read()
+    assert wait(lambda: _listened(w, log)), "слушатели слотов не назвались"
     w.trail.clear()
     return gw, conn, device
 
@@ -60,13 +72,13 @@ def _calm(w, n, device) -> None:
 
 
 def test_a_claim_of_the_slot_device_is_already_marked_and_silent(w, log):
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     assert _claim(w, log, gw, conn, _pub(w, d)) == [], "верная пометка засорила журнал"
     _calm(w, 1, d)
 
 
 def test_a_replayed_claim_is_refused(w, log):
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     token = sign.sign(gw.priv, _pub(w, d), now=w.clock.now().timestamp())
     assert _claim(w, log, gw, conn, "", token=token) == []
     assert len(_claim(w, log, gw, conn, "", token=token)) == 1, "повтор нонса принят"
@@ -75,27 +87,27 @@ def test_a_replayed_claim_is_refused(w, log):
 
 def test_a_claim_signed_by_another_link_key_is_refused(w, log):
     """Подпись сверяется ключом линка этого слота: токен, подписанный ключом линка соседнего слота, не годится."""
-    other = w.usable_slot(2)                     # до сессии: слушатель второго слота встаёт сейчас, не в окне
-    gw, conn, d = _open(w)
+    other = w.usable_slot(2)                     # до сессии: слушатель второго слота встаёт до окна
+    gw, conn, d = _open(w, log)
     assert len(_claim(w, log, gw, conn, _pub(w, d), priv=other.priv)) == 1, "чужая подпись принята"
     _calm(w, 1, d)
 
 
 def test_a_damaged_token_is_refused_and_the_session_lives_on(w, log):
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     good = sign.sign(gw.priv, _pub(w, d), now=w.clock.now().timestamp())
     assert len(_claim(w, log, gw, conn, "", token=good[:-4] + "AAAA")) == 1
     _calm(w, 1, d)
 
 
 def test_a_claim_of_an_unknown_key_is_refused(w, log):
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     assert len(_claim(w, log, gw, conn, "DUMMY" + "A" * 38 + "=")) == 1
     _calm(w, 1, d)
 
 
 def test_a_claim_of_a_device_not_of_the_admin_is_refused(w, log):
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     profile = w.user(7)
     with w.admin_acts():
         phone = w.devices.add(profile, "Phone").id
@@ -106,8 +118,9 @@ def test_a_claim_of_a_device_not_of_the_admin_is_refused(w, log):
 def test_a_claim_naming_the_device_of_another_slot_leaves_both_slots(w, log):
     d2 = w.admin_device("Pi2")
     w.usable_slot(2, d2)
-    gw, conn, d = _open(w)
-    assert len(_claim(w, log, gw, conn, _pub(w, d2))) == 1
+    gw, conn, d = _open(w, log)
+    got = _claim(w, log, gw, conn, _pub(w, d2))
+    assert len(got) == 1, [(r.module, r.threadName, r.getMessage()) for r in got]
     _calm(w, 1, d)
     assert w.slots.get(2).device == d2
 
@@ -115,7 +128,7 @@ def test_a_claim_naming_the_device_of_another_slot_leaves_both_slots(w, log):
 def test_a_claim_of_an_admin_device_out_of_slots_does_not_move_the_slot(w, log):
     """Шлюз подключён заново другим устройством, а аплинк ещё на прежнем: слот не перевешивается — отметка придёт,
     когда шлюз примет аплинк из документа."""
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     spare = w.admin_device("Spare")
     w.trail.clear()
     assert len(_claim(w, log, gw, conn, _pub(w, spare))) == 1
@@ -126,7 +139,7 @@ def test_a_claim_of_the_twin_of_the_slot_device_is_already_marked(w, log):
     """Запись пары устройства слота (двойник окна переезда) — то же устройство: «уже отмечено»."""
     from awgbot.proto.types import IfName
     from tests5.people.devices._make import NEXT
-    gw, conn, d = _open(w)
+    gw, conn, d = _open(w, log)
     w.wires.window()
     twin = w.devices.twin_add(d, IfName(NEXT))
     w.trail.clear()

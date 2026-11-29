@@ -135,9 +135,14 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> None:
 
 async def purge_menus(bot: Bot, db: Db, chat: int) -> None:
     """Убрать все прошлые меню чата — повторный /start, «начать заново»: стопка прежних панелей
-    (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Что
-    Telegram удалить не даст (старше 48 ч), молча остаётся — оно и так мёртвое."""
+    (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Уходит
+    и живое меню, ставшее живым мимо истории (завершитель, экран на его месте): иначе с новым меню
+    в чате остались бы два сообщения с кнопками. Что Telegram удалить не даст (старше 48 ч), молча
+    остаётся — оно и так мёртвое."""
     ids = await db.run(nav.pop_history, chat)
+    live = await db.run(nav.live, chat)
+    if live is not None and live not in ids:
+        ids.append(live)
     await delete_many(bot, chat, ids)
     await db.run(nav.set_live, chat, None)
 

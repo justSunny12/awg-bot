@@ -12,6 +12,10 @@ FORWARD одним ответом, маршрут по умолчанию и п�
 
 Автозапуск юнита помнится процессом: служба хоста не ответила — прежний ответ (отказ в память не кладётся),
 без прежнего — «не узнать».
+
+Юнита обвязки ещё нет (шлюз в сопряжении: юнит ставит постановка линка) — разошедшегося нет: таблицы и маскарада
+нет потому, что обвязку не ставили, лечить нечего, а перевыставление несуществующего юнита только писало бы отказ
+в журнал раз в окно. Состояние обвязки не прочиталось — судим по таблице, как прежде.
 """
 from __future__ import annotations
 
@@ -115,8 +119,9 @@ class Prober:
         if peer is not None:
             out.append(peer)
         out.append(checks.link_check(link))
-        stale = Stale(tg_missing=() if unread else marks.tg_missing(tab), client_masq=client_stale,
-                      router_masq=router_stale)
+        bare = st is not None and not st.installed
+        stale = Stale() if bare else Stale(tg_missing=() if unread else marks.tg_missing(tab),
+                                           client_masq=client_stale, router_masq=router_stale)
         plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
                                   link=reads.link_facts(rig))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
