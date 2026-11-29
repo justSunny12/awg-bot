@@ -220,7 +220,7 @@ def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path
         f'install_unit() {{ cat "$CORE_ENV" >> "{log}"; echo install_unit >> "{log}"; }}',
         "AGENT_USER=awg-agent; BOT_USER=awg-bot",
         *(_func(src, n) for n in ("yaml_get", "part_owner", "part_run", "part_read", "yaml_set", "yaml_get_in", "awg_state_set",
-                                  "install_role", "is_gateway_role", "bot_tool", "agent_tool", "ensure_awg_server",
+                                  "install_role", "is_gateway_role", "bot_tool", "ensure_awg_server",
                                   "cmd_reconfigure")),
         "lock_get() { :; }",
         "cmd_reconfigure --first-run",

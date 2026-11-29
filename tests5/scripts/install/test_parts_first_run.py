@@ -31,7 +31,7 @@ LOGGED = ("require_root", "require_installed", "ensure_resolver_sets", "ensure_a
           "ensure_venv_ready", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "ensure_awg_server", "ensure_resolver", "configure_topology", "configure_topology_auto", "print_map",
           "cleanup_delivery", "release_first_keep")
-REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_tool", "agent_env", "agent_sandbox", "install_unit",
+REAL = ("install_role", "is_gateway_role", "part_owner", "part_run", "bot_tool", "agent_env", "agent_sandbox", "install_unit",
         "agent_up", "bot_step", "bot_step_why", "admin_first_code", "cmd_reconfigure")
 
 
@@ -55,8 +55,8 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
     steps += f'agent_ready() {{ echo agent_ready >> "{log}"; return {ready_rc}; }}\n'
     steps += f'tty_here() {{ echo tty_here >> "{log}"; return {tty_rc}; }}\n'
     steps += f'release_first_keep() {{ echo release_first_keep >> "{log}"; return {keep_rc}; }}\n'
-    steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 $2" != "adapter put" ]] || return {put_rc}; '
-              f'[[ "$1 $2" != "admin code" ]] || return {code_rc}; }}\n')
+    steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 ${{2-}}" != "adapter put" ]] || return {put_rc}; '
+              f'[[ "$1 ${{2-}}" != "admin code" ]] || return {code_rc}; }}\n')
     prog = "\n".join([
         "set -euo pipefail", core_globals(tmp_path), etc_globals(tmp_path, etc=tmp_path / "etc"),
         f'INSTALL_DIR="{inst}"; DATA_DIR="{tmp_path / "data"}"; UNIT_PATH="{tmp_path / "awg-bot.service"}"',
@@ -173,7 +173,7 @@ def test_the_gateway_lays_out_the_parts_and_starts_the_agent(tmp_path):
     _order(steps, ["parts_users", "parts_dirs", "seed_conf", "core_env_seed", f"systemctl enable {CORE}",
                    f"systemctl enable {AGENT}", f"systemctl restart {AGENT}", "cleanup_delivery"])
     assert not [s for s in steps if s.startswith("systemctl") and s.split()[-1] == BOT], steps
-    assert not [s for s in steps if s.startswith("cli_tool")], "токен бота шлюза ведёт сервер AWG"
+    assert not [s for s in steps if s.startswith("cli_tool adapter")], "токен бота шлюза ведёт сервер AWG"
     assert "release_first_keep" not in steps, "набор шлюза собирает сервер AWG"
 
 

@@ -188,19 +188,7 @@ def test_the_database_of_the_agent_is_opened_by_the_agent(tmp_path):
     assert _calls(log) == [f"runuser -u {AGENT} -- timeout 10"], _calls(log)
 
 
-def test_the_join_check_of_a_gateway_runs_as_the_agent(tmp_path):
-    bin_dir = tmp_path / "bin"; log = tmp_path / "calls.log"
-    _agent_here(bin_dir, log)
-    inst = tmp_path / "opt"; (inst / "venv" / "bin").mkdir(parents=True)
-    py = inst / "venv" / "bin" / "python"
-    py.write_text('#!/bin/sh\necho "py $* $AWG_BOT_DATA_DIR"\nexit 1\n', encoding="utf-8"); py.chmod(0o755)
-    prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"; ETC_DIR="{tmp_path}/etc"; DATA_DIR="{tmp_path}/data"',
-                      f'AGENT_USER="{AGENT}"', *(sh_func(SRC, n) for n in ("part_owner", "part_run", "agent_tool")),
-                      'rc=0; agent_tool tools.gwjoined || rc=$?; echo "rc=$rc"'])
-    r = _bash(prog, bin_dir)
-    assert r.returncode == 0 and r.stdout == f"py -m tools.gwjoined {tmp_path}/data\nrc=1\n", r.stdout + r.stderr
-    assert _calls(log) == [f"runuser -u {AGENT} -- timeout 30"], _calls(log)
-    assert "agent_tool tools.gwjoined" in SRC and "bot_tool tools.gwjoined" not in SRC
+def test_no_python_of_the_previous_code_runs_over_the_files_of_the_agent_as_root():
     assert not re.findall(r"\bprev_code_py -c", SRC), "Python прежнего кода над файлами агента — от root"
 
 

@@ -755,11 +755,11 @@ class _PostUpdate:
 def test_post_update_joins_the_gateway_with_the_new_code(tmp_path):
     """Шлюз, подключаемый командой поверх агента другой версии: после
     «Обновление завершено» тот же процесс подключается уже новым кодом —
-    `awg-bot join <токен>`, сменой процесса."""
+    служебным `__join`, токен — окружением, сменой процесса."""
     pu = _PostUpdate(tmp_path)
     r = pu.run(None, join="AWGJ1.DUMMYTOKEN")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert pu.calls() == ["self join tok=AWGJ1.DUMMYTOKEN"], pu.calls()
+    assert pu.calls() == ["self __join tok=AWGJ1.DUMMYTOKEN"], pu.calls()
     assert "Обновление завершено" in r.stdout
     assert "AFTER_POST_UPDATE" not in r.stdout, "join должен сменить процесс (exec)"
 

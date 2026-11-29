@@ -1340,9 +1340,9 @@ cmd_post_update() {
         rm -f "$UPDATE_RUNNING"
     fi
     # Шлюз, подключаемый командой поверх стоящего агента другой версии
-    # (установщик --join): подключение — теперь, новым кодом
+    # (установщик --join): подключение — теперь, новым кодом; токен — окружением, не в argv
     if [[ -n "${AWG_UPDATE_THEN_JOIN:-}" ]]; then
-        AWG_JOIN_TOKEN="$AWG_UPDATE_THEN_JOIN" exec "$SELF_PATH" join
+        AWG_JOIN_TOKEN="$AWG_UPDATE_THEN_JOIN" exec "$SELF_PATH" __join
     fi
 }
 

@@ -16,6 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from tests5.scripts.install import test_gateway_first_run as first_run
+from tests5.scripts.install import test_installer_join as installer_join
+from tests5.scripts.update import test_update_then_join as then_join
 
 pytestmark = pytest.mark.unit
 
@@ -69,3 +72,26 @@ def test_the_installer_hands_the_token_on_only_in_the_environment(tmp_path, how)
     assert out["tok"] == TOKEN, "установщик из поставки токена не получил"
     assert out["extra"] == ["--join"], "reconfigure --first-run получит токен в argv"
 
+
+# ── дальше по цепочке: первый прогон, повтор на стоящем агенте, обновление ──
+
+@pytest.mark.parametrize("how", ["env", "argv"])
+def test_the_first_run_hands_the_token_to_the_join_only_in_the_environment(tmp_path, how):
+    got = first_run.run(tmp_path, how=how)
+    assert got.rc == 0 and got.tokens == [first_run.TOKEN], got.steps
+    assert not [s for s in got.steps if first_run.TOKEN in s], got.steps
+
+
+@pytest.mark.parametrize("have", ["3.4.0", "3.3.1"], ids=["same-release", "other-release"])
+def test_the_installer_hands_the_token_to_the_verb_and_the_update_only_in_the_environment(tmp_path, have):
+    r, calls = installer_join._existing(tmp_path, have, "3.4.0", "y")
+    assert r.returncode == 0 and len(calls) == 2, (r.stderr, calls)
+    for c in calls:
+        argv = c.split(" JOIN=", 1)[0]
+        assert "AWGJ1.DUMMY" not in argv and c.endswith(" TOK=AWGJ1.DUMMY"), c
+
+
+def test_the_update_hands_the_token_to_the_verb_only_in_the_environment(tmp_path):
+    r, calls = then_join._run(tmp_path, then_join.TOKEN)
+    assert r.returncode == 0
+    assert [c for c in calls if c.startswith("ARG ")] == ["ARG __join"], calls

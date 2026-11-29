@@ -21,9 +21,7 @@ import pytest
 from tests5.kit.arch import ROOT, module_name, sqlite_allowed, sqlite_use
 
 # файл → зачем ему своё соединение
-OPERATORS: dict[str, str] = {
-    "tools/gwjoined.py": "перенастройка шлюза без бота: признак подключения — база агента только на чтение",
-}
+OPERATORS: dict[str, str] = {}
 
 
 def _files() -> list[str]:

@@ -293,7 +293,8 @@
 #   sudo sh routing-gw-setup.sh --rollback
 #   sudo sh routing-gw-setup.sh --join link.conf   # линк по команде подключения (п.8)
 # 8) --join <конфиг> — шлюз, подключаемый командой из бота сервера AWG
-#    (`awg-bot join`, tools/join.py, просит core — link.gw_join; core запускает
+#    (установщик --join → tools/join.py → gw.join.begin агента, тот просит core —
+#    link.gw_join; core запускает
 #    скрипт из поставки — копии в /usr/local/sbin ещё нет, режим её кладёт): конфиг линка по токену (тот же
 #    второй рубеж wg_conf_check, вид join: ключи — по разделу link
 #    gw-wg-allow.list, AllowedIPs — только /30 линка), карантинная таблица
@@ -1384,7 +1385,8 @@ case "${1:-}" in
     --uplink-revert) MODE="uplink-revert" ;;
     --uplink-commit) MODE="uplink-commit" ;;
     --rollback) MODE="rollback" ;;
-    # шлюз, подключаемый командой (awg-bot join): только линк по токену и
+    # шлюз, подключаемый командой (установщик --join → tools/join.py → агент →
+    # служба хоста link.gw_join): только линк по токену и
     # карантинная таблица — ни аплинка, ни транзита, ни юнита обвязки
     --join)     MODE="join"; SRC_CONF="${2:-}" ;;
     ""|--plan)  MODE="plan" ;;

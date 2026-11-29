@@ -228,9 +228,9 @@ CORE, AGENT, BOT, TARGET = (core_value(n) for n in ("CORE_SERVICE", "AGENT_SERVI
 
 
 def _status(tmp_path: Path, *, inactive: tuple[str, ...] = (), tool_rc: int = 0, root: bool = True,
-            bot_env: bool = True) -> tuple[int, list[str], list[str]]:
-    """`cmd_status` с подставными `systemctl` (неактивны — названные юниты) и инструментом (журнал аргументов,
-    код выхода). Ответ: код, строки stdout, вызовы инструмента."""
+            bot_env: bool = True, disabled: tuple[str, ...] = ()) -> tuple[int, list[str], list[str]]:
+    """`cmd_status` с подставными `systemctl` (неактивны — названные юниты, сняты с автозагрузки — `disabled`) и
+    инструментом (журнал аргументов, код выхода). Ответ: код, строки stdout, вызовы инструмента."""
     inst = tmp_path / "inst"
     (inst / "awgbot").mkdir(parents=True)
     (inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.0"\n', encoding="utf-8")
@@ -241,8 +241,9 @@ def _status(tmp_path: Path, *, inactive: tuple[str, ...] = (), tool_rc: int = 0,
         "set -euo pipefail", core_globals(tmp_path), etc_globals(tmp_path, etc=etc),
         f'INSTALL_DIR="{inst}"; ETC_DIR="{etc}"; DATA_DIR="{tmp_path}/data"',
         'mkdir -p "$(dirname "$BOT_ENV")"', f'if [[ "{int(bot_env)}" == 1 ]]; then : > "$BOT_ENV"; fi',
-        f'off=" {" ".join(inactive)} "',
-        'systemctl() { [[ "$1" == is-active ]] || return 9; if [[ "$off" == *" $2 "* ]]; then echo inactive; return 3; fi; '
+        f'off=" {" ".join(inactive)} "; dis=" {" ".join(disabled)} "',
+        'systemctl() { if [[ "$1" == is-enabled ]]; then [[ "$dis" != *" ${!#} "* ]]; return; fi; '
+        '[[ "$1" == is-active ]] || return 9; if [[ "$off" == *" $2 "* ]]; then echo inactive; return 3; fi; '
         'echo active; }',
         f'am_root() {{ [[ "{int(root)}" == 1 ]]; }}',
         f'cli_tool() {{ echo "$*" >> "{log}"; echo "строка агента"; return {tool_rc}; }}',
@@ -308,3 +309,24 @@ def test_a_bot_without_its_token_is_not_a_failure(tmp_path):
 def test_the_delivery_version_is_shown(tmp_path):
     _rc, lines, _calls = _status(tmp_path)
     assert [ln for ln in lines if "5.0.0" in ln]
+
+
+@pytest.mark.parametrize("bot_env, disabled, rc, journal", [(False, False, 0, False), (True, True, 0, False),
+                                                           (True, False, 1, True)],
+                         ids=["no-token", "adapter-off", "enabled-down"])
+def test_the_bot_line_by_its_file_and_its_autostart(tmp_path, bot_env, disabled, rc, journal):
+    """Юнит бота снят с автозагрузки — адаптер Telegram выключен, бот стоит по делу: строка без журнала и без
+    сбоя (тот же признак, что у проверки частей после запуска); включён и стоит — сбой части с журналом."""
+    got, lines, _calls = _status(tmp_path, inactive=(BOT,), bot_env=bot_env, disabled=(BOT,) if disabled else ())
+    assert got == rc
+    line = _of(lines, BOT)
+    assert len(line) == 1 and ("journalctl" in line[0]) is journal, lines
+
+
+def test_the_three_bot_lines_differ(tmp_path):
+    seen = set()
+    for i, (bot_env, disabled) in enumerate([(False, ()), (True, (BOT,)), (True, ())]):
+        here = tmp_path / str(i)
+        here.mkdir()
+        seen.add(_of(_status(here, inactive=(BOT,), bot_env=bot_env, disabled=disabled)[1], BOT)[0])
+    assert len(seen) == 3, seen
