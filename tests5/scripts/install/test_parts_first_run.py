@@ -283,7 +283,7 @@ def test_the_delivery_cleanup_takes_the_signature_beside_the_archive_too(tmp_pat
 
 def _ready(sock: Path, limit: int) -> subprocess.CompletedProcess:
     prog = "\n".join(["set -euo pipefail", f'AGENT_SOCK="{sock}"; AGENT_READY_S={limit}; AGENT_SERVICE="{AGENT}"',
-                      'N=0; sleep() { N=$((N + 1)); }; warn() { echo "WARN $*" >&2; }',
+                      'N=0; sleep() { N=$((N + 1)); }; warn() { echo "WARN $*" >&2; }; systemctl() { return 1; }',
                       sh_func(flat(), "agent_ready"), 'rc=0; agent_ready || rc=$?; echo "rc=$rc slept=$N"'])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                           env={"PATH": "/usr/bin:/bin"})
@@ -303,9 +303,10 @@ def test_the_agent_is_ready_when_its_socket_is_there():
     assert r.stdout.strip() == "rc=0 slept=0", r.stdout + r.stderr
 
 
-def test_without_the_socket_the_wait_is_bounded_and_said(tmp_path):
+def test_without_the_socket_the_wait_is_bounded_and_the_caller_says_it(tmp_path):
+    """Строку «не принимает команды» говорит вызывающий (`bot_step_why 3`): своя у ожидания была бы второй."""
     r = _ready(tmp_path / "agent.sock", 3)
-    assert r.stdout.strip() == "rc=1 slept=3" and r.stderr, r.stdout + r.stderr
+    assert r.stdout.strip() == "rc=1 slept=3" and not r.stderr, r.stdout + r.stderr
 
 
 def test_a_plain_file_in_place_of_the_socket_is_not_the_agent(tmp_path):

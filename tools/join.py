@@ -30,6 +30,7 @@ from awgbot.agent.channels.telegram import api as tg_api
 from awgbot.agent.gw.channel import api as chan_api
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.join.model import Progress
+from awgbot.agent.slots.model import JOIN_TRIES
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Moment
 from awgbot.render.moment import fmt_clock_ui, fmt_dt_ui
@@ -179,7 +180,10 @@ class _Follow:
             # новый код — шлюз переподключился и сервер дал новую пару: рамка снова, попытки — с её счёта
             self._code, self._left = got.code, got.tries_left
             _frame(got.code, until_text(got.until, self._now()))
-        elif got.code and got.tries_left is not None and self._left is not None and got.tries_left < self._left:
+        elif got.code and got.tries_left is not None and got.tries_left < (JOIN_TRIES if self._left is None
+                                                                            else self._left):
+            # до первого неверного кода агент числа попыток не знает (`None`): первое известное число — уже после
+            # неверного, и оно меньше предела заявки
             self._left = got.tries_left
             _p(f"[awg-bot] код введён на сервере AWG неверно — осталось попыток: {got.tries_left}")
         return None

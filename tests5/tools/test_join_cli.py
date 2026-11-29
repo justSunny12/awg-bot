@@ -27,6 +27,7 @@ from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.types import Moment
 from tests5.roles._make import Rig, assemble
 from tools import agentcli
+from awgbot.agent.slots.model import JOIN_TRIES
 from tools import join as cli
 
 pytestmark = pytest.mark.unit
@@ -174,6 +175,32 @@ def test_each_change_is_printed_once_and_equal_polls_print_nothing(rig, monkeypa
     tail = run.lines[-4:]
     assert len(set(tail)) == 4, "фаза напечатана дважды"
     assert "Офис" in tail[-1] and "@awg_gw_bot" in tail[-1]
+
+
+def _tries(run: Run) -> list[str]:
+    """Строки о попытках — по числу в конце строки хода (текст не цитируем)."""
+    return [ln.rstrip()[-1] for ln in run.lines if ln.startswith("[awg-bot]") and ln.rstrip()[-1:].isdigit()]
+
+
+def test_each_wrong_code_is_a_line_with_its_number_even_when_the_frame_had_no_number(rig, monkeypatch, capsys):
+    """До первого неверного кода агент числа попыток не знает (`None` в рамке): первое число после неверного —
+    уже строка, второе — тоже; верный код строки о попытках не даёт."""
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("pairing", "1234"), P("pairing", "1234"), P("pairing", "1234", 2),
+                                     P("pairing", "1234", 2), P("pairing", "1234", 1), P("accepted"), P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and _frames(run) == 1, run.out
+    assert _tries(run) == ["2", "1"], run.lines
+
+
+def test_a_number_at_the_limit_of_the_request_is_not_a_wrong_code(rig, monkeypatch, capsys):
+    """Число, равное пределу заявки, неверного кода не значит: строки нет."""
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("pairing", "1234"), P("pairing", "1234", JOIN_TRIES), P("done")))
+    run = _run(rig, capsys)
+    assert run.rc == agentcli.RC_OK and _tries(run) == [], run.lines
 
 
 def test_a_new_code_is_a_new_frame(rig, monkeypatch, capsys):

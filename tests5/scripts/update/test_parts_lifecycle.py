@@ -78,6 +78,8 @@ def test_the_bot_and_the_agent_are_stopped_and_started_only_by_the_part_function
                "parts_up": ["is-active", "show"], "install_unit": ["enable", "try-restart"],
                # агент, остановленный человеком, перенастройка не поднимает — строкой говорит, как поднять
                "agent_up": ["is-active", "start"],
+               # ожидание сокета: упавший юнит (failed) — только чтение, ждать срок незачем
+               "agent_ready": ["is-failed"],
                "ensure_host_autostart": ["enable", "is-enabled"], "cmd_uninstall": ["disable"],
                # бот с юнитом, снятым с автозагрузки (адаптер Telegram выключен), — не сбой части: тот же признак,
                # что у проверки частей после запуска

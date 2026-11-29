@@ -863,10 +863,17 @@ core_start() {  # core — запуск до инструмента, котор�
 }
 
 # ── визард: настройки (топология) ────────────────────────────────────────────
-seed_conf() {  # шаблоны поставки conf/agent, conf/bot → $AGENT_CONF, $BOT_CONF; только недостающие, существующие не трогаются
+# Шаблоны настроек агента шлюза — файлы, все ключи которых объявляют модули роли шлюза. Прочие шаблоны
+# conf/agent — сервера AWG: их ключей агент шлюза не знает, и каждый ключ был бы строкой «не принято» на
+# каждом его старте; ключи шлюза из общих с сервером файлов берут умолчания (файла нет — как ключа нет)
+GW_AGENT_CONF="monitoring.yaml resource_alerts.yaml updates.yaml"
+
+seed_conf() {  # seed_conf [server|gateway] — шаблоны поставки conf/agent, conf/bot → $AGENT_CONF, $BOT_CONF; только недостающие, существующие не трогаются
     # В настройках частей — адреса устройств, почта, порт SSH-доступа: каталог и файлы — только
-    # пользователю своей части (0700, 0600); скопированное от root иначе часть не прочла бы
-    local part src dst owner f base copied=0
+    # пользователю своей части (0700, 0600); скопированное от root иначе часть не прочла бы.
+    # Роль не названа (обновление) — роль установки; её нет — сервер AWG
+    local role="${1:-}" part src dst owner f base copied=0
+    [[ -n "$role" ]] || role="$(install_role 2>/dev/null)" || role="server"
     for part in agent bot; do
         src="$INSTALL_DIR/conf/$part"; dst="$AGENT_CONF"; owner="$AGENT_USER"
         if [[ "$part" == "bot" ]]; then dst="$BOT_CONF"; owner="$BOT_USER"; fi
@@ -875,10 +882,21 @@ seed_conf() {  # шаблоны поставки conf/agent, conf/bot → $AGENT
         for f in "$src"/*.yaml; do
             [[ -f "$f" ]] || continue
             base="${f##*/}"
+            if [[ "$role" == "gateway" && "$part" == "agent" && " $GW_AGENT_CONF " != *" $base "* ]]; then
+                # Шаблон сервера AWG, разложенный шлюзу прежней установкой, — прочь, если он такой же, как в
+                # поставке: правленный руками несёт значения человека и остаётся. Сверяет и снимает
+                # пользователь части — по той же причине, что и копию ниже; ссылку на месте файла не трогаем
+                if [[ -f "$dst/$base" && ! -L "$dst/$base" ]]; then
+                    runuser -u "$owner" -- sh -c 'cmp -s -- "$1" "$2" || exit 0; exec rm -f -- "$2"' sh "$f" "$dst/$base" 9>&- \
+                        || die "шаблон настроек сервера AWG $base не снят из $dst"
+                fi
+                continue
+            fi
             # Копирует пользователь части: каталог — его, и ссылка, поставленная им на месте файла, увела
-            # бы копию root (и смену владельца с режимом) в чужой файл; cp -n не пишет поверх стоящего
+            # бы копию root (и смену владельца с режимом) в чужой файл. Не поверх стоящего — проверкой, а не
+            # `cp -n`: coreutils 9.4+ на -n предупреждает о непереносимости строкой на каждый файл
             if [[ ! -e "$dst/$base" && ! -L "$dst/$base" ]]; then
-                runuser -u "$owner" -- sh -c 'umask 077; exec cp -n -- "$1" "$2"' sh "$f" "$dst/$base" 9>&- \
+                runuser -u "$owner" -- sh -c 'umask 077; [ -e "$2" ] || [ -L "$2" ] || exec cp -- "$1" "$2"' sh "$f" "$dst/$base" 9>&- \
                     || die "шаблон настроек $base не скопирован в $dst"
                 copied=1
             fi
@@ -1152,7 +1170,7 @@ cmd_reconfigure() {
             build_venv
             parts_users                    # пользователи и каталоги частей — до досева и юнитов
             parts_dirs
-            seed_conf
+            seed_conf gateway
             core_env_seed gateway          # роль — до юнитов: юниты службы хоста и агента берут её из файла
             # Метка — до первого старта агента: по ней шаги старта узнают первую установку и там, где база
             # осталась от прежней (установка поверх оставленных данных); снимает её агент после шагов старта
@@ -1190,7 +1208,7 @@ cmd_reconfigure() {
         build_venv
         parts_users
         parts_dirs
-        seed_conf
+        seed_conf gateway
         core_env_seed gateway
         install_unit
         agent_up
@@ -1206,7 +1224,15 @@ cmd_reconfigure() {
         cli_tool status --joined || arc=$?
         ok "Готово: шлюз перенастроен"
         if [[ "$arc" -eq 1 ]]; then
-            warn "шлюз не подключён — выпусти команду подключения в боте сервера AWG («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни её здесь"
+            # администратора ещё нет, но сопряжение может идти (код ждёт ввода в боте сервера AWG): тогда
+            # выпускать новую команду незачем — она сменила бы код идущей
+            local going=""
+            going="$(cli_tool join --going)" || going=""
+            if [[ -n "$going" ]]; then
+                log "подключение идёт — код: sudo awg-bot status"
+            else
+                warn "шлюз не подключён — выпусти команду подключения в боте сервера AWG («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни её здесь"
+            fi
         fi
         return
     fi
@@ -1223,7 +1249,7 @@ cmd_reconfigure() {
         build_venv
         parts_users                        # пользователи и каталоги частей — до досева и юнитов
         parts_dirs
-        seed_conf
+        seed_conf server
         core_env_seed server               # роль и пути хоста — до сервера AWG и юнитов: юнит core читает их файлом
         ensure_awg_server                  # чистый хост: сервер с нуля; есть — не трогаем
         ensure_resolver                    # свой DNS пользователям: dnsmasq на <подсеть>.1
@@ -1262,7 +1288,7 @@ cmd_reconfigure() {
         require_installed
         parts_users                        # пользователи и каталоги частей — как при установке
         parts_dirs
-        seed_conf                          # доложить недостающие шаблоны, существующие не трогать
+        seed_conf server                   # доложить недостающие шаблоны, существующие не трогать
         core_env_seed server               # роли или пути в core.env нет — дописать; записанное остаётся
         configure_topology                 # перенастройка поверх существующего
         # core.env сменился или заведён пользователь агента — работающая служба хоста живёт с прежними
@@ -1538,7 +1564,7 @@ cmd_post_uninstall() {
         # вместе с данными (выше и в конце).
         if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
               || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service ]]; then
-            warn "Найдена обвязка шлюза (линк до сервера AWG, линк к резерву, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
+            warn "Найдена обвязка шлюза (линк до сервера AWG, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if [[ -n "$up_conf" && -z "$drop_uplink" ]]; then
                 warn "Аплинк $up_if остаётся включённым, его конфиг с ключом устройства — на диске ($up_conf): он снимается только вместе с данными."
             fi
@@ -1547,8 +1573,8 @@ cmd_post_uninstall() {
                 # отметку dnsmasq — прочь до скрипта обвязки: он по ней выключил бы dnsmasq и при
                 # чужих настройках; решает общий шаг ниже (отметка прочитана в начале)
                 rm -f /etc/awg-gw/dnsmasq.installed
-                # постоянный линк к резерву (awgrsv, своя таблица и юнит) — раньше обвязки;
-                # каталог установки к этому моменту снят — копия скрипта в /usr/local/sbin
+                # линк к резерву (awgrsv, своя таблица и юнит) — остаток установок 4.2.x, снимается молча и
+                # раньше обвязки; каталог установки к этому моменту снят — копия скрипта в /usr/local/sbin
                 [[ -x /usr/local/sbin/reserve-gw-setup.sh ]] \
                     && sh /usr/local/sbin/reserve-gw-setup.sh --remove >/dev/null 2>&1 || true
                 rm -f /usr/local/sbin/reserve-gw-setup.sh
@@ -1569,7 +1595,7 @@ cmd_post_uninstall() {
                 ok "обвязка шлюза снята"
             else
                 dns_step="kept"
-                log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/reserve-gw-setup.sh --remove (линк к резерву, если есть), затем sh /usr/local/sbin/routing-gw-setup.sh --rollback"
+                log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/routing-gw-setup.sh --rollback"
             fi
         fi
     else

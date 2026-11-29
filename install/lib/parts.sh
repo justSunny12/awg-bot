@@ -426,20 +426,22 @@ agent_up() {  # agent_up [try] — запуск агента (try — перез
     sleep 1
     if systemctl is-active --quiet "$AGENT_SERVICE"; then
         ok "агент ($AGENT_SERVICE) $done"
-    else
+    elif [[ "$verb" == "try-restart" ]]; then
+        # Запуск (не try) молчит о неактивном: за ним всегда ждут готовности агента (agent_ready), и
+        # причину одной строкой говорит вызывающий — две строки об одном были бы лишней
         warn "агент ($AGENT_SERVICE) не активен — journalctl -u $AGENT_SERVICE -e -o short-iso"
     fi
 }
 
 agent_ready() {  # agent_ready — сокет агента появился (агент принимает команды терминала); 1 — не дождались
     # Запущенный юнит ещё не значит слушающий агент: сокет он кладёт, когда собрался. Не ушедший запрос
-    # и отказ соединения у появившегося сокета переждёт сам инструмент, а отсутствие сокета — нет
+    # и отказ соединения у появившегося сокета переждёт сам инструмент, а отсутствие сокета — нет.
+    # Строки здесь нет: «не принимает команды» одной строкой говорит вызывающий (bot_step_why 3)
     local n=0
     while [[ ! -S "$AGENT_SOCK" ]]; do
-        if (( n >= AGENT_READY_S )); then
-            warn "агент ($AGENT_SERVICE) не принимает команды: сокета $AGENT_SOCK нет — journalctl -u $AGENT_SERVICE -e -o short-iso"
-            return 1
-        fi
+        # юнит уже упал (failed, повторов запуска не будет) — сокета не дождаться, ждать срок незачем
+        if systemctl is-failed --quiet "$AGENT_SERVICE" 2>/dev/null; then return 1; fi
+        if (( n >= AGENT_READY_S )); then return 1; fi
         sleep 1; n=$((n + 1))
     done
 }
