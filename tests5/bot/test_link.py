@@ -300,6 +300,47 @@ async def test_an_action_of_a_person_outside_an_update_is_refused_before_the_wir
         await agent.stop()
 
 
+async def test_a_task_spawned_in_an_update_cannot_act_for_the_person_after_the_update_ends(sockdir):
+    agent, names, _ = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        identity = link.of(identity_api.Api, "identity")
+        ended = asyncio.Event()
+
+        async def late() -> None:
+            await ended.wait()
+            await identity.label_refresh("telegram", "42", "Bob", "bob")
+
+        with acting("telegram:42", pressed("9")):
+            spawned = asyncio.create_task(late())
+            assert await identity.label_refresh("telegram", "42", "Ann", "ann") is True
+        ended.set()
+        with pytest.raises(ValueError):
+            await spawned
+        assert agent.keys == ["telegram:42|cb:9:1"], "после конца обновления ушло действие под его ключом"
+        assert [op for op, _ in agent.actors] == ["identity.label_refresh"]
+        assert len(names.calls_of("label_refresh")) == 1
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_an_action_without_an_actor_is_refused_before_the_wire(sockdir):
+    agent, names, _ = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        with pytest.raises(ValueError):
+            await link.of(identity_api.Api, "identity").label_refresh("telegram", "42", "Ann", "ann")
+        assert agent.actors == [] and names.calls_of("label_refresh") == []
+    finally:
+        await link.close()
+        await agent.stop()
+
+
 # ── пачка ────────────────────────────────────────────────────────────────────
 
 async def test_a_batch_is_one_line_with_answers_in_order_and_a_refusal_in_its_place(sockdir):

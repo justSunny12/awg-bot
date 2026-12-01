@@ -20,11 +20,12 @@
 прочие отказы — как есть. После `close()` вызовы отказывают сразу (`unavailable{closing}`).
 
 Актор — из контекста `acting`: человек обновления `telegram:<id>` или цикл бота `adapter:telegram` (`SELF`).
-Умолчания нет: вызов вне `acting` уходит без актора, и агент его отвергает (`denied{actor}`) — права цикла
-не достаются коду, который забыл назвать, от чьего имени действует. Чтения — от любого актора; действие от
-имени человека — только внутри обработки его обновления (`acting` с `update`), иначе `ValueError` до вызова,
-по проводу ничего не уходит: без ключа повтор доставки исполнил бы его второй раз. Циклы бота действуют от
-`SELF`. Ключ действия — по обновлению:
+Умолчания нет: чтение вне `acting` уходит без актора — агент отвергает (`denied{actor}`); действие вне `acting`
+или после конца обновления — `ValueError` до провода: права цикла не достаются коду, который забыл назвать, от
+чьего имени действует. Чтения — от любого актора; действие от имени человека — только внутри обработки его
+обновления (`acting` с `update`): без ключа повтор доставки исполнил бы его второй раз. Задача, порождённая в
+обработке, наследует её контекст, но после выхода из `acting` действовать от человека уже не может — иначе
+номер её ключа зависел бы от расписания задач. Циклы бота действуют от `SELF`. Ключ действия — по обновлению:
 `cb:<id нажатия>:<n>` / `msg:<бот>:<чат>:<номер>:<n>`, `n` — порядковый номер действия в обработке обновления.
 Номер сообщения уникален лишь в чате одного бота: после смены токена новый бот начинает свои номера, и без
 номера бота его сообщение получило бы прежний исход чужого. Id нажатия Telegram даёт уникальным сам. Повтор
@@ -75,9 +76,12 @@ _READ_MS: Final = timeouts.CLASS_MS["read"]
 
 @dataclass
 class _Turn:
-    """Обработка одного обновления: префикс ключа и сколько действий уже названо."""
+    """Обработка одного обновления: префикс ключа, сколько действий уже названо и закончена ли она.
+    `closed` ставит выход из `acting`: копия контекста у порождённой задачи держит тот же объект, а сброс
+    переменной до неё не доходит."""
     prefix: str
     n: int = 0
+    closed: bool = False
 
 
 _actor: contextvars.ContextVar[str | None] = contextvars.ContextVar("awgbot_bot_actor", default=None)
@@ -105,10 +109,13 @@ def acting(actor: str, update: str | None = None) -> Iterator[None]:
     if not SHAPES[Actor](actor) or not (actor.startswith("telegram:") or actor == SELF):
         raise ValueError(f"actor {actor!r}")
     said = _actor.set(actor)
-    turn = _turn.set(_Turn(update) if update is not None else None)
+    own = _Turn(update) if update is not None else None
+    turn = _turn.set(own)
     try:
         yield
     finally:
+        if own is not None:
+            own.closed = True
         _turn.reset(turn)
         _actor.reset(said)
 
@@ -124,10 +131,11 @@ def _next_key() -> str | None:
 def _keyed(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Действие под ключом обновления: ключ берётся при вызове, в порядке вызовов, и уходит в нить
     вместе с контекстом. Человек действует только под ключом своего обновления: без ключа повтор доставки
-    исполнил бы действие дважды, поэтому вне обновления — отказ до провода."""
+    исполнил бы действие дважды, поэтому вне обновления и после его конца — отказ до провода."""
     async def call(*args: Any, **kwargs: Any) -> Any:
         actor = _actor.get()
-        if actor != SELF and _turn.get() is None:
+        turn = _turn.get()
+        if actor != SELF and (turn is None or turn.closed):
             raise ValueError(f"unkeyed act {actor!r}")
         token = _key.set(_next_key())
         try:
