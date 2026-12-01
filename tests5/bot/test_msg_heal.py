@@ -18,6 +18,7 @@ import pytest
 from awgbot.bot.lists.msgs import heal
 from awgbot.bot.store import expiry
 from awgbot.bot.store import msgs as records
+from awgbot.bot.tg import pace as tg_pace
 from tests5.bot import _chat
 from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, UTC3, Rig, kb_json
 
@@ -288,3 +289,152 @@ async def test_the_tick_sweeps_records_idle_for_90_days(rig, caplog):
     with caplog.at_level(logging.INFO):
         await _night(rig, T0 + timedelta(days=91))
     assert rig.rec(mid) is None and "снято записей сообщений без дела: 1" in caplog.text
+
+
+# ── запись снята или изменилась во время правки ──
+
+def _during(rig, monkeypatch, name, mid, act):
+    """Подставная правка `name`: сообщение поправлено, затем — `act()` (то, что случилось в чате за время правки)."""
+    real = getattr(rig.tg, "_" + name)
+
+    def meanwhile(m):
+        out = real(m)
+        if m.message_id == mid:
+            act()
+        return out
+    monkeypatch.setattr(rig.tg, "_" + name, meanwhile)
+
+
+async def test_a_record_dropped_during_the_heal_edit_is_not_brought_back(rig, monkeypatch, caplog):
+    k1, k2 = rig.snap(), rig.snap()
+    a = await _shown(rig, ("и ещё 20", k1), ("и ещё 27", k2))
+    _during(rig, monkeypatch, "editMessageText", a, lambda: records.forget(rig.db, CHAT, a, False))
+    with caplog.at_level(logging.INFO):
+        await rig.evict_first()
+    assert rig.edits(a) == [("editMessageText", a)] and "list-snap-" in rig.text(a)
+    assert rig.rec(a) is None and rig.row(k2) == (0, ""), "снимок привязан к удалённому сообщению"
+    assert "запись изменилась во время правки" in caplog.text
+    b = await rig.send("Итог " + rig.link(k2))
+    assert rig.row(k2) == (b, "")
+
+
+@pytest.mark.parametrize("drop", [False, True])
+async def test_hide_pressed_during_the_heal_edit_leaves_no_ghost_record(rig, monkeypatch, drop):
+    rig.tg.date = T0 - timedelta(hours=25)
+    key = rig.snap()
+    mid = await rig.send("Итог " + rig.link(key))
+    _during(rig, monkeypatch, "editMessageReplyMarkup", mid, lambda: records.forget(rig.db, CHAT, mid, drop))
+    await _night(rig)
+    assert rig.edits(mid) == [("editMessageReplyMarkup", mid)]
+    assert rig.rec(mid) is None and rig.row(key) == (None if drop else (0, ""))
+
+
+# ── правка в действии: первый 429 или сбой связи останавливает чат ──
+
+async def _three_dead(rig) -> list[int]:
+    shown = [await _shown(rig, (f"и ещё {i + 20}", rig.snap())) for i in range(3)]
+    rig.fill(50 - rig.live())
+    for _ in range(3):
+        rig.snap()
+    return shown
+
+
+def _heal_chat(rig):
+    return rig.run(heal.heal_chat(rig.bot, rig.db, CHAT, now=rig.now, tz=UTC3, spawn=rig.spawn))
+
+
+async def test_the_first_429_in_an_action_stops_the_chat_and_one_retry_is_set(rig):
+    a, b, c = await _three_dead(rig)
+    rig.tg.refuse("editMessageText", _chat.flood(7), mid=a)
+    assert await _heal_chat(rig) == 0
+    assert rig.edits() == [("editMessageText", a)] and len(rig.tasks) == 1
+    assert all(rig.rec(m).keys for m in (a, b, c))
+    await rig.settle()
+    assert "list-snap-" not in rig.text(a) and rig.rec(b).keys and rig.rec(c).keys
+
+
+async def test_a_network_failure_in_an_action_stops_the_chat_without_a_retry(rig):
+    a, b, c = await _three_dead(rig)
+    rig.tg.refuse("editMessageText", _chat.network, mid=a)
+    assert await _heal_chat(rig) == 0
+    assert rig.edits() == [("editMessageText", a)] and not rig.tasks and heal._retry == {}
+    assert all(rig.rec(m).keys and "list-snap-" in rig.text(m) for m in (a, b, c))
+
+
+async def test_an_action_edit_without_a_retry_spawner_is_refused_before_any_request(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(50 - rig.live())
+    rig.snap()
+    n = len(rig.tg.calls)
+    with pytest.raises(ValueError):
+        await rig.run(heal.heal_one(rig.bot, rig.db, CHAT, a, now=rig.now, tz=UTC3, in_action=True))
+    assert len(rig.tg.calls) == n and heal._retry == {} and "list-snap-" in rig.text(a)
+
+
+# ── темп в действии ──
+
+async def test_an_action_edit_waits_for_the_chat_pace(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(50 - rig.live())
+    rig.snap()
+    await rig.run(rig.pace.turn(CHAT))                            # недавний запрос в этом чате
+    t0 = rig.clk.now
+    await _heal_chat(rig)
+    assert rig.edits(a) == [("editMessageText", a)] and rig.tg.when[-1] >= t0 + tg_pace.CHAT_S - 1e-9
+
+
+async def test_the_hide_age_edit_waits_for_the_chat_pace(rig):
+    rig.tg.date = T0 - timedelta(hours=72)
+    mid = await rig.send("📋 <b>Свои сайты</b>", MENU)
+    await rig.run(rig.pace.turn(CHAT))
+    t0 = rig.clk.now
+    await rig.run(rig.bot.edit_message_reply_markup(chat_id=CHAT, message_id=mid, reply_markup=HIDE))
+    assert [n for n, _ in rig.edits(mid)] == ["editMessageReplyMarkup"] * 2 and rig.kb(mid) is None
+    assert rig.tg.when[-1] >= t0 + tg_pace.CHAT_S - 1e-9
+
+
+async def test_the_background_retry_takes_its_turn_in_the_chat_pace(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(50 - rig.live())
+    rig.snap()
+    rig.tg.refuse("editMessageText", _chat.flood(1), mid=a)
+    await _heal_chat(rig)
+    first = rig.tg.when[-1]
+    await rig.run(rig.pace.turn(CHAT))                            # чат занят к моменту повтора
+    booked = rig.clk.now
+    await rig.settle()
+    assert len(rig.edits(a)) == 2 and "list-snap-" not in rig.text(a)
+    assert rig.tg.when[-1] >= max(first + 1, booked + tg_pace.CHAT_S) - 1e-9
+
+
+async def test_eight_chats_on_the_tick_keep_at_most_the_window_in_work(rig, monkeypatch):
+    rig.tg.date = T0 - timedelta(hours=25)
+    for i in range(8):
+        await rig.send("✅ Готово", HIDE, 7000 + i)
+    real = rig.tg.make_request
+    busy, peak = [0], [0]
+
+    async def slow(bot, method, timeout=None):
+        busy[0] += 1
+        peak[0] = max(peak[0], busy[0])
+        try:
+            await rig.clk.sleep(5)
+            return await real(bot, method, timeout)
+        finally:
+            busy[0] -= 1
+    monkeypatch.setattr(rig.tg, "make_request", slow)
+    stats = await _night(rig)
+    assert stats["hide"] == 8 and peak[0] == heal.WINDOW == tg_pace.WINDOW
+
+
+async def test_a_second_429_in_the_background_retry_ends_it_and_the_next_action_edits(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(50 - rig.live())
+    rig.snap()
+    rig.tg.refuse("editMessageText", _chat.flood(3), mid=a, times=2)
+    await _heal_chat(rig)
+    await rig.settle()
+    assert len(rig.edits(a)) == 2 and heal._retry == {} and not rig.tasks
+    assert "list-snap-" in rig.text(a)
+    assert await _heal_chat(rig) == 1
+    assert len(rig.edits(a)) == 3 and "list-snap-" not in rig.text(a)

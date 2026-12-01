@@ -280,3 +280,45 @@ async def test_hide_put_on_an_old_photo_by_a_caption_edit_is_taken_off_at_once(r
     mid = (await rig.run(rig.bot.send_photo(CHAT, "DUMMYPHOTO", caption="📣", reply_markup=MENU))).message_id
     await rig.run(rig.bot.edit_message_caption(chat_id=CHAT, message_id=mid, caption="🚚", reply_markup=HIDE))
     assert rig.edits(mid)[-1][0] == "editMessageReplyMarkup" and rig.kb(mid) is None and rig.rec(mid) is None
+
+
+# ── отказ правки обработчику: подпись, сбой базы, чат не числом ──
+
+async def test_a_not_found_refusal_of_a_caption_edit_drops_the_record_and_releases_the_snapshot(rig):
+    key = rig.snap()
+    mid = (await rig.run(rig.bot.send_photo(CHAT, "DUMMYPHOTO", caption="📣 " + rig.link(key),
+                                            reply_markup=HIDE))).message_id
+    rig.tg.refuse("editMessageCaption", _chat.NOT_FOUND_EDIT, mid=mid)
+    with pytest.raises(TelegramBadRequest):
+        await rig.run(rig.bot.edit_message_caption(chat_id=CHAT, message_id=mid, caption="📣 " + rig.link(key)))
+    assert rig.rec(mid) is None and rig.row(key) == (0, "")
+
+
+async def test_a_database_failure_while_handling_a_refusal_lets_the_refusal_through(rig, caplog):
+    key = rig.snap()
+    a = await rig.send("Итог " + rig.link(key), MENU)
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+    rig.tg.refuse("editMessageText", _chat.NOT_FOUND_EDIT, mid=a)
+    with pytest.MonkeyPatch.context() as mp, caplog.at_level(logging.WARNING), \
+            pytest.raises(TelegramBadRequest) as got:
+        mp.setattr(records, "get", locked)
+        await rig.run(rig.bot.edit_message_text("Итог", chat_id=CHAT, message_id=a))
+    assert "not found" in got.value.message and "не снята после отказа правки" in caplog.text
+    assert rig.rec(a).keys == (key,)
+
+
+async def test_an_edit_with_a_chat_name_is_not_accounted_and_its_refusal_is_not_replaced(rig):
+    key = rig.snap()
+    a = await rig.send("Итог " + rig.link(key))
+
+    def untouchable(*a, **k):
+        raise AssertionError("база тронута")
+    rig.tg.refuse("editMessageText", _chat.NOT_FOUND_EDIT)
+    with pytest.MonkeyPatch.context() as mp, pytest.raises(TelegramBadRequest) as got:
+        for name in ("get", "forget", "put", "set_kb"):
+            mp.setattr(records, name, untouchable)
+        await rig.run(rig.bot.edit_message_text("x", chat_id="@chan", message_id=a))
+    assert "not found" in got.value.message
+    assert rig.rec(a).keys == (key,) and rig.row(key) == (a, "")

@@ -224,3 +224,44 @@ def test_records_survive_reopening(tmp_path):
         assert rec is not None and (rec.kb, rec.note, rec.cap) == (HIDE, "n", True)
     finally:
         d.close()
+
+
+# ── запись по итогу своей правки: сверка и запись одной транзакцией ──
+
+def test_settle_writes_when_the_record_is_the_same(db):
+    key = snap(db)
+    put(db, keys=[key], kb=HIDE, html="<a>")
+    expect = msgs.get(db, 1, 10)
+    later = NOW + timedelta(minutes=1)
+    assert msgs.settle(db, 1, 10, expect, SENT, "<b>", "", [key], None, now=later) is True
+    rec = msgs.get(db, 1, 10)
+    assert rec is not None and (rec.html, rec.kb, rec.keys, rec.upd) == ("<b>", "", (key,), expiry.iso(later))
+
+
+def test_settle_writes_nothing_when_a_field_changed(db):
+    put(db, kb=HIDE, note="n")
+    expect = msgs.get(db, 1, 10)
+    put(db, note="другой")
+    assert msgs.settle(db, 1, 10, expect, SENT, "", "", [], None, now=NOW) is False
+    rec = msgs.get(db, 1, 10)
+    assert rec is not None and (rec.kb, rec.note) == (HIDE, "другой")
+
+
+def test_settle_writes_nothing_when_the_record_is_gone(db):
+    key = snap(db)
+    put(db, keys=[key])
+    expect = msgs.get(db, 1, 10)
+    msgs.forget(db, 1, 10, False)
+    assert msgs.settle(db, 1, 10, expect, SENT, "<a>", HIDE, [key], "n", now=NOW) is False
+    assert msgs.get(db, 1, 10) is None and shown_by(db, key) == 0
+
+
+def test_settle_does_not_touch_a_record_of_another_chat_with_the_same_number(db):
+    put(db, chat=1, kb=HIDE)
+    put(db, chat=2, kb=HIDE, note="n")
+    expect = msgs.get(db, 1, 10)
+    assert msgs.settle(db, 1, 10, expect, SENT, "", ACT, [], "готово", now=NOW) is True
+    mine = msgs.get(db, 1, 10)
+    assert mine is not None and (mine.kb, mine.note) == (ACT, "готово")
+    other = msgs.get(db, 2, 10)
+    assert other is not None and (other.kb, other.note) == (HIDE, "n")

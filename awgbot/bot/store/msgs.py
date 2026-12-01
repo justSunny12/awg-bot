@@ -153,6 +153,27 @@ def put(db: Db, chat: int, mid: int, sent: str, html: str, kb: str | None, keys:
         return _put(cur, int(chat), int(mid), sent, html, kb, keys, note, cap, now)
 
 
+def same(a: Msg, b: Msg) -> bool:
+    """Запись не менялась: сравнивается целиком, а не по моменту изменения — правка обработчика в ту же секунду,
+    что и чтение записи, момент не сдвигает."""
+    return (a.kb, a.keys, a.html, a.note, a.cap, a.upd) == (b.kb, b.keys, b.html, b.note, b.cap, b.upd)
+
+
+def settle(db: Db, chat: int, mid: int, expect: Msg, sent: str, html: str, kb: str | None, keys: Iterable[str],
+           note: str | None, cap: bool | None = None, *, now: datetime) -> bool:
+    """Запись по итогу своей правки — как `put`, но только если запись та же, что `expect` (`same`): сверка и
+    запись одной транзакцией, иначе запись обработчика между ними была бы затёрта. Записи нет (сообщение удалено,
+    «Скрыть», «not found» у правки обработчика) или она изменилась — не пишется ничего: запись по старому плану
+    завела бы запись-призрак и привязала бы отпущенные снимки к удалённому сообщению. Истина — записано."""
+    chat, mid = int(chat), int(mid)
+    with db.tx() as cur:
+        rec = _get(cur, chat, mid)
+        if rec is None or not same(rec, expect):
+            return False
+        _put(cur, chat, mid, sent, html, kb, keys, note, cap, now)
+    return True
+
+
 def set_kb(db: Db, chat: int, mid: int, sent: str, kb: str, *, now: datetime) -> None:
     """Правка одной клавиатуры (кнопки сняты нажатием, итоги обновлений): ключи и текст — прежние; «Скрыть»
     ушла и других причин нет — записи нет."""

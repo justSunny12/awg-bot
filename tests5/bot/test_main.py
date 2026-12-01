@@ -18,6 +18,7 @@ import logging
 import os
 import signal
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
@@ -33,7 +34,11 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.bot import main as bot_main
 from awgbot.bot import display, routers
 from awgbot.agent import serve as agent_serve
+from awgbot.bot.lists import msgs as lists_msgs
+from awgbot.bot.lists.msgs import heal
+from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.store import meta, open_store
+from awgbot.bot.tg.alive import Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.kit.tg import ME, Reply, Tg, hang, net, ok, unauthorized
 
@@ -416,3 +421,39 @@ def test_the_store_is_opened_before_aiogram_is_imported(tmp_path):
     out = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True,
                          cwd=str(Path(__file__).resolve().parents[2]), timeout=60)
     assert out.stdout.split() == ["2", "False"], out.stderr
+
+
+# ── посредники сессии ──
+
+async def test_the_session_carries_alive_before_the_message_watch_once_polling_runs(sockdir):
+    async with stand(sockdir, _tg()) as s:
+        s.run()
+        await until(lambda: s.polls() >= 1)
+        kinds = [type(m) for m in s.tg.middleware]
+        assert Alive in kinds and Watch in kinds and kinds.index(Alive) < kinds.index(Watch)
+
+
+async def test_a_stop_with_a_429_retry_waiting_ends_within_the_step_and_takes_it_off(sockdir, monkeypatch):
+    caught: dict[str, Any] = {}
+    real = lists_msgs.attach
+
+    def spy(bot: Any, db: Any, *, spawn: Any, **kw: Any) -> None:
+        caught.update(bot=bot, db=db, spawn=spawn)
+        real(bot, db, spawn=spawn, **kw)
+    monkeypatch.setattr(lists_msgs, "attach", spy)
+    async with stand(sockdir, _tg()) as s:
+        s.run(step_s=0.2)
+        await until(lambda: s.polls() >= 1 and "spawn" in caught)
+        caught["spawn"](heal._retry_later(caught["bot"], caught["db"], 5550001, 101, heal.RETRY_MAX_S,
+                                          now=datetime.now(timezone.utc), tz=timezone.utc))
+        await until(lambda: _retries() != [])
+        retry = _retries()[0]
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        s.stop.set()
+        assert await s.code() == 0
+        assert loop.time() - t0 < 0.2 * 4 and retry.cancelled()
+
+
+def _retries() -> list[asyncio.Task[Any]]:
+    return [t for t in asyncio.all_tasks() if "_retry_later" in repr(t.get_coro())]

@@ -64,12 +64,6 @@ def _plan(rec: msgs.Due) -> tuple[str, str, bool]:
     return html2, kb2, bool(rec.dead) and html2 != rec.html
 
 
-def _same(a: msgs.Msg, b: msgs.Msg) -> bool:
-    # запись сравнивается целиком, а не по моменту изменения: правка обработчика в ту же секунду, что и чтение
-    # записи правкой, момент не сдвигает
-    return (a.kb, a.keys, a.html, a.note, a.cap, a.upd) == (b.kb, b.keys, b.html, b.note, b.cap, b.upd)
-
-
 async def _edit(bot: Bot, rec: msgs.Due, html2: str, kb2: str, text_changes: bool) -> None:
     markup = scan.markup_from(kb2)
     if text_changes and rec.cap:
@@ -86,7 +80,10 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
     """Поправить одно сообщение по записи. Итог: `ok` (поправлено или уже было), `noop` (править уже нечего —
     поправил параллельный проход), `gone` (сообщения нет), `final` (править нечего и не будет), `later` (сеть —
     повтор позже), `flood` (429 — сколько ждать, в `_retry[(чат, номер)]`; в действии повтор уже поставлен
-    фоновой задачей через `spawn`)."""
+    фоновой задачей через `spawn`; без него правка в действии не начинается — `ValueError`)."""
+    if in_action and spawn is None:
+        # повтор после 429 в действии ставится только фоновой задачей: без исполнителя он потерялся бы молча
+        raise ValueError("in_action requires spawn")
     pace = tg_pace.of(bot)
     wait = 0
     async with _lock(chat):
@@ -151,15 +148,14 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
 async def _settle(db: Db, rec: msgs.Due, html2: str, kb2: str, now: datetime) -> None:
     """Запись — по новому виду сообщения (посредник при «not modified» ответа не видел)."""
     chat, mid, dead = rec.chat, rec.mid, list(rec.dead)
-    # обработчик поправил то же сообщение, пока шла правка: его запись новее — не затирать
-    cur = await db.run(msgs.get, chat, mid)
-    if cur is not None and not _same(cur, rec):
-        log.info("lists: сообщение %d чата %d — запись изменилась во время правки, оставлена", mid, chat)
-        return
     # итог живого меню тоже без мёртвых ссылок — иначе след вернул бы их в чат
     note = scan.strip(rec.note, dead) if dead and rec.note else None
-    await db.run(msgs.put, chat, mid, rec.sent, html2, kb2, [k for k in scan.keys(html2) if k not in dead], note,
-                 now=now)
+    # сверка с прочитанным и запись — одной транзакцией: обработчик поправил то же сообщение, пока шла правка
+    # (его запись новее), или запись снята (удаление, «Скрыть», «not found» у его правки) — не писать
+    if not await db.run(msgs.settle, chat, mid, rec, rec.sent, html2, kb2,
+                        [k for k in scan.keys(html2) if k not in dead], note, now=now):
+        log.info("lists: сообщение %d чата %d — запись изменилась во время правки, оставлена", mid, chat)
+        return
     if dead:
         log.info("lists: сообщение %d чата %d — ссылки на снимки %s сняты правкой", mid, chat, dead)
 
@@ -171,7 +167,7 @@ async def _retry_later(bot: Bot, db: Db, chat: int, mid: int, wait: int, *, now:
         if await heal_one(bot, db, chat, mid, now=now, tz=tz, in_action=False) == "flood":
             _retry.pop((chat, mid), None)                        # второй 429 — остаток такту
     except Exception as e:                                       # noqa: BLE001 — повтор такта остаётся
-        log.warning("lists: повтор правки сообщения %d чата %d не удался: %s", mid, chat, e)
+        log.warning("lists: повтор правки сообщения %d чата %d не удался: %s", mid, chat, type(e).__name__)
 
 
 async def heal_chat(bot: Bot, db: Db, chat: int, *, now: datetime, tz: tzinfo, spawn: Spawn) -> int:
@@ -182,8 +178,13 @@ async def heal_chat(bot: Bot, db: Db, chat: int, *, now: datetime, tz: tzinfo, s
     for rec in [r for r in recs if r.dead][:ACTION_MAX]:         # остальное — такту: обработчик не ждёт
         if (rec.chat, rec.mid) in _retry:
             continue                                             # уже ждёт повтора после 429
-        if await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=True, spawn=spawn) == "ok":
+        out = await heal_one(bot, db, rec.chat, rec.mid, now=now, tz=tz, in_action=True, spawn=spawn)
+        if out == "ok":
             done += 1
+        elif out in ("flood", "later"):
+            # под тем же запретом или без связи остальные получили бы тот же отказ, а обработчик ждал бы каждую
+            # до срока запроса; их подберут фоновый повтор, догон и такт
+            break
     return done
 
 
@@ -224,7 +225,7 @@ async def nightly(bot: Bot, db: Db, *, now: datetime, tz: tzinfo) -> dict[str, i
 
     for r in await pace.window(list(by_chat.values()), one_chat, n=WINDOW):
         if isinstance(r, BaseException):
-            log.warning("lists: такт — чат не поправлен: %s", r)
+            log.warning("lists: такт — чат не поправлен: %s", type(r).__name__)
     # строка — всегда, и когда делать было нечего: по журналу видно, что такт прошёл
     log.info("lists: такт — истекло снимков %d, поправлено ссылок %d, снято «Скрыть» %d, отложено %d",
              stats["expired"], stats["links"], stats["hide"], stats["later"])
