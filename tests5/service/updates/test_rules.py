@@ -16,6 +16,7 @@ import pytest
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, Rule, table
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates import model as updates_model
+from awgbot.proto import events_load
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import kind_of, ops_of
@@ -204,6 +205,25 @@ def test_the_fleet_progress_is_one_live_message_closed_by_its_result():
                                                                         "rolled_back", "rollback_failed"}
     ends = {v for v, body in rec.get("variant", {}).items() if body.get("live_end")}
     assert ends == {"done", "rolled_back", "rollback_failed"}
+
+
+def test_the_new_release_offers_to_install_and_to_stop_telling():
+    """Новый выпуск объявляет и шлюз: «не уведомлять» — его операция `mute` (правило — кнопки экрана выше)."""
+    rec = events_load.catalog()["evt_softwareUpdate_available"]
+    assert rec.resolved().actions == ("do:update", "do:update_mute")
+    assert "mute" in updates_api.SERVED["gateway"]
+
+
+def test_the_fleet_result_leads_to_the_menu_and_after_a_rollback_offers_a_retry():
+    """Итог закрывает сообщение хода — у каждого итога «в меню», после отката ещё «повторить» (`fleet_retry`, правило —
+    кнопки экрана выше); ход набора идёт только на сервере, шлюзу это действие не встретится."""
+    rec = events_load.catalog()["evt_softwareUpdate_fleet_progress"]
+    got = {v: rec.resolved(v).actions for v in ("started", "step", "rolling_back", "done", "rolled_back",
+                                                 "rollback_failed")}
+    assert got == {"started": (), "step": (), "rolling_back": (), "done": ("open:menu",),
+                   "rolled_back": ("do:fleet_retry", "open:menu"), "rollback_failed": ("do:fleet_retry", "open:menu")}
+    assert "fleet_retry" in updates_api.SERVED["server"]
+    assert "fleet_retry" not in updates_api.SERVED["gateway"]
 
 
 def test_the_catchup_failure_reason_is_a_code_with_the_system_text_beside():

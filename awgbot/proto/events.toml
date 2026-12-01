@@ -1247,7 +1247,7 @@ audience = ["admin"]
 ttl = "none"
 thread = "update_available"
 once = "updates.notified"
-actions = ["do:update"]
+actions = ["do:update", "do:update_mute"]
 [evt_softwareUpdate_available.fields]
 version = "version"
 installed = "version"
@@ -1257,7 +1257,8 @@ repo = "str?"
 installed = "5.0.0"
 repo = "example/awg-bot"
 
-# ход набора — обновляемое сообщение. Ход — без звука, итог — сообщением; причины — `updates.model.FleetWhy`
+# ход набора — обновляемое сообщение. Ход — без звука, итог — сообщением; причины — `updates.model.FleetWhy`.
+# Итог закрывает сообщение — у каждого итога «в меню»; итог после отката — действие «повторить» (`updates.fleet_retry`)
 [evt_softwareUpdate_fleet_progress]
 owner = "agent.updates"
 variants = ["started", "step", "rolling_back", "done", "rolled_back", "rollback_failed"]
@@ -1277,12 +1278,15 @@ os = "os_text?"
 [evt_softwareUpdate_fleet_progress.variant.done]
 urgency = "normal"
 live_end = true
+actions = ["open:menu"]
 [evt_softwareUpdate_fleet_progress.variant.rolled_back]
 urgency = "normal"
 live_end = true
+actions = ["do:fleet_retry", "open:menu"]
 [evt_softwareUpdate_fleet_progress.variant.rollback_failed]
 urgency = "normal"
 live_end = true
+actions = ["do:fleet_retry", "open:menu"]
 [evt_softwareUpdate_fleet_progress.sample]
 run = "a1b2c3d4"
 tag = "5.0.1"
