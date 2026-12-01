@@ -1,0 +1,166 @@
+"""home.py — `/start`, `/code` и главная роли: одна точка входа в меню.
+
+Главная — по слову маршрута входа (`admin`, `client`, `invited`; у установки шлюза — `gateway`): таблица
+`MAINS` держит сборщик главной на слово, строку дописывает раздел роли. Слова без строки главной не получают:
+`/start` им — тишина, устаревшая кнопка только гаснет. Сборщик — `async main(**ctx) -> (текст, клавиатура) |
+None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`, `link`, `br`, …) и `chat_id`, у возврата после
+ввода ещё `note` — итог первой строкой. Он же — вид `main` реестра экранов: туда возвращается ввод, у которого
+экрана-контекста нет.
+
+`/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
+новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Незнакомцу (слово
+`activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
+предъявление (`identity.claim`); принятый код — главная по новому ответу агента: роль только что сменилась,
+прежний ответ входа устарел.
+"""
+from __future__ import annotations
+
+from typing import Any, Awaitable, Callable, Final, get_args
+
+from aiogram import Bot, Router
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
+
+from awgbot.agent.access import api as access_api
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.identity.model import Code
+from awgbot.bot import roles, screens, show
+from awgbot.bot.agent import Link
+from awgbot.bot.filters import RoleFilter
+from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
+from awgbot.bot.roles import GATEWAY
+from awgbot.bot.store import Db
+from awgbot.proto.errors import RemoteError
+from awgbot.proto.types import Max, Min
+from awgbot.render import links
+from awgbot.render.panel import start as words
+
+Main = Callable[..., Awaitable[screens.Parts | None]]
+
+GATEWAY_MAIN: Final = "gateway"          # ключ главной установки шлюза: панель хоста, а не меню сервера
+KNOWN: Final = (ADMIN, CLIENT, INVITED)   # слова маршрута знакомого
+LABEL_MAX: Final = 128                    # подпись и короткое имя — как у отметки «написал» входа
+HANDLE_MAX: Final = 64
+
+# слово → сборщик главной; строки дописывают разделы ролей
+MAINS: dict[str, Main] = {}
+
+# пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
+_CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
+_CODE_MAX: Final = next(a.n for a in get_args(Code) if isinstance(a, Max))
+
+
+def _key(ctx: dict[str, Any]) -> str:
+    """Ключ главной: на установке шлюза у знакомого одна главная — панель шлюза; иначе — слово маршрута."""
+    word = str(ctx.get("role") or "")
+    if ctx.get("br") is GATEWAY and word in KNOWN:
+        return GATEWAY_MAIN
+    return word
+
+
+def main_of(ctx: dict[str, Any]) -> Main | None:
+    """Сборщик главной для данных обновления; `None` — у слова главной нет."""
+    return MAINS.get(_key(ctx))
+
+
+async def render_main(**ctx: Any) -> screens.Parts | None:
+    found = main_of(ctx)
+    return None if found is None else await found(**ctx)
+
+
+async def _main_screen(ref: int, **ctx: Any) -> screens.Parts | None:
+    return await render_main(**ctx)
+
+
+screens.register("main", _main_screen)
+
+
+async def show_main(bot: Bot, chat: int, **data: Any) -> None:
+    """Главная роли новым сообщением в чат (прежнее живое меню гаснет). `data` — данные обновления без `bot`;
+    у слова без главной — ничего."""
+    data.pop("chat_id", None)
+    parts = await render_main(chat_id=chat, **data)
+    if parts is None:
+        return
+    db: Db = data["db"]
+    await show.send_menu_to(bot, db, chat, *parts)
+
+
+def _bot_of(message: Message) -> Bot:
+    if message.bot is None:
+        raise RuntimeError("message is not bound to a bot")
+    return message.bot
+
+
+async def on_start(message: Message, state: FSMContext, db: Db, **data: Any) -> None:
+    """`/start` знакомого, с параметром и без: заново — с главной."""
+    if main_of(data) is None:
+        return
+    await state.clear()
+    bot, chat = _bot_of(message), message.chat.id
+    await show.purge_menus(bot, db, chat)
+    await show.cleanup_content(bot, db, chat)
+    data.pop("bot", None)
+    await show_main(bot, chat, state=state, db=db, **data)
+
+
+async def on_start_stranger(message: Message, state: FSMContext, command: CommandObject, **data: Any) -> None:
+    """`/start` незнакомца: параметр ссылки — код приглашения; ссылка на список кодом не бывает."""
+    await state.clear()
+    payload = (command.args or "").strip()
+    if not payload or links.is_list(payload):
+        await message.answer(words.COLD_START)
+        return
+    await _claim(message, payload, state=state, **data)
+
+
+async def on_code(message: Message, state: FSMContext, command: CommandObject, **data: Any) -> None:
+    """`/code КОД` незнакомца."""
+    await state.clear()
+    code = (command.args or "").strip()
+    if not code:
+        await message.answer(words.CODE_NO_ARG)
+        return
+    await _claim(message, code, state=state, **data)
+
+
+async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: str, **data: Any) -> None:
+    bot, user = _bot_of(message), message.from_user
+    label = ((user.full_name or user.username or "") if user is not None else "").strip()[:LABEL_MAX]
+    handle = ((user.username or "") if user is not None else "").strip()[:HANDLE_MAX]
+    if not _CODE_MIN <= len(code) <= _CODE_MAX:
+        await message.answer(words.CODE_INVALID)
+        return
+    identity = link.of(identity_api.Api, "identity")
+    try:
+        # адаптер — номер своего бота: Telegram даёт его тем же числом в токене и в `getMe`
+        await identity.claim(code, label, handle, f"telegram:{bot.id}")
+    except RemoteError as e:
+        if e.name != "failed":
+            raise
+        await message.answer(words.CODE_INVALID)
+        return
+    gate.forget(actor)
+    who = await link.of(access_api.Api, "access").whoami()
+    word = route(who)
+    if word is None:
+        return
+    data.pop("bot", None)
+    data.update(who=who, role=word)
+    await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
+
+
+def make_router(word: str) -> Router:
+    """Свой маршрутизатор на каждый диспетчер. `word` — роль установки: активация незнакомца — только у
+    сервера (у шлюза кодов приглашений нет)."""
+    router = Router(name="home")
+    if roles.of(word) is not GATEWAY:
+        router.message(CommandStart(), RoleFilter(ACTIVATION))(on_start_stranger)
+        router.message(Command("code"), RoleFilter(ACTIVATION))(on_code)
+    router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
+    return router
+
+
+__all__ = ["GATEWAY_MAIN", "KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_start",
+           "on_start_stranger", "render_main", "show_main"]

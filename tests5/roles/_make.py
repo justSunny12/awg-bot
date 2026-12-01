@@ -10,6 +10,11 @@
 `Rig.calls` — именованные аргументы, с которыми функция роли позвала сборку каждого модуля (то, что типом не ловится:
 какой каталог, какой договор). Транспорт слушателя канала слотов, который называет роль (TCP), после записи в
 `calls` подменяется транспортом без сети (`Quiet`): TCP в тесте роли открыл бы настоящие сокеты.
+
+Стенд экранов бота поднимает ту же роль со своими частями: `host` — клиент службы хоста (подставной над моделью
+хоста стенда), `clock` — часы, которые двигает его мир, `nets` — сетевые порты сборок по имени модуля (`updates`,
+`notify.mail`, `resolver`, …): названный ролью порт после записи в `calls` подменяется так же, как транспорт слотов.
+Без них — лежащая служба хоста, стоящие часы и сеть, названная ролью; актора вызова у модулей нет (`actor`).
 """
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import pytest
 
@@ -148,9 +153,12 @@ class Quiet:
 ROLE_MODULES: Mapping[Role, ModuleType] = {"gateway": gateway_role, "server": server_role}
 
 
-def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
+def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+                   nets: Mapping[str, Any] | None = None) -> None:
     """Сборки модулей, которые зовёт функция роли, записывают свои именованные аргументы в `calls` (имя модуля на
-    проводе → аргументы) и зовут настоящую сборку; слотам — с транспортом `Quiet` вместо названного ролью."""
+    проводе → аргументы) и зовут настоящую сборку; слотам — с транспортом `Quiet` вместо названного ролью, модулю
+    из `nets` — с его сетевым портом `net` вместо названного ролью."""
+    swap = dict(nets or {})
     seen: dict[str, ModuleType] = {}
     for value in vars(module).values():
         if isinstance(value, ModuleType) and value.__name__.endswith(".build") and callable(getattr(value, "build", None)):
@@ -162,13 +170,23 @@ def _record_builds(module: ModuleType, calls: dict[str, dict[str, Any]], monkeyp
             calls[_name] = dict(kw)                      # до подмены: что назвала роль
             if _name == "slots":
                 kw["transport"] = Quiet()
+            if _name in swap:
+                kw["net"] = swap[_name]
             return _real(*args, **kw)
         monkeypatch.setattr(mod, "build", wrapped)
+    unknown = sorted(set(swap) - {p.removeprefix("awgbot.agent.").removesuffix(".build") for p in seen})
+    if unknown:
+        raise AssertionError(f"сетевые порты для модулей, которых роль не собирает: {unknown}")
 
 
-def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gateway") -> Rig:
+def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gateway", *, host: Any = None,
+             clock: FakeClock | None = None, nets: Mapping[str, Any] | None = None,
+             actor: Callable[[], str | None] | None = None) -> Rig:
     """Собрать роль. Порядок — входа процесса: ядро, очередь, планировщик со слоями роли, основание, сборка.
-    У сервера каталог данных и каталог частей — во временном каталоге (каталог частей — тот же, что у `Files`)."""
+    У сервера каталог данных и каталог частей — во временном каталоге (каталог частей — тот же, что у `Files`).
+    `host` — клиент службы хоста (`None` — `down_host()`), `clock` — часы (`None` — `FakeClock()`), `nets` — сетевые
+    порты сборок по имени модуля, `actor` — актор вызова для модулей (`None` — актора нет: вызовы идут мимо
+    диспетчера; стенду со слушателем — актор вызова провода, `kernel.actor.call_actor`, как у входа процесса)."""
     places: list[Any] = []
     calls: dict[str, dict[str, Any]] = {}
 
@@ -179,7 +197,7 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gate
             places.append(self)
 
     found = roles.defs(role)
-    clock = FakeClock()
+    clock = clock if clock is not None else FakeClock()
     kernel = kernel_db(Path(tmp_path) / "agent.db", found)
     etc = Path(tmp_path) / "etc"
     conf = Files(etc)
@@ -189,10 +207,10 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gate
     sched = Scheduler(engine, conf, role=role, monotonic=clock.monotonic, clock=clock.clock)
     sched.layers(roles.ORDER[role])
     base = Base(role=role, kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,
-                timer=sched.timer(), actor=lambda: None, strict=True)
+                timer=sched.timer(), actor=actor if actor is not None else (lambda: None), strict=True)
     module = ROLE_MODULES[role]
     monkeypatch.setattr(module, "Bind", Recorded)
-    _record_builds(module, calls, monkeypatch)
+    _record_builds(module, calls, monkeypatch, nets)
     if role == "server":
         data = Path(tmp_path) / "data"
         data.mkdir(parents=True, exist_ok=True)
@@ -201,7 +219,7 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: Role = "gate
     else:
         site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
                           data_dir=Path(tmp_path) / "data", conf_dir=None, fresh=lambda: True)
-    assembled = getattr(module, role)(base, down_host(), site)
+    assembled = getattr(module, role)(base, host if host is not None else down_host(), site)
     return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, site, places, calls)
 
 

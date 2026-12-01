@@ -74,15 +74,11 @@ AGENT_CALLS: Final = 8                    # доля класса бота у а
 THREADS: Final = AGENT_CALLS + 4
 
 Sessions = Callable[[], "BaseSession"]
-ShowMain = Callable[..., Awaitable[object]]
+ShowMain = Callable[..., Awaitable[object]]   # главная роли; `None` — по слову маршрута (`handlers/home.py`)
 
 
 class _Halted(Exception):
     """Остановка пришла раньше, чем кончился шаг старта."""
-
-
-async def _without_main(*_: Any, **__: Any) -> None:
-    """Главной роли нет: устаревшая кнопка гаснет и отвечает всплывашкой, главная не приходит."""
 
 
 def _why(e: BaseException) -> str:
@@ -163,7 +159,7 @@ def _clip(text: str | None) -> str:
 
 
 async def run(token: str, *, store: Path, conf: Path | None = None, sock: str = AGENT_SOCK,
-              sessions: Sessions | None = None, show_main: ShowMain = _without_main,
+              sessions: Sessions | None = None, show_main: ShowMain | None = None,
               stop: asyncio.Event | None = None, signals: bool = False,
               pause: tuple[float, float] = (timeouts.LOCAL_RETRY_FIRST, timeouts.LOCAL_RETRY_LAST),
               ride: float = timeouts.LOCAL_RIDE, step_s: float = STEP_S,
@@ -194,7 +190,7 @@ async def run(token: str, *, store: Path, conf: Path | None = None, sock: str = 
 
 
 async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sessions: Sessions | None,
-                       show_main: ShowMain, halt: asyncio.Event, pause: tuple[float, float], ride: float,
+                       show_main: ShowMain | None, halt: asyncio.Event, pause: tuple[float, float], ride: float,
                        step_s: float) -> int:
     # aiogram — только после хранилища: чужая база и отказ диска не стоят его импорта
     from awgbot.bot import api, display, routers

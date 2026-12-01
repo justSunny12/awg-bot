@@ -24,7 +24,7 @@ from tests5.bot._entry import entry, who
 UID = 7
 
 
-async def _main(message, **ctx):
+async def _main(bot, chat, **ctx):
     return None
 
 
