@@ -3,7 +3,9 @@
 Пакет — единственное место бота, где есть `sqlite3` и SQL; в базу агента бот ходит только API агента.
 Таблицы описаны в `schema`, функции над `Db` — в модулях по предмету; из цикла событий они зовутся
 через `Db.run` — запись идёт в потоке. Модули: `nav` (живое меню и история меню), `content`
-(служебные сообщения), `meta` (служебные отметки процесса).
+(служебные сообщения), `meta` (служебные отметки процесса), `snaps` (снимки событий для экрана «весь
+список» и отметки «больше не хранится»), `msgs` (записи сообщений: что в них править — мёртвые ссылки,
+«Скрыть», итог), `expiry` (сроки снимков и «Скрыть»; пояс показа и «сейчас» — аргументами).
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import content, meta, nav, schema
+from . import content, expiry, meta, msgs, nav, schema, snaps
 from .db import FILE, Db, Refused, open_db
 from .schema import KIND
 
@@ -33,5 +35,5 @@ def open_store(directory: Path, *, now: Callable[[], float] = time.time) -> Db:
     return open_db(directory, now=now)
 
 
-__all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "Refused", "content", "meta", "nav", "open_store",
-           "schema", "where"]
+__all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "Refused", "content", "expiry", "meta", "msgs", "nav",
+           "open_store", "schema", "snaps", "where"]

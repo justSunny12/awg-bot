@@ -21,4 +21,16 @@ DDL: tuple[str, ...] = (
     "UNIQUE (chat_id, message_id))",
     "CREATE TABLE IF NOT EXISTS ui_content (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
     "UNIQUE (chat_id, message_id))",
+    # снимки и отметки «больше не хранится» (`gone`: '' — живой, 'expired' | 'evicted'); моменты — ISO 8601 до
+    # секунд со смещением, `rows` — JSON-список строк; `message_id` — показывающее сообщение, 0 — никакое
+    "CREATE TABLE IF NOT EXISTS ui_snap (key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, at TEXT NOT NULL, "
+    "exp TEXT NOT NULL, seq INTEGER NOT NULL, title TEXT NOT NULL, n INTEGER NOT NULL, rows TEXT NOT NULL, "
+    "back TEXT NOT NULL, message_id INTEGER NOT NULL DEFAULT 0, gone TEXT NOT NULL DEFAULT '')",
+    # уборка на записи разбирает только свой чат: снимки чужих чатов на каждую запись не читаются
+    "CREATE INDEX IF NOT EXISTS ui_snap_chat ON ui_snap (chat_id)",
+    # записи сообщений: `kb` — JSON клавиатуры ('' — нет), `keys` — JSON-список ключей снимков, `cap` — текст
+    # записи — подпись
+    "CREATE TABLE IF NOT EXISTS ui_msg (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
+    "sent TEXT NOT NULL, kb TEXT NOT NULL, keys TEXT NOT NULL, html TEXT NOT NULL, note TEXT NOT NULL, "
+    "cap INTEGER NOT NULL, upd TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))",
 )
