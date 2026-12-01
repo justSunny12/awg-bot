@@ -76,6 +76,17 @@ def test_of_types_the_stored_snapshot_and_none_means_not_named():
     assert no_bot.adapters == (), "пустой перечень — бота нет, а не «не знаю»"
 
 
+@pytest.mark.parametrize("heard, kept", [("ok", "ok"), ("refused", "refused"), ("unreachable", "unreachable"),
+                                         ("maybe", None), (1, None), (True, None), (None, None), (["ok"], None)])
+def test_the_word_of_the_bot_about_telegram_is_from_the_list_or_absent(heard, kept):
+    raw = {"adapters": [{**M.ADAPTERS[0], "heard": heard}]}
+    clean = snapshot.sanitize(raw)
+    assert clean["adapters"][0].get("heard") == kept
+    assert ("heard" in clean["adapters"][0]) is (kept is not None), "иное значение уехало полем"
+    assert snapshot.of(clean).adapters[0].heard == kept
+    assert snapshot.of({"adapters": [{**M.ADAPTERS[0], "heard": heard}]}).adapters[0].heard == kept
+
+
 # ── части передачи копии ─────────────────────────────────────────────────────
 
 def _blob(n: int) -> bytes:

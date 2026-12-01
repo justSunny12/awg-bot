@@ -13,28 +13,31 @@ import os
 
 import pytest
 from aiogram import Bot
-from aiogram.exceptions import TelegramNetworkError, TelegramUnauthorizedError
+from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import Link
 from awgbot.bot.api import Port
-from awgbot.bot.tg.alive import Alive
+from awgbot.bot.tg.alive import UNREACHABLE_STREAK, Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
-from tests5.kit.tg import Tg, net, ok, unauthorized
+from tests5.kit.tg import Tg, _answer, net, not_found, ok, unauthorized
 
 ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
+OK = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+UNREACHABLE = AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False, why="unreachable")
 
 
 class Stand:
-    def __init__(self, sockdir: str, tg: Tg) -> None:
+    def __init__(self, sockdir: str, tg: Tg, start: AdapterInfo | None = None) -> None:
         self.agent = Agent(os.path.join(sockdir, "agent.sock"), caps=("server", "updates"))
         self.updates = self.agent.module("updates", updates_api.Api)
         self.tg = tg
         port = Port(asyncio.get_running_loop(), sessions=Tg)
-        port.named(AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True))
+        port.named(start or OK)
         self.link = Link(port, path=self.agent.path, pause=(0.01, 0.05), ride=0.3)
-        self.alive = Alive(self.link)
+        self.port = port
+        self.alive = Alive(self.link, port)
         tg.middleware(self.alive)
         self.bot = Bot("4242:" + "DUMMY" * 5, session=tg)
 
@@ -118,3 +121,103 @@ async def test_a_repeated_refusal_is_said_once_per_reason(sockdir, caplog):
             await s.bot.get_updates()
             await until(lambda n=n: len(s.marks()) == n and not s.alive.in_flight)
         assert caplog.text.count("busy") == 1 and not s.alive.done
+
+
+# ── связь с Telegram: только смены ───────────────────────────────────────────
+
+class Words:
+    """Порт, считающий слова о Telegram (`named`)."""
+
+    def __init__(self, port: Port) -> None:
+        self.said: list[str] = []
+        real = port.named
+
+        def named(info: AdapterInfo) -> None:
+            self.said.append("ok" if info.ok else info.why)
+            real(info)
+        port.named = named                                              # type: ignore[method-assign]
+
+
+async def _poll(s: Stand, n: int = 1) -> None:
+    for _ in range(n):
+        try:
+            await s.bot.get_updates()
+        except (TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError):
+            pass
+
+
+def _server_error():
+    return _answer(502, {"ok": False, "error_code": 502, "description": "Bad Gateway"})
+
+
+async def test_failures_in_a_row_then_the_first_success_ask_getme_once(sockdir):
+    fails = [net(connect=True), net(connect=False), _server_error()][:UNREACHABLE_STREAK]
+    tg = Tg().on("getUpdates", *fails, ok([])).on("getMe", ok(ME))
+    async with Stand(sockdir, tg) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        await _poll(s, UNREACHABLE_STREAK - 1)
+        assert words.said == [] and s.port.identity().ok, "обрыв длинного опроса выдан за «не отвечает»"
+        await _poll(s)
+        assert words.said == ["unreachable"]
+        await _poll(s, 3)
+        await until(lambda: not s.alive.asking)
+        assert words.said == ["unreachable", "ok"], "связь вернулась — слово не сменилось или сказано дважды"
+        assert tg.names().count("getMe") == 1, "первый удачный ответ — один getMe своего токена"
+        assert s.port.identity().bot_id == 4242
+
+
+async def test_unreachable_at_start_turns_ok_on_the_first_answer_of_polling(sockdir):
+    tg = Tg().on("getUpdates", ok([])).on("getMe", ok(ME))
+    async with Stand(sockdir, tg, start=UNREACHABLE) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        await _poll(s, 3)
+        await until(lambda: not s.alive.asking)
+        assert words.said == ["ok"] and tg.names().count("getMe") == 1
+        assert s.port.identity() == OK
+
+
+@pytest.mark.parametrize("refusal", [unauthorized(), not_found()], ids=["401", "404"])
+async def test_a_refused_token_is_said_once(sockdir, refusal):
+    tg = Tg().on("getUpdates", refusal)
+    async with Stand(sockdir, tg) as s:
+        words = Words(s.port)
+        for _ in range(3):
+            with pytest.raises(Exception):
+                await s.bot.get_updates()
+        assert words.said == ["refused"]
+        assert s.port.identity().why == "refused" and not s.port.identity().ok
+        assert "getMe" not in tg.names()
+
+
+async def test_the_same_answers_in_a_row_say_nothing(sockdir):
+    tg = Tg().on("getUpdates", ok([]))
+    async with Stand(sockdir, tg) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        await _poll(s, 5)
+        await until(lambda: s.alive.done)
+        assert words.said == [] and "getMe" not in tg.names()
+
+
+async def test_a_success_breaks_the_streak(sockdir):
+    tg = Tg().on("getUpdates", *([net(connect=True)] * (UNREACHABLE_STREAK - 1) + [ok([])]
+                                  + [net(connect=True)] * (UNREACHABLE_STREAK - 1)), ok([]))
+    async with Stand(sockdir, tg) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        await _poll(s, 2 * UNREACHABLE_STREAK)
+        assert words.said == [], "неудачи, разорванные удачным ответом, сложились в «не отвечает»"
+
+
+async def test_other_refusals_of_polling_change_nothing(sockdir):
+    conflict = _answer(409, {"ok": False, "error_code": 409, "description": "Conflict"})
+    tg = Tg().on("getUpdates", *([conflict] * (UNREACHABLE_STREAK + 1)), ok([]))
+    async with Stand(sockdir, tg) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        for _ in range(UNREACHABLE_STREAK + 1):
+            with pytest.raises(Exception):
+                await s.bot.get_updates()
+        assert words.said == []

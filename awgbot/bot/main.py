@@ -237,7 +237,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         if bot is not None and info.why != "refused":
             dp = routers.make_dispatcher(role, link=link, port=ui, db=db, show_main=show_main)
             gate = dp["gate"]
-            mark = alive.Alive(link)
+            mark = alive.Alive(link, port)
             bot.session.middleware(mark)
             poller = poll.Poller(dp, bot, pause=pause)
             poller.start()

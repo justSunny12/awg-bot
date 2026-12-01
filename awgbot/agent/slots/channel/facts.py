@@ -5,7 +5,8 @@
 узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Факты шлюза — из последнего снимка;
 «нет данных» — `None`, а не «нет». Бот шлюза: «без бота» — решение администратора либо снимок без адаптера
 (снимка с адаптерами ещё не было — бот есть: «нет данных» не превращается в «бота нет»); кто бот — адаптер снимка,
-до него — что назвал мессенджер при вводе токена; уведомления, ждущие на шлюзе (`attn`), — только у шлюза с ботом.
+до него — что назвал мессенджер при вводе токена; связь бота с мессенджером — слово адаптера снимка (поля нет — «не
+узнать», у шлюза без бота — тоже `None`); уведомления, ждущие на шлюзе (`attn`), — только у шлюза с ботом.
 Расхождение часов — `ts` снимка по часам шлюза против момента приёма по часам сервера (доставка внутри линка —
 доли секунды); меньше двух минут — не показывается.
 """
@@ -23,7 +24,7 @@ from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
-from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.agent.wire.gwchan.snapshot import Heard, Snapshot
 from awgbot.proto import release as own_release
 from awgbot.proto.types import Addr4, IfName, Moment, Seconds
 
@@ -90,6 +91,12 @@ def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
         return None
 
 
+def heard(snap: Snapshot | None) -> Heard | None:
+    """Связь бота шлюза с мессенджером по снимку: адаптер бота и его слово; нет адаптера или слова — не узнать."""
+    tg = next((a for a in (snap.adapters if snap is not None else None) or () if a.p == ident.PROVIDER), None)
+    return tg.heard if tg is not None else None
+
+
 def bots(ctx: Ctx, slot: int, snap: Snapshot | None) -> tuple[BotIdent | None, bool]:
     """(кто бот шлюза, «без бота»)."""
     bot = _bot(ctx, slot)
@@ -128,7 +135,7 @@ def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
         clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
         lan_addr=_addr(snap.lan_addr if snap is not None else None), bot=bot, no_bot=no_bot,
         bot_removable=not no_bot, attn=min(int(attn), ATTN_MAX) if attn else None, srv_ep=_srv_ep(ctx, slot),
-        fault=record.fault_of(ctx, slot))
+        fault=record.fault_of(ctx, slot), bot_heard=None if no_bot else heard(snap))
 
 
-__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "age", "bots", "channel", "handshake"]
+__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "age", "bots", "channel", "handshake", "heard"]

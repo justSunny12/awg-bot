@@ -14,6 +14,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
+from awgbot.agent.wire.gwchan.snapshot import Heard
 from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
 
 # ── идентификаторы и слова ───────────────────────────────────────────────────
@@ -232,7 +233,9 @@ class Channel:
     своего бота нет (решение администратора или снимок без адаптеров; «нет данных» — `False`); `bot_removable`
     — убрать бота можно. `attn` — сколько уведомлений ждёт в очереди шлюза с ботом, администратор которого ещё
     не открыл диалог с ботом (у шлюза без бота — всегда `None`). `srv_ep` — адрес, по которому шлюз доказанно
-    достучался до сервера и который сервер подставляет в его документ.
+    достучался до сервера и который сервер подставляет в его документ. `bot_heard` — связь бота шлюза с мессенджером
+    по последнему снимку (`ok` — на связи; `refused` — токен не принят; `unreachable` — не отвечает); `None`
+    — шлюз не назвал (не узнать); у шлюза без бота — `None`.
 
     Сессия (как в 4.2.0): незнакомый вид и слово чужой стороны (шлюз прислал вид сервера) пропускаются, сессия
     цела; предела частоты слов нет; вторая сессия слота вытесняет первую. Слушатель встаёт на адрес нового слота и
@@ -258,6 +261,7 @@ class Channel:
     attn: Annotated[int, Min(1), Max(999)] | None
     srv_ep: Addr4 | None
     fault: Fault | None
+    bot_heard: Heard | None = None
 
 
 # ── документ конфигурации ────────────────────────────────────────────────────

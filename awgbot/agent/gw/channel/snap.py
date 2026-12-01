@@ -27,7 +27,9 @@ def to_wire(s: Snapshot) -> dict[str, Json]:
     if s.awg_generation is not None:
         out["awg_generation"] = s.awg_generation
     if s.adapters is not None:
-        out["adapters"] = [{"p": a.p, "handle": a.handle, "name": a.name} for a in s.adapters]
+        # слово бота о связи с мессенджером, которого шлюз не узнал, — без поля, а не `null`: `null` в дельте — «поле исчезло»
+        out["adapters"] = [{"p": a.p, "handle": a.handle, "name": a.name, **({"heard": a.heard} if a.heard else {})}
+                           for a in s.adapters]
     if s.cfg is not None:
         out["cfg"] = {"gen": s.cfg.gen, **{str(k): str(v) for k, v in s.cfg.prints.items()}}
     if s.peer_nets is not None:

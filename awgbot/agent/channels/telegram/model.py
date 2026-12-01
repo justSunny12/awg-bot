@@ -31,6 +31,11 @@ TOKEN_FORM: Final = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,}")
 Token = Annotated[str, Min(20), Max(128), Hidden()]
 
 
+# что бот последним сказал о Telegram (`Adapter.heard`): ok — `getMe` или опрос прошли; refused — Telegram ответил и
+# токен не принял; unreachable — Telegram не ответил
+Heard = Literal["ok", "refused", "unreachable"]
+
+
 @dataclass(frozen=True)
 class Adapter:
     """Адаптер Telegram установки: `on` — включён (у шлюза «без бота» — нет; на шлюзе — токен положен и юнит
@@ -38,13 +43,16 @@ class Adapter:
     (0 и пусто — ещё не называл; у положенного токена номер — из токена, имя — прежнее при том же номере).
     `waiting` — токен положен (`adapter_lay`), итога ещё нет: бот на нём не назвал себя этим номером и не сказал,
     что Telegram токен не принял. `refused` — Telegram не принял токен, положенный последним (`adapter_lay`):
-    прежний возвращён или адаптер выключен; снимается следующей постановкой и выключением."""
+    прежний возвращён или адаптер выключен; снимается следующей постановкой и выключением. `heard` — что бот
+    последним сказал о Telegram (`Heard`); `None` — не узнать: бот этому процессу ещё не отвечал (или не ответил),
+    адаптер выключен."""
     on: bool
     number: Annotated[int, Min(0)] = 0
     handle: Annotated[str, Max(64)] = ""
     name: Annotated[str, Max(128)] = ""
     waiting: bool = False
     refused: bool = False
+    heard: Heard | None = None
 
 
 # почему бот не назвал себя (`AdapterInfo.why`): refused — Telegram ответил на `getMe` и токен не принял (токен

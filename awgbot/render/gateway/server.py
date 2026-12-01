@@ -102,8 +102,15 @@ def uplink_declined(link: str) -> str:
     return f"🔐 {link}: новый конфиг аплинка отклонили на шлюзе"
 
 
+# причина отказа раздела `bot` документа шлюза — словами; кода в словах нет: незнакомый — общие слова
+TOKEN_WHY: Final = {"bot_refused": "Telegram не принял новый токен"}
+
+
 def token_apply_failed(link: str, reason: Any) -> str:
-    return f"⚠️ {link}: новый токен бота не применён: {esc(str(reason))}"
+    why = TOKEN_WHY.get(str(reason))
+    if why is None:
+        return f"⚠️ {link}: новый токен бота не применён на шлюзе"
+    return f"⚠️ {link}: новый токен бота не применён: {why}"
 
 
 def installed(display: str, bot: str = "") -> str:

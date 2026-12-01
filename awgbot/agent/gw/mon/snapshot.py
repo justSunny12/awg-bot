@@ -8,7 +8,8 @@
 может не помнить, как применял документ полгода назад; пометка, адрес в локальной сети при включённом VPN-транзите,
 штамп контракта линка из стоящего конфига, адрес второй стороны линка при свежем рукопожатии — `srv_ep`: по нему
 сервер пишет свой новый адрес в документ слота, сам он его не знает); выпуск и поколение AWG — `updates.installed()`;
-адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное); отпечатки документа —
+адаптеры — бот, как назвал себя после `getMe` (не назвал — пусто, а не выдуманное), и его последнее слово о связи с
+мессенджером (`heard`; не узнать — поля нет); отпечатки документа —
 `gw.cfg.prints()`; подсети соседей и выход наружу — проверки последнего замера; загрузка хоста — `health.boot()`
 (сервер отличает «агент перезапустился» от «шлюз перезагрузился»).
 
@@ -32,6 +33,7 @@ from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan.doc import BOT_PROVIDER
 from awgbot.agent.wire.gwchan.snapshot import ATTN_MAX, Adapter, PeerNetsSeen, Snapshot
 from awgbot.proto.errors import ApiError
 
@@ -112,8 +114,8 @@ def build(ctx: Ctx) -> Snapshot:
     link = near.gwhost.link()
     installed = near.updates.installed()
     adapter = near.telegram.adapter()
-    adapters = (Adapter(p="telegram", handle=str(adapter.handle)[:32], name=str(adapter.name)[:64]),) \
-        if adapter.on else ()
+    adapters = (Adapter(p=BOT_PROVIDER, handle=str(adapter.handle)[:32], name=str(adapter.name)[:64],
+                        heard=adapter.heard),) if adapter.on else ()
     health = ctx.store.health()
     lan_addr: str | None
     if mem.lan_mode is None:

@@ -32,12 +32,21 @@ LIST_MAX: Final = 64
 
 
 
+# что бот шлюза последним сказал о связи с мессенджером: ok — проверка токена или опрос прошли; refused — мессенджер
+# ответил и токен не принял; unreachable — не ответил
+Heard = Literal["ok", "refused", "unreachable"]
+_HEARD: Final[dict[str, Heard]] = {"ok": "ok", "refused": "refused", "unreachable": "unreachable"}
+HEARD: Final = tuple(_HEARD)
+
+
 @dataclass(frozen=True)
 class Adapter:
-    """Адаптер стороны на проводе: поставщик, короткое имя (идёт в ссылку), подпись."""
+    """Адаптер стороны на проводе: поставщик, короткое имя (идёт в ссылку), подпись, связь бота с мессенджером (`None` —
+    сторона не назвала: не узнать)."""
     p: Literal["telegram"]
     handle: Annotated[str, Max(32)]
     name: Annotated[str, Max(64)]
+    heard: Heard | None = None
 
 
 @dataclass(frozen=True)
@@ -141,7 +150,8 @@ def of(stored: Mapping[str, Json]) -> Snapshot:
         bundle={str(k): str(v) for k, v in bundle.items()} if isinstance(bundle, dict) else None,
         link_contract=_opt_str(stored.get("link_contract")), mark_status=_opt_str(stored.get("mark_status")),
         agent_version=_opt_str(stored.get("agent_version")), awg_generation=_int(stored.get("awg_generation")),
-        adapters=tuple(Adapter(p=BOT_PROVIDER, handle=str(a.get("handle") or ""), name=str(a.get("name") or ""))
+        adapters=tuple(Adapter(p=BOT_PROVIDER, handle=str(a.get("handle") or ""), name=str(a.get("name") or ""),
+                               heard=_heard(a.get("heard")))
                        for a in ad if isinstance(a, dict)) if isinstance(ad, list) else None,
         cfg=CfgPrints(gen=_int(cfg.get("gen")) or 0,
                       prints={s: str(cfg[s]) for s in CFG_PRINTS if isinstance(cfg.get(s), str)})
@@ -193,15 +203,24 @@ def _int(val: Json) -> int | None:
 
 def _adapters(raw: list[Json]) -> list[Json]:
     """Перечень адаптеров шлюза — до известных полей: поставщик из перечня, короткое имя — только то, что выдаёт
-    поставщик (оно идёт в ссылку)."""
+    поставщик (оно идёт в ссылку); связь с мессенджером — значение из перечня, иное — поля нет («не узнать»)."""
     out: list[Json] = []
     for item in raw[:_ADAPTERS_MAX]:
         if not isinstance(item, dict) or item.get("p") != BOT_PROVIDER:
             continue
         handle = _str(item.get("handle", ""))
-        out.append({"p": BOT_PROVIDER, "handle": handle if _HANDLE.fullmatch(handle) else "",
-                    "name": _str(item.get("name", ""))[:64]})
+        one: dict[str, Json] = {"p": BOT_PROVIDER, "handle": handle if _HANDLE.fullmatch(handle) else "",
+                                "name": _str(item.get("name", ""))[:64]}
+        heard = _heard(item.get("heard"))
+        if heard is not None:
+            one["heard"] = heard
+        out.append(one)
     return out
+
+
+def _heard(val: Json) -> Heard | None:
+    """Связь бота с мессенджером — только из перечня `HEARD`; иное (и не строка) — как без поля."""
+    return _HEARD.get(val) if isinstance(val, str) else None
 
 
 def _unicast(ip: Json) -> str:

@@ -224,6 +224,7 @@ class Scene:
         self.streak = 2                                                          # health.alert_streak()
         # бот шлюза и очередь
         self.bot_on = True
+        self.heard: str | None = "ok"                 # что бот последним сказал о Telegram (`Adapter.heard`)
         self.seen_by: str | None = f"telegram:{BOT}"
         self.waiting = 4
         # выход наружу
@@ -276,7 +277,7 @@ class Scene:
     def adapter(self) -> Adapter:
         if not self.bot_on:
             return Adapter(on=False)
-        return Adapter(on=True, number=BOT, handle="gw_bot", name="DUMMY gw bot")
+        return Adapter(on=True, number=BOT, handle="gw_bot", name="DUMMY gw bot", heard=self.heard)  # type: ignore[arg-type]
 
     # ── соседи ───────────────────────────────────────────────────────────────
     def _on(self, who: str, f: Any, op: str, fn: Callable[..., Any]) -> None:
@@ -348,6 +349,7 @@ class Scene:
         self._on("notify.eventq", q, "waiting_count", lambda: self.waiting)
         t = self.telegram = fake(telegram_api.Api)
         self._on("channels.telegram", t, "adapter", self.adapter)
+        self._on("channels.telegram", t, "adapter_up", lambda: None)
 
     # ── журнал ───────────────────────────────────────────────────────────────
     def ops(self, *who: str) -> list[str]:

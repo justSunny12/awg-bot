@@ -51,7 +51,7 @@ def test_the_snapshot_carries_the_last_tick_and_the_local_facts(tmp_path):
     assert snap.egress_ok is True, "вердикт выхода наружу последнего такта не доехал"
     assert snap.srv_ep == LINK_PEER, "адрес сервера при свежем рукопожатии не доехал"
     assert (snap.mark_status, snap.lan_addr) == ("confirmed", LAN_ADDR)
-    assert snap.adapters == (Adapter(p="telegram", handle="gw_bot", name="DUMMY gw bot"),)
+    assert snap.adapters == (Adapter(p="telegram", handle="gw_bot", name="DUMMY gw bot", heard="ok"),)
     assert snap.cfg == scene.prints, "отпечатки документа не те, что назвал gw.cfg"
     assert snap.attn is None, "свой канал есть, а серверу едет число ждущих"
 
@@ -219,3 +219,24 @@ def test_a_commit_of_an_unrelated_module_does_not_wake_the_snapshot(tmp_path):
     st, scene = mon_stand(tmp_path)
     st.commit_of("health")
     assert PUSH not in st.sched.woken()
+
+
+# ── связь бота шлюза с Telegram ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("heard", ["ok", "refused", "unreachable", None])
+def test_the_word_of_the_bot_travels_in_the_adapter_and_unknown_has_no_field(tmp_path, heard):
+    from awgbot.agent.gw.channel.snap import to_wire
+    st, scene = mon_stand(tmp_path)
+    scene.heard = heard
+    snap = _push(st, scene)
+    assert snap.adapters is not None and snap.adapters[0].heard == heard
+    body = to_wire(snap)
+    assert ("heard" in body["adapters"][0]) is (heard is not None), "«не узнать» уехало полем"
+    assert wsnap.of(wsnap.sanitize(body)).adapters[0].heard == heard, "провод потерял слово бота"
+
+
+def test_a_gateway_without_a_bot_sends_no_word(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.bot_on = False
+    scene.heard = "unreachable"
+    assert _push(st, scene).adapters == ()

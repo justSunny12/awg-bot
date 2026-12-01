@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 
@@ -178,7 +179,8 @@ def test_no_outcome_until_the_bot_says_it(tmp_path, host, answer):
     before = st.api.adapter_lay(TOKEN)
     hello(st, bot(answer))
     assert settles(host) == [], "итог назван без слова бота о новом токене"
-    assert st.api.adapter() == before, "запись бота тронута ответом не об итоге"
+    # слово бота о Telegram пишется на каждый ответ — запись бота сверяется без него
+    assert dataclasses.replace(st.api.adapter(), heard=None) == before, "запись бота тронута ответом не об итоге"
     hello(st, bot(info(BOT_ID)))
     assert settles(host) == [True]
 
@@ -299,4 +301,5 @@ def test_without_a_laid_token_the_hello_does_not_take_the_lay_lock(tmp_path):
     t.join(10)
     assert done and done[0].number == BOT_ID, "смена токена с ожиданием не получила слова бота"
     assert [c["accepted"] for c in h.calls_of("unit.adapter_settle")] == [True]
-    assert Store(st.kernel).get(LINK) == {}, "серверный путь завёл итог постановки без ожидания"
+    link = Store(st.kernel).get(LINK)
+    assert "wait" not in link and "refused" not in link, "серверный путь завёл итог постановки без ожидания"

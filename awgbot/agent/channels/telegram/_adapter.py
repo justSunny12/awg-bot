@@ -28,6 +28,11 @@
 restart}`: в ожидании отложенное на место не возвращается), ждёт итога своего номера; отказ до файла — прежнее
 ожидание.
 
+Последнее слово бота о Telegram (`Adapter.heard`) — ответ на каждый вопрос «кто ты» (`adapter_up`: привет бота и
+такт монитора шлюза), тем же ключом `bot_link`: коммит будит снимок шлюза серверу. Бот не ответил — «не узнать»
+(`None`), а не «Telegram не отвечает»: молчание бота агенту — не слово о Telegram. Постановка, смена и выключение
+слово снимают — оно было о прежнем процессе бота.
+
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
 from __future__ import annotations
@@ -40,8 +45,7 @@ from typing import Callable, Final
 from awgbot.agent.channels.telegram._host import Host, Refused
 from awgbot.agent.channels.telegram.api import Ui
 from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, TOKEN_FORM, Adapter, AdapterInfo,
-                                                  BotIdentity,
-                                                  TokenCheck)
+                                                  BotIdentity, Heard, TokenCheck)
 from awgbot.agent.channels.telegram.store import BOT, LINK, Store
 from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.errors import ApiError
@@ -50,6 +54,7 @@ log = logging.getLogger("awgbot.agent.telegram")
 
 # форма токена бота: номер бота, двоеточие, не меньше 20 знаков (та же, что у службы хоста)
 NAME_WAIT_S: Final = 60                 # сколько ждать, что бот на новом токене назовёт себя
+_HEARD: Final[dict[str, Heard]] = {"ok": "ok", "refused": "refused", "unreachable": "unreachable"}
 
 
 def _token(check: TokenCheck) -> ApiError:
@@ -86,7 +91,23 @@ class Adapters:
         if not got.get("on"):
             return Adapter(on=False, refused=refused)
         return Adapter(on=True, number=max(0, _int(got.get("number"))), handle=str(got.get("handle") or "")[:64],
-                       name=str(got.get("name") or "")[:128], waiting=bool(wait), refused=refused)
+                       name=str(got.get("name") or "")[:128], waiting=bool(wait), refused=refused,
+                       heard=self._heard())
+
+    def _heard(self) -> Heard | None:
+        """Последнее слово бота о Telegram; не разобрано — как нет («не узнать»)."""
+        got = self._store.get(LINK).get("heard")
+        return _HEARD.get(got) if isinstance(got, str) else None
+
+    def _hear(self, heard: Heard | None) -> None:
+        """Записать слово бота о Telegram рядом с итогом постановки (прочие поля ключа как есть); то же — не
+        пишется: коммит будил бы снимок шлюза на каждом такте монитора."""
+        got = self._store.get(LINK)
+        want: dict[str, object] = {k: v for k, v in got.items() if k != "heard"}
+        if heard is not None:
+            want["heard"] = heard
+        if want != got:
+            self._store.put(LINK, want)
 
     def _link(self) -> tuple[int, bool]:
         """Итог положенного токена: номер бота, которого ждём (0 — не ждём), и «Telegram не принял». Не разобрано —
@@ -107,7 +128,9 @@ class Adapters:
             info = self._ui.get().identity()
         except ApiError as e:
             log.info("адаптер Telegram: бот не назвал себя (%s) — прежняя запись", e.name)
+            self._hear(None)
             return
+        self._hear(_heard_of(info))
         if info.ok and info.bot_id is not None:
             self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
                                   "name": info.name[:128]})
@@ -145,7 +168,9 @@ class Adapters:
                 info = ui.identity()
             except ApiError as e:
                 log.info("адаптер Telegram: бот не назвал себя (%s) — итог положенного токена ждёт", e.name)
+                self._hear(None)
                 return
+            self._hear(_heard_of(info))
             if info.ok and info.bot_id == wait:
                 self._accept_laid(info)
                 return
@@ -154,7 +179,7 @@ class Adapters:
                          info.why or ("другой бот" if info.ok else "unreachable"))
                 return
             # итог вынесен до вызова службы хоста: остановка между её ответом и записью не теряет его
-            self._store.put(LINK, {"wait": wait, "refused": True})
+            self._store.put(LINK, {"wait": wait, "refused": True, "heard": "refused"})
         self._refuse_laid()
 
     def _accept_laid(self, info: AdapterInfo) -> None:
@@ -163,7 +188,7 @@ class Adapters:
         except Refused as e:
             log.warning("адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт", e)
             return
-        self._store.put(LINK, {})
+        self._store.put(LINK, {"heard": "ok"})
         self._store.put(BOT, {"on": True, "number": int(info.bot_id or 0), "handle": info.username[:64],
                               "name": info.name[:128]})
         self._laid_ui = None
@@ -181,7 +206,7 @@ class Adapters:
                 return
             log.warning("адаптер Telegram: Telegram не принял положенный токен, служба хоста не довела итог (%s)", e)
             how = "restored"
-        self._store.put(LINK, {"refused": True})
+        self._store.put(LINK, {"refused": True, "heard": "refused"})
         # прежний бот на месте (или итог уже вынесен раньше — `idle`): кто он — скажет его привет
         self._store.put(BOT, {"on": False} if how == "off" else {"on": True, "number": 0})
         self._laid_ui = None
@@ -327,10 +352,18 @@ class Adapters:
             return was
 
     def _unlink(self) -> None:
-        """Ожидание итога и отметка «не принят» — прочь; ключа не было — и не пишется (на сервере его нет)."""
+        """Ожидание итога, отметка «не принят» и слово прежнего процесса бота о Telegram — прочь; ключа не было —
+        и не пишется."""
         self._laid_ui = None
         if self._store.get(LINK):
             self._store.put(LINK, {})
+
+
+def _heard_of(info: AdapterInfo) -> Heard:
+    """Слово бота о Telegram по ответу «кто ты»: `ok` ложь без причины — Telegram не ответил (как в `AdapterInfo`)."""
+    if info.ok:
+        return "ok"
+    return "refused" if info.why == "refused" else "unreachable"
 
 
 def _bot_of(token: str) -> int:

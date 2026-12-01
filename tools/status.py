@@ -3,7 +3,7 @@ tools/status.py — строки агента в `awg-bot status`: назнач�
 
   сервер   бот: включён ли адаптер Telegram и его имя
   шлюз     подключение командой, пока оно идёт (код сверки и срок — и до назначения администратора); связь с
-           сервером AWG, чья сторона должна обновиться; что сервер сказал о себе
+           сервером AWG, чья сторона должна обновиться; что сервер сказал о себе; бот шлюза и его связь с Telegram
 
 Строки частей (юниты, версия поставки) печатает обёртка `awg-bot.sh` — до этой команды и без
 агента. Коды: 0 — агент ответил, 1 — не узнать, назначен ли администратор, 2 — не по форме,
@@ -68,6 +68,30 @@ def _bot(link: agentcli.Keyed) -> None:
         print(f"бот: включён, @{a.handle}")
     else:
         print("бот: включён, имя ещё не известно")
+
+
+def _gw_bot(link: agentcli.Keyed) -> None:
+    """Бот шлюза — последним словом бота о Telegram (`Adapter.heard`): «не узнать» — своей строкой, не «не отвечает».
+    Токен положен, Telegram его не принял, а прежнего не было (адаптер выключен) — строка отказа, а не «не задан»:
+    задавать новый — там же, где отвергнутый."""
+    label = "бот шлюза"
+    try:
+        a = cast(tg_api.Api, agentcli.of(tg_api.Api, "channels.telegram", link)).adapter()
+    except RemoteError as e:
+        print(_unknown(label, "channels.telegram.adapter", e, link, True))
+        return
+    if a.heard == "refused" or (a.refused and not a.on):
+        print(f"{label}: Telegram не принял токен — новый токен вводят в боте сервера AWG: "
+              "«🔧 Сервис» → «🤖 Токен бота»")
+    elif not a.on:
+        print(f"{label}: не задан — его задают в боте сервера AWG")
+    elif a.heard == "ok":
+        print(f"{label}: @{a.handle}, на связи с Telegram" if a.handle else
+              f"{label}: на связи с Telegram, имя ещё не известно")
+    elif a.heard == "unreachable":
+        print(f"{label}: Telegram не отвечает — проверь аплинк шлюза: Telegram идёт через него")
+    else:
+        print(f"{label}: связь с Telegram не узнать — бот не на связи с агентом")
 
 
 def _channel(link: agentcli.Keyed) -> None:
@@ -165,6 +189,7 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None,
         _version(link, tree, gateway)
         if gateway:
             _channel(link)
+            _gw_bot(link)
         else:
             _bot(link)
     except agentcli.Absent as e:

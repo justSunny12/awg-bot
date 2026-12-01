@@ -18,7 +18,7 @@
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
   `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
   `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
-  `boot`), `updates` (`installed`), `eventq` (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`);
+  `boot`), `updates` (`installed`), `eventq` (`waiting_count`), `telegram` (`adapter`, `adapter_up`), `identity` (`admin`);
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
@@ -41,7 +41,8 @@
   `health.hardware()` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
   из `observed` за вычетом `gw.channel.traffic()`; счётчики не прочитаны — улики не трогаются) → одной транзакцией в
   конце: запись `health`, `hardware`, серии тревог и их события (обращений к службе хоста и сети внутри неё нет).
-  После замера и при любом его исходе — `gw.host.heal(probe.stale)` (обхода не было — нет; политика аплинка
+  После замера и при любом его исходе — при включённом адаптере бота его переспрос `adapter_up()` (слово бота о
+  связи с мессенджером едет в снимке), затем `gw.host.heal(probe.stale)` (обхода не было — нет; политика аплинка
   перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.own.tick()`, `gw.cfg.tick()`, `gw.keep.tick()`; отказ
   одного шага — строка журнала, следующие идут; сорвавшийся замер уходит планировщику после них;
 - такт `gw.mon.push` — снимок серверу: `OnDemand`, `wake` — `jobs.PUSH_WAKE` (модули ниже), не чаще механизма ядра
