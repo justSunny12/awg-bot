@@ -114,6 +114,10 @@ def _admin(c: Claiming, subject: str, row: Row, label: str, handle: str) -> Clai
         c.say.access_changed(done, subject, str(bound["label"]) if bound is not None else label,
                              str(bound["handle"]) if bound is not None else handle)
         c.say.changed(TELEGRAM + subject)
+        # снятые «заменить» привязки уже ничьи, но бот держит их «кто я» с меню администратора до
+        # первого отказа — сигнал на каждую сбрасывает её в той же транзакции
+        for b in done.dropped:
+            c.say.changed(f"{b.provider}:{b.subject}")
     return done
 
 

@@ -21,6 +21,11 @@ def _tele(participant) -> list[str]:
     return [s for p, s in subjects(participant) if p == "telegram"]
 
 
+def _said(w, since: int) -> list[object]:
+    """Акторы вызовов `access.changed` после первых `since`."""
+    return [c["actor"] for c in w.ports.changed()[since:]]
+
+
 # ── выпуск ───────────────────────────────────────────────────────────────────
 
 def test_the_first_code_lives_a_day(w):
@@ -212,6 +217,31 @@ def test_replace_drops_the_other_telegram_accounts_and_keeps_the_terminal(w):
     assert events[0].fields["account"]["subject"] == "500"
 
 
+def test_replace_tells_access_about_the_claimer_and_every_dropped_account_but_not_the_terminal(w):
+    """Снятый аккаунт держал бы меню администратора до первого отказа: «кто я» сбрасывается и у него."""
+    w.api.admin_ensure()
+    w.claim(w.api.admin_code("first").code, 1)
+    w.claim(w.api.admin_code("add").code, 2)
+    calls = len(w.ports.changed())
+    w.claim(w.api.admin_code("replace").code, 500)
+    assert _said(w, calls) == ["telegram:500", "telegram:1", "telegram:2"], \
+        "смена доступа не сказана предъявившему и каждому снятому (или сказана терминалу)"
+
+
+def test_replace_from_an_account_the_admin_has_tells_it_once_and_every_dropped_one(w):
+    w.appoint([tg(1), tg(2), tg(3)])
+    calls = len(w.ports.changed())
+    w.claim(w.api.admin_code("replace").code, 2)
+    assert _said(w, calls) == ["telegram:2", "telegram:1", "telegram:3"]
+
+
+def test_add_tells_access_only_about_the_claimer(w):
+    w.appoint([tg(1)])
+    calls = len(w.ports.changed())
+    w.claim(w.api.admin_code("add").code, 500)
+    assert _said(w, calls) == ["telegram:500"], "«добавить» сказало о смене доступа не только предъявившему"
+
+
 def test_replace_from_an_account_the_admin_has_leaves_only_that_account(w):
     admin = w.appoint([tg(1), tg(2)])
     got = w.claim(w.api.admin_code("replace").code, 2)
@@ -223,9 +253,11 @@ def test_replace_from_an_account_the_admin_has_leaves_only_that_account(w):
 def test_replace_from_the_only_account_is_the_same(w):
     w.appoint([tg(1)])
     w.st.events.clear()
+    calls = len(w.ports.changed())
     got = w.claim(w.api.admin_code("replace").code, 1)
     assert (got.change, got.dropped) == ("same", [])
     assert w.st.events.of(EVT) == []
+    assert _said(w, calls) == [], "модулю прав сказано о смене доступа, которой не было"
 
 
 @pytest.mark.parametrize("mode", ["add", "replace"])
@@ -233,10 +265,13 @@ def test_add_or_replace_from_an_account_of_another_profile_is_refused(w, mode):
     other = w.user(700)
     w.appoint([tg(1)])
     before = (w.api.admin(), w.api.get(other))
+    code = w.api.admin_code(mode).code
+    calls = len(w.ports.changed())
     with pytest.raises(ApiError) as e:
-        w.claim(w.api.admin_code(mode).code, 700)
+        w.claim(code, 700)
     assert why(e) == ("failed", "bound_elsewhere") and e.value.data.get("participant") == other
     assert (w.api.admin(), w.api.get(other)) == before
+    assert _said(w, calls) == [], "отказ сказал модулю прав о смене доступа"
 
 
 def test_add_beyond_the_limit_of_telegram_accounts_is_refused_and_replace_is_not(w):
