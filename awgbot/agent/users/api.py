@@ -3,14 +3,15 @@
 Приглашение профиля — код модуля идентичности: этот модуль решает, что код профилю положен, и
 просит его выпустить. Срок, предел трафика, устройства, причины блокировки и доступ через шлюзы —
 у своих модулей; у кого есть строки по профилю, тот узнаёт о его уходе портом `Dependents` в
-транзакции снятия. Модулям выше — `person` (кому сказать о профиле и как его назвать).
+транзакции снятия. Модулям выше и адаптеру интерфейса — `person` (кому сказать о профиле и как его
+назвать).
 """
 from __future__ import annotations
 
 import builtins  # в классе `Api` имя `list` занято операцией: встроенный тип — `builtins.list`
 from typing import Final, Protocol
 
-from awgbot.agent.access.model import ADMINS, CHAT, HANDS, ParticipantId, ProfileId, internal, rule
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS, ParticipantId, ProfileId, internal, rule
 from awgbot.agent.identity.model import Issued
 from awgbot.agent.users.model import (Created, DeviceLimit, Leaving, Name, Order, Owned, PageLimit, Person, Profile,
                                       ProfileSet, Recipients, Title)
@@ -57,10 +58,11 @@ class Api(Protocol):
         """Служебный профиль (есть всегда)."""
 
     @read
-    @internal
+    @rule(ADMINS | ADAPTERS)
     def person(self, profile: ProfileId) -> Person:
         """Кому сказать о профиле и как его назвать; профиля нет — `Person` без участника и имени
-        (не отказ: о снятом профиле говорят тем, кто остался)."""
+        (не отказ: о снятом профиле говорят тем, кто остался). Модулям агента; адаптеру интерфейса — адресат
+        события о профиле (дальше — `identity.get`); администратору — любым входом. Мгновенная."""
 
     @read
     @internal

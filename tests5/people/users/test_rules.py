@@ -11,7 +11,7 @@ import inspect
 
 import pytest
 
-from awgbot.agent.access.model import ADMINS, CHAT, HANDS, Rule, table
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS, Rule, table
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users import needs as users_needs
 from awgbot.agent.users import model as users_model
@@ -41,7 +41,12 @@ def test_admin_actions_on_a_profile_come_from_the_chat_with_the_profile_as_targe
         f"users.{op}: не действие администратора из чата над профилем"
 
 
-@pytest.mark.parametrize("op", ["of_participant", "person", "owners", "create", "limit_raise", "activate", "remove",
+def test_person_is_for_the_admin_through_any_entry_and_for_the_adapter(rules):
+    """Адресат события о профиле: адаптер интерфейса узнаёт, кому сказать, цель не доказывается."""
+    assert rules["person"] == Rule(roles=ADMINS | ADAPTERS), "users.person открыта не администратору и адаптеру"
+
+
+@pytest.mark.parametrize("op", ["of_participant", "owners", "create", "limit_raise", "activate", "remove",
                                 "admin_ensure", "holder_ensure"])
 def test_operations_for_modules_are_internal(rules, op):
     """Заведение и снятие профиля с провода — мимо сценариев `people` (срок, устройства, код)."""
