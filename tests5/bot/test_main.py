@@ -35,10 +35,9 @@ from awgbot.bot import display, routers
 from awgbot.agent import serve as agent_serve
 from awgbot.bot.store import meta, open_store
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
-from tests5.kit.tg import Reply, Tg, hang, net, ok, unauthorized
+from tests5.kit.tg import ME, Reply, Tg, hang, net, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
-ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
 WHO = Who(actor="telegram:42", participant=None, roles=[], profile=None, holder=None, held=[], name="", state="none")
 ZONE = Zone(name="Asia/Yekaterinburg", source="host", host="Asia/Yekaterinburg")
 

@@ -111,7 +111,7 @@ async def test_a_denied_press_shows_the_main_of_the_new_role_once(sockdir):
         s.act = _raising(agent("denied", why="role"))
         await s.feed(s.presses(UID, mid=555))
         assert s.whoami_calls() == 2, "кэш не сброшен"
-        assert len(s.main) == 1 and s.main[0][0] == 555 and s.main[0][1]["role"] == "client"
+        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "client"
         assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageReplyMarkup"]
         assert s.tg.sent[0].text == words.STALE_MENU and s.tg.sent[1].reply_markup is None
 
@@ -128,7 +128,7 @@ async def test_a_denied_press_already_answered_by_the_handler_still_dims_and_sho
         s.act = act
         await s.feed(s.presses(UID, mid=555))
         assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery", "editMessageReplyMarkup"]
-        assert len(s.main) == 1 and s.main[0][0] == 555 and s.main[0][1]["role"] == "client"
+        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "client"
 
 
 async def test_a_denied_press_of_someone_who_became_a_stranger_is_only_told_no(sockdir):
@@ -168,3 +168,42 @@ def test_a_refusal_of_another_link_is_internal():
     for why in ("executor", "in_flight", "read_scope"):
         assert errors.kind_of(agent("busy", retry=True, why=why)) == "agent", why
     assert errors.kind_of(agent("busy", retry=True)) == "agent", "busy без причины проглочен молча"
+
+
+# ── нажатие без доступного сообщения ────────────────────────────────────
+
+async def test_a_press_without_a_message_is_answered_as_stale_and_the_main_goes_to_the_persons_chat(sockdir):
+    async with entry(sockdir) as s:
+        await s.feed(s.presses(UID, form="inline"))
+        assert s.got == [], "нажатие без сообщения дошло до обработчика раздела"
+        assert s.tg.names() == ["answerCallbackQuery"], "гасить нечего — а гашение ушло"
+        assert s.tg.sent[0].text == words.STALE_MENU
+        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "admin"
+
+
+async def test_a_press_under_an_inaccessible_message_dims_it_and_shows_the_main_in_its_chat(sockdir):
+    async with entry(sockdir) as s:
+        await s.feed(s.presses(UID, mid=555, form="gone"))
+        assert s.got == [], "нажатие под недоступным сообщением дошло до обработчика раздела"
+        assert s.tg.names() == ["answerCallbackQuery", "editMessageReplyMarkup"]
+        assert (s.tg.sent[1].chat_id, s.tg.sent[1].message_id, s.tg.sent[1].reply_markup) == (UID, 555, None)
+        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "admin"
+
+
+async def test_a_refused_dim_of_an_inaccessible_message_still_shows_the_main(sockdir):
+    async with entry(sockdir) as s:
+        s.tg.reset("editMessageReplyMarkup").on("editMessageReplyMarkup", bad("Bad Request: message to edit not found"))
+        await s.feed(s.presses(UID, mid=555, form="gone"))
+        assert s.got == [] and len(s.main) == 1 and s.main[0][0] == UID
+
+
+async def test_a_stranger_pressing_without_a_message_hears_nothing(sockdir):
+    async with entry(sockdir, stranger()) as s:
+        await s.feed(s.presses(UID, form="inline"))
+        assert s.got == [] and s.main == [] and s.tg.sent == []
+
+
+async def test_an_ordinary_press_still_reaches_the_handler(sockdir):
+    async with entry(sockdir) as s:
+        await s.feed(s.presses(UID, mid=555))
+        assert len(s.got) == 1 and s.got[0]["role"] == "admin" and s.main == []

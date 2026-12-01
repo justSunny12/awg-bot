@@ -7,6 +7,12 @@
 для любого метода. Таймаут уже отправленного запроса и ответы Bot API — без повторов. Причина ошибки соединения
 в журнал не пишется (только имя её класса): в ней адрес запроса с токеном (`aiohttp` `ConnectionTimeoutError`).
 
+Предел соединения ставит коннектор сессии (`_ShortConnect`), а не таймаут запроса: aiogram сам собирает
+`ClientTimeout(total=…)` на каждый запрос, и запросный таймаут в aiohttp целиком заменяет сессионный — предел
+соединения, переданный иначе, терялся бы. Причина сетевой ошибки — в `original`: aiogram поднимает
+`TelegramNetworkError` без цепочки (`from None`), чтобы адрес с токеном не попал в трассировку; `original` —
+неочищенная ошибка aiohttp, поэтому в журнал от неё идёт только имя класса.
+
 Сессия всегда прибита к IPv4 (проект только IPv4): v6-адрес API уходит мимо туннеля на шлюзе или в никуда на
 сервере. Выключателя нет — случая, где он нужен, у проекта нет.
 """
@@ -15,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -26,6 +32,8 @@ from awgbot.common import timeouts
 
 if TYPE_CHECKING:
     from aiogram import Bot
+    from aiohttp.connector import Connection
+    from aiohttp.tracing import Trace
 
 log = logging.getLogger("awgbot.bot.tg")
 
@@ -37,6 +45,21 @@ RETRY_PAUSE_S = 0.5                         # пауза между попытк
 _CONNECT_ERRORS: Final = (aiohttp.ServerTimeoutError, aiohttp.ClientConnectorError)
 
 
+class _ShortConnect(aiohttp.TCPConnector):
+    """Коннектор с пределом установления соединения `connect_s` поверх таймаута любого запроса."""
+
+    def __init__(self, *, connect_s: float = CONNECT_S, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.connect_s = float(connect_s)
+
+    async def connect(self, req: aiohttp.ClientRequest, traces: list[Trace],
+                      timeout: aiohttp.ClientTimeout) -> Connection:
+        # общий предел запроса (TOTAL_S или срок длинного опроса) остаётся как есть, короче — только connect
+        short = aiohttp.ClientTimeout(total=timeout.total, connect=timeout.connect, sock_read=timeout.sock_read,
+                                      sock_connect=self.connect_s, ceil_threshold=timeout.ceil_threshold)
+        return await super().connect(req, traces, short)
+
+
 class RetryingSession(AiohttpSession):
     """`AiohttpSession` с ограничением на соединение и повтором неудачного connect."""
 
@@ -45,21 +68,21 @@ class RetryingSession(AiohttpSession):
         super().__init__(**kwargs)
         self.connect_s = float(connect_s)
         self.attempts = max(1, int(attempts))
+        self._connector_type = _ShortConnect
+        self._connector_init["connect_s"] = self.connect_s
         # проект только IPv4: v6-адрес API — мимо туннеля (шлюз) или в никуда (сервер), не тратить на него и паузу перебора
         self._connector_init["family"] = socket.AF_INET
 
     async def make_request(self, bot: Bot, method: TelegramMethod[TelegramType],
                            timeout: int | None = None) -> TelegramType:
-        """Тот же запрос aiogram, но с таймаутом соединения и повтором, если соединение не установилось
-        (причина — в `__cause__` сетевой ошибки). Явный `timeout` (длинный опрос `getUpdates`) — общий
-        предел запроса вместо `TOTAL_S`; соединение и тогда короткое."""
-        total = self.timeout if timeout is None else timeout
-        tmo = aiohttp.ClientTimeout(total=float(total), sock_connect=self.connect_s)
+        """Тот же запрос aiogram, но с повтором, если соединение не установилось (причина — в `original`
+        сетевой ошибки: aiogram поднимает её без цепочки). Явный `timeout` (длинный опрос `getUpdates`) —
+        общий предел запроса вместо `TOTAL_S`; соединение и тогда короткое — его предел держит коннектор."""
         for attempt in range(1, self.attempts + 1):
             try:
-                return await super().make_request(bot, method, timeout=cast(Any, tmo))
+                return await super().make_request(bot, method, timeout=timeout)
             except TelegramNetworkError as e:
-                cause = e.__cause__
+                cause = getattr(e, "original", None)
                 if attempt < self.attempts and isinstance(cause, _CONNECT_ERRORS):
                     log.info("Bot API: соединение не установилось (%s) — попытка %d из %d",
                              type(cause).__name__, attempt, self.attempts)

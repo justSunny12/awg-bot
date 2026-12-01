@@ -1,6 +1,6 @@
 """Подставная сессия Bot API: каждый метод aiogram — записью по порядку, ответ — по заданной таблице.
 
-    tg = Tg().on("getMe", ok({"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}))
+    tg = Tg().on("getMe", ok(ME))
     bot = Bot("4242:" + "DUMMY" * 5, session=tg)
     …
     assert tg.names() == ["getMe"]
@@ -10,10 +10,11 @@
 полная и не правится ни сессией, ни стендом.
 
 Ответы на имя метода Bot API берутся по порядку, последний остаётся на следующие вызовы. Ответ:
-- `ok(result)` — успех: результат разбирается aiogram в его тип (`User`, `Message`, `True`);
+- `ok(result)` — успех: результат разбирается aiogram в его тип (`BotFullInfo`, `Message`, `True`); `ME` —
+  ответ `getMe` бота «Alpha» со всеми обязательными полями `BotFullInfo`;
 - `bad(text)` — 400 с этим описанием (`TelegramBadRequest`); `unauthorized()` — 401; `not_found()` — 404;
-- `net(connect=True)` — сетевой сбой с причиной соединения (`ClientConnectorError` в `__cause__`, как у
-  aiogram), `net(connect=False)` — сбой уже отправленного запроса (срок);
+- `net(connect=True)` — сетевой сбой с причиной соединения (`ClientConnectorError` в `original`, без цепочки —
+  как у aiogram), `net(connect=False)` — сбой уже отправленного запроса (срок);
 - `hang()` — ответа нет, пока ждущего не отменят.
 Ответы ошибкой Bot API проходят разбор ответа самой aiogram (`check_response`): исключение — то, что код бота
 получит от настоящего Telegram. Метода без ответа в таблице — `AssertionError`: тест не задал, что ответит
@@ -43,6 +44,16 @@ def _answer(status: int, body: dict[str, Any]) -> Reply:
     return reply
 
 
+# ответ getMe: в Bot API 10.5 все признаки `BotFullInfo` обязательны — без любого из них aiogram ответ не разберёт
+ME: dict[str, Any] = {
+    "id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot",
+    "can_join_groups": False, "can_read_all_group_messages": False, "supports_guest_queries": False,
+    "supports_inline_queries": False, "needs_inline_query_location": False, "can_connect_to_business": False,
+    "has_main_web_app": False, "has_topics_enabled": False, "allows_users_to_create_topics": False,
+    "has_topic_sidebar": False, "can_manage_bots": False, "supports_join_request_queries": False,
+}
+
+
 def ok(result: Any) -> Reply:
     return _answer(200, {"ok": True, "result": result})
 
@@ -67,9 +78,14 @@ def connect_refused() -> aiohttp.ClientConnectorError:
 
 def net(*, connect: bool) -> Reply:
     async def reply(tg: Tg, bot: Bot, method: TelegramMethod[Any]) -> Any:
+        # как aiogram: исходная ошибка aiohttp — в `original`, цепочки нет (в ней адрес с токеном)
         if connect:
-            raise TelegramNetworkError(method=method, message="ClientConnectorError") from connect_refused()
-        raise TelegramNetworkError(method=method, message="Request timeout error") from asyncio.TimeoutError()
+            err = TelegramNetworkError(method=method, message="ClientConnectorError")
+            err.original = connect_refused()
+            raise err from None
+        err = TelegramNetworkError(method=method, message="Request timeout error")
+        err.original = asyncio.TimeoutError()
+        raise err from None
     return reply
 
 
@@ -120,4 +136,4 @@ class Tg(BaseSession):
         self.closed += 1
 
 
-__all__ = ["Reply", "Tg", "bad", "connect_refused", "hang", "net", "not_found", "ok", "unauthorized"]
+__all__ = ["ME", "Reply", "Tg", "bad", "connect_refused", "hang", "net", "not_found", "ok", "unauthorized"]

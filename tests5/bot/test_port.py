@@ -21,10 +21,9 @@ from awgbot.bot.api import GETME_S, Port, ask
 from awgbot.common import timeouts
 from awgbot.proto.errors import ApiError, RemoteError
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
-from tests5.kit.tg import Tg, hang, net, not_found, ok, unauthorized
+from tests5.kit.tg import ME, Tg, hang, net, not_found, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
-ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
 
 
 def _port(tg: Tg) -> Port:

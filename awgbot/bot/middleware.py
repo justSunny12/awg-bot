@@ -19,7 +19,9 @@
 - незнакомцу (ролей нет) — только `/start` и `/code` (и `/start@имя`) словом `activation`: иначе активация
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
 - в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
-  раз и держится в памяти до `forget(None)`).
+  раз и держится в памяти до `forget(None)`);
+- нажатие без доступного сообщения (Bot API отдаёт его без сообщения или с недоступным) до обработчика не
+  идёт — экраны разбирают сообщение под кнопкой, а его нет: ответ — как устаревшей кнопке (`stale.answer_stale`).
 Упавший обработчик и отказ агента вход разбирает сам (`errors.py`): агент не ответил — нажатию всплывашка,
 сообщению строка не чаще раза в минуту на чат (иначе каждое сообщение — та же строка); диалог и хранилище
 не трогаются. Агент не ответил на `whoami` того, кого нет в кэше, — строка только команде активации
@@ -35,7 +37,7 @@ from typing import Any, Awaitable, Callable, Final
 
 from aiogram import BaseMiddleware, Bot
 from aiogram.dispatcher.event.bases import CancelHandler, SkipHandler
-from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, User
+from aiogram.types import CallbackQuery, Chat, InaccessibleMessage, Message, TelegramObject, User
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.access.model import Who
@@ -84,14 +86,20 @@ def opening(event: TelegramObject) -> bool:
     return (event.text.split(maxsplit=1) or [""])[0].split("@", 1)[0] in OPEN
 
 
+def _no_message(cb: CallbackQuery) -> bool:
+    """Нажатие, сообщения которого бот не видит: нет вовсе (Telegram прислал вместо него `inline_message_id`)
+    или оно недоступно (удалено, слишком старое)."""
+    return cb.message is None or isinstance(cb.message, InaccessibleMessage)
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
 class Gate(BaseMiddleware):
     """Вход диспетчера. `link` — соединение с агентом, `port` — исполнитель порта интерфейса (номер своего
-    бота — из его `identity`), `db` — хранилище показа, `show_main` — главная роли новым сообщением (для
-    нажатия, у которого сменились права); `now`/`mono` — часы показа и счёт пауз."""
+    бота — из его `identity`), `db` — хранилище показа, `show_main` — главная роли новым сообщением в чат
+    (для нажатия, у которого сменились права или нет сообщения); `now`/`mono` — часы показа и счёт пауз."""
 
     def __init__(self, link: Link, port: telegram_api.Ui, db: Db, show_main: stale.ShowMain, *,
                  now: Now = _utc_now, mono: Callable[[], float] = time.monotonic) -> None:
@@ -147,6 +155,9 @@ class Gate(BaseMiddleware):
                 role = ACTIVATION
             try:
                 data.update(actor=actor, who=who, role=role, clock=await self._clock())
+                if isinstance(event, CallbackQuery) and _no_message(event):
+                    await stale.answer_stale(event, self._main, **data)
+                    return None
                 return await handler(event, data)
             except (SkipHandler, CancelHandler):
                 raise

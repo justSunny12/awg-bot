@@ -1,8 +1,9 @@
 """Устаревшая кнопка и «Скрыть» — через настоящий диспетчер aiogram.
 
 Свойства: устаревшая — всплывашка каркаса, кнопки под сообщением прочь, главная роли позвана один раз
-и получает данные обновления; отказ снятия кнопок — главная всё равно; маршрутизатор устаревшей
-ловит только то, что не взял никто раньше. «Скрыть» — сообщение удалено, было живым меню — указатель
+в чат нажатия и получает данные обновления; отказ снятия кнопок — главная всё равно; нажатие без
+сообщения — гасить нечего, главная в личный чат нажавшего; под недоступным сообщением — гашение его;
+маршрутизатор устаревшей ловит только то, что не взял никто раньше. «Скрыть» — сообщение удалено, было живым меню — указатель
 снят; отказ удаления — молча, ответ на нажатие есть.
 
 Цена ошибки: кнопка прежней версии крутит спиннер; скрытое меню остаётся указателем и следующий
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 from aiogram import Dispatcher, F, Router
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InaccessibleMessage, InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import show
 from awgbot.bot.callbacks import HideCB
@@ -47,9 +48,9 @@ class Main:
         self.db = db
         self.calls: list[tuple[int, dict]] = []
 
-    async def __call__(self, message, **ctx):
-        self.calls.append((message.message_id, ctx))
-        await show.send_menu(message, self.db, "main", menu("main"))
+    async def __call__(self, bot, chat, **ctx):
+        self.calls.append((chat, ctx))
+        await show.send_menu_to(bot, self.db, chat, "main", menu("main"))
 
 
 def dispatcher(main) -> tuple[Dispatcher, list[str]]:
@@ -76,7 +77,7 @@ async def test_answer_stale_toasts_dims_and_shows_main_once(chat, db):
     main = Main(db)
     await stale.answer_stale(tg.press(CH, old), main, role="admin")
     assert tg.toasts == [words.STALE_MENU]
-    assert main.calls == [(old, {"role": "admin"})]
+    assert main.calls == [(CH, {"role": "admin"})]
     assert tg.alive(CH) == [nav.live(db, CH)] and nav.live(db, CH) != old
 
 
@@ -87,6 +88,39 @@ async def test_answer_stale_shows_main_when_buttons_cannot_be_removed(chat, db):
     main = Main(db)
     await stale.answer_stale(tg.press(CH, old), main)
     assert len(main.calls) == 1 and tg.toasts == [words.STALE_MENU]
+
+
+def _press(bot, message=None):
+    """Нажатие человека CH: без сообщения (Telegram прислал `inline_message_id`) или с данным сообщением."""
+    cb = {"id": "q1", "from": {"id": CH, "is_bot": False, "first_name": "P"}, "chat_instance": "ci", "data": "x"}
+    if message is None:
+        cb["inline_message_id"] = "im1"
+    else:
+        cb["message"] = message
+    return CallbackQuery.model_validate(cb, context={"bot": bot})
+
+
+async def test_answer_stale_without_a_message_dims_nothing_and_shows_main_in_the_persons_chat(chat, db):
+    bot, tg = chat
+    main = Main(db)
+    await stale.answer_stale(_press(bot), main, role="admin", bot=bot)
+    assert tg.toasts == [words.STALE_MENU]
+    assert "editMessageReplyMarkup" not in [name for name, _ in tg.calls]
+    assert main.calls == [(CH, {"role": "admin"})], "главная не в личный чат или бот задвоен в данных"
+    assert tg.alive(CH) == [nav.live(db, CH)]
+
+
+async def test_answer_stale_under_an_inaccessible_message_dims_it_and_shows_main_in_its_chat(chat, db):
+    bot, tg = chat
+    old = await show.send_menu_to(bot, db, CH, "old", menu())
+    cb = _press(bot, {"message_id": old, "date": 0, "chat": {"id": CH, "type": "private"}})
+    assert isinstance(cb.message, InaccessibleMessage)
+    main = Main(db)
+    await stale.answer_stale(cb, main)
+    calls = [(name, getattr(m, "message_id", None)) for name, m in tg.calls]
+    pressed = tg.names().index("answerCallbackQuery")
+    assert calls[pressed + 1] == ("editMessageReplyMarkup", old), "недоступное сообщение не погашено"
+    assert main.calls == [(CH, {})] and tg.alive(CH) == [nav.live(db, CH)] and nav.live(db, CH) != old
 
 
 async def test_stale_router_takes_only_what_nobody_else_took(chat, db):

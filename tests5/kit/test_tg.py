@@ -10,12 +10,11 @@ import pytest
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.methods import GetMe, SendMessage
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, User
+from aiogram.types import BotFullInfo, InlineKeyboardButton, InlineKeyboardMarkup
 
-from tests5.kit.tg import Tg, bad, hang, net, not_found, ok, unauthorized
+from tests5.kit.tg import ME, Tg, bad, hang, net, not_found, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
-ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
 SENT = {"message_id": 7, "date": 0, "chat": {"id": 88, "type": "private"}, "text": "x"}
 
 
@@ -37,7 +36,7 @@ async def test_every_method_is_recorded_in_order_with_chat_text_and_markup():
 
 async def test_a_success_is_parsed_into_the_aiogram_type():
     me = await _bot(Tg().on("getMe", ok(ME)))(GetMe())
-    assert isinstance(me, User) and (me.id, me.username) == (4242, "alpha_bot")
+    assert isinstance(me, BotFullInfo) and (me.id, me.username) == (4242, "alpha_bot")
 
 
 @pytest.mark.parametrize("reply, error", [(unauthorized(), TelegramUnauthorizedError),
@@ -57,10 +56,10 @@ async def test_a_network_failure_names_its_cause_like_aiogram():
     tg = Tg().on("getMe", net(connect=True), net(connect=False))
     with pytest.raises(TelegramNetworkError) as first:
         await _bot(tg).get_me()
-    assert isinstance(first.value.__cause__, aiohttp.ClientConnectorError)
+    assert isinstance(first.value.original, aiohttp.ClientConnectorError)
     with pytest.raises(TelegramNetworkError) as second:
         await _bot(tg).get_me()
-    assert not isinstance(second.value.__cause__, aiohttp.ClientConnectorError)
+    assert isinstance(second.value.original, asyncio.TimeoutError)
 
 
 async def test_replies_go_in_order_and_the_last_one_stays():

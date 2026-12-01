@@ -30,7 +30,7 @@ from aiogram.exceptions import (ClientDecodeError, TelegramAPIError, TelegramNet
                                 TelegramServerError, TelegramUnauthorizedError)
 from aiogram.methods import GetMe, GetUpdates, Response, TelegramMethod
 from aiogram.methods.base import TelegramType
-from aiogram.types import User
+from aiogram.types import BotFullInfo
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
@@ -63,7 +63,7 @@ def _unnamed(why: str) -> AdapterInfo:
                        why="refused" if why == "refused" else "unreachable")
 
 
-def _named(me: User) -> AdapterInfo:
+def _named(me: BotFullInfo) -> AdapterInfo:
     return AdapterInfo(provider="telegram", bot_id=me.id, username=(me.username or "")[:64],
                        name=(me.first_name or "")[:128], ok=True)
 
@@ -115,7 +115,7 @@ class Alive(BaseRequestMiddleware):
             self._fails = 0                                      # Telegram ответил: слово то же
             raise
         self._fails = 0
-        if isinstance(method, GetMe) and isinstance(result, User):
+        if isinstance(method, GetMe) and isinstance(result, BotFullInfo):
             self._tell(_named(result))
             return result
         if not polls:

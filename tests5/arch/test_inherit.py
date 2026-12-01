@@ -41,7 +41,9 @@ LEGACY: dict[str, frozenset[str]] = {
     "awgbot/bot/states.py": frozenset({"StatesGroup"}),
     # отметка жизни по ответу на опрос: посредник запросов сессия зовёт только у наследника своего предка
     "awgbot/bot/tg/alive.py": frozenset({"BaseRequestMiddleware"}),
-    "awgbot/bot/tg/session.py": frozenset({"AiohttpSession"}),   # сессия Bot API с коротким соединением и повтором
+    # сессия Bot API с повтором; предел соединения — у коннектора: aiogram строит коннектор сессии только по
+    # своему типу (`_connector_type`), а запросный таймаут, который он собирает сам, предел соединения не несёт
+    "awgbot/bot/tg/session.py": frozenset({"AiohttpSession", "aiohttp.TCPConnector"}),
 }
 
 # файл → предки-исключения вне `awgbot` и вне встроенных: определения предка в дереве нет,

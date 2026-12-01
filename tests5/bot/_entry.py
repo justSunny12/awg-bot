@@ -6,8 +6,9 @@
         assert s.got[0]["role"] == "admin"
 
 `got` — данные обновления, с которыми позван обработчик-проба (в порядке обновлений); `act` — что проба делает
-внутри (вызов агента, исключение). `main` — главная роли: записаны (сообщение, данные). Часы показа и счёт пауз —
-переданные (`now`, `t`).
+внутри (вызов агента, исключение). `main` — главная роли: записаны (номер чата, данные). Часы показа и счёт
+пауз — переданные (`now`, `t`). Нажатие — под сообщением бота (`live`), без сообщения (`inline`: Telegram прислал
+`inline_message_id`) или под недоступным сообщением (`gone`).
 """
 from __future__ import annotations
 
@@ -86,8 +87,8 @@ class Stand:
         self._mid = 100
         self._upd = 0
 
-    async def _show_main(self, message: Message, **ctx: Any) -> None:
-        self.main.append((message.message_id, ctx))
+    async def _show_main(self, bot: Bot, chat: int, **ctx: Any) -> None:
+        self.main.append((chat, ctx))
 
     def _dispatcher(self) -> Dispatcher:
         probe = Router(name="probe")
@@ -129,9 +130,15 @@ class Stand:
         msg.update(extra or {})
         return Update.model_validate({"update_id": self._next(), "message": msg}, context={"bot": self.bot})
 
-    def presses(self, uid: int, data: str = "x", mid: int = 500) -> Update:
-        cb = {"id": f"q{self._next()}", "from": person(uid), "chat_instance": "ci",
-              "message": _bot_message(uid, mid), "data": data}
+    def presses(self, uid: int, data: str = "x", mid: int = 500, *, form: str = "live") -> Update:
+        cb: dict[str, Any] = {"id": f"q{self._next()}", "from": person(uid), "chat_instance": "ci", "data": data}
+        if form == "live":
+            cb["message"] = _bot_message(uid, mid)
+        elif form == "gone":                                     # недоступное сообщение: Bot API шлёт date = 0
+            cb["message"] = {"message_id": mid, "date": 0, "chat": {"id": uid, "type": "private"}}
+        else:
+            assert form == "inline", form
+            cb["inline_message_id"] = f"im{mid}"
         return Update.model_validate({"update_id": self._upd, "callback_query": cb}, context={"bot": self.bot})
 
     async def feed(self, update: Update) -> Any:

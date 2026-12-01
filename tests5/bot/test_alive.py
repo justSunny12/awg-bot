@@ -22,9 +22,8 @@ from awgbot.bot.api import Port, ask
 from awgbot.bot.tg.alive import UNREACHABLE_STREAK, Alive
 from awgbot.bot.tg.poll import Poller
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
-from tests5.kit.tg import Tg, _answer, net, not_found, ok, unauthorized
+from tests5.kit.tg import ME, Tg, _answer, net, not_found, ok, unauthorized
 
-ME = {"id": 4242, "is_bot": True, "first_name": "Alpha", "username": "alpha_bot"}
 OK = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
 UNREACHABLE = AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False, why="unreachable")
 
