@@ -10,7 +10,7 @@
 между ними закрывает правило «исход неизвестен»: запись «исполняется»,
 оставшаяся от прежнего процесса, читается как отказ `failed{why: interrupted}`
 — действие могло исполниться, могло нет, и второй раз под тем же ключом его
-исполнять нельзя. Своя «исполняется» — `busy`, как и в памяти.
+исполнять нельзя. Своя «исполняется» — `busy{why: running}`, как и в памяти.
 
 Чей процесс занял ключ, говорит метка `boot`: у каждого объекта хранилища
 своя. Базу агента открывает один процесс агента; второй живой процесс на той
@@ -84,7 +84,7 @@ class DbIdem:
                 if row["print"] != print_:
                     raise ApiError("conflict", {"why": "idem"})
                 if mine:
-                    raise ApiError("busy", {"retry": True})
+                    raise ApiError("busy", {"retry": True, "why": "running"})
                 if row["state"] == DONE:
                     return _load(row["outcome"])
                 kept = Outcome(error=("failed", {"why": INTERRUPTED}))

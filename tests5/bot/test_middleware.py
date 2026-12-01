@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import threading
 from zoneinfo import ZoneInfo
 
@@ -298,14 +299,29 @@ async def test_the_clock_of_an_update_uses_the_last_known_zone(sockdir):
         assert clocks[2].tz == dt.timezone.utc
 
 
+async def test_the_zone_reads_an_offset_name_and_logs_only_an_unknown_one(sockdir, caplog):
+    async with entry(sockdir) as s:
+        with caplog.at_level(logging.WARNING, logger="awgbot.bot.middleware"):
+            for name in ("UTC+5", "UTC", "Nowhere/Never"):
+                meta.set_zone(s.db, name)
+                s.gate.forget(None)
+                await s.feed(s.says(UID, name))
+        plus, utc, unknown = [d["clock"].tz for d in s.got]
+        assert plus.utcoffset(WHEN) == dt.timedelta(hours=5)
+        assert utc.utcoffset(WHEN) == dt.timedelta(0) and unknown is dt.timezone.utc
+        logged = [r.getMessage() for r in caplog.records if r.name == "awgbot.bot.middleware"]
+        assert len(logged) == 1 and "Nowhere/Never" in logged[0], logged
+
+
 async def test_the_zone_is_kept_in_memory_until_forget_all_and_resolved_once_per_name(sockdir, monkeypatch):
     made: list[str] = []
+    real = middleware.show_zone
 
-    def zone_info(name):
+    def show_zone(name, fallback):
         made.append(name)
-        return ZoneInfo(name)
+        return real(name, fallback)
 
-    monkeypatch.setattr(middleware, "ZoneInfo", zone_info)
+    monkeypatch.setattr(middleware, "show_zone", show_zone)
     async with entry(sockdir) as s:
         meta.set_zone(s.db, "Asia/Yekaterinburg")
         await s.feed(s.says(UID, "a"))

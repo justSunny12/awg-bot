@@ -292,7 +292,7 @@ class Dispatcher:
                     stack.enter_context(self._read_scope())
                 except Exception:                                # noqa: BLE001 — база занята, сбой транзакции
                     log.exception("пачка чтений: читающая транзакция не открылась")
-                    return refuse(ApiError("busy", {"retry": True}))
+                    return refuse(ApiError("busy", {"retry": True, "why": "read_scope"}))
             for r, op in zip(reqs, ops):
                 if op is not None and (op.codec.fd_result or op.codec.fd_params):
                     resp: Response | None = Response(r.id, error=ApiError("invalid", {"path": "$", "why": "fd_in_batch"}))

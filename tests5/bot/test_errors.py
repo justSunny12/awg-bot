@@ -43,6 +43,8 @@ CASES = [
     (agent("stale"), words.STALE),
     (agent("busy", retry=True, why="executor"), words.AGENT_SILENT),
     (agent("busy", retry=True, why="in_flight"), words.AGENT_SILENT),
+    (agent("busy", retry=True, why="read_scope"), words.AGENT_SILENT),
+    (agent("busy", retry=True), words.AGENT_SILENT),
     (agent("timeout"), words.TIMED_OUT),
     (agent("failed", why="interrupted"), words.INTERRUPTED),
     (agent("failed", why="read", path=SECRET), words.INTERNAL),
@@ -53,7 +55,7 @@ CASES = [
     (KeyError("raw-trace-text"), words.INTERNAL),
 ]
 IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop", "stale",
-       "busy-executor", "busy-in-flight", "timeout", "interrupted",
+       "busy-executor", "busy-in-flight", "busy-read-scope", "busy-no-why", "timeout", "interrupted",
        "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 
 
@@ -97,7 +99,7 @@ async def test_no_raw_text_detail_or_path_reaches_the_person_and_the_trace_goes_
 
 async def test_a_repeated_press_under_a_running_key_is_answered_silently(sockdir):
     async with entry(sockdir) as s:
-        s.act = _raising(agent("busy", retry=True))
+        s.act = _raising(agent("busy", retry=True, why="running"))
         await s.feed(s.presses(UID))
         await s.feed(s.says(UID, "x"))
         assert [(m.__api_method__, m.text) for m in s.tg.sent] == [("answerCallbackQuery", None)]
@@ -162,5 +164,7 @@ async def test_the_dispatcher_fallback_answers_without_calling_the_agent(sockdir
 
 def test_a_refusal_of_another_link_is_internal():
     assert errors.kind_of(RemoteError("denied", {}, via="core")) == "internal"
-    assert errors.kind_of(agent("busy", retry=True)) == "repeat"
-    assert errors.kind_of(agent("busy", retry=True, why="executor")) == "agent"
+    assert errors.kind_of(agent("busy", retry=True, why="running")) == "repeat"
+    for why in ("executor", "in_flight", "read_scope"):
+        assert errors.kind_of(agent("busy", retry=True, why=why)) == "agent", why
+    assert errors.kind_of(agent("busy", retry=True)) == "agent", "busy без причины проглочен молча"

@@ -12,7 +12,7 @@ import pytest
 from awgbot.agent.kernel.db import COUNTERS
 from awgbot.agent.kernel.idem import INTERRUPTED, DbIdem
 from awgbot.proto.errors import ApiError
-from awgbot.proto.idem import Outcome
+from awgbot.proto.idem import MemoryIdem, Outcome
 from tests5.kit import kernel_db
 
 
@@ -60,10 +60,18 @@ def test_an_own_run_in_progress_is_busy_and_another_request_under_the_key_is_a_c
     store.begin("cli", "K1", "p")
     with pytest.raises(ApiError) as e:
         store.begin("cli", "K1", "p")
-    assert e.value.name == "busy"
+    assert (e.value.name, e.value.data.get("why")) == ("busy", "running")
     with pytest.raises(ApiError) as e:
         store.begin("cli", "K1", "другой запрос")
     assert e.value.name == "conflict"
+
+
+def test_a_running_key_in_memory_is_busy_running_like_in_the_base():
+    store = MemoryIdem()
+    store.begin("telegram", "K1", "p")
+    with pytest.raises(ApiError) as e:
+        store.begin("telegram", "K1", "p")
+    assert (e.value.name, e.value.data) == ("busy", {"retry": True, "why": "running"})
 
 
 def test_keys_of_different_scopes_do_not_meet(k):

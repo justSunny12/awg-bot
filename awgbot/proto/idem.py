@@ -32,7 +32,8 @@ class IdemStore(Protocol):
     def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
         """Занять ключ в области класса клиента. Исход прежнего такого же
         запроса — вернуть; тот же ключ у другого запроса — `conflict`; запрос
-        ещё исполняется или области некуда расти — `busy`."""
+        ещё исполняется — `busy{why: running}`, области некуда расти —
+        `busy{why: in_flight}`."""
     def finish(self, scope: str, key: str, outcome: Outcome) -> None: ...
     def drop(self, scope: str, key: str) -> None: ...
 
@@ -58,7 +59,7 @@ class MemoryIdem:
                 if found[0] != print_:
                     raise ApiError("conflict", {"why": "idem"})
                 if found[1] is None:
-                    raise ApiError("busy", {"retry": True})
+                    raise ApiError("busy", {"retry": True, "why": "running"})
                 return found[1]
             if len(items) >= self._limit:
                 self._evict(items, now)

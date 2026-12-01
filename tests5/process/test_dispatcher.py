@@ -212,6 +212,19 @@ def test_a_batch_of_reads_opens_one_read_transaction(rig, monkeypatch):
     assert entered == [1]
 
 
+def test_a_batch_whose_read_transaction_does_not_open_is_busy_read_scope(rig, monkeypatch):
+    @contextmanager
+    def broken() -> Iterator[None]:
+        raise RuntimeError("database is locked")
+        yield
+    monkeypatch.setattr(rig.kernel, "snapshot", broken)
+    bot = greeted(disp(rig), "bot")
+    got = bot.call_batch([(OPEN_READ, {})] * 2, actor=HUMAN["bot"])
+    assert len(got) == 2
+    for g in got:
+        assert isinstance(g, RemoteError) and (g.name, g.data.get("why")) == ("busy", "read_scope")
+
+
 def test_reads_of_one_batch_see_one_moment_of_the_base(rig, monkeypatch):
     """Между двумя чтениями пачки другой поток пишет строку журнала действий: второе чтение её не видит."""
     real = rig.assembled.of("settings").api.zone

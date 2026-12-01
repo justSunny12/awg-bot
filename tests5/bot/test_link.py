@@ -273,6 +273,33 @@ async def test_an_action_outside_an_update_has_no_key(sockdir):
         await agent.stop()
 
 
+async def test_an_action_of_a_person_outside_an_update_is_refused_before_the_wire(sockdir):
+    agent, names, alive = _keyed_agent(sockdir)
+    await agent.start()
+    link = _link(sockdir)
+    try:
+        await link.start()
+        identity, updates = link.of(identity_api.Api, "identity"), link.of(updates_api.Api, "updates")
+        with acting("telegram:42"):
+            with pytest.raises(ValueError):
+                await identity.label_refresh("telegram", "42", "Ann", "ann")
+            assert names.calls_of("label_refresh") == [] and agent.actors == [], "действие ушло по проводу"
+            await link.of(access_api.Api, "access").whoami()                   # чтение — от любого актора
+            await identity.seen("telegram", "42", "Ann", "ann", "telegram:4242")   # без ключа по договору
+            await updates.alive("telegram")
+        with acting(SELF):
+            await identity.label_refresh("telegram", "42", "Ann", "ann")
+        with acting("telegram:42", pressed("9")):
+            await identity.label_refresh("telegram", "42", "Ann", "ann")
+        assert [op for op, _ in agent.actors] == \
+            ["access.whoami", "identity.seen", "updates.alive", "identity.label_refresh", "identity.label_refresh"]
+        assert agent.keys == ["telegram:42|cb:9:1"]
+        assert len(names.calls_of("label_refresh")) == 2
+    finally:
+        await link.close()
+        await agent.stop()
+
+
 # ── пачка ────────────────────────────────────────────────────────────────────
 
 async def test_a_batch_is_one_line_with_answers_in_order_and_a_refusal_in_its_place(sockdir):

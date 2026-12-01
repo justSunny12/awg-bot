@@ -32,7 +32,6 @@ import logging
 import time
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Awaitable, Callable, Final
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import BaseMiddleware, Bot
 from aiogram.dispatcher.event.bases import CancelHandler, SkipHandler
@@ -46,6 +45,7 @@ from awgbot.bot import errors, show
 from awgbot.bot.agent import Link, acting, pressed, written
 from awgbot.bot.handlers import stale
 from awgbot.bot.store import Db, meta
+from awgbot.common.clock import show_zone
 from awgbot.render.clock import Clock
 
 log = logging.getLogger("awgbot.bot.middleware")
@@ -197,11 +197,13 @@ class Gate(BaseMiddleware):
         known = self._zones.get(name)
         if known is not None:
             return known
-        tz: tzinfo = timezone.utc
+        # имя базы поясов или «UTC±Ч[:ММ]», как у установки; не разобрать — показ в UTC
         try:
-            tz = ZoneInfo(name)
-        except (ZoneInfoNotFoundError, ValueError, OSError) as e:  # имя без пояса в базе хоста — показ в UTC
-            log.warning("пояс показа %r не найден (%s) — показ в UTC", name, type(e).__name__)
+            tz = show_zone(name, timezone.utc)
+        except ValueError:                                     # смещение за сутки: timezone() его не берёт
+            tz = timezone.utc
+        if tz is timezone.utc and name.strip() != "UTC":
+            log.warning("пояс показа %r не найден — показ в UTC", name)
         if len(self._zones) >= CACHE_CAP:
             self._zones.clear()
         self._zones[name] = tz
