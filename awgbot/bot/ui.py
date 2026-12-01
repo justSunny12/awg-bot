@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Sequence, TypeVar
+from typing import Any, Callable, Iterable, Sequence, TypeVar
 
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -87,4 +87,19 @@ def to_menu(cb: Cb, text: str = chat.TO_MENU) -> tuple[str, Cb]:
     return (text, cb)
 
 
-__all__ = ["Cb", "Button", "Row", "btn", "rows", "grid", "back", "to_menu"]
+def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref: int, back: str,
+          button: Callable[[int, T], Button]) -> list[list[Button]]:
+    """Ряды списка с листанием: по кнопке на запись (button(index, item) — index по ПОЛНОМУ списку) и ряд
+    листания, если страницы есть. static — сколько постоянных рядов у экрана кроме списка (правило десяти рядов
+    — `keyboards.common.page_slice`)."""
+    # ленивый импорт: клавиатуры каркаса сами строятся на этом модуле
+    from awgbot.bot.keyboards.common import page_nav, page_slice
+    chunk, cur, prev, nxt = page_slice(items, page, static)
+    out: list[list[Button]] = [[button(i, item)] for i, item in chunk]
+    nav: list[Button] = list(page_nav(screen, ref, cur, prev, nxt, back))
+    if nav:
+        out.append(nav)
+    return out
+
+
+__all__ = ["Cb", "Button", "Row", "btn", "rows", "grid", "back", "to_menu", "paged"]

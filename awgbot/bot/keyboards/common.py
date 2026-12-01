@@ -1,13 +1,19 @@
 """Клавиатуры каркаса: убрать клавиатуру у поля ввода, отмена под приглашением к вводу,
 подтверждение, «в меню» под содержимым, «скрыть» у уведомлений (`append_hide_row` дописывает её к
-готовой разметке)."""
+готовой разметке), ряды листания длинных списков."""
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardRemove
+import hashlib
+from typing import Iterable, TypeVar
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import CancelCB, HideCB, Menu
+from awgbot.bot.callbacks import CancelCB, HideCB, Menu, PageCB
+from awgbot.bot.lists.page import Page
 from awgbot.render import chat
+
+T = TypeVar("T")
 
 
 def reply_hide() -> ReplyKeyboardRemove:
@@ -44,4 +50,53 @@ def hide_only() -> InlineKeyboardMarkup:
     return ui.rows((chat.HIDE, HideCB()))
 
 
-__all__ = ["reply_hide", "cancel_input", "confirm", "to_menu", "append_hide_row", "hide_only"]
+# ── листание длинных списков ────────────────────────────────────────────────
+# Правило одно на весь интерфейс: не больше десяти РЯДОВ кнопок на экране. Кнопки списка (по одной в ряду)
+# занимают то, что осталось от постоянных рядов экрана; не влезло — страницы, и тогда ряд листания (две кнопки)
+# тоже входит в десятку. Экраны собирают список кнопок через `ui.paged`; страницы текста (экраны-списки и «весь
+# список», `lists.page`) — тот же ряд листания через `page_row` и `page_nav`, страницу помнит `paging`.
+MAX_ROWS = 10
+
+
+def entry_tag(text: object) -> str:
+    """Короткая метка записи списка для колбэка: сам текст в 64 байта не влезает, а номер один сменит хозяина,
+    стоит списку измениться (двойное нажатие, правка из другого места между показом и нажатием)."""
+    return hashlib.sha1(str(text).encode()).hexdigest()[:8]
+
+
+def page_slice(items: Iterable[T], page: int | None, static: int) -> tuple[list[tuple[int, T]], int, bool, bool]:
+    """(кнопки этой страницы, страница после зажима, есть ли назад, есть ли вперёд). static — сколько постоянных
+    РЯДОВ на экране, кроме списка и листания. Помещается целиком — страницы нет. Элементы — (index, item): номер
+    в ПОЛНОМ списке остаётся у колбэков удаления и переключения."""
+    seq = list(items)
+    room = max(1, MAX_ROWS - static)
+    if len(seq) <= room:
+        return list(enumerate(seq)), 0, False, False
+    per = max(1, room - 1)                      # ряд листания
+    pages = (len(seq) + per - 1) // per
+    cur = min(max(int(page or 0), 0), pages - 1)
+    start = cur * per
+    chunk = [(start + i, x) for i, x in enumerate(seq[start:start + per])]
+    return chunk, cur, cur > 0, cur < pages - 1
+
+
+def page_row(screen: str, ref: int, pg: Page, back: ui.Cb) -> list[InlineKeyboardButton]:
+    """Ряд листания экрана, который сам список (страница текста — `lists.page.Page`); back — колбэк, который
+    рисует этот экран (объект данных кнопки или упакованный)."""
+    packed = back if isinstance(back, str) else back.pack()
+    return page_nav(screen, ref, pg.cur, pg.has_prev, pg.has_next, packed)
+
+
+def page_nav(screen: str, ref: int, page: int, has_prev: bool, has_next: bool,
+             back: str) -> list[InlineKeyboardButton]:
+    """Ряд листания: кнопки к соседним страницам (пустой — страниц нет)."""
+    out = []
+    if has_prev:
+        out.append(ui.btn(chat.PREV_PAGE, PageCB(screen=screen, ref=ref, page=page - 1, back=back)))
+    if has_next:
+        out.append(ui.btn(chat.NEXT_PAGE, PageCB(screen=screen, ref=ref, page=page + 1, back=back)))
+    return out
+
+
+__all__ = ["reply_hide", "cancel_input", "confirm", "to_menu", "append_hide_row", "hide_only", "MAX_ROWS",
+           "entry_tag", "page_slice", "page_row", "page_nav"]

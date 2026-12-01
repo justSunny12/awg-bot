@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from awgbot.render.units import _BYTES_PER_GB, _num, amount, plural_ru, unit_for, volume
+from awgbot.render import links as _links
 from awgbot.render import timeutil
 from awgbot.render import screen as _screen
 from awgbot.render.words import days as _render_days
@@ -40,7 +41,7 @@ def refreshed_link(bot_username: str, payload: str, at: datetime | None = None) 
 
 def admin_device_link(dev: Any, bot_username: str) -> str:
     """Имя устройства — ссылка на его карточку у админа (/start dev-<id>)."""
-    return deep_link(bot_username, f"dev-{int(dev.id)}", dev.name)
+    return deep_link(bot_username, _links.param(_links.DEV, int(dev.id)), dev.name)
 
 
 # ── вложенные строки ─────────────────────────────────────────────────────────

@@ -1,0 +1,101 @@
+"""links.py — какой экран открывает параметр `/start`.
+
+Грамматика параметра (построение и разбор) — одна, в `awgbot/render/links.py`: по ней тексты строят ссылки,
+и по ней же бот их разбирает. Здесь — только «разобранный параметр → экран роли»: разборщики ссылок
+администратора (шапка главной, карточки, уведомления) и пользователя (подписка, РФ-доступ, устройство).
+
+Метка «-n» — последней, у ссылок из уведомлений и следов событий: экран открывается новым сообщением внизу,
+а не на месте живого меню где-то выше («ничего не произошло»). Её ставит `mark_new` — точка отправки
+уведомлений и следы событий, которые остаются в чате отдельным сообщением; у ссылок экранов и итогов на месте
+меню метки нет никогда. Коды приглашений метку не получают и не теряют: у пользователя код проверяется по
+исходному параметру.
+"""
+from __future__ import annotations
+
+import re
+
+from awgbot.render import links as grammar
+
+NEW = "-n"
+
+# слово без id → вид экрана администратора; прежние ссылки на экраны РФ открывают трафик
+_ADMIN_WORDS = {
+    grammar.ONLINE: "online",
+    grammar.EXPIRING: "expiring",
+    grammar.UNASSIGNED: "unassigned",
+    grammar.UPD: "upd",
+    grammar.TRAFFIC: "traffic",
+    grammar.TRAFFIC_LOCAL: "traffic",
+    grammar.MIGRATION: "migration",
+}
+# слово с id (хвост «-t» допустим) → вид экрана администратора
+_ADMIN_HEADS = {
+    grammar.TRAFFIC: "traffic_dev",
+    grammar.TRAFFIC_LOCAL: "traffic_dev",
+    grammar.EXTEND: "extend",
+    grammar.GW: "gw",
+    grammar.CL: "cl",
+    grammar.DEV: "dev",
+    grammar.MIGRATION: "migration_cl",
+}
+_CLIENT_WORDS = {grammar.SUB: "sub", grammar.RF: "rf"}
+
+
+def parse_admin(payload: str) -> tuple[str, int] | None:
+    """Ссылка шапки, карточек и уведомлений администратора → (вид экрана реестра, ref) или None."""
+    p = grammar.parse_param(payload)
+    if p is None:
+        return None
+    if p.ref is None:
+        kind = _ADMIN_WORDS.get(p.word)
+        return None if kind is None else (kind, 0)
+    head = _ADMIN_HEADS.get(p.word)
+    return None if head is None else (head, p.ref)
+
+
+def parse_client(payload: str) -> tuple[str, int] | None:
+    """«sub», «rf», «dev-<id>» → (вид экрана, ref); иначе None (код приглашения)."""
+    p = grammar.parse_param(payload)
+    if p is None:
+        return None
+    if p.ref is None:
+        kind = _CLIENT_WORDS.get(p.word)
+        return None if kind is None else (kind, 0)
+    if p.word == grammar.DEV and not p.t:
+        return "dev", p.ref
+    return None
+
+
+def is_screen(payload: str) -> bool:
+    """Ссылка на экран или экран «весь список» любой роли (без метки «-n»)."""
+    return parse_admin(payload) is not None or parse_client(payload) is not None or grammar.is_list(payload)
+
+
+def strip_new(payload: str) -> tuple[str, bool]:
+    """(ссылка без «-n», была ли метка); «-n» снимается, только если без неё остаётся ссылка на экран —
+    код приглашения, оканчивающийся на «-n», цел."""
+    if payload.endswith(NEW) and is_screen(payload[:-len(NEW)]):
+        return payload[:-len(NEW)], True
+    return payload, False
+
+
+_HREF = re.compile(r'(href="https://t\.me/[A-Za-z0-9_]+\?start=)([A-Za-z0-9_-]{1,64})(")')
+
+
+def _mark(m: re.Match[str]) -> str:
+    p = m.group(2)
+    # метка, вытолкнувшая параметр за 64 знака, — Telegram перестаёт считать текст ссылкой
+    if p.endswith(NEW) or not is_screen(p) or len(p) + len(NEW) > 64:
+        return m.group(0)
+    return m.group(1) + p + NEW + m.group(3)
+
+
+def mark_new(text: str) -> str:
+    """Каждой ссылке на экран или список в тексте уведомления — метка «-n» (один раз: повторный проход ничего
+    не меняет). Прочие ссылки и голые адреса — как есть."""
+    if not text or "?start=" not in text:
+        return text
+    return _HREF.sub(_mark, text)
+
+
+__all__ = ["NEW", "is_screen", "mark_new", "parse_admin", "parse_client", "strip_new"]

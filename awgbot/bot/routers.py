@@ -2,9 +2,11 @@
 
 Процесс бота и тесты собирают диспетчер отсюда — порядок включения живёт в одном месте:
 
-  hide → [маршруты разделов роли по порядку] → stale
+  paging → hide → [маршруты разделов роли по порядку] → stale
 
-«Скрыть» — первым: его кнопка у обеих ролей и под любым сообщением. Устаревшая кнопка — последней: туда падает
+Листание — первым: оно запоминает страницу и отдаёт колбэк экрана диспетчеру заново, а данные его кнопки
+(`PageCB`) не берёт никто другой. «Скрыть» — следом: его кнопка у обеих ролей и под любым сообщением.
+Устаревшая кнопка — последней: туда падает
 любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся оба
 диспетчера, а один `Router` в два диспетчера не включить.
 
@@ -16,7 +18,7 @@ from aiogram import Dispatcher, Router
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.bot import errors, roles
+from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers import hide, stale
 from awgbot.bot.middleware import Gate
@@ -32,7 +34,7 @@ def routers_for(word: str, show_main: stale.ShowMain) -> list[Router]:
     """Маршруты роли установки `word` в порядке включения; незнакомое слово — `ValueError`."""
     if roles.of(word) is None:
         raise ValueError(f"role {word!r}")
-    return [hide.make_router(), *_sections(word), stale.make_router(show_main)]
+    return [paging.make_router(), hide.make_router(), *_sections(word), stale.make_router(show_main)]
 
 
 def make_dispatcher(word: str, *, link: Link, port: telegram_api.Ui, db: Db, show_main: stale.ShowMain,
