@@ -1,0 +1,207 @@
+"""Отправка доставки событий в Telegram (`bot/tg/send.py`): исход каждого ответа Bot API — своим классом.
+
+Цена ошибки: сетевой сбой, принятый за отказ чату, — событие снято и не доставлено никогда; отказ чату, принятый
+за сеть, — цикл доставки крутит одно и то же и шлёт письма о срочном; 429 без паузы — Telegram продлевает запрет;
+«без изменений», принятое за отказ, — живое сообщение дублируется; токен или текст ответа в журнале — утечка.
+"""
+from __future__ import annotations
+
+import logging
+
+import pytest
+from aiogram import Bot
+from aiogram.methods import EditMessageText, SendDocument, SendMessage
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+
+from awgbot.bot.tg.pace import Pace
+from awgbot.bot.tg.send import RETRY_AFTER_CAP, Sent, documents, edit, send
+from tests5.kit.tg import (
+    Tg,
+    bad,
+    forbidden,
+    net,
+    not_found,
+    ok,
+    retry,
+    server_error,
+    too_large,
+    unauthorized,
+)
+
+TOKEN = "4242:" + "DUMMY" * 5
+CHAT = 88
+MARKUP = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="a", callback_data="b")]])
+
+
+def _msg(mid: int = 7) -> dict:
+    return {"message_id": mid, "date": 0, "chat": {"id": CHAT, "type": "private"}, "text": "x"}
+
+
+class _Pace(Pace):
+    """Темп с подставными часами: сон двигает часы и записывается; каждый `turn` — тоже."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+        self.turns: list[int] = []
+        super().__init__(clock=lambda: self.now, sleep=self._sleep)
+
+    async def _sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+    async def turn(self, chat: int) -> None:
+        self.turns.append(chat)
+        await super().turn(chat)
+
+
+def _files(n: int) -> list[BufferedInputFile]:
+    return [BufferedInputFile(b"DUMMY", filename=f"part{i}.tar") for i in range(n)]
+
+
+async def test_a_message_goes_with_its_markup_and_returns_its_number():
+    tg = Tg().on("sendMessage", ok(_msg(7)))
+    pace = _Pace()
+    sent = await send(Bot(TOKEN, session=tg), CHAT, "hello", MARKUP, silent=False, pace=pace)
+    assert sent == Sent("ok", message=7) and sent.done
+    m = tg.sent[0]
+    assert isinstance(m, SendMessage) and (m.chat_id, m.text, m.reply_markup) == (CHAT, "hello", MARKUP)
+    assert pace.turns == [CHAT]
+
+
+@pytest.mark.parametrize("silent", [True, False])
+async def test_silent_goes_to_disable_notification_as_given(silent):
+    tg = Tg().on("sendMessage", ok(_msg())).on("sendDocument", ok(_msg()))
+    bot = Bot(TOKEN, session=tg)
+    await send(bot, CHAT, "x", None, silent=silent, pace=_Pace())
+    await documents(bot, CHAT, _files(1), "cap", silent=silent, pace=_Pace())
+    assert [m.disable_notification for m in tg.sent] == [silent, silent]
+
+
+async def test_too_many_requests_within_the_cap_waits_and_retries_once_through_the_pace():
+    tg = Tg().on("sendMessage", retry(3), ok(_msg(9)))
+    pace = _Pace()
+    sent = await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=pace)
+    assert sent == Sent("ok", message=9)
+    assert 3 in pace.slept and tg.names() == ["sendMessage"] * 2
+    assert pace.turns == [CHAT, CHAT], "повтор тоже встаёт в темп"
+
+
+async def test_too_many_requests_at_the_cap_still_waits_in_place():
+    tg = Tg().on("sendMessage", retry(RETRY_AFTER_CAP), ok(_msg()))
+    pace = _Pace()
+    assert (await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=pace)).done
+    assert RETRY_AFTER_CAP in pace.slept and RETRY_AFTER_CAP == 30
+
+
+async def test_a_second_too_many_requests_is_later_without_a_third_try():
+    tg = Tg().on("sendMessage", retry(2), retry(5), ok(_msg()))
+    sent = await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace())
+    assert sent == Sent("later", retry_after=5) and not sent.done
+    assert tg.names() == ["sendMessage"] * 2
+
+
+async def test_too_many_requests_over_the_cap_is_later_at_once_without_waiting():
+    tg = Tg().on("sendMessage", retry(RETRY_AFTER_CAP + 1), ok(_msg()))
+    pace = _Pace()
+    sent = await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=pace)
+    assert sent == Sent("later", retry_after=RETRY_AFTER_CAP + 1)
+    assert RETRY_AFTER_CAP + 1 not in pace.slept and tg.names() == ["sendMessage"]
+
+
+@pytest.mark.parametrize("reply", [net(connect=True), net(connect=False), server_error(), unauthorized(),
+                                   not_found()], ids=["connect", "timeout", "5xx", "401", "404"])
+async def test_telegram_out_of_reach_is_network(reply):
+    tg = Tg().on("sendMessage", reply)
+    assert await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace()) == Sent("network")
+
+
+@pytest.mark.parametrize("reply", [forbidden(), forbidden("Forbidden: user is deactivated"),
+                                   bad("Bad Request: chat not found")], ids=["blocked", "deactivated", "no-chat"])
+async def test_a_refusal_of_the_chat_is_other(reply):
+    tg = Tg().on("sendMessage", reply)
+    assert await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace()) == Sent("other")
+
+
+async def test_unparsed_markup_is_markup():
+    tg = Tg().on("sendMessage", bad("Bad Request: can't parse entities: Unsupported start tag \"q\" at byte 3"))
+    assert await send(Bot(TOKEN, session=tg), CHAT, "<q>", None, silent=False, pace=_Pace()) == Sent("markup")
+
+
+async def test_an_edit_carries_chat_message_text_and_markup():
+    tg = Tg().on("editMessageText", ok(_msg(41)))
+    sent = await edit(Bot(TOKEN, session=tg), CHAT, 41, "step 2", MARKUP, pace=_Pace())
+    assert sent == Sent("ok", message=41)
+    m = tg.sent[0]
+    assert isinstance(m, EditMessageText)
+    assert (m.chat_id, m.message_id, m.text, m.reply_markup) == (CHAT, 41, "step 2", MARKUP)
+
+
+async def test_an_edit_without_changes_is_same_a_success_and_not_logged(caplog):
+    caplog.set_level(logging.DEBUG, logger="awgbot.bot.tg")
+    tg = Tg().on("editMessageText", bad("Bad Request: message is not modified: specified new message content "
+                                        "and reply markup are exactly the same"))
+    sent = await edit(Bot(TOKEN, session=tg), CHAT, 41, "x", None, pace=_Pace())
+    assert sent == Sent("same") and sent.done
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("text", ["Bad Request: message to edit not found", "Bad Request: message can't be edited",
+                                  "Bad Request: MESSAGE_ID_INVALID"])
+async def test_an_edit_of_a_missing_message_is_gone(text):
+    tg = Tg().on("editMessageText", bad(text))
+    assert await edit(Bot(TOKEN, session=tg), CHAT, 41, "x", None, pace=_Pace()) == Sent("gone")
+
+
+async def test_a_file_too_large_is_other_not_network():
+    tg = Tg().on("sendDocument", too_large())
+    assert await documents(Bot(TOKEN, session=tg), CHAT, _files(1), "", silent=False, pace=_Pace()) == Sent("other")
+
+
+async def test_a_file_refused_by_description_is_other():
+    tg = Tg().on("sendDocument", bad("Bad Request: file is too big"))
+    assert await documents(Bot(TOKEN, session=tg), CHAT, _files(1), "", silent=False, pace=_Pace()) == Sent("other")
+
+
+async def test_files_go_one_by_one_with_the_caption_and_one_delivered_is_ok():
+    tg = Tg().on("sendDocument", too_large(), ok(_msg(12)))
+    pace = _Pace()
+    sent = await documents(Bot(TOKEN, session=tg), CHAT, _files(2), "caption", silent=True, pace=pace)
+    assert sent == Sent("ok", message=12)
+    assert [type(m) for m in tg.sent] == [SendDocument, SendDocument]
+    assert [m.caption for m in tg.sent] == ["caption", "caption"] and pace.turns == [CHAT, CHAT]
+
+
+async def test_no_file_delivered_gives_the_worst_refusal():
+    tg = Tg().on("sendDocument", too_large(), net(connect=False))
+    sent = await documents(Bot(TOKEN, session=tg), CHAT, _files(2), "", silent=False, pace=_Pace())
+    assert sent == Sent("network"), "сеть сильнее отказа файлу: событие должно ждать"
+    tg = Tg().on("sendDocument", net(connect=False), retry(RETRY_AFTER_CAP + 5))
+    sent = await documents(Bot(TOKEN, session=tg), CHAT, _files(2), "", silent=False, pace=_Pace())
+    assert sent == Sent("later", retry_after=RETRY_AFTER_CAP + 5)
+
+
+async def test_an_empty_caption_is_not_sent():
+    tg = Tg().on("sendDocument", ok(_msg()))
+    await documents(Bot(TOKEN, session=tg), CHAT, _files(1), "", silent=False, pace=_Pace())
+    assert tg.sent[0].caption is None
+
+
+async def test_neither_the_token_nor_the_reply_text_reaches_the_log(caplog):
+    caplog.set_level(logging.DEBUG)
+    tg = (Tg().on("sendMessage", bad("Bad Request: chat not found DUMMY-REPLY"), net(connect=True), retry(99))
+          .on("editMessageText", forbidden("Forbidden: DUMMY-REPLY")))
+    bot = Bot(TOKEN, session=tg)
+    for _ in range(3):
+        await send(bot, CHAT, "DUMMY-TEXT", None, silent=False, pace=_Pace())
+    await edit(bot, CHAT, 1, "DUMMY-TEXT", None, pace=_Pace())
+    assert caplog.records
+    assert "DUMMY-REPLY" not in caplog.text and "DUMMY-TEXT" not in caplog.text
+    assert TOKEN not in caplog.text and "DUMMYDUMMY" not in caplog.text
+    assert "No route to host" not in caplog.text
+
+
+async def test_an_unknown_error_is_not_swallowed():
+    """Незаданный ответ подставного Telegram — ошибка кода, а не исход отправки."""
+    with pytest.raises(AssertionError):
+        await send(Bot(TOKEN, session=Tg()), CHAT, "x", None, silent=False, pace=_Pace())

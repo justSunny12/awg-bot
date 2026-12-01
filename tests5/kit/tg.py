@@ -12,7 +12,10 @@
 Ответы на имя метода Bot API берутся по порядку, последний остаётся на следующие вызовы. Ответ:
 - `ok(result)` — успех: результат разбирается aiogram в его тип (`BotFullInfo`, `Message`, `True`); `ME` —
   ответ `getMe` бота «Alpha» со всеми обязательными полями `BotFullInfo`;
-- `bad(text)` — 400 с этим описанием (`TelegramBadRequest`); `unauthorized()` — 401; `not_found()` — 404;
+- `bad(text)` — 400 с этим описанием (`TelegramBadRequest`; «message is not modified», «can't parse entities»
+  и прочие отказы — описанием); `unauthorized()` — 401; `not_found()` — 404; `forbidden(text)` — 403
+  (`TelegramForbiddenError`: бот заблокирован); `too_large()` — 413 (`TelegramEntityTooLarge`); `server_error()`
+  — 500 (`TelegramServerError`); `retry(seconds)` — 429 с `retry_after` (`TelegramRetryAfter`);
 - `net(connect=True)` — сетевой сбой с причиной соединения (`ClientConnectorError` в `original`, без цепочки —
   как у aiogram), `net(connect=False)` — сбой уже отправленного запроса (срок);
 - `hang()` — ответа нет, пока ждущего не отменят.
@@ -68,6 +71,23 @@ def unauthorized() -> Reply:
 
 def not_found() -> Reply:
     return _answer(404, {"ok": False, "error_code": 404, "description": "Not Found"})
+
+
+def forbidden(text: str = "Forbidden: bot was blocked by the user") -> Reply:
+    return _answer(403, {"ok": False, "error_code": 403, "description": text})
+
+
+def too_large() -> Reply:
+    return _answer(413, {"ok": False, "error_code": 413, "description": "Request Entity Too Large"})
+
+
+def server_error() -> Reply:
+    return _answer(500, {"ok": False, "error_code": 500, "description": "Internal Server Error"})
+
+
+def retry(seconds: int) -> Reply:
+    return _answer(429, {"ok": False, "error_code": 429, "description": f"Too Many Requests: retry after {seconds}",
+                         "parameters": {"retry_after": seconds}})
 
 
 def connect_refused() -> aiohttp.ClientConnectorError:
@@ -136,4 +156,5 @@ class Tg(BaseSession):
         self.closed += 1
 
 
-__all__ = ["ME", "Reply", "Tg", "bad", "connect_refused", "hang", "net", "not_found", "ok", "unauthorized"]
+__all__ = ["ME", "Reply", "Tg", "bad", "connect_refused", "forbidden", "hang", "net", "not_found", "ok", "retry",
+           "server_error", "too_large", "unauthorized"]

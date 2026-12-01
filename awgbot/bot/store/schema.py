@@ -33,4 +33,8 @@ DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS ui_msg (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
     "sent TEXT NOT NULL, kb TEXT NOT NULL, keys TEXT NOT NULL, html TEXT NOT NULL, note TEXT NOT NULL, "
     "cap INTEGER NOT NULL, upd TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))",
+    # журнал «отправлено, исход не назван»: строки очереди событий агента, ушедшие в Telegram до подтверждения;
+    # текстов нет — номер строки, номер события, вид, момент события и момент отправки
+    "CREATE TABLE IF NOT EXISTS ui_sent (seq INTEGER NOT NULL, eid INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (seq))",
 )

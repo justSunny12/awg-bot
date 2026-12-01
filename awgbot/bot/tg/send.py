@@ -1,0 +1,167 @@
+"""send.py — отправка доставки событий в Telegram: сообщение, правка, документы; исход — кодом `Sent`.
+
+Одна точка выхода сообщений доставки наружу (обработчики экранов её не обязаны брать). Перед каждым запросом, в
+том числе повтором, — место в едином темпе процесса (`pace.turn`). Ответ 429 с паузой до `RETRY_AFTER_CAP`
+ждётся на месте и запрос повторяется один раз: дольше ждать внутри окна доставки — держать место окна минутами;
+длинная пауза и второй 429 отдаются вызывающему (`later`), повтор — за ним.
+
+Классы исходов разделяют то, что вызывающий решает по-разному: `network` — Telegram недоступен, событие ждёт
+дальше; `other` — Telegram ответил и отказал этому чату или файлу, повтор того же не поможет; `markup` — не
+разобрал разметку текста, повторить можно запасной строкой; `gone` — править нечего; `same` — правка без
+изменений, это успех. Неизвестное исключение — не исход, а ошибка кода: оно не глотается.
+
+В журнал идут метод, чат, имя класса исключения и исход — не текст ответа Telegram и не его причина: в причине
+сетевой ошибки адрес запроса с токеном (как в `session.py`), в тексте ответа — куски отправленного.
+"""
+from __future__ import annotations
+
+import functools
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Literal
+
+from aiogram import Bot
+from aiogram.exceptions import (
+    ClientDecodeError,
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramEntityTooLarge,
+    TelegramNetworkError,
+    TelegramNotFound,
+    TelegramRetryAfter,
+    TelegramServerError,
+    TelegramUnauthorizedError,
+)
+from aiogram.types import InlineKeyboardMarkup, InputFile, LinkPreviewOptions, Message
+
+from .pace import Pace
+
+log = logging.getLogger("awgbot.bot.tg")
+
+RETRY_AFTER_CAP: Final = 30     # пауза 429, которую ждём на месте; дольше — повтор за вызывающим
+
+Outcome = Literal["ok", "same", "gone", "other", "markup", "network", "later"]
+
+# превью ссылок в уведомлениях не нужно — как у экранов бота
+_NO_PREVIEW: Final = LinkPreviewOptions(is_disabled=True)
+
+# отказы 400 по описанию: текст описания у Telegram стабилен годами, кода у этих отказов нет
+_SAME: Final = ("message is not modified",)
+_GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
+_MARKUP: Final = ("can't parse entities",)
+
+# Telegram недоступен или отказал всему боту, а не чату: событие должно ждать, а не пропасть. 401 и 404 у
+# метода — токен не принят (так отвечает Bot API отозванному токену): ни один чат сейчас не получит ничего
+_UNREACHED: Final = (TelegramServerError, TelegramUnauthorizedError, TelegramNotFound, ClientDecodeError, OSError)
+
+
+@dataclass(frozen=True)
+class Sent:
+    """Исход запроса: `message` — номер сообщения при `ok` (None — неизвестен или исход иной); `retry_after` —
+    пауза Telegram в секундах при `later`."""
+    outcome: Outcome
+    message: int | None = None
+    retry_after: int | None = None
+
+    @property
+    def done(self) -> bool:
+        """Сообщение в чате такое, как просили."""
+        return self.outcome in ("ok", "same")
+
+
+def _has(e: TelegramAPIError, marks: Sequence[str]) -> bool:
+    text = (e.message or "").lower()
+    return any(m in text for m in marks)
+
+
+def _refused(e: BaseException) -> Outcome:
+    # проверка подклассов раньше родителей: «слишком большой файл» у aiogram — подкласс сетевой ошибки
+    if isinstance(e, TelegramEntityTooLarge):
+        return "other"
+    if isinstance(e, (TelegramNetworkError, *_UNREACHED)):
+        return "network"
+    if isinstance(e, TelegramBadRequest):
+        if _has(e, _SAME):
+            return "same"
+        if _has(e, _GONE):
+            return "gone"
+        if _has(e, _MARKUP):
+            return "markup"
+    return "other"
+
+
+_CAUGHT: Final = (TelegramAPIError, ClientDecodeError, OSError)
+
+
+async def _request(pace: Pace, chat: int, method: str,
+                   call: Callable[[], Awaitable[Any]]) -> tuple[Any, Sent | None]:
+    """Запрос в темпе с правилом 429: ответ и None либо None и исход отказа."""
+    for attempt in (1, 2):
+        await pace.turn(chat)
+        try:
+            return await call(), None
+        except TelegramRetryAfter as e:
+            wait = max(0, int(e.retry_after or 0))
+            if attempt == 2 or wait > RETRY_AFTER_CAP:
+                log.warning("Bot API %s, чат %d: Telegram просит паузу %d с — повтор за доставкой",
+                            method, chat, wait)
+                return None, Sent("later", retry_after=wait)
+            log.warning("Bot API %s, чат %d: Telegram просит паузу %d с — жду и повторяю", method, chat, wait)
+            await pace.sleep(wait)
+        except _CAUGHT as e:
+            outcome = _refused(e)
+            if outcome != "same":
+                log.info("Bot API %s, чат %d: %s — %s", method, chat, type(e).__name__, outcome)
+            return None, Sent(outcome)
+    raise AssertionError("unreachable")
+
+
+def _number(result: Any, fallback: int | None) -> int | None:
+    return result.message_id if isinstance(result, Message) else fallback
+
+
+async def send(bot: Bot, chat: int, text: str, markup: InlineKeyboardMarkup | None, *,
+               silent: bool, pace: Pace) -> Sent:
+    """Новое сообщение в чат; `silent` — без звука, как решила очередь (сам `send` звук не выбирает)."""
+    result, refused = await _request(pace, chat, "sendMessage", lambda: bot.send_message(
+        chat, text, reply_markup=markup, disable_notification=silent, link_preview_options=_NO_PREVIEW))
+    return refused or Sent("ok", message=_number(result, None))
+
+
+async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeyboardMarkup | None, *,
+               pace: Pace) -> Sent:
+    """Правка текста сообщения `message`; «без изменений» — `same`, сообщения нет или править нельзя — `gone`."""
+    result, refused = await _request(pace, chat, "editMessageText", lambda: bot.edit_message_text(
+        text=text, chat_id=chat, message_id=message, reply_markup=markup, link_preview_options=_NO_PREVIEW))
+    return refused or Sent("ok", message=_number(result, message))
+
+
+_WORSE: Final[dict[str, int]] = {"later": 3, "network": 2, "markup": 1}
+
+
+async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: str, *,
+                    silent: bool, pace: Pace) -> Sent:
+    """Файлы в чат по одному, подпись — у каждого (как резервная копия 4.2.0). Дошёл хоть один — `ok` с номером
+    первого дошедшего; ни одного — худший отказ: пауза Telegram, затем сеть (событие ждёт), затем прочее."""
+    first: int | None = None
+    delivered = False
+    worst: Sent | None = None
+    for file in files:
+        result, refused = await _request(pace, chat, "sendDocument", functools.partial(
+            bot.send_document, chat, file, caption=caption or None, disable_notification=silent))
+        if refused is None:
+            if not delivered:
+                first = _number(result, None)
+            delivered = True
+            continue
+        if worst is None or _WORSE.get(refused.outcome, 0) > _WORSE.get(worst.outcome, 0) or (
+                refused.outcome == worst.outcome == "later"
+                and (refused.retry_after or 0) > (worst.retry_after or 0)):
+            worst = refused
+    if delivered:
+        return Sent("ok", message=first)
+    return worst or Sent("other")
+
+
+__all__ = ["RETRY_AFTER_CAP", "Outcome", "Sent", "documents", "edit", "send"]

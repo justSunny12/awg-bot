@@ -8,11 +8,20 @@ import asyncio
 import aiohttp
 import pytest
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramEntityTooLarge,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramNotFound,
+    TelegramRetryAfter,
+    TelegramServerError,
+    TelegramUnauthorizedError,
+)
 from aiogram.methods import GetMe, SendMessage
 from aiogram.types import BotFullInfo, InlineKeyboardButton, InlineKeyboardMarkup
 
-from tests5.kit.tg import ME, Tg, bad, hang, net, not_found, ok, unauthorized
+from tests5.kit.tg import ME, Tg, bad, forbidden, hang, net, not_found, ok, retry, server_error, too_large, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
 SENT = {"message_id": 7, "date": 0, "chat": {"id": 88, "type": "private"}, "text": "x"}
@@ -50,6 +59,20 @@ async def test_a_bad_request_carries_its_description():
     tg = Tg().on("sendMessage", bad("Bad Request: message is not modified"))
     with pytest.raises(TelegramBadRequest, match="message is not modified"):
         await _bot(tg).send_message(88, "x")
+
+
+@pytest.mark.parametrize("reply, error", [(forbidden(), TelegramForbiddenError),
+                                           (too_large(), TelegramEntityTooLarge),
+                                           (server_error(), TelegramServerError)])
+async def test_refusals_of_a_chat_a_file_and_the_server_raise_what_aiogram_raises(reply, error):
+    with pytest.raises(error):
+        await _bot(Tg().on("sendMessage", reply)).send_message(88, "x")
+
+
+async def test_too_many_requests_carries_the_pause():
+    with pytest.raises(TelegramRetryAfter) as e:
+        await _bot(Tg().on("sendMessage", retry(17))).send_message(88, "x")
+    assert e.value.retry_after == 17
 
 
 async def test_a_network_failure_names_its_cause_like_aiogram():
