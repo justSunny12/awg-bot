@@ -146,6 +146,21 @@ async def test_two_chats_do_not_wait_for_each_other_beyond_the_bot_step():
     assert sorted(starts[2]) == pytest.approx([STEP, 1.0 + STEP, 2.0 + STEP])
 
 
+async def test_the_bot_slot_is_the_nearest_free_gap_not_after_the_last_booking():
+    """Чат 1 забронировал три секунды подряд: чат 2 встаёт в промежуток после первой брони, а не после третьей."""
+    clk = VClock()
+    pace = _pace(clk)
+    starts: dict[int, list[float]] = {1: [], 2: []}
+
+    async def one(chat: int) -> None:
+        await pace.turn(chat)
+        starts[chat].append(clk.now)
+
+    await clk.run(asyncio.gather(*(one(c) for c in (1, 1, 1, 2, 2, 2))))
+    assert sorted(starts[1]) == pytest.approx([0.0, 1.0, 2.0])
+    assert min(starts[2]) == pytest.approx(STEP)
+
+
 async def test_two_consumers_on_one_pace_stay_within_twenty_a_second_together():
     clk = VClock()
     pace = _pace(clk)
@@ -197,13 +212,14 @@ async def test_chat_memory_does_not_grow_after_silence():
 
 
 def test_network_backoff_grows_to_sixty_and_success_resets_it():
-    back = Backoff(rnd=lambda: 0.5)                              # середина разброса: ровно база
+    back = Backoff(rnd=lambda: 0.5)                              # середина разброса внутри границ шага
     net = Sent("network")
-    assert [back.after(net) for _ in range(6)] == [5.0, 10.0, 20.0, 40.0, 60.0, 60.0]
+    # база 5 → [5, 7]; 10 → [6, 14]; 20 → [12, 28]; 40 → [24, 56]; 60 → [36, 60]
+    assert [back.after(net) for _ in range(6)] == pytest.approx([6.0, 10.0, 20.0, 40.0, 48.0, 48.0])
     assert back.after(Sent("ok", message=1)) == 0.0
-    assert back.after(net) == 5.0
+    assert back.after(net) == pytest.approx(6.0)
     back.after(net)
-    assert back.after(Sent("same")) == 0.0 and back.after(net) == 5.0
+    assert back.after(Sent("same")) == 0.0 and back.after(net) == pytest.approx(6.0)
 
 
 @pytest.mark.parametrize("edge", [0.0, 0.999999])
@@ -214,10 +230,32 @@ def test_network_backoff_is_jittered_within_bounds(edge):
     assert pauses[1] != 10.0, "со сдвигом, не строго периодически"
 
 
-def test_later_waits_what_telegram_said_and_other_outcomes_do_not_pause():
+def test_later_waits_what_telegram_said_and_keeps_the_growth():
     back = Backoff(rnd=lambda: 0.5)
     back.after(Sent("network"))
     assert back.after(Sent("later", retry_after=120)) == 120.0
-    for outcome in ("other", "markup", "gone"):
-        assert back.after(Sent(outcome)) == 0.0                  # type: ignore[arg-type]
-    assert back.after(Sent("network")) == 10.0, "отказ чату — не удача: рост отступа не сброшен"
+    assert back.after(Sent("network")) == pytest.approx(10.0), "пауза 429 — про темп, не про связь"
+
+
+@pytest.mark.parametrize("outcome", ["other", "markup", "gone"])
+def test_any_answer_of_telegram_resets_the_growth_without_a_pause(outcome):
+    back = Backoff(rnd=lambda: 0.5)
+    back.after(Sent("network"))
+    back.after(Sent("network"))
+    assert back.after(Sent(outcome)) == 0.0                      # type: ignore[arg-type]
+    assert back.after(Sent("network")) == pytest.approx(6.0), "Telegram ответил — канал жив"
+
+
+def test_the_spread_does_not_stick_to_the_edges():
+    low = Backoff(rnd=lambda: 0.1)
+    assert NET_LOW_S < low.after(Sent("network")), "первая пауза не прилипает к нижней границе"
+    high = Backoff(rnd=lambda: 0.9)
+    pauses = [high.after(Sent("network")) for _ in range(8)]
+    assert pauses[-1] < NET_HIGH_S, "долгая пауза не прилипает к верхней границе"
+    assert all(NET_LOW_S <= p <= NET_HIGH_S for p in pauses)
+
+
+def test_without_a_source_the_spread_stays_within_bounds():
+    back = Backoff()
+    pauses = [back.after(Sent("network")) for _ in range(20)]
+    assert all(NET_LOW_S <= p <= NET_HIGH_S for p in pauses) and pauses[0] <= NET_LOW_S * 1.4

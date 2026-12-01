@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import bisect
+import random
 import time
 import weakref
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final, TypeVar
-
-from awgbot.common import backoff
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -39,6 +38,7 @@ WINDOW: Final = 6               # чатов разом
 
 NET_LOW_S: Final = 5.0          # отступ цикла доставки после сбоя сети: первый
 NET_HIGH_S: Final = 60.0        # и наибольший
+NET_SPREAD: Final = 0.4         # разброс отступа: доля базы шага в обе стороны
 
 
 class Pace:
@@ -117,8 +117,13 @@ def of(bot: Bot) -> Pace:
 
 class Backoff:
     """Пауза цикла доставки после исхода отправки: 429 — ждать, сколько сказал Telegram; сбой сети — отступ от
-    `NET_LOW_S`, растущий вдвое до `NET_HIGH_S`, со сдвигом (строго периодический повтор выглядит маячком);
-    первая удача сбрасывает рост. Прочие исходы — Telegram на связи, паузы нет."""
+    `NET_LOW_S`, растущий вдвое до `NET_HIGH_S`, со сдвигом (строго периодический повтор выглядит маячком).
+
+    Рост сбрасывает любой ответ Telegram, кроме паузы: удача, «без изменений» и отказы чату, файлу или разметке —
+    канал жив, паузы нет. Пауза 429 рост не трогает: она про темп, а не про связь.
+
+    Сдвиг берётся внутри границ, а не до зажима: зажатый разброс прилипал бы к краям — первая пауза к `NET_LOW_S`,
+    долгая к `NET_HIGH_S` — и повтор снова становился бы строго периодическим."""
 
     def __init__(self, *, rnd: Callable[[], float] | None = None) -> None:
         self._rnd = rnd
@@ -126,16 +131,18 @@ class Backoff:
 
     def after(self, sent: Sent) -> float:
         """Сколько секунд ждать циклу перед следующим запросом после исхода `sent`."""
-        if sent.done:
-            self._fails = 0
-            return 0.0
         if sent.outcome == "later":
             return float(sent.retry_after or 0)
         if sent.outcome != "network":
+            self._fails = 0
             return 0.0
-        base = min(NET_HIGH_S, NET_LOW_S * 2 ** min(self._fails, 8))
+        base: float = min(NET_HIGH_S, NET_LOW_S * 2 ** min(self._fails, 8))
         self._fails += 1
-        return min(NET_HIGH_S, max(NET_LOW_S, backoff.jitter(base, rnd=self._rnd)))
+        lo = max(NET_LOW_S, base * (1.0 - NET_SPREAD))
+        hi = min(NET_HIGH_S, base * (1.0 + NET_SPREAD))
+        if self._rnd is None:
+            return random.uniform(lo, hi)
+        return lo + (hi - lo) * self._rnd()
 
 
 __all__ = ["BOT_RATE", "CHAT_S", "NET_HIGH_S", "NET_LOW_S", "WINDOW", "Backoff", "Pace", "of"]

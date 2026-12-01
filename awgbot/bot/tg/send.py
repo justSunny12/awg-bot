@@ -51,9 +51,16 @@ _SAME: Final = ("message is not modified",)
 _GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
 _MARKUP: Final = ("can't parse entities",)
 
-# Telegram недоступен или отказал всему боту, а не чату: событие должно ждать, а не пропасть. 401 и 404 у
-# метода — токен не принят (так отвечает Bot API отозванному токену): ни один чат сейчас не получит ничего
-_UNREACHED: Final = (TelegramServerError, TelegramUnauthorizedError, TelegramNotFound, ClientDecodeError, OSError)
+# Telegram недоступен или отказал всему боту, а не чату: событие должно ждать, а не пропасть, а срочное уходит
+# письмом агента. 401 и 404 у метода — токен не принят (так отвечает Bot API отозванному токену): ни один чат
+# сейчас не получит ничего; отказа чату у Bot API с этими кодами нет — такие отказы 400 и 403
+_UNREACHED: Final = (TelegramServerError, TelegramUnauthorizedError, TelegramNotFound, OSError)
+
+# ответ, который aiogram не разобрал, — два случая под одним классом, различимы только текстом aiogram. Тело не
+# JSON (страница 502 фронта перед Bot API) — Telegram не ответил, это сеть. JSON верный, но модель aiogram его не
+# приняла — Telegram ответил, и на ответ 2xx сообщение уже в чате: повтор дал бы дубль, и так без конца. Сравнение
+# точное и только со вторым текстом: незнакомый текст будущей aiogram остаётся сетью, как прежде весь класс
+_UNACCEPTED: Final = "Failed to deserialize object"
 
 
 @dataclass(frozen=True)
@@ -79,6 +86,8 @@ def _refused(e: BaseException) -> Outcome:
     # проверка подклассов раньше родителей: «слишком большой файл» у aiogram — подкласс сетевой ошибки
     if isinstance(e, TelegramEntityTooLarge):
         return "other"
+    if isinstance(e, ClientDecodeError):
+        return "other" if e.message == _UNACCEPTED else "network"
     if isinstance(e, (TelegramNetworkError, *_UNREACHED)):
         return "network"
     if isinstance(e, TelegramBadRequest):
@@ -137,13 +146,18 @@ async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeybo
     return refused or Sent("ok", message=_number(result, message))
 
 
-_WORSE: Final[dict[str, int]] = {"later": 3, "network": 2, "markup": 1}
+_WORSE: Final[dict[str, int]] = {"network": 2, "markup": 1}
 
 
 async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: str, *,
                     silent: bool, pace: Pace) -> Sent:
     """Файлы в чат по одному, подпись — у каждого (как резервная копия 4.2.0). Дошёл хоть один — `ok` с номером
-    первого дошедшего; ни одного — худший отказ: пауза Telegram, затем сеть (событие ждёт), затем прочее."""
+    первого дошедшего; ни одного — худший отказ: сеть (событие ждёт), затем прочее. Пауза Telegram (`later`)
+    прекращает перебор: следующий файл попал бы под тот же запрет и продлил его; итог — `ok`, если что-то уже
+    дошло, иначе этот `later`.
+
+    Файлы должны читаться повторно (`BufferedInputFile`, `FSInputFile`): запрос того же файла повторяется — после
+    паузы 429 на месте и в следующем круге цикла."""
     first: int | None = None
     delivered = False
     worst: Sent | None = None
@@ -155,9 +169,9 @@ async def documents(bot: Bot, chat: int, files: Sequence[InputFile], caption: st
                 first = _number(result, None)
             delivered = True
             continue
-        if worst is None or _WORSE.get(refused.outcome, 0) > _WORSE.get(worst.outcome, 0) or (
-                refused.outcome == worst.outcome == "later"
-                and (refused.retry_after or 0) > (worst.retry_after or 0)):
+        if refused.outcome == "later":
+            return Sent("ok", message=first) if delivered else refused
+        if worst is None or _WORSE.get(refused.outcome, 0) > _WORSE.get(worst.outcome, 0):
             worst = refused
     if delivered:
         return Sent("ok", message=first)

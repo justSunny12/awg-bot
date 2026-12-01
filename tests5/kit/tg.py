@@ -18,7 +18,12 @@
   — 500 (`TelegramServerError`); `retry(seconds)` — 429 с `retry_after` (`TelegramRetryAfter`);
 - `net(connect=True)` — сетевой сбой с причиной соединения (`ClientConnectorError` в `original`, без цепочки —
   как у aiogram), `net(connect=False)` — сбой уже отправленного запроса (срок);
-- `hang()` — ответа нет, пока ждущего не отменят.
+- `hang()` — ответа нет, пока ждущего не отменят;
+- `raw(status, text)` — ответ с этим кодом и телом как есть: не-JSON (страница 502 фронта) aiogram не разбирает
+  (`ClientDecodeError` «Failed to decode object»), JSON мимо модели — тоже (`ClientDecodeError` «Failed to
+  deserialize object»), JSON ошибки Bot API — исключение по коду; `migrate(chat)` — 400 с `migrate_to_chat_id`
+  (`TelegramMigrateToChat`); `conflict()` — 409 (`TelegramConflictError`);
+- `raises(error)` — вызов поднимает это исключение как есть (не из разбора ответа: голый срок, сбой сокета).
 Ответы ошибкой Bot API проходят разбор ответа самой aiogram (`check_response`): исключение — то, что код бота
 получит от настоящего Telegram. Метода без ответа в таблице — `AssertionError`: тест не задал, что ответит
 Telegram.
@@ -90,6 +95,28 @@ def retry(seconds: int) -> Reply:
                          "parameters": {"retry_after": seconds}})
 
 
+def raw(status: int, text: str) -> Reply:
+    async def reply(tg: Tg, bot: Bot, method: TelegramMethod[Any]) -> Any:
+        return tg.check_response(bot=bot, method=method, status_code=status, content=text).result
+    return reply
+
+
+def migrate(chat: int) -> Reply:
+    return _answer(400, {"ok": False, "error_code": 400, "description": "Bad Request: group chat was upgraded to a "
+                         "supergroup chat", "parameters": {"migrate_to_chat_id": chat}})
+
+
+def conflict() -> Reply:
+    return _answer(409, {"ok": False, "error_code": 409, "description": "Conflict: terminated by other getUpdates "
+                         "request; make sure that only one bot instance is running"})
+
+
+def raises(error: BaseException) -> Reply:
+    async def reply(tg: Tg, bot: Bot, method: TelegramMethod[Any]) -> Any:
+        raise error
+    return reply
+
+
 def connect_refused() -> aiohttp.ClientConnectorError:
     """Отказ маршрута при установлении соединения — так aiohttp называет «соединение не установилось»."""
     fields: list[Any] = ["api.telegram.org", 443, True] + [None] * (len(ConnectionKey._fields) - 3)
@@ -156,5 +183,5 @@ class Tg(BaseSession):
         self.closed += 1
 
 
-__all__ = ["ME", "Reply", "Tg", "bad", "connect_refused", "forbidden", "hang", "net", "not_found", "ok", "retry",
-           "server_error", "too_large", "unauthorized"]
+__all__ = ["ME", "Reply", "Tg", "bad", "conflict", "connect_refused", "forbidden", "hang", "migrate", "net",
+           "not_found", "ok", "raises", "raw", "retry", "server_error", "too_large", "unauthorized"]

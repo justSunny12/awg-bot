@@ -5,13 +5,18 @@ from __future__ import annotations
 
 import asyncio
 
+import json
+
 import aiohttp
 import pytest
 from aiogram import Bot
 from aiogram.exceptions import (
+    ClientDecodeError,
     TelegramBadRequest,
+    TelegramConflictError,
     TelegramEntityTooLarge,
     TelegramForbiddenError,
+    TelegramMigrateToChat,
     TelegramNetworkError,
     TelegramNotFound,
     TelegramRetryAfter,
@@ -21,7 +26,24 @@ from aiogram.exceptions import (
 from aiogram.methods import GetMe, SendMessage
 from aiogram.types import BotFullInfo, InlineKeyboardButton, InlineKeyboardMarkup
 
-from tests5.kit.tg import ME, Tg, bad, forbidden, hang, net, not_found, ok, retry, server_error, too_large, unauthorized
+from tests5.kit.tg import (
+    ME,
+    Tg,
+    bad,
+    conflict,
+    forbidden,
+    hang,
+    migrate,
+    net,
+    not_found,
+    ok,
+    raises,
+    raw,
+    retry,
+    server_error,
+    too_large,
+    unauthorized,
+)
 
 TOKEN = "4242:" + "DUMMY" * 5
 SENT = {"message_id": 7, "date": 0, "chat": {"id": 88, "type": "private"}, "text": "x"}
@@ -83,6 +105,37 @@ async def test_a_network_failure_names_its_cause_like_aiogram():
     with pytest.raises(TelegramNetworkError) as second:
         await _bot(tg).get_me()
     assert isinstance(second.value.original, asyncio.TimeoutError)
+
+
+@pytest.mark.parametrize("status, text, message", [
+    (502, "<html>502 Bad Gateway</html>", "Failed to decode object"),
+    (200, json.dumps({"ok": True, "result": {"message_id": "x"}}), "Failed to deserialize object"),
+], ids=["not-json", "not-the-model"])
+async def test_a_raw_reply_aiogram_cannot_take_raises_its_decode_error(status, text, message):
+    with pytest.raises(ClientDecodeError) as e:
+        await _bot(Tg().on("sendMessage", raw(status, text))).send_message(88, "x")
+    assert e.value.message == message
+
+
+async def test_a_raw_reply_with_a_bot_api_error_goes_through_the_same_parsing():
+    body = json.dumps({"ok": False, "error_code": 500, "description": "Internal Server Error"})
+    with pytest.raises(TelegramServerError):
+        await _bot(Tg().on("sendMessage", raw(500, body))).send_message(88, "x")
+
+
+async def test_migrate_and_conflict_raise_what_aiogram_raises():
+    with pytest.raises(TelegramMigrateToChat) as e:
+        await _bot(Tg().on("sendMessage", migrate(-1001))).send_message(88, "x")
+    assert e.value.migrate_to_chat_id == -1001
+    with pytest.raises(TelegramConflictError):
+        await _bot(Tg().on("sendMessage", conflict())).send_message(88, "x")
+
+
+async def test_raises_gives_the_error_as_is():
+    error = TimeoutError()
+    with pytest.raises(TimeoutError) as e:
+        await _bot(Tg().on("sendMessage", raises(error))).send_message(88, "x")
+    assert e.value is error
 
 
 async def test_replies_go_in_order_and_the_last_one_stays():

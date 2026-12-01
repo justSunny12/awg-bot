@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -16,12 +17,17 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 from awgbot.bot.tg.pace import Pace
 from awgbot.bot.tg.send import RETRY_AFTER_CAP, Sent, documents, edit, send
 from tests5.kit.tg import (
+    Reply,
     Tg,
     bad,
+    conflict,
     forbidden,
+    migrate,
     net,
     not_found,
     ok,
+    raises,
+    raw,
     retry,
     server_error,
     too_large,
@@ -110,10 +116,24 @@ async def test_too_many_requests_over_the_cap_is_later_at_once_without_waiting()
 
 
 @pytest.mark.parametrize("reply", [net(connect=True), net(connect=False), server_error(), unauthorized(),
-                                   not_found()], ids=["connect", "timeout", "5xx", "401", "404"])
+                                   not_found(), raw(502, "<html>502 Bad Gateway</html>"), raises(TimeoutError())],
+                         ids=["connect", "timeout", "5xx", "401", "404", "not-json", "bare-timeout"])
 async def test_telegram_out_of_reach_is_network(reply):
     tg = Tg().on("sendMessage", reply)
     assert await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace()) == Sent("network")
+
+
+async def test_a_reply_aiogram_cannot_take_is_other_after_one_request():
+    """Telegram ответил 200, сообщение уже в чате: повтор дал бы дубль."""
+    tg = Tg().on("sendMessage", raw(200, json.dumps({"ok": True, "result": {"message_id": "x"}})))
+    assert await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace()) == Sent("other")
+    assert tg.names() == ["sendMessage"]
+
+
+@pytest.mark.parametrize("reply", [migrate(-1001), conflict()], ids=["migrate", "conflict"])
+async def test_migrate_and_conflict_are_other(reply):
+    tg = Tg().on("sendMessage", reply)
+    assert await send(Bot(TOKEN, session=tg), CHAT, "x", None, silent=False, pace=_Pace()) == Sent("other")
 
 
 @pytest.mark.parametrize("reply", [forbidden(), forbidden("Forbidden: user is deactivated"),
@@ -181,6 +201,20 @@ async def test_no_file_delivered_gives_the_worst_refusal():
     assert sent == Sent("later", retry_after=RETRY_AFTER_CAP + 5)
 
 
+async def test_a_pause_of_telegram_stops_the_files_when_none_delivered():
+    tg = Tg().on("sendDocument", retry(RETRY_AFTER_CAP + 5), ok(_msg()))
+    sent = await documents(Bot(TOKEN, session=tg), CHAT, _files(2), "", silent=False, pace=_Pace())
+    assert sent == Sent("later", retry_after=RETRY_AFTER_CAP + 5)
+    assert tg.names() == ["sendDocument"], "следующий файл попал бы под тот же запрет"
+
+
+async def test_a_pause_of_telegram_after_a_delivered_file_stops_the_rest_and_is_ok():
+    tg = Tg().on("sendDocument", ok(_msg(12)), retry(RETRY_AFTER_CAP + 5), ok(_msg(13)))
+    sent = await documents(Bot(TOKEN, session=tg), CHAT, _files(3), "", silent=False, pace=_Pace())
+    assert sent == Sent("ok", message=12)
+    assert tg.names() == ["sendDocument"] * 2
+
+
 async def test_an_empty_caption_is_not_sent():
     tg = Tg().on("sendDocument", ok(_msg()))
     await documents(Bot(TOKEN, session=tg), CHAT, _files(1), "", silent=False, pace=_Pace())
@@ -199,6 +233,47 @@ async def test_neither_the_token_nor_the_reply_text_reaches_the_log(caplog):
     assert "DUMMY-REPLY" not in caplog.text and "DUMMY-TEXT" not in caplog.text
     assert TOKEN not in caplog.text and "DUMMYDUMMY" not in caplog.text
     assert "No route to host" not in caplog.text
+
+
+def _err(status: int, description: str, **parameters: int) -> Reply:
+    body: dict = {"ok": False, "error_code": status, "description": description}
+    if parameters:
+        body["parameters"] = parameters
+    return raw(status, json.dumps(body))
+
+
+_ANSWER = {"message_id": 1, "date": 0, "chat": {"id": CHAT, "type": "private"}, "text": "DUMMY-REPLY"}
+_LEAKS = [
+    ("ok", (ok(_ANSWER),)),
+    ("same", (_err(400, "Bad Request: message is not modified DUMMY-REPLY"),)),
+    ("other", (_err(403, "Forbidden: DUMMY-REPLY"),)),
+    ("markup", (_err(400, "Bad Request: can't parse entities DUMMY-REPLY"),)),
+    ("gone", (_err(400, "Bad Request: message to edit not found DUMMY-REPLY"),)),
+    ("network", (_err(500, "DUMMY-REPLY"),)),
+    ("network", (_err(401, "DUMMY-REPLY"),)),
+    ("network", (_err(404, "DUMMY-REPLY"),)),
+    ("network", (raw(502, "<html>DUMMY-REPLY DUMMY-TEXT</html>"),)),
+    ("network", (raises(TimeoutError("DUMMY-REPLY")),)),
+    ("network", (net(connect=True),)),
+    ("later", (_err(429, "Too Many Requests: DUMMY-REPLY", retry_after=99),)),
+    ("ok", (_err(429, "Too Many Requests: DUMMY-REPLY", retry_after=1), ok(_ANSWER))),
+    ("other", (_err(413, "DUMMY-REPLY"),)),
+    ("other", (raw(200, json.dumps({"ok": True, "result": {"message_id": "DUMMY-TEXT"}})),)),
+]
+
+
+@pytest.mark.parametrize("outcome, replies", _LEAKS, ids=[f"{i}-{o}" for i, (o, _) in enumerate(_LEAKS)])
+async def test_no_reply_puts_the_token_the_text_or_the_files_into_the_log(caplog, outcome, replies):
+    caplog.set_level(logging.DEBUG)
+    tg = Tg().on("editMessageText", *replies).on("sendDocument", *replies)
+    bot = Bot(TOKEN, session=tg)
+    sent = await edit(bot, CHAT, 1, "DUMMY-TEXT", None, pace=_Pace())
+    assert sent.outcome == outcome
+    files = [BufferedInputFile(b"DUMMY-BYTES", filename="DUMMY-NAME.tar") for _ in range(2)]
+    await documents(bot, CHAT, files, "DUMMY-CAPTION", silent=False, pace=_Pace())
+    for secret in ("DUMMY-REPLY", "DUMMY-TEXT", "DUMMY-CAPTION", "DUMMY-NAME", "DUMMY-BYTES", TOKEN, "DUMMYDUMMY",
+                   "No route to host", "Too Many Requests", "Forbidden:", "Bad Request"):
+        assert secret not in caplog.text
 
 
 async def test_an_unknown_error_is_not_swallowed():
