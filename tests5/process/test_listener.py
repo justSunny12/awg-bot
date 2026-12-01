@@ -56,7 +56,7 @@ class FakeUi(telegram_api.Ui):
         raise ApiError("failed", {"why": "no_part"})
 
     def ui_import(self, part: Fd) -> UiLoaded:
-        return UiLoaded(menus=0, marks=0, snaps=0, why="")
+        return UiLoaded(why="")
 
 
 async def until(fact: Callable[[], bool]) -> None:

@@ -3,8 +3,8 @@
 
 Цена ошибки: новая версия подтверждает жизнь до первого ответа Telegram — сторож не откатит мёртвый бот; сервер
 без бота Telegram («настроить позже») не подтверждает жизнь вовсе — сторож откатывает каждое обновление; «вернулась
-прежняя версия» не приходит или приходит на каждом старте; бот уже сказал «вернулась прежняя версия», а агент,
-поднявшись, говорит второй раз; «обновление прервалось» теряется; откат ступени шлюза «некуда» читается как «есть
+прежняя версия» не приходит или приходит на каждом старте; метка отката с лишним ключом теряет событие;
+«обновление прервалось» теряется; откат ступени шлюза «некуда» читается как «есть
 куда»; отказ службы хоста при чтении «есть ли на что откатиться» превращается в «нет».
 """
 from __future__ import annotations
@@ -76,7 +76,6 @@ def test_a_rollback_by_the_guard_is_told_with_its_window_and_mark(u):
     assert len(told) == 1, "о возврате прежней версии не сказано (или сказано дважды)"
     f = told[0].fields
     assert (f["version"], f["prev"], f["window"], f["mark"]) == (NEWER, VERSION, 600, mark["at"])
-    assert not f.get("agent_down")
 
 
 def test_the_rollback_mark_stays_until_delivery_and_is_told_again(u):
@@ -93,8 +92,7 @@ def test_after_delivery_the_rollback_is_not_told_again(u):
     _again(u, after_listen=False)
     told = u.st.events.of("evt_softwareUpdate_rolled_back")[0]
     ack(u.st, "updates.rolled_told", told)
-    assert not u.p.marks.has("update-rolled-back") or u.p.marks.json("update-rolled-back").get("told"), \
-        "доставленная метка осталась несказанной"
+    assert not u.p.marks.has("update-rolled-back"), "доставленная метка осталась лежать"
     _again(u)
     u.st.tick("updates.fleet")
     assert u.st.events.of("evt_softwareUpdate_rolled_back") == [], "о возврате сказано после доставки"
@@ -112,11 +110,14 @@ def test_a_delivery_ack_drops_only_its_own_mark(u):
         "подтверждение прежнего отката сняло метку следующего"
 
 
-def test_a_rollback_the_bot_already_told_is_not_told_by_the_agent(u):
-    u.p.marks.rolled(told=True)
+def test_a_rollback_mark_with_a_told_key_is_told_like_any_other(u):
+    """Метку пишет только установщик, и сказанной он её не помечает: ключ `told`, поставленный руками, не прячет
+    событие — иначе о возврате прежней версии не сказал бы никто."""
+    mark = u.p.marks.rolled(told=True)
     _again(u, after_listen=False)
-    assert u.st.events.of("evt_softwareUpdate_rolled_back") == [], \
-        "бот сказал «вернулась прежняя версия», агент сказал второй раз"
+    told = u.st.events.of("evt_softwareUpdate_rolled_back")
+    assert [e.fields["mark"] for e in told] == [mark["at"]], "метка с ключом told разобрана без события"
+    assert u.p.marks.has("update-rolled-back"), "метка ушла до доставки"
 
 
 def test_the_gateway_takes_and_removes_the_rollback_mark(make):

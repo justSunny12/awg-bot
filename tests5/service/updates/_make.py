@@ -16,7 +16,7 @@
   `slots.say` — подставным `fake` (операция в своём процессе с деревом JSON сверяется обвязкой по частям);
 - метки установщика — файлы каталога данных агента (формы 4.2.0): `installed-digest` — «<версия> <sha256>»;
   `update-guard` — взведён, пока файл есть (снимает служба хоста по отметке жизни — стенд снимает сам);
-  `update-ok` — «<версия> <момент>»; `update-rolled-back` — JSON `{version, prev, at, minutes}` (+ `told`, `taken`);
+  `update-ok` — «<версия> <момент>»; `update-rolled-back` — JSON `{version, prev, at, minutes}` (+ `taken`, `tag`);
   `update-first-failed` — файл есть; `update-aborted` — JSON `{variant, at}`.
 
 Подставной GitHub лежит рядом, в `_github.py` (его форма — в догадках ниже).

@@ -13,8 +13,8 @@ from awgbot.agent.access.model import ADMINS, CHAT
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver import model as resolver_model
 from awgbot.agent.resolver.model import Record
-from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
+from awgbot.proto.ops import ops_of
 from tests5.kit import FakeHost
 from tests5.net._rules import Want, problems
 
@@ -64,33 +64,6 @@ def test_a_refused_admin_state_is_not_known(tmp_path):
     assert got.installed is None, "отказ службы хоста стал «не поставлен»"
 
 
-def test_ensure_without_an_own_users_resolver_is_false_and_runs_nothing(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=False, listen=()))
-    host.answer("dns.admin_state", _make.admin_dns(installed=False, upstream=None))
-    st = _make.resolver_stand(tmp_path, host=host)
-    assert st.api.admin_ensure() is False
-    assert host.calls_of("dns.admin_ensure") == [], "резолвер администратора поставлен без резолвера пользователей"
-
-
-def test_ensure_pulls_the_admin_resolver_to_the_users_resolver(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns())
-    host.answer("dns.admin_state", _make.admin_dns())
-    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
-    st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
-    assert st.api.admin_ensure() is True
-    assert host.calls_of("dns.admin_ensure") == [{"upstream": OWN, "addr": resolver_model.ADMIN_DEFAULT}]
-
-
-def test_a_refused_ensure_is_failed_script(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns())
-    host.answer("dns.admin_state", _make.admin_dns())
-    host.answer("dns.admin_ensure", Ran(end="refused", why="dnsmasq_test", text="DUMMY"))
-    st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
-    with pytest.raises(ApiError) as e:
-        st.api.admin_ensure()
-    assert _why(e) == ("failed", resolver_model.SCRIPT)
-
-
 REC = [Record(name="nas", host="nas", addr="10.88.0.10", port=445)]
 
 
@@ -128,7 +101,7 @@ WANT = {
     "offer_due": Want("read", ADMINS),
     "decision_put": Want("act", ADMINS, CHAT),
     "dns_for": Want("read"), "for_moving": Want("read"), "admin": Want("read"), "admin_addr": Want("read"),
-    **{op: Want("act") for op in ("moving_start", "moving_promote", "moving_cancel", "admin_ensure",
+    **{op: Want("act") for op in ("moving_start", "moving_promote", "moving_cancel",
                                   "admin_records_put")},
 }
 
@@ -139,6 +112,13 @@ def test_every_operation_has_the_rule_named_by_the_contract():
 
 def test_the_server_serves_everything_and_the_gateway_nothing():
     assert resolver_api.SERVED == {"server": frozenset(WANT), "gateway": frozenset()}
+
+
+def test_the_admin_resolver_is_pulled_only_inside_the_module():
+    """Резолвер администратора подтягивают шаг старта и финал переезда внутри модуля: отдельной операции без
+    вызывающих в договоре нет."""
+    assert "admin_ensure" not in resolver_api.SERVED["server"]
+    assert "admin_ensure" not in ops_of(resolver_api.Api, "resolver")
 
 
 def test_the_address_settings_have_their_checks(tmp_path):

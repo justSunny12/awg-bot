@@ -14,7 +14,7 @@ detail}`; служба хоста отказала — общей формы `un
 Модуль объявляет ядру (`resolver/build.py` → `Built`): такт `resolver.watch` (период `monitor`: резолвер
 пользователей, затем администратора), шаги старта `resolver.dropin` (дополнение юнита — к версии поставки;
 предложение перехода на свой резолвер) и за ним `resolver.admin` (резолвер администратора — к адресу резолвера
-пользователей и к поставке, тем же путём, что `admin_ensure`), замечание `users_silent`, действия «после доставки»
+пользователей и к поставке; то же делает финал переезда `moving_promote`), замечание `users_silent`, действия «после доставки»
 `resolver.admin_alert_armed` / `resolver.admin_alert_disarmed`, проверки настроек `dns_first`, `dns_second`.
 """
 from __future__ import annotations
@@ -92,14 +92,6 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def admin_ensure(self) -> bool:
-        """Поставить резолвер администратора или подтянуть его к нынешнему адресу резолвера пользователей и к юниту
-        из поставки (`dns.admin_ensure`). `True` — стоит; своего резолвера пользователей нет — `False` (ставить не
-        к чему). Внутри модуля то же делают шаг старта `resolver.admin` (на каждом старте) и финал переезда
-        (`moving_promote`)."""
-
-    @act(time="script")
-    @internal
     def admin_records_put(self, records: Records, nets: list[Net4], digest: Digest) -> bool:
         """Записи резолвера администратора — все разом (`dns.records_put`); `nets` — подсети, по обратным зонам
         которых ищут домены обзора. `False` — те же записи. Резолвера нет — `failed{why: not_installed}`; запись
@@ -107,6 +99,6 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
-                         "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure",
+                         "moving_promote", "moving_cancel", "admin", "admin_addr",
                          "admin_records_put"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

@@ -189,7 +189,7 @@ def test_the_rollback_by_the_guard_is_dropped_after_delivery_and_deduplicated_by
     rec = shipped()._records["evt_softwareUpdate_rolled_back"]
     assert (rec["after_ack"], rec["after_fail"]) == ("updates.rolled_told", "updates.rolled_told")
     assert rec["fields"]["mark"] == "moment", "метка отката — момент, а не строка"
-    assert "agent_down" in rec["fields"]
+    assert "agent_down" not in rec["fields"], "поле, которое не выпускает никто"
 
 
 def test_the_result_of_the_own_update_is_shown_once_after_delivery():
@@ -235,3 +235,11 @@ def test_the_install_abort_has_three_variants_and_no_reason_text():
     cat = shipped()
     assert set(cat.variants("evt_softwareUpdate_install_aborted")) == {"partial", "reverted", "reverted_with_data"}
     assert "reason" not in cat.fields("evt_softwareUpdate_install_aborted", "partial")
+
+
+def test_the_install_abort_carries_no_fields_in_any_variant():
+    """Выпуск — шаг старта поднявшейся службы с пустыми полями: поле, которое никто не выпускает, — обещание
+    шаблону без пути."""
+    cat = shipped()
+    for v in cat.variants("evt_softwareUpdate_install_aborted"):
+        assert cat.fields("evt_softwareUpdate_install_aborted", v) == {}, v

@@ -89,10 +89,7 @@ class UiPart:
 
 @dataclass(frozen=True)
 class UiLoaded:
-    """Принятая часть интерфейса: сколько легло; `why` — код отказа (часть не того формата)."""
-    menus: Annotated[int, Min(0)]
-    marks: Annotated[int, Min(0)]
-    snaps: Annotated[int, Min(0)]
+    """Итог приёма части интерфейса ботом: `why` пусто — принята; `format` — часть не того формата."""
     why: Literal["", "format"]
 
 

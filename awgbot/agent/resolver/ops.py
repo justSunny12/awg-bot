@@ -61,9 +61,6 @@ class Resolver:
     def admin_addr(self) -> Addr4:
         return self._admin.addr()
 
-    def admin_ensure(self) -> bool:
-        return self._admin.ensure()
-
     def admin_records_put(self, records: Records, nets: list[Net4], digest: Digest) -> bool:
         return self._admin.records_put(list(records), nets, digest)
 

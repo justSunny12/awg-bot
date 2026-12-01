@@ -94,10 +94,14 @@ def test_no_agent_module_imports_the_bot():
     assert not found, "агент импортирует бота — агент не знает своих клиентов:\n  " + "\n  ".join(found)
 
 
-def test_the_walk_sees_the_agent_contracts():
-    """Сторож не зелёный по пустоте: договоров много, и попадания в настоящих договорах находятся."""
+def test_the_walk_sees_the_agent_contracts(tmp_path):
+    """Сторож не зелёный по пустоте: договоров много, и обход файлов находит попадания — в настоящих договорах их
+    больше нет (перечень пуст), поэтому чтение файла проверяется на подложенном договоре."""
     assert len(_contracts()) >= 40, f"договоров агента {len(_contracts())}"
-    assert places(), "ни одного места — сторож смотрит не туда"
+    planted = tmp_path / "awgbot" / "agent" / "zz" / "model.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(_PLANTED, encoding="utf-8")
+    assert places([planted], root=tmp_path), "ни одного места в подложенном договоре — сторож смотрит не туда"
 
 
 _PLANTED = '''\

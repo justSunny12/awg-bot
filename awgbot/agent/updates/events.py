@@ -29,7 +29,7 @@ ONCE: Final = frozenset({"updates.notified"})
 
 
 def acks(rolled_told: Callable[[str], None]) -> Mapping[str, Ack]:
-    def told(row: Row) -> None:
+    def rolled(row: Row) -> None:
         mark = row.fields.get("mark")
         if isinstance(mark, str) and mark:
             rolled_told(mark)
@@ -37,7 +37,7 @@ def acks(rolled_told: Callable[[str], None]) -> Mapping[str, Ack]:
     def shown(row: Row) -> None:
         return None
 
-    return {ROLLED_TOLD: Ack(told), RESULT_SHOWN: Ack(shown)}
+    return {ROLLED_TOLD: Ack(rolled), RESULT_SHOWN: Ack(shown)}
 
 
 __all__ = ["ACKS", "EMITS", "ONCE", "RESULT_SHOWN", "ROLLED_TOLD", "acks"]

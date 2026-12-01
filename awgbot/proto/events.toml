@@ -1293,9 +1293,8 @@ tag = "5.0.1"
 n = 2
 total = 3
 
-# выпуск — шаг старта по метке установщика `update-aborted`
-# (служба поднялась после обрыва). Служба не поднялась — то же сообщение с `agent_down = true` говорит автономный
-# вход бота `python -m awgbot.bot.say` по зову установщика; причину установщик не называет — команда журнала в шаблоне
+# выпуск — шаг старта по метке установщика `update-aborted`: служба поднялась после обрыва — сказать и снять метку
+# (`updates/_self/apply.py`); пока служба не поднялась, метка лежит и сказать некому
 [evt_softwareUpdate_install_aborted]
 owner = "agent.updates"
 variants = ["partial", "reverted", "reverted_with_data"]
@@ -1303,8 +1302,6 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 escalate = "mail:15m"
-[evt_softwareUpdate_install_aborted.fields]
-agent_down = "bool?"                    # служба агента не поднялась — говорит `bot.say` по зову установщика
 
 [evt_softwareUpdate_not_applied]
 owner = "agent.updates"
@@ -1339,8 +1336,6 @@ version = "version"
 prev = "version"
 window = "duration"
 mark = "moment"                         # момент метки отката: по нему доставка снимает ту же метку
-agent_down = "bool?"                    # прежняя версия поднялась без службы агента — говорит `bot.say` по зову
-                                        # сторожа; метка помечается сказанной (`told`), шаг старта второй раз не говорит
 [evt_softwareUpdate_rolled_back.sample]
 prev = "5.0.0"
 

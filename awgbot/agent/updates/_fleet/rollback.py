@@ -9,8 +9,7 @@
 Откат сервера сторожем: метку пишет установщик, процесс на старте и такт разбирают по ней ход один раз (в метку
 дописываются `taken` и версия) и говорят событием; метка уходит, когда о нём сказано (действие «после доставки»
 `updates.rolled_told`), — не сказано (недоступный Telegram и есть частая причина такого отката) — повторяет такт,
-без второго разбора хода (одна метка — одно событие: ключ `dedup` каталога). Метку, о которой установщик уже
-сказал сам (`told`: служба не поднялась, сказал бот по его зову), — разобрать и снять без события.
+без второго разбора хода (одна метка — одно событие: ключ `dedup` каталога).
 """
 from __future__ import annotations
 
@@ -160,9 +159,6 @@ def rolled(c: Ctx) -> Out:
                 r.pop("server", None)
                 r["undo"] = len(steps)
                 out.merge(begin(c, r, Out(), "main", Reason(why="server_silent", minutes=minutes)))
-        if mark.get("told"):
-            c.host.rolled_drop(str(mark.get("at") or ""))
-            return out
         got = rolled_of(c, mark)
         if got.at is None:
             c.host.rolled_drop(str(mark.get("at") or ""))        # метку без момента сказать нечем

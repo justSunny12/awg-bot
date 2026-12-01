@@ -14,6 +14,7 @@ from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.wiring import Built, Start
 from awgbot.agent.resolver import model as resolver_model
 from awgbot.core.model import Ran
+from awgbot.proto.errors import ApiError
 from tests5.kit import FakeHost
 
 from . import _make
@@ -88,6 +89,17 @@ def test_a_refusal_is_a_failed_step_and_the_start_goes_on(tmp_path, refuse):
     assert failed == frozenset({STEP})
     assert ran == ["next"], "после отказа резолвера администратора следующий шаг старта не выполнен"
     assert len(host.calls_of("dns.users_dropin")) == 1
+
+
+def test_a_refused_script_fails_the_step_with_the_script_code(tmp_path, caplog):
+    host = _host()
+    host.answer("dns.admin_ensure", Ran(end="refused", why="dnsmasq_test", text="DUMMY"))
+    st = _make.resolver_stand(tmp_path, host=host, settings=_make.private())
+    with caplog.at_level("ERROR", logger="awgbot.kernel.starts"):
+        assert starts.run([st.built], after_listen=True) == frozenset({STEP})
+    (err,) = [r.exc_info[1] for r in caplog.records if r.exc_info]
+    assert isinstance(err, ApiError) and (err.name, err.data.get("why")) == ("failed", resolver_model.SCRIPT), \
+        "отказ исполнителя назван не кодом script"
 
 
 def test_a_refused_dropin_does_not_hold_back_the_admin_step(tmp_path):

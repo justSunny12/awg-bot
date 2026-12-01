@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 
 import pytest
@@ -38,8 +39,20 @@ def test_without_a_bot_a_ui_part_waits_and_is_given_when_it_comes(tmp_path):
     assert st.api.ui_pending() == part, "часть интерфейса без бота потеряна"
     fd = st.api.ui_take(part.print)
     assert os.read(fd, 100) == b"DUMMY-ui-part"
-    st.api.ui_taken(part.print, UiLoaded(menus=0, marks=0, snaps=1, why=""))
+    st.api.ui_taken(part.print, UiLoaded(why=""))
     assert st.api.ui_pending() is None, "принятая часть ждёт снова"
+
+
+def test_the_ui_result_carries_only_the_refusal_code():
+    assert tuple(f.name for f in dataclasses.fields(UiLoaded)) == ("why",), "в итоге приёма поля, которых агент не читает"
+
+
+def test_a_part_the_bot_refused_by_format_does_not_wait_again(tmp_path):
+    st = _make.stand_tg(tmp_path)
+    part = st.api.ui_put(_part(tmp_path))
+    st.api.ui_take(part.print)
+    st.api.ui_taken(part.print, UiLoaded(why="format"))
+    assert st.api.ui_pending() is None, "часть не того формата ждёт бота снова"
 
 
 def test_a_newer_ui_part_replaces_the_waiting_one(tmp_path):
@@ -54,7 +67,7 @@ def test_a_newer_ui_part_replaces_the_waiting_one(tmp_path):
 
 def test_with_a_bot_a_ui_part_is_handed_to_it_at_once(tmp_path):
     ui = fake(telegram_api.Ui)
-    ui.answer("ui_import", UiLoaded(menus=2, marks=0, snaps=0, why=""))
+    ui.answer("ui_import", UiLoaded(why=""))
     st = _make.stand_tg(tmp_path, ui=ui)
     st.api.ui_put(_part(tmp_path))
     assert len(ui.calls_of("ui_import")) == 1, "часть не отдана боту на связи"
@@ -69,7 +82,7 @@ def test_a_part_the_bot_took_at_once_drops_the_older_waiting_one(tmp_path):
     st = _make.stand_tg(tmp_path, ui=ui)
     first = st.api.ui_put(_part(tmp_path, b"DUMMY-first"))
     assert st.api.ui_pending() == first
-    ui.reset("ui_import").answer("ui_import", UiLoaded(menus=0, marks=0, snaps=1, why=""))
+    ui.reset("ui_import").answer("ui_import", UiLoaded(why=""))
     st.api.ui_put(_part(tmp_path, b"DUMMY-second-part"))
     assert st.api.ui_pending() is None, "прежняя часть осталась ждать после принятой ботом новой"
     with pytest.raises(ApiError) as e:
