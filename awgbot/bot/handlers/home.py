@@ -28,6 +28,7 @@ from awgbot.agent.identity.model import Code
 from awgbot.bot import roles, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.filters import RoleFilter
+from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
 from awgbot.bot.roles import GATEWAY
 from awgbot.bot.store import Db
@@ -44,7 +45,7 @@ LABEL_MAX: Final = 128                    # подпись и короткое �
 HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
-MAINS: dict[str, Main] = {}
+MAINS: dict[str, Main] = {CLIENT: client_main.render}
 
 # пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
 _CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))

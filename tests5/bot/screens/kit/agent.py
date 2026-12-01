@@ -20,6 +20,7 @@ import pytest
 
 from awgbot.agent import serve
 from awgbot.agent.kernel.actlog import ActionLog
+from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.kernel.wiring import Role
@@ -30,6 +31,11 @@ from tests5.roles._make import Rig, assemble, register
 
 from .host import ServerHost
 
+ZONE = "Asia/Yekaterinburg"            # пояс показа эталонов 4.2.0 (`config.TZ`): ключ `app.timezone` до сборки
+# шаги старта, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер, обвязка доступа через шлюзы,
+# сверка пиров с конфигом, отметка загрузки): главным они не нужны; перечень только сокращается — шаг, который
+# прошёл, и новый непрошедший одинаково видны провалом
+STARTS_UNMODELED = frozenset({"health.boot_seen", "peers.sweep", "resolver.admin", "resolver.dropin", "routing.host"})
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
 
 
@@ -72,15 +78,26 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
     if found.moment is None:
         found.moment = clock.moment
     host = found.fake()
+    zone = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
+    zone.parent.mkdir(parents=True, exist_ok=True)
+    zone.write_text(f"app:\n  timezone: {ZONE}\n", encoding="utf-8")
     rig = assemble(tmp_path, monkeypatch, role, host=host, clock=clock,
                    nets=nets, actor=call_actor)
     register(rig)
+    # шаги старта — как у входа процесса: без них нет того, что роль заводит сама (служебный профиль);
+    # непрошедший шаг, которого нет в перечне неотвечаемых, у стенда — провал, а не строка журнала
+    failed = starts.run(rig.assembled.modules, after_listen=False)
     log = Seen(rig.kernel, target_of=rig.assembled.guard.target_of, clock=rig.clock.now)
     seat = serve.Seat(rig.assembled)
     path = os.path.join(sockdir, "agent.sock")
     server = serve.listener(rig.assembled, bot_uid=os.getuid(), idem=DbIdem(rig.kernel), log=log, seat=seat,
                             path=path)
     await server.start()
+    failed |= starts.run(rig.assembled.modules, after_listen=True)
+    if failed != STARTS_UNMODELED:
+        await server.close()
+        rig.kernel.close()
+        raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(STARTS_UNMODELED)}")
     return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}))
 
 
@@ -93,4 +110,4 @@ async def down(agent: Agent) -> None:
         agent.rig.kernel.close()
 
 
-__all__ = ["Agent", "DRAIN_S", "Seen", "down", "up"]
+__all__ = ["Agent", "DRAIN_S", "STARTS_UNMODELED", "Seen", "ZONE", "down", "up"]

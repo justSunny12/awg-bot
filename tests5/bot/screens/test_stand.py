@@ -36,6 +36,7 @@ async def test_the_role_answers_the_bot_by_its_socket_and_a_stranger_has_no_role
 
 async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
+        started = len(s.agent.host.calls)             # шаги старта ходят к службе хоста сами
         await w.admin(s.world)
         w.at(s.world, T0 + timedelta(days=30))
         made = await w.profile(s.world, "Ann", 2)
@@ -46,7 +47,7 @@ async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp
         s.agent.model.uptime = 7200
         got = await w.measure(s.world)
         acts = s.agent.log.acts
-        assert set(s.agent.host.ops()) == {"host.metrics"}, s.agent.host.ops()
+        assert {c.op for c in s.agent.host.calls[started:]} == {"host.metrics"}, s.agent.host.ops()
     assert got.uptime == 7200 and got.at == s.world.clock.moment()
     assert acts == [(f"telegram:{w.ADMIN}", "people.create", "ok"),
                     (f"telegram:{w.PERSON}", "identity.claim", "ok"),
@@ -64,10 +65,9 @@ async def test_the_clock_of_the_world_does_not_go_back(tmp_path, monkeypatch, so
 
 async def test_an_unprogrammed_host_operation_fails_with_its_name(tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
-        op = "peers.alive_refresh"
-        assert op not in ANSWERS
+        assert "iface.restart" not in ANSWERS
         with pytest.raises(Unprogrammed) as caught:
-            s.agent.api("peers").alive_refresh()
+            s.agent.api("peers").restart()
         assert any(c.op.startswith("iface.") or c.op.startswith("awg.") for c in s.agent.host.calls), \
             s.agent.host.ops()
         assert s.agent.host.ops()[-1] in str(caught.value)

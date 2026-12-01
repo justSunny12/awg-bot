@@ -8,21 +8,49 @@
 """
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
 from typing import Callable
 
 from awgbot.core.host.model import CpuTicks, DiskUse, HostPath, Metrics
-from awgbot.proto.types import Bytes, Moment, Seconds
+from awgbot.core.iface.model import Params, Peer, PeerState
+from awgbot.core.fw.model import DropImage
+from awgbot.proto.types import Addr4, Applied, Bytes, Moment, Net4, Seconds, WgKey, WgPriv
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
 
+IFACE = "awg0"                                 # интерфейс сервера эталонов (`config.AWG_INTERFACE` 4.2.0)
+SUBNET = "10.8.1"                              # подсеть пользователей эталонов
+
 # операции службы хоста, на которые модель отвечает (имя «модуль.операция» → метод модели)
-ANSWERS: dict[str, str] = {"host.metrics": "metrics"}
+ANSWERS: dict[str, str] = {
+    "host.metrics": "metrics",
+    "iface.params": "params", "iface.psk": "psk", "iface.show": "show", "iface.peer_put": "peer_put",
+    "iface.addrs": "addrs", "iface.allowed": "allowed",
+    "fw.drop_put": "drop_put", "fw.drop_get": "drop_get", "fw.acct_get": "acct_get",
+}
+
+
+def _key(n: int) -> str:
+    """Заглушка ключа WireGuard по номеру: форма ключа (base64 от 32 байт), значение — не секрет."""
+    return base64.b64encode(bytes([n % 256]) * 32).decode()
+
+
+@dataclass
+class Live:
+    """Пир интерфейса в ядре: адрес, счётчики и последнее рукопожатие (секунды эпохи; не было — нет)."""
+    psk: str | None
+    address: str
+    rx: int = 0
+    tx: int = 0
+    handshake: int | None = None
 
 
 @dataclass
 class ServerHost:
     """Состояние хоста сервера: замер — тики процессора, память, носители (точка монтирования → всего, занято) и
-    время с загрузки. Интерфейс AWG и его пиры добавит первый сценарий, которому они нужны."""
+    время с загрузки; интерфейс AWG — поднят ли он в ядре и его пиры; принятый список закрытых адресов."""
     cpu_busy: int = 70                          # тики процессора с загрузки: загрузку агент считает по двум замерам
     cpu_total: int = 1000
     ram_total: int | None = 2 * 2 ** 30         # None — не прочиталось
@@ -30,6 +58,10 @@ class ServerHost:
     disks: dict[str, tuple[int, int]] = field(default_factory=lambda: {"/": (40 * 2 ** 30, 8 * 2 ** 30)})
     uptime: int | None = 3 * 86400              # секунды с загрузки
     moment: Callable[[], str] | None = None     # часы мира строкой хранения: момент замера
+    up: bool = True                             # интерфейс AWG поднят в ядре
+    peers: dict[str, Live] = field(default_factory=dict)   # открытый ключ → пир
+    drop: tuple[str, ...] = ()
+    drop_gen: int = 0
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
@@ -37,6 +69,12 @@ class ServerHost:
         for op, method in ANSWERS.items():
             host.answer_with(op, getattr(self, method))
         return host
+
+    def peer_of(self, address: str) -> Live:
+        """Пир по адресу в туннеле — миру: счётчики и рукопожатие устройства."""
+        found = [p for p in self.peers.values() if p.address == address]
+        assert found, f"пира с адресом {address} в модели хоста нет"
+        return found[0]
 
     # ── ответы ──────────────────────────────────────────────────────────────
     def _disk(self, mount: str) -> DiskUse:
@@ -55,5 +93,50 @@ class ServerHost:
                        uptime=None if self.uptime is None else Seconds(self.uptime), root_dev=None,
                        soc_temp_mc=None, board=False, at=Moment(self.moment()))
 
+    def params(self, iface: str, stage: str = "live") -> Params:
+        """`iface.params`: ключ и порт интерфейса сервера; параметров протокола в эталонах нет."""
+        assert iface == IFACE, iface
+        return Params(pub=WgKey(_key(1)), port=None, opts=())
 
-__all__ = ["ANSWERS", "ServerHost"]
+    def psk(self) -> WgPriv:
+        return WgPriv(_key(2))
+
+    def addrs(self, iface: str) -> tuple[str, ...]:
+        assert iface == IFACE, iface
+        return (f"{SUBNET}.1/24",)
+
+    def allowed(self, iface: str) -> tuple[str, ...]:
+        assert iface == IFACE, iface
+        return tuple(f"{p.address}/32" for p in self.peers.values())
+
+    def show(self, iface: str) -> tuple[PeerState, ...]:
+        """`iface.show`: пиры со слов ядра; интерфейс опущен — отказ, как у настоящей службы."""
+        assert iface == IFACE, iface
+        if not self.up:                         # интерфейса в ядре нет — `failed` без ключей
+            raise HostRefused(HostRefusal(op="iface.show", code="failed", why="", detail="", path=""))
+        return tuple(PeerState(pub=WgKey(pub), endpoint=None, allowed=(Net4(f"{p.address}/32"),),
+                               handshake=p.handshake, rx=Bytes(p.rx), tx=Bytes(p.tx), keepalive=None)
+                     for pub, p in self.peers.items())
+
+    def peer_put(self, iface: str, peer: Peer) -> bool:
+        assert iface == IFACE, iface
+        if peer.pub in self.peers:
+            return False
+        (net,) = peer.ips
+        self.peers[peer.pub] = Live(psk=peer.psk, address=net.split("/")[0])
+        return True
+
+    def drop_put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
+        changed = tuple(addrs) != self.drop
+        self.drop, self.drop_gen = tuple(addrs), max(gen, self.drop_gen)
+        return Applied(changed=changed, gen=self.drop_gen)
+
+    def drop_get(self) -> DropImage:
+        return DropImage(gen=self.drop_gen, addrs=tuple(Addr4(a) for a in self.drop))
+
+    def acct_get(self) -> None:
+        """`fw.acct_get`: таблицы учёта нет — трафик через шлюзы эталонам главной не нужен."""
+        return None
+
+
+__all__ = ["ANSWERS", "IFACE", "Live", "SUBNET", "ServerHost"]

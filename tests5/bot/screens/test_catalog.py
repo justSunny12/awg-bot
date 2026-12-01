@@ -11,9 +11,11 @@ import shutil
 
 import pytest
 
+from tests5.bot.screens import test_client_main, test_start
 from tests5.bot.screens.kit import catalog
 
 TOTAL = 1438
+SCENARIOS = (test_start, test_client_main)            # модули сценариев стенда: их `SHOTS` опускают потолок
 
 
 @pytest.fixture
@@ -26,7 +28,8 @@ def folder(tmp_path: pathlib.Path) -> pathlib.Path:
 def test_the_reference_set_is_4_2_without_reserve():
     files = {name: catalog.load(name) for name in catalog.FILES}
     assert sum(len(b) for b in files.values()) == TOTAL
-    assert {n: len(b) for n, b in files.items()} == catalog.PENDING, "потолок «без сценария» = все эталоны"
+    covered = {s.id for m in SCENARIOS for s in m.SHOTS}
+    assert [p for name in catalog.FILES for p in catalog.pending_problems(name, covered)] == []
     ids = [sid for b in files.values() for sid in b]
     assert len(ids) == len(set(ids))
     for name, blocks in files.items():
