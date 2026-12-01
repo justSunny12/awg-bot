@@ -1,0 +1,269 @@
+"""Лента снимка экрана: что бот сказал Telegram за последний шаг — строками формата эталона.
+
+Источник — журнал подставного чата `tests5.bot._chat.Tg.calls` (имя метода и объект метода aiogram со всеми
+полями). Ответов чата журнал не хранит, поэтому лента восстанавливает их сама и детерминированно:
+- номер нового сообщения: чат раздаёт номера одним счётчиком на все чаты и только при успешной отправке, —
+  значит новые номера шага, взятые по возрастанию, ложатся на успешные `sendMessage` шага по порядку журнала;
+  сообщения человека и нажатое меню стенд называет сам (`step(person=…, pressed=…)`), их отправкой не считают;
+- провал по заказу: очередь `Tg.fail` снимается в начале шага и расходуется по журналу тем же порядком, что
+  в чате (очередь, поставленная внутри шага, — ошибка стенда, а не тихая путаница номеров);
+- правка удалённого: удаления помнятся с начала ленты, правка удалённого — отказ, как у чата;
+- повторный ответ на колбэк — по `callback_query_id` с начала ленты.
+Нумерация — своя в каждом чате: в чате снимка #1 — нажатое меню или первое сообщение человека, новые — с #2;
+в чужих — с #1, адресат подписью из таблицы стенда (` → чат <подпись>`).
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove
+
+from tests5.bot._chat import NOT_FOUND_EDIT, Tg
+
+# методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
+SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton"})
+_EDITS = frozenset({"editMessageText", "editMessageReplyMarkup"})
+_KNOWN = _EDITS | {"sendMessage", "deleteMessage", "deleteMessages"}
+
+
+@dataclass
+class Call:
+    """Один исходящий вызов: head — строка вида (`= edit #1`, `~ …`), body — текст HTML как ушёл,
+    toast — текст всплывашки (предел 200, без разметки), markup — клавиатура."""
+    head: str
+    body: str | None = None
+    caption: bool = False          # body — подпись файла (предел 1024), а не текст (4096)
+    toast: str | None = None
+    markup: object | None = None
+
+
+@dataclass
+class Record:
+    """Запись снимка: последнее действие, вызовы последнего шага и все вызовы ленты с подготовкой —
+    по всем судят, что ни одно нажатие не ушло в обработчик устаревшей кнопки."""
+    action: str
+    calls: list[Call] = field(default_factory=list)
+    everything: list[Call] = field(default_factory=list)
+    notes: dict[int, str] = field(default_factory=dict)   # итоги записей сообщений чата снимка
+
+
+class UnknownMethod(AssertionError):
+    """Метод, которого лента не знает: новый вызов в коде должен попасть в ленту осознанно,
+    а не молча выпасть из эталона."""
+
+
+def is_menu(markup: object) -> bool:
+    """Клавиатура живого меню: инлайн-кнопки кроме «Скрыть» (hd). Уведомление или след с одной «Скрыть»
+    меню не становится — нажатия идут в прежнее меню."""
+    if not isinstance(markup, InlineKeyboardMarkup):
+        return False
+    return any(b.callback_data != "hd" for row in markup.inline_keyboard for b in row)
+
+
+def _why(err: str | Exception) -> str:
+    return err if isinstance(err, str) else f"{type(err).__name__}: {err}"
+
+
+class Tape:
+    """Лента над подставным чатом. Стенд зовёт `step` в начале каждого шага (после сообщения человека,
+    но до подачи обновления), `record` — после последнего."""
+
+    def __init__(self, tg: Tg, chat: int, peers: Mapping[int, str] | None = None) -> None:
+        self.tg = tg
+        self.chat = int(chat)
+        self.peers = dict(peers or {})
+        self.nav: int | None = None                  # живое меню чата снимка — номер в чате Tg
+        self._num: dict[tuple[int, int], int] = {}
+        self._next: dict[int, int] = {self.chat: 2}
+        self._mine: set[int] = set()                  # номера Tg, взятые не отправкой бота
+        self._deleted: set[tuple[int, int]] = set()
+        self._answered: set[str] = set()
+        self._top = max((m for c in tg.chats.values() for m in c), default=0)
+        self._seen = len(tg.calls)
+        self._fails = self._fail_snapshot()
+        self._steps = 0
+        self._action = ""
+        self._last: list[Call] = []
+        self._all: list[Call] = []
+
+    # ── шаги ────────────────────────────────────────────────────────────
+    def step(self, action: str, *, person: int | None = None, pressed: int | None = None) -> None:
+        """Начало шага: прежний шаг уходит в ленту. person — номер Tg сообщения человека этого шага,
+        pressed — номер Tg меню, под которым нажали; в первом шаге любое из них — #1 чата снимка."""
+        named = [int(mid) for mid in (pressed, person) if mid is not None]
+        self._mine.update(named)          # до разбора прежнего шага: сообщение человека уже в чате
+        self._absorb()
+        self._last = []
+        self._fails = self._fail_snapshot()
+        self._steps += 1
+        self._action = action
+        for mid in named:
+            key = (self.chat, mid)
+            if key not in self._num:
+                self._num[key] = 1 if self._steps == 1 and 1 not in self._numbers(self.chat) \
+                    else self._take(self.chat)
+            self._top = max(self._top, mid)
+
+    def record(self) -> Record:
+        """Запись: вызовы с начала последнего шага (или всей ленты, если шагов не было)."""
+        self._absorb()
+        return Record(action=self._action, calls=list(self._last), everything=list(self._all))
+
+    def number(self, chat: int, mid: int) -> int:
+        """Номер сообщения Tg в нумерации ленты (для сообщений на шагах стенда)."""
+        return self._numbered(int(chat), int(mid))
+
+    # ── разбор журнала ──────────────────────────────────────────────────
+    def _fail_snapshot(self) -> dict[str, list[str | Exception]]:
+        self._queues = dict(self.tg.fail)          # те же списки: новая очередь внутри шага видна по личности
+        return {name: list(q) for name, q in self.tg.fail.items()}
+
+    def _absorb(self) -> None:
+        batch = self.tg.calls[self._seen:]
+        if not batch:
+            return
+        self._seen = len(self.tg.calls)
+        outcomes = [self._outcome(name) for name, _ in batch]
+        for name in set(self._fails) | set(self.tg.fail):
+            same = self.tg.fail.get(name) is self._queues.get(name)
+            assert same and len(self.tg.fail.get(name, [])) == len(self._fails.get(name, [])), \
+                f"очередь отказов {name} менялась внутри шага — ставь её до начала шага"
+        sends = [i for i, (name, _) in enumerate(batch) if name == "sendMessage" and outcomes[i] is None]
+        fresh = self._fresh(batch)
+        assert len(fresh) == len(sends), (
+            f"лента не сводит номера: отправок {len(sends)}, новых сообщений {len(fresh)} — сообщение "
+            "человека или меню, поставленное стендом, не названо в step()")
+        given = dict(zip(sends, fresh))
+        lines: list[Call] = []
+        for i, (name, method) in enumerate(batch):
+            lines += self._lines(name, method, outcomes[i], given.get(i))
+        self._fails = self._fail_snapshot()
+        self._last = lines
+        self._all += lines
+        unknown = [c.head[2:] for c in lines if c.head.startswith("? ")]
+        if unknown:
+            raise UnknownMethod(f"лента не знает метод {', '.join(unknown)} — добавь его в ленту")
+
+    def _outcome(self, name: str) -> str | None:
+        queue = self._fails.get(name)
+        return _why(queue.pop(0)) if queue else None
+
+    def _fresh(self, batch: list[tuple[str, Any]]) -> list[int]:
+        """Номера Tg, выданные отправкам шага: живые и упомянутые выше прежней вершины, кроме названных стендом."""
+        seen = {m for c in self.tg.chats.values() for m in c}
+        for name, method in batch:
+            if name == "deleteMessages":
+                seen |= {int(m) for m in method.message_ids}
+            elif name == "deleteMessage" or name in _EDITS:
+                seen.add(int(method.message_id))
+        fresh = sorted(m for m in seen if m > self._top and m not in self._mine)
+        self._top = max([self._top, *seen])
+        return fresh
+
+    def _numbers(self, chat: int) -> set[int]:
+        return {n for (c, _), n in self._num.items() if c == chat}
+
+    def _take(self, chat: int) -> int:
+        n = self._next.get(chat, 1)
+        self._next[chat] = n + 1
+        return n
+
+    def _numbered(self, chat: int, mid: int) -> int:
+        key = (chat, mid)
+        if key not in self._num:
+            self._num[key] = self._take(chat)
+        return self._num[key]
+
+    def _to(self, chat: int) -> str:
+        if chat == self.chat:
+            return ""
+        return f" → чат {self.peers.get(chat, f'tg {chat}')}"
+
+    def _lines(self, name: str, m: Any, failed: str | None, mid: int | None) -> list[Call]:
+        if name in SILENT:
+            return []
+        if name == "answerCallbackQuery":
+            return [self._answer(m)]
+        if name not in _KNOWN:
+            return [Call(f"? {name}")]
+        chat = int(m.chat_id)
+        to = self._to(chat)
+        if name == "sendMessage":
+            if failed is not None:
+                return [Call(f"! sendMessage{to} — отказ: {failed}")]
+            assert mid is not None
+            if chat == self.chat and is_menu(m.reply_markup):
+                self.nav = mid
+            return [Call(f"+ send #{self._numbered(chat, mid)}{to}", m.text, markup=m.reply_markup)]
+        if name in ("deleteMessage", "deleteMessages"):
+            mids = [int(x) for x in m.message_ids] if name == "deleteMessages" else [int(m.message_id)]
+            out = []
+            for x in mids:
+                self._deleted.add((chat, x))
+                out.append(Call(f"- delete #{self._numbered(chat, x)}{to}"))
+            return out
+        return [self._edit(name, m, chat, failed)]
+
+    def _edit(self, name: str, m: Any, chat: int, failed: str | None) -> Call:
+        mid = int(m.message_id)
+        n, to = self._numbered(chat, mid), self._to(chat)
+        if (chat, mid) in self._deleted or failed == NOT_FOUND_EDIT:
+            return Call(f"! правка удалённого #{n}{to} — отказ")
+        if failed is not None:
+            return Call(f"! {name} #{n}{to} — отказ: {failed}")
+        if chat == self.chat and is_menu(m.reply_markup):
+            self.nav = mid
+        if name == "editMessageText":
+            return Call(f"= edit #{n}{to}", m.text, markup=m.reply_markup)
+        if m.reply_markup is None or not getattr(m.reply_markup, "inline_keyboard", None):
+            return Call(f"- markup off #{n}{to}")
+        return Call(f"= markup #{n}{to}", markup=m.reply_markup)
+
+    def _answer(self, m: Any) -> Call:
+        text = m.text or ""
+        if m.callback_query_id in self._answered:
+            return Call("~ (повторный ответ)" + (f" {text}" if text else ""))
+        self._answered.add(m.callback_query_id)
+        mark = "~!" if m.show_alert else "~"
+        return Call(f"{mark} {text}" if text else f"{mark} (пустой ответ)", toast=text)
+
+
+# ── сериализация ─────────────────────────────────────────────────────────────
+
+def _button(b: InlineKeyboardButton) -> str:
+    target: str
+    if b.callback_data is not None:
+        target = b.callback_data
+    elif b.url is not None:
+        target = b.url
+    elif b.copy_text is not None:
+        # многострочный текст копирования — одной строкой: формат эталона построчный
+        target = "copy:" + b.copy_text.text.replace("\n", "\\n")
+    else:
+        target = "?"
+    red = " | красная" if getattr(b, "style", None) == "danger" else ""
+    return f"[{b.text} | {target}{red}]"
+
+
+def markup_lines(markup: object) -> list[str]:
+    if markup is None:
+        return []
+    if isinstance(markup, InlineKeyboardMarkup):
+        return ["  " + " ".join(_button(b) for b in row) for row in markup.inline_keyboard]
+    if isinstance(markup, ReplyKeyboardMarkup):
+        return ["  reply: " + " ".join(f"[{b.text}]" for b in row) for row in markup.keyboard]
+    if isinstance(markup, ReplyKeyboardRemove):
+        return ["  reply: (снята)"]
+    return [f"  ? {type(markup).__name__}"]
+
+
+def serialize(shot_id: str, title: str, rec: Record) -> str:
+    out = [f"### {shot_id}" + (f" — {title}" if title else ""), rec.action]
+    for c in rec.calls:
+        out.append(c.head)
+        if c.body is not None and not c.head.startswith("~"):
+            out.extend(c.body.split("\n"))
+        out.extend(markup_lines(c.markup))
+    return "\n".join(out) + "\n"

@@ -1,0 +1,99 @@
+"""Эталоны экранов: разбор файла роли, запись обратно в прежнем порядке, сравнение записей с эталоном.
+
+Файл роли — блоки `### <id> — <заголовок>`, `> <шаг>`, строки ленты; между блоками — одна пустая строка (тело
+экрана само может нести пустые строки, поэтому блок начинается строкой `### `, а не пустой). Перезапись —
+только при `AWG_UPDATE_SCREENS=1` и только блоков, у которых есть сценарий: остальные эталоны 4.2.0 ждут
+своего раздела нетронутыми. Сколько эталонов ещё без сценария — потолок `PENDING`, только вниз: сценарий,
+который пропал, и сценарий, который пришёл без опускания потолка, одинаково видны провалом.
+"""
+from __future__ import annotations
+
+import difflib
+import os
+import pathlib
+import re
+from collections.abc import Mapping
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+FILES = ("admin", "client", "guest", "gateway")
+UPDATE_ENV = "AWG_UPDATE_SCREENS"
+PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst.", "gateway": "gw."}
+
+# эталоны без сценария по файлам; опускается вместе с каждым новым сценарием
+PENDING: dict[str, int] = {"admin": 893, "client": 232, "guest": 75, "gateway": 238}
+
+_BLOCK = re.compile(r"(?m)^### ")
+_HEAD = re.compile(r"### (\S+)(?: — (.*))?")
+
+Blocks = dict[str, tuple[str, str]]   # id → (заголовок, блок целиком с заголовком, с «\n» в конце)
+
+
+def header(block: str) -> tuple[str, str]:
+    """(id, заголовок) первой строки блока."""
+    m = _HEAD.fullmatch(block.split("\n", 1)[0])
+    assert m is not None, f"блок не начинается с «### <id> — <заголовок>»: {block[:60]!r}"
+    return m.group(1), m.group(2) or ""
+
+
+def parse(text: str) -> Blocks:
+    """Файл эталонов → {id: (заголовок, блок)} в порядке файла; повтор id — ошибка."""
+    starts = [m.start() for m in _BLOCK.finditer(text)]
+    assert starts and starts[0] == 0, "файл эталонов начинается не с «### »"
+    out: Blocks = {}
+    for i, s in enumerate(starts):
+        last = i + 1 == len(starts)
+        chunk = text[s:len(text) if last else starts[i + 1]]
+        assert chunk.endswith("\n" if last else "\n\n"), f"блоки не разделены пустой строкой: {chunk[:60]!r}"
+        block = chunk if last else chunk[:-1]
+        sid, title = header(block)
+        assert sid not in out, f"id {sid} повторён"
+        out[sid] = (title, block)
+    return out
+
+
+def dump(blocks: Blocks) -> str:
+    return "\n".join(block for _, block in blocks.values())
+
+
+def load(name: str, folder: pathlib.Path = HERE) -> Blocks:
+    return parse((folder / f"{name}.txt").read_text(encoding="utf-8"))
+
+
+def updating() -> bool:
+    return os.environ.get(UPDATE_ENV) == "1"
+
+
+def check(name: str, got: Mapping[str, str], folder: pathlib.Path = HERE) -> None:
+    """Записи сценариев {id: блок} против эталонов файла роли. Расхождение — провал с диффом; при
+    `AWG_UPDATE_SCREENS=1` — перезапись этих блоков (новый id — в конец файла), прочие не трогаются."""
+    path = folder / f"{name}.txt"
+    want = parse(path.read_text(encoding="utf-8"))
+    wrong = sorted(sid for sid in got if not sid.startswith(PREFIX[name]))
+    assert not wrong, f"{name}: id не своей роли — {wrong}"
+    if updating():
+        merged = dict(want)
+        for sid, block in got.items():
+            merged[sid] = (header(block)[1], block)
+        if merged != want:
+            path.write_text(dump(merged), encoding="utf-8")
+        return
+    out = []
+    for sid, block in got.items():
+        if sid not in want:
+            out.append(f"{sid}: эталона нет ({UPDATE_ENV}=1 — записать)")
+        elif block != want[sid][1]:
+            out.append("".join(difflib.unified_diff(want[sid][1].splitlines(True), block.splitlines(True),
+                                                    f"{name}.txt {sid} (эталон)", f"{sid} (снято)")))
+    assert not out, f"экраны разошлись с эталоном ({UPDATE_ENV}=1 — перезаписать):\n" + "\n".join(out)
+
+
+def pending_problems(name: str, covered: set[str], folder: pathlib.Path = HERE,
+                     ceiling: Mapping[str, int] = PENDING) -> list[str]:
+    """Счёт эталонов без сценария против потолка: больше — сценарий пропал, меньше — опусти потолок."""
+    left = len(set(load(name, folder)) - covered)
+    top = ceiling[name]
+    if left > top:
+        return [f"{name}: эталонов без сценария {left} > {top} — сценарий пропал"]
+    if left < top:
+        return [f"{name}: эталонов без сценария {left} < {top} — опусти PENDING[{name!r}] до {left}"]
+    return []

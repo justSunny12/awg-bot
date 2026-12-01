@@ -1,0 +1,225 @@
+"""Лента снимка: каждая строка формата — из своего метода aiogram над подставным чатом, номера — свои в
+каждом чате и сквозные по шагам, в запись идёт только последний шаг.
+
+Цена ошибки: лента, которая путает номера или молчит о правке удалённого и втором ответе на нажатие,
+даёт эталон, совпадающий с 4.2.0 при другом поведении бота; неизвестный метод, выпавший молча, прячет
+новый вызов от сравнения.
+"""
+from __future__ import annotations
+
+import pytest
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import GetChat, SetMyCommands
+from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+
+from tests5.bot._chat import NOT_FOUND_EDIT, telegram
+from tests5.bot.screens.kit import checks
+from tests5.bot.screens.kit.tape import Call, Record, Tape, UnknownMethod, markup_lines, serialize
+
+CH, PEER = 1000, 7
+
+
+def kb(*rows: list[tuple[str, str]]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t, callback_data=d) for t, d in row] for row in rows])
+
+
+def heads(rec: Record) -> list[str]:
+    return [c.head for c in rec.calls]
+
+
+@pytest.fixture
+def chat():
+    bot, tg = telegram()
+    menu = tg.post(CH, "меню", kb([("👥 Пользователи", "m:users")]))
+    tape = Tape(tg, CH, {PEER: "пользователь"})
+    return bot, tg, tape, menu
+
+
+async def test_every_line_kind_comes_from_its_own_method(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    sent = await bot.send_message(CH, "<b>Список</b>\nдва", reply_markup=kb([("⬅️ В меню", "m:main")]))
+    await bot.edit_message_text("правка", chat_id=CH, message_id=menu, reply_markup=kb([("a", "m:a")]))
+    await bot.edit_message_reply_markup(chat_id=CH, message_id=menu, reply_markup=kb([("b", "m:b")]))
+    await bot.edit_message_reply_markup(chat_id=CH, message_id=sent.message_id, reply_markup=None)
+    extra = await bot.send_message(CH, "x")
+    await bot.delete_message(CH, sent.message_id)
+    await bot.delete_messages(CH, [extra.message_id, menu])
+    await bot.answer_callback_query("q1", text="Сохранено")
+    await bot.answer_callback_query("q2", text="Нельзя", show_alert=True)
+    await bot.answer_callback_query("q3")
+    await bot.answer_callback_query("q3", text="ещё раз")
+    await bot.answer_callback_query("q2")
+    rec = tape.record()
+    assert rec.action == "> press m:users"
+    assert heads(rec) == ["+ send #2", "= edit #1", "= markup #1", "- markup off #2", "+ send #3", "- delete #2",
+                          "- delete #3", "- delete #1", "~ Сохранено", "~! Нельзя", "~ (пустой ответ)",
+                          "~ (повторный ответ) ещё раз", "~ (повторный ответ)"]
+    assert rec.calls[0].body == "<b>Список</b>\nдва", "тело — текст HTML как ушёл"
+    assert rec.calls[8].toast == "Сохранено" and rec.calls[11].toast is None
+
+
+async def test_each_chat_has_its_own_numbering_and_a_foreign_chat_is_labelled(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await bot.send_message(PEER, "уведомление", reply_markup=kb([("Скрыть", "hd")]))
+    await bot.send_message(77, "y")
+    await bot.edit_message_reply_markup(chat_id=PEER, message_id=tg.alive(PEER)[0], reply_markup=None)
+    await bot.send_message(PEER, "второе")
+    await bot.send_message(CH, "z")
+    assert heads(tape.record()) == ["+ send #1 → чат пользователь", "+ send #1 → чат tg 77",
+                                    "- markup off #1 → чат пользователь", "+ send #2 → чат пользователь", "+ send #2"]
+
+
+async def test_only_the_last_step_is_recorded_and_numbers_run_through_the_steps(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await bot.send_message(CH, "введи число", reply_markup=kb([("⬅️ Отмена", "m:main")]))
+    await bot.answer_callback_query("q1")
+    said = tg.says(CH, "5")
+    tape.step("> text «5»", person=said.message_id)
+    await bot.delete_message(CH, said.message_id)
+    await bot.send_message(CH, "готово")
+    await bot.answer_callback_query("q1")
+    rec = tape.record()
+    assert rec.action == "> text «5»"
+    assert heads(rec) == ["- delete #3", "+ send #4", "~ (повторный ответ)"]
+    assert [c.head for c in rec.everything] == ["+ send #2", "~ (пустой ответ)", *heads(rec)]
+
+
+async def test_the_first_message_of_the_person_is_number_one():
+    bot, tg = telegram()
+    tape = Tape(tg, CH)
+    said = tg.says(CH, "/start")
+    tape.step("> /start", person=said.message_id)
+    await bot.send_message(CH, "привет")
+    await bot.delete_message(CH, said.message_id)
+    assert heads(tape.record()) == ["+ send #2", "- delete #1"]
+
+
+async def test_a_step_without_calls_records_nothing(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await bot.send_message(CH, "x")
+    tape.step("> press m:none")
+    rec = tape.record()
+    assert rec.calls == [] and [c.head for c in rec.everything] == ["+ send #2"]
+
+
+async def test_an_edit_of_a_deleted_message_is_a_refusal_line_and_not_a_limit_problem(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    await bot.delete_message(CH, menu)
+    with pytest.raises(TelegramBadRequest):
+        await bot.edit_message_text("новый", chat_id=CH, message_id=menu)
+    with pytest.raises(TelegramBadRequest):
+        await bot.edit_message_reply_markup(chat_id=CH, message_id=menu, reply_markup=None)
+    rec = tape.record()
+    assert heads(rec) == ["- delete #1", "! правка удалённого #1 — отказ", "! правка удалённого #1 — отказ"]
+    assert checks.problems("adm.x", rec, {}) == []
+
+
+async def test_a_refusal_ordered_before_the_step_keeps_the_numbers(chat):
+    bot, tg, tape, menu = chat
+    tg.fail["sendMessage"] = ["Forbidden: bot was blocked by the user"]
+    tg.fail["editMessageText"] = [NOT_FOUND_EDIT, "Bad Request: can't parse entities"]
+    tape.step("> press m:users", pressed=menu)
+    with pytest.raises(TelegramBadRequest):
+        await bot.send_message(PEER, "уведомление")
+    await bot.send_message(PEER, "повтор")
+    for _ in range(2):
+        with pytest.raises(TelegramBadRequest):
+            await bot.edit_message_text("x", chat_id=CH, message_id=menu)
+    await bot.send_message(CH, "дальше")
+    assert heads(tape.record()) == [
+        "! sendMessage → чат пользователь — отказ: Forbidden: bot was blocked by the user",
+        "+ send #1 → чат пользователь", "! правка удалённого #1 — отказ",
+        "! editMessageText #1 — отказ: Bad Request: can't parse entities", "+ send #2"]
+
+
+async def test_a_refusal_ordered_inside_a_step_is_a_stand_error(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    tg.fail["sendMessage"] = ["Forbidden: bot was blocked by the user"]
+    with pytest.raises(TelegramBadRequest):
+        await bot.send_message(CH, "x")
+    with pytest.raises(AssertionError, match="очередь отказов sendMessage"):
+        tape.record()
+
+
+async def test_a_message_of_the_person_not_named_in_the_step_breaks_the_count(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    tg.says(CH, "5")
+    await bot.send_message(CH, "x")
+    with pytest.raises(AssertionError, match="не сводит номера"):
+        tape.record()
+
+
+async def test_an_unknown_method_fails_with_its_name_and_leaves_its_line(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    with pytest.raises(AttributeError):
+        await bot(GetChat(chat_id=CH))
+    with pytest.raises(UnknownMethod, match="getChat"):
+        tape.record()
+    assert heads(tape.record()) == ["? getChat"]
+
+
+async def test_service_methods_leave_no_line(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    tg.calls.append(("setMyCommands", SetMyCommands(commands=[])))
+    await bot.send_message(CH, "x")
+    assert heads(tape.record()) == ["+ send #2"]
+
+
+async def test_history_before_the_tape_is_not_taken_for_new_messages():
+    bot, tg = telegram()
+    await bot.send_message(CH, "давнее")
+    menu = tg.post(CH, "меню", kb([("a", "m:a")]))
+    tape = Tape(tg, CH)
+    tape.step("> press m:a", pressed=menu)
+    await bot.send_message(CH, "новое")
+    assert heads(tape.record()) == ["+ send #2"]
+
+
+async def test_the_live_menu_follows_menus_and_ignores_hide_only(chat):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:users", pressed=menu)
+    m2 = await bot.send_message(CH, "меню", reply_markup=kb([("👥 Пользователи", "m:users")]))
+    await bot.send_message(CH, "✅ Готово", reply_markup=kb([("Скрыть", "hd")]))
+    await bot.send_message(PEER, "чужое", reply_markup=kb([("a", "m:a")]))
+    tape.record()
+    assert tape.nav == m2.message_id and tape.number(CH, m2.message_id) == 2
+
+
+async def test_buttons_url_copy_text_and_red_serialize_in_the_reference_form(chat):
+    bot, tg, tape, menu = chat
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ Отмена", callback_data="m:main"),
+         InlineKeyboardButton(text="🗑 Удалить", callback_data="d:del:7", style="danger")],
+        [InlineKeyboardButton(text="📖 Инструкция", url="https://example.org/x")],
+        [InlineKeyboardButton(text="📋 Скопировать", copy_text=CopyTextButton(text="Привет!\nЖми ссылку"))]])
+    tape.step("> press d:ask:7", pressed=menu)
+    await bot.edit_message_reply_markup(chat_id=CH, message_id=menu, reply_markup=None)
+    await bot.send_message(CH, "Удалить <b>iPhone</b>?\nНазад не вернуть", reply_markup=markup)
+    await bot.answer_callback_query("q1", text="Готово", show_alert=True)
+    assert serialize("cl.dev.del", "подтверждение", tape.record()) == (
+        "### cl.dev.del — подтверждение\n"
+        "> press d:ask:7\n"
+        "- markup off #1\n"
+        "+ send #2\n"
+        "Удалить <b>iPhone</b>?\n"
+        "Назад не вернуть\n"
+        "  [⬅️ Отмена | m:main] [🗑 Удалить | d:del:7 | красная]\n"
+        "  [📖 Инструкция | https://example.org/x]\n"
+        "  [📋 Скопировать | copy:Привет!\\nЖми ссылку]\n"
+        "~! Готово\n")
+
+
+def test_serialize_writes_a_title_less_header_and_skips_toast_bodies():
+    rec = Record(action="> call ping", calls=[Call("~ x", body="не печатается", toast="x"), Call("- delete #2")])
+    assert serialize("adm.ev", "", rec) == "### adm.ev\n> call ping\n~ x\n- delete #2\n"
+    assert markup_lines(None) == []
