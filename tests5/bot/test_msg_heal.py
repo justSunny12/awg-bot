@@ -1,0 +1,290 @@
+"""Правка сообщений по записям (`lists/msgs/heal`): вытесненный снимок — тем же действием, до ответа отправки;
+отказы Telegram; 429 в действии и на такте; проход такта, темп чата и бота; две правки разом.
+
+Цена ошибки: правка после ответа обработчику — человек нажимает только что показанную ссылку и получает «больше
+не хранится»; снятые обе ссылки вместо одной — список больше не открыть; правка без клавиатуры — пропадают
+«⏱ Продлить» и «Скрыть»; «not found», оставивший запись, — такт каждую ночь правит удалённое; 403, снявший отметку,
+— ссылка отвечает «списка нет», будто подделана; сеть, снявшая запись, — ссылка так и умрёт; 429, которого ждёт
+обработчик, — человек минутами смотрит на часики; две правки одного сообщения — лишний запрос под флуд-контроль.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+
+import pytest
+
+from awgbot.bot.lists.msgs import heal
+from awgbot.bot.store import expiry
+from awgbot.bot.store import msgs as records
+from tests5.bot import _chat
+from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, UTC3, Rig, kb_json
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    r = Rig(tmp_path, monkeypatch)
+    yield r
+    r.close()
+
+
+async def _shown(rig, *pairs, markup=EXTEND, chat=CHAT) -> int:
+    body = "⚠️ Не доставлено: Боря" + "".join(f" {rig.link(k, label, new=True)}" for label, k in pairs)
+    return await rig.send(body, markup, chat)
+
+
+def _night(rig, now=None):
+    return rig.run(heal.nightly(rig.bot, rig.db, now=now or rig.now, tz=UTC3))
+
+
+# ── вытеснение: правка тем же действием ──
+
+async def test_the_51st_snapshot_edits_the_old_message_before_the_send_returns(rig):
+    k1 = rig.snap()
+    a = await _shown(rig, ("и ещё 27", k1))
+    b = await rig.evict_first()
+    names = [(n, m.message_id if n.startswith("edit") else None) for n, m in rig.tg.calls]
+    assert names.index(("editMessageText", a)) > len(names) - 3, "правка не тем же действием"
+    assert "list-snap-" not in rig.text(a) and rig.text(a).endswith("Боря и ещё 27")
+    assert rig.kb(a) == EXTEND and rig.row(k1) == (0, "evicted") and rig.tg.has(CHAT, b)
+
+
+async def test_the_51st_snapshot_edits_the_caption_of_an_old_photo(rig):
+    k1 = rig.snap()
+    cap = "📣 Не доставлено: Боря " + rig.link(k1, "и ещё 27", new=True)
+    a = (await rig.run(rig.bot.send_photo(CHAT, "DUMMYPHOTO", caption=cap, reply_markup=EXTEND))).message_id
+    await rig.evict_first()
+    assert ("editMessageCaption", a) in rig.edits(a) and ("editMessageText", a) not in rig.edits(a)
+    assert rig.text(a).endswith("Боря и ещё 27") and rig.kb(a) == EXTEND
+    assert rig.rec(a).cap and rig.rec(a).keys == ()
+
+
+async def test_of_two_links_only_the_dead_one_is_replaced(rig):
+    k1, k2 = rig.snap(), rig.snap()
+    a = await _shown(rig, ("и ещё 20", k1), ("и ещё 27", k2))
+    await rig.evict_first()
+    text = rig.text(a)
+    assert f"-{k1}" not in text and f"-{k2}-n" in text
+    assert rig.rec(a).keys == (k2,) and rig.rec(a).html == text and rig.row(k2) == (a, "")
+
+
+async def test_nothing_dead_means_no_edit(rig):
+    await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(10)
+    await rig.send("Новый итог " + rig.link(rig.snap()))
+    assert rig.edits() == []
+
+
+# ── отказы Telegram ──
+
+async def test_not_found_drops_the_record_and_its_snapshots_without_a_mark(rig):
+    k1, k2 = rig.snap(), rig.snap()
+    a = await _shown(rig, ("и ещё 20", k1), ("и ещё 27", k2))
+    rig.tg.refuse("editMessageText", _chat.NOT_FOUND_EDIT, mid=a)
+    await rig.evict_first()
+    assert rig.rec(a) is None and rig.row(k1) is None and rig.row(k2) is None
+
+
+@pytest.mark.parametrize("err", [_chat.forbidden, _chat.CANT_EDIT, _chat.CHAT_NOT_FOUND])
+async def test_a_final_refusal_drops_the_record_and_keeps_the_mark(rig, err):
+    k1 = rig.snap()
+    a = await _shown(rig, ("и ещё 27", k1))
+    rig.tg.refuse("editMessageText", err, mid=a)
+    await rig.evict_first()
+    assert rig.rec(a) is None and rig.row(k1) == (0, "evicted")
+
+
+@pytest.mark.parametrize("err", [_chat.network, _chat.server, _chat.unauthorized])
+async def test_an_unreachable_telegram_keeps_the_record_and_the_next_tick_edits(rig, err):
+    k1 = rig.snap()
+    a = await _shown(rig, ("и ещё 27", k1))
+    rig.tg.refuse("editMessageText", err, mid=a)
+    await rig.evict_first()
+    assert rig.rec(a).keys == (k1,) and "list-snap-" in rig.text(a)
+    await _night(rig)
+    assert "list-snap-" not in rig.text(a) and rig.rec(a).keys == ()
+
+
+async def test_not_modified_counts_as_done_and_updates_the_record(rig):
+    k1, k2 = rig.snap(), rig.snap()
+    a = await _shown(rig, ("и ещё 20", k1), ("и ещё 27", k2))
+    rig.tg.refuse("editMessageText", _chat.NOT_MODIFIED, mid=a)
+    await rig.evict_first()
+    rec = rig.rec(a)
+    assert rec.keys == (k2,) and f"-{k1}" not in rec.html and f"-{k2}-n" in rec.html
+
+
+# ── 429 в действии ──
+
+async def test_429_in_an_action_does_not_wait_and_a_background_task_retries(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.tg.refuse("editMessageText", _chat.flood(7), mid=a)
+    t0 = rig.clk.now
+    await rig.evict_first()
+    assert len(rig.edits(a)) == 1 and "list-snap-" in rig.text(a) and rig.clk.now - t0 < 7
+    await rig.settle()
+    assert "list-snap-" not in rig.text(a) and rig.clk.now - t0 >= 7 and rig.rec(a).keys == ()
+
+
+async def test_the_background_retry_waits_at_most_ten_minutes(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.tg.refuse("editMessageText", _chat.flood(3600), mid=a)
+    t0 = rig.clk.now
+    await rig.evict_first()
+    await rig.settle()
+    assert "list-snap-" not in rig.text(a) and heal.RETRY_MAX_S == 600
+    assert 600 <= rig.clk.now - t0 < 610
+
+
+async def test_an_action_skips_a_message_waiting_for_its_429_retry(rig):
+    a = await _shown(rig, ("и ещё 20", rig.snap()))
+    b = await _shown(rig, ("и ещё 27", rig.snap()))
+    heal._retry[(CHAT, a)] = 5
+    rig.fill(50 - rig.live())
+    rig.snap()
+    await rig.send("Новый итог " + rig.link(rig.snap()))           # вытеснены оба
+    assert rig.edits(a) == [] and "list-snap-" not in rig.text(b)
+
+
+async def test_an_action_edits_at_most_three_messages_and_leaves_the_rest_to_the_tick(rig):
+    shown = [await _shown(rig, (f"и ещё {i + 20}", rig.snap())) for i in range(5)]
+    rig.fill(50 - rig.live())
+    for _ in range(4):
+        rig.snap()
+    await rig.send("Новый итог " + rig.link(rig.snap()))
+    edited = [m for m in shown if "list-snap-" not in rig.text(m)]
+    assert len(edited) == heal.ACTION_MAX == 3
+    assert all(rig.rec(m).keys for m in shown if m not in edited)
+    await _night(rig)
+    assert all("list-snap-" not in rig.text(m) for m in shown)
+
+
+# ── две правки разом и правка обработчика во время правки ──
+
+async def test_two_heals_of_a_chat_at_once_edit_the_message_once(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.fill(50 - rig.live())
+    rig.snap()                                                    # вытеснен, отправки ещё не было
+    both = asyncio.gather(*(heal.heal_chat(rig.bot, rig.db, CHAT, now=rig.now, tz=UTC3, spawn=rig.spawn)
+                            for _ in range(2)))
+    assert sum(await rig.run(both)) == 1 and rig.edits(a) == [("editMessageText", a)]
+
+
+async def test_two_ticks_at_once_edit_a_message_once_and_count_it_once(rig):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    later = datetime(2026, 11, 27, 0, 2, tzinfo=UTC3)              # срок снимка прошёл
+    got = await rig.run(asyncio.gather(*(heal.nightly(rig.bot, rig.db, now=later, tz=UTC3) for _ in range(2))))
+    assert len(rig.edits(a)) == 1 and sum(s["links"] for s in got) == 1
+
+
+async def test_a_handler_edit_during_the_heal_edit_is_not_overwritten(rig, monkeypatch, caplog):
+    rig.tg.date = T0 - timedelta(hours=25)
+    mid = await rig.send("✅ Готово")
+    real = rig.tg._editMessageReplyMarkup
+
+    def meanwhile(m):
+        out = real(m)
+        records.put(rig.db, CHAT, mid, "", "📋 Свои сайты", kb_json(MENU), [], "✅ Сайт добавлен", now=rig.now)
+        return out
+    monkeypatch.setattr(rig.tg, "_editMessageReplyMarkup", meanwhile)
+    with caplog.at_level(logging.INFO):
+        await _night(rig)
+    rec = rig.rec(mid)
+    assert rec.kb == kb_json(MENU) and rec.note == "✅ Сайт добавлен"
+    assert "запись изменилась во время правки" in caplog.text
+
+
+async def test_a_link_edit_strips_the_note_too(rig):
+    key = rig.snap()
+    mid = await rig.send("📋 <b>Свои сайты</b>", MENU)
+    note = "⚠️ Не добавлено: r0.example " + rig.link(key, "и ещё 7")
+    records.put(rig.db, CHAT, mid, expiry.iso(T0), note + "\n\n📋 <b>Свои сайты</b>", None, [key], note, now=rig.now)
+    await _night(rig, datetime(2026, 11, 27, 0, 2, tzinfo=UTC3))
+    assert "list-snap-" not in rig.text(mid) and rig.rec(mid).note == "⚠️ Не добавлено: r0.example и ещё 7"
+
+
+# ── проход такта ──
+
+async def test_nothing_to_do_means_not_a_single_request_and_the_log_line_still(rig, caplog):
+    await _shown(rig, ("и ещё 27", rig.snap()))
+    n = len(rig.tg.calls)
+    with caplog.at_level(logging.INFO):
+        stats = await _night(rig)
+    assert len(rig.tg.calls) == n and stats == {"expired": 0, "links": 0, "hide": 0, "later": 0}
+    assert "lists: такт — истекло снимков 0" in caplog.text
+
+
+async def test_expired_snapshots_become_marks_and_their_messages_are_edited(rig):
+    k1 = rig.snap()
+    a = await _shown(rig, ("и ещё 27", k1))
+    stats = await _night(rig, datetime(2026, 11, 27, 0, 2, tzinfo=UTC3))
+    assert stats["expired"] == 1 and stats["links"] == 1 and rig.row(k1) == (0, "expired")
+    assert "list-snap-" not in rig.text(a)
+    assert [[b.callback_data for b in r] for r in rig.kb(a).inline_keyboard] == [["ext:take:5"]]   # и «Скрыть» прочь
+
+
+async def test_hide_older_than_23h30_is_taken_off_younger_stays_action_buttons_remain(rig):
+    rig.tg.date = T0 - timedelta(hours=23, minutes=31)
+    old = await rig.send("⏱ Подписка истекает", EXTEND)
+    rig.tg.date = T0 - timedelta(hours=23, minutes=29)
+    young = await rig.send("✅ Готово")
+    stats = await _night(rig)
+    assert stats["hide"] == 1 and [[b.callback_data for b in r] for r in rig.kb(old).inline_keyboard] == \
+        [["ext:take:5"]]
+    assert rig.kb(young) == HIDE and rig.rec(old) is None
+
+
+async def test_a_message_needing_both_link_and_hide_gets_one_text_edit_with_the_new_keyboard(rig):
+    k1 = rig.snap()
+    a = await _shown(rig, ("и ещё 27", k1), markup=HIDE)
+    await _night(rig, datetime(2026, 11, 27, 0, 2, tzinfo=UTC3))
+    assert rig.edits(a) == [("editMessageText", a)] and rig.kb(a) is None and rig.rec(a) is None
+
+
+async def test_a_hundred_recipients_get_one_edit_each_at_the_bot_pace(rig):
+    rig.tg.date = T0 - timedelta(hours=25)
+    mids = [await rig.send("✅ Готово", HIDE, 7000 + i) for i in range(100)]
+    n = len(rig.tg.calls)
+    await _night(rig)
+    starts = sorted(rig.tg.when[n:])
+    assert sorted(m.message_id for _, m in rig.tg.calls[n:]) == sorted(mids)
+    assert all(b - a >= 1 / 20 - 1e-9 for a, b in zip(starts, starts[1:]))
+
+
+async def test_edits_in_one_chat_wait_a_second_apart(rig):
+    rig.tg.date = T0 - timedelta(hours=25)
+    for _ in range(3):
+        await rig.send("✅ Готово")
+    n = len(rig.tg.calls)
+    await _night(rig)
+    starts = rig.tg.when[n:]
+    assert len(starts) == 3 and all(b - a >= 1.0 - 1e-9 for a, b in zip(starts, starts[1:]))
+
+
+@pytest.mark.parametrize("asked, waited", [(3600, heal.WAIT_429_S), (5, 5)])
+async def test_429_on_the_tick_waits_at_most_a_minute_and_goes_on(rig, asked, waited):
+    rig.tg.date = T0 - timedelta(hours=25)
+    a = await rig.send("✅ Готово")
+    rig.tg.refuse("editMessageReplyMarkup", _chat.flood(asked), mid=a)
+    t0 = rig.clk.now
+    stats = await _night(rig)
+    assert stats["hide"] == 1 and rig.kb(a) is None and waited <= rig.clk.now - t0 < waited + 2
+
+
+async def test_a_second_429_leaves_the_rest_of_the_chat_for_later_and_other_chats_go_on(rig):
+    rig.tg.date = T0 - timedelta(hours=25)
+    a, b = await rig.send("✅ 1"), await rig.send("✅ 2")
+    c = await rig.send("✅ 3", HIDE, OTHER)
+    rig.tg.refuse("editMessageReplyMarkup", _chat.flood(5), mid=a, times=2)
+    stats = await _night(rig)
+    assert stats["later"] == 2 and stats["hide"] == 1
+    assert rig.kb(a) == HIDE and rig.kb(b) == HIDE and rig.kb(c, OTHER) is None
+
+
+async def test_the_tick_sweeps_records_idle_for_90_days(rig, caplog):
+    mid = await rig.send("✅ Готово")
+    records.drop_note(rig.db, CHAT, mid, now=rig.now)
+    with caplog.at_level(logging.INFO):
+        await _night(rig, T0 + timedelta(days=91))
+    assert rig.rec(mid) is None and "снято записей сообщений без дела: 1" in caplog.text

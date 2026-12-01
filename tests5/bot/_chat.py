@@ -3,17 +3,21 @@
 Настоящий `aiogram.Bot` поверх подставной сессии: помощники показа зовут те же методы, что в работе.
 Правка того же текста и тех же кнопок — отказ «not modified», правка и удаление несуществующего —
 отказ «not found», пачка удаления пропускает несуществующие. Отказ по заказу — `fail[метод]`
-(очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть).
+(очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть, вызываемое — исключение по
+запросу) или `refuse(метод, отказ, mid=…)` — только запросу о сообщении `mid`. Сообщение с подписью (фото,
+файл) правится только правкой подписи; дата ответа — `date` в момент отправки (правка её не двигает);
+`when` — показания `clock` на каждый запрос (подставные часы темпа).
 """
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
+                                TelegramRetryAfter, TelegramServerError, TelegramUnauthorizedError)
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 
 BOT_ID = 42
@@ -22,6 +26,35 @@ WHEN = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc)
 NOT_MODIFIED = "Bad Request: message is not modified: specified new message content and reply markup are exactly the same"
 NOT_FOUND_EDIT = "Bad Request: message to edit not found"
 NOT_FOUND_DELETE = "Bad Request: message to delete not found"
+CANT_EDIT = "Bad Request: message can't be edited"
+ID_INVALID = "Bad Request: MESSAGE_ID_INVALID"
+CHAT_NOT_FOUND = "Bad Request: chat not found"
+NO_TEXT = "Bad Request: there is no text in the message to edit"
+PARSE = "Bad Request: can't parse entities: unsupported start tag \"x\" at byte offset 0"
+TOO_LONG = "Bad Request: MESSAGE_TOO_LONG"
+
+
+def forbidden(m: Any) -> Exception:
+    return TelegramForbiddenError(m, "Forbidden: bot was blocked by the user")
+
+
+def flood(seconds: int) -> Callable[[Any], Exception]:
+    return lambda m: TelegramRetryAfter(m, f"Too Many Requests: retry after {seconds}", seconds)
+
+
+def network(m: Any) -> Exception:
+    return TelegramNetworkError(m, "Request timeout error")
+
+
+def server(m: Any) -> Exception:
+    return TelegramServerError(m, "Bad Gateway")
+
+
+def unauthorized(m: Any) -> Exception:
+    return TelegramUnauthorizedError(m, "Unauthorized")
+
+
+Refusal = str | Exception | Callable[[Any], Exception]
 
 
 def _kb(markup: Any) -> InlineKeyboardMarkup | None:
@@ -36,17 +69,26 @@ class Tg(BaseSession):
         self.chats: dict[int, dict[int, dict[str, Any]]] = {}
         self.calls: list[tuple[str, Any]] = []
         self.toasts: list[str | None] = []
-        self.fail: dict[str, list[str | Exception]] = {}
+        self.fail: dict[str, list[Refusal]] = {}
+        self.rules: list[tuple[str, int | None, Refusal]] = []
+        self.date = WHEN
+        self.clock: Callable[[], float] = lambda: 0.0
+        self.when: list[float] = []
         self.bot: Bot | None = None
         self._mid = 100
         self._upd = 0
 
     # ── чат ─────────────────────────────────────────────────────────────
     def post(self, chat: int, text: str = "x", markup: InlineKeyboardMarkup | None = None, *,
-             mine: bool = True) -> int:
+             mine: bool = True, caption: bool = False) -> int:
         self._mid += 1
-        self.chats.setdefault(chat, {})[self._mid] = {"text": text, "kb": _kb(markup), "mine": mine}
+        self.chats.setdefault(chat, {})[self._mid] = {"text": text, "kb": _kb(markup), "mine": mine,
+                                                      "date": self.date, "caption": caption}
         return self._mid
+
+    def refuse(self, name: str, err: Refusal, *, mid: int | None = None, times: int = 1) -> None:
+        """Следующие `times` запросов `name` (о сообщении `mid`, если назван) — отказ `err`."""
+        self.rules += [(name, mid, err)] * times
 
     def alive(self, chat: int) -> list[int]:
         """Сообщения чата с кнопками — то, что человек ещё может нажать."""
@@ -62,9 +104,9 @@ class Tg(BaseSession):
         v = self.chats[chat][mid]
         sender = {"id": BOT_ID, "is_bot": True, "first_name": "B"} if v["mine"] \
             else {"id": chat, "is_bot": False, "first_name": "P"}
-        return Message.model_validate({"message_id": mid, "date": WHEN, "chat": {"id": chat, "type": "private"},
-                                       "from": sender, "text": v["text"], "reply_markup": v["kb"]},
-                                      context={"bot": self.bot})
+        body = {"message_id": mid, "date": v.get("date", WHEN), "chat": {"id": chat, "type": "private"},
+                "from": sender, "reply_markup": v["kb"], ("caption" if v.get("caption") else "text"): v["text"]}
+        return Message.model_validate(body, context={"bot": self.bot})
 
     def says(self, chat: int, text: str = "t") -> Message:
         """Сообщение человека в чат."""
@@ -88,17 +130,44 @@ class Tg(BaseSession):
     async def make_request(self, bot: Bot, method: Any, timeout: int | None = None) -> Any:
         name = method.__api_method__
         self.calls.append((name, method))
+        self.when.append(self.clock())
+        err: Refusal | None = None
+        for i, (rule, mid, one) in enumerate(self.rules):
+            if rule == name and (mid is None or getattr(method, "message_id", None) == mid):
+                err = self.rules.pop(i)[2]
+                break
         queue = self.fail.get(name)
-        if queue:
+        if err is None and queue:
             err = queue.pop(0)
-            raise TelegramBadRequest(method, err) if isinstance(err, str) else err
+        if err is not None:
+            if isinstance(err, str):
+                raise TelegramBadRequest(method, err)
+            raise err if isinstance(err, Exception) else err(method)
         return getattr(self, "_" + name)(method)
 
     def _sendMessage(self, m: Any) -> Message:
         return self._msg(m.chat_id, self.post(m.chat_id, m.text, m.reply_markup))
 
+    def _media(self, m: Any) -> Message:
+        return self._msg(m.chat_id, self.post(m.chat_id, m.caption or "", m.reply_markup, caption=True))
+
+    _sendPhoto = _sendDocument = _sendAnimation = _sendVideo = _media
+
+    def _sendMediaGroup(self, m: Any) -> list[Message]:
+        return [self._msg(m.chat_id, self.post(m.chat_id, getattr(one, "caption", None) or "", caption=True))
+                for one in m.media]
+
+    def _editMessageCaption(self, m: Any) -> Message:
+        v = self._find(m, NOT_FOUND_EDIT)
+        if v["text"] == (m.caption or "") and v["kb"] == _kb(m.reply_markup):
+            raise TelegramBadRequest(m, NOT_MODIFIED)
+        v.update(text=m.caption or "", kb=_kb(m.reply_markup))
+        return self._msg(m.chat_id, m.message_id)
+
     def _editMessageText(self, m: Any) -> Message:
         v = self._find(m, NOT_FOUND_EDIT)
+        if v.get("caption"):
+            raise TelegramBadRequest(m, NO_TEXT)
         if v["text"] == m.text and v["kb"] == _kb(m.reply_markup):
             raise TelegramBadRequest(m, NOT_MODIFIED)
         v.update(text=m.text, kb=_kb(m.reply_markup))

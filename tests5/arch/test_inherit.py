@@ -36,6 +36,8 @@ LEGACY: dict[str, frozenset[str]] = {
     "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
     # вход и фильтр маршрутов: диспетчер зовёт только наследников своих предков
     "awgbot/bot/filters.py": frozenset({"BaseFilter"}),
+    # учёт сообщений по ответам Telegram: посредник запросов сессия зовёт только у наследника своего предка
+    "awgbot/bot/lists/msgs/watch.py": frozenset({"BaseRequestMiddleware"}),
     "awgbot/bot/middleware.py": frozenset({"BaseMiddleware"}),
     # группы состояний диалогов: имена «Группа:поле» для памяти диалогов собирает метакласс предка
     "awgbot/bot/states.py": frozenset({"StatesGroup"}),

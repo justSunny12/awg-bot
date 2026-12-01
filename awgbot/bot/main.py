@@ -194,6 +194,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
                        step_s: float) -> int:
     # aiogram — только после хранилища: чужая база и отказ диска не стоят его импорта
     from awgbot.bot import api, display, routers
+    from awgbot.bot.lists import msgs
     from awgbot.bot.tg import alive, poll
     from awgbot.bot.tg import session as tg_session
     make: Sessions = sessions or tg_session.make
@@ -235,6 +236,8 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             gate = dp["gate"]
             mark = alive.Alive(link, port)
             bot.session.middleware(mark)
+            # учёт сообщений — до опроса: первое же сообщение со ссылкой на снимок или «Скрыть» получает запись
+            msgs.attach(bot, db, spawn=aside)
             poller = poll.Poller(dp, bot, pause=pause)
             poller.start()
             if info.ok:
