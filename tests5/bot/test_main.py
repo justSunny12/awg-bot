@@ -97,6 +97,15 @@ async def stand(sockdir: str, tg: Tg, **kw: Any) -> AsyncIterator[Stand]:
         await s.agent.stop()
 
 
+def _stored_zone(store: Path) -> str | None:
+    """Пояс показа в хранилище; соединение не держится — его держит бот."""
+    db = open_store(store)
+    try:
+        return meta.zone(db)
+    finally:
+        db.close()
+
+
 async def test_getme_before_the_welcome_and_polling_after_zone_then_the_profile(sockdir):
     seen: dict[str, Any] = {}
     s = Stand(sockdir, Tg())
@@ -165,14 +174,11 @@ async def test_a_new_zone_after_reconnect_reaches_the_store(sockdir):
         await until(lambda: len(s.agent.named) == 1 and s.polls() >= 1)
         await s.agent.stop()
         await s.agent.start()
-        await until(lambda: len(s.settings.calls_of("zone")) == 2)
+        # Запись пояса идёт после ответа агента отдельной задачей: второй вызов — ещё не запись, ждать её саму.
+        await until(lambda: _stored_zone(s.store) == "Europe/Moscow")
         s.stop.set()
         assert await s.code() == 0
-    db = open_store(s.store)
-    try:
-        assert meta.zone(db) == "Europe/Moscow"
-    finally:
-        db.close()
+    assert _stored_zone(s.store) == "Europe/Moscow"
 
 
 async def test_stop_gives_code_0_and_closes_the_link(sockdir):
