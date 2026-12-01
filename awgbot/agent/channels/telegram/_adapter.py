@@ -31,7 +31,11 @@ restart}`: в ожидании отложенное на место не воз�
 Последнее слово бота о Telegram (`Adapter.heard`) — ответ на каждый вопрос «кто ты» (`adapter_up`: привет бота и
 такт монитора шлюза), тем же ключом `bot_link`: коммит будит снимок шлюза серверу. Бот не ответил — «не узнать»
 (`None`), а не «Telegram не отвечает»: молчание бота агенту — не слово о Telegram. Постановка, смена и выключение
-слово снимают — оно было о прежнем процессе бота.
+слово снимают — оно было о прежнем процессе бота. Пока итог положенного токена ждёт, слово даёт только соединение,
+открытое после постановки: ответ прежнего соединения и «бота нет» (заглушка порта — один и тот же объект) — «не
+узнать». Положенный токен не принят и прежний вернулся — слова нет: о положенном токене говорит `refused`, о связи —
+следующий ответ прежнего бота. Бот отключился вне ожидания (или агент перезапущен) — слово отстаёт до ближайшего
+вопроса «кто ты» (такт монитора шлюза).
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -40,7 +44,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Callable, Final
+from typing import Callable, Final, get_args
 
 from awgbot.agent.channels.telegram._host import Host, Refused
 from awgbot.agent.channels.telegram.api import Ui
@@ -54,7 +58,7 @@ log = logging.getLogger("awgbot.agent.telegram")
 
 # форма токена бота: номер бота, двоеточие, не меньше 20 знаков (та же, что у службы хоста)
 NAME_WAIT_S: Final = 60                 # сколько ждать, что бот на новом токене назовёт себя
-_HEARD: Final[dict[str, Heard]] = {"ok": "ok", "refused": "refused", "unreachable": "unreachable"}
+_HEARD: Final[dict[str, Heard]] = {h: h for h in get_args(Heard)}      # перечень — один, из типа договора
 
 
 def _token(check: TokenCheck) -> ApiError:
@@ -163,6 +167,9 @@ class Adapters:
             ui = self._ui.get()
             if self._laid_ui is not None and ui is self._laid_ui:
                 log.info("адаптер Telegram: ответ прежнего соединения бота — итог положенного токена ждёт нового")
+                # прежнее соединение (или «бота нет» и до, и после постановки) о новом токене не судит: слово,
+                # сказанное ботом на новом токене, ушло вместе с его соединением
+                self._hear(None)
                 return
             try:
                 info = ui.identity()
@@ -206,7 +213,8 @@ class Adapters:
                 return
             log.warning("адаптер Telegram: Telegram не принял положенный токен, служба хоста не довела итог (%s)", e)
             how = "restored"
-        self._store.put(LINK, {"refused": True, "heard": "refused"})
+        # прежний бот вернулся: «не принял» — о положенном токене (`refused`), о связи скажет его ответ
+        self._store.put(LINK, {"refused": True} if how == "restored" else {"refused": True, "heard": "refused"})
         # прежний бот на месте (или итог уже вынесен раньше — `idle`): кто он — скажет его привет
         self._store.put(BOT, {"on": False} if how == "off" else {"on": True, "number": 0})
         self._laid_ui = None

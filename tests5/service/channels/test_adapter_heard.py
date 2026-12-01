@@ -7,15 +7,19 @@
 """
 from __future__ import annotations
 
+from typing import get_args
+
 import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.agent.channels.telegram import model
 from awgbot.agent.channels.telegram.model import AdapterInfo
+from awgbot.agent.wire.gwchan import snapshot
 from awgbot.agent.channels.telegram.store import LINK, Store
 from tests5.kit import fake
 
 from . import _make
-from ._make import Absent, BOT_ID, TOKEN
+from ._make import Absent, BOT_ID, OLD_TOKEN, TOKEN
 
 
 def info(ok: bool = True, why: str = "") -> AdapterInfo:
@@ -139,3 +143,41 @@ def test_a_refused_lay_says_refused(tmp_path):
     now = st.api.adapter()
     assert (now.on, now.refused, now.heard) == (False, True, None), now
     assert Store(st.kernel).get(LINK).get("heard") == "refused"
+
+
+def test_the_word_of_a_new_bot_goes_away_with_its_connection_while_waiting(tmp_path):
+    host = _make.bot_host()
+    st = _make.stand_tg(tmp_path, role="gateway", host=host)            # бота нет при постановке
+    host.restarted.clear()
+    absent = st.ui_place.get()
+    st.api.adapter_lay(TOKEN)
+    st.ui_place.plug(bot(UNREACHABLE))
+    st.api.adapter_up()
+    assert st.api.adapter().heard == "unreachable"
+    st.ui_place.plug(None)                                              # соединение бота закрылось
+    assert st.ui_place.get() is absent, "заглушка «бота нет» — та же, что при постановке"
+    st.api.adapter_up()                                                 # такт монитора
+    now = st.api.adapter()
+    assert (now.waiting, now.heard) == (True, None), "слово ушедшего соединения пережило его"
+    assert host.calls_of("unit.adapter_settle") == []
+
+
+def test_a_refused_lay_with_the_previous_bot_back_has_no_word(tmp_path):
+    host = _make.bot_host()
+    st = _make.stand_tg(tmp_path, role="gateway", host=host)
+    host.restarted.clear()
+    st.api.adapter_lay(TOKEN)
+    st.ui_place.plug(bot(OK))
+    st.api.adapter_up()
+    assert st.api.adapter().number == BOT_ID
+    st.api.adapter_lay(OLD_TOKEN)
+    st.ui_place.plug(bot(REFUSED))
+    st.api.adapter_up()
+    now = st.api.adapter()
+    assert host.calls_of("unit.adapter_settle")[-1]["accepted"] is False
+    assert (now.on, now.refused, now.heard) == (True, True, None), now
+    assert Store(st.kernel).get(LINK) == {"refused": True}
+
+
+def test_the_list_of_words_is_the_same_on_the_wire():
+    assert get_args(model.Heard) == snapshot.HEARD

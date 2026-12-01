@@ -9,12 +9,15 @@
 причину (отказ на каждом ответе раз в 50 с иначе затопил бы журнал); принял — больше не зовётся до конца процесса.
 
 Связь с Telegram. Агент спрашивает бота «кто ты» (`Port.identity`) при привете и тактом монитора шлюза; ответ —
-последнее, что бот знает о Telegram, а знает он это по опросу. Здесь — только смены: Telegram не принял токен
-(401, 404) — `refused`; `UNREACHABLE_STREAK` сетевых неудач подряд (сеть, срок, ответ 5xx) — `unreachable`; первый
-удачный ответ, когда последнее слово — не «на связи», — `getMe` своего токена ещё раз (`api.ask`: кто бот — для
-итога положенного токена у агента) своей задачей, его итог — новое слово. Одинаковое слово подряд не
-повторяется, строка журнала — одна на смену. Прочие отказы опроса (409, 429, 400) — Telegram ответил, но ни
-«не принял», ни «не ответил» это не значит: слово и счёт неудач не меняются.
+последнее, что бот знает о Telegram, а знает он это по запросам своего токена. Здесь — только смены: Telegram не
+принял токен (401, 404 на любой запрос, в том числе на `getMe`, которым диспетчер поднимает опрос) — `refused`;
+`UNREACHABLE_STREAK` сетевых неудач опроса подряд (сеть, срок, ответ 5xx, ответ фронта не JSON) — `unreachable`.
+Удачный `getMe`, когда последнее слово — не «на связи», — сразу `ok` с этим ботом. Удачный ответ опроса, когда
+слово — не «на связи» (связь вернулась после обрыва), — `ok` с ботом из `api.ask` своей задачей: кто бот — для
+итога положенного токена у агента; aiogram помнит ответ `getMe` в боте (опрос без него не поднимается), так что в
+сеть этот вопрос не ходит. Одинаковое слово подряд не повторяется, строка журнала — одна на смену. Прочие отказы
+(409, 429, 400) — Telegram ответил, но ни «не принял», ни «не ответил» это не значит: слово не меняется, а счёт
+неудач, как и на любом ответе Telegram, сбрасывается — обрывы, разделённые ответом, в «не отвечает» не копятся.
 """
 from __future__ import annotations
 
@@ -23,9 +26,11 @@ import logging
 from typing import TYPE_CHECKING, Any, Final
 
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware, NextRequestMiddlewareType
-from aiogram.exceptions import TelegramNetworkError, TelegramNotFound, TelegramServerError, TelegramUnauthorizedError
-from aiogram.methods import GetUpdates, Response, TelegramMethod
+from aiogram.exceptions import (ClientDecodeError, TelegramAPIError, TelegramNetworkError, TelegramNotFound,
+                                TelegramServerError, TelegramUnauthorizedError)
+from aiogram.methods import GetMe, GetUpdates, Response, TelegramMethod
 from aiogram.methods.base import TelegramType
+from aiogram.types import User
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
@@ -44,12 +49,23 @@ REASON: Final = "telegram"
 UNREACHABLE_STREAK: Final = 3
 
 _REFUSED: Final = (TelegramUnauthorizedError, TelegramNotFound)      # Telegram ответил и токен не принял
-_SILENT: Final = (TelegramNetworkError, TelegramServerError)         # Telegram не ответил
+# Telegram не ответил; ответ не JSON — HTML-страница фронта при 5xx (как у `api.ask` на старте)
+_SILENT: Final = (TelegramNetworkError, TelegramServerError, ClientDecodeError)
 
 
 def _polls(method: object) -> bool:
     """Запрос — опрос (`getUpdates`); проверкой без сужения типа: запрос уходит дальше тем же, каким пришёл."""
     return isinstance(method, GetUpdates)
+
+
+def _unnamed(why: str) -> AdapterInfo:
+    return AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False,
+                       why="refused" if why == "refused" else "unreachable")
+
+
+def _named(me: User) -> AdapterInfo:
+    return AdapterInfo(provider="telegram", bot_id=me.id, username=(me.username or "")[:64],
+                       name=(me.first_name or "")[:128], ok=True)
 
 
 def _word(info: AdapterInfo) -> str:
@@ -76,26 +92,34 @@ class Alive(BaseRequestMiddleware):
 
     @property
     def asking(self) -> bool:
-        """Переспрос `getMe` после возврата связи в пути."""
+        """Вопрос «кто бот» после возврата связи в пути (`api.ask`: ответ `getMe`, который aiogram помнит в боте)."""
         return self._asking is not None
 
     async def __call__(self, make_request: NextRequestMiddlewareType[TelegramType], bot: Bot,
                        method: TelegramMethod[TelegramType]) -> Response[TelegramType]:
-        if not _polls(method):
-            return await make_request(bot, method)
+        polls = _polls(method)
         try:
             result = await make_request(bot, method)
         except _REFUSED:
             self._fails = 0
-            self._tell(AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False, why="refused"))
+            self._tell(_unnamed("refused"))
             raise
         except _SILENT:
-            self._fails += 1
-            if self._fails >= UNREACHABLE_STREAK:
-                self._tell(AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False,
-                                       why="unreachable"))
+            # сетевой сбой иного запроса — не опрос: «не отвечает» судит только длинный опрос
+            if polls:
+                self._fails += 1
+                if self._fails >= UNREACHABLE_STREAK:
+                    self._tell(_unnamed("unreachable"))
+            raise
+        except TelegramAPIError:
+            self._fails = 0                                      # Telegram ответил: слово то же
             raise
         self._fails = 0
+        if isinstance(method, GetMe) and isinstance(result, User):
+            self._tell(_named(result))
+            return result
+        if not polls:
+            return result
         if not self._port.identity().ok and self._asking is None:
             self._asking = asyncio.ensure_future(self._ask(bot))
         if not self.done and self._flight is None:

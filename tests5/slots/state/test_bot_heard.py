@@ -60,3 +60,13 @@ def test_a_delta_of_the_adapters_changes_the_word(w):
     s.delta(adapters=[{**ADAPTERS[0], "heard": "ok"}])
     s.settle()
     assert w.slots.channel(1).bot_heard == "ok"
+
+
+def test_a_delta_of_the_adapters_without_the_word_makes_it_unknown(w):
+    s = _session(w)
+    s.snap(adapters=[{**ADAPTERS[0], "heard": "ok"}])
+    s.settle()
+    assert w.slots.channel(1).bot_heard == "ok"
+    s.delta(adapters=ADAPTERS)
+    s.settle()
+    assert w.slots.channel(1).bot_heard is None, "слово прежнего снимка пережило адаптер без поля"

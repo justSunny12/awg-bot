@@ -12,14 +12,15 @@ import asyncio
 import os
 
 import pytest
-from aiogram import Bot
-from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
+from aiogram import Bot, Dispatcher
+from aiogram.exceptions import ClientDecodeError, TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import Link
-from awgbot.bot.api import Port
+from awgbot.bot.api import Port, ask
 from awgbot.bot.tg.alive import UNREACHABLE_STREAK, Alive
+from awgbot.bot.tg.poll import Poller
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.kit.tg import Tg, _answer, net, not_found, ok, unauthorized
 
@@ -142,7 +143,7 @@ async def _poll(s: Stand, n: int = 1) -> None:
     for _ in range(n):
         try:
             await s.bot.get_updates()
-        except (TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError):
+        except (TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError, ClientDecodeError):
             pass
 
 
@@ -150,12 +151,21 @@ def _server_error():
     return _answer(502, {"ok": False, "error_code": 502, "description": "Bad Gateway"})
 
 
-async def test_failures_in_a_row_then_the_first_success_ask_getme_once(sockdir):
+def _front_page(status: int = 502):
+    """Ответ фронта не JSON — HTML-страница при 5xx."""
+    async def reply(tg, bot, method):
+        return tg.check_response(bot=bot, method=method, status_code=status, content="<html>Bad Gateway</html>")
+    return reply
+
+
+async def test_failures_in_a_row_then_the_first_success_say_ok_without_a_new_getme(sockdir):
     fails = [net(connect=True), net(connect=False), _server_error()][:UNREACHABLE_STREAK]
     tg = Tg().on("getUpdates", *fails, ok([])).on("getMe", ok(ME))
     async with Stand(sockdir, tg) as s:
         s.updates.answer("alive", True)
         words = Words(s.port)
+        await s.bot.me()                                  # подъём опроса: getMe своего токена, aiogram его помнит
+        assert words.said == []
         await _poll(s, UNREACHABLE_STREAK - 1)
         assert words.said == [] and s.port.identity().ok, "обрыв длинного опроса выдан за «не отвечает»"
         await _poll(s)
@@ -163,8 +173,8 @@ async def test_failures_in_a_row_then_the_first_success_ask_getme_once(sockdir):
         await _poll(s, 3)
         await until(lambda: not s.alive.asking)
         assert words.said == ["unreachable", "ok"], "связь вернулась — слово не сменилось или сказано дважды"
-        assert tg.names().count("getMe") == 1, "первый удачный ответ — один getMe своего токена"
-        assert s.port.identity().bot_id == 4242
+        assert tg.names().count("getMe") == 1, "возврат связи сходил в сеть за getMe"
+        assert s.port.identity() == OK
 
 
 async def test_unreachable_at_start_turns_ok_on_the_first_answer_of_polling(sockdir):
@@ -220,4 +230,63 @@ async def test_other_refusals_of_polling_change_nothing(sockdir):
         for _ in range(UNREACHABLE_STREAK + 1):
             with pytest.raises(Exception):
                 await s.bot.get_updates()
+        assert words.said == []
+
+
+async def test_a_getme_success_after_unreachable_says_ok_at_once(sockdir):
+    tg = Tg().on("getMe", ok(ME))
+    async with Stand(sockdir, tg, start=UNREACHABLE) as s:
+        words = Words(s.port)
+        await s.bot.get_me()
+        assert words.said == ["ok"] and s.port.identity() == OK
+        assert not s.alive.asking and tg.names() == ["getMe"]
+
+
+async def test_a_refused_getme_of_the_polling_is_said_once(sockdir):
+    """Старт без Telegram, потом Telegram открылся и токен не принял: отказ приходит на getMe подъёма опроса."""
+    tg = Tg().on("getMe", net(connect=True), unauthorized()).on("getUpdates", ok([])).on("deleteWebhook", ok(True))
+    async with Stand(sockdir, tg, start=UNREACHABLE) as s:
+        s.port.named(await ask(s.bot))                    # старт процесса: Telegram не ответил
+        assert s.port.identity().why == "unreachable"
+        words = Words(s.port)
+        poller = Poller(Dispatcher(), s.bot, pause=(0.01, 0.02))
+        poller.start()
+        try:
+            await until(lambda: tg.names().count("getMe") >= 4)
+        finally:
+            await poller.stop()
+        assert words.said == ["refused"], "отказ подъёма опроса не сказан или сказан на каждом подъёме"
+        assert s.port.identity().why == "refused" and "getUpdates" not in tg.names()
+
+
+async def test_a_front_page_instead_of_json_counts_as_silence(sockdir):
+    tg = Tg().on("getUpdates", _front_page())
+    async with Stand(sockdir, tg) as s:
+        words = Words(s.port)
+        await _poll(s, UNREACHABLE_STREAK - 1)
+        assert words.said == []
+        await _poll(s)
+        assert words.said == ["unreachable"]
+
+
+async def test_any_answer_of_telegram_breaks_the_streak_and_keeps_the_word(sockdir):
+    conflict = _answer(409, {"ok": False, "error_code": 409, "description": "Conflict"})
+    tg = Tg().on("getUpdates", *([net(connect=True)] * (UNREACHABLE_STREAK - 1) + [conflict]
+                                  + [net(connect=True)] * (UNREACHABLE_STREAK - 1)), ok([]))
+    async with Stand(sockdir, tg) as s:
+        s.updates.answer("alive", True)
+        words = Words(s.port)
+        for _ in range(2 * UNREACHABLE_STREAK - 1):
+            with pytest.raises(Exception):
+                await s.bot.get_updates()
+        assert words.said == [], "неудачи, разорванные ответом Telegram, сложились в «не отвечает»"
+
+
+async def test_a_network_failure_of_another_request_is_not_counted(sockdir):
+    tg = Tg().on("sendMessage", net(connect=True))
+    async with Stand(sockdir, tg) as s:
+        words = Words(s.port)
+        for _ in range(UNREACHABLE_STREAK + 1):
+            with pytest.raises(TelegramNetworkError):
+                await s.bot.send_message(1, "x")
         assert words.said == []

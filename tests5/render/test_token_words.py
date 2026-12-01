@@ -11,7 +11,6 @@ import pytest
 
 from awgbot.proto import events as ev
 from awgbot.render import events
-from awgbot.render.gateway import server
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
@@ -25,8 +24,7 @@ def _shown(reason: str) -> str:
 
 def test_a_refused_token_is_said_in_words_without_the_code():
     got = _shown("bot_refused")
-    assert "bot_refused" not in got
-    assert got.endswith(server.TOKEN_WHY["bot_refused"])
+    assert got == '⚠️ <a data-ref="slot:3">Дача</a>: новый токен бота не применён: Telegram не принял новый токен'
 
 
 @pytest.mark.parametrize("code", ["host", "unknown", "<b>x</b>"])
