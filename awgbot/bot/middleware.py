@@ -20,8 +20,9 @@
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
 - в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
   раз и держится в памяти до `forget(None)`);
-- нажатие без доступного сообщения (Bot API отдаёт его без сообщения или с недоступным) до обработчика не
-  идёт — экраны разбирают сообщение под кнопкой, а его нет: ответ — как устаревшей кнопке (`stale.answer_stale`).
+- нажатие без доступного сообщения до обработчика не идёт — экраны разбирают сообщение под кнопкой, а его нет.
+  Под недоступным (Bot API не достал его ни из кэша, ни из Telegram) — сообщение уже удалено, новое меню, если
+  нужно, уже есть: только снять спиннер. Вовсе без сообщения — как устаревшей кнопке (`stale.answer_stale`).
 Упавший обработчик и отказ агента вход разбирает сам (`errors.py`): агент не ответил — нажатию всплывашка,
 сообщению строка не чаще раза в минуту на чат (иначе каждое сообщение — та же строка); диалог и хранилище
 не трогаются. Агент не ответил на `whoami` того, кого нет в кэше, — строка только команде активации
@@ -86,12 +87,6 @@ def opening(event: TelegramObject) -> bool:
     return (event.text.split(maxsplit=1) or [""])[0].split("@", 1)[0] in OPEN
 
 
-def _no_message(cb: CallbackQuery) -> bool:
-    """Нажатие, сообщения которого бот не видит: нет вовсе (Telegram прислал вместо него `inline_message_id`)
-    или оно недоступно (удалено, слишком старое)."""
-    return cb.message is None or isinstance(cb.message, InaccessibleMessage)
-
-
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -99,7 +94,9 @@ def _utc_now() -> datetime:
 class Gate(BaseMiddleware):
     """Вход диспетчера. `link` — соединение с агентом, `port` — исполнитель порта интерфейса (номер своего
     бота — из его `identity`), `db` — хранилище показа, `show_main` — главная роли новым сообщением в чат
-    (для нажатия, у которого сменились права или нет сообщения); `now`/`mono` — часы показа и счёт пауз."""
+    (для нажатия, у которого сменились права или нет сообщения); `now`/`mono` — часы показа и счёт пауз.
+    Нажатие под недоступным сообщением — только пустой ответ: сообщение уже удалено, новое меню, если нужно,
+    уже есть — его показ и стёр прежнее."""
 
     def __init__(self, link: Link, port: telegram_api.Ui, db: Db, show_main: stale.ShowMain, *,
                  now: Now = _utc_now, mono: Callable[[], float] = time.monotonic) -> None:
@@ -155,7 +152,13 @@ class Gate(BaseMiddleware):
                 role = ACTIVATION
             try:
                 data.update(actor=actor, who=who, role=role, clock=await self._clock())
-                if isinstance(event, CallbackQuery) and _no_message(event):
+                if isinstance(event, CallbackQuery) and isinstance(event.message, InaccessibleMessage):
+                    try:
+                        await event.answer()
+                    except Exception:                          # noqa: BLE001 — снять спиннер не вышло: и так уйдёт
+                        pass
+                    return None
+                if isinstance(event, CallbackQuery) and event.message is None:
                     await stale.answer_stale(event, self._main, **data)
                     return None
                 return await handler(event, data)

@@ -113,6 +113,7 @@ async def test_answer_stale_without_a_message_dims_nothing_and_shows_main_in_the
 async def test_answer_stale_under_an_inaccessible_message_dims_it_and_shows_main_in_its_chat(chat, db):
     bot, tg = chat
     old = await show.send_menu_to(bot, db, CH, "old", menu())
+    # прямой вызов: вход такое нажатие сюда не шлёт, но функцию зовут маршрутизатор `stale` и разбор отказа
     cb = _press(bot, {"message_id": old, "date": 0, "chat": {"id": CH, "type": "private"}})
     assert isinstance(cb.message, InaccessibleMessage)
     main = Main(db)

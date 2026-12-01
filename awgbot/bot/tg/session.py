@@ -42,7 +42,9 @@ TOTAL_S: Final = timeouts.OUT_TOTAL         # весь запрос: наруж�
 ATTEMPTS: Final = 3                         # попыток соединения на один запрос
 RETRY_PAUSE_S = 0.5                         # пауза между попытками
 
-_CONNECT_ERRORS: Final = (aiohttp.ServerTimeoutError, aiohttp.ClientConnectorError)
+# не `ServerTimeoutError`: это общий предок, и его подкласс `SocketTimeoutError` — таймаут чтения уже отправленного
+# запроса (повтор `sendMessage` — сообщение дважды); сертификатные `ClientSSLError` — подкласс ClientConnectorError
+_CONNECT_ERRORS: Final = (aiohttp.ConnectionTimeoutError, aiohttp.ClientConnectorError)
 
 
 class _ShortConnect(aiohttp.TCPConnector):

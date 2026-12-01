@@ -132,7 +132,7 @@ def test_the_default_total_limit_is_ten_seconds():
 
 # ── повтор — только неудачи соединения ──────────────────────────────────
 
-@pytest.mark.parametrize("cause", [lambda: aiohttp.ServerTimeoutError("connect"), connect_refused],
+@pytest.mark.parametrize("cause", [lambda: aiohttp.ConnectionTimeoutError("connect"), connect_refused],
                          ids=["connect-timeout", "refused-route"])
 async def test_a_failed_connect_is_retried_up_to_the_limit_and_the_last_error_is_raised(monkeypatch, bot, cause):
     errors = [_net(cause()) for _ in range(tg_session.ATTEMPTS)]
@@ -154,6 +154,15 @@ async def test_a_timeout_of_a_sent_request_is_not_retried(monkeypatch, bot):
     with pytest.raises(TelegramNetworkError):
         await bot(GetMe())
     assert api.calls == 1, "таймаут уже отправленного запроса повторился"
+
+
+async def test_a_read_timeout_of_a_sent_request_is_raised_from_the_first_attempt(monkeypatch, bot):
+    first = _net(aiohttp.SocketTimeoutError("read"))
+    api = _Api(monkeypatch, first, {"id": 1})
+    with pytest.raises(TelegramNetworkError) as got:
+        await bot(GetMe())
+    assert api.calls == 1, "таймаут чтения отправленного запроса повторился"
+    assert got.value is first
 
 
 async def test_an_api_error_is_not_retried(monkeypatch, bot):

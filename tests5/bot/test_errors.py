@@ -181,20 +181,45 @@ async def test_a_press_without_a_message_is_answered_as_stale_and_the_main_goes_
         assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "admin"
 
 
-async def test_a_press_under_an_inaccessible_message_dims_it_and_shows_the_main_in_its_chat(sockdir):
+async def test_a_denied_main_of_a_press_without_a_message_shows_the_main_of_the_new_role(sockdir):
+    async with entry(sockdir) as s:
+        s.access.answer("whoami", who(UID, "user"))
+        shown: list[tuple[int, dict]] = []
+
+        async def main_once(bot, chat, **ctx):
+            shown.append((chat, ctx))
+            if len(shown) == 1:
+                raise agent("denied", why="role")
+
+        s.gate._main = main_once
+        await s.feed(s.presses(UID, form="inline"))
+        assert s.whoami_calls() == 2, "кэш не сброшен"
+        assert len(shown) == 2 and shown[1][0] == UID and shown[1][1]["role"] == "client"
+        assert s.tg.names() == ["answerCallbackQuery", "answerCallbackQuery"], "человек остался без ответа"
+        assert s.got == []
+
+
+async def test_a_press_under_an_inaccessible_message_only_stops_the_spinner(sockdir):
     async with entry(sockdir) as s:
         await s.feed(s.presses(UID, mid=555, form="gone"))
         assert s.got == [], "нажатие под недоступным сообщением дошло до обработчика раздела"
-        assert s.tg.names() == ["answerCallbackQuery", "editMessageReplyMarkup"]
-        assert (s.tg.sent[1].chat_id, s.tg.sent[1].message_id, s.tg.sent[1].reply_markup) == (UID, 555, None)
-        assert len(s.main) == 1 and s.main[0][0] == UID and s.main[0][1]["role"] == "admin"
+        assert s.tg.names() == ["answerCallbackQuery"], "ушло что-то кроме пустого ответа"
+        assert s.tg.sent[0].text is None and not s.tg.sent[0].show_alert
+        assert s.main == [], "главная поверх меню, которое уже есть"
 
 
-async def test_a_refused_dim_of_an_inaccessible_message_still_shows_the_main(sockdir):
+async def test_a_refused_answer_under_an_inaccessible_message_is_silent(sockdir):
     async with entry(sockdir) as s:
-        s.tg.reset("editMessageReplyMarkup").on("editMessageReplyMarkup", bad("Bad Request: message to edit not found"))
+        s.tg.reset("answerCallbackQuery").on("answerCallbackQuery", bad("Bad Request: query is too old"))
         await s.feed(s.presses(UID, mid=555, form="gone"))
-        assert s.got == [] and len(s.main) == 1 and s.main[0][0] == UID
+        assert s.tg.names() == ["answerCallbackQuery"], "отказ ответа разобран как отказ агента"
+        assert s.got == [] and s.main == []
+
+
+async def test_a_stranger_pressing_under_an_inaccessible_message_hears_nothing(sockdir):
+    async with entry(sockdir, stranger()) as s:
+        await s.feed(s.presses(UID, mid=555, form="gone"))
+        assert s.got == [] and s.main == [] and s.tg.sent == []
 
 
 async def test_a_stranger_pressing_without_a_message_hears_nothing(sockdir):
