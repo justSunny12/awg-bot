@@ -194,20 +194,20 @@ THRESHOLDS: Final[Setting[list[tuple[int, str]]]] = Setting(
     "subscription.notify_thresholds_minutes",
     [(43200, "30 дней"), (20160, "14 дней"), (10080, "7 дней"), (1440, "1 день"), (120, "2 часа")],
     Limits("list"), _SUB, hot=False)
-GRACE_DAYS: Final = Setting("grace.grace_days", 14, Limits("int", 1, 365, unit="d"), "agent/grace.yaml", screen=True)
+GRACE_DAYS: Final = Setting("grace.grace_days", 14, Limits("int", 1, 365, unit="d"), "agent/grace.yaml", settable=True)
 PAUSE_YEAR: Final = Setting("pause.pause_max_total_days", 28, Limits("int", 1, 365, unit="d"), "agent/pause.yaml",
-                            screen=True)
+                            settable=True)
 PAUSE_MONTH: Final = Setting("pause.monthly_pause_days", 2, Limits("int", 0, 31, unit="d"), "agent/pause.yaml",
-                             screen=True)
-CODE_LEN: Final = Setting("email.resume_code_len", 8, Limits("int", 6, 16), "agent/mail.yaml", screen=True)
+                             settable=True)
+CODE_LEN: Final = Setting("email.resume_code_len", 8, Limits("int", 6, 16), "agent/mail.yaml", settable=True)
 # период такта писем с кодом выхода (`subscription.mail_codes`): свойство такта, а не ящика — ключ объявлен здесь, файл
 # — почты (`agent/mail.yaml`); ящик (`notify.mail`) его не читает
 MAIL_POLL_S: Final = Setting("email.poll_interval_sec", 60, Limits("int", 60, 3600, unit="s"), "agent/mail.yaml",
-                             screen=True)
+                             settable=True)
 # говорить ли администратору о взятой отсрочке (раздел «👥 События»): ключ читает агент — файл каталога агента,
 # строка исключения раскладки, как у `notifications.email_fallback`
 TELL_GRACE: Final = Setting("notifications.client_events.grace", True, Limits("bool"), "agent/notifications.yaml",
-                            screen=True)
+                            settable=True)
 EXPIRY_MINUTES: Final = Setting("app.scheduler.expiry_check_minutes", 60, Limits("int", 1, 1440, unit="min"),
                                 "agent/schedule.yaml")
 SETTINGS: Final = (KINDS, KIND_LABELS, THRESHOLDS, GRACE_DAYS, PAUSE_YEAR, PAUSE_MONTH, CODE_LEN, MAIL_POLL_S,

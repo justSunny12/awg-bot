@@ -65,7 +65,7 @@ class Setting(Generic[T]):
     файл каталога части (`agent/routing.yaml`), путь в нём — путь ключа без основы (исключения
     раскладки — строки `common/conflayout.ROWS`; сторож: у каждого объявленного ключа ровно одна
     строка раскладки и тот же файл). `hot` — значение читается при каждом обращении (иначе один
-    раз на процесс: правка требует перезапуска). `screen` — значение пишется операцией
+    раз на процесс: правка требует перезапуска). `settable` — значение пишется операцией
     `settings.set`; без него операция пишет только тумблер поверх тумблера. `secret` — значение
     лежит в файле секретов части и через настройки не читается и не пишется (`kernel.secretfile`).
     `keep` — едет в копию настроек шлюза на сервере (`keep1`): перечень — объявлениями
@@ -77,7 +77,7 @@ class Setting(Generic[T]):
     limits: Limits
     file: str
     hot: bool = True
-    screen: bool = False
+    settable: bool = False
     secret: bool = False
     keep: bool = False
     restore: Restore = "copy"
@@ -189,7 +189,7 @@ KEY: Final = "key"                       # ключ не «<основа>.<пу�
 FORMAT: Final = "format"                 # слово не разбирается как значение вида ключа
 RANGE: Final = "range"                   # число вне пределов (`lo`, `hi`)
 CHOICE: Final = "choice"                 # значение не из допустимых (`choices`)
-NOT_TOGGLE: Final = "not_toggle"         # ключ объявлен без `screen`, и в файле под ним не тумблер
+NOT_TOGGLE: Final = "not_toggle"         # ключ объявлен без `settable`, и в файле под ним не тумблер
 EMPTY: Final = "empty"                   # пусто, а значение обязательно
 IP_TYPO: Final = "ip_typo"               # цифры и точки, но не IP-адрес
 HOST: Final = "host"                     # не IP-адрес и не доменное имя
@@ -201,11 +201,11 @@ UNWRITABLE: Final = "unwritable"         # файл настроек не раз
 
 # ── настройки ядра (объявляет settings за ядро) ──────────────────────────────
 # Файл — по раскладке (`app.timezone`, `app.scheduler`, `app.misfire_grace`, `app.history` — `agent/schedule.yaml`).
-# Пределы, кроме `monitor_minutes`, в таблице допустимого не названы — только вид; ключи без `screen` пишутся с экрана
-# только тумблером.
+# Пределы, кроме `monitor_minutes`, в таблице допустимого не названы — только вид; ключи без `settable` пишутся
+# операцией только тумблером.
 _SCH: Final = "agent/schedule.yaml"
 MONITOR_MINUTES: Final = Setting("app.scheduler.monitor_minutes", 3, Limits("int", 1, 1440, unit="min"), _SCH,
-                                 screen=True)
+                                 settable=True)
 GRACE_INTERVAL_S: Final = Setting("app.misfire_grace.interval_seconds", 120, Limits("int", 0), _SCH, hot=False)
 GRACE_EXPIRY_S: Final = Setting("app.misfire_grace.expiry_seconds", 300, Limits("int", 0), _SCH, hot=False)
 GRACE_CRON_S: Final = Setting("app.misfire_grace.cron_seconds", 3600, Limits("int", 0), _SCH, hot=False)

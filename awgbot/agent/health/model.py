@@ -119,12 +119,12 @@ DISK_LOW_MB: Final = 200                                 # порог замеч
 # `keep` — перечень копии настроек шлюза
 _RES: Final = "agent/resource_alerts.yaml"
 _MON: Final = "agent/monitoring.yaml"
-ALERTS_ON: Final = Setting("resource_alerts.enabled", True, Limits("bool"), _RES, screen=True, keep=True)
+ALERTS_ON: Final = Setting("resource_alerts.enabled", True, Limits("bool"), _RES, settable=True, keep=True)
 THRESHOLD_CPU: Final = Setting("resource_alerts.thresholds_percent.cpu", 80, Limits("int", 1, 100, unit="pct"), _RES,
-                               screen=True, keep=True)
+                               settable=True, keep=True)
 THRESHOLD_RAM: Final = Setting("resource_alerts.thresholds_percent.ram", 80, Limits("int", 1, 100, unit="pct"), _RES,
-                               screen=True, keep=True)
+                               settable=True, keep=True)
 THRESHOLD_DISK: Final = Setting("resource_alerts.thresholds_percent.disk", 80, Limits("int", 1, 100, unit="pct"), _RES,
-                                screen=True, keep=True)
-ALERT_STREAK: Final = Setting("app.monitoring.alert_streak", 5, Limits("int", 1, 100), _MON, screen=True, keep=True)
+                                settable=True, keep=True)
+ALERT_STREAK: Final = Setting("app.monitoring.alert_streak", 5, Limits("int", 1, 100), _MON, settable=True, keep=True)
 SETTINGS: Final = (ALERTS_ON, THRESHOLD_CPU, THRESHOLD_RAM, THRESHOLD_DISK, ALERT_STREAK)

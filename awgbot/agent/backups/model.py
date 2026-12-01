@@ -326,9 +326,9 @@ PREPARED: Final = "prepared"
 # ── настройки ────────────────────────────────────────────────────────────────
 # канал — своя проверка владельца: значение из `Channel`, «почта» — только при настроенном ящике
 _SCH: Final = "agent/schedule.yaml"
-ENABLED: Final = Setting("app.scheduler.backup_enabled", True, Limits("bool"), _SCH, screen=True)
+ENABLED: Final = Setting("app.scheduler.backup_enabled", True, Limits("bool"), _SCH, settable=True)
 CHANNEL: Final = Setting("app.scheduler.backup_channel", "telegram", Limits("custom", choices=("telegram", "email")),
-                         _SCH, screen=True)
-DAY: Final = Setting("app.scheduler.backup_day", 1, Limits("int", 1, 28), _SCH, screen=True)
-HOUR: Final = Setting("app.scheduler.backup_hour", 12, Limits("int", 0, 23), _SCH, screen=True)
+                         _SCH, settable=True)
+DAY: Final = Setting("app.scheduler.backup_day", 1, Limits("int", 1, 28), _SCH, settable=True)
+HOUR: Final = Setting("app.scheduler.backup_hour", 12, Limits("int", 0, 23), _SCH, settable=True)
 SETTINGS: Final = (ENABLED, CHANNEL, DAY, HOUR)

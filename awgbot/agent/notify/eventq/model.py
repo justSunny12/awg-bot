@@ -127,9 +127,9 @@ CHANNEL: Final = "channel"                        # `invalid{why}`: подпис
 # `settings.kept()` видит только объявления агента. Файл — каталога агента, строки исключения раскладки
 # `common/conflayout` (как `notifications.email_fallback`); исполнение — у бота (звук сообщения).
 _NOTIF: Final = "agent/notifications.yaml"
-QUIET_ON: Final = Setting("quiet_hours.quiet_hours_enabled", False, Limits("bool"), _NOTIF, screen=True, keep=True)
-QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 0, 23), _NOTIF, screen=True, keep=True)
-QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, screen=True, keep=True)
+QUIET_ON: Final = Setting("quiet_hours.quiet_hours_enabled", False, Limits("bool"), _NOTIF, settable=True, keep=True)
+QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 0, 23), _NOTIF, settable=True, keep=True)
+QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True, keep=True)
 SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
 
 __all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Count", "Digest", "Entry", "Event", "FieldsJson",

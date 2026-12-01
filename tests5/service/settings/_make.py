@@ -37,17 +37,17 @@ WATCH = "settings.watch"
 
 # ── игрушечные объявления под основой `app.health` (файл части `agent/health.yaml`) ─────────────────
 # Реальные объявления области берутся из `model.py` владельцев; эти — для форм, которых в области нет:
-# тумблер без `screen`, слово с формой, секрет.
+# тумблер без `settable`, слово с формой, секрет.
 _H = "agent/health.yaml"
-STEP = Setting("app.health.step", 60, Limits("int", 10, 600, unit="s"), _H, screen=True)
-RATIO = Setting("app.health.ratio", 5, Limits("int", 0, 100, scale=10, unit="pct"), _H, screen=True)
-FLAG = Setting("app.health.flag", False, Limits("bool"), _H)                       # без `screen`: только тумблер
-COUNT = Setting("app.health.count", 3, Limits("int", 1), _H)                       # без `screen`, не тумблер
-MODE = Setting("app.health.mode", "fast", Limits("str", choices=("fast", "slow")), _H, screen=True)
-PEER = Setting("app.health.peer", "", Limits("str", form="ip_or_empty"), _H, screen=True)
-TARGET = Setting("app.health.target", "", Limits("str", form="host", max=64), _H, screen=True)
-LABEL = Setting("app.health.label", "", Limits("str", max=8), _H, screen=True)
-COLD = Setting("app.health.cold", 4, Limits("int", 0, 23), _H, screen=True, hot=False)
+STEP = Setting("app.health.step", 60, Limits("int", 10, 600, unit="s"), _H, settable=True)
+RATIO = Setting("app.health.ratio", 5, Limits("int", 0, 100, scale=10, unit="pct"), _H, settable=True)
+FLAG = Setting("app.health.flag", False, Limits("bool"), _H)                       # без `settable`: только тумблер
+COUNT = Setting("app.health.count", 3, Limits("int", 1), _H)                       # без `settable`, не тумблер
+MODE = Setting("app.health.mode", "fast", Limits("str", choices=("fast", "slow")), _H, settable=True)
+PEER = Setting("app.health.peer", "", Limits("str", form="ip_or_empty"), _H, settable=True)
+TARGET = Setting("app.health.target", "", Limits("str", form="host", max=64), _H, settable=True)
+LABEL = Setting("app.health.label", "", Limits("str", max=8), _H, settable=True)
+COLD = Setting("app.health.cold", 4, Limits("int", 0, 23), _H, settable=True, hot=False)
 TOKEN = Setting("app.health.token", "", Limits("str"), "agent/secrets.env", secret=True)
 LIST = Setting("app.health.list", (64496, 64497), Limits("list"), _H)               # список: в файле — JSON
 TOYS: tuple[Setting[Any], ...] = (STEP, RATIO, FLAG, COUNT, MODE, PEER, TARGET, LABEL, COLD, TOKEN, LIST)

@@ -276,7 +276,7 @@ INSTALL_WAIT_S: Final = 900                      # полная обвязка �
 
 # ── настройки ────────────────────────────────────────────────────────────────
 HANDSHAKE_MAX_AGE: Final = Setting("app.gateway.handshake_max_age", 300, Limits("int", 60, 86400, unit="s"),
-                                   "agent/gateways.yaml", screen=True, keep=True)
+                                   "agent/gateways.yaml", settable=True, keep=True)
 # интерфейс аплинка, заданный явно (пусто — определяется сам: тот, что назвал скрипт обвязки, иначе по хосту
 # `Endpoint` линка, иначе единственный не-линк); задан — сильнее всех правил определения. Проверка владельца —
 # форма имени интерфейса (`IfName`), иначе `invalid{why: uplink_interface}`

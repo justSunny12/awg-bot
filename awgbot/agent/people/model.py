@@ -56,7 +56,7 @@ class Recipient:
 # говорить ли администратору об активированном приглашении (`evt_profile_invite_activated`, раздел «👥 События»):
 # ключ читает агент — файл каталога агента, строка исключения раскладки, как у `notifications.email_fallback`
 TELL_ACTIVATION: Final = Setting("notifications.client_events.activation", True, Limits("bool"),
-                                 "agent/notifications.yaml", screen=True)
+                                 "agent/notifications.yaml", settable=True)
 SETTINGS: Final = (TELL_ACTIVATION,)
 
 __all__ = ["Bootstrap", "FriendDevice", "PauseDays", "Recipient", "Removed", "SETTINGS", "TELL_ACTIVATION"]

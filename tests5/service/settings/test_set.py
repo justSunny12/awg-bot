@@ -108,21 +108,21 @@ def test_a_secret_key_is_not_written_through_the_settings(st):
     assert (err.name, err.data.get("why")) == ("invalid", "key"), "секрет записан операцией настроек"
 
 
-def test_a_key_without_screen_takes_only_a_toggle_over_a_toggle_or_nothing(tmp_path):
+def test_a_key_without_settable_takes_only_a_toggle_over_a_toggle_or_nothing(tmp_path):
     st = _make.stand(tmp_path, values={_make.COUNT: 3})
     st.act_as(ADMIN)
     assert st.api.set(_make.FLAG.key, "true").text == "true", "тумблер поверх пустого места не записан"
     assert st.api.set(_make.FLAG.key, "false").text == "false", "тумблер поверх тумблера не записан"
     err = _refusal(st, _make.COUNT.key, "true")
     assert (err.name, err.data.get("why")) == ("invalid", "not_toggle"), \
-        "старая кнопка-тумблер переписала число под ключом без screen"
+        "старая кнопка-тумблер переписала число под ключом без settable"
     assert st.files.get(_make.COUNT) == 3
 
 
-def test_a_key_without_screen_takes_no_word_but_a_toggle(st):
-    """Ключ без `screen` с экрана пишется только тумблером: слово не того вида — отказ вида (как в 4.2)."""
+def test_a_key_without_settable_takes_no_word_but_a_toggle(st):
+    """Ключ без `settable` с экрана пишется только тумблером: слово не того вида — отказ вида (как в 4.2)."""
     err = _refusal(st, _make.COUNT.key, "5")
-    assert (err.name, err.data.get("why")) == ("invalid", "format"), "ключ без screen записан с экрана не тумблером"
+    assert (err.name, err.data.get("why")) == ("invalid", "format"), "ключ без settable записан с экрана не тумблером"
     assert "count" not in _make.path_of(st.root, _make.COUNT).read_text(encoding="utf-8")
 
 

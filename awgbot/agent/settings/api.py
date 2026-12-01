@@ -42,7 +42,7 @@ class Api(Protocol):
     def set(self, key: Key, value: Text) -> Value:
         """Записать значение ключа; ответ — записанное. Проверка — по объявлению: число —
         пределы или ряд, слово — ряд, форма, длина, тумблер — «true»/«false»; у ключа со своей
-        проверкой — проверка владельца (`Owners.checked`). Ключ объявлен без `screen` — пишется
+        проверкой — проверка владельца (`Owners.checked`). Ключ объявлен без `settable` — пишется
         только тумблер и только поверх тумблера или пустого места; не объявлен — `invalid{why:
         key}`. Записанное — сразу принятое (снимает `refused`). Отказы:
         `invalid{why: key | format | range | choice | not_toggle | empty | ip_typo | host | long |

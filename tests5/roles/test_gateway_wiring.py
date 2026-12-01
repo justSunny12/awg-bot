@@ -39,7 +39,7 @@ def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, mo
     for name, kind, key in owned:
         decl = decls[key]
         before = len(reached)
-        if decl.screen:
+        if decl.settable:
             try:
                 settings.api.set(key, _sample(decl))
             except ApiError:

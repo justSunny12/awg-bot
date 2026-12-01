@@ -322,7 +322,7 @@ FETCH_FAILED: Final = "fetch_failed"     # архив не скачался ил
 # ── настройки ────────────────────────────────────────────────────────────────
 _UPD: Final = "agent/updates.yaml"
 POLL_SCHEDULE: Final = Setting("updates.poll_schedule", "day", Limits("custom", choices=("day", "week", "month")), _UPD,
-                               screen=True)
+                               settable=True)
 POLL_HOUR: Final = Setting("updates.poll_hour", 10, Limits("int", 0, 23), _UPD)
 POLL_MINUTE: Final = Setting("updates.poll_minute", 0, Limits("int", 0, 59), _UPD)
 GUARD_MINUTES: Final = Setting("updates.guard_minutes", 10, Limits("int", 2, 60, unit="min"), _UPD)

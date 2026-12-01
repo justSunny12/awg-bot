@@ -110,11 +110,11 @@ IMAP_HOST: Final = Setting("email.imap_host", "", Limits("str", max=253), _MAIL)
 IMAP_PORT: Final = Setting("email.imap_port", 993, Limits("int", 1, 65535), _MAIL)
 SMTP_HOST: Final = Setting("email.smtp_host", "", Limits("str", max=253), _MAIL)
 SMTP_PORT: Final = Setting("email.smtp_port", 587, Limits("int", 1, 65535), _MAIL)
-RESUME_ON: Final = Setting("email.resume_enabled", True, Limits("bool"), _MAIL, screen=True)
+RESUME_ON: Final = Setting("email.resume_enabled", True, Limits("bool"), _MAIL, settable=True)
 RESUME_ADDRESS: Final = Setting("email.resume_address", "", Limits("str", form="mail_or_empty", max=254), _MAIL,
-                                screen=True)
+                                settable=True)
 # ключ читает агент (решение «письмом ли»): файл — каталога агента, строка исключения раскладки
 # `common/conflayout`; своя проверка владельца — без ящика не включается
 FALLBACK: Final = Setting("notifications.email_fallback", False, Limits("bool"), "agent/notifications.yaml",
-                          screen=True, keep=True)
+                          settable=True, keep=True)
 SETTINGS: Final = (IMAP_HOST, IMAP_PORT, SMTP_HOST, SMTP_PORT, RESUME_ON, RESUME_ADDRESS, FALLBACK)

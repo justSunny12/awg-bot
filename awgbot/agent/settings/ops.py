@@ -106,7 +106,7 @@ class Settings:
         return RuleInfo(key=key, kind=lim.kind, lo=lim.lo, hi=lim.hi,
                         choices=tuple(str(c)[:64] for c in lim.choices[:CHOICES_MAX]), form=lim.form, max=lim.max,
                         default="" if decl.secret else default[:DEFAULT_MAX], scale=max(1, lim.scale),
-                        unit=lim.unit, writable=decl.screen and not decl.secret, restart=not decl.hot)
+                        unit=lim.unit, writable=decl.settable and not decl.secret, restart=not decl.hot)
 
     def zone(self) -> Zone:
         """Пояс считается один раз на значение ключа (ключ — `hot=False`): смена пояса хоста, как и
@@ -143,10 +143,10 @@ class Settings:
         слово владельца, а не ряд объявления); слово до неё проходит вид объявления (тумблер —
         «true»/«false», число — числом: проверка владельца не обязана разбирать вид), а её
         значение — пределы объявления, иначе следующая сверка файла его бы не приняла. Без
-        проверки владельца — по объявлению. Ключ без `screen` — только тумблер поверх тумблера или
+        проверки владельца — по объявлению. Ключ без `settable` — только тумблер поверх тумблера или
         пустого места, проверка владельца — за ним."""
         try:
-            if not decl.screen:
+            if not decl.settable:
                 stored: object = _parse.toggle(decl.key, text, *self._held(contents, decl.key))
                 checked = self._owners().checked(decl.key, text)
                 return stored if checked is None else checked

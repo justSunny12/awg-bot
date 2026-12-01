@@ -1,20 +1,4 @@
 # Слова показа в договорах агента (`api.py`, `model.py`): «файл слово число мест». Перечень закрыт в обе
 # стороны и только убывает (test_bot_boundary.py): слово заменено словом ресурса — число опускается,
 # мест не осталось — строка снимается. Пересчитать: python -m tests5.arch.test_bot_boundary
-awgbot/agent/backups/model.py screen 4
 awgbot/agent/channels/telegram/model.py menu 1
-awgbot/agent/configs/model.py screen 3
-awgbot/agent/gw/host/model.py screen 1
-awgbot/agent/gw/mon/model.py screen 3
-awgbot/agent/health/model.py screen 5
-awgbot/agent/notify/eventq/model.py screen 3
-awgbot/agent/notify/mail/model.py screen 3
-awgbot/agent/peers/model.py screen 2
-awgbot/agent/people/model.py screen 1
-awgbot/agent/resolver/model.py screen 2
-awgbot/agent/routing/model.py screen 6
-awgbot/agent/settings/api.py screen 1
-awgbot/agent/settings/model.py screen 3
-awgbot/agent/subscription/model.py screen 6
-awgbot/agent/traffic/model.py screen 3
-awgbot/agent/updates/model.py screen 1

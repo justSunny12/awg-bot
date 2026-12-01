@@ -71,7 +71,7 @@ def test_rules_give_the_declaration_with_default_scale_and_unit(tmp_path):
     assert cold.restart is True, "ключ без hot не помечен «после перезапуска»"
 
 
-def test_rules_of_a_key_without_screen_are_not_writable(tmp_path):
+def test_rules_of_a_key_without_settable_are_not_writable(tmp_path):
     st = _make.stand(tmp_path)
     (count,) = st.api.rules([_make.COUNT.key])
     assert count.writable is False

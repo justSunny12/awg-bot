@@ -79,8 +79,8 @@ def test_the_eight_settings_with_their_defaults_limits_and_the_backup_list():
                         "app.gateway.egress_alert_streak": 2, "app.gateway.egress_targets": ("77.88.8.8", "8.8.8.8"),
                         "app.gateway.egress_port": 53, "app.gateway.egress_idle_multiplier": 4}
     keep = {k for k, s in got.items() if s.keep}
-    screen = {k for k, s in got.items() if s.screen}
-    assert keep == screen == {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud",
+    settable = {k for k, s in got.items() if s.settable}
+    assert keep == settable == {"app.gateway.monitor_minutes", "app.gateway.link_alert_loud",
                               "app.gateway.temp_alert_c"}
     assert all(s.file == "agent/gateways.yaml" for s in m.SETTINGS)
     mm, temp = got["app.gateway.monitor_minutes"].limits, got["app.gateway.temp_alert_c"].limits

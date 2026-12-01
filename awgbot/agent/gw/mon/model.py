@@ -139,10 +139,10 @@ class Hardware:
 # `keep` — перечень копии настроек шлюза
 _GW: Final = "agent/gateways.yaml"
 MONITOR_MINUTES: Final = Setting("app.gateway.monitor_minutes", 3, Limits("int", 1, 1440, unit="min"), _GW,
-                                 screen=True, keep=True)
-LINK_ALERT_LOUD: Final = Setting("app.gateway.link_alert_loud", True, Limits("bool"), _GW, screen=True, keep=True)
+                                 settable=True, keep=True)
+LINK_ALERT_LOUD: Final = Setting("app.gateway.link_alert_loud", True, Limits("bool"), _GW, settable=True, keep=True)
 TEMP_ALERT_C: Final = Setting("app.gateway.temp_alert_c", 75, Limits("int", 40, 100, unit="c"), _GW,
-                              screen=True, keep=True)
+                              settable=True, keep=True)
 LINK_ALERT_STREAK: Final = Setting("app.gateway.link_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_ALERT_STREAK: Final = Setting("app.gateway.egress_alert_streak", 2, Limits("int", 1), _GW)
 EGRESS_TARGETS: Final = Setting("app.gateway.egress_targets", ("77.88.8.8", "8.8.8.8"), Limits("list"), _GW)

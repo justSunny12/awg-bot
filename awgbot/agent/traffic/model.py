@@ -162,14 +162,14 @@ _LIMITS: Final = "agent/limits.yaml"
 _SCH: Final = "agent/schedule.yaml"
 # добавка при исчерпании: «N» ГБ, «N%», «N% M», 0 — без добавки; разбор и проверка — свои (`bonus_parse`,
 # `Built.setting_checks`); испорченная запись читается умолчанием
-BONUS_SETTING: Final = Setting("limits.traffic_bonus_gb", 100, Limits("custom", unit="gb"), _LIMITS, screen=True)
+BONUS_SETTING: Final = Setting("limits.traffic_bonus_gb", 100, Limits("custom", unit="gb"), _LIMITS, settable=True)
 WARN_PERCENT: Final = Setting("limits.traffic_warn_percent", 80, Limits("int", 1, 100, unit="pct"), _LIMITS)
 # говорить ли администратору об исчерпании и о добавке (раздел «👥 События» экрана настроек). Ключи читает агент
 # (кому выпускать событие): файл — каталога агента, строка исключения раскладки, как у `notifications.email_fallback`
 TELL_OVER: Final = Setting("notifications.client_events.over_limit", True, Limits("bool"), "agent/notifications.yaml",
-                           screen=True)
+                           settable=True)
 TELL_BONUS: Final = Setting("notifications.client_events.bonus", True, Limits("bool"), "agent/notifications.yaml",
-                            screen=True)
+                            settable=True)
 ONLINE_AFTER: Final = Setting("app.online_handshake_seconds", 300, Limits("int", 1, unit="s"), "agent/network.yaml")
 POLL_MINUTES: Final = Setting("app.scheduler.traffic_poll_minutes", 5, Limits("int", 1, 1440, unit="min"), _SCH)
 RESET_DAY: Final = Setting("app.scheduler.monthly_reset_day", 1, Limits("int", 1, 28), _SCH)

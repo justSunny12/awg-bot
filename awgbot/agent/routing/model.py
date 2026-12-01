@@ -301,23 +301,23 @@ _RT: Final = "agent/routing.yaml"
 _GW: Final = "agent/gateways.yaml"
 _HOME_LISTS: Final = ("https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Russia/outside-dnsmasq-ipset.lst",
                       "https://raw.githubusercontent.com/UnRKN/ru-blocklist/main/ru-blocklist.txt")
-ENABLED: Final = Setting("app.routing.enabled", False, Limits("bool"), _RT, screen=True)
+ENABLED: Final = Setting("app.routing.enabled", False, Limits("bool"), _RT, settable=True)
 TABLE: Final = Setting("app.routing.table", 100, Limits("int", 1, 0xFFFF - 30), _RT, hot=False)
 FWMARK: Final = Setting("app.routing.fwmark", 1, Limits("int", 1, 0x7FFFFFFF), _RT, hot=False)
 LISTS_URLS: Final = Setting("app.routing.lists_home_urls", _HOME_LISTS, Limits("list"), _RT, hot=False)
 LISTS_HOURS: Final = Setting("app.routing.lists_refresh_hours", 6, Limits("int", choices=(3, 6, 12, 24), unit="h"), _RT,
-                             screen=True)
+                             settable=True)
 DOMAINS_MAX: Final = Setting("app.routing.user_domains_max", 100, Limits("int", 0, 10_000), _RT)
 DENYLIST: Final = Setting("app.routing.denylist", (), Limits("list"), _RT)
 PROBE_TARGETS: Final = Setting("app.routing.probe_targets", ("77.88.8.8", "8.8.8.8"), Limits("list"), _GW)
 PROBE_PORT: Final = Setting("app.routing.probe_port", 53, Limits("int", 1, 65535), _GW)
 PROBE_SECONDS: Final = Setting("app.routing.probe_seconds", 30, Limits("int", choices=(30, 45, 60), unit="s"), _GW,
-                               screen=True)
+                               settable=True)
 PROBE_IDLE: Final = Setting("app.routing.probe_idle_multiplier", 10, Limits("int", 0, 100), _GW)
-FAILOVER: Final = Setting("app.routing.failover.enabled", True, Limits("bool"), _GW, screen=True)
-WINDOW: Final = Setting("app.routing.failover.window_samples", 10, Limits("int", choices=(5, 10, 20)), _GW, screen=True)
+FAILOVER: Final = Setting("app.routing.failover.enabled", True, Limits("bool"), _GW, settable=True)
+WINDOW: Final = Setting("app.routing.failover.window_samples", 10, Limits("int", choices=(5, 10, 20)), _GW, settable=True)
 MIN_AVAIL: Final = Setting("app.routing.failover.min_availability", 50, Limits("int", choices=(25, 50, 75), unit="pct"),
-                           _GW, screen=True)
+                           _GW, settable=True)
 MIN_INTERVAL: Final = Setting("app.routing.failover.min_interval_minutes", 10, Limits("int", 1, 1440, unit="min"), _GW)
 STANDBY_PROBE: Final = Setting("app.routing.failover.standby_probe_minutes", 5, Limits("int", 0, 1440, unit="min"),
                                _GW)

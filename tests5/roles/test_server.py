@@ -185,7 +185,7 @@ def test_settings_watch_the_parts_dir_and_tell_the_scheduler(tmp_path, monkeypat
     assert rig.calls["settings"]["changed"] is rig.site.setting_changed, "о принятых ключах не говорится планировщику"
     checked = {k for m in rig.assembled.modules for k in m.setting_checks}
     decl = next(d for d in settings_model.collect(tuple(d.model for d in rig.defs))
-                if d.screen and isinstance(d.default, bool) and d.key not in checked)
+                if d.settable and isinstance(d.default, bool) and d.key not in checked)
     (rig.site.conf_dir / decl.file).parent.mkdir(parents=True, exist_ok=True)   # каталог части ставит установщик
     rig.assembled.of("settings").api.set(decl.key, _sample(decl))
     assert any(decl.key in keys for keys in told), "принятая запись настройки не дошла до планировщика"
@@ -275,7 +275,7 @@ def test_a_setting_of_every_module_with_an_owner_reaches_that_owner(tmp_path, mo
     for name, kind, key in owned:
         decl = decls[key]
         before = len(reached)
-        if decl.screen:
+        if decl.settable:
             try:
                 settings.api.set(key, _sample(decl))
             except ApiError:
