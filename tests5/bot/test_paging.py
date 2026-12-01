@@ -267,7 +267,7 @@ async def test_the_role_dispatcher_turns_pages_before_the_stale_button(sockdir):
     async with entry(sockdir) as s:
         dp = routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main,
                                      gate=s.gate)
-        assert [r.name for r in dp.sub_routers][:2] == ["paging", "hide"]
+        assert [r.name for r in dp.sub_routers][:3] == ["paging", "lists", "hide"]
         await dp.feed_update(s.bot, s.presses(7, PageCB(screen="clients", page=2).pack(), mid=601))
         assert paging.page_of(7, "clients") == 2 and s.main == []
         await dp.feed_update(s.bot, s.presses(7, PageCB(screen="clients", page=3, back="m:legacy:1").pack(), mid=602))

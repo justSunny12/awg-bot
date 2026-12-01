@@ -1,5 +1,5 @@
 """Маршруты роли и диспетчер (`bot/routers.py`): оба диспетчера строятся в одном процессе; листание первым,
-«Скрыть» следом, устаревшая кнопка последней; маршруты — свежие объекты на каждый диспетчер; вход снаружи сообщений и нажатий;
+экран «весь список» и «Скрыть» следом, устаревшая кнопка последней; маршруты — свежие объекты на каждый диспетчер; вход снаружи сообщений и нажатий;
 страховка ошибок зарегистрирована; фильтр роли пропускает только свои слова; «Скрыть» и устаревшая кнопка
 доходят через вход.
 
@@ -32,12 +32,12 @@ def _dp(s, word: str):
     return routers.make_dispatcher(word, link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
-async def test_both_dispatchers_build_in_one_process_with_paging_and_hide_first_and_stale_last(sockdir):
+async def test_both_dispatchers_build_in_one_process_with_paging_lists_and_hide_first_and_stale_last(sockdir):
     async with entry(sockdir) as s:
         server, gateway = _dp(s, "server"), _dp(s, "gateway")
         for dp in (server, gateway):
             names = [r.name for r in dp.sub_routers]
-            assert names[:2] == ["paging", "hide"] and names[-1] == "stale", names
+            assert names[:3] == ["paging", "lists", "hide"] and names[-1] == "stale", names
             assert dp.errors.handlers[0].callback is errors.on_error
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link
         assert server["br"] is MAIN and gateway["br"] is GATEWAY
@@ -93,3 +93,11 @@ async def test_the_role_filter_routes_by_the_word_of_the_entry(sockdir):
         dp.include_router(only)
         await dp.feed_update(s.bot, s.says(UID, "x"))
         assert taken == ["client"]
+
+
+async def test_a_list_press_of_a_kind_the_role_lacks_is_answered_silently_before_the_stale_button(sockdir):
+    from awgbot.bot.callbacks import ListCB
+    async with entry(sockdir) as s:
+        dp = _dp(s, "server")
+        await dp.feed_update(s.bot, s.presses(UID, ListCB(kind="nosuch").pack(), mid=603))
+        assert s.tg.names() == ["answerCallbackQuery"] and s.main == []
