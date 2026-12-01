@@ -39,7 +39,7 @@ _THRESHOLDS: Final = {"cpu": THRESHOLD_CPU, "ram": THRESHOLD_RAM, "disk": THRESH
 
 class Meter:
     def __init__(self, *, store: Store, host: Host, conf: Conf, clock: Clock, events: Emitter, role: Role,
-                 sleep: Callable[[float], None]) -> None:
+                 sleep: Callable[[float], None], hostname: Callable[[], str]) -> None:
         self._store: Final = store
         self._host: Final = host
         self._conf: Final = conf
@@ -47,10 +47,20 @@ class Meter:
         self._events: Final = events
         self._role: Final = role
         self._sleep: Final = sleep
+        self._hostname: Final = hostname
         self._lock: Final = threading.Lock()
         self._base: CpuTicks | None = None       # тики прошлого такта (память процесса)
 
     # ── замер ────────────────────────────────────────────────────────────────
+
+    def _name(self) -> str | None:
+        """Имя машины для замера. Спрашивается каждым замером: имя меняют без перезапуска агента. Не узнать —
+        `None`, а не повод терять сам замер."""
+        try:
+            name = self._hostname()
+        except OSError:
+            return None
+        return name[:64] or None
 
     def _window(self) -> tuple[Metrics, Load | None]:
         """Два чтения с окном: загрузка процессора за окно и замер второго чтения."""
@@ -71,7 +81,7 @@ class Meter:
         else:
             m = self._host.metrics()
             cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
-        got = calc.resources(m, cpu, self._clock.moment())
+        got = calc.resources(m, cpu, self._clock.moment(), self._name())
         with self._store.tx():
             self._store.metrics_put(calc.encode(got))
         return got
@@ -94,7 +104,7 @@ class Meter:
         if m.cpu is not None:
             with self._lock:
                 self._base = m.cpu
-        got = calc.resources(m, cpu, self._clock.moment())
+        got = calc.resources(m, cpu, self._clock.moment(), self._name())
         on = bool(self._conf.get(ALERTS_ON)) and not warm
         with self._store.tx():
             self._store.metrics_put(calc.encode(got))

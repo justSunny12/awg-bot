@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Final
 
-from awgbot.agent.health.model import Disk, Load, Percent, Resources
+from awgbot.agent.health.model import Disk, HostName, Load, Percent, Resources
 from awgbot.core.host.model import CpuTicks, DiskUse, Metrics
 from awgbot.proto.types import Bytes, Moment, Seconds
 
@@ -53,11 +53,11 @@ def free_mb(fs: DiskUse) -> int:
     return max(0, int(fs.avail)) // MB
 
 
-def resources(m: Metrics, cpu_load: Load | None, at: Moment) -> Resources:
+def resources(m: Metrics, cpu_load: Load | None, at: Moment, hostname: HostName | None) -> Resources:
     return Resources(cpu=cpu_load, ram=ram(m), disk=disk(m), disk_avail=None if m.data is None else m.data.avail,
                      ram_total=m.ram_total, ram_available=m.ram_available,
                      disks=[Disk(mount=d.mount, total=d.total, used=d.used) for d in m.disks],
-                     uptime=m.uptime, at=at)
+                     uptime=m.uptime, hostname=hostname, at=at)
 
 
 # ── запись последнего замера (`st_health.host_metrics`) ──────────────────────
@@ -70,11 +70,16 @@ def encode(r: Resources) -> str:
     return json.dumps({"cpu": _load_out(r.cpu), "ram": _load_out(r.ram), "disk": _load_out(r.disk),
                        "disk_avail": r.disk_avail, "ram_total": r.ram_total, "ram_available": r.ram_available,
                        "disks": [[d.mount, int(d.total), int(d.used)] for d in r.disks],
-                       "uptime": r.uptime, "at": r.at}, ensure_ascii=False, separators=(",", ":"))
+                       "uptime": r.uptime, "hostname": r.hostname, "at": r.at}, ensure_ascii=False, separators=(",", ":"))
 
 
 def _int(v: object) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _name_in(v: object) -> HostName | None:
+    # запись прежнего вида поля не знает; длина — по договору, иначе замер не прошёл бы провод
+    return v[:64] if isinstance(v, str) and v else None
 
 
 def _load_in(v: object) -> Load | None:
@@ -108,7 +113,8 @@ def decode(raw: str | None) -> Resources | None:
                      disk_avail=None if avail is None else Bytes(avail),
                      ram_total=None if ram_total is None else Bytes(ram_total),
                      ram_available=None if ram_available is None else Bytes(ram_available),
-                     disks=disks, uptime=None if uptime is None else Seconds(uptime), at=Moment(got["at"]))
+                     disks=disks, uptime=None if uptime is None else Seconds(uptime),
+                     hostname=_name_in(got.get("hostname")), at=Moment(got["at"]))
 
 
 __all__ = ["cpu", "decode", "disk", "encode", "free_mb", "load", "ram", "resources"]

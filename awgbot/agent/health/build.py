@@ -6,7 +6,9 @@
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу
   `_host.Host`);
 - `sleep` — пауза окна замера процессора (`measure.WINDOW_S`) в `measure` и в первом такте процесса;
-  тестам — своя, без настоящего ожидания.
+  тестам — своя, без настоящего ожидания;
+- `hostname` — имя машины для замера ресурсов (`Resources.hostname`), спрашивается каждым замером;
+  тестам — своё.
 
 Модуль объявляет ядру: такт `health.measure` (период `monitor`, роли сервера и шлюза), шаг старта
 `health.boot_seen` (после подъёма сокета), замечание при запуске `disk_low` (место строки —
@@ -19,6 +21,7 @@
 """
 from __future__ import annotations
 
+import socket
 import time
 from typing import Callable
 
@@ -35,10 +38,11 @@ from awgbot.agent.kernel.wiring import Base, Built, Remark, Start
 NAME = "health"
 
 
-def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep) -> Built[Api]:
+def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep,
+          hostname: Callable[[], str] = socket.gethostname) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     meter = Meter(store=store, host=host, conf=base.conf, clock=base.clock, events=base.events, role=base.role,
-                  sleep=sleep)
+                  sleep=sleep, hostname=hostname)
     ops = Health(store=store, host=host, conf=base.conf, meter=meter)
 
     def boot_seen() -> None:

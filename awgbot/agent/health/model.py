@@ -19,6 +19,7 @@ Centi = Annotated[int, Min(0), Max(10_000)]              # сотые доли �
 Mount = Annotated[str, Max(256)]                         # точка монтирования, как её назвать человеку
 ModVer = Annotated[str, Max(64)]
 KernelName = Annotated[str, Max(64)]                     # версия ядра, как её называет каталог модулей (`uname -r`)
+HostName = Annotated[str, Min(1), Max(64)]               # имя машины: в Linux не длиннее 64 (`HOST_NAME_MAX`)
 KERNEL_NAMES: Final = 16                                 # имён ядер без модуля AWG в ответе (как у `core.host.Kernels`)
 Resource = Literal["cpu", "ram", "disk"]
 Word = Literal["high", "recovered"]                      # что пора сказать о ресурсе
@@ -51,8 +52,8 @@ class Disk:
 @dataclass(frozen=True)
 class Resources:
     """Замер ресурсов хоста; `None` у поля — данных нет. Загрузка диска — по файловой системе каталога данных
-    агента; `disk_avail` — сколько на ней доступно без резерва суперпользователя («свободно» на экране). `at` —
-    когда снят."""
+    агента; `disk_avail` — сколько на ней доступно без резерва суперпользователя («свободно» на экране).
+    `hostname` — имя машины (как `gethostname`); `None` — не узнать. `at` — когда снят."""
     cpu: Load | None
     ram: Load | None
     disk: Load | None
@@ -61,6 +62,7 @@ class Resources:
     ram_available: Bytes | None
     disks: list[Disk]
     uptime: Seconds | None
+    hostname: HostName | None
     at: Moment
 
 

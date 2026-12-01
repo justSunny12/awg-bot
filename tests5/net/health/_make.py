@@ -8,6 +8,8 @@
 - `health.build.build(base, *, host, sleep)` (докстрока `build.py`): `sleep` — пауза окна замера процессора;
   стенд даёт свою, которая только записывает просьбу (`st.slept`), — настоящих ожиданий в тестах нет;
 - сторона хоста — `health._host.core.Core(host_client)`;
+- `hostname` — имя машины для замера ресурсов (докстрока `build.py`); стенд даёт своё (`HOSTNAME`), чтобы замер
+  не зависел от машины, где идут тесты;
 - «перезапуск процесса» — повторная сборка над той же базой (новый исполнитель, то же ядро);
 - действие после доставки получает строку очереди (`kernel.events.Row`) выпущенного события: вариант —
   ресурс, поля — как у выпуска.
@@ -15,7 +17,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from awgbot.agent.kernel.events import Row
 from awgbot.core.host.model import CpuTicks, DiskUse, Kernels, Metrics
@@ -25,18 +27,21 @@ from tests5.kit.clock import T0
 
 GB = 1024 ** 3
 MB = 1024 ** 2
+HOSTNAME = "awg-node-1"
 
 
 def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: str = "server",
-                 settings: dict[str, object] | None = None, clock: FakeClock | None = None) -> Stand:
+                 settings: dict[str, object] | None = None, clock: FakeClock | None = None,
+                 hostname: Callable[[], str] = lambda: HOSTNAME) -> Stand:
     """Модуль health своей сборкой над подставной службой хоста (`st.fakehost`)."""
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     host = host or FakeHost()
     slept: list[float] = []
     st = stand(health_build.build, "health", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               clock=clock, host=health_host.Core(host), sleep=slept.append)
+               clock=clock, host=health_host.Core(host), sleep=slept.append, hostname=hostname)
     st.fakehost = host                                         # type: ignore[attr-defined]
+    st.hostname = hostname                                     # type: ignore[attr-defined]
     st.slept = slept                                           # type: ignore[attr-defined]
     return st
 
@@ -46,7 +51,8 @@ def rebuild(st: Stand) -> Any:
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     made = health_build.build(st.base, host=health_host.Core(st.fakehost),          # type: ignore[attr-defined]
-                              sleep=st.slept.append)                                 # type: ignore[attr-defined]
+                              sleep=st.slept.append,                                 # type: ignore[attr-defined]
+                              hostname=st.hostname)                                  # type: ignore[attr-defined]
     return made[0] if isinstance(made, tuple) else made
 
 
@@ -99,4 +105,4 @@ def ack(st: Stand, name: str, kind: str, variant: str, fields: dict[str, object]
     st.built.acks[name].run(row(kind, variant, fields))
 
 
-__all__ = ["GB", "MB", "ack", "health_stand", "kernels", "loads", "metrics", "rebuild", "row"]
+__all__ = ["GB", "HOSTNAME", "MB", "ack", "health_stand", "kernels", "loads", "metrics", "rebuild", "row"]
