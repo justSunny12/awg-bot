@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-from datetime import timedelta, timezone, tzinfo
+from datetime import tzinfo
 from typing import Final, Mapping
 
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.notify.eventq.model import (PAGE, TEXT_MAX, Digest, Event, FlawCode, Group, Kind, Seq, Signal,
-                                              Variant)
+                                              Urgency, Variant)
 from awgbot.common import clock as zones
 from awgbot.proto.eventq import To
 from awgbot.proto.types import Moment
@@ -25,7 +24,6 @@ from awgbot.render import events as render
 
 log = logging.getLogger("awgbot.agent.eventq")
 
-_OFFSET: Final = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
 _FLAWS: Final[dict[str, FlawCode]] = {"kind": "kind", "variant": "variant", "to": "to", "actions": "actions",
                                       "fields": "fields"}
 ACTIONS_MAX: Final = 8
@@ -36,15 +34,9 @@ SIGNALS_MAX: Final = 256
 
 
 def zone(name: str) -> tzinfo:
-    """Пояс показа по имени (`settings.zone`: IANA или «UTC+5»); не разобрать — пояс хранения."""
-    tz = zones.load(name)
-    if tz is not None:
-        return tz
-    found = _OFFSET.fullmatch(name.strip())
-    if found is not None:
-        sign = 1 if found.group(1) == "+" else -1
-        return timezone(sign * timedelta(hours=int(found.group(2)), minutes=int(found.group(3) or 0)))
-    return timezone.utc if name.strip() == "UTC" else STORE_TZ
+    """Пояс показа по имени (`settings.zone`: IANA или «UTC+5»); не разобрать (и смещение вне суток) —
+    пояс хранения: тихие часы и письмо не падают на имени, которое не разобрать."""
+    return zones.show_zone(name, STORE_TZ)
 
 
 def _name(kind: str, variant: str) -> str:
@@ -76,20 +68,22 @@ def _moment(text: str) -> Moment | None:
     return Moment(text) if text else None
 
 
-def event(row: Row) -> Event:
-    """Строка очереди ядра — строкой договора подписчику."""
+def event(row: Row, quiet: bool = False) -> Event:
+    """Строка очереди ядра — строкой договора подписчику; `quiet` — доставить без звука (`_quiet`)."""
     return Event(seq=Seq(row.seq), eid=Seq(row.eid), at=Moment(row.at), kind=Kind(row.kind),
                  variant=Variant(row.variant), to=row.to, urgency=row.urgency, fields=_fields(row.fields),
                  thread=row.thread[:128], until=_moment(row.until), mailed=_moment(row.mailed), by_mail=row.by_mail,
                  flaw=_FLAWS.get(row.flaw, "kind" if row.flaw else ""),
-                 actions=tuple(a[:32] for a in row.actions[:ACTIONS_MAX]), live=row.live[:128], live_end=row.live_end)
+                 actions=tuple(a[:32] for a in row.actions[:ACTIONS_MAX]), live=row.live[:128], live_end=row.live_end,
+                 quiet=quiet)
 
 
-def digest(raw: tuple[To, Mapping[str, int], tuple[int, ...], int]) -> Digest:
-    """Сводка ядра («кому, группы, строки, сколько ушло письмом») — сводкой договора."""
-    to, groups, seqs, mailed = raw
+def digest(raw: tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency], quiet: bool = False) -> Digest:
+    """Сводка ядра («кому, группы, строки, сколько ушло письмом, старшая срочность») — сводкой
+    договора; `quiet` — доставить без звука (`_quiet` по старшей срочности)."""
+    to, groups, seqs, mailed, _ = raw
     return Digest(to=to, groups=tuple(Group(name=g[:32], count=max(1, int(n))) for g, n in groups.items())[:GROUPS_MAX],
-                  seqs=tuple(Seq(s) for s in seqs[:SEQS_MAX]), mailed=max(0, int(mailed)))
+                  seqs=tuple(Seq(s) for s in seqs[:SEQS_MAX]), mailed=max(0, int(mailed)), quiet=quiet)
 
 
 def signal(n: int, name: str, fields: Mapping[str, object]) -> Signal:

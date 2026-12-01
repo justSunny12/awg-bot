@@ -297,8 +297,17 @@ def test_more_than_ten_calm_events_fold_into_a_digest_and_urgent_ones_do_not(w):
     w.clock.shift(minutes=2)
     rows, digests = w.q.waiting(TG)
     assert [r.seq for r in rows] == [alarm, user]
-    (to, groups, seqs, mailed), = digests
+    (to, groups, seqs, mailed, top), = digests
     assert to == To("admin") and dict(groups) == {"health": 9, "daily": 2} and seqs == tuple(calm) and mailed == 0
+    assert top == "normal", "сводка с несрочной строкой названа тихой"
+
+
+def test_a_digest_of_silent_rows_only_carries_silent_as_its_top_urgency(w):
+    quiet = [w.ev.emit("evt_health_quiet")[0] for _ in range(11)]
+    w.clock.shift(minutes=2)
+    rows, digests = w.q.waiting(TG)
+    (_, _, seqs, _, top), = digests
+    assert rows == () and seqs == tuple(quiet) and top == "silent"
 
 
 def test_two_calm_events_older_than_an_hour_fold_and_a_single_one_does_not(w):

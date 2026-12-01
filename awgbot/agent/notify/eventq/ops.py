@@ -20,6 +20,7 @@ from awgbot.agent.kernel.events import Events, Row
 from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
+from awgbot.agent.notify.eventq._quiet import Hours, quiet
 from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Count, Entry, Event, Kind,
                                               Outcome, Seq, State, To, Variant, Waiting)
 from awgbot.proto.errors import ApiError
@@ -39,10 +40,11 @@ def _prefix(area: str) -> str:
 
 
 class EventQ:
-    def __init__(self, *, queue: Events, held: Held, clock: Clock, actor: Callable[[], str | None],
+    def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
                  monotonic: Callable[[], float] = time.monotonic, halt: Halt | None = None) -> None:
         self._queue: Final = queue
         self._held: Final = held
+        self._hours: Final = hours
         self._clock: Final = clock
         self._actor: Final = actor
         self._mono: Final = monotonic
@@ -70,14 +72,16 @@ class EventQ:
         rows, digests = self._queue.waiting(channel, limit=PAGE, kinds=kinds, digest=not kinds,
                                             held=self._rule(channel))
         signals = self._queue.signals(signal)[-_text.SIGNALS_MAX:]
-        return Batch(events=tuple(_text.event(r) for r in rows[:PAGE]),
-                     digests=tuple(_text.digest(d) for d in digests[:_text.DIGESTS_MAX]),
+        calm = self._hours.now()                        # окно — раз на выдачу: строки и сводки ответа согласны
+        return Batch(events=tuple(_text.event(r, quiet(r.urgency, calm)) for r in rows[:PAGE]),
+                     digests=tuple(_text.digest(d, quiet(d[4], calm)) for d in digests[:_text.DIGESTS_MAX]),
                      signals=tuple(_text.signal(s.n, s.name, s.fields) for s in signals))
 
     def waiting(self, channel: Channel) -> list[Event]:
         self._chat(channel)
         rows, _ = self._queue.waiting(channel, limit=0, digest=False, held=self._rule(channel))
-        return [_text.event(r) for r in rows]
+        calm = self._hours.now()
+        return [_text.event(r, quiet(r.urgency, calm)) for r in rows]
 
     def ack(self, channel: Channel, seqs: list[Seq], outcome: Outcome = "delivered") -> int:
         actor = self._actor() or ""

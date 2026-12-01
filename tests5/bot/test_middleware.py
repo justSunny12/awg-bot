@@ -308,9 +308,22 @@ async def test_the_zone_reads_an_offset_name_and_logs_only_an_unknown_one(sockdi
                 await s.feed(s.says(UID, name))
         plus, utc, unknown = [d["clock"].tz for d in s.got]
         assert plus.utcoffset(WHEN) == dt.timedelta(hours=5)
-        assert utc.utcoffset(WHEN) == dt.timedelta(0) and unknown is dt.timezone.utc
+        assert utc.utcoffset(WHEN) == dt.timedelta(0) and unknown.utcoffset(WHEN) == dt.timedelta(0)
         logged = [r.getMessage() for r in caplog.records if r.name == "awgbot.bot.middleware"]
         assert len(logged) == 1 and "Nowhere/Never" in logged[0], logged
+
+
+async def test_a_zero_offset_name_is_utc_without_a_log_line_and_an_offset_past_a_day_is_unknown(sockdir, caplog):
+    async with entry(sockdir) as s:
+        with caplog.at_level(logging.WARNING, logger="awgbot.bot.middleware"):
+            for name in ("UTC+0", "UTC-00:00", "UTC+25"):
+                meta.set_zone(s.db, name)
+                s.gate.forget(None)
+                await s.feed(s.says(UID, name))
+        zones = [d["clock"].tz for d in s.got]
+        assert all(z.utcoffset(WHEN) == dt.timedelta(0) for z in zones), zones
+        logged = [r.getMessage() for r in caplog.records if r.name == "awgbot.bot.middleware"]
+        assert len(logged) == 1 and "UTC+25" in logged[0], logged
 
 
 async def test_the_zone_is_kept_in_memory_until_forget_all_and_resolved_once_per_name(sockdir, monkeypatch):

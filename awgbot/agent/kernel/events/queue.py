@@ -42,7 +42,7 @@ from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as Signal
 from ..clock import Clock
 from ..db import Commit, Kernel
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
-from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To
+from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To, Urgency
 from .outbox import CLAIM, Outbox
 from .signals import Ring
 
@@ -66,7 +66,10 @@ FLAW_TO: Final = "to"
 FLAW_ACTIONS: Final = "actions"
 FLAW_FIELDS: Final = "fields"
 
-Digest = tuple[To, Mapping[str, int], tuple[int, ...], int]
+Digest = tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency]
+# порядок срочностей: сводка несёт старшую из свёрнутых строк — по ней подписчик решает о звуке тем же
+# правилом, что у строки, и срочная строка, свёрнутая в сводку, не глохнет
+_RANK: Final[Mapping[str, int]] = {"silent": 0, "normal": 1, "critical": 2}
 
 
 class Queue:
@@ -329,7 +332,8 @@ class Queue:
                     group = self._group(row)
                     groups[group] = groups.get(group, 0) + 1
                     folded.add(row.seq)
-                digests.append((to, groups, tuple(r.seq for r in rows), sum(1 for r in rows if r.mailed)))
+                top = max((r.urgency for r in rows), key=lambda u: _RANK.get(u, 1))
+                digests.append((to, groups, tuple(r.seq for r in rows), sum(1 for r in rows if r.mailed), top))
         return [r for r in waiting if r.seq not in folded], digests
 
     def _group(self, row: Row) -> str:

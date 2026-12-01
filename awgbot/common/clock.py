@@ -59,14 +59,18 @@ _OFFSET = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
 def show_zone(name: str, fallback: tzinfo) -> tzinfo:
     """Пояс показа по имени из настроек установки (база поясов или «UTC±Ч[:ММ]», «UTC»); не разобрать
     — `fallback`, который называет вызывающий (у агента — пояс хранения): нераспознанное имя — не
-    отказ, лежащий такт хуже сдвинутой на час границы суток."""
+    отказ, лежащий такт хуже сдвинутой на час границы суток. Смещение вне суток («UTC+25») — тоже
+    `fallback`: `timezone()` его не берёт."""
     found = load(name)
     if found is not None:
         return found
     offset = _OFFSET.fullmatch(name.strip())
     if offset is not None:
         sign = 1 if offset.group(1) == "+" else -1
-        return timezone(sign * timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3) or 0)))
+        try:
+            return timezone(sign * timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3) or 0)))
+        except ValueError:
+            return fallback
     return timezone.utc if name.strip() == "UTC" else fallback
 
 

@@ -141,6 +141,11 @@ class QueueStand:
         return self.built.api
 
     @property
+    def conf(self) -> Any:
+        """Настройки модуля (`DictConf`): `change(key, value)` — правка мимо модуля."""
+        return self.base.conf
+
+    @property
     def emit(self) -> Any:
         """Выпуск события модулем-владельцем: тот же `Emitter`, что получает модуль в `Base.events`."""
         return self.queue.emitter.emit
@@ -162,13 +167,15 @@ class QueueStand:
 
 def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | None = None,
                 dialog: Dialog | None = None, letters: Letters | None = None, people: People | None = None,
-                start: bool = True, clock: FakeClock | None = None) -> QueueStand:
+                start: bool = True, clock: FakeClock | None = None, settings: dict[str, object] | None = None,
+                tz: str = "Europe/Moscow") -> QueueStand:
+    """`settings` — значения объявлений модуля (тихие часы), `tz` — пояс показа установки (`Conf.tz`)."""
     from awgbot.agent.notify.eventq import build as eventq_build
     clock = clock or FakeClock()
     kernel = kernel_db(Path(tmp_path) / "agent.db", (module_def("notify.eventq"),))
     queue = Queue(kernel, clock=clock.clock, strict=True, owner="notify.eventq")
     from awgbot.agent.notify.eventq import model as eventq_model
-    conf = DictConf(tuple(eventq_model.SETTINGS))
+    conf = DictConf(tuple(eventq_model.SETTINGS), settings, tz=tz)
     sched = ManualSched("notify.eventq", role=role, order=SERVER_ORDER)
     actor: list[str | None] = [BOT]
     base = Base(role=role, kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,   # type: ignore[arg-type]

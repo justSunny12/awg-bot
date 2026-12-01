@@ -179,9 +179,10 @@ class Events(Protocol):
 
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
-                ) -> tuple[tuple[Row, ...], tuple[tuple[To, Mapping[str, int], tuple[int, ...], int], ...]]:
+                ) -> tuple[tuple[Row, ...], tuple[tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency], ...]]:
         """Ждущие строки подписчика по порядку выпуска и сводки после простоя («кому, группы,
-        строки, сколько ушло письмом»). Не пишет: вышедшие по сроку отбрасывает на лету. Строки
+        строки, сколько ушло письмом, старшая срочность свёрнутых строк»: `silent` < `normal` <
+        `critical`). Не пишет: вышедшие по сроку отбрасывает на лету. Строки
         адресатам, для которых `held` — истина, не отдаются и в сводку не входят (правило «диалог
         открыт» модуля `notify.eventq`; само правило — у него)."""
         ...

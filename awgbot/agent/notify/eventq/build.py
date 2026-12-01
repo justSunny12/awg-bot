@@ -17,6 +17,8 @@
 - `identity` — договор `identity` (привязки адресата и их отметки для правила «диалог открыт»);
 - `monotonic` — часы срока ожидания `wait` (тестам — свои).
 
+Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа — `base.conf.tz()`.
+
 Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди положение интерфейса
 установки — `own_channel_by(presence.own, absent=presence.absent)`; почтальона — `mail_by(mailer,
 text=…)` с простой формой события в поясе показа (`base.conf.tz()`); повод ожидания — коммит
@@ -33,6 +35,7 @@ from awgbot.agent.kernel.events import Queue, Row
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
+from awgbot.agent.notify.eventq._quiet import Hours
 from awgbot.agent.notify.eventq.api import Api
 from awgbot.agent.notify.eventq.needs import Dialog, Mailer, Presence
 from awgbot.agent.notify.eventq.ops import EventQ
@@ -43,8 +46,8 @@ IDENTITY = "identity"                 # чей коммит может откр�
 
 def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
           identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
-    ops = EventQ(queue=queue, held=Held(identity, dialog), clock=base.clock, actor=base.actor, monotonic=monotonic,
-                 halt=base.halt)
+    ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
+                 actor=base.actor, monotonic=monotonic, halt=base.halt)
 
     def text(row: Row) -> str:
         return _text.plain(row, _text.zone(base.conf.tz()))

@@ -30,7 +30,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
-from datetime import datetime, timezone, tzinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Awaitable, Callable, Final
 
 from aiogram import BaseMiddleware, Bot
@@ -57,6 +57,9 @@ ACTIVATION: Final = "activation"          # незнакомец с команд
 OPEN: Final = frozenset({"/start", "/code"})   # что незнакомцу отвечают
 QUIET_S: Final = 60.0                     # «агент не отвечает» строкой — не чаще раза на чат
 CACHE_CAP: Final = 4096                   # записей кэша `whoami`; поток незнакомцев не растит память без края
+# запасной пояс показа — своим объектом: «UTC+0» и «UTC-00:00» дают `timezone.utc` (в CPython нулевое
+# смещение без имени — тот же объект), и по нему одному не отличить «не найден» от найденного нуля
+_UNKNOWN: Final = timezone(timedelta(0), "UTC")
 
 Handler = Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]]
 Now = Callable[[], datetime]
@@ -198,11 +201,8 @@ class Gate(BaseMiddleware):
         if known is not None:
             return known
         # имя базы поясов или «UTC±Ч[:ММ]», как у установки; не разобрать — показ в UTC
-        try:
-            tz = show_zone(name, timezone.utc)
-        except ValueError:                                     # смещение за сутки: timezone() его не берёт
-            tz = timezone.utc
-        if tz is timezone.utc and name.strip() != "UTC":
+        tz = show_zone(name, _UNKNOWN)
+        if tz is _UNKNOWN:
             log.warning("пояс показа %r не найден — показ в UTC", name)
         if len(self._zones) >= CACHE_CAP:
             self._zones.clear()
