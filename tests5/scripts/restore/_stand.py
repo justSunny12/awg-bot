@@ -218,6 +218,8 @@ cat <&3 > "{self.t}/seen-copy"; cat <&4 > "{self.t}/seen-plan"
                            text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "AWG_RESTORE_UNIT": UNIT})
         log = t / "log"
         self.calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        # функция, которой стенд не собрал, отвечает пустым и молча ведёт прогон по чужой ветке
+        assert "command not found" not in r.stderr, r.stderr
         return r
 
     # ── что видно после ──────────────────────────────────────────────────────

@@ -659,7 +659,7 @@ update_post_return() {  # старт службы с отметкой второ
         fi
     fi
     # из ExecStartPre: юнит, которого у прежней версии не было, — только с автозагрузки (как у сторожа)
-    PREV_FROM_START=1
+    IN_CORE_START=1
     parts_pause
     venv_rollback
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
@@ -889,7 +889,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # код сменится и под ними: их останавливаем до подмены и поднимаем после
     # (parts_pause, parts_resume).
     # Из ExecStartPre юнит, которого у прежней версии не было, только снимается с
-    # автозагрузки (PREV_FROM_START): его файл убирать нельзя, пока сам юнит
+    # автозагрузки (IN_CORE_START): его файл убирать нельзя, пока сам юнит
     # исполняет ExecStartPre, — systemd оставил бы его в failed («not-found»);
     # запуск без его кода выходит сам (код 78).
     local ver="$1" prev="$2" how="${3:-}" with_data=0 was silent
@@ -924,7 +924,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     fi
     warn "$silent — возвращаю v$prev"
     if [[ "$how" == "nostart" ]]; then
-        PREV_FROM_START=1
+        IN_CORE_START=1
         parts_pause
     else
         parts_stop

@@ -17,7 +17,6 @@ RESTORE_N_AS=()
 RESTORE_J_WORK="" RESTORE_J_AWG="" RESTORE_J_HAD="" RESTORE_J_NEW="" RESTORE_J_STEP=-1
 RESTORE_J_DONE=0 RESTORE_J_MARKED=0 RESTORE_J_SETTLED=0
 RESTORE_J_LOADED=0        # 1 — журнал прочитан этой доводкой
-RESTORE_AT_START=0        # 1 — доводка из ExecStartPre= службы хоста: её не трогать, части — не дожидаясь
 
 restore_sync() {  # restore_sync [-- ФАЙЛ…] — сброс на диск: журнал и файлы рядом должны пережить обрыв питания раньше
     # переименований, которые на них опираются. Не сбросилось — запись уже есть в кэше: идём дальше, как без сброса
@@ -136,9 +135,9 @@ restore_settle() {  # по журналу: до точки невозврата 
         else
             # служба хоста могла уже подняться на новых файлах (отказ запрета) или ждать перезапуска
             # (Restart=always): откат — только под стоящей. Из её ExecStartPre= она ещё не поднята
-            [[ "$RESTORE_AT_START" -eq 1 ]] || core_stop
+            [[ "${IN_CORE_START:-0}" -eq 1 ]] || core_stop
             restore_rollback
-            [[ "$RESTORE_AT_START" -eq 0 ]] || restore_ifaces_back
+            [[ "${IN_CORE_START:-0}" -eq 0 ]] || restore_ifaces_back
         fi
         restore_unstage
         [[ -n "$RESTORE_CODE" ]] || RESTORE_CODE="aborted"
@@ -165,7 +164,7 @@ restore_ifaces_back() {  # возврат на загрузке: юниты ин
 }
 
 restore_settle_up() {  # служба хоста и части — вверх после доводки
-    if [[ "$RESTORE_AT_START" -eq 1 ]]; then
+    if [[ "${IN_CORE_START:-0}" -eq 1 ]]; then
         # служба хоста сейчас стартует сама, а агент и бот идут после неё (After=): ждущий запуск ждал бы
         # конца её запуска — того, внутри которого он сам
         parts_start --no-block || true
@@ -187,7 +186,7 @@ restore_settle_start() {  # из ExecStartPre= службы хоста (__update
     warn "восстановление прервано вместе с хостом — довожу по журналу"
     (
         trap '' TERM HUP
-        RESTORE_AT_START=1 RESTORE_DETAIL="boot"
+        IN_CORE_START=1 RESTORE_DETAIL="boot"
         restore_settle
         restore_cleanup
     ) || warn "прерванное восстановление доведено не до конца — журнал: $RESTORE_SWAP"

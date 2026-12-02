@@ -344,7 +344,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
     local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
-    local stage_gw="$PD_STAGE_GW" changed="" dst
+    local stage_gw="$PD_STAGE_GW" changed="" name dst
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
@@ -352,33 +352,36 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
         iface_units_drop_extra "$awg" "$stage_awg"
         iface_kernel_drop_extra "$awg"
+        iface_fixed_halt "$awg" "$changed"           # обвязка шлюза: вернувшийся конфиг сама не возьмёт
     fi
     # база: нынешние файлы прочь (хвост -wal новой версии поверх прежней базы её испортил бы)
     prev_data_db_files | while IFS= read -r f; do rm -f "$f"; done || true
     for f in "$stage_db"/* "$stage_db"/.[!.]*; do
         if [[ -e "$f" ]]; then mv -f "$f" "$DATA_DIR/" || rc=1; fi
     done
-    rmdir "$stage_db" 2>/dev/null || true
+    if [[ -n "$stage_db" ]]; then rm -rf "$stage_db"; fi
     # настройки — целиком: файлы, досеянные новой версией, прежней не нужны
     find "$ETC_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
     for f in "$stage_etc"/* "$stage_etc"/.[!.]*; do
         if [[ -e "$f" ]]; then mv -f "$f" "$ETC_DIR/" || rc=1; fi
     done
-    rmdir "$stage_etc" 2>/dev/null || true
+    if [[ -n "$stage_etc" ]]; then rm -rf "$stage_etc"; fi
     # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком. Сначала
     # файлы снимка поверх, затем лишнее прочь: конфиг, который есть и в снимке, и на месте, не исчезает ни на
     # миг — юнит, который в этот момент запускается сам (у шлюза — обвязка при загрузке), читает его когда угодно
     if [[ -n "$stage_awg" ]]; then
         for f in "$stage_awg"/* "$stage_awg"/.[!.]*; do
-            if [[ -e "$f" || -L "$f" ]]; then
-                dst="$awg/$(basename "$f")"
-                if [[ -d "$dst" ]]; then rm -rf "$dst"; fi        # каталог на месте принял бы файл внутрь себя
-                mv -f "$f" "$dst" || rc=1
-            fi
+            [[ -e "$f" || -L "$f" ]] || continue
+            name="${f##*/}"; dst="$awg/$name"
+            # каталог на месте принял бы файл внутрь себя: не снялся — файл не кладём
+            if { [[ ! -d "$dst" ]] || rm -rf "$dst"; } && mv -f "$f" "$dst"; then continue; fi
+            rc=1
+            # на месте остался нынешний конфиг: вернувшимся другим он не считается
+            changed="$(printf '%s\n' "$changed" | awk -v n="${name%.conf}" '$1 != n')" || changed=""
         done
-        rmdir "$stage_awg" 2>/dev/null || true
+        rm -rf "$stage_awg"                  # не лёгший файл — копия из снимка, а снимок при rc=1 остаётся
         while IFS= read -r -d '' f; do
-            dst="$PREV_DATA/awg/$(basename "$f")"
+            dst="$PREV_DATA/awg/${f##*/}"
             if [[ ! -e "$dst" && ! -L "$dst" ]]; then rm -rf "$f"; fi
         done < <(find "$awg" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
     fi
