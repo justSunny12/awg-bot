@@ -174,10 +174,13 @@ def test_a_foreign_line_slot_keeps_its_table_and_policy(make):
     assert w.route.ops("route.slot_drop") == []
 
 
-def test_release_moves_the_traffic_away_and_drops_the_slot_table(make):
+def test_release_moves_the_traffic_away_and_the_tick_drops_the_slot_table_after_the_commit(make):
     w = _two(make)
     w.rt.release(1)
     assert w.rt.active().slot == 2
+    assert "route.slot_drop" not in w.route.ops(), "таблицу снял `release`, а не такт по составу"
+    w.slot_list = [s for s in w.slot_list if s.id != 1]
+    w.tick("routing.liveness")
     assert 1 not in w.route.slot_routes and "route.slot_drop" in w.route.ops()
 
 

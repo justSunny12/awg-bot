@@ -300,6 +300,7 @@ def test_after_a_refused_switch_the_route_is_owed_before_the_probes(make):
         if _key(w) == "2":
             break
     assert _key(w) == "2" and w.route.route == "awg-gw1"
+    w.route.shaking = {1}                              # линк резервного жив: зондируется каждый такт
     _owed_tick(w, alone=False)
     _owed_tick(w)
 
@@ -375,7 +376,8 @@ def test_a_key_without_a_row_chooses_without_a_switch(make, replacing):
     w.route.alive = {1, 2}
     _put_key(w, "9")
     _ticks(w, 1)
-    assert _key(w) == "1" and w.route.route == "awg-gw1"
+    chosen = 2 if replacing else 1                     # слот в замене не меряется и в порядке последний
+    assert _key(w) == str(chosen) and w.route.route == f"awg-gw{chosen}"
     assert seen(w, SWITCHED) == [], "выбор сказан как переключение"
     assert w.rt.active().switched_at is None, "выбор потратил интервал автомата"
     if not replacing:                                  # уходящий слот автомат уводит следующими тактами

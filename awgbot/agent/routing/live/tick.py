@@ -10,7 +10,14 @@
 (предпочтительный, в замене, пригодный) — свежие. Слот, снятый за время зондов, в решение не входит — ни строки,
 ни ключа несущего о нём такт не пишет; появившийся — решается следующим тактом, со своими замерами. Сверка и
 запись — одной транзакцией: между ними снятие слота не ляжет. Память слотов такт сверяет с составом в начале
-(`window.claim`); вердикты такта (`Memory.verdicts`) — после решения, по тем же слотам.
+(`window.claim`); вердикты такта (`Memory.verdicts`) — после решения, по тем же слотам. Слот, ставший в замене
+устройства за время зондов, в решение входит без замера: замер — прежней установки.
+
+Таблицы ушедших слотов: такт помнит номера, чьи таблицы числятся в образе службы хоста (`Memory.tables`; образ
+читается один раз за жизнь процесса), и снимает те, которых нет среди всех строк состава, — отказ снятия
+повторяется следующим тактом. Номера помнятся до чтения состава: таблица слота, рождённого после чтения, не
+снимается по устаревшему составу. Самопроверка обвязки не прошла — сверка таблиц всё равно идёт (линк обвязки
+задан), иначе снятый при сломанной обвязке слот оставил бы таблицу навсегда; линка обвязки нет — такт без чтений.
 Политика слотов (таблицы и правила слотов, правило метки, маршрут таблицы доступа, подрезка MSS) — на
 первом такте до зондов (без правила по метке зонд резервного слота ушёл бы основной таблицей и «прошёл» бы за
 мёртвый линк), при смене вердикта и каждый 10-й такт.
@@ -40,6 +47,7 @@ from awgbot.agent.routing.live.announce import announce
 from awgbot.agent.routing.live.decide import Round, decide
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.store import ACTIVE, LINK_OK
+from awgbot.agent.slots.model import Slot
 from awgbot.core.route.model import PolicyResult
 from awgbot.proto.types import Moment
 
@@ -96,11 +104,44 @@ def marking(c: Core, on: bool, act: Cand | None) -> None:
     log.info("routing: маркировка включена (%d подсет.)", len(subnets))
 
 
+def held(c: Core) -> set[int] | None:
+    """Номера таблиц слотов в образе — копия памяти; образ ещё не читан — читается сейчас, отказ — `None` (не
+    узнали — снимать нечего, следующий такт спросит снова)."""
+    if c.mem.tables is None:
+        try:
+            c.mem.tables = {int(s.slot) for s in c.host.policy_state().slots}
+        except HostRefused as e:
+            log.warning("routing: образ политики слотов не прочитан: %s", e)
+            return None
+    return set(c.mem.tables)
+
+
+def tables(c: Core, rows: list[Slot], known: set[int] | None) -> None:
+    """Таблицы номеров, которых нет среди строк состава, — прочь; номера состава — в память."""
+    if known is None or c.mem.tables is None:
+        return
+    have = {int(s.id) for s in rows}
+    for n in sorted(known - have):
+        try:
+            got = c.host.slot_drop(c.table(), n)
+        except HostRefused as e:
+            log.warning("routing: таблица ушедшего слота %s не снята: %s", n, e)
+            continue
+        act_mod.missed(f"снятие таблицы слота {n}", got)   # образ уже без слота — ядро доведёт служба хоста
+        c.mem.tables.discard(n)
+    c.mem.tables |= have
+
+
 def tick(c: Core) -> Moment | None:
     if not engine.available(c):
+        if c.slots.base_link() is not None and (c.mem.tables is None or c.mem.tables):
+            known = held(c)
+            tables(c, c.slots.list(), known)
         return None
     engaged = c.on()
+    known = held(c)
     rows = c.slots.list()
+    tables(c, rows, known)
     window.claim(c, rows)
     found = act_mod.cands(c, rows)
     act = act_mod.active(c, found)
@@ -122,7 +163,8 @@ def tick(c: Core) -> Moment | None:
         with c.store.tx(immediate=True):
             rows = c.slots.list()
             found = act_mod.same(found, rows)
-            results = {g.slot: results[g.slot] for g in found if g.slot in results}
+            # замена началась, пока шли зонды: замер — прежней установки
+            results = {g.slot: results[g.slot] for g in found if g.slot in results and not g.replacing}
             raw_now = c.store.get(ACTIVE)
             hand_moved = raw_now != raw_active
             if hand_moved:
@@ -153,4 +195,4 @@ def tick(c: Core) -> Moment | None:
     return None
 
 
-__all__ = ["marking", "policy", "route", "tick"]
+__all__ = ["held", "marking", "policy", "route", "tables", "tick"]

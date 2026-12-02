@@ -9,6 +9,7 @@
 строки которого нет, — то же, что пустой. Политика слотов — до зондов: после перезагрузки правил слотов ещё
 нет, и зонд резервного слота шёл бы основной таблицей, отвечая «в порядке» и за мёртвый линк; маршрут, который
 она поставила, выбор второй раз не ставит. Номер загрузки помнится при каждом старте (`routing_host_boot_id`).
+Слот в замене устройства не зондируется (линк в карантине — замер был бы о карантине) и стоит в порядке последним.
 """
 from __future__ import annotations
 
@@ -70,7 +71,7 @@ def start(c: Core) -> None:
         _set(c, order[0], routed)
         return
     for g in order:
-        if probes.slot_probe(c, g, active=False) == "ok":
+        if not g.replacing and probes.slot_probe(c, g, active=False) == "ok":
             _set(c, g, routed)
             return
     _set(c, order[0], routed)

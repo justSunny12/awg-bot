@@ -45,8 +45,10 @@ class Routing:
     def _health(self, g: Cand) -> SlotHealth:
         c = self._core
         row = c.store.slot(g.slot)
-        if not window.of(c, g):
-            standing: Standing = "unknown"
+        if g.replacing:
+            standing: Standing = "unavailable"                      # факт, а не замер: в замене слот не меряется
+        elif not window.of(c, g):
+            standing = "unknown"
         elif window.dead(c, g):
             standing = "dead"
         elif window.unavailable(c, g):
@@ -137,6 +139,9 @@ class Routing:
         c = self._core
         act_mod.missed(f"политика слота {route.slot}", c.host.slot_put(c.table(), int(route.slot), str(route.link),
                                                                        None))
+        # постановка по устаревшему чтению состава после ухода слота: такт увидит номер и снимет его таблицу
+        if c.mem.tables is not None:
+            c.mem.tables.add(int(route.slot))
 
     def table(self) -> int:
         return self._core.table()

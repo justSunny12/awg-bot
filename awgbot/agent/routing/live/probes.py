@@ -6,7 +6,9 @@
 
 Несущий трафик слот сначала судится уликами (вернувшийся через линк трафик пользователей сильнее зонда),
 между зондами — свежестью рукопожатия; резервный — редким зондом со сдвигом (строго периодический коннект с
-адреса шлюза — сигнатура) и свежестью рукопожатия между зондами. Все слоты — разом: зонды независимы.
+адреса шлюза — сигнатура) и только при живом рукопожатии: связь прервалась — зонд не нужен (вердикт и так «молчит»),
+а кэш прежнего зонда прочь — шлюз мог перезагрузиться, и «в порядке» до обрыва — не про него. Все слоты — разом:
+зонды независимы. Слот в замене устройства не меряется вовсе: его линк в карантине.
 """
 from __future__ import annotations
 
@@ -86,15 +88,22 @@ def standby(c: Core, cand: Cand) -> Verdict:
     # запись и вердикт — до замера и в своих руках: смена роли посреди замера обнуляет поля записи, а номер,
     # сменивший хозяина, оставляет запись прежнего сиротой — читать после замера из памяти нечего
     m = window.rec(c, cand)
+    # рукопожатие — до зонда и одно на такт: несвежее — «молчит» без зонда; не прочитано — тоже «молчит», но кэш цел:
+    # «не узнали» не значит, что связь рвалась
+    try:
+        age = _age(c, c.slots.link_state(cand.slot).handshake)
+    except (HostRefused, ApiError) as e:
+        log.info("routing: рукопожатие линка %s не узнано: %s", cand.link, e)
+        return "down"
+    if age is None or age > HANDSHAKE_MAX_S:
+        if m is not None:
+            m.standby_last, m.standby_next = None, 0.0
+        return "down"
     got = None if m is None else m.standby_last
     if every <= 0 or m is None or got is None or now >= m.standby_next:
-        got = slot_probe(c, cand, active=False)
+        got = probe(c, cand.mark, STANDBY_TRY_S, lambda: age)[0]
         if m is not None:
             m.standby_last, m.standby_next = got, now + c.spread(every * 60)
-    # рукопожатие — всегда: пройденный зонд без свежего рукопожатия значит, что путь ушёл не через линк
-    age = link_age(c, cand)
-    if age is None or age > HANDSHAKE_MAX_S:
-        return "down"
     return "ok" if got == "ok" else "path" if got == "path" else "down"
 
 
@@ -124,6 +133,11 @@ def carrying(c: Core, cand: Cand) -> Verdict:
 
 
 def all_slots(c: Core, found: list[Cand], act: Cand | None) -> dict[int, Verdict]:
+    """Замеры слотов выбора; слота в замене устройства в ответе нет."""
+    found = [g for g in found if not g.replacing]
+    if not found:
+        return {}
+
     def one(g: Cand) -> Verdict:
         is_active = act is not None and act.slot == g.slot
         return carrying(c, g) if is_active else standby(c, g)

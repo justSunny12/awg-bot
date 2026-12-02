@@ -17,7 +17,6 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import window
 from awgbot.agent.routing.live.window import Cand
@@ -71,12 +70,15 @@ def preferred(found: list[Cand]) -> Cand | None:
 
 
 def ranked(found: list[Cand], keep: Cand | None = None) -> list[Cand]:
-    """Порядок выбора несущего: предпочтительный, затем `keep` (прежний несущий), затем остальные по номеру."""
+    """Порядок выбора несущего: предпочтительный, затем `keep` (прежний несущий), затем остальные по номеру; слоты в
+    замене устройства — в конце, в том же порядке между собой: линк такого слота в карантине, и «первый в порядке»
+    без ответов не должен ложиться на него, пока есть другой."""
     first = preferred(found)
     head = [g for g in (first, keep) if g is not None]
     head = [g for i, g in enumerate(head) if all(h.slot != g.slot for h in head[:i])]
     taken = {g.slot for g in head}
-    return head + sorted((g for g in found if g.slot not in taken), key=lambda g: g.slot)
+    order = head + sorted((g for g in found if g.slot not in taken), key=lambda g: g.slot)
+    return [g for g in order if not g.replacing] + [g for g in order if g.replacing]
 
 
 def active(c: Core, found: list[Cand]) -> Cand | None:
@@ -143,9 +145,13 @@ def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
 def release(c: Core, slot: int) -> None:
     """Слот уходит — увести с него трафик. Записанный ключ несущего называет его (слот выбора или чужой линии) —
     трафик на первого в порядке `ranked` среди оставшихся слотов выбора, кто не недоступен по окну (таких нет —
-    на первого в этом порядке; оставшихся нет — маркировка гаснет, ключ пуст). Затем таблица слота — прочь.
-    Перекладка не удалась — отказ, слот как был. Ушёл последний слот — функция выключается: новый шлюз не
-    понесёт трафик, пока администратор не включит её сам.
+    на первого в этом порядке; оставшихся нет — маркировка гаснет, ключ пуст). Перекладка не удалась — отказ,
+    слот как был. Ушёл последний слот — функция выключается: новый шлюз не понесёт трафик, пока администратор не
+    включит её сам.
+
+    Таблицу слота в образе `release` не снимает: снимает такт, когда номера нет в составе (по коммиту снятия). Снятие
+    здесь было бы по намерению — отказ шага после `release` оставил бы живой слот без таблицы, и зонд резервного с
+    его меткой ушёл бы основной таблицей.
 
     Историю слота (строку, окно, серии, удержание) `release` не стирает: слот ещё на месте, и отказ следующего
     шага снятия оставил бы живой слот без истории. Строку и ключи стирает порт `slots.Traffic.forget` в
@@ -166,10 +172,6 @@ def release(c: Core, slot: int) -> None:
                 with c.mutation:
                     c.host.hooks_put(())
                 c.store.put(ACTIVE, "")
-    try:
-        missed("снятие слота", c.host.slot_drop(c.table(), slot))
-    except HostRefused as e:
-        log.warning("routing: таблица слота %s не снята (снимет служба хоста по образу): %s", slot, e)
     if last and c.on():
         try:
             c.conf.put(ENABLED, False)
