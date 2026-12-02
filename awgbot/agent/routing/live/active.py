@@ -47,12 +47,22 @@ def slot_ref(slot: Slot) -> dict[str, object]:
 
 def cand_of(slot: Slot) -> Cand:
     return Cand(slot=int(slot.id), link=str(slot.link), preferred=bool(slot.preferred),
-                replacing=bool(slot.replacing), name=label(slot))
+                replacing=bool(slot.replacing), name=label(slot), born=str(slot.created_at))
+
+
+def cands_of(rows: list[Slot]) -> list[Cand]:
+    return [cand_of(s) for s in rows if s.usable]
 
 
 def cands(c: Core, rows: list[Slot] | None = None) -> list[Cand]:
-    rows = c.slots.list() if rows is None else rows
-    return [cand_of(s) for s in rows if s.usable]
+    return cands_of(c.slots.list() if rows is None else rows)
+
+
+def same(found: list[Cand], rows: list[Slot]) -> list[Cand]:
+    """Слоты выбора свежего состава, замеренные тактом: признаки — из `rows`, номер и поколение — из `found`.
+    Слот, снятый за время зондов, выпадает; появившийся — ждёт своих замеров следующим тактом."""
+    probed = {(g.slot, g.born) for g in found}
+    return [g for g in cands_of(rows) if (g.slot, g.born) in probed]
 
 
 def preferred(found: list[Cand]) -> Cand | None:
@@ -90,10 +100,10 @@ def missed(what: str, got: PolicyResult) -> None:
 
 def forget(c: Core, slot: int) -> None:
     """Память зондов слота — и резервного, и несущего: после смены роли кэш вердикта и база счётчиков сняты
-    для прежней."""
-    c.mem.standby_next.pop(slot, None)
-    c.mem.standby_last.pop(slot, None)
-    c.mem.evidence.pop(slot, None)
+    для прежней. Поля записи обнуляются, сама запись остаётся: заводит и убирает её только такт."""
+    m = c.mem.slots.get(slot)
+    if m is not None:
+        m.standby_next, m.standby_last, m.evidence = 0.0, None, None
 
 
 def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
@@ -131,11 +141,15 @@ def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
 
 
 def release(c: Core, slot: int) -> None:
-    """Слот уходит. Записанный ключ несущего называет его (слот выбора или чужой линии) — трафик на первого в
-    порядке `ranked` среди оставшихся слотов выбора, кто не недоступен по окну (таких нет — на первого в этом
-    порядке; оставшихся нет — маркировка гаснет, ключ пуст). Затем его окно, серии, удержание и таблица — прочь.
+    """Слот уходит — увести с него трафик. Записанный ключ несущего называет его (слот выбора или чужой линии) —
+    трафик на первого в порядке `ranked` среди оставшихся слотов выбора, кто не недоступен по окну (таких нет —
+    на первого в этом порядке; оставшихся нет — маркировка гаснет, ключ пуст). Затем таблица слота — прочь.
     Перекладка не удалась — отказ, слот как был. Ушёл последний слот — функция выключается: новый шлюз не
     понесёт трафик, пока администратор не включит её сам.
+
+    Историю слота (строку, окно, серии, удержание) `release` не стирает: слот ещё на месте, и отказ следующего
+    шага снятия оставил бы живой слот без истории. Строку и ключи стирает порт `slots.Traffic.forget` в
+    транзакции, где строка слота уходит; память — такт по своему чтению состава.
 
     Чтение ключа и перекладка — под замком переключения, ждать его сколько надо (уход слота из-за такта не
     отменяется): иначе такт между ними переписал бы ключ, и трафик ушёл бы на снимаемый слот."""
@@ -152,11 +166,6 @@ def release(c: Core, slot: int) -> None:
                 with c.mutation:
                     c.host.hooks_put(())
                 c.store.put(ACTIVE, "")
-    if c.store.get(HOLD) == str(slot):
-        c.store.put(HOLD, "")
-    forget(c, slot)
-    window.reset(c, slot)
-    c.store.slot_drop(slot)
     try:
         missed("снятие слота", c.host.slot_drop(c.table(), slot))
     except HostRefused as e:
@@ -168,5 +177,5 @@ def release(c: Core, slot: int) -> None:
             log.warning("routing: ушёл последний слот, а функция не выключена: %s", e)
 
 
-__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "foreign", "forget", "label", "missed", "preferred",
-           "ranked", "ref", "release", "slot_ref", "switch", "switch_now"]
+__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "cands_of", "foreign", "forget", "label", "missed",
+           "preferred", "ranked", "ref", "release", "same", "slot_ref", "switch", "switch_now"]

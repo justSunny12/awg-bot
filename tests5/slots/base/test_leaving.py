@@ -54,10 +54,11 @@ def test_a_record_without_a_pair_leaving_takes_the_slot_row(w):
 
 def test_the_leaving_record_touches_neither_the_host_nor_the_traffic_port(w):
     """В транзакции записи устройства шагов службы хоста нет, а `Traffic.release` не зовётся: отказ ему
-    некуда вернуть — запись уже уходит."""
+    некуда вернуть — запись уже уходит. Историю номера маршрутизация стирает в этой же транзакции
+    (`Traffic.forget`), трафик уводит её такт по коммиту."""
     d, _ = _paired(w)
     w.devices.discard(d)
-    assert w.trail.names() == [], f"уход записи звал {w.trail.names()}"
+    assert w.trail.names() == ["traffic.forget"], f"уход записи звал {w.trail.names()}"
 
 
 def test_the_leaving_record_emits_no_event(w):
@@ -198,3 +199,13 @@ def test_the_tail_tick_twice_does_nothing_more(w):
     w.tick("slots.links")
     assert not [n for n in w.trail.names("core") if n in ("link.slot_rollback", "link.slot_reset")], \
         "повтор такта снова снимал линк"
+
+
+def test_a_record_leaving_alone_takes_the_routing_history_of_its_slot_in_the_same_transaction(w):
+    """Трафик со слота уводит такт маршрутизации по коммиту; история номера уходит вместе со строкой слота."""
+    d = w.admin_device("Pi1")
+    w.usable_slot(1, d)
+    w.trail.clear()
+    w.devices.discard(d)
+    assert w.trail.of("traffic.forget") == [{"slot": 1}]
+    assert w.trail.of("traffic.release") == [] and w.trail.names("core") == []

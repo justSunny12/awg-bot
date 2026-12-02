@@ -63,9 +63,9 @@ LIST_B = "https://lists.example.org/b.lst"
 
 
 def slot(id_: int, *, device: int = 900, usable: bool = True, preferred: bool = False, lan_mode: bool = False,
-         replacing: bool = False, link: str | None = None) -> Slot:
+         replacing: bool = False, link: str | None = None, created_at: str = T0.isoformat()) -> Slot:
     return Slot(id=id_, device=device, name=f"gw{id_}", label="", link=link or f"awg-gw{id_}", preferred=preferred,
-                lan_mode=lan_mode, lan_subnets=[], replacing=replacing, usable=usable, created_at=T0.isoformat())
+                lan_mode=lan_mode, lan_subnets=[], replacing=replacing, usable=usable, created_at=created_at)
 
 
 # ── служба хоста за `route.*` ────────────────────────────────────────────────

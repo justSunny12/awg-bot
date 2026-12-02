@@ -89,7 +89,7 @@ def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) 
             return
         for g in r.found:
             good = r.results.get(g.slot) == "ok"
-            window.push(c, g.slot, good)
+            window.push(c, g, good)
             row = c.store.slot(g.slot)
             up = min(row.up + 1, UP_STREAK) if good else 0
             c.store.slot_put(g.slot, up=up)

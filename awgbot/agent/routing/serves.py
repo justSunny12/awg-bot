@@ -1,7 +1,8 @@
 """serves.py — исполнения портов, которые модуль routing ставит нижним, и свои порты «соседа в роли нет».
 
 Порты нижних (строятся над `Api`, который отдала `routing/build.py`; `AssemblyError` иначе):
-- `Traffic` — `slots.Traffic`: какой слот шлюза несёт трафик, слот уходит;
+- `Traffic` — `slots.Traffic`: какой слот шлюза несёт трафик, слот уходит (увести трафик), номер слота меняет
+  хозяина (строка слота и ключи несущего и удержания, называющие его, — прочь, в транзакции слотов);
 - `Policy` — `slots.Policy`: таблица и правило слота;
 - `Dependents` — `users.Dependents`: уходящий профиль — его личный список и разрешение наследнику (дубли не
   задваиваются), а нет наследника — прочь; в транзакции снятия, удаление не отказывает;
@@ -22,6 +23,7 @@ from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.api import Api
 from awgbot.agent.routing.ops import Routing
+from awgbot.agent.routing.store import ACTIVE, HOLD
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.agent.users.model import Leaving
 from awgbot.proto.types import IfName, Net4
@@ -43,6 +45,17 @@ class Traffic:
 
     def release(self, slot: SlotId) -> None:
         self._api.release(slot)
+
+    def forget(self, slot: SlotId) -> None:
+        # без замков модуля: такт держит замок переключения и ждёт базу, а уход записи устройства держит базу —
+        # замок здесь встал бы навстречу; память процесса не трогается — откат транзакции слотов её бы не вернул
+        store = _core(self._api).store
+        n = str(int(slot))
+        with store.tx():
+            store.slot_drop(int(slot))
+            for key in (ACTIVE, HOLD):
+                if store.get(key) == n:
+                    store.put(key, "")
 
     def mark(self) -> int:
         return _core(self._api).fwmark()

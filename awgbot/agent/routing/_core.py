@@ -5,6 +5,10 @@
 Писать их каждый такт незачем, а после перезапуска они набираются заново: пустой кэш списков открывает
 поход за ними первым же тактом.
 
+Память слота — одна запись на номер с моментом заведения строки слота (`SlotMem.born`): номер — место (таблица,
+метка, линк), а не шлюз; снятый слот и новый шлюз под тем же номером — разные записи, и новый не наследует ни
+окна, ни кэша зонда прежнего. Заводит и убирает записи только такт (`window.claim`) по своему чтению состава.
+
 Замки — внутри модуля: `mutation` — перестройка наборов и правил (сверка из такта и правка списка из
 операции приходят одновременно, а пересборка — «прочитал — решил — записал»); `switch` — переключение
 слота (автомат и рука из разных потоков: кто активный, маршрут и запись активного — одной парой).
@@ -40,11 +44,17 @@ from awgbot.common.backoff import jitter
 
 
 @dataclass
+class SlotMem:
+    born: str                                                             # момент заведения строки слота
+    window: list[bool] = field(default_factory=list)                      # последние замеры (хороший?)
+    standby_last: str | None = None                                       # вердикт последнего зонда; `None` — не было
+    standby_next: float = 0.0                                             # когда следующий зонд (монотонные)
+    evidence: Any = None                                                  # несущий трафик — улики по счётчикам линка
+
+
+@dataclass
 class Memory:
-    windows: dict[int, list[bool]] = field(default_factory=dict)          # слот → последние замеры (хороший?)
-    standby_next: dict[int, float] = field(default_factory=dict)          # слот → когда следующий зонд (монотонные)
-    standby_last: dict[int, str] = field(default_factory=dict)            # слот → вердикт последнего зонда
-    evidence: dict[int, Any] = field(default_factory=dict)                # несущий трафик → улики по счётчикам линка
+    slots: dict[int, SlotMem] = field(default_factory=dict)              # номер слота → память его поколения
     verdicts: dict[int, str] = field(default_factory=dict)                # слот → вердикт последнего замера такта
     lists: list[str] | None = None                                        # общие списки; `None` — ещё не качали
     tick: int | None = None                                               # номер такта живости; `None` — не было
@@ -149,4 +159,4 @@ class Core:
         return self.clock.now().timestamp() - self.clock.parse(moment).timestamp()
 
 
-__all__ = ["Core", "Memory"]
+__all__ = ["Core", "Memory", "SlotMem"]

@@ -4,6 +4,13 @@
 Зонды — СНАРУЖИ замка и транзакции: они длятся секунды (сеть), и держать на это время базу или перестройку
 значило бы менять один отказ на другой. Рука переключила, пока шли зонды, — решение по прежнему несущему
 устарело: этим тактом автомат не переключает, решение, рубильник и слова — по несущему после зондов.
+
+Состав решения — на момент решения: под замком переключения, в транзакции записи такт читает слоты заново и
+решает только по тем, чьи номер и поколение (момент заведения строки слота) он замерил; признаки слота
+(предпочтительный, в замене, пригодный) — свежие. Слот, снятый за время зондов, в решение не входит — ни строки,
+ни ключа несущего о нём такт не пишет; появившийся — решается следующим тактом, со своими замерами. Сверка и
+запись — одной транзакцией: между ними снятие слота не ляжет. Память слотов такт сверяет с составом в начале
+(`window.claim`); вердикты такта (`Memory.verdicts`) — после решения, по тем же слотам.
 Политика слотов (таблицы и правила слотов, правило метки, маршрут таблицы доступа, подрезка MSS) — на
 первом такте до зондов (без правила по метке зонд резервного слота ушёл бы основной таблицей и «прошёл» бы за
 мёртвый линк), при смене вердикта и каждый 10-й такт.
@@ -28,7 +35,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
-from awgbot.agent.routing.live import probes
+from awgbot.agent.routing.live import probes, window
 from awgbot.agent.routing.live.announce import announce
 from awgbot.agent.routing.live.decide import Round, decide
 from awgbot.agent.routing.live.window import Cand
@@ -94,6 +101,7 @@ def tick(c: Core) -> Moment | None:
         return None
     engaged = c.on()
     rows = c.slots.list()
+    window.claim(c, rows)
     found = act_mod.cands(c, rows)
     act = act_mod.active(c, found)
     raw_active = c.store.get(ACTIVE)
@@ -103,7 +111,6 @@ def tick(c: Core) -> Moment | None:
     elif act is not None and c.mem.unrouted and route(c, "маршрут таблицы доступа", act):
         act_mod.forget(c, act.slot)
     results = probes.all_slots(c, found, act) if engaged and found else {}
-    c.mem.verdicts = dict(results)
     verdict = results.get(act.slot, "down") if (engaged and act is not None) else "down"
     c.mem.tick = (-1 if c.mem.tick is None else c.mem.tick) + 1
     last, c.mem.last_verdict = c.mem.last_verdict, verdict           # до вызова: отказ не повторяется каждый такт
@@ -112,19 +119,24 @@ def tick(c: Core) -> Moment | None:
         policy(c, found, act)
     was_on = engine.passing(c)
     with c.switch:
-        raw_now = c.store.get(ACTIVE)
-        hand_moved = raw_now != raw_active
-        if hand_moved:
-            log.info("routing: несущий слот сменили рукой во время замера — автомат этим тактом не переключает")
-            raw_active = raw_now
+        with c.store.tx(immediate=True):
+            rows = c.slots.list()
+            found = act_mod.same(found, rows)
+            results = {g.slot: results[g.slot] for g in found if g.slot in results}
+            raw_now = c.store.get(ACTIVE)
+            hand_moved = raw_now != raw_active
+            if hand_moved:
+                log.info("routing: несущий слот сменили рукой во время замера — автомат этим тактом не переключает")
+                raw_active = raw_now
             act = act_mod.active(c, found)
             verdict = results.get(act.slot, "down") if (engaged and act is not None) else "down"
-        # несущий — записанный ключ: его пишут холодный старт, выбор такта и переключения
-        carried = act_mod.foreign(raw_active, rows)
-        r = Round(found=found, results=results, act=act, prev=act, verdict=verdict, line=carried)
-        if carried is None and not found and rows:
-            r.line = next((int(s.id) for s in rows if not s.usable), None)
-        decide(c, r, engaged=engaged, was_on=was_on, hand_moved=hand_moved)
+            # несущий — записанный ключ: его пишут холодный старт, выбор такта и переключения
+            carried = act_mod.foreign(raw_active, rows)
+            r = Round(found=found, results=results, act=act, prev=act, verdict=verdict, line=carried)
+            if carried is None and not found and rows:
+                r.line = next((int(s.id) for s in rows if not s.usable), None)
+            decide(c, r, engaged=engaged, was_on=was_on, hand_moved=hand_moved)
+        c.mem.verdicts = dict(results)
         if r.switched_to is not None:
             route(c, f"переключение на слот {r.switched_to.slot}", r.switched_to)
         elif r.chosen is not None and route(c, f"выбор несущего, слот {r.chosen.slot}", r.chosen):

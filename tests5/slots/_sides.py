@@ -119,11 +119,11 @@ class Upper:
     def __init__(self, trail: Trail) -> None:
         self.trail = trail
         self.values: dict[str, Any] = {
-            "traffic.active": None, "traffic.release": None, "traffic.mark": 1, "traffic.on": True, "policy.put": None, "filter.refresh": None,
+            "traffic.active": None, "traffic.release": None, "traffic.forget": None, "traffic.mark": 1, "traffic.on": True, "policy.put": None, "filter.refresh": None,
             "filter.enabled": True, "releases.running": False, "releases.in_flight": False,
             "releases.for_join": m.JoinRelease(version=VERSION, kit=False)}
         self.errors: dict[str, BaseException] = {}
-        self.traffic = self._port(slots_needs.Traffic, "traffic", ("active", "release", "mark", "on"))
+        self.traffic = self._port(slots_needs.Traffic, "traffic", ("active", "release", "forget", "mark", "on"))
         self.policy = self._port(slots_needs.Policy, "policy", ("put",))
         self.filter = self._port(slots_needs.Filter, "filter", ("refresh", "enabled"))
         self.releases = self._port(slots_needs.Releases, "releases", ("running", "in_flight", "for_join"))

@@ -104,7 +104,7 @@ def announce(c: Core, r: Round, rows: list[Slot]) -> None:
                 c.store.slot_put(g.slot, announced=False)
                 c.events.emit(ev.evt_regionalRouting_standby_up, "", {"slot": act_mod.ref(g),
                                                                       "active": act_mod.ref(act)})
-        elif not row.announced and window.dead(c, g.slot):
+        elif not row.announced and window.dead(c, g):
             span = c.window_size() * c.probe_seconds()
             with c.store.tx():
                 c.store.slot_put(g.slot, announced=True)

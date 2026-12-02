@@ -9,38 +9,59 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from awgbot.agent.routing._core import Core
+from awgbot.agent.routing._core import Core, SlotMem
 from awgbot.agent.routing.store import SWITCHED
+from awgbot.agent.slots.model import Slot
 
 
 @dataclass(frozen=True)
 class Cand:
-    """Слот выбора: слот шлюза своей линии. `mark` — бит метки его таблицы (путь зонда через его линк)."""
+    """Слот выбора: слот шлюза своей линии. `mark` — бит метки его таблицы (путь зонда через его линк); `born` —
+    момент заведения строки слота (поколение номера)."""
     slot: int
     link: str
     preferred: bool
     replacing: bool
     name: str
+    born: str = ""
 
     @property
     def mark(self) -> int:
         return 1 << int(self.slot)
 
 
-def push(c: Core, slot: int, good: bool) -> None:
-    win = c.mem.windows
-    win[slot] = (win.get(slot, []) + [good])[-c.window_size():]
+def claim(c: Core, rows: list[Slot]) -> None:
+    """Записи памяти — по составу такта: номера нет или строка слота другого поколения — запись прочь; слоту без
+    записи — чистая. По всем строкам, не только пригодным: слот, ушедший на чужую линию и вернувшийся, окно
+    сохраняет. Единственное место, где записи заводятся и убираются."""
+    born = {int(s.id): str(s.created_at) for s in rows}
+    for n in [n for n, m in c.mem.slots.items() if born.get(n) != m.born]:
+        del c.mem.slots[n]
+    for n, b in born.items():
+        c.mem.slots.setdefault(n, SlotMem(born=b))
+
+
+def rec(c: Core, cand: Cand) -> SlotMem | None:
+    """Запись кандидата; нет её или она другого поколения — `None` (читающим — «пусто»)."""
+    m = c.mem.slots.get(cand.slot)
+    return m if m is not None and m.born == cand.born else None
+
+
+def push(c: Core, cand: Cand, good: bool) -> None:
+    m = rec(c, cand)
+    if m is not None:
+        m.window = (m.window + [good])[-c.window_size():]
 
 
 def reset(c: Core, slot: int | None = None) -> None:
-    if slot is None:
-        c.mem.windows.clear()
-    else:
-        c.mem.windows.pop(slot, None)
+    for n, m in c.mem.slots.items():
+        if slot is None or n == slot:
+            m.window = []
 
 
-def of(c: Core, slot: int) -> list[bool]:
-    return c.mem.windows.get(slot, [])
+def of(c: Core, cand: Cand) -> list[bool]:
+    m = rec(c, cand)
+    return [] if m is None else m.window
 
 
 def fail_need(c: Core) -> int:
@@ -48,18 +69,15 @@ def fail_need(c: Core) -> int:
     return max(1, math.ceil(c.window_size() * (100 - c.min_avail()) / 100))
 
 
-def unavailable(c: Core, cand: Cand | None, slot: int | None = None) -> bool:
-    if cand is not None and cand.replacing:
+def unavailable(c: Core, cand: Cand) -> bool:
+    if cand.replacing:
         return True
-    key = cand.slot if cand is not None else slot
-    if key is None:
-        return False
-    return sum(1 for g in of(c, key) if not g) >= fail_need(c)
+    return sum(1 for g in of(c, cand) if not g) >= fail_need(c)
 
 
-def dead(c: Core, slot: int) -> bool:
+def dead(c: Core, cand: Cand) -> bool:
     """Молчит всё окно: окно заполнено, все замеры неуспешные."""
-    win = of(c, slot)
+    win = of(c, cand)
     return len(win) >= c.window_size() and not any(win)
 
 
@@ -67,7 +85,7 @@ def bad_ticks(c: Core, cand: Cand) -> int:
     """Сколько тактов длится недоступность — от первой неудачи в окне; 0 — доступен."""
     if not unavailable(c, cand):
         return 0
-    win = of(c, cand.slot)
+    win = of(c, cand)
     first = next((i for i, g in enumerate(win) if not g), 0)
     return len(win) - first
 
@@ -84,4 +102,5 @@ def interval_ok(c: Core) -> bool:
     return since >= 60 * c.min_interval()
 
 
-__all__ = ["Cand", "bad_ticks", "dead", "fail_need", "interval_ok", "of", "push", "reset", "unavailable"]
+__all__ = ["Cand", "bad_ticks", "claim", "dead", "fail_need", "interval_ok", "of", "push", "rec", "reset",
+           "unavailable"]

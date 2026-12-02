@@ -161,3 +161,28 @@ def test_the_freed_number_is_given_again(w):
     with w.admin_acts():
         w.slots.remove(2)
     assert w.slots.join_peek() == 2
+
+
+def test_the_routing_history_of_the_number_goes_with_the_row_after_the_link_steps(w):
+    """Номер свободен для следующего шлюза с фиксацией снятия: история слота у маршрутизации уходит в ней же."""
+    _two(w)
+    with w.admin_acts():
+        w.slots.remove(2)
+    assert w.trail.of("traffic.forget") == [{"slot": 2}]
+    assert w.trail.index("link.slot_rollback") < w.trail.index("traffic.forget")
+
+
+def test_a_refused_traffic_move_keeps_the_routing_history(w):
+    _two(w)
+    w.up.fail("traffic.release", ApiError("failed", {"why": "no_live"}))
+    with w.admin_acts():
+        with pytest.raises(ApiError):
+            w.slots.remove(2)
+    assert w.trail.of("traffic.forget") == []
+
+
+def test_the_slot_list_reads_inside_a_write_transaction(w):
+    """Такт маршрутизации сверяет состав слотов в своей транзакции записи — чтение не отказывает и видит её."""
+    _two(w)
+    with w.kernel.tx(immediate=True):
+        assert [s.id for s in w.slots.list()] == [1, 2]

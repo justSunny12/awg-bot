@@ -45,9 +45,9 @@ class Routing:
     def _health(self, g: Cand) -> SlotHealth:
         c = self._core
         row = c.store.slot(g.slot)
-        if not window.of(c, g.slot):
+        if not window.of(c, g):
             standing: Standing = "unknown"
-        elif window.dead(c, g.slot):
+        elif window.dead(c, g):
             standing = "dead"
         elif window.unavailable(c, g):
             standing = "unavailable"

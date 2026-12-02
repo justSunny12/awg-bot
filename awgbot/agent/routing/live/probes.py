@@ -17,6 +17,7 @@ from typing import Callable, Final
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
+from awgbot.agent.routing.live import window
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.model import PROBE_TRY_S, Verdict
 from awgbot.agent.wire.live.evidence import EvidenceProbe
@@ -82,29 +83,36 @@ def slot_probe(c: Core, cand: Cand, *, active: bool) -> Verdict:
 def standby(c: Core, cand: Cand) -> Verdict:
     every = c.standby_minutes()
     now = c.monotonic()
-    last, nxt = c.mem.standby_last, c.mem.standby_next
-    if every <= 0 or cand.slot not in last or now >= nxt.get(cand.slot, 0.0):
-        last[cand.slot] = slot_probe(c, cand, active=False)
-        nxt[cand.slot] = now + c.spread(every * 60)
+    # запись и вердикт — до замера и в своих руках: смена роли посреди замера обнуляет поля записи, а номер,
+    # сменивший хозяина, оставляет запись прежнего сиротой — читать после замера из памяти нечего
+    m = window.rec(c, cand)
+    got = None if m is None else m.standby_last
+    if every <= 0 or m is None or got is None or now >= m.standby_next:
+        got = slot_probe(c, cand, active=False)
+        if m is not None:
+            m.standby_last, m.standby_next = got, now + c.spread(every * 60)
     # рукопожатие — всегда: пройденный зонд без свежего рукопожатия значит, что путь ушёл не через линк
     age = link_age(c, cand)
     if age is None or age > HANDSHAKE_MAX_S:
         return "down"
-    got = last[cand.slot]
     return "ok" if got == "ok" else "path" if got == "path" else "down"
 
 
 def carrying(c: Core, cand: Cand) -> Verdict:
     """Несущий трафик слот: улики по счётчикам линка (за вычетом канала конфигурации), затем зонд."""
+    m = window.rec(c, cand)
     try:
         st = c.slots.link_state(cand.slot)
     except (HostRefused, ApiError) as e:                               # без счётчиков — зонд
         log.info("routing: счётчики линка слота %s не узнаны: %s", cand.slot, e)
-        c.mem.evidence.pop(cand.slot, None)
+        if m is not None:
+            m.evidence = None
         return slot_probe(c, cand, active=True)
-    ep = c.mem.evidence.get(cand.slot)
+    ep = None if m is None else m.evidence
     if ep is None:
-        ep = c.mem.evidence[cand.slot] = EvidenceProbe[Verdict](c.spread, RETURN_BYTES)
+        ep = EvidenceProbe[Verdict](c.spread, RETURN_BYTES)
+        if m is not None:
+            m.evidence = ep
     age = _age(c, st.handshake)
     fresh = age is not None and age <= HANDSHAKE_MAX_S
     result, src = ep.verdict(c.monotonic(), int(st.rx), int(st.tx), minus=lambda rx, tx: (rx, tx),
