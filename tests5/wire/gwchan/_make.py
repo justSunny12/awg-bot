@@ -13,7 +13,7 @@ import zlib
 from typing import Any, Callable
 
 from awgbot.agent.wire import envelope, sas
-from awgbot.agent.wire.gwchan import doc, keep, reasons, relay, services, sign, snapshot
+from awgbot.agent.wire.gwchan import doc, keep, reasons, relay, services, snapshot
 from tests5.wire import _vectors as V
 
 MOMENT = "2026-11-19T12:00:00+03:00"
@@ -70,10 +70,6 @@ def rst_part() -> dict[str, Any]:
     return relay.split(b"\x5a" * (relay.MIN_BYTES + 10), "backup.tar.gz")[0]
 
 
-def gw1() -> str:
-    return sign.sign(V.LINK_PRIV, WG_PUB, "gw-host", now=V.NOW)
-
-
 def sealed() -> str:
     return sas.seal(bytes.fromhex(V.KP_JOIN), {"conf": CONF})
 
@@ -123,7 +119,6 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "join_done": lambda: {"id": V.JOIN_ID},
         "join_done_ok": lambda: {"id": V.JOIN_ID},
         "installed": lambda: {},
-        "claim": lambda: {"token": gw1()},
         "upd": lambda: {"id": UPD_ID, "target": "v5.0.1", "digest": HEX64, "hold": False, "tries": 1, "why": "fleet"},
         "upd_commit": lambda: {"id": UPD_ID},
         "upd_revert": lambda: {"id": UPD_ID, "to": "v5.0.0"},

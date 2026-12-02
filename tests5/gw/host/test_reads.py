@@ -11,7 +11,6 @@ from datetime import timedelta
 
 import pytest
 
-from awgbot.agent.wire.gwchan import sign
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
@@ -146,26 +145,6 @@ def test_raising_the_issued_mark_writes_it_on_the_host(tmp_path):
     assert scene.issued == at and {"at": at} in scene.calls("link.gw_issued_put")
 
 
-# ── токен пометки ────────────────────────────────────────────────────────────
-def test_a_confirmed_gateway_sends_no_claim(tmp_path):
-    st, _ = host_stand(tmp_path)
-    assert st.api.claim() is None
-
-
-def test_an_unmarked_gateway_signs_a_claim_with_the_link_key_for_its_uplink_key(tmp_path):
-    from dataclasses import replace
-    scene = Scene()
-    scene.state = replace(scene.state, mark="unmarked")
-    st, _ = host_stand(tmp_path, scene)
-    token = st.api.claim()
-    assert token is not None and token.startswith(sign.PREFIX)
-    got = sign.verify(LINK_PRIV, token, st.clock.now().timestamp())
-    # ключ аплинка — открытый ключ его интерфейса со слов ядра (а не строка ключа признания в юните)
-    assert got.pub == GW_PUB and any(c["iface"] == UPLINK_IF for c in scene.calls("iface.params")), \
-        "токен называет не ключ интерфейса аплинка"
-    assert scene.writes() == [], "у токена пометки побочные действия на хосте"
-
-
 # ── до первого такта ─────────────────────────────────────────────────────────
 def test_before_the_first_tick_everything_is_unknown_as_of_now(tmp_path):
     st, scene = host_stand(tmp_path)
@@ -176,17 +155,3 @@ def test_before_the_first_tick_everything_is_unknown_as_of_now(tmp_path):
     assert (up.iface, up.handshake, up.rule, up.route) == (None, "unknown", None, None)
     assert (plumb.unit, plumb.enabled, plumb.mark) == ("unknown", None, "unknown")
     assert scene.host.calls == [], "чтение до первого такта ходило к хосту"
-
-
-# ── токен пометки: при какой пометке ─────────────────────────────────────────
-@pytest.mark.parametrize(("mark", "applied", "token"), [("foreign", True, True), ("unconfirmed", True, True),
-                                                        ("unmarked", False, False), ("confirmed", True, False)],
-                         ids=["foreign", "unconfirmed", "unknown", "confirmed"])
-def test_the_claim_follows_the_mark_and_an_unknown_mark_gives_none(tmp_path, mark, applied, token):
-    """Токен — только при `unmarked`, `foreign`, `unconfirmed`; пометка не узнана (итог прогона не записан) — не
-    повод слать токен: сервер копил бы нонсы и слал лишние вопросы."""
-    from dataclasses import replace
-    scene = Scene()
-    scene.state = replace(scene.state, mark=mark, applied=applied)  # type: ignore[arg-type]
-    st, _ = host_stand(tmp_path, scene)
-    assert (st.api.claim() is not None) is token

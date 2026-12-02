@@ -86,7 +86,7 @@ def nonce_from(text: object) -> bytes:
 
 
 def b64u(data: bytes) -> str:
-    """base64url без «=» (общий вид двоичного в полях всех трёх каналов и в токене `GW1`)."""
+    """base64url без «=» (общий вид двоичного в полях всех трёх каналов)."""
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
 

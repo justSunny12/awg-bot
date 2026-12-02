@@ -54,8 +54,8 @@ def run(ctx: Ctx, body: Body) -> Outcome:
     out = Outcome(gen=raw.gen, digest=raw.hash)
     try:
         bare = ctx.join.phase() in BARE
-    except (HostRefused, ApiError) as e:
-        out.failed["*"] = reply.refused(e)
+    except Exception as e:                                # noqa: BLE001 — фаза не узнана (и отказ базы) — не «можно»
+        out.failed["*"] = reply.refused(e) if isinstance(e, (HostRefused, ApiError)) else reply.reason("unknown")
         out.retry = True
         return out
     if bare:

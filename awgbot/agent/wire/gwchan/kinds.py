@@ -32,8 +32,8 @@ Json = None | bool | int | str | list["Json"] | dict[str, "Json"]
 Body = Mapping[str, Json]                        # тело слова по словарю
 
 Side = Literal["gateway", "server"]              # кто шлёт
-Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "claim",
-                 "upd", "restore"]
+Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "upd",
+                 "restore"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "snap", "delta", "cfg", "cfg_ack",
@@ -41,7 +41,7 @@ Kind = Literal[
     "svc", "peer_svc", "peer_svc_ack", "keep", "keep_ok", "keep_none", "keep_back",
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
-    "claim", "upd", "upd_commit", "upd_revert", "upd_ack",
+    "upd", "upd_commit", "upd_revert", "upd_ack",
     "rst_part", "rst_done"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_hash", "keep_new", "keep_fresh", "join", "eph", "host"]
@@ -150,8 +150,6 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "join_done": Word("gateway", "join", fields={"id": F("join_id")}),
     "join_done_ok": Word("server", "join", fields={"id": F("join_id")}),
     "installed": Word("gateway", "join"),
-    # ── пометка устройства шлюзом ────────────────────────────────────────────
-    "claim": Word("gateway", "claim", fields={"token": F("gw1_token")}),
     # ── набор обновлений (правило — updates; здесь форма) ────────────────────
     "upd": Word("server", "upd", fields={
         "id": F("upd_id"), "target": F("tag"), "digest": F("digest_or_empty"), "hold": F("bool"), "tries": F("int"),

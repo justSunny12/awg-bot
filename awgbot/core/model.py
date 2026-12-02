@@ -55,7 +55,7 @@ Why = Literal[
     "uplink_unnamed", "uplink_no_table_off", "uplink_backup", "uplink_write", "uplink_down_reverted",
     "uplink_prev_lost", "uplink_prev_write", "uplink_down_prev", "wan_unknown",
     # полная обвязка шлюза (`--apply`: задание после сопряжения, перезапуск юнита обвязки)
-    "apply_wait", "no_bundle", "iface_down", "subnet_unknown",
+    "apply_wait", "no_bundle", "iface_down", "subnet_unknown", "pairing",
     "lan_busy", "lan_no_subnet", "lan_no_addr", "lan_no_uplink", "lan_port53", "lan_table",
     # резолверы (пользователей, администратора, локальной сети шлюза)
     "no_addrs", "no_dnsmasq", "dnsmasq_test", "dnsmasq_down", "last_addr",

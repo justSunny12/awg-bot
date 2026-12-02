@@ -40,7 +40,7 @@ SlotKey = Literal[
     "gw_drift_notified", "gw_bot_me", "gw_token_push", "gw_bot_off", "gw_link_port_hand", "routing_gw_ping",
     "gwkeep", "gw_join",
 ]
-CommonKey = Literal["gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_claim_nonces", "gw_i1_none_told",
+CommonKey = Literal["gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
                     "gwlink_own_lists", "gwlink_lan_feeds_checked", "lanmap_text", "lanmap_error",
                     "smb_tunnel_applied"]
 

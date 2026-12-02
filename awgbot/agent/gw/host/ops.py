@@ -99,9 +99,6 @@ class GwHost:
                         port=Port(port) if addr and port else None,
                         handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
 
-    def claim(self) -> Annotated[str, Max(1024)] | None:
-        return self._issued.claim()
-
     # ── такт монитора ───────────────────────────────────────────────────────
     def observed(self, probe: Probe) -> Link:
         return self._facts.observed(probe)

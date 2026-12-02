@@ -13,17 +13,16 @@
   окружение полной обвязки из `AllowedIPs`), `install(channel_port, env)` (`env` — `CLIENT_SUBNET` и, если есть,
   `PEER_LAN_NETS` из конфига линка; `ok` — фаза `linked`; `retry`, `busy`, временный отказ и `failed` — фаза
   остаётся `keyed`, следующий вызов не раньше `model.INSTALL_RETRY_S`, такт, разбуженный раньше, ждёт; `failed` —
-  причина `plumbing` в ходе, из памяти процесса), `claim()`
-  (токен пометки), `plumbing().mark` (пометка устройства по фактам такта), `probe().link.handshake` (повтор той же
-  команды при фазе `pairing`: `absent` — интерфейса линка нет, линк по токену ставится заново);
+  причина `plumbing` в ходе, из памяти процесса), `probe().link.handshake` (повтор той же команды при фазе
+  `pairing`: `absent` — интерфейса линка нет, линк по токену ставится заново);
 - `rekey` — договор `gw.rekey`: `state()` — поля сопряжения в `hello` фазы `accepted`, пока переход после кода не в
   `switched`; `busy()` — строка журнала в `begin` (смену прошлого подключения снимает сам `gw.rekey`: её живой
   конфиг больше не стоит). Закрепление перехода модуль узнаёт не чтением, а портом `JoinSide.fixed()`;
 - `channel` — договор `gw.channel`: `queue_drop()` (новая команда: ответы прошлому серверу — прочь), `hold(True)` (отказ
   сопряжения `join_refused` и шаг старта при записанной фазе `refused`: не стучаться до новой команды), `hold(False)` и
   `reconnect()` в `begin` (подключения разрешены, сессия прошлого сервера — прочь, попытка — сразу), `reconnect()` на
-  `join_done_ok` в сессии, где кончилось сопряжение, `send("join_done" | "installed" | "claim", …)`,
-  `state()` (`need` — сервер другой линии: ход `version`; `online`, `joining` — токен пометки при смене пометки);
+  `join_done_ok` в сессии, где кончилось сопряжение, `send("join_done" | "installed", …)`,
+  `state()` (`need` — сервер другой линии: ход `version`);
 - `identity` — договор `identity`: `admin_put(привязки описателя + cli:root)` по ящику `join_ok`;
 - `fresh` — «база от установщика» (`() -> bool`, читается шагом старта один раз): истинно — шаг старта ставит
   отметку первого запуска, если её нет; не назван — шага нет (первый запуск отмечает только конец сопряжения).
@@ -41,8 +40,6 @@
 - такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)` — фазу `keyed` пишет транзакция фиксации `gw.rekey`,
   действует над хостом, ходит в сеть — сдвиг `model.INSTALL_JITTER_S` ставит ядро и первой обвязке, и повтору):
   фаза `keyed` — `install`, пока не встанет, затем фаза `linked`; может вернуть момент повтора;
-- такт `gw.join.claim` (`OnDemand`, `wake=("gw.host",)`): при живой обычной сессии пометка устройства по фактам такта
-  обвязки сменилась на `unmarked | foreign | unconfirmed` — токен пометки снова;
 - шаг старта `gw.join.resume`: записана фаза `refused` — `channel.hold(True)` до первой попытки канала (остановка
   подключений — память процесса канала, после перезапуска агента её восстанавливает этот шаг; снимает новая команда
   подключения); фаза `keyed` — `Timer.wake` такта `finish` (перезапуск между фиксацией ключей и обвязкой; сам шаг
@@ -93,7 +90,6 @@ from awgbot.proto.types import Moment
 
 NAME: Final = MODULE
 FINISH_JOB: Final = "gw.join.finish"
-CLAIM_JOB: Final = "gw.join.claim"
 RESUME: Final = "gw.join.resume"
 FIRST_START: Final = "gw.join.first_start"
 
@@ -106,9 +102,6 @@ def build(base: Base, *, host: gwhost_api.Api, rekey: rekey_api.Api, channel: ch
 
     def run_finish() -> Moment | None:
         return finish.finish(ctx)
-
-    def run_claim() -> Moment | None:
-        return finish.mark_changed(ctx)
 
     def resume() -> None:
         finish.resume(ctx, lambda: base.timer.wake(FINISH_JOB))
@@ -123,9 +116,8 @@ def build(base: Base, *, host: gwhost_api.Api, rekey: rekey_api.Api, channel: ch
 
         starts.insert(0, Start(FIRST_START, first))
     jobs = (Job(FINISH_JOB, OnDemand(), run_finish, wake=("gw.rekey",), acts="host", network=True,
-                jitter=INSTALL_JITTER_S),
-            Job(CLAIM_JOB, OnDemand(), run_claim, wake=("gw.host",)))
+                jitter=INSTALL_JITTER_S),)
     return Built[Api](NAME, Api, GwJoin(ctx), jobs=jobs, starts=tuple(starts))
 
 
-__all__ = ["CLAIM_JOB", "FINISH_JOB", "FIRST_START", "NAME", "RESUME", "build"]
+__all__ = ["FINISH_JOB", "FIRST_START", "NAME", "RESUME", "build"]

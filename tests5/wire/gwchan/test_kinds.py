@@ -59,7 +59,7 @@ def test_kinds_by_side_split_the_dictionary():
     gw, srv = set(kinds.kinds("gateway")), set(kinds.kinds("server"))
     assert gw | srv == set(kinds.WORDS) and not gw & srv
     assert gw == {k for k, w in kinds.WORDS.items() if w.side == "gateway"}
-    assert {"hello", "snap", "delta", "cfg_ack", "rst_part", "claim"} <= gw
+    assert {"hello", "snap", "delta", "cfg_ack", "rst_part"} <= gw
     assert {"role", "need_release", "cfg", "join_eph", "join_refused"} <= srv
 
 

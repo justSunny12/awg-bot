@@ -3,7 +3,7 @@
 Каждый вектор получен кодом тега `v4.2.0` (`git archive v4.2.0 awgbot` во временный каталог, отдельный
 интерпретатор `python -I`, ничего из нынешнего дерева не импортируется) на входах ниже; рядом с константой
 названа функция 4.2.0, которая его дала. Тест сверяет с ними новое тело провода: договор называет эти
-части неизменными с 4.2.0 (строки доменов и персонализации, конверт GL1, подпись токена `GW1`, код
+части неизменными с 4.2.0 (строки доменов и персонализации, конверт GL1, код
 подтверждения и ключ ящика сопряжения, двоичная запись токена `AWGJ1`, отпечаток фидов). Разошёлся вектор —
 сломан провод, который читают установщик на bash и переходный пакет, а не только тест.
 """
@@ -87,16 +87,6 @@ JOIN_TOKEN = ("AWGJ1.AQMFAAABASNFZ4mrze9lU_8QD3Zwbi5leGFtcGxlLm9yZ8psIlMKYwACCgo
               "oLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwQoRgoUHigAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIL3Xgjw")
 # util/tokenwire.version_bytes("5.0.0.1", …)
 VERSION_BYTES_5001 = "05000001"
-
-# ── токен пометки GW1 ────────────────────────────────────────────────────────
-# util/gwsign.sign(LINK_PRIV, "claim", UPLINK_PUB, "gw-host") при time.time() = NOW и os.urandom(8) = b"\xab" * 8
-GW1 = ("GW1:eyJhY3QiOiJjbGFpbSIsInB1YiI6IkRVTU1ZdXBsaW5rUFVCS0VZZHVtbXlEVU1NWWR1bW15RFVNTVlkdW1teTA9IiwidHMiOjE3MDAwM"
-       "DAwMDAsIm5vbmNlIjoiYWJhYmFiYWJhYmFiYWJhYiIsImhvc3QiOiJndy1ob3N0In0.l7I3Xt2l9v0ae7tqofFSwEGZaxo")
-# то же с полем `caps` (возможности 4.2.0) — лишнее поле, подпись его покрывает
-GW1_CAPS = ("GW1:eyJhY3QiOiJjbGFpbSIsInB1YiI6IkRVTU1ZdXBsaW5rUFVCS0VZZHVtbXlEVU1NWWR1bW15RFVNTVlkdW1teTA9IiwidHMiOjE3M"
-            "DAwMDAwMDAsIm5vbmNlIjoiYWJhYmFiYWJhYmFiYWJhYiIsImhvc3QiOiJndy1ob3N0IiwiY2FwcyI6WyJpZDEiXX0.f4Z3T8OnO68W6Q1-"
-            "soJAhN3scv4")
-GW1_NONCE = "ab" * 8
 
 # ── отпечаток фидов ──────────────────────────────────────────────────────────
 # util/gwlink.feeds_hash("a.example.org\n", "198.51.100.0/24\n")

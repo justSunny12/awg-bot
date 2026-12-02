@@ -20,8 +20,7 @@
   повтор строк юнита в откате при занятой обвязке — до 120 с) и окна перевыставления `REASSERT_GAP_S`; тестам —
   `FakeClock.monotonic`;
 - `sleep` — пауза между опросами в этих ожиданиях (рукопожатие — раз в 3 с, юнит и повтор строк юнита в откате —
-  раз в 5 с, повтор итога транзакции аплинка — 2 с, до трёх раз); тестам — своя, двигающая подставные часы;
-- `hostname` — имя машины в токене пометки (`claim`).
+  раз в 5 с, повтор итога транзакции аплинка — 2 с, до трёх раз); тестам — своя, двигающая подставные часы.
 
 Время моментов (метки, факты такта, прикол адреса аплинка по часам стены, возраст рукопожатий) — часы ядра
 `base.clock`; месяц счёта линка — календарный в поясе показа `base.conf.tz()`. Настройки — `model.HANDSHAKE_MAX_AGE`
@@ -42,7 +41,6 @@
 """
 from __future__ import annotations
 
-import socket
 import time
 from typing import Callable
 
@@ -73,8 +71,7 @@ FOLLOW_JITTER_S = 24
 
 
 def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] = time.monotonic,
-          sleep: Callable[[float], None] = time.sleep,
-          hostname: Callable[[], str] = socket.gethostname) -> tuple[Built[Api], Built[peers_api.Service]]:
+          sleep: Callable[[float], None] = time.sleep) -> tuple[Built[Api], Built[peers_api.Service]]:
     store = Store(base.kernel, strict=base.strict, clock=base.clock)
     month = Month(store=store, clock=base.clock, conf=base.conf)
     facts = Facts(store=store, month=month, clock=base.clock)
@@ -88,7 +85,7 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
                  uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, clock=base.clock,
                                   monotonic=monotonic, sleep=sleep),
                  switch=Switch(rig=host, reasserter=rs, prober=prober, envlink=envlink), follower=follower,
-                 issued=Issued(rig=host, ifaces=host, store=store, clock=base.clock, prober=prober, hostname=hostname),
+                 issued=Issued(rig=host, store=store, clock=base.clock),
                  month=month)
 
     def follow() -> None:

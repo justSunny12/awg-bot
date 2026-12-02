@@ -74,7 +74,7 @@ def test_every_session_has_its_own_gateway_nonce(ch):
 def test_the_words_after_the_role_are_signed_with_the_server_nonce_and_numbered_up(ch):
     srv = ch.open()
     hello_seq = srv.hello_raw["seq"]
-    ch.api.send("claim", {"token": _claim()})
+    ch.api.send("installed", {})
     ch.api.send(MARK, {})
     seqs = []
     while True:
@@ -360,11 +360,6 @@ def test_a_snapshot_request_of_the_server_wakes_it_too(ch):
 def _cfg_body():
     from tests5.wire.gwchan import _make as words
     return words.body("cfg")
-
-
-def _claim():
-    from tests5.wire.gwchan import _make as words
-    return words.body("claim")["token"]
 
 
 def test_the_channel_emits_no_events_and_no_signals(ch):

@@ -24,7 +24,7 @@
 3. Конфиг линка на ключах токена: `[Interface] PrivateKey` — закрытый ключ шлюзовой стороны токена (base64),
    `Address` — адрес шлюза в /30 токена, `[Peer] PublicKey` — ключ стороны сервера, `Endpoint` — хост и порт линка
    токена (`jointoken.cidr`).
-4. Ответы серверу (`join_done`, `installed`, `claim`) уходят `channel.send` или `channel.queue` — тест принимает оба.
+4. Ответы серверу (`join_done`, `installed`) уходят `channel.send` или `channel.queue` — тест принимает оба.
 5. «Переход ключей сопряжения закреплён» модуль узнаёт портом `JoinSide.fixed()`, который `gw.rekey` зовёт в
    транзакции снятия перехода (стенд — `fixed`: вызов порта в транзакции владельца `gw.rekey`); живой конфиг линка
    (`gw.host.link_conf()`, сцена — `Scene.live`, по умолчанию постоянные ключи `LINK_CONF`) — окружение обвязки.
@@ -37,8 +37,7 @@
 8. Отметка первого запуска — шаг старта модуля при `fresh()` истинном; повторный старт над той же базой
    (перезапуск) отметку не двигает; подключение командой отмечает «установлен» отправленным (итог сопряжения
    серверу — `join_done`, второго «установлен» нет).
-9. Пометка устройства: каждое открытие обычной сессии (`Part.opened`) спрашивает `gw.host.claim()`; токен есть —
-   слово `claim{token}`.
+9. Пометки устройства шлюзом нет: открытие обычной сессии (`Part.opened`) `gw.host` не спрашивает.
 10. Перезапуск агента — сборка заново над той же базой (`restart`); шаги старта исполняет `Proc.start()`.
 11. Есть ли линк на хосте при повторе той же команды, модуль узнаёт живым обходом `gw.host.probe()` (`link.handshake
     == "absent"` — интерфейса нет; сцена — `Scene.link_absent`, отказ обхода — `Scene.probe_error`).
@@ -60,7 +59,7 @@ from awgbot.agent.identity.model import Participant
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.wire import envelope, sas
-from awgbot.agent.wire.gwchan import jointoken, kinds, sign
+from awgbot.agent.wire.gwchan import jointoken, kinds
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.token import Obf
 from awgbot.proto.errors import ApiError
@@ -150,11 +149,6 @@ SERVER = Server(role="active", carries=True, standby=False, slot_name="gw-two", 
                 bot_name="", lan_virtual=())
 
 
-def claim_token(clock: FakeClock) -> str:
-    """Токен пометки «я шлюз с таким аплинком» — собран договором провода (`sign.sign`)."""
-    return sign.sign(b64(b"\x51" * 32), b64(b"\x52" * 32), HOSTNAME, now=clock.now().timestamp())
-
-
 class Scene:
     """Мир модуля: обвязка (`gw.host`), канал, смена ключей (`gw.rekey`), участники (`identity`)."""
 
@@ -165,7 +159,6 @@ class Scene:
         self.installs: list[tuple[int | None, Any]] = []
         self.install_outcomes: list[Any] = []          # "ok" | "retry" | "busy" | "failed"
         self.install_detail = "DUMMY plumbing"         # текст отказа `failed` (хвост вывода прогона)
-        self.claim: str | None = None
         self.online = True
         self.joining = False
         self.need: str | None = None
@@ -180,7 +173,6 @@ class Scene:
         g.answer_with("quarantine_put", self._quarantine)
         g.answer_with("install", self._install)
         g.answer_with("link_conf", lambda: None if self.live is None else LinkConf(conf=self.live))
-        g.answer_with("claim", lambda: self.claim)
         g.answer_with("probe", self._probe)
         self.channel = _fake(channel_api.Api, "gw.channel.Api")
         c = self.channel
@@ -348,5 +340,5 @@ def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
 
 __all__ = ["ADMIN_HANDLE", "ADMIN_SUBJECT", "BOX", "CHANNEL_PORT", "FINISH", "GW_ADDR", "GW_PRIV", "HOSTNAME", "JID",
            "JID2", "LINK_CONF", "LINK_PORT", "NAME", "Proc", "SERVER", "SERVER_HOST", "SLOT", "Scene", "ServerSide",
-           "VPS_PUB", "accepted", "b64", "claim_token", "command", "fix", "fixed", "join_stand", "linked", "moment_of",
+           "VPS_PUB", "accepted", "b64", "command", "fix", "fixed", "join_stand", "linked", "moment_of",
            "paired", "restart", "server_word", "token", "unix"]

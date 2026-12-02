@@ -1,5 +1,5 @@
 """finish.py — конец сопряжения и отметки установки: полная обвязка на постоянных ключах, «доведено» серверу,
-«установлен», токен пометки устройства.
+«установлен».
 
 Полная обвязка (`finish`): фаза `keyed` (постоянные ключи закреплены) — `gw.host.install`: карантинная таблица
 уходит, появляется юнит, строки которого дальше ведёт документ сервера. Обвязку ставит только этот такт и ставит,
@@ -23,12 +23,11 @@
 держала бы старт агента).
 
 «Установлен» — один раз и только в первый час после первого запуска (шлюз, вышедший на связь спустя дни, «настроен»
-не говорит), после снимка (серверу нужен бот шлюза из него) и не посреди сопряжения. Токен пометки — в начале каждой
-обычной сессии и при смене пометки устройства по фактам такта обвязки.
+не говорит), после снимка (серверу нужен бот шлюза из него) и не посреди сопряжения.
 """
 from __future__ import annotations
 
-from typing import Callable, Final
+from typing import Callable
 
 from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
@@ -37,8 +36,6 @@ from awgbot.agent.gw.join.store import FIRST_START, INSTALLED_SENT, Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
-
-CLAIMABLE: Final = ("unmarked", "foreign", "unconfirmed")
 
 
 def finish(ctx: Ctx) -> Moment | None:
@@ -144,19 +141,14 @@ def _send_done(ctx: Ctx, jid: str) -> None:
 
 
 def opened(ctx: Ctx) -> None:
-    """Начало обычной сессии (после очереди и снимка): «установлен», конец сопряжения, токен пометки. Привет этой
-    сессии уже прошёл — сопряжение в ней не кончалось: отметка `ended_here` снята."""
+    """Начало обычной сессии (после очереди и снимка): «установлен», конец сопряжения. Привет этой сессии уже
+    прошёл — сопряжение в ней не кончалось: отметка `ended_here` снята."""
     ctx.live.ended_here = False
     st = ctx.store.join()
     if st.get("phase") not in OPEN:
         _installed(ctx)
     if st.get("phase") == "done" and not st.get("acked"):
         _send_done(ctx, str(st.get("id") or ""))
-    try:
-        ctx.live.mark = ctx.host.plumbing().mark
-    except Exception as e:                                # noqa: BLE001 — пометка не узнана: решит токен ниже
-        log.info("gateway: пометка устройства не прочитана: %s", e)
-    _claim(ctx)
 
 
 def _installed(ctx: Ctx) -> None:
@@ -181,39 +173,6 @@ def _installed(ctx: Ctx) -> None:
             ctx.store.put_text(INSTALLED_SENT, str(ctx.clock.moment()))
 
 
-def _claim(ctx: Ctx) -> None:
-    """Токен пометки «я шлюз с таким аплинком» — если сервер шлюз не пометил (решает `gw.host.claim`)."""
-    try:
-        token = ctx.host.claim()
-    except (HostRefused, ApiError) as e:
-        log.info("gateway: токен пометки не собран: %s", e)
-        return
-    if token:
-        try:
-            ctx.channel.send("claim", {"token": token})
-        except Exception as e:                            # noqa: BLE001 — уйдёт следующей сессией
-            log.info("gateway: токен пометки не ушёл: %s", e)
-
-
-def mark_changed(ctx: Ctx) -> Moment | None:
-    """Тело такта `gw.join.claim` (будит коммит `gw.host` — факты такта обвязки): пометка устройства сменилась при
-    живой обычной сессии — токен пометки снова, без пересылки руками."""
-    try:
-        state = ctx.channel.state()
-        if not state.online or state.joining:
-            return None
-        mark = ctx.host.plumbing().mark
-    except Exception as e:                                # noqa: BLE001 — не узнать: решит следующий такт
-        log.info("gateway: пометка устройства не прочитана: %s", e)
-        return None
-    if mark == ctx.live.mark:
-        return None
-    ctx.live.mark = mark
-    if mark in CLAIMABLE:
-        _claim(ctx)
-    return None
-
-
 def note_first_start(ctx: Ctx) -> None:
     """Шаг старта: база от установщика — отметка первого запуска (повторные запуски её не двигают). Обновлённый со
     старой версии агент отметки не получает: иначе первый запуск после обновления сошёл бы за установку."""
@@ -223,5 +182,4 @@ def note_first_start(ctx: Ctx) -> None:
         ctx.store.put_text(FIRST_START, str(ctx.clock.moment()))
 
 
-__all__ = ["CLAIMABLE", "doc_applied", "finish", "mark_changed", "note_first_start",
-           "opened", "resume"]
+__all__ = ["doc_applied", "finish", "note_first_start", "opened", "resume"]

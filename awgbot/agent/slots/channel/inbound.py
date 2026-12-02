@@ -35,14 +35,14 @@ from awgbot.agent.wire.gwchan.kinds import Json, Message
 log = logging.getLogger("awgbot.agent.slots")
 
 # части, чьи слова возит канал, в порядке «что шлюзу сразу» после `role`; смена ключей — первым шагом и последней
-PARTS = ("gw", "cfg", "link", "join", "rekey")
+PARTS = ("gw", "cfg", "join", "rekey")
 
 
 def providers(ctx: Ctx) -> list[tuple[str, Words]]:
     """Части по порядку `PARTS`; часть, чьих слов не узнать (сбой сборки), — мимо со строкой журнала."""
     p = ctx.parts
     get: Mapping[str, Callable[[], Words]] = {"gw": lambda: p.gw.words(), "cfg": lambda: p.cfg.words(),
-                                              "link": lambda: p.link.words(), "join": lambda: p.join.words(),
+                                              "join": lambda: p.join.words(),
                                               "rekey": lambda: p.rekey.words()}
     out: list[tuple[str, Words]] = []
     for name in PARTS:

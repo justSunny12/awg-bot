@@ -11,7 +11,7 @@ from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.check import check_join_box
 from tests5.kit import FakeClock
 
-from ._make import (BOX, CHANNEL_PORT, GW_ADDR, JID, LINK_PORT, SLOT, Scene, ServerSide, claim_token, command, token)
+from ._make import (BOX, CHANNEL_PORT, GW_ADDR, JID, LINK_PORT, SLOT, Scene, ServerSide, command, token)
 
 
 def test_the_token_round_trips_and_the_command_holds_it():
@@ -33,9 +33,6 @@ def test_the_server_side_code_is_the_code_of_the_gateway_side():
 def test_the_sample_box_passes_the_strict_check():
     check_join_box(dict(BOX))
 
-
-def test_the_claim_token_has_the_wire_form():
-    assert claim_token(FakeClock()).startswith("GW1:")
 
 
 def test_said_reads_words_of_both_paths():

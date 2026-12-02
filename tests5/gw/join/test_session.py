@@ -81,13 +81,24 @@ def test_a_box_with_an_extra_key_is_refused(w):
     assert w.scene.identity.calls_of("admin_put") == [] and w.p.api.phase() == "pairing"
 
 
-def test_the_join_side_opens_the_new_keys_with_the_pairing_key_only(w):
+def test_the_join_side_opens_the_new_keys_with_the_pairing_key_only_after_the_code(w):
     w.p.api.begin(token(w.st.clock))
     srv = ServerSide(w.p.part.hello())
     assert w.p.side.open(srv.link_box()) is None, "ящик открыт до общего секрета"
     w.p.word("join_eph", srv.eph_word(w.st.clock))
+    assert w.p.side.open(srv.link_box()) is None, "ящик открыт до подтверждённого кода"
+    w.p.word("join_ok", srv.ok_word())
     assert w.p.side.open(srv.link_box()) == LinkConf(conf=LINK_CONF)
     assert w.p.side.open(srv.link_box(key=b"\x00" * 32)) is None, "конфиг новых ключей открыт чужим ключом"
+
+
+def test_an_admin_not_named_keeps_the_new_keys_closed(w):
+    """`admin_put` отказал — фаза остаётся `pairing`, и смена ключей без подтверждённого кода не начинается."""
+    srv = paired(w.st, w.scene, w.p)
+    w.scene.identity.reset("admin_put").refuse("admin_put", "invalid", {"why": "DUMMY"})
+    w.p.word("join_ok", srv.ok_word())
+    assert w.p.api.phase() == "pairing"
+    assert w.p.side.open(srv.link_box()) is None, "ящик новых ключей открыт без назначенного администратора"
 
 
 def test_after_a_refusal_the_pairing_key_is_gone(w):

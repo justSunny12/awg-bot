@@ -177,11 +177,14 @@ def ok_in(ctx: Ctx, body: Body) -> None:
 
 
 def open_box(ctx: Ctx, box: str) -> LinkConf | None:
-    """Порт `gw.rekey.JoinSide`: конфиг новых ключей из ящика под ключом сопряжения; не открылся или ключа нет —
-    `None`."""
-    kp = ctx.live.kp
-    if kp is None:
-        return None
+    """Порт `gw.rekey.JoinSide`: конфиг новых ключей из ящика под ключом сопряжения; не открылся, ключа нет или фаза
+    не `accepted` — `None`. Ключ ящика живёт с `join_eph`, а фаза `accepted` пишется только после того, как
+    администратор шлюза назван: отказ `admin_put` оставляет фазу `pairing`, и смена ключей без подтверждённого кода
+    не начинается (серверу — отказ ящика, `gw.rekey`)."""
+    with ctx.lock:
+        kp = ctx.live.kp
+        if kp is None or ctx.store.join().get("phase") != "accepted":
+            return None
     try:
         data = sas.unseal(kp, box)
     except sas.SealError:

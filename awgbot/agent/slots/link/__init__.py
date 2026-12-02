@@ -1,11 +1,12 @@
 """link — часть линка модуля slots (`_ports.LinkPart`): линк слота — согласованное и живое, пинг, факты
-файерволу, приём линков и сверка порта, линк уходящего слота, пометка устройства шлюзом.
+файерволу, приём линков и сверка порта, линк уходящего слота.
 
 - `slotlink.py` — линк слота для службы хоста (`SlotLink`) и адреса сторон /30;
 - `read.py` — чтения (`links`, `link`, `link_state`, `fw_links`);
 - `ping.py` — пинг и его память;
-- `adopt.py` — ход такта `slots.links` по линкам; `remove.py` — линк уходящего слота;
-- `claim.py` — слова линка в обычной сессии (`claim`).
+- `adopt.py` — ход такта `slots.links` по линкам; `remove.py` — линк уходящего слота.
+
+Своих слов в сессии шлюза у линка нет: каналу часть слов не отдаёт.
 
 Имя линка: номер 1 — линк обвязки (`app.routing.gw_interface`), прочие — `awglink<N>` (`_slot.link_name` основы).
 Переезда юнита линка обвязки на нынешний шаблон (`slot_put(reassert)`) нет: на хостах выпуска 4.2 он уже прошёл.
@@ -19,15 +20,13 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots._ports import Words
-from awgbot.agent.slots.link import adopt, claim, ping, read, remove
+from awgbot.agent.slots.link import adopt, ping, read, remove
 from awgbot.agent.slots.model import Link, LinkFact, LinkState, SlotId
 
 
 class Part:
     def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
-        self._words: Final = claim.Words(ctx)
 
     def links(self) -> list[Link]:
         return read.links(self._ctx)
@@ -49,9 +48,6 @@ class Part:
 
     def tidy(self) -> None:
         adopt.tidy(self._ctx)
-
-    def words(self) -> Words:
-        return self._words
 
 
 __all__ = ["Part"]

@@ -4,7 +4,7 @@
 
 - `Part` — порт `gw.channel.Part`: поля `hello` сопряжения (`join`, `eph`, `host`), порт канала из токена на время
   сопряжения, слова сессии сопряжения (`join_eph`, `join_wrong`, `join_refused`, `join_ok`) и `join_done_ok`;
-  исходящие `join_done`, `installed`, `claim` — из `opened` (после очереди и снимка).
+  исходящие `join_done`, `installed` — из `opened` (после очереди и снимка).
 - `JoinSide` — порт `gw.rekey.JoinSide`: конфиг новых ключей из ящика `link_next.box` под ключом сопряжения;
   `fixed()` — постоянные ключи закреплены (фаза `keyed`).
 """

@@ -19,7 +19,7 @@ WIRE = ROOT / "awgbot" / "agent" / "wire"
 
 FILES = {
     "envelope.py", "token.py", "ident.py", "keys.py", "sas.py",
-    "gwchan/link.py", "gwchan/wgconf.py", "gwchan/sign.py", "gwchan/jointoken.py", "gwchan/relay.py",
+    "gwchan/link.py", "gwchan/wgconf.py", "gwchan/jointoken.py", "gwchan/relay.py",
     "gwchan/kinds.py", "gwchan/forms.py", "gwchan/reasons.py", "gwchan/doc.py", "gwchan/check.py",
     "gwchan/check_conf.py", "gwchan/prints.py", "gwchan/snapshot.py", "gwchan/keep.py", "gwchan/ownlists.py",
     "gwchan/services.py",
@@ -74,7 +74,7 @@ def test_live_wire_imports_only_proto_types_wire_and_stdlib(rel):
 
 @pytest.mark.parametrize("rel", sorted(FILES))
 def test_wire_reads_no_clock(rel):
-    """Часов в проводе нет ни в одном файле: время слова (`ts` конверта, `ts` токена `GW1`) — аргумент `now`."""
+    """Часов в проводе нет ни в одном файле: время слова (`ts` конверта) — аргумент `now`."""
     src = (WIRE / rel).read_text(encoding="utf-8")
     assert "time" not in {m.split(".")[0] for m in _imports(WIRE / rel)}, f"{rel}: импорт time"
     assert not re.search(r"\b(datetime\.now|date\.today|time\.time|monotonic)\(", src), f"{rel}: чтение часов"

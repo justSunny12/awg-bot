@@ -579,7 +579,7 @@ backup = "in"
 [state.st_slots]
 owner = "agent.slots"
 keys = [
-    "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_claim_nonces", "gw_i1_none_told",
+    "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
     "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_link_err_N",
     "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_uplink_declined_told_N", "gwcfg_token_failed_told_N",
     "gwcfg_wait_told_N", "gwlink_unread_told_N", "gwlink_srv_ep_N",
@@ -601,7 +601,6 @@ backup.gwlink_own_lists = "copy"
 # порт канала шлюзов и поднятый туннель общих папок — о сети этого хоста
 backup.gw_chport_cur = "current"
 backup.gw_chport_prev = "current"
-backup.gw_claim_nonces = "line"
 backup.gw_i1_none_told = "line"
 backup.gwlink_lan_feeds_checked = "line"
 backup.lanmap_text = "line"

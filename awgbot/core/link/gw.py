@@ -250,10 +250,23 @@ class GwLink:
 
         def work() -> Outcome[None]:
             with self._lock.alone(JOIN_LOCK_WAIT_S * self._scale):     # идёт транзакция аплинка — ждём итога
+                if self._on_token(args[1]):
+                    return Outcome(scriptout.refused("pairing"))
                 how: GwApplyHow = "done"
                 return Outcome(S.plain(self._run(args, env, float(JOIN_FINISH_S - JOIN_LOCK_WAIT_S)), how,
                                        where=GW_SCRIPT))
         return Started(self._jobs.start("gwjoin", work))
+
+    def _on_token(self, path: str) -> bool:
+        """Линк под замком обвязки — снова на ключах токена: между чтением агента и этим прогоном пришла новая
+        команда подключения и поставила линк по токену с карантином. Полная обвязка `JOIN_FINISH=1` сняла бы
+        карантин с линка, которому ещё не введён код, — при любом порядке зовущих она не начинается. Конфиг не
+        прочитан или не разобран — решает скрипт, как прежде: он сам читает тот же файл и откажет без него."""
+        try:
+            text = self._host.read(path).decode("utf-8", "replace")
+            return _token_only(allow.lines_of(text, "link"))
+        except (OSError, ApiError, ValueError):
+            return False
 
     def reassert(self) -> Ran[GwApplyHow]:
         """Перезапуск юнита обвязки: он зовёт скрипт с окружением своих строк. Срок вышел, а юнит

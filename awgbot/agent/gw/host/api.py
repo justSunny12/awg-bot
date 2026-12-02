@@ -90,14 +90,6 @@ class Api(Protocol):
         не «интерфейса нет» и не «сервер не виден». `alive` — по порогу этого модуля
         (`app.gateway.handshake_max_age`, читается на каждом вызове). Хост."""
 
-    @read(time="script")
-    @internal
-    def claim(self) -> Annotated[str, Max(1024)] | None:
-        """Токен пометки «я шлюз с таким аплинком» (`wire.gwchan.sign.sign` ключом линка: открытый ключ интерфейса
-        аплинка со слов ядра и имя машины) — если пометка шлюза у сервера `unmarked`, `foreign` или `unconfirmed`;
-        помечен (`confirmed`), пометка не узнана (`unknown`) или аплинка нет — `None`. Побочных эффектов нет. Зовёт
-        канал. Хост."""
-
     # ── такт монитора ────────────────────────────────────────────────────────
     @act
     @internal
@@ -214,7 +206,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "env", "link_conf", "uplink_conf",
-                         "link_peer", "claim", "observed", "heal", "reassert", "apply", "uplink_put",
+                         "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
                          "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})
 SERVED: Final = {"gateway": _ALL}

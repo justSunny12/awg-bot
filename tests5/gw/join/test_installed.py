@@ -1,15 +1,15 @@
-"""Отметки установки: «установлен» серверу — раз и только в первый час после первого запуска; пометка устройства
-(`claim`) — в каждой новой сессии, пока она нужна.
+"""Отметки установки: «установлен» серверу — раз и только в первый час после первого запуска; открытие сессии
+`gw.host` не спрашивает (пометки устройства шлюзом нет).
 
 Цена ошибки: давно работающий шлюз после рестарта объявляется «новым» администратору сервера; «установлен» каждой
-сессией; шлюз, чью пометку сервер сбросил (`foreign`, `unconfirmed`), не повторяет `claim` — слот ждёт аплинка
-вечно.
+сессией.
 """
 from __future__ import annotations
 
 from awgbot.agent.gw.join import model as join_model
+from awgbot.agent.wire.gwchan import kinds
 
-from ._make import SERVER, claim_token, restart
+from ._make import SERVER, restart
 
 
 def test_the_first_start_on_a_fresh_base_is_marked_once(w):
@@ -45,17 +45,8 @@ def test_installed_is_not_said_without_the_first_start_mark(w):
     assert w.p.api.first_start() is None and w.scene.said("installed") == []
 
 
-def test_the_claim_goes_when_the_host_has_one_and_again_in_the_next_session(w):
-    w.scene.claim = claim_token(w.st.clock)
+def test_opening_a_session_asks_the_host_nothing_and_says_no_mark(w):
+    before = len(w.scene.gwhost.calls)
     w.p.part.opened(SERVER)
-    assert w.scene.said("claim") == [{"token": w.scene.claim}]
-    w.p.part.closed()
-    w.scene.claim = claim_token(w.st.clock)
-    w.p.part.opened(SERVER)
-    assert len(w.scene.said("claim")) == 2, "пометка устройства не повторена в новой сессии"
-
-
-def test_no_claim_when_the_device_is_marked(w):
-    w.scene.claim = None
-    w.p.part.opened(SERVER)
-    assert w.scene.said("claim") == []
+    assert w.scene.gwhost.calls[before:] == [], "открытие сессии спросило службу шлюза"
+    assert "claim" not in kinds.WORDS and w.scene.said("claim") == []

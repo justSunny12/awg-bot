@@ -1,41 +1,29 @@
-"""issued.py — метка выпуска применённого и токен пометки «я шлюз с таким аплинком».
+"""issued.py — метка выпуска применённого.
 
 Метку выпуска применённого хранят база агента и обвязка (её пишет и скрипт обвязки, когда конфигурацию
 запускают руками); действует старшая из двух. Двигается она и сменой ключей линка: прежние конфигурации несут
 прежние ключи, и скрипт обвязки при ручном запуске отвергнет выпущенное раньше метки.
-
-Токен пометки — для канала, если шлюз у сервера не помечен; побочных эффектов нет: пометку решил скрипт обвязки
-при последнем прогоне, ключ аплинка — с машины. Ручная пересылка остаётся как была: канал лишь избавляет
-человека от копирования сообщения между чатами.
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Callable, Final
+from typing import Final
 
-from awgbot.agent.gw.host._host import Ifaces, Rig
-from awgbot.agent.gw.host.probe import Prober, reads
+from awgbot.agent.gw.host._host import Rig
 from awgbot.agent.gw.host.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan import sign
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.gateway")
 
-UNMARKED: Final = ("unmarked", "foreign", "unconfirmed")    # пометка, при которой канал несёт токен
-
 
 class Issued:
-    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, clock: Clock, prober: Prober,
-                 hostname: Callable[[], str]) -> None:
+    def __init__(self, *, rig: Rig, store: Store, clock: Clock) -> None:
         self._rig: Final = rig
-        self._ifaces: Final = ifaces
         self._store: Final = store
         self._clock: Final = clock
-        self._prober: Final = prober
-        self._hostname: Final = hostname
 
     def _at(self, raw: object) -> datetime | None:
         try:
@@ -68,30 +56,5 @@ class Issued:
         except HostRefused as e:
             log.warning("gateway: метка выпуска не записана в обвязку: %s", e)
 
-    def claim(self) -> str | None:
-        """Токен пометки, если шлюз у сервера не помечен; иначе (и «не узнать») — `None`."""
-        st = reads.state(self._rig)
-        mark = st.mark if st is not None and st.applied else "unknown"
-        if mark not in UNMARKED:
-            return None
-        iface = self._prober.uplink_if()
-        if not iface:
-            return None
-        try:
-            pub = str(self._ifaces.params(iface).pub)
-            conf = self._rig.gw_link_get("link")
-        except HostRefused as e:
-            log.warning("gateway: claim для канала не собран: %s", e)
-            return None
-        priv = next((ln.value for ln in (conf.lines if conf is not None else ())
-                     if ln.section == "Interface" and ln.key.lower() == "privatekey"), "")
-        if not pub or not priv:
-            return None
-        try:
-            return sign.sign(priv, pub, self._hostname(), now=self._clock.now().timestamp())
-        except ValueError as e:
-            log.warning("gateway: claim для канала не собран: %s", e)
-            return None
 
-
-__all__ = ["Issued", "UNMARKED"]
+__all__ = ["Issued"]

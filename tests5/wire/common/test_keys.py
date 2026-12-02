@@ -2,7 +2,7 @@
 домены — разные ключи, ключ не по форме — `ValueError`.
 
 Цена ошибки: другой вывод ключа у одной из сторон — канал молчит («подпись не сходится» на каждом слове);
-один ключ на два канала — слово одного канала можно скормить другому (пересланный `claim` как слово канала);
+один ключ на два канала — слово одного канала можно скормить другому (пересланное слово конверта как слово канала);
 принятый ключ не по форме — ключ канала из мусора.
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import base64
 import pytest
 
 from awgbot.agent.wire import envelope, keys
-from awgbot.agent.wire.gwchan import sign
 from tests5.wire import _vectors as V
 
 
@@ -34,19 +33,13 @@ def test_both_ends_of_a_link_derive_one_key():
 
 
 def test_different_domains_give_different_keys_of_one_secret():
-    """Тот же секрет под разными доменами — разные ключи: канал шлюза, конверт, `GW1`."""
+    """Тот же секрет под разными доменами — разные ключи: канал шлюза, конверт."""
     got = {
         "derive": keys.derive_key(V.LINK_PRIV),
         "channel": envelope.channel_key(V.LINK_PRIV),
     }
     assert len(set(got.values())) == len(got), f"два канала с одним ключом: {got}"
-    # подпись `GW1` не совпадает с подписью конверта тем же ключом линка (свой домен)
-    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "h", now=V.NOW)
-    mac = tok.rsplit(".", 1)[1]
-    payload = envelope.unb64u(tok[len(sign.PREFIX):].rsplit(".", 1)[0])
-    import hashlib
-    import hmac
-    assert envelope.b64u(hmac.new(got["channel"], payload, hashlib.sha256).digest()[:20]) != mac
+
 
 
 def test_different_link_keys_give_different_channel_keys():
