@@ -819,16 +819,6 @@ update_unlock() {  # своя отметка update-running прочь и зам
 }
 
 guard_get() { local v=""; [[ -f "$UPDATE_GUARD" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_GUARD")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
-update_guard_left() {  # минут до решения сторожа: от взвода (AT) до конца окна, от одной до окна целиком
-    update_guard_window
-    local at left
-    at="$(guard_get AT)"
-    if [[ ! "$at" =~ ^[0-9]{1,12}$ ]]; then printf '%s\n' "$UPDATE_GUARD_MIN"; return 0; fi
-    left=$(( (10#$at + UPDATE_GUARD_MIN * 60 - $(date +%s) + 59) / 60 ))
-    if (( left < 1 )); then left=1; fi
-    if (( left > UPDATE_GUARD_MIN )); then left=$UPDATE_GUARD_MIN; fi
-    printf '%s\n' "$left"
-}
 
 update_guard_due() {  # 0 — обновление прикрыть сторожем: прежний код на месте и в линии совместимости
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 1

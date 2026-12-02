@@ -444,8 +444,8 @@ cmd_rollback() {  # rollback | rollback --forget
     local prev at typed=""
     prev="$(prev_data_get PREV)"; at="$(prev_data_get AT)"
     if prev_data_expired; then
+        # без пробы замка заданий: ветка частей не останавливает — как --forget и уборка снимков
         update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
-        jobs_probe "ничего не изменилось; повтори позже" || { update_unlock; die "$JOBS_WHY"; }
         prev_data_drop "прошло $PREV_DATA_DAYS дней после обновления"
         venv_prune
         rm -f "$UPDATE_RUNNING"

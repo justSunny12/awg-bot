@@ -254,7 +254,8 @@ class _Host:
         return [c for c in self.calls() if not c.startswith("tar -xzOf")]
 
     def updates(self) -> list[str]:
-        return [c for c in self.calls() if c.startswith("awg-bot ")]
+        # вход сноса (__install_gate) — проба, не запуск: его случаи в test_install_wipe_gate.py
+        return [c for c in self.calls() if c.startswith("awg-bot ") and not c.startswith("awg-bot __install_gate")]
 
 
 @pytest.fixture
