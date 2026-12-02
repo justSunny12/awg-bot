@@ -3,17 +3,16 @@
 разделы, отказ окружения, почта, отказ токена бота, итоги аплинка), документ не прошёл проверку; аплинк вне документа — отказ нового
 конфига, откат прерванной транзакции, применение без подтверждения.
 
-Слова те же, что у строк на месте выпуска (`agent/gw/cfg/_apply`,
-`agent/gw/cfg/_uplinkback`) и у прежних функций текста (`domain/notices/gateway`:
-причина отказа почты): там они теперь берутся отсюда. Строки документа после
-заголовка собирают функции слов этого модуля в месте выпуска — в событии они
-лежат готовой разметкой, по порядку, в котором случились.
+Событие несёт коды, а не слова: `sections` — разделы документа, а вместо раздела
+обвязки — сменившиеся её строки строчными именами ключей; `notes` — пояснения
+`{code, os?, names?}` по порядку, в котором случились. Слова каждого кода — те же,
+что шлюз писал в этой ситуации прежде; незнакомый код строки не даёт.
 """
 from __future__ import annotations
 
 import html
 import re
-from typing import Final, Iterable
+from typing import Callable, Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, TemplateFn, template
@@ -24,14 +23,15 @@ from awgbot.render.words import esc, esc_q, items, text
 MAIL_OK: Final = "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен"
 MAIL_FIX_TAIL: Final = "Проверь логин и пароль в «✉️ E-mail» в боте сервера AWG"
 
-# Имена разделов документа и ключей окружения обвязки — в заголовке «применено: …» и в
-# отказе «не применилась (…)»; ключа нет в словаре — показывается как есть.
+# Имена разделов документа и строк обвязки (строчными, как их называет событие) — в
+# заголовке «применено: …» и в отказе «не применилась (…)»; ключа нет в словаре —
+# показывается как есть.
 HUMAN: Final[dict[str, str]] = {
-    "ADMIN_IPS": "устройства администратора", "LAN_SUBNETS": "локальные подсети",
-    "LAN_MODE": "VPN-транзит", "RESOLVER": "резолвер",
-    "PEER_LAN_NETS": "локальные подсети других шлюзов",
-    "CLIENT_SUBNET": "подсеть пользователей",
-    "LINK_CHANNEL_PORT": "порт канала конфигурации",
+    "admin_ips": "устройства администратора", "lan_subnets": "локальные подсети",
+    "lan_mode": "VPN-транзит", "resolver": "резолвер",
+    "peer_lan_nets": "локальные подсети других шлюзов",
+    "client_subnet": "подсеть пользователей",
+    "link_channel_port": "порт канала конфигурации",
     "env": "настройки обвязки",
     "link": "конфиг линка",
     "uplink": "конфиг аплинка",
@@ -110,6 +110,12 @@ ROLLBACK_FAILED: Final = {
 }
 
 
+# обвязка занята — транзакция не начиналась, вопрос задан заново
+UPLINK_BUSY: Final = "⚠️ Новый конфиг аплинка не применён: агент применяет другую конфигурацию шлюза"
+# не поднялся, прежний вернёт отложенный откат (его итог — `ROLLED_BACK["deferred"]`)
+UPLINK_REVERT_PENDING: Final = "⚠️ Новый конфиг аплинка не поднялся — прежний верну отложенным откатом"
+
+
 def emergency(same_device: bool) -> str:
     """Аплинк молчал, вопрос висел — новый конфиг применён без подтверждения."""
     tail = "ключ устройства тот же" if same_device else "сервер AWG выдал его этому шлюзу"
@@ -129,9 +135,43 @@ def uplink_revert_failed(back_why: object, error: object = "") -> str:
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
+def _keys(listed: str) -> list[str]:
+    return [k for k in listed.split(", ") if k]
+
+
+# Пояснение итога по коду: (текст системы, о чём — имена строчными) → строка. Причину
+# шлюз вставлял прямо в строку — так и остаётся; пустая причина — общее «ошибка», как у
+# отказа аплинка и почты.
+_NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
+    "env_failed": lambda why, keys: env_failed(keys, why or "ошибка"),
+    "mail_ok": lambda why, keys: MAIL_OK,
+    "mail_check_failed": lambda why, keys: mail_failed(mail_why(why), MAIL_FIX_TAIL),
+    "bot_failed": lambda why, keys: token_failed(why or "ошибка"),
+    "uplink_recovered": lambda why, keys: ROLLED_BACK["interrupted"],
+    "uplink_recover_failed": lambda why, keys: ROLLBACK_FAILED["interrupted"],
+    "uplink_emergency": lambda why, keys: emergency(False),
+    "uplink_emergency_same": lambda why, keys: emergency(True),
+    "uplink_refused": lambda why, keys: uplink_refused(why),
+    "uplink_reverted": lambda why, keys: UPLINK_REVERTED,
+    "uplink_revert_failed": lambda why, keys: uplink_revert_failed(why),
+    "uplink_revert_pending": lambda why, keys: UPLINK_REVERT_PENDING,
+    "uplink_busy": lambda why, keys: UPLINK_BUSY,
+}
+
+
+def note_line(note: object) -> str:
+    """Строка пояснения `{code, os?, names?}`; незнакомый код или не запись — пусто."""
+    if not isinstance(note, Mapping):
+        return ""
+    words = _NOTES.get(str(note.get("code") or ""))
+    if words is None:
+        return ""
+    return words(str(note.get("os") or "").strip(), _keys(str(note.get("names") or "")))
+
+
 @template(ev.evt_gateway_cfg_applied)
 def _applied(s: Shown) -> str:
-    return applied([str(k) for k in items(s, "sections")], (str(n) for n in items(s, "notes")))
+    return applied([str(k) for k in items(s, "sections")], (note_line(n) for n in items(s, "notes")))
 
 
 @template(ev.evt_gateway_cfg_rejected)
