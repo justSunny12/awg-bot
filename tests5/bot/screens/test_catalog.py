@@ -12,8 +12,8 @@ import shutil
 import pytest
 
 from tests5.bot.screens import (test_admin_main, test_client_main, test_gateway_panel, test_holder_main,
-                                test_profile_card, test_profile_create, test_profile_edit, test_profile_extend,
-                                test_profiles_list,
+                                test_profile_block, test_profile_card, test_profile_create, test_profile_edit,
+                                test_profile_extend, test_profiles_list,
                                 test_start)
 from tests5.bot.screens import test_pair_admin, test_pair_gateway, test_pair_people, test_pair_updates
 from tests5.bot.screens.kit import catalog
@@ -21,7 +21,7 @@ from tests5.bot.screens.kit import catalog
 TOTAL = 1434
 SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel,
              test_profiles_list, test_profile_card, test_profile_edit, test_profile_extend, test_profile_create,
-             test_pair_admin,
+             test_profile_block, test_pair_admin,
              test_pair_gateway, test_pair_people, test_pair_updates)  # модули сценариев стенда: их `SHOTS` опускают потолок
 
 
