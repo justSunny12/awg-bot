@@ -209,23 +209,29 @@ def _profile(ctx: Ctx, prof: Profile) -> None:
 
 # ── пределы администратором ──────────────────────────────────────────────────
 
-def device_put(ctx: Ctx, device: DeviceId, limit: int) -> LimitSet:
-    """Предел устройства — на обеих записях пары (такт судит сумму пары против предела пары,
-    разъехавшиеся пределы сделали бы это бессмысленным).
-
-    Предел устройства не выше предела профиля-владельца, кто бы его ни ставил: устройство не может
+def ceiling_check(ctx: Ctx, owner: int, limit: int) -> None:
+    """Предел устройства не выше предела профиля-владельца, кто бы его ни ставил: устройство не может
     обещать больше, чем даёт профиль. «Без предела» (0) у устройства — всегда можно (его ограничивает
     предел профиля), как и любой предел у профиля без предела. Предел профиля сверяется без добавки —
-    им его видит человек на экране."""
+    им его видит человек на экране.
+
+    Одно место правила: его зовут и запись предела, и сверка до заведения устройства — разойдись они,
+    устройство заводилось бы и тут же снималось или отказ приходил бы на предел, который запись примет."""
+    ceiling = (ctx.store.quota(owner) or NO_QUOTA).limit
+    if ceiling and limit > ceiling:
+        raise _failed(OVER_PROFILE, limit=ceiling)
+
+
+def device_put(ctx: Ctx, device: DeviceId, limit: int) -> LimitSet:
+    """Предел устройства — на обеих записях пары (такт судит сумму пары против предела пары,
+    разъехавшиеся пределы сделали бы это бессмысленным). Потолок — `ceiling_check`."""
     store = ctx.store
     with store.tx(immediate=True):
         pair = ctx.devices.pair(device)
         if not pair:
             raise _failed(NO_DEVICE)
         owner = int(pair[0].profile)
-        ceiling = (store.quota(owner) or NO_QUOTA).limit
-        if ceiling and limit > ceiling:
-            raise _failed(OVER_PROFILE, limit=ceiling)
+        ceiling_check(ctx, owner, limit)
         ids = [int(d.id) for d in pair]
         rows = store.counters(ids)
         prev = rows.get(int(device))
@@ -273,4 +279,4 @@ def profile_put(ctx: Ctx, profile: ProfileId, limit: int, notify: bool) -> Limit
     return LimitSet(limit=Bytes(limit), opened=opened)
 
 
-__all__ = ["device_put", "profile_put", "records", "tick", "used"]
+__all__ = ["ceiling_check", "device_put", "profile_put", "records", "tick", "used"]

@@ -76,6 +76,9 @@ class Traffic:
         return _limits.profile_put(self._ctx, profile, int(limit), notify)
 
     # ── для модулей агента ───────────────────────────────────────────────────
+    def limit_device_check(self, profile: ProfileId, limit: Bytes) -> None:
+        _limits.ceiling_check(self._ctx, int(profile), int(limit))
+
     def period_reset(self, profile: ProfileId) -> None:
         self._period_zero(profile)
 

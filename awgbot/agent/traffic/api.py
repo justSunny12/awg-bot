@@ -117,6 +117,13 @@ class Api(Protocol):
         Предел изменился и `notify` — владельцу `evt_traffic_limit_changed`."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
+    @read
+    @internal
+    def limit_device_check(self, profile: ProfileId, limit: Bytes) -> None:
+        """Сверка предела будущего устройства профиля тем же правилом, что у `limit_device_put`, без
+        записи: выше предела профиля — `failed{over_profile}` с `Over`; 0 — можно всегда, как и любой
+        предел у профиля без предела. Заводящему устройство с пределом — отказать до заведения пира."""
+
     @act
     @internal
     def period_reset(self, profile: ProfileId) -> None:
@@ -171,7 +178,8 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
-                         "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck"})
+                         "limit_profile_put", "limit_device_check", "period_reset", "merge", "poll", "limits_tick",
+                         "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]
