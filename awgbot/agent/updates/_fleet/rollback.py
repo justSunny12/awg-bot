@@ -35,6 +35,7 @@ def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: 
     r["state"] = ROLLING_BACK
     r["failed_on"] = failed_on
     r["reason"] = why_rec(reason, data)
+    r.pop("busy_at", None)                                # ожидание свободы перед ступенью кончилось откатом
     run_set(c, r)
     out.live = True
     log.info("набор: ход до %s — откат (%s: %s)", r.get("tag"), failed_on, reason.why)

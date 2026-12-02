@@ -32,7 +32,7 @@ def test_one_read_open_to_the_admin_on_the_host():
 def test_terms_of_the_waits_are_the_contract_ones():
     m = upd_model
     assert (m.START_DELAY_S, m.SETTINGS) == ((20, 120), ())
-    assert (updates_model.BUSY_POLL_S, updates_model.BUSY_WAIT_S) == (15, 600), "срок ожидания занятости — общий для ролей"
+    assert (upd_model.BUSY_POLL_S, updates_model.BUSY_WAIT_S) == (15, 600), "срок ожидания занятости — общий для ролей"
 
 
 def test_the_ack_states_are_the_states_of_the_wire_dictionary():

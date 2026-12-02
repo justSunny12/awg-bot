@@ -140,8 +140,8 @@ def test_the_inspection_codes_are_named():
             m.BUILD_COPY, m.SCHEMA_NEWER, m.DB_UNREADABLE) == (
         "open", "not_backup", "wrong_phrase", "too_old", "newer", "copy_generation", "other_admin", "build_copy",
         "schema_newer", "db_unreadable")
-    assert (m.NO_PHRASE, m.SHORT, m.NO_FILE, m.RUNNING, m.INSTALLING, m.HOST, m.LAUNCH) == (
-        "no_phrase", "short", "no_file", "running", "installing", "host", "launch")
+    assert (m.NO_PHRASE, m.SHORT, m.NO_FILE, m.RUNNING, m.HOST, m.LAUNCH) == (
+        "no_phrase", "short", "no_file", "running", "host", "launch")
 
 
 def test_the_plan_names_the_release_of_the_copy_and_the_report_has_no_switch():

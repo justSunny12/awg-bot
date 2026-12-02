@@ -147,7 +147,10 @@ def when(created_at: str) -> str:
 
 
 def _words(e: RemoteError) -> str:
-    """Предметная причина копий словами; не она — пусто."""
+    """Предметная причина копий словами; не она — пусто. Хост занят (`busy{why}` без `retry`) — предметный отказ;
+    `busy{retry}` — прерванный повтор своего же вызова: исход неизвестен, слов нет."""
+    if e.name == "busy" and not e.data.get("retry"):
+        return inspect_why("busy", terminal=True, quote=quote)
     return inspect_why(str(e.data.get("why") or ""), e.data, terminal=True, quote=quote) if e.name == "failed" else ""
 
 
@@ -161,7 +164,8 @@ def refused(op: str, e: RemoteError, link: Caller) -> int:
 
 def declined(e: RemoteError) -> bool:
     """Запуск явно не принят — ничего не встало: предметный отказ копий (кроме запуска, на который служба хоста
-    не ответила), `denied`, `invalid`. Прочее (`busy`, `unavailable`, срок, прерванный повтор) — исход неизвестен."""
+    не ответила), хост занят (`busy{why}`), `denied`, `invalid`. Прочее (`unavailable`, срок, прерванный повтор —
+    `busy{retry}`) — исход неизвестен."""
     if e.name in ("denied", "invalid"):
         return True
     words = _words(e)
@@ -194,7 +198,7 @@ def _ready(api: backups_api.Api, fp: str) -> str:
         return "running"
     if not got.file:
         return "no_file"
-    return "installing" if got.installing else ""
+    return "busy" if got.busy else ""
 
 
 def _run(api: backups_api.Api, fd: int, path: str, tty: adapter.Tty, link: Caller, sig: Signals) -> int:

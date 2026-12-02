@@ -17,11 +17,10 @@
 задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском) убирает такт
 `backups.sweep`.
 
-Занятость — не отказ копии: перед запуском агент спрашивает службу хоста (`update.state` через
-`updates.install`), и идёт установка или задание — отказ запуска с кодом службы хоста `busy` (`host_why`:
-`update` или `job`) до подготовки, служба хоста не тронута. Та же занятость в ответе самого запуска (гонка с
-проверкой) убирает только подготовленное: отложенная копия остаётся — повтор той же кнопкой, без повторной
-присылки файла.
+Занятость хоста — не отказ копии и не отказ службы хоста: перед запуском агент спрашивает службу хоста
+(`update.state` через `updates.install`), и идёт установка или задание — отказ `busy{why: update | job}` до
+подготовки, служба хоста не тронута. Та же занятость в ответе самого запуска (гонка с проверкой) — тот же отказ:
+подготовленное убирается, отложенная копия остаётся — повтор той же кнопкой, без повторной присылки файла.
 
 Признак «идёт» (`Live.running`) после принятого запуска живёт до конца процесса: сценарий
 восстановления останавливает агента и поднимает его при любом исходе, новый процесс начинает без
@@ -62,6 +61,8 @@ PLAN_KEY: Final = "copy_key"               # одноразовый ключ п�
 _STASH_KEY: Final = "key"                  # одноразовый ключ отложенной копии в её файле плана, base64
 ORPHAN_S: Final = 3600
 UNSURE: Final = frozenset({"timeout", "unavailable"})   # коды отказа службы хоста, после которых юнит мог встать
+UPDATE: Final = "update"                   # хост занят: идёт установка (замок установки)
+JOB: Final = "job"                         # хост занят: идёт задание службы хоста
 
 
 def failed(why: str, **data: Any) -> NoReturn:
@@ -223,13 +224,11 @@ def _installing(ctx: Ctx) -> bool:
     return bool(ctx.updates.install().busy)
 
 
-def _occupied(ctx: Ctx) -> None:
-    """Перед запуском: идёт установка или задание службы хоста — отказ запуска той же формы, что её `busy`
-    (`update` раньше `job`: замок установки держит и сценарий восстановления); не узнать — отказ службы хоста."""
+def _occupied(ctx: Ctx) -> str:
+    """Чем занят хост: `update` — идёт установка (раньше задания: замок установки держит и сценарий
+    восстановления), `job` — задание службы хоста, пусто — свободен; не узнать — отказ службы хоста."""
     got = ctx.updates.install()
-    if got.busy or got.jobs:
-        failed(LAUNCH, op="update.state", code="busy", host_why="update" if got.busy else "job", detail="",
-               path="")
+    return UPDATE if got.busy else JOB if got.jobs else ""
 
 
 def _settled(ctx: Ctx) -> bool:
@@ -244,14 +243,14 @@ def _settled(ctx: Ctx) -> bool:
 
 
 def ready(ctx: Ctx, fp: str) -> RestoreReady:
-    """Флаг «запущено», отложенная копия, занятость установщика — последняя спрашивается, только когда
-    первые два пропускают (тем же порядком, что у запуска)."""
+    """Флаг «запущено», отложенная копия, занятость хоста (установка или задание) — последняя спрашивается, только
+    когда первые два пропускают (тем же порядком и той же проверкой, что у запуска)."""
     if ctx.live.unsure:
         with ctx.live.restoring:
             _settled(ctx)
     running = ctx.live.running
     file = not running and present(ctx, fp)
-    return RestoreReady(running=running, file=file, installing=file and _installing(ctx))
+    return RestoreReady(running=running, file=file, busy=file and bool(_occupied(ctx)))
 
 
 def restore(ctx: Ctx, fp: str) -> str:
@@ -265,16 +264,18 @@ def restore(ctx: Ctx, fp: str) -> str:
         got = stashed(ctx, fp)
         if got is None:
             failed(NO_FILE)
-        _occupied(ctx)
+        why = _occupied(ctx)
+        if why:
+            raise ApiError("busy", {"why": JOB if why == JOB else UPDATE})     # ничего не начато: копия ждёт повтора
         prepared = True
         path = _prepare(ctx, fp, got)
         try:
             unit = ctx.host.restore(str(path))
         except HostRefused as e:
+            if e.refusal.code == "busy":                   # гонка с проверкой: подготовленное уберёт общий отказ ниже
+                raise ApiError("busy", {"why": JOB if e.refusal.why == JOB else UPDATE}) from None
             if e.refusal.code in UNSURE:                   # юнит мог встать: ничего не убираем
                 ctx.live.unsure = True
-            elif e.refusal.code == "busy":                 # ничего не начато: копия ждёт повтора
-                _unprepare(ctx)
             else:
                 _unprepare(ctx)
                 drop(ctx, fp)

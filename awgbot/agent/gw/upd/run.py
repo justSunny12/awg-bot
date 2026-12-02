@@ -1,22 +1,25 @@
 """run.py — долгая задача `gw.upd.run`: проверки и ступень команды, доведение команды новым процессом.
 
-Когда: занят — ждём факта опросом `BUSY_POLL_S`, не дольше `BUSY_WAIT_S` (`updates.model`: правило ролей одно); по
-сроку отказ называет причину последнего опроса (сначала смена ключей, затем установщик): переход ключей линка в
-переключении или поиске — `refused{rekey}`, установщик занят или идут задания службы хоста — `refused{busy}`,
-занятость не прочитана (служба хоста или сосед отказали; ждём как занятость, иначе обновимся вслепую) —
-`failed{host}` с кодом и текстом отказа; принято — пауза `START_DELAY_S` (шлюзы одного сервера не стартуют разом),
-затем установщик (`updates.apply` с целью команды: промежуточная ступень идёт молча). Шаг установщика — последний
-шаг этого процесса: итог скажет новый.
+Когда: занят — ждём факта опросом `BUSY_POLL_S`, не дольше `BUSY_WAIT_S` от первого «занято» (`updates.model`:
+правило ролей одно; срок копится через «свободно» до самой установки); по сроку отказ называет причину опроса, на
+котором срок вышел (сначала смена ключей, затем установщик): переход ключей линка в переключении или поиске —
+`refused{rekey}`, установщик занят или идут задания службы хоста — `refused{busy}`, занятость не прочитана (служба
+хоста или сосед отказали; ждём как занятость, иначе обновимся вслепую) — `failed{host}` с кодом и текстом отказа;
+принято — пауза `START_DELAY_S` (шлюзы одного сервера не стартуют разом), после неё свобода проверяется снова (за
+паузу могло встать задание), затем установщик (`updates.apply` с целью команды: промежуточная ступень идёт молча).
+Шаг установщика — последний шаг этого процесса: итог скажет новый.
 
-Отказ установщика судится по классу (`kernel.host`): «не начато, временно» (`later`: занято — гонка с проверкой) —
-команда снова `accepted` и ждёт свободы в том же сроке; «исход не узнан» (`unsure`) — ни отказа, ни повтора:
-команда остаётся `applying`, задача сама доводит её судом того же процесса (опрос `BUSY_POLL_S` до `APPLY_MAX_S`),
-а не ждёт открытия сессии; прочие — `failed` с причиной.
+Отказ установщика (`HostRefused` службы хоста как есть) судится по классу (`kernel.host`): «не начато, временно»
+(`later`: занято — гонка с проверкой) — команда снова `accepted`, одна пауза `BUSY_POLL_S` в счёт срока и снова
+проверка свободы; «исход не узнан» (`unsure`) — ни отказа, ни повтора: команда остаётся `applying`, задача сама
+доводит её судом того же процесса (опрос `BUSY_POLL_S` до `APPLY_MAX_S`), а не ждёт открытия сессии; прочие —
+`failed{host}`; отказ самой операции `updates.apply` (архив, подпись, понижение) — `failed` или `refused` с причиной.
 
 Новый процесс доводит команду по первому слову сервера в сессии (`Part.opened`): ступень стоит и сторож её не
 откатил — следующая ступень той же команды или `done`; иначе `rolled_back` (сторож вернул прежнюю — `silent`, просто
 не встала — `not_applied`). `done` — только после снятия сторожа (новый процесс отметился): ждём этого опросом
-`SETTLE_POLL_S`, не дольше окна сторожа (`SETTLE_MAX_S`) — иначе фиксация набора опередила бы удержание; сторож так
+`SETTLE_POLL_S`, не дольше окна сторожа (`SETTLE_MAX_S`) — иначе фиксация набора опередила бы удержание; ждём и
+занятый установщик (новый процесс мог подняться посреди чужой установки — правило то же, что у сервера); сторож так
 и не снялся — ответа нет (сторож откатит выпуск, итог скажет процесс после отката; иначе — следующее открытие
 сессии ждёт снова). Тот же
 процесс (сессия переподключилась, пока установщик скачивает и ставит) ничего не решает, пока установщик жив; не
@@ -25,17 +28,17 @@
 from __future__ import annotations
 
 import threading
-from typing import Final, Literal, cast
+from typing import Final, Literal
 
 from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.model import START_DELAY_S
+from awgbot.agent.gw.upd.model import BUSY_POLL_S, START_DELAY_S
 from awgbot.agent.gw.upd.plan import plan, refused_code, said, ver
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.kernel.host import HostRefused, later, unsure
-from awgbot.agent.updates.model import BUSY_POLL_S, BUSY_WAIT_S, ReleaseRef
-from awgbot.proto.errors import ApiError, HostCode, HostRefusal
+from awgbot.agent.updates.model import BUSY_WAIT_S, ReleaseRef
+from awgbot.proto.errors import ApiError
 
 SETTLE_POLL_S: Final = 5
 SETTLE_MAX_S: Final = 60 * 60 + 60      # окно сторожа (до 60 минут) и минута сверху — дольше ждать нечего
@@ -137,8 +140,16 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
     assert got.step is not None
     if ctx.wait(stop, ctx.jitter(float(START_DELAY_S[0]), float(START_DELAY_S[1]))):
         return
-    while (busy := apply(ctx, cmd, got.step)) is not None:
-        # гонка с проверкой: установщик или задание встали между ними — то же ожидание в том же сроке
+    while True:
+        nxt = _free(ctx, stop, cmd, "accepted", waited)   # за паузу могло встать задание: архив до свободы не качаем
+        if nxt is None:
+            return
+        waited = nxt
+        busy = apply(ctx, cmd, got.step)
+        if busy is None:
+            break
+        # гонка с проверкой: установщик или задание встали между ними — то же ожидание в том же сроке; пауза
+        # обязательна: «свободно по чтению, занято по ответу» иначе крутилось бы без неё
         if waited >= BUSY_WAIT_S:
             _over(ctx, cmd, "accepted", busy)
             return
@@ -147,40 +158,9 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
         waited += BUSY_POLL_S
         if not _same(ctx, cmd, "accepted"):
             return
-        nxt = _free(ctx, stop, cmd, "accepted", waited)
-        if nxt is None:
-            return
-        waited = nxt
     cur = ctx.store.cmd()
     if cur.get("id") == cmd.get("id") and cur.get("state") == "applying" and cur.get("unsure"):
         _settle_same(ctx, stop, cur)
-
-
-_HOST_CODES: Final = frozenset({"unavailable", "busy", "invalid", "failed", "timeout", "denied", "limit", "stale"})
-
-
-def _host_refusal(e: ApiError | HostRefused) -> HostRefusal | None:
-    """Отказ службы хоста в любой из двух форм: как есть или отказом операции соседа (`via: core`)."""
-    if isinstance(e, HostRefused):
-        return e.refusal
-    d = e.data or {}
-    code = str(d.get("code") or "")
-    if e.name == "unavailable" and d.get("via") == "core" and code in _HOST_CODES:
-        return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, code), why=str(d.get("why") or ""),
-                           detail=said(e), path="")
-    return None
-
-
-def _apply_class(e: ApiError | HostRefused) -> str:
-    """Класс отказа установки: `later` — не начато, временно; `unsure` — исход не узнан; пусто — прочие."""
-    r = _host_refusal(e)
-    if r is not None:
-        return "later" if later(r) else "unsure" if unsure(r) else ""
-    if isinstance(e, ApiError) and e.name == "busy":
-        return "later"
-    if isinstance(e, ApiError) and e.name == "timeout":
-        return "unsure"                                   # вызов соседа ушёл, ответ не пришёл
-    return ""
 
 
 def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
@@ -199,13 +179,13 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
     hold = str(cmd.get("id") or "") if cmd.get("hold") else ""
     try:
         ctx.updates.apply(step, hold=hold, goal=ack.tag(cmd.get("target")))
-    except (ApiError, HostRefused) as e:
-        kind = _apply_class(e)
-        if kind:
-            return _undecided(ctx, cmd, e, kind)
-        if isinstance(e, HostRefused):
-            _failed(ctx, cmd, Why("host", detail=e.refusal.detail or e.refusal.why or e.refusal.code))
-            return None
+    except HostRefused as e:
+        r = e.refusal
+        if later(r) or unsure(r):
+            return _undecided(ctx, cmd, e, unsure(r))
+        _failed(ctx, cmd, Why("host", detail=r.detail or r.why or r.code))
+        return None
+    except ApiError as e:
         why = _apply_why(e)
         # цель старше установленного — отказ условия цели до сети, ничего не тронуто: `refused`, как у проверок
         _failed(ctx, cmd, why, "refused" if why.code == "older" else "failed")
@@ -218,14 +198,14 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
     return None
 
 
-def _undecided(ctx: Ctx, cmd: Rec, e: ApiError | HostRefused, kind: str) -> Why | None:
+def _undecided(ctx: Ctx, cmd: Rec, e: HostRefused, unknown: bool) -> Why | None:
     """Отказ «не начато, временно» — команда снова `accepted`, ответ — причина для ожидания; исход не узнан —
     пометка `unsure`, команда остаётся `applying`."""
     with ctx.lock:
         cur = ctx.store.cmd()
         if cur.get("id") != cmd.get("id") or cur.get("state") != "applying":
             return None
-        if kind == "unsure":
+        if unknown:
             log.warning("набор: исход ступени %s не узнан — сужу по факту: %s", cmd.get("step"), e)
             with ctx.store.tx():
                 ctx.store.put({**cur, "unsure": True})
@@ -233,8 +213,8 @@ def _undecided(ctx: Ctx, cmd: Rec, e: ApiError | HostRefused, kind: str) -> Why 
         log.info("набор: ступень %s не начата — служба хоста занята, жду: %s", cmd.get("step"), e)
         with ctx.store.tx():
             ctx.store.put({**cur, "state": "accepted", "unsure": False})
-    r = _host_refusal(e)
-    if r is not None and r.code != "busy":
+    r = e.refusal
+    if r.code != "busy":
         return Why("host", k=r.why or r.code, detail=said(e))
     return Why("busy")
 
@@ -278,11 +258,13 @@ def _failed(ctx: Ctx, cmd: Rec, why: Why, state: Literal["failed", "refused"] = 
 
 # ── новый процесс: довести команду ───────────────────────────────────────────
 def _settle(ctx: Ctx, stop: threading.Event) -> bool:
-    """Сторож обновления снят? Ждём факта (см. шапку); `False` — остановка процесса или сторож не снялся за окно."""
+    """Сторож обновления снят и установщик свободен? Ждём факта (см. шапку); `False` — остановка процесса или не
+    дождались за окно."""
     waited = 0
     while waited < SETTLE_MAX_S:
         try:
-            if not ctx.updates.install().guard:
+            got = ctx.updates.install()
+            if not got.guard and not got.busy:
                 return True
         except (HostRefused, ApiError) as e:
             log.info("набор: сторож обновления не прочитан: %s", e)

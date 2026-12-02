@@ -16,7 +16,8 @@ from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit, Out, Rec,
                                                 rec_reason)
-from awgbot.agent.updates._fleet.state import busy, gw, run
+from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
+from awgbot.agent.updates.model import BUSY_WAIT_S
 from awgbot.agent.updates.github.release import plain
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -132,17 +133,18 @@ def run_job(c: Ctx) -> Moment | None:
         out.merge(rollback.rolled(c))
     if kicked or outside.needs_tick(c):
         from awgbot.agent.updates._fleet.order import tick
-        installing = busy(c)
-        if kicked and installing:
+        got = read(c)                                   # одно чтение на такт: и для команд, и для ступени сервера
+        if kicked and installing(got):
             with c.mem.lock:
                 c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
-        out.merge(tick(c, installing))
+        out.merge(tick(c, installing(got), occupied(got)))
     process(c, out)
     return _deadline(c)
 
 
 def _deadline(c: Ctx) -> Moment | None:
-    """Ближайший срок, который такт сам видит: ответ шлюза, пропажа шлюза, шаг сервера, повтор догона."""
+    """Ближайший срок, который такт сам видит: ответ шлюза, пропажа шлюза, шаг сервера, повтор догона, конец
+    ожидания свободы перед ступенью сервера (между ними занятость опрашивает такт набора по расписанию)."""
     from datetime import timedelta
     found = []
     for slot in c.store.gw_slots():
@@ -152,10 +154,13 @@ def _deadline(c: Ctx) -> Moment | None:
                 found.append((str(st[key]), seconds))
         if st.get("next_at") and not st.get("final"):
             found.append((str(st["next_at"]), 0))
-    mark = run(c).get("server") or {}
+    r = run(c)
+    mark = r.get("server") or {}
     if isinstance(mark, dict) and mark.get("at"):
         found.append((str(mark["at"]), STEP_MAX_S))
-    best = server.busy_due(c)
+    if r.get("busy_at"):
+        found.append((str(r["busy_at"]), BUSY_WAIT_S))
+    best = None
     for at, seconds in found:
         try:
             when = c.clock.parse(at) + timedelta(seconds=seconds)

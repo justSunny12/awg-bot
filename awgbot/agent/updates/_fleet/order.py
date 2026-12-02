@@ -42,18 +42,19 @@ def begin(c: Ctx, tgt: Release) -> str:
     return rid
 
 
-def tick(c: Ctx, busy: bool) -> Out:
-    """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора."""
+def tick(c: Ctx, busy: bool, why: str | None) -> Out:
+    """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора. `busy` — идёт
+    установка, `why` — чем занято перед ступенью сервера (`state.occupied`): одно чтение такта."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") == RUNNING:
-            return _forward(c, r, Out(), busy)
+            return _forward(c, r, Out(), busy, why)
         if r.get("state") == ROLLING_BACK:
             return rollback.backward(c, r, Out())
         return outside.outside(c, r, Out(), busy)
 
 
-def _forward(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
+def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None) -> Out:
     if server.wait(c, r, out):
         return out                                        # сервер посреди своего шага — ждём факта
     tgt = aim.release_of(c, str(r.get("tag") or ""))
@@ -111,7 +112,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
             return out
     step = plan.server_step(c, tgt)
     if step is not None:
-        if server.held(c, r, out):
+        if server.held(c, r, out, why):
             return out                                    # занято — ступень не начата, ждём свободы
         r["steps"].append(["main", step.tag])
         r["undo"] = len(r["steps"])

@@ -39,13 +39,20 @@ def ready(b):
 def test_ready_with_a_deferred_copy_and_a_free_installer(ready):
     fp = deferred(ready)
     from awgbot.agent.backups.model import RestoreReady
-    assert ready.api.restore_ready(fp) == RestoreReady(running=False, file=True, installing=False)
+    assert ready.api.restore_ready(fp) == RestoreReady(running=False, file=True, busy=False)
 
 
 def test_ready_names_a_busy_installer(ready):
     fp = deferred(ready)
     ready.w.install_busy = True
-    assert ready.api.restore_ready(fp).installing is True, "идущее обновление не видно кнопке"
+    assert ready.api.restore_ready(fp).busy is True, "идущее обновление не видно кнопке"
+
+
+def test_ready_names_a_running_host_job(ready):
+    """Кнопка видит занятость той же проверкой, что запуск: задание службы хоста — тоже «занят»."""
+    fp = deferred(ready)
+    ready.w.install_jobs = ("routeprov",)
+    assert ready.api.restore_ready(fp).busy is True, "идущее задание не видно кнопке"
 
 
 def test_ready_without_a_copy_does_not_ask_the_installer(ready):
@@ -113,15 +120,14 @@ def test_restore_after_an_hour_is_no_file(ready):
 @pytest.mark.parametrize("busy, jobs, host_why", [(True, (), "update"), (False, ("routeprov",), "job"),
                                                   (True, ("routeprov",), "update")])
 def test_a_busy_host_refuses_before_the_host_and_keeps_the_copy(ready, busy, jobs, host_why):
-    """Идёт установка или задание службы хоста — отказ запуска её формой `busy` до подготовки: служба хоста не
-    тронута, отложенная копия цела (повтор той же кнопкой)."""
+    """Идёт установка или задание службы хоста — отказ `busy{why}` до подготовки: служба хоста не тронута,
+    отложенная копия цела (повтор той же кнопкой)."""
     fp = deferred(ready)
     before = ready.files()
     ready.w.install_busy, ready.w.install_jobs = busy, jobs
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
-    assert why(e) == ("failed", "launch")
-    assert (e.value.data.get("code"), e.value.data.get("host_why")) == ("busy", host_why)
+    assert (e.value.name, e.value.data.get("why")) == ("busy", host_why)
     assert ready.w.host.calls_of("update.restore") == [], "восстановление запущено поверх обновления или задания"
     assert ready.files() == before, "занятость сбросила отложенную копию или оставила подготовленное"
     assert ready.api.restore_ready(fp).running is False
@@ -131,15 +137,14 @@ def test_a_busy_host_refuses_before_the_host_and_keeps_the_copy(ready, busy, job
 
 @pytest.mark.parametrize("host_why", ["update", "job"])
 def test_a_busy_launch_drops_the_prepared_and_keeps_the_copy(ready, host_why):
-    """Служба хоста ответила на запуск «занято» (гонка с проверкой) — ничего не начато: подготовленное прочь,
-    отложенная копия цела."""
+    """Служба хоста ответила на запуск «занято» (гонка с проверкой) — тот же отказ `busy{why}`, ничего не начато:
+    подготовленное прочь, отложенная копия цела."""
     fp = deferred(ready)
     before = ready.files()
     ready.w.host.reset("update.restore").refuse("update.restore", "busy", why=host_why)
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
-    assert why(e) == ("failed", "launch")
-    assert (e.value.data.get("code"), e.value.data.get("host_why")) == ("busy", host_why)
+    assert (e.value.name, e.value.data.get("why")) == ("busy", host_why)
     assert ready.files() == before, "занятость сбросила отложенную копию или оставила подготовленное"
     assert ready.api.restore_ready(fp).file is True and ready.api.restore_ready(fp).running is False
 

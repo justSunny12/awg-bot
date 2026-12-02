@@ -83,7 +83,7 @@ def unsure(refusal: HostRefusal) -> bool:
 
 # отказы транспорта: службы хоста на сокете нет или соединение с ней оборвалось — она пропала (перезапуск,
 # падение), а не отказала живой (`internal`, `version`, `frame`, `parse`, `limit`, `scripts`, … — это сбой)
-GONE: Final = frozenset({"absent", "connect", "unsent", "io", "closed"})
+GONE: Final = _LATER | _UNSURE
 
 
 def gone(r: HostRefusal) -> bool:

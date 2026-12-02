@@ -14,9 +14,8 @@ from typing import Final
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.restore import BUSY
 from awgbot.render.updates import JOURNAL
-from awgbot.render.words import entity, esc_q, gw_ref, num, os_line, text, ver
+from awgbot.render.words import HOST_REFUSED, OCCUPIED, entity, esc_q, gw_ref, num, os_line, text, ver
 
 # причина неудачи шага или отката (`updates.model.FleetWhy`) словами
 WHY: Final = {
@@ -32,8 +31,9 @@ WHY: Final = {
 }
 
 
-# код второго уровня, у которого есть слова: ступень (сервера или шлюза) ждала свободы службы хоста весь срок
-_CODE: Final = {"busy": BUSY}
+# код второго уровня, у которого есть слова: ступень (сервера или шлюза) ждала свободы службы хоста весь срок или
+# служба хоста отказала
+_CODE: Final = {"busy": OCCUPIED, "host": HOST_REFUSED}
 
 
 def why_words(reason: str, code: str = "") -> str:

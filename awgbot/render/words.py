@@ -25,6 +25,11 @@ from awgbot.render import moment
 from awgbot.render.events import Shown, ref, resolve_refs
 from awgbot.render.units import plural_ru
 
+# хост занят: идёт установка или задание службы хоста — одни слова у ступени обновления сервера и шлюза, ждавшей
+# свободы весь срок, и у запуска восстановления
+OCCUPIED: Final = "занят: хост выполняет другое действие"
+# служба хоста отказала (занятость не прочитана, ступень не принята) — одни слова у ролей
+HOST_REFUSED: Final = "служба хоста отказала"
 # вид метки → начало параметра /start у ссылки на экран бота сервера
 _START: Final = {"slot": "gw-", "profile": "cl-", "device": "dev-"}
 _BOT: Final = re.compile(r"[A-Za-z0-9_]{3,64}")

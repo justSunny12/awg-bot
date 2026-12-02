@@ -27,7 +27,6 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
-
 from awgbot.proto.types import Max, Min, Moment, SysText
 
 Tag = Annotated[str, Max(32)]                            # тег выпуска или версия, как записаны («v4.2.0»); пусто — нет
@@ -326,8 +325,8 @@ FETCH_FAILED: Final = "fetch_failed"     # архив не скачался ил
 
 # ── ожидание занятости ───────────────────────────────────────────────────────
 # Ступень (шаг сервера в ходе, ступень шлюза по команде) начинается, только когда установщик свободен и заданий
-# службы хоста нет; занято — опрос `BUSY_POLL_S`, не дольше `BUSY_WAIT_S` от первого «занято» (одно правило ролей)
-BUSY_POLL_S: Final = 15
+# службы хоста нет; занято — ждём не дольше `BUSY_WAIT_S` от первого «занято» до принятой ступени («свободно» между
+# ними срок не снимает; одно правило ролей). Опрос — у шлюза `gw.upd.model.BUSY_POLL_S`, у сервера — тактом набора
 BUSY_WAIT_S: Final = 600
 
 # ── настройки ────────────────────────────────────────────────────────────────

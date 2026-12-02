@@ -84,6 +84,12 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
         raise
 
 
+def judged(c: Ctx) -> None:
+    """Ступень рассудил ход — второго слова о ней на старте не будет: ход признал её невставшей по факту, его
+    откат и есть итог."""
+    c.store.put(st.PENDING, "")
+
+
 def alive(c: Ctx, reason: str) -> bool:
     with c.mem.alive_lock:
         if c.mem.alive_done:
@@ -206,5 +212,5 @@ def prev_sweep(c: Ctx) -> None:
     c.events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
 
 
-__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "confirm", "failed", "guard_minutes", "older",
+__all__ = ["ARCHIVE_CHECKS", "aborted", "alive", "apply", "confirm", "failed", "guard_minutes", "judged", "older",
            "prev_sweep", "restart", "revert", "rolled_of", "rolled_take"]

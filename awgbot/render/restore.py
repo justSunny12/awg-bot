@@ -16,7 +16,7 @@ from awgbot.proto import events as ev
 from awgbot.proto import release
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.moment import iso_dt
-from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, os_line, text
+from awgbot.render.words import OCCUPIED, entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, os_line, text
 
 LOST_SHOWN: Final = 5
 COPY_IN_MB: Final = 20                      # `backups.model.COPY_IN_MAX` в мегабайтах (показ части агента не берёт)
@@ -120,7 +120,7 @@ INSPECT_WHY: Final = {
     "prepared": "это файл, приготовленный к восстановлению, а не резервная копия — пришли сам файл резервной "
                 "копии (.tgz.enc)",
     "running": "восстановление уже запущено",
-    "installing": "уже идёт обновление, фиксация или откат — ничего не изменилось",
+    "busy": OCCUPIED,
 }
 _BY_INPUT: Final = {          # (из чата, с терминала)
     "no_phrase": ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
@@ -138,14 +138,9 @@ _BY_INPUT: Final = {          # (из чата, с терминала)
 }
 # юнит сценария ставится с `--collect` и после выхода из перечня юнитов уходит, а журнал его остаётся
 UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: journalctl -u 'awg-bot-restore-*' -o cat"
-# хост занят: идёт установка или задание службы хоста — и запуск восстановления, и ступень обновления, ждавшая
-# свободы весь срок
-BUSY: Final = "занят: хост выполняет другое действие"
 # причина отказа службы хоста при запуске (`data.host_why`) → слова
 _LAUNCH_WHY: Final = {
     "copy": "файл восстановления не принят",
-    "update": BUSY,
-    "job": BUSY,
     "store": "копия не легла во временный каталог — места на диске нет или файл больше предела",
     "spawn": "юнит сценария не запустился",
 }

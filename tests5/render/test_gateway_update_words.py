@@ -123,3 +123,13 @@ def test_update_words_name_the_gateway_not_the_agent():
             _notice(dataclasses.replace(FAILED, state="refused", why="rekey"))]
     assert all("гент" not in s for s in said), said
     assert all("Шлюз" in s or "шлюз" in s for s in said)
+
+
+def test_busy_words_are_one_for_the_gateway_and_the_run():
+    from awgbot.render import fleet
+    from awgbot.render.words import HOST_REFUSED, OCCUPIED
+    assert own.upd_reason(dataclasses.replace(FAILED, state="refused", why="busy")) == OCCUPIED
+    assert fleet.why_words("gateway", "busy").endswith(OCCUPIED)
+    assert fleet.why_words("server_apply_failed", "busy").endswith(OCCUPIED)
+    host = fleet.why_words("server_apply_failed", "host")
+    assert host.endswith(HOST_REFUSED) and "<code>" not in host, host

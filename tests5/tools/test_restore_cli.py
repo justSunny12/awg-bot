@@ -48,7 +48,7 @@ class Bk(backups_api.Api):
 
     def __init__(self, *, inspect: ApiError | None = None, ready: RestoreReady | None = None) -> None:
         self.inspect_err = inspect
-        self.ready_got = ready or RestoreReady(running=False, file=True, installing=False)
+        self.ready_got = ready or RestoreReady(running=False, file=True, busy=False)
         self.calls: list[str] = []
         self.blob = b""
         self.name = ""
@@ -220,10 +220,10 @@ def test_a_refused_inspection_is_said_and_nothing_starts(capsys, copy):
     assert rc == agentcli.RC_REFUSED and err and not out and bk.calls == ["inspect"]
 
 
-@pytest.mark.parametrize("ready", [RestoreReady(running=True, file=False, installing=False),
-                                   RestoreReady(running=False, file=False, installing=False),
-                                   RestoreReady(running=False, file=True, installing=True)],
-                         ids=["running", "no_file", "installing"])
+@pytest.mark.parametrize("ready", [RestoreReady(running=True, file=False, busy=False),
+                                   RestoreReady(running=False, file=False, busy=False),
+                                   RestoreReady(running=False, file=True, busy=True)],
+                         ids=["running", "no_file", "busy"])
 def test_what_blocks_the_launch_is_said_and_nothing_starts(capsys, copy, ready):
     bk = Bk(ready=ready)
     rc, out, err = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
@@ -377,19 +377,19 @@ def test_control_characters_from_the_copy_do_not_reach_the_terminal(capsys, copy
 
 
 @pytest.mark.parametrize("err", [ApiError("denied", {"why": "actor"}), ApiError("invalid", {"why": "fp"}),
-                                 ApiError("failed", {"why": "no_file"}), ApiError("failed", {"why": "installing"}),
+                                 ApiError("failed", {"why": "no_file"}), ApiError("busy", {"why": "job"}),
                                  ApiError("failed", {"why": "launch", "code": "failed", "host_why": "spawn"})],
-                         ids=["denied", "invalid", "no_file", "installing", "launch_spawn"])
+                         ids=["denied", "invalid", "no_file", "busy", "launch_spawn"])
 def test_an_explicit_refusal_of_the_launch_is_code_1_and_drops_the_copy(capsys, copy, err):
     bk = BkFail(err)
     rc, out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
     assert rc == agentcli.RC_REFUSED and not out and errtext and bk.calls[-1] == "restore_drop", bk.calls
 
 
-@pytest.mark.parametrize("err", [ApiError("busy", {"why": "DUMMY"}), ApiError("unavailable", {"why": "DUMMY"}),
+@pytest.mark.parametrize("err", [ApiError("busy", {"retry": True, "why": "running"}), ApiError("unavailable", {"why": "DUMMY"}),
                                  ApiError("failed", {"why": "launch", "code": "unavailable"}),
                                  ApiError("failed", {"why": "DUMMY-unknown"})],
-                         ids=["busy", "unavailable", "launch_unavailable", "unnamed"])
+                         ids=["busy_retry", "unavailable", "launch_unavailable", "unnamed"])
 def test_no_clear_answer_to_the_launch_is_code_4_and_the_copy_stays(capsys, copy, err):
     bk = BkFail(err)
     rc, out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
@@ -429,3 +429,10 @@ def test_a_signal_during_the_launch_waits_for_its_answer(capsys, copy):
     rc, out, _err = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
     assert rc == agentcli.RC_OK and out == UNIT + "\n", "сигнал при запуске потерял имя юнита"
     assert "restore_drop" not in bk.calls
+
+
+def test_a_busy_host_on_the_launch_is_a_refusal_in_the_busy_words_not_an_unknown_outcome(capsys, copy):
+    from awgbot.render.words import OCCUPIED
+    bk = BkFail(ApiError("busy", {"why": "job"}))
+    rc, out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
+    assert rc == agentcli.RC_REFUSED and OCCUPIED in errtext and cli.UNKNOWN_LAUNCH not in errtext, errtext

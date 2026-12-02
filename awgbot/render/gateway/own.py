@@ -20,7 +20,7 @@ from typing import Final, Iterable
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.server import RETRY_WORDS
-from awgbot.render.words import esc, esc_q, items, num, text, ver
+from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, num, text, ver
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
@@ -144,12 +144,12 @@ def upd_reason(f: UpdFailed) -> str:
     t, need = esc_q(ver(f.target)), esc_q(ver(f.need))
     detail = esc_q(f.detail)
     words = {
-        "busy": "занят: идёт другая установка",
+        "busy": OCCUPIED,
         "rekey": "занят: идёт смена ключей линка",
         "signature": "подпись выпуска не сошлась",
         "fetch": "GitHub не ответил" + (f": {detail}" if detail else ""),
         "install": detail or "установка не удалась",
-        "host": "служба хоста отказала" + (f": {detail}" if detail else ""),
+        "host": HOST_REFUSED + (f": {detail}" if detail else ""),
         "version": "версия не читается",
         "older": f"{t} старше установленной {need} — обновление только вперёд",
         "line": f"{t} другой линии выпусков, чем сервер AWG",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Protocol, Sequence
 
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
@@ -31,25 +32,40 @@ def release_set(c: Ctx, tag: str) -> None:
     c.store.put(st.RELEASE, tag or "")
 
 
-def busy(c: Ctx) -> bool:
-    """Идёт установка (`update.state().busy`); не узнать — не «свободна»: такт новых команд не шлёт."""
-    from awgbot.agent.kernel.host import HostRefused
-    try:
-        return bool(c.host.state().busy)
-    except HostRefused:
-        return True
+class Seen(Protocol):
+    """Что такт берёт из ответа `update.state`: замок установки и идущие задания службы хоста."""
+    @property
+    def busy(self) -> bool: ...
+    @property
+    def jobs(self) -> Sequence[str]: ...
 
 
-def free(c: Ctx) -> str | None:
-    """Можно ли начать ступень: `None` — установщик свободен и заданий службы хоста нет; `busy` — занято;
-    `host` — не прочитано (не узнать — не «свободно»)."""
+def read(c: Ctx) -> Seen | None:
+    """Одно чтение занятости службы хоста; не прочитано — `None` (не узнать — не «свободно»)."""
     from awgbot.agent.kernel.host import HostRefused
     try:
-        got = c.host.state()
+        return c.host.state()
     except HostRefused as e:
         log.info("набор: занятость службы хоста не прочитана: %s", e)
+        return None
+
+
+def installing(got: Seen | None) -> bool:
+    """Идёт установка; не прочитано — да: такт новых команд не шлёт."""
+    return got is None or bool(got.busy)
+
+
+def occupied(got: Seen | None) -> str | None:
+    """Чем занято перед ступенью сервера: `None` — установщик свободен и заданий службы хоста нет; `busy` — занято;
+    `host` — не прочитано."""
+    if got is None:
         return "host"
     return "busy" if got.busy or got.jobs else None
 
 
-__all__ = ["busy", "free", "gw", "gw_set", "release_set", "run", "run_set"]
+def busy(c: Ctx) -> bool:
+    """Идёт установка — своим чтением (шаг сервера в работе ждёт факта и вне такта)."""
+    return installing(read(c))
+
+
+__all__ = ["Seen", "busy", "gw", "gw_set", "installing", "occupied", "read", "release_set", "run", "run_set"]

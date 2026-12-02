@@ -99,7 +99,7 @@ def test_a_busy_apply_goes_back_to_waiting_in_the_same_term(make, why):
     assert u.api.run().state == "running" and _reason(u) is None, "гонка с проверкой откатила набор"
     assert u.api.run().server_step is None, "шаг отмечен, хотя не начат"
     host_state(u.p, busy=True)
-    u.st.clock.shift(seconds=BUSY_WAIT_S + 1)            # срок — от первого «занято», то есть от ответа `apply`
+    u.st.clock.shift(seconds=BUSY_WAIT_S + 1)            # проверка видела «свободно»: первое «занято» — ответ `apply`
     u.st.tick("updates.fleet")
     assert _reason(u) == ("server_apply_failed", "busy")
 
