@@ -35,11 +35,13 @@ log = logging.getLogger("awgbot.agent")
 
 class Identity:
     def __init__(self, store: Store, *, clock: Clock, actor: Callable[[], str | None], say: Say,
-                 completes: Mapping[TargetPurpose, Bind[Completes]]) -> None:
+                 completes: Mapping[TargetPurpose, Bind[Completes]],
+                 new_code: Callable[[Purpose], str] = codes.new_code) -> None:
         self._store: Final = store
         self._clock: Final = clock
         self._actor: Final = actor
         self._say: Final = say
+        self._issue: Final = new_code
         self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes), say=say)
 
     # ── кто это ──────────────────────────────────────────────────────────────
@@ -71,7 +73,7 @@ class Identity:
     def _new_code(self, purpose: Purpose) -> tuple[str, str]:
         """Код и его хэш; хэш живого кода не повторяется — совпал, выпускаем другой."""
         while True:
-            code = codes.new_code(purpose)
+            code = self._issue(purpose)
             sha = codes.digest(code)
             if self._store.claim(sha) is None:
                 return code, sha

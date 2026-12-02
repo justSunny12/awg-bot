@@ -10,25 +10,32 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
-предъявление (`identity.claim`); принятый код — главная по новому ответу агента: роль только что сменилась,
-прежний ответ входа устарел.
+предъявление (`identity.claim`). Принятый код приглашения в профиль — приветствие с выбором устройства (первым
+делом человеку нужна настройка, а не меню); код другого назначения — главная по новому ответу агента: роль
+только что сменилась, прежний ответ входа устарел.
+
+«⬅️ В меню» (`Menu(main)`) знакомого — главная правкой сообщения под кнопкой, диалог сброшен; у слова без
+главной нажатие идёт дальше — к устаревшей кнопке.
 """
 from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, Final, get_args
 
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access import api as access_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
 from awgbot.bot import roles, screens, show
 from awgbot.bot.agent import Link
+from awgbot.bot.callbacks import Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.client import main as client_main
+from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
 from awgbot.bot.roles import GATEWAY
 from awgbot.bot.store import Db
@@ -136,13 +143,17 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     identity = link.of(identity_api.Api, "identity")
     try:
         # адаптер — номер своего бота: Telegram даёт его тем же числом в токене и в `getMe`
-        await identity.claim(code, label, handle, f"telegram:{bot.id}")
+        claimed = await identity.claim(code, label, handle, f"telegram:{bot.id}")
     except RemoteError as e:
         if e.name != "failed":
             raise
         await message.answer(words.CODE_INVALID)
         return
     gate.forget(actor)
+    if claimed.purpose == "profile":
+        db: Db = data["db"]
+        await show.send_menu_to(bot, db, message.chat.id, words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
+        return
     who = await link.of(access_api.Api, "access").whoami()
     word = route(who)
     if word is None:
@@ -150,6 +161,21 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     data.pop("bot", None)
     data.update(who=who, role=word)
     await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
+
+
+async def on_menu_main(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
+    """«⬅️ В меню»: главная на месте сообщения под кнопкой, выданное по пути убрано."""
+    if main_of(data) is None:
+        raise SkipHandler()
+    await state.clear()
+    await cb.answer()                                  # спиннер гаснет сразу, сборка главной — чтения агента
+    bot, chat, mid = show.origin(cb)
+    data.pop("bot", None)
+    parts = await render_main(chat_id=chat, state=state, db=db, **data)
+    if parts is None:
+        return
+    await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
+    await show.edit_nav(cb, db, *parts)
 
 
 def make_router(word: str) -> Router:
@@ -160,8 +186,9 @@ def make_router(word: str) -> Router:
         router.message(CommandStart(), RoleFilter(ACTIVATION))(on_start_stranger)
         router.message(Command("code"), RoleFilter(ACTIVATION))(on_code)
     router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
+    router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
     return router
 
 
-__all__ = ["GATEWAY_MAIN", "KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_start",
+__all__ = ["GATEWAY_MAIN", "KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_menu_main", "on_start",
            "on_start_stranger", "render_main", "show_main"]

@@ -1,10 +1,13 @@
 """`/start`, `/code` и главная роли (`bot/handlers/home.py`) над подставным агентом: знакомому без строки главной —
 тишина, как до главных; незнакомцу — приветствие, подсказка `/code` и одни слова на любой отказ кода; принятый
-код — главная по новому ответу агента; главная выбирается по слову маршрута, у установки шлюза — панель шлюза;
-диспетчер обеих ролей держит вход в меню между «Скрыть» и устаревшей кнопкой.
+код приглашения в профиль — приветствие с выбором устройства, код другого назначения — главная по новому ответу
+агента; главная выбирается по слову маршрута, у установки шлюза — панель шлюза; «⬅️ В меню» — главная правкой
+сообщения под кнопкой, у слова без главной — устаревшая кнопка; диспетчер обеих ролей держит вход в меню между
+«Скрыть» и устаревшей кнопкой.
 
 Цена ошибки: `/start` знакомого стирает меню и ничего не показывает взамен; неверный и просроченный код
-различимы для незнакомца; после активации человек остаётся без меню до следующего сообщения.
+различимы для незнакомца; после активации человек остаётся без меню до следующего сообщения; «⬅️ В меню»
+уходит в «кнопка устарела».
 """
 from __future__ import annotations
 
@@ -15,8 +18,10 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from awgbot.agent.identity.model import Claimed
 from awgbot.bot import routers
+from awgbot.bot.callbacks import HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.roles import GATEWAY, MAIN
+from awgbot.render import chat as chat_words
 from awgbot.render.panel import start as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import BOT_ID, entry, stranger, who
@@ -97,11 +102,44 @@ async def test_a_stranger_without_a_code_gets_the_hint(sockdir, mains):
 async def test_an_accepted_code_shows_the_main_by_the_new_answer_of_the_agent(sockdir, mains):
     async with entry(sockdir, stranger(UID)) as s:
         s.access.answer("whoami", who(UID, "user"))
-        s.identity.answer("claim", Claimed(purpose="profile", participant=3, fresh=True, target=5, change=None,
+        s.identity.answer("claim", Claimed(purpose="holder", participant=3, fresh=True, target=5, change=None,
                                            dropped=[]))
         await _dp(s).feed_update(s.bot, s.says(UID, "/code GOODCODE1"))
         assert _texts(s) == ["main client"]
         assert mains["client"][0]["who"].roles == ["user"]
+
+
+async def test_an_accepted_invitation_greets_with_the_choice_of_a_device_instead_of_the_main(sockdir, mains):
+    async with entry(sockdir, stranger(UID)) as s:
+        s.access.answer("whoami", who(UID, "user"))
+        s.identity.answer("claim", Claimed(purpose="profile", participant=3, fresh=True, target=5, change=None,
+                                           dropped=[]))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start GOODCODE1"))
+        (sent,) = [m for m in s.tg.sent if m.__api_method__ == "sendMessage"]
+        assert sent.text == words.ACTIVATION_OK_HELP and not mains
+        pressed = [b.callback_data for row in sent.reply_markup.inline_keyboard for b in row]
+        assert pressed == [HelpCB(platform=p).pack() for p in ("apple", "android", "windows", "mac", "skip")]
+
+
+async def test_to_menu_edits_the_message_under_the_button_into_the_main(sockdir, mains):
+    async with entry(sockdir, who(UID, "user")) as s:
+        dp = _dp(s)
+        key = dp.fsm.resolve_context(s.bot, UID, UID)
+        await key.set_state("asking")
+        await dp.feed_update(s.bot, s.presses(UID, Menu(action="main").pack(), mid=610))
+        (edited,) = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        assert edited.message_id == 610 and edited.text == "main client"
+        assert "answerCallbackQuery" in s.tg.names() and _texts(s) == []
+        assert await key.get_state() is None
+        assert mains["client"][0]["chat_id"] == UID and "bot" not in mains["client"][0]
+
+
+async def test_to_menu_of_a_word_without_a_main_is_the_stale_button(sockdir, monkeypatch):
+    monkeypatch.setattr(home, "MAINS", {})
+    async with entry(sockdir, who(UID, "user")) as s:
+        await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="main").pack(), mid=611))
+        toasts = [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
+        assert toasts == [chat_words.STALE_MENU] and not [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
 
 
 async def test_the_gateway_has_no_activation(sockdir, mains):

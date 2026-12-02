@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import functools
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,8 @@ from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.identity import build as identity_build
+from awgbot.agent.identity.model import PREFIX, Purpose
 from awgbot.agent.kernel.wiring import Role
 from awgbot.proto.transport.local import UnixServer
 from tests5.kit import FakeClock
@@ -33,10 +36,22 @@ from .host import ServerHost
 
 ZONE = "Asia/Yekaterinburg"            # пояс показа эталонов 4.2.0 (`config.TZ`): ключ `app.timezone` до сборки
 # шаги старта, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер, обвязка доступа через шлюзы,
-# сверка пиров с конфигом, отметка загрузки): главным они не нужны; перечень только сокращается — шаг, который
+# сверка пиров с конфигом): главным они не нужны; перечень только сокращается — шаг, который
 # прошёл, и новый непрошедший одинаково видны провалом
-STARTS_UNMODELED = frozenset({"health.boot_seen", "peers.sweep", "resolver.admin", "resolver.dropin", "routing.host"})
+STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin", "routing.host"})
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
+
+
+class Codes:
+    """Выпуск кодов стенда: тело `TEST` и сквозной номер на все назначения (`CTEST0000001`, `FTEST0000002`, …) — как
+    коды в лентах эталонов 4.2.0; форма — та же, что у случайных (буква назначения и `CODE_BODY` знаков)."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self, purpose: Purpose) -> str:
+        self.n += 1
+        return f"{PREFIX[purpose]}TEST{self.n:07d}"
 
 
 class Seen(ActionLog):
@@ -81,6 +96,8 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
     zone = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
     zone.parent.mkdir(parents=True, exist_ok=True)
     zone.write_text(f"app:\n  timezone: {ZONE}\n", encoding="utf-8")
+    # сборка роли зовёт сборку identity без выпуска кодов — его даёт стенд, подменой сборки до сборки роли
+    monkeypatch.setattr(identity_build, "build", functools.partial(identity_build.build, new_code=Codes()))
     rig = assemble(tmp_path, monkeypatch, role, host=host, clock=clock,
                    nets=nets, actor=call_actor)
     register(rig)
@@ -110,4 +127,4 @@ async def down(agent: Agent) -> None:
         agent.rig.kernel.close()
 
 
-__all__ = ["Agent", "DRAIN_S", "STARTS_UNMODELED", "Seen", "ZONE", "down", "up"]
+__all__ = ["Agent", "Codes", "DRAIN_S", "STARTS_UNMODELED", "Seen", "ZONE", "down", "up"]

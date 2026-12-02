@@ -12,7 +12,7 @@ import base64
 from dataclasses import dataclass, field
 from typing import Callable
 
-from awgbot.core.host.model import CpuTicks, DiskUse, HostPath, Metrics
+from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
 from awgbot.core.iface.model import Params, Peer, PeerState
 from awgbot.core.fw.model import DropImage
 from awgbot.proto.types import Addr4, Applied, Bytes, Moment, Net4, Seconds, WgKey, WgPriv
@@ -25,7 +25,7 @@ SUBNET = "10.8.1"                              # подсеть пользова
 
 # операции службы хоста, на которые модель отвечает (имя «модуль.операция» → метод модели)
 ANSWERS: dict[str, str] = {
-    "host.metrics": "metrics",
+    "host.metrics": "metrics", "host.boot": "boot",
     "iface.params": "params", "iface.psk": "psk", "iface.show": "show", "iface.peer_put": "peer_put",
     "iface.addrs": "addrs", "iface.allowed": "allowed",
     "fw.drop_put": "drop_put", "fw.drop_get": "drop_get", "fw.acct_get": "acct_get",
@@ -58,6 +58,8 @@ class ServerHost:
     disks: dict[str, tuple[int, int]] = field(default_factory=lambda: {"/": (40 * 2 ** 30, 8 * 2 ** 30)})
     uptime: int | None = 3 * 86400              # секунды с загрузки
     moment: Callable[[], str] | None = None     # часы мира строкой хранения: момент замера
+    boot_id: str = "boot-1"                     # идентификатор загрузки ядра: другой — хост перезагружался
+    boot_at: str | None = None                  # момент загрузки; не задан — момент первого вопроса (старт роли)
     up: bool = True                             # интерфейс AWG поднят в ядре
     peers: dict[str, Live] = field(default_factory=dict)   # открытый ключ → пир
     drop: tuple[str, ...] = ()
@@ -92,6 +94,14 @@ class ServerHost:
                        root=root, data=root, disks=tuple(self._disk(m) for m in mounts),
                        uptime=None if self.uptime is None else Seconds(self.uptime), root_dev=None,
                        soc_temp_mc=None, board=False, at=Moment(self.moment()))
+
+    def boot(self) -> Boot:
+        """`host.boot`: загрузка хоста. Момент — один на загрузку: заданный или первый вопрос (шаг старта роли
+        при часах `T0`), а не «сейчас» каждого вопроса — иначе загрузка ехала бы вместе с часами мира."""
+        if self.boot_at is None:
+            assert self.moment is not None, "модель хоста без часов мира: настоящих часов у стенда нет"
+            self.boot_at = self.moment()
+        return Boot(id=BootId(self.boot_id), at=Moment(self.boot_at))
 
     def params(self, iface: str, stage: str = "live") -> Params:
         """`iface.params`: ключ и порт интерфейса сервера; параметров протокола в эталонах нет."""

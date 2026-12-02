@@ -29,7 +29,7 @@ from .world import ADMIN, PERSON, World
 Step = tuple[str, str]
 WorldFn = Callable[[World], Awaitable[None]]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
-ZONE_LABELS = {"(UTC+5)"}               # пояс показа эталонов: Asia/Yekaterinburg
+ZONE_LABELS = {"UTC+5"}               # пояс показа эталонов: Asia/Yekaterinburg
 
 
 def start(payload: str = "") -> Step:

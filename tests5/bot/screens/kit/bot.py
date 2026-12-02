@@ -105,9 +105,6 @@ async def connect(path: str, folder: Path, clock: FakeClock) -> StandBot:
         await process._zone(link.of(settings_api.Api, "settings"), db)
         gate = Gate(link, ui, db, home.show_main, now=clock.now)
         dp = routers.make_dispatcher(role, link=link, port=ui, db=db, gate=gate)
-        # имя бота для ссылок главных — `Port.identity()`; диспетчер процесса порт в данные обновления пока не
-        # кладёт (строка `dp["port"]` в `routers.make_dispatcher`) — до неё стенд кладёт его сам
-        dp["port"] = ui
     except BaseException:
         await link.close()
         db.close()

@@ -20,7 +20,7 @@ UPDATE_ENV = "AWG_UPDATE_SCREENS"
 PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst.", "gateway": "gw."}
 
 # эталоны без сценария по файлам; опускается вместе с каждым новым сценарием
-PENDING: dict[str, int] = {"admin": 893, "client": 216, "guest": 75, "gateway": 238}
+PENDING: dict[str, int] = {"admin": 893, "client": 211, "guest": 75, "gateway": 238}
 
 _BLOCK = re.compile(r"(?m)^### ")
 _HEAD = re.compile(r"### (\S+)(?: — (.*))?")

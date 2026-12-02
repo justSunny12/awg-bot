@@ -11,6 +11,9 @@ from typing import Awaitable, Callable, Sequence
 
 import pytest
 
+from awgbot.agent.settings import api as settings_api
+from awgbot.bot.callbacks import HelpCB
+from awgbot.render.panel import start as start_words
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_people as P
@@ -56,7 +59,9 @@ def vasya(devices: Sequence[str] = (), *, limit: int = 3, kind: str = "year", tr
 
 
 async def _expiring(w: World, cid: int, devs: list) -> None:
-    await P.dates(w, cid, P.NOW - P.LEAD, datetime(2026, 9, 18, 12, 0, tzinfo=P.YEKT))
+    # период в год: такт засчитывает порог предупреждения, только если он короче периода, — у года это 30, 14 и 7
+    # дней, и «предупреждали» на главной честное
+    await P.dates(w, cid, datetime(2025, 9, 18, 12, 0, tzinfo=P.YEKT), datetime(2026, 9, 18, 12, 0, tzinfo=P.YEKT))
     P.expiry_tick(w)
 
 
@@ -78,13 +83,24 @@ async def _admin_silent(w: World, cid: int, devs: list) -> None:
 
 
 async def _traffic_blocked(w: World, cid: int, devs: list) -> None:
+    # добавка к пределу по умолчанию подняла бы его выше расхода; эталон 4.2.0 ставил блок мимо неё — мир
+    # выключает её тем, кто вправе, до такта
+    await w.wire(w.admin, settings_api.Api, "settings", "set", "limits.traffic_bonus_gb", "0")
     P.limits_tick(w)
 
 
+async def stranger(w: World) -> None:
+    """Приглашение «Гене» (профиль 2) выписано и не принято; код — первый выпущенный стендом (как в эталоне)."""
+    W.at(w, P.NOW)
+    await W.admin(w)
+    made = await W.profile(w, "Гена")
+    assert made.invite.code == "CTEST0000001", made.invite
+
+
 ONE = vasya(["Телефон"])
-# сценарии, чей экран ещё расходится с эталоном не по перечню намеренных отличий (номер профиля в данных кнопки
-# доступа через шлюзы, отметка «предупреждали» после такта сроков, тихая пауза администратора, трафик месяца), —
-# вне перечня до решения; их миры — `_expiring`, `_admin_silent`, `_traffic_blocked` выше
+# `cl.main.admin_silent` (мир `_admin_silent` выше) — вне перечня: тихая пауза администратора ждёт агента.
+# `cl.start.activate`, `cl.code.activate` — вне перечня: их эталон сравнивает и уведомление администратору, а его
+# включает часть, которая приносит в стенд доставку событий; мир у них — `stranger` ниже
 SHOTS = (
     Shot("cl.main", "client", (start(""),), vasya(), "главная по /start"),
     Shot("cl.main.one", "client", (start(""),), ONE, "главная: одно устройство"),
@@ -93,6 +109,16 @@ SHOTS = (
     Shot("cl.main.full", "client", (start(""),), vasya(["Телефон", "Ноутбук"], limit=2),
          "главная: лимит устройств исчерпан"),
     Shot("cl.main.unlimited", "client", (start(""),), vasya(["Телефон"], limit=0), "главная: устройств без лимита"),
+    Shot("cl.main.traffic", "client", (start(""),),
+         vasya(["Телефон", "Ноутбук"], traffic=50 * G, usage=((1, 30 * G, 5 * G), (2, 4 * G, G))),
+         "главная: лимит трафика и потребление"),
+    Shot("cl.main.rf_off", "client", (start(""),), vasya(["Телефон"], rf=True, rf_on=False),
+         "главная: РФ-доступ выдан, выключен"),
+    Shot("cl.main.rf_down", "client", (start(""),), vasya(["Телефон"], rf=True), "главная: РФ-доступ не работает"),
+    Shot("cl.main.expiring", "client", (start(""),), vasya(["Телефон"], after=_expiring), "главная: подписка истекает"),
+    Shot("cl.main.traffic_blocked", "client", (start(""),),
+         vasya(["Телефон"], traffic=10 * G, usage=((1, 8 * G, 2 * G),), after=_traffic_blocked),
+         "главная: доступ приостановлен лимитом трафика"),
     Shot("cl.main.lent_held", "client", (start(""),),
          vasya(["Телефон", "Ноутбук", "Планшет", "Часы"], limit=5, lend=(3,), pending=(4,), holds=True),
          "главная: переданное, приглашение и чужое в держании"),
@@ -112,3 +138,14 @@ async def test_the_user_main_is_what_he_saw_in_the_previous_version(shot, tmp_pa
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
     catalog.check(shot.role, {shot.id: block})
+
+
+@pytest.mark.parametrize("said", ["/start CTEST0000001", "/code CTEST0000001"])
+async def test_an_accepted_invitation_greets_with_the_choice_of_a_device(said, tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await stranger(s.world)
+        await s.bot.say(PERSON, said)
+        mine = [v for v in s.bot.tg.chats[PERSON].values() if v["mine"]]
+    assert [v["text"] for v in mine] == [start_words.ACTIVATION_OK_HELP]
+    pressed = [b.callback_data for row in mine[0]["kb"].inline_keyboard for b in row]
+    assert pressed == [HelpCB(platform=p).pack() for p in ("apple", "android", "windows", "mac", "skip")]

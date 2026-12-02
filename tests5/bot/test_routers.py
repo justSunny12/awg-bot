@@ -39,7 +39,7 @@ async def test_both_dispatchers_build_in_one_process_with_paging_lists_and_hide_
             names = [r.name for r in dp.sub_routers]
             assert names[:3] == ["paging", "lists", "hide"] and names[-1] == "stale", names
             assert dp.errors.handlers[0].callback is errors.on_error
-            assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link
+            assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
         assert server["br"] is MAIN and gateway["br"] is GATEWAY
         ids = [id(r) for dp in (server, gateway) for r in dp.sub_routers]
         assert len(set(ids)) == len(ids), "маршрутизатор включён в два диспетчера"

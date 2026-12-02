@@ -15,6 +15,9 @@
 - `completes` — места достройщиков по назначению кода (`profile`, `holder`). Назначения нет в
   перечне — код этого назначения не открывается (`failed{target_gone}`); у шлюза оба места —
   `identity_serves.NoCompletes()` (тот же отказ);
+- `new_code` — выпуск кода по назначению (умолчание — `codes.new_code`, случайное тело); стенду экранов —
+  предсказуемый счёт, чтобы коды в лентах совпадали с эталонами. Код не по форме `model.purpose_of` не
+  предъявить — выпуск обязан её держать;
 - все места берутся при вызове операции, а не при сборке: `put` — после того, как собраны
   верхние, до первого вызова;
 - из `base` модуль берёт ядро (таблицы `store/schema.py`, состояние `st_identity` — счёт неверных
@@ -24,23 +27,24 @@
 """
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Callable, Mapping
 
 from awgbot.agent.access import api as access_api
-from awgbot.agent.identity import _merge
+from awgbot.agent.identity import _merge, codes
 from awgbot.agent.identity._say import Say
 from awgbot.agent.identity.api import Api
 from awgbot.agent.identity.needs import Completes
-from awgbot.agent.identity.model import TargetPurpose
+from awgbot.agent.identity.model import Purpose, TargetPurpose
 from awgbot.agent.identity.ops import Identity
 from awgbot.agent.identity.store import MODULE, Store
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 
 
-def build(base: Base, *, access: access_api.Api, completes: Mapping[TargetPurpose, Bind[Completes]]) -> Built[Api]:
+def build(base: Base, *, access: access_api.Api, completes: Mapping[TargetPurpose, Bind[Completes]],
+          new_code: Callable[[Purpose], str] = codes.new_code) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     say = Say(events=base.events, access=access)
-    api = Identity(store, clock=base.clock, actor=base.actor, say=say, completes=completes)
+    api = Identity(store, clock=base.clock, actor=base.actor, say=say, completes=completes, new_code=new_code)
     return Built(name=MODULE, contract=Api, api=api, merge={"main": lambda m: _merge.step(store, m, base.clock)})
 
 

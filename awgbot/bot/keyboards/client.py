@@ -1,4 +1,4 @@
-"""Клавиатуры пользователя: главная."""
+"""Клавиатуры пользователя: главная и выбор устройства для настройки."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
@@ -29,4 +29,14 @@ def client_main(*, has_devices: bool, rf_visible: bool, profile: int, can_add: b
         help_ if rf_visible else None)
 
 
-__all__ = ["client_main", "issue_row"]
+def help_menu(*, initial: bool = False) -> InlineKeyboardMarkup:
+    """Выбор устройства по две платформы в ряд. `initial` — сразу после активации: вместо «⬅️ В меню» —
+    «✅ Настрою сам» (меню у человека ещё нет — возвращаться некуда)."""
+    exit_: ui.Button = (words.HELP_SKIP, HelpCB(platform="skip")) if initial else ui.to_menu(Menu(action="main"))
+    return ui.rows(
+        [(words.HELP_APPLE, HelpCB(platform="apple")), (words.HELP_ANDROID, HelpCB(platform="android"))],
+        [(words.HELP_WINDOWS, HelpCB(platform="windows")), (words.HELP_MAC, HelpCB(platform="mac"))],
+        exit_)
+
+
+__all__ = ["client_main", "help_menu", "issue_row"]

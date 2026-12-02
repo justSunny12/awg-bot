@@ -47,14 +47,14 @@ def make_dispatcher(word: str, *, link: Link, port: telegram_api.Ui, db: Db, sho
                     gate: Gate | None = None) -> Dispatcher:
     """Диспетчер роли: память диалогов, вход снаружи сообщений и нажатий (до фильтров маршрутов — слово роли
     кладёт он), страховка ошибок и маршруты роли. В данных обновления — `db`, `link`, `br` (словарь роли),
-    `gate` (вход: его кэш `whoami` сбрасывают обработчики, поймавшие `denied` сами, и сигнал перемены прав)."""
+    `port` (порт части канала: имя бота для ссылок главных — `identity()`), `gate` (вход: его кэш `whoami` сбрасывают обработчики, поймавшие `denied` сами, и сигнал перемены прав)."""
     br = roles.of(word)
     if br is None:
         raise ValueError(f"role {word!r}")
     main = show_main if show_main is not None else home.show_main
     entry = gate if gate is not None else Gate(link, port, db, main)
     dp = Dispatcher(storage=MemoryStorage())
-    dp["db"], dp["link"], dp["br"], dp["gate"] = db, link, br, entry
+    dp["db"], dp["link"], dp["br"], dp["port"], dp["gate"] = db, link, br, port, entry
     dp.message.outer_middleware(entry)
     dp.callback_query.outer_middleware(entry)
     dp.errors.register(errors.on_error)
