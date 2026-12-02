@@ -10,7 +10,7 @@
 `sqlite3.IntegrityError`, чьё сообщение РАВНО `GUARD_TOKEN` и `sqlite_errorname == "SQLITE_CONSTRAINT_TRIGGER"`
 (сработал `RAISE` в триггере, его ставит владелец сторожа через `on_connect`) — откат и `raise WriteHeld() from e`;
 это единственное сравнение текста ошибки базы в дереве. Замок записи не взят (`SQLITE_BUSY` на `BEGIN IMMEDIATE`
-или на первой записи, пока транзакцией ничего не записано) — `raise WriteBusy() from e`.
+или на первой записи тела, пока транзакция базы не открыта и ничего не записано) — `raise WriteBusy() from e`.
 
 Чья транзакция закоммичена. Хранилище модуля открывает транзакцию под именем своего модуля (`Store(kernel,
 module="slots")` → `tx(owner="slots")`), шов состояния — под именем владельца таблицы. На каждый внешний уровень ядро
@@ -50,8 +50,7 @@ BUSY_TIMEOUT_MS: Final = 5000                  # ждать замок до 5 с
 # «писал неизвестно кто», и такты, ждущие записей модулей (`wake`), не будит — ядро в `wake` не называют.
 KERNEL: Final = "kernel"
 
-# Точное сообщение, которым временный триггер сторожа записи отвергает запись:
-# RAISE(ABORT, 'awg:write_held'). Идентификатор, не слова.
+# Точное сообщение, которым временный триггер сторожа отвергает запись: RAISE(ABORT, 'awg:write_held'). Не слова.
 GUARD_TOKEN: Final = "awg:write_held"
 _GUARD_ERRNAME: Final = "SQLITE_CONSTRAINT_TRIGGER"
 # замок записи не взят за срок ожидания; расширенные коды (`…_SNAPSHOT`, `…_RECOVERY`) — другое и остаются громкими
@@ -59,8 +58,7 @@ _BUSY_ERRNAME: Final = "SQLITE_BUSY"
 
 _SAVEPOINT: Final = "kernel_snapshot"
 
-# Обращение на новое соединение: True — поставлено, False — рано (схемы ещё нет), позвать снова
-# после `rehook()`.
+# Обращение на новое соединение: True — поставлено, False — рано (схемы ещё нет), позвать снова после `rehook()`.
 ConnectHook = Callable[[sqlite3.Connection], bool]
 
 
@@ -272,12 +270,11 @@ class Kernel:
         `immediate` — замок записи с первой строки (BEGIN IMMEDIATE), а не с первой записи: для «прочитал — решил —
         записал». Не по умолчанию: длинная транзакция опросчика держала бы замок все свои чтения. Внутри уже идущей
         транзакции — без эффекта; при отказе замка глубина возвращается (поток не остаётся «внутри»). «Занято» здесь и
-        на первой записи, пока транзакцией ничего не записано, — `errors.WriteBusy`. `owner` — имя
+        на первой записи тела, пока транзакция базы не открыта и ничего не записано, — `errors.WriteBusy`. `owner` — имя
         модуля, под чьей рамкой идёт запись (для `Commit.owners`). `counters` — вид изменений под рамкой: True —
         счётчики, False — данные, не назван — как у объемлющей (у внешней — данные). Отказ сторожа — `errors.WriteHeld`.
 
-        Под снимком транзакция — только чтение: запись в ней (и сама просьба о замке записи) —
-        `SnapshotWriteError`."""
+        Под снимком транзакция — только чтение: запись в ней (и сама просьба о замке записи) — `SnapshotWriteError`."""
         return self._tx(immediate, owner, counters)
 
     def _begin_marks(self, conn: sqlite3.Connection) -> None:
@@ -292,6 +289,7 @@ class Kernel:
         self._txl.after = []
         self._txl.undo = []
         self._txl.start = conn.total_changes
+        self._txl.opened = False
 
     @contextmanager
     def _tx(self, immediate: bool, owner: str, counters: bool | None) -> Iterator[sqlite3.Cursor]:
@@ -316,6 +314,7 @@ class Kernel:
                     if _busy(e):
                         raise WriteBusy() from e
                     raise
+            self._txl.opened = conn.in_transaction     # транзакция базы открыта до тела — замок уже мог быть взят
         was: bool = self._txl.counting
         if counters is not None and counters != was:
             self._mode(conn, counters)
@@ -330,7 +329,8 @@ class Kernel:
             except Exception as e:
                 if _held(e):
                     raise WriteHeld() from e
-                if snap is None and _busy(e) and conn.total_changes == self._txl.start:  # просила первая запись
+                # замок просила первая запись тела; под снимком запись — поломка кода, «занято» там без ожидания
+                if snap is None and not self._txl.opened and _busy(e) and conn.total_changes == self._txl.start:
                     raise WriteBusy() from e
                 raise
             if snap is not None and conn.total_changes != snap:

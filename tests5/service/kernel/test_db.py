@@ -137,22 +137,93 @@ def test_busy_after_the_transaction_has_written_stays_a_database_error(k, path):
     assert rows(path) == []
 
 
-@pytest.mark.parametrize("stale", ["snapshot", "read"])
-def test_a_write_under_a_stale_read_stays_a_database_error(k, path, stale):
-    """Запись под чтением, устаревшим после чужого коммита (`SQLITE_BUSY_SNAPSHOT`), — поломка кода, а не очередь:
+def other_writes(path) -> None:
+    """Второе соединение того же потока пишет — упирается в замок, если его держит транзакция соединения ядра."""
+    other = sqlite3.connect(path, timeout=0.05)
+    try:
+        other.execute("INSERT INTO t (v) VALUES ('other')")
+    finally:
+        other.close()
+
+
+@pytest.mark.parametrize("form", ["immediate", "nested", "stray"])
+def test_busy_under_the_own_lock_stays_a_database_error(k, path, form):
+    """Транзакция базы открыта до тела рамки (замок взят `BEGIN IMMEDIATE` или незакоммиченной записью мимо `tx()`):
+    «занято» в теле — не просьба первой записи, а второе соединение потока у своего же замка, поломка кода."""
+    conn = k.conn()
+    try:
+        with pytest.raises(sqlite3.OperationalError) as got:
+            if form == "stray":
+                put(k, "stray")
+                with k.tx():
+                    other_writes(path)
+            else:
+                with k.tx(immediate=True):
+                    if form == "nested":
+                        with k.tx(owner="m"):
+                            other_writes(path)
+                    else:
+                        other_writes(path)
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
+    assert not isinstance(got.value, errors.WriteBusy)
+    assert rows(path) == []
+
+
+def test_busy_under_a_snapshot_stays_a_database_error(k, path):
+    """Под снимком запись — поломка кода, а «занято» там приходит без ожидания замка: не очередь к базе."""
+    conn = k.conn()
+    holder = sqlite3.connect(path, isolation_level=None)
+    try:
+        with pytest.raises(sqlite3.OperationalError) as got:
+            with k.snapshot():
+                conn.execute("SELECT count(*) FROM t").fetchone()
+                holder.execute("BEGIN IMMEDIATE")
+                with k.tx():
+                    put(k, "under")
+    finally:
+        if holder.in_transaction:
+            holder.execute("ROLLBACK")
+        holder.close()
+    assert not isinstance(got.value, errors.WriteBusy)
+    assert got.value.sqlite_errorname == "SQLITE_BUSY"
+    assert rows(path) == []
+
+
+def busy(name: str, code: int) -> sqlite3.OperationalError:
+    e = sqlite3.OperationalError("database is locked")
+    e.sqlite_errorname, e.sqlite_errorcode = name, code
+    return e
+
+
+@pytest.mark.parametrize("name, code", [("SQLITE_BUSY_SNAPSHOT", 517), ("SQLITE_BUSY_RECOVERY", 261)])
+def test_an_extended_busy_code_is_not_the_refusal_of_the_lock(k, name, code):
+    """Различение — по имени кода целиком: расширенный код «занято» из тела рамки выходит тем же объектом, хотя его
+    младший байт — тот же `SQLITE_BUSY`."""
+    e = busy(name, code)
+    with pytest.raises(sqlite3.OperationalError) as got:
+        with k.tx():
+            raise e
+    assert got.value is e
+
+
+def test_the_plain_busy_code_before_any_write_is_the_refusal_of_the_lock(k):
+    e = busy("SQLITE_BUSY", 5)
+    with pytest.raises(errors.WriteBusy) as got:
+        with k.tx():
+            raise e
+    assert got.value.__cause__ is e
+
+
+def test_a_write_under_a_stale_read_stays_a_database_error(k, path):
+    """Запись под снимком, устаревшим после чужого коммита (`SQLITE_BUSY_SNAPSHOT`), — поломка кода, а не очередь:
     расширенный код «занято» не принимается за отказ замка."""
     other = sqlite3.connect(path, isolation_level=None)
     conn = k.conn()
     try:
         with pytest.raises(sqlite3.OperationalError) as got:
-            if stale == "snapshot":
-                with k.snapshot():
-                    conn.execute("SELECT count(*) FROM t").fetchone()
-                    other.execute("INSERT INTO t (v) VALUES ('other')")
-                    with k.tx():
-                        put(k, "stale")
-            else:                                  # чтение соединения потока открыто мимо снимка ядра
-                conn.execute("BEGIN")
+            with k.snapshot():
                 conn.execute("SELECT count(*) FROM t").fetchone()
                 other.execute("INSERT INTO t (v) VALUES ('other')")
                 with k.tx():

@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.agent import main
 from awgbot.agent.kernel import migrate
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.users import starts as users_starts
 from awgbot.common import timeouts
 from awgbot.proto.errors import RemoteError
@@ -144,16 +145,19 @@ async def test_a_signal_while_waiting_for_the_host_service_ends_with_no_socket(t
 
 # ── отказы старта ────────────────────────────────────────────────────────────
 
-async def test_a_fatal_start_step_stops_the_start_before_the_socket(tmp_path, sockdir, monkeypatch):
+@pytest.mark.parametrize("refusal", [lambda: RuntimeError("DUMMY"), WriteBusy], ids=["error", "write_busy"])
+async def test_a_fatal_start_step_stops_the_start_before_the_socket(tmp_path, sockdir, monkeypatch, refusal):
+    """Отказ шага с `fatal` — отказ старта, и его слово доходит до строки отказа: «база занята» не теряется."""
     journal = Journal(monkeypatch)
     host_reached(monkeypatch, journal)
 
     def boom(*args):
-        raise RuntimeError("DUMMY")
+        raise refusal()
     monkeypatch.setattr(users_starts, "service_profile", boom)
     conf = conf_of(tmp_path, sockdir, "server", bot_uid=os.getuid() + 1)
-    with pytest.raises(main.NotUp):
+    with pytest.raises(main.NotUp) as got:
         await main.serve(conf, asyncio.Event())
+    assert str(refusal()) in str(got.value)
     assert not journal.has("listener", "start") and not os.path.lexists(conf.sock)
     assert journal.stops() == ["HostClient.close", "Kernel.close"]
 
