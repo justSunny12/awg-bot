@@ -28,8 +28,11 @@ from tests5.kit.tg import ME
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_gw as GW
+from tests5.bot.screens.kit import world_updates as U
+from tests5.bot.screens import test_pair_gateway as PG
 from tests5.bot.screens.kit.checks import BOT_USERNAME
 from tests5.bot.screens.kit.host_gw import GatewayHost
+from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit import bot as stand_bot
 from tests5.bot.screens.kit.shots import Shot, press, start, take, text
 from tests5.bot.screens.kit.world import ADMIN, World
@@ -159,11 +162,40 @@ async def test_start_with_the_bot_name_opens_the_panel_like_plain_start(tmp_path
     assert block == seen.replace("> /start\n", f"> text «/start@{BOT_USERNAME}»\n")
 
 
-@pytest.mark.parametrize("state", ["checking", "accepted", "applying", "reverting"])
+async def _commanded(p: Pair, state: str, releases: U.Releases) -> int:
+    """Шлюз пары с командой сервера в состоянии `state`; сессии закрыты до снимка. `checking` — такт набора отдал
+    команду, шлюз её проверяет (долгая задача обновления не идёт); `applying` — шлюз прошёл проверки и отдал
+    ступень установщику. Ответ — номер шлюза с командой."""
+    with p.sessions(U.RUN if state == "applying" else ("slots.channel", "gw.channel.session")):
+        await PG._panel(p)
+        await U.fleet(p, releases, gateway=None if state == "applying" else 0)
+        if state == "applying":
+            await U.staged(p)
+    return 0
+
+
+@pytest.mark.parametrize("state", ["checking", "applying"])
+async def test_a_command_going_to_its_target_gives_the_update_line(state, tmp_path, monkeypatch, sockdir):
+    """Строку хода на панели даёт команда сервера, которая идёт к цели: проверки, установка. Команда — от
+    сервера пары словом канала, состояние — то, до которого шлюз её довёл сам."""
+    releases = U.Releases()
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases},
+                    gateway_nets={"updates": releases}) as p:
+        at = await _commanded(p, state, releases)
+        await PG._seen(p, at)
+        block = await take(PG._shot("gw.panel.upd"), p.gateways[at])
+        got = p.gateways[at].agent.api("gw.upd").state()
+    updating = catalog.load("gateway")["gw.panel.upd"][1].splitlines()
+    line = [ln for ln in updating if ln.startswith("⬆️")]
+    assert len(line) == 1 and (got.state, got.target) == (state, U.TARGET)
+    assert block.splitlines() == updating
+
+
+@pytest.mark.parametrize("state", ["accepted", "reverting"])
 async def test_only_a_command_going_to_its_target_gives_the_update_line(state, tmp_path, monkeypatch, sockdir):
-    """Строку хода на панели даёт команда сервера, которая идёт к цели: проверки, приём, установка. Откат набора
-    (возврат на прежнюю версию по команде сервера) строки хода не даёт — панель как без команды. Агент отвечает
-    о команде шлюза этим состоянием; прочие чтения панели — настоящие."""
+    """Приём команды (между проверками и установкой) тоже даёт строку хода; откат набора (возврат на прежнюю
+    версию по команде сервера) строки хода не даёт — панель как без команды. Агент отвечает о команде шлюза этим
+    состоянием; прочие чтения панели — настоящие."""
     real = Link.batch
     swapped: list[int] = []
 
@@ -258,7 +290,6 @@ def test_catch_up_commands_say_whether_the_server_retries():
 def test_the_panel_names_both_generations_of_a_failed_update():
     from types import SimpleNamespace
 
-    from awgbot.agent.gw.upd.model import Upd
     from awgbot.bot.handlers.gateway import panel as handler
 
     upd = Upd(state="refused", target="1.3.0", prev="1.2.3", why="generation", generation=1, release_generation=2)

@@ -13,7 +13,10 @@
 её читает установщик хоста (`kit/host_gw_update.py`); подпись — заглушка: ключей подписи в поставке стенда нет.
 
 Ступень шлюза (`staged`) — долгая задача обновления шлюза идёт в сессиях (`RUN`): проверки, ступень, установщик
-принял поставку. Итог сторожа (`rolled_back`) — роль шлюза перезапущена над той же базой, сторож вернул прежнюю.
+принял поставку. Удачная ступень (`installed`) — установщик поставил её и перезапустил роль шлюза на поставленном
+выпуске; «готово» шлюз отвечает в следующих сессиях, когда новый процесс отметился и сторож снят. Итог сторожа
+(`rolled_back`) — роль шлюза перезапущена над той же базой, сторож вернул прежнюю. Откат набора (`reverting`) —
+шлюз, сделавший шаг, получил от сервера команду вернуться и отдал откат установщику.
 """
 from __future__ import annotations
 
@@ -105,6 +108,33 @@ async def staged(p: Pair, gateway: int = 0) -> None:
                 lambda: installer.busy and upd.state().state == "applying")
 
 
+async def stepping(p: Pair) -> int:
+    """Какой шлюз пары первым в ходе отдал ступень установщику (порядок хода решает сервер). Нужно
+    `p.sessions(RUN)`. Ответ — номер шлюза пары."""
+    def first() -> int | None:
+        return next((i for i, one in enumerate(p.installers) if one.busy), None)
+    await until("шлюз хода отдал ступень установщику", lambda: first() is not None)
+    got = first()
+    assert got is not None
+    await staged(p, got)
+    return got
+
+
+async def installed(p: Pair, gateway: int = 0) -> None:
+    """Установщик поставил ступень шлюза `gateway` и перезапустил роль на поставленном выпуске: процесс — новый над
+    той же базой, сторож взведён до его отметки жизни. Сессии должны быть закрыты."""
+    await p.restart(gateway, stopped=p.installers[gateway].installed)
+
+
+async def reverting(p: Pair, gateway: int = 0) -> None:
+    """Шлюз `gateway` получил от сервера откат набора и отдал его установщику: прежнее возвращается. Нужно
+    `p.sessions(RUN)`."""
+    upd = p.gateways[gateway].agent.api("gw.upd")
+    installer = p.installers[gateway]
+    await until(f"шлюз {gateway} отдал откат набора установщику",
+                lambda: installer.reverts and upd.state().state == "reverting")
+
+
 async def rolled_back(p: Pair, gateway: int = 0) -> None:
     """Установщик перезапустил роль шлюза `gateway` на новой версии, новый процесс за окно сторожа не отметился —
     сторож вернул прежнюю (`VERSION`) и перезапустил роль снова: метка отката в каталоге данных, процесс — новый
@@ -124,4 +154,5 @@ async def answered(p: Pair, gateway: int = 0, state: str = "rolled_back") -> Non
     await until(f"сервер получил ответ шлюза {gateway}: {state}", got)
 
 
-__all__ = ["RUN", "TARGET", "Releases", "answered", "fleet", "rolled_back", "staged"]
+__all__ = ["RUN", "TARGET", "Releases", "answered", "fleet", "installed", "reverting", "rolled_back", "staged",
+           "stepping"]

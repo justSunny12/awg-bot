@@ -300,6 +300,7 @@ def test_unjoined_gateway_has_no_uplink_nor_issued_mark() -> None:
 
 def test_uplink_transaction_installs_and_commit_keeps() -> None:
     w = World()
+    _call(w.gwh, "link.gw_join_finish", None, GwEnv())     # аплинк ставит документ после полной обвязки: юнит есть
     w.server.peers[UP_PUB] = Live(psk=None, address="10.8.1.9")
     keys = UplinkKeys(pub=UP_PUB, prev_pub=None)
     got = _call(w.gwh, "link.gw_uplink_begin", UP_CONF, IfName(UPLINK), keys, 5)

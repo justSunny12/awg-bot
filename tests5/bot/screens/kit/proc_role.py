@@ -157,7 +157,7 @@ class Role:
         return {"up": self.up, "api": self.api, "tick": lambda job: self._body().tick(job),
                 "tasks_start": lambda names: self._body().start(tuple(names)),
                 "tasks_halt": lambda: self._body().halt(), "terminal": self.terminal, "term": self.term,
-                "acts": lambda: self._body().acts()}
+                "acts": lambda: self._body().acts(), "commits": lambda: self._body().commits()}
 
 
 _role: Role | None = None

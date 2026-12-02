@@ -159,6 +159,10 @@ class Body:
         """Журнал действий роли: (актор, операция, исход) по порядку записи."""
         return list(self.log.acts)
 
+    def commits(self) -> int:
+        """Пишущих коммитов базы роли с её подъёма — мерило расхода в покое."""
+        return self.rig.kernel.commits
+
 
 @dataclass
 class Agent(Body):

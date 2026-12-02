@@ -108,12 +108,15 @@ class Pair:
         return [self.server, *self.gateways]
 
     @contextlib.contextmanager
-    def sessions(self, names: tuple[str, ...] = ("slots.channel", "gw.channel.session")) -> Iterator[None]:
+    def sessions(self, names: tuple[str, ...] = ("slots.channel", "gw.channel.session"), *,
+                 gateways: Sequence[int] | None = None) -> Iterator[None]:
         """Долгие задачи `names` всех ролей — каждая в своём потоке процесса роли до выхода из блока. Остановка — в
-        обратном порядке подъёма (сначала шлюзы); не остановилась за срок — провал."""
+        обратном порядке подъёма (сначала шлюзы); не остановилась за срок — провал. `gateways` — только у этих
+        шлюзов пары (сервер — всегда): прочие шлюзы с сервером не на связи."""
+        picked = range(len(self.gateways)) if gateways is None else gateways
         with contextlib.ExitStack() as running:
             found: set[str] = set()
-            for s in self.stands():
+            for s in [self.server, *(self.gateways[i] for i in picked)]:
                 found.update(running.enter_context(s.agent.tasks(names)))
             missing = sorted(set(names) - found)
             assert not missing, f"долгих задач нет у ролей стенда: {missing}"

@@ -145,6 +145,10 @@ class RemoteAgent:
         got: list[tuple[str, str, str]] = self.proc.call("acts")
         return got
 
+    def commits(self) -> int:
+        got: int = self.proc.call("commits")
+        return got
+
     def unanswered(self) -> list[str]:
         """Операции службы хоста без ответа модели после подъёма роли — и у прежних её процессов."""
         return list(dict.fromkeys(self.before + self.side.missed[self.mark:]))

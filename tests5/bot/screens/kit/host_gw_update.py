@@ -4,15 +4,20 @@
     installer = Installer(data=<каталог роли> / "data")
     installer.attach(agent.host)              # к подставной службе хоста роли (она переживает перезапуск агента)
     …                                         # агент отдал ступень: `installer.taken`, установка идёт
+    installer.installed()                     # поставка встала: выпуск на хосте — её, сторож ждёт отметки жизни
     installer.rolled_back(prev, at)           # сторож вернул прежнюю версию: метка отката, установка кончилась
     installer.version                         # выпуск на хосте: на нём служба хоста поднимает роль
 
 Поставка проверяется по sha256, который назвал агент: ключей подписи в поставке стенда нет, и служба хоста так и
 отвечает (`signed=False`). Версию принятого архива служба читает из него самого — первой строкой (`archive`), как
 настоящая читает файл версии поставки; чужая сумма или архив без версии — отказ `denied` с кодом проверки.
-Установленный выпуск (`version`) — то, на чём служба хоста поднимает роль после перезапуска. Итог сторожа (новый
-процесс не отметился за окно) приходит меткой отката и возвращает на хост прежний выпуск; сторож к этому моменту
-снят.
+Установленный выпуск (`version`) — то, на чём служба хоста поднимает роль после перезапуска. Удачная установка
+(`installed`) ставит принятую поставку и взводит сторож: его снимает отметка жизни нового процесса (`update.alive`).
+Поставка шага набора (`hold` не пуст) держит прежний выпуск (`held`) до фиксации (`update.commit`) или отката
+(`update.revert`): пока держит — откатиться есть на что (`update.revert_ready`). Откат на месте занимает установку,
+пока установщик возвращает прежнее. Итог сторожа (новый процесс не отметился за окно) приходит меткой отката и
+возвращает на хост прежний выпуск; сторож к этому моменту снят. Установщик, юнит которого не запускается
+(`spawn=False`), отказывает приёму `failed{why: spawn}` — после проверок, как служба хоста.
 """
 from __future__ import annotations
 
@@ -26,7 +31,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates._host.marks import GUARD, ROLLED
 from awgbot.agent.updates.model import GUARD_MINUTES
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted, UpdateState
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import HostCode, HostRefusal
 from tests5.kit.host import FakeHost
 
 from .agent import VERSION
@@ -34,7 +39,9 @@ from .agent import VERSION
 HEAD = "awg-bot "                              # первая строка архива: «awg-bot <версия>»
 
 # операции службы хоста, на которые модель отвечает (имя «модуль.операция» → метод модели)
-UPDATE_ANSWERS: dict[str, str] = {"update.state": "state", "update.apply": "apply"}
+UPDATE_ANSWERS: dict[str, str] = {"update.state": "state", "update.apply": "apply", "update.alive": "alive",
+                                  "update.commit": "commit", "update.revert": "revert",
+                                  "update.revert_ready": "revert_ready"}
 
 
 def archive(version: str) -> bytes:
@@ -47,19 +54,23 @@ def _version(data: bytes) -> str:
     return first[len(HEAD):] if first.startswith(HEAD) else ""
 
 
-def _denied(why: str) -> HostRefused:
-    return HostRefused(HostRefusal(op="update.apply", code="denied", why=why, detail="", path=""))
+def _refused(code: HostCode, why: str) -> HostRefused:
+    return HostRefused(HostRefusal(op="update.apply", code=code, why=why, detail="", path=""))
 
 
 @dataclass
 class Installer:
     """Установщик хоста роли. `data` — каталог данных агента (метки); `busy` — установка идёт (замок держит
     установщик); `taken` — принятые поставки по порядку: (версия, шаг набора); `version` — выпуск, который стоит
-    на хосте."""
+    на хосте; `held` — прежний выпуск, который держится до фиксации или отката набора (пусто — не держится);
+    `spawn` — юнит установщика запускается; `reverts` — откатов набора на месте."""
     data: Path
     version: str = VERSION
     busy: bool = False
     taken: list[tuple[str, str]] = field(default_factory=list)
+    held: str = ""
+    spawn: bool = True
+    reverts: int = 0
 
     def attach(self, host: FakeHost) -> None:
         for op, method in UPDATE_ANSWERS.items():
@@ -79,15 +90,48 @@ class Installer:
             data = f.read(ARCHIVE_MAX + 1)
         got = hashlib.sha256(data).hexdigest()
         if got != sha256:
-            raise _denied("sha_mismatch")
+            raise _refused("denied", "sha_mismatch")
         version = _version(data)
         if not version:
-            raise _denied("no_version")
+            raise _refused("denied", "no_version")
+        if not self.spawn:
+            raise _refused("failed", "spawn")
         self.busy = True
         self.taken.append((version, hold))
         return Accepted(version=version, sha256=got, signed=False)
 
+    def alive(self) -> None:
+        """`update.alive`: новый процесс отметился — сторож снят; удержанное прежнее остаётся до итога набора."""
+        (self.data / GUARD).unlink(missing_ok=True)
+
+    def commit(self) -> None:
+        """`update.commit`: набор зафиксирован — удержанное прежнее прочь."""
+        self.held = ""
+
+    def revert_ready(self) -> bool:
+        """`update.revert_ready`: прежнее держится — откатиться есть на что."""
+        return bool(self.held)
+
+    def revert(self) -> None:
+        """`update.revert`: откат на месте пошёл — установка занята, пока прежнее не вернулось на хост; прежнее не
+        держится — откат не запустился (`failed`)."""
+        if not self.held:
+            raise HostRefused(HostRefusal(op="update.revert", code="failed", why="no_prev", detail="", path=""))
+        self.busy = True
+        self.reverts += 1
+
     # ── итоги установщика (мир) ──────────────────────────────────────────────
+    def installed(self) -> None:
+        """Установщик поставил последнюю принятую поставку и перезапускает роль на ней: сторож взведён до отметки
+        жизни нового процесса, прежний выпуск держится, если поставка — шаг набора; установка кончилась."""
+        assert self.busy and self.taken, "установщик не ставил поставку — ставить нечего"
+        version, hold = self.taken[-1]
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / GUARD).write_text("", encoding="utf-8")
+        self.held = self.version if hold else ""
+        self.version = version
+        self.busy = False
+
     def rolled_back(self, prev: str, at: str, minutes: int = int(GUARD_MINUTES.default)) -> None:
         """Сторож вернул `prev`: новая версия последней поставки не отметилась за окно `minutes` минут. Метка
         отката — та форма, что пишет установщик (`{version, prev, at, minutes}`), сторож снят, установка

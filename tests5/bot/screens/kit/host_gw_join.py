@@ -101,7 +101,10 @@ class GwJoin:
 
     # ── юнит обвязки ────────────────────────────────────────────────────────
     def env_over(self, base: GwEnv) -> GwEnv:
-        """Параметры юнита: что было до стенда, поверх — параметры полной обвязки сопряжения, поверх — записанное."""
+        """Параметры юнита: что было до стенда, поверх — параметры полной обвязки сопряжения, поверх — записанное.
+        Юнита нет (до `install`) — всё не задано, как у службы хоста: прежних значений без юнита не бывает."""
+        if not self.unit():
+            return GwEnv()
         over = {} if self.extra is None else {
             f.name: getattr(self.extra, f.name) for f in dataclasses.fields(GwEnv)
             if getattr(self.extra, f.name) is not None}

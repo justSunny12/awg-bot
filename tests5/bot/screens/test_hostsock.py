@@ -105,7 +105,9 @@ GATEWAY: list[Case] = [*GW_OPS,
                        ("dns.mdns_browse", ("_smb._tcp",), ()),
                        ("update.state", (), ()), APPLY + ((),),
                        ("update.apply", (ARCHIVE, "", "s1", "0" * 64), ()),
-                       ("update.apply", (ARCHIVE, "", "s2", SHA), (APPLY,))]
+                       ("update.apply", (ARCHIVE, "", "s2", SHA), (APPLY,)),
+                       ("update.alive", (), ()), ("update.commit", (), ()), ("update.revert_ready", (), ()),
+                       ("update.revert", (), (APPLY,))]
 
 # операции, на которые модели отвечают (сервер — модель с линками, политикой, учётом и интерфейсами переезда;
 # шлюз — модель с сопряжением и установщиком): перечень случаев обязан их покрыть
