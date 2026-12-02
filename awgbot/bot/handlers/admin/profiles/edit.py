@@ -1,0 +1,355 @@
+"""edit.py — «✏️ Изменить» профиля у администратора: экран правки (вид `edit` реестра экранов — возврат после ввода
+и «✖️ Отмена» под приглашением), имя, лимит устройств и лимит трафика профиля, тумблер «уведомить» на экранах
+лимитов.
+
+Пресет применяется сразу, без подтверждения: экран правки на месте нажатого с итогом первой строкой. «✏️ Другое» —
+приглашение к вводу; после записи приглашение и ввод убираются, экран правки — новым сообщением с итогом. Диалог
+ввода закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Число и имя
+вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
+внутреннюю ошибку) — переспрос.
+
+Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
+каждом новом экране лимита снова «уведомить»); можно ли добавить устройство при пределе ниже занятого — места
+(`devices.seats`) лишь показываются в итоге. Прежнее значение для итога «3 → 5» — чтением до действия: ответ
+действия его не несёт.
+"""
+from __future__ import annotations
+
+from typing import Any, Final, Mapping, get_args
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Seat
+from awgbot.agent.subscription import api as subscription_api
+from awgbot.agent.subscription.model import Sub
+from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.traffic.model import Usage
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import NO_PROFILE, Name, Profile
+from awgbot.bot import screens, show
+from awgbot.bot.agent import Link
+from awgbot.bot.callbacks import ClientCB, PresetCB
+from awgbot.bot.handlers.admin.profiles import common, notify
+from awgbot.bot.handlers.admin.profiles.card import profile_of
+from awgbot.bot.inputs import DEVICES_MAX, TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.keyboards.profiles import edit as kb
+from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
+from awgbot.bot.store import Db, content
+from awgbot.proto.errors import RemoteError
+from awgbot.proto.types import Bytes, Max
+from awgbot.render.clock import Clock
+from awgbot.render.profiles import edit as words
+from awgbot.render.textfmt.atoms import Toast
+
+GB: Final = 2 ** 30
+NAME_MAX: Final[int] = next(a.n for a in get_args(Name) if isinstance(a, Max))
+GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
+PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
+TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
+
+
+def _users(link: Link) -> Any:
+    return link.of(users_api.Api, "users")
+
+
+def _seats(link: Link) -> Any:
+    return link.of(devices_api.Api, "devices").seats
+
+
+def _month(link: Link) -> Any:
+    return link.of(traffic_api.Api, "traffic").month
+
+
+async def _get(link: Link, profile: int) -> Profile:
+    """Профиль по номеру; нет — отказ `no_profile` наружу."""
+    got: Profile = await _users(link).get(profile)
+    return got
+
+
+async def _terms(link: Link, profile: int, *more: Any) -> list[Any]:
+    """Подписка и трафик профиля (и `more`) одной пачкой; отказ — наружу, «профиля нет» прежде прочих: профиль
+    пропал между чтениями, и остальные отказы пачки — его следствие."""
+    got = await link.batch(link.of(subscription_api.Api, "subscription").get.call(profile), _month(link).call(profile),
+                           *more)
+    failed = [one for one in got if isinstance(one, RemoteError)]
+    if failed:
+        raise next((e for e in failed if common.why(e) == NO_PROFILE), failed[0])
+    return list(got)
+
+
+def _text(clock: Clock, p: Profile, sub: Sub, usage: Usage) -> str:
+    return words.edit_text(clock, p.name, start=sub.start, end=sub.end, device_limit=int(p.device_limit),
+                           traffic_limit=int(usage.limit))
+
+
+async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, клавиатура) экрана правки профиля `p`."""
+    sub, usage = await _terms(link, int(p.id))
+    return _text(clock, p, sub, usage), kb.client_edit_kb(int(p.id))
+
+
+async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
+    """Вид `edit`: профиля нет — экрана нет (вызывающий покажет главную)."""
+    link: Link = ctx["link"]
+    p = await profile_of(link, ref)
+    return None if p is None else await parts(link, ctx["clock"], p)
+
+
+screens.register("edit", _screen)
+
+
+async def _keep(db: Db, message: Message) -> None:
+    """Ввод человека — служебный: уходит вместе с приглашением при возврате к экрану."""
+    await db.run(content.add, message.chat.id, message.message_id)
+
+
+async def _back(message: Message, db: Db, state: FSMContext, data: Mapping[str, Any], ctx: dict[str, Any], *,
+                note: str = "") -> None:
+    """Экран-контекст диалога новым сообщением с итогом; пустые `data` — главная."""
+    ctx.pop("bot", None)
+    ctx.pop("chat_id", None)
+    await show.back_to_context(message, db, data, note=note, state=state, **ctx)
+
+
+async def _gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any]) -> None:
+    """Профиль пропал, пока шёл диалог: диалог закрыт, экрана правки нет — главная."""
+    await state.clear()
+    await _back(message, db, state, {}, ctx)
+
+
+# ── экран правки и имя ───────────────────────────────────────────────────────
+
+async def on_edit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                  **_: Any) -> None:
+    await state.clear()
+    try:
+        shown = await parts(link, clock, await _get(link, callback_data.client_id))
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    await show.edit(cb, db, *shown)
+    await cb.answer()
+
+
+async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                  **_: Any) -> None:
+    """Приглашение к имени; у профиля администратора экран-контекст — карточка (она ведёт на главную)."""
+    try:
+        p = await _get(link, callback_data.client_id)
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    n = int(p.id)
+    await state.set_state(EditName.value)
+    await show.ask_here(cb, db, state, words.name_prompt(p.name), "cl" if p.admin else "edit", n, client_id=n)
+    await cb.answer()
+
+
+async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
+    name = (message.text or "").strip()
+    await _keep(db, message)
+    if not name:
+        await show.ask_tracked(message, db, words.NAME_EMPTY)
+        return
+    if len(name) > NAME_MAX:
+        await show.ask_tracked(message, db, words.name_long(NAME_MAX))
+        return
+    data = await state.get_data()
+    await state.clear()
+    ref = data.get("client_id")
+    if ref is None:
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    try:
+        old = await _get(link, int(ref))
+        await _users(link).name_put(int(ref), name)
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    await _back(message, db, state, data, dict(ctx, link=link), note=words.name_note(old.name, name))
+
+
+# ── лимит устройств ──────────────────────────────────────────────────────────
+
+async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                   **_: Any) -> None:
+    n = callback_data.client_id
+    try:
+        p = await _get(link, n)
+        seat: Seat = await _seats(link)(n)
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    await state.clear()
+    await notify.reset_notify(state)
+    await show.edit(cb, db, words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used)), kb.devs_limit_kb(n))
+    await cb.answer()
+
+
+async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
+                          clock: Clock, **_: Any) -> None:
+    """Пресет — сразу запись и экран правки с итогом; «✏️ Другое» — приглашение к вводу, тумблер — в данные
+    диалога."""
+    n = callback_data.ref
+    on = await notify.notify_on(state)
+    try:
+        p = await _get(link, n)
+        if callback_data.val < 0:
+            await state.set_state(EditLimit.value)
+            await show.ask_here(cb, db, state, words.devs_limit_other_prompt(p.name, int(p.device_limit)), "edit", n,
+                                client_id=n, notify=on)
+            await cb.answer()
+            return
+        new: Profile = await _users(link).limit_put(n, int(callback_data.val), on)
+        sub, usage, seat = await _terms(link, n, _seats(link).call(n))
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
+    await show.edit(cb, db, _text(clock, new, sub, usage), kb.client_edit_kb(n), note=note)
+    await cb.answer()
+
+
+async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
+    limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
+    await _keep(db, message)
+    if limit is None:
+        await show.ask_tracked(message, db, words.NUMBER_BAD_LIMIT)
+        return
+    data = await state.get_data()
+    ref = data.get("client_id")
+    if ref is None:
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    try:
+        n = int(ref)
+        p = await _get(link, n)
+        new: Profile = await _users(link).limit_put(n, limit, bool(data.get(notify.KEY, True)))
+        await state.clear()          # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
+        seat: Seat = await _seats(link)(n)
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
+    await _back(message, db, state, data, dict(ctx, link=link), note=note)
+
+
+# ── лимит трафика профиля ────────────────────────────────────────────────────
+
+async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                     **_: Any) -> None:
+    n = callback_data.client_id
+    try:
+        p = await _get(link, n)
+        usage: Usage = await _month(link)(n)
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    await state.clear()
+    await notify.reset_notify(state)
+    await show.edit(cb, db, words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n))
+    await cb.answer()
+
+
+async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
+                            clock: Clock, **_: Any) -> None:
+    n = callback_data.ref
+    on = await notify.notify_on(state)
+    try:
+        p = await _get(link, n)
+        before: Usage = await _month(link)(n)
+        if callback_data.val < 0:
+            await state.set_state(EditTrafficLimit.value)
+            await show.ask_here(cb, db, state, words.traffic_limit_other_prompt(p.name, int(before.limit)), "edit", n,
+                                target=PROFILE, client_id=n, notify=on)
+            await cb.answer()
+            return
+        new = int(callback_data.val) * GB
+        await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), on)
+        sub, usage = await _terms(link, n)
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    note = words.traffic_limit_note(int(before.limit), new)
+    await show.edit(cb, db, _text(clock, p, sub, usage), kb.client_edit_kb(n), note=note)
+    await cb.answer()
+
+
+async def _for_profile(message: Message, state: FSMContext) -> bool:
+    """Ввод лимита трафика профиля, а не устройства: тот же шаг диалога у предела устройства — не этого раздела."""
+    return (await state.get_data()).get("target") == PROFILE
+
+
+async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
+    value = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
+    await _keep(db, message)
+    if value is None:
+        await show.ask_tracked(message, db, words.NUMBER_BAD_TRAFFIC)
+        return
+    data = await state.get_data()
+    ref = data.get("client_id")
+    if ref is None:
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    try:
+        n = int(ref)
+        before: Usage = await _month(link)(n)
+        await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(value * GB),
+                                                                    bool(data.get(notify.KEY, True)))
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        await _gone(message, db, state, dict(ctx, link=link))
+        return
+    await state.clear()              # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
+    note = words.traffic_limit_note(int(before.limit), value * GB)
+    await _back(message, db, state, data, dict(ctx, link=link), note=note)
+
+
+# ── тумблер «уведомить» на экранах лимитов ───────────────────────────────────
+
+async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                    **_: Any) -> None:
+    """Перевернуть тумблер и перерисовать экран, на котором он стоит."""
+    n = callback_data.client_id
+    on = not await notify.notify_on(state)
+    try:
+        p = await _get(link, n)
+        if callback_data.action == "ntf_cli_devs":
+            seat: Seat = await _seats(link)(n)
+            text = words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used))
+            markup = kb.devs_limit_kb(n, on)
+        else:
+            usage: Usage = await _month(link)(n)
+            text, markup = words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n, on)
+    except RemoteError as e:
+        await common.refused(cb, e, GONE)
+        return
+    await state.update_data({notify.KEY: on})
+    await show.edit(cb, db, text, markup)
+    await cb.answer()
+
+
+def make_router() -> Router:
+    router = Router(name="admin.profiles.edit")
+    router.callback_query(ClientCB.filter(F.action == "edit"))(on_edit)
+    router.callback_query(ClientCB.filter(F.action == "edit_name"))(on_name)
+    router.callback_query(ClientCB.filter(F.action == "edit_limit"))(on_limit)
+    router.callback_query(ClientCB.filter(F.action == "edit_traffic"))(on_traffic)
+    router.callback_query(ClientCB.filter(F.action.in_(TOGGLES)))(on_toggle)
+    router.callback_query(PresetCB.filter(F.kind == "cli_devs"))(on_limit_preset)
+    router.callback_query(PresetCB.filter(F.kind == "cli_traffic"))(on_traffic_preset)
+    router.message(EditName.value)(on_name_input)
+    router.message(EditLimit.value)(on_limit_input)
+    router.message(EditTrafficLimit.value, _for_profile)(on_traffic_input)
+    return router
+
+
+__all__ = ["NAME_MAX", "make_router", "parts"]
