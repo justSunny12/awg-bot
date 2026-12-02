@@ -72,6 +72,17 @@ async def test_each_chat_has_its_own_numbering_and_a_foreign_chat_is_labelled(ch
                                     "- markup off #1 → чат пользователь", "+ send #2 → чат пользователь", "+ send #2"]
 
 
+async def test_pressing_a_menu_the_bot_sent_in_the_previous_step_keeps_its_number():
+    bot, tg = telegram()
+    tape = Tape(tg, CH)
+    said = tg.says(CH, "/start")
+    tape.step("> /start", person=said.message_id)
+    sent = await bot.send_message(CH, "главная", reply_markup=kb([("⬅️ В меню", "m:main")]))
+    tape.step("> press m:main", pressed=sent.message_id)
+    await bot.edit_message_text("снова главная", chat_id=CH, message_id=sent.message_id)
+    assert heads(tape.record()) == ["= edit #2"]
+
+
 async def test_only_the_last_step_is_recorded_and_numbers_run_through_the_steps(chat):
     bot, tg, tape, menu = chat
     tape.step("> press m:users", pressed=menu)

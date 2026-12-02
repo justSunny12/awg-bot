@@ -4,7 +4,7 @@ from __future__ import annotations
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DeviceCB, HelpCB, Menu, RoutingCB
+from awgbot.bot.callbacks import DeviceCB, FriendCB, HelpCB, Menu, RoutingCB
 from awgbot.render.panel import client as words
 
 
@@ -29,10 +29,16 @@ def client_main(*, has_devices: bool, rf_visible: bool, profile: int, can_add: b
         help_ if rf_visible else None)
 
 
-def help_menu(*, initial: bool = False) -> InlineKeyboardMarkup:
+def help_menu(*, initial: bool = False, guest: bool = False) -> InlineKeyboardMarkup:
     """Выбор устройства по две платформы в ряд. `initial` — сразу после активации: вместо «⬅️ В меню» —
-    «✅ Настрою сам» (меню у человека ещё нет — возвращаться некуда)."""
-    exit_: ui.Button = (words.HELP_SKIP, HelpCB(platform="skip")) if initial else ui.to_menu(Menu(action="main"))
+    «✅ Настрою сам» (меню у человека ещё нет — возвращаться некуда). `guest` — держателю: оба выхода ведут
+    на его главную."""
+    home = FriendCB(action="refresh") if guest else Menu(action="main")
+    exit_: ui.Button
+    if initial:
+        exit_ = (words.HELP_SKIP, home if guest else HelpCB(platform="skip"))
+    else:
+        exit_ = ui.to_menu(home)
     return ui.rows(
         [(words.HELP_APPLE, HelpCB(platform="apple")), (words.HELP_ANDROID, HelpCB(platform="android"))],
         [(words.HELP_WINDOWS, HelpCB(platform="windows")), (words.HELP_MAC, HelpCB(platform="mac"))],

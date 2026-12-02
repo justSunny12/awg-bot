@@ -52,9 +52,20 @@ async def invite(w: World, uid: int, dev: Device) -> str:
     return str(got.code)
 
 
-async def lend(w: World, uid: int, dev: Device, holder: int) -> None:
-    """Устройство передано: код от владельца предъявлен держателем (4.2.0: `_lend` — `activate_friend`)."""
-    await world.claim(w, holder, await invite(w, uid, dev), label="")
+async def lend(w: World, uid: int, dev: Device, holder: int, label: str = "") -> None:
+    """Устройство передано: код от владельца предъявлен держателем (4.2.0: `_lend` — `activate_friend`);
+    `label` — подпись аккаунта держателя (4.2.0: `tg_name` гостя), его имя на главной."""
+    await world.claim(w, holder, await invite(w, uid, dev), label=label)
+
+
+async def remove(w: World, uid: int, dev: Device) -> None:
+    """Устройство снято владельцем (4.2.0: `services.delete_device`)."""
+    await w.wire(uid, devices_api.Api, "devices", "remove", dev.id)
+
+
+async def device_limit(w: World, uid: int, dev: Device, limit: int) -> None:
+    """Предел трафика устройства от владельца (4.2.0: `update_device_fields(traffic_limit)`)."""
+    await w.wire(uid, traffic_api.Api, "traffic", "limit_device_put", dev.id, Bytes(limit))
 
 
 async def hold(w: World, holder: int) -> None:
@@ -109,5 +120,5 @@ def limits_tick(w: World) -> None:
     w.inner("traffic").limits_tick()
 
 
-__all__ = ["G", "GUEST", "LEAD", "NOW", "OTHER", "YEKT", "alive", "block", "dates", "device", "expiry_tick", "hold",
-           "invite", "lend", "limits_tick", "owner", "pause", "poll", "rf"]
+__all__ = ["G", "GUEST", "LEAD", "NOW", "OTHER", "YEKT", "alive", "block", "dates", "device", "device_limit",
+           "expiry_tick", "hold", "invite", "lend", "limits_tick", "owner", "pause", "poll", "remove", "rf"]

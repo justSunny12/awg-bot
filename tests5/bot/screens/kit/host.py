@@ -27,6 +27,7 @@ SUBNET = "10.8.1"                              # подсеть пользова
 ANSWERS: dict[str, str] = {
     "host.metrics": "metrics", "host.boot": "boot",
     "iface.params": "params", "iface.psk": "psk", "iface.show": "show", "iface.peer_put": "peer_put",
+    "iface.peer_del": "peer_del",
     "iface.addrs": "addrs", "iface.allowed": "allowed",
     "fw.drop_put": "drop_put", "fw.drop_get": "drop_get", "fw.acct_get": "acct_get",
 }
@@ -135,6 +136,11 @@ class ServerHost:
         (net,) = peer.ips
         self.peers[peer.pub] = Live(psk=peer.psk, address=net.split("/")[0])
         return True
+
+    def peer_del(self, iface: str, pub: str) -> bool:
+        """`iface.peer_del`: устройство снято — пира в ядре больше нет."""
+        assert iface == IFACE, iface
+        return self.peers.pop(pub, None) is not None
 
     def drop_put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
         changed = tuple(addrs) != self.drop

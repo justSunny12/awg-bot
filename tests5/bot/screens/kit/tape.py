@@ -93,7 +93,10 @@ class Tape:
         """Начало шага: прежний шаг уходит в ленту. person — номер Tg сообщения человека этого шага,
         pressed — номер Tg меню, под которым нажали; в первом шаге любое из них — #1 чата снимка."""
         named = [int(mid) for mid in (pressed, person) if mid is not None]
-        self._mine.update(named)          # до разбора прежнего шага: сообщение человека уже в чате
+        # до разбора прежнего шага: сообщение человека уже в чате. Меню под нажатием не от отправки бота только
+        # в первом шаге (его ставит стенд); позже нажимают то, что бот отправил прежним шагом, — его номер
+        # выдаёт разбор отправки
+        self._mine.update(int(mid) for mid in (person, pressed if self._steps == 0 else None) if mid is not None)
         self._absorb()
         self._last = []
         self._fails = self._fail_snapshot()

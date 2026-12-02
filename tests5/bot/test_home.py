@@ -1,7 +1,7 @@
 """`/start`, `/code` и главная роли (`bot/handlers/home.py`) над подставным агентом: знакомому без строки главной —
 тишина, как до главных; незнакомцу — приветствие, подсказка `/code` и одни слова на любой отказ кода; принятый
-код приглашения в профиль — приветствие с выбором устройства, код другого назначения — главная по новому ответу
-агента; главная выбирается по слову маршрута, у установки шлюза — панель шлюза; «⬅️ В меню» — главная правкой
+код приглашения в профиль или передачи устройства — приветствие с выбором устройства (у держателя «Настрою сам»
+ведёт на его главную), код администратора — главная по новому ответу агента; главная выбирается по слову маршрута, у установки шлюза — панель шлюза; «⬅️ В меню» — главная правкой
 сообщения под кнопкой, у слова без главной — устаревшая кнопка; диспетчер обеих ролей держит вход в меню между
 «Скрыть» и устаревшей кнопкой.
 
@@ -16,18 +16,24 @@ from typing import Any
 import pytest
 from aiogram.fsm.storage.memory import MemoryStorage
 
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device
 from awgbot.agent.identity.model import Claimed
 from awgbot.bot import routers
-from awgbot.bot.callbacks import HelpCB, Menu
+from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.roles import GATEWAY, MAIN
 from awgbot.render import chat as chat_words
+from awgbot.render.panel import holder as holder_words
 from awgbot.render.panel import start as words
-from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
+from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import BOT_ID, entry, stranger, who
 from tests5.kit.tg import ok
 
 UID = 7
+DEVICE = Device(id=5, profile=2, holder=3, name="Телефон", address="192.0.2.5", iface="awg0", keyed=True, gateway=False,
+                foreign=False, handover=False, pair=None, twin_of=None, visible=True,
+                created_at="2026-09-15T12:00:00+05:00")
 
 
 def _menu(name: str) -> Any:
@@ -101,12 +107,42 @@ async def test_a_stranger_without_a_code_gets_the_hint(sockdir, mains):
 
 async def test_an_accepted_code_shows_the_main_by_the_new_answer_of_the_agent(sockdir, mains):
     async with entry(sockdir, stranger(UID)) as s:
-        s.access.answer("whoami", who(UID, "user"))
+        s.access.answer("whoami", who(UID, "admin"))
+        s.identity.answer("claim", Claimed(purpose="admin", participant=3, fresh=True, target=None, change="first",
+                                           dropped=[]))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/code GOODCODE1"))
+        assert _texts(s) == ["main admin"]
+        assert mains["admin"][0]["who"].roles == ["admin"]
+
+
+async def test_an_accepted_handover_greets_with_the_device_and_the_way_to_his_main(sockdir, mains, monkeypatch):
+    devices: list[Any] = []
+    started = Agent.start
+
+    async def start(self: Agent) -> None:          # подставной `devices` — до подъёма, как модули стенда
+        devices.append(self.module("devices", devices_api.Api).answer("get", DEVICE))
+        await started(self)
+
+    monkeypatch.setattr(Agent, "start", start)
+    async with entry(sockdir, stranger(UID)) as s:
         s.identity.answer("claim", Claimed(purpose="holder", participant=3, fresh=True, target=5, change=None,
                                            dropped=[]))
         await _dp(s).feed_update(s.bot, s.says(UID, "/code GOODCODE1"))
-        assert _texts(s) == ["main client"]
-        assert mains["client"][0]["who"].roles == ["user"]
+        (sent,) = [m for m in s.tg.sent if m.__api_method__ == "sendMessage"]
+        assert sent.text == holder_words.greeting("Телефон") and not mains
+        assert [c["device"] for c in devices[0].calls_of("get")] == [5]
+        pressed = [b.callback_data for row in sent.reply_markup.inline_keyboard for b in row]
+        assert pressed == [HelpCB(platform=p).pack() for p in ("apple", "android", "windows", "mac")] + \
+            [FriendCB(action="refresh").pack()]
+
+
+async def test_back_to_his_main_of_a_holder_edits_the_message_under_the_button(sockdir, mains):
+    async with entry(sockdir, who(UID, "holder")) as s:
+        await _dp(s).feed_update(s.bot, s.presses(UID, FriendCB(action="refresh").pack(), mid=612))
+        (edited,) = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        assert edited.message_id == 612 and edited.text == "main invited" and list(mains) == ["invited"]
+        names = [m.__api_method__ for m in s.tg.sent]
+        assert names.index("editMessageText") < names.index("answerCallbackQuery"), "нажатие погасло до правки"
 
 
 async def test_an_accepted_invitation_greets_with_the_choice_of_a_device_instead_of_the_main(sockdir, mains):

@@ -15,7 +15,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Held, Seat
+from awgbot.agent.devices.model import Held, Party, Seat
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
@@ -33,18 +33,23 @@ from awgbot.render.panel import client as words
 TELEGRAM = "telegram"
 
 
-def _owner(held: list[Held]) -> words.Owner | None:
-    """Владелец первого чужого устройства в держании: подпись его аккаунта Telegram, иначе имя профиля."""
-    if not held:
-        return None
-    party = held[0].owner
+def party_owner(party: Party) -> words.Owner:
+    """Владелец переданного устройства для ссылки на человека: подпись его аккаунта Telegram, иначе имя
+    профиля (общее с главной держателя)."""
     chat = next((b for b in party.bindings if b.provider == TELEGRAM), None)
     if chat is None:
         return words.Owner(party.name, "", "")
     return words.Owner(chat.label or party.name, chat.subject, chat.handle)
 
 
-def _rf(subject: Subject) -> words.Rf:
+def _owner(held: list[Held]) -> words.Owner | None:
+    """Владелец первого чужого устройства в держании."""
+    return party_owner(held[0].owner) if held else None
+
+
+def rf_state(subject: Subject) -> words.Rf:
+    """Доступ через шлюзы глазами субъекта (общее с главной держателя): пусто — не выдан ни на одном его
+    устройстве."""
     if not any(s.allowed for s in subject.devices if not s.gateway):
         return ""
     if not subject.on:
@@ -89,7 +94,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     held: list[Held] = got[6] if who.holder is not None else []
     username = port.identity().username or ""
     access, pause = _access(closure, sub)
-    rf = _rf(subject)
+    rf = rf_state(subject)
     end = sub.end_shown
     subscription = words.subscription_short(clock, username, pause=pause,
                                             pause_until=None if sub.pause is None else sub.pause.until,
@@ -104,4 +109,4 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     return text, markup
 
 
-__all__ = ["render"]
+__all__ = ["party_owner", "render", "rf_state"]

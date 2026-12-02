@@ -10,12 +10,13 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
-предъявление (`identity.claim`). Принятый код приглашения в профиль — приветствие с выбором устройства (первым
-делом человеку нужна настройка, а не меню); код другого назначения — главная по новому ответу агента: роль
-только что сменилась, прежний ответ входа устарел.
+предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
+с выбором устройства (первым делом человеку нужна настройка, а не меню); код другого назначения — главная по
+новому ответу агента: роль только что сменилась, прежний ответ входа устарел.
 
-«⬅️ В меню» (`Menu(main)`) знакомого — главная правкой сообщения под кнопкой, диалог сброшен; у слова без
-главной нажатие идёт дальше — к устаревшей кнопке.
+«⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
+«✅ Настрою сам» после активации) — главная правкой сообщения под кнопкой, диалог сброшен; у слова без главной
+нажатие идёт дальше — к устаревшей кнопке.
 """
 from __future__ import annotations
 
@@ -28,12 +29,14 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
 from awgbot.bot import roles, screens, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import Menu
+from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.filters import RoleFilter
+from awgbot.bot.handlers import friend
 from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
@@ -42,6 +45,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Max, Min
 from awgbot.render import links
+from awgbot.render.panel import holder as holder_words
 from awgbot.render.panel import start as words
 
 Main = Callable[..., Awaitable[screens.Parts | None]]
@@ -52,7 +56,7 @@ LABEL_MAX: Final = 128                    # подпись и короткое �
 HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
-MAINS: dict[str, Main] = {CLIENT: client_main.render}
+MAINS: dict[str, Main] = {CLIENT: client_main.render, INVITED: friend.render}
 
 # пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
 _CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
@@ -150,9 +154,15 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
         await message.answer(words.CODE_INVALID)
         return
     gate.forget(actor)
+    db: Db = data["db"]
     if claimed.purpose == "profile":
-        db: Db = data["db"]
         await show.send_menu_to(bot, db, message.chat.id, words.ACTIVATION_OK_HELP, client_kb.help_menu(initial=True))
+        return
+    if claimed.purpose == "holder" and claimed.target is not None:
+        # цель кода передачи — устройство: его имя приветствие и называет
+        device = await link.of(devices_api.Api, "devices").get(claimed.target)
+        await show.send_menu_to(bot, db, message.chat.id, holder_words.greeting(device.name),
+                                client_kb.help_menu(initial=True, guest=True))
         return
     who = await link.of(access_api.Api, "access").whoami()
     word = route(who)
@@ -163,19 +173,32 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
 
 
-async def on_menu_main(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
-    """«⬅️ В меню»: главная на месте сообщения под кнопкой, выданное по пути убрано."""
+async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dict[str, Any], *,
+                         answer_first: bool) -> None:
     if main_of(data) is None:
         raise SkipHandler()
     await state.clear()
-    await cb.answer()                                  # спиннер гаснет сразу, сборка главной — чтения агента
+    if answer_first:
+        await cb.answer()                              # спиннер гаснет сразу, сборка главной — чтения агента
     bot, chat, mid = show.origin(cb)
     data.pop("bot", None)
     parts = await render_main(chat_id=chat, state=state, db=db, **data)
-    if parts is None:
-        return
-    await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
-    await show.edit_nav(cb, db, *parts)
+    if parts is not None:
+        await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
+        await show.edit_nav(cb, db, *parts)
+    if not answer_first:
+        await cb.answer()
+
+
+async def on_menu_main(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
+    """«⬅️ В меню»: главная на месте сообщения под кнопкой, выданное по пути убрано."""
+    await _main_in_place(cb, state, db, data, answer_first=True)
+
+
+async def on_holder_main(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> None:
+    """Выход держателя на его главную (`FriendCB(refresh)`: «⬅️ В меню» его экранов и «✅ Настрою сам»): то же,
+    что «⬅️ В меню», но нажатие гаснет после правки — как у держателя было всегда."""
+    await _main_in_place(cb, state, db, data, answer_first=False)
 
 
 def make_router(word: str) -> Router:
@@ -187,8 +210,9 @@ def make_router(word: str) -> Router:
         router.message(Command("code"), RoleFilter(ACTIVATION))(on_code)
     router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
     router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
+    router.callback_query(FriendCB.filter(F.action == "refresh"), RoleFilter(INVITED))(on_holder_main)
     return router
 
 
-__all__ = ["GATEWAY_MAIN", "KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_menu_main", "on_start",
-           "on_start_stranger", "render_main", "show_main"]
+__all__ = ["GATEWAY_MAIN", "KNOWN", "MAINS", "Main", "main_of", "make_router", "on_code", "on_holder_main",
+           "on_menu_main", "on_start", "on_start_stranger", "render_main", "show_main"]
