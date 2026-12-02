@@ -10,7 +10,7 @@
 
 Цена ошибки: после обновления служба хоста считает образ отсутствующим («образа нет» — ресурс не поднимается на её
 старте, сверка не возвращает снесённое) или отвечает «принятая не прочитана» — таблица файервола хоста ставится
-заново без удержанных значений; факты такта шлюза пропадают до следующего такта; модель интерфейса сервера не по
+заново без удержанных значений; факты такта шлюза и живость его линка пропадают до следующего такта; модель интерфейса сервера не по
 форме принимается заново из конфига — а пока так не было, все правки интерфейса отказывали насовсем.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable
 
 import pytest
 
-from awgbot.agent.gw.host.store import MODULE, OWNER, SEEN, Store, table_of
+from awgbot.agent.gw.host.store import ALIVE, MODULE, OWNER, SEEN, Alive, Store, table_of
 from awgbot.agent.kernel.state import State
 from awgbot.core.desired import Desired
 from awgbot.core.dns import records
@@ -302,6 +302,15 @@ def _seen(path: Path, scratch: Path) -> None:
         raise Unread(f"{path.name}: факты такта шлюза — «такта не было»")
 
 
+def _alive(path: Path, scratch: Path) -> None:
+    kernel = kernel_db(scratch / f"{path.parent.name}-alive.sqlite", [module_def(MODULE)])
+    with kernel.tx(owner=MODULE):
+        State(kernel, table_of(OWNER), owner=MODULE).put(ALIVE, path.read_text(encoding="utf-8"))
+    # нечитаемую запись читатель отдаёт «не мерили»; образ корпуса заполнен, так что пустой ответ — непрочтение
+    if Store(kernel).alive() == Alive():
+        raise Unread(f"{path.name}: живость линка шлюза — «не мерили»")
+
+
 class _Disk:
     """Хост модели интерфейса: читает ровно файл корпуса."""
 
@@ -325,6 +334,9 @@ def read(path: Path, scratch: Path) -> None:
     """Прочитать файл корпуса нынешним читателем; не прочитан — `Unread`."""
     if path.name == build.SEEN_FILE:
         _seen(path, scratch)
+        return
+    if path.name == build.ALIVE_FILE:
+        _alive(path, scratch)
         return
     if path.name == build.MODEL_FILE:
         _model(path)
@@ -404,7 +416,7 @@ def test_a_corpus_of_the_current_code_is_read(fresh, tmp_path):
 
 
 def _edit(path: Path, change: Callable[[Any], None]) -> None:
-    if path.name in (build.SEEN_FILE, build.MODEL_FILE):            # весь файл — само значение, без `{gen, body}`
+    if path.name in (build.SEEN_FILE, build.ALIVE_FILE, build.MODEL_FILE):  # весь файл — само значение, без `{gen, body}`
         doc = json.loads(path.read_text(encoding="utf-8"))
         change(doc)
         path.write_text(json.dumps(doc), encoding="utf-8")
@@ -432,7 +444,7 @@ def test_an_image_with_a_field_this_code_does_not_know_is_read(fresh, tmp_path):
 
     for path in sorted(fresh.iterdir()):
         # у записей кодека — в каждую вложенную; ручные разборщики знают только верхний уровень образа
-        if path.name in (build.SEEN_FILE, f"{guard.RESOURCE}.json"):
+        if path.name in (build.SEEN_FILE, build.ALIVE_FILE, f"{guard.RESOURCE}.json"):
             _edit(path, lambda body: _everywhere(body, "later_field"))
         else:
             _edit(path, top)

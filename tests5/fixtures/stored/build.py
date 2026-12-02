@@ -6,8 +6,8 @@
 
 Корпус — то, что код тега оставляет на диске и что код следующих выпусков (и откат между 5.x) обязан прочитать:
 образ каждого ресурса службы хоста в форме файла каталога принятых образов (`Desired.put` — `{"gen", "body"}`),
-модель интерфейса сервера — файл `<state>/iface/<имя>.json` (`iface.store.Store.save`) и факты такта шлюза — значение
-ключа `seen` таблицы `st_gw_host` (`Store.seen_put`). Тела собирают настоящие сборщики кода (`image_of`, `body_of`,
+модель интерфейса сервера — файл `<state>/iface/<имя>.json` (`iface.store.Store.save`), факты такта шлюза и живость
+его линка — значения ключей `seen` и `alive` таблицы `st_gw_host` (`Store.seen_put`, `Store.alive_put`). Тела собирают настоящие сборщики кода (`image_of`, `body_of`,
 `Image.body()`, `canonical`, `codec.encode`, `store._encode`) из образцовых входов ниже: снимок руками
 разошёлся бы с тем, что пишет код. Входы заполняют и необязательные поля — тогда корпус ловит и смену их формы.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Final, Sequence
 
 from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
-from awgbot.agent.gw.host.store import Seen
+from awgbot.agent.gw.host.store import Alive, Seen
 from awgbot.core.desired import Desired
 from awgbot.core.dns import records
 from awgbot.core.dns.model import SmbService
@@ -40,9 +40,10 @@ from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port
 
 HERE: Final = Path(__file__).resolve().parent
 SEEN_FILE: Final = "gw_host_seen.json"
+ALIVE_FILE: Final = "gw_host_alive.json"
 MODEL_FILE: Final = "iface_model.json"                   # модель интерфейса сервера, как её пишет `Store.save`
 # хранимый тип кодека → файл корпуса, который его несёт (тест читает файл и ждёт разбора именно этого типа)
-STORED: Final[dict[type, str]] = {HostSpec: f"{guard.RESOURCE}.json", Seen: SEEN_FILE}
+STORED: Final[dict[type, str]] = {HostSpec: f"{guard.RESOURCE}.json", Seen: SEEN_FILE, Alive: ALIVE_FILE}
 GEN: Final = 1
 _TAG: Final = re.compile(r"v[0-9]+(\.[0-9]+){2,3}")
 
@@ -142,8 +143,7 @@ def seen() -> Seen:
         plumbing=Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=Addr4("192.0.2.2"),
                           router=Addr4("192.0.2.1"), installed=True, lan_if=IfName("end0"), lan_fail="",
                           lan_nets=(Net4("192.0.2.0/24"),), lan_nets6=("2001:db8:50::/64",), contract="1",
-                          link_print="0123456789abcdef", link_host="vpn.example.org"),
-        alive_ok=True, alive_at=at, down_since=None)
+                          link_print="0123456789abcdef", link_host="vpn.example.org"))
 
 
 def seen_text() -> str:
@@ -151,9 +151,19 @@ def seen_text() -> str:
     return json.dumps(codec.encode(Seen, seen()), ensure_ascii=False, sort_keys=True)
 
 
+def alive() -> Alive:
+    # линк лежит: так заполнены все поля записи, и корпус ловит смену формы каждого
+    return Alive(ok=False, at=Moment("2026-11-05T14:05:00+03:00"), down_since=Moment("2026-11-05T13:50:00+03:00"))
+
+
+def alive_text() -> str:
+    """Значение ключа `alive` так, как его пишет `Store.alive_put`."""
+    return json.dumps(codec.encode(Alive, alive()), ensure_ascii=False, sort_keys=True)
+
+
 def names() -> tuple[str, ...]:
     """Файлы корпуса одного тега."""
-    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE, MODEL_FILE]))
+    return tuple(sorted([*(f"{r}.json" for r in IMAGES), SEEN_FILE, ALIVE_FILE, MODEL_FILE]))
 
 
 def write(dest: Path) -> tuple[Path, ...]:
@@ -163,6 +173,7 @@ def write(dest: Path) -> tuple[Path, ...]:
     for resource, body_of in IMAGES.items():
         desired.put(resource, body_of(), GEN, lambda _held: None)
     (dest / SEEN_FILE).write_text(seen_text(), encoding="utf-8")
+    (dest / ALIVE_FILE).write_text(alive_text(), encoding="utf-8")
     (dest / MODEL_FILE).write_text(model_text(), encoding="utf-8")
     return tuple(dest / name for name in names())
 

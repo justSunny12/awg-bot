@@ -1,5 +1,6 @@
 """Хранимые типы кодека — записи, которые лежат на диске и читаются `codec.decode(..., stored=True)`: принятая
-спецификация файервола хоста (`fw.host`, поле `spec` образа службы хоста) и факты такта шлюза (`st_gw_host`).
+спецификация файервола хоста (`fw.host`, поле `spec` образа службы хоста), факты такта шлюза и живость его линка
+(`st_gw_host`).
 
 Новое обязательное поле такого типа — только с умолчанием: образ, записанный прежним выпуском, его не несёт и
 иначе не разберётся (лишнее поле хранимое терпит, нехватку — нет). Перечень ниже — обязательные поля сейчас;
@@ -14,16 +15,17 @@ import dataclasses
 import typing
 from typing import Annotated, Any, get_args, get_origin
 
-from awgbot.agent.gw.host.store import Seen
+from awgbot.agent.gw.host.store import Alive, Seen
 from awgbot.core.fw.model import HostSpec
 
-STORED: tuple[type, ...] = (HostSpec, Seen)
+STORED: tuple[type, ...] = (HostSpec, Seen, Alive)
 
 REQUIRED: dict[str, set[str]] = {
     "awgbot.core.fw.model.HostSpec": {"ssh_port"},
     "awgbot.core.fw.model.HostNote": {"name", "nets"},
     "awgbot.core.fw.model.Quarantine": {"gw", "link", "vps"},
     "awgbot.agent.gw.host.store.Seen": {"link", "plumbing", "uplink"},
+    "awgbot.agent.gw.host.store.Alive": set(),
     "awgbot.agent.gw.host.model.Link": {"addr", "age", "alive", "at", "handshake", "month", "month_rx", "month_tx",
                                         "peer", "rx", "tx", "up"},
     "awgbot.agent.gw.host.model.Uplink": {"age", "device", "endpoint", "endpoint_is_ip", "handshake", "iface",

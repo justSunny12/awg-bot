@@ -10,7 +10,9 @@
 - `iface_model.json` — модель интерфейса сервера (`<state>/iface/<имя>.json`),
   как её пишет `iface.store.Store.save`;
 - `gw_host_seen.json` — факты такта шлюза: значение ключа `seen` таблицы
-  `st_gw_host`, как его пишет `Store.seen_put`.
+  `st_gw_host`, как его пишет `Store.seen_put`;
+- `gw_host_alive.json` — живость линка шлюза: значение ключа `alive` той же
+  таблицы, как его пишет `Store.alive_put`.
 
 Тела собраны настоящими сборщиками кода тега из образцовых входов (`build.py`);
 адреса — документационные диапазоны и `example.org`. Входы заполняют и
