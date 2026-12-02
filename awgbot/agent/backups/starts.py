@@ -5,7 +5,9 @@
 `model.RestoreReport` (JSON с полями этих типов): договор «установщик ↔ агент».
 
 - `restore-failed.json` — восстановление (из чата или с терминала) не прошло: событие
-  `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы;
+  `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы. Его же
+  читают такт уборки и сверка запуска (`tell_failed`): при отказе «хост занят» (`busy`) сценарий агента не
+  перезапускает — тот жив и узнаёт сам;
 - `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния, затем
   ожидание шлюзов (`_wait.start`); файл следов интерфейса восстановленной копии (`restore-ui.json`,
   его оставляет сценарий) — модулю канала (`channels.telegram.ui_put`), тот отдаст его боту; итог просит
@@ -109,6 +111,27 @@ def provision(ctx: Ctx) -> None:
         ctx.store.drop(PROVISION)
 
 
+def _say_failed(ctx: Ctx, failed: Mapping[str, Any] | None) -> None:
+    if failed is None:
+        return
+    code = str(failed.get("code") or "")
+    fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
+    detail = sys_text(str(failed.get("detail") or ""))
+    if detail:
+        fields["os"] = detail
+    ctx.events.emit(ev.evt_backup_restore_failed, "", fields)
+
+
+def tell_failed(ctx: Ctx) -> None:
+    """Маркер отказа восстановления — событием, маркер убран; нет — ничего. Лежит и маркер итога — оба скажет
+    шаг старта в порядке записи (сценарий, записавший итог, перезапускает агента). Вызывающий держит
+    `Live.restoring`: такт и сверка запуска разом не скажут отказ дважды."""
+    data = ctx.paths.data
+    if (data / DONE).exists():
+        return
+    _say_failed(ctx, _pop(data / FAILED))
+
+
 def _profile_ids(d: Mapping[str, Any]) -> list[int]:
     """Номера профилей не вставших устройств — их кладёт итог слияния рядом с именем (`profile_id`)."""
     return [int(x.get("profile_id") or 0) for x in d.get("lost") or [] if isinstance(x, dict)]
@@ -131,14 +154,7 @@ class Steps:
                 self._done(_pop(path))
 
     def _failed(self, failed: Mapping[str, Any] | None) -> None:
-        if failed is None:
-            return
-        code = str(failed.get("code") or "")
-        fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
-        detail = sys_text(str(failed.get("detail") or ""))
-        if detail:
-            fields["os"] = detail
-        self._ctx.events.emit(ev.evt_backup_restore_failed, "", fields)
+        _say_failed(self._ctx, failed)
 
     def _done(self, done: Mapping[str, Any] | None) -> None:
         ctx = self._ctx
@@ -193,4 +209,4 @@ class Steps:
         _files.remove(path)
 
 
-__all__ = ["DONE", "FAILED", "Steps", "UI", "merge_of", "provision"]
+__all__ = ["DONE", "FAILED", "Steps", "UI", "merge_of", "provision", "tell_failed"]

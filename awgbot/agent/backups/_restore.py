@@ -22,12 +22,14 @@
 подготовки, служба хоста не тронута. Та же занятость в ответе самого запуска (гонка с проверкой) — тот же отказ:
 подготовленное убирается, отложенная копия остаётся — повтор той же кнопкой, без повторной присылки файла.
 
-Признак «идёт» (`Live.running`) после принятого запуска живёт до конца процесса: сценарий
-восстановления останавливает агента и поднимает его при любом исходе, новый процесс начинает без
-признака. Служба хоста не ответила на запуск в срок или недоступна — юнит мог встать: признак остаётся,
-подготовленное и отложенная копия не убираются, а следующее обращение (`ready`, `restore`, такт уборки
-по сроку подготовленного) спрашивает занятость установщика — замок установки держит и сценарий
-восстановления. Не занят — запуск не состоялся: признак снимается, подготовленное убирается.
+Признак «идёт» (`Live.running`), пока вызов запуска идёт, — повтор отвечает «уже запущено», служба хоста о
+занятости не спрошена. Вызов вернулся (`Live.launched`) — запуск принят или исход не узнан (служба хоста не
+ответила в срок или недоступна: юнит мог встать — подготовленное и отложенная копия не убираются), — дальше
+признак судит факт: он живёт, пока занят установщик (замок установки держит и сценарий восстановления).
+Сценарий, дошедший до остановки частей, сам остановит и поднимет агента — новый процесс начнёт без признака.
+Не занят, а агент жив — сценарий до остановки частей не дошёл (или запуска не было): следующее обращение
+(`ready`, `restore`, такт уборки) снимает признак, убирает подготовленное и говорит маркер отказа — при отказе
+«хост занят» (`busy`) сценарий агента не перезапускает. Занятость не узнать — признак остаётся.
 
 Отказ от отложенной копии (`revoke`) помнится в памяти процесса до `STASH_TTL`: осмотр того же файла,
 начатый раньше отказа (ждал замка осмотров или расшифровки), копию уже не откладывает — человек,
@@ -46,7 +48,7 @@ from typing import Any, Final, NoReturn
 
 from nacl.exceptions import CryptoError
 
-from awgbot.agent.backups import _crypto, _files
+from awgbot.agent.backups import _crypto, _files, starts
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import LAUNCH, NO_FILE, RUNNING, RestoreReady
 from awgbot.agent.kernel.host import HostRefused
@@ -232,20 +234,21 @@ def _occupied(ctx: Ctx) -> str:
 
 
 def _settled(ctx: Ctx) -> bool:
-    """Признак «идёт» поднят запуском без ответа службы хоста, а установщик не занят: запуск не
-    состоялся — признак снят, подготовленное убрано. Замок `restoring` держит вызывающий; не узнать
-    занятость — отказ службы хоста, признак остаётся."""
-    if not (ctx.live.running and ctx.live.unsure) or _installing(ctx):
+    """Вызов запуска вернулся, а установщик не занят: сценарий до остановки частей не дошёл — признак снят,
+    подготовленное убрано, маркер отказа сказан. Пока вызов идёт — `False` без вопроса службе хоста. Замок
+    `restoring` держит вызывающий; не узнать занятость — отказ службы хоста, признак остаётся."""
+    if not (ctx.live.running and ctx.live.launched) or _installing(ctx):
         return False
-    ctx.live.unsure = ctx.live.running = False
+    ctx.live.launched = ctx.live.running = False
     _unprepare(ctx)
+    starts.tell_failed(ctx)
     return True
 
 
 def ready(ctx: Ctx, fp: str) -> RestoreReady:
     """Флаг «запущено», отложенная копия, занятость хоста (установка или задание) — последняя спрашивается, только
     когда первые два пропускают (тем же порядком и той же проверкой, что у запуска)."""
-    if ctx.live.unsure:
+    if ctx.live.launched:
         with ctx.live.restoring:
             _settled(ctx)
     running = ctx.live.running
@@ -275,23 +278,25 @@ def restore(ctx: Ctx, fp: str) -> str:
             if e.refusal.code == "busy":                   # гонка с проверкой: подготовленное уберёт общий отказ ниже
                 raise ApiError("busy", {"why": JOB if e.refusal.why == JOB else UPDATE}) from None
             if e.refusal.code in UNSURE:                   # юнит мог встать: ничего не убираем
-                ctx.live.unsure = True
+                ctx.live.launched = True
             else:
                 _unprepare(ctx)
                 drop(ctx, fp)
             failed(LAUNCH, **host_data(e))
     except BaseException:
-        if not ctx.live.unsure:
+        if not ctx.live.launched:
             ctx.live.running = False
             if prepared:
                 _unprepare(ctx)
         raise
+    ctx.live.launched = True                               # принят: дальше признак судит занятость установщика
     drop(ctx, fp)                                          # запущено: службы остановит сценарий
     return unit
 
 
 def sweep(ctx: Ctx) -> None:
-    """Отложенные копии, чей срок вышел, и подготовленное без запуска старше часа — прочь."""
+    """Отложенные копии, чей срок вышел, и подготовленное без запуска старше часа — прочь; запуск, чей вызов
+    вернулся, — сверка с установщиком; маркер отказа — событием (отказ с терминала агента не перезапускает)."""
     d = _dir(ctx)
     for meta_p in d.glob("pending-*.json") if d.exists() else ():
         fp = meta_p.stem[len("pending-"):]
@@ -304,16 +309,15 @@ def sweep(ctx: Ctx) -> None:
     for orphan in d.glob("pending-*.bin") if d.exists() else ():
         if not orphan.with_suffix(".json").exists():
             _files.remove(orphan)
-    if ctx.live.running and not ctx.live.unsure or not _prepared_old(ctx):
-        return
-    if not ctx.live.unsure:
+    with ctx.live.restoring:
+        if ctx.live.launched:                              # подготовленное запуска убирает только сверка
+            try:
+                _settled(ctx)
+            except HostRefused:
+                pass                                       # не узнать — до следующего такта
+        starts.tell_failed(ctx)
+    if not ctx.live.running and _prepared_old(ctx):
         _unprepare(ctx)
-        return
-    with ctx.live.restoring:                               # запуск без ответа: убирает только сверка
-        try:
-            _settled(ctx)
-        except HostRefused:
-            pass                                           # не узнать — до следующего такта
 
 
 def _prepared_old(ctx: Ctx) -> bool:

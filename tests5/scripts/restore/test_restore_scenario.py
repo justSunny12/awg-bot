@@ -175,9 +175,23 @@ def test_a_plan_without_the_copy_key_is_refused_before_anything_stops(st):
     _live_untouched(st)
 
 
-def test_a_busy_installer_lock_is_installing_and_the_parts_are_left_to_it(st):
+def test_a_busy_installer_lock_is_busy_and_the_parts_are_left_to_it(st):
     assert st.run(lock_busy=True).returncode == 1
-    assert st.marker("restore-failed.json")["code"] == "installing"
+    assert st.marker("restore-failed.json")["code"] == "busy"
+    assert not [c for c in st.calls if c.startswith("systemctl")], st.calls
+    _live_untouched(st)
+
+
+@pytest.mark.parametrize("rc", [1, 66], ids=["job", "unknown"])
+def test_a_busy_or_unread_jobs_lock_is_busy_and_nobody_is_restarted(st, rc):
+    """Задание службы хоста или замок заданий не опрошен — тот же отказ «занято» до остановки частей; агент
+    не перезапущен — он узнаёт сам."""
+    jobs = st.t / "jobs.lock"
+    jobs.write_text("", encoding="utf-8")
+    extra = f'JOBS_LOCK="{jobs}"; flock() {{ echo "flock $*" >> "$T/log"; return {rc}; }}'
+    assert st.run(extra=extra).returncode == 1
+    assert st.marker("restore-failed.json")["code"] == "busy"
+    assert [c for c in st.calls if c.startswith("flock")] == [f"flock -n {jobs} true"], st.calls
     assert not [c for c in st.calls if c.startswith("systemctl")], st.calls
     _live_untouched(st)
 

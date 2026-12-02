@@ -41,7 +41,7 @@ RESTORE_WORK_PREFIX="awg-core-restore-"
 RESTORE_NEW=".restore-new"
 RESTORE_OLD=".restore-old"
 RESTORE_ENTRY_UNIT="awg-bot-restore-entry"         # вход слияния: один на хост (восстановление — под замком установки)
-RESTORE_KNOWN=" installing open decrypt unpack not_backup label newer plan awg_dir stop copy_lost merge prepare blocks swap aborted "
+RESTORE_KNOWN=" busy open decrypt unpack not_backup label newer plan awg_dir stop copy_lost merge prepare blocks swap aborted "
 RESTORE_RESULT="$UPDATE_ROOT_DIR/restore-result"   # итог для хода в терминале: «<юнит> <код|ok>»
 RESTORE_SWAP="$UPDATE_ROOT_DIR/restore-swap"       # журнал восстановления (формат — у restore_journal_load)
 RESTORE_KEEP="$UPDATE_ROOT_DIR/restore-data"       # данные довершения у журнала: итог слияния, now/ — состояние интерфейсов до замены
@@ -318,9 +318,10 @@ restore_exit() {  # ловушка сценария: по журналу — о�
         restore_settle
     elif [[ "$rc" -ne 0 && -n "$RESTORE_CODE" ]]; then
         restore_fail_mark
-        # агент работает и об отказе не знает: перезапуск — новый процесс скажет его из маркера. Замок
-        # занят — части сейчас ведёт обновление: их не трогаем, маркер прочтёт их следующий старт
-        [[ "$RESTORE_CODE" == "installing" ]] || systemctl try-restart "$AGENT_SERVICE" 2>/dev/null || true
+        # хост занят — ничего не начато, никого не трогаем: агент узнаёт сам (следующее обращение, такт
+        # уборки), при идущем обновлении — его следующий старт. Иначе агент работает и об отказе не знает:
+        # перезапуск — новый процесс скажет его из маркера
+        [[ "$RESTORE_CODE" == "busy" ]] || systemctl try-restart "$AGENT_SERVICE" 2>/dev/null || true
     fi
     RESTORE_PHASE=""
     restore_result "${RESTORE_CODE:-ok}"
@@ -335,9 +336,9 @@ cmd_restore_yes() {  # awg-bot restore --yes <копия> — сценарий �
     trap 'exit 143' TERM
     trap 'exit 129' HUP
     restore_take "$1"
-    update_lock -n || restore_fail installing "уже идёт обновление, фиксация или откат — ничего не изменилось"
+    update_lock -n || restore_fail busy "уже идёт обновление, фиксация или откат — ничего не изменилось"
     # задание службы хоста — то же «занято, ничего не тронуто»: словарь маркера не растёт
-    jobs_probe "ничего не изменилось" || { update_unlock; restore_fail installing "$JOBS_WHY"; }
+    jobs_probe "ничего не изменилось" || { update_unlock; restore_fail busy "$JOBS_WHY"; }
     awg="$(prev_data_awg_dir)" || restore_fail awg_dir "каталог конфигов AWG в $CORE_ENV не по форме — ничего не изменилось"
     if [[ -f "$RESTORE_SWAP" ]]; then
         warn "прежнее восстановление не доведено — довожу по его журналу"

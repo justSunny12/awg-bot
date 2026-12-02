@@ -66,6 +66,7 @@ def test_a_second_press_when_nothing_goes_launches(ready):
     assert (got.running, got.file) == (False, True), "кнопка не видит, что запуск не состоялся"
     assert ready.api.restore(fp) == UNIT
     assert len(ready.w.host.calls_of("update.restore")) == 2
+    ready.w.install_busy = True
     assert ready.api.restore_ready(fp).running is True
 
 
