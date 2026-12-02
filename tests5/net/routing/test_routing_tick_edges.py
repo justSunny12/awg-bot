@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import contextlib
 import sqlite3
 import threading
 from types import SimpleNamespace
@@ -17,6 +16,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.kernel.db import BUSY_TIMEOUT_MS
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.sched import Job, OnDemand
 from awgbot.agent.roles import SERVER_ORDER
 from awgbot.agent.routing._core import Memory, SlotMem
@@ -89,7 +89,7 @@ def test_a_tick_refused_the_write_lock_leaves_the_switch_free_and_the_memory_who
     other.execute("BEGIN IMMEDIATE")
     w.kernel.conn().execute("PRAGMA busy_timeout = 50")
     try:
-        with contextlib.suppress(Exception):
+        with pytest.raises(WriteBusy):
             w.clock.shift(seconds=31)
             w.tick(LIVE)
     finally:

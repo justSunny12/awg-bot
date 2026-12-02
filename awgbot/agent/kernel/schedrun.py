@@ -259,11 +259,11 @@ class Scheduler:
         except WriteHeld:
             log.info("такт %s пропущен: запись удержана", job.name)
             return
-        except Exception:                                # noqa: BLE001 — сбой такта не роняет планировщик
+        except Exception as e:                           # noqa: BLE001 — сбой такта не роняет планировщик
             with self._lock:
                 self._failed[job.name] = self._failed.get(job.name, 0) + 1
             slot.fails += 1                              # ходы такта не идут вместе (`_run`): замок не нужен
-            pause = job_failed(job.name, slot.when, slot.fails)
+            pause = job_failed(job.name, slot.when, slot.fails, e)
             if pause is not None and not self._stop.is_set():     # останавливающемуся повтор некому исполнить
                 self._defer(job.name, pause, job.jitter if job.network else 0, replace=False)
             return

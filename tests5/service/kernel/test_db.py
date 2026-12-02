@@ -84,18 +84,40 @@ def test_a_failure_rolls_back_every_level(k, path):
 
 
 def test_after_a_refused_lock_the_thread_commits_as_before(k, path):
-    """`BEGIN IMMEDIATE` при чужом замке — отказ, но поток не остаётся «внутри»: следующая транзакция
-    коммитит, как прежде."""
+    """`BEGIN IMMEDIATE` при чужом замке — отказ ядра `WriteBusy` с исходной ошибкой базы причиной, но поток
+    не остаётся «внутри»: следующая транзакция коммитит, как прежде."""
+    k.conn()                                       # соединение открыто до чужого замка: отказ — от BEGIN, а не от WAL
     holder = sqlite3.connect(path, isolation_level=None)
     holder.execute("BEGIN IMMEDIATE")
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(errors.WriteBusy) as refused:
         with k.tx(immediate=True):
             put(k, "lost")
     holder.execute("ROLLBACK")
     holder.close()
+    cause = refused.value.__cause__
+    assert isinstance(cause, sqlite3.OperationalError) and cause.sqlite_errorname == "SQLITE_BUSY"
+    assert refused.value.why == "write_busy"
     with k.tx():
         put(k, "after")
     assert rows(path) == ["after"], "после отказа замка поток не коммитит"
+
+
+def test_busy_on_the_first_write_of_a_deferred_transaction_stays_a_database_error(k, path):
+    """«Занято» на первой записи отложенной транзакции — не отказ замка ядра: это запись без замка после
+    чтения, ей положено быть громкой."""
+    k.conn()                                       # соединение открыто до чужого замка: отказ — от BEGIN, а не от WAL
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            with k.tx():
+                put(k, "lost")
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+    with k.tx():
+        put(k, "after")
+    assert rows(path) == ["after"]
 
 
 # ── вид и владелец ───────────────────────────────────────────────────────────

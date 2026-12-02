@@ -147,3 +147,37 @@ def test_a_task_that_lived_past_its_pause_tells_a_new_absence_again(monkeypatch,
     records = _drive(monkeypatch, caplog, [_away(), 30, _away(), None])
     away = [r for r in records if r.levelno == logging.WARNING]
     assert len(away) == 2, "новая пропажа после возврата службы хоста не сказана"
+
+
+def test_a_task_refused_the_write_lock_says_so_without_a_trace_and_restarts_by_its_ladder(monkeypatch, caplog):
+    from awgbot.agent.kernel import schedrun
+    from awgbot.agent.kernel.errors import WriteBusy
+    from awgbot.agent.kernel.sched import Task
+
+    monkeypatch.setattr(schedrun.random, "uniform", lambda a, b: 1.0)
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=Mono())
+    pauses: list[float] = []
+
+    class Stop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            pauses.append(float(timeout or 0))
+            return self.is_set()
+
+    s._stop = Stop()
+    runs = iter([WriteBusy(), WriteBusy(), None])
+
+    def run(stop: threading.Event) -> None:
+        got = next(runs)
+        if got is None:
+            stop.set()
+            return
+        raise got
+
+    task = Task("peers.watch", run)
+    s.tasks([task])
+    with caplog.at_level(logging.INFO, logger="awgbot.kernel.sched"):
+        s._task(task)
+    records = [r for r in caplog.records if r.name == "awgbot.kernel.sched"]
+    assert [(r.levelno, r.exc_info) for r in records] == [(logging.WARNING, None)] * 2, \
+        "занятая база в задаче — не строка без трассы на каждый отказ"
+    assert pauses == [1, 2], "перезапуск задачи после занятой базы — не по своей лестнице"

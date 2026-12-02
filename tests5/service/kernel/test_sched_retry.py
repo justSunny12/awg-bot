@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.kernel.db import Commit
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.sched import (FAIL_RETRY_MAX_S, FAIL_RETRY_S, MIN_WAKE_GAP_S, Daily, Every, Job, OnDemand,
                                        OnStart)
 from awgbot.agent.roles import SERVER_ORDER
@@ -59,13 +60,14 @@ class Run:
         self.fail = True
         self.calls = 0
         self.inside: Any = None
+        self.error: Exception = RuntimeError("DUMMY")
 
     def __call__(self) -> None:
         self.calls += 1
         if self.inside is not None:
             self.inside()
         if self.fail:
-            raise RuntimeError("DUMMY")
+            raise self.error
 
 
 def make(when: Any = None, **kw: Any):
@@ -162,3 +164,30 @@ def test_a_failure_is_logged_with_its_trace(caplog):
         s.run_now(NAME)
     records = [r for r in caplog.records if r.name == "awgbot.kernel.sched" and NAME in r.getMessage()]
     assert len(records) == 1 and records[0].exc_info is not None, "сбой проглочен без трассы"
+
+
+# ── замок записи не взят ─────────────────────────────────────────────────────
+
+def _busy_lines(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == "awgbot.kernel.sched" and NAME in r.getMessage()]
+
+
+def test_a_busy_database_in_an_on_demand_run_is_one_warning_without_a_trace_and_a_retry(caplog):
+    s, _, run, _ = make()
+    run.error = WriteBusy()
+    with caplog.at_level(logging.DEBUG, logger="awgbot.kernel.sched"):
+        s.run_now(NAME)
+    lines = _busy_lines(caplog)
+    assert [(r.levelno, r.exc_info) for r in lines] == [(logging.WARNING, None)], "занятая база — не одна строка без трассы"
+    assert s.due() == {NAME: float(FAIL_RETRY_S)} and s.failures() == {NAME: 1}
+
+
+@pytest.mark.parametrize("when", [Every(60), Daily(3, 0)])
+def test_a_busy_database_in_a_scheduled_run_is_one_warning_and_waits_for_the_schedule(caplog, when):
+    s, _, run, engine = make(when)
+    run.error = WriteBusy()
+    with caplog.at_level(logging.DEBUG, logger="awgbot.kernel.sched"):
+        engine.added[0][0]()
+    lines = _busy_lines(caplog)
+    assert [(r.levelno, r.exc_info) for r in lines] == [(logging.WARNING, None)], "занятая база — не одна строка без трассы"
+    assert s.due() == {} and s.failures() == {NAME: 1}, "такт с расписанием получил повтор вне его"

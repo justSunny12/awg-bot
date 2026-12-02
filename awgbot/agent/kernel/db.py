@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Final, Iterator, Literal
 
-from .errors import SnapshotWriteError, WriteHeld
+from .errors import SnapshotWriteError, WriteBusy, WriteHeld
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -61,6 +61,7 @@ KERNEL: Final = "kernel"
 # RAISE(ABORT, 'awg:write_held'). Идентификатор, не слова.
 GUARD_TOKEN: Final = "awg:write_held"
 _GUARD_ERRNAME: Final = "SQLITE_CONSTRAINT_TRIGGER"
+_BUSY_ERRNAME: Final = "SQLITE_BUSY"           # отказ `BEGIN IMMEDIATE` по сроку ожидания замка
 
 _SAVEPOINT: Final = "kernel_snapshot"
 
@@ -276,8 +277,8 @@ class Kernel:
         `immediate` — замок записи с первой строки (BEGIN IMMEDIATE), а не с первой записи: для
         «прочитал — решил — записал». Не по умолчанию: длинная транзакция опросчика держала бы
         замок все свои чтения. Внутри уже идущей транзакции — без эффекта; при отказе замка
-        глубина возвращается (поток не остаётся «внутри»). `owner` — имя модуля, под чьей рамкой
-        идёт запись (для `Commit.owners`). Отказ сторожа записи — откат и `errors.WriteHeld`.
+        глубина возвращается (поток не остаётся «внутри»), а «занято» — `errors.WriteBusy`. `owner` — имя
+        модуля, под чьей рамкой идёт запись (для `Commit.owners`). Отказ сторожа записи — откат и `errors.WriteHeld`.
 
         Под снимком транзакция — только чтение: запись в ней (и сама просьба о замке записи) —
         `SnapshotWriteError`."""
@@ -310,12 +311,14 @@ class Kernel:
             if immediate and not conn.in_transaction:
                 try:
                     conn.execute("BEGIN IMMEDIATE")
-                except Exception:
+                except Exception as e:
                     # замок не взят (database is locked после busy_timeout): глубина — назад, иначе
                     # поток навсегда считал бы себя внутри транзакции — его записи не коммитили бы
                     # никогда, а первая держала бы замок записи до перезапуска процесса
                     self._txl.depth = depth
                     self._txl.conn = None
+                    if isinstance(e, sqlite3.OperationalError) and getattr(e, "sqlite_errorname", "") == _BUSY_ERRNAME:
+                        raise WriteBusy() from e
                     raise
         framed = bool(owner) and self._txl.owner_depth == 0
         if owner:
