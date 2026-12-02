@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import builtins  # в классе имя `list` занято операцией: встроенный тип — `builtins.list`
 import logging
+import threading
 from typing import Final
 
 from awgbot.agent.access.model import ParticipantId, ProfileId
@@ -56,6 +57,11 @@ class Users:
         self._identity: Final = identity
         self._say: Final = say
         self._dependents: Final = dependents
+        # Номер служебного профиля: заводится один раз шагом старта, снять его операции не дают, а копию
+        # восстанавливают вне процесса при остановленном агенте — первое удачное чтение верно до конца
+        # процесса, и чтения устройств, зовущие `service()` на каждый ответ, базу ради него не открывают.
+        self._service_id: ProfileId | None = None
+        self._service_lock: Final = threading.Lock()   # одно чтение и при вызовах из разных потоков
 
     # ── строки — в типы договора ─────────────────────────────────────────────
     def _admin_id(self) -> int | None:
@@ -144,11 +150,16 @@ class Users:
         return Owned(own=pid, guest=None, name=name)
 
     def service(self) -> ProfileId:
-        with self._store.snapshot():
-            found = self._store.service()
-        if found is None:
-            raise RuntimeError("служебного профиля нет — шаг старта users.service_profile не исполнен")
-        return found
+        """Служебный профиль; номер постоянен за жизнь процесса. Отказ «нет» не запоминается: шаг старта
+        может завести профиль позже."""
+        with self._service_lock:
+            if self._service_id is None:
+                with self._store.snapshot():
+                    found = self._store.service()
+                if found is None:
+                    raise RuntimeError("служебного профиля нет — шаг старта users.service_profile не исполнен")
+                self._service_id = found
+            return self._service_id
 
     def person(self, profile: ProfileId) -> Person:
         with self._store.snapshot():
