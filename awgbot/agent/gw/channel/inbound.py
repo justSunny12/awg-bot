@@ -146,6 +146,7 @@ class Inbound:
             return
         sess.start()
         log.info("канал линка: на связи с сервером%s", " (сопряжение)" if sess.joining else "")
+        server_closed = False
         try:
             if sess.joining:
                 handler = table.handlers.get(msg.kind)
@@ -157,9 +158,9 @@ class Inbound:
                         part.opened(server)
                     except Exception as e:                # noqa: BLE001 — часть не роняет сессию
                         log.warning("канал линка: часть %s на открытии сессии: %s", part.name(), e)
-            self._loop(sess, table)
+            server_closed = self._loop(sess, table)
         finally:
-            self._end(sess, table)
+            self._end(sess, table, server_closed=server_closed)
 
     def _role(self, body: Mapping[str, Json], *, opened: bool = False) -> Server:
         """Что сервер сказал о себе — в базу (живёт между сессиями); ответ — то же типом договора. `opened` — первое
@@ -169,26 +170,29 @@ class Inbound:
         ctx.store.server_put(facts, turn=opened)
         return server_mod.of(facts, carries=link_alive(ctx))
 
-    def _loop(self, sess: Sess, table: parts_mod.Table) -> None:
+    def _loop(self, sess: Sess, table: parts_mod.Table) -> bool:
+        """Чтение слов до конца сессии. `True` — соединение закрыл сервер (конец потока); обрыв по решению шлюза
+        (строка сверх предела, слово не принято конвертом), остановка и закрытая сессия — `False`."""
         ctx = self._ctx
         while sess.alive and not ctx.live.stopping:
             try:
                 line = sess.conn.readline(LINE_LIMIT, None)
             except TooLong:
                 log.warning("канал линка: строка с сервера сверх предела — разрыв")
-                return
+                return False
             if line is None:
                 continue
             if not line:
-                return
+                return True
             ctx.live.account(rx=len(line))
             try:
                 raw = envelope.unpack(sess.key, line, last_seq=sess.last_in, nonce=sess.cn)
             except envelope.EnvelopeError as e:
                 log.warning("канал линка: слово с сервера отвергнуто — %s", e.code)
-                return
+                return False
             sess.last_in = seq_of(raw)
             self._take(sess, table, raw)
+        return False
 
     def _take(self, sess: Sess, table: parts_mod.Table, raw: dict[str, Json]) -> None:
         try:
@@ -226,15 +230,17 @@ class Inbound:
         sess.unknown.add(name)
         log.info("канал линка: с сервера пришло незнакомое «%s» — пропускаю", name)
 
-    def _end(self, sess: Sess, table: parts_mod.Table) -> None:
+    def _end(self, sess: Sess, table: parts_mod.Table, *, server_closed: bool) -> None:
         live = self._ctx.live
         if live.stopping:
             sess.inbox.abandon()
             sess.abandon()
         else:
-            # сервер закрыл соединение: пока дообрабатывается прочитанное, слово «обязано дойти» не пишется в
-            # мёртвый сокет (запись после FIN сдаётся и снимала бы его из очереди) — ждёт следующей сессии
-            sess.close()
+            if server_closed:
+                # сервер закрыл соединение: пока дообрабатывается прочитанное, слово «обязано дойти» не пишется в
+                # мёртвый сокет (запись после FIN сдаётся и снимала бы его из очереди) — ждёт следующей сессии.
+                # Обрыв по решению шлюза — сокет ещё жив: ответы на принятые слова уходят в нём, закрытие — после
+                sess.close()
             sess.inbox.drain()
             sess.finish()
         with live.lock:

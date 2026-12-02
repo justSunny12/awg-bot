@@ -1362,6 +1362,7 @@ fp = "0123456789ab"
 owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
+thread = "backup_copy"   # ждёт одна полная копия: свежая вытесняет ждущую
 after_ack = "backups.delivered"
 after_fail = "backups.refused"
 [evt_backup_done.fields]
@@ -1446,6 +1447,7 @@ has_gateways = "bool"
 owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
+thread = "backup_copy_partial"   # своя нить: частичная (без базы) не вытесняет ждущую полную
 after_ack = "backups.delivered"
 after_fail = "backups.refused"
 [evt_backup_partial.fields]

@@ -313,12 +313,13 @@ data = []
 # `backup_prints` — отпечатки того, что лежит в последней полной копии (по слоту: ключи линка, устройство, токен,
 # момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт; `restore_provision` — просьба
 # итога восстановления развернуть обвязку доступа через шлюзы на этом хосте, пока такт развёртывания её не снял, —
-# тоже о живом сервере
+# тоже о живом сервере; `backup_waiting` — зеркало ждущих строк очереди событий (копии, отданные на доставку) — о
+# живом сервере, судьба как у `ev_outbox`: из копии оно приехало бы к пустой очереди и держало бы месяц вечно
 [state.st_backups]
 owner = "agent.backups"
-keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase",
+keys = ["restore_wait", "backup_event_due", "backup_waiting", "backup_passphrase",
         "last_backup", "backup_nokey_noticed", "backup_prints", "restore_provision"]
-backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_prints = "out", restore_provision = "out" }
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_prints = "out", restore_provision = "out", backup_waiting = "out" }
 data = []
 secret = ["backup_passphrase"]
 

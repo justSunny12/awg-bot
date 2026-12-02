@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Callable, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId
@@ -30,6 +31,10 @@ def no_slot() -> ApiError:
     return ApiError("failed", {"why": NO_SLOT})
 
 
+# имя линка слота — то же правило, что у действий линка слота в службе хоста: иное имя она не примет
+LINK_FORM: Final = re.compile(r"awglink[A-Za-z0-9_.-]{0,8}")
+
+
 def _base_form(raw: object) -> str | None:
     got = str(raw or "").strip()
     return got or None
@@ -41,10 +46,12 @@ def base_link(ctx: Ctx) -> str | None:
 
 
 def base_link_put(ctx: Ctx, link: str) -> None:
-    """Записать линк обвязки. Принимается только то, что чтение вернуло бы как есть, и что примет настройка
-    на следующем старте: значение, отвергнутое при старте, оставило бы слоты неразвёрнутыми без следа."""
+    """Записать линк обвязки. Принимается только то, что чтение вернуло бы как есть, что примет настройка
+    на следующем старте (значение, отвергнутое при старте, оставило бы слоты неразвёрнутыми без следа) и что
+    примут действия линка слота в службе хоста (`awglink` и до 8 знаков)."""
     limit = GW_INTERFACE.limits.max
-    if not isinstance(link, str) or _base_form(link) != link or (limit is not None and len(link) > limit):
+    if not isinstance(link, str) or _base_form(link) != link or (limit is not None and len(link) > limit) \
+            or LINK_FORM.fullmatch(link) is None:
         raise invalid("link", "shape")
     if base_link(ctx) == link:
         return

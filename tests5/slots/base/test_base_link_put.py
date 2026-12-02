@@ -2,7 +2,7 @@
 
 Цена ошибки: после «Развернуть» и перезапуска линк обвязки пуст — доступ через шлюзы снова «не развёрнут», а
 первый слот не находит своего линка; имя не по форме записано в файл и отвергнуто настройкой на старте — то же
-без следа; повтор развёртывания переписывает файл настроек человека.
+без следа; имя не `awglink…` записано, а действия линка слота его не примут; повтор развёртывания переписывает файл настроек человека.
 """
 from __future__ import annotations
 
@@ -36,7 +36,8 @@ def test_a_repeat_with_the_same_link_writes_nothing(make):
     assert _puts(again) == [], "линк, уже действующий после перезапуска, записан ещё раз"
 
 
-@pytest.mark.parametrize("name", ["", " awglink", "awglink ", " ", "a" * 16])
+@pytest.mark.parametrize("name", ["", " awglink", "awglink ", " ", "a" * 16, "awggw", "a" * 15, "awglink" + "a" * 9,
+                                  "awglink/1"])
 def test_a_link_name_out_of_form_is_refused_and_not_written(make, name):
     w = make(settings={KEY: ""})
     with pytest.raises(ApiError) as e:
@@ -46,10 +47,11 @@ def test_a_link_name_out_of_form_is_refused_and_not_written(make, name):
     assert w.slots.base_link() is None
 
 
-def test_the_longest_name_the_setting_takes_is_written(make):
+def test_the_longest_name_the_link_actions_take_is_written(make):
+    """Имя линка слота у действий службы хоста — `awglink` и до 8 знаков: длиннее или иное — отказ до записи."""
     w = make(settings={KEY: ""})
-    w.slots.base_link_put("a" * 15)
-    assert w.restart().slots.base_link() == "a" * 15
+    w.slots.base_link_put("awglink" + "a" * 8)
+    assert w.restart().slots.base_link() == "awglink" + "a" * 8
 
 
 def test_a_settings_file_that_is_not_written_is_a_refusal(make, monkeypatch):

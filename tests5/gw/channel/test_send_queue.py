@@ -156,6 +156,29 @@ def test_a_word_queued_while_a_closed_session_finishes_its_words_waits_for_the_n
     assert [m.body["id"] for m in ch.mark() if m.kind == "upd_ack"] == ["00000007"], "слово конца сессии потеряно"
 
 
+def test_on_a_break_by_the_gateway_the_answers_of_the_read_words_go_in_the_live_session(ch):
+    """Шлюз сам рвёт сессию (слово сервера не принято конвертом), пока обработчик документа работает: сокет жив —
+    сессия закрывается после дообработки, и слово, поставленное обработчиком, уходит в ней же."""
+    import threading
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(kind, body):
+        entered.set()
+        release.wait(10)
+        ch.api.queue("upd_ack", _upd(8))
+    ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
+    srv = ch.open()
+    try:
+        srv.say("cfg", words.body("cfg"))
+        assert entered.wait(5), "обработчик документа не начался"
+        srv.raw_word("cfg", words.body("cfg"), seq=1)          # повтор номера — конверт слово не примет
+        assert not srv.peer.gw_closed, "шлюз закрыл сессию раньше дообработки прочитанного"
+    finally:
+        release.set()
+    assert srv.take("upd_ack").body["id"] == "00000008", "ответ дообработки не ушёл в живой сессии"
+    assert wait(lambda: srv.peer.gw_closed), "шлюз не закрыл сессию после дообработки"
+
+
 # ── queue_drop ───────────────────────────────────────────────────────────────
 
 def test_queue_drop_answers_how_many_and_the_next_session_hears_none(ch):

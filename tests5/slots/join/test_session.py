@@ -221,10 +221,10 @@ def test_the_accepted_join_that_never_links_is_rolled_back_with_nothing_left(w):
     assert [e.variant for e in failed] == ["stuck"] and failed[0].fields.get("removed") is True
 
 
-def _finished(w):
+def _finished(w, **kw):
     """Подтверждение: шлюз согласился на новые ключи (`link_ack ready`), сервер ответил `link_go` и через срок
     переключился (такт по просьбе планировщику), шлюз пришёл обычной сессией новым ключом."""
-    j, gw, s, eph = _connected(w)
+    j, gw, s, eph = _connected(w, **kw)
     with w.acts():
         w.slots.join_code(1, j.id, code_for(gw, eph, j.id))
     nxt = first_of(s.read(), "link_next")
@@ -243,6 +243,32 @@ def test_the_switch_after_the_code_is_linked_and_lifts_the_quarantine(w):
     assert w.slots.join(1).state == "linked"
     assert _variants(w).count("linked") == 1
     assert w.events("slots").of("evt_gateway_rekey_done") == [], "смена после кода сказана как ручная"
+
+
+def _transit(w):
+    """Слоты 1–3 с VPN-транзитом и своими подсетями."""
+    for n in (1, 2, 3):
+        w.slot(n, lan=[f"192.168.{n}.0/24"], lan_mode=True)
+
+
+def _neighbours(w, slot: int) -> list[int]:
+    return [p.slot for p in w.slots.peers(slot).peers]
+
+
+def test_a_slot_under_a_replace_join_is_out_of_the_transit_until_its_keys_are_fixed(w):
+    _transit(w)
+    _connected(w, kind="replace", slot=1)
+    assert w.slots.get(1).replacing is True, "слот под заявкой замены не назван заменой"
+    assert 1 not in _neighbours(w, 2), "слот в замене до фиксации ключей — сосед по связи подсетей"
+
+
+def test_a_replace_join_that_is_linked_brings_the_slot_back_to_the_transit(w):
+    """Ключи зафиксированы (`linked`) — замена кончилась, хотя заявка ещё ждёт итога: слот снова сосед."""
+    _transit(w)
+    _finished(w, kind="replace", slot=1)
+    assert w.slots.join(1).state == "linked"
+    assert w.slots.get(1).replacing is False, "слот назван заменой после фиксации ключей"
+    assert 1 in _neighbours(w, 2), "слот после фиксации ключей не вернулся в связь подсетей"
 
 
 def test_the_finished_join_says_done_once(w):

@@ -11,11 +11,15 @@
 свою отметку, любая доставленная — отметку, поставленную не позже её снятия. Отказ чата насовсем
 (`refused`) закрывает месяц месячной копии и отметку копии по отметке, но отметку «нужна копия», которую
 месячная копия лишь покрыла бы, оставляет: изменение так и не попало в чат — копию по нему снимет такт
-отметки. Какая это была копия, модуль знает по моменту снятия — памятью процесса: перезапуск до доставки
-её забывает, месяц остаётся не закрытым, и догон на старте снимет копию заново. Копия, отданная на
-доставку, второй раз не отдаётся:
-её событие ждёт в очереди без срока, пока его не доставят или не отвергнут (копия нужнее всего, когда бот
-лежал дольше суток).
+отметки.
+
+Копия такта, отданная на доставку, второй раз не снимается и не отдаётся: что она закроет, лежит в базе
+(`store.WAITING`) одной транзакцией с выпуском события, и перезапуск этого не забывает. Ждёт не больше одной
+полной и одной частичной копии: событие идёт нитью своего вида, свежая копия вытесняет ждущую строку в
+очереди, а её запись — в ключе. У вытеснения действия нет, поэтому новая запись берёт у прежней то, чего у
+неё самой нет (месяц, отметку): доставка свежей закрывает и долг вытесненной. Частичная не вытесняет полную —
+у них разные нити. Событие ждёт без срока, пока его не доставят или не отвергнут (копия нужнее всего, когда
+бот лежал дольше суток).
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ from awgbot.agent.backups import _archive, _mail, _prints, _slots, _time
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.jobs import MONTHLY
 from awgbot.agent.backups.model import ENABLED, HOST, NO_PHRASE, Made
-from awgbot.agent.backups.store import EVENT, EVENT_FILE, MONTH, NOKEY, PHRASE, PRINTS
+from awgbot.agent.backups.store import EVENT, MONTH, NOKEY, PHRASE, PRINTS, WAITING
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -58,6 +62,35 @@ def fields(made: Made) -> dict[str, Any]:
 
 def _emit(ctx: Ctx, made: Made) -> None:
     ctx.events.emit(ev.evt_backup_partial if made.partial else ev.evt_backup_done, "", fields(made))
+
+
+_KINDS: Final = ("full", "partial")
+
+
+def _waiting(ctx: Ctx) -> dict[str, dict[str, Any]]:
+    """Копии такта, отданные на доставку: вид → {at, month?, mark?}; мусор в ключе — не запись."""
+    got = ctx.store.get_json(WAITING)
+    return {k: dict(v) for k, v in got.items() if k in _KINDS and isinstance(v, dict)}
+
+
+def _owed(ctx: Ctx, key: str, value: str) -> bool:
+    """Ждёт ли доставки копия, которая закроет этот месяц (`month`) или эту отметку (`mark`)."""
+    return any(str(e.get(key) or "") == value for e in _waiting(ctx).values())
+
+
+def _hand(ctx: Ctx, made: Made, *, month: str = "", mark: str = "") -> None:
+    """Отдать копию такта на доставку: запись того, что закроет её доставка, и событие — одной транзакцией."""
+    kind = "partial" if made.partial else "full"
+    with ctx.store.tx(immediate=True):
+        waiting = _waiting(ctx)
+        old = waiting.get(kind, {})
+        entry: dict[str, Any] = {"at": str(made.made_at)}
+        for key, own in (("month", month), ("mark", mark)):
+            if own or old.get(key):
+                entry[key] = own or str(old[key])
+        waiting[kind] = entry
+        ctx.store.put_json(WAITING, waiting)
+        _emit(ctx, made)
 
 
 def _host_refused(ctx: Ctx, e: HostRefused, *, once: bool) -> None:
@@ -123,7 +156,6 @@ def covered(ctx: Ctx, made_at: str) -> None:
     try:
         if ctx.clock.parse(made_at).timestamp() >= ctx.clock.parse(str(due["at"])).timestamp():
             ctx.store.drop(EVENT)
-            ctx.store.drop(EVENT_FILE)
     except ValueError:
         return
 
@@ -133,29 +165,29 @@ def event_done(ctx: Ctx, at: str) -> None:
     событий не было (иначе следующая копия — по ним)."""
     if str(ctx.store.get_json(EVENT).get("at") or "") == str(at):
         ctx.store.drop(EVENT)
-    ctx.store.drop(EVENT_FILE)
 
 
 def _month_done(ctx: Ctx, month: str) -> None:
-    with ctx.live.lock:
-        for made_at, ym in list(ctx.live.months.items()):
-            if ym <= month:
-                ctx.live.months.pop(made_at, None)
     if ctx.store.get(MONTH) < month:
         ctx.store.put(MONTH, month)
 
 
 def delivered(ctx: Ctx, made_at: str, refused: bool) -> None:
-    with ctx.live.lock:
-        month = ctx.live.months.get(made_at)
-        event_at = ctx.live.events.pop(made_at, None)
-    if event_at is not None:
-        event_done(ctx, event_at)
-        return
-    if month is not None:
-        _month_done(ctx, month)
-    if not refused:
-        covered(ctx, made_at)
+    """Копия, снятая в `made_at`, доставлена (`refused` — отвергнута насовсем): её запись ожидания снята и
+    закрыто то, что запись несла. У копии кнопкой записи нет — она только покрывает отметку. Вытесненная
+    строка сюда не доходит (очередь её не подтверждает), поэтому запись свежей копии её момент не снимет."""
+    with ctx.store.tx(immediate=True):
+        waiting = _waiting(ctx)
+        kind = next((k for k, e in waiting.items() if str(e.get("at") or "") == str(made_at)), "")
+        entry = waiting.pop(kind, {})
+        if kind:
+            ctx.store.put_json(WAITING, waiting)
+        if entry.get("month"):
+            _month_done(ctx, str(entry["month"]))
+        if entry.get("mark"):
+            event_done(ctx, str(entry["mark"]))
+        if not refused:
+            covered(ctx, made_at)
 
 
 def missed_told(ctx: Ctx, month: str) -> None:
@@ -176,9 +208,7 @@ def monthly(ctx: Ctx, catchup: bool) -> None:
     if not last:
         ctx.store.put(MONTH, ym)                       # первый запуск — только запоминает месяц
         return
-    with ctx.live.lock:
-        pending = ym in ctx.live.months.values()
-    if pending:
+    if _owed(ctx, "month", ym):
         return                                         # копия месяца ждёт доставки событием
     held = _slots.busy(ctx)
     if held is not None:
@@ -201,9 +231,7 @@ def monthly(ctx: Ctx, catchup: bool) -> None:
         _month_done(ctx, ym)
         covered(ctx, made_at)
         return
-    with ctx.live.lock:
-        ctx.live.months[made_at] = ym
-    _emit(ctx, made)
+    _hand(ctx, made, month=ym)
 
 
 # ── по отметке ───────────────────────────────────────────────────────────────
@@ -246,18 +274,6 @@ def _due(ctx: Ctx) -> dict[str, Any] | None:
     return due
 
 
-def _kept(ctx: Ctx, at: str) -> tuple[Made, Path] | None:
-    """Копия, снятая по этой отметке прошлым тактом и ещё не доставленная, — та же (не собирать новую)."""
-    kept = ctx.store.get_json(EVENT_FILE)
-    path = Path(str(kept.get("path") or ""))
-    if kept.get("at") != at or not kept.get("made_at") or not path.name or not path.is_file():
-        return None
-    why = [w for w in (ctx.store.get_json(EVENT).get("why") or []) if isinstance(w, dict)]
-    made = Made(names=[path.name], partial=bool(kept.get("partial")), made_at=Moment(str(kept["made_at"])),
-                caption=_slots.caption(ctx, why))
-    return made, path
-
-
 def event_tick(ctx: Ctx) -> None:
     if not ctx.conf.get(ENABLED):
         ctx.store.drop(EVENT)                          # копии выключили после события — отметка прочь
@@ -268,30 +284,22 @@ def event_tick(ctx: Ctx) -> None:
     if due is None:
         return
     at = str(due["at"])
-    if ctx.live.event_sent == at:
+    if _owed(ctx, "mark", at):
         return                                         # копия по этой отметке ждёт доставки событием
-    got = _kept(ctx, at)
-    if got is None:
-        made_at = ctx.clock.moment()
-        why = [w for w in (due.get("why") or []) if isinstance(w, dict)]
-        try:
-            made, path = _write(ctx, why, made_at)
-        except _archive.NoPhrase:
-            return
-        except HostRefused as e:
-            _host_refused(ctx, e, once=True)
-            return
-        ctx.store.put_json(EVENT_FILE, {"at": at, "path": str(path), "made_at": made_at, "partial": made.partial})
-    else:
-        made, path = got
+    made_at = ctx.clock.moment()
+    why = [w for w in (due.get("why") or []) if isinstance(w, dict)]
+    try:
+        made, path = _write(ctx, why, made_at)
+    except _archive.NoPhrase:
+        return
+    except HostRefused as e:
+        _host_refused(ctx, e, once=True)
+        return
     made = _deliver(ctx, made, path)
     if made.mailed_to is not None:
         event_done(ctx, at)
         return
-    with ctx.live.lock:
-        ctx.live.events[made.made_at] = at
-    ctx.live.event_sent = at
-    _emit(ctx, made)
+    _hand(ctx, made, mark=at)
 
 
 __all__ = ["MONTHLY", "covered", "delivered", "event_tick", "fields", "make", "missed_told", "monthly"]

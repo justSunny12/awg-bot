@@ -7,7 +7,7 @@
   `export`, `restore`);
 - `identity` — `admin` (привязки Telegram администратора: при снятии — в метку копии «чей это сервер», при
   осмотре — здешние для сверки «своя ли копия» из чата); `mail` — `box`, `send`;
-  `telegram` — `ui_export`, `ui_put`, `adapter`; `slots` — `list`, `get`, `link`, `bot`, `keep_block`,
+  `telegram` — `ui_export`, `ui_put`; `slots` — `list`, `get`, `link`, `bot`, `keep_block`,
   `channel`, `channel_ports`, `joins`, `rekey_state`; `peers` — `ifaces`; `updates` — `installed`, `install`;
 - `configs` — `server_host` (отпечаток адреса сервера); без умолчания, как и `words`: забытый в сборке, он молча
   оставил бы отпечатки без адреса;
