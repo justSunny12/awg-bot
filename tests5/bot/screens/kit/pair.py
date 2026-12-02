@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import ipaddress
 import os
@@ -46,8 +47,9 @@ from tests5.kit import FakeClock
 
 from .agent import ZONE, Agent, down, up
 from .bot import GW_TOKENS, TOKEN, StandBot, connect
-from .host import ServerHost
+from .host import AFTER_START, ServerHost
 from .host_gw import HOST, GatewayHost
+from .host_wire import Wires, connect as wire_up
 from .shots import Stand
 from .world import World
 from .world_gw import SERVER, STARTS_UNMODELED as GW_STARTS
@@ -164,10 +166,36 @@ class Pair:
     gateways: list[Stand]
     bridge: Bridge
     clock: FakeClock
+    dirs: list[Path] = field(default_factory=list)          # каталоги ролей: сервер, затем шлюзы
+    wires: dict[int, Wires] = field(default_factory=dict)   # провода шлюза пары (по его номеру) до сервера
 
     @property
     def gateway(self) -> Stand:
         return self.gateways[0]
+
+    def now(self) -> int:
+        """Часы мира секундами эпохи — момент рукопожатия провода."""
+        return int(self.clock.now().timestamp())
+
+    def wire(self, gateway: int, iface: str) -> Wires:
+        """Провода шлюза `gateway` до сервера по линку слота `iface`: с этого момента обе модели хоста читают
+        рукопожатие линка и аплинка с них. Линк слота сервер заводит командой подключения — провод кладёт мир
+        между командой и её вводом на шлюзе."""
+        server: Any = self.server.agent.model
+        model: Any = self.gateways[gateway].agent.model          # модель хоста шлюза в поле общей формы агента
+        found = self.wires[gateway] = wire_up(server, model, iface, self.now)
+        return found
+
+    async def rebot(self, gateway: int) -> StandBot:
+        """Служба хоста перезапустила часть бота шлюза `gateway`: прежнее соединение бота закрыто, новое открыто
+        тем же токеном — по нему агент шлюза узнаёт итог положенного токена. Мир шлюза — над новым соединением."""
+        old = self.gateways[gateway]
+        await old.bot.close()
+        bot = await connect(old.agent.path, self.dirs[gateway + 1], self.clock, token=old.bot.token)
+        # тот же мир над новым соединением: счёт ключей действий продолжается, иначе повтор ключа вернул бы
+        # прежний ответ вместо нового действия
+        self.gateways[gateway] = Stand(old.agent, bot, dataclasses.replace(old.world, link=bot.link))
+        return bot
 
     def stands(self) -> list[Stand]:
         return [self.server, *self.gateways]
@@ -223,10 +251,13 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
     socks = [_sub(sockdir, "s")] + [_sub(sockdir, f"g{i or ''}") for i in range(gateways)]
     agents: list[Agent] = []
     bots: list[StandBot] = []
+    made: Pair | None = None
     try:
         _named(monkeypatch, health, mon, server_host)
         agents.append(await up(dirs[0], monkeypatch, str(socks[0]), role="server", clock=clock,
                                model=server, zone=zone, nets=nets))
+        for op, method in AFTER_START.items():      # слотам сопряжения нужны факты, которых старт роли не ждёт
+            agents[0].host.answer_with(op, getattr(agents[0].model, method))
         for model, folder, sock in zip(models, dirs[1:], socks[1:]):
             _named(monkeypatch, health, mon, gateway_host, dial=model.dial)
             found: Any = model                              # модель хоста той же формы, что у сервера
@@ -235,11 +266,13 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
         for agent, folder, token in zip(agents, dirs, (TOKEN, *GW_TOKENS)):
             bots.append(await connect(agent.path, folder, clock, token=token))
         stands = [Stand(a, b, World(a, b.link, clock)) for a, b in zip(agents, bots)]
-        made = Pair(stands[0], stands[1:], bridge, clock)
+        made = Pair(stands[0], stands[1:], bridge, clock, dirs)
         yield made
         missed = made.unanswered()
         assert not missed, f"операции службы хоста без ответа модели стенда: {missed}"
     finally:
+        if made is not None:            # бот шлюза мог переподключиться: закрывается нынешнее соединение
+            bots = [s.bot for s in made.stands()]
         for b in bots:
             await b.close()
         for a in agents:
@@ -247,8 +280,8 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
 
 
 def _gateway_models(given: GatewayHost | Sequence[GatewayHost] | None, count: int) -> list[GatewayHost]:
-    if given is None:
-        return [GatewayHost() for _ in range(count)]
+    if given is None:                   # шлюз пары до подключения: аплинка и метки выпуска нет до постановок
+        return [GatewayHost(joined=False) for _ in range(count)]
     found = [given] if isinstance(given, GatewayHost) else list(given)
     assert len(found) == count, f"моделей хоста шлюза {len(found)}, шлюзов {count}"
     return found

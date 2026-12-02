@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
 from awgbot.core.iface.model import ConfHead, Handshake, Params, Peer, PeerState
+from awgbot.core.dns.model import UsersDns
 from awgbot.core.fw.model import DropImage, HostSpec
 from awgbot.core.job.model import Job, JobId, Started
 from awgbot.core.model import Ran
@@ -24,6 +25,7 @@ from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
 
 from .host_link import LINK_ANSWERS, LinkHost
+from .host_route import ROUTE_ANSWERS, PolicyHost
 
 IFACE = "awg0"                                 # интерфейс сервера эталонов (`config.AWG_INTERFACE` 4.2.0)
 SUBNET = "10.8.1"                              # подсеть пользователей эталонов
@@ -87,6 +89,7 @@ class ServerHost:
     rules: tuple[Any, ...] = ()                 # правила маркировки
     domains: tuple[Any, ...] = ()               # списки доменов наборов назначения
     links: LinkHost = field(default_factory=LinkHost)   # линки слотов и замок установки
+    policy: PolicyHost = field(default_factory=PolicyHost)   # таблицы слотов и таблица адресов в туннеле
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
@@ -95,6 +98,9 @@ class ServerHost:
             host.answer_with(op, getattr(self, method))
         for op, method in LINK_ANSWERS.items():
             host.answer_with(op, getattr(self.links, method))
+        for op, method in ROUTE_ANSWERS.items():
+            host.answer_with(op, getattr(self.policy, method))
+        self.policy.link_up = lambda link: link in self.links.link_names()
         self.links.server = ConfHead(name=IfName(IFACE), port=PORT, table_off=False, joining=False,
                                      addrs=(f"{SUBNET}.1/24",))
         return host
@@ -255,9 +261,20 @@ class ServerHost:
         """`fw.host_accepted`: принятая таблица с маскарадом подсети пользователей."""
         return HostSpec(ssh_port=Port(22), tunnel_nets4=(Net4(f"{SUBNET}.0/24"),), tunnel_ifs=(IfName(IFACE),))
 
+    def users_state(self) -> UsersDns:
+        """`dns.users_state`: резолвера пользователей на сервере нет. Отвечает только после старта роли (ответ
+        подключает пара, `answer_after_start`): шаги старта резолвера у стендов одной роли идут без ответа, как
+        и прежде, а слотам сопряжения факт нужен."""
+        return UsersDns(installed=False, listen=(), active=None)
+
     def acct_get(self) -> None:
         """`fw.acct_get`: таблицы учёта нет — трафик через шлюзы эталонам главной не нужен."""
         return None
 
 
-__all__ = ["ANSWERS", "IFACE", "Live", "SUBNET", "ServerHost"]
+# операции, на которые модель отвечает только после старта роли: шаги старта, которые их зовут, у стендов одной
+# роли числятся непрошедшими (`agent.STARTS_UNMODELED`), а ответ на старте сменил бы то, что эти шаги шлют миру
+AFTER_START: dict[str, str] = {"dns.users_state": "users_state"}
+
+
+__all__ = ["AFTER_START", "ANSWERS", "IFACE", "Live", "SUBNET", "ServerHost"]

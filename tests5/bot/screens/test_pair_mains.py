@@ -149,3 +149,52 @@ async def test_a_host_operation_without_an_answer_from_a_session_thread_fails_th
                                lambda: "link.gw_link_get" in [c.op for c in host.calls[before:]])
             assert p.unanswered() == {"gateway1": ["link.gw_link_get"]}
     assert "без ответа" in str(caught.value) and "link.gw_link_get" in str(caught.value)
+
+
+async def _brought(p, gateway: int, slot: int) -> None:
+    """Слот доведён с обеих сторон: сессия открыта не сопряжением, документ применён без ждущих решений, шлюз
+    управляется администратором сервера."""
+    w = p.server.world
+    gw = p.gateways[gateway].agent
+    assert gw.api("gw.join").progress().phase == "done"
+    assert await w.wire(w.admin, slots_api.Api, "slots", "joins") == []
+    channel = await w.wire(w.admin, slots_api.Api, "slots", "channel", slot)
+    assert channel.online, channel
+    state = gw.api("gw.channel").state()
+    assert state.online and not state.joining, state
+    cfg = await w.wire(w.admin, slots_api.Api, "slots", "cfg", slot)
+    assert (cfg.due, cfg.failed, cfg.wait, cfg.declined) == ([], [], [], []), cfg
+    assert cfg.gen_gateway == cfg.gen and cfg.applied_at is not None, cfg
+    assert gw.api("gw.ask").questions() == []
+    mine, theirs = p.server.agent.api("identity").admin(), gw.api("identity").admin()
+    assert theirs is not None and mine is not None and theirs.chat is not None and mine.chat is not None
+    assert (theirs.chat.provider, theirs.chat.subject) == (mine.chat.provider, mine.chat.subject), (theirs, mine)
+
+
+async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypatch, sockdir):
+    """Сопряжение до конца: смена ключей закреплена, первый документ применён, бот шлюза принят — без операций
+    службы хоста, на которые модель не ответила (сторож на выходе из пары)."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": WP.Releases()}) as p:
+        await WA.base(p.server.world)
+        await WA.routing(p.server.world)
+        with p.sessions():
+            started = time.monotonic()
+            slot = await WP.join(p)
+            took = time.monotonic() - started
+            await _brought(p, 0, slot)
+            assert not p.gateway.agent.api("channels.telegram").adapter().waiting
+            assert p.gateway.agent.model.join.adapter_token == GW_TOKENS[0]
+    assert took < 20.0, f"сопряжение ждало настоящих сроков: {took:.1f} с"
+
+
+async def test_two_gateways_each_bring_their_slot_to_done(tmp_path, monkeypatch, sockdir):
+    async with pair(tmp_path, monkeypatch, sockdir, gateways=2, nets={"updates": WP.Releases()}) as p:
+        await WA.base(p.server.world)
+        await WA.routing(p.server.world)
+        with p.sessions():
+            first = await WP.join(p, 0)
+            second = await WP.join(p, 1)
+            assert first != second
+            await WP.settled(p, 0, first)          # второй слот меняет документ первого — он досылается
+            await _brought(p, 0, first)
+            await _brought(p, 1, second)

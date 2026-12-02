@@ -233,10 +233,13 @@ def test_rekey_handshake_only_after_server_commit() -> None:
     _call(w.gwh, "link.gw_join", w.stage(), None)
     _call(w.srv, "link.slot_rekey", SLOT_LINK, "stage")
     nxt = _call(w.srv, "link.slot_side", IfName(SLOT), "next")
+    before = w.now()
+    assert w.hs() == (before, before)
     w.clock.shift(seconds=30)
     got = _call(w.gwh, "link.gw_link_apply", nxt, (), None)
     assert got.how == "restarted"
-    assert w.hs() == (None, None), "новые ключи шлюза рукопожались со старыми ключами сервера"
+    # ядро помнит прежнее рукопожатие: оно стареет, а не пропадает и не становится новее
+    assert w.hs() == (before, before), "новые ключи шлюза рукопожались со старыми ключами сервера"
     w.clock.shift(seconds=2)
     assert _call(w.srv, "link.slot_rekey", SLOT_LINK, "commit").how == "committed"
     assert w.hs() == (w.now(), w.now())

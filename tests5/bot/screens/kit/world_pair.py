@@ -4,7 +4,7 @@
         await world_admin.base(p.server.world)
         await world_gw.admin(p.gateway.world)
         with p.sessions():
-            slot = await join(p)                   # команда от администратора сервера → терминал шлюза → код
+            slot = await join(p)                   # команда → терминал шлюза → код → смена ключей → документ
 
 Бот шлюза подключается путём продукта: номер слота следующей команды (`slots.join_peek`), токен бота шлюза на
 этот номер (`slots.join_bot_put`), команда с уже записанным токеном (`BotChoice(keep=True)`).
@@ -23,7 +23,9 @@ from typing import Any, Awaitable, Callable
 
 from awgbot.agent import serve
 from awgbot.agent.gw.join import api as join_api
+from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
+from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
@@ -33,7 +35,7 @@ from awgbot.proto.transport.inproc import InProc
 from tools import agentcli
 
 from .agent import Agent
-from .pair import Pair
+from .pair import Pair, tick
 
 WAIT_S = 10.0                          # предел провала: событие второй стороны так и не пришло
 
@@ -86,22 +88,27 @@ async def until_async(what: str, probe: Callable[[], Awaitable[Any]], limit: flo
         await asyncio.sleep(0.01)
 
 
-async def issue(p: Pair, gateway: int = 0) -> Issued:
-    """Команда подключения нового слота от администратора сервера с токеном бота шлюза `gateway` пары."""
+async def issue(p: Pair, gateway: int = 0, device: int | None = None) -> Issued:
+    """Команда подключения нового слота от администратора сервера с токеном бота шлюза `gateway` пары; `device` —
+    устройство администратора, которым слот назовётся."""
     w = p.server.world
     await w.wire(w.admin, updates_api.Api, "updates", "check")
     slot = await w.wire(w.admin, slots_api.Api, "slots", "join_peek")
     await w.wire(w.admin, slots_api.Api, "slots", "join_bot_put", slot, p.gateways[gateway].bot.token, None)
-    got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, None,
+    got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, device,
                                BotChoice(token=None, keep=True))
     return got
 
 
-async def join(p: Pair, gateway: int = 0) -> int:
+async def code(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     """Слот шлюза `gateway` пары сопряжением до принятого кода: строка слота у сервера, шлюз вышел из фазы
-    сверки. Нужно `p.sessions()` (слушатель канала сервера и сессия шлюза). Ответ — номер слота. Доведение (смена
-    ключей и первый документ `gw.cfg`) идёт тактами сторон — его сценарии зовут сами."""
-    issued = await issue(p, gateway)
+    сверки. Нужно `p.sessions()` (слушатель канала сервера и сессия шлюза). Ответ — номер слота. Провод линка
+    кладётся между командой (сервер завёл линк слота) и её вводом на шлюзе (шлюз поднял линк по токену)."""
+    links = p.server.agent.model.links.slots
+    before = set(links)
+    issued = await issue(p, gateway, device)
+    (iface,) = set(links) - before
+    p.wire(gateway, iface)
     term = terminal(p.gateways[gateway].agent)
     first: Progress = term.begin(issued.command)
     assert first.phase == "pairing", first
@@ -114,6 +121,72 @@ async def join(p: Pair, gateway: int = 0) -> int:
     return int(issued.join.slot)
 
 
+async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
+    """Слот шлюза `gateway` пары сопряжением до конца: смена ключей линка закреплена обеими сторонами, первый
+    документ применён, шлюз в фазе `done`, заявок у сервера нет, бот шлюза принят на положенном токене. Такты,
+    которые в работе зовёт планировщик по просьбе сторон, зовёт мир — когда сторона дошла до места, где их
+    просит. Нужно `p.sessions()`. Ответ — номер слота."""
+    slot = await code(p, gateway, device)
+    server, gw = p.server, p.gateways[gateway]
+    slots = server.agent.api("slots")
+    # `going` — `link_go` ушёл шлюзу, сторона сервера ещё на прежних ключах: здесь сервер просит такт переключения
+    await until("сервер отдал шлюзу команду переключения ключей", lambda: slots.rekey_state(slot).stage == "going")
+    await _tick(server, "slots.rekey_commit")
+    rekey = gw.agent.api("gw.rekey")
+    await until("шлюз закрепил новые ключи", lambda: _fixed(rekey.state()))
+    await _tick(gw, "gw.join.finish")
+    term = terminal(gw.agent)
+    channel = gw.agent.api("gw.channel")
+    await until("шлюз на постоянных ключах открыл обычную сессию",
+                lambda: _phase(term) == "linked" and _open(channel.state()))
+    # снимок шлюза: в работе замер монитора идёт при старте роли и по сроку, сессия отдаёт его серверу; документ
+    # сервер собирает по снимку (без него слать нечего — неизвестно, что на шлюзе уже стоит)
+    await _tick(gw, "gw.mon.tick")
+    await _tick(gw, "gw.mon.push")
+    await until("сопряжение на шлюзе дошло до конца", lambda: _phase(term) == "done")
+    await until("заявок сопряжения у сервера нет", lambda: not slots.joins())
+    await p.rebot(gateway)
+    adapter = p.gateways[gateway].agent.api("channels.telegram")
+    await until("бот шлюза принят на положенном токене", lambda: not adapter.adapter().waiting)
+    await settled(p, gateway, slot)
+    return slot
+
+
+async def settled(p: Pair, gateway: int, slot: int, limit: float = WAIT_S) -> None:
+    """Документ слота `slot` шлюза `gateway` применён и сервер это видит. Сервер досылает документ тактом
+    доставки (новый слот меняет документы прежних: подсети соседей), шлюз применяет его в потоке сессии, а сервер
+    узнаёт поколение шлюза только из снимка — снимок отстаёт до замера монитора. Мир зовёт такты, пока сервер не
+    увидит документ применённым (событие сторон), а не ждёт сроков."""
+    slots = p.server.agent.api("slots")
+    gw = p.gateways[gateway]
+    deadline = time.monotonic() + limit
+    await _tick(p.server, "slots.deliver")
+    while not _applied(slots.cfg(slot)):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"не дождались: документ слота {slot} применён — {slots.cfg(slot)}")
+        await _tick(gw, "gw.mon.tick")
+        await _tick(gw, "gw.mon.push")
+        await asyncio.sleep(0.01)
+
+
+def _applied(got: Any) -> bool:
+    return got.gen_gateway == got.gen and not got.due and not got.failed
+
+
+async def _tick(stand: Any, job: str) -> Any:
+    """Такт в своём потоке, как у планировщика: такт, который спрашивает бота роли синхронным вызовом, из цикла
+    событий стенда (там же живёт соединение бота) ждал бы сам себя."""
+    return await asyncio.to_thread(tick, stand, job)
+
+
+def _open(got: State) -> bool:
+    return got.online and not got.joining
+
+
+def _fixed(got: Rekey | None) -> bool:
+    return got is not None and got.phase == "fixed"
+
+
 def _code(term: join_api.Api) -> Progress | None:
     got = term.progress()
     return got if got is not None and got.code else None
@@ -124,4 +197,4 @@ def _phase(term: join_api.Api) -> str:
     return "" if got is None else got.phase
 
 
-__all__ = ["WAIT_S", "issue", "join", "terminal", "until", "until_async"]
+__all__ = ["WAIT_S", "code", "issue", "join", "settled", "terminal", "until", "until_async"]
