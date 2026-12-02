@@ -22,6 +22,7 @@ from typing import ContextManager, Final, Mapping
 from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.state import State
 from awgbot.proto import codec, owners
 from awgbot.proto.errors import ApiError
@@ -144,15 +145,15 @@ class Store:
         try:
             self._state.put(UPLINK_TXN, json.dumps({"iface": j.iface, "pub": j.pub, "prev_pub": j.prev_pub,
                                                     "at": j.at, "pending": j.pending}, sort_keys=True))
-        except sqlite3.Error as e:
-            raise WriteFailed(str(e)) from e
+        except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра: `detail` доходит до человека
+            raise WriteFailed(str(e.__cause__ or e)) from e
 
     def journal_drop(self) -> None:
         """Убрать журнал; не прошло в базу — `WriteFailed`."""
         try:
             self._state.delete(UPLINK_TXN)
-        except sqlite3.Error as e:
-            raise WriteFailed(str(e)) from e
+        except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра: `detail` доходит до человека
+            raise WriteFailed(str(e.__cause__ or e)) from e
 
 
 __all__ = ["ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "SEEN", "Seen", "Store",

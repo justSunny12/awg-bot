@@ -28,7 +28,7 @@ from awgbot.agent.backups import _files, _wait
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import LostDevice, RestoreCode, RestoreMerge, SlotPlan
 from awgbot.agent.backups.store import PROVISION
-from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.kernel.host import HostRefused, unsettled
 from awgbot.agent.kernel.wiring import Start
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -89,10 +89,11 @@ def _written(path: Path) -> int | None:
 
 def provision(ctx: Ctx) -> None:
     """Такт после старта: итог восстановления просил развернуть обвязку доступа через шлюзы — разворачивает
-    операция модуля маршрутов; отказ операции и окончательный отказ службы хоста — итог: строка журнала (обвязку
-    развернёт администратор из чата). Временный отказ службы хоста (`busy`, её нет на сокете) и отказ базы — сбой
-    хода: просьба стоит, ход повторит планировщик. Просьба снимается по итогу, а не до него: пока она стоит, доступ
-    говорит «обвязка разворачивается», а обрыв процесса посреди развёртывания повторит его на следующем старте."""
+    операция модуля маршрутов. Итог — отказ операции или окончательный отказ службы хоста: строка журнала (обвязку
+    развернёт администратор из чата), просьба снимается. Отказ службы хоста, который не итог (`unsettled`: её нет,
+    занята, связь оборвалась посреди развёртывания, она перезапущена и задания не помнит), и отказ базы — сбой
+    хода: просьба стоит, ход повторит планировщик. Повтор безопасен: идущему развёртыванию служба хоста второе не
+    начнёт, а законченное повтор проверит и доведёт. Пока просьба стоит, доступ говорит «обвязка разворачивается»."""
     if ctx.routing is None or ctx.store.get(PROVISION) != "1":
         return
     try:
@@ -101,7 +102,7 @@ def provision(ctx: Ctx) -> None:
         log.warning("обвязка доступа через шлюзы после восстановления не развёрнута: %s %s", e.name,
                     e.data.get("why") or "")
     except HostRefused as e:
-        if later(e.refusal):        # просьба стоит, ход повторит планировщик
+        if unsettled(e.refusal):    # не итог: просьба стоит, ход повторит планировщик
             raise
         log.warning("обвязка доступа через шлюзы после восстановления не развёрнута: %s", e)
     with ctx.store.tx(immediate=True):

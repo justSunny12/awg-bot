@@ -214,3 +214,35 @@ def test_a_temporary_refusal_of_the_host_service_fails_the_run_and_the_ask_stand
     routing.host = None
     _tick(b)
     assert routing.calls == 2 and Provisioning(b.api).pending() is False
+
+
+@pytest.mark.parametrize("op, code, why", [
+    ("job.wait", "unavailable", "closed"), ("job.wait", "unavailable", "io"), ("route.provision", "unavailable", "unsent"),
+    ("job.wait", "timeout", "job"), ("job.wait", "invalid", "unknown"), ("route.provision_result", "invalid", "unknown"),
+])
+def test_a_refusal_that_is_not_an_outcome_keeps_the_ask_and_the_run_is_repeated(rig, caplog, op, code, why):
+    b, routing = rig()
+    routing.host = HostRefused(HostRefusal(op=op, code=code, why=why))
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge(provision=True)))
+    run_step(b)
+    with caplog.at_level(logging.WARNING, logger="awgbot.agent.backups"):
+        with pytest.raises(HostRefused):
+            _tick(b)
+    assert [r for r in caplog.records if r.name == "awgbot.agent.backups"] == [], "исход не узнан, а сказано «не развёрнута»"
+    assert Provisioning(b.api).pending() is True, "просьба снята, хотя исход развёртывания не узнан"
+    routing.host = None
+    _tick(b)
+    assert routing.calls == 2 and Provisioning(b.api).pending() is False
+
+
+@pytest.mark.parametrize("op, code, why", [("route.provision", "invalid", "shape"), ("route.provision", "invalid", "unknown"),
+                                           ("route.provision", "unavailable", "scripts"), ("route.provision", "denied", "")])
+def test_a_refusal_of_a_live_host_service_is_the_outcome(rig, caplog, op, code, why):
+    b, routing = rig()
+    routing.host = HostRefused(HostRefusal(op=op, code=code, why=why))
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge(provision=True)))
+    run_step(b)
+    with caplog.at_level(logging.WARNING, logger="awgbot.agent.backups"):
+        _tick(b)
+    assert len([r for r in caplog.records if r.name == "awgbot.agent.backups"]) == 1, "итог не сказан одной строкой"
+    assert Provisioning(b.api).pending() is False

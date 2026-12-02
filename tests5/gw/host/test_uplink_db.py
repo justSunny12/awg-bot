@@ -13,6 +13,7 @@ import sqlite3
 import pytest
 
 from awgbot.agent.gw.host.store import UPLINK_TXN
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.state import State
 from awgbot.core.link.model import UplinkKeys
 
@@ -22,25 +23,34 @@ from ._make import NEW_PUB, UPLINK_NEW, UPLINK_PUB, UPLINK_TEXT, Scene, host_sta
 class _Db:
     """Запись журнала транзакции аплинка в базу агента отказывает, пока `full` (как при кончившемся месте)."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, put: bool = False, drop: bool = True) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, put: bool = False, drop: bool = True,
+                 busy: bool = False) -> None:
         self.full = True
+        self.busy = busy                             # отказ замка записи ядра вместо ошибки базы
         self.tried: list[str] = []
         real_put, real_delete = State.put, State.delete
 
         def put_(st: State, key: str, value: str, *, skip_same: bool = False) -> bool:
             if key == UPLINK_TXN and put and self.full:
                 self.tried.append("put")
-                raise sqlite3.OperationalError("database or disk is full")
+                raise self._error()
             return real_put(st, key, value, skip_same=skip_same)
 
         def delete_(st: State, key: str) -> None:
             if key == UPLINK_TXN and drop and self.full:
                 self.tried.append("drop")
-                raise sqlite3.OperationalError("database or disk is full")
+                raise self._error()
             real_delete(st, key)
 
         monkeypatch.setattr(State, "put", put_)
         monkeypatch.setattr(State, "delete", delete_)
+
+    def _error(self) -> Exception:
+        if not self.busy:
+            return sqlite3.OperationalError("database or disk is full")
+        e = WriteBusy()
+        e.__cause__ = sqlite3.OperationalError("database is locked")
+        return e
 
 
 def _dead_uplink() -> Scene:
@@ -166,3 +176,28 @@ def test_a_script_refusal_before_install_stays_refused(tmp_path):
     scene.begins.append(ran("refused", why="conf_rejected", text="DUMMY"))
     st, _ = host_stand(tmp_path, scene)
     assert st.api.uplink_put(uplink_conf()).state == "refused"
+
+
+# ── замок записи не взят ─────────────────────────────────────────────────────
+def test_a_journal_refused_the_write_lock_before_the_start_is_refused_with_the_text_of_the_database(tmp_path,
+                                                                                                     monkeypatch):
+    """Отказ замка записи — тот же «не записано»: `refused{why: write}`, `detail` — текст базы, а не слова ядра;
+    служба хоста не звана."""
+    st, scene = host_stand(tmp_path)
+    db = _Db(monkeypatch, put=True, drop=False, busy=True)
+    got = st.api.uplink_put(uplink_conf())
+    assert (got.state, got.why) == ("refused", "write"), got
+    assert got.detail == "database is locked", got.detail
+    assert db.tried == ["put"]
+    assert "link.gw_uplink_begin" not in scene.ops() and "link.gw_uplink_end" not in scene.ops(), scene.ops()
+
+
+def test_a_journal_refused_the_write_lock_after_the_revert_is_revert_pending(tmp_path, monkeypatch):
+    st, scene = host_stand(tmp_path, _dead_uplink())
+    db = _Db(monkeypatch, busy=True)
+    got = st.api.uplink_put(uplink_conf())
+    assert got.state == "revert_pending", got
+    assert db.tried == ["drop"]
+    db.full = False
+    back = st.api.uplink_recover()
+    assert back is not None and back.ok

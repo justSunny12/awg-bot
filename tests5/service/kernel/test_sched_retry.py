@@ -248,3 +248,46 @@ def test_a_busy_database_in_a_scheduled_run_is_one_warning_and_waits_for_the_sch
     lines = _busy_lines(caplog)
     assert [(r.levelno, r.exc_info) for r in lines] == [(logging.WARNING, None)], "занятая база — не одна строка без трассы"
     assert s.due() == {} and s.failures() == {NAME: 1}, "такт с расписанием получил повтор вне его"
+
+
+@pytest.mark.parametrize("op, code, why, calm", [
+    ("route.provision", "unavailable", "absent", True), ("route.provision", "busy", "job", True),
+    ("job.wait", "unavailable", "closed", True), ("job.wait", "timeout", "job", True),
+    ("job.wait", "invalid", "unknown", True), ("route.provision", "failed", "script", False),
+    ("unit.state", "invalid", "unknown", False),
+])
+@pytest.mark.parametrize("when", [OnStart(0), OnDemand(), Every(60)])
+def test_a_host_refusal_that_is_not_an_outcome_is_one_warning_without_a_trace(caplog, op, code, why, calm, when):
+    """Отказ службы хоста, который не итог, — очередь, а не поломка: одна строка без трассы с кодом отказа, счёт и
+    повтор — по правилу сбоя; отказ живой службы хоста по существу — строка с трассой, как прежде."""
+    from awgbot.agent.kernel.host.errors import HostRefusal, HostRefused
+    s, _, run, engine = make(when)
+    run.error = HostRefused(HostRefusal(op=op, code=code, why=why))
+    with caplog.at_level(logging.DEBUG, logger="awgbot.kernel.sched"):
+        if isinstance(when, Every):
+            engine.added[0][0]()
+        else:
+            s.run_now(NAME)
+    lines = _busy_lines(caplog)
+    assert len(lines) == 1 and (lines[0].exc_info is None) is calm, lines[0].getMessage()
+    assert (lines[0].levelno == logging.WARNING) is calm
+    assert (code in lines[0].getMessage()) is calm, "в строке без трассы нет кода отказа"
+    if isinstance(when, Every):
+        assert s.due() == {} and s.failures() == {NAME: 1}, "такт с расписанием получил повтор вне его"
+    else:
+        assert s.due() == {NAME: float(FAIL_RETRY_S)} and s.failures() == {NAME: 1}
+        assert lines[0].args[-1] == FAIL_RETRY_S
+
+
+def test_the_line_of_a_busy_database_carries_the_word_of_the_exception(caplog):
+    """Слово занятой базы — у исключения, одно: строка такта и строка задачи берут его оттуда."""
+    from awgbot.agent.kernel.sched import task_failed
+    word = str(WriteBusy())
+    assert word, "у отказа замка записи нет текста"
+    s, _, run, _ = make()
+    run.error = WriteBusy()
+    with caplog.at_level(logging.DEBUG, logger="awgbot.kernel.sched"):
+        s.run_now(NAME)
+        task_failed("peers.watch", WriteBusy(), 5.0, False)
+    got = [r for r in caplog.records if r.name == "awgbot.kernel.sched"]
+    assert [(r.args[0], str(r.args[1])) for r in got] == [(NAME, word), ("peers.watch", word)]

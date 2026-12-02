@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefused, api_error, later, refusal, wait
+from awgbot.agent.kernel.host import HostRefused, api_error, later, refusal, unsettled, wait
 from awgbot.core.job.model import WAIT_MAX, Job, Started
 from awgbot.core.model import Ran
 from awgbot.proto.client import options
@@ -51,6 +51,22 @@ def test_the_refusal_of_a_module_operation_says_it_came_from_the_host_service():
 ])
 def test_only_busy_and_an_absent_host_service_are_worth_a_retry(code, why, temporary):
     assert later(HostRefusal(op="x.y", code=code, why=why)) is temporary
+
+
+@pytest.mark.parametrize("op, code, why, open_", [
+    ("x.y", "busy", "lock", True), ("x.y", "busy", "job", True), ("x.y", "unavailable", "absent", True),
+    ("x.y", "unavailable", "connect", True), ("x.y", "unavailable", "unsent", True), ("x.y", "timeout", "", True),
+    ("job.wait", "timeout", "job", True), ("x.y", "unavailable", "io", True),
+    ("job.wait", "unavailable", "closed", True), ("job.wait", "invalid", "unknown", True),
+    ("route.provision_result", "invalid", "unknown", True),
+    ("route.provision", "invalid", "unknown", False), ("unit.state", "invalid", "unknown", False),
+    ("job.wait", "invalid", "shape", False), ("x.y", "failed", "exit", False), ("x.y", "denied", "class", False),
+    ("x.y", "unavailable", "scripts", False), ("x.y", "unavailable", "program", False), ("x.y", "limit", "out", False),
+])
+def test_a_refusal_is_not_an_outcome_while_the_work_is_not_begun_or_its_end_is_not_known(op, code, why, open_):
+    """Не итог — временный отказ, исход вызова не узнан, служба хоста не знает номера задания (ожидание и чтение
+    итога); отказ живой службы хоста по существу — итог."""
+    assert unsettled(HostRefusal(op=op, code=code, why=why)) is open_
 
 
 def test_the_exception_carries_the_refusal():

@@ -77,8 +77,20 @@ def later(refusal: HostRefusal) -> bool:
 
 def unsure(refusal: HostRefusal) -> bool:
     """Исход вызова не узнан: `timeout` либо `unavailable{why: io | closed}` — вызов ушёл, а ответ не пришёл,
-    операция могла начаться. Такой отказ не «не удалось»: ничего не снимать и не повторять, судить по факту."""
+    операция могла начаться. Такой отказ не «не удалось»: намерение не снимать, судить по факту ресурса."""
     return refusal.code == "timeout" or (refusal.code == "unavailable" and refusal.why in _UNSURE)
+
+
+def unsettled(refusal: HostRefusal) -> bool:
+    """Отказ — не итог работы: она не начата, временно (`later`), исход вызова не узнан (`unsure`) либо служба
+    хоста не знает номера задания (`invalid{why: unknown}` от `job.wait` и чтения итога `*_result`: она
+    перезапущена, реестр заданий — в памяти; работа могла дойти до конца или оборваться). Это не «удалось» и не
+    «не удалось»: намерение владельца стоит до факта. Факт даёт чтение ресурса либо повтор — повторять можно
+    только работу, которая сама приводит ресурс к цели, а второе её начало при идущем первом служба хоста
+    отклоняет (`busy{why: job}`)."""
+    lost = (refusal.code == "invalid" and refusal.why == "unknown"
+            and (refusal.op == "job.wait" or refusal.op.endswith("_result")))
+    return later(refusal) or unsure(refusal) or lost
 
 
 # отказы транспорта: службы хоста на сокете нет или соединение с ней оборвалось — она пропала (перезапуск,
@@ -91,4 +103,4 @@ def gone(r: HostRefusal) -> bool:
     return r.code == "unavailable" and r.why in GONE
 
 
-__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal", "unsure"]
+__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal", "unsettled", "unsure"]

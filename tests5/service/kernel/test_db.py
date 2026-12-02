@@ -102,22 +102,67 @@ def test_after_a_refused_lock_the_thread_commits_as_before(k, path):
     assert rows(path) == ["after"], "после отказа замка поток не коммитит"
 
 
-def test_busy_on_the_first_write_of_a_deferred_transaction_stays_a_database_error(k, path):
-    """«Занято» на первой записи отложенной транзакции — не отказ замка ядра: это запись без замка после
-    чтения, ей положено быть громкой."""
-    k.conn()                                       # соединение открыто до чужого замка: отказ — от BEGIN, а не от WAL
+def test_busy_on_the_first_write_of_a_deferred_transaction_is_the_same_refusal_of_the_lock(k, path):
+    """«Занято» на первой записи транзакции без `immediate` — тот же отказ замка, что на `BEGIN IMMEDIATE`: замок
+    просила эта запись, транзакцией ничего не записано. Причина — исходная ошибка базы; поток после него коммитит."""
+    k.conn()                                       # соединение открыто до чужого замка: отказ — от записи, а не от WAL
     holder = sqlite3.connect(path, isolation_level=None)
     holder.execute("BEGIN IMMEDIATE")
     try:
-        with pytest.raises(sqlite3.OperationalError):
+        with pytest.raises(errors.WriteBusy) as refused:
             with k.tx():
+                k.conn().execute("SELECT count(*) FROM t").fetchone()
                 put(k, "lost")
     finally:
         holder.execute("ROLLBACK")
         holder.close()
+    cause = refused.value.__cause__
+    assert isinstance(cause, sqlite3.OperationalError) and cause.sqlite_errorname == "SQLITE_BUSY"
     with k.tx():
         put(k, "after")
     assert rows(path) == ["after"]
+
+
+def test_busy_after_the_transaction_has_written_stays_a_database_error(k, path):
+    """«Занято» после записи этой же транзакции (второе соединение потока упёрлось в свой же замок) — поломка кода,
+    а не очередь к базе: остаётся ошибкой базы."""
+    with pytest.raises(sqlite3.OperationalError):
+        with k.tx():
+            put(k, "mine")
+            other = sqlite3.connect(path, timeout=0.05)
+            try:
+                other.execute("INSERT INTO t (v) VALUES ('other')")
+            finally:
+                other.close()
+    assert rows(path) == []
+
+
+@pytest.mark.parametrize("stale", ["snapshot", "read"])
+def test_a_write_under_a_stale_read_stays_a_database_error(k, path, stale):
+    """Запись под чтением, устаревшим после чужого коммита (`SQLITE_BUSY_SNAPSHOT`), — поломка кода, а не очередь:
+    расширенный код «занято» не принимается за отказ замка."""
+    other = sqlite3.connect(path, isolation_level=None)
+    conn = k.conn()
+    try:
+        with pytest.raises(sqlite3.OperationalError) as got:
+            if stale == "snapshot":
+                with k.snapshot():
+                    conn.execute("SELECT count(*) FROM t").fetchone()
+                    other.execute("INSERT INTO t (v) VALUES ('other')")
+                    with k.tx():
+                        put(k, "stale")
+            else:                                  # чтение соединения потока открыто мимо снимка ядра
+                conn.execute("BEGIN")
+                conn.execute("SELECT count(*) FROM t").fetchone()
+                other.execute("INSERT INTO t (v) VALUES ('other')")
+                with k.tx():
+                    put(k, "stale")
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
+        other.close()
+    assert got.value.sqlite_errorname == "SQLITE_BUSY_SNAPSHOT"
+    assert rows(path) == ["other"]
 
 
 # ── вид и владелец ───────────────────────────────────────────────────────────
