@@ -146,7 +146,7 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
         if want is None or ver is None:
             continue
         if ver >= want.version:                           # на выпуске набора или новее (вниз не ведём)
-            if g["online"] and st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
+            if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
                 st["next_at"] = ""                        # повторять нечего — срок такт не держит
                 gw_set(c, slot, st)
             continue

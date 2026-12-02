@@ -17,7 +17,7 @@ from typing import Final
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
 from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit,
-                                                Out, Rec, rec_reason)
+                                                Out, Rec, fresh_back, rec_reason)
 from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
 from awgbot.agent.updates.model import BUSY_WAIT_S
 from awgbot.agent.updates.github.release import plain
@@ -165,6 +165,8 @@ def _deadline(c: Ctx) -> Moment | None:
         st = gw(c, slot)
         for key, seconds in (("at", GW_STEP_MAX_S), ("back", BACK_GRACE_S), ("off_since", LOST_AFTER_S)):
             if st.get(key) and (key == "off_since" or st.get("state") in IN_FLIGHT + ("reverting",)):
+                if key == "back" and fresh_back(c, st) is None:
+                    continue                              # отметка прежнего срока: её минута уже не наступит
                 found.append((str(st[key]), seconds))
         if st.get("next_at") and not st.get("final"):
             found.append((str(st["next_at"]), 0))

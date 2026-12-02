@@ -117,6 +117,13 @@ def _at(c: Ctx, value: Any) -> datetime | None:
         return None
 
 
+def fresh_back(c: Ctx, st: Rec) -> datetime | None:
+    """Действующая отметка `back` команды `st`: только позже её момента. Отметка не позже — о прежнем сроке (настоящая
+    ставится после срока ответа), минуты не даёт и такт не будит; правило одно для суждения и для будильника."""
+    at, back = _at(c, st.get("at")), _at(c, st.get("back"))
+    return back if at is not None and back is not None and back > at else None
+
+
 def silent(c: Ctx, st: Rec, g: Rec) -> bool:
     """Шлюз на связи (`g` — его строка) молчит на команду `st`: срок ответа от её момента вышел и минута от отметки
     `back` — тоже. Отметка ставится один раз на срок команды — моментом сессии, застигнутой после срока, если та
@@ -125,8 +132,8 @@ def silent(c: Ctx, st: Rec, g: Rec) -> bool:
     at, now = _at(c, st.get("at")), c.clock.now()
     if at is None or (now - at).total_seconds() < GW_STEP_MAX_S:
         return False
-    back = _at(c, st.get("back"))
-    if back is None or back <= at:
+    back = fresh_back(c, st)
+    if back is None:
         back = _at(c, g.get("since"))
         if back is None:
             return True

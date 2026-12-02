@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from awgbot.agent.updates._fleet.common import silent
+from awgbot.agent.updates._fleet.common import GW_STEP_MAX_S, silent
 from awgbot.agent.updates.store import RUN, Store
 from tests5.kit import T0
 
@@ -115,6 +115,22 @@ def test_a_new_term_of_the_command_gives_a_new_minute(make):
     run = u.api.run()
     assert run.state in ("rolling_back", "rolled_back") and run.reason is not None
     assert run.reason.why == "gw_no_answer"
+
+
+def test_a_mark_of_the_former_term_does_not_wake_the_tick(make):
+    u = _fleet(make, Gw(1))
+    assert u.api.fleet_start("v" + NEWER)
+    cmd = _step(u, 1)
+    u.st.clock.shift(minutes=31)
+    u.p.fleet.gws[1].since = u.st.clock.now()
+    u.st.tick(JOB)
+    u.st.clock.shift(seconds=10)
+    accepted = u.st.clock.now()
+    upd_ack(u.st, 1, cmd, "accepted", version=VERSION)
+    u.st.tick(JOB)
+    at = u.st.sched.asked.get(JOB)
+    assert at is not None and datetime.fromisoformat(at) == accepted + timedelta(seconds=GW_STEP_MAX_S), \
+        f"такт просит запуск по отметке прежнего срока: {at}"
 
 
 def test_the_tick_after_the_first_deferral_asks_for_the_end_of_the_minute(make):
