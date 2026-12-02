@@ -159,8 +159,8 @@ def secrets_out(ctx: Ctx, mem: _rec.Mem, slot: int) -> list[Out]:
 
 def linked(ctx: Ctx, slot: int) -> None:
     """Смена ключей после кода зафиксирована (`hello` новым ключом): штампа нет — карантин снят; прежние конфиги
-    замены прочь; таблица слота, файервол и документы соседей (подсети соседей) — сейчас. Документ самого слота
-    уходит его открывающейся сессией (её первое слово — `role`)."""
+    замены прочь; таблица слота и документы соседей (подсети соседей) — сейчас; карантин в файерволе снимает его
+    такт по коммиту записи. Документ самого слота уходит его открывающейся сессией (её первое слово — `role`)."""
     with ctx.live.lock:
         rec = _rec.get(ctx, slot)
         if rec.get("state") != "accepted":
@@ -176,7 +176,6 @@ def linked(ctx: Ctx, slot: int) -> None:
         with ctx.store.tx():
             _rec.put(ctx, slot, rec)
             _rec.progress(ctx, "linked", rec)
-    _slot.later("файервол", lambda: ctx.filter.get().refresh())
     _slot.later("адреса в туннеле и таблица слота", lambda: ctx.parts.lan.ensure())
     for other in [r.id for r in ctx.store.rows.all() if r.id != int(slot)]:
         _slot.later("документ соседа", partial(_close.touch, ctx, SlotId(other)))

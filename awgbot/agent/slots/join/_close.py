@@ -190,7 +190,6 @@ def revert(ctx: Ctx, mem: _rec.Mem, slot: int, why: str) -> Back | None:
     if back is None:
         # линк заявки ушёл — слушатель на его адресе снимается сейчас, а не тактом живости
         _slot.later("слушатель канала", ctx.parts.channel.relisten)
-    _slot.later("файервол", lambda: ctx.filter.get().refresh())
     log.info("slots: сопряжение слота %s — %s (%s)", slot, "закрыто" if back is None else "возврат не удался", why)
     return back
 

@@ -3,8 +3,8 @@
 Оба пишут строку слота одной транзакцией («прочитал — решил — записал»), затем — сейчас, отказом не возвращая
 записанного: таблица адресов в туннеле и таблицы слотов (`ensure`; не встала — подсети записаны,
 `Space.table_error` назовёт отказ), пересчёт и доставка документов всех слотов (подсети соседей и транзит меняют
-документы других слотов), слово `role` (адреса в туннеле — его часть); транзит — ещё и файервол (форвардинг
-линк ↔ линк между слотами с транзитом).
+документы других слотов), слово `role` (адреса в туннеле — его часть). Транзит меняет и форвардинг линк ↔ линк:
+его ставит такт файервола по коммиту записи.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from awgbot.proto.types import Net4
 log = logging.getLogger("awgbot.agent.slots")
 
 
-def _after(ctx: Ctx, table: Table, firewall: bool) -> None:
+def _after(ctx: Ctx, table: Table) -> None:
     try:
         table.ensure()
     except (HostRefused, ApiError) as e:
@@ -33,8 +33,6 @@ def _after(ctx: Ctx, table: Table, firewall: bool) -> None:
     p = ctx.parts
     _slot.later("документы слотов", lambda: _documents(ctx))
     _slot.later("слово role", lambda: p.channel.role(None))
-    if firewall:
-        _slot.later("файервол", lambda: ctx.filter.get().refresh())
 
 
 def _documents(ctx: Ctx) -> None:
@@ -61,7 +59,7 @@ def lan_nets(ctx: Ctx, table: Table, slot: int, text: LanText) -> LanPut:
                 # VPN-транзите
                 raise ApiError("failed", {"why": LAN_REFUSED, "refused": nets.refused_data(refused)})
         ctx.store.rows.lan_put(row.id, [str(n) for n in kept])
-    _after(ctx, table, firewall=False)
+    _after(ctx, table)
     w = world(ctx)
     now = next((r for r in w.rows if r.id == int(slot)), None)    # слот могли снять между записью и чтением
     return LanPut(kept=[Net4(str(n)) for n in kept], refused=refused, twins=[] if now is None else pairs(w, now))
@@ -74,7 +72,7 @@ def lan_mode(ctx: Ctx, table: Table, slot: int, on: bool) -> None:
         if why:
             raise ApiError("failed", {"why": why})
         ctx.store.rows.mode_put(row.id, on)
-    _after(ctx, table, firewall=True)
+    _after(ctx, table)
 
 
 __all__ = ["lan_mode", "lan_nets"]
