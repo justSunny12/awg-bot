@@ -191,11 +191,11 @@ async def test_a_command_going_to_its_target_gives_the_update_line(state, tmp_pa
     assert block.splitlines() == updating
 
 
-@pytest.mark.parametrize("state", ["accepted", "reverting"])
-async def test_only_a_command_going_to_its_target_gives_the_update_line(state, tmp_path, monkeypatch, sockdir):
-    """Приём команды (между проверками и установкой) тоже даёт строку хода; откат набора (возврат на прежнюю
-    версию по команде сервера) строки хода не даёт — панель как без команды. Агент отвечает о команде шлюза этим
-    состоянием; прочие чтения панели — настоящие."""
+async def test_an_accepted_command_gives_the_update_line(tmp_path, monkeypatch, sockdir):
+    """Приём команды (между проверками и установкой) тоже даёт строку хода. Агент отвечает о команде шлюза этим
+    состоянием подменой ответа, прочие чтения панели — настоящие: миром «принята» не застать — шлюз держит её не
+    дольше паузы между проверками и ступенью (`PAUSE_CAP_S`) и в той же сессии уходит в установку."""
+    state = "accepted"
     real = Link.batch
     swapped: list[int] = []
 
@@ -211,10 +211,34 @@ async def test_only_a_command_going_to_its_target_gives_the_update_line(state, t
     updating = catalog.load("gateway")["gw.panel.upd"][1].splitlines()
     added = [ln for ln in block.splitlines() if ln not in seen]
     assert swapped, "панель не спросила агента о команде обновления"
-    if state == "reverting":
-        assert block.splitlines() == seen
-    else:
-        assert len(added) == 1 and added[0] in updating and added[0] not in seen
+    assert len(added) == 1 and added[0] in updating and added[0] not in seen
+
+
+async def test_a_fleet_rollback_gives_no_update_line(tmp_path, monkeypatch, sockdir):
+    """Откат набора (возврат на прежнюю версию по команде сервера) строки хода не даёт — панель как без команды.
+    Мир: шлюз сделал шаг и перезапущен на поставленном выпуске, шаг сервера не удался (юнит установщика сервера
+    не запускается), сервер начал откат набора, шлюз отдал откат установщику своего хоста; к такту панели монитор
+    нового процесса замерил хост (факты таблицы и SSH-доступа — его обхода: до первого такта их не узнать)."""
+    releases = U.Releases()
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases},
+                    gateway_nets={"updates": releases}) as p:
+        with p.sessions(U.RUN):
+            await PG._joined(p)
+            await U.fleet(p, releases, gateway=None)
+            await U.staged(p)
+        await U.installed(p)
+        assert p.server_installer is not None
+        p.server_installer.spawn = False
+        with p.sessions(U.RUN):
+            await U.answered(p, 0, "done")
+            await U.reverting(p)
+        await PG._ticked(p)
+        await PG._seen(p)
+        block = await take(PG._shot("gw.panel.upd"), p.gateway)
+        got = p.gateway.agent.api("gw.upd").state()
+    updating = catalog.load("gateway")["gw.panel.upd"][1].splitlines()
+    assert (got.state, p.installers[0].reverts) == ("reverting", 1)
+    assert block.splitlines() == [ln for ln in updating if not ln.startswith("⬆️")]
 
 
 def _power_lines(p: words.Panel) -> list[str]:

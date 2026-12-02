@@ -21,8 +21,9 @@
 тела без ошибки — провал, если хоть одна роль звала операцию службы хоста, на которую у модели нет ответа
 (`unanswered`): потоки сессий и такты глотают отказ широким `except`, и иначе пробел модели не виден.
 
-У каждого шлюза — установщик его хоста (`Pair.installers`, метки — в каталоге данных его роли): служба хоста стенда
-живёт дольше процесса роли, поэтому установщик к ней подключается один раз. `Pair.restart` — служба хоста перезапустила
+У каждого шлюза — установщик его хоста (`Pair.installers`, метки — в каталоге данных его роли), у сервера — тем же
+классом (`Pair.server_installer`): служба хоста стенда живёт дольше процесса роли, поэтому установщик к ней
+подключается один раз. `Pair.restart` — служба хоста перезапустила
 роль шлюза над той же базой на версии, которую называет установщик (что стоит на хосте после его итога).
 """
 from __future__ import annotations
@@ -60,6 +61,7 @@ class Pair:
     dirs: list[Path] = field(default_factory=list)          # каталоги ролей: сервер, затем шлюзы
     wires: dict[int, Wires] = field(default_factory=dict)   # провода шлюза пары (по его номеру) до сервера
     installers: list[Installer] = field(default_factory=list)   # установщики хостов шлюзов (по номеру шлюза)
+    server_installer: Installer | None = None               # установщик хоста сервера
 
     @property
     def gateway(self) -> Stand:
@@ -163,6 +165,7 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
     dirs = [_sub(tmp_path, "server")] + [_sub(tmp_path, f"gateway{i or ''}") for i in range(gateways)]
     socks = [_sub(sockdir, "s")] + [_sub(sockdir, f"g{i or ''}") for i in range(gateways)]
     installers = [Installer(folder / "data") for folder in dirs[1:]]
+    server_installer = Installer(dirs[0] / "data")
     agents: list[RemoteAgent] = []
     bots: list[StandBot] = []
     made: Pair | None = None
@@ -171,6 +174,7 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
                                    links=links.path, model=server, nets=nets, zone=zone))
         for op, method in AFTER_START.items():      # слотам сопряжения нужны факты, которых старт роли не ждёт
             agents[0].host.answer_with(op, getattr(agents[0].model, method))
+        server_installer.attach(agents[0].host)
         for model, folder, sock, installer in zip(models, dirs[1:], socks[1:], installers):
             agents.append(await launch(folder, str(sock), role="gateway", name=gateway_host, clock=clock,
                                        links=links.path, model=model, nets=gateway_nets, zone=zone,
@@ -179,7 +183,8 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
         for agent, folder, token in zip(agents, dirs, (TOKEN, *GW_TOKENS)):
             bots.append(await connect(agent.path, folder, clock, token=token))
         stands = [Stand(_face(a), b, World(_face(a), b.link, clock)) for a, b in zip(agents, bots)]
-        made = Pair(stands[0], stands[1:], links, clock, dirs, installers=installers)
+        made = Pair(stands[0], stands[1:], links, clock, dirs, installers=installers,
+                    server_installer=server_installer)
         yield made
         missed = made.unanswered()
         assert not missed, f"операции службы хоста без ответа модели стенда: {missed}"

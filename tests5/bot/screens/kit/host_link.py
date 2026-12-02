@@ -18,7 +18,6 @@ from awgbot.core.iface.model import ConfHead, Handshake, PeerState
 from awgbot.core.link.model import Conf, ConfLine, SlotLink, SlotPing
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
-from awgbot.core.update.model import UpdateState
 from awgbot.proto.types import Bytes, IfAddr4, IfName, Net4, Port, WgKey
 
 if TYPE_CHECKING:
@@ -69,9 +68,8 @@ class SlotState:
 
 @dataclass
 class LinkHost:
-    """Линки слотов сервера и занятость установки (замок обновления)."""
+    """Линки слотов сервера; замок обновления (`update.state`) — у установщика роли (`host_gw_update`)."""
     slots: dict[str, SlotState] = field(default_factory=dict)
-    installing: bool = False
     pong_ms: int = 4                           # медиана пинга шлюза по живому линку
     server: ConfHead | None = None             # открытое конфига интерфейса сервера (ставит модель хоста)
     fw: HostSpec | None = None                 # принятая таблица файервола хоста (карантин сопряжения в ней)
@@ -107,9 +105,6 @@ class LinkHost:
             ConfLine(section="Peer", index=0, key="PersistentKeepalive", value=st.link.keepalive or KEEPALIVE)))
 
     # ── ответы ──────────────────────────────────────────────────────────────
-    def update_state(self) -> UpdateState:
-        return UpdateState(busy=self.installing)
-
     def slot_join(self, link: SlotLink, step: str, join: str | None = None, replace: bool = False) -> Ran[str]:
         st = self.slots.get(link.iface)
         if step == "stage":
@@ -255,7 +250,7 @@ class LinkHost:
 
 
 LINK_ANSWERS: dict[str, str] = {
-    "update.state": "update_state", "link.slot_join": "slot_join", "link.slot_rekey": "slot_rekey",
+    "link.slot_join": "slot_join", "link.slot_rekey": "slot_rekey",
     "link.slot_put": "slot_put", "link.slot_reset": "slot_reset", "link.slot_rollback": "slot_rollback",
     "link.slot_side": "slot_side", "link.slot_ping": "slot_ping", "unit.state": "unit_state",
     "iface.heads": "heads", "fw.host_put": "host_put", "fw.host_state": "host_state", "fw.host_set": "host_set",

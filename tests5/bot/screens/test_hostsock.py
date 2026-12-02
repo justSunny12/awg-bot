@@ -58,7 +58,14 @@ def _silent(model: Any) -> None:
 Step = Any                                                 # («модуль.операция», аргументы) либо правка модели
 Case = tuple[str, tuple[Any, ...], tuple[Step, ...]]
 
-SERVER: list[Case] = [*((op, args, tuple(STAGE if p[0] == "stage" else p for p in pre)) for op, args, pre in SERVER_OPS),
+# установщик роли (`host_gw_update.Installer`) — один класс у сервера и шлюза
+UPDATE: list[Case] = [("update.state", (), ()), APPLY + ((),),
+                      ("update.apply", (ARCHIVE, "", "s1", "0" * 64), ()),
+                      ("update.apply", (ARCHIVE, "", "s2", SHA), (APPLY,)),
+                      ("update.alive", (), ()), ("update.commit", (), ()), ("update.revert_ready", (), ()),
+                      ("update.revert", (), (APPLY,)), ("update.revert", (), ())]
+
+SERVER: list[Case] = [*UPDATE, *((op, args, tuple(STAGE if p[0] == "stage" else p for p in pre)) for op, args, pre in SERVER_OPS),
                       ("host.metrics", (), ()), ("host.boot", (), ()),
                       ("iface.show", (IFACE,), ()), ("iface.show", (IFACE,), (_down,)),
                       ("iface.peer_put", (IFACE, PEER), (("iface.peer_put", (IFACE, PEER)),)),
@@ -102,17 +109,12 @@ GATEWAY: list[Case] = [*GW_OPS,
                        ("iface.addrs_all", (), ()),
                        ("lan.lists_state", (), ()), ("lan.domain_print", (), ()), ("lan.domain_list", (), ()),
                        ("fw.gw_lan_table", (), ()), ("dns.upstreams", (), ()), ("dns.mdns_ready", (), ()),
-                       ("dns.mdns_browse", ("_smb._tcp",), ()),
-                       ("update.state", (), ()), APPLY + ((),),
-                       ("update.apply", (ARCHIVE, "", "s1", "0" * 64), ()),
-                       ("update.apply", (ARCHIVE, "", "s2", SHA), (APPLY,)),
-                       ("update.alive", (), ()), ("update.commit", (), ()), ("update.revert_ready", (), ()),
-                       ("update.revert", (), (APPLY,))]
+                       ("dns.mdns_browse", ("_smb._tcp",), ()), *UPDATE]
 
 # операции, на которые модели отвечают (сервер — модель с линками, политикой, учётом и интерфейсами переезда;
-# шлюз — модель с сопряжением и установщиком): перечень случаев обязан их покрыть
+# шлюз — модель с сопряжением; у обоих — установщик): перечень случаев обязан их покрыть
 SERVER_ANSWERS = {*srv_kit.ANSWERS, *srv_kit.AFTER_START, *host_link.LINK_ANSWERS, *host_route.ROUTE_ANSWERS,
-                  *host_acct.ACCT_ANSWERS, *host_ifaces.IFACES_ANSWERS}
+                  *host_acct.ACCT_ANSWERS, *host_ifaces.IFACES_ANSWERS, *host_gw_update.UPDATE_ANSWERS}
 GATEWAY_ANSWERS = {*host_gw.ANSWERS, *host_gw_join.JOIN_ANSWERS, *host_gw_update.UPDATE_ANSWERS}
 
 
@@ -121,6 +123,7 @@ def _server(clock: FakeClock, data: Path) -> tuple[Any, FakeHost]:
     fake = model.fake()
     for op, method in srv_kit.AFTER_START.items():
         fake.answer_with(op, getattr(model, method))
+    Installer(data=data).attach(fake)
     return model, fake
 
 

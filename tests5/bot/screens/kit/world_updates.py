@@ -16,7 +16,8 @@
 принял поставку. Удачная ступень (`installed`) — установщик поставил её и перезапустил роль шлюза на поставленном
 выпуске; «готово» шлюз отвечает в следующих сессиях, когда новый процесс отметился и сторож снят. Итог сторожа
 (`rolled_back`) — роль шлюза перезапущена над той же базой, сторож вернул прежнюю. Откат набора (`reverting`) —
-шлюз, сделавший шаг, получил от сервера команду вернуться и отдал откат установщику.
+шаг сервера не удался (юнит установщика сервера не запускается), такты набора сервера начали откат, и шлюз,
+сделавший шаг, получил команду вернуться и отдал откат установщику своего хоста.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ from awgbot.agent.updates.github import meta as release_meta
 from .agent import LINE, VERSION
 from .host_gw_update import archive
 from .pair import Pair
-from .world_pair import until
+from .world_pair import until, until_async
 
 REPO = str(updates_model.REPO.default)
 ASSET = str(updates_model.ASSET.default)
@@ -127,12 +128,17 @@ async def installed(p: Pair, gateway: int = 0) -> None:
 
 
 async def reverting(p: Pair, gateway: int = 0) -> None:
-    """Шлюз `gateway` получил от сервера откат набора и отдал его установщику: прежнее возвращается. Нужно
-    `p.sessions(RUN)`."""
+    """Шаг сервера не удался: такты набора сервера (каждый в своём потоке, как у планировщика) начали откат набора
+    и отдали его шлюзу `gateway`, сделавшему шаг, — шлюз отдал откат установщику своего хоста, прежнее
+    возвращается. Неудачу шага мир задаёт до вызова (`p.server_installer.spawn = False` — юнит установщика сервера
+    не запускается). Нужно `p.sessions(RUN)`."""
     upd = p.gateways[gateway].agent.api("gw.upd")
     installer = p.installers[gateway]
-    await until(f"шлюз {gateway} отдал откат набора установщику",
-                lambda: installer.reverts and upd.state().state == "reverting")
+
+    async def handed() -> bool:
+        await asyncio.to_thread(p.server.agent.tick, "updates.fleet")
+        return bool(installer.reverts) and upd.state().state == "reverting"
+    await until_async(f"шлюз {gateway} отдал откат набора установщику", handed)
 
 
 async def rolled_back(p: Pair, gateway: int = 0) -> None:

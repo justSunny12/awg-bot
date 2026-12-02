@@ -90,7 +90,6 @@ def _token_fd() -> Any:
 
 # ── (1) каждая операция пути сопряжения отвечает по договору ────────────────
 SERVER_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]]] = [
-    ("update.state", (), ()),
     ("link.slot_join", (SLOT_LINK, "stage", JOIN), ()),
     ("link.slot_join", (SLOT_LINK, "revert"), ()),
     ("link.slot_join", (SLOT_LINK, "drop"), (("stage", ()),)),
