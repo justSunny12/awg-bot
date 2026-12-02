@@ -16,6 +16,7 @@ from typing import AsyncIterator, Awaitable, Callable
 
 import pytest
 
+from awgbot.bot.store import Db, msgs
 from awgbot.render import chat as chat_words
 from tests5.kit import FakeClock
 
@@ -102,6 +103,12 @@ def problems(shot: Shot, rec: Record) -> list[str]:
     return out
 
 
+def notes_of(tape: Tape, db: Db, chat: int) -> dict[int, str]:
+    """Итоги записей сообщений чата снимка в конце — номерами ленты: по ним сторож видит меню с итогом,
+    погашенное целиком."""
+    return {tape.number(chat, r.mid): r.note for r in msgs.all(db, chat) if r.note}
+
+
 async def run(shot: Shot, s: Stand) -> Record:
     """Мир, шаги, запись последнего шага; нарушения проверок — провал."""
     if shot.world is not None:
@@ -110,6 +117,7 @@ async def run(shot: Shot, s: Stand) -> Record:
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)
     rec = tape.record()
+    rec.notes = notes_of(tape, s.bot.db, shot.me)
     found = problems(shot, rec)
     assert not found, "\n".join(found)
     return rec
@@ -120,5 +128,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "press", "problems", "run", "stand", "start",
-           "take", "text"]
+__all__ = ["PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "notes_of", "press", "problems", "run",
+           "stand", "start", "take", "text"]

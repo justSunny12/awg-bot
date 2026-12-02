@@ -178,6 +178,18 @@ async def test_an_unknown_method_fails_with_its_name_and_leaves_its_line(chat):
     assert heads(tape.record()) == ["? getChat"]
 
 
+async def test_a_caption_edit_is_a_caption_line_with_its_buttons():
+    bot, tg = telegram()
+    photo = (await bot.send_photo(CH, "DUMMY", caption="фото", reply_markup=kb([("a", "m:a")]))).message_id
+    tape = Tape(tg, CH)
+    tape.step("> press m:a", pressed=photo)
+    await bot.edit_message_caption(chat_id=CH, message_id=photo, caption="✅ ok", reply_markup=kb([("Скрыть", "hd")]))
+    await bot.edit_message_caption(chat_id=CH, message_id=photo, caption="✅ ok")
+    rec = tape.record()
+    assert heads(rec) == ["= caption #1", "= caption #1"]
+    assert rec.calls[0].body == "✅ ok" and rec.calls[0].caption and rec.calls[1].markup is None
+
+
 async def test_service_methods_leave_no_line(chat):
     bot, tg, tape, menu = chat
     tape.step("> press m:users", pressed=menu)

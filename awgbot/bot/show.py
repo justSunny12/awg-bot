@@ -12,8 +12,9 @@
 (`store.content`) и убираются при возврате в меню, чтобы чат не копил секреты и вопросы.
 
 Правка, которую Telegram отверг не из-за «без изменений», значит, что сообщения уже нет (свои
-сообщения бот правит без срока): экран уходит новым сообщением, и если правилось живое меню, живым
-становится новое — иначе следующее меню не погасило бы присланное заново.
+сообщения бот правит без срока) или его текст не правится (подпись к фото): экран уходит новым сообщением,
+если правилось живое меню, живым становится новое — иначе следующее меню не погасило бы присланное заново, —
+а прежнее гаснет: оставшееся в чате с кнопками, оно было бы вторым меню.
 
 Решений о предмете здесь нет: что показать, решают экраны; здесь только куда и как.
 """
@@ -73,14 +74,22 @@ def noted(note: str, text: str) -> str:
 async def _remember(db: Db, chat: int, mid: int, answer: object, html: str, markup: InlineKeyboardMarkup | None,
                     note: str) -> None:
     """Итог — в запись сообщения, после ответа Telegram: те же текст, клавиатура и ссылки, что учёл посредник.
-    Сбой записи — строкой журнала: сообщение уже в чате."""
+    Ответа с датой нет («без изменений») — итог дописывается только в уже заведённую запись: момента отправки
+    взять неоткуда, а часы хоста вместо него сдвинули бы срок «Скрыть». Сбой записи — строкой журнала:
+    сообщение уже в чате."""
     if not note:
         return
     now = tracked.utc_now()
-    date = answer.date if isinstance(answer, Message) else None
     try:
-        await db.run(msgs.put, chat, mid, expiry.iso(date or now), html, scan.kb_json(markup), scan.keys(html),
-                     note, now=now)
+        if isinstance(answer, Message):
+            await db.run(msgs.put, chat, mid, expiry.iso(answer.date), html, scan.kb_json(markup), scan.keys(html),
+                         note, now=now)
+            return
+        rec = await db.run(msgs.get, chat, mid)
+        if rec is not None:
+            # сверка с прочитанным и запись — одной транзакцией: снятую между ними запись не воскрешать
+            await db.run(msgs.settle, chat, mid, rec, rec.sent, html, scan.kb_json(markup), scan.keys(html),
+                         note, now=now)
     except Exception as e:                                 # noqa: BLE001 — сообщение уже в чате
         log.warning("итог меню %d чата %d не записан (%s)", mid, chat, type(e).__name__)
 
@@ -110,22 +119,29 @@ async def dim_previous(bot: Bot, db: Db, chat: int, keep: int | None = None) -> 
 async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None = None, *,
                note: str = "") -> None:
     """Правка сообщения под нажатой кнопкой; «без изменений» — молча, иная отвергнутая — новым
-    сообщением (а было живым меню — живым становится новое). note — итог первой строкой."""
+    сообщением (а было живым меню — живым становится новое), прежнее гаснет. note — итог первой строкой;
+    в запись сообщения он ложится только у живого меню: след из итога бывает лишь у меню, которое гасит
+    следующее, а итог на прочем сообщении потом превратил бы чужое сообщение в след."""
     bot, chat, mid = origin(cb)
     text = noted(note, text)
+    live = await db.run(nav.live, chat) == mid
+    kept = note if live else ""
     try:
         answer = await bot.edit_message_text(text=text, chat_id=chat, message_id=mid, reply_markup=markup,
                                              link_preview_options=NO_PREVIEW)
     except TelegramBadRequest as e:
         if _not_modified(e):
-            await _remember(db, chat, mid, None, text, markup, note)
+            await _remember(db, chat, mid, None, text, markup, kept)
             return
         sent = await bot.send_message(chat, text, reply_markup=markup, link_preview_options=NO_PREVIEW)
-        await _remember(db, chat, sent.message_id, sent, text, markup, note)
-        if await db.run(nav.live, chat) == mid:
+        await _remember(db, chat, sent.message_id, sent, text, markup, kept)
+        if live:
             await db.run(nav.touch, chat, sent.message_id)
+        # сообщения нет — правка молча откажет; есть (подпись не правится текстом) — с кнопками оно было бы
+        # вторым меню над присланным заново
+        await retire(bot, db, chat, mid)
         return
-    await _remember(db, chat, mid, answer, text, markup, note)
+    await _remember(db, chat, mid, answer, text, markup, kept)
 
 
 async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
@@ -164,10 +180,14 @@ async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardM
     await _send_menu(_bot(message), db, message.chat.id, noted(note, text), markup, note, keep=keep)
 
 
-async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> None:
+async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
     """Удалить сообщения пачками по 100 одним запросом; пачку роняет один недоступный номер —
-    тогда поштучно (каждое на один запрос дольше — 30 меню по одному шли до 10 секунд)."""
+    тогда поштучно (каждое на один запрос дольше — 30 меню по одному шли до 10 секунд). Ответ — номера,
+    которые не удалились: поштучный путь знает это точно, а принятая пачка считается удалённой целиком —
+    неудаляемые номера (старше 48 ч) Telegram в ней пропускает молча. Поэтому сообщение, судьба которого
+    важна (живое меню), удаляется отдельным запросом (`_drop_live`)."""
     todo = [int(i) for i in ids if i]
+    left: list[int] = []
     for i in range(0, len(todo), DELETE_BATCH):
         chunk = todo[i:i + DELETE_BATCH]
         try:
@@ -179,20 +199,32 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> None:
             try:
                 await bot.delete_message(chat_id=chat, message_id=mid)
             except Exception:                              # noqa: BLE001 — старше 48 ч или уже удалено
-                pass
+                left.append(mid)
+    return left
+
+
+async def _drop_live(bot: Bot, chat: int, mid: int) -> None:
+    """Живое меню — отдельным запросом и после остальных: пачка промолчала бы, что его не удалила; удалить
+    нельзя — хотя бы погасить, иначе рядом с новым меню в чате остались бы два сообщения с кнопками."""
+    try:
+        await bot.delete_message(chat_id=chat, message_id=mid)
+    except Exception:                                      # noqa: BLE001 — гасим ниже
+        await dim(bot, chat, mid)
 
 
 async def purge_menus(bot: Bot, db: Db, chat: int) -> None:
     """Убрать все прошлые меню чата — повторный /start, «начать заново»: стопка прежних панелей
     (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Уходит
     и живое меню, ставшее живым мимо истории (завершитель, экран на его месте): иначе с новым меню
-    в чате остались бы два сообщения с кнопками. Что Telegram удалить не даст (старше 48 ч), молча
-    остаётся — оно и так мёртвое."""
+    в чате остались бы два сообщения с кнопками. Прошлое меню, которое Telegram удалить не даст (старше
+    48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`_drop_live`)."""
     ids = await db.run(nav.pop_history, chat)
     live = await db.run(nav.live, chat)
-    if live is not None and live not in ids:
-        ids.append(live)
-    await delete_many(bot, chat, ids)
+    await delete_many(bot, chat, [i for i in ids if i != live])
+    if live is not None:
+        await _drop_live(bot, chat, live)
+        if live not in ids:
+            ids.append(live)
     await db.run(nav.set_live, chat, None)
     # удаление пачкой посредник не учитывает: итоги удалённых меню снимаются здесь — иначе меню, которое
     # Telegram удалить не дал, следующее гашение превратило бы в след под новой главной
@@ -284,9 +316,13 @@ async def ask_tracked(message: Message, db: Db, text: str, **kw: Any) -> Message
 async def cleanup_content(bot: Bot, db: Db, chat: int, keep: int | None = None) -> None:
     """Удалить выданные служебные сообщения — при возврате в меню. keep — сообщение под нажатой
     кнопкой: оно станет экраном, а не улетит (его учёт снимается тоже). Удалённое живое меню
-    забывается — иначе следующий показ правил бы то, чего в чате нет."""
+    забывается — иначе следующий показ правил бы то, чего в чате нет; неудалённое — гаснет до того, как
+    забыто (`_drop_live`): потом его уже никто не погасит."""
     ids = [i for i in await db.run(content.pop, chat) if i != keep]
-    await delete_many(bot, chat, ids)
+    live = await db.run(nav.live, chat)
+    await delete_many(bot, chat, [i for i in ids if i != live])
+    if live is not None and live in ids:
+        await _drop_live(bot, chat, live)
     await forget_nav_if(db, chat, ids)
 
 

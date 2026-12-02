@@ -118,13 +118,14 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
                 return "gone"
             if _SAME not in why:
                 await db.run(msgs.final, chat, mid)
+                # только класс: описание отказа может нести текст сообщения
                 log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают "
-                         "отметкой", mid, chat, e.message, dead)
+                         "отметкой", mid, chat, type(e).__name__, dead)
                 return "final"
         except TelegramForbiddenError as e:
             await db.run(msgs.final, chat, mid)
             log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают отметкой",
-                     mid, chat, e.message, dead)
+                     mid, chat, type(e).__name__, dead)
             return "final"
         except (TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError) as e:
             log.info("lists: сообщение %d чата %d — правка отложена (%s), повтор тактом", mid, chat,

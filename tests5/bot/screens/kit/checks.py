@@ -44,7 +44,9 @@ _TAG = re.compile(r'<(/?)([a-z][a-z-]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*>')
 _ATTR = re.compile(r'([a-z-]+)(?:="[^"<>]*")?')
 _ENTITY = re.compile(r'&(?:lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
 _START = re.compile(rf'href="https://t\.me/{BOT_USERNAME}\?start=([^"]*)"')
-_MARKUP_OFF = re.compile(r"^- markup off #(\d+)")         # меню погашено целиком (номер — по ленте)
+# меню чата снимка погашено целиком (номер — по ленте); у строк чужого чата хвост « → чат …» — их номера из
+# другой нумерации и с итогами чата снимка не сверяются
+_MARKUP_OFF = re.compile(r"^- markup off #(\d+)$")
 _PAYLOAD = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 

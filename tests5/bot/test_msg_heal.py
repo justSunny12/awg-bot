@@ -438,3 +438,15 @@ async def test_a_second_429_in_the_background_retry_ends_it_and_the_next_action_
     assert "list-snap-" in rig.text(a)
     assert await _heal_chat(rig) == 1
     assert len(rig.edits(a)) == 3 and "list-snap-" not in rig.text(a)
+
+
+@pytest.mark.parametrize("err", [
+    "Bad Request: DUMMY can't be edited",
+    lambda m: _chat.TelegramForbiddenError(m, "Forbidden: DUMMY"),
+])
+async def test_the_journal_carries_the_class_of_a_refusal_not_its_text(rig, err, caplog):
+    a = await _shown(rig, ("и ещё 27", rig.snap()))
+    rig.tg.refuse("editMessageText", err, mid=a)
+    with caplog.at_level(logging.INFO):
+        await rig.evict_first()
+    assert rig.rec(a) is None and "не поправить" in caplog.text and "DUMMY" not in caplog.text

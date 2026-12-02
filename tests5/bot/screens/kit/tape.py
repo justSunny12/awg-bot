@@ -24,7 +24,7 @@ from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
 SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton"})
-_EDITS = frozenset({"editMessageText", "editMessageReplyMarkup"})
+_EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageReplyMarkup"})
 _KNOWN = _EDITS | {"sendMessage", "deleteMessage", "deleteMessages"}
 
 
@@ -220,6 +220,9 @@ class Tape:
             self.nav = mid
         if name == "editMessageText":
             return Call(f"= edit #{n}{to}", m.text, markup=m.reply_markup)
+        if name == "editMessageCaption":
+            # подпись правится вместе с кнопками: без кнопок это след из итога, а не погашенное меню
+            return Call(f"= caption #{n}{to}", m.caption or "", caption=True, markup=m.reply_markup)
         if m.reply_markup is None or not getattr(m.reply_markup, "inline_keyboard", None):
             return Call(f"- markup off #{n}{to}")
         return Call(f"= markup #{n}{to}", markup=m.reply_markup)

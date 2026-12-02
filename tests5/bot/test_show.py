@@ -95,7 +95,7 @@ async def test_edit_refused_on_other_message_leaves_live_menu(chat, db):
     press = tg.press(CH, other)
     del tg.chats[CH][other]
     await show.edit(press, db, "n", None)
-    assert nav.live(db, CH) == mid and tg.names()[-1] == "sendMessage"
+    assert nav.live(db, CH) == mid and "sendMessage" in tg.names()
 
 
 async def test_edit_other_bad_request_is_not_swallowed_as_not_modified(chat, db):
@@ -103,7 +103,8 @@ async def test_edit_other_bad_request_is_not_swallowed_as_not_modified(chat, db)
     mid = await live_menu(bot, tg, db)
     tg.fail["editMessageText"] = ["Bad Request: message can't be edited"]
     await show.edit(tg.press(CH, mid), db, "n", menu("b"))
-    assert nav.live(db, CH) != mid and tg.names()[-1] == "sendMessage"
+    assert nav.live(db, CH) != mid and "sendMessage" in tg.names()
+    one_live(tg, db)                                       # прежнее, оставшееся в чате, погашено
 
 
 async def test_edit_nav_makes_pressed_message_live_and_dims_previous(chat, db):
@@ -179,13 +180,14 @@ async def test_purge_menus_deletes_live_menu_outside_history(chat, db):
 
 
 async def test_purge_menus_deletes_the_live_menu_once(chat, db):
-    """Живое меню из истории не удаляется вторым запросом."""
+    """Живое меню из истории не удаляется вторым запросом: пачкой — прошлые, оно — отдельно, после них."""
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(2)]
     tg.calls.clear()
     await show.purge_menus(bot, db, CH)
-    assert [list(m.message_ids) for n, m in tg.calls if n == "deleteMessages"] == [ids]
-    assert "deleteMessage" not in tg.names()
+    assert [list(m.message_ids) for n, m in tg.calls if n == "deleteMessages"] == [ids[:1]]
+    assert [m.message_id for n, m in tg.calls if n == "deleteMessage"] == [ids[1]]
+    assert tg.names().index("deleteMessages") < tg.names().index("deleteMessage")
 
 
 async def test_purge_menus_falls_back_to_one_by_one(chat, db):
@@ -480,3 +482,4 @@ async def test_show_parts_and_edit_nav_put_the_note_after_telegram_answers(chat,
     assert tg.chats[CH][mid]["text"] == "✅ a\n\ncard" and note_of(db, mid) == "✅ a"
     await show.edit_nav(tg.press(CH, mid), db, "card2", menu("d"), note="✅ b")
     assert tg.chats[CH][mid]["text"] == "✅ b\n\ncard2" and note_of(db, mid) == "✅ b"
+

@@ -322,3 +322,12 @@ async def test_an_edit_with_a_chat_name_is_not_accounted_and_its_refusal_is_not_
         await rig.run(rig.bot.edit_message_text("x", chat_id="@chan", message_id=a))
     assert "not found" in got.value.message
     assert rig.rec(a).keys == (key,) and rig.row(key) == (a, "")
+
+
+async def test_the_journal_carries_the_class_of_an_edit_refusal_not_its_text(rig, caplog):
+    key = rig.snap()
+    a = await rig.send("Итог " + rig.link(key))
+    rig.tg.refuse("editMessageText", _chat.PARSE + " DUMMY", mid=a)
+    with caplog.at_level(logging.INFO), pytest.raises(TelegramBadRequest):
+        await rig.run(rig.bot.edit_message_text("<x>", chat_id=CHAT, message_id=a))
+    assert "запись цела" in caplog.text and "DUMMY" not in caplog.text

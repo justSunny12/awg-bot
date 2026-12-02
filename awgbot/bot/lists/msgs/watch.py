@@ -165,7 +165,8 @@ class Watch(BaseRequestMiddleware):
             return
         if rec is None:
             return
-        log.info("lists: сообщение %d чата %d — правка отклонена (%s): %s", mid, chat, e.message,
+        # только класс: описание отказа может нести текст сообщения
+        log.info("lists: сообщение %d чата %d — правка отклонена (%s): %s", mid, chat, type(e).__name__,
                  ("запись снята, снимки %s отпущены" if gone else
                   "сообщение на месте — запись цела, снимки %s при нём") % list(rec.keys))
 

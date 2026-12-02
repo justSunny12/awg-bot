@@ -20,7 +20,7 @@ from awgbot.bot import links, show
 from awgbot.bot.lists import msgs as tracked
 from awgbot.bot.store import nav
 from awgbot.bot.store import msgs as records
-from tests5.bot._chat import CANT_EDIT
+from tests5.bot._chat import CANT_EDIT, PARSE, flood, network
 from tests5.bot._msgs import CHAT, MENU, T0, Rig
 
 NOTE = "⚠️ Не добавлено"
@@ -112,3 +112,22 @@ async def test_a_screen_sent_anew_after_a_refused_edit_is_the_live_menu_with_its
     new = nav.live(rig.db, CHAT)
     assert new != old and rig.text(new) == "✅ Готово\n\ncard" and rig.rec(new).note == "✅ Готово"  # type: ignore[union-attr]
     assert menus(rig) == [new]
+
+
+@pytest.mark.parametrize("err", [PARSE, network, flood(5)])
+async def test_a_trace_edit_failing_for_another_reason_drops_the_note_itself_and_keeps_the_record(rig, err):
+    """Отказ, после которого посредник запись не снимает (разметка, сеть, 429), — итог снимает само гашение."""
+    old, _ = await noted_menu(rig)
+    rig.tg.refuse("editMessageText", err, mid=old)
+    new = await rig.run(show.send_menu_to(rig.bot, rig.db, CHAT, "main", MENU))
+    rec = rig.rec(old)
+    assert rec is not None and rec.note == "" and rec.keys
+    assert rig.kb(old) is None and menus(rig) == [new]
+
+
+async def test_show_parts_and_edit_nav_leave_the_note_in_the_record_behind_the_watch(rig):
+    mid = await rig.run(show.send_menu_to(rig.bot, rig.db, CHAT, SCREEN, MENU))
+    await rig.run(show.show_parts(rig.tg.says(CHAT, "/start x"), rig.db, "card", MENU, note="✅ a"))
+    assert rig.text(mid) == "✅ a\n\ncard" and rig.rec(mid).note == "✅ a"             # type: ignore[union-attr]
+    await rig.run(show.edit_nav(rig.tg.press(CHAT, mid), rig.db, "card2", MENU, note="✅ b"))
+    assert rig.text(mid) == "✅ b\n\ncard2" and rig.rec(mid).note == "✅ b"           # type: ignore[union-attr]

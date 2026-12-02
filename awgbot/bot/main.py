@@ -64,6 +64,8 @@ log = logging.getLogger("awgbot.bot")
 SNAP_AT: Final = (0, 1)                   # такт снимков — 00:01 пояса показа
 SNAP_SPREAD_S: Final = 300                # + до 5 минут
 SNAP_STARTUP: Final = (30.0, 120.0)       # догон на старте: полночь могла пройти, пока бот стоял
+# проход отложил правки (сеть, второй 429) — один повтор через 10–30 минут, остальное — следующим суткам
+SNAP_RETRY: Final = (600.0, 1800.0)
 
 T = TypeVar("T")
 
@@ -164,14 +166,20 @@ def _clip(text: str | None) -> str:
     return (text or "")[:FOUND_CUT]
 
 
+def _deferred(stats: object) -> bool:
+    """Итог прохода снимков просит повтора: часть правок отложена."""
+    return isinstance(stats, dict) and int(stats.get("later") or 0) > 0
+
+
 def _ticks(role: str, bot: Bot, db: Db, link: Link) -> list[Any]:
-    """Суточные такты установки: снимки и «Скрыть» — у обеих, имена аккаунтов — у сервера."""
+    """Суточные такты установки: снимки и «Скрыть» — у обеих (с одним повтором отложенного), имена аккаунтов — у
+    сервера (без повтора)."""
     from awgbot.bot import names, ticks
     from awgbot.bot.lists.msgs import heal
 
-    async def snaps(now: Any, tz: Any) -> None:
-        await heal.nightly(bot, db, now=now, tz=tz)
-    out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps)]
+    async def snaps(now: Any, tz: Any) -> dict[str, int]:
+        return await heal.nightly(bot, db, now=now, tz=tz)
+    out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps, again=_deferred, retry=SNAP_RETRY)]
     if role == "server":
         out.append(names.tick(bot, link))
     return out

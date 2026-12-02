@@ -2,7 +2,8 @@
 
 Настоящий `aiogram.Bot` поверх подставной сессии: помощники показа зовут те же методы, что в работе.
 Правка того же текста и тех же кнопок — отказ «not modified», правка и удаление несуществующего —
-отказ «not found», пачка удаления пропускает несуществующие. Отказ по заказу — `fail[метод]`
+отказ «not found», пачка удаления пропускает несуществующие и молча — неудаляемые (`stuck`, как сообщения
+старше 48 ч), поштучное удаление неудаляемого — отказ. Отказ по заказу — `fail[метод]`
 (очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть, вызываемое — исключение по
 запросу) или `refuse(метод, отказ, mid=…)` — только запросу о сообщении `mid`. Сообщение с подписью (фото,
 файл) правится только правкой подписи; дата ответа — `date` в момент отправки (правка её не двигает);
@@ -27,6 +28,7 @@ NOT_MODIFIED = "Bad Request: message is not modified: specified new message cont
 NOT_FOUND_EDIT = "Bad Request: message to edit not found"
 NOT_FOUND_DELETE = "Bad Request: message to delete not found"
 CANT_EDIT = "Bad Request: message can't be edited"
+CANT_DELETE = "Bad Request: message can't be deleted"
 ID_INVALID = "Bad Request: MESSAGE_ID_INVALID"
 CHAT_NOT_FOUND = "Bad Request: chat not found"
 NO_TEXT = "Bad Request: there is no text in the message to edit"
@@ -71,6 +73,7 @@ class Tg(BaseSession):
         self.toasts: list[str | None] = []
         self.fail: dict[str, list[Refusal]] = {}
         self.rules: list[tuple[str, int | None, Refusal]] = []
+        self.stuck: set[tuple[int, int]] = set()          # (чат, номер) — Telegram не удаляет
         self.date = WHEN
         self.clock: Callable[[], float] = lambda: 0.0
         self.when: list[float] = []
@@ -182,12 +185,15 @@ class Tg(BaseSession):
 
     def _deleteMessage(self, m: Any) -> bool:
         self._find(m, NOT_FOUND_DELETE)
+        if (m.chat_id, m.message_id) in self.stuck:
+            raise TelegramBadRequest(m, CANT_DELETE)
         del self.chats[m.chat_id][m.message_id]
         return True
 
     def _deleteMessages(self, m: Any) -> bool:
         for mid in m.message_ids:
-            self.chats.get(m.chat_id, {}).pop(mid, None)
+            if (m.chat_id, mid) not in self.stuck:
+                self.chats.get(m.chat_id, {}).pop(mid, None)
         return True
 
     def _answerCallbackQuery(self, m: Any) -> bool:
