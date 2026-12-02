@@ -2,7 +2,8 @@
 `/start cl-<n>`, возврат после ввода, «✖️ Отмена»).
 
 Сначала профиль одним чтением: у профиля администратора карточки нет — его устройства и доступ через шлюзы на
-главной, и туда нажатие и ведёт; профиля нет — всплывашка, единственный ответ нажатию (иначе она теряется). Дальше
+главной, и туда нажатие и ссылка ведут; профиля нет (и тогда, когда он пропал между чтениями) — нажатию
+всплывашка, единственный ответ (иначе она теряется), ссылке — главная. Дальше
 — чтения карточки одной пачкой и, где нужно, второй: счёт приостановки зависит от вида подписки, ход переезда —
 от того, идёт ли он. Действий карточка не зовёт.
 
@@ -64,9 +65,11 @@ async def profile_of(link: Link, profile: int) -> Profile | None:
 
 
 def _ok(got: list[Any]) -> list[Any]:
-    for one in got:
-        if isinstance(one, RemoteError):
-            raise one
+    """Ответы пачки как есть; отказ — наружу, и «профиля нет» прежде прочих: профиль пропал между чтениями, и
+    остальные отказы пачки — его следствие."""
+    failed = [one for one in got if isinstance(one, RemoteError)]
+    if failed:
+        raise next((e for e in failed if common.why(e) == NO_PROFILE), failed[0])
     return got
 
 
@@ -133,7 +136,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     rows = [dev_kb.Row(int(d.id), device_label.label(
                 d.name, device_label.icon(gateway=d.gateway, reasons=reasons_of.get(int(d.id), frozenset()),
                                           handover=d.handover, online=int(d.id) in online),
-                gateway=d.gateway, foreign=d.foreign, holder=holders.get(int(d.id), "")), d.gateway)
+                gateway=d.gateway, foreign=not d.keyed, holder=holders.get(int(d.id), "")), d.gateway)
             for d in devices]
     reasons = frozenset(closure.reasons)
     pause = sub.pause
@@ -161,12 +164,14 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     return text, markup
 
 
-async def _screen(ref: int, *, link: Link, clock: Clock, **_: Any) -> tuple[str, InlineKeyboardMarkup] | None:
-    """Вид `cl`: профиля нет или он администратора — экрана нет, вызывающий покажет главную."""
+async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
+    """Вид `cl`: профиля нет или он администратора — экраном вида служит главная: ссылка правит живое меню на
+    месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается."""
+    link: Link = ctx["link"]
     p = await profile_of(link, ref)
     if p is None or p.admin:
-        return None
-    return await parts(link, clock, p)
+        return await home.render_main(**ctx)
+    return await parts(link, ctx["clock"], p)
 
 
 screens.register("cl", _screen)
@@ -188,7 +193,15 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
             await show.edit(cb, db, *main)
         await cb.answer()
         return
-    await show.edit(cb, db, *await parts(link, clock, p))
+    try:
+        shown = await parts(link, clock, p)
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        # профиль удалили между первым чтением и пачкой — как если бы его не было с начала
+        await cb.answer(Toast.no_profile, show_alert=True)
+        return
+    await show.edit(cb, db, *shown)
     await cb.answer()
 
 

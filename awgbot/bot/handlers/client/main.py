@@ -64,7 +64,8 @@ def _access(closure: Closure, sub: Sub) -> tuple[str, str | None]:
         return words.TRAFFIC_EXHAUSTED, pause
     if pause is not None:
         return words.PAUSED, pause
-    if sub.status == "expired":
+    # причину ставит такт сроков; конец, прошедший до такта, — ещё не закрытый доступ
+    if "expiry" in closure.shown:
         return words.EXPIRED, pause
     return "", pause
 

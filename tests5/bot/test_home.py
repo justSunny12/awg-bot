@@ -30,6 +30,7 @@ from awgbot.bot import routers
 from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
+from awgbot.bot import screens, show
 from awgbot.bot.lists import snapshot
 from awgbot.bot.store import expiry
 from awgbot.bot.roles import GATEWAY, MAIN
@@ -310,3 +311,69 @@ async def test_a_list_link_of_a_kind_nobody_has_is_the_main(sockdir, mains):
         s.tg.on("deleteMessage", ok(True))
         await _dp(s).feed_update(s.bot, s.says(UID, "/start list-nokind"))
         assert _texts(s) == ["main admin"]
+
+
+@pytest.fixture
+def card(monkeypatch) -> list[int]:
+    """Вид `cl` реестра подменён: экран есть у профиля 5, у прочих — нет; запоминает, кого спрашивали."""
+    asked: list[int] = []
+
+    async def build(ref: int, **ctx: Any) -> tuple[str, Any] | None:
+        asked.append(ref)
+        return ("card", _menu("card")) if ref == 5 else None
+    monkeypatch.setitem(screens._BUILDERS, "cl", build)
+    return asked
+
+
+@pytest.fixture
+def purged(monkeypatch) -> list[int]:
+    calls: list[int] = []
+    real = show.purge_menus
+
+    async def spy(bot: Any, db: Any, chat: int) -> None:
+        calls.append(chat)
+        await real(bot, db, chat)
+    monkeypatch.setattr(show, "purge_menus", spy)
+    return calls
+
+
+def _gone(s) -> list[int]:
+    return [m.message_id for m in s.tg.sent if m.__api_method__ == "deleteMessage"]
+
+
+async def test_an_admin_link_with_a_screen_shows_it_and_the_command_is_gone(sockdir, mains, card, purged):
+    async with entry(sockdir) as s:
+        s.tg.on("deleteMessage", ok(True))
+        cmd = s.says(UID, "/start cl-5")
+        await _dp(s).feed_update(s.bot, cmd)
+        assert card == [5] and _texts(s) == ["card"] and not mains and purged == []
+        assert cmd.message.message_id in _gone(s)
+
+
+async def test_an_admin_link_without_a_screen_is_the_main_anew_and_the_menus_stay(sockdir, mains, card, purged):
+    async with entry(sockdir) as s:
+        s.tg.on("deleteMessage", ok(True))
+        cmd = s.says(UID, "/start cl-7")
+        await _dp(s).feed_update(s.bot, cmd)
+        assert card == [7] and _texts(s) == ["main admin"] and purged == []
+        assert cmd.message.message_id in _gone(s)
+
+
+async def test_an_admin_link_of_a_person_who_is_not_the_admin_is_the_main_anew(sockdir, mains, card, purged):
+    async with entry(sockdir, who(UID, "user")) as s:
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start cl-5"))
+        assert card == [] and _texts(s) == ["main client"] and purged == [UID]
+
+
+async def test_an_unknown_parameter_of_the_admin_is_not_opened_and_the_command_stays(sockdir, mains, card):
+    async with entry(sockdir) as s:
+        said = s.says(UID, "/start zz-5").message
+        got = await home._open(said, "zz-5", s.db, {"role": "admin", "link": s.link})
+        assert got is False and card == [] and _gone(s) == []
+
+
+async def test_refresh_of_the_admin_is_not_a_screen_link(sockdir, mains, card, measured):
+    async with entry(sockdir) as s:
+        s.tg.on("deleteMessage", ok(True))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start refresh"))
+        assert card == [] and _texts(s) == ["main admin"]

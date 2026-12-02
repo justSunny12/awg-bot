@@ -14,16 +14,20 @@ import pytest
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.migration import api as migration_api
+from awgbot.agent.routing import api as routing_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu
+from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Page
-from awgbot.render.textfmt.atoms import fail
+from awgbot.render.textfmt.atoms import Toast, fail
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.kit.tg import ok
@@ -105,3 +109,67 @@ def test_the_bot_name_is_the_one_the_port_knows():
         def identity(self) -> Any:
             return type("I", (), {"username": None})()
     assert common.bot_name(Port()) == ""
+
+
+# чтения карточки после профиля — одной пачкой (модуль → операции)
+CARD = {"users": ("recipients",), "devices": ("list", "lent"), "subscription": ("get",),
+        "traffic": ("month", "of_devices", "rf_shown"), "blocks": ("profile", "devices"),
+        "routing": ("subject", "grant"), "migration": ("state",)}
+_APIS = {"users": users_api.Api, "devices": devices_api.Api, "subscription": subscription_api.Api,
+         "traffic": traffic_api.Api, "blocks": blocks_api.Api, "routing": routing_api.Api, "migration": migration_api.Api}
+CARD_OPS = {f"{m}.{op}" for m, ops in CARD.items() for op in ops}
+
+
+async def _card(s, profile: Profile, refuse: dict[str, tuple[str, dict]] | None = None) -> None:
+    """Подставной агент карточки: профиль отдаётся, прочие чтения отказывают (`refuse` — свой отказ операции,
+    иначе «недоступен»): тест смотрит на состав вызовов, а не на экран."""
+    for module, ops in CARD.items():
+        names = ops + (("get",) if module == "users" else ())
+        fake = s.agent.module(module, _narrow(_APIS[module], *names))
+        for op in ops:
+            name, data = (refuse or {}).get(f"{module}.{op}", ("unavailable", {}))
+            fake.refuse(op, name, data)
+        if module == "users":
+            fake.answer("get", profile)
+    s.tg.on("editMessageText", ok(True))
+    await s.agent.stop()
+    await s.agent.start()
+
+
+async def _press_open(s) -> None:
+    dp = routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
+    await dp.feed_update(s.bot, s.presses(UID, ClientCB(action="open", client_id=3).pack(), mid=MID))
+
+
+async def test_the_card_reads_in_one_batch_as_the_admin_and_acts_nothing(sockdir):
+    async with entry(sockdir) as s:
+        await _card(s, _profile(3, "A"))
+        await _press_open(s)
+        mine = [(op, actor) for op, actor in s.agent.actors if op in CARD_OPS | {"users.get"}]
+        assert {op for op, _ in mine} == CARD_OPS | {"users.get"} and {a for _, a in mine} == {f"telegram:{UID}"}
+        assert [n for n in s.agent.batches if n > 1] == [len(CARD_OPS)] and len(CARD_OPS) <= 64
+        assert s.agent.keys == []
+
+
+async def test_the_admin_profile_is_the_main_without_reads_of_the_card(sockdir, monkeypatch):
+    called: list[dict[str, Any]] = []
+
+    async def main(**ctx: Any) -> tuple[str, Any]:
+        called.append(ctx)
+        return "main", InlineKeyboardMarkup(inline_keyboard=[])
+    monkeypatch.setitem(home.MAINS, "admin", main)
+    async with entry(sockdir) as s:
+        await _card(s, _profile(3, "", admin=True))
+        await _press_open(s)
+        assert len(called) == 1
+        assert {op for op, _ in s.agent.actors} & CARD_OPS == set()
+        assert any(m.__api_method__ == "editMessageText" for m in s.tg.sent)
+
+
+async def test_a_profile_gone_between_the_reads_is_the_toast_of_no_profile(sockdir):
+    async with entry(sockdir) as s:
+        await _card(s, _profile(3, "A"), {"subscription.get": ("failed", {"why": "no_profile"})})
+        await _press_open(s)
+        answers = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
+        assert [(a.text, a.show_alert) for a in answers] == [(Toast.no_profile, True)]
+        assert not any(m.__api_method__ == "editMessageText" for m in s.tg.sent)

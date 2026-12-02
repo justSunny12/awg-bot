@@ -4255,6 +4255,7 @@ Pi4 — 🟢 Резерв
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -5626,6 +5627,7 @@ IMAP и SMTP отвечают, вход выполнен
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -6322,12 +6324,12 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
 ⏸️ Дней паузы: 28 из 56
 📱 2 из 3 · 🇷🇺 вкл на всех
-📊 4,2 из 100 ГБ (↑3,5 ↓0,7)
+📊 4,2 из 4 ГБ (↑3,5 ↓0,7)
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
   [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
   [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔓 Разблокировать | bl:cli:menu_unblock:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
+  [⛔ Телефон | d:open:3]
+  [⛔ Ноутбук | d:open:4]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
 ~ (пустой ответ)
 
@@ -6340,12 +6342,12 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 💳 🟢 до 15.09.27 · 365 дн. · год, с 15.09
 ⏸️ Дней паузы: 28 из 56
 📱 2 из 3 · 🇷🇺 вкл на всех
-📊 4,2 из 100 ГБ (↑3,5 ↓0,7)
+📊 4,2 из 4 ГБ (↑3,5 ↓0,7)
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
   [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
   [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:3]
-  [🔴 Ноутбук | d:open:4]
+  [⛔ Телефон | d:open:3]
+  [⛔ Ноутбук | d:open:4]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
 ~ (пустой ответ)
 
@@ -6375,7 +6377,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 📊 0,3 ГБ (↑0,25 ↓0,05)
   [⏱ Продлить | c:extend:4] [✏️ Изменить | c:edit:4]
   [🔒 Заблокировать | bl:cli:menu_block:4::-1]
-  [🔴 Планшет | d:open:5]
+  [⛔ Планшет | d:open:5]
   [➕ Устройство | c:add_device:4] [⬅️ Назад | m:clients]
 ~ (пустой ответ)
 
@@ -6501,6 +6503,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ

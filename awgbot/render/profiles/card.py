@@ -18,7 +18,7 @@ from typing import AbstractSet, Final
 from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.panel.client import RF_NAME
+from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
 from awgbot.render.timeutil import ceil_days
 from awgbot.render.units import volume
@@ -79,11 +79,11 @@ def manual_line(reasons: AbstractSet[str]) -> str:
 def access_line(reasons: AbstractSet[str]) -> str:
     """Почему доступа нет — по причинам на профиле; доступ есть — пусто."""
     if "traffic_profile" in reasons:
-        return "⛔ Лимит трафика за месяц исчерпан — доступ приостановлен"
+        return TRAFFIC_EXHAUSTED
     if "paused" in reasons:
-        return "⏸️ Подписка на паузе — доступ приостановлен"
+        return PAUSED
     if "expiry" in reasons:
-        return "🔴 Подписка истекла — доступ приостановлен"
+        return EXPIRED
     return ""
 
 
@@ -106,9 +106,10 @@ def sub_text(clock: Clock, s: SubFacts) -> str:
 
 
 def pause_line(balance: int, cap: int, kind: str | None) -> str:
-    """«⏸️ Дней паузы: 4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «(максимум …)»;
-    потолка у вида нет (день, неделя) — пусто."""
-    if not cap:
+    """«⏸️ Дней паузы: 4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «(максимум …)».
+    Счёт паузы бывает только у годовой и месячной подписки — у прочих видов строки нет; у них же потолок может
+    быть выключен настройкой, и тогда пустой счёт не выводится (нули не выводим), а оставшийся — с «(максимум …)»."""
+    if kind not in _KIND_OF_CAP or (not cap and not balance):
         return ""
     if balance > cap:
         return f"⏸️ Дней паузы: {balance} (максимум {_KIND_OF_CAP.get(kind or '', '')} подписки — {cap})"

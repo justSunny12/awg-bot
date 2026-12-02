@@ -69,7 +69,7 @@ async def crowd(w: World, *, online: bool = True, rf: bool = False) -> None:
     phone, laptop = [await P.device(w, 2001, ks, n) for n in ("Телефон", "Ноутбук")]
     br = await P.owner(w, "Боря", 2002, limit=1, kind="month")
     tablet = await P.device(w, 2002, br, "Планшет")
-    await W.profile(w, "Петя", 2)
+    await W.profile(w, "Петя", 2, "year")
     await P.dates(w, br, P.NOW - timedelta(days=28), P.NOW + timedelta(days=2))
     w.inner("devices").quarantine(WgKey(_key(70)), WgPriv(_key(71)), f"{SUBNET}.70", IFACE)
     P.poll(w)

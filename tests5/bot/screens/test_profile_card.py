@@ -1,18 +1,31 @@
-"""Карточка профиля у администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: истекает, профиля нет,
-предел трафика без трафика, строка доступа через шлюзы по разрешению и включённости; ссылка `/start cl-<n>` — та же карточка на месте живого меню или новым
-сообщением, профиля нет и профиль администратора — главная.
+"""Карточка профиля у администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: истекает, истекла до
+такта и после него, ждёт приглашения, профиля нет, предел трафика без трафика и исчерпанный, строка доступа через
+шлюзы по разрешению, включённости и самопроверке; на стенде двух ролей (шлюз «NASPi» несёт трафик, учёт через
+шлюзы — таблицей учёта): карточка с трафиком через шлюзы, пауза, ручная блокировка, устройства не влезли, ссылка
+`/start cl-<n>` — та же карточка на месте живого меню или новым сообщением, профиля нет и профиль администратора
+— главная.
 
-Цена ошибки: администратор видит истекающую подписку бессрочной, предел трафика — безлимитом, доступ через
-шлюзы у того, кому он не выдан, или ссылка из уведомления открывает не тот экран.
+Цена ошибки: администратор видит истекающую подписку бессрочной, истёкшую — действующей, предел трафика —
+безлимитом, доступ через шлюзы у того, кому он не выдан, или ссылка из уведомления открывает не тот экран либо
+стирает всю историю меню.
 """
 from __future__ import annotations
 
 import re
 
+from typing import Awaitable, Callable
+
 import pytest
 
+from awgbot.agent.devices import api as devices_api
+from awgbot.proto.types import WgKey, WgPriv
+
 from tests5.bot.screens.kit import catalog
+from tests5.bot.screens.kit import world_admin as A
+from tests5.bot.screens.kit import world_pair as WPR
 from tests5.bot.screens.kit import world_profiles as WP
+from tests5.bot.screens.kit.host import IFACE, SUBNET, _key
+from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit.shots import Shot, press, stand, start, take
 from tests5.bot.screens.kit.world import ADMIN
 
@@ -23,7 +36,7 @@ def _open(n: int) -> tuple:
     return (press(f"c:open:{n}"),)
 
 
-SHOTS = (
+ALONE = (
     Shot("adm.cl.expiring", "admin", _open(WP.BR), WP.people, "карточка: истекает, лимит исчерпан", me=ADMIN,
          ready=READY),
     Shot("adm.cl.missing", "admin", _open(99), WP.people, "профиля нет", me=ADMIN, ready=READY),
@@ -35,13 +48,68 @@ SHOTS = (
          "строка РФ в карточке профиля: функция включена, РФ не разрешён, за месяц 0 ГБ", me=ADMIN, ready=READY),
     Shot("adm.cl.rf.off.3", "admin", _open(3), WP.rf_matrix(enabled=False),
          "строка РФ в карточке профиля: функция выключена, РФ разрешён, за месяц 0 ГБ", me=ADMIN, ready=READY),
+    Shot("adm.cl.pending", "admin", _open(WP.PT), WP.people, "карточка: приглашение не принято", me=ADMIN,
+         ready=READY),
+    Shot("adm.cl.expired", "admin", _open(WP.BR), WP.br_lapsed, "карточка: подписка истекла", me=ADMIN,
+         ready=READY),
+    Shot("adm.cl.expired.status", "admin", _open(WP.BR), WP.br_lapsed_status,
+         "карточка: истёкшая, доступ приостановлен", me=ADMIN, ready=READY),
+    Shot("adm.cl.rf.selfcheck", "admin", _open(3), WP.rf_matrix(enabled=True, resolver=False),
+         "строка РФ в карточке профиля: самопроверка обвязки не прошла — «0 ГБ» остаётся", me=ADMIN, ready=READY),
 )
 
+PairWorld = Callable[[Pair], Awaitable[None]]
 
-@pytest.mark.parametrize("shot", SHOTS, ids=[s.id for s in SHOTS])
+
+def _paired(sid: str, steps: tuple, world: PairWorld, ready: tuple = READY) -> tuple[Shot, PairWorld]:
+    return Shot(sid, "admin", steps, None, catalog.load("admin")[sid][0], me=ADMIN, ready=ready), world
+
+
+KS_CARD = (press(f"c:open:{WP.KS}"),)
+PAIRED: tuple[tuple[Shot, PairWorld], ...] = (
+    _paired("adm.cl", KS_CARD, WP.carried_late),
+    _paired("adm.cl.paused", KS_CARD, WP.ks_paused),
+    _paired("adm.cl.blocked", KS_CARD, WP.ks_blocked_carried),
+    _paired("adm.cl.many", KS_CARD, WP.ks_many),
+    _paired("adm.cl.many.paused", KS_CARD, WP.ks_many_paused),
+    _paired("adm.cl.traffic_limit", KS_CARD, WP.ks_traffic(100)),
+    _paired("adm.cl.traffic_out", KS_CARD, WP.ks_traffic(4, out=True)),
+    _paired("adm.cl.traffic_blocked", KS_CARD, WP.ks_traffic(4, out=True, block="admin_notified")),
+    _paired("adm.cl.rf.on.5", _open(5), WP.rf_matrix_carried(enabled=True)),
+    _paired("adm.cl.rf.off.6", _open(6), WP.rf_matrix_carried(enabled=False)),
+    _paired("adm.link.cl", (start(f"cl-{WP.KS}"),), WP.carried_late, ready=()),
+    _paired("adm.link.cl.live", (start(""), start(f"cl-{WP.KS}")), WP.carried_late, ready=()),
+    _paired("adm.link.cl.new", (start(""), start(f"cl-{WP.KS}-n")), WP.carried_late, ready=()),
+    # в 4.2.0 между меню и ссылкой — «📋 Сайты» Ксюши на месте живого меню, без итога; экрана в боте ещё нет,
+    # а последний шаг от него не зависит: меню без итога гаснет так же
+    _paired("adm.snap.trace.plain", (start(""), start(f"cl-{WP.KS}-n")), WP.carried_late, ready=()),
+    _paired("adm.cl.admin", _open(WP.ADM), WP.main_carried),
+    _paired("adm.link.cl.missing", (start("cl-99"),), WP.main_carried, ready=()),
+    _paired("adm.link.cl.admin", (start(f"cl-{WP.ADM}"),), WP.main_carried, ready=()),
+)
+SHOTS = ALONE + tuple(c[0] for c in PAIRED)       # для потолка «эталон без сценария»
+
+
+@pytest.mark.parametrize("shot", ALONE, ids=[s.id for s in ALONE])
 async def test_the_profile_card_is_what_the_admin_saw_in_the_previous_version(shot, tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
         block = await take(shot, s)
+    catalog.check(shot.role, {shot.id: block})
+
+
+async def _take_paired(tmp_path, monkeypatch, sockdir, shot: Shot, world: PairWorld) -> str:
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
+                    nets={"updates": WPR.Releases()}) as p:
+        with p.sessions():
+            await world(p)
+            return await take(shot, p.server)
+
+
+@pytest.mark.parametrize("case", PAIRED, ids=[c[0].id for c in PAIRED])
+async def test_the_card_with_a_gateway_is_what_the_admin_saw_in_the_previous_version(case, tmp_path, monkeypatch,
+                                                                                   sockdir):
+    shot, world = case
+    block = await _take_paired(tmp_path, monkeypatch, sockdir, shot, world)
     catalog.check(shot.role, {shot.id: block})
 
 
@@ -107,3 +175,35 @@ async def test_pressing_the_admin_profile_shows_the_main_in_place(tmp_path, monk
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(Shot("adm.cl.x", "admin", _open(WP.ADM), WP.people, me=ADMIN, ready=READY), s)
     assert block.split("\n")[2] == "= edit #1" and _after(block, "= edit #1") == main
+
+
+@pytest.mark.parametrize("payload", ["cl-99", f"cl-{WP.ADM}"], ids=["missing", "admin"])
+async def test_a_link_to_no_card_puts_the_main_in_place_of_the_live_menu(payload, tmp_path, monkeypatch, sockdir):
+    """Карточки нет — экраном ссылки служит главная: живое меню правится на месте, история меню цела."""
+    main = await _main(tmp_path, monkeypatch, sockdir)
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        block = await take(Shot("adm.link.x", "admin", (start(payload),), WP.people, me=ADMIN, ready=READY), s)
+    want = [f"> /start {payload}", "- delete #1", "= edit #2"]
+    assert block.split("\n")[1:4] == want and _after(block, "= edit #2") == main
+
+
+async def test_a_new_link_to_no_card_puts_the_main_below_and_dims_the_live_menu(tmp_path, monkeypatch, sockdir):
+    main = await _main(tmp_path, monkeypatch, sockdir)
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        block = await take(Shot("adm.link.x", "admin", (start("cl-99-n"),), WP.people, me=ADMIN, ready=READY), s)
+    want = ["> /start cl-99-n", "- delete #1", "- markup off #2", "+ send #3"]
+    assert block.split("\n")[1:5] == want and _after(block, "+ send #3") == main
+
+
+async def _keyless(w) -> None:
+    """Пир, которого сервер не заводил, переведён в профиль Ксюши и назван: закрытого ключа у сервера нет."""
+    await WP.people(w)
+    dev = w.inner("devices").quarantine(WgKey(_key(72)), WgPriv(_key(73)), f"{SUBNET}.72", IFACE)
+    await w.wire(w.admin, devices_api.Api, "devices", "move", dev, WP.KS, True)
+    await w.wire(w.admin, devices_api.Api, "devices", "rename", dev, "Роутер")
+
+
+async def test_a_device_without_a_key_on_the_server_is_marked_on_its_button(tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        block = await take(Shot("adm.cl.x", "admin", _open(WP.KS), _keyless, me=ADMIN, ready=READY), s)
+    assert "[🔴 Роутер ✳️ | d:open:" in block and "[🟢 Телефон | d:open:3]" in block
