@@ -3,9 +3,8 @@
 Главная — по слову маршрута входа (`admin`, `client`, `invited`; у установки шлюза — `gateway`): таблица
 `MAINS` держит сборщик главной на слово, строку дописывает раздел роли. Слова без строки главной не получают:
 `/start` им — тишина, устаревшая кнопка только гаснет. Сборщик — `async main(**ctx) -> (текст, клавиатура) |
-None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`, `link`, `br`, …) и `chat_id`, у возврата после
-ввода ещё `note` — итог первой строкой. Он же — вид `main` реестра экранов: туда возвращается ввод, у которого
-экрана-контекста нет.
+None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`, `link`, `br`, …) и `chat_id`. Он же — вид `main`
+реестра экранов: туда возвращается ввод, у которого экрана-контекста нет.
 
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
@@ -114,10 +113,7 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     на месте живого меню. `False` — ссылку никто не разобрал."""
     listed = links.parse(payload)
     if listed is not None:
-        # у видов списков свои данные — снимок в хранилище бота; соединение с агентом им не передаётся (имя
-        # `link` у вида занято самой ссылкой)
-        ctx = {k: v for k, v in data.items() if k not in ("bot", "link", "role", "br")}
-        return await lists.open_link(message, db, listed, role=str(data.get("role") or ""), br=data["br"], **ctx)
+        return await lists.open_link(message, db, listed, **data)
     if payload != links.REFRESH or _key(data) != ADMIN:
         return False
     await admin_panel.refresh(data["link"])

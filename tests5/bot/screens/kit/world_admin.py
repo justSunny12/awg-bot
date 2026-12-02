@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from awgbot.agent.routing import api as routing_api
 from awgbot.proto.types import WgKey, WgPriv
 
 from . import world as W
@@ -29,6 +30,14 @@ async def base(w: World) -> None:
     m.ram_total, m.ram_available = 7812 * MIB, (7812 - 3200) * MIB
     m.disks = {"/": (200 * G, int(10.4 * G))}
     m.cpu_step = (12, 100)
+
+
+async def routing(w: World, *, enabled: bool = True) -> None:
+    """Доступ через шлюзы развёрнут (4.2.0: `_routing`) — развёртыванием обвязки от администратора над моделью
+    хоста; выключенный — его же выключателем. Слотов нет: живость доступа не замерялась."""
+    await w.wire(w.admin, routing_api.Api, "routing", "provision")
+    if not enabled:
+        await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", False)
 
 
 async def finish(w: World, *, uptime: int = 3 * 86400) -> None:
@@ -64,4 +73,4 @@ async def people(w: World) -> None:
     P.poll(w)
 
 
-__all__ = ["ADM", "HOST", "base", "finish", "people"]
+__all__ = ["ADM", "HOST", "base", "finish", "people", "routing"]

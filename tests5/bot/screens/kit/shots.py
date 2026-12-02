@@ -6,7 +6,9 @@
 Шаги: `start(payload)` — `/start` с параметром ссылки или без (параметр, который выписывает мир, — функцией без
 аргументов: её зовут перед шагом), `press(data)` — нажатие на живое меню (данные кнопки строкой; кнопка прежней
 версии — тоже строкой), `text(…)` — сообщение человека. Печатается последний шаг. `signs` снимка — подписи
-аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает.
+аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает. `ready` —
+шаги до начала ленты (меню, которое нажимает снимок, присылает сам бот, а не стенд); `zone` — пояс показа
+стенда: настройка агента до сборки роли, поэтому снимок с другим поясом поднимает свой стенд.
 Проверки стенда сверх пределов Telegram: ни одно нажатие не ушло в «кнопка устарела», на последний шаг бот ответил.
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ from awgbot.render import chat as chat_words
 from tests5.kit import FakeClock
 
 from . import checks
-from .agent import Agent, down, up
+from .agent import ZONE, Agent, down, up
 from .bot import StandBot, connect
 from .host import ServerHost
 from .tape import Record, Tape, serialize
@@ -33,7 +35,7 @@ Arg = str | Callable[[], str]
 Step = tuple[str, Arg]
 WorldFn = Callable[[World], Awaitable[None]]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
-ZONE_LABELS = {"UTC+5"}               # пояс показа эталонов: Asia/Yekaterinburg
+ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}}   # пояс показа стенда → метки времени эталонов
 
 
 def start(payload: Arg = "") -> Step:
@@ -57,6 +59,8 @@ class Shot:
     title: str = ""
     me: int = PERSON                            # чат снимка
     signs: tuple[tuple[int, str, str], ...] = ()  # (чат, имя, короткое имя) аккаунтов людей
+    ready: tuple[Step, ...] = ()                # шаги до начала ленты
+    zone: str = ZONE                            # пояс показа стенда
 
 
 @dataclass
@@ -68,10 +72,10 @@ class Stand:
 
 @contextlib.asynccontextmanager
 async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
-                model: ServerHost | None = None) -> AsyncIterator[Stand]:
+                model: ServerHost | None = None, zone: str = ZONE) -> AsyncIterator[Stand]:
     """Роль сервера, слушатель, бот на нём и мир над тем же соединением."""
     clock = FakeClock()
-    agent = await up(tmp_path, monkeypatch, sockdir, clock=clock, model=model)
+    agent = await up(tmp_path, monkeypatch, sockdir, clock=clock, model=model, zone=zone)
     try:
         bot = await connect(agent.path, tmp_path, clock)
         try:
@@ -82,23 +86,26 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
         await down(agent)
 
 
-async def _step(s: Stand, tape: Tape, chat: int, kind: str, given: Arg) -> None:
+async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -> None:
+    """Шаг человека; без ленты — шаг до её начала (в ленту не пишется)."""
     arg = given() if callable(given) else given
     if kind == "press":
         mid = s.bot.live(chat)
-        tape.step(f"> press {arg}", pressed=mid)
+        if tape is not None:
+            tape.step(f"> press {arg}", pressed=mid)
         await s.bot.press(chat, arg, mid)
         return
     said = ("/start" + (f" {arg}" if arg else "")) if kind == "start" else arg
     assert kind in ("start", "text"), kind
     msg = s.bot.message(chat, said)
-    tape.step(f"> {said}" if kind == "start" else f"> text «{arg}»", person=msg.message_id)
+    if tape is not None:
+        tape.step(f"> {said}" if kind == "start" else f"> text «{arg}»", person=msg.message_id)
     await s.bot.send(msg)
 
 
 def problems(shot: Shot, rec: Record) -> list[str]:
     out = checks.problems(shot.id, rec, checks.LABEL_EXCEPTIONS)
-    out += checks.time_problems(shot.id, rec, checks.TIME_LABEL_EXCEPTIONS, ZONE_LABELS)[0]
+    out += checks.time_problems(shot.id, rec, checks.TIME_LABEL_EXCEPTIONS, ZONE_LABELS[shot.zone])[0]
     out += checks.listmsg_problems(shot.id, rec)
     stale = [c.head for c in rec.everything if c.toast == chat_words.STALE_MENU]
     if stale:
@@ -120,6 +127,8 @@ async def run(shot: Shot, s: Stand) -> Record:
         s.bot.sign(chat, name, handle)
     if shot.world is not None:
         await shot.world(s.world)
+    for kind, arg in shot.ready:
+        await _step(s, None, shot.me, kind, arg)
     tape = Tape(s.bot.tg, shot.me, PEERS)
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)

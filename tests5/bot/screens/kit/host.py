@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Any, Callable
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
 from awgbot.core.iface.model import Params, Peer, PeerState
-from awgbot.core.fw.model import DropImage
-from awgbot.proto.types import Addr4, Applied, Bytes, Moment, Net4, Seconds, WgKey, WgPriv
+from awgbot.core.fw.model import DropImage, HostSpec
+from awgbot.core.job.model import Job, JobId, Started
+from awgbot.core.model import Ran
+from awgbot.core.route.model import Facts, HostParams, Provisioned, State, SubnetRoute
+from awgbot.proto.types import Addr4, Applied, Bytes, IfName, Moment, Net4, Port, Seconds, WgKey, WgPriv
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
@@ -30,6 +33,12 @@ ANSWERS: dict[str, str] = {
     "iface.peer_del": "peer_del",
     "iface.addrs": "addrs", "iface.allowed": "allowed",
     "fw.drop_put": "drop_put", "fw.drop_get": "drop_get", "fw.acct_get": "acct_get",
+    "route.host_put": "route_host_put", "route.provision": "route_provision",
+    "route.provision_result": "route_provision_result", "job.wait": "job_wait",
+    "route.facts": "route_facts", "route.state": "route_state", "route.hooks_put": "route_hooks_put",
+    "route.rules_put": "route_rules_put", "route.domains_put": "route_domains_put",
+    "route.dst_ensure": "route_dst_ensure", "route.src_put": "route_src_put", "route.set_del": "route_set_del",
+     "fw.host_accepted": "fw_accepted",
 }
 
 
@@ -67,6 +76,12 @@ class ServerHost:
     peers: dict[str, Live] = field(default_factory=dict)   # открытый ключ → пир
     drop: tuple[str, ...] = ()
     drop_gen: int = 0
+    route: HostParams | None = None             # значения обвязки доступа через шлюзы, принятые хостом
+    jobs: dict[str, str] = field(default_factory=dict)     # номер задания → вид; все кончаются удачно сразу
+    hooks: tuple[str, ...] = ()                 # подсети, чей трафик заходит в маркировку: пусто — выключена
+    sets: dict[str, tuple[str, ...]] = field(default_factory=dict)   # наборы транзита: имя → адреса источника
+    rules: tuple[Any, ...] = ()                 # правила маркировки
+    domains: tuple[Any, ...] = ()               # списки доменов наборов назначения
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
@@ -153,6 +168,66 @@ class ServerHost:
 
     def drop_get(self) -> DropImage:
         return DropImage(gen=self.drop_gen, addrs=tuple(Addr4(a) for a in self.drop))
+
+    def route_host_put(self, params: HostParams) -> bool:
+        """`route.host_put`: тот же образ хост не трогает — «изменилось» только у нового."""
+        changed, self.route = params != self.route, params
+        return changed
+
+    def route_provision(self, keepalive: str) -> Started:
+        """`route.provision`: задание развёртывания обвязки; шаги на хосте у стенда не идут — исход готов сразу."""
+        job = JobId(f"{len(self.jobs) + 1:016x}")
+        self.jobs[job] = "routeprov"
+        return Started(job=job)
+
+    def job_wait(self, id: str, seconds: int) -> Job:
+        assert id in self.jobs, f"задания {id} модель хоста не ставила"
+        return Job(id=JobId(id), kind="routeprov", ran=Ran(end="ok", how="done"))
+
+    def route_provision_result(self, job: str) -> Provisioned:
+        """Все шаги развёртывания прошли: шага остановки нет, исход последнего — «сделано»."""
+        assert self.jobs.get(job) == "routeprov", job
+        return Provisioned(step=None, ran=Ran(end="ok", how="done"))
+
+    def route_facts(self, link: str | None, subnets: tuple[str, ...]) -> Facts:
+        """`route.facts`: обвязка развёрнута — всё на месте, подсети пользователей идут в интерфейс сервера;
+        до развёртывания значений обвязки хост не видел — линка нет."""
+        routes = tuple(SubnetRoute(present=True, dev=IfName(IFACE), via=None, text=f"{n} dev {IFACE}") for n in subnets)
+        return Facts(ip=True, dnsmasq=True, dnsmasq_version="2.90", nftset=True, resolver_unit=True,
+                     link=None if link is None else bool(self.jobs), subnets=routes)
+
+    def route_state(self) -> State:
+        """`route.state`: таблица транзита стоит, наборов и правил в ней ещё нет."""
+        return State(table=True, sets=(), rules=0, hooks=tuple(Net4(n) for n in self.hooks), clamps=())
+
+    def route_rules_put(self, rules: tuple[Any, ...], mark: int) -> bool:
+        changed, self.rules = tuple(rules) != self.rules, tuple(rules)
+        return changed
+
+    def route_domains_put(self, lists: tuple[Any, ...]) -> bool:
+        changed, self.domains = tuple(lists) != self.domains, tuple(lists)
+        return changed
+
+    def route_dst_ensure(self, name: str) -> bool:
+        fresh = name not in self.sets
+        self.sets.setdefault(name, ())
+        return fresh
+
+    def route_src_put(self, name: str, addrs: tuple[str, ...]) -> bool:
+        changed, self.sets[name] = self.sets.get(name) != tuple(addrs), tuple(addrs)
+        return changed
+
+    def route_set_del(self, name: str) -> bool:
+        return self.sets.pop(name, None) is not None
+
+    def route_hooks_put(self, subnets: tuple[str, ...]) -> bool:
+        """`route.hooks_put`: рубильник маркировки (выключатель доступа через шлюзы)."""
+        changed, self.hooks = tuple(subnets) != self.hooks, tuple(subnets)
+        return changed
+
+    def fw_accepted(self) -> HostSpec:
+        """`fw.host_accepted`: принятая таблица с маскарадом подсети пользователей."""
+        return HostSpec(ssh_port=Port(22), tunnel_nets4=(Net4(f"{SUBNET}.0/24"),), tunnel_ifs=(IfName(IFACE),))
 
     def acct_get(self) -> None:
         """`fw.acct_get`: таблицы учёта нет — трафик через шлюзы эталонам главной не нужен."""

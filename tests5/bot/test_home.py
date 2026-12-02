@@ -3,7 +3,9 @@
 код приглашения в профиль или передачи устройства — приветствие с выбором устройства (у держателя «Настрою сам»
 ведёт на его главную), код администратора — главная по новому ответу агента; главная выбирается по слову маршрута, у установки шлюза — панель шлюза; «⬅️ В меню» — главная правкой
 сообщения под кнопкой, у слова без главной — устаревшая кнопка; диспетчер обеих ролей держит вход в меню между
-«Скрыть» и устаревшей кнопкой.
+«Скрыть» и устаревшей кнопкой. «🔄 Обновить» прежних сообщений администратора и `/start refresh` — замер хоста
+и живости AWG, затем главная (правкой под кнопкой; на месте живого меню — команда убрана); `/start list-…` — экран
+вида на месте живого меню, вида у роли нет — главная.
 
 Цена ошибки: `/start` знакомого стирает меню и ничего не показывает взамен; неверный и просроченный код
 различимы для незнакомца; после активации человек остаётся без меню до следующего сообщения; «⬅️ В меню»
@@ -11,6 +13,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 import pytest
@@ -18,16 +21,24 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
+from awgbot.agent.health import api as health_api
+from awgbot.agent.health.model import Resources
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers.model import Alive
 from awgbot.agent.identity.model import Claimed
 from awgbot.bot import routers
 from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
+from awgbot.bot.handlers.admin import panel as admin_panel
+from awgbot.bot.lists import snapshot
+from awgbot.bot.store import expiry
 from awgbot.bot.roles import GATEWAY, MAIN
 from awgbot.render import chat as chat_words
+from awgbot.render.panel import admin as admin_words
 from awgbot.render.panel import holder as holder_words
 from awgbot.render.panel import start as words
 from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
-from tests5.bot._entry import BOT_ID, entry, stranger, who
+from tests5.bot._entry import BOT_ID, WHEN, entry, stranger, who
 from tests5.kit.tg import ok
 
 UID = 7
@@ -205,3 +216,97 @@ async def test_the_main_is_the_screen_main_of_the_registry(mains):
 def test_home_stands_between_hide_and_stale(word):
     names = [r.name for r in routers.routers_for(word)]
     assert names[:4] == ["paging", "lists", "hide", "home"] and names[-1] == "stale", names
+
+
+@pytest.fixture
+def measured(monkeypatch) -> dict[str, Any]:
+    """Подставные `health` и `peers` (до подъёма, как модули стенда); `seen` — сколько замеров прошло к моменту
+    сборки главной: порядок «замер, затем главная» виден без часов."""
+    got: dict[str, Any] = {"seen": []}
+    started = Agent.start
+
+    async def start(self: Agent) -> None:
+        got["health"] = self.module("health", health_api.Api).answer("measure", Resources(
+            cpu=None, ram=None, disk=None, disk_avail=None, ram_total=None, ram_available=None, disks=[], uptime=None,
+            hostname=None, at="2026-11-01T15:00:00+03:00"))
+        got["peers"] = self.module("peers", peers_api.Service).answer(
+            "alive_refresh", Alive(ok=True, at="2026-11-01T15:00:00+03:00", down_since=None))
+        await started(self)
+
+    monkeypatch.setattr(Agent, "start", start)
+    return got
+
+
+def _done(got: dict[str, Any]) -> tuple[int, int]:
+    return len(got["health"].calls_of("measure")), len(got["peers"].calls_of("alive_refresh"))
+
+
+async def test_start_refresh_measures_then_shows_the_main_in_place_and_the_command_is_gone(sockdir, mains,
+                                                                                          measured, monkeypatch):
+    async def main(**ctx: Any) -> tuple[str, Any]:
+        measured["seen"].append(_done(measured))
+        return "main admin", _menu("admin")
+    monkeypatch.setitem(home.MAINS, "admin", main)
+    async with entry(sockdir, who(UID, "admin")) as s:
+        s.tg.on("deleteMessage", ok(True))
+        cmd = s.says(UID, "/start refresh")
+        await _dp(s).feed_update(s.bot, cmd)
+        assert measured["seen"] == [(1, 1)], "главная собрана до замера"
+        assert _texts(s) == ["main admin"]
+        gone = [m.message_id for m in s.tg.sent if m.__api_method__ == "deleteMessage"]
+        assert cmd.message.message_id in gone, "команда /start refresh осталась в чате"
+
+
+async def test_refresh_button_answers_at_once_measures_and_edits_the_message_under_it(sockdir, measured, monkeypatch):
+    async def render(**ctx: Any) -> tuple[str, Any]:
+        measured["seen"].append(_done(measured))
+        return "main admin", _menu("admin")
+    monkeypatch.setattr(admin_panel, "render", render)
+    async with entry(sockdir, who(UID, "admin")) as s:
+        dp = _dp(s)
+        s.tg.on("editMessageText", ok({"message_id": 613, "date": 1793534400, "chat": {"id": UID, "type": "private"},
+                                       "from": {"id": BOT_ID, "is_bot": True, "first_name": "Alpha"}, "text": "m"}))
+        await dp.feed_update(s.bot, s.presses(UID, Menu(action="refresh").pack(), mid=613))
+        assert measured["seen"] == [(1, 1)]
+        names = [m.__api_method__ for m in s.tg.sent]
+        assert names.index("answerCallbackQuery") < names.index("editMessageText"), "всплывашка после замера"
+        (toast,) = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
+        (edited,) = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        assert toast.text == admin_words.REFRESHING and edited.message_id == 613 and edited.text == "main admin"
+
+
+async def test_refresh_link_of_a_person_who_is_not_the_admin_is_the_main_anew(sockdir, mains, measured):
+    async with entry(sockdir, who(UID, "user")) as s:
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start refresh"))
+        assert _texts(s) == ["main client"] and _done(measured) == (0, 0)
+
+
+def _snap(s, now: dt.datetime) -> str:
+    return snapshot.keep(s.db, "test_bot", UID, "Addresses", ["<code>192.0.2.1</code>", "<code>192.0.2.2</code>"],
+                         now=now, tz=dt.timezone.utc)
+
+
+async def test_a_list_link_opens_the_kept_snapshot_in_place_of_the_live_menu(sockdir, mains):
+    async with entry(sockdir, who(UID, "admin")) as s:
+        s.tg.on("deleteMessage", ok(True))
+        cmd = s.says(UID, f"/start {_snap(s, WHEN)}")
+        await _dp(s).feed_update(s.bot, cmd)
+        (shown,) = [m for m in s.tg.sent if m.__api_method__ in ("sendMessage", "editMessageText")]
+        assert "192.0.2.1" in shown.text and "192.0.2.2" in shown.text and not mains
+        assert cmd.message.message_id in [m.message_id for m in s.tg.sent if m.__api_method__ == "deleteMessage"]
+
+
+async def test_an_expired_snapshot_is_its_own_screen_not_the_main(sockdir, mains):
+    old = WHEN - dt.timedelta(seconds=expiry.TTL_S + 86400)
+    async with entry(sockdir, who(UID, "admin")) as s:
+        s.tg.on("deleteMessage", ok(True))
+        await _dp(s).feed_update(s.bot, s.says(UID, f"/start {_snap(s, old)}"))
+        (shown,) = [m for m in s.tg.sent if m.__api_method__ in ("sendMessage", "editMessageText")]
+        assert "192.0.2.1" not in shown.text and not mains
+
+
+async def test_a_list_link_of_a_kind_nobody_has_is_the_main(sockdir, mains):
+    async with entry(sockdir, who(UID, "admin")) as s:
+        s.tg.on("deleteMessage", ok(True))
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start list-nokind"))
+        assert _texts(s) == ["main admin"]

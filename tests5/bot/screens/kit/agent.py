@@ -35,10 +35,10 @@ from tests5.roles._make import Rig, assemble, register
 from .host import ServerHost
 
 ZONE = "Asia/Yekaterinburg"            # пояс показа эталонов 4.2.0 (`config.TZ`): ключ `app.timezone` до сборки
-# шаги старта, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер, обвязка доступа через шлюзы,
+# шаги старта, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер,
 # сверка пиров с конфигом): главным они не нужны; перечень только сокращается — шаг, который
 # прошёл, и новый непрошедший одинаково видны провалом
-STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin", "routing.host"})
+STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin"})
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
 
 
@@ -85,17 +85,18 @@ class Agent:
 
 async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
              clock: FakeClock | None = None, model: ServerHost | None = None,
-             nets: Mapping[str, Any] | None = None) -> Agent:
+             nets: Mapping[str, Any] | None = None, zone: str = ZONE) -> Agent:
     """Поднять роль и слушатель на `<sockdir>/agent.sock` (путь короче предела AF_UNIX). Регистрация — как у
-    входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда."""
+    входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда. `zone` — пояс
+    показа: настройка читается только при сборке, после подъёма его не сменить."""
     clock = clock if clock is not None else FakeClock()
     found = model if model is not None else ServerHost()
     if found.moment is None:
         found.moment = clock.moment
     host = found.fake()
-    zone = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
-    zone.parent.mkdir(parents=True, exist_ok=True)
-    zone.write_text(f"app:\n  timezone: {ZONE}\n", encoding="utf-8")
+    conf = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text(f"timezone: {zone}\n", encoding="utf-8")
     # сборка роли зовёт сборку identity без выпуска кодов — его даёт стенд, подменой сборки до сборки роли
     monkeypatch.setattr(identity_build, "build", functools.partial(identity_build.build, new_code=Codes()))
     rig = assemble(tmp_path, monkeypatch, role, host=host, clock=clock,

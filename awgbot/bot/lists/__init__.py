@@ -169,21 +169,22 @@ def _menu(role: str, br: BotRole) -> ui.Button:
     return ui.to_menu(br.cb.menu())
 
 
-async def open_link(message: Message, db: Db, link: Link, *, role: str, br: BotRole, **ctx: Any) -> bool:
-    """Вход из `/start list-…`: команда убирается из чата (служебная — и когда вида нет), экран — на месте
-    живого меню или, с меткой «-n», новым сообщением. По ссылке — первая страница (или страница группы якоря).
-    False — вида у роли нет: вызывающий покажет главную."""
+async def open_link(message: Message, db: Db, ref: Link, *, role: str, br: BotRole, **ctx: Any) -> bool:
+    """Вход из `/start list-…` (`ref` — разобранная ссылка; `ctx` — данные обновления как есть, с соединением
+    с агентом `link`, как у обработчиков): команда убирается из чата (служебная — и когда вида нет), экран — на
+    месте живого меню или, с меткой «-n», новым сообщением. По ссылке — первая страница (или страница группы
+    якоря). False — вида у роли нет: вызывающий покажет главную."""
     await show.forget_secret(message)
-    k = kind_for(link.kind, role, br)
+    k = kind_for(ref.kind, role, br)
     if k is None:
         return False
     chat = message.chat.id
-    paging.forget(chat, screen_name(link.kind), link.ref)
-    parts = await render(link.kind, role=role, br=br, ref=link.ref, key=link.key, new=link.new, chat=chat,
-                         anchor=link.ref if k.anchored else 0, db=db, **ctx)
+    paging.forget(chat, screen_name(ref.kind), ref.ref)
+    parts = await render(ref.kind, role=role, br=br, ref=ref.ref, key=ref.key, new=ref.new, chat=chat,
+                         anchor=ref.ref if k.anchored else 0, db=db, **ctx)
     if parts is None:
         return False
-    await show.show_parts(message, db, *parts, new=link.new)
+    await show.show_parts(message, db, *parts, new=ref.new)
     return True
 
 
