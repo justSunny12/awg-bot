@@ -26,7 +26,7 @@ import socket
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator, Mapping
 
 import pytest
 
@@ -37,6 +37,7 @@ from awgbot.agent.health import build as health_build
 from awgbot.agent.kernel.wiring import Base
 from awgbot.agent.slots import build as slots_build
 from awgbot.agent.slots.channel import transport as srv_transport
+from awgbot.proto import release as own_release
 from tests5.kit import FakeClock
 
 from .agent import ZONE, Agent, down, up
@@ -173,10 +174,14 @@ def _sub(base: str | Path, name: str) -> Path:
 @contextlib.asynccontextmanager
 async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, server: ServerHost | None = None,
                gateway: GatewayHost | None = None, zone: str = ZONE,
-               server_name: str = SERVER) -> AsyncIterator[Pair]:
-    """Обе роли на общих часах, канал линка — `Bridge`, бот у каждой роли; мир каждой — над соединением её бота."""
+               server_name: str = SERVER, nets: Mapping[str, Any] | None = None) -> AsyncIterator[Pair]:
+    """Обе роли на общих часах, канал линка — `Bridge`, бот у каждой роли; мир каждой — над соединением её бота.
+    `nets` — сетевые порты сборок сервера по имени модуля (`updates` — выпуски на GitHub)."""
     clock = FakeClock()
     bridge = Bridge()
+    # выпуск поставки обеих ролей — первый своей линии: дерево до выпуска носит номер прежней линии, а шлюз
+    # сопряжения с сервером ниже своей линии не принимает
+    monkeypatch.setattr(own_release, "VERSION", own_release.LINE)
     _through(monkeypatch, slots_build, bridge)
     _through(monkeypatch, gwchannel_build, bridge)
     _gateway_named(monkeypatch)
@@ -190,7 +195,7 @@ async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
     bots: list[StandBot] = []
     try:
         agents.append(await up(srv_dir, monkeypatch, str(_sub(sockdir, "s")), role="server", clock=clock,
-                               model=server, zone=zone))
+                               model=server, zone=zone, nets=nets))
         found: Any = gmodel                                 # модель хоста той же формы, что у сервера
         agents.append(await up(gw_dir, monkeypatch, str(_sub(sockdir, "g")), role="gateway", clock=clock,
                                model=found, zone=zone, unmodeled=GW_STARTS))

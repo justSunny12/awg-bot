@@ -27,6 +27,8 @@ from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds, WgKey
 from tests5.kit.host import FakeHost
 
+from .host_gw_join import JOIN_ANSWERS, GwJoin
+
 HOST = "pi"                                    # имя хоста эталонов 4.2.0
 LINK = "awglink"                               # интерфейс линка до сервера
 UPLINK = "awgup"                               # туннель-аплинк к тому же серверу
@@ -112,12 +114,18 @@ class GatewayHost:
     dyn: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict.fromkeys(
         ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"), ()))
     silent: set[str] = field(default_factory=set)   # операции, на которые служба хоста не отвечает
+    join: GwJoin = field(default_factory=GwJoin)    # линк и обвязка, поставленные сопряжением
+
+    def __post_init__(self) -> None:
+        self.join.owner = self
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
         host = FakeHost()
         for op, method in ANSWERS.items():
             host.answer_with(op, self._or_silent(op, getattr(self, method)))
+        for op, method in JOIN_ANSWERS.items():
+            host.answer_with(op, self._or_silent(op, getattr(self.join, method)))
         return host
 
     def _or_silent(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -202,6 +210,9 @@ class GatewayHost:
                      lan_subnets=(Net4(LAN),) if self.lan_mode else (), resolver=None, peer_lan_nets=())
 
     def gw_link_get(self, kind: str) -> Conf:
+        joined = self.join.link_get(kind)
+        if joined is not None:
+            return joined  # type: ignore[no-any-return]
         port = 51820 if kind == "link" else 51821
         return Conf(kind=kind, lines=(  # type: ignore[arg-type]
             ConfLine(section="Interface", index=0, key="Address", value="10.9.0.2/30"),

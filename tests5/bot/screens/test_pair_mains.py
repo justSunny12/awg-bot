@@ -13,7 +13,10 @@ import time
 import pytest
 
 from awgbot.agent.slots.channel import transport as srv_transport
+from awgbot.agent.slots import api as slots_api
 from tests5.bot.screens.kit import world as W
+from tests5.bot.screens.kit import world_admin as WA
+from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_gw as GW
 from tests5.bot.screens.kit.pair import Bridge, pair
 
@@ -78,3 +81,19 @@ async def test_both_roles_come_up_on_one_clock_each_with_its_own_bot(tmp_path, m
         with p.sessions():
             # слотов нет: сервер не слушает ни одного линка, шлюзу не к кому соединяться
             assert p.bridge.listening() == []
+
+
+async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monkeypatch, sockdir):
+    """Команда от администратора сервера, `gw.join.begin` от терминала шлюза, код сверки с хода сопряжения шлюза
+    в `slots.join_code` — строка слота у сервера появляется только так."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": WP.Releases()}) as p:
+        await WA.base(p.server.world)
+        await WA.routing(p.server.world)
+        await GW.admin(p.gateway.world)
+        with p.sessions():
+            slot = await WP.join(p)
+        w = p.server.world
+        slots = await w.wire(w.admin, slots_api.Api, "slots", "list")
+        assert [s.id for s in slots] == [slot]
+        acts = [(actor.split(":")[0], op) for actor, op, outcome in p.gateway.agent.log.acts if outcome == "ok"]
+        assert ("cli", "gw.join.begin") in acts                       # команда пришла с терминала шлюза

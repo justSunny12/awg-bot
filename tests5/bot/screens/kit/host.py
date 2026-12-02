@@ -13,18 +13,21 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
-from awgbot.core.iface.model import Params, Peer, PeerState
+from awgbot.core.iface.model import ConfHead, Handshake, Params, Peer, PeerState
 from awgbot.core.fw.model import DropImage, HostSpec
 from awgbot.core.job.model import Job, JobId, Started
 from awgbot.core.model import Ran
 from awgbot.core.route.model import Facts, HostParams, Provisioned, State, SubnetRoute
-from awgbot.proto.types import Addr4, Applied, Bytes, IfName, Moment, Net4, Port, Seconds, WgKey, WgPriv
+from awgbot.proto.types import Addr4, Applied, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds, WgKey, WgPriv
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
 
+from .host_link import LINK_ANSWERS, LinkHost
+
 IFACE = "awg0"                                 # интерфейс сервера эталонов (`config.AWG_INTERFACE` 4.2.0)
 SUBNET = "10.8.1"                              # подсеть пользователей эталонов
+PORT = 51820                                   # порт интерфейса сервера
 
 # операции службы хоста, на которые модель отвечает (имя «модуль.операция» → метод модели)
 ANSWERS: dict[str, str] = {
@@ -38,7 +41,8 @@ ANSWERS: dict[str, str] = {
     "route.facts": "route_facts", "route.state": "route_state", "route.hooks_put": "route_hooks_put",
     "route.rules_put": "route_rules_put", "route.domains_put": "route_domains_put",
     "route.dst_ensure": "route_dst_ensure", "route.src_put": "route_src_put", "route.set_del": "route_set_del",
-     "fw.host_accepted": "fw_accepted",
+     "fw.host_accepted": "fw_accepted", "iface.names": "names", "iface.handshake": "handshake",
+    "iface.live_addrs": "live_addrs",
 }
 
 
@@ -82,12 +86,17 @@ class ServerHost:
     sets: dict[str, tuple[str, ...]] = field(default_factory=dict)   # наборы транзита: имя → адреса источника
     rules: tuple[Any, ...] = ()                 # правила маркировки
     domains: tuple[Any, ...] = ()               # списки доменов наборов назначения
+    links: LinkHost = field(default_factory=LinkHost)   # линки слотов и замок установки
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
         host = FakeHost()
         for op, method in ANSWERS.items():
             host.answer_with(op, getattr(self, method))
+        for op, method in LINK_ANSWERS.items():
+            host.answer_with(op, getattr(self.links, method))
+        self.links.server = ConfHead(name=IfName(IFACE), port=PORT, table_off=False, joining=False,
+                                     addrs=(f"{SUBNET}.1/24",))
         return host
 
     def peer_of(self, address: str) -> Live:
@@ -139,8 +148,25 @@ class ServerHost:
         assert iface == IFACE, iface
         return tuple(f"{p.address}/32" for p in self.peers.values())
 
+    def names(self) -> tuple[IfName, ...]:
+        """`iface.names`: интерфейс сервера (если поднят) и поднятые линки слотов."""
+        return ((IfName(IFACE),) if self.up else ()) + self.links.link_names()
+
+    def handshake(self, iface: str) -> Handshake:
+        if iface != IFACE:
+            return self.links.link_handshake(iface)
+        seen = [p.handshake for p in self.peers.values() if p.handshake is not None]
+        return Handshake(present=self.up, at=max(seen) if seen else None)
+
+    def live_addrs(self, iface: str) -> tuple[IfAddr4, ...]:
+        if iface != IFACE:
+            return self.links.link_addrs(iface)
+        return (IfAddr4(f"{SUBNET}.1/24"),) if self.up else ()
+
     def show(self, iface: str) -> tuple[PeerState, ...]:
         """`iface.show`: пиры со слов ядра; интерфейс опущен — отказ, как у настоящей службы."""
+        if iface in self.links.slots:
+            return self.links.link_show(iface)
         assert iface == IFACE, iface
         if not self.up:                         # интерфейса в ядре нет — `failed` без ключей
             raise HostRefused(HostRefusal(op="iface.show", code="failed", why="", detail="", path=""))
