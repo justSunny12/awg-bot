@@ -21,8 +21,8 @@ from awgbot.proto.ops import kind_of, ops_of
 from tests5.kit.events import shipped
 
 OPS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
-       "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause", "resume_code", "resume", "start",
-       "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck", "expiry_tick", "pause_tick"}
+       "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause", "resume_code", "resume",
+       "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck", "expiry_tick", "pause_tick"}
 READS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
          "code_live"}
 
@@ -119,8 +119,8 @@ def test_profile_leaving_is_a_port_not_an_operation():
 def test_the_open_pause_refusal_is_gone():
     """Продление на открытой приостановке администратора разрешено: кода `open_pause` нет."""
     assert "open_pause" not in sub_model.Failed.__args__                          # type: ignore[attr-defined]
-    assert set(sub_model.Failed.__args__) == {"no_profile", "kind", "unlimited", "forever", "debt", "no_offer",   # type: ignore[attr-defined]
-                                             "no_pause", "not_paused"}
+    failed = set(sub_model.Failed.__args__)                                        # type: ignore[attr-defined]
+    assert failed == {"no_profile", "kind", "unlimited", "forever", "debt", "no_offer", "no_pause", "not_paused"}
     assert set(sub_model.Denied.__args__) == {"admin_pause"}                       # type: ignore[attr-defined]
 
 

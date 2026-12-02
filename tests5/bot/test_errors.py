@@ -169,6 +169,13 @@ def test_a_secret_already_shown_is_its_own_kind_and_not_internal():
     assert errors.kind_of(agent("failed", why="code_unknown")) == "internal"
 
 
+def test_a_secret_already_shown_goes_to_the_log_as_info_not_as_a_failure(caplog):
+    with caplog.at_level(logging.INFO, logger="awgbot.bot.errors"):
+        errors.note(agent("failed", why="shown_once"), "shown")
+        errors.note(agent("failed", why="write"), "internal")
+    assert [r.levelno for r in caplog.records] == [logging.INFO, logging.WARNING]
+
+
 def test_a_refusal_of_another_link_is_internal():
     assert errors.kind_of(RemoteError("denied", {}, via="core")) == "internal"
     assert errors.kind_of(agent("busy", retry=True, why="running")) == "repeat"

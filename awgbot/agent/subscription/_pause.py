@@ -61,7 +61,8 @@ def enter(ctx: Ctx, profile: ProfileId, days: int | None) -> Paused:
         if expired or reserved <= 0 or not st.end:
             raise failed(NO_PAUSE)
         # кода выхода письмом вход не заводит: показать его можно только один раз, а повтор заведения тем
-        # же ключом должен вернуть ответ целиком — код выпускает отдельное действие (`issue_code`)
+        # же ключом должен вернуть ответ целиком — код выпускает отдельное действие
+        # (`subscription.resume_code`)
         since = t.moment(now)
         ctx.store.pause_put(profile, since=since, reserved=reserved, used=st.pause_used,
                             balance=st.pause_balance - reserved, mode="user")
@@ -75,14 +76,13 @@ def enter(ctx: Ctx, profile: ProfileId, days: int | None) -> Paused:
 
 def issue_code(ctx: Ctx, profile: ProfileId) -> str:
     """Код выхода письмом идущей приостановке владельца; прежний гаснет. Эпизод и счёт не трогаются:
-    строка переписывается теми же значениями с новым кодом."""
+    пишется только код."""
     with ctx.store.tx(immediate=True):
         st = must(ctx, profile)
         if st is None or not st.paused or (st.pause_mode or "user") != "user":
             raise failed(NOT_PAUSED)
         fresh = code(ctx)
-        ctx.store.pause_put(profile, since=st.pause_since, reserved=st.pause_reserved, used=st.pause_used,
-                            balance=st.pause_balance, mode=st.pause_mode, saved_end=st.pause_saved_end, code=fresh)
+        ctx.store.code_put(profile, fresh)
     return fresh
 
 
@@ -244,4 +244,5 @@ def tick(ctx: Ctx) -> list[ProfileId]:
     return out
 
 
-__all__ = ["How", "can_pause", "code", "enter", "enter_admin", "issue_code", "leave", "resume", "resume_admin", "said", "tick"]
+__all__ = ["How", "can_pause", "code", "enter", "enter_admin", "issue_code", "leave", "resume", "resume_admin", "said",
+           "tick"]

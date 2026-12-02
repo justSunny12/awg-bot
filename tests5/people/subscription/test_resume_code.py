@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from awgbot.proto.errors import ApiError
@@ -40,6 +42,28 @@ def test_a_new_code_kills_the_previous_one_and_keeps_the_episode(w):
     assert w.subscription.resume_by_code(old) is None, "прежний код выхода принят"
     assert w.subscription.resume_by_code(new) is not None
     assert w.subscription.code_live() is False
+
+
+def _pause_row(w, p) -> dict:
+    con = sqlite3.connect(w.kernel.path)
+    con.row_factory = sqlite3.Row
+    try:
+        return dict(con.execute("SELECT * FROM client_pause WHERE client_id = ?", (int(p),)).fetchone())
+    finally:
+        con.close()
+
+
+def test_the_issue_writes_only_the_code_of_the_pause_row(w):
+    p = subscribed(w, 700, "year")
+    with w.as_(700):
+        w.subscription.pause(p, 5)
+    before = _pause_row(w, p)
+    with w.as_(700):
+        code = w.subscription.resume_code(p)
+    after = _pause_row(w, p)
+    assert after.pop("resume_code") == code
+    before.pop("resume_code")
+    assert after == before, "выпуск кода переписал эпизод или счёт приостановки"
 
 
 @pytest.mark.parametrize("state", ["none", "admin", "lifted"])

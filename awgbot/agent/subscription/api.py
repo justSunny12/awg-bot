@@ -238,8 +238,8 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds",
                          "rules", "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause",
-                         "resume_code", "resume", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck",
-                         "expiry_tick", "pause_tick"})
+                         "resume_code", "resume", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes",
+                         "recheck", "expiry_tick", "pause_tick"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

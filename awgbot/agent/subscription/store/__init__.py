@@ -192,6 +192,10 @@ class Store:
                 "pause_saved_end = excluded.pause_saved_end, resume_code = excluded.resume_code",
                 (int(profile), since, int(reserved), int(used), int(balance), mode, saved_end, code))
 
+    def code_put(self, profile: int, code: str) -> None:
+        """Код выхода письмом — на месте, прочие поля строки приостановки не трогаются; строки нет — ничего."""
+        self._q("UPDATE client_pause SET resume_code = ? WHERE client_id = ?", (code, int(profile)))
+
     def balance_put(self, profile: int, days: int) -> None:
         """Счёт дней — отдельно от эпизода: после нового периода строки нет, счёт кладётся заново."""
         self._q("INSERT INTO client_pause (client_id, pause_balance_days) VALUES (?, ?) "

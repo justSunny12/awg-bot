@@ -98,9 +98,9 @@ def line(kind: Kind) -> str:
 
 def note(e: BaseException, kind: Kind) -> None:
     """Строка журнала об отказе: здесь — код и данные отказа целиком (вместе с текстом системы), трасса — у
-    исключения бота."""
+    исключения бота. Повтор доставки (`repeat`, `shown`) — не сбой: строка уровня INFO."""
     if isinstance(e, RemoteError):
-        level = logging.INFO if kind == "repeat" else logging.WARNING
+        level = logging.INFO if kind in ("repeat", "shown") else logging.WARNING
         log.log(level, "обработчик: отказ агента %s %s", e.name, dict(e.data))
     else:
         log.error("обработчик упал: %s", type(e).__name__, exc_info=e)

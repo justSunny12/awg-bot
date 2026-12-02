@@ -95,7 +95,7 @@ def test_inline_words_are_the_release_words(ours, path, name):
 
 
 TOASTS = ("STALE_MENU", "STALE", "INTERNAL", "DENIED", "HOST_SILENT", "HOST_BUSY", "TIMED_OUT", "INTERRUPTED",
-          "AGENT_SILENT")
+          "AGENT_SILENT", "SHOWN_ONCE")
 
 
 @pytest.mark.parametrize("name", TOASTS)
