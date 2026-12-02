@@ -106,6 +106,18 @@ def test_a_new_command_takes_down_the_questions_of_the_previous_server(rig, monk
     assert rig.assembled.of("gw.ask").api.questions() == []                      # type: ignore[attr-defined]
 
 
+def test_a_new_command_takes_down_the_settings_copy_question_of_the_previous_server(rig, monkeypatch):
+    """Второй держатель в перечне порта: вопрос `gw.keep` о блоке прежнего сервера снят той же командой."""
+    from tests5.gw.join._make import token
+    keep = rig.assembled.of("gw.keep").api._ctx                                  # type: ignore[attr-defined]
+    with keep.store.tx():
+        keep.store.ask_put({"why": "device", "at": "", "from": "", "hash": "c" * 16,
+                            "items": {"conf": {}, "fw": {}, "mail": None}})
+        keep.ask.asked("keep_dev")
+    _joining(rig, monkeypatch).begin(token(rig.clock))                           # type: ignore[attr-defined]
+    assert keep.store.ask() == {}, "вопрос о копии настроек прежнего сервера пережил новую команду"
+
+
 def test_a_failed_forget_keeps_the_answers_to_the_previous_server_and_writes_no_pairing(rig, monkeypatch):
     """Снятие вопросов, сброс очереди ответов и запись сопряжения — одна транзакция."""
     from awgbot.agent.gw.cfg import reply, serves as cfg_serves

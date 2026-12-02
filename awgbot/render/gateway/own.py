@@ -254,7 +254,7 @@ QUESTION_OTHER: Final = "Вопрос сервера AWG ждёт ответа"
 
 
 def question_pending(section: str) -> str:
-    """Вопрос ждёт ответа человека на этом шлюзе; разделы копии настроек (`keep`, `keep_dev`,
+    """Вопрос ждёт ответа человека на этом шлюзе; разделы копии настроек (`keep_dev`,
     `keep_same`) — одними словами: чем они различаются, покажет сам вопрос."""
     what = QUESTIONS.get("keep" if section.startswith("keep") else section, QUESTION_OTHER)
     return f"⏳ {what}: {ASK}"
@@ -275,7 +275,6 @@ CLOSED_HAND: Final = {"mail": "ℹ️ Вопрос снят: ящик на шл�
                       "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"}
 CLOSED_HAND_OTHER: Final = "ℹ️ Вопрос снят: значение на шлюзе поменяли вручную"
 CLOSED_SERVER: Final = {
-    "keep": "Не актуально: восстановление из резервной копии отменено. Текущие настройки шлюза сохранены на сервере.",
     "link": KEYS_WITHDRAWN,
 }
 CLOSED_SERVER_OTHER: Final = "ℹ️ Вопрос снят: сервер AWG его отозвал"

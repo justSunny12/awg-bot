@@ -50,4 +50,4 @@ def test_the_owner_refuses_a_call_out_of_the_port_signature():
 
 def test_the_three_owners_cover_the_queue_once():
     seen = [s for o in owners() for s in o.sections]
-    assert sorted(seen) == sorted(set(seen)) and len(seen) == 7
+    assert sorted(seen) == sorted(set(seen)) and len(seen) == 6

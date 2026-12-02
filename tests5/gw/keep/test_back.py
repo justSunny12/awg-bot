@@ -1,5 +1,5 @@
 """Возврат копии настроек с сервера (`gw/keep/model.py`; слово `keep_back`; порт `gw.ask.Asker`):
-чистая установка того же устройства — молча, иначе вопросом (`keep`, `keep_dev`, `keep_same`); ответ человека
+чистая установка того же устройства — молча, иначе вопросом (`keep_dev`, `keep_same`); ответ человека
 «взять» и «оставить своё»; сбой применения ничего не теряет; счёт месяца линка — `gw.host.month_merge`; файервол из
 копии ждёт перевыставления обвязки.
 
@@ -35,8 +35,8 @@ def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
     return e.value.name, (e.value.data or {}).get("why")
 
 
-def test_the_asker_leads_the_three_copy_questions(rig):
-    assert tuple(rig.asker().sections()) == ("keep", "keep_dev", "keep_same")
+def test_the_asker_leads_the_two_copy_questions(rig):
+    assert tuple(rig.asker().sections()) == ("keep_dev", "keep_same")
     assert rig.asker().pending() == []
 
 
@@ -76,8 +76,8 @@ def test_a_block_differing_only_in_mail_names_only_the_mail_group(rig):
 
 # ── вопросы ──────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("why,section", [("device", "keep_dev"), ("restore", "keep")])
-def test_a_block_of_another_device_or_from_a_restore_is_asked_and_changes_nothing(rig, why, section):
+@pytest.mark.parametrize("why,section", [("device", "keep_dev")])
+def test_a_block_of_another_device_is_asked_and_changes_nothing(rig, why, section):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
     it = items(SRV_CONF)
@@ -111,11 +111,11 @@ def test_a_question_of_another_kind_replaces_the_previous_one(rig):
 def test_the_same_block_again_does_not_ask_again(rig):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
-    rig.back(items(SRV_CONF), why="restore")
+    rig.back(items(SRV_CONF), why="device")
     rig.close()
     rig.open()
-    rig.back(items(SRV_CONF), why="restore", at="2026-01-11T03:00:00+03:00")
-    assert rig.scene.asked() == ["keep"], "тот же вопрос показан снова"
+    rig.back(items(SRV_CONF), why="device", at="2026-01-11T03:00:00+03:00")
+    assert rig.scene.asked() == ["keep_dev"], "тот же вопрос показан снова"
     assert rig.scene.blocks() == []
 
 
@@ -125,7 +125,7 @@ def test_a_block_equal_to_the_own_settings_asks_nothing(rig, tmp_path):
     own = other.synced()
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
-    rig.back(own, why="restore")
+    rig.back(own, why="device")
     assert rig.scene.asked() == [], "спросили о копии, равной своим настройкам"
 
 
@@ -133,12 +133,12 @@ def test_a_block_equal_to_the_own_settings_asks_nothing(rig, tmp_path):
 def test_a_question_the_server_dropped_is_dropped_and_the_own_block_goes(rig, reply):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
-    rig.back(items(SRV_CONF), why="restore")
+    rig.back(items(SRV_CONF), why="device")
     rig.close()
     rig.session(reply, "")
     rig.tick()
     assert rig.asker().pending() == [], "вопрос, который сервер снял, висит"
-    assert [s for s, _ in rig.scene.closed()] == ["keep"], rig.scene.closed()
+    assert [s for s, _ in rig.scene.closed()] == ["keep_dev"], rig.scene.closed()
     assert rig.scene.blocks(), "после снятого вопроса своё не ушло"
 
 
@@ -149,6 +149,33 @@ def test_a_restart_keeps_the_question(rig):
     rig.back(it, why="device")
     rig.restart()
     assert rig.pending() == [("keep_dev", keep.print_(it))]
+
+
+def test_a_server_restored_from_a_copy_confirms_its_block_and_the_gateway_sends_its_own(rig):
+    """После восстановления сервер держит блок из копии и отвечает на привет `keep_ok` с его отпечатком: шлюз ни о
+    чём не спрашивает и шлёт свои настройки."""
+    rig.scene.conf = dict(OWN_CONF)
+    rig.session("ok", keep.print_(items(SRV_CONF)))
+    rig.tick()
+    assert rig.scene.asked() == [], "шлюз спросили о блоке из копии сервера"
+    assert rig.scene.conf == OWN_CONF
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf) == OWN_CONF
+
+
+@pytest.mark.parametrize("why,section", [("device", "keep_dev"), ("same", "keep_same")])
+def test_a_new_join_command_takes_down_the_question_of_the_previous_server(rig, why, section):
+    """Порт `gw.join.Past`: вопрос о блоке прежнего сервера снят как снятый сервером; повтор ничего не пишет."""
+    from awgbot.agent.gw.keep import serves as keep_serves
+    rig.scene.conf = {"app.gateway.temp_alert_c": 60} if why == "same" else dict(OWN_CONF)
+    rig.open()
+    rig.back(items(SRV_CONF), why=why)
+    assert rig.scene.asked() == [section]
+    past = keep_serves.Past(rig.api)
+    past.forget()
+    assert rig.asker().pending() == [], "вопрос прежнего сервера пережил новую команду"
+    assert rig.scene.closed() == [(section, "server")], rig.scene.closed()
+    past.forget()
+    assert rig.scene.closed() == [(section, "server")], "снятие без вопроса что-то сказало"
 
 
 # ── ответ человека ───────────────────────────────────────────────────────────
@@ -182,11 +209,11 @@ def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
     assert rig.scene.asked() == ["keep_dev"], "ответ «оставить своё» забыт"
 
 
-def test_the_question_names_the_backup_the_server_was_restored_from(rig):
-    """Вопрос после восстановления сервера называет, от какой копии блок (поле `from`), и сервер-источник."""
+def test_the_question_names_the_moment_of_the_block_and_the_source_server(rig):
+    """Вопрос несёт поле `from` слова `keep_back` и сервер-источник."""
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
-    rig.back(items(SRV_CONF), why="restore", frm="2025-12-30T04:00:00+03:00")
+    rig.back(items(SRV_CONF), why="device", frm="2025-12-30T04:00:00+03:00")
     [q] = rig.asker().pending()
     assert q.keep.backup_at is not None and q.keep.backup_at.startswith("2025-12-30"), q.keep
     assert q.keep.source == "srv-one" and q.keep.at is not None, q.keep
@@ -271,13 +298,13 @@ def test_a_failed_take_keeps_the_question_and_the_server_block(rig):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
     it = items(SRV_CONF)
-    rig.back(it, why="restore")
+    rig.back(it, why="device")
     rig.scene.kept_fail = "app.gateway.temp_alert_c"
     with pytest.raises(ApiError) as e:
-        rig.answer("keep", keep.print_(it), True)
+        rig.answer("keep_dev", keep.print_(it), True)
     assert _why(e) == ("failed", "keep_not_applied")
     assert rig.scene.conf == OWN_CONF
-    assert rig.pending() == [("keep", keep.print_(it))], "вопрос снят, хотя принять не удалось"
+    assert rig.pending() == [("keep_dev", keep.print_(it))], "вопрос снят, хотя принять не удалось"
     rig.tick()
     assert rig.scene.blocks() == [], "блок сервера затёрт своим после неудачного «взять»"
 
@@ -286,9 +313,9 @@ def test_the_mail_password_reaches_neither_events_nor_refusals(rig):
     rig.scene.fail["mail.put"] = ApiError("failed", {"why": "write"})
     rig.open()
     it = items(mail=mail_items(draft("srv@example.org")))
-    rig.back(it, why="restore")
+    rig.back(it, why="device")
     with pytest.raises(ApiError) as e:
-        rig.answer("keep", keep.print_(it), True)
+        rig.answer("keep_dev", keep.print_(it), True)
     told = repr([(x.kind, x.fields) for x in rig.events.emitted]) + repr(e.value.data)
     assert MAIL_PASSWORD not in told, "пароль ящика в событии или отказе"
 

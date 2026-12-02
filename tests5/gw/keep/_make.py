@@ -4,7 +4,7 @@
 - две операции (`state`, `tick`); такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.sshaccess",
   "gw.cfg")`, тело — `tick`; коммит `gw.host` его не будит — счёт линка и перевыставление идут тактом монитора);
 - часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля
-  `hello.keep_hash`, `keep_new`, `keep_fresh`; порт вопросов `gw.ask.Asker` (`keep`, `keep_dev`, `keep_same`);
+  `hello.keep_hash`, `keep_new`, `keep_fresh`; порт вопросов `gw.ask.Asker` (`keep_dev`, `keep_same`);
 - блок — `wire/gwchan/keep.py` (`Items`, `block`, `clean`, `print_`, `Traffic`); нужды: `settings.kept`/`kept_put`,
   `gw.sshaccess.saved`/`saved_put`, `notify.mail.secret`/`put`, `gw.cfg.declined`/`declined_put`,
   `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`), `gw.join.first_start`, `gw.ask`, `gw.channel`;
@@ -99,15 +99,13 @@ def items(conf: Mapping[str, object] | None = None, fw: Mapping[str, str] | None
 
 
 def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT,
-              other: bool | None = None, frm: str = "") -> Mapping[str, Any]:
+              frm: str = "") -> Mapping[str, Any]:
     """Тело `keep_back`, как его разобрал словарь стороны шлюза; `frm` — поле `from` (не названо — как `at`)."""
     blk = keep.block(it, at=at, traffic=traffic)
     raw: dict[str, Any] = {"t": "keep_back", "hash": blk["hash"], "at": at, "from": frm or at, "items": blk["items"],
                            "why": why}
     if traffic is not None:
         raw["traffic"] = blk["traffic"]
-    if other is not None:
-        raw["other"] = other
     return kinds.parse("server", raw).body
 
 

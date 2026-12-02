@@ -51,7 +51,7 @@ def what_of(section: Section) -> Any:
         return AdminQ(adds=(Binding(subject="100000001", handle="admin_one"),), drops=())
     if section == "mail":
         return MailQ(parts=("box",))
-    return KeepQ(other=section != "keep_same", source="srv-one", at=None, groups=("quiet", "monitor"))
+    return KeepQ(source="srv-one", at=None, groups=("quiet", "monitor"))
 
 
 def question(section: Section, server_print: str = PRINT_A) -> Question:
@@ -122,7 +122,7 @@ def owners() -> tuple[Owner, Owner, Owner]:
     """Владельцы, как их ставит сборка роли: `gw.rekey` (ключи линка), `gw.cfg` (аплинк, администратор, почта),
     `gw.keep` (копия настроек)."""
     return (Owner(("link",), "gw.rekey.Asker"), Owner(("uplink", "admin", "mail"), "gw.cfg.Asker"),
-            Owner(("keep", "keep_dev", "keep_same"), "gw.keep.Asker"))
+            Owner(("keep_dev", "keep_same"), "gw.keep.Asker"))
 
 
 class QueueSeat:

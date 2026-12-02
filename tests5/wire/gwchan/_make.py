@@ -104,7 +104,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "keep_none": lambda: {},
         "keep_back": lambda: {"hash": HEX16, "at": MOMENT, "from": MOMENT,
                       "items": keep.block(keep_items(), at=MOMENT)["items"],
-                      "traffic": {"month": "2026-11", "rx": 10, "tx": 20}, "why": "device", "other": True},
+                      "traffic": {"month": "2026-11", "rx": 10, "tx": 20}, "why": "device"},
         "link_next": lambda: {"id": REKEY_ID, "fp": "ab12 cd34", "auto": "i1", "conf": CONF, "box": sealed()},
         "link_go": lambda: {"id": REKEY_ID},
         "link_cancel": lambda: {"id": REKEY_ID},

@@ -814,7 +814,7 @@ live_end = true
 section = "reason_code"                 # gw.ask.model.Section
 how = "reason_code"                     # gw.ask.model.CloseHow
 [evt_gateway_question_closed.sample]
-section = "keep"
+section = "keep_dev"
 how = "server"
 
 [evt_gateway_question_pending]

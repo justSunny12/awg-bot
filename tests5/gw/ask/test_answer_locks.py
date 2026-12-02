@@ -53,9 +53,9 @@ def test_an_answer_on_another_section_does_not_wait_for_a_long_answer(tmp_path):
     assert box["out"] == Answered(section="mail", accepted=True)
 
 
-@pytest.mark.parametrize(("first", "then"), [("admin", "admin"), ("keep", "keep_dev")])
+@pytest.mark.parametrize(("first", "then"), [("admin", "admin"), ("keep_dev", "keep_same")])
 def test_answers_on_one_question_go_to_the_owner_one_at_a_time(tmp_path, first, then):
-    """Второй ответ на тот же вопрос (три раздела копии настроек — один вопрос) встаёт за первым и до владельца не
+    """Второй ответ на тот же вопрос (два раздела копии настроек — один вопрос) встаёт за первым и до владельца не
     доходит, пока первый не кончил."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     owner: Owner = cfg if first == "admin" else keep

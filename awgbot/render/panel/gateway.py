@@ -52,7 +52,7 @@ _TRANSIT_FAULTS: Final = {"resolver": "резолвер не отвечает", 
 THROTTLE: Final[dict[str, str]] = {"under_voltage": "недонапряжение", "freq_capped": "частота ограничена",
                                    "throttled": "троттлинг"}
 QUESTIONS: Final[dict[str, str]] = {"link": "ключи линка", "uplink": "конфиг аплинка", "mail": "почта",
-                                    "keep": "настройки из бэкапа", "keep_dev": "настройки прежнего устройства",
+                                    "keep_dev": "настройки прежнего устройства",
                                     "keep_same": "настройки шлюза с сервера AWG"}
 _OWNERS: Final = {"omv": "OMV", "generator": "другой процесс"}
 
@@ -204,7 +204,7 @@ def transit_line(faults: tuple[str, ...]) -> str:
 
 
 def pending_line(sections: tuple[str, ...]) -> str:
-    """«⏳ Ждут решения: почта, настройки из бэкапа» — в порядке очереди; пусто — строки нет."""
+    """«⏳ Ждут решения: почта, настройки прежнего устройства» — в порядке очереди; пусто — строки нет."""
     return f"⏳ Ждут решения: {', '.join(QUESTIONS.get(s, s) for s in sections)}" if sections else ""
 
 

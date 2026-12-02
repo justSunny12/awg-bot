@@ -39,13 +39,23 @@ def test_the_tick_goes_to_the_host_and_the_state_is_instant():
     assert got == {"tick"}, got
 
 
+def test_there_is_no_question_about_the_copy_after_a_server_restore():
+    """Восстановление сервера из копии шлюз не спрашивает: ни вида блока, ни раздела вопроса, ни признака «тогда в
+    слоте было другое устройство»."""
+    from awgbot.agent.gw.ask import model as ask_model
+    from awgbot.agent.wire.gwchan import kinds
+    assert "restore" not in kinds.KEEP_WHY and "restore" not in get_args(model.Why)
+    assert "keep" not in get_args(ask_model.Section) and "keep" not in ask_model.ORDER
+    assert "other" not in kinds.WORDS["keep_back"].fields
+
+
 def test_the_link_count_goes_not_more_often_than_six_hours():
     assert model.TRAFFIC_EVERY_S == 6 * 3600
 
 
 def test_the_reasons_of_a_block_not_returned_are_settings_ssh_and_mail():
     assert set(get_args(model.NotReturned)) == {"settings", "ssh", "mail"}
-    assert set(get_args(model.Why)) == {"restore", "device", "same"}
+    assert set(get_args(model.Why)) == {"device", "same"}
 
 
 def test_the_module_has_no_settings_of_its_own():

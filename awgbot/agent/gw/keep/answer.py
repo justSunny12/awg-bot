@@ -1,4 +1,4 @@
-"""answer.py — вопрос о блоке с сервера (разделы `keep`, `keep_dev`, `keep_same` — владелец за портом
+"""answer.py — вопрос о блоке с сервера (разделы `keep_dev`, `keep_same` — владелец за портом
 `gw.ask.Asker`) и ответ человека.
 
 «Вернуть / перенести» — применить блок; «оставить» — своё остаётся, сервер сохранит его. Не применилось — вопрос
@@ -17,7 +17,7 @@ from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
-SECTIONS: Final[tuple[Section, ...]] = ("keep", "keep_dev", "keep_same")
+SECTIONS: Final[tuple[Section, ...]] = ("keep_dev", "keep_same")
 
 
 def _moment(ctx: Ctx, raw: object) -> Moment | None:
@@ -40,7 +40,7 @@ def pending(ctx: Ctx) -> list[Question]:
     except (HostRefused, ApiError):
         groups, source = (), ""
     return [Question(section=back.section_of(asked.get("why")), server_print=str(asked.get("hash") or "")[:16],
-                     keep=KeepQ(other=asked.get("other") is True, source=source[:64],
+                     keep=KeepQ(source=source[:64],
                                 at=_moment(ctx, asked.get("at")), groups=groups,
                                 backup_at=_moment(ctx, asked.get("from"))))]
 

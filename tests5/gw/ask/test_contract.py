@@ -25,7 +25,7 @@ def _catalog() -> dict:
 
 def test_the_queue_order_is_link_uplink_admin_mail_then_the_settings_copy():
     """Порядок очереди — ключи линка первыми: без линка не применится ничего из остального."""
-    assert model.ORDER == ("link", "uplink", "admin", "mail", "keep", "keep_dev", "keep_same"), model.ORDER
+    assert model.ORDER == ("link", "uplink", "admin", "mail", "keep_dev", "keep_same"), model.ORDER
     assert set(model.ORDER) == set(model.Section.__args__), "раздел вне очереди или очередь называет лишнее"
 
 

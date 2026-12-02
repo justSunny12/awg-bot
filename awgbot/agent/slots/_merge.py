@@ -18,10 +18,11 @@
   строится в фазе `last` по таблице устройств, где их уже нет); строки текущих слотов —
   живые всеми колонками, устройство — номером перенесённой записи. Строка, которая не встаёт (линк,
   порт или /30 занят строкой копии), — отказ слияния, а не порча;
-- копия настроек шлюза (`gwkeep_N`) — правило реестра её не выражает: текущему слоту, который был в
-  копии, — значение копии с пометкой предложения (`offer`, `offer_from` — момент копии) и счётом
-  расхода живой (живого ключа нет — и счёта нет); копии нет — живое. Слоту, встающему из копии, и
-  любому неснятому, когда живая не читается, — значение копии с пометкой, счёт — копии;
+- копия настроек шлюза (`gwkeep_N`): источник правды о своих настройках — сам шлюз, восстановление сервера
+  его не спрашивает «вернуть ли из копии». Текущему слоту — живое значение (его ставит правило реестра).
+  Слоту, встающему из копии, и любому неснятому, когда живая не читается, — значение копии со счётом копии,
+  без отметки заданного тогда вопроса (`asked`: о вопросе, ответа на который никто больше не ждёт); на
+  приветствие шлюз получит `keep_ok` с её отпечатком и, раз его настройки другие, пришлёт свои;
 - токены ботов шлюзов (файл секретов части агента) — на той же линии живой файл как есть; на другой —
   файл копии, у текущих слотов — живые токены, у снятых — прочь; ни один не поставлен и не снят —
   файл копии байт в байт; живой токен не по форме — отказ слияния;
@@ -59,34 +60,19 @@ def early(ctx: Ctx, m: Merging) -> None:
                 ctx.devices.gateway_put(DeviceId(row.device), False)
 
 
-def offer(copy_raw: str | None, live_raw: str | None, created_at: str, *, live: bool) -> str | None:
-    """Копия настроек шлюза из копии с пометкой предложения; не объект — `None`. Счёт расхода (`traffic`) —
-    живого ключа, если он его несёт; живой ключ без счёта или текущий слот без живого ключа — без счёта
-    (расход живого шлюза — его); иначе — как в копии."""
+def copied(raw: str | None) -> str:
+    """Копия настроек шлюза из копии сервера: как есть, но без отметки заданного тогда вопроса — сервер его этому
+    шлюзу больше не задавал; не объект — пусто (ключа нет)."""
     try:
-        keep = json.loads(copy_raw) if copy_raw else None
+        keep = json.loads(raw) if raw else None
     except ValueError:
         keep = None
     if not isinstance(keep, dict):
-        return None
-    keep.pop("asked", None)
-    keep["offer"] = "restore"
-    keep["offer_from"] = str(created_at or "")
-    try:
-        cur = json.loads(live_raw) if live_raw else None
-    except ValueError:
-        cur = None
-    if isinstance(cur, dict) and "traffic" in cur:
-        keep["traffic"] = cur["traffic"]
-    elif cur is not None or live:
-        keep.pop("traffic", None)
+        return ""
+    if "asked" not in keep:
+        return raw or ""
+    keep.pop("asked")
     return json.dumps(keep, ensure_ascii=False)
-
-
-def _keep(ctx: Ctx, m: Merging, n: int, copy_raw: str | None, live_raw: str | None, *, live: bool) -> None:
-    got = offer(copy_raw, live_raw, m.created_at, live=live)
-    value = got if got is not None else live_raw
-    ctx.store.state.put(KEEP, value or "", n)
 
 
 def _keeps(ctx: Ctx, m: Merging) -> None:
@@ -94,13 +80,9 @@ def _keeps(ctx: Ctx, m: Merging) -> None:
     for n, fate in sorted(m.fates.items()):
         if fate == "gone":
             continue
-        if m.other is None:                               # живая не читается: неснятым — копии
-            _keep(ctx, m, n, here.text(KEEP, n), None, live=False)
-        elif fate == "live":
-            copied = Store.other_text(m.copy_db, f"{KEEP}_{n}")
-            _keep(ctx, m, n, copied, here.text(KEEP, n), live=True)
-        elif fate == "copy" and not m.same:
-            _keep(ctx, m, n, here.text(KEEP, n), None, live=False)
+        # текущий слот на читаемой живой — его значение уже стоит (правило реестра): шлюз остаётся на своём
+        if m.other is None or (fate == "copy" and not m.same):
+            here.put(KEEP, copied(here.text(KEEP, n)), n)
 
 
 def _rows(ctx: Ctx, m: Merging) -> None:
@@ -176,4 +158,4 @@ def step(ctx: Ctx, m: Merging) -> None:
     _links(ctx, m)
 
 
-__all__ = ["MOVED", "early", "offer", "step"]
+__all__ = ["MOVED", "copied", "early", "step"]

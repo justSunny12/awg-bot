@@ -140,13 +140,33 @@ def test_the_link_files_come_from_the_copy_only_for_a_slot_restored_from_it(tmp_
     assert not set(files) & set(current.m.files)
 
 
-def test_the_gateway_settings_copy_of_a_current_slot_is_offered_with_the_live_traffic():
-    copy = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}, "asked": True})
-    got = json.loads(_merge.offer(copy, json.dumps({"traffic": {"rx": 9}}), "2026-11-12", live=True) or "")
-    assert got == {"v": 1, "hash": "copy", "traffic": {"rx": 9}, "offer": "restore", "offer_from": "2026-11-12"}
-    assert "traffic" not in json.loads(_merge.offer(copy, None, "x", live=True) or "")
-    assert json.loads(_merge.offer(copy, None, "x", live=False) or "")["traffic"] == {"rx": 1}
-    assert _merge.offer("not json", None, "x", live=True) is None
+GWKEEP = "SELECT value FROM st_slots WHERE key = 'gwkeep_1'"
+
+
+@pytest.mark.parametrize("name", ["same_same", "clean_same", "foreign_same"])
+def test_a_current_slot_keeps_its_live_gateway_settings_copy_on_either_line(tmp_path, name):
+    """Шлюз — источник правды о своих настройках: у текущего слота копия его настроек — живая как есть, без
+    предложения вернуть блок из копии сервера."""
+    sc = S.by_name(name)
+    got = C.merge(tmp_path, sc)
+    assert C.rows(got.result, ("st_slots",), GWKEEP) == [(dict(sc.live.state)["gwkeep_1"],)]
+
+
+@pytest.mark.parametrize("name", ["clean_restored", "unreadable_same"])
+def test_a_slot_from_the_copy_takes_the_copy_block_without_marks(tmp_path, name):
+    """Слот, встающий из копии, и любой при нечитаемой живой — блок копии как есть: на приветствие шлюз получит
+    `keep_ok` и пришлёт своё."""
+    sc = S.by_name(name)
+    got = C.merge(tmp_path, sc)
+    assert C.rows(got.result, ("st_slots",), GWKEEP) == [(dict(sc.copy.state)["gwkeep_1"],)]
+
+
+def test_the_copy_block_loses_only_the_mark_of_a_question_asked_back_then():
+    raw = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}})
+    assert _merge.copied(raw) == raw
+    asked = json.dumps({"v": 1, "hash": "copy", "traffic": {"rx": 1}, "asked": "device"})
+    assert json.loads(_merge.copied(asked)) == {"v": 1, "hash": "copy", "traffic": {"rx": 1}}
+    assert _merge.copied("not json") == "" and _merge.copied("[1]") == "" and _merge.copied(None) == ""
 
 
 def test_with_no_token_put_or_dropped_the_secrets_of_the_copy_stay_byte_for_byte(tmp_path):

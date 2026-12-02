@@ -194,41 +194,20 @@ def test_the_same_machine_not_from_a_clean_slate_is_asked_without_a_kind(w):
 
 # ── после восстановления сервера ─────────────────────────────────────────────
 
-def _restored(w, n=1, offer_from="2026-11-01T03:00:00+03:00"):
-    """Отметка «предложить шлюзу блок из копии» — так её кладёт восстановление копии сервера: `offer = "restore"`
-    и момент копии `offer_from` в блоке слота, вопрос снят."""
-    from awgbot.agent.kernel.state import State
-    with w.kernel.tx(immediate=True, owner="slots"):
-        st = State(w.kernel, "st_slots", owner="slots", strict=True)
-        block = json.loads(st.get(f"gwkeep_{n}") or "{}")
-        block.pop("asked", None)
-        block.update(offer="restore", offer_from=offer_from)
-        st.put(f"gwkeep_{n}", json.dumps(block))
-
-
-def test_after_a_restore_the_block_from_the_copy_is_offered_as_a_question(w):
-    """Правило 31: после восстановления сервера блок из копии — шлюзу вопросом (`why: restore`, `from` — момент
-    копии), карточка «спрошено: после восстановления»."""
+def test_a_block_from_the_server_copy_is_confirmed_and_the_own_block_of_the_gateway_replaces_it(w):
+    """Блок слота, который восстановление сервера оставило из копии (без пометок), на приветствие шлюза с другим
+    отпечатком — `keep_ok` с отпечатком блока, а не вопрос; присланное шлюзом своё сервер сохраняет."""
     s = _saved(w)
     s.close()
-    _restored(w)
-    s2 = Sess(w, 1, keep_hash="ab" * 8, keep_new=False, keep_fresh=False)
-    back = [m for m in s2.heard() if m.kind == "keep_back"]
-    assert [(m.body["why"], m.body["hash"], m.body["from"]) for m in back] == [
-        ("restore", keep.print_(ITEMS), "2026-11-01T03:00:00+03:00")]
-    assert back[0].body["other"] is False, "та же машина названа другим устройством"
-    k = w.slots.keep(1)
-    assert (k.state, k.asked) == ("asked", "restore")
-
-
-def test_after_a_restore_the_same_block_on_the_gateway_is_just_confirmed(w):
-    """Шлюз уже держит блок из копии (тот же отпечаток) — `keep_ok`, отметка восстановления снята."""
-    s = _saved(w)
-    s.close()
-    _restored(w)
-    s2 = Sess(w, 1, keep_hash=keep.print_(ITEMS), keep_new=False, keep_fresh=False)
+    own = keep.Items(conf={"notify.quiet": True, "monitor.cpu_limit": 70}, fw={}, mail=None)
+    s2 = Sess(w, 1, keep_hash=keep.print_(own), keep_new=False, keep_fresh=False)
     assert [(m.kind, dict(m.body)) for m in _keep_words(s2.heard())] == [("keep_ok", {"hash": keep.print_(ITEMS)})]
-    assert w.slots.keep(1).state == "saved"
+    assert (w.slots.keep(1).state, w.slots.keep(1).asked) == ("saved", "")
+    s2.send("keep", _block(own))
+    got = _keep_words(s2.settle())
+    assert [(m.kind, m.body.get("hash")) for m in got][-1:] == [("keep_ok", keep.print_(own))]
+    b = w.slots.keep_block(1)
+    assert b is not None and b.hash == keep.print_(own), "своё шлюза не легло поверх блока из копии"
 
 
 # ── вопрос о копии шлюзу без бота ────────────────────────────────────────────

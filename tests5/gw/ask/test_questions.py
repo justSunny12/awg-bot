@@ -25,7 +25,7 @@ def test_without_questions_the_queue_is_empty(tmp_path):
 
 def test_the_queue_follows_the_order_whatever_the_owners_answer(tmp_path):
     """Владельцы стоят в сборке в своём порядке, а очередь — в порядке `ORDER`."""
-    keep, cfg, rekey = Owner(("keep", "keep_dev", "keep_same")), Owner(("uplink", "admin", "mail")), Owner(("link",))
+    keep, cfg, rekey = Owner(("keep_dev", "keep_same")), Owner(("uplink", "admin", "mail")), Owner(("link",))
     st, _ = ask_stand(tmp_path, (keep, cfg, rekey))
     keep.hang(question("keep_same"))
     cfg.hang(question("mail"))
@@ -76,10 +76,10 @@ def test_an_answer_goes_to_the_owner_of_the_section_and_its_outcome_comes_back(t
 def test_the_answer_closes_the_question_once(tmp_path):
     """Владелец, повесив вопрос, говорит о нём (`asked`); ответ снимает его одним событием."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
-    keep.hang(question("keep"))
-    st.api.asked("keep")
-    st.api.answer("keep", PRINT_A, True)
-    assert events(st) == [(PENDING, {"section": "keep"}), (CLOSED, {"section": "keep", "how": "answered"})], events(st)
+    keep.hang(question("keep_dev"))
+    st.api.asked("keep_dev")
+    st.api.answer("keep_dev", PRINT_A, True)
+    assert events(st) == [(PENDING, {"section": "keep_dev"}), (CLOSED, {"section": "keep_dev", "how": "answered"})], events(st)
     assert st.api.questions() == []
 
 
@@ -173,9 +173,9 @@ def test_a_closed_question_is_one_closed_event_with_how(tmp_path, how):
     assert events(st) == [(PENDING, {"section": "link"}), (CLOSED, {"section": "link", "how": how})], events(st)
 
 
-@pytest.mark.parametrize("old,new", [("keep", "keep_dev"), ("keep_dev", "keep_same"), ("keep_same", "keep")])
+@pytest.mark.parametrize("old,new", [("keep_dev", "keep_same"), ("keep_same", "keep_dev")])
 def test_a_settings_copy_question_of_another_kind_supersedes_the_previous_one(tmp_path, old, new):
-    """Копия настроек с другого устройства пришла, пока висел вопрос о копии после восстановления: прежний
+    """Копия настроек другого вида пришла, пока висел вопрос о копии: прежний
     вопрос сворачивается с пометкой «вытеснен», в чате остаётся один вопрос о копии."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     keep.hang(question(old))
@@ -189,11 +189,11 @@ def test_a_settings_copy_question_of_another_kind_supersedes_the_previous_one(tm
 
 def test_a_question_of_another_owner_supersedes_nothing(tmp_path):
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
-    keep.hang(question("keep"))
-    st.api.asked("keep")
+    keep.hang(question("keep_dev"))
+    st.api.asked("keep_dev")
     cfg.hang(question("mail"))
     st.api.asked("mail")
-    assert events(st) == [(PENDING, {"section": "keep"}), (PENDING, {"section": "mail"})], events(st)
+    assert events(st) == [(PENDING, {"section": "keep_dev"}), (PENDING, {"section": "mail"})], events(st)
 
 
 def test_the_same_settings_copy_question_again_closes_nothing(tmp_path):
@@ -217,12 +217,12 @@ def test_the_start_step_is_declared_after_the_socket(tmp_path):
 def test_on_start_each_hanging_question_is_announced_once_in_order(tmp_path):
     """Агент поднялся, вопросы висят (их держат владельцы), очередь о них не говорит — по событию на каждый."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
-    keep.hang(question("keep"))
+    keep.hang(question("keep_dev"))
     rekey.hang(question("link"))
     cfg.hang(question("admin"))
     assert st.start(after_listen=True) == (STEP,)
     assert events(st) == [(PENDING, {"section": "link"}), (PENDING, {"section": "admin"}),
-                          (PENDING, {"section": "keep"})], events(st)
+                          (PENDING, {"section": "keep_dev"})], events(st)
 
 
 def test_announce_answers_the_sections_it_spoke_of(tmp_path):
@@ -257,11 +257,11 @@ def test_a_question_delivered_before_a_restart_is_not_repeated_after_it(tmp_path
     cfg.hang(question("uplink"))
     st.api.asked("uplink")
     deliver(st)
-    keep.hang(question("keep"))
+    keep.hang(question("keep_dev"))
     st.events.clear()
     again = rebuild(st, ows)
-    assert again.api.announce() == ["keep"], "после перезапуска повторён доставленный вопрос или забыт новый"
-    assert events(st) == [(PENDING, {"section": "keep"})], events(st)
+    assert again.api.announce() == ["keep_dev"], "после перезапуска повторён доставленный вопрос или забыт новый"
+    assert events(st) == [(PENDING, {"section": "keep_dev"})], events(st)
 
 
 def test_after_a_bot_switch_the_hanging_questions_are_told_again(tmp_path):
@@ -269,13 +269,13 @@ def test_after_a_bot_switch_the_hanging_questions_are_told_again(tmp_path):
     прежний бот доставил."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     cfg.hang(question("admin"))
-    keep.hang(question("keep"))
+    keep.hang(question("keep_dev"))
     st.api.asked("admin")
-    st.api.asked("keep")
+    st.api.asked("keep_dev")
     deliver(st)
     st.events.clear()
-    assert st.api.announce(again=True) == ["admin", "keep"]
-    assert events(st) == [(PENDING, {"section": "admin"}), (PENDING, {"section": "keep"})], events(st)
+    assert st.api.announce(again=True) == ["admin", "keep_dev"]
+    assert events(st) == [(PENDING, {"section": "admin"}), (PENDING, {"section": "keep_dev"})], events(st)
 
 
 def test_after_a_bot_switch_a_question_not_yet_delivered_is_not_doubled(tmp_path):

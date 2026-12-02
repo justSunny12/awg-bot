@@ -128,7 +128,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "keep_none": Word("server", "keep"),
     "keep_back": Word("server", "keep", fields={
         "hash": F("hex16"), "at": F("moment"), "from": F("moment"), "items": F("keep_items"),
-        "traffic": F("keep_traffic", need=False), "why": F("keep_why"), "other": F("bool", need=False)}),
+        "traffic": F("keep_traffic", need=False), "why": F("keep_why")}),
     # ── смена ключей линка ───────────────────────────────────────────────────
     "link_next": Word("server", "rekey", phase=("live", "join"), fields={
         "id": F("rekey_id"), "fp": F("key_fp"), "auto": F("rekey_auto", need=False),
@@ -167,7 +167,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
 
 # перечни значений полей-слов (формы с тем же именем в forms.FORM_NAMES)
 ASK_WHAT: Final = ("snap",)
-KEEP_WHY: Final = ("same", "device", "restore")  # та же машина / другое устройство в слоте / после восстановления сервера
+KEEP_WHY: Final = ("same", "device")             # та же машина / другое устройство в слоте
 REKEY_AUTO: Final = ("i1", "join")               # без вопроса человеку: довоз I1; смена после кода сопряжения
 REKEY_ACK: Final = ("asked", "ready", "declined")
 REKEY_KEYS: Final = ("new", "old")

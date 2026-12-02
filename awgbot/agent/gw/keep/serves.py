@@ -5,7 +5,9 @@
 - `Part` — порт `gw.channel.Part`: поля привета `keep_hash`, `keep_new`, `keep_fresh` (в сопряжении — нет);
   входящие `keep_ok` (сервер подтвердил отпечаток; первый ответ сессии — своё, если разошлось), `keep_none` (у
   сервера блока нет — своё сразу), `keep_back` (блок с сервера: молча, вопросом или своё); исходящее `keep`.
-- `Asker` — порт `gw.ask.Asker`: вопрос о блоке с сервера (`keep`, `keep_dev`, `keep_same`).
+- `Asker` — порт `gw.ask.Asker`: вопрос о блоке с сервера (`keep_dev`, `keep_same`).
+- `Past` — порт `gw.join.Past`: новая команда подключения снимает вопрос о блоке прежнего сервера (как снятый
+  сервером): ответ на него ушёл бы новому серверу, а пока вопрос висит, своё не уходит.
 """
 from __future__ import annotations
 
@@ -111,4 +113,13 @@ class Asker:
         return answer.answer(self._ctx, section, server_print, accept)
 
 
-__all__ = ["Asker", "Part"]
+class Past:
+    def __init__(self, keep: Api) -> None:
+        self._ctx: Final = _ctx(keep)
+
+    def forget(self) -> None:
+        """Снятие и событие «снят» — одной записью в транзакции новой команды; вопроса нет — ничего не пишется."""
+        back.ask_drop(self._ctx, "server")
+
+
+__all__ = ["Asker", "Part", "Past"]

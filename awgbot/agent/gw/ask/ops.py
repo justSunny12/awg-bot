@@ -9,7 +9,7 @@
   его такт владельца или ближайший `answer`;
 - кто ответил первым (чат бота шлюза или терминал), тот и решил: ответы на вопрос раздела идут к владельцу по
   одному, второй застаёт вопрос решённым или о другом значении — `failed{why: stale}` владельца; ответы на разные
-  разделы друг друга не ждут (три раздела копии настроек — один вопрос); вопроса раздела у владельцев нет — тот же
+  разделы друг друга не ждут (два раздела копии настроек — один вопрос); вопроса раздела у владельцев нет — тот же
   отказ здесь, без вызова владельца;
 - «вопрос снят» уходит только о вопросе, о котором очередь говорит (последняя строка нити — «ждёт»): снятие, о
   котором человеку не говорили, ни строки в чате, ни строки журнала не даёт; вопрос о копии настроек другого вида
@@ -37,7 +37,7 @@ from awgbot.proto.eventq import ACKED, FAILED, NEW
 log = logging.getLogger("awgbot.agent.gw.ask")
 
 MODULE: Final = "gw.ask"
-KEEP: Final[tuple[Section, ...]] = ("keep", "keep_dev", "keep_same")   # разделы одного вопроса о копии настроек
+KEEP: Final[tuple[Section, ...]] = ("keep_dev", "keep_same")   # разделы одного вопроса о копии настроек
 
 
 class Ask:
@@ -52,8 +52,8 @@ class Ask:
         self._answering: dict[Section, threading.Lock] = {}
 
     def _lock_of(self, section: Section) -> threading.Lock:
-        """Замок ответа раздела; три раздела копии настроек — один вопрос, один замок."""
-        key: Section = "keep" if section in KEEP else section
+        """Замок ответа раздела; два раздела копии настроек — один вопрос, один замок."""
+        key: Section = KEEP[0] if section in KEEP else section
         with self._guard:
             return self._answering.setdefault(key, threading.Lock())
 

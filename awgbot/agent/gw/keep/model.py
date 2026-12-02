@@ -13,7 +13,7 @@ from typing import Final, Literal
 
 from awgbot.proto.types import Moment
 
-Why = Literal["restore", "device", "same"]       # блок: из резервной копии сервера / прежнего устройства / этой машины
+Why = Literal["device", "same"]                  # блок: прежнего устройства слота / этой машины
 
 
 @dataclass(frozen=True)

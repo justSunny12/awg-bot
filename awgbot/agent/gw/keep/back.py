@@ -1,7 +1,7 @@
 """back.py — блок с сервера (`keep_back`): применение, вопрос человеку, файервол из копии.
 
 Сервер возвращает блок того же устройства на чистой установке — применяется молча (итог событием); другого
-устройства, после восстановления сервера или поправленной руками новой установке — вопросом на шлюзе. Сбой
+устройства или поправленной руками новой установке — вопросом на шлюзе. Сбой
 применения ничего не теряет: своё серверу не уходит (единственная копия блока — на сервере), вопрос остаётся,
 записанное возвращается к прежнему.
 
@@ -47,8 +47,8 @@ class NotApplied(Exception):
 
 
 def section_of(why: object) -> Section:
-    """Раздел вопроса: после восстановления сервера — `keep`, с этой же машины — `keep_same`, иначе — `keep_dev`."""
-    return "keep" if why == "restore" else "keep_same" if why == "same" else "keep_dev"
+    """Раздел вопроса: с этой же машины — `keep_same`, иначе — `keep_dev`."""
+    return "keep_same" if why == "same" else "keep_dev"
 
 
 def ask_drop(ctx: Ctx, how: CloseHow) -> bool:
@@ -180,7 +180,7 @@ def back_in(ctx: Ctx, body: Body) -> Action:
     items = keep.clean(body.get("items"))
     digest = clean_hex(body.get("hash"), 16)
     traffic = keep.traffic_clean(body.get("traffic"))
-    if why in ("same", "device") and traffic is not None:
+    if traffic is not None:
         try:                                              # расход линка за месяц — переносится сразу
             ctx.host.month_merge(traffic.month, Bytes(traffic.rx), Bytes(traffic.tx))
         except (HostRefused, ApiError) as e:
@@ -208,8 +208,7 @@ def back_in(ctx: Ctx, body: Body) -> Action:
         return "send"
     if ctx.store.answered() == digest:
         return "send"                                     # на этот блок уже ответили — своё серверу
-    rec = {"why": why, "at": str(body.get("at") or "")[:40], "from": str(body.get("from") or "")[:40],
-           "other": body.get("other") is True, "hash": digest,
+    rec = {"why": why, "at": str(body.get("at") or "")[:40], "from": str(body.get("from") or "")[:40], "hash": digest,
            "items": {"conf": dict(items.conf), "fw": dict(items.fw),
                      "mail": dict(items.mail) if items.mail is not None else None}}
     with ctx.store.tx():

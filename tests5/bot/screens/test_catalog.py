@@ -1,4 +1,4 @@
-"""Эталоны экранов: 1 438 экранов 4.2.0 без резерва, разбор и запись байт в байт, сравнение с диффом,
+"""Эталоны экранов: 1 433 экрана 4.2.0 без резерва, разбор и запись байт в байт, сравнение с диффом,
 перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием, потолок «без сценария» только вниз.
 
 Цена ошибки: разбор, который теряет пустую строку тела или порядок, переписывает чужие эталоны при первой
@@ -16,7 +16,7 @@ from tests5.bot.screens import (test_admin_main, test_client_main, test_gateway_
 from tests5.bot.screens import test_pair_admin, test_pair_gateway, test_pair_people, test_pair_updates
 from tests5.bot.screens.kit import catalog
 
-TOTAL = 1438
+TOTAL = 1433
 SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel,
              test_profiles_list, test_profile_card, test_profile_edit, test_pair_admin, test_pair_gateway, test_pair_people,
              test_pair_updates)  # модули сценариев стенда: их `SHOTS` опускают потолок
@@ -112,8 +112,8 @@ def test_an_id_of_another_role_is_refused(folder):
 
 def test_the_pending_ceiling_only_goes_down(folder):
     sid, _ = _one(folder, "gateway")
-    assert catalog.pending_problems("gateway", set(), folder, {"gateway": 238}) == []
-    assert catalog.pending_problems("gateway", {sid}, folder, {"gateway": 238}) == [
-        "gateway: эталонов без сценария 237 < 238 — опусти PENDING['gateway'] до 237"]
-    assert catalog.pending_problems("gateway", set(), folder, {"gateway": 237}) == [
-        "gateway: эталонов без сценария 238 > 237 — сценарий пропал"]
+    assert catalog.pending_problems("gateway", set(), folder, {"gateway": 233}) == []
+    assert catalog.pending_problems("gateway", {sid}, folder, {"gateway": 233}) == [
+        "gateway: эталонов без сценария 232 < 233 — опусти PENDING['gateway'] до 232"]
+    assert catalog.pending_problems("gateway", set(), folder, {"gateway": 232}) == [
+        "gateway: эталонов без сценария 233 > 232 — сценарий пропал"]

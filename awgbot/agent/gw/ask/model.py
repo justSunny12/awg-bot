@@ -12,10 +12,10 @@ from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.keep import KeepGroup
 from awgbot.proto.types import Max, Min, Moment, SysText
 
-# раздел вопроса: ключи линка, аплинк, администратор, почта, копия настроек (после восстановления сервера / с
-# прежнего устройства слота / с этой же машины) — в этом порядке очереди
-Section = Literal["link", "uplink", "admin", "mail", "keep", "keep_dev", "keep_same"]
-ORDER: Final[tuple[Section, ...]] = ("link", "uplink", "admin", "mail", "keep", "keep_dev", "keep_same")
+# раздел вопроса: ключи линка, аплинк, администратор, почта, копия настроек (с прежнего устройства слота / с этой
+# же машины) — в этом порядке очереди
+Section = Literal["link", "uplink", "admin", "mail", "keep_dev", "keep_same"]
+ORDER: Final[tuple[Section, ...]] = ("link", "uplink", "admin", "mail", "keep_dev", "keep_same")
 KeyPrint = Annotated[str, Max(16)]               # «ab12 cd34» — `wire.gwchan.prints.key_fp`
 Subject = Annotated[str, Min(1), Max(20)]
 MailPart = Literal["box", "servers"]
@@ -53,10 +53,8 @@ class MailQ:
 
 @dataclass(frozen=True)
 class KeepQ:
-    """Копия настроек: с другого ли устройства, имя сервера-источника (данные, не слова), когда снята, какие
-    группы отличаются; `backup_at` — от какой резервной копии сервера блок (поле `from` слова `keep_back`: сервер
-    восстановлен из копии от этого момента; не назван или не разобран — `None`)."""
-    other: bool
+    """Копия настроек: имя сервера-источника (данные, не слова), когда снята, какие группы отличаются;
+    `backup_at` — поле `from` слова `keep_back` (не назван или не разобран — `None`)."""
     source: Annotated[str, Max(64)]
     at: Moment | None
     groups: tuple[KeepGroup, ...]
@@ -65,13 +63,13 @@ class KeepQ:
 
 # поле варианта раздела: копия настроек любого происхождения — одним видом
 _VARIANT: Final[dict[Section, str]] ={"link": "link", "uplink": "uplink", "admin": "admin", "mail": "mail",
-                                   "keep": "keep", "keep_dev": "keep", "keep_same": "keep"}
+                                   "keep_dev": "keep", "keep_same": "keep"}
 
 
 @dataclass(frozen=True)
 class Question:
     """Висящий вопрос: раздел, отпечаток серверного значения (на него отвечают) и чем отличается — полем раздела
-    (`link`, `uplink`, `admin`, `mail` — одноимённым; `keep`, `keep_dev`, `keep_same` — `keep`); прочие поля
+    (`link`, `uplink`, `admin`, `mail` — одноимённым; `keep_dev`, `keep_same` — `keep`); прочие поля
     вариантов — `None`."""
     section: Section
     server_print: Print

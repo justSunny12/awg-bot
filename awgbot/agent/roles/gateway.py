@@ -116,7 +116,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
     rekey_join.put(join_serves.JoinSide(join.api))
-    join_past.put((cfg_serves.Past(cfg.api),))
+    join_past.put((cfg_serves.Past(cfg.api), keep_serves.Past(keep.api)))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,
         gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,

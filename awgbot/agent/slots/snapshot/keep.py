@@ -1,16 +1,16 @@
 """block.py — копия настроек шлюза на сервере: хранение блока `gwkeep_N`, ответ на приветствие, приём `keep`.
 
-Источник правды — шлюз: сервер блок только хранит. Обратно — в трёх случаях: новая установка той же машины
-(молча — решает шлюз по своей чистоте), другое устройство в слоте (вопросом), восстановление сервера из резервной
-копии (вопросом, без счётчиков месяца: расход живого шлюза — его). Блок снимается вместе со слотом и переживает
+Источник правды — шлюз: сервер блок только хранит. Обратно — в двух случаях: новая установка той же машины
+(молча — решает шлюз по своей чистоте), другое устройство в слоте (вопросом). После восстановления сервера из
+резервной копии шлюз не спрашивают: на приветствие — `keep_ok` с отпечатком блока, и шлюз, чьи настройки другие,
+присылает свои. Блок снимается вместе со слотом и переживает
 замену устройства. В сессии сопряжения и до первого полного старта шлюза полей `keep_*` в приветствии нет — копией
 не обмениваются.
 
-Блок: `{v, hash, at, got, agent, dev, items, traffic?, asked?, offer?, offer_from?}` — `at` — момент снятия по
-часам шлюза, `got` — момент приёма по часам сервера, `dev` — открытый ключ устройства слота, от которого блок
-принят; `asked` — какой вопрос шлюзу задан (`same` — та же машина не с чистого листа, `device`, `restore`);
-`offer = "restore"` и `offer_from` (момент копии) кладёт восстановление копии сервера — «предложить шлюзу
-блок из копии». Вопрос шлюзу без бота — событием (`answer_awaited{keep}`) одной записью с блоком.
+Блок: `{v, hash, at, got, agent, dev, items, traffic?, asked?}` — `at` — момент снятия по часам шлюза, `got` —
+момент приёма по часам сервера, `dev` — открытый ключ устройства слота, от которого блок принят; `asked` — какой
+вопрос шлюзу задан (`same` — та же машина не с чистого листа, `device`). Вопрос шлюзу без бота — событием
+(`answer_awaited{keep}`) одной записью с блоком.
 """
 from __future__ import annotations
 
@@ -110,20 +110,6 @@ def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
     have = wlink.clean_hex(body.get("keep_hash"), 16)
     keep_new, keep_fresh = body.get("keep_new") is True, body.get("keep_fresh") is True
     items_ok = isinstance(b.get("items"), dict) and bool(b.get("hash"))
-    if items_ok and b.get("offer") == "restore":
-        if have and have == b.get("hash"):
-            for k in ("offer", "offer_from", "asked"):
-                b.pop(k, None)
-            save(ctx, slot, b)
-            return [("keep_ok", {"hash": have})]
-        b["asked"] = "restore"
-        save(ctx, slot, b)
-        at = _at(ctx, b)
-        dev = str(b.get("dev") or "")
-        out: dict[str, Json] = {"why": "restore", "hash": str(b.get("hash")), "at": at,
-                                "from": _moment(ctx, b.get("offer_from")) or at, "items": _items(b.get("items")),
-                                "other": bool(dev and device_pub(ctx, slot) and not same_device(ctx, slot, dev))}
-        return [("keep_back", out)]
     if keep_new and items_ok:
         same = same_device(ctx, slot, str(b.get("dev") or ""))
         if same and have == b.get("hash"):
@@ -144,8 +130,8 @@ def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
 
 
 def take(ctx: Ctx, slot: int, msg: Message, agent: str) -> list[Out]:
-    """Блок от шлюза: сохранить (`got` — по часам сервера, `dev` — ключ устройства слота), снять вопрос и
-    предложение. Ответ — `keep_ok` с отпечатком сохранённого."""
+    """Блок от шлюза: сохранить (`got` — по часам сервера, `dev` — ключ устройства слота), снять вопрос. Ответ —
+    `keep_ok` с отпечатком сохранённого."""
     body = msg.body
     items = wkeep.clean(body.get("items"))
     digest = wkeep.print_(items)
@@ -172,15 +158,13 @@ def device_moved(ctx: Ctx, slot: int, old_pub: str, new_pub: str) -> None:
 
 
 def read(ctx: Ctx, slot: int) -> Keep:
-    """Копия настроек и что с ней: вопрос задан (после восстановления — `restore`, другое устройство — `device`;
-    та же машина не с чистого листа — вопрос без вида), сохранена, нет."""
+    """Копия настроек и что с ней: вопрос задан (другое устройство — `device`; та же машина не с чистого листа —
+    вопрос без вида), сохранена, нет."""
     b = get(ctx, slot)
     at = _moment(ctx, b.get("at"))
     asked = str(b.get("asked") or "")
-    if asked or b.get("offer") == "restore":
-        kind = "restore" if b.get("offer") == "restore" else asked
-        return Keep(slot=SlotId(slot), state="asked", at=at,
-                    asked="restore" if kind == "restore" else "device" if kind == "device" else "")
+    if asked:
+        return Keep(slot=SlotId(slot), state="asked", at=at, asked="device" if asked == "device" else "")
     if b.get("hash") and at is not None:
         return Keep(slot=SlotId(slot), state="saved", at=at, asked="")
     return Keep(slot=SlotId(slot), state="none", at=None, asked="")
