@@ -144,10 +144,7 @@ BASE = words.Panel(
     ssh=words.Ssh(port=22, owner="none", sshd_down=False, current=True, filter=False, allow=0),
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
     disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
-LAN = dataclasses.replace(BASE, transit=True)
 WORDS: dict[str, words.Panel] = {
-    "gw.panel.unmarked.online": dataclasses.replace(BASE, mark="unmarked", channel=True),
-    "gw.panel.channel.active": dataclasses.replace(LAN, channel=True, role="active"),
     "gw.panel.channel.standby": dataclasses.replace(
         BASE, channel=True, role="standby", ssh=dataclasses.replace(BASE.ssh, filter=True, allow=2)),  # type: ignore[arg-type]
     "gw.panel.upd": dataclasses.replace(BASE, updating="1.3.0"),

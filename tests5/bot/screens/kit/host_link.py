@@ -188,6 +188,14 @@ class LinkHost:
                                 addrs=(f"{srv}/30",)))
         return tuple(sorted(out, key=lambda h: str(h.name)))
 
+    def through(self, iface: str) -> bool:
+        """Трафик наружу через линк слота проходит: линк поднят, а провод до шлюза (если он есть) цел и парен."""
+        st = self.slots.get(iface)
+        if st is None or not st.up:
+            return False
+        wire = self.wires.get(iface)
+        return wire is None or wire.through()
+
     def link_names(self) -> tuple[IfName, ...]:
         return tuple(IfName(n) for n, st in sorted(self.slots.items()) if st.up)
 

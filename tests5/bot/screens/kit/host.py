@@ -101,6 +101,7 @@ class ServerHost:
         for op, method in ROUTE_ANSWERS.items():
             host.answer_with(op, getattr(self.policy, method))
         self.policy.link_up = lambda link: link in self.links.link_names()
+        self.policy.through = self.links.through
         self.links.server = ConfHead(name=IfName(IFACE), port=PORT, table_off=False, joining=False,
                                      addrs=(f"{SUBNET}.1/24",))
         return host
@@ -229,8 +230,9 @@ class ServerHost:
                      link=None if link is None else bool(self.jobs), subnets=routes)
 
     def route_state(self) -> State:
-        """`route.state`: таблица транзита стоит, наборов и правил в ней ещё нет."""
-        return State(table=True, sets=(), rules=0, hooks=tuple(Net4(n) for n in self.hooks), clamps=())
+        """`route.state`: таблица транзита стоит, наборов и правил в ней ещё нет; подрезка MSS — поставленная."""
+        return State(table=True, sets=(), rules=0, hooks=tuple(Net4(n) for n in self.hooks),
+                     clamps=tuple(IfName(c) for c in self.policy.clamps))
 
     def route_rules_put(self, rules: tuple[Any, ...], mark: int) -> bool:
         changed, self.rules = tuple(rules) != self.rules, tuple(rules)

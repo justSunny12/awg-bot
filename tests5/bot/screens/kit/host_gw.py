@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -20,7 +21,7 @@ from awgbot.core.fw.model import Forward, GwLanTable, GwLocal, GwPort, GwSet, Gw
 from awgbot.core.host.model import AwgGen, AwgModule, Boot, BootId, CpuTicks, DiskUse, HostPath, Kernels, Metrics
 from awgbot.core.host.model import SshdOwner
 from awgbot.core.iface.model import Handshake, LinkAddrs, Params, PeerState
-from awgbot.core.lan.model import ListsState
+from awgbot.core.lan.model import ListsState, OwnFiles, OwnLists
 from awgbot.core.link.model import Conf, ConfLine, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute, GwPolicy
 from awgbot.core.unit.model import UnitState
@@ -62,6 +63,7 @@ ANSWERS: dict[str, str] = {
     "iface.params": "params", "iface.addrs_all": "addrs_all",
     "lan.lists_state": "lists_state", "fw.gw_lan_table": "gw_lan_table", "dns.upstreams": "upstreams",
     "dns.mdns_ready": "mdns_ready", "dns.mdns_browse": "mdns_browse",
+    "lan.domain_print": "domain_print", "lan.domain_list": "domain_list",
 }
 
 
@@ -231,11 +233,13 @@ class GatewayHost:
             lan_subnets=(Net4(LAN),) if self.lan_mode else (), resolver=None, peer_lan_nets=()))
 
     def gw_link_get(self, kind: str) -> Conf | None:
-        """`link.gw_link_get`: поставленное на стенде; иначе стоявшее до стенда — у шлюза пары аплинка нет."""
+        """`link.gw_link_get`: поставленное на стенде; иначе стоявшее до стенда. У шлюза пары до подключения нет ни
+        линка, ни аплинка: установщик шлюза конфигов линка не кладёт — линк ставит команда подключения, аплинк —
+        первый документ сервера."""
         joined = self.join.link_get(kind)
         if joined is not None:
             return joined  # type: ignore[no-any-return]
-        if kind == "uplink" and not self.joined:
+        if not self.joined:
             return None
         port = 51820 if kind == "link" else 51821
         return Conf(kind=kind, lines=(  # type: ignore[arg-type]
@@ -288,6 +292,19 @@ class GatewayHost:
         """`lan.lists_state`: списки загружены помощником при старте роли."""
         return ListsState(updated_at=Moment(self.boot_at or self._now()), domains=120, nets=40, ok=True, source=None,
                           own_vpn=0, own_ru=0, own_sync=True, lists_helper=True)
+
+    def domain_print(self) -> OwnFiles:
+        """`lan.domain_print`: файлы своих списков кладёт обвязка VPN-транзита пустыми; транзит выключен — файлов
+        нет. Отпечаток — тем же способом, что у службы хоста (sha256 обоих файлов, «-» на месте отсутствующего)."""
+        h = hashlib.sha256()
+        for _name in ("vpn", "ru"):
+            h.update(b"" if self.lan_mode else b"-")
+            h.update(b"\0")
+        return OwnFiles(digest=h.hexdigest(), vpn=self.lan_mode, ru=self.lan_mode)
+
+    def domain_list(self) -> OwnLists:
+        """`lan.domain_list`: своих списков в файлах нет."""
+        return OwnLists(vpn=(), ru=())
 
     def gw_lan_table(self) -> GwLanTable:
         return GwLanTable(present=self.lan_mode, sets=(), chains=("prerouting",) if self.lan_mode else (),

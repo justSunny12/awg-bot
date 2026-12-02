@@ -27,6 +27,7 @@ from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
 from awgbot.agent.updates import api as updates_api
@@ -38,6 +39,7 @@ from .agent import Agent
 from .pair import Pair, tick
 
 WAIT_S = 10.0                          # предел провала: событие второй стороны так и не пришло
+BEAT_S = 30                            # шаг часов между тактами живости (период зонда маршрутизации)
 
 
 class Releases:
@@ -169,6 +171,19 @@ async def settled(p: Pair, gateway: int, slot: int, limit: float = WAIT_S) -> No
         await asyncio.sleep(0.01)
 
 
+async def alive(p: Pair, ticks: int = UP_STREAK, *, step_s: int = BEAT_S, uplink: bool = False) -> None:
+    """Слоты пары живы `ticks` тактов подряд: на каждом часы вперёд на `step_s`, провода всех шлюзов рукопожались
+    в этот момент (`uplink` — и аплинки, иначе аплинк молчит со дня подключения), затем такты живости сервера —
+    выбора маршрутизации (`routing.liveness`: зонды по политике модели хоста) и сессий слотов
+    (`slots.liveness`: роль, сроки, мёртвые сессии). Серия `UP_STREAK` удачных — доступ «работает»."""
+    for _ in range(ticks):
+        p.clock.shift(seconds=step_s)
+        for wires in p.wires.values():
+            (wires.beat if uplink else wires.link.beat)(p.now())
+        await _tick(p.server, "routing.liveness")
+        await _tick(p.server, "slots.liveness")
+
+
 def _applied(got: Any) -> bool:
     return got.gen_gateway == got.gen and not got.due and not got.failed
 
@@ -197,4 +212,4 @@ def _phase(term: join_api.Api) -> str:
     return "" if got is None else got.phase
 
 
-__all__ = ["WAIT_S", "code", "issue", "join", "settled", "terminal", "until", "until_async"]
+__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "issue", "join", "settled", "terminal", "until", "until_async"]

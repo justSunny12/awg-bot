@@ -12,6 +12,7 @@ from awgbot.agent.wire.keys import pubkey_of
 from awgbot.core.fw.model import HostSpec
 from awgbot.core.iface.model import Peer
 from awgbot.core.link.model import Conf, ConfLine, GwEnv, SlotLink, UplinkKeys
+from awgbot.core.route.model import ProbeTarget
 from awgbot.proto.types import IfName, Net4, Port
 from tests5.bot.screens.kit.host import Live, ServerHost
 from tests5.bot.screens.kit.host_gw import LINK, UPLINK, WAN, GatewayHost
@@ -28,6 +29,9 @@ SPEC = HostSpec(ssh_port=Port(22), tunnel_nets4=(Net4("10.8.1.0/24"),), tunnel_i
 TOKEN = "123456789:" + "DUMMY" * 5
 UP_PRIV = wg_key(41)                                      # закрытый ключ аплинка шлюза (устройство слота)
 UP_PUB = pubkey_of(UP_PRIV)
+TABLE = 200                                               # таблица фичи маршрутизации
+ACCESS = 0x10000                                          # метка доступа (вне битов слотов)
+TARGETS = (ProbeTarget(host="example.org", port=Port(443)),)
 
 
 def _conf(kind: str, priv: str, pub: str) -> Conf:
@@ -105,6 +109,23 @@ SERVER_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], 
     ("iface.peer_put", (IfName("awg0"), Peer(pub=UP_PUB, psk=None, ips=(Net4("10.8.1.9/32"),))), ()),
     ("iface.psk", (), ()), ("iface.params", (IfName("awg0"),), ()),
     ("unit.state", ("awg-agent.service",), ()),
+    # политика слотов и таблица адресов в туннеле (`PolicyHost`)
+    ("route.rule_put", (TABLE, ACCESS), ()),
+    ("route.active_put", (TABLE, IfName(SLOT)), (("stage", ()),)),
+    ("route.active_put", (TABLE, IfName(SLOT)), ()),
+    ("route.slot_put", (TABLE, 1, IfName(SLOT), None), (("stage", ()),)),
+    ("route.slot_put", (TABLE, 1, IfName(SLOT), None), ()),
+    ("route.slot_drop", (TABLE, 1), (("route.slot_put", (TABLE, 1, IfName(SLOT), None)),)),
+    ("route.slot_drop", (TABLE, 1), ()),
+    ("route.clamp_add", (IfName(SLOT),), ()),
+    ("route.policy_state", (), ()),
+    ("route.policy_state", (), (("stage", ()), ("route.rule_put", (TABLE, ACCESS)),
+                                ("route.active_put", (TABLE, IfName(SLOT))),
+                                ("route.slot_put", (TABLE, 1, IfName(SLOT), None)))),
+    ("route.probe", (TARGETS, 3, ACCESS), ()),
+    ("route.probe", (TARGETS, 3, 1 << 1), (("route.slot_put", (TABLE, 1, IfName(SLOT), None)),)),
+    ("route.lanmap_present", (), ()),
+    ("route.lanmap_put", ((), Net4("10.200.0.0/16"), ()), ()),
 ]
 
 GW_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]]] = [
@@ -259,6 +280,8 @@ def test_same_conf_apply_keeps_handshake() -> None:
 def test_unjoined_gateway_has_no_uplink_nor_issued_mark() -> None:
     w = World()
     assert _call(w.gwh, "link.gw_link_get", "uplink") is None
+    # установщик шлюза конфига линка не кладёт: сессии канала до команды подключения не к кому идти
+    assert _call(w.gwh, "link.gw_link_get", "link") is None
     assert _call(w.gwh, "link.gw_issued") is None
     assert IfName(UPLINK) not in _call(w.gwh, "iface.names")
     hs = _call(w.gwh, "iface.handshake", IfName(UPLINK))
@@ -377,3 +400,60 @@ def test_adapter_bad_token_shape_refused() -> None:
             _call(w.gwh, "unit.adapter_put", "telegram", f.fileno())
     assert (e.value.refusal.code, e.value.refusal.why) == ("invalid", "shape")
     assert w.gw.join.adapter_token is None
+
+
+# ── (5) политика слотов: куда уходит зонд наружу ────────────────────────────
+def _carrying(w: World) -> None:
+    """Слот поставлен и рукопожался, политика доступа ведёт в его линк."""
+    _call(w.gwh, "link.gw_join", w.stage(), None)
+    _call(w.srv, "route.rule_put", TABLE, ACCESS)
+    _call(w.srv, "route.active_put", TABLE, IfName(SLOT))
+    _call(w.srv, "route.slot_put", TABLE, 1, IfName(SLOT), None)
+
+
+def test_probe_goes_where_the_mark_leads_and_passes_through_a_paired_link() -> None:
+    w = World()
+    _carrying(w)
+    assert _call(w.srv, "route.probe", TARGETS, 3, ACCESS).ok
+    assert _call(w.srv, "route.probe", TARGETS, 3, 1 << 1).ok
+    assert w.server.policy.probes == [(ACCESS, SLOT), (1 << 1, SLOT)]
+    assert not _call(w.srv, "route.probe", TARGETS, 3, 1 << 2).ok, "бит чужого слота провёл зонд"
+
+
+def test_probe_without_the_mark_rule_leads_nowhere() -> None:
+    """Без правила метки зонд пошёл бы основной таблицей — модель не выдаёт его за путь через линк."""
+    w = World()
+    _call(w.gwh, "link.gw_join", w.stage(), None)
+    _call(w.srv, "route.active_put", TABLE, IfName(SLOT))
+    assert not _call(w.srv, "route.probe", TARGETS, 3, ACCESS).ok
+
+
+def test_probe_fails_through_a_cut_wire_and_passes_after_mend() -> None:
+    w = World()
+    _carrying(w)
+    assert w.wires is not None
+    w.wires.link.cut()
+    assert not _call(w.srv, "route.probe", TARGETS, 3, ACCESS).ok
+    w.wires.link.mend()
+    assert _call(w.srv, "route.probe", TARGETS, 3, ACCESS).ok
+
+
+def test_policy_state_names_only_routes_into_links_that_are_up() -> None:
+    w = World()
+    _carrying(w)
+    st = _call(w.srv, "route.policy_state")
+    assert (st.rule, st.route, [(s.slot, s.route) for s in st.slots]) == (True, SLOT, [(1, SLOT)])
+    w.server.links.slots[SLOT].up = False
+    st = _call(w.srv, "route.policy_state")
+    assert (st.route, [s.route for s in st.slots]) == (None, [None])
+    assert _call(w.srv, "route.active_put", TABLE, IfName(SLOT)).missed[0].why == "no_link"
+
+
+def test_one_table_for_all_policy_edits_and_clamps_reach_the_transit_state() -> None:
+    w = World()
+    _call(w.srv, "route.rule_put", TABLE, ACCESS)
+    with pytest.raises(HostRefused) as e:
+        _call(w.srv, "route.slot_put", TABLE + 1, 1, IfName(SLOT), None)
+    assert e.value.refusal.code == "invalid"
+    assert _call(w.srv, "route.clamp_add", IfName(SLOT)) and not _call(w.srv, "route.clamp_add", IfName(SLOT))
+    assert _call(w.srv, "route.state").clamps == (SLOT,)
