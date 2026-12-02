@@ -35,14 +35,16 @@ def lines(groups: Mapping[str, int]) -> list[tuple[str, int]]:
     return sorted(named.items(), key=lambda row: (-row[1], row[0]))
 
 
-def marked(groups: Mapping[str, int], mailed: int = 0) -> str:
-    """Сводка размеченным текстом."""
+def marked(groups: Mapping[str, int], mailed: int = 0, role: str = "admin") -> str:
+    """Сводка размеченным текстом. Строка с командой терминала — только администратору: у остальных
+    доступа к терминалу хоста нет."""
     total = sum(int(n) for n in groups.values())
     out = [f"📬 Пока бот не был на связи, накопилось {total} {plural_ru(total, *EVENTS)}"]
     out += [f"• {esc(name)} — {n}" for name, n in lines(groups)]
     if mailed:
         out.append(f"Письмом уже ушло: {mailed}")
-    out.append("Список: <code>" + esc(LIST_COMMAND.format(n=total)) + "</code>")
+    if role == "admin":
+        out.append("Список: <code>" + esc(LIST_COMMAND.format(n=total)) + "</code>")
     return "\n".join(out)
 
 
