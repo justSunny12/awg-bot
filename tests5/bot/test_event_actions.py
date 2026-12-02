@@ -10,7 +10,6 @@ import pytest
 
 from awgbot.bot.events import actions
 from awgbot.proto import events_load
-from awgbot.render import links
 from tests5.bot.events._kit import sample_fields
 
 
@@ -31,7 +30,7 @@ def test_the_table_is_closed_both_ways_against_the_catalog():
 
 @pytest.mark.parametrize("kind,variant,acts", _pairs(), ids=lambda x: x if isinstance(x, str) else "")
 def test_every_button_fits_64_bytes_on_the_catalog_samples(kind, variant, acts):
-    m = actions.markup(acts, sample_fields(kind, variant), links.build("snap", key="abcde12345"))
+    m = actions.markup(acts, sample_fields(kind, variant))
     for row in m.inline_keyboard:
         for b in row:
             assert b.callback_data and len(b.callback_data.encode()) <= 64

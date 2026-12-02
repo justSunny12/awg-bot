@@ -1,10 +1,10 @@
-"""snaps.py — снимок «весь список» для кнопки уведомления.
+"""snaps.py — снимок всех не вставших устройств для ссылки «и ещё N» в отчёте о восстановлении.
 
-Отчёт о восстановлении показывает первые не вставшие устройства (`render.restore.LOST_SHOWN`), остальное —
-«и ещё N»; весь список кладётся снимком в хранилище бота, кнопка `open:lost_rows` ведёт на него. Снимок —
-только когда в тексте вошли не все: иначе кнопка вела бы на тот же список. Строки — те же, что в тексте;
-профиль в строке — ссылкой на его карточку (адрес экрана без метки «-n»: экран снимка сам открыт новым
-сообщением, ссылки внутри него ведут на месте меню).
+Отчёт показывает первые не вставшие устройства (`render.restore.LOST_SHOWN`), остальное — «… и ещё N»; весь
+список кладётся снимком в хранилище бота, и хвост в тексте отчёта становится ссылкой на него (метку «-n»
+ставит сборка уведомления), а сам отчёт остаётся в чате. Снимок — только когда в тексте вошли не все. Строки —
+те же, что в тексте; профиль в строке — ссылкой на его карточку (адрес экрана без метки «-n»: экран снимка сам
+открыт новым сообщением, ссылки внутри него ведут на месте меню).
 
 Функция синхронная над `Db`: из цикла событий — через `Db.run`.
 """
@@ -15,11 +15,11 @@ from typing import Any, Callable, Mapping
 
 from awgbot.bot.lists import snapshot
 from awgbot.bot.store import Db
+from awgbot.proto import events as ev
 from awgbot.render import restore
 from awgbot.render.events import ref, resolve_refs
 from awgbot.render.words import entity, esc_blank, esc_q, nth
 
-LOST_ROWS = "open:lost_rows"
 
 
 def _lost(fields: Mapping[str, Any], href: Callable[[str, int], str | None]) -> list[str]:
@@ -32,16 +32,18 @@ def _lost(fields: Mapping[str, Any], href: Callable[[str, int], str | None]) -> 
     return out
 
 
-def lost_rows(db: Db, username: str, actions: tuple[str, ...], fields: Mapping[str, Any], chat: int, *,
+def lost_rows(db: Db, username: str, kind: str, fields: Mapping[str, Any], chat: int, *,
               href: Callable[[str, int], str | None], now: datetime, tz: tzinfo) -> str:
-    """Параметр `/start` снимка не вставших устройств или пусто (действия нет, все вошли в текст, нет имени
-    бота, снимок не записался)."""
-    if LOST_ROWS not in actions:
+    """Адрес снимка не вставших устройств (`https://t.me/<бот>?start=<снимок>`, без метки «-n») для
+    `compose.note(more=…)` или пусто (не отчёт о восстановлении, все вошли в текст, нет имени бота, снимок не
+    записался)."""
+    if kind != ev.evt_backup_restore_done:
         return ""
     devices = list(fields.get("lost_devices") or [])
     if len(devices) <= restore.LOST_SHOWN:
         return ""
-    return snapshot.keep(db, username, chat, restore.LOST_TITLE, _lost(fields, href), now=now, tz=tz)
+    param = snapshot.keep(db, username, chat, restore.LOST_TITLE, _lost(fields, href), now=now, tz=tz)
+    return f"https://t.me/{username}?start={param}" if param else ""
 
 
-__all__ = ["LOST_ROWS", "lost_rows"]
+__all__ = ["lost_rows"]

@@ -1480,7 +1480,6 @@ os = "os_text?"
 owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
-actions = ["open:lost_rows"]
 [evt_backup_restore_done.fields]
 at = "moment"
 gateways = "list<slot>"

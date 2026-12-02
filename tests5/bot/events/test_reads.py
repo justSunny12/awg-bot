@@ -22,6 +22,7 @@ from awgbot.bot.api import Port
 from awgbot.bot.events import reads
 from awgbot.proto.errors import RemoteError
 from awgbot.render.events import ref
+from awgbot.bot.events.reads import Extras
 from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
 from tests5.bot.events._kit import AT, event
 from tests5.kit.tg import Tg
@@ -169,3 +170,59 @@ async def test_a_silent_agent_raises(rig):
     async with rig:
         with pytest.raises(RemoteError):
             await reads.extras(rig.link, event("evt_backup_restore_done"), ref("gateway_bot", 2, "g"), CHAT)
+
+
+@pytest.fixture
+def closed(monkeypatch):
+    seen: list[int] = []
+    real = reads._close
+
+    def spy(fds):
+        seen.extend(fds)
+        real(fds)
+    monkeypatch.setattr(reads, "_close", spy)
+    return seen
+
+
+def _opener(tmp_path):
+    path = tmp_path / "copy.tar"
+    path.write_bytes(b"DUMMY")
+    return lambda name: os.open(path, os.O_RDONLY)
+
+
+def _gone(fd: int) -> bool:
+    try:
+        os.fstat(fd)
+    except OSError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("second", ["failed", "denied"])
+async def test_opened_files_are_closed_when_the_next_one_is_refused(rig, closed, tmp_path, second):
+    rig.backups.answer_with("open", _opener(tmp_path))
+    rig.backups.refuse("open", second, {"why": "no_file"})
+    fields = {"names": ["a.tar", "b.tar"], "mailed": False}
+    async with rig:
+        got = await reads.extras(rig.link, event("evt_backup_done"), "", CHAT, fields)
+    assert (got.lost if second == "failed" else isinstance(got, reads.Denied))
+    assert len(closed) == 1 and _gone(closed[0])
+
+
+async def test_opened_files_are_closed_when_the_people_reads_fail(rig, closed, tmp_path):
+    rig.backups.answer_with("open", _opener(tmp_path))
+    rig.users.refuse("person", "unavailable", {"why": "closing"})
+    fields = {"names": ["a.tar"], "mailed": False}
+    async with rig:
+        with pytest.raises(RemoteError):
+            await reads.extras(rig.link, event("evt_backup_done"), ref("profile_tg", 3, "p"), CHAT, fields)
+    assert len(closed) == 1 and _gone(closed[0])
+
+
+async def test_opened_files_go_up_open_when_everything_was_read(rig, closed, tmp_path):
+    rig.backups.answer_with("open", _opener(tmp_path))
+    fields = {"names": ["a.tar"], "mailed": False}
+    async with rig:
+        got = await reads.extras(rig.link, event("evt_backup_done"), "", CHAT, fields)
+    assert isinstance(got, Extras) and len(got.files) == 1 and closed == [] and not _gone(got.files[0])
+    os.close(got.files[0])

@@ -5,8 +5,9 @@
 (`bot/callbacks.py`). Номер профиля, устройства, слота, отпечаток копии — из полей строки; строк для
 человека в данные не кладём (предел — 64 байта).
 
-Кнопки действия идут над «Скрыть»; «Скрыть» — последней строкой всегда, кроме итога с «⬅️ В меню»: нажатая
-раньше меню, она оставила бы администратора без меню. Пары действий одного решения («Обновить» и «Не
+Кнопки действия идут над «Скрыть»; «Скрыть» — последней строкой, кроме строк с действием из `NO_HIDE`: итог с
+«⬅️ В меню» (нажатая раньше меню, она оставила бы администратора без меню), три решения частного DNS и вопрос
+перед восстановлением (решение ждёт ответа, а не прячется — у выпущенного бота «Скрыть» там не было). Пары действий одного решения («Обновить» и «Не
 уведомлять», «Повторить» и «В меню», «Отмена» и «Восстановить») стоят одним рядом. Уместна ли кнопка — решает
 агент при нажатии; таблица кнопку не прячет. Действия вне таблицы — строка журнала, кнопки нет (сторож
 полноты держит таблицу закрытой в обе стороны).
@@ -19,16 +20,16 @@ from typing import Any, Callable, Final, Mapping, Sequence
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DeviceCB, GraceCB, GwCB, HelpCB, HideCB, ListCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import DeviceCB, GraceCB, GwCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
 from awgbot.render import chat, notice
-from awgbot.render import links as grammar
 from awgbot.render.panel import client as panel
 
 log = logging.getLogger("awgbot.bot.events")
 
 Row = list[ui.Button]
 MENU: Final = "open:menu"
-SNAP_KIND: Final = "snap"
+# действия, при которых «Скрыть» не ставится
+NO_HIDE: Final = frozenset({MENU, "do:private_dns", "do:restore_drop", "do:restore"})
 
 
 def ident(fields: Mapping[str, Any], name: str) -> int:
@@ -42,7 +43,7 @@ def ident(fields: Mapping[str, Any], name: str) -> int:
         return 0
 
 
-def _device(f: Mapping[str, Any], _snap: str) -> list[Row]:
+def _device(f: Mapping[str, Any]) -> list[Row]:
     dev = ident(f, "device")
     return [[(panel.ISSUE_LINK, DeviceCB(action="gen_link", device_id=dev)),
              (panel.ISSUE_QR, DeviceCB(action="gen_qr", device_id=dev)),
@@ -50,33 +51,26 @@ def _device(f: Mapping[str, Any], _snap: str) -> list[Row]:
             [(panel.HELP, HelpCB(platform="root"))]]
 
 
-def _private_dns(_f: Mapping[str, Any], _snap: str) -> list[Row]:
+def _private_dns(_f: Mapping[str, Any]) -> list[Row]:
     return [[(notice.DNS_NOW, SetCB(sec="dns", act="do", key="now"))],
             [(notice.DNS_LATER, SetCB(sec="dns", act="do", key="later")),
              (notice.DNS_NEVER, SetCB(sec="dns", act="do", key="never"))]]
 
 
-def _grace(f: Mapping[str, Any], _snap: str) -> list[Row]:
+def _grace(f: Mapping[str, Any]) -> list[Row]:
     return [[(notice.grace(ident(f, "grace_days")), GraceCB(action="take", ref=ident(f, "profile")))]]
 
 
-def _lost_rows(_f: Mapping[str, Any], snap: str) -> list[Row]:
-    found = grammar.parse(snap) if snap else None
-    if found is None or found.kind != SNAP_KIND or not found.key:
-        return []                                         # все устройства в тексте — снимок не нужен
-    return [[(notice.LOST_ROWS, ListCB(kind=SNAP_KIND, key=found.key, new=1))]]
+def _one(label: str, cb: Callable[[Mapping[str, Any]], ui.Cb]) -> Callable[[Mapping[str, Any]], list[Row]]:
+    return lambda f: [[(label, cb(f))]]
 
 
-def _one(label: str, cb: Callable[[Mapping[str, Any]], ui.Cb]) -> Callable[[Mapping[str, Any], str], list[Row]]:
-    return lambda f, _snap: [[(label, cb(f))]]
-
-
-def _restore(f: Mapping[str, Any], _snap: str) -> list[Row]:
+def _restore(f: Mapping[str, Any]) -> list[Row]:
     return [[(notice.RESTORE, SetCB(sec="backup", act="do", key="restore!", val=str(f.get("fp") or "")), "danger")]]
 
 
-# действие → ряды кнопок (поля строки, параметр снимка)
-TABLE: Final[Mapping[str, Callable[[Mapping[str, Any], str], list[Row]]]] = {
+# действие → ряды кнопок по полям строки
+TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "open:subscription": _one(notice.SUBSCRIPTION, lambda f: NoteCB(kind="sub", ref=0)),
     "do:extend": _one(notice.EXTEND, lambda f: NoteCB(kind="extend", ref=ident(f, "profile"))),
     "do:grace": _grace,
@@ -94,7 +88,6 @@ TABLE: Final[Mapping[str, Callable[[Mapping[str, Any], str], list[Row]]]] = {
     "do:restore": _restore,
     "do:migration_prepare": _one(notice.MIGRATION_PREPARE, lambda f: SetCB(sec="mig_prep", act="do", key="go")),
     "do:migration_start": _one(notice.MIGRATION_START, lambda f: SetCB(sec="mig", act="do", key="start")),
-    "open:lost_rows": _lost_rows,
 }
 
 # пары одного решения — одним рядом, в этом порядке, когда у строки есть обе
@@ -102,7 +95,7 @@ PAIRS: Final[tuple[tuple[str, str], ...]] = (("do:update", "do:update_mute"), ("
                                              ("do:restore_drop", "do:restore"))
 
 
-def rows(actions: Sequence[str], fields: Mapping[str, Any], snap: str = "") -> list[Row]:
+def rows(actions: Sequence[str], fields: Mapping[str, Any]) -> list[Row]:
     """Ряды кнопок действий в порядке действий строки (без «Скрыть»)."""
     present = set(actions)
     partner = {a: b for a, b in PAIRS} | {b: a for a, b in PAIRS}
@@ -118,18 +111,18 @@ def rows(actions: Sequence[str], fields: Mapping[str, Any], snap: str = "") -> l
         mate = partner.get(action)
         if mate is not None and mate in present and mate in TABLE:
             first, second = next(p for p in PAIRS if action in p)
-            out.append([b for a in (first, second) for row in TABLE[a](fields, snap) for b in row])
+            out.append([b for a in (first, second) for row in TABLE[a](fields) for b in row])
             done |= {first, second}
             continue
-        out += build(fields, snap)
+        out += build(fields)
         done.add(action)
     return out
 
 
-def markup(actions: Sequence[str], fields: Mapping[str, Any], snap: str = "") -> InlineKeyboardMarkup:
-    """Клавиатура уведомления: кнопки действий, «Скрыть» последней (у итога с «⬅️ В меню» — без неё)."""
-    out: list[ui.Row] = list(rows(actions, fields, snap))
-    if MENU not in actions:
+def markup(actions: Sequence[str], fields: Mapping[str, Any]) -> InlineKeyboardMarkup:
+    """Клавиатура уведомления: кнопки действий, «Скрыть» последней (при действии из `NO_HIDE` — без неё)."""
+    out: list[ui.Row] = list(rows(actions, fields))
+    if NO_HIDE.isdisjoint(actions):
         out.append((chat.HIDE, HideCB()))
     return ui.rows(*out)
 
@@ -139,4 +132,4 @@ def hide_only() -> InlineKeyboardMarkup:
     return ui.rows((chat.HIDE, HideCB()))
 
 
-__all__ = ["MENU", "PAIRS", "TABLE", "hide_only", "ident", "markup", "rows"]
+__all__ = ["MENU", "NO_HIDE", "PAIRS", "TABLE", "hide_only", "ident", "markup", "rows"]

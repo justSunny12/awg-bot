@@ -9,14 +9,13 @@
   главной пользователя, `render/panel/client`);
 - чужой пир в карантине (`evt_interface_foreign_peer_found`) — «📦 Без профиля»;
 - догон шлюза и откат хода набора обновлений — «🔁 Повторить»;
-- вопрос шлюза (`evt_gateway_question_pending`) — «⏳ Решить»;
+- вопрос шлюза (`evt_gateway_question_pending`) — «⏳ Ответить»;
 - частный DNS (`evt_dns_private_offered`) — три решения;
 - новая версия (`evt_softwareUpdate_available`) — «⬆️ Обновить», «🔕 Не уведомлять»; итоги обновления —
   «⬅️ В меню» (`render/chat.TO_MENU`);
 - копия, пришедшая через шлюз (`evt_backup_copy_relayed`), — «⬅️ Отмена» (`render/chat.CONFIRM_CANCEL`) и
   «♻️ Восстановить»;
-- переезд (`evt_migration_needed`) — «🚚 Подготовить переезд», «🚚 Начать переезд»;
-- отчёт о восстановлении (`evt_backup_restore_done`) — «📋 Весь список» не вставших устройств.
+- переезд (`evt_migration_needed`) — «🚚 Подготовить переезд», «🚚 Начать переезд».
 
 «Скрыть» — общая подпись каркаса (`render/chat.HIDE`).
 """
@@ -28,7 +27,7 @@ SUBSCRIPTION: Final = "💳 Подписка"
 EXTEND: Final = "⏱ Продлить"
 UNASSIGNED: Final = "📦 Без профиля"
 RETRY: Final = "🔁 Повторить"
-ANSWER: Final = "⏳ Решить"
+ANSWER: Final = "⏳ Ответить"
 DNS_NOW: Final = "🚚 Переехать сейчас"
 DNS_LATER: Final = "📥 При переезде"
 DNS_NEVER: Final = "☑️ Не нужно"
@@ -37,7 +36,6 @@ MUTE: Final = "🔕 Не уведомлять"
 RESTORE: Final = "♻️ Восстановить"
 MIGRATION_PREPARE: Final = "🚚 Подготовить переезд"
 MIGRATION_START: Final = "🚚 Начать переезд"
-LOST_ROWS: Final = "📋 Весь список"
 
 
 def grace(days: int) -> str:
@@ -45,5 +43,5 @@ def grace(days: int) -> str:
     return f"⏱ Отсрочка +{int(days)} дн."
 
 
-__all__ = ["ANSWER", "DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "LOST_ROWS", "MIGRATION_PREPARE",
+__all__ = ["ANSWER", "DNS_LATER", "DNS_NEVER", "DNS_NOW", "EXTEND", "MIGRATION_PREPARE",
            "MIGRATION_START", "MUTE", "RESTORE", "RETRY", "SUBSCRIPTION", "UNASSIGNED", "UPDATE", "grace"]

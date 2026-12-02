@@ -21,6 +21,8 @@ from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, items, 
 LOST_SHOWN: Final = 5
 COPY_IN_MB: Final = 20                      # `backups.model.COPY_IN_MAX` в мегабайтах (показ части агента не берёт)
 LOST_TITLE: Final = "⚠️ Не восстановлено из резервной копии"
+# метка хвоста «и ещё N» отчёта: адрес снимка всего списка подставит интерфейс, нет адреса — остаётся текст
+MORE: Final = "lost_rows"
 WAITING: Final = "🟡 жду выхода на связь"
 
 DONE_CASE: Final = {
@@ -277,9 +279,15 @@ def _rows(s: Shown) -> list[str]:
     return rows
 
 
+def _more(total: int) -> str:
+    rest = total - LOST_SHOWN
+    return f"… {ref(MORE, 0, f'и ещё {rest}')}" if rest > 0 else ""
+
+
 @template(ev.evt_backup_restore_done)
 def _done(s: Shown) -> str:
-    return done_text(text(s, "at"), _slots(s), _rows(s), len(items(s, "lost_devices")), tz=s.tz, ref_at=now(s.tz))
+    total = len(items(s, "lost_devices"))
+    return done_text(text(s, "at"), _slots(s), _rows(s), total, tz=s.tz, ref_at=now(s.tz), more=_more(total))
 
 
 @template(ev.evt_backup_restore_failed)

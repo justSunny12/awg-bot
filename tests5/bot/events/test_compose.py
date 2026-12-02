@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,6 +11,7 @@ from awgbot.agent.notify.eventq.model import Digest, Group
 from awgbot.bot.events import compose
 from awgbot.bot.events.reads import Extras
 from awgbot.proto.eventq import To
+from awgbot.render import chat, restore
 from awgbot.render import events as templates
 from awgbot.render.events import Template, plain, ref
 from tests5.bot.events._kit import event
@@ -73,7 +75,7 @@ def test_silence_is_the_quiet_flag_of_the_row_and_of_the_digest(quiet):
                         extras=Extras()).silent is quiet
     assert compose.fallback(event("evt_backup_restore_done", quiet=quiet)).silent is quiet
     d = Digest(to=To(role="user"), groups=(Group("traffic", 2),), seqs=(1, 2), quiet=quiet)
-    assert compose.digest(d, role="user").silent is quiet
+    assert compose.digest(d).silent is quiet
 
 
 def test_the_time_in_the_text_is_shown_in_the_given_zone(monkeypatch):
@@ -91,3 +93,56 @@ def test_files_of_the_reads_make_a_documents_message_with_the_text_as_caption():
 def test_the_fallback_keeps_the_buttons_of_the_row():
     row = event("evt_softwareUpdate_available")
     assert compose.fallback(row).markup == compose.note(row, tz=UTC, href=HREF, extras=Extras()).markup
+
+
+def _restored(n: int) -> dict:
+    return {"at": "2026-11-05T12:00:00+03:00", "gateways": [], "labels": [], "cases": [],
+            "lost_devices": [f"d{i}" for i in range(n)], "lost_profiles": [{"id": 0, "name": "P"}] * n,
+            "lost_addresses": ["192.0.2.10"] * n}
+
+
+def _note(row, **kw) -> compose.Note:
+    out = compose.note(row, tz=UTC, href=HREF, extras=kw.pop("extras", Extras()), **kw)
+    assert isinstance(out, compose.Note)
+    return out
+
+
+def test_the_report_tail_is_a_link_to_the_snapshot_in_the_text_and_no_button():
+    more = "https://t.me/alpha_bot?start=list-snap-abcde12345"
+    row = event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN + 2))
+    note = _note(row, more=more)
+    assert 'href="https://t.me/alpha_bot?start=list-snap-abcde12345-n"' in note.text
+    assert f"и ещё {2}</a>" in note.text
+    assert [[b.text for b in r] for r in note.markup.inline_keyboard] == [[chat.HIDE]]
+
+
+def test_without_the_snapshot_the_tail_stays_text_and_within_the_limit_there_is_no_tail():
+    plain_tail = _note(event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN + 1))).text
+    assert "и ещё 1" in plain_tail and "list-snap" not in plain_tail and "<a" not in plain_tail
+    assert "и ещё" not in _note(event("evt_backup_restore_done", fields=_restored(restore.LOST_SHOWN)),
+                                more="https://t.me/alpha_bot?start=list-snap-abcde12345").text
+
+
+def test_lost_backup_files_are_an_explicit_outcome_not_a_message():
+    got = compose.note(event("evt_backup_done"), tz=UTC, href=HREF, extras=Extras(lost=True))
+    assert got == compose.Lost("evt_backup_done")
+
+
+def test_a_live_progress_message_without_actions_has_no_keyboard_and_its_end_has_hide():
+    going = dataclasses.replace(event("evt_backup_restore_done", actions=()), live="fleet:1")
+    assert _note(going).markup is None and compose.fallback(going).markup is None
+    done = dataclasses.replace(going, live_end=True)
+    assert [[b.text for b in r] for r in _note(done).markup.inline_keyboard] == [[chat.HIDE]]
+    asked = dataclasses.replace(event("evt_gateway_question_pending"), live="q:rt")
+    assert _note(asked).markup is not None
+
+
+def test_a_flaw_and_unreadable_fields_are_logged_by_name_and_code_without_values(caplog):
+    flawed = event("evt_backup_restore_done", fields={"label": "DUMMY-secret"}, flaw="fields")
+    broken = dataclasses.replace(event("evt_backup_restore_done"), fields='["DUMMY-secret"]')
+    with caplog.at_level(logging.WARNING, logger="awgbot.bot.events"):
+        _note(flawed)
+        _note(broken)
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 2 and all("evt_backup_restore_done" in x for x in lines) and "fields" in lines[0]
+    assert "DUMMY" not in caplog.text

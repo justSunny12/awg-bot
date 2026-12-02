@@ -14,11 +14,14 @@
 
 Чтения адресата — одной пачкой, адресные — пачкой на шаг. Прочий отказ чтения (`failed`: слота или файла уже
 нет) — ссылка остаётся текстом, у файлов копии — `Extras.lost` (адресу показать нечего). Агент не ответил —
-исключение наверх: строка остаётся «в пути» до следующего круга.
+исключение наверх: строка остаётся «в пути» до следующего круга. Открытые дескрипторы файлов копии на любом
+пути отказа (следующий файл, `Denied`, исключение чтений) закрываются здесь: наверх уходят только в `Extras`.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Final, Mapping
@@ -165,22 +168,35 @@ async def _people(link: Link, refs: list[tuple[str, int]]) -> dict[tuple[str, in
     return out
 
 
+def _close(fds: tuple[int, ...] | list[int]) -> None:
+    for fd in fds:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+
+
 async def _files(link: Link, chat: int, names: list[str]) -> tuple[int, ...] | Denied | None:
-    """Файлы копии от имени адресата, по одному (дескриптор — ответ вызова целиком); `None` — файла нет."""
+    """Файлы копии от имени адресата, по одному (дескриптор — ответ вызова целиком); `None` — файла нет.
+    Открылись не все — уже открытые закрыты: часть файлов адресу не показывается."""
     backups = link.of(backups_api.Api, "backups")
     out: list[int] = []
-    with acting(f"telegram:{chat}"):
-        for name in names:
-            try:
-                out.append(int(await backups.open(name)))
-            except RemoteError as e:
-                if e.name == "denied":
-                    return Denied("backups.open")
-                if e.name != "failed":
-                    raise
-                log.info("events: файл копии не открылся (%s)", e.data.get("why", ""))
-                return None
-    return tuple(out)
+    kept = False
+    try:
+        with acting(f"telegram:{chat}"):
+            for name in names:
+                try:
+                    out.append(int(await backups.open(name)))
+                except RemoteError as e:
+                    if e.name == "denied":
+                        return Denied("backups.open")
+                    if e.name != "failed":
+                        raise
+                    log.info("events: файл копии не открылся (%s)", e.data.get("why", ""))
+                    return None
+        kept = True
+        return tuple(out)
+    finally:
+        if not kept:
+            _close(out)
 
 
 async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mapping[str, Any] | None = None
@@ -199,7 +215,11 @@ async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mappi
         if isinstance(got, Denied):
             return got
         files, lost = (got, False) if got is not None else ((), True)
-    people = await _people(link, refs)
+    try:
+        people = await _people(link, refs)
+    except BaseException:
+        _close(files)
+        raise
     return Extras(links={**own, **people}, files=files, lost=lost)
 
 
