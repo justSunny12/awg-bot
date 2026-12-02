@@ -122,6 +122,13 @@ def guest_upgraded_donor_notice(names: list[str], holder: str, used: int, limit:
             f"{'перешло' if one else 'перешли'} в его профиль. {now}")
 
 
+def handle_of(value: object) -> str:
+    """Кто предъявил код (4.2.0 `client/main.py`): «@короткое имя», иначе имя, иначе номер аккаунта."""
+    got = value if isinstance(value, dict) else {}
+    handle = str(got.get("handle") or "")
+    return f"@{handle}" if handle else (str(got.get("name") or "") or str(got.get("subject") or ""))
+
+
 def account_link(kind: str, value: object) -> str:
     """Имя человека меткой ссылки на его Telegram; имени нет — «профиль»."""
     return link(kind, value, esc_q(name_of(value) or "профиль"))
@@ -201,14 +208,14 @@ def _device_limit(s: Shown) -> str:
 @template(ev.evt_profile_invite_activated, variants=["plain"])
 def _activated(s: Shown) -> str:
     return activated_admin_notice(link("profile", s.fields["profile"], esc_q(name_of(s.fields["profile"]))),
-                                  name_of(s.fields["account"]))
+                                  handle_of(s.fields["account"]))
 
 
 @template(ev.evt_profile_invite_activated, variants=["guest_upgraded"])
 def _activated_guest(s: Shown) -> str:
     donor = s.fields["donor"]
     return (activated_admin_notice(link("profile", s.fields["profile"], esc_q(name_of(s.fields["profile"]))),
-                                   name_of(s.fields["account"]))
+                                   handle_of(s.fields["account"]))
             + guest_upgraded_admin_tail(link("profile", donor, esc_q(name_of(donor))), len(items(s, "moved")),
                                         num(s, "limit")))
 

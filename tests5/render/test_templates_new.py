@@ -89,3 +89,21 @@ def test_a_gateway_of_another_line_in_pairing_names_both_releases():
     bare = _shown(ev.evt_gateway_join_progress, "refused_release",
                   {"slot": SLOT, "join": "x", "state": "connected", "need": "5.0.0"})
     assert "другой линии выпусков" in bare
+
+
+def test_the_activation_notice_names_who_claimed_as_the_previous_release_did():
+    """4.2.0: «@короткое имя», иначе полное имя, иначе номер — скобки не пустеют."""
+    profile = {"id": 4, "name": "Ксюша"}
+
+    def who(account: dict) -> str:
+        got = _shown(ev.evt_profile_invite_activated, "plain", {"profile": profile, "account": account})
+        return got.rsplit("(", 1)[1].rstrip(")")
+
+    base = {"provider": "telegram", "subject": "100200300"}
+    assert who({**base, "name": "Ксюша К", "handle": "ks"}) == "@ks"
+    assert who({**base, "name": "Ксюша К"}) == "Ксюша К"
+    assert who({**base, "name": ""}) == "100200300"
+    upgraded = _shown(ev.evt_profile_invite_activated, "guest_upgraded",
+                      {"profile": profile, "account": {**base, "name": "", "handle": "ks"},
+                       "donor": {"id": 5, "name": "Боря"}, "moved": [], "limit": 2})
+    assert "доступ активирован (@ks)" in upgraded
