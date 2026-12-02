@@ -1,7 +1,10 @@
-"""Служебные отметки процесса бота: последний известный пояс показа и отпечаток показа профиля.
+"""Служебные отметки процесса бота: последний известный пояс показа, отпечаток показа профиля, обещание
+перезапуска и момент последнего окна итогов обновления.
 
 Пояс помнится, чтобы показ не ждал агента после перезапуска бота; отпечаток — чтобы не звать Telegram,
-когда имя и описания профиля бота не менялись.
+когда имя и описания профиля бота не менялись. Обещание перезапуска — сообщение «бот перезапускается», которое
+бот правит, когда агент вернулся; одно: новое заменяет прежнее, забирается один раз. Момент окна итогов —
+у `report`.
 """
 from __future__ import annotations
 
@@ -9,6 +12,8 @@ from .db import Db
 
 ZONE = "zone"
 DISPLAY = "display"
+RESTART = "restart"
+REPORT = "report"
 
 
 def _get(db: Db, key: str) -> str | None:
@@ -39,3 +44,23 @@ def display_print(db: Db) -> str | None:
 
 def set_display_print(db: Db, value: str) -> None:
     _put(db, DISPLAY, value)
+
+
+def set_restart(db: Db, chat: int, message: int) -> None:
+    """Запомнить обещание перезапуска на сообщении `message` чата `chat`; прежнее забывается."""
+    _put(db, RESTART, f"{int(chat)}:{int(message)}")
+
+
+def pop_restart(db: Db) -> tuple[int, int] | None:
+    """Забрать обещание (чат, сообщение) одной транзакцией; нет или не разобрать — None. Одноразово: следующий
+    возврат агента не должен переписывать давно исполненное сообщение."""
+    with db.tx() as cur:
+        row = cur.execute("SELECT value FROM ui_meta WHERE key = ?", (RESTART,)).fetchone()
+        if row is None:
+            return None
+        cur.execute("DELETE FROM ui_meta WHERE key = ?", (RESTART,))
+    chat, _, message = str(row[0]).partition(":")
+    try:
+        return int(chat), int(message)
+    except ValueError:
+        return None

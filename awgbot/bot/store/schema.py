@@ -37,4 +37,11 @@ DDL: tuple[str, ...] = (
     # текстов нет — номер строки, номер события, вид, момент события и момент отправки
     "CREATE TABLE IF NOT EXISTS ui_sent (seq INTEGER NOT NULL, eid INTEGER NOT NULL, kind TEXT NOT NULL, "
     "at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (seq))",
+    # живые сообщения: ключ события в чате → сообщение, которое правят строки этого ключа; `at` — момент события,
+    # которое завело запись; порядок вытеснения — по rowid (перепривязка заводит строку заново)
+    "CREATE TABLE IF NOT EXISTS ui_live (key TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, "
+    "at TEXT NOT NULL, PRIMARY KEY (key, chat))",
+    # окна итогов обновления с живой «⬅️ В меню»; `at` — момент события окна
+    "CREATE TABLE IF NOT EXISTS ui_report (chat INTEGER NOT NULL, message INTEGER NOT NULL, at TEXT NOT NULL, "
+    "PRIMARY KEY (chat, message))",
 )
