@@ -151,6 +151,7 @@ class Gw:
     online: bool = True
     usable: bool = True
     seen_at: Any = None
+    since: Any = T0                              # момент открытия сессии (`Channel.since`); `None` — не назван
 
 
 @dataclass
@@ -167,7 +168,7 @@ class Fleet:
         self.slots = fake(slots_api.Api, "slots.Api")
         self.slots.answer_with("list", lambda: [self._slot(g) for g in self.gws.values()])
         self.slots.answer_with("get", self._get)
-        self.slots.answer_with("channel", lambda slot: self._channel(self.gws[slot]))
+        self.slots.answer_with("channel", self._channel_of)
         self.slots.answer_with("channels", lambda: [self._channel(g) for g in self.gws.values()])
         self.slots.answer_with("channel_alive", lambda slot: slot in self.gws and self.gws[slot].online)
         self.slots.answer_with("bot", lambda slot: Bot(slot=slot, token=False, off=True, identity=None))
@@ -190,6 +191,12 @@ class Fleet:
             raise ApiError("failed", {"why": "no_slot"})
         return self._slot(self.gws[slot])
 
+    def _channel_of(self, slot: int) -> Channel:
+        """Канал слота; слота нет — отказ `failed{no_slot}`, как у настоящего `slots.channel`."""
+        if slot not in self.gws:
+            raise ApiError("failed", {"why": "no_slot"})
+        return self._channel(self.gws[slot])
+
     def _slot(self, g: Gw) -> Slot:
         return Slot(id=g.id, device=100 + g.id, name=f"gw{g.id}", label="", link=f"awgl{g.id}",  # type: ignore[arg-type]
                     preferred=False, lan_mode=False, lan_subnets=[], replacing=False, usable=g.usable,
@@ -198,7 +205,8 @@ class Fleet:
     def _channel(self, g: Gw) -> Channel:
         other = None if g.usable else OtherLine(version=g.version, line=OTHER_LINE, need=LINE, gateway=False,  # type: ignore[arg-type]
                                                 since=moment())
-        return Channel(slot=g.id, online=g.online, link_fresh=g.online, since=moment() if g.online else None,  # type: ignore[arg-type]
+        since = moment(g.since) if g.online and g.since is not None else None
+        return Channel(slot=g.id, online=g.online, link_fresh=g.online, since=since,  # type: ignore[arg-type]
                        seen_at=moment(g.seen_at), ever=True, has_snap=True, snapshot_at=moment(),
                        version=g.version, awg_generation=1, outdated=False, other=other, clock_skew=None,
                        egress_ok=True, lan_addr=None, bot=None, no_bot=True, bot_removable=False, attn=None,

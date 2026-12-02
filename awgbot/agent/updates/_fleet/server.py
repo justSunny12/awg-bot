@@ -15,7 +15,8 @@
 (`kernel.host.later`: занято — гонка с проверкой) возвращает в то же ожидание с прежним первым «занято»; «исход не
 узнан» (`kernel.host.unsure`) ничего не снимает: отметка шага остаётся, судит факт, как после принятой ступени; прочие
 отказы — откат набора с кодом отказа. Ступень, признанную невставшей по факту, ход рассудил сам: отметку ожидания
-итога снимает он (`_self.apply.judged`), второго слова на старте нет.
+итога снимает он (`_self.apply.judged`), второго слова на старте нет. Ступень, признанная невставшей в уже идущем
+откате, его не держит: откат идёт дальше тем же тактом.
 
 Откат сервера в ходе: отказ `revert_ready` любого класса — не ответ («не узнал» — не «откатывать некуда»): шаг не
 отмечается, повтор — следующим тактом; «некуда» (`server_no_prev`) — только ответ `False`. Отказ `revert` «не начато»
@@ -33,8 +34,8 @@ from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import rollback
-from awgbot.agent.updates._fleet.plan import Rows
 from awgbot.agent.updates._fleet.common import SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso, since, why_rec
+from awgbot.agent.updates._fleet.plan import Rows
 from awgbot.agent.updates._fleet.state import busy, run, run_set
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates.github.release import Release, parse_version
@@ -55,7 +56,8 @@ def mark(c: Ctx, r: Rec, kind: str, want: str) -> None:
 
 
 def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
-    """`True` — сервер посреди шага (ждём факта) или шаг только что признан неудавшимся (`out` несёт откат)."""
+    """`True` — сервер посреди шага (ждём факта) или шаг только что признан неудавшимся (`out` несёт откат); в уже
+    идущем откате невставшая ступень — `False`: откат идёт дальше тем же тактом."""
     if c.host.guard_armed():
         return True
     got = r.get("server") or {}
@@ -77,8 +79,10 @@ def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
         if steps and steps[-1][0] == "main":
             steps.pop()
         r["undo"] = len(steps)
+        going = r.get("state") == ROLLING_BACK
         why = Reason(why="server_step_late") if age >= STEP_MAX_S else Reason(why="server_step_not_applied")
         out.merge(rollback.begin(c, r, Out(), "main", why))
+        return not going                                  # откат уже шёл: сервер на прежнем — шаги шлюзов дальше
     else:
         out.merge(_revert_failed_run(c, r, Reason(why="server_not_back"), rows))
     return True
@@ -134,7 +138,7 @@ def _taken(c: Ctx) -> None:
 
 def act(c: Ctx, out: Out, rows: Rows) -> Out:
     """Исполнить `out.server` (после того, как слово хода показало шаг). Отказ — следующий такт; отказ ступени —
-    откат тем же тактом, по строкам слотов этого такта."""
+    откат тем же тактом; `rows` — сборщик строк, собираемых после действия (не раньше, чем понадобились)."""
     if out.server == "apply":
         hold_id = str(run(c).get("id") or "") or "1"
         rel: Release = out.step

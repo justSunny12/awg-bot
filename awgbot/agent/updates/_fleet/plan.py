@@ -8,7 +8,8 @@
 """
 from __future__ import annotations
 
-from typing import Callable
+from functools import partial
+from typing import Callable, TypeVar
 
 from awgbot.agent.slots.model import NO_SLOT, Channel, Slot, SlotId
 from awgbot.agent.updates import _cache as cache
@@ -36,14 +37,30 @@ Rows = Callable[[], list[Rec]]
 """Строки слотов одного такта: первый вызов собирает (`gateways`), следующие отдают собранное."""
 
 
+T = TypeVar("T")
+
+
+def _of_slot(read: Callable[[], T]) -> T | None:
+    """Чтение о слоте: слот снят (`failed{no_slot}`) — `None`, прочие отказы — наверх. Слот, снятый между
+    чтением перечня и его каналом, строки не даёт, а не роняет такт."""
+    try:
+        return read()
+    except ApiError as e:
+        if e.name == "failed" and (e.data or {}).get("why") == NO_SLOT:
+            return None
+        raise
+
+
 def _row(s: Slot, ch: Channel, got: list[Release], active: SlotId | None) -> Rec:
-    """Строка слота для набора. Поля: slot, name, label, version, online, active, usable, release, participant."""
+    """Строка слота для набора. Поля: slot, name, label, version, online, since (момент открытия сессии; не
+    назван — пусто), active, usable, release, participant."""
     ver = str(ch.version or "")
     parsed = parse_version(ver)
     is_release = parsed is not None and bool(got) and pk.is_release_build(parsed, got)
     online = bool(ch.online)
     row: Rec = {"slot": int(s.id), "name": str(s.name), "label": str(s.label or ""), "version": ver,
-                "online": online, "active": active is not None and int(active) == int(s.id),
+                "online": online, "since": str(ch.since or ""),
+                "active": active is not None and int(active) == int(s.id),
                 "usable": bool(s.usable), "release": is_release}
     row["participant"] = online and bool(s.usable) and is_release
     return row
@@ -56,11 +73,16 @@ def _active(c: Ctx) -> SlotId | None:
 def gateways(c: Ctx, slots: list[Slot] | None = None) -> list[Rec]:
     """Слоты для набора по порядку хода: резервные (по номеру), активный последним. `slots` — перечень, уже
     прочитанный тактом (не назван — читается здесь); канал каждого слота — вызов службы хоста."""
-    if c.slots is None:
+    api = c.slots
+    if api is None:
         return []
     got = releases(c) or []
     active = _active(c)
-    out = [_row(s, c.slots.channel(s.id), got, active) for s in (c.slots.list() if slots is None else slots)]
+    out = []
+    for s in api.list() if slots is None else slots:
+        ch = _of_slot(partial(api.channel, s.id))
+        if ch is not None:
+            out.append(_row(s, ch, got, active))
     out.sort(key=lambda r: (r["active"], r["slot"]))
     return out
 
@@ -77,17 +99,21 @@ def once(c: Ctx, slots: list[Slot] | None = None) -> Rows:
     return rows
 
 
+def slot_of(c: Ctx, slot: int) -> Slot | None:
+    """Строка слота без канала (без вызова службы хоста); слота нет — `None`."""
+    api = c.slots
+    if api is None:
+        return None
+    return _of_slot(partial(api.get, int(slot)))
+
+
 def row(c: Ctx, slot: int) -> Rec | None:
     """Строка одного слота — одним каналом; слота нет — `None`."""
-    if c.slots is None:
+    s = slot_of(c, slot)
+    if s is None or c.slots is None:
         return None
-    try:
-        s = c.slots.get(int(slot))
-    except ApiError as e:
-        if e.name == "failed" and (e.data or {}).get("why") == NO_SLOT:
-            return None
-        raise
-    return _row(s, c.slots.channel(s.id), releases(c) or [], _active(c))
+    ch = _of_slot(partial(c.slots.channel, s.id))
+    return None if ch is None else _row(s, ch, releases(c) or [], _active(c))
 
 
 def server_step(c: Ctx, tgt: Release | None) -> Release | None:
@@ -156,9 +182,5 @@ def links_busy(c: Ctx) -> bool:
     return any(c.slots.rekey_state(s.id).busy for s in c.slots.list())
 
 
-def any_of(rows: list[Rec], slot: int) -> Rec | None:
-    return next((g for g in rows if g["slot"] == int(slot)), None)
-
-
-__all__ = ["Rows", "any_of", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "once",
-           "progress", "row", "running", "server_step"]
+__all__ = ["Rows", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "once", "progress",
+           "row", "running", "server_step", "slot_of"]

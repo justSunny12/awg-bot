@@ -9,25 +9,25 @@
 после последнего — «повторов больше нет».
 
 Ответ шлюза, вернувшегося посреди своей команды, — только его `upd_ack`: сервер не выводит «done» из версии в
-приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером.
+приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером. Шлюз на связи, молчащий
+на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после хода, — «откат не
+удался»: удержание снято, дальше — обычное ведение вне хода.
 """
 from __future__ import annotations
 
 from typing import Final
 
-from awgbot.agent.slots.model import NO_SLOT
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, Emit, Out, Rec, after, due,
-                                                now_iso, rec_reason, since, upd_body, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, NO_ANSWER, REVERT_NO_ANSWER, Emit, Out, Rec, after,
+                                                due, now_iso, rec_reason, silent, upd_body, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import parse_version, plain
 from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
-from awgbot.proto.errors import ApiError
 
 RETRY_S: Final = (30 * 60, 2 * 3600, 6 * 3600)
 RETRY_JITTER: Final = 0.4
@@ -96,10 +96,16 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
     held = busy
     for g in rows:
         st = gw(c, g["slot"])
-        if g["participant"] and g["online"] and st.get("state") in IN_FLIGHT:
-            if since(c, str(st.get("at") or "")) >= GW_STEP_MAX_S:
-                st["error"] = why_rec(Reason(why="gw_no_answer"))
-                out.merge(outside_ack(c, g["slot"], st, "failed", Reason(why="gw_no_answer")))
+        if not (g["participant"] and g["online"]):
+            continue
+        if st.get("state") == "reverting" and not st.get("pending") and silent(c, st, g):
+            st["error"] = why_rec(REVERT_NO_ANSWER)       # откат сдан в сессию, ответа нет — «откат не удался»
+            out.merge(outside_ack(c, g["slot"], st, "revert_failed"))
+            continue
+        if st.get("state") in IN_FLIGHT:
+            if silent(c, st, g):
+                st["error"] = why_rec(NO_ANSWER)
+                out.merge(outside_ack(c, g["slot"], st, "failed", NO_ANSWER))
                 continue
             held = True
     for g in rows:
@@ -167,14 +173,9 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
 def ref(c: Ctx, slot: int) -> tuple[dict[str, object], str] | None:
     """Поле-ссылка на слот и подпись места — одной строкой слота, без канала: ответ шлюза разбирается в потоке
     слушателя под замком набора, и служба хоста там не читается. Слота нет — `None`."""
-    if c.slots is None:
+    s = plan.slot_of(c, slot)
+    if s is None:
         return None
-    try:
-        s = c.slots.get(int(slot))
-    except ApiError as e:
-        if e.name == "failed" and (e.data or {}).get("why") == NO_SLOT:
-            return None
-        raise
     return {"id": int(slot), "name": str(s.name)}, str(s.label or "")
 
 
@@ -215,7 +216,7 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
             out.emits.append(Emit(ev.evt_gateway_catchup_failed, "retry", fields))
         gw_set(c, slot, st)
     elif state in ("reverted", "revert_failed"):
-        st["hold"] = False
+        st["state"], st["hold"] = state, False
         gw_set(c, slot, st)
     return out
 

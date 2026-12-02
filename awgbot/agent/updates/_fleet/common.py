@@ -16,6 +16,10 @@ rollback_failed (словарь — `store`); `steps` — что сделано 
 
 Причины (`reason`, `reason_main` хода, `error` шлюза) хранятся кодом с данными (`why_rec`): слова строит тот,
 кто показывает.
+
+Шлюз на связи молчит на свою команду (шаг или откат), когда от неё прошло `GW_STEP_MAX_S`, а с открытия его сессии —
+`BACK_GRACE_S` (`silent`): вернувшийся после срока ответа шлюз сдаёт готовый ответ первыми словами сессии, и признать
+его молчащим в первую же секунду — потерять ответ.
 """
 from __future__ import annotations
 
@@ -35,6 +39,10 @@ LOST_AFTER_S: Final = 15 * 60          # шаг шлюза без сессии �
 GW_STEP_MAX_S: Final = 30 * 60         # шлюз на связи без ответа на шаг столько — шаг не удался
 SPAWN_GRACE_S: Final = 90              # установщик успевает взять замок
 STEP_MAX_S: Final = 20 * 60            # ступень сервера (с ядром) или его откат дольше — не удались
+BACK_GRACE_S: Final = 60               # вернувшемуся после срока ответа шлюзу — на сдачу готового ответа
+
+NO_ANSWER: Final = Reason(why="gw_no_answer")
+REVERT_NO_ANSWER: Final = Reason(why="gw_revert_no_answer")
 
 Rec = dict[str, Any]
 Send = tuple[int, str, Rec]            # слот, вид слова, тело
@@ -98,6 +106,15 @@ def due(c: Ctx, iso: str) -> bool:
         return True
 
 
+def silent(c: Ctx, st: Rec, g: Rec) -> bool:
+    """Шлюз на связи (`g` — его строка) молчит на команду `st`: срок ответа от её момента вышел и сессия открыта
+    не меньше `BACK_GRACE_S`; момент открытия не назван — судит один срок."""
+    if since(c, str(st.get("at") or "")) < GW_STEP_MAX_S:
+        return False
+    opened = str(g.get("since") or "")
+    return not opened or since(c, opened) >= BACK_GRACE_S
+
+
 def started(c: Ctx) -> datetime:
     return c.mem.started if c.mem.started.tzinfo is not None else c.mem.started.replace(tzinfo=timezone.utc)
 
@@ -143,6 +160,6 @@ def rec_reason(value: Any) -> Reason | None:
                   detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None)
 
 
-__all__ = ["Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "Out", "Rec", "SPAWN_GRACE_S",
-           "STEP_MAX_S", "Send", "after",
-           "due", "new_id", "now_iso", "rec_reason", "since", "started", "upd_body", "v_", "why_rec"]
+__all__ = ["BACK_GRACE_S", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "NO_ANSWER", "Out",
+           "REVERT_NO_ANSWER", "Rec", "SPAWN_GRACE_S", "STEP_MAX_S", "Send", "after", "due", "new_id", "now_iso",
+           "rec_reason", "silent", "since", "started", "upd_body", "v_", "why_rec"]

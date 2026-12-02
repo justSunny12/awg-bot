@@ -10,8 +10,8 @@
   агента с метками установщика, не назван — меток нет; тестам — по протоколу `_host.Host`);
 - `net` — сеть наружу (`_net.GitHub()` над `common.net4.urlopen`; обе роли называют его явно; не назван — он же;
   тестам — по протоколу `_net.Net` либо подмена `net4.urlopen`);
-- `slots` — `list`, `get`, `channel`, `channel_alive`, `rekey_state`, `joins`, `say`; `routing` — `active`; `migration` —
-  `state`, `generation` (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта
+- `slots` — `list`, `get`, `channel`, `channel_alive`, `rekey_state`, `joins`, `say`; `routing` — `active`;
+  `migration` — `state`, `generation` (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта
   `updates.alive_self`); у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы набор
   шлюзов, потолок поколения или отметку жизни — пусть это ловит проверка типов;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом); `None` — у сборки манифеста нет.

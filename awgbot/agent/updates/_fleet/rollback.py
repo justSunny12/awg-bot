@@ -21,8 +21,8 @@ import logging
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, LOST_AFTER_S, Emit, Out, Rec, now_iso, since,
-                                                why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
+                                                silent, since, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import Reason
@@ -31,8 +31,6 @@ from awgbot.proto import events as ev
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
-
-REVERT_NO_ANSWER = Reason(why="gw_revert_no_answer")
 
 
 def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: Rec | None = None) -> Out:
@@ -68,7 +66,7 @@ def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
                 if g is not None and g["online"] and st.get("pending") == "upd_revert":
                     out.send.append((slot, "upd_revert", {"id": st["id"], "to": st.get("prev") or r.get("prev")}))
                     return out
-                if g is not None and g["online"] and since(c, str(st.get("at") or "")) >= GW_STEP_MAX_S:
+                if g is not None and g["online"] and silent(c, st, g):
                     st["state"], st["error"] = "revert_failed", why_rec(REVERT_NO_ANSWER)
                     gw_set(c, slot, st)
                     revert_answered(c, r, slot, "revert_failed")

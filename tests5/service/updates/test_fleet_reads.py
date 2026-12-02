@@ -17,7 +17,7 @@ from awgbot.agent.updates._fleet import order
 from awgbot.agent.updates._fleet.common import FAILURES
 from awgbot.agent.updates.store import RUN, Store
 
-from ._make import NEWER, OLDER, VERSION, Gw, moment, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, moment, upd_ack
 
 JOB = "updates.fleet"
 
@@ -94,7 +94,7 @@ def test_one_gateway_reads_one_channel_and_a_missing_one_is_none(make):
     assert u.api.gateway(7) is None
 
 
-def test_a_refused_server_step_rolls_back_in_the_same_tick_on_the_same_rows(make):
+def test_a_refused_server_step_rolls_back_in_the_same_tick_on_rows_read_once_after_it(make):
     u = _three(make, version=NEWER)                       # шлюзы уже на выпуске хода — следующий шаг сервера
     assert u.api.fleet_start("v" + NEWER)
     u.p.host.refuse("update.apply", "failed", why="spawn")
@@ -102,7 +102,44 @@ def test_a_refused_server_step_rolls_back_in_the_same_tick_on_the_same_rows(make
     u.st.tick(JOB)
     got = u.api.run()
     assert got.state == "rolled_back" and got.reason.why == "server_apply_failed", "откат не тем же тактом"
-    assert _delta(u, before)[0] == 3, "откат после отказа ступени собрал строки слотов заново"
+    assert _delta(u, before)[0] == 6, "после отказа ступени строки слотов не перечитаны или перечитаны не раз"
+
+
+def test_an_accepted_server_step_reads_each_channel_once(make):
+    u = _three(make, version=NEWER)
+    assert u.api.fleet_start("v" + NEWER)
+    accept_apply(u.p)
+    before = _counts(u)
+    u.st.tick(JOB)
+    assert len(u.p.host.calls_of("update.apply")) == 1
+    assert _delta(u, before)[0] == 3, "после принятой ступени строки слотов собраны заново"
+
+
+def test_a_slot_removed_between_the_list_and_its_channel_gives_no_row(make):
+    u = _three(make)
+    assert u.api.fleet_start("v" + NEWER)
+    fleet = u.p.fleet
+    stale = [fleet._slot(g) for g in fleet.gws.values()]
+    fleet.slots.reset("list").answer_with("list", lambda: list(stale))
+    fleet.slots.reset("get").answer_with("get", lambda slot: next(s for s in stale if int(s.id) == slot))
+    fleet.gws.pop(2)                                      # перечень и строка слота прочитаны — канала уже нет
+    u.st.tick(JOB)
+    assert fleet.order() == [1], "слот, снятый между перечнем и каналом, уронил такт"
+    assert u.api.gateway(2) is None
+    assert [g.slot for g in u.api.gateways()] == [1, 3]
+    (_, c1), = fleet.words("upd")
+    upd_ack(u.st, 1, c1, "done", version=NEWER)
+    u.st.tick(JOB)
+    assert fleet.order() == [1, 3], "ход не пошёл дальше мимо снятого слота"
+
+
+def test_the_plan_of_a_run_with_nobody_to_wait_for_reads_no_channel(make):
+    u = _three(make)
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+    before = _counts(u)
+    assert u.api.plan().expect is None
+    assert _delta(u, before)[0] == 0, "план хода без ожиданий читает каналы слотов"
 
 
 def test_a_quiet_tick_without_fleet_records_reads_no_list_and_a_record_of_a_removed_slot_is_dropped(make):
@@ -145,6 +182,9 @@ def test_an_answer_of_a_gateway_never_carries_words_a_server_step_or_a_final(mak
         out = order.ack(c, slot, {"id": "c1", "state": state, "version": NEWER})
         case = (state, ctx, slot)
         assert not out.send and not out.server and not out.final, f"ответ шлюза несёт дело такта: {case}"
+        if ctx.startswith("outside") and state in ("reverted", "revert_failed"):
+            got = store.gw(slot)
+            assert got["state"] == state and not got["hold"], f"ответ на откат вне хода не записан: {case}"
         store.gw_drop(slot)
 
 

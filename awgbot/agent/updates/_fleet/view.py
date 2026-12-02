@@ -75,14 +75,13 @@ def run_of(r: Rec) -> Run | None:
                server_step=cast(Literal["apply", "revert"], kind) if kind in ("apply", "revert") else None)
 
 
-def current(c: Ctx, rows: plan.Rows | None = None) -> Run | None:
-    """Ход со счётом шагов; `rows` — сборщик строк слотов (не назван — свой: строки читаются, только если ход
-    идёт)."""
+def current(c: Ctx) -> Run | None:
+    """Ход со счётом шагов; строки слотов читаются, только если ход идёт."""
     r = run(c)
     got = run_of(r)
     if got is None or got.state not in ("running", "rolling_back"):
         return got
-    n, total = plan.progress(c, r, rows if rows is not None else plan.once(c))
+    n, total = plan.progress(c, r, plan.once(c))
     return dataclasses.replace(got, n=n, total=total)
 
 
@@ -106,7 +105,7 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     gw_want = plan.gw_target(c, tgt.tag) if tgt is not None else None
     mt = plan.main_target(c, tgt)
     r = run(c)
-    expect = order.expect_view(c, r, plan.gateways(c)) if r.get("state") == "running" else None
+    expect = order.expect_view(c, r, plan.once(c)) if r.get("state") == "running" else None
     return Plan(release=rel, tag=tgt.tag if tgt is not None else "", body=tgt.body if tgt is not None else "",
                 server=tag_of(own_release.VERSION), server_want=mt.tag if mt is not None else "",
                 gw_changes=gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),

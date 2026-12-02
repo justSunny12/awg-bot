@@ -5,9 +5,10 @@
 
 Порядок — внутри своей линии всегда шлюзы по одному (резервные, последним активный), затем сервер; условий одной
 роли на версию другой нет. Следующий шаг — только по факту предыдущего: шлюз ответил `done` или стал недоступен
-(без сессии `LOST_AFTER_S`), сервер — новый процесс вышел на связь (сторож снят). Шлюз на связи без ответа
-`GW_STEP_MAX_S` — неудача шага. Команда вне хода (догон, следование), ещё в пути у шлюза на связи, ход держит: два
-обновления разом шлюз не примет. Пока идёт установка (`update.state().busy`), новых команд шлюзам такт не шлёт;
+(без сессии `LOST_AFTER_S`), сервер — новый процесс вышел на связь (сторож снят). Шлюз на связи, молчащий на
+шаг (`common.silent`: `GW_STEP_MAX_S` от команды и `BACK_GRACE_S` от открытия сессии), — неудача шага. Команда вне
+хода (догон, следование), ещё в пути у шлюза на связи, ход держит, пока шлюз не признан молчащим: два обновления
+разом шлюз не примет. Пока идёт установка (`update.state().busy`), новых команд шлюзам такт не шлёт;
 ступень сервера ждёт, пока установщик свободен и заданий службы хоста нет (`server.held`).
 """
 from __future__ import annotations
@@ -18,8 +19,8 @@ from typing import Any
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, Out, Rec, Send,
-                                                new_id, now_iso, since, started, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, Out, Rec, Send, new_id,
+                                                now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
@@ -28,8 +29,6 @@ from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
-
-NO_ANSWER = Reason(why="gw_no_answer")
 
 
 def begin(c: Ctx, tgt: Release) -> str:
@@ -69,7 +68,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
         if st.get("state") not in IN_FLIGHT:
             continue
         if st.get("run") != r["id"]:
-            if g["online"] and since(c, str(st.get("at") or "")) < GW_STEP_MAX_S:
+            if g["online"] and not silent(c, st, g):
                 wait_note(c, r, {"why": "outside", "slot": g["slot"], "target": str(st.get("target") or "")})
                 return out
             continue
@@ -77,7 +76,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
             if st.get("off_since"):
                 st["off_since"] = ""
                 gw_set(c, g["slot"], st)
-            if since(c, str(st.get("at") or "")) >= GW_STEP_MAX_S:
+            if silent(c, st, g):
                 st["state"], st["error"] = "failed", why_rec(NO_ANSWER)
                 gw_set(c, g["slot"], st)
                 return rollback.begin(c, r, out, int(g["slot"]), NO_ANSWER)
@@ -150,11 +149,11 @@ def _left(r: Rec, rows: list[Rec]) -> list[int]:
     return [x for x in waited if x not in online and any(g["slot"] == x for g in rows)]
 
 
-def expect_view(c: Ctx, r: Rec, rows: list[Rec]) -> tuple[list[int], Any] | None:
+def expect_view(c: Ctx, r: Rec, each: plan.Rows) -> tuple[list[int], Any] | None:
     """Кого ход ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Окно — от позднего из двух
-    моментов (планирование шага, запуск этого процесса)."""
-    left = _left(r, rows)
-    if not left:
+    моментов (планирование шага, запуск этого процесса). Строки слотов (`each` — сборщик) читаются, только если
+    ходу есть кого ждать и окно не кончилось."""
+    if not r.get("expect"):
         return None
     try:
         begin_at = max(c.clock.parse(str(r.get("expect_at") or "")), started(c))
@@ -164,7 +163,8 @@ def expect_view(c: Ctx, r: Rec, rows: list[Rec]) -> tuple[list[int], Any] | None
     until = begin_at + timedelta(seconds=LOST_AFTER_S)
     if until <= c.clock.now():
         return None
-    return left, c.clock.moment(until)
+    left = _left(r, each())
+    return (left, c.clock.moment(until)) if left else None
 
 
 def expecting(c: Ctx, r: Rec, rows: list[Rec]) -> bool:

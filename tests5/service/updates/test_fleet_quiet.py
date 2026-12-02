@@ -145,6 +145,7 @@ _STATES = ("", "sent", "done", "lost", "reverting", "failed")
 _FLAGS = ((False, False), (True, False), (False, True), (True, True))         # удержание, несданное слово
 _NEXT = ("", "past", "future")
 _RUNS = (None, "done", "rolled_back", "rollback_failed")
+_AGES = ("fresh", "new_session", "old_session")         # команда свежая; срок вышел, сессия новая; сессия давняя
 
 
 def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
@@ -158,15 +159,17 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
     c = u.api._c
     store = Store(u.st.kernel)
     cases = 0
-    for state, (hold, pending), nxt, mine, run_state, online in itertools.product(
-            _STATES, _FLAGS, _NEXT, (False, True), _RUNS, (False, True)):
+    for state, (hold, pending), nxt, mine, run_state, online, age in itertools.product(
+            _STATES, _FLAGS, _NEXT, (False, True), _RUNS, (False, True), _AGES):
         u.p.fleet.gws[1].online = online
+        u.p.fleet.gws[1].since = T0 - timedelta(hours=1) if age == "old_session" else T0
         store.put_dict(RUN, {} if run_state is None else
                        {"id": "r1", "tag": "v" + VERSION, "state": run_state, "steps": [], "undo": 0,
                         "revert_failed": []})
         at = {"": "", "past": moment(T0 - timedelta(minutes=1)), "future": moment(T0 + timedelta(hours=1))}[nxt]
         rec = {"id": "c1", "run": "r1" if mine else "", "target": "v" + VERSION, "prev": "v" + OLDER,
-               "state": state, "why": "catchup", "hold": hold, "at": moment(),
+               "state": state, "why": "catchup", "hold": hold,
+               "at": moment() if age == "fresh" else moment(T0 - timedelta(minutes=45)),
                "pending": ("upd_revert" if state == "reverting" else "upd_commit") if pending else "",
                "next_at": at, "final": False, "tries": 1 if nxt else 0}
         store.gw_put(1, rec)
@@ -175,7 +178,7 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
         cases += 1
         before = store.gw(1)
         out = order.tick(c, False, None, plan.once(c))
-        case = (state, hold, pending, nxt, mine, run_state, online)
+        case = (state, hold, pending, nxt, mine, run_state, online, age)
         assert not out.send and not out.emits and not out.server, f"такт без надобности действует: {case}"
         assert store.gw(1) == before, f"такт без надобности меняет запись шлюза: {case}"
     assert cases > 300
