@@ -77,7 +77,7 @@ class Api(Protocol):
         — `sshd_read`, `sshd_listen` (порт задан через ListenAddress — поправить руками),
         `sshd_write`, `sshd_check` (текст `sshd -t` — в `Ran.text`), `sshd_effective`,
         `sshd_restart`, `sshd_silent`, `sshd_slow`, `sshd_program`, `tool_missing`; данные
-        причины — `port_put_result`."""
+        причины — `port_put_result`. Идёт такое же задание — `busy{why: job}`; отказы входа заданий — по правилу `job.model`."""
 
     @read
     def port_put_result(self, job: JobId) -> PortPut:

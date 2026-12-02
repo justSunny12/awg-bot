@@ -18,8 +18,17 @@
 этого замка, без сокета и без отметки с номером процесса, — умер процесс, ядро замок
 отпустило, устаревшего состояния не бывает. Замок берётся на переходе «заданий 0 → 1» и
 отпускается на «1 → 0»; не взят за `LOCK_WAIT_S` (его как раз пробует установщик) —
-заданию `busy{why: update}`. Остановка службы хоста ждёт идущие задания до конца (`drain`):
-оборванный посреди шаг (пакет, скрипт поставки) оставил бы хост наполовину переделанным.
+заданию `busy{why: update}`.
+
+Порядок пары: каждая сторона сначала ставит своё, потом читает чужое. Служба хоста на
+переходе «0 → 1» сначала берёт замок заданий и только под ним зовёт вход (он читает
+отметку установщика); установщик сначала пишет отметку, потом пробует замок. Пройти оба не
+могут: либо проба видит замок, либо вход видит отметку. При одновременном входе отказ могут
+получить оба — повтор пройдёт. Вход отказал, а других заданий нет, — замок отпускается.
+
+Остановка службы хоста ждёт идущие задания до конца (`drain`): оборванный посреди шаг
+(пакет, скрипт поставки) оставил бы хост наполовину переделанным. С её начала новые задания
+не принимаются (`busy{why: update}`): принятое после неё оборвал бы выход процесса.
 """
 from __future__ import annotations
 
@@ -76,6 +85,7 @@ class Jobs:
         self._admit: Callable[[], None] | None = None
         self._lock_path: str | None = None
         self._lock_fd: int | None = None
+        self._closed = False                     # остановка началась: приём заданий закрыт
 
     def guard(self, admit: Callable[[], None], *, lock: str | None) -> None:
         """Вход заданий: `admit` зовётся под замком реестра перед каждым новым заданием и
@@ -86,15 +96,23 @@ class Jobs:
 
     # ── для модулей службы хоста ─────────────────────────────────────────────
     def start(self, kind: JobKind, run: Callable[[], Outcome[Any]]) -> JobId:
-        """Начать работу `run` заданием вида `kind`; идёт такое же — `busy{why: job, kind}`."""
+        """Начать работу `run` заданием вида `kind`; идёт такое же — `busy{why: job, kind}`;
+        остановка уже началась — `busy{why: update}`."""
         with self._lock:
+            if self._closed:
+                raise ApiError("busy", {"why": "update"})
             self._sweep()
             if any(e.kind == kind and not e.done for e in self._jobs.values()):
                 raise ApiError("busy", {"why": "job", "kind": kind})
-            if self._admit is not None:
-                self._admit()
             if not self._busy():
-                self._take()
+                self._take()                     # замок раньше отметки установщика — см. шапку
+            try:
+                if self._admit is not None:
+                    self._admit()
+            except BaseException:
+                if not self._busy():
+                    self._drop()
+                raise
             entry = _Entry(secrets.token_hex(JOB_ID // 2), kind, self.clock())
             self._jobs[entry.id] = entry
         try:
@@ -121,6 +139,9 @@ class Jobs:
             return entry.outcome
 
     def _work(self, entry: _Entry, run: Callable[[], Outcome[Any]]) -> None:
+        # исход заранее: работа, вышедшая мимо `Exception` (SystemExit и подобные), всё равно
+        # кончается — иначе замок заданий держался бы, а остановка ждала бы её до SIGKILL
+        got: Outcome[Any] = Outcome(Ran("refused", why="unknown"))
         try:
             got = run()
         except ApiError as e:
@@ -128,11 +149,12 @@ class Jobs:
         except Exception as e:                       # noqa: BLE001 — итог кодом, поток не падает
             log.exception("задание %s (%s): сбой", entry.id, entry.kind)
             got = Outcome(Ran("refused", why="unknown", text=tail(type(e).__name__)))
-        with self._cond:
-            entry.done, entry.outcome, entry.finished = True, got, self.clock()
-            if not self._busy():
-                self._drop()
-            self._cond.notify_all()
+        finally:
+            with self._cond:
+                entry.done, entry.outcome, entry.finished = True, got, self.clock()
+                if not self._busy():
+                    self._drop()
+                self._cond.notify_all()
         ran = got.ran
         log.info("задание %s (%s): %s %s", entry.id, entry.kind, ran.end, ran.how or ran.why or "")
 
@@ -156,10 +178,11 @@ class Jobs:
             return tuple(e.view() for e in self._jobs.values() if not e.done)
 
     def drain(self) -> None:
-        """Ждать, пока не кончатся идущие задания (остановка службы хоста): своего срока у
-        ожидания нет — у каждого задания свой предел. Раз в `DRAIN_LOG_S` — строка журнала:
-        что идёт и сколько."""
+        """Закрыть приём заданий и ждать, пока не кончатся идущие (остановка службы хоста):
+        своего срока у ожидания нет — у каждого задания свой предел. Строка журнала — что идёт
+        и сколько — сразу, раз в `DRAIN_LOG_S` и при конце каждого задания."""
         with self._cond:
+            self._closed = True
             while self._busy():
                 now = self.clock()
                 log.info("остановка ждёт задания: %s", ", ".join(

@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,7 @@ from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
 from tests5.core.route.test_core5_route_provision import PARAMS, UNITS_WITH, UNITS_WITHOUT
 from tests5.core.update import _make as mk
 from tests5.kit.core import contract
-from tests5.kit.core.system import FakeSystem
+from tests5.kit.core.system import CORE_STATE, FakeSystem
 
 REPO = Path(__file__).resolve().parents[3]
 WAIT_S = 60.0
@@ -122,6 +124,18 @@ class _Core:
         self.log.close()
 
 
+def _jobs_lock_free(system: FakeSystem) -> bool:
+    """Проба установщика: второй дескриптор берёт `flock` замка заданий без ожидания."""
+    fd = os.open(system.path(f"{CORE_STATE}/jobs.lock"), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def _wait_job(core: _Core, job: str):
     deadline = time.monotonic() + WAIT_S
     while time.monotonic() < deadline:
@@ -158,6 +172,9 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         finally:
             os.close(fd)
         assert (e.value.name, e.value.data.get("why"), e.value.data.get("kind")) == ("busy", "job", "routeprov")
+        # собранная служба хоста держит замок заданий в своём каталоге состояния — его и пробует установщик
+        assert stat.S_IMODE(os.stat(system.path(f"{CORE_STATE}/jobs.lock")).st_mode) == 0o600
+        assert not _jobs_lock_free(system), "замок заданий свободен посреди шага пакета"
 
         first.proc.send_signal(signal.SIGTERM)
         _until(first.refuses_connections, "приём закрыт")
@@ -167,6 +184,7 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         go.touch()
         assert first.proc.wait(WAIT_S) == 0
         assert marks.read_text().split() == ["start", "end"], "шаг пакета оборван остановкой"
+        assert _jobs_lock_free(system), "замок заданий держится после выхода процесса"
     finally:
         go.touch()
         first.close()
@@ -180,6 +198,8 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         job = second.call("route.provision", keepalive="20-40").job
         ran = _wait_job(second, job)
         assert ran.end == "ok", ran
+        [ask] = system.calls("dpkg-query")
+        assert "dnsmasq" in ask.args, ask.argv
         assert marks.read_text().split() == ["start", "end"], "пакет ставился второй раз"
         assert second.stop() == 0
     finally:

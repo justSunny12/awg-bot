@@ -21,7 +21,10 @@ SLOT_MIN, SLOT_MAX = 1, 30               # слот шлюза: его табл�
 Slot = Annotated[int, Min(SLOT_MIN), Max(SLOT_MAX)]
 Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
 MISS_TEXT: Final = 200                   # знаков текста системы о части политики, которая не встала
-PROVISION_S: Final = 2400                # с — срок задания развёртывания `routeprov` (юнит резолвера и четыре шага)
+UNIT_S: Final = 30.0                     # с — шаг развёртывания `unit`: вопрос systemd о юните и вопрос dpkg о пакете
+STEP_S: Final = 600.0                    # с — пакет резолвера и каждый прогон скрипта развёртывания
+# с — срок задания развёртывания `routeprov`: все шаги подряд, каждый до своего срока (два вопроса и четыре шага)
+PROVISION_S: Final = int(2 * UNIT_S + 4 * STEP_S)
 LAN_SLOT_MAX: Final = 15                        # слотов с подсетями в туннеле: по /16 на слот, шестнадцатая — служебная
 LAN_ENTRIES: Final = LAN_SLOT_MAX * 64          # подсетей в таблице адресов в туннеле: у каждого слота до 64 подсетей
 PROBE_TARGETS: Final = 8                        # целей зонда наружу за один вызов

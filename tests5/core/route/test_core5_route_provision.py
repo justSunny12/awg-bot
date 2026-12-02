@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.core.job.model import JOB_ID
-from awgbot.core.route.model import PROVISION_S, HostParams
+from awgbot.core.route.model import PROVISION_S, STEP_S, UNIT_S, HostParams
 
 from tests5.core.route import _make
 from tests5.core.route._make import HOST_SCRIPT, LINK_SCRIPT
@@ -265,22 +265,26 @@ def test_an_image_out_of_shape_on_disk_is_no_values(core_system, core_as, script
 
 
 # ── пакет резолвера судится по dpkg, а не по юниту на диске ─────────────────
-@pytest.mark.parametrize("status", ["iF ", "iU ", "rc "])
+@pytest.mark.parametrize("status", ["iF ", "iU ", "rc ", "iiR", "iH ", "iF\n"])
 def test_a_present_unit_with_an_unfinished_package_still_installs_the_package(core_system, core_as, scripts, status):
     """Юнит ложится раньше, чем пакет настроен: оборванный `apt` оставлял юнит, и развёртывание
-    шаг пакета больше не звало — обвязка без резолвера считалась развёрнутой."""
+    шаг пакета больше не звало — обвязка без резолвера считалась развёрнутой. `iiR` — пакет на
+    месте, но dpkg требует переустановки."""
     core_system.program("dpkg-query", out=status)
     _agent, _job, ran = _run(core_as)
     outcome.assert_ran(ran, "ok")
     assert _steps(core_system)[0] == "apt", _steps(core_system)
     [ask] = core_system.calls("dpkg-query")
     assert "dnsmasq" in ask.args, ask.argv
+    assert "--showformat=${db:Status-Abbrev}" in ask.args, ask.argv
 
 
-@pytest.mark.parametrize("answer", [{"out": "ii "},
+@pytest.mark.parametrize("answer", [{"out": "ii "}, {"out": "hi "}, {"out": "ri "}, {"out": "ii \n"},
+                                    {"out": "un "}, {"out": "pn "},
                                     {"code": 1, "err": "dpkg-query: no packages found matching dnsmasq\n"}])
 def test_an_installed_or_unknown_package_needs_no_package_step(core_system, core_as, scripts, answer):
-    """`ii` — пакет на месте; пакета dpkg не знает — юнит чужой (как и прежде, пакет не ставится)."""
+    """Судит вторая буква статуса, не первая: `ii`, `hi` (придержан), `ri` — пакет на месте;
+    `un`, `pn` и код 1 — пакета на хосте нет, юнит чужой (как и прежде, пакет не ставится)."""
     core_system.program("dpkg-query", **answer)
     _agent, _job, ran = _run(core_as)
     outcome.assert_ran(ran, "ok")
@@ -303,6 +307,20 @@ def test_without_dpkg_query_the_unit_step_is_refused(core_system, core_as, scrip
 def test_a_failing_package_read_is_a_refusal_of_the_unit_step(core_system, core_as, scripts):
     core_system.program("dpkg-query", code=2, err="dpkg-query: error: parsing file\n")
     _unit_refused(core_system, core_as, "refused", "read")
+
+
+@pytest.mark.parametrize("out", ["", "=ii ", "ii x", "i", "ii ii "])
+def test_a_package_status_out_of_shape_is_a_refusal_of_the_unit_step(core_system, core_as, scripts, out):
+    """Статус не по форме — не «пакет не доустановлен»: иначе ошибка формата вопроса шла бы
+    шагом пакета на каждом развёртывании, а не громким отказом."""
+    core_system.program("dpkg-query", out=out)
+    _unit_refused(core_system, core_as, "refused", "read")
+
+
+def test_the_provision_deadline_covers_every_step_at_its_own_limit():
+    """Срок ожидания итога у агента — не короче худшего задания: два вопроса шага `unit` и
+    четыре шага, каждый до своего срока."""
+    assert PROVISION_S == 2 * UNIT_S + 4 * STEP_S
 
 
 def test_a_silent_package_read_is_a_timeout_of_the_unit_step(core_system, core_fast, core_as, scripts):

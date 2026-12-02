@@ -116,9 +116,10 @@ def test_the_installation_lock_is_busy_update_and_the_downgrade_older():
         assert "install_busy" not in text and "downgrade" not in text, path
 
 
-def test_the_busy_reasons_keep_job_and_update_apart_from_denied_installing():
+def test_the_busy_reasons_name_job_and_update():
     """`busy{why: update}` — идёт другая установка (повтор имеет смысл), `busy{why: job}` —
-    задание того же вида; оба — занятость, не запрет."""
+    задание того же вида либо, у установки, восстановления и отката, любого; оба — занятость,
+    не запрет."""
     assert {"job", "update", "lock"} <= set(get_args(M.BusyWhy))
 
 

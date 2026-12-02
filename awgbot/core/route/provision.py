@@ -3,18 +3,20 @@
 Шаги идут подряд, и каждый — со своим сроком:
 
     unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`);
-           есть — каков пакет резолвера у dpkg (`dpkg-query`)
+           есть — в каком состоянии пакет резолвера у dpkg (`dpkg-query`, вторая буква
+           статуса: `n` — пакета нет, юнит чужой; `i` без флага переустановки — на месте)
     apt    юнита нет либо пакет не доустановлен — пакет резолвера (`apt-get install`):
            пакет dnsmasq-base даёт только программу, а обвязке нужен юнит
     host   обвязка хоста (`routing-host-setup.sh --apply`)
     pin    её закрепление от перезагрузки (`--install-unit`)
     link   линк до шлюза (`routing-link-setup.sh --apply`)
 
-Вместе это до сорока минут — в класс операции не укладывается: задание
+Вместе это до сорока одной минуты (`model.PROVISION_S`) — в класс операции не укладывается: задание
 (`routeprov`), исход — чтением `job.wait`, шаг и его исход — `provision_result`.
 Шаг отказал — следующие не идут: обвязка, развёрнутая наполовину, выглядит
 рабочей. Исход шага — `Ran`: отказ скрипта — кодом его строки `ОШИБКА[…]`, отказ
-пакета — `pkg_install`, снятие по сроку — `timeout`; текст — хвост вывода шага без
+пакета — `pkg_install`, ответ dpkg не прочитан (код не 0 и не 1, статус не по форме) —
+`read` шага `unit`, снятие по сроку — `timeout`; текст — хвост вывода шага без
 ключей (скрипт линка печатает строки конфига, когда программа их не приняла).
 Прошли все — исход последнего шага.
 
@@ -35,14 +37,14 @@ from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE, RESOLVER_UNIT
-from awgbot.core.route.model import LINK, ProvStep, Provisioned
+from awgbot.core.route.model import LINK, STEP_S, UNIT_S, ProvStep, Provisioned
 from awgbot.proto.errors import ApiError, invalid
 
 JOB: Final = "routeprov"
 _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
-UNIT_S: Final = 30.0                     # вопрос systemd о файле юнита
-STEP_S: Final = 600.0                    # пакет и каждый прогон скрипта
-TOTAL_S: Final = UNIT_S + 4 * STEP_S     # все шаги подряд: столько ждёт итога вызывающий (`PROVISION_S` с запасом)
+# статус `${db:Status-Abbrev}`: желание, состояние, флаг ошибки (пробел — нет); первая буква —
+# только желание (`hi` — придержан, но стоит), судит вторая
+_STATUS: Final = re.compile(r"[uihrp][ncHUFWti][ R]?")
 APT_ENV: Final = {"DEBIAN_FRONTEND": "noninteractive"}   # без терминала вопрос пакета повесил бы шаг до срока
 
 Step = Ran[Literal["done"]]                # исход шага: `how` у удачи один — `done`
@@ -116,18 +118,24 @@ class Provision:
 
     def _unfinished(self) -> bool | Step:
         """Юнит резолвера есть — судит пакет, а не след на диске: юнит ложится раньше, чем
-        пакет настроен, и `apt`, оборванный посреди, оставил бы обвязку без резолвера. `ii` —
-        пакет на месте; пакета dpkg не знает (код 1) — юнит чужой, пакет не нужен; любое другое
-        состояние (`iF`, `iU`, …) — шаг пакета нужен. Чтение не удалось — исход отказа: шаг
-        `unit` не решён. Недоделанные чужие пакеты (`dpkg --configure`) — не дело задания."""
-        done = self._step(["dpkg-query", "-W", "-f=${db:Status-Abbrev}", RESOLVER_PACKAGE], UNIT_S)
+        пакет настроен, и `apt`, оборванный посреди, оставил бы обвязку без резолвера. Судит
+        вторая буква статуса (состояние), не первая (желание): `n` — пакета на хосте нет (как и
+        код 1 — dpkg его не знает), юнит чужой, пакет не нужен; `i` без флага `R` — пакет на
+        месте (`hi` — придержан, но стоит); любое другое (`iF`, `iU`, `rc`, `iiR`, …) — шаг
+        пакета нужен (`rc`: юнит — остаток пакета через init.d). Ответ не по форме или код не
+        0 и не 1 — исход `read`: шаг `unit` не решён, а не «apt на каждом развёртывании».
+        Недоделанные чужие пакеты (`dpkg --configure`) — не дело задания."""
+        done = self._step(["dpkg-query", "-W", "--showformat=${db:Status-Abbrev}", RESOLVER_PACKAGE], UNIT_S)
         if isinstance(done, Ran):
             return done
         if done.code == 1:
             return False
-        if done.code != 0:
+        status = done.out.rstrip("\n")          # не `strip()`: пробел — флаг «ошибки нет»
+        if done.code != 0 or _STATUS.fullmatch(status) is None:
             return scriptout.refused("read", text=(done.out + done.err).strip())
-        return done.out.strip()[:2] != "ii"
+        if status[1] == "n":
+            return False
+        return status[1] != "i" or status[2:] == "R"
 
     def _step(self, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Step:
         """Запуск шага: итог программы (код — любой, судит вызывающий) либо готовый исход

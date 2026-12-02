@@ -200,7 +200,7 @@ class Api(Protocol):
         `Ran[DefineHow]` (`exists` — конфиг уже был, не тронут), порт — `define_result`.
         Отказы исполнителя: `arg_shape`, `tool_missing`, `module`, `iface_down_removed`
         (не поднялся — конфиг убран). Имя линка или слово программы, префикс не по форме
-        — `invalid`; идёт такое же задание — `busy{why: job}`."""
+        — `invalid`; идёт такое же задание — `busy{why: job}`; отказы входа заданий — по правилу `job.model`."""
 
     @read
     def define_result(self, job: JobId) -> Defined:

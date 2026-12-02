@@ -159,7 +159,8 @@ class Api(Protocol):
     def gw_join_finish(self, channel_port: Port | None, extra: GwEnv) -> Started:
         """Полная обвязка после сопряжения — заданием `gwjoin` (на свежем хосте ставит
         пакеты; до `JOIN_FINISH_S`): исход — `job.wait`, `Ran[GwApplyHow]`, отказы
-        исполнителя — как у `gw_reassert`. Идёт такое же — `busy{why: job}`. Идущую
+        исполнителя — как у `gw_reassert`. Идёт такое же — `busy{why: job}`; отказы входа
+        заданий — по правилу `job.model`. Идущую
         транзакцию аплинка задание ждёт до её итога."""
 
     @act(time="script")

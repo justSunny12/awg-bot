@@ -87,7 +87,8 @@ log = logging.getLogger("awgbot.core")
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
 AGENT_USER = "awg-agent"
 SCALE_MIN = 0.01                                                  # множитель сроков: не меньше, иначе сроки — доли мс
-STOP_GRACE_S = 5.0                                                # с сверх самого длинного вызова: ответ успевает уйти
+# с сверх самого длинного вызова: начатое исполнение доходит до конца (ответа не будет — канал уже закрыт)
+STOP_GRACE_S = 5.0
 
 
 @dataclass(frozen=True)

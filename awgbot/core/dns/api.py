@@ -84,7 +84,8 @@ class Api(Protocol):
         """Поставить резолвер пользователей и слушать `addr` — заданием `usersdns` (до
         `USERS_DNS_S`); исход — `Ran` с `how="installed"`. Отказы исполнителя:
         `pkg_install`, `dnsmasq_test` и `dnsmasq_down` (прежний конфиг возвращён),
-        `no_addrs`. Идёт задание того же вида — `busy{why: job}`; каталога скриптов
+        `no_addrs`. Идёт задание того же вида — `busy{why: job}`; отказы входа заданий — по
+        правилу `job.model`; каталога скриптов
         поставки нет — `unavailable{why: scripts}`."""
 
     @act
