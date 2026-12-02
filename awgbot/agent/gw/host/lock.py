@@ -6,10 +6,15 @@
 юнит, задания службы хоста) прогоны разводит замок обвязки у службы хоста.
 
 Перевыставление — единственный путь к перезапуску юнита обвязки: под замком применения без ожидания (идёт
-применение — включение VPN-транзита минуты стоит на apt, и перезапуск юнита посреди него убил бы dpkg), юнит
-уже в `activating` (запущен извне) — тоже «занято». Отметка последнего перевыставления — монотонными часами,
-общая с тактом (поводом такта — не чаще `REASSERT_GAP_S`) и с применением документа; до первого
-перевыставления окно открыто (на свежезагруженном шлюзе ноль монотонных часов не откладывал бы первое).
+применение — включение VPN-транзита минуты стоит на apt, и перезапуск юнита посреди него убил бы dpkg), обвязка
+запускается (запущена извне: прогон идёт или запуск ждёт очереди systemd) — тоже «занято». Отметка последнего
+перевыставления — монотонными часами, общая с тактом (поводом такта — не чаще `REASSERT_GAP_S`) и с применением
+документа; до первого перевыставления окно открыто (на свежезагруженном шлюзе ноль монотонных часов не откладывал бы первое).
+
+Состояние юнита обвязки переводится в слово модуля здесь одним правилом (`unit_state`) — для замка, ожидания
+транзакций, обхода и первого такта монитора: «запускается» — и `activating`, и `inactive` / `failed` с заданием
+systemd. После загрузки запуск обвязки стоит в очереди за подъёмом аплинка, юнит при этом `inactive`; перевыставление
+поверх такого запуска или замер до него судили бы о шлюзе, которого ещё нет.
 """
 from __future__ import annotations
 
@@ -18,9 +23,10 @@ import threading
 from typing import Callable, Final, TypeVar
 
 from awgbot.agent.gw.host._host import Rig
-from awgbot.agent.gw.host.model import ACTIVATING, APPLYING, REASSERT_GAP_S, ReassertWhy, Reasserted
+from awgbot.agent.gw.host.model import ACTIVATING, APPLYING, REASSERT_GAP_S, ReassertWhy, Reasserted, UnitState
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.model import Ran
+from awgbot.core.unit.model import UnitState as CoreUnit
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
 
@@ -28,6 +34,17 @@ log = logging.getLogger("awgbot.gateway")
 H = TypeVar("H")
 
 POLL_S: Final = 5                      # опрос юнита обвязки, пока он в `activating`
+_ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
+                                        "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
+
+
+def unit_state(got: CoreUnit | None) -> UnitState:
+    """Слово модуля о юните обвязки: `None` — не узнать; остановленный юнит с заданием systemd — «запускается»
+    (задание у работающего юнита — перезапуск или остановка — ничего не меняет)."""
+    if got is None:
+        return "unknown"
+    word = _ACTIVE.get(str(got.active), "unknown")
+    return "activating" if word in ("inactive", "failed") and got.job else word
 
 
 def busy(why: str) -> ApiError:
@@ -55,16 +72,21 @@ class Reasserter:
         return self._last is None or self._monotonic() - self._last >= REASSERT_GAP_S
 
     # ── юнит обвязки ────────────────────────────────────────────────────────
-    def unit_active(self) -> str:
-        """`ActiveState` юнита обвязки; служба хоста или systemd не ответили — пусто."""
+    def unit(self) -> CoreUnit | None:
+        """Юнит обвязки со слов systemd — одно чтение; служба хоста или systemd не ответили — `None`."""
         try:
-            return str(self._rig.unit_state().active)
+            got = self._rig.unit_state()
         except HostRefused:
-            return ""
+            return None
+        return got if (got.active or got.file_state or got.result) else None
 
-    def settled(self, limit: float) -> str:
-        """Подождать выхода юнита обвязки из `activating` (до `limit` секунд, опрос раз в `POLL_S`); ответ —
-        итоговое `ActiveState` (`activating` — не дождались)."""
+    def unit_active(self) -> UnitState:
+        """Юнит обвязки сейчас словом модуля (`unit_state`); не узнать — `unknown`."""
+        return unit_state(self.unit())
+
+    def settled(self, limit: float) -> UnitState:
+        """Подождать, пока обвязка запускается (до `limit` секунд, опрос раз в `POLL_S`); ответ — итоговое
+        состояние юнита (`activating` — не дождались)."""
         deadline = self._monotonic() + limit
         state = self.unit_active()
         while state == "activating" and self._monotonic() < deadline:
@@ -113,4 +135,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["POLL_S", "Reasserter", "busy", "outcome"]
+__all__ = ["POLL_S", "Reasserter", "busy", "outcome", "unit_state"]

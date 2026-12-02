@@ -19,8 +19,9 @@ from awgbot.proto.types import Fd, IfName
 class Api(Protocol):
     @read
     def state(self, name: UnitName) -> UnitState:
-        """Юнит со слов systemd: активен ли, включён ли, итог последнего прогона. systemd
-        не ответил — поля пусты."""
+        """Юнит со слов systemd: активен ли, включён ли, итог последнего прогона, стоит ли за ним
+        задание systemd (`job`: запуск, остановка, перезапуск — ждёт очереди или исполняется).
+        systemd не ответил — поля пусты, `job` ложно."""
 
     @read
     def iface_state(self, iface: IfName) -> UnitState:

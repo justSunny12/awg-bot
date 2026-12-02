@@ -14,9 +14,11 @@
 
 Первый такт после старта процесса ждёт обвязку: служба хоста идёт не после юнита обвязки (порядок держал бы
 службу хоста, агента и бота всю попытку обвязки — а через них её и чинят), и замер до её таблицы первым сообщением
-после перезагрузки сказал бы, что таблицы нет и шлюз открыт. Пока юнит в `activating` или не прочитан, такт ничего
-не замеряет и просит повтор через `POLL_S`, поток не держит; не дольше `FIRST_WAIT_S` от старта. Второй и следующие
-такты судят как всегда.
+после перезагрузки сказал бы, что таблицы нет и шлюз открыт. Пока обвязка запускается (прогон идёт или запуск ждёт
+очереди systemd — слово `gw.host.unit()`) или её состояние не узнать, такт ничего не замеряет и просит повтор не
+раньше `POLL_S`, со сдвигом сетевого такта (опрос, заставший обвязку готовой, и есть замер), поток не держит; не
+дольше `FIRST_WAIT_S` от сборки по монотонным часам процесса (скачок стенных часов на загрузке срок не сдвигает).
+Второй и следующие такты судят как всегда.
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 ответ на вопрос, показ ждущих событий — коммиты их модулей;
@@ -26,7 +28,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.agent.gw.host.model import Stale
 from awgbot.agent.gw.mon import collect, snapshot
@@ -43,7 +45,7 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 
 TICK_JOB: Final = "gw.mon.tick"
 FIRST_WAIT_S: Final = 15 * 60                    # первый такт ждёт обвязку не дольше срока её запуска (TimeoutStartSec)
-POLL_S: Final = 5                                # повтор первого такта, пока обвязка запускается, — шаг опроса юнита
+POLL_S: Final = 5                                # повтор первого такта, пока обвязка запускается: не раньше, со сдвигом
 JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
 # модули, чьи факты несёт снимок (поля снимка и отпечатки документа); коммиты прочих нижних его не меняют
 PUSH_WAKE: Final = ("gw.host", "gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
@@ -85,24 +87,15 @@ def keep_tick(ctx: Ctx) -> None:
         log.warning("шлюз: копия настроек после правки монитора не ушла: %s", e)
 
 
-def starting(ctx: Ctx) -> bool:
-    """Юнит обвязки ещё запускается или его состояние не прочитано (служба хоста или systemd не ответили)."""
-    try:
-        active = str(ctx.host.link_unit().active)
-    except HostRefused:
-        return True
-    return active in ("activating", "")
-
-
-def jobs(ctx: Ctx) -> tuple[Job, Job]:
-    wait_until = ctx.clock.after(FIRST_WAIT_S)
-    first = [True]                                   # такт ещё не замерял в этом процессе
+def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
+    wait_until: float | None = monotonic() + FIRST_WAIT_S     # `None` — такт в этом процессе уже замерял
 
     def tick() -> Moment | None:
-        if first[0]:
-            if not ctx.clock.passed(wait_until) and starting(ctx):
+        nonlocal wait_until
+        if wait_until is not None:
+            if monotonic() < wait_until and ctx.near.gwhost.unit() in ("activating", "unknown"):
                 return ctx.clock.after(POLL_S)
-            first[0] = False
+            wait_until = None
         walk = collect.Walk()
         try:
             collect.take(ctx, alerts=True, walk=walk)
@@ -123,4 +116,4 @@ def jobs(ctx: Ctx) -> tuple[Job, Job]:
             Job(PUSH_JOB, OnDemand(), push, wake=PUSH_WAKE))
 
 
-__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick", "starting"]
+__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick"]

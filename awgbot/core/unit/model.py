@@ -28,10 +28,15 @@ Settle = Literal["kept", "restored", "off", "idle"]
 @dataclass(frozen=True)
 class UnitState:
     """Состояние юнита со слов systemd: `ActiveState`, `UnitFileState`, `Result`; systemd не
-    ответил — поля пусты."""
+    ответил — поля пусты, `job` ложно.
+
+    `job` — за юнитом стоит задание systemd (запуск, остановка, перезапуск: ждёт очереди или
+    исполняется). Юнит, чей запуск ждёт другого юнита по порядку, остаётся `inactive` — без
+    этого поля его не отличить от остановленного."""
     active: ActiveState
     file_state: FileState
     result: UnitResult
+    job: bool = False
 
 
 @dataclass(frozen=True)

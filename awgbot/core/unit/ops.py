@@ -74,18 +74,21 @@ class Units:
     # ── systemd ──────────────────────────────────────────────────────────────
     def _show(self, unit: str) -> UnitState:
         """Состояние со слов systemd; не ответил — поля пусты (так говорит договор). Слово вне
-        перечня договора — тоже пусто: systemd новее перечня."""
+        перечня договора — тоже пусто: systemd новее перечня. `Job` — номер задания юнита; нет
+        задания — пусто (у старых systemd — `0`)."""
         try:
             done = self._host.run(["systemctl", "show", unit, "--property=ActiveState",
-                                   "--property=UnitFileState", "--property=Result"], timeout=SHOW_S, ok=range(256))
+                                   "--property=UnitFileState", "--property=Result", "--property=Job"],
+                                  timeout=SHOW_S, ok=range(256))
         except ApiError as e:
             log.debug("юнит %s: состояние не прочитано (%s %s)", unit, e.name, e.data.get("why") or "")
             return UnitState("", "", "")
         got = dict(line.split("=", 1) for line in done.out.splitlines() if "=" in line)
         active, state, result = got.get("ActiveState", ""), got.get("UnitFileState", ""), got.get("Result", "")
+        job = got.get("Job", "").strip()
         return UnitState(cast(ActiveState, active if active in _ACTIVE else ""),
                          cast(FileState, state if state in _FILE else ""),
-                         cast(UnitResult, result if result in _RESULT else ""))
+                         cast(UnitResult, result if result in _RESULT else ""), job=job not in ("", "0"))
 
     def _restart(self, unit: str) -> None:
         queued = unit in NO_WAIT

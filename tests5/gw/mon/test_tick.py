@@ -27,6 +27,8 @@ def test_the_tick_probes_first_and_ssh_follows_the_port_before_the_checks_are_ga
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     ops = scene.ops()
+    assert ops[0] == "gw.host.unit", f"первый такт не спросил, запускается ли обвязка: {ops[:3]}"
+    ops = ops[1:]                                 # замер — после этого вопроса
     assert ops[0] == "gw.host.probe", f"такт начался не с обхода обвязки: {ops[:3]}"
     assert ops.count("gw.host.probe") == 1, "обвязку обошли в такте дважды"
     follow = ops.index("gw.sshaccess.follow")

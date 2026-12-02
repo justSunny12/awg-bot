@@ -23,7 +23,7 @@ import logging
 from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
-from awgbot.agent.gw.host.lock import Reasserter
+from awgbot.agent.gw.host.lock import Reasserter, unit_state
 from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
@@ -92,7 +92,7 @@ class Prober:
         rig, routes, ifaces = self._rig, self._routes, self._ifaces
         st, env = reads.state(rig), reads.env(rig)
         link_if = reads.link_if(env)
-        unit = reads.unit(rig)
+        unit = self._rs.unit()
         if unit is not None:
             self._enabled = reads.enabled_of(unit)
         tab, unread = reads.table(routes)
@@ -122,7 +122,7 @@ class Prober:
         bare = st is not None and not st.installed
         stale = Stale() if bare else Stale(tg_missing=marks.tg_missing(tab),
                                            client_masq=client_stale, router_masq=router_stale)
-        plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
+        plumbing = reads.plumbing(st, unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
                                   link=reads.link_facts(rig))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
 
@@ -187,8 +187,8 @@ class Prober:
     def _router_stale_now(self) -> bool:
         """Перепроверка маскарада к роутеру перед перевыставлением — на свежем состоянии: флаг ставился по обходу
         начала такта, а прогон обвязки (после обновления, применения документа) мог закончиться посреди такта и
-        уже всё поправить. Прогон идёт сейчас (юнит в `activating`) или хост не ответил — не перевыставляем: итог
-        увидит следующий такт."""
+        уже всё поправить. Прогон идёт сейчас или ждёт очереди (`activating`) — не перевыставляем: итог увидит
+        следующий такт."""
         if self._rs.unit_active() == "activating":
             return False
         tab, unread = reads.table(self._routes)

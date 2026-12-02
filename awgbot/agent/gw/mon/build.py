@@ -14,7 +14,8 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.awg_gen` — тег собранного модуля AWG;
   тестам — по протоколу `_host.Host`);
-- договоры нижних: `gwhost` (`probe`, `observed`, `heal`, `reassert("repair")`, `env`, `plumbing` — с ним
+- договоры нижних: `gwhost` (`unit` — первый такт после старта, `probe`, `observed`, `heal`, `reassert("repair")`,
+  `env`, `plumbing` — с ним
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
   `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
   `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
@@ -23,7 +24,8 @@
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
   `socket.create_connection` через маршрут по умолчанию (канал шлюза, не туннель), соединение сразу закрывается;
-- `monotonic` — монотонные часы: мс пробы, срок следующего зонда в простое (улики, `wire/live/evidence`), срок кэша
+- `monotonic` — монотонные часы: срок ожидания обвязки первым тактом, мс пробы, срок следующего зонда в простое
+  (улики, `wire/live/evidence`), срок кэша
   статики железа — модуль AWG, ядра, SMART (`hw.STATIC_TTL_S`); тестам — `FakeClock.monotonic`;
 - `hostname` — имя машины (железо, поле `host` отбоев выхода наружу и VPN-транзита);
 - `spread` — сдвиг срока зонда выхода наружу в простое (`common.backoff.jitter`: срок ± 40 %); тестам — свой.
@@ -113,7 +115,7 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_ap
     def react() -> None:
         keep_tick(ctx)
 
-    return Built[Api](NAME, Api, Mon(ctx), jobs=jobs(ctx), acks=mon_events.acks(store),
+    return Built[Api](NAME, Api, Mon(ctx), jobs=jobs(ctx, monotonic=monotonic), acks=mon_events.acks(store),
                       setting_reacts={MONITOR_MINUTES.key: react, LINK_ALERT_LOUD.key: react,
                                       TEMP_ALERT_C.key: react})
 

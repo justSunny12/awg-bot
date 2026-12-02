@@ -20,7 +20,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
-                                        Reasserted, Recovered, Stale, Uplink, UplinkPut)
+                                        Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes, Max, Min, Moment, Port
@@ -65,6 +65,12 @@ class Api(Protocol):
         пользователей и к роутеру, маршруты к Telegram и GitHub, подсети других шлюзов, линк). Ничего не
         сохраняет. Отказ службы хоста — `ok=None` у своей проверки или «не узнать» у своего факта, операция не
         отказывает. Зовёт монитор. Хост."""
+
+    @read
+    @internal
+    def unit(self) -> UnitState:
+        """Юнит обвязки сейчас (одно `unit.state`): `activating` — прогон идёт или его запуск стоит в очереди
+        systemd; `unknown` — служба хоста или systemd не ответили. Зовёт первый такт монитора. Хост."""
 
     @read(time="script")
     @internal
@@ -205,7 +211,7 @@ class Api(Protocol):
         перенесено ли. Зовёт `gw.keep`. Мгновенная."""
 
 
-_ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "env", "link_conf", "uplink_conf",
+_ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "unit", "env", "link_conf", "uplink_conf",
                          "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
                          "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})

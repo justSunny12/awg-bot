@@ -29,8 +29,6 @@ UPLINK_TABLE: Final = 100              # политика «Telegram → апл�
 TG_MARK: Final = 1
 TOKEN_MAX: Final = 64
 CHAINS: Final = ("input", "tunnel_in", "forward", "postrouting", "output")   # цепочки таблицы `awg_gw_guard`
-_ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
-                                        "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
 _ENABLED: Final = ("enabled", "enabled-runtime", "static", "indirect", "generated", "transient", "alias")
 
 
@@ -59,19 +57,6 @@ def env(host: Rig) -> GwEnv | None:
 
 def link_if(gw_env: GwEnv | None) -> str:
     return str(gw_env.link_if) if gw_env is not None and gw_env.link_if else LINK_IF
-
-
-def unit(host: Rig) -> CoreUnit | None:
-    """Юнит обвязки со слов systemd; служба хоста или systemd не ответили — `None`."""
-    try:
-        got = host.unit_state()
-    except HostRefused:
-        return None
-    return got if (got.active or got.file_state or got.result) else None
-
-
-def unit_state(got: CoreUnit | None) -> UnitState:
-    return "unknown" if got is None else _ACTIVE.get(str(got.active), "unknown")
 
 
 def enabled_of(got: CoreUnit) -> bool:

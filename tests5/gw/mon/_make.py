@@ -12,7 +12,8 @@
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)` / `forget_static()`,
   `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
-  `host.awg_gen` (`module_built` — тег модуля), `unit.state` юнита обвязки (`Scene.link_unit`);
+  `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
+  монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
 - порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
@@ -84,7 +85,6 @@ from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints, Snapshot
 from awgbot.core.host.model import AwgGen
-from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import HostRefusal
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -236,14 +236,9 @@ class Scene:
         self.host = FakeHost()
         self.host.answer_with("host.awg_gen", lambda: AwgGen(applied=1, target=None,             # type: ignore[arg-type]
                                                              module_built=MODULE_TAG))
-        self.link_unit: str | None = "active"            # ActiveState юнита обвязки; None — служба хоста отказала
-        self.host.answer_with("unit.state", lambda name: self._link_unit())
+        self.link_unit = "active"                        # ответ `gw.host.unit()`
+        self.monotonic: Callable[[], float] = clock.monotonic     # монотонные часы сборки
         self._fakes()
-
-    def _link_unit(self) -> UnitState:
-        if self.link_unit is None:
-            raise refusal("unit.state")
-        return UnitState(active=self.link_unit, file_state="enabled", result="")      # type: ignore[arg-type]
 
     # ── обстановка: готовые повороты ─────────────────────────────────────────
     def link(self) -> Link:
@@ -301,6 +296,7 @@ class Scene:
 
     def _fakes(self) -> None:
         g = self.gwhost = fake(gwhost_api.Api)
+        self._on("gw.host", g, "unit", lambda: self.link_unit)
         self._on("gw.host", g, "probe", self.probe)
         self._on("gw.host", g, "observed", lambda probe: probe.link)
         self._on("gw.host", g, "heal", lambda stale: self.healed)
@@ -389,7 +385,7 @@ def _deps(scene: Scene, clock: FakeClock, params: Mapping[str, inspect.Parameter
         "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "ask": lambda: scene.ask, "health": lambda: scene.health,
         "updates": lambda: scene.updates, "identity": lambda: scene.identity, "eventq": lambda: scene.eventq,
-        "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: clock.monotonic,
+        "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
         "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,
         "host": lambda: importlib.import_module("awgbot.agent.gw.mon._host.core").Core(scene.host),
     }
@@ -401,10 +397,13 @@ def _build() -> Callable[..., Any]:
 
 
 def mon_stand(tmp_path: str | Path, scene: Scene | None = None, *, settings: dict[str, object] | None = None,
-              clock: FakeClock | None = None) -> tuple[Stand, Scene]:
-    """Модуль `gw.mon` своей сборкой над `Scene` (роль шлюза)."""
+              clock: FakeClock | None = None, monotonic: Callable[[], float] | None = None) -> tuple[Stand, Scene]:
+    """Модуль `gw.mon` своей сборкой над `Scene` (роль шлюза); `monotonic` — свои монотонные часы сборки (и её
+    перезапусков), отдельно от стенных."""
     clock = clock or (scene.clock if scene is not None else FakeClock())
     scene = scene or Scene(clock)
+    if monotonic is not None:
+        scene.monotonic = monotonic
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     build = _build()
     deps = _deps(scene, clock, inspect.signature(build).parameters)

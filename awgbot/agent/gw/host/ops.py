@@ -14,7 +14,7 @@ from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
-                                        Reasserted, Recovered, Stale, Uplink, UplinkPut)
+                                        Reasserted, Recovered, Stale, UnitState, Uplink, UplinkPut)
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.txn import envmap
@@ -62,6 +62,9 @@ class GwHost:
     # ── чтения живьём ───────────────────────────────────────────────────────
     def probe(self) -> Probe:
         return self._prober.probe()
+
+    def unit(self) -> UnitState:
+        return self._rs.unit_active()
 
     def env(self) -> Env:
         return envmap.model_env(self._rig.gw_env())
