@@ -98,12 +98,10 @@ def items(conf: Mapping[str, object] | None = None, fw: Mapping[str, str] | None
     return keep.clean({"conf": dict(conf or {}), "fw": dict(fw or {}), "mail": dict(mail) if mail else None})
 
 
-def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT,
-              frm: str = "") -> Mapping[str, Any]:
-    """Тело `keep_back`, как его разобрал словарь стороны шлюза; `frm` — поле `from` (не названо — как `at`)."""
+def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT) -> Mapping[str, Any]:
+    """Тело `keep_back`, как его разобрал словарь стороны шлюза."""
     blk = keep.block(it, at=at, traffic=traffic)
-    raw: dict[str, Any] = {"t": "keep_back", "hash": blk["hash"], "at": at, "from": frm or at, "items": blk["items"],
-                           "why": why}
+    raw: dict[str, Any] = {"t": "keep_back", "hash": blk["hash"], "at": at, "items": blk["items"], "why": why}
     if traffic is not None:
         raw["traffic"] = blk["traffic"]
     return kinds.parse("server", raw).body
@@ -319,9 +317,8 @@ class Rig:
     def none(self) -> None:
         self.word("keep_none", {})
 
-    def back(self, it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT,
-             frm: str = "") -> None:
-        self.part().words()["keep_back"](back_body(it, why=why, traffic=traffic, at=at, frm=frm))
+    def back(self, it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT) -> None:
+        self.part().words()["keep_back"](back_body(it, why=why, traffic=traffic, at=at))
 
     def session(self, reply: str = "ok", hash_: str = "") -> None:
         """Новая сессия и ответ сервера на `hello`: `ok` с отпечатком либо `none`."""

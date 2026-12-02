@@ -8,15 +8,13 @@
 второй базе, в том числе нечитаемой (4.2.0 забывал снятый слот до переноса текущих): иначе слот с тем
 же номером, заведённый потом, начнёт с чужого простоя. Живая читается — ещё у перенесённых записей
 устройств слотов переключатель живой; у профиля, заведённого слиянием копией живого, — живое
-разрешение (личного списка 4.2.0 ему не переносил); живость текущих слотов (`live`, `added`) — живая по
+разрешение (личного списка 4.2.0 ему не переносил); живость текущих слотов (`live`) — живая по
 номеру слота: иначе после старта повторное «шлюз недоступен» о лежащем и ни слова, когда он вернётся.
 """
 from __future__ import annotations
 
 from awgbot.agent.kernel.merging import Merging
 from awgbot.agent.routing.store import Store
-
-MOVED = ("live", "added")
 
 
 def _grant(store: Store, profile: int, at: str | None) -> None:
@@ -56,7 +54,7 @@ def _other(store: Store, m: Merging) -> None:
         _grant(store, new, grants.get(old))
     slots = Store.other_slots(m.other)
     for n, fate in sorted(m.fates.items()):
-        if fate not in MOVED:
+        if fate != "live":
             continue
         got = slots.get(n)
         if got is None:

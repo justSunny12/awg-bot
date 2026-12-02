@@ -22,11 +22,6 @@ from tests5.fixtures.restore420 import corpus, scenarios
 
 REG = owners.load()
 TABLES = tuple(r.name for r in REG.of_kind("state"))
-# копию настроек шлюза слота, текущего или встающего из копии, правило реестра выразить не может — её уточняет
-# шаг владельца слотов (копия без отметки вопроса); здесь сверяется только то, что решает правило:
-# слот снятый и слот, добавленный после копии
-KEEP_PREFIX = "gwkeep_"
-STEPPED_FATES = ("live", "copy")
 
 
 def _table(key: str) -> str | None:
@@ -48,8 +43,9 @@ def _state(side: scenarios.Side) -> dict[str, str] | None:
     return got
 
 
-def _merged(sc: scenarios.Scenario) -> tuple[dict[str, str], set[str]]:
-    """Ключи результата по правилам реестра и ключи, которые уточняет шаг владельца."""
+def _merged(sc: scenarios.Scenario) -> dict[str, str]:
+    """Ключи результата по правилам реестра (копия настроек шлюза любой судьбы — тоже: шаг владельца снимает с неё
+    только отметку вопроса, а это принятое отличие)."""
     same = sc.line == "same"
     copy, live = _state(sc.copy), _state(sc.live)
     assert copy is not None
@@ -57,7 +53,7 @@ def _merged(sc: scenarios.Scenario) -> tuple[dict[str, str], set[str]]:
     assert here is not None
     plan = Plan(sc.line, slots=[SlotPlan(n, case) for n, case in sc.cases])
     m = Merging(same=same, other=None if there is None else cast(Ro, object()), fates=fates(plan),
-                replaced=frozenset(), created_at=sc.created_at, copy={}, copy_db=cast(Ro, object()))
+                replaced=frozenset(), copy={})
     second = there or {}
     phrase = any(v for k, v in second.items() if (t := _table(k)) is not None
                  and merging.rule(REG, t, k)[0] == "phrase")
@@ -70,16 +66,13 @@ def _merged(sc: scenarios.Scenario) -> tuple[dict[str, str], set[str]]:
         got = None if verdict == DROP else second.get(key) if verdict == TAKE else here.get(key)
         if got is not None:
             out[key] = got
-    got_fates = m.fates
-    stepped = {k for k in set(here) | set(second)
-               if k.startswith(KEEP_PREFIX) and got_fates.get(int(k[len(KEEP_PREFIX):])) in STEPPED_FATES}
-    return out, stepped
+    return out
 
 
 def _diff(sc: scenarios.Scenario) -> list[tuple[str, Any, Any]]:
     want: dict[str, Any] = corpus.projection(sc.name)["state"]
-    got, stepped = _merged(sc)
-    keys = {k for k in set(want) | set(got) if _table(k) is not None and k not in stepped}
+    got = _merged(sc)
+    keys = {k for k in set(want) | set(got) if _table(k) is not None}
     return [(f"state/{k}", want.get(k, "<нет>"), got.get(k, "<нет>")) for k in sorted(keys)
             if want.get(k) != got.get(k)]
 
@@ -91,7 +84,7 @@ STATE_ALLOWED = tuple(a for a in corpus.ALLOWED if any(p.startswith("state/") fo
 def test_the_rules_of_the_registry_give_the_keys_of_4_2_0_up_to_the_accepted(name):
     sc = scenarios.by_name(name)
     wrong = [f"{p}: 4.2.0 {a!r}, сейчас {b!r}" for p, a, b in _diff(sc)
-             if not any(r.covers(name, p) for r in corpus.ALLOWED)]
+             if not any(r.accepts(name, p, a, b) for r in corpus.ALLOWED)]
     assert not wrong, "\n".join(wrong)
 
 

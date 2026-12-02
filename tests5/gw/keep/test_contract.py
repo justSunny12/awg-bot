@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import fields
 from pathlib import Path
 from typing import get_args
 
@@ -41,12 +42,13 @@ def test_the_tick_goes_to_the_host_and_the_state_is_instant():
 
 def test_there_is_no_question_about_the_copy_after_a_server_restore():
     """Восстановление сервера из копии шлюз не спрашивает: ни вида блока, ни раздела вопроса, ни признака «тогда в
-    слоте было другое устройство»."""
+    слоте было другое устройство», ни момента резервной копии в слове и в вопросе."""
     from awgbot.agent.gw.ask import model as ask_model
     from awgbot.agent.wire.gwchan import kinds
     assert "restore" not in kinds.KEEP_WHY and "restore" not in get_args(model.Why)
     assert "keep" not in get_args(ask_model.Section) and "keep" not in ask_model.ORDER
-    assert "other" not in kinds.WORDS["keep_back"].fields
+    assert "other" not in kinds.WORDS["keep_back"].fields and "from" not in kinds.WORDS["keep_back"].fields
+    assert {f.name for f in fields(ask_model.KeepQ)} == {"source", "at", "groups"}, "момент копии в вопросе"
 
 
 def test_the_link_count_goes_not_more_often_than_six_hours():

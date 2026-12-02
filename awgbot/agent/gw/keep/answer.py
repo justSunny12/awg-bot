@@ -41,8 +41,7 @@ def pending(ctx: Ctx) -> list[Question]:
         groups, source = (), ""
     return [Question(section=back.section_of(asked.get("why")), server_print=str(asked.get("hash") or "")[:16],
                      keep=KeepQ(source=source[:64],
-                                at=_moment(ctx, asked.get("at")), groups=groups,
-                                backup_at=_moment(ctx, asked.get("from"))))]
+                                at=_moment(ctx, asked.get("at")), groups=groups))]
 
 
 def _items(asked: Mapping[str, object]) -> Json:

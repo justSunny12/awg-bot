@@ -144,10 +144,8 @@ def open(raw: bytes, doc: Mapping[str, Any], *, folder: Path, live_db: Path, ins
 
 
 def fates(p: Plan) -> dict[int, Fate]:
-    """Судьба каждого слота плана: текущие — `live` (добавленные после копии — `added`), встающие из копии —
-    `copy`, снятые после копии — `gone`."""
-    offered = set(p.offer_slots())
-    out: dict[int, Fate] = {n: ("live" if n in offered else "added") for n in p.current_slots()}
+    """Судьба каждого слота плана: текущие — `live`, встающие из копии — `copy`, снятые после копии — `gone`."""
+    out: dict[int, Fate] = {n: "live" for n in p.current_slots()}
     out.update({n: "copy" for n in p.copy_slots()})
     out.update({n: "gone" for n in p.removed_slots()})
     return out
@@ -158,9 +156,8 @@ def context(opened: Opened, other: Ro | None, copy: Ro) -> Merging:
     читается — `None`), `copy` — копия′ (опись её слотов для `replaced`)."""
     p = opened.plan
     got = fates(p)
-    replaced = _plan.slot_devices(copy, [n for n, f in got.items() if f in ("live", "added")])
-    return Merging(same=p.same_line, other=other, fates=got, replaced=replaced, created_at=p.created_at,
-                   copy=dict(opened.files), copy_db=copy)
+    replaced = _plan.slot_devices(copy, [n for n, f in got.items() if f == "live"])
+    return Merging(same=p.same_line, other=other, fates=got, replaced=replaced, copy=dict(opened.files))
 
 
 def own_files(m: Merging) -> bytes | None:

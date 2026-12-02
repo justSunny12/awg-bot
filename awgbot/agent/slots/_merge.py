@@ -6,7 +6,7 @@
 слота это было бы снятием слота — журнал снятых, ключи слота прочь, вызов службы хоста. Слот этот не
 снимается человеком: строка копии просто заменяется живой или уходит вслед за живой базой.
 
-Какие строки: слоты, снятые после копии (`gone`), — всегда; текущие (`live`, `added`) — когда живая
+Какие строки: слоты, снятые после копии (`gone`), — всегда; текущие (`live`) — когда живая
 читается и их устройства переносятся (не читается — переноса нет, строки копии остаются). Без журнала
 снятых и без снятия ключей слота: ключи ведёт читатель правил ядра. Устройство снятого слота остаётся
 устройством своего владельца без признака шлюза (признак — и на второй записи пары). На той же линии
@@ -40,7 +40,6 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import BOT_TOKENS
 from awgbot.agent.slots.store import Store
 
-MOVED = ("live", "added")                     # судьбы слотов, чьи устройства переносятся из живой
 KEEP: Final = "gwkeep"
 
 
@@ -50,7 +49,7 @@ def early(ctx: Ctx, m: Merging) -> None:
     moved = m.other is not None
     with ctx.store.tx():
         for n, fate in sorted(m.fates.items()):
-            if fate != "gone" and not (moved and fate in MOVED):
+            if fate != "gone" and not (moved and fate == "live"):
                 continue
             row = ctx.store.rows.get(n)
             if row is None:
@@ -81,7 +80,7 @@ def _keeps(ctx: Ctx, m: Merging) -> None:
         if fate == "gone":
             continue
         # текущий слот на читаемой живой — его значение уже стоит (правило реестра): шлюз остаётся на своём
-        if m.other is None or (fate == "copy" and not m.same):
+        if m.other is None or fate == "copy":
             here.put(KEEP, copied(here.text(KEEP, n)), n)
 
 
@@ -92,7 +91,7 @@ def _rows(ctx: Ctx, m: Merging) -> None:
         ctx.devices.forget(DeviceId(device))
     for row in Store.other_rows(m.other):
         n = int(row["id"])
-        if m.fates.get(n) not in MOVED:
+        if m.fates.get(n) != "live":
             continue
         moved = m.ids.get("device", "live", int(row["device_id"]))
         if moved is None:
@@ -117,7 +116,7 @@ def _tokens(ctx: Ctx, m: Merging) -> None:
         if not 1 <= n <= len(names):
             continue
         name = names[n - 1]
-        if fate in MOVED:
+        if fate == "live":
             value = ctx.secrets.get(name)
             if value:
                 try:
@@ -158,4 +157,4 @@ def step(ctx: Ctx, m: Merging) -> None:
     _links(ctx, m)
 
 
-__all__ = ["MOVED", "copied", "early", "step"]
+__all__ = ["copied", "early", "step"]

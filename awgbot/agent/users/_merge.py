@@ -17,8 +17,6 @@ from __future__ import annotations
 from awgbot.agent.kernel.merging import Merging
 from awgbot.agent.users.store import Store
 
-MOVED = ("live", "added")                     # судьбы слотов, чьи устройства переносятся из живой
-
 
 def _same(store: Store, m: Merging) -> None:
     assert m.other is not None
@@ -33,7 +31,7 @@ def _same(store: Store, m: Merging) -> None:
 
 def _other(store: Store, m: Merging) -> None:
     assert m.other is not None
-    if not any(f in MOVED for f in m.fates.values()):
+    if not any(f == "live" for f in m.fates.values()):
         return
     with store.tx():
         for old, new in m.ids.pairs("participant", "live"):
@@ -58,4 +56,4 @@ def step(store: Store, m: Merging) -> None:
         _other(store, m)
 
 
-__all__ = ["MOVED", "step"]
+__all__ = ["step"]

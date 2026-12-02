@@ -74,11 +74,6 @@ class Plan:
         """Слоты, которые остаются текущими (копия к ним применяется с их связностью)."""
         return [s.slot for s in self.slots if s.case in (C_SAME, C_REKEYED, C_DEVICE, C_TWIN, C_ADDED)]
 
-    def offer_slots(self) -> list[int]:
-        """Текущие слоты, которым предлагается копия их настроек из копии: добавленным после копии (и
-        снятым и назначенным заново) — нечего."""
-        return [s.slot for s in self.slots if s.case in (C_SAME, C_REKEYED, C_DEVICE, C_TWIN)]
-
     def removed_slots(self) -> list[int]:
         """Слоты копии, к которым она не применяется и которых нет сейчас."""
         live = set(self.current_slots())

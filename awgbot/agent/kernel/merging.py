@@ -32,7 +32,7 @@ from .errors import KernelError
 from .wholedb import Ro
 from .wiring import Built
 
-Fate = Literal["live", "added", "copy", "gone"]   # слот N: текущий, текущий добавленный после копии, встаёт из копии, снят
+Fate = Literal["live", "copy", "gone"]            # слот N: текущий, встаёт из копии, снят
 Kind = Literal["participant", "profile", "device"]
 Side = Literal["copy", "live"]                    # чей номер: строки копии или живой базы
 MergePhase = Literal["first", "main", "last"]     # фазы шагов модулей — в этом порядке
@@ -86,12 +86,8 @@ class Merging:
     same: bool                        # та же линия: основа — живая
     other: Ro | None                  # вторая база; на другой линии не читается — None
     fates: Mapping[int, Fate]         # по номеру слота
-    replaced: frozenset[int]          # записи устройств копии на местах слотов live/added (замещает перенос)
-    created_at: str                   # момент копии — `offer_from` копии настроек шлюза
+    replaced: frozenset[int]          # записи устройств копии на местах текущих слотов (замещает перенос)
     copy: Mapping[str, bytes]         # файлы копии под именами архива (`agent/…`, `awg/…`, `root/…`, `bot/…`)
-    # копия′ только чтением на любой линии (на той же она же `other`): на другой линии читатель ключей уже
-    # заменил в основе значения, которые шаг владельца уточняет по копии (копия настроек шлюза текущего слота)
-    copy_db: Ro
     ids: Ids = field(default_factory=Ids)
     lost: list[Lost] = field(default_factory=list)
     files: dict[str, bytes] = field(default_factory=dict)
@@ -154,7 +150,7 @@ def decide(backup: str, slot: int | None, m: Merging, other_has_phrase: bool) ->
             return KEEP
         if m.same:
             return TAKE if fate == "copy" else KEEP
-        return TAKE if fate in ("live", "added") else KEEP
+        return TAKE if fate == "live" else KEEP
     return KEEP                                   # line, out
 
 

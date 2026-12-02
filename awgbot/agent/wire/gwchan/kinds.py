@@ -127,7 +127,7 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "keep_ok": Word("server", "keep", fields={"hash": F("hex16_or_empty")}),
     "keep_none": Word("server", "keep"),
     "keep_back": Word("server", "keep", fields={
-        "hash": F("hex16"), "at": F("moment"), "from": F("moment"), "items": F("keep_items"),
+        "hash": F("hex16"), "at": F("moment"), "items": F("keep_items"),
         "traffic": F("keep_traffic", need=False), "why": F("keep_why")}),
     # ── смена ключей линка ───────────────────────────────────────────────────
     "link_next": Word("server", "rekey", phase=("live", "join"), fields={

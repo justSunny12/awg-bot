@@ -102,7 +102,7 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "keep": lambda: keep.block(keep_items(), at=MOMENT, traffic=keep.Traffic(month="2026-11", rx=10, tx=20)),
         "keep_ok": lambda: {"hash": HEX16},
         "keep_none": lambda: {},
-        "keep_back": lambda: {"hash": HEX16, "at": MOMENT, "from": MOMENT,
+        "keep_back": lambda: {"hash": HEX16, "at": MOMENT,
                       "items": keep.block(keep_items(), at=MOMENT)["items"],
                       "traffic": {"month": "2026-11", "rx": 10, "tx": 20}, "why": "device"},
         "link_next": lambda: {"id": REKEY_ID, "fp": "ab12 cd34", "auto": "i1", "conf": CONF, "box": sealed()},

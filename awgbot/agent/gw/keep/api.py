@@ -8,7 +8,8 @@
 `gw.keep.base`: отметка первого запуска есть (`gw.join.first_start`), мерила чистоты установки нет — мерило по
 стоящему блоку (`hello.keep_fresh` — блок тот, что при первом запуске; правка человека до первой сессии делает
 установку не «чистой»). Вопросы
-`keep_dev`, `keep_same` — порт `gw.ask.Asker` (`gw/keep/serves.py`). Часть канала (`gw/keep/serves.py::Part`):
+`keep_dev`, `keep_same` — порт `gw.ask.Asker` (`gw/keep/serves.py`); новая команда подключения снимает их
+портом `gw.join.Past`. Часть канала (`gw/keep/serves.py::Part`):
 исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля `hello.keep_hash`, `keep_new`, `keep_fresh`.
 Выпускает `evt_backup_gateway_settings_returned`, `evt_backup_gateway_settings_not_returned`.
 """

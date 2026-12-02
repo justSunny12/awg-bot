@@ -19,7 +19,7 @@ def _plan(*cases: tuple[int, str], line: str = "same") -> Plan:
 def test_each_case_of_a_slot_has_its_fate():
     p = _plan((1, "same"), (2, "rekeyed"), (3, "device"), (4, "twin"), (5, "added"), (6, "removed"), (7, "restored"),
               (8, "removed"), (8, "added"))
-    assert bk.fates(p) == {1: "live", 2: "live", 3: "live", 4: "live", 5: "added", 6: "gone", 7: "copy", 8: "added"}
+    assert bk.fates(p) == {1: "live", 2: "live", 3: "live", 4: "live", 5: "live", 6: "gone", 7: "copy", 8: "live"}
 
 
 def test_the_link_keys_ride_the_plan_file_outside_the_signature():

@@ -195,9 +195,8 @@ def merge(tmp: Path, sc: S.Scenario, *, copy: S.Side | None = None, live: S.Side
         second = copy_path if same else None if live_side.unreadable else live_path
         with open_ro(copy_path) as copy_ro, _ro(second) as other:
             fates = bk.fates(Plan(sc.line, slots=[SlotPlan(n, case) for n, case in sc.cases]))
-            replaced = _plan.slot_devices(copy_ro, [n for n, f in fates.items() if f in ("live", "added")])
-            m = Merging(same=same, other=other, fates=fates, replaced=replaced, created_at=sc.created_at,
-                        copy=dict(files or {}), copy_db=copy_ro)
+            replaced = _plan.slot_devices(copy_ro, [n for n, f in fates.items() if f == "live"])
+            m = Merging(same=same, other=other, fates=fates, replaced=replaced, copy=dict(files or {}))
             with kernel.tx(immediate=True):
                 merging.run(kernel, assembled.modules, m)
                 blocked = entry._recheck(assembled)

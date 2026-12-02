@@ -24,8 +24,7 @@ from awgbot.proto import owners
 from tests5.kit.db import kernel_db
 
 R, O = "result", "other"
-FATES: dict[int, Any] = {1: "gone", 2: "copy", 3: "live", 4: "added"}
-NO_DB = cast(Ro, object())                        # копия′ шагам, которые её не читают
+FATES: dict[int, Any] = {1: "gone", 2: "copy", 3: "live", 4: "live"}
 
 # ключ → ожидаемое значение результата на линии: та же / другая (вторая читается) / другая (не читается)
 TABLE: list[tuple[str, tuple[str | None, str | None, str | None]]] = [
@@ -92,7 +91,7 @@ def _merge(tmp_path: Path, line: str, here: dict[str, str], there: dict[str, str
     second.close()
     with open_ro(tmp_path / "other.db") as other:
         m = Merging(same=line == "same", other=None if line == "unreadable" else other, fates=FATES,
-                    replaced=frozenset(), created_at="", copy={}, copy_db=other)
+                    replaced=frozenset(), copy={})
         merging.run(result, (), m)
     con = result.conn()
     got = {k: state.get(con, k) for k in set(here) | set(there)}
@@ -177,7 +176,7 @@ def test_a_failing_step_rolls_back_the_keys_and_the_steps_before_it(tmp_path):
     steps = (Built("a", object, None, merge={"main": first}), Built("b", object, None),
              Built("c", object, None, merge={"main": broken}), Built("d", object, None, merge={"main": lambda m: seen.append("late")}))
     with open_ro(tmp_path / "other.db") as other:
-        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), created_at="", copy={}, copy_db=other)
+        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), copy={})
         with pytest.raises(MergeError):
             merging.run(result, steps, m)
     con = result.conn()
@@ -190,7 +189,7 @@ def test_the_steps_see_the_keys_already_merged(tmp_path):
     _db(tmp_path / "other.db", {"host_boot_id": O}).close()
     got: list[str | None] = []
     with open_ro(tmp_path / "other.db") as other:
-        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), created_at="", copy={}, copy_db=other)
+        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), copy={})
         seen = {"main": lambda m: got.append(state.get(result.conn(), "host_boot_id"))}
         merging.run(result, (Built("a", object, None, merge=seen),), m)
     assert got == [O]
@@ -205,7 +204,7 @@ def test_the_phases_go_in_order_and_each_runs_the_modules_in_their_order(tmp_pat
              Built("b", object, None, merge={"main": lambda m: seen.append("b"), "last": lambda m: seen.append("b.")}),
              Built("c", object, None, merge={"first": lambda m: seen.append("c!")}))
     with open_ro(tmp_path / "other.db") as other:
-        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), created_at="", copy={}, copy_db=other)
+        m = Merging(same=False, other=other, fates={}, replaced=frozenset(), copy={})
         merging.run(result, steps, m)
     assert seen == ["a!", "c!", "a", "b", "a.", "b."], "фазы — по порядку, внутри фазы — модули по слоям"
 
@@ -224,7 +223,7 @@ def test_ids_keep_one_number_per_row_and_tell_the_born():
 
 
 def test_a_layout_file_named_twice_is_refused():
-    m = Merging(same=True, other=None, fates={}, replaced=frozenset(), created_at="", copy={}, copy_db=NO_DB)
+    m = Merging(same=True, other=None, fates={}, replaced=frozenset(), copy={})
     m.put("awg/awg0.conf", b"one")
     with pytest.raises(MergeError):
         m.put("awg/awg0.conf", b"two")

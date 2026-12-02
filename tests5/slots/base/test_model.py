@@ -140,7 +140,7 @@ def test_keep_has_no_unsupported_state_any_more():
     """Копию настроек присылает любой шлюз линии: состояния «шлюз без keep1» нет."""
     hints = typing.get_type_hints(m.Keep, include_extras=True)
     assert _values(hints["state"]) == {"none", "saved", "asked"}
-    assert _values(hints["asked"]) == {"", "device", "restore"}
+    assert _values(hints["asked"]) == {"", "device"}
 
 
 def test_the_failure_codes_are_the_19_of_the_contract():

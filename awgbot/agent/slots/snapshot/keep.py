@@ -1,4 +1,4 @@
-"""block.py — копия настроек шлюза на сервере: хранение блока `gwkeep_N`, ответ на приветствие, приём `keep`.
+"""keep.py — копия настроек шлюза на сервере: хранение блока `gwkeep_N`, ответ на приветствие, приём `keep`.
 
 Источник правды — шлюз: сервер блок только хранит. Обратно — в двух случаях: новая установка той же машины
 (молча — решает шлюз по своей чистоте), другое устройство в слоте (вопросом). После восстановления сервера из
@@ -116,7 +116,7 @@ def hello(ctx: Ctx, slot: int, hello_msg: Message) -> list[Out]:
             return [("keep_ok", {"hash": have})]
         at = _at(ctx, b)
         back: dict[str, Json] = {"why": "same" if same else "device", "hash": str(b.get("hash")), "at": at,
-                                 "from": at, "items": _items(b.get("items"))}
+                                 "items": _items(b.get("items"))}
         traffic = _traffic(b.get("traffic"))
         if traffic is not None:
             back["traffic"] = traffic                     # расход места, а не настройка: переносится сразу

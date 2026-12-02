@@ -210,13 +210,13 @@ def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
 
 
 def test_the_question_names_the_moment_of_the_block_and_the_source_server(rig):
-    """Вопрос несёт поле `from` слова `keep_back` и сервер-источник."""
+    """Вопрос несёт момент блока (поле `at` слова `keep_back`) и сервер-источник."""
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
-    rig.back(items(SRV_CONF), why="device", frm="2025-12-30T04:00:00+03:00")
+    rig.back(items(SRV_CONF), why="device", at="2025-12-30T04:00:00+03:00")
     [q] = rig.asker().pending()
-    assert q.keep.backup_at is not None and q.keep.backup_at.startswith("2025-12-30"), q.keep
-    assert q.keep.source == "srv-one" and q.keep.at is not None, q.keep
+    assert q.keep.at is not None and q.keep.at.startswith("2025-12-30"), q.keep
+    assert q.keep.source == "srv-one", q.keep
 
 
 def test_an_answer_in_the_session_that_asked_sends_the_own_block_at_once(rig):

@@ -9,8 +9,6 @@
 """
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from awgbot.agent.wire.gwchan import keep
@@ -85,6 +83,7 @@ def test_the_same_machine_installed_anew_gets_its_block_back_silently(w):
     s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
     back = [m for m in s.heard() if m.kind == "keep_back"]
     assert len(back) == 1 and back[0].body["why"] == "same"
+    assert "from" not in back[0].body, "момент резервной копии в слове, которое о ней не говорит"
     assert back[0].body["hash"] == keep.print_(ITEMS) and back[0].body["items"] == _block()["items"]
     assert w.slots.keep(1).state == "saved"
 
@@ -97,6 +96,7 @@ def test_another_device_in_the_slot_is_asked(w):
     s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
     back = [m for m in s.heard() if m.kind == "keep_back"]
     assert [m.body["why"] for m in back] == ["device"], "блок одной машины молча лёг на другую"
+    assert "from" not in back[0].body, "момент резервной копии в слове, которое о ней не говорит"
     k = w.slots.keep(1)
     assert (k.state, k.asked) == ("asked", "device")
 

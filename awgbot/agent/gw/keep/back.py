@@ -208,7 +208,7 @@ def back_in(ctx: Ctx, body: Body) -> Action:
         return "send"
     if ctx.store.answered() == digest:
         return "send"                                     # на этот блок уже ответили — своё серверу
-    rec = {"why": why, "at": str(body.get("at") or "")[:40], "from": str(body.get("from") or "")[:40], "hash": digest,
+    rec = {"why": why, "at": str(body.get("at") or "")[:40], "hash": digest,
            "items": {"conf": dict(items.conf), "fw": dict(items.fw),
                      "mail": dict(items.mail) if items.mail is not None else None}}
     with ctx.store.tx():

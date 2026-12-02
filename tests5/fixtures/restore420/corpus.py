@@ -26,14 +26,42 @@ PARTS = ("profiles", "devices", "slots", "state", "liveness", "admin", "blocked"
 
 @dataclass(frozen=True)
 class Allowed:
-    """Отличие от 4.2.0, принятое намеренно: сценарии и пути — шаблонами fnmatch."""
+    """Отличие от 4.2.0, принятое намеренно: сценарии и пути — шаблонами fnmatch; `fields` — отличие принято только
+    в этих полях значения-объекта (JSON-текст), прочее значение сравнивается."""
     scenarios: tuple[str, ...]
     paths: tuple[str, ...]
     reason: str
+    fields: tuple[str, ...] = ()    # пусто — отличие принято в значении целиком
 
     def covers(self, scenario: str, path: str) -> bool:
         return (any(fnmatchcase(scenario, s) for s in self.scenarios)
                 and any(fnmatchcase(path, p) for p in self.paths))
+
+    def accepts(self, scenario: str, path: str, want: object, got: object) -> bool:
+        if not self.covers(scenario, path):
+            return False
+        return not self.fields or _without(want, self.fields) == _without(got, self.fields)
+
+
+def _without(value: object, fields: tuple[str, ...]) -> object:
+    """Значение без названных полей; не JSON-объект — как есть (сравнивается целиком)."""
+    try:
+        doc = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        return value
+    return {k: v for k, v in doc.items() if k not in fields}
+
+
+# копия настроек шлюза: текущему слоту на читаемой живой — живая (значение другое целиком), слоту из копии и
+# любому при нечитаемой живой — блок копии без пометки вопроса; оба множества — по описанию корпуса тем же
+# признаком, которым судит слияние, а не перечнем имён: новый сценарий не окажется молча вне правила или под ним
+_KEPT_CASES = ("same", "rekeyed", "device", "twin")
+_KEPT = sorted({(s.name, n) for s in scenarios.SCENARIOS if not s.live.unreadable
+                for n, c in s.cases if c in _KEPT_CASES})
+_COPIED = sorted({(s.name, n) for s in scenarios.SCENARIOS
+                  for n, c in s.cases if c == "restored" or (s.live.unreadable and c in _KEPT_CASES)})
 
 
 ALLOWED: tuple[Allowed, ...] = (
@@ -46,9 +74,12 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed(("clean_removed_added", "foreign_removed_added"), ("state/gwkeep_1",),
             "слот, снятый и назначенный заново после копии, берёт копию настроек шлюза живой базы: новому шлюзу — "
             "его настройки, а не копии снятого"),
-    Allowed(("*",), ("state/gwkeep_*",),
-            "копия настроек шлюза без предложения вернуть её из копии: текущему слоту — живая, слоту из копии — "
-            "копии без пометки; шлюз остаётся на своих настройках и присылает их сам"),
+    Allowed(tuple(sorted({n for n, _ in _KEPT})), tuple(sorted({f"state/gwkeep_{k}" for _, k in _KEPT})),
+            "текущему слоту — его живая копия настроек шлюза, а не блок из резервной копии с вопросом «вернуть?»: "
+            "шлюз остаётся на своих настройках"),
+    Allowed(tuple(sorted({n for n, _ in _COPIED})), tuple(sorted({f"state/gwkeep_{k}" for _, k in _COPIED})),
+            "блок из резервной копии кладётся без пометки вопроса: шлюз получит подтверждение и пришлёт свои "
+            "настройки сам", fields=("offer", "offer_from")),
     Allowed(("clean_*", "foreign_*"), tuple(f"state/{k}" for k in scenarios.HOST_FACTS),
             "факты хоста на другой линии — текущие: отметки, счётчики и признаки этого хоста, а не того, где снята "
             "копия"),
@@ -111,6 +142,6 @@ def diff(name: str, got: Mapping[str, object], *, prefixes: Iterable[str],
         if not any(path == p or path.startswith(p + "/") for p in pre):
             continue
         a, b = want.get(path, "<нет>"), have.get(path, "<нет>")
-        if a != b and not any(r.covers(name, path) for r in rules):
+        if a != b and not any(r.accepts(name, path, a, b) for r in rules):
             out.append(f"{name}: {path}: 4.2.0 {a!r}, сейчас {b!r}")
     return out
