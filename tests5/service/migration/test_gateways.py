@@ -1,6 +1,7 @@
 """Устройство шлюза в переезде: двойник ему рождается и готовность ждёт его, но в числах и строках людей его нет —
 у шлюзов свои числа (`gateways_*`, `gateways`) и свои строки обзора; в перечнях имён шлюз помечен, в «перестанут
-работать», переехавших и ответе отмены его нет, «устройство переехало» о нём не говорится.
+работать», переехавших и ответе отмены его нет (их считает одно правило — по парам), «устройство переехало» о нём
+не говорится.
 
 Цена ошибки: администратор видит «1 из 3 устройств», где устройств людей два; профиль администратора «не
 переехал», пока не переехал шлюз; «можно завершать» звучит, пока шлюз на прежнем аплинке, и завершение обрывает ему
@@ -9,6 +10,10 @@
 администратору приходит «ваше устройство переехало» о шлюзе — сразу или позже, когда слот освободят.
 """
 from __future__ import annotations
+
+import dataclasses
+
+from ._make import TwinsSeen, over_devices
 
 
 def _person_and_gateway(w):
@@ -193,3 +198,47 @@ def test_the_gateway_twin_takes_its_turn_without_a_word(w):
     w.devices.gateway_put(gw, False)
     w.tick("migration.watch")
     assert len(w.mig_events.of("evt_migration_device_moved")) == 1, "жребий двойника шлюза не взят"
+
+
+def test_two_twins_of_one_device_are_one_moved_device_for_the_confirmation_and_the_cancel(w):
+    """Два двойника одной записи (след гонки включения прежних выпусков; настоящая схема их не допускает — `devices`
+    глазами модуля подменён): подтверждение отмены и её ответ считают одним правилом — по парам."""
+    profile = w.user(700, "Ann")
+    ids = [w.dev(profile, n, live=False) for n in ("Phone", "Phone-a", "Phone-b")]
+    with w.admin_as():
+        by_id = {int(d.id): d for d in w.devices.all()}
+    origin, *twins = (by_id[int(i)] for i in ids)
+    twins = [dataclasses.replace(t, twin_of=origin.id) for t in twins]
+    for t in twins:
+        w.traffic.online(t.id)
+    api = over_devices(w, TwinsSeen(w.devices, [origin, *twins]))
+    shown = api.moved_devices()
+    with w.admin_as():
+        told = api.cancel()
+    assert len(shown) == told == 1, f"подтверждение показывает {len(shown)}, ответ отмены — {told}"
+
+
+def test_the_name_of_a_profile_is_read_once_per_finish(w, monkeypatch):
+    """Перечни завершения — одним кэшем имён на вызов: и предпросмотр, и само завершение читают имя профиля один
+    раз, сколько бы его устройств ни попало в перечни."""
+    p = w.user(700, "Ann")
+    w.dev(p, "Phone")
+    tablet = w.dev(p, "Tablet")
+    w.started()
+    with w.admin_as():
+        assert w.devices.twin_drop(w.twin(tablet))
+    reads: list[int] = []
+    was = w.users.person
+
+    def counted(profile, *a, **kw):
+        reads.append(int(profile))
+        return was(profile, *a, **kw)
+    monkeypatch.setattr(w.users, "person", counted)
+    fp = w.migration.finish_preview()
+    assert (_names(fp.dropped), _names(fp.twinless)) == ([("Ann", "Phone", False)], [("Ann", "Tablet", False)])
+    assert reads == [int(p)], f"предпросмотр завершения: чтения имени {reads}"
+    reads.clear()
+    with w.admin_as():
+        got = w.migration.finish()
+    assert got.failed == [] and len(_names(got.dropped)) == 2
+    assert reads == [int(p)], f"завершение: чтения имени {reads}"

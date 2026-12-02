@@ -13,8 +13,8 @@ from __future__ import annotations
 from awgbot.agent.devices.model import Device
 from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import (Names, Pairs, handshakes, main, moved, pairs, prefix_of, seen_ts,
-                                          window)
+from awgbot.agent.migration._view import (Names, Pairs, handshakes, main, moved, moved_people, pairs, prefix_of,
+                                          seen_ts, window)
 from awgbot.agent.migration.model import (Change, DeviceName, DeviceRow, Overview, ProfileProgress, ProfileRow,
                                           Progress)
 from awgbot.proto.types import Moment
@@ -123,11 +123,8 @@ def profile_progress(c: Ctx, profile: int) -> ProfileProgress:
 
 def moved_devices(c: Ctx) -> list[int]:
     """Двойники устройств людей, на которых уже было рукопожатие, — без оглядки на состояние переезда:
-    подтверждение отмены обязано знать их число. Двойник шлюза не в счёт — ответ отмены считает так же."""
-    p = pairs(c)
-    twins = [int(d.id) for d in p.by_id.values() if d.twin_of is not None and not d.gateway]
-    hs = handshakes(c, twins)
-    return [t for t in twins if hs.get(t) is not None]
+    подтверждение отмены обязано знать их число, и ответ отмены считает тем же правилом."""
+    return moved_people(c, pairs(c))
 
 
 __all__ = ["moved_devices", "overview", "pending", "profile_devices", "profile_progress", "progress"]

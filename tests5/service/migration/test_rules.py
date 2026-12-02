@@ -108,7 +108,7 @@ def test_there_is_no_settings_refusal_and_no_guest_code():
                               and isinstance(getattr(migration_model, n), str)}
 
 
-def test_the_device_name_has_an_empty_profile_when_there_is_none():
+def test_the_device_name_carries_the_profile_the_device_and_the_gateway_mark():
     assert set(migration_model.DeviceName.__dataclass_fields__) == {"profile", "device", "gateway"}
 
 

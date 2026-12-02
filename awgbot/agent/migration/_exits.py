@@ -32,7 +32,8 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _promote, _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._start import birth
-from awgbot.agent.migration._view import Names, Pairs, failed, handshakes, migratable, pairs, window
+from awgbot.agent.migration._view import (Names, Pairs, failed, handshakes, migratable, moved_people,
+                                         pairs, window)
 from awgbot.agent.migration.model import (BLOCKED, NOT_RUNNING, DeviceName, Finished, FinishPreview, Orphan)
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
@@ -47,11 +48,8 @@ def cancel(c: Ctx) -> int:
         raise failed(BLOCKED, blocked="generation", generation=target)
     with c.lever("cancelling"):
         p = pairs(c)
-        hs = handshakes(c, p.twins.values())
-        moved = 0
+        moved = len(moved_people(c, p))
         for origin, twin in sorted(p.twins.items()):
-            if hs.get(twin) is not None and not p.by_id[twin].gateway:
-                moved += 1
             # невыбранный код передачи при рождении перешёл к двойнику — теперь обратно: двойник прячется, и
             # предъявление ссылки включило бы невидимую запись, а владелец видел бы устройство непереданным
             c.identity.code_retarget("holder", twin, origin)
@@ -62,10 +60,11 @@ def cancel(c: Ctx) -> int:
         return moved
 
 
-def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Device]], list[DeviceName], list[Device]]:
-    """Пары к закрытию, кто из людей ещё не переехал (поимённо) и старые записи без двойника."""
+def _plan(c: Ctx, p: Pairs, win: Iface | None,
+          names: Names) -> tuple[list[tuple[Device, Device]], list[DeviceName], list[Device]]:
+    """Пары к закрытию, кто из людей ещё не переехал (поимённо) и старые записи без двойника. Имена — кэшем
+    вызывающего: на один вызов операции имя профиля читается один раз."""
     hs = handshakes(c, p.twins.values())
-    names = Names(c)
     closing: list[tuple[Device, Device]] = []
     dropped: list[DeviceName] = []
     for origin in sorted(p.twins):
@@ -80,8 +79,8 @@ def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Devic
 
 
 def finish_preview(c: Ctx) -> FinishPreview:
-    closing, dropped, twinless = _plan(c, pairs(c), window(c))
     names = Names(c)
+    closing, dropped, twinless = _plan(c, pairs(c), window(c), names)
     return FinishPreview(pairs=len(closing), dropped=dropped, twinless=[names.of(d) for d in twinless])
 
 
@@ -120,7 +119,7 @@ def finish(c: Ctx) -> Finished:
         assert win is not None                                # переезд идёт — окно есть
         names = Names(c)
         left: list[DeviceName] = []
-        closing, dropped, twinless = _plan(c, pairs(c), win)
+        closing, dropped, twinless = _plan(c, pairs(c), win, names)
         for dev in twinless:
             try:
                 birth(c, int(dev.id), win)
@@ -128,7 +127,7 @@ def finish(c: Ctx) -> Finished:
                 log.warning("переезд: двойник устройства %s не создан, завершение без повышения: %s", dev.id, e)
                 left.append(names.of(dev))
         if twinless:
-            closing, dropped, _ = _plan(c, pairs(c), win)   # рождённые — тоже пары к закрытию
+            closing, dropped, _ = _plan(c, pairs(c), win, names)   # рождённые — тоже пары к закрытию
         keys = _keys(c)
         closed = 0
         for old, twin in closing:

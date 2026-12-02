@@ -109,6 +109,16 @@ def migratable(c: Ctx, p: Pairs, win: Iface | None) -> list[Device]:
             if int(d.profile) != service and d.twin_of is None and d.iface != name and d.keyed and not d.foreign]
 
 
+def moved_people(c: Ctx, p: Pairs) -> list[int]:
+    """Переехавшие устройства людей — двойники пар, на которых было рукопожатие; двойник шлюза — не устройство
+    человека. Одно правило для подтверждения отмены (`moved_devices`) и её ответа: при двух двойниках одной записи
+    (след гонки включения прежних выпусков) счёт по всем записям-двойникам разошёлся бы со счётом по парам.
+    Рукопожатия читаются только для двойников людей."""
+    people = sorted(t for t in p.twins.values() if t in p.by_id and not p.by_id[t].gateway)
+    hs = handshakes(c, people)
+    return [t for t in people if hs.get(t) is not None]
+
+
 def moved(p: Pairs, hs: dict[int, Moment | None], origin: int) -> bool:
     twin = p.twin(origin)
     return twin is not None and hs.get(int(twin.id)) is not None
@@ -133,4 +143,4 @@ class Names:
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "live", "main",
-           "migratable", "moved", "pairs", "prefix_of", "raise_failed", "seen_ts", "window"]
+           "migratable", "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "seen_ts", "window"]
