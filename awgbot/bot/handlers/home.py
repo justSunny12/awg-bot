@@ -10,7 +10,9 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
 вида на месте живого меню, если вид у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
 и главная на месте живого меню, у шлюза — замер монитора и панель так же; команда в обоих случаях убирается
-из чата. Незнакомцу (слово
+из чата. Ссылка на экран администратора сервера (`cl-<n>`, с меткой «-n» из уведомления — новым сообщением
+внизу) — экран вида реестра на месте живого меню; вида нет или объекта нет — как незнакомая ссылка. Ветка
+общая для всех видов: разделы только регистрируют вид. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
 предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
 с выбором устройства (первым делом человеку нужна настройка, а не меню); код другого назначения — главная по
@@ -35,6 +37,7 @@ from awgbot.agent.access import api as access_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
+from awgbot.bot import links as screen_links
 from awgbot.bot import lists, roles, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, GwCB, Menu
@@ -119,6 +122,13 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
     listed = links.parse(payload)
     if listed is not None:
         return await lists.open_link(message, db, listed, **data)
+    if _key(data) == ADMIN and payload != links.REFRESH:
+        bare, new = screen_links.strip_new(payload)
+        screen = screen_links.parse_admin(bare)
+        if screen is None:
+            return False
+        ctx = {k: v for k, v in data.items() if k not in ("bot", "chat_id")}
+        return await show.show_screen(message, db, *screen, new=new, **ctx)
     measure = _REFRESH.get(_key(data))
     if payload != links.REFRESH or measure is None:
         return False

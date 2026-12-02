@@ -1,0 +1,40 @@
+"""device_label.py — значок состояния устройства и подпись его кнопки в списках (карточка профиля, устройства).
+
+Значок один, по приоритету: шлюз — «🛰»; закрыто видимой для смотрящего причиной, кроме приостановки, — «⛔»;
+закрыто только приостановкой — «⏸️» (это не блокировка: снимется с паузой); код передачи выпущен и не
+предъявлен — «⏳»; на связи — «🟢», иначе «🔴». Какие причины видит смотрящий, решает вызывающий: администратору —
+все, пользователю и держателю — показанные агентом (`Closure.shown`).
+
+Подпись — для кнопки, где разметки нет: «✳️» у пира, которого сервер не заводил (тот же значок, что в карточке
+устройства), имя держателя в скобках у переданного; шлюз — «🛰 Имя [шлюз]» без значка состояния.
+"""
+from __future__ import annotations
+
+from typing import AbstractSet, Final
+
+PAUSED: Final = "paused"
+GATEWAY: Final = "🛰"
+FOREIGN: Final = "✳️"
+
+
+def icon(*, gateway: bool, reasons: AbstractSet[str], handover: bool, online: bool) -> str:
+    """Значок состояния устройства по приоритету (шапка модуля)."""
+    if gateway:
+        return GATEWAY
+    if reasons - {PAUSED}:
+        return "⛔"
+    if reasons:
+        return "⏸️"
+    if handover:
+        return "⏳"
+    return "🟢" if online else "🔴"
+
+
+def label(name: str, state: str, *, gateway: bool, foreign: bool, holder: str = "") -> str:
+    """Подпись кнопки устройства: значок, имя, «✳️» у чужого пира, «[держатель]» у переданного."""
+    if gateway:
+        return f"{GATEWAY} {name} [шлюз]"
+    return f"{state} {name}" + (f" {FOREIGN}" if foreign else "") + (f" [{holder}]" if holder else "")
+
+
+__all__ = ["FOREIGN", "GATEWAY", "PAUSED", "icon", "label"]

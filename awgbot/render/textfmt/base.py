@@ -1,9 +1,9 @@
 """base.py — часть пакета textfmt (см. __init__): экранирование, ссылки на
 экраны, дерево вложенных строк, объёмы, ссылки на людей, склонения.
 
-Ссылка на профиль (номер администратора — настройка установки), строка доступа и
-значок устройства (маски блокировок и состояние подписки агента) читают то, что
-`render` недоступно: они остались на прежнем пути `awgbot.util.textfmt.base`."""
+Ссылка на профиль — от простых значений: чей профиль — администратора, решает
+вызывающий по ответу агента. Строка состояния доступа — `render/profiles/card`,
+значок устройства — `render/device_label`."""
 
 from __future__ import annotations
 
@@ -37,6 +37,14 @@ def refreshed_link(bot_username: str, payload: str, at: datetime | None = None) 
     просто текст."""
     when = timeutil.fmt_refreshed(at or timeutil.now())
     return f"<i>обновлено {deep_link(bot_username, payload, when + ' 🔄')}</i>"
+
+
+def profile_link(name: str, profile: int, bot_username: str, *, admin: bool) -> str:
+    """Имя профиля — ссылка на его карточку у администратора (/start cl-<id>); у профиля самого администратора
+    карточки нет — простым текстом."""
+    if admin:
+        return _e(name)
+    return deep_link(bot_username, _links.param(_links.CL, int(profile)), name)
 
 
 def admin_device_link(dev: Any, bot_username: str) -> str:

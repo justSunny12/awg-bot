@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Awaitable, Callable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
@@ -20,6 +21,9 @@ KS_TG, BR_TG = 2001, 2002
 ANN, ANN_TG = 6, 2010                         # Аня из «значков» списка
 MANY = ("Аня", "Вера", "Гоша", "Даша", "Егор", "Женя", "Зоя", "Иван", "Катя")
 STEP = timedelta(seconds=30)                  # шаг часов между опросами трафика
+FOREVER = 6                                   # первый профиль после типичной установки
+# профили матрицы строки трафика через шлюзы (4.2.0: `_RF_MATRIX`): имя, доступ выдан; у каждого — «Телефон»
+RF_MATRIX = (("Аня", True), ("Боря", False), ("Вера", False), ("Гоша", True))
 
 
 async def people(w: World) -> None:
@@ -76,5 +80,41 @@ async def clients_icons(w: World) -> None:
     await online(w, BR_TG, BR)
 
 
-__all__ = ["ADM", "ANN", "BR", "KS", "MANY", "PT", "br_expired", "clients_icons", "ks_blocked", "many_clients",
+async def br_expired_status(w: World) -> None:
+    """Подписка Бори кончилась, такт сроков уже отметил её истёкшей (4.2.0: `_br_expired_status`)."""
+    await br_expired(w)
+    P.expiry_tick(w)
+
+
+async def zero_limited(w: World) -> None:
+    """Профиль с пределом 100 ГБ без трафика (4.2.0: `_zero_limited`)."""
+    await people(w)
+    assert await P.owner(w, "Новенькая", 2031, traffic=100 * P.G) == FOREVER
+
+
+def rf_matrix(*, enabled: bool) -> Callable[[World], Awaitable[None]]:
+    """Четыре профиля по одному устройству, у каждого 1 ГБ туда и 1 ГБ обратно; доступ через шлюзы развёрнут и
+    включён (`enabled`) или выключен, выдан Ане и Гоше (4.2.0: `_rf_matrix` без трафика через шлюзы — учёта его у
+    модели хоста нет)."""
+    async def build(w: World) -> None:
+        await A.base(w)
+        await A.routing(w, enabled=enabled)
+        devs = []
+        for i, (name, allowed) in enumerate(RF_MATRIX):
+            uid = 2020 + i
+            pid = await P.owner(w, name, uid)
+            assert pid == 3 + i
+            if allowed:
+                await P.rf(w, uid, pid)
+            devs.append(await P.device(w, uid, pid, "Телефон"))
+        P.poll(w)
+        for dev in devs:
+            peer = w.agent.model.peer_of(dev.address)
+            peer.rx, peer.tx = peer.rx + P.G, peer.tx + P.G
+        W.at(w, P.NOW)
+        P.poll(w)
+    return build
+
+
+__all__ = ["FOREVER", "RF_MATRIX", "br_expired_status", "rf_matrix", "zero_limited","ADM", "ANN", "BR", "KS", "MANY", "PT", "br_expired", "clients_icons", "ks_blocked", "many_clients",
            "online", "people", "quiet"]
