@@ -197,8 +197,8 @@ async def test_show_main_picks_the_row_by_the_word_of_the_route(sockdir, mains):
 
 async def test_the_main_is_the_screen_main_of_the_registry(mains):
     from awgbot.bot import screens
-    got = await screens.render("main", chat_id=UID, role="client", br=MAIN, note="done")
-    assert got is not None and got[0] == "main client" and mains["client"][0]["note"] == "done"
+    got = await screens.render("main", chat_id=UID, role="client", br=MAIN)
+    assert got is not None and got[0] == "main client" and mains["client"][0]["chat_id"] == UID
 
 
 @pytest.mark.parametrize("word", ["server", "gateway"])

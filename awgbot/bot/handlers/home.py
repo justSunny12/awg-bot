@@ -8,13 +8,16 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 экрана-контекста нет.
 
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
-новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Незнакомцу (слово
+новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
+вида на месте живого меню, если вид у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
+и главная на месте живого меню; команда в обоих случаях убирается из чата. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
 предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
 с выбором устройства (первым делом человеку нужна настройка, а не меню); код другого назначения — главная по
 новому ответу агента: роль только что сменилась, прежний ответ входа устарел.
 
-«⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
+«🔄 Обновить» прежних сообщений администратора сервера (`Menu(refresh)`) — замер и главная правкой сообщения под
+кнопкой. «⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
 «✅ Настрою сам» после активации) — главная правкой сообщения под кнопкой, диалог сброшен; у слова без главной
 нажатие идёт дальше — к устаревшей кнопке.
 """
@@ -32,11 +35,12 @@ from awgbot.agent.access import api as access_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
-from awgbot.bot import roles, screens, show
+from awgbot.bot import lists, roles, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import FriendCB, Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers import friend
+from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
@@ -56,7 +60,7 @@ LABEL_MAX: Final = 128                    # подпись и короткое �
 HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
-MAINS: dict[str, Main] = {CLIENT: client_main.render, INVITED: friend.render}
+MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render}
 
 # пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
 _CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
@@ -105,11 +109,35 @@ def _bot_of(message: Message) -> Bot:
     return message.bot
 
 
-async def on_start(message: Message, state: FSMContext, db: Db, **data: Any) -> None:
-    """`/start` знакомого, с параметром и без: заново — с главной."""
+async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) -> bool:
+    """Ссылка, у которой есть свой экран: список — вид роли; `refresh` администратора сервера — замер и главная
+    на месте живого меню. `False` — ссылку никто не разобрал."""
+    listed = links.parse(payload)
+    if listed is not None:
+        # у видов списков свои данные — снимок в хранилище бота; соединение с агентом им не передаётся (имя
+        # `link` у вида занято самой ссылкой)
+        ctx = {k: v for k, v in data.items() if k not in ("bot", "link", "role", "br")}
+        return await lists.open_link(message, db, listed, role=str(data.get("role") or ""), br=data["br"], **ctx)
+    if payload != links.REFRESH or _key(data) != ADMIN:
+        return False
+    await admin_panel.refresh(data["link"])
+    parts = await render_main(chat_id=message.chat.id, db=db, **{k: v for k, v in data.items() if k != "bot"})
+    if parts is None:
+        return False
+    await show.forget_secret(message)
+    await show.show_parts(message, db, *parts)
+    return True
+
+
+async def on_start(message: Message, state: FSMContext, db: Db, command: CommandObject | None = None,
+                   **data: Any) -> None:
+    """`/start` знакомого, с параметром и без: ссылка со своим экраном — он, иначе заново — с главной."""
     if main_of(data) is None:
         return
     await state.clear()
+    payload = ((command.args if command is not None else "") or "").strip()
+    if payload and await _open(message, payload, db, {**data, "state": state}):
+        return
     bot, chat = _bot_of(message), message.chat.id
     await show.purge_menus(bot, db, chat)
     await show.cleanup_content(bot, db, chat)
@@ -210,6 +238,8 @@ def make_router(word: str) -> Router:
         router.message(Command("code"), RoleFilter(ACTIVATION))(on_code)
     router.message(CommandStart(), RoleFilter(*KNOWN))(on_start)
     router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
+    if roles.of(word) is not GATEWAY:
+        router.callback_query(Menu.filter(F.action == "refresh"), RoleFilter(ADMIN))(admin_panel.on_refresh)
     router.callback_query(FriendCB.filter(F.action == "refresh"), RoleFilter(INVITED))(on_holder_main)
     return router
 

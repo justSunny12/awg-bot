@@ -54,6 +54,8 @@ class ServerHost:
     время с загрузки; интерфейс AWG — поднят ли он в ядре и его пиры; принятый список закрытых адресов."""
     cpu_busy: int = 70                          # тики процессора с загрузки: загрузку агент считает по двум замерам
     cpu_total: int = 1000
+    cpu_step: tuple[int, int] = (0, 0)          # прирост тиков (занято, всего) на каждое чтение: агент без такта
+                                                # мерит загрузку двумя чтениями подряд
     ram_total: int | None = 2 * 2 ** 30         # None — не прочиталось
     ram_available: int | None = 1536 * 2 ** 20
     disks: dict[str, tuple[int, int]] = field(default_factory=lambda: {"/": (40 * 2 ** 30, 8 * 2 ** 30)})
@@ -89,7 +91,9 @@ class ServerHost:
         mounts = sorted(self.disks, key=lambda m: (m != "/", m))
         root = self._disk("/") if "/" in self.disks else None
         assert self.moment is not None, "модель хоста без часов мира: настоящих часов у стенда нет"
-        return Metrics(cpu=CpuTicks(busy=self.cpu_busy, total=self.cpu_total),
+        ticks = CpuTicks(busy=self.cpu_busy, total=self.cpu_total)
+        self.cpu_busy, self.cpu_total = self.cpu_busy + self.cpu_step[0], self.cpu_total + self.cpu_step[1]
+        return Metrics(cpu=ticks,
                        ram_total=None if self.ram_total is None else Bytes(self.ram_total),
                        ram_available=None if self.ram_available is None else Bytes(self.ram_available),
                        root=root, data=root, disks=tuple(self._disk(m) for m in mounts),

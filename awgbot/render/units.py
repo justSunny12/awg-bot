@@ -64,3 +64,61 @@ def volume(num_bytes: int) -> str:
 
 def _updown(rx: int, tx: int) -> str:
     return f"(↑ {volume(rx)} | ↓ {volume(tx)})"
+
+
+# Разряды — узким неразрывным пробелом (как `textfmt.base.num`): `textfmt` сам берёт объёмы отсюда, импорт
+# обратно замкнул бы круг
+_THIN = " "
+_MIB = 1024 ** 2
+DISK_INDENT = " " * 7           # строки носителей — под строкой «📈 …»: «диск» встаёт под «CPU» (подобрано по экрану)
+
+
+def _frac2(value: float) -> str:
+    """Две значащие цифры дроби, хвостовые нули долой: «1,68», «1,5», «2»."""
+    s = f"{value:.2f}".rstrip("0").rstrip(".")
+    return s.replace(".", ",")
+
+
+def ram_pair(used: int, total: int) -> str:
+    """«3 200/7 812 МБ» — занято/всего, всегда в МБ, единица только у последнего числа (смешение МБ и ГБ в одной
+    паре читалось плохо). Аргументы — байты."""
+    def mb(n: int) -> str:
+        return f"{int(n) // _MIB:,}".replace(",", _THIN)
+    return f"{mb(used)}/{mb(total)} МБ"
+
+
+def _gb_size(gb: float) -> str:
+    """Объём: ГБ — целыми, ТБ — с двумя значащими знаками (1024 ГБ = 1 ТБ)."""
+    if gb >= 1024:
+        return _frac2(round(gb / 1024, 2)) + " ТБ"
+    return f"{round(gb)} ГБ"
+
+
+def disk_pair(used: int, total: int) -> str:
+    """«10/200 ГБ», «100 ГБ/1,68 ТБ», «1,2/1,68 ТБ» — занято/всего; аргументы — байты."""
+    used_gb, total_gb = used / _BYTES_PER_GB, total / _BYTES_PER_GB
+    if total_gb < 1024:
+        return f"{round(used_gb)}/{round(total_gb)} ГБ"
+    if used_gb < 1024:
+        return f"{round(used_gb)} ГБ/{_gb_size(total_gb)}"
+    return _frac2(round(used_gb / 1024, 2)) + f"/{_gb_size(total_gb)}"
+
+
+def disk_lines(disks: list[tuple[int, int]]) -> list[str]:
+    """Строки носителей для панели: один — «диск 10/200 ГБ»; несколько — по два в строку, с номерами: «диск 1 -
+    10/200 ГБ · диск 2 - 100 ГБ/1,68 ТБ». `disks` — [(занято, всего)] в байтах."""
+    pairs = [disk_pair(used, total) for used, total in disks]
+    if not pairs:
+        return []
+    if len(pairs) == 1:
+        return [f"{DISK_INDENT}диск {pairs[0]}"]
+    items = [f"диск {i} - {p}" for i, p in enumerate(pairs, 1)]
+    return [DISK_INDENT + " · ".join(items[i:i + 2]) for i in range(0, len(items), 2)]
+
+
+def online_value(profiles: int, devices: int) -> str:
+    """«2 профиля, 2 устройства» — значение счётчика «на связи»; никого — «0»."""
+    if not devices:
+        return "0"
+    return (f"{profiles} {plural_ru(profiles, 'профиль', 'профиля', 'профилей')}, "
+            f"{devices} {plural_ru(devices, 'устройство', 'устройства', 'устройств')}")
