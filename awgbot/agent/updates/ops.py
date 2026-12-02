@@ -17,7 +17,6 @@ from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import actions, order, outside, plan, view
 from awgbot.agent.updates._fleet import tick as fleet_tick
-from awgbot.agent.updates._fleet.common import IN_FLIGHT, Out
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import plain
@@ -164,21 +163,22 @@ class Updates:
         if not self._c.fleet:
             return ()
         got = outside.hello(self._c, int(slot), version)
-        fleet_tick.decided(self._c, Out(live=got.live))
+        fleet_tick.decided(self._c, [], got.live)
         fleet_tick.kick(self._c)
         return [("upd", body) for _slot, kind, body in got.send if kind == "upd"]
 
     def _word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         if not self._c.fleet or msg.kind != "upd_ack":
             return ()
-        fleet_tick.decided(self._c, order.ack(self._c, int(slot), dict(msg.body)))
+        got = order.ack(self._c, int(slot), dict(msg.body))
+        fleet_tick.decided(self._c, got.emits, got.live)
         fleet_tick.kick(self._c)
         return ()
 
     def _closed(self, slot: SlotId) -> None:
         """Сессия шлюза закрылась посреди его команды: очередь «по одному» держал он — следующему команду даст
         ближайший такт (без сессии его ожидание такт не держит)."""
-        if self._c.fleet and self._c.store.gw(int(slot)).get("state") in IN_FLIGHT:
+        if self._c.fleet and plan.in_flight(self._c, int(slot)):
             fleet_tick.kick(self._c)
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────
@@ -202,7 +202,8 @@ class Updates:
         own.aborted(self._c)
         if self._c.fleet and self._c.host.rolled():
             from awgbot.agent.updates._fleet import rollback
-            fleet_tick.process(self._c, rollback.rolled(self._c))   # события и запись хода; шаги отката — такту
+            # события и запись хода; шаги отката — такту
+            fleet_tick.process(self._c, rollback.rolled(self._c), plan.once(self._c))
 
     def _alive_self(self) -> None:
         """Сервер без адаптера Telegram: сторож взведён — отметка жизни от подъёма сокета (ждать ответа Telegram

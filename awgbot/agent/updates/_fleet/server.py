@@ -33,6 +33,7 @@ from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import rollback
+from awgbot.agent.updates._fleet.plan import Rows
 from awgbot.agent.updates._fleet.common import SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso, since, why_rec
 from awgbot.agent.updates._fleet.state import busy, run, run_set
 from awgbot.agent.updates._self import apply as own
@@ -53,7 +54,7 @@ def mark(c: Ctx, r: Rec, kind: str, want: str) -> None:
     r["server"] = {"kind": kind, "want": str(want or ""), "proc": c.mem.proc, "at": now_iso(c)}
 
 
-def wait(c: Ctx, r: Rec, out: Out) -> bool:
+def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
     """`True` — сервер посреди шага (ждём факта) или шаг только что признан неудавшимся (`out` несёт откат)."""
     if c.host.guard_armed():
         return True
@@ -79,7 +80,7 @@ def wait(c: Ctx, r: Rec, out: Out) -> bool:
         why = Reason(why="server_step_late") if age >= STEP_MAX_S else Reason(why="server_step_not_applied")
         out.merge(rollback.begin(c, r, Out(), "main", why))
     else:
-        out.merge(_revert_failed_run(c, r, Reason(why="server_not_back")))
+        out.merge(_revert_failed_run(c, r, Reason(why="server_not_back"), rows))
     return True
 
 
@@ -131,8 +132,9 @@ def _taken(c: Ctx) -> None:
             run_set(c, r)
 
 
-def act(c: Ctx, out: Out) -> Out:
-    """Исполнить `out.server` (после того, как слово хода показало шаг). Отказ — следующий такт."""
+def act(c: Ctx, out: Out, rows: Rows) -> Out:
+    """Исполнить `out.server` (после того, как слово хода показало шаг). Отказ — следующий такт; отказ ступени —
+    откат тем же тактом, по строкам слотов этого такта."""
     if out.server == "apply":
         hold_id = str(run(c).get("id") or "") or "1"
         rel: Release = out.step
@@ -149,11 +151,11 @@ def act(c: Ctx, out: Out) -> Out:
                 _taken(c)
                 return Out()
             code, data = _refusal(e)
-            return failed(c, Reason(why="server_apply_failed", code=code[:32]), data)
+            return failed(c, Reason(why="server_apply_failed", code=code[:32]), rows, data)
         except ApiError as e:
             log.warning("набор: ступень сервера %s не запустилась: %s", step.tag, e)
             code, data = _refusal(e)
-            return failed(c, Reason(why="server_apply_failed", code=code[:32]), data)
+            return failed(c, Reason(why="server_apply_failed", code=code[:32]), rows, data)
         _taken(c)
         return Out()
     if out.server == "commit":
@@ -170,9 +172,9 @@ def act(c: Ctx, out: Out) -> Out:
             ready = c.host.revert_ready()
         except HostRefused as e:
             log.warning("набор: есть ли куда откатить сервер — не узнать, повторю тактом: %s", e)
-            return _revert_again(c)
+            return _revert_again(c, rows)
         if not ready:
-            return revert_failed(c, Reason(why="server_no_prev"))
+            return revert_failed(c, Reason(why="server_no_prev"), rows)
         try:
             c.host.revert()
         except HostRefused as e:
@@ -180,11 +182,11 @@ def act(c: Ctx, out: Out) -> Out:
                 log.warning("набор: исход отката сервера не узнан — сужу по факту: %s", e)
                 return Out()
             log.warning("набор: откат сервера не запущен — повторю тактом: %s", e)
-            return _revert_again(c)
+            return _revert_again(c, rows)
     return Out()
 
 
-def _revert_again(c: Ctx) -> Out:
+def _revert_again(c: Ctx, rows: Rows) -> Out:
     """Откат сервера не начат: отметка шага и «сервер откачен» прочь, шаг сервера снова впереди — его отметит
     следующий такт. Повторы запуска — не дольше `STEP_MAX_S` от первой попытки, затем сервер не вернулся; принятый
     откат и «исход не узнан» судятся своим сроком от принятия."""
@@ -194,7 +196,7 @@ def _revert_again(c: Ctx) -> Out:
             return Out()
         r.pop("server", None)
         if since(c, str(r.get("revert_at") or "")) >= STEP_MAX_S:
-            return _revert_failed_run(c, r, Reason(why="server_not_back"))
+            return _revert_failed_run(c, r, Reason(why="server_not_back"), rows)
         r["main_undone"] = False
         r["undo"] = int(r.get("undo") or 0) + 1
         r["expect"], r["expect_at"] = [], ""              # перезапуска не было — переподключений не ждём
@@ -245,7 +247,7 @@ def _refusal(e: Exception) -> tuple[str, Rec]:
     return e.name, data
 
 
-def failed(c: Ctx, reason: Reason, data: Rec | None = None) -> Out:
+def failed(c: Ctx, reason: Reason, rows: Rows, data: Rec | None = None) -> Out:
     """Ступень сервера не запустилась — сервер на прежнем: шаг снимается, откат того, что успели."""
     with c.mem.lock:
         r = run(c)
@@ -256,25 +258,25 @@ def failed(c: Ctx, reason: Reason, data: Rec | None = None) -> Out:
         if steps and steps[-1][0] == "main":
             steps.pop()
         r["undo"] = len(steps)
-        return rollback.backward(c, r, rollback.begin(c, r, Out(), "main", reason, data))   # тем же тактом
+        return rollback.backward(c, r, rollback.begin(c, r, Out(), "main", reason, data), rows)   # тем же тактом
 
 
-def revert_failed(c: Ctx, reason: Reason) -> Out:
+def revert_failed(c: Ctx, reason: Reason, rows: Rows) -> Out:
     """Откатить сервер нечем или нельзя — остальные откатываются дальше."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") != ROLLING_BACK:
             return Out()
         r.pop("server", None)
-        return _revert_failed_run(c, r, reason)
+        return _revert_failed_run(c, r, reason, rows)
 
 
-def _revert_failed_run(c: Ctx, r: Rec, reason: Reason) -> Out:
+def _revert_failed_run(c: Ctx, r: Rec, reason: Reason, rows: Rows) -> Out:
     if "main" not in r.setdefault("revert_failed", []):
         r["revert_failed"].append("main")
     r["reason_main"] = why_rec(reason)
     run_set(c, r)
-    return rollback.backward(c, r, Out(live=True))
+    return rollback.backward(c, r, Out(live=True), rows)
 
 
 __all__ = ["act", "commit_due", "failed", "held", "mark", "revert_failed", "settled", "wait"]

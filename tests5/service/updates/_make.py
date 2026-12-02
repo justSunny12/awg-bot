@@ -59,6 +59,7 @@ from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.common import net4
 from awgbot.core.update.model import Accepted, UpdateState
 from awgbot.proto import release
+from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 from awgbot.proto.types import Moment
 from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, release_as, stand
@@ -165,7 +166,7 @@ class Fleet:
     def __post_init__(self) -> None:
         self.slots = fake(slots_api.Api, "slots.Api")
         self.slots.answer_with("list", lambda: [self._slot(g) for g in self.gws.values()])
-        self.slots.answer_with("get", lambda slot: self._slot(self.gws[slot]))
+        self.slots.answer_with("get", self._get)
         self.slots.answer_with("channel", lambda slot: self._channel(self.gws[slot]))
         self.slots.answer_with("channels", lambda: [self._channel(g) for g in self.gws.values()])
         self.slots.answer_with("channel_alive", lambda slot: slot in self.gws and self.gws[slot].online)
@@ -182,6 +183,12 @@ class Fleet:
         for g in gws:
             self.gws[g.id] = g
         return self
+
+    def _get(self, slot: int) -> Slot:
+        """Строка слота; слота нет — отказ `failed{no_slot}`, как у настоящего `slots.get`."""
+        if slot not in self.gws:
+            raise ApiError("failed", {"why": "no_slot"})
+        return self._slot(self.gws[slot])
 
     def _slot(self, g: Gw) -> Slot:
         return Slot(id=g.id, device=100 + g.id, name=f"gw{g.id}", label="", link=f"awgl{g.id}",  # type: ignore[arg-type]

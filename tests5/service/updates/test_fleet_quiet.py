@@ -16,7 +16,7 @@ import pytest
 
 from awgbot.agent.updates import events as updates_events
 from awgbot.agent.updates import model as updates_model
-from awgbot.agent.updates._fleet import order, outside
+from awgbot.agent.updates._fleet import order, outside, plan
 from awgbot.agent.updates.store import CHECKED, RUN, Store
 from tests5.kit import T0
 
@@ -174,7 +174,7 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
             continue
         cases += 1
         before = store.gw(1)
-        out = order.tick(c, False, None)
+        out = order.tick(c, False, None, plan.once(c))
         case = (state, hold, pending, nxt, mine, run_state, online)
         assert not out.send and not out.emits and not out.server, f"такт без надобности действует: {case}"
         assert store.gw(1) == before, f"такт без надобности меняет запись шлюза: {case}"

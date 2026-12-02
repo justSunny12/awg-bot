@@ -49,7 +49,7 @@ def gateways(c: Ctx) -> list[FleetGw]:
 
 
 def one(c: Ctx, slot: int) -> FleetGw | None:
-    row = plan.any_of(plan.gateways(c), slot)
+    row = plan.row(c, slot)                               # один канал, а не каналы всех слотов
     if row is None:
         return None
     want = plan.gw_target(c)
@@ -75,12 +75,14 @@ def run_of(r: Rec) -> Run | None:
                server_step=cast(Literal["apply", "revert"], kind) if kind in ("apply", "revert") else None)
 
 
-def current(c: Ctx) -> Run | None:
+def current(c: Ctx, rows: plan.Rows | None = None) -> Run | None:
+    """Ход со счётом шагов; `rows` — сборщик строк слотов (не назван — свой: строки читаются, только если ход
+    идёт)."""
     r = run(c)
     got = run_of(r)
     if got is None or got.state not in ("running", "rolling_back"):
         return got
-    n, total = plan.progress(c, r)
+    n, total = plan.progress(c, r, rows if rows is not None else plan.once(c))
     return dataclasses.replace(got, n=n, total=total)
 
 

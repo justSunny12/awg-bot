@@ -47,12 +47,13 @@ def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: 
     return out
 
 
-def backward(c: Ctx, r: Rec, out: Out) -> Out:
+def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
+    """Шаги отката по одному; строки слотов — сборщика такта (откат после отказа ступени — тем же тактом)."""
     from awgbot.agent.updates._fleet import order, server
-    if server.wait(c, r, out):
+    if server.wait(c, r, out, each):
         return out                                        # откат сервера ещё идёт — ждём факта
     steps = r.get("steps") or []
-    rows = plan.gateways(c)
+    rows = each()
     by_slot = {g["slot"]: g for g in rows}
     if order.expecting(c, r, rows):
         return out                                        # шлюзы прежнего процесса ещё переподключаются

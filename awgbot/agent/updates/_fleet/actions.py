@@ -41,7 +41,7 @@ def _begin(c: Ctx, tag: str) -> RunId:
     if plan.links_busy(c):
         raise own.failed(LINKS)
     rid = order.begin(c, tgt)
-    e = progress(c, run(c), "started")
+    e = progress(c, run(c), "started", plan.once(c))
     c.events.emit(e.kind, e.variant, e.fields)
     return rid
 

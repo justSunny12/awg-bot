@@ -5,7 +5,7 @@
 сервера над собой — оно может перезапустить процесс, поэтому последним. Отказ ступени сервера — откат набора тем
 же тактом. Слова шлюза (`upd_ack`) и приветствие приходят портом `slots.Rider` в потоке слушателя канала: решение
 записывается и говорится сразу; слова шлюзам и шаг сервера по записи ведёт такт, разбуженный тут же — перезапуск
-между решением и тактом ничего не теряет. В памяти процесса остаётся одна пометка: слово хода изменилось решением
+между решением и тактом не теряет ни записи, ни событий; слово хода дополнит ближайший такт с делом. В памяти процесса остаётся одна пометка: слово хода изменилось решением
 вне такта (его дополнит такт).
 """
 from __future__ import annotations
@@ -33,16 +33,17 @@ _FINAL: Final = ("done", "rolled_back", "rollback_failed")
 _LOOPS: Final = 8                                       # отказ ступени — откат тем же тактом, не бесконечно
 
 
-def progress(c: Ctx, r: Rec, variant: str) -> Emit:
+def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
+    """Слово хода; строки слотов — сборщика такта, имя слота — строкой слота без канала."""
     fields: dict[str, object] = {"run": str(r.get("id") or ""), "tag": plain(str(r.get("tag") or ""))}
     if variant in ("started", "step", "rolling_back"):
-        n, total = plan.progress(c, r)
+        n, total = plan.progress(c, r, rows)
         fields["n"], fields["total"] = n, total
     cur = next((s for s in c.store.gw_slots() if gw(c, s).get("run") == r.get("id")
                 and gw(c, s).get("state") in IN_FLIGHT + ("reverting",)), None)
     if cur is not None and variant in ("step", "rolling_back"):
-        row = plan.any_of(plan.gateways(c), cur)
-        fields["slot"] = {"id": int(cur), "name": str(row["name"]) if row is not None else ""}
+        got = outside.ref(c, cur)
+        fields["slot"] = got[0] if got is not None else {"id": int(cur), "name": ""}
     why = rec_reason(r.get("reason")) if variant in ("rolling_back", "rolled_back", "rollback_failed") else None
     if variant == "rollback_failed" and why is None:
         why = rec_reason(r.get("reason_main"))
@@ -55,7 +56,7 @@ def progress(c: Ctx, r: Rec, variant: str) -> Emit:
     return Emit(ev.evt_softwareUpdate_fleet_progress, variant, fields)
 
 
-def _progress_of(c: Ctx, out: Out) -> list[Emit]:
+def _progress_of(c: Ctx, out: Out, rows: plan.Rows) -> list[Emit]:
     if not (out.live or out.final):
         return []                                       # слово хода не менялось — запись хода не читаем
     r = run(c)
@@ -63,8 +64,8 @@ def _progress_of(c: Ctx, out: Out) -> list[Emit]:
     if not r.get("id") or variant is None:
         return []
     if variant in _FINAL:
-        return [progress(c, r, variant)] if out.final else []
-    return [progress(c, r, variant)] if out.live else []
+        return [progress(c, r, variant, rows)] if out.final else []
+    return [progress(c, r, variant, rows)] if out.live else []
 
 
 def _say(c: Ctx, slot: int, kind: str, body: Rec) -> bool:
@@ -84,9 +85,9 @@ def _say(c: Ctx, slot: int, kind: str, body: Rec) -> bool:
     return False
 
 
-def process(c: Ctx, out: Out) -> None:
+def process(c: Ctx, out: Out, rows: plan.Rows) -> None:
     for _ in range(_LOOPS):
-        for e in out.emits + _progress_of(c, out):
+        for e in out.emits + _progress_of(c, out, rows):
             c.events.emit(e.kind, e.variant, e.fields)
         for slot, kind, body in out.send:
             if not _say(c, slot, kind, body):
@@ -96,7 +97,7 @@ def process(c: Ctx, out: Out) -> None:
                 outside.delivered(c, slot, kind, body)
         if not out.server:
             return
-        out = server.act(c, out)
+        out = server.act(c, out, rows)
 
 
 def kick(c: Ctx) -> None:
@@ -109,13 +110,13 @@ def kick(c: Ctx) -> None:
     c.timer.wake(JOB)
 
 
-def decided(c: Ctx, out: Out) -> None:
+def decided(c: Ctx, emits: list[Emit], live: bool) -> None:
     """Итог решения вне такта (слово шлюза, приветствие): события — сразу (запись уже изменена, перезапуск до такта
     потерял бы их); «слово хода изменилось» — пометкой такту, его будит идущий следом `kick`. Слов шлюзам и шага
     сервера такое решение не несёт: их по записи ведёт такт."""
-    for e in out.emits:
+    for e in emits:
         c.events.emit(e.kind, e.variant, e.fields)
-    if out.live:
+    if live:
         with c.mem.lock:
             c.mem.live = True
 
@@ -124,10 +125,15 @@ def run_job(c: Ctx) -> Moment | None:
     if not c.fleet:
         return None
     assert c.slots is not None
-    known = {int(s.id) for s in c.slots.list()}
-    for slot in c.store.gw_slots():
-        if slot not in known:
-            c.store.gw_drop(slot)                       # слот снят — его состояние в наборе прочь
+    slots = None
+    held = c.store.gw_slots()
+    if held:                                            # записей набора нет — сверять нечего, перечень не читаем
+        slots = c.slots.list()
+        known = {int(s.id) for s in slots}
+        for slot in held:
+            if slot not in known:
+                c.store.gw_drop(slot)                   # слот снят — его состояние в наборе прочь
+    rows = plan.once(c, slots)                          # тот же перечень — и сверке, и строкам такта
     with c.mem.lock:
         kicked, c.mem.kick = c.mem.kick, False
     out = Out()
@@ -139,11 +145,11 @@ def run_job(c: Ctx) -> Moment | None:
         if kicked and installing(got):
             with c.mem.lock:
                 c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
-        out.merge(tick(c, installing(got), occupied(got)))
+        out.merge(tick(c, installing(got), occupied(got), rows))
     with c.mem.lock:
-        live, c.mem.live = c.mem.live, False            # перед исполнением: сбой такта пометку не теряет
+        live, c.mem.live = c.mem.live, False            # после разбора такта: сбой разбора пометку не теряет
     out.live = out.live or live
-    process(c, out)
+    process(c, out, rows)
     return _deadline(c)
 
 

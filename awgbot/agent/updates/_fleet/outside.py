@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from awgbot.agent.slots.model import NO_SLOT
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
@@ -26,6 +27,7 @@ from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 
 RETRY_S: Final = (30 * 60, 2 * 3600, 6 * 3600)
 RETRY_JITTER: Final = 0.4
@@ -84,13 +86,13 @@ def _waiting(c: Ctx, st: Rec) -> bool:
     return bool(st.get("next_at")) and not st.get("final") and due(c, str(st["next_at"]))
 
 
-def outside(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
+def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
     if r.get("state") == ROLLBACK_FAILED:
         return out                                        # до «🔁 Повторить» команд нет
     rel = aim.release(c)
     want = plan.gw_target(c, rel) if rel else None
     missed = r.get("state") == DONE and str(r.get("tag") or "") == rel
-    rows = plan.gateways(c)
+    rows = each()
     held = busy
     for g in rows:
         st = gw(c, g["slot"])
@@ -162,22 +164,29 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
         gw_set(c, slot, st)
 
 
-def _ref(c: Ctx, slot: int) -> tuple[dict[str, object], str]:
-    """Поле-ссылка на слот и подпись места."""
-    row = plan.any_of(plan.gateways(c), slot)
-    name = str(row["name"]) if row is not None else ""
-    label = str(row["label"]) if row is not None else ""
-    return {"id": int(slot), "name": name}, label
+def ref(c: Ctx, slot: int) -> tuple[dict[str, object], str] | None:
+    """Поле-ссылка на слот и подпись места — одной строкой слота, без канала: ответ шлюза разбирается в потоке
+    слушателя под замком набора, и служба хоста там не читается. Слота нет — `None`."""
+    if c.slots is None:
+        return None
+    try:
+        s = c.slots.get(int(slot))
+    except ApiError as e:
+        if e.name == "failed" and (e.data or {}).get("why") == NO_SLOT:
+            return None
+        raise
+    return {"id": int(slot), "name": str(s.name)}, str(s.label or "")
 
 
 def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None) -> Out:
     """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
     больше нет»; откат доведён — удержание снято."""
     out = Out()
-    if c.slots is None or all(int(s.id) != int(slot) for s in c.slots.list()):
+    got = ref(c, slot)
+    if got is None:
         return out
-    ref, label = _ref(c, slot)
-    base: dict[str, object] = {"slot": ref, "version": plain(str(st.get("target") or ""))}
+    place, label = got
+    base: dict[str, object] = {"slot": place, "version": plain(str(st.get("target") or ""))}
     if label:
         base["label"] = label
     if state == "done":
@@ -211,4 +220,4 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
     return out
 
 
-__all__ = ["delivered", "hello", "needs_tick", "outside", "outside_ack"]
+__all__ = ["delivered", "hello", "needs_tick", "outside", "outside_ack", "ref"]

@@ -8,6 +8,9 @@
 """
 from __future__ import annotations
 
+from typing import Callable
+
+from awgbot.agent.slots.model import NO_SLOT, Channel, Slot, SlotId
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._aim import ceiling, release, release_of, releases
@@ -17,6 +20,7 @@ from awgbot.agent.updates.github import pick as pk
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.store import ACTIVE_RUN
 from awgbot.proto import release as own_release
+from awgbot.proto.errors import ApiError
 
 
 def gw_target(c: Ctx, rel: str = "") -> Release | None:
@@ -28,27 +32,62 @@ def gw_target(c: Ctx, rel: str = "") -> Release | None:
     return pk.role_target(got, "gateway", ver, own_release.LINE)
 
 
-def gateways(c: Ctx) -> list[Rec]:
-    """Слоты для набора по порядку хода: резервные (по номеру), активный последним. Поля: slot, name, label,
-    version, online, active, usable, release, participant."""
+Rows = Callable[[], list[Rec]]
+"""Строки слотов одного такта: первый вызов собирает (`gateways`), следующие отдают собранное."""
+
+
+def _row(s: Slot, ch: Channel, got: list[Release], active: SlotId | None) -> Rec:
+    """Строка слота для набора. Поля: slot, name, label, version, online, active, usable, release, participant."""
+    ver = str(ch.version or "")
+    parsed = parse_version(ver)
+    is_release = parsed is not None and bool(got) and pk.is_release_build(parsed, got)
+    online = bool(ch.online)
+    row: Rec = {"slot": int(s.id), "name": str(s.name), "label": str(s.label or ""), "version": ver,
+                "online": online, "active": active is not None and int(active) == int(s.id),
+                "usable": bool(s.usable), "release": is_release}
+    row["participant"] = online and bool(s.usable) and is_release
+    return row
+
+
+def _active(c: Ctx) -> SlotId | None:
+    return c.routing.active().slot if c.routing is not None else None
+
+
+def gateways(c: Ctx, slots: list[Slot] | None = None) -> list[Rec]:
+    """Слоты для набора по порядку хода: резервные (по номеру), активный последним. `slots` — перечень, уже
+    прочитанный тактом (не назван — читается здесь); канал каждого слота — вызов службы хоста."""
     if c.slots is None:
         return []
     got = releases(c) or []
-    active = c.routing.active().slot if c.routing is not None else None
-    out: list[Rec] = []
-    for s in c.slots.list():
-        ch = c.slots.channel(s.id)
-        ver = str(ch.version or "")
-        parsed = parse_version(ver)
-        is_release = parsed is not None and bool(got) and pk.is_release_build(parsed, got)
-        online = bool(ch.online)
-        row: Rec = {"slot": int(s.id), "name": str(s.name), "label": str(s.label or ""), "version": ver,
-                    "online": online, "active": active is not None and int(active) == int(s.id),
-                    "usable": bool(s.usable), "release": is_release}
-        row["participant"] = online and bool(s.usable) and is_release
-        out.append(row)
+    active = _active(c)
+    out = [_row(s, c.slots.channel(s.id), got, active) for s in (c.slots.list() if slots is None else slots)]
     out.sort(key=lambda r: (r["active"], r["slot"]))
     return out
+
+
+def once(c: Ctx, slots: list[Slot] | None = None) -> Rows:
+    """Сборщик строк одного такта: каналы читаются не раньше, чем строки понадобились, и не больше раза — такт,
+    где сервер посреди своего шага, их не читает вовсе."""
+    made: list[list[Rec]] = []
+
+    def rows() -> list[Rec]:
+        if not made:
+            made.append(gateways(c, slots))
+        return made[0]
+    return rows
+
+
+def row(c: Ctx, slot: int) -> Rec | None:
+    """Строка одного слота — одним каналом; слота нет — `None`."""
+    if c.slots is None:
+        return None
+    try:
+        s = c.slots.get(int(slot))
+    except ApiError as e:
+        if e.name == "failed" and (e.data or {}).get("why") == NO_SLOT:
+            return None
+        raise
+    return _row(s, c.slots.channel(s.id), releases(c) or [], _active(c))
 
 
 def server_step(c: Ctx, tgt: Release | None) -> Release | None:
@@ -79,8 +118,8 @@ def behind(version: str, want: tuple[int, ...]) -> bool:
     return got is None or got < want
 
 
-def progress(c: Ctx, run: Rec) -> tuple[int, int]:
-    """(шаг, всего) хода — строке главной и слову хода."""
+def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
+    """(шаг, всего) хода — строке главной и слову хода; строки — сборщика такта."""
     tgt = release_of(c, str(run.get("tag") or ""))
     steps = run.get("steps") or []
     gw_done = {int(s[1]) for s in steps if s[0] == "gw"}
@@ -88,7 +127,7 @@ def progress(c: Ctx, run: Rec) -> tuple[int, int]:
     want = gw_target(c, tgt.tag) if tgt is not None else None
     left = 0
     if want is not None:
-        left = sum(1 for g in gateways(c) if g["participant"] and g["slot"] not in gw_done
+        left = sum(1 for g in rows() if g["participant"] and g["slot"] not in gw_done
                    and behind(g["version"], want.version))
     server_left = 1 if not main and server_step(c, tgt) is not None else 0
     done = len(gw_done) + (1 if main else 0)
@@ -100,9 +139,11 @@ def running(c: Ctx) -> bool:
     return c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN
 
 
-def in_flight(c: Ctx) -> bool:
-    """Шаг какого-либо шлюза ещё не закончен: команда поставлена, ушла или принята — в ходе набора или вне его."""
-    return any(c.store.gw(slot).get("state") in IN_FLIGHT for slot in c.store.gw_slots())
+def in_flight(c: Ctx, slot: int | None = None) -> bool:
+    """Шаг шлюза `slot` (не назван — какого-либо) ещё не закончен: команда поставлена, ушла или принята — в ходе
+    набора или вне его."""
+    slots = c.store.gw_slots() if slot is None else [int(slot)]
+    return any(c.store.gw(s).get("state") in IN_FLIGHT for s in slots)
 
 
 def links_busy(c: Ctx) -> bool:
@@ -119,5 +160,5 @@ def any_of(rows: list[Rec], slot: int) -> Rec | None:
     return next((g for g in rows if g["slot"] == int(slot)), None)
 
 
-__all__ = ["any_of", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "progress",
-           "running", "server_step"]
+__all__ = ["Rows", "any_of", "behind", "gateways", "gw_target", "in_flight", "links_busy", "main_target", "once",
+           "progress", "row", "running", "server_step"]

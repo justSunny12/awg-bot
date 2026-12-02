@@ -266,6 +266,7 @@ def test_a_muted_install_makes_no_start_check(u):
 def test_the_fleet_tick_is_woken_by_slots_and_runs_on_the_server_only(u, make):
     job = u.st.sched.jobs["updates.fleet"]
     assert job.wake == ("slots",) and job.jitter == 10 and job.acts == "host"
+    assert job.at_start is True, "первый такт набора ждёт периода: ход и откат стоят до 40 с после старта"
     assert u.st.sched.when("updates.fleet") == Every(30)
     gw = make(role="gateway")
     assert "updates.fleet" not in gw.st.sched.jobs, "такт набора в сборке шлюза"

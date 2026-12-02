@@ -18,8 +18,8 @@ from typing import Any
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, Out, Rec, Send, new_id,
-                                                now_iso, since, started, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, Out, Rec, Send,
+                                                new_id, now_iso, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
@@ -42,28 +42,28 @@ def begin(c: Ctx, tgt: Release) -> str:
     return rid
 
 
-def tick(c: Ctx, busy: bool, why: str | None) -> Out:
+def tick(c: Ctx, busy: bool, why: str | None, rows: plan.Rows) -> Out:
     """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора и повтор фиксации
     сервера. `busy` — идёт установка, `why` — чем занято перед ступенью сервера (`state.occupied`): одно чтение
-    такта. Ход, ушедший в откат этим же тактом, откатывается им же."""
+    такта; `rows` — сборщик строк слотов этого такта. Ход, ушедший в откат этим же тактом, откатывается им же."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") == RUNNING:
-            out = _forward(c, r, Out(), busy, why)
-            return rollback.backward(c, r, out) if r.get("state") == ROLLING_BACK else out
+            out = _forward(c, r, Out(), busy, why, rows)
+            return rollback.backward(c, r, out, rows) if r.get("state") == ROLLING_BACK else out
         if r.get("state") == ROLLING_BACK:
-            return rollback.backward(c, r, Out())
-        return server.commit_due(c, r, outside.outside(c, r, Out(), busy))
+            return rollback.backward(c, r, Out(), rows)
+        return server.commit_due(c, r, outside.outside(c, r, Out(), busy, rows))
 
 
-def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None) -> Out:
-    if server.wait(c, r, out):
+def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.Rows) -> Out:
+    if server.wait(c, r, out, each):
         return out                                        # сервер посреди своего шага — ждём факта
     tgt = aim.release_of(c, str(r.get("tag") or ""))
     if tgt is None:
         wait_note(c, r, {"why": "releases"})
         return out
-    rows = plan.gateways(c)
+    rows = each()                                         # не раньше: сервер посреди шага каналов не читает
     for g in rows:                                        # шаг шлюза в пути: ждём ответа или признаём недоступным
         st = gw(c, g["slot"])
         if st.get("state") not in IN_FLIGHT:
@@ -123,7 +123,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None) -> Out:
         run_set(c, r)
         out.server, out.step, out.live = "apply", step, True
         return out
-    return commit(c, r, out)
+    return commit(c, r, out, rows)
 
 
 def wait_note(c: Ctx, r: Rec, why: Rec) -> bool:
@@ -191,13 +191,13 @@ def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries
     return (g["slot"], "upd", upd_body(st))
 
 
-def commit(c: Ctx, r: Rec, out: Out) -> Out:
+def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
     """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь; выпуск набора — тег хода."""
     r["state"] = DONE
     r["at"] = now_iso(c)
     run_set(c, r)
     release_set(c, str(r.get("tag") or ""))
-    for g in plan.gateways(c):
+    for g in rows:
         st = gw(c, g["slot"])
         if st.get("run") == r["id"] and st.get("hold") and st.get("state") == "done" and g["online"]:
             out.send.append((g["slot"], "upd_commit", {"id": st["id"]}))
