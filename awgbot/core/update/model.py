@@ -2,13 +2,15 @@
 восстановления из резервной копии.
 
 Коды отказов `denied` (проверка подписи, выпуск старше установленного, файл
-восстановления, занятость установки) — в `core/model.py` (`DeniedWhy`); слова по ним — у бота.
+восстановления) — в `core/model.py` (`DeniedWhy`); занятость — `busy` (`BusyWhy`: `update`,
+`job`); слова по ним — у бота.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, get_args
 
+from awgbot.core.job.model import JobKind
 from awgbot.proto.types import Max, Min, Moment
 
 ARCHIVE_MAX: Final = 256 << 20           # байт архива поставки: настоящий — десятки мегабайт
@@ -22,6 +24,7 @@ Version = Annotated[str, Max(32)]
 HostPath = Annotated[str, Max(PATH_MAX)]  # полный путь файла на хосте; пусто — файла нет
 UnitId = Annotated[str, Max(64)]         # имя временного юнита, который поставила служба хоста
 PrevState = Literal["none", "pending", "kept", "dropped", "busy"]   # итог уборки снимка прежних данных
+KINDS: Final = len(get_args(JobKind))    # видов заданий: каждый идёт не больше чем одним заданием
 
 
 @dataclass(frozen=True)
@@ -48,12 +51,15 @@ class PrevData:
 
 @dataclass(frozen=True)
 class UpdateState:
-    """Занятость установки: идёт установка, фиксация, откат или восстановление (замок
-    установки держит живой процесс либо архив как раз проверяется и уходит юниту).
-    Постоянный признак: по нему отказывают подключение шлюза, смена ключей линка, ход
-    набора и обновление из чата."""
+    """Два факта на момент вызова. `busy` — занятость установки: идёт установка, фиксация,
+    откат или восстановление (замок установки держит живой процесс либо архив как раз
+    проверяется и уходит юниту); постоянный признак: по нему отказывают подключение шлюза,
+    смена ключей линка, ход набора и обновление из чата; от заданий не зависит. `jobs` — виды
+    идущих заданий службы хоста (пусто — нет). Начать установку можно, когда `not busy and
+    not jobs`."""
     busy: bool
+    jobs: Annotated[tuple[JobKind, ...], Max(KINDS)] = ()
 
 
 __all__ = ["ARCHIVE_MAX", "SIG_MAX", "HOLD", "PATH_MAX", "Hold", "Sha256", "SigText", "Version", "HostPath", "UnitId",
-           "PrevState", "Accepted", "PrevData", "UpdateState"]
+           "PrevState", "KINDS", "Accepted", "PrevData", "UpdateState"]

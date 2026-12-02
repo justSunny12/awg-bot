@@ -43,8 +43,12 @@
 
 Порядок старта: отпечаток поставки (до всего — по нему сверяется привет), каталог
 принятого состояния, ограждающие ресурсы из него на хост, сокет, отложенные шаги модулей,
-такт сверки. Остановка по SIGTERM и SIGINT: приём закрыт, начатые операции дожидаются
-своего срока.
+такт сверки. Остановка по SIGTERM и SIGINT: приём закрыт (новому соединению — отказ
+транспорта), начатые операции дожидаются своего срока (не дольше самого длинного вызова и
+`STOP_GRACE_S` сверх него), идущие задания — своего конца (у каждого свой предел; строка журнала
+раз в 30 с), затем модули сохраняют напоследок. Задание, оборванное посреди шага (пакет, скрипт
+поставки), оставило бы хост наполовину переделанным; поэтому юнит шлёт сигнал только главному
+процессу (`KillMode=mixed`: программы заданий его не получают) и ждёт остановки до 45 минут.
 
 Коды выхода: 0 — остановлен по сигналу; 1 — не поднялся (причина строкой в журнале);
 2 — окружение задано неверно.
@@ -66,6 +70,7 @@ from pathlib import Path
 from typing import Mapping
 
 from awgbot.common import log as reqlog
+from awgbot.common import timeouts
 from awgbot.core import dispatch, server, tick
 from awgbot.core.desired import Desired
 from awgbot.core.os import applylock
@@ -82,6 +87,7 @@ log = logging.getLogger("awgbot.core")
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
 AGENT_USER = "awg-agent"
 SCALE_MIN = 0.01                                                  # множитель сроков: не меньше, иначе сроки — доли мс
+STOP_GRACE_S = 5.0                                                # с сверх самого длинного вызова: ответ успевает уйти
 
 
 @dataclass(frozen=True)
@@ -290,7 +296,8 @@ def assemble(env: Mapping[str, str]) -> dispatch.Core:
 async def serve(conf: Settings, stop: asyncio.Event) -> None:
     """Поднять службу хоста и держать до `stop`."""
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
-    core = await asyncio.to_thread(core_of, conf)
+    base = await asyncio.to_thread(base_of, conf)
+    core = await asyncio.to_thread(server.build, base)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой операции
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
@@ -309,8 +316,9 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     try:
         await stop.wait()
     finally:
-        await listener.close()
+        await listener.close(timeouts.LOCAL_CALL_MAX + STOP_GRACE_S)
         await asyncio.gather(ticking, return_exceptions=True)
+        await asyncio.to_thread(base.jobs.drain)                 # своего срока нет: предел — у каждого задания
         try:
             await asyncio.to_thread(core.stop)                   # что модули сохраняют напоследок
         except Exception:                                        # noqa: BLE001 — остановку это не держит

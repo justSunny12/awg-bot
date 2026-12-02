@@ -223,14 +223,14 @@ def test_a_file_not_right_in_the_backup_directory_is_denied_copy_before_anything
     assert host.calls() == [], "отвергнутый путь дошёл до программы"
 
 
-def test_restore_while_an_installer_holds_the_lock_is_denied_installing(host, core_as):
+def test_restore_while_an_installer_holds_the_lock_is_busy_update(host, core_as):
     mk.live_installer(host)
     copy = mk.backup(host)
-    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "denied", "installing")
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "busy", "update")
     assert mk.spawns(host) == []
 
 
-def test_restore_while_an_archive_is_being_handed_over_is_denied_installing(host, core_as):
+def test_restore_while_an_archive_is_being_handed_over_is_busy_update(host, core_as):
     """Своя проверка архива держит замок так же, как живой установщик."""
     import tempfile
     host.program(mk.SPAWN, gate="spawn")
@@ -246,8 +246,7 @@ def test_restore_while_an_archive_is_being_handed_over_is_denied_installing(host
     t.start()
     try:
         host.wait_started(mk.SPAWN)
-        outcome.assert_refusal(core_as("agent").refused("update.restore", copy=mk.backup(host)), "denied",
-                               "installing")
+        outcome.assert_refusal(core_as("agent").refused("update.restore", copy=mk.backup(host)), "busy", "update")
     finally:
         host.open_gate("spawn")
         t.join(30)

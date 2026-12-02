@@ -278,6 +278,10 @@ install_unit() {  # юниты трёх частей и цель; автозаг
     # разным кодом друг друга не примут (привет сверяет отпечаток поставки).
     # Сторож обновления — здесь, и только здесь: откат до старта должен случиться раньше, чем служба
     # хоста поднимется на коде, который сейчас уберут, а агент стартует после неё (After=).
+    # Остановка ждёт идущие задания службы хоста до конца: шаг, оборванный посреди (пакет, скрипт
+    # поставки), оставил бы хост наполовину переделанным. Сигнал — только главному процессу
+    # (KillMode=mixed), срок — 45 минут; порознь нельзя: mixed без срока добил бы программы заданий
+    # сразу после выхода главного процесса.
     cat > "$CORE_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: host core
@@ -306,6 +310,8 @@ ExecStartPre=-$INSTALL_DIR/awg-bot.sh __update_guard --start
 ExecStart="$INSTALL_DIR/venv/bin/python" -m awgbot core
 Restart=always
 RestartSec=5
+KillMode=mixed
+TimeoutStopSec=45min
 
 [Install]
 WantedBy=multi-user.target

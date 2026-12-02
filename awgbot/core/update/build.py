@@ -10,8 +10,10 @@
 корнем; `None` — ключи установленной поставки, `core/keys/`). Сверх `Base`: установленная
 версия — выпуск самой поставки (`proto/release.py::VERSION`): с ней сверяется версия
 принятого архива (понижения нет).
-Реестр заданий, хранилище образов, замок обвязки и множитель сроков модулю не нужны: свои
-ожидания у него только в сроках программ (их множит хост). Шагов жизни нет.
+Реестр заданий: установка читает идущие задания и сама становится входом заданий (`Jobs.guard`) —
+файл замка заданий в каталоге состояния службы хоста (`_res.JOBS_LOCK`). Хранилище образов, замок
+обвязки и множитель сроков модулю не нужны: свои ожидания у него только в сроках программ (их
+множит хост). Шагов жизни нет.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from pathlib import Path
 from awgbot.core import verify
 from awgbot.core.os.base import Base, Built
 from awgbot.core.update import api
+from awgbot.core.update._res import JOBS_LOCK
 from awgbot.core.update.ops import Update
 from awgbot.proto import release as own_release
 
@@ -27,5 +30,8 @@ from awgbot.proto import release as own_release
 def build(base: Base) -> Built:
     p = base.paths
     keys = Path(base.real(str(p.keys_dir))) if p.keys_dir is not None else verify.KEYS_DIR
-    return Built("update", api.Api, Update(base.host, awg_bot=p.awg_bot, agent_data=p.agent_data,
-                                           state=None if p.state is None else str(p.state), installed=own_release.VERSION, keys_dir=keys))
+    state = None if p.state is None else str(p.state)
+    update = Update(base.host, base.jobs, awg_bot=p.awg_bot, agent_data=p.agent_data, state=state,
+                    installed=own_release.VERSION, keys_dir=keys)
+    base.jobs.guard(update.admit, lock=None if state is None else base.real(f"{state.rstrip('/')}/{JOBS_LOCK}"))
+    return Built("update", api.Api, update)

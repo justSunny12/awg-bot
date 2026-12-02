@@ -34,6 +34,7 @@ def scripts(core_system):
     core_system.program(HOST_SCRIPT, out="обвязка хоста: готово\n", install=False)
     core_system.program(LINK_SCRIPT, out="link: awglink up\n", install=False)
     core_system.program("systemctl", out=UNITS_WITH, has=["list-unit-files"])
+    core_system.program("dpkg-query", out="ii ")
     core_system.program("apt-get", out="Setting up dnsmasq (2.90-4) ...\n")
     return core_system
 
@@ -261,3 +262,49 @@ def test_an_image_out_of_shape_on_disk_is_no_values(core_system, core_as, script
     image.write_text(image.read_text(encoding="utf-8").replace("10.8.1.0/24", "10.8.1.0/24;id"), encoding="utf-8")
     outcome.assert_refusal(agent.refused("route.provision", keepalive="25-35"), "unavailable", "params")
     assert _steps(core_system) == []
+
+
+# ── пакет резолвера судится по dpkg, а не по юниту на диске ─────────────────
+@pytest.mark.parametrize("status", ["iF ", "iU ", "rc "])
+def test_a_present_unit_with_an_unfinished_package_still_installs_the_package(core_system, core_as, scripts, status):
+    """Юнит ложится раньше, чем пакет настроен: оборванный `apt` оставлял юнит, и развёртывание
+    шаг пакета больше не звало — обвязка без резолвера считалась развёрнутой."""
+    core_system.program("dpkg-query", out=status)
+    _agent, _job, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok")
+    assert _steps(core_system)[0] == "apt", _steps(core_system)
+    [ask] = core_system.calls("dpkg-query")
+    assert "dnsmasq" in ask.args, ask.argv
+
+
+@pytest.mark.parametrize("answer", [{"out": "ii "},
+                                    {"code": 1, "err": "dpkg-query: no packages found matching dnsmasq\n"}])
+def test_an_installed_or_unknown_package_needs_no_package_step(core_system, core_as, scripts, answer):
+    """`ii` — пакет на месте; пакета dpkg не знает — юнит чужой (как и прежде, пакет не ставится)."""
+    core_system.program("dpkg-query", **answer)
+    _agent, _job, ran = _run(core_as)
+    outcome.assert_ran(ran, "ok")
+    assert "apt" not in _steps(core_system), _steps(core_system)
+
+
+def _unit_refused(core_system, core_as, end, why=None):
+    agent, job, _ran = _run(core_as)
+    got = agent.call("route.provision_result", job=job)
+    assert got.step == "unit", got
+    outcome.assert_ran(got.ran, end, **({"why": why} if why else {}))
+    assert _steps(core_system) == [], "шаги шли без ответа о пакете"
+
+
+def test_without_dpkg_query_the_unit_step_is_refused(core_system, core_as, scripts):
+    core_system.uninstall("dpkg-query")
+    _unit_refused(core_system, core_as, "refused", "tool_missing")
+
+
+def test_a_failing_package_read_is_a_refusal_of_the_unit_step(core_system, core_as, scripts):
+    core_system.program("dpkg-query", code=2, err="dpkg-query: error: parsing file\n")
+    _unit_refused(core_system, core_as, "refused", "read")
+
+
+def test_a_silent_package_read_is_a_timeout_of_the_unit_step(core_system, core_fast, core_as, scripts):
+    core_system.program("dpkg-query", hang=True)
+    _unit_refused(core_system, core_as, "timeout")

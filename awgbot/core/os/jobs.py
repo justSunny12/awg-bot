@@ -10,10 +10,22 @@
 (`ApiError` программы), становится исходом по тому же правилу, что у скрипта: снята по
 сроку — `timeout`; программы нет — `tool_missing`; не запустилась — `spawn`; иное —
 `unknown` с текстом отказа. Сбой кода — `unknown` и трасса в журнале: поток не падает.
+
+Вход заданий (`guard`) — проверка владельца установки под замком реестра: идёт установка или
+архив как раз принимается — заданию отказ, и её ответ с новым заданием неделимы (установка
+судит о заданиях под своим замком тем же реестром). Пока идёт хоть одно задание, реестр
+держит `flock` на файле замка заданий: установщик из терминала узнаёт о заданиях пробой
+этого замка, без сокета и без отметки с номером процесса, — умер процесс, ядро замок
+отпустило, устаревшего состояния не бывает. Замок берётся на переходе «заданий 0 → 1» и
+отпускается на «1 → 0»; не взят за `LOCK_WAIT_S` (его как раз пробует установщик) —
+заданию `busy{why: update}`. Остановка службы хоста ждёт идущие задания до конца (`drain`):
+оборванный посреди шаг (пакет, скрипт поставки) оставил бы хост наполовину переделанным.
 """
 from __future__ import annotations
 
+import fcntl
 import logging
+import os
 import secrets
 import threading
 import time
@@ -22,13 +34,16 @@ from typing import Any, Callable, Final, Generic, TypeVar
 
 from awgbot.core.job.model import JOB_ID, KEEP_S, WAIT_MAX, Job, JobHow, JobId, JobKind
 from awgbot.core.model import Ran, Why
-from awgbot.core.os.host import tail
+from awgbot.core.os.host import errno_word, tail
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
 
 D = TypeVar("D")
 MAX_KEPT: Final = 64                     # итогов в памяти; старше — забываются раньше срока
+LOCK_WAIT_S: Final = 2.0                 # с — замок заданий занят пробой установщика: дольше задание не ждёт
+LOCK_POLL_S: Final = 0.05                # шаг повторной попытки взять замок заданий
+DRAIN_LOG_S: Final = 30.0                # строка журнала об идущих заданиях, пока остановка их ждёт
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,16 @@ class Jobs:
         self._lock: Final = threading.Lock()
         self._cond: Final = threading.Condition(self._lock)
         self._jobs: dict[str, _Entry] = {}
+        self._admit: Callable[[], None] | None = None
+        self._lock_path: str | None = None
+        self._lock_fd: int | None = None
+
+    def guard(self, admit: Callable[[], None], *, lock: str | None) -> None:
+        """Вход заданий: `admit` зовётся под замком реестра перед каждым новым заданием и
+        отказывает ему своим `ApiError`; `lock` — настоящий путь файла замка заданий (`None` —
+        замка нет: каталога состояния нет, установщика тоже). Зовёт сборка один раз."""
+        self._admit = admit
+        self._lock_path = lock
 
     # ── для модулей службы хоста ─────────────────────────────────────────────
     def start(self, kind: JobKind, run: Callable[[], Outcome[Any]]) -> JobId:
@@ -66,6 +91,10 @@ class Jobs:
             self._sweep()
             if any(e.kind == kind and not e.done for e in self._jobs.values()):
                 raise ApiError("busy", {"why": "job", "kind": kind})
+            if self._admit is not None:
+                self._admit()
+            if not self._busy():
+                self._take()
             entry = _Entry(secrets.token_hex(JOB_ID // 2), kind, self.clock())
             self._jobs[entry.id] = entry
         try:
@@ -75,6 +104,8 @@ class Jobs:
             # до перезапуска службы хоста
             with self._lock:
                 self._jobs.pop(entry.id, None)
+                if not self._busy():
+                    self._drop()
             raise
         log.info("задание %s (%s) начато", entry.id, kind)
         return JobId(entry.id)
@@ -99,6 +130,8 @@ class Jobs:
             got = Outcome(Ran("refused", why="unknown", text=tail(type(e).__name__)))
         with self._cond:
             entry.done, entry.outcome, entry.finished = True, got, self.clock()
+            if not self._busy():
+                self._drop()
             self._cond.notify_all()
         ran = got.ran
         log.info("задание %s (%s): %s %s", entry.id, entry.kind, ran.end, ran.how or ran.why or "")
@@ -122,6 +155,54 @@ class Jobs:
         with self._lock:
             return tuple(e.view() for e in self._jobs.values() if not e.done)
 
+    def drain(self) -> None:
+        """Ждать, пока не кончатся идущие задания (остановка службы хоста): своего срока у
+        ожидания нет — у каждого задания свой предел. Раз в `DRAIN_LOG_S` — строка журнала:
+        что идёт и сколько."""
+        with self._cond:
+            while self._busy():
+                now = self.clock()
+                log.info("остановка ждёт задания: %s", ", ".join(
+                    f"{e.kind} ({int(now - e.started)} с)" for e in self._jobs.values() if not e.done))
+                self._cond.wait(DRAIN_LOG_S)
+
+    # ── замок заданий (под замком реестра) ───────────────────────────────────
+    def _busy(self) -> bool:
+        return any(not e.done for e in self._jobs.values())
+
+    def _take(self) -> None:
+        """Взять замок заданий за `LOCK_WAIT_S`; занят — `busy{why: update}`; файл не открылся —
+        `failed{why: lock}`: задание без замка установщик не увидел бы."""
+        if self._lock_path is None or self._lock_fd is not None:
+            return
+        try:
+            fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError as e:
+            raise ApiError("failed", {"why": "lock", "detail": errno_word(e)}) from None
+        try:
+            os.fchmod(fd, 0o600)
+            deadline = self.clock() + LOCK_WAIT_S
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if self.clock() >= deadline:
+                        raise ApiError("busy", {"why": "update"}) from None
+                    time.sleep(LOCK_POLL_S)
+        except OSError as e:
+            os.close(fd)
+            raise ApiError("failed", {"why": "lock", "detail": errno_word(e)}) from None
+        except BaseException:
+            os.close(fd)
+            raise
+        self._lock_fd = fd
+
+    def _drop(self) -> None:
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)                  # закрытие отпускает flock
+            self._lock_fd = None
+
     def _sweep(self) -> None:
         now = self.clock()
         for key in [k for k, e in self._jobs.items() if e.done and now - e.finished > KEEP_S]:
@@ -144,4 +225,4 @@ def _fault(e: ApiError) -> Ran[JobHow]:
     return Ran("refused", why=code, text=tail(" ".join(x for x in (e.name, str(why or ""), detail) if x)))
 
 
-__all__ = ["MAX_KEPT", "Outcome", "Jobs"]
+__all__ = ["MAX_KEPT", "LOCK_WAIT_S", "DRAIN_LOG_S", "Outcome", "Jobs"]

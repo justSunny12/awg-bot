@@ -92,13 +92,13 @@ def test_every_check_code_of_the_signature_is_a_denial_reason_of_the_contract():
     её своими словами, а не «неизвестная ошибка»."""
     denied = set(get_args(core_model.DeniedWhy))
     assert set(verify.WORDS) <= denied, sorted(set(verify.WORDS) - denied)
-    assert {"no_sig", "older", "installing", "copy"} <= denied
+    assert {"no_sig", "older", "copy"} <= denied
 
 
 def test_the_install_busy_code_is_one_word_on_both_levels():
-    """Занятость установки: отказ операции `busy{update}`, у восстановления — `denied{installing}`;
-    прежнего `install_busy` и `downgrade` нет."""
+    """Занятость установки: отказ операции `busy{update}` — и у восстановления (прежних `installing`,
+    `install_busy` и `downgrade` нет)."""
     assert "update" in get_args(core_model.BusyWhy)
-    for gone in ("install_busy", "downgrade", "release", "version"):
+    for gone in ("install_busy", "installing", "downgrade", "release", "version"):
         assert gone not in get_args(core_model.DeniedWhy), gone
 

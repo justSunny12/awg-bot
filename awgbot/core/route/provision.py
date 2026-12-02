@@ -2,9 +2,10 @@
 
 Шаги идут подряд, и каждый — со своим сроком:
 
-    unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`)
-    apt    юнита нет — пакет резолвера (`apt-get install`): пакет dnsmasq-base даёт
-           только программу, а обвязке нужен юнит
+    unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`);
+           есть — каков пакет резолвера у dpkg (`dpkg-query`)
+    apt    юнита нет либо пакет не доустановлен — пакет резолвера (`apt-get install`):
+           пакет dnsmasq-base даёт только программу, а обвязке нужен юнит
     host   обвязка хоста (`routing-host-setup.sh --apply`)
     pin    её закрепление от перезагрузки (`--install-unit`)
     link   линк до шлюза (`routing-link-setup.sh --apply`)
@@ -93,7 +94,10 @@ class Provision:
             return _end("unit", listed)
         steps: list[tuple[ProvStep, list[str], Mapping[str, str]]] = []
         # код 0 и имя в выводе — юнит есть; иной код — systemd такого не знает
-        if listed.code != 0 or RESOLVER_UNIT not in listed.out:
+        need = listed.code != 0 or RESOLVER_UNIT not in listed.out or self._unfinished()
+        if isinstance(need, Ran):
+            return _end("unit", need)
+        if need:
             steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends", RESOLVER_PACKAGE], APT_ENV))
         steps += [("host", [folder + HOST_SCRIPT, "--apply"], host_env),
                   ("pin", [folder + HOST_SCRIPT, "--install-unit"], host_env)]
@@ -109,6 +113,21 @@ class Provision:
                 return _end(name, scriptout.refused(why, text=text))
             last = scriptout.ok("done", warns=scriptout.warns_of(text, where=argv[0].rsplit("/", 1)[-1]), text=text)
         return Outcome(_job(last), Provisioned(None, last))
+
+    def _unfinished(self) -> bool | Step:
+        """Юнит резолвера есть — судит пакет, а не след на диске: юнит ложится раньше, чем
+        пакет настроен, и `apt`, оборванный посреди, оставил бы обвязку без резолвера. `ii` —
+        пакет на месте; пакета dpkg не знает (код 1) — юнит чужой, пакет не нужен; любое другое
+        состояние (`iF`, `iU`, …) — шаг пакета нужен. Чтение не удалось — исход отказа: шаг
+        `unit` не решён. Недоделанные чужие пакеты (`dpkg --configure`) — не дело задания."""
+        done = self._step(["dpkg-query", "-W", "-f=${db:Status-Abbrev}", RESOLVER_PACKAGE], UNIT_S)
+        if isinstance(done, Ran):
+            return done
+        if done.code == 1:
+            return False
+        if done.code != 0:
+            return scriptout.refused("read", text=(done.out + done.err).strip())
+        return done.out.strip()[:2] != "ii"
 
     def _step(self, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Step:
         """Запуск шага: итог программы (код — любой, судит вызывающий) либо готовый исход

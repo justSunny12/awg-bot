@@ -43,6 +43,11 @@ root. Установщик читает архив уже после того, �
 только читает её и пробует pid сама — агент чужих процессов не пробует. Отметка лежит в
 каталоге данных агента: читается без следования ссылкам, неблокирующим открытием и только
 обычным файлом (канал на её месте не держит поток).
+
+Установка, откат набора и восстановление останавливают службу хоста, а шаг задания, оборванный
+посреди, оставил бы хост наполовину переделанным: идёт задание — им `busy{why: job, kind}`, идёт
+установка — заданию `busy{why: update}` (вход заданий `admit` реестр зовёт под своим замком). `_busy`
+берётся раньше чтения заданий, а вход проверяет его под замком реестра — пара неделима.
 """
 from __future__ import annotations
 
@@ -59,6 +64,7 @@ from typing import Final, Mapping, Sequence
 
 from awgbot.core import verify
 from awgbot.core.os.host import Host, errno_word, read_failed, tail
+from awgbot.core.os.jobs import Jobs
 from awgbot.core.update._res import (ARCHIVE_PREFIX, BACKUPS, PENDING, PENDING_PLAN, RESTORE_PREFIX, RUNNING,
                                      SIG_SUFFIX, TMP_DIR, UNIT_APPLY, UNIT_COMMIT, UNIT_RESTORE, UNIT_REVERT,
                                      WORK_PREFIX)
@@ -112,11 +118,11 @@ def _denied(why: str, sig: str, **more: object) -> ApiError:
     return ApiError("denied", {"why": why, **more})
 
 
-def _restore_denied(why: str) -> ApiError:
+def _restore_denied(why: str, name: str = "denied", **more: object) -> ApiError:
     """Отказ запуска восстановления — с причиной и в журнал. Пути в строку не
     идут: не прошедший проверку путь назвал вызывающий."""
     log.warning("восстановление не запущено: %s", why)
-    return ApiError("denied", {"why": why})
+    return ApiError(name, {"why": why, **more})
 
 
 def _word(e: ApiError | OSError) -> str:
@@ -146,14 +152,15 @@ def _spawn_failed(program: str, **more: object) -> ApiError:
 
 
 class Update:
-    def __init__(self, host: Host, *, awg_bot: str, agent_data: str, state: str | None, installed: str,
-                 keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR) -> None:
-        """`awg_bot` — установщик поставки (полный путь хоста); `agent_data` — каталог данных
+    def __init__(self, host: Host, jobs: Jobs, *, awg_bot: str, agent_data: str, state: str | None,
+                 installed: str, keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR) -> None:
+        """`jobs` — реестр заданий службы хоста; `awg_bot` — установщик поставки (полный путь хоста); `agent_data` — каталог данных
         агента (каталог резервных копий); `state` — каталог состояния службы хоста (в нём
         отметка установщика; `None` — каталога нет, установщика тоже); `installed` — версия
         установленной поставки; `keys_dir` — ключи подписи установленной поставки;
         `tmp_dir` — куда ложится архив (установщик убирает его только из `/tmp`)."""
         self._host: Final = host
+        self._jobs: Final = jobs
         self._bin: Final = awg_bot
         self._keys: Final = keys_dir
         self._installed: Final = installed
@@ -174,8 +181,7 @@ class Update:
             if not self._busy.acquire(blocking=False):
                 raise ApiError("busy", {"why": "update"})
             try:
-                if self._install_running():
-                    raise ApiError("busy", {"why": "update"})
+                self._idle()
                 return self._apply(archive, sig, hold, sha256)
             finally:
                 self._busy.release()
@@ -271,9 +277,22 @@ class Update:
 
     # ── занятость установки ──────────────────────────────────────────────────
     def state(self) -> UpdateState:
-        if self._busy.locked():
-            return UpdateState(True)
-        return UpdateState(self._install_running())
+        busy = self._busy.locked() or self._install_running()
+        return UpdateState(busy, tuple(dict.fromkeys(j.kind for j in self._jobs.running())))
+
+    def admit(self) -> None:
+        """Вход заданий (зовёт реестр под своим замком): идёт установка или архив как раз
+        принимается — `busy{why: update}`; отметка установщика не читается — `failed{why: read}`."""
+        if self._busy.locked() or self._install_running():
+            raise ApiError("busy", {"why": "update"})
+
+    def _idle(self) -> None:
+        """Под замком `_busy`: идёт задание — `busy{why: job, kind}`; идёт установка — `busy{why: update}`."""
+        kinds = [j.kind for j in self._jobs.running()]
+        if kinds:
+            raise ApiError("busy", {"why": "job", "kind": kinds[0]})
+        if self._install_running():
+            raise ApiError("busy", {"why": "update"})
 
     def _install_running(self) -> bool:
         """Замок установки занят: pid установщика в его отметке жив (скрипт восстановления
@@ -310,7 +329,13 @@ class Update:
 
     def revert(self) -> None:
         self._present()
-        self._detach(UNIT_REVERT, [self._bin, "__update_revert"], {})
+        if not self._busy.acquire(blocking=False):
+            raise ApiError("busy", {"why": "update"})
+        try:
+            self._idle()
+            self._detach(UNIT_REVERT, [self._bin, "__update_revert"], {})
+        finally:
+            self._busy.release()
 
     def revert_ready(self) -> bool:
         self._present()
@@ -349,10 +374,13 @@ class Update:
         try:
             self._present()
             if not self._busy.acquire(blocking=False):   # архив установки как раз проверяется и уходит юниту
-                raise _restore_denied("installing")
+                raise _restore_denied("update", "busy")
             try:
-                if self._install_running():
-                    raise _restore_denied("installing")
+                try:
+                    self._idle()
+                except ApiError as e:
+                    log.warning("восстановление не запущено: %s", e.data.get("why"))
+                    raise
                 work = self._stage(opened)
                 staged = f"{work}/{name}"
                 try:

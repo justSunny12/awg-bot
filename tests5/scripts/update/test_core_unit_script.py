@@ -346,6 +346,14 @@ def test_the_core_unit_runs_the_update_guard_first_and_then_python_directly(unit
     assert units.values("core", "RestartPreventExitStatus") == []
 
 
+def test_the_core_stop_waits_for_its_jobs_and_signals_only_the_main_process(units):
+    """Остановка службы хоста ждёт идущие задания до конца: сигнал — только главному процессу
+    (`KillMode=mixed`), срок — 45 минут. Порознь нельзя: `mixed` без срока добивает программы
+    заданий сразу после выхода главного процесса, срок без `mixed` — их снимает сам сигнал."""
+    v = lambda key: units.values("core", key)   # noqa: E731
+    assert v("KillMode") == ["mixed"] and v("TimeoutStopSec") == ["45min"], units.text("core")
+
+
 def test_the_core_unit_orders_after_the_gateway_plumbing_only_on_a_gateway(units):
     """На шлюзе core — после юнита обвязки, агент и бот — после core цепочкой (сами обвязку
     не называют); на сервере про обвязку шлюза ни один юнит не знает."""

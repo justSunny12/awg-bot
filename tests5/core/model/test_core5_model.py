@@ -105,12 +105,12 @@ def test_a_reading_program_has_three_named_failures_and_a_missing_one_is_unavail
     assert {"program", "scripts"} <= set(get_args(M.UnavailableWhy))
 
 
-def test_the_installation_lock_is_named_installing_and_the_downgrade_older():
-    """Код занятости установки — `installing`, отказ понижения — `older`; прежних слов в
-    договоре нет ни в одном файле."""
+def test_the_installation_lock_is_busy_update_and_the_downgrade_older():
+    """Занятость установки — `busy{why: update}` (у восстановления тоже), отказ понижения —
+    `older`; прежних слов в договоре нет ни в одном файле."""
     denied = set(get_args(M.DeniedWhy))
-    assert {"installing", "older", "class"} <= denied
-    assert not {"install_busy", "downgrade"} & denied
+    assert {"older", "class"} <= denied and "update" in get_args(M.BusyWhy)
+    assert not {"install_busy", "downgrade", "installing"} & denied
     for path in CONTRACT_FILES:
         text = path.read_text(encoding="utf-8")
         assert "install_busy" not in text and "downgrade" not in text, path

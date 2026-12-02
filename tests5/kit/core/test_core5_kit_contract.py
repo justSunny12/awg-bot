@@ -123,10 +123,10 @@ def test_a_nested_outcome_is_checked_too():
 # ── отказы ───────────────────────────────────────────────────────────────────
 def test_a_refusal_is_checked_against_the_list_of_its_name():
     outcome.check_refusal(ApiError("failed", {"why": "exit", "program": "ss", "code": 1, "detail": "boom"}))
-    outcome.check_refusal(ApiError("denied", {"why": "installing"}))
+    outcome.check_refusal(ApiError("denied", {"why": "copy"}))
     outcome.check_refusal(ApiError("invalid", {"why": "not_listed", "path": "$.name"}))
     outcome.check_refusal(ApiError("stale", {"gen": 3}))
-    for bad in [ApiError("failed", {"why": "nope"}), ApiError("denied", {"why": "install_busy"}),
+    for bad in [ApiError("failed", {"why": "nope"}), ApiError("denied", {"why": "install_busy"}), ApiError("denied", {"why": "installing"}),
                 ApiError("limit", {"why": "confs"}), ApiError("stale", {"why": "x", "gen": 1}),
                 ApiError("failed", {"why": "read", "detail": "x" * 1001})]:
         with pytest.raises(AssertionError):
