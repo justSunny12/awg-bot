@@ -14,12 +14,10 @@ import pytest
 os.environ["AWG_RELEASE_NO_KEYCHAIN"] = "1"
 os.environ.setdefault("AWG_BUILD_UNSIGNED", "1")
 
-# сторож сети — общий с процессами ролей стенда экранов (`tests5/kit/netguard.py`); журнал попыток
-# по прежнему имени читают фикстуры каталогов (`roles`, `bot/screens`) и тест сессии Telegram
+# сторож сети — общий с процессами ролей стенда экранов (`tests5/kit/netguard.py`)
 from tests5.kit import netguard  # noqa: E402 — окружение задаётся раньше любого импорта кода
 
 netguard.install()
-_attempts = netguard.attempts
 
 
 @pytest.fixture(autouse=True)

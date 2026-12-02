@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from tests5 import conftest as closed
+from tests5.kit import netguard
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 
 
 @pytest.fixture(autouse=True)
 def _network_closed():
-    closed._attempts.clear()
+    netguard.take()
     yield
-    left = list(closed._attempts)
-    closed._attempts.clear()
+    left = netguard.take()
     assert not left, "стенд пытался выйти в сеть: " + "; ".join(left)

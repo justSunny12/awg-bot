@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import socket
-import sys
 from typing import Any
 
 import aiohttp
@@ -21,6 +20,7 @@ from aiogram.methods import GetMe
 
 from awgbot.bot.tg import session as tg_session
 from awgbot.common import timeouts
+from tests5.kit import netguard
 from tests5.kit.tg import connect_refused
 
 TOKEN = "4242:" + "DUMMY" * 5
@@ -183,9 +183,7 @@ async def test_the_test_suite_network_guard_still_closes_the_subclass(monkeypatc
     """Сторож сети тестов срабатывает и через наследника `AiohttpSession` с наследником коннектора: ни один тест
     не ходит в Telegram, а запрос доходит до установления соединения."""
     monkeypatch.setattr(tg_session, "RETRY_PAUSE_S", 0)
-    guard = sys.modules["tests5.conftest"]
     with pytest.raises(TelegramNetworkError):
         await bot(GetMe())
-    tried = list(guard._attempts)                                # noqa: SLF001 — сторож ведёт свой список
-    guard._attempts.clear()                                      # noqa: SLF001 — попытка здесь — и есть проверка
+    tried = netguard.take()                                      # попытка здесь — и есть проверка
     assert tried and all("api.telegram.org" in t for t in tried)

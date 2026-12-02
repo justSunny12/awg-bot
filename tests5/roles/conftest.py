@@ -9,20 +9,19 @@ from __future__ import annotations
 
 import pytest
 
-from tests5 import conftest as closed
+from tests5.kit import netguard
 
 
 @pytest.fixture(autouse=True)
 def _network_closed():
-    closed._attempts.clear()
+    netguard.take()
     yield
-    left = list(closed._attempts)
-    closed._attempts.clear()
+    left = netguard.take()
     assert not left, "тест пытался выйти в сеть: " + "; ".join(left)
 
 
 @pytest.fixture
 def network() -> list[str]:
     """Попытки выйти в сеть с начала теста; тест, разрешивший их сетевому такту, очищает список сам."""
-    return closed._attempts
+    return netguard.attempts
 

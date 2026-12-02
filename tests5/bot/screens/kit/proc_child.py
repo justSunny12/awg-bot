@@ -13,6 +13,9 @@
   поэтому вызов — под замком;
 - журнал: корневой обработчик процесса шлёт записи миру, тот переиздаёт их своим логгерам (их видит `caplog`).
 
+Процесс с ролью (`Job.role`) поднимает её командой мира `up` (`proc_role.py`): провал подъёма — ответ этой команды,
+а не смерть процесса; роль останавливается до ответа на `down`.
+
 Исключение через границу — `Fault`: само, если переживает pickle туда и обратно тем же типом, и всегда тип, текст и
 трасса той стороны, где оно случилось (`HostRefused` с позиционным `refusal` обратно не собирается — его везёт текст).
 """
@@ -50,6 +53,8 @@ class Job:
     unmodeled: frozenset[str] = frozenset()   # шаги старта, которые модель хоста стенда не отвечает
     ports: tuple[str, ...] = ()           # обратные порты: вызов уходит в мир
     log_level: int = logging.WARNING      # уровень корня журнала процесса роли
+    nets: tuple[str, ...] = ()            # модули, чей сетевой порт — у мира (обратный порт `net`)
+    reopen: bool = False                  # база роли уже есть: перезапуск открывает её, а не создаёт
 
 
 @dataclass(frozen=True)
@@ -134,6 +139,7 @@ def _version() -> tuple[str, str]:
 
 
 COMMANDS: dict[str, Callable[..., Any]] = {"version": _version, "run": _run}
+DOWNS: list[Callable[[], None]] = []     # остановка того, что поднято в процессе (роль), — до ответа на `down`
 
 
 def main(job: Job, control: Connection, back: Connection, log: Connection) -> None:
@@ -145,6 +151,9 @@ def main(job: Job, control: Connection, back: Connection, log: Connection) -> No
     root.setLevel(job.log_level)
     bridge = _Back(back)
     _ports.update({name: functools.partial(bridge.call, name) for name in job.ports})
+    if job.role is not None:
+        from . import proc_role         # роль поднимает команда мира `up`: её исход — ответ, а не смерть процесса
+        COMMANDS.update(proc_role.commands(job))
     _serve(control)
 
 
@@ -155,6 +164,12 @@ def _serve(control: Connection) -> None:
         except (EOFError, OSError):
             return
         if op == "down":
+            try:
+                for stop in DOWNS:
+                    stop()
+            except BaseException as exc:  # noqa: BLE001 — провал остановки роли — исход `down` для мира
+                control.send(("err", fault(exc)))
+                return
             control.send(("ok", netguard.take()))
             return
         try:
@@ -169,4 +184,4 @@ def _serve(control: Connection) -> None:
             control.send(("err", fault(exc)))
 
 
-__all__ = ["COMMANDS", "Fault", "Job", "fault", "main", "port", "raised"]
+__all__ = ["COMMANDS", "DOWNS", "Fault", "Job", "fault", "main", "port", "raised"]

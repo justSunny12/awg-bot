@@ -26,7 +26,8 @@ from typing import Any, Callable, Mapping
 from . import proc_child
 from .proc_child import Fault, Job
 
-PRELOAD = ["tests5.bot.screens.kit.proc_child", "tests5.roles._make", "awgbot.agent.serve"]
+PRELOAD = ["tests5.bot.screens.kit.proc_child", "tests5.bot.screens.kit.proc_role", "tests5.roles._make",
+           "awgbot.agent.serve"]
 WAIT_S = 30.0                        # предел провала: роль не ответила на вызов мира
 STOP_S = 5.0                         # предел остановки процесса роли на каждом шаге (down, terminate)
 TAIL = 40                            # строк журнала роли в провале
@@ -125,12 +126,17 @@ class RoleProc:
             return
         self._stopped = True
         tried: list[str] = []
+        failed: BaseException | None = None
         with self._lock:
             if not self._broken and self._proc.is_alive():
                 try:
                     self._control.send(("down", (), {}))
                     if self._control in wait([self._control, self._proc.sentinel], STOP_S):
-                        _, tried = self._control.recv()
+                        kind, value = self._control.recv()
+                        if kind == "ok":
+                            tried = value
+                        else:
+                            failed = proc_child.raised(value, "роли", lambda f: self._error("down", f))
                 except (EOFError, OSError):
                     pass
                 self._proc.join(STOP_S)
@@ -149,8 +155,19 @@ class RoleProc:
         if code != 0 and not self._reported:
             raise RoleError(f"роль {self.name}: процесс завершился с кодом {code} при остановке", code=code,
                             tail=tuple(self._tail))
+        if failed is not None:
+            raise failed
         if tried:
             raise AssertionError(f"роль {self.name} пыталась выйти в сеть: " + "; ".join(tried))
+
+    def kill(self) -> None:
+        """Мир убивает процесс роли сигналом, как ядро — зависший агент: смерть названа миром, поэтому вызовы
+        после неё — `RoleError`, а остановка не повторяет её провалом."""
+        with self._lock:
+            self._broken = "процесс роли убит миром"
+            self._reported = True
+            self._proc.kill()
+            self._proc.join(STOP_S)
 
     def _error(self, op: str, found: Fault) -> RoleError:
         return RoleError(f"роль {self.name}: «{op}»", kind=found.kind, text=found.text, trace=found.trace,

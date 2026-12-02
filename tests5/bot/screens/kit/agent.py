@@ -13,19 +13,26 @@
 эталоны называют установленную v1.2.3 и новую v1.3.0, а номер дерева до выпуска — прежней линии, ниже которой шлюз
 команду сопряжения не принимает. Операции службы хоста, на которые у модели нет ответа, агент стенда помнит
 (`Agent.unanswered`): из потоков сессий и тактов отказ `Unprogrammed` глотают широкие `except` модулей.
+
+Лицо агента для мира — одно у роли в процессе тестов (`Agent`) и у роли в своём процессе (`remote.RemoteAgent`):
+`api`, `model`, `host`, `path`, `clock`, `unanswered`, `tick`, `tasks`, `terminal`, `acts`. Сама роль со слушателем —
+`Body`: её поднимает `lift` над любым клиентом службы хоста, в процессе тестов и в процессе роли одинаково.
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Awaitable, Callable, Iterator, Mapping
 
 import pytest
 
 from awgbot.agent import main as process
 from awgbot.agent import serve
+from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.db import Kernel
@@ -36,11 +43,13 @@ from awgbot.agent.identity import build as identity_build
 from awgbot.agent.identity.model import PREFIX, Purpose
 from awgbot.agent.kernel.wiring import Role
 from awgbot.proto import release as own_release
+from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer
 from tests5.kit import FakeClock
 from tests5.kit.host import FakeHost
 from tests5.roles import _make
 from tests5.roles._make import Rig, assemble, register
+from tools import agentcli
 
 from .host import ServerHost
 
@@ -52,6 +61,7 @@ STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin"
 VERSION = "1.2.3"                    # выпуск поставки стенда — установленный в эталонах 4.2.0
 LINE = "1.0.0"                       # его линия: выпуск 1.3.0 эталонов обновления — цель той же линии
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
+STOP_S = 5.0                         # предел остановки долгой задачи модуля после `stop`, с
 
 
 class Codes:
@@ -79,25 +89,86 @@ class Seen(ActionLog):
 
 
 @dataclass
-class Agent:
+class Body:
+    """Собранная роль со слушателем — то, что живёт там, где роль исполняется (процесс тестов или процесс роли):
+    исполнители модулей, такты, долгие задачи, терминал хоста и журнал действий."""
     rig: Rig
-    host: FakeHost
-    model: ServerHost
     server: UnixServer
     seat: serve.Seat
     log: Seen
     path: str
     clock: FakeClock
-    nets: dict[str, Any] = field(default_factory=dict)
-    missed: list[str] = field(default_factory=list)   # операции без ответа модели по порядку вызова
-    boot: int = 0                                      # сколько из них — за шаги старта
-    again: Callable[[], Awaitable["Agent"]] | None = None   # подъём той же роли заново (`restart`)
-    before: list[str] = field(default_factory=list)    # операции без ответа у прежних процессов роли
-    stopped: bool = False
+    stopped: bool = field(default=False, kw_only=True)
+    _stop: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
+    _running: list[threading.Thread] = field(default_factory=list, init=False, repr=False)
 
     def api(self, module: str) -> Any:
         """Исполнитель модуля в процессе — для операций `@internal`, как их зовут такты и соседи."""
         return self.rig.assembled.of(module).api
+
+    def tick(self, job: str) -> Any:
+        """Такт модуля роли руками (`<модуль>.<такт>` планировщика): время двигает мир стенда, а не планировщик."""
+        for m in self.rig.assembled.modules:
+            for j in m.jobs:
+                if j.name == job:
+                    fn: Callable[[], Any] = j.run
+                    return fn()
+        raise AssertionError(f"такта {job} у роли нет")
+
+    def start(self, names: tuple[str, ...]) -> list[str]:
+        """Долгие задачи роли с именами из `names` — каждая в своём потоке до `halt`; ответ — те, что у роли есть
+        (имена задач пара называет общим перечнем, у каждой роли — свои)."""
+        assert not self._running, "долгие задачи роли уже идут"
+        self._stop = threading.Event()
+        self._running = [threading.Thread(target=t.run, args=(self._stop,), name=t.name, daemon=True)
+                         for m in self.rig.assembled.modules for t in m.tasks if t.name in names]
+        for t in self._running:
+            t.start()
+        return [t.name for t in self._running]
+
+    def halt(self) -> list[str]:
+        """Остановить долгие задачи; ответ — имена тех, что не кончились за `STOP_S`."""
+        self._stop.set()
+        for t in self._running:
+            t.join(STOP_S)
+        alive = [t.name for t in self._running if t.is_alive()]
+        self._running = []
+        return alive
+
+    @contextlib.contextmanager
+    def tasks(self, names: tuple[str, ...]) -> Iterator[list[str]]:
+        """Долгие задачи `names` до выхода из блока; не остановилась за `STOP_S` — провал."""
+        found = self.start(names)
+        try:
+            yield found
+        finally:
+            alive = self.halt()
+            assert not alive, f"долгие задачи не остановились за {STOP_S} с: {alive}"
+
+    def terminal(self) -> join_api.Api:
+        """`gw.join` от терминала хоста шлюза: диспетчер агента с классом клиента `cli` и журналом действий роли."""
+        found = serve.dispatcher(self.rig.assembled, idem=DbIdem(self.rig.kernel), log=self.log)
+        client = InProc(found, client="cli", part="cli", via=serve.PART)
+        client.hello()
+        keyed: Any = agentcli.Keyed(client, self.path)          # тот же ключ на вызов, что у команды установщика
+        api: join_api.Api = agentcli.of(join_api.Api, "gw.join", keyed)
+        return api
+
+    def acts(self) -> list[tuple[str, str, str]]:
+        """Журнал действий роли: (актор, операция, исход) по порядку записи."""
+        return list(self.log.acts)
+
+
+@dataclass
+class Agent(Body):
+    """Роль в процессе тестов: служба хоста — подставная над моделью мира в том же процессе."""
+    host: FakeHost = field(kw_only=True)
+    model: ServerHost = field(kw_only=True)
+    nets: dict[str, Any] = field(default_factory=dict, kw_only=True)
+    missed: list[str] = field(default_factory=list, kw_only=True)   # операции без ответа модели по порядку вызова
+    boot: int = field(default=0, kw_only=True)                      # сколько из них — за шаги старта
+    again: Callable[[], Awaitable["Agent"]] | None = field(default=None, kw_only=True)  # подъём заново (`restart`)
+    before: list[str] = field(default_factory=list, kw_only=True)   # операции без ответа у прежних процессов роли
 
     def unanswered(self) -> list[str]:
         """Операции службы хоста без ответа модели, позванные после подъёма роли (по одной, в порядке первого
@@ -129,26 +200,12 @@ def _reopen(path: str | Path, defs: Any) -> Kernel:
     return kernel
 
 
-async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
-             clock: FakeClock | None = None, model: ServerHost | None = None,
-             nets: Mapping[str, Any] | None = None, zone: str = ZONE,
-             unmodeled: frozenset[str] = STARTS_UNMODELED, codes: Codes | None = None,
-             reopen: bool = False) -> Agent:
-    """Поднять роль и слушатель на `<sockdir>/agent.sock` (путь короче предела AF_UNIX). Регистрация — как у
-    входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда. `zone` — пояс
-    показа: настройка читается только при сборке, после подъёма его не сменить. `unmodeled` — шаги старта, которые
-    у этой роли не проходят на модели хоста стенда (умолчание — перечень роли сервера). `codes` — выпуск кодов
-    роли (перезапуск продолжает её счёт: иначе новый процесс выдал бы уже выданный код). `reopen` — база роли уже
-    есть (перезапуск): сборка стенда ролей создаёт схему заново, вход процесса — открывает существующую."""
-    clock = clock if clock is not None else FakeClock()
-    codes = codes if codes is not None else Codes()
-    found = model if model is not None else ServerHost()
-    if found.moment is None:
-        found.moment = clock.moment
-    host = found.fake()
-    missed = _missing(host)
-    monkeypatch.setattr(own_release, "VERSION", VERSION)
-    monkeypatch.setattr(own_release, "LINE", LINE)
+async def lift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role, host: Any,
+               clock: FakeClock, nets: Mapping[str, Any] | None, zone: str, unmodeled: frozenset[str],
+               codes: Callable[[Purpose], str], reopen: bool) -> Body:
+    """Собрать роль над клиентом службы хоста `host` и поднять слушатель на `<sockdir>/agent.sock`. Выпуск не
+    трогает: его ставит тот, кто поднимает (стенд в процессе тестов — подменой, процесс роли — заданием запуска).
+    Прочее — как у `up`."""
     conf = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(f"timezone: {zone}\n", encoding="utf-8")
@@ -173,13 +230,38 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
         await server.close()
         rig.kernel.close()
         raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(unmodeled)}")
+    return Body(rig, server, seat, log, path, rig.clock)
+
+
+async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
+             clock: FakeClock | None = None, model: ServerHost | None = None,
+             nets: Mapping[str, Any] | None = None, zone: str = ZONE,
+             unmodeled: frozenset[str] = STARTS_UNMODELED, codes: Codes | None = None,
+             reopen: bool = False) -> Agent:
+    """Поднять роль и слушатель на `<sockdir>/agent.sock` (путь короче предела AF_UNIX). Регистрация — как у
+    входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда. `zone` — пояс
+    показа: настройка читается только при сборке, после подъёма его не сменить. `unmodeled` — шаги старта, которые
+    у этой роли не проходят на модели хоста стенда (умолчание — перечень роли сервера). `codes` — выпуск кодов
+    роли (перезапуск продолжает её счёт: иначе новый процесс выдал бы уже выданный код). `reopen` — база роли уже
+    есть (перезапуск): сборка стенда ролей создаёт схему заново, вход процесса — открывает существующую."""
+    clock = clock if clock is not None else FakeClock()
+    codes = codes if codes is not None else Codes()
+    found = model if model is not None else ServerHost()
+    if found.moment is None:
+        found.moment = clock.moment
+    host = found.fake()
+    missed = _missing(host)
+    monkeypatch.setattr(own_release, "VERSION", VERSION)
+    monkeypatch.setattr(own_release, "LINE", LINE)
+    body = await lift(tmp_path, monkeypatch, sockdir, role=role, host=host, clock=clock, nets=nets, zone=zone,
+                      unmodeled=unmodeled, codes=codes, reopen=reopen)
     again = functools.partial(up, tmp_path, monkeypatch, sockdir, role=role, clock=clock, model=found, nets=nets,
                               zone=zone, unmodeled=unmodeled, codes=codes, reopen=True)
-    return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}), missed, len(missed),
-                 again)
+    return Agent(body.rig, body.server, body.seat, body.log, body.path, body.clock, host=host, model=found,
+                 nets=dict(nets or {}), missed=missed, boot=len(missed), again=again)
 
 
-async def down(agent: Agent) -> None:
+async def down(agent: Body) -> None:
     """Остановка — как у входа процесса: слушатель, начатые обновления адаптера канала, база. Вторая остановка
     того же процесса — ничего."""
     if agent.stopped:
@@ -205,5 +287,5 @@ async def restart(agent: Agent, *, stopped: Callable[[], None] | None = None) ->
     return fresh
 
 
-__all__ = ["Agent", "Codes", "DRAIN_S", "LINE", "STARTS_UNMODELED", "Seen", "VERSION", "ZONE", "down", "restart",
-           "up"]
+__all__ = ["Agent", "Body", "Codes", "DRAIN_S", "LINE", "STARTS_UNMODELED", "STOP_S", "Seen", "VERSION", "ZONE",
+           "down", "lift", "restart", "up"]
