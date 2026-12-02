@@ -14,7 +14,7 @@ from __future__ import annotations
 from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.admin.profiles import card, edit, extend, listing, period
+from awgbot.bot.handlers.admin.profiles import card, create, delete, edit, extend, invite, listing, period
 from awgbot.bot.middleware import ADMIN
 
 
@@ -27,6 +27,8 @@ def make_router() -> Router:
     router.include_router(edit.make_router())
     router.include_router(period.make_router())
     router.include_router(extend.make_router())
+    for part in (create, invite, delete):
+        router.include_router(part.make_router())
     return router
 
 

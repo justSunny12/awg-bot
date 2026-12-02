@@ -1241,11 +1241,11 @@ https://www.ozon.ru/catalog
 + send #2
 Привет! Тебе открыт доступ в свободный интернет 🎉
 Жми ссылку и «Запустить» — дальше подскажу
-https://t.me/test_bot?start=CDUMMY000005
+https://t.me/test_bot?start=CTEST0000004
 —
 ☝️ Новое приглашение для профиля Петя — отправь его владельцу, прежнее больше не работает:
 2 устройства · ∞ ГБ в месяц · до 15.09.27
-  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCDUMMY000005&text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%21%20%D0%A2%D0%B5%D0%B1%D0%B5%20%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%20%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%20%D0%B2%20%D1%81%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9%20%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%20%F0%9F%8E%89%0A%D0%96%D0%BC%D0%B8%20%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D1%83%20%D0%B8%20%C2%AB%D0%97%D0%B0%D0%BF%D1%83%D1%81%D1%82%D0%B8%D1%82%D1%8C%C2%BB%20%E2%80%94%20%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5%20%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B6%D1%83%0Ahttps%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCDUMMY000005] [📋 Скопировать | copy:Привет! Тебе открыт доступ в свободный интернет 🎉\nЖми ссылку и «Запустить» — дальше подскажу\nhttps://t.me/test_bot?start=CDUMMY000005]
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004&text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%21%20%D0%A2%D0%B5%D0%B1%D0%B5%20%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%20%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%20%D0%B2%20%D1%81%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9%20%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%20%F0%9F%8E%89%0A%D0%96%D0%BC%D0%B8%20%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D1%83%20%D0%B8%20%C2%AB%D0%97%D0%B0%D0%BF%D1%83%D1%81%D1%82%D0%B8%D1%82%D1%8C%C2%BB%20%E2%80%94%20%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5%20%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B6%D1%83%0Ahttps%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004] [📋 Скопировать | copy:Привет! Тебе открыт доступ в свободный интернет 🎉\nЖми ссылку и «Запустить» — дальше подскажу\nhttps://t.me/test_bot?start=CTEST0000004]
   [👤 В карточку | c:open:5] [⬅️ В меню | m:main]
 
 ### adm.cl.delete — удалить профиль?
@@ -1396,8 +1396,8 @@ https://t.me/test_bot?start=CDUMMY000005
 
 ### adm.new.devs — новый профиль: устройств
 > text «Маша»
-- delete #1
 - delete #2
+- delete #1
 + send #3
 ➕ <b>Маша</b> — сколько устройств?
   [1 | ps:new_devs:0:1] [2 | ps:new_devs:0:2] [3 | ps:new_devs:0:3]
@@ -1415,6 +1415,7 @@ https://t.me/test_bot?start=CDUMMY000005
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
@@ -4448,8 +4449,8 @@ Pi4 — 🟢 Резерв
 
 ### adm.new.devs.other — новый профиль: своё число устройств — трафик
 > text «4»
-- delete #3
 - delete #4
+- delete #3
 + send #5
 ➕ <b>Маша</b> · 4 устройства — сколько трафика в месяц?
 Лимит общий на все устройства
@@ -4469,8 +4470,8 @@ Pi4 — 🟢 Резерв
 
 ### adm.new.traffic.typed — новый профиль: свой трафик текстом — срок
 > text «70»
-- delete #3
 - delete #4
+- delete #3
 + send #5
 ➕ <b>Маша</b> · 3 устройства · 70 ГБ — срок подписки?
   [День | p:day:create:0:1] [Неделя | p:week:create:0:1]
@@ -4495,11 +4496,11 @@ Pi4 — 🟢 Резерв
 + send #4
 Привет! Тебе открыт доступ в свободный интернет 🎉
 Жми ссылку и «Запустить» — дальше подскажу
-https://t.me/test_bot?start=CDUMMY000005
+https://t.me/test_bot?start=CTEST0000004
 —
 ☝️ Отправь приглашение владельцу профиля Маша — по нему откроется профиль:
 3 устройства · 100 ГБ в месяц · до 15.09.27
-  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCDUMMY000005&text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%21%20%D0%A2%D0%B5%D0%B1%D0%B5%20%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%20%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%20%D0%B2%20%D1%81%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9%20%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%20%F0%9F%8E%89%0A%D0%96%D0%BC%D0%B8%20%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D1%83%20%D0%B8%20%C2%AB%D0%97%D0%B0%D0%BF%D1%83%D1%81%D1%82%D0%B8%D1%82%D1%8C%C2%BB%20%E2%80%94%20%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5%20%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B6%D1%83%0Ahttps%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCDUMMY000005] [📋 Скопировать | copy:Привет! Тебе открыт доступ в свободный интернет 🎉\nЖми ссылку и «Запустить» — дальше подскажу\nhttps://t.me/test_bot?start=CDUMMY000005]
+  [📤 Отправить | https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004&text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%21%20%D0%A2%D0%B5%D0%B1%D0%B5%20%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%20%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%20%D0%B2%20%D1%81%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9%20%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%20%F0%9F%8E%89%0A%D0%96%D0%BC%D0%B8%20%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D1%83%20%D0%B8%20%C2%AB%D0%97%D0%B0%D0%BF%D1%83%D1%81%D1%82%D0%B8%D1%82%D1%8C%C2%BB%20%E2%80%94%20%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5%20%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B6%D1%83%0Ahttps%3A%2F%2Ft.me%2Ftest_bot%3Fstart%3DCTEST0000004] [📋 Скопировать | copy:Привет! Тебе открыт доступ в свободный интернет 🎉\nЖми ссылку и «Запустить» — дальше подскажу\nhttps://t.me/test_bot?start=CTEST0000004]
   [👤 В карточку | c:open:6] [⬅️ В меню | m:main]
 
 ### adm.bc.preview.markup — превью с разметкой Telegram
@@ -6484,6 +6485,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ

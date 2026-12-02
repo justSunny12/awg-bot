@@ -82,6 +82,7 @@ class ServerHost:
     boot_at: str | None = None                  # момент загрузки; не задан — момент первого вопроса (старт роли)
     up: bool = True                             # интерфейс AWG поднят в ядре
     peers: dict[str, Live] = field(default_factory=dict)   # открытый ключ → пир
+    stuck: set[str] = field(default_factory=set)            # адреса, чей пир служба хоста снять не может
     drop: tuple[str, ...] = ()
     drop_gen: int = 0
     route: HostParams | None = None             # значения обвязки доступа через шлюзы, принятые хостом
@@ -221,7 +222,10 @@ class ServerHost:
         return True
 
     def peer_del(self, iface: str, pub: str) -> bool:
-        """`iface.peer_del`: устройство снято — пира в ядре больше нет."""
+        """`iface.peer_del`: устройство снято — пира в ядре больше нет; адрес из `stuck` — отказ, пир остаётся."""
+        live = self._peers(iface).get(pub)
+        if live is not None and live.address in self.stuck:
+            raise HostRefused(HostRefusal(op="iface.peer_del", code="failed", why="", detail="", path=""))
         return self._peers(iface).pop(pub, None) is not None
 
     def drop_put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
