@@ -35,6 +35,10 @@
 #                   не было, — снимается `awg-quick down` по нынешнему конфигу,
 #                   до замены файлов (остановка неработающего юнита ничего не
 #                   делает, а хукам PostDown нужен конфиг, с которым он поднят).
+#                   Из запуска службы хоста (срок 90 с) юнит, который уже запускается
+#                   (прогон идёт или запуск ждёт очереди — у шлюза обвязка за аплинком),
+#                   возврат не ждёт и не запускает; его конфиг вернулся другим — идущему
+#                   перезапуск в очередь (--no-block), ждущему — ничего: прочтёт вернувшийся.
 #   ядро            интерфейс, чей конфиг вернулся другим: изменились только пиры
 #                   интерфейса с пользователями (юнит awg-quick@) — `awg syncconf`
 #                   среза `awg-quick strip`, как это делает само приложение:
@@ -110,12 +114,11 @@ prev_data_awg_dir() {  # каталог конфигов AWG этой устан
 # Каталога нет (код отодвигал скрипт без этого правила) — юниты не трогаются.
 PREV_UNITS=".prev-units"
 UNITS_CHANGED=0
-# 1 — возврат идёт из ExecStartPre (сторож на старте службы): юнит, которого у
-# прежней версии не было, только снимается с автозагрузки, файл остаётся. Сам
-# этот юнит сейчас может исполнять ExecStartPre, и удалённый из-под него файл
-# systemd помнил бы как «not-found failed»; его запуск без своего кода выходит
-# сам (код 78), в автозагрузке его больше нет.
-PREV_UNITS_KEEP=0
+# 1 — возврат идёт из запуска службы хоста (ExecStartPre: сторож на старте, отметка второй половины).
+# Юнит, которого у прежней версии не было, только снимается с автозагрузки: сам он сейчас может исполнять
+# ExecStartPre, и удалённый из-под него файл systemd помнил бы как «not-found failed»; запуск без своего
+# кода выходит сам (код 78). Юнит интерфейса, который уже запускается, не ждётся (iface_unit_boot).
+PREV_FROM_START=0
 
 prev_units_put() {  # prev_units_put КАТАЛОГ — юниты приложения из КАТАЛОГА на место (которого там нет — с автозагрузки и прочь); UNITS_CHANGED=1 — что-то сменилось; 1 — легло не всё
     local u name rc=0
@@ -130,7 +133,7 @@ prev_units_put() {  # prev_units_put КАТАЛОГ — юниты прилож�
             # иначе он поднимался бы при загрузке над кодом, который его не знает
             UNITS_CHANGED=1
             systemctl disable "$name" 2>/dev/null || true
-            if [[ "${PREV_UNITS_KEEP:-0}" == "1" ]]; then
+            if [[ "${PREV_FROM_START:-0}" == "1" ]]; then
                 log "юнит $name снят с автозагрузки — у прежней версии его нет (файл оставлен: возврат идёт из запуска службы)"
             else
                 rm -f "$u"
@@ -204,15 +207,27 @@ iface_units_state() {  # юниты со stdin → «UNIT=<юнит> <включ
     done
 }
 
-iface_unit_of() {  # iface_unit_of ИМЯ → активный юнит, который держит интерфейс; пусто — не найден
+iface_unit_boot() {  # iface_unit_boot ЮНИТ → «activating» — запуск идёт, «queued» — запуск ждёт очереди systemd; пусто — иначе и вне запуска службы хоста
+    [[ "${PREV_FROM_START:-0}" == "1" ]] || return 0
+    local line st="" job=""
+    while IFS= read -r line; do
+        case "$line" in ActiveState=*) st="${line#*=}" ;; Job=*) job="${line#*=}" ;; esac
+    done < <(systemctl show -p ActiveState -p Job "$1" 2>/dev/null || true)
+    # юнит, чей запуск ждёт очереди (за другим юнитом), остаётся inactive (или failed) с заданием
+    if [[ "$st" == "activating" ]]; then printf 'activating'
+    elif [[ ( "$st" == "inactive" || "$st" == "failed" ) && -n "$job" && "$job" != "0" ]]; then printf 'queued'; fi
+    return 0
+}
+
+iface_unit_of() {  # iface_unit_of ИМЯ → активный (из запуска службы хоста — и запускающийся) юнит, который держит интерфейс; пусто — не найден
     local n="$1" u f
     for u in "awg-quick@$n.service" "awg-link@$n.service"; do
-        if systemctl is-active --quiet "$u" 2>/dev/null; then printf '%s' "$u"; return 0; fi
+        if systemctl is-active --quiet "$u" 2>/dev/null || [[ -n "$(iface_unit_boot "$u")" ]]; then printf '%s' "$u"; return 0; fi
     done
     for u in $IFACE_FIXED_UNITS; do
         f="$(dirname "$UNIT_PATH")/$u"
         if [[ -f "$f" ]] && grep -qE "^Environment=\"?[A-Z_]*_IF=$n\"?[[:space:]]*\$" "$f" 2>/dev/null \
-           && systemctl is-active --quiet "$u" 2>/dev/null; then
+           && { systemctl is-active --quiet "$u" 2>/dev/null || [[ -n "$(iface_unit_boot "$u")" ]]; }; then
             printf '%s' "$u"; return 0
         fi
     done
@@ -333,7 +348,7 @@ iface_up_check() {  # iface_up_check ЮНИТ ИМЯ — после запуск
 
 iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫЕ» [КОГДА] — после замены файлов: юниты к перечню снимка, ядро — к вернувшимся конфигам
     # КОГДА — о каком моменте перечень, словами вызывающего (откат — снимок, восстановление — до него)
-    local dir="$1" changed="$2" when="${3:-на момент снимка}" line u en ac started=" " n how owner
+    local dir="$1" changed="$2" when="${3:-на момент снимка}" line u en ac started=" " n how owner up
     while IFS= read -r line; do
         case "$line" in UNIT=*) ;; *) continue ;; esac
         line="${line#UNIT=}"; u="${line%% *}"; line="${line#* }"; en="${line%% *}"; ac="${line#* }"
@@ -347,6 +362,8 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
         n="$(iface_of_unit "$u")"
         if [[ -n "$n" && ! -f "$dir/$n.conf" ]]; then n=""; fi
         if ! systemctl is-active --quiet "$u" 2>/dev/null; then
+            # уже запускается — не ждём (срок запуска службы хоста) и не запускаем: его запуск идёт без нас
+            if [[ -n "$(iface_unit_boot "$u")" ]]; then continue; fi
             if systemctl start "$u" >/dev/null 2>&1; then
                 started="$started$u "
                 log "юнит $u запущен: $when он работал"
@@ -367,9 +384,23 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
     done < "$PREV_DATA/meta"
     if [[ -z "$changed" ]]; then return 0; fi
     printf '%s\n' "$changed" | while read -r n how; do
-        if [[ -z "$n" ]] || ! ip link show "$n" >/dev/null 2>&1; then continue; fi   # не поднят — конфиг возьмёт запуск юнита
+        if [[ -z "$n" ]]; then continue; fi
+        up=0; if ip link show "$n" >/dev/null 2>&1; then up=1; fi
+        # не поднят — конфиг возьмёт запуск юнита; кроме уже идущего: он мог прочесть прежний
+        if [[ "$up" -eq 0 && "${PREV_FROM_START:-0}" != "1" ]]; then continue; fi
         owner="$(iface_unit_of "$n")"
         case "$started" in *" $owner "*) continue ;; esac                          # только что запущен уже с вернувшимся конфигом
+        case "$(if [[ -n "$owner" ]]; then iface_unit_boot "$owner"; fi)" in
+            queued) continue ;;                                                    # ждёт очереди: прочтёт уже вернувшийся
+            activating)
+                if systemctl --no-block restart "$owner" >/dev/null 2>&1; then
+                    log "интерфейс $n: конфиг вернулся другим, а $owner ещё запускается — перезапуск поставлен в очередь"
+                else
+                    warn "перезапуск $owner не поставлен в очередь — интерфейс $n может остаться на прежних значениях: systemctl restart $owner"
+                fi
+                continue ;;
+        esac
+        if [[ "$up" -eq 0 ]]; then continue; fi
         if [[ "$how" == "peers" && "$owner" == "awg-quick@$n.service" ]] && iface_syncconf "$dir" "$n"; then
             log "интерфейс $n приведён к вернувшемуся конфигу без перезапуска (awg syncconf)"
             continue

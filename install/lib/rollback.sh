@@ -344,7 +344,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
     local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
-    local stage_gw="$PD_STAGE_GW" changed=""
+    local stage_gw="$PD_STAGE_GW" changed="" dst
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
@@ -365,13 +365,22 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         if [[ -e "$f" ]]; then mv -f "$f" "$ETC_DIR/" || rc=1; fi
     done
     rmdir "$stage_etc" 2>/dev/null || true
-    # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком
+    # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком. Сначала
+    # файлы снимка поверх, затем лишнее прочь: конфиг, который есть и в снимке, и на месте, не исчезает ни на
+    # миг — юнит, который в этот момент запускается сам (у шлюза — обвязка при загрузке), читает его когда угодно
     if [[ -n "$stage_awg" ]]; then
-        find "$awg" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
         for f in "$stage_awg"/* "$stage_awg"/.[!.]*; do
-            if [[ -e "$f" || -L "$f" ]]; then mv -f "$f" "$awg/" || rc=1; fi
+            if [[ -e "$f" || -L "$f" ]]; then
+                dst="$awg/$(basename "$f")"
+                if [[ -d "$dst" ]]; then rm -rf "$dst"; fi        # каталог на месте принял бы файл внутрь себя
+                mv -f "$f" "$dst" || rc=1
+            fi
         done
         rmdir "$stage_awg" 2>/dev/null || true
+        while IFS= read -r -d '' f; do
+            dst="$PREV_DATA/awg/$(basename "$f")"
+            if [[ ! -e "$dst" && ! -L "$dst" ]]; then rm -rf "$f"; fi
+        done < <(find "$awg" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
     fi
     # выданные стороны шлюзов: ключи линка в них — пара к конфигам линков из снимка
     if [[ -n "$stage_gw" ]]; then
