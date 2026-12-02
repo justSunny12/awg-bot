@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.host.model import Healed, Stale
-from awgbot.agent.gw.mon.model import Health, Hardware, Note
+from awgbot.agent.gw.mon.model import Health, Hardware, Note, Power
 
 from ._db import neighbour_write, other_write, scratch
 from ._make import MODULE_TAG, PERIOD_MIN, STATIC_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
@@ -321,7 +321,7 @@ def test_hardware_is_the_last_tick_with_power_bits_kernels_and_the_built_module(
     hw = st.api.hardware()
     assert isinstance(hw, Hardware)
     assert (hw.temp_mc, hw.smart, hw.kernels_total, hw.kernels_missing) == (61_500, "fail", 3, ("6.12.1-DUMMY",))
-    assert hw.throttled_now == ("under_voltage",) and hw.throttled_ever == ("throttled",)
+    assert hw.power == Power(now=("under_voltage",), ever=("throttled",))
     assert (hw.module.version, hw.module.srcversion, hw.module.tag) == (scene.awg.version, scene.awg.srcversion,
                                                                          MODULE_TAG)
     assert hw.at == scene.clock.moment()
@@ -337,7 +337,8 @@ def test_kernels_and_smart_are_static_for_45_minutes_while_temperature_and_power
     scene.temp_mc, scene.throttled = 71_000, 0x1
     tick(st, scene)
     hw = st.api.hardware()
-    assert (hw.temp_mc, hw.throttled_now) == (71_000, ("under_voltage",)), "температура и питание — не этого такта"
+    assert hw.power is not None
+    assert (hw.temp_mc, hw.power.now) == (71_000, ("under_voltage",)), "температура и питание — не этого такта"
     assert (hw.smart, hw.kernels_total, hw.kernels_missing) == ("ok", 2, ()), "статика перечитана раньше срока"
     tick(st, scene, STATIC_MIN)
     hw = st.api.hardware()
@@ -353,7 +354,26 @@ def test_hardware_values_not_read_are_none(tmp_path):
     tick(st, scene)
     hw = st.api.hardware()
     assert (hw.temp_mc, hw.smart, hw.kernels_total) == (None, None, None)
-    assert hw.throttled_now == () and hw.throttled_ever == () and hw.kernels_missing == ()
+    assert hw.power is None and hw.kernels_missing == ()
+
+
+def test_no_power_word_and_a_clean_word_are_different_answers(tmp_path):
+    """Слова питания нет (хост не одноплатник, прочитать нечем) — не «питание в порядке»: чистое слово — пустые
+    коды, отсутствие слова — `None`; путать их значит сказать «питание ОК» о хосте, где его не спрашивали."""
+    st, scene = mon_stand(tmp_path)
+    scene.throttled = None
+    tick(st, scene)
+    assert st.api.hardware().power is None, "слова нет, а монитор сказал о питании"
+    scene.throttled = 0
+    tick(st, scene)
+    clean = st.api.hardware().power
+    assert clean is not None and clean == Power(now=(), ever=()), "чистое слово стало «слова нет»"
+
+
+def test_hardware_before_the_first_tick_has_no_power_word(tmp_path):
+    st, _scene = mon_stand(tmp_path)
+    hw = st.api.hardware()
+    assert hw.power is None and hw.temp_mc is None, "до первого такта питание выдано как известное"
 
 
 # ── refresh ──────────────────────────────────────────────────────────────────

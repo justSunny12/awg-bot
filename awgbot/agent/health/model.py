@@ -79,15 +79,14 @@ class Hardware:
     """Железо хоста сейчас (одноплатный компьютер шлюза): температура платы в тысячных градуса, слово питания
     (`throttled`, битовая маска прошивки), SMART корневого носителя, ядра без модуля AWG — числом и поимённо
     (`missing_names`: первые `KERNEL_NAMES` по порядку каталога; монитор шлюза называет их в событии). `None` — не
-    узнать или датчика нет; ядра не узнать — `kernels_*` `None`, `missing_names` пусто; `board` — хост —
-    одноплатный компьютер со словом питания."""
+    узнать или датчика нет; ядра не узнать — `kernels_*` `None`, `missing_names` пусто. Вне одноплатника слово
+    питания не спрашивается — там оно `None`, как и при непрочитанном замере (плата неизвестна)."""
     temp_mc: int | None
     throttled: Annotated[int, Min(0)] | None
     smart: Smart | None
     kernels_total: Annotated[int, Min(0)] | None
     kernels_missing: Annotated[int, Min(0)] | None
     missing_names: Annotated[tuple[KernelName, ...], Max(KERNEL_NAMES)]
-    board: bool
 
 
 @dataclass(frozen=True)

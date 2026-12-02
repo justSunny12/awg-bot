@@ -52,7 +52,7 @@ class Mon:
         got = c.store.hardware()
         if got is not None:
             return got
-        return Hardware(hostname=c.hostname()[:64], temp_mc=None, throttled_now=(), throttled_ever=(), smart=None,
+        return Hardware(hostname=c.hostname()[:64], temp_mc=None, power=None, smart=None,
                         kernels_total=None, kernels_missing=(), module=Module(version="", srcversion="", tag=""),
                         at=c.clock.moment())
 

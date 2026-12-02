@@ -119,8 +119,13 @@ def test_hardware_has_no_resources_of_its_own():
     """Ресурсы хоста ведёт `health`: у железа монитора нет процессора, памяти и диска (второй источник правды)."""
     fields = set(m.Hardware.__dataclass_fields__)
     assert not fields & {"cpu", "ram", "disk", "disk_pct", "ram_pct"}
-    assert {"hostname", "temp_mc", "throttled_now", "throttled_ever", "smart", "kernels_total", "kernels_missing",
-            "module", "at"} == fields
+    assert {"hostname", "temp_mc", "power", "smart", "kernels_total", "kernels_missing", "module", "at"} == fields
+
+
+def test_the_power_word_is_one_optional_field_of_two_slices():
+    """Слово питания — один предмет: есть или нет; «сейчас» и «с загрузки» — его срезы, а не два своих «не знаю»."""
+    assert set(m.Power.__dataclass_fields__) == {"now", "ever"}
+    assert "Power" in m.__all__
 
 
 def test_the_owner_records_of_the_catalog_are_seven_series_and_the_healed_route():

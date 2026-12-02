@@ -262,11 +262,11 @@ class Scene:
     def hw(self, static: bool = True) -> HwRaw:
         if not static:                                    # носитель и ядра не читаются вовсе
             return HwRaw(temp_mc=self.temp_mc, throttled=self.throttled, smart=None,            # type: ignore[arg-type]
-                         kernels_total=None, kernels_missing=None, missing_names=(), board=True)
+                         kernels_total=None, kernels_missing=None, missing_names=())
         return HwRaw(temp_mc=self.temp_mc, throttled=self.throttled, smart=self.smart,          # type: ignore[arg-type]
                      kernels_total=self.kernels_total,
                      kernels_missing=None if self.kernels_total is None else len(self.missing),
-                     missing_names=self.missing, board=True)                                  # type: ignore[arg-type]
+                     missing_names=self.missing)                                              # type: ignore[arg-type]
 
     def admin(self) -> Participant:
         b = Binding(provider="telegram", subject=ADMIN_TG, label="", handle="", seen_at=None if self.seen_by is None  # type: ignore[arg-type]

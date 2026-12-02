@@ -15,7 +15,7 @@ import json
 from typing import ContextManager, Final, Mapping, cast, get_args
 
 from awgbot.agent.gw.mon.model import (Check, CheckCode, EgressBy, Group, Hardware, Health, Module, Note, NoteCode,
-                                       Series, ThrottleCode, Token)
+                                       Power, Series, ThrottleCode, Token)
 from awgbot.agent.health.model import Streak
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
@@ -109,8 +109,9 @@ def health_of(raw: Mapping[str, object]) -> Health | None:
 
 # ── железо ───────────────────────────────────────────────────────────────────
 def hardware_rec(h: Hardware) -> Rec:
-    return {"hostname": h.hostname, "temp_mc": h.temp_mc, "throttled_now": list(h.throttled_now),
-            "throttled_ever": list(h.throttled_ever), "smart": h.smart, "kernels_total": h.kernels_total,
+    power = None if h.power is None else {"now": list(h.power.now), "ever": list(h.power.ever)}
+    return {"hostname": h.hostname, "temp_mc": h.temp_mc, "power": power, "smart": h.smart,
+            "kernels_total": h.kernels_total,
             "kernels_missing": list(h.kernels_missing),
             "module": {"version": h.module.version, "srcversion": h.module.srcversion, "tag": h.module.tag},
             "at": h.at}
@@ -122,6 +123,13 @@ def _throttle(v: object) -> tuple[ThrottleCode, ...]:
     return tuple(cast(ThrottleCode, x) for x in v if isinstance(x, str) and x in _THROTTLE)
 
 
+def _power(v: object) -> Power | None:
+    # не словарь (и ключа нет) — «слова нет»: запись иной формы не превращается в «питание в порядке»
+    if not isinstance(v, dict):
+        return None
+    return Power(now=_throttle(v.get("now")), ever=_throttle(v.get("ever")))
+
+
 def hardware_of(raw: Mapping[str, object]) -> Hardware | None:
     at = raw.get("at")
     if not isinstance(at, str) or not at:
@@ -130,8 +138,7 @@ def hardware_of(raw: Mapping[str, object]) -> Hardware | None:
     m = mod if isinstance(mod, dict) else {}
     smart = raw.get("smart")
     return Hardware(hostname=_str(raw.get("hostname"))[:64], temp_mc=_int(raw.get("temp_mc")),
-                    throttled_now=_throttle(raw.get("throttled_now")),
-                    throttled_ever=_throttle(raw.get("throttled_ever")),
+                    power=_power(raw.get("power")),
                     smart="ok" if smart == "ok" else "fail" if smart == "fail" else None,
                     kernels_total=_nat(raw.get("kernels_total")),
                     kernels_missing=_tokens(raw.get("kernels_missing"))[:16],

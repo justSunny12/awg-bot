@@ -120,14 +120,22 @@ class Module:
 
 
 @dataclass(frozen=True)
+class Power:
+    """Слово питания платы кодами битов прошивки: что взведено сейчас и что случалось с загрузки. Пустой кортеж —
+    ни один бит не взведён."""
+    now: tuple[ThrottleCode, ...]
+    ever: tuple[ThrottleCode, ...]
+
+
+@dataclass(frozen=True)
 class Hardware:
     """Железо шлюза по последнему такту (из `health.hardware()`); величины нет — `None`. Температура — тысячные
-    градуса; питание — биты слова прошивки кодами (сейчас и с загрузки); ядра без модуля AWG — имена
-    (`health.Hardware.missing_names`, не больше 16)."""
+    градуса. `power` — слово питания платы; `None` — слова нет: хост не одноплатник со словом питания, прочитать
+    его нечем, служба хоста не ответила или такта ещё не было. «Слова нет» — не «питание в порядке»: по `None`
+    о питании не говорят ничего. Ядра без модуля AWG — имена (`health.Hardware.missing_names`, не больше 16)."""
     hostname: Annotated[str, Max(64)]
     temp_mc: int | None
-    throttled_now: tuple[ThrottleCode, ...]
-    throttled_ever: tuple[ThrottleCode, ...]
+    power: Power | None
     smart: Literal["ok", "fail"] | None
     kernels_total: Annotated[int, Min(0)] | None
     kernels_missing: Annotated[tuple[Token, ...], Max(16)]
@@ -158,5 +166,5 @@ PUSH_GAP_S: Final = 2                            # снимок серверу �
 
 __all__ = ["Check", "CheckCode", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
            "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Group", "Hardware", "Health", "LINK_ALERT_LOUD",
-           "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "Note", "NoteCode", "POWER_STREAK", "PUSH_GAP_S",
+           "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "Note", "NoteCode", "POWER_STREAK", "PUSH_GAP_S", "Power",
            "QUIET_UNKNOWN", "SETTINGS", "SOFT_GROUPS", "Series", "TEMP_ALERT_C", "ThrottleCode", "Token"]

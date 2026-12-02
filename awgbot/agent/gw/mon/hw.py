@@ -12,7 +12,9 @@
 
 Слово питания (биты прошивки платы): нижние — «прямо сейчас», верхние — «случалось с загрузки». Тревогу питания
 двигают только недонапряжение, ограничение частоты и троттлинг сейчас (`POWER_BITS`); мягкий предел температуры
-показывается, но тревоги питания не даёт — его стережёт своя серия температуры.
+показывается, но тревоги питания не даёт — его стережёт своя серия температуры. Слова нет (хост не одноплатник,
+прочитать нечем, служба хоста не ответила) — отдельный ответ `power=None`, а не пустые коды: пустые коды значат
+«ни один бит не взведён», то есть «питание в порядке», и панель так бы и сказала о хосте, где его не спрашивали.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from dataclasses import dataclass
 from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.mon._host import Host
-from awgbot.agent.gw.mon.model import Check, Hardware, Module, Note, ThrottleCode, Token
+from awgbot.agent.gw.mon.model import Check, Hardware, Module, Note, Power, ThrottleCode, Token
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Hardware as HostHardware
 from awgbot.agent.kernel.host import HostRefused
@@ -40,18 +42,15 @@ POWER_BITS: Final[frozenset[ThrottleCode]] = frozenset({"under_voltage", "freq_c
 _EMPTY: Final = Module(version="", srcversion="", tag="")
 
 
-def throttle_codes(word: int | None, bits: tuple[tuple[int, ThrottleCode], ...]) -> tuple[ThrottleCode, ...]:
-    if word is None:
-        return ()
+def throttle_codes(word: int, bits: tuple[tuple[int, ThrottleCode], ...]) -> tuple[ThrottleCode, ...]:
     return tuple(code for bit, code in bits if word & (1 << bit))
 
 
 @dataclass(frozen=True)
 class Read:
-    """Железо одного замера: для показа (`shown`) и сырое слово питания для серии (`None` — не узнать или платы со
-    словом питания нет)."""
+    """Железо одного замера: для показа и для серий (`shown`; серия питания читает то же слово — `shown.power`) и
+    счёт ядер без модуля (`None` — не узнать)."""
     shown: Hardware
-    throttled: int | None
     kernels_missing: int | None
 
 
@@ -133,10 +132,10 @@ def read(health: health_api.Api, static: Static, *, hostname: str, at: Moment) -
     module = static.module()
     board = static.board(h)
     temp, word = (None, None) if h is None else (h.temp_mc, h.throttled)
-    shown = Hardware(hostname=hostname[:64], temp_mc=temp, throttled_now=throttle_codes(word, NOW_BITS),
-                     throttled_ever=throttle_codes(word, EVER_BITS), smart=board.smart,
+    power = None if word is None else Power(now=throttle_codes(word, NOW_BITS), ever=throttle_codes(word, EVER_BITS))
+    shown = Hardware(hostname=hostname[:64], temp_mc=temp, power=power, smart=board.smart,
                      kernels_total=board.kernels_total, kernels_missing=board.missing_names, module=module, at=at)
-    return Read(shown=shown, throttled=word, kernels_missing=board.kernels_missing)
+    return Read(shown=shown, kernels_missing=board.kernels_missing)
 
 
 def module_check(r: Read) -> Check:
@@ -151,9 +150,10 @@ def module_check(r: Read) -> Check:
 
 def power_now(r: Read) -> tuple[ThrottleCode, ...] | None:
     """Что сейчас с питанием для серии: коды недонапряжения, частоты и троттлинга; `None` — не узнать."""
-    if r.throttled is None:
+    power = r.shown.power
+    if power is None:
         return None
-    return tuple(c for c in throttle_codes(r.throttled, NOW_BITS) if c in POWER_BITS)
+    return tuple(c for c in power.now if c in POWER_BITS)
 
 
 __all__ = ["Board", "EVER_BITS", "NOW_BITS", "POWER_BITS", "Read", "STATIC_TTL_S", "Static", "module_check",

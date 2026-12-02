@@ -67,14 +67,17 @@ class Health:
         except HostRefused as e:
             log.info("железо: замер не прочитан: %s", e)
         throttled: int | None = None
-        try:
-            throttled = self._host.throttled()
-        except HostRefused as e:
-            log.info("железо: слово питания не прочитано: %s", e)
+        # слово питания — только у одноплатника: вне платы спрашивать — запуск программы и строка журнала каждым
+        # тактом ради ответа «слова нет»; замер не прочитан — плата неизвестна, слово тоже не спрашиваем
+        if board:
+            try:
+                throttled = self._host.throttled()
+            except HostRefused as e:
+                log.info("железо: слово питания не прочитано: %s", e)
         smart: Smart | None = None
         if not static:
             return Hardware(temp_mc=temp, throttled=throttled, smart=None, kernels_total=None, kernels_missing=None,
-                            missing_names=(), board=board)
+                            missing_names=())
         if dev and not dev.startswith(_NO_SMART):
             try:
                 verdict = self._host.smart(dev)
@@ -90,7 +93,7 @@ class Health:
         except HostRefused as e:
             log.info("железо: ядра не прочитаны: %s", e)
         return Hardware(temp_mc=temp, throttled=throttled, smart=smart, kernels_total=total, kernels_missing=missing,
-                        missing_names=names, board=board)
+                        missing_names=names)
 
     def alert_streak(self) -> int:
         return int(self._conf.get(ALERT_STREAK))

@@ -179,9 +179,9 @@ def test_no_awg_module_is_two_empty_strings(tmp_path):
 
 # ── железо шлюза ─────────────────────────────────────────────────────────────
 
-def _hw_host(*, smart="OK", throttled=0x50005, kernels=None, root_dev="/dev/sda"):
+def _hw_host(*, smart="OK", throttled=0x50005, kernels=None, root_dev="/dev/sda", board=True):
     host = FakeHost()
-    host.answer("host.metrics", _make.metrics(temp_mc=61_500, board=True, root_dev=root_dev))
+    host.answer("host.metrics", _make.metrics(temp_mc=61_500, board=board, root_dev=root_dev))
     host.answer("host.throttled", throttled)
     host.answer("host.smart", smart)
     host.answer("host.kernels", kernels or _make.kernels(3, ()))
@@ -193,7 +193,8 @@ def test_hardware_names_temperature_power_smart_and_kernels(tmp_path):
     host = _hw_host(smart="FAIL", kernels=_make.kernels(4, names))
     st = _make.health_stand(tmp_path, host=host, role="gateway")
     hw = st.api.hardware()
-    assert (hw.temp_mc, hw.throttled, hw.smart, hw.board) == (61_500, 0x50005, "fail", True)
+    assert (hw.temp_mc, hw.throttled, hw.smart) == (61_500, 0x50005, "fail")
+    assert "board" not in type(hw).__dataclass_fields__, "признак платы вышел наружу без читателя"
     assert (hw.kernels_total, hw.kernels_missing, hw.missing_names) == (4, 2, names), "ядра без модуля названы не те"
     assert host.calls_of("host.smart") == [{"dev": "/dev/sda"}], "SMART спрошен не у корневого носителя"
 
@@ -203,7 +204,7 @@ def test_hardware_without_the_static_part_does_not_touch_the_disk_and_the_kernel
     не трогает вовсе (диск не будится), поля — как «не узнать»."""
     host = _hw_host(smart="FAIL", kernels=_make.kernels(4, ("6.12.1-v8",)))
     hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware(static=False)
-    assert (hw.temp_mc, hw.throttled, hw.board) == (61_500, 0x50005, True)
+    assert (hw.temp_mc, hw.throttled) == (61_500, 0x50005)
     assert (hw.smart, hw.kernels_total, hw.kernels_missing, hw.missing_names) == (None, None, None, ())
     assert host.calls_of("host.smart") == [] and host.calls_of("host.kernels") == []
 
@@ -234,6 +235,32 @@ def test_one_unread_part_of_the_hardware_is_none_in_its_field_only(tmp_path):
         "ядра «не узнать» стали нулём"
     assert hw.smart is None, "SMART «не смотрели» стал «здоров»"
     assert (hw.temp_mc, hw.throttled) == (61_500, 0x50005), "отказ одного чтения стёр остальные поля"
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_off_a_board_the_power_word_is_not_asked(tmp_path, static):
+    """Вне одноплатника слова питания нет: служба хоста не спрашивается (ни запуска программы, ни строки журнала
+    каждым тактом), слово — `None`, а не «чисто»."""
+    host = _hw_host(board=False, throttled=0)
+    hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware(static=static)
+    assert hw.throttled is None and host.calls_of("host.throttled") == [], "слово питания спрошено вне платы"
+    assert hw.temp_mc == 61_500
+
+
+def test_on_a_board_the_power_word_is_asked_every_read(tmp_path):
+    host = _hw_host(throttled=0)
+    api = _make.health_stand(tmp_path, host=host, role="gateway").api
+    assert api.hardware().throttled == 0 and api.hardware(static=False).throttled == 0
+    assert len(host.calls_of("host.throttled")) == 2
+
+
+def test_an_unread_measure_leaves_the_board_unknown_and_the_word_unasked(tmp_path):
+    host = _hw_host()
+    host.reset("host.metrics")
+    host.refuse("host.metrics", "failed", why="read")
+    hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware()
+    assert hw.throttled is None and hw.temp_mc is None
+    assert host.calls_of("host.throttled") == [], "плата неизвестна, а слово питания спрошено"
 
 
 # ── длина серии ──────────────────────────────────────────────────────────────

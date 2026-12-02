@@ -106,7 +106,7 @@ def _panel(got: list[Any]) -> words.Panel:
         ram_total=None if res is None or res.ram_total is None else int(res.ram_total),
         ram_pct=None if res is None or res.ram is None else float(res.ram.shown),
         disks=[] if res is None else [(int(d.used), int(d.total)) for d in res.disks],
-        throttled=tuple(hw.throttled_now), transit=got[7] is not None,
+        throttled=None if hw.power is None else tuple(hw.power.now), transit=got[7] is not None,
         transit_faults=tuple(c.code for c in health.checks if c.group == "lan" and c.ok is False and not c.off),
         pending=tuple(q.section for q in got[8]),
         problems=tuple(c.code for c in health.checks if _problem(c)), smart_fail=hw.smart == "fail",

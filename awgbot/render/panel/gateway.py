@@ -92,8 +92,9 @@ class Panel:
     `mark` — пометка шлюза у сервера (`confirmed` и `unknown` строки не дают); `updating` — версия, до которой идёт
     обновление по команде сервера (пусто — не идёт), `failed` — неудачная команда (нет — `None`); `ssh` — `None`:
     не узнать, строки нет; `cpu`, `temp_c`,
-    `ram_used`/`ram_total` (байты; нет — процент `ram_pct`), `disks` [(занято, всего)] — `None`/пусто: величины нет; `transit` — VPN-транзит
-    включён, `transit_faults` — коды его непрошедших проверок; `pending` — разделы ждущих вопросов по порядку;
+    `ram_used`/`ram_total` (байты; нет — процент `ram_pct`), `disks` [(занято, всего)] — `None`/пусто: величины нет; `throttled` — коды
+    слова питания «сейчас» (пусто — ни один бит не взведён; `None` — слова нет, строки питания нет);
+    `transit` — VPN-транзит включён, `transit_faults` — коды его непрошедших проверок; `pending` — разделы ждущих вопросов по порядку;
     `problems` — коды проблемных проверок в порядке монитора, `smart_fail` — сбой SMART; `at` — момент замера."""
     host: str
     role: str
@@ -112,7 +113,7 @@ class Panel:
     ram_total: int | None
     ram_pct: float | None = None
     disks: list[tuple[int, int]] = field(default_factory=list)
-    throttled: tuple[str, ...] = ()
+    throttled: tuple[str, ...] | None = None
     transit: bool = False
     transit_faults: tuple[str, ...] = ()
     pending: tuple[str, ...] = ()
@@ -176,7 +177,8 @@ def ssh_line(s: Ssh | None) -> str:
 
 
 def hardware_lines(p: Panel) -> list[str]:
-    """«📈 CPU 12% | 48 °C · RAM 1 630/3 975 МБ», носители по два в строку, питание своей строкой."""
+    """«📈 CPU 12% | 48 °C · RAM 1 630/3 975 МБ», носители по два в строку, питание своей строкой
+    (слова питания нет — строки нет)."""
     hw = []
     if p.cpu is not None:
         hw.append(f"CPU {p.cpu:.0f}%" + (f" | {p.temp_c:.0f} °C" if p.temp_c is not None else ""))
@@ -188,8 +190,9 @@ def hardware_lines(p: Panel) -> list[str]:
         hw.append(f"RAM {p.ram_pct:.0f}%")
     out = ["📈 " + " · ".join(hw)] if hw else []
     out += disk_lines(p.disks)
-    now = [THROTTLE[c] for c in p.throttled if c in THROTTLE]
-    out.append("🔌 питание " + ("⚠️ " + "; ".join(now) if now else "ОК"))
+    if p.throttled is not None:              # слова питания нет — о питании не говорим ничего, как 4.2.0
+        now = [THROTTLE[c] for c in p.throttled if c in THROTTLE]
+        out.append("🔌 питание " + ("⚠️ " + "; ".join(now) if now else "ОК"))
     return out
 
 

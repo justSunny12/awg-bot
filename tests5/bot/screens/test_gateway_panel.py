@@ -143,7 +143,7 @@ BASE = words.Panel(
     channel=False, mark="confirmed", updating="",
     ssh=words.Ssh(port=22, owner="none", sshd_down=False, current=True, filter=False, allow=0),
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
-    disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], at=TICK.isoformat())
+    disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
 LAN = dataclasses.replace(BASE, transit=True)
 WORDS: dict[str, words.Panel] = {
     "gw.panel.unmarked.online": dataclasses.replace(BASE, mark="unmarked", channel=True),
@@ -180,6 +180,32 @@ async def test_start_with_the_bot_name_opens_the_panel_like_plain_start(tmp_path
         block = await take(named, s)
     seen = catalog.load("gateway")["gw.panel.start"][1]
     assert block == seen.replace("> /start\n", f"> text «/start@{BOT_USERNAME}»\n")
+
+
+def _power_lines(p: words.Panel) -> list[str]:
+    return [ln for ln in words.hardware_lines(p) if ln.startswith("🔌")]
+
+
+def test_no_power_word_gives_no_power_line_and_a_clean_word_does():
+    """Слова питания нет — о питании ни слова (как 4.2.0); чистое слово и взведённые биты — строки разные."""
+    assert _power_lines(dataclasses.replace(BASE, throttled=None)) == []
+    default = {f.name: f.default for f in dataclasses.fields(words.Panel)}["throttled"]
+    assert default is None, "умолчание панели — «питание в порядке», а не «слова нет»"
+    clean = _power_lines(dataclasses.replace(BASE, throttled=()))
+    low = _power_lines(dataclasses.replace(BASE, throttled=("under_voltage",)))
+    assert len(clean) == len(low) == 1 and clean != low
+    assert "⚠️" not in clean[0] and "⚠️" in low[0]
+
+
+async def test_a_gateway_off_a_board_shows_no_power_line(tmp_path, monkeypatch, sockdir):
+    """Хост шлюза не одноплатник: слова питания нет, и панель о питании молчит; прочие строки — как у платы."""
+    shot, model = _shot("gw.panel")
+    model.board = False
+    async with GW.stand(tmp_path, monkeypatch, sockdir, model=model, zone=shot.zone) as s:
+        block = await take(shot, s)
+    seen = catalog.load("gateway")["gw.panel"][1]
+    assert "🔌" not in block and "🔌" in seen
+    assert [ln for ln in block.splitlines() if "🔌" not in ln] == [ln for ln in seen.splitlines() if "🔌" not in ln]
 
 
 def test_without_a_bot_name_the_refresh_line_is_plain_text():
