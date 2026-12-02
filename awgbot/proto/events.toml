@@ -97,7 +97,7 @@ left = "duration"
 label = "str?"
 [evt_subscription_expires_soon.variant.grace_offer]
 audience = ["user"]
-actions = ["do:grace"]
+actions = ["do:grace", "open:subscription"]
 fields = { grace_days = "int" }
 [evt_subscription_expires_soon.sample]
 label = "3 дня"
@@ -1515,13 +1515,16 @@ owner = "agent.migration"
 variants = ["interface_pending", "ready"]
 audience = ["admin"]
 ttl = "none"
-actions = ["do:migration_prepare", "do:migration_start"]
 [evt_migration_needed.fields]
 generation = "int?"
 applied = "int?"
 # почему второй интерфейс не поднялся — migration.model (NO_NAME, SUBNET, SCRIPT, TIMEOUT, UNAVAILABLE)
+# у каждого варианта своя кнопка: ждёт интерфейса — подготовить, готово — начать
 [evt_migration_needed.variant.interface_pending]
+actions = ["do:migration_prepare"]
 fields = { why = "reason_code" }
+[evt_migration_needed.variant.ready]
+actions = ["do:migration_start"]
 [evt_migration_needed.sample]
 generation = 2
 applied = 1

@@ -14,6 +14,7 @@ import pytest
 from awgbot.agent.access.model import ADMINS, CHAT, Rule, table
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration import model as migration_model
+from awgbot.proto import events_load as el
 from awgbot.proto.ops import kind_of, ops_of
 from tests5.kit.events import shipped
 
@@ -146,3 +147,11 @@ def test_the_promoted_interface_is_told_to_the_admin_with_its_resolver():
 
 def test_the_kernel_waits_variants():
     assert set(shipped().variants("evt_migration_needed")) == {"interface_pending", "ready"}
+
+
+def test_each_variant_of_the_kernel_wait_has_its_own_button():
+    """Ждёт интерфейса — только подготовка, готово — только начало: кнопки на вариантах, у записи своих нет."""
+    record = el.catalog()["evt_migration_needed"]
+    assert record.resolved("interface_pending").actions == ("do:migration_prepare",)
+    assert record.resolved("ready").actions == ("do:migration_start",)
+    assert record.resolved("").actions == ()

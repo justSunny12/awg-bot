@@ -14,6 +14,7 @@ import pytest
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, Rule, table
 from awgbot.agent.subscription import api as sub_api
 from awgbot.agent.subscription import model as sub_model
+from awgbot.proto import events_load as el
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import kind_of, ops_of
@@ -208,3 +209,10 @@ def test_the_resume_variants_and_the_grace_word_to_the_admin():
     assert cat.audience("evt_subscription_resumed", "by_owner") == ("holder",)
     assert cat.audience("evt_subscription_grace_taken") == ("admin",)
     assert set(cat.variants("evt_subscription_expires_soon")) == {"plain", "grace_offer"}
+
+
+def test_the_grace_offer_carries_the_grace_and_the_subscription_buttons():
+    """Под предложением отсрочки — сама отсрочка и экран подписки; простое предупреждение — свои кнопки записи."""
+    record = el.catalog()["evt_subscription_expires_soon"]
+    assert record.resolved("grace_offer").actions == ("do:grace", "open:subscription")
+    assert record.resolved("plain").actions == ("open:subscription", "do:extend")
