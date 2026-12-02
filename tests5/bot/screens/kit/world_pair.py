@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Sequence
 
 from awgbot.agent import serve
 from awgbot.agent.gw.join import api as join_api
@@ -27,6 +27,7 @@ from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.routing.live.probes import HANDSHAKE_MAX_S
 from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
@@ -184,6 +185,16 @@ async def alive(p: Pair, ticks: int = UP_STREAK, *, step_s: int = BEAT_S, uplink
         await _tick(p.server, "slots.liveness")
 
 
+async def fall(p: Pair, gateways: Sequence[int], ticks: int) -> None:
+    """Линки шлюзов `gateways` пары перерезаны и `ticks` тактов живости не отвечают. Первый такт — когда последнее
+    рукопожатие уже несвежее для зонда: резервный слот между редкими зондами судится свежестью рукопожатия и до
+    этого момента остаётся «в порядке»; дальше — шагом `BEAT_S`. Прочие шлюзы бьются, как в `alive`."""
+    for i in gateways:
+        p.wires[i].link.cut()
+    await alive(p, 1, step_s=HANDSHAKE_MAX_S + 1)
+    await alive(p, ticks - 1)
+
+
 def _applied(got: Any) -> bool:
     return got.gen_gateway == got.gen and not got.due and not got.failed
 
@@ -212,4 +223,4 @@ def _phase(term: join_api.Api) -> str:
     return "" if got is None else got.phase
 
 
-__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "issue", "join", "settled", "terminal", "until", "until_async"]
+__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "fall", "issue", "join", "settled", "terminal", "until", "until_async"]

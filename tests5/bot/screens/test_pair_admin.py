@@ -1,20 +1,26 @@
-"""Главная администратора на стенде двух ролей — эталоны 4.2.0 с доступом через шлюзы: один шлюз «NASPi» подключён
-сопряжением и несёт трафик (серия удачных тактов живости), трафик через шлюзы — из таблицы учёта модели хоста двумя
-опросами вокруг прироста её счётчиков.
+"""Главная администратора на стенде двух ролей — эталоны 4.2.0 с доступом через шлюзы: шлюз «NASPi» (и резервный
+«Pi4») подключены сопряжением, «работает» и «не отвечает» — по окну замеров тактов живости над проводами линков
+(падение шлюза — перерезанный провод), трафик через шлюзы — из таблицы учёта модели хоста двумя опросами вокруг
+прироста её счётчиков.
 
 Цена ошибки: администратор видит «🟢 работает», когда трафик через шлюз не проходит, считает «на связи» шлюз вместо
 людей, не видит, что учёт трафика через шлюзы встал, или видит месяц через шлюзы, собранный не из счётчиков ядра;
-эталон, собранный записью «работает» и итога месяца мимо тактов, зелёный там, где в работе экран другой.
+не видит, что резерв молчит или что трафик уже несёт другой шлюз; эталон, собранный записью «работает» и итога
+месяца мимо тактов, зелёный там, где в работе экран другой.
 """
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
 
 import pytest
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing import api as routing_api
+from awgbot.agent.routing.model import FAILOVER, MIN_AVAIL, WINDOW
+from awgbot.agent.settings import api as settings_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import ACCT_DN, ACCT_UP, AcctDevice
 from awgbot.proto.types import Addr4, IfName, Net4
 from awgbot.agent.traffic import api as traffic_api
@@ -86,7 +92,6 @@ CASES: tuple[tuple[Shot, Main], ...] = (
     (_shot("adm.main.rt_off"), Main(resolver=False)),
     (_shot("adm.main.quiet"), Main(people=False)),
 )
-SHOTS = tuple(c[0] for c in CASES)             # для потолка «эталон без сценария»
 
 
 async def _take(tmp_path, monkeypatch, sockdir, shot: Shot, m: Main) -> tuple[str, Pair]:
@@ -103,6 +108,106 @@ async def test_the_admin_main_with_one_gateway_is_what_he_saw(case, tmp_path, mo
     shot, m = case
     block, _p = await _take(tmp_path, monkeypatch, sockdir, shot, m)
     catalog.check(shot.role, {shot.id: block})
+
+
+# ── шлюзы на главной: несущий и резерв по окну замеров живости ─────────────────────────────────────────────────
+PI4 = "Pi4"                                    # второй шлюз эталонов: устройство администратора
+# неудач в окне замеров, после которых слот «не отвечает», — по умолчаниям автомата: окно 10, порог 50 %
+FAIL = math.ceil(WINDOW.default * (100 - MIN_AVAIL.default) / 100)
+
+
+@dataclass(frozen=True)
+class Gws:
+    """Мир главной со шлюзами поверх людей `crowd`: «NASPi» — слот 1, «Pi4» (`second`) — слот 2. `late` — Pi4
+    подключён после серии NASPi и прошёл один такт (серии у него ещё нет); `label` — подпись NASPi; `fall` — шлюзы
+    пары (0 — NASPi, 1 — Pi4), чьи линки перерезаны на `FAIL` тактов; `failover` — автопереключение; `awg_down` —
+    интерфейс AWG сервера опущен к замеру; `active` — слот, который несёт трафик к снимку."""
+    second: bool = True
+    late: bool = False
+    label: str = ""
+    fall: tuple[int, ...] = ()
+    failover: bool = True
+    awg_down: bool = False
+    active: int = 1
+
+
+async def _gws(p: Pair, g: Gws) -> None:
+    w = p.server.world
+    await A.base(w)
+    await A.routing(w)
+    if not g.failover:
+        await w.wire(w.admin, settings_api.Api, "settings", "set", FAILOVER.key, "false")
+    nas = await P.device(w, w.admin, A.ADM, A.GATEWAY)
+    pi4 = await P.device(w, w.admin, A.ADM, PI4) if g.second else None
+    first = await WP.join(p, 0, device=nas.id)
+    if g.label:
+        await w.wire(w.admin, slots_api.Api, "slots", "label", first, g.label)
+    if pi4 is not None and not g.late:
+        await WP.join(p, 1, device=pi4.id)
+    await WP.alive(p)
+    if pi4 is not None and g.late:
+        await WP.join(p, 1, device=pi4.id)
+        await WP.alive(p, 1)
+    if g.fall:
+        await WP.fall(p, g.fall, FAIL)
+    P.poll(w)                                  # первый опрос со слотами ставит таблицу учёта
+    await A.crowd(w, rf=True)
+    w.agent.model.up = not g.awg_down
+    await A.finish(w)
+    await W.seen(w, w.admin, "Admin")
+
+
+GWS: tuple[tuple[Shot, Gws], ...] = (
+    (_shot("adm.main.gw"), Gws()),
+    (_shot("adm.main.gw.label"), Gws(second=False, label="офис")),
+    (_shot("adm.main.gw.checking"), Gws(late=True)),
+    (_shot("adm.main.gw.standby_dead"), Gws(fall=(1,))),
+    (_shot("adm.main.gw.both_down"), Gws(fall=(0, 1))),
+    # автопереключение выключено: иначе автомат сам унёс бы трафик на живой резерв
+    (_shot("adm.main.gw.down.standby_alive"), Gws(fall=(0,), failover=False)),
+    # несущий упал, автомат переключил на живой резерв; окно замеров прежнего несущего — с чистого листа
+    (_shot("adm.main.gw.slot2"), Gws(fall=(0,), active=2)),
+    (_shot("adm.main.down"), Gws(second=False, fall=(0,), awg_down=True)),
+)
+SHOTS = tuple(c[0] for c in CASES + GWS)       # для потолка «эталон без сценария»
+
+
+@pytest.mark.parametrize("case", GWS, ids=[c[0].id for c in GWS])
+async def test_the_admin_main_with_gateways_is_what_he_saw(case, tmp_path, monkeypatch, sockdir):
+    shot, g = case
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
+                    gateways=2 if g.second else 1, nets={"updates": WP.Releases()}) as p:
+        with p.sessions():
+            await _gws(p, g)
+            block = await take(shot, p.server)
+        active = p.server.agent.api("routing").active()
+    assert active.slot == g.active
+    catalog.check(shot.role, {shot.id: block})
+
+
+async def test_a_silent_standby_is_not_answering_only_after_the_window_fills_with_failures(
+        tmp_path, monkeypatch, sockdir):
+    """Резерв с перерезанным линком «не отвечает» с `FAIL`-й неудачи окна, не раньше: до неё — без серии, но и без
+    приговора; несущий и доступ при этом не меняются."""
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, gateways=2,
+                    nets={"updates": WP.Releases()}) as p:
+        with p.sessions():
+            w = p.server.world
+            await A.base(w)
+            await A.routing(w)
+            for i, name in enumerate((A.GATEWAY, PI4)):
+                await WP.join(p, i, device=(await P.device(w, w.admin, A.ADM, name)).id)
+            await WP.alive(p)
+            routing = p.server.agent.api("routing")
+            alive = routing.slot(2).standing
+            await WP.fall(p, (1,), FAIL - 1)
+            before = routing.slot(2).standing
+            await WP.alive(p, 1)
+            after = routing.slot(2).standing
+            subject = await w.wire(w.admin, routing_api.Api, "routing", "subject", A.ADM)
+            active = routing.active().slot
+    assert (alive, before, after) == ("alive", "unknown", "unavailable")
+    assert active == 1 and subject.state == "up"
 
 
 async def test_the_month_through_gateways_is_counted_from_the_kernel_counters(tmp_path, monkeypatch, sockdir):

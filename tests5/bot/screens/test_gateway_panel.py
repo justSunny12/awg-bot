@@ -145,8 +145,6 @@ BASE = words.Panel(
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
     disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
 WORDS: dict[str, words.Panel] = {
-    "gw.panel.channel.standby": dataclasses.replace(
-        BASE, channel=True, role="standby", ssh=dataclasses.replace(BASE.ssh, filter=True, allow=2)),  # type: ignore[arg-type]
     "gw.panel.upd": dataclasses.replace(BASE, updating="1.3.0"),
     "gw.panel.start.update": dataclasses.replace(BASE, updating="1.3.0"),
     "gw.panel.upd_failed": dataclasses.replace(

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Callable
 
 from awgbot.agent.gw.host.probe.marks import GH_RANGES, TG_RANGES
@@ -56,7 +56,7 @@ ANSWERS: dict[str, str] = {
     "link.gw_state": "gw_state", "link.gw_env": "gw_env", "link.gw_link_get": "gw_link_get",
     "unit.state": "unit_state",
     "fw.gw_table": "gw_table", "fw.gw_forward": "gw_forward", "fw.gw_local": "gw_local",
-    "fw.gw_set_put": "gw_set_put",
+    "fw.gw_set_put": "gw_set_put", "fw.gw_local_put": "gw_local_put",
     "route.default_route": "default_route", "route.link_routes": "link_routes", "route.link_routes6": "link_routes6",
     "route.gw_policy": "gw_policy",
     "iface.show": "show", "iface.names": "names", "iface.live_addrs": "live_addrs", "iface.handshake": "handshake",
@@ -119,6 +119,9 @@ class GatewayHost:
     # наборы с динамикой таблицы: состав ставит агент (`fw.gw_set_put`), скрипт обвязки создаёт их пустыми
     dyn: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict.fromkeys(
         ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"), ()))
+    # настройки фильтра входа в `firewall.env` (пишет агент: `fw.gw_local_put`); порт sshd в файле не записан —
+    # чтение отдаёт порт, который sshd слушает: файл и sshd согласны, следовать не за чем
+    local: GwLocal = field(default_factory=lambda: GwLocal(ssh_filter=False, ssh_allow=()))
     silent: set[str] = field(default_factory=set)   # операции, на которые служба хоста не отвечает
     join: GwJoin = field(default_factory=GwJoin)    # линк и обвязка, поставленные сопряжением
     joined: bool = True                         # шлюз уже подключён: аплинк стоит до стенда
@@ -273,7 +276,15 @@ class GatewayHost:
         return Forward(policy="ACCEPT", accepts=(), ip_forward=True)
 
     def gw_local(self) -> GwLocal:
-        return GwLocal(ssh_port=Port(self.ssh_port), ssh_filter=False, ssh_allow=())
+        port = self.local.ssh_port
+        return replace(self.local, ssh_port=Port(self.ssh_port) if port is None else port)
+
+    def gw_local_put(self, patch: GwLocal) -> bool:
+        """`fw.gw_local_put`: названные поля правки (`None` — не трогать); то же содержимое — «не изменилось»."""
+        named = {f.name: v for f in fields(patch) if (v := getattr(patch, f.name)) is not None}
+        new = replace(self.local, **named)
+        changed, self.local = new != self.local, new
+        return changed
 
     def default_route(self) -> DefaultRoute:
         return DefaultRoute(present=True, dev=IfName(WAN), via=Addr4(ROUTER))
