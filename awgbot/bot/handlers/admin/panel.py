@@ -1,8 +1,8 @@
 """panel.py — главная администратора: одна пачка чтений агента и склейка экрана; «🔄 Обновить» прежних сообщений
 и ссылка «обновлено … 🔄» — замер сейчас и главная на месте.
 
-Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса
-(`traffic.online`), кому подписка «истекает» — `subscription.expiring`, виден ли доступ через шлюзы и работает ли он —
+Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса,
+только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не профиль), кому подписка «истекает» — `subscription.expiring`, виден ли доступ через шлюзы и работает ли он —
 `routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots`
 по замерам такта, показывать ли строку трафика через шлюзы и почему учёт не идёт —
 `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
@@ -115,7 +115,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
                       rf_fault=shown.fault is not None)
     text = words.main_text(clock, port.identity().username or "", host=None if res is None else res.hostname,
                            alive=alive.ok, uptime=None if res is None else res.uptime, metrics=_metrics(res), rf=rf,
-                           online=(len({o.profile for o in online}), len(online)), expiring=len(got[3]),
+                           online=(len({o.profile for o in online if o.profile is not None}), len(online)), expiring=len(got[3]),
                            unassigned=int(got[4]), traffic=t, tail=_tail(got[7], got[8], got[9], got[10]),
                            at=None if res is None else res.at, gateways=_gateways(got[11], got[12], got[13]))
     return text, kb.admin_main(rf_visible=bool(rf), profile=int(profile or 0))

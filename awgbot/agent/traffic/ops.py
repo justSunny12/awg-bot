@@ -14,7 +14,7 @@ from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
 from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, DeviceUsage,
-                                        Handshake, LimitSet, Online, Polled, ProfileMonth, RfOf, RfShown, Total,
+                                        Handshake, LimitSet, Online, ProfileMonth, RfOf, RfShown, Total,
                                         Usage, Ym)
 from awgbot.agent.users.model import Leaving, ProfileSet
 from awgbot.proto.errors import ApiError
@@ -87,8 +87,8 @@ class Traffic:
         self._ctx.store.merge(source, target)
         self._ctx.store.counted()
 
-    def poll(self) -> Polled:
-        return _poll.poll(self._ctx)
+    def poll(self) -> None:
+        _poll.poll(self._ctx)
 
     def limits_tick(self, quiet: bool = False) -> None:
         _limits.tick(self._ctx, quiet)

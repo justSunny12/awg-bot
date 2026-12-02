@@ -4,7 +4,7 @@
 прироста её счётчиков.
 
 Цена ошибки: администратор видит «🟢 работает», когда трафик через шлюз не проходит, считает «на связи» шлюз вместо
-людей, не видит, что учёт трафика через шлюзы встал, или видит месяц через шлюзы, собранный не из счётчиков ядра;
+людей (а аплинк шлюза держится keepalive и бьётся всегда), не видит, что учёт трафика через шлюзы встал, или видит месяц через шлюзы, собранный не из счётчиков ядра;
 не видит, что резерв молчит или что трафик уже несёт другой шлюз; эталон, собранный записью «работает» и итога
 месяца мимо тактов, зелёный там, где в работе экран другой.
 """
@@ -263,17 +263,20 @@ async def test_the_month_through_gateways_is_counted_from_the_kernel_counters(tm
     assert (after.rf_server.rx - before.rf_server.rx, after.rf_server.tx) == (P.G // 4, P.G // 4)
 
 
-async def test_the_gateway_device_is_not_online_while_its_uplink_is_silent(tmp_path, monkeypatch, sockdir):
-    """Устройство шлюза в счёт «на связи» не идёт: его аплинк рукопожался при подключении и молчит со дня
-    подключения; люди без свежих рукопожатий — на связи никого, хотя доступ через этот шлюз работает."""
+async def test_the_gateway_device_is_not_online_while_its_uplink_beats(tmp_path, monkeypatch, sockdir):
+    """Устройство шлюза в счёт «на связи» не идёт: его аплинк бьётся на каждом такте, но это не человек; люди без
+    свежих рукопожатий — на связи никого, а шлюз на связи виден среди шлюзов."""
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
         with p.sessions():
             w = p.server.world
             await A.carried(p, online=False)
+            await WP.alive(p, uplink=True)
+            P.poll(w)
             online = await w.wire(w.admin, traffic_api.Api, "traffic", "online")
-            polled = w.inner("traffic").poll()
+            gateways = await w.wire(w.admin, traffic_api.Api, "traffic", "of_gateways")
             subject = await w.wire(w.admin, routing_api.Api, "routing", "subject", A.ADM)
-    assert online == [] and polled.online == 0
+    assert online == []
+    assert [g.online for g in gateways] == [True], "аплинк шлюза не бился — проверка ничего не проверяет"
     assert subject.state == "up"
 
 

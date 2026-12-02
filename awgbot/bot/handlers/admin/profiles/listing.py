@@ -59,7 +59,7 @@ async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
     online_rows: list[Online] = got[0]
     closures: list[ProfileClosure] = got[1]
     subs: list[Sub] = got[2]
-    online = {int(o.profile) for o in online_rows}
+    online = {int(o.profile) for o in online_rows if o.profile is not None}
     closed = {int(c.profile): frozenset(c.reasons) for c in closures}
     expired = {int(s.profile) for s in subs if s.status == "expired"}
     rows = [(int(p.id), words.entry(words.state_icon(reasons=closed.get(int(p.id), frozenset()),

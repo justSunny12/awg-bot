@@ -22,7 +22,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
 from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, Handshake,
-                                        LimitSet, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
+                                        LimitSet, Online, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
@@ -70,8 +70,10 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def online(self) -> list[Online]:
-        """Записи на связи на опорный момент (момент последнего опроса; опрос старше порога —
-        «сейчас»): тот же момент, что у значка `DeviceUsage.online` и счётчика главной."""
+        """Устройства людей на связи на опорный момент (момент последнего опроса; опрос старше порога —
+        «сейчас»): тот же момент, что у значка `DeviceUsage.online` и счётчика главной. Устройств в слотах
+        шлюзов нет (их связь — `of_gateways`); пара переезда — одно устройство: видимая запись, рукопожатие —
+        самое свежее из двух; у устройства без профиля `profile` — `None`."""
 
     @read
     @internal
@@ -130,7 +132,7 @@ class Api(Protocol):
 
     @act
     @internal
-    def poll(self) -> Polled:
+    def poll(self) -> None:
         """Такт опроса: пиры всех интерфейсов устройств (`peers.ifaces`, `peers.show`; интерфейс,
         который не прочитался, пропущен — его пиры ждут следующего такта) — в месяц и период (откат
         счётчика, перезагрузка хоста по `health.boot()`, смена ключа пира — всё текущее значение

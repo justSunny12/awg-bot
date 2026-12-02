@@ -249,7 +249,7 @@ data = []
 [state.st_traffic]
 owner = "agent.traffic"
 keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
-        "online_count", "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
+        "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
 backup = { traffic_boot_id = "current", rf_acct_gen = "current", rf_total_sample = "current", online_polled_at = "current" }
 data = []
 

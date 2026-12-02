@@ -199,7 +199,7 @@ def test_a_peer_without_a_device_is_not_counted_and_does_not_fail_the_poll(w):
     d = w.dev(p)
     w.wg.put(key(0x71), 999, 999)
     w.counters(d, 0, 0)
-    assert w.poll().online == 0
+    w.poll()
     assert w.month(d) == (0, 0)
 
 

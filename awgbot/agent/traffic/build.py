@@ -12,7 +12,7 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу
   `_host.Host`: `acct_get`, `acct_put`);
-- `users` — `get`, `owners`, `person`; `devices` — `wire`, `pair`, `of_profile`, `held`, `all`, `owners`;
+- `users` — `get`, `owners`, `person`, `service`; `devices` — `wire`, `pair`, `of_profile`, `held`, `all`, `owners`;
   `peers` — `ifaces`, `show`; `health` — `boot`; `blocks` — `device_put`, `profile_put`;
 - `links` — место своего порта (берётся при вызове: в опросе);
 Исполнения портов нижних (`serves.Lifecycle`, `serves.Dependents`) строятся над `Built.api` этой

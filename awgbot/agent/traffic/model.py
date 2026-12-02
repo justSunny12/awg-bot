@@ -4,7 +4,8 @@
 старше порога `app.online_handshake_seconds` (включительно) на опорный момент. Опорный момент один —
 момент последнего опроса трафика (`st_traffic.online_polled_at`); опрос старше порога — «сейчас».
 Одним моментом считаются перечень «📶 Онлайн», счётчик главной и значок карточки устройства:
-между опросами значок может держаться до периода опроса.
+между опросами значок может держаться до периода опроса. «На связи» в счёте людей — только устройства людей:
+устройство в слоте шлюза — не устройство человека (его связь — `of_gateways`), пара переезда — одно устройство.
 """
 from __future__ import annotations
 
@@ -75,9 +76,10 @@ class ProfileMonth:
 
 @dataclass(frozen=True)
 class Online:
-    """Запись на связи на опорный момент (записи пары и устройство в слоте — каждая своей)."""
+    """Устройство человека на связи на опорный момент. Устройства в слотах шлюзов здесь нет; пара переезда —
+    одной строкой: видимая запись, рукопожатие — самое свежее из двух."""
     device: DeviceId
-    profile: ProfileId
+    profile: ProfileId | None                            # `None` — устройство без профиля (служебный — не профиль)
     last_handshake: Moment
 
 
@@ -121,11 +123,6 @@ class LimitSet:
     """Предел записан. `opened` — причина по трафику снята: расход ниже нового предела."""
     limit: Bytes
     opened: bool
-
-
-@dataclass(frozen=True)
-class Polled:
-    online: Annotated[int, Min(0)]                       # записей устройств на связи на момент опроса
 
 
 def delta(prev_gen: str, gen: str, prev: int | None, cur: int) -> int:
@@ -179,6 +176,6 @@ SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AF
 
 __all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind", "BonusText",
            "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
-           "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "Polled", "ProfileMonth", "RESET_DAY",
+           "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
            "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfShown", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

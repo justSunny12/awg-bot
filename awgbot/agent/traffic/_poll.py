@@ -1,5 +1,5 @@
 """_poll.py — такт опроса: пиры интерфейсов → дельты с откатом счётчика, перезагрузкой хоста и сменой
-ключа пира → месяц и период, отметки связи, «на связи», трафик через шлюзы.
+ключа пира → месяц и период, отметки связи, опорный момент «на связи», трафик через шлюзы.
 
 Чтения хоста (пиры, таблица учёта, загрузка) — до транзакции, вся запись — одна транзакция: упади
 процесс между накоплением и записью баз дельт, при раздельных коммитах дельта посчиталась бы дважды; и
@@ -17,7 +17,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers.model import Live as Peer
 from awgbot.agent.traffic import _rf, _time
 from awgbot.agent.traffic._ctx import Ctx
-from awgbot.agent.traffic.model import ONLINE_AFTER, Polled, RfFault
+from awgbot.agent.traffic.model import ONLINE_AFTER, RfFault
 from awgbot.core.fw.model import AcctImage
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Net4, sys_text
@@ -34,12 +34,11 @@ _POLL_LOCK: Final = threading.Lock()
 # прежней загрузки читаются как нулевые — иначе счётчик, успевший до первого опроса перерасти прежнюю
 # базу, дал бы «новое − база», и объём терялся бы на её величину.
 BOOT: Final = "traffic_boot_id"
-ONLINE_COUNT: Final = "online_count"
 POLLED_AT: Final = "online_polled_at"
 
 
 def on_air(handshake: int | None, at: float, limit: int) -> bool:
-    """Правило «на связи» — одно на счётчик такта, перечень и поле устройства: рукопожатие (unix)
+    """Правило «на связи» — одно на перечень, счётчик главной и поле устройства: рукопожатие (unix)
     не старше порога `limit` секунд на момент `at`, ровно порог — ещё на связи; рукопожатия нет или
     оно из будущего — не на связи."""
     return bool(handshake) and 0 <= at - int(handshake or 0) <= limit
@@ -80,13 +79,13 @@ def _boot(ctx: Ctx) -> str:
         return ""
 
 
-def poll(ctx: Ctx) -> Polled:
+def poll(ctx: Ctx) -> None:
     """Второй вызывающий ждёт конца первого и снимает свои показания уже после его записи."""
     with _POLL_LOCK:
-        return _locked(ctx)
+        _locked(ctx)
 
 
-def _locked(ctx: Ctx) -> Polled:
+def _locked(ctx: Ctx) -> None:
     peers = _read(ctx)
     wire = ctx.devices.wire()
     links_port = ctx.links.get()
@@ -99,14 +98,10 @@ def _locked(ctx: Ctx) -> Polled:
         except HostRefused as e:
             fault = _rf.fault_of("read", e.refusal)
     boot = _boot(ctx)
-    limit = int(ctx.conf.get(ONLINE_AFTER))
     polled = ctx.clock.now()
     at = polled.timestamp()
     stamp = ctx.clock.moment(polled)
-    online = sum(1 for w in wire if (p := peers.get(str(w.public_key))) is not None
-                 and on_air(_hs(ctx, p), at, limit))
     with ctx.store.tx():
-        ctx.store.state_put(ONLINE_COUNT, str(online))
         ctx.store.state_put(POLLED_AT, str(int(at)))
         _counters(ctx, peers, wire, boot, stamp)
         if links and image is not None and boot:
@@ -121,7 +116,6 @@ def _locked(ctx: Ctx) -> Polled:
         _rf.note(ctx.store, fault)
     else:
         _rf.note(ctx.store, None)                        # шлюзов нет — и учёта нет, прежний отказ не висит
-    return Polled(online=online)
 
 
 def _hs(ctx: Ctx, p: Peer) -> int | None:
@@ -194,4 +188,4 @@ def _apply(ctx: Ctx, subnets: list[Net4], links: list[IfName], wire: Sequence[Wi
     return None
 
 
-__all__ = ["BOOT", "ONLINE_COUNT", "POLLED_AT", "on_air", "poll", "reference"]
+__all__ = ["BOOT", "POLLED_AT", "on_air", "poll", "reference"]

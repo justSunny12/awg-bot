@@ -2,7 +2,7 @@
 
 Каждое чтение — одним снимком базы. «На связи» у значка устройства, в перечне и в счётчике главной —
 один опорный момент (`_poll.reference`). Пара переезда — суммой обеих записей, предел — её (у пары он
-один), рукопожатие — самое свежее.
+один), рукопожатие — самое свежее; в перечне «на связи» она — одно устройство.
 """
 from __future__ import annotations
 
@@ -120,15 +120,21 @@ def months(ctx: Ctx) -> list[ProfileMonth]:
 
 
 def online(ctx: Ctx) -> list[Online]:
+    """Устройства людей на связи. Правило «кто человек» держит агент, а не каждый клиент: шлюз, пара и
+    служебный профиль, отданные клиенту признаками, дали бы на главной три счёта с разными правилами."""
     with ctx.store.snapshot():
         ref, limit_s = _poll.reference(ctx), int(ctx.conf.get(ONLINE_AFTER))
-        devs = ctx.devices.all()
-        rows = ctx.store.counters(int(d.id) for d in devs)
+        service = int(ctx.users.service())
+        # видимая запись — одна на пару, вне окна переезда — каждая; признак шлюза — на обеих записях пары
+        devs = [d for d in ctx.devices.all() if d.visible and not d.gateway]
+        rows = ctx.store.counters(i for d in devs for i in _ids(d))
     out: list[Online] = []
     for d in devs:
-        hs = rows[int(d.id)].handshake if int(d.id) in rows else None
-        if hs and _poll.on_air(hs, ref, limit_s):
-            out.append(Online(device=d.id, profile=d.profile, last_handshake=_time.moment_of(ctx.clock, hs)))
+        seen = [hs for i in _ids(d) if i in rows and (hs := rows[i].handshake)]
+        last = max(seen) if seen else None
+        if last and _poll.on_air(last, ref, limit_s):
+            out.append(Online(device=d.id, profile=None if int(d.profile) == service else d.profile,
+                              last_handshake=_time.moment_of(ctx.clock, last)))
     return out
 
 
