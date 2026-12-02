@@ -1,7 +1,8 @@
 """store.py — хранилище модуля gw.host: ключи состояния `st_gw_host`.
 
-- `seen` — факты последнего такта (`Seen`: линк, аплинк, юнит) и живость линка для `peers.alive`: итог и момент
-  последнего замера, «линк лежит с»;
+- `seen` — факты последнего такта (`Seen`: линк, аплинк, юнит); ключ-данные: его запись в каждом такте будит
+  сторожа канала (`gw.channel.watch`), даже если счётчики линка стоят;
+- `alive` — живость линка для `peers.alive` (`Alive`): итог и момент последнего замера, «линк лежит с»;
 - `month`, `month_got` — месячный счёт линка (накопитель `month.py`) и месяц, цифры которого уже продолжены
   блоком копии с сервера;
 - `issued_at` — метка выпуска применённого (момент);
@@ -31,6 +32,7 @@ from awgbot.proto.types import Moment
 OWNER: Final = "agent.gw.host"
 MODULE: Final = "gw.host"
 SEEN: Final = "seen"
+ALIVE: Final = "alive"
 MONTH: Final = "month"
 MONTH_GOT: Final = "month_got"
 ISSUED_AT: Final = "issued_at"
@@ -43,13 +45,18 @@ class WriteFailed(Exception):
 
 @dataclass(frozen=True)
 class Seen:
-    """Факты последнего такта. `alive_ok` — поднят ли линк по последнему замеру (`None` — не мерили или служба
-    хоста молчала), `alive_at` — когда мерили, `down_since` — с какого замера лежит."""
+    """Факты последнего такта."""
     link: Link
     uplink: Uplink
     plumbing: Plumbing
-    alive_ok: bool | None = None
-    alive_at: Moment | None = None
+
+
+@dataclass(frozen=True)
+class Alive:
+    """Живость линка: `ok` — поднят ли линк по последнему замеру (`None` — не мерили или служба хоста молчала),
+    `at` — когда мерили, `down_since` — с какого замера лежит."""
+    ok: bool | None = None
+    at: Moment | None = None
     down_since: Moment | None = None
 
 
@@ -104,6 +111,22 @@ class Store:
         self._state.put(SEEN, json.dumps(codec.encode(Seen, seen), ensure_ascii=False, sort_keys=True),
                         skip_same=True)
 
+    # ── живость линка ───────────────────────────────────────────────────────
+    def alive(self) -> Alive:
+        """Живость линка; записи нет или она не разбирается — «не мерили» (все поля `None`)."""
+        raw = _json(self._state.get(ALIVE))
+        if raw is None:
+            return Alive()
+        try:
+            got = codec.decode(Alive, raw, stored=True)
+        except (ApiError, ValueError, TypeError, KeyError):
+            return Alive()
+        return got if isinstance(got, Alive) else Alive()
+
+    def alive_put(self, alive: Alive) -> None:
+        self._state.put(ALIVE, json.dumps(codec.encode(Alive, alive), ensure_ascii=False, sort_keys=True),
+                        skip_same=True)
+
     # ── месячный счёт ───────────────────────────────────────────────────────
     def month(self) -> dict[str, object]:
         raw = _json(self._state.get(MONTH))
@@ -156,5 +179,5 @@ class Store:
             raise WriteFailed(str(e.__cause__ or e)) from e
 
 
-__all__ = ["ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "SEEN", "Seen", "Store",
+__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "SEEN", "Seen", "Store",
            "UPLINK_TXN", "WriteFailed", "table_of"]

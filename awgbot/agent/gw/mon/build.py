@@ -48,7 +48,8 @@
   перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.own.tick()`, `gw.cfg.tick()`, `gw.keep.tick()`; отказ
   одного шага — строка журнала, следующие идут; сорвавшийся замер уходит планировщику после них;
 - такт `gw.mon.push` — снимок серверу: `OnDemand`, `wake` — `jobs.PUSH_WAKE`: модули, чьи факты несёт снимок, не чаще механизма ядра
-  `MIN_WAKE_GAP_S` (= `model.PUSH_GAP_S`); «🚑 Восстановить» будит его сам (`Timer.wake`), в том числе при отказе.
+  `MIN_WAKE_GAP_S` (= `model.PUSH_GAP_S`); замер (такт и «обновить сейчас») будит его сам в конце, при любом исходе,
+  «🚑 Восстановить» — тоже сам (`Timer.wake`), в том числе при отказе.
   Свежий снимок — `gw.channel.snapshot_put` (пустая дельта не уходит — решает канал);
 - действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (оба `Ack.eager`);
 - реакции на ключи с `keep` (`monitor_minutes`, `link_alert_loud`, `temp_alert_c`) — `gw.keep.tick()`.

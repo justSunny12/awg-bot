@@ -22,7 +22,8 @@
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 ответ на вопрос, показ ждущих событий — коммиты их модулей;
-такт монитора — коммиты модулей, писавших в нём; полная обвязка сопряжения встала — коммит `gw.join`: в снимке новый
+такт монитора и «обновить сейчас» — сам замер, в конце и при любом его исходе (`Timer.wake`: `health` замера к
+этому моменту уже в базе); полная обвязка сопряжения встала — коммит `gw.join`: в снимке новый
 отпечаток `env`, по нему сервер шлёт документ, отвергнутый до обвязки) и «🚑 Восстановить» (своим `Timer.wake`).
 """
 from __future__ import annotations
@@ -33,8 +34,7 @@ from typing import Callable, Final
 from awgbot.agent.gw.host.model import Stale
 from awgbot.agent.gw.mon import collect, snapshot
 from awgbot.agent.gw.mon.ctx import Ctx
-from awgbot.agent.gw.mon.model import MONITOR_MINUTES
-from awgbot.agent.gw.mon.ops import PUSH_JOB
+from awgbot.agent.gw.mon.model import MONITOR_MINUTES, PUSH_JOB
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Every, Job, OnDemand, When
 from awgbot.proto.errors import ApiError
@@ -48,7 +48,9 @@ FIRST_WAIT_S: Final = 15 * 60                    # первый такт ждё�
 POLL_S: Final = 5                                # повтор первого такта, пока обвязка запускается: не раньше, со сдвигом
 JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
 # модули, чьи факты несёт снимок (поля снимка и отпечатки документа); коммиты прочих нижних его не меняют
-PUSH_WAKE: Final = ("gw.host", "gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
+# (факты `gw.host` пишет только замер, а снимок он будит сам, в конце: имя здесь собирало бы снимок дважды за такт,
+# первый раз — с прошлым `health`)
+PUSH_WAKE: Final = ("gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
                     "channels.telegram")
 
 

@@ -48,3 +48,13 @@ def test_a_record_without_a_required_field_is_no_tick(tmp_path):
     kernel, store, _ = _stored(tmp_path)
     _rewrite(kernel, lambda doc: doc.pop("uplink"))
     assert store.seen() is None
+
+
+def test_a_record_with_the_old_liveness_fields_is_read(tmp_path):
+    """Запись прежнего вида — с живостью внутри фактов такта — читается: живость с этих пор — свой ключ."""
+    kernel, store, seen = _stored(tmp_path)
+
+    def old(doc):
+        doc.update({"alive_ok": True, "alive_at": "2026-01-15T12:00:00+03:00", "down_since": None})
+    _rewrite(kernel, old)
+    assert store.seen() == seen

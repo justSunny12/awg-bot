@@ -2,8 +2,10 @@
 
 До первого такта факты не известны: линк и аплинк — «не узнать» (`unknown`), юнит — `unknown`, автозапуск и
 несекретные факты обхода (интерфейс локальной сети, подсети, штамп договора линка) — `None`; момент снятия —
-«сейчас». Живость линка для `peers.alive` (итог, момент замера, «лежит с») ведётся
-только по прочитанному: служба хоста молчала (`unknown`) — прежний итог остаётся, простой не начинается.
+«сейчас». Живость линка для `peers.alive` (итог, момент замера, «лежит с») — своим ключом рядом с фактами; ведётся
+только по прочитанному: служба хоста молчала (`unknown`) — прежний итог остаётся, простой не начинается. Факты
+меняются каждым тактом (момент снятия): их запись будит сторожа канала и тогда, когда счётчики линка стоят —
+линк лёг или поднялся без трафика.
 """
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ from typing import Final
 
 from awgbot.agent.gw.host.model import Link, Plumbing, Probe, Uplink
 from awgbot.agent.gw.host.month import Month
-from awgbot.agent.gw.host.store import Seen, Store
+from awgbot.agent.gw.host.store import Alive, Seen, Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.proto.types import Bytes, Moment
 
@@ -43,23 +45,27 @@ class Facts:
         транзакции вызывающего (такт монитора); вне её — своей."""
         link = probe.link
         with self._store.tx():
-            prev = self._store.seen()
-            ok, at, down = (prev.alive_ok, prev.alive_at, prev.down_since) if prev is not None else (None, None, None)
+            was = self._store.alive()
+            ok, at, down = was.ok, was.at, was.down_since
             if link.handshake != "unknown":
                 # счётчики не прочитаны — не нули: замер пропускается, иначе следующий досчитал бы их дважды
                 mon, rx, tx = self._month.count(int(link.rx), int(link.tx))
                 link = dataclasses.replace(link, month=mon, month_rx=Bytes(rx), month_tx=Bytes(tx))
                 ok, at = link.up, link.at
                 down = None if link.up else (down or link.at)
-            self._store.seen_put(Seen(link=link, uplink=probe.uplink, plumbing=probe.plumbing, alive_ok=ok,
-                                      alive_at=at, down_since=down))
+            self._store.seen_put(Seen(link=link, uplink=probe.uplink, plumbing=probe.plumbing))
+            self._store.alive_put(Alive(ok=ok, at=at, down_since=down))
         return link
 
     def alive_mark(self, ok: bool, at: Moment) -> None:
         """Замер живости вне такта: итог и момент; скачка и счёта простоя не ведёт."""
         with self._store.tx():
-            prev = self._store.seen() or self.blank()
-            self._store.seen_put(dataclasses.replace(prev, alive_ok=ok, alive_at=at))
+            self._store.alive_put(dataclasses.replace(self._store.alive(), ok=ok, at=at))
+
+    def alive(self) -> Alive:
+        """Живость линка по последнему замеру; не мерили — все поля `None`."""
+        with self._store.snapshot():
+            return self._store.alive()
 
 
 __all__ = ["Facts"]

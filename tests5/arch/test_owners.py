@@ -334,9 +334,9 @@ def test_the_data_keys_of_the_state_are_exactly_these():
         "migration_ready_announced", "private_dns_decision", "routing_active_gateway", "routing_manual_hold",
         "gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
-        "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
+        "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
         "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
-        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_cancel_N", "gw_bot_me_N",
-        "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N",
-        "month", "month_got", "server", "queue", "retry", "next", "prev", "doc", "declined", "pending", "wait",
+        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N", "gw_token_push_N",
+        "gw_bot_off_N", "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N",
+        "bot_identity", "bot_link", "seen", "server", "queue", "retry", "next", "prev", "doc", "declined", "pending", "wait",
         "token_note", "base", "synced", "acked", "ask", "answered", "sent", "fw_pending", "join"}

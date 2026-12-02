@@ -30,7 +30,8 @@
 Из `base`: ядро (ключи состояния `st_gw_keep`: `base`, `synced`, `acked`, `ask`, `answered`, `sent`,
 `fw_pending`), часы (момент блока `at`, срок счёта линка), выпуск событий `events.EMITS`.
 
-Модуль объявляет ядру такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.sshaccess", "gw.cfg")`;
+Модуль объявляет ядру такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.cfg")`; правка SSH-доступа пишет файл хоста, а не базу, — уходит серверу шагом
+`keep.tick` после такта монитора;
 тело — `tick`; коммит `gw.host` такт не будит: из `gw.host` блок берёт только счёт месяца линка и перевыставление
 обвязки для SSH-доступа из копии — первое меняет только такт монитора, второе ждёт окна перевыставления, а монитор
 после своей транзакции и так зовёт `tick`; иначе блок собирался бы дважды за такт монитора) и шаг старта
@@ -96,7 +97,7 @@ log = logging.getLogger("awgbot.agent.gw.keep")
 NAME: Final = MODULE
 SYNC_JOB: Final = "gw.keep.sync"
 BASE_START: Final = "gw.keep.base"
-WAKE: Final = ("health", "notify.mail", "gw.sshaccess", "gw.cfg")
+WAKE: Final = ("health", "notify.mail", "gw.cfg")
 
 
 def build(base: Base, *, host: host_api.Api, kept: settings_api.Api, ssh: ssh_api.Api, mail: mail_api.Api,

@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from awgbot.agent.gw.join import model as join_model
 from awgbot.agent.gw.mon.jobs import PUSH_WAKE
-from awgbot.agent.gw.mon.ops import PUSH_JOB
+from awgbot.agent.gw.mon.model import PUSH_JOB
 from awgbot.agent.kernel.db import DATA, Commit
 from awgbot.agent.kernel.sched import Job, OnDemand
 from tests5.kit.sched import ManualSched

@@ -1,8 +1,7 @@
 """Как тесты поднимают модуль `gw.keep` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`gw/keep/{api,model}.py`; каталог событий, владелец `agent.gw.keep`):
-- две операции (`state`, `tick`); такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.sshaccess",
-  "gw.cfg")`, тело — `tick`; коммит `gw.host` его не будит — счёт линка и перевыставление идут тактом монитора);
+- две операции (`state`, `tick`); такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.cfg")`, тело — `tick`; коммит `gw.host` его не будит — счёт линка и перевыставление идут тактом монитора);
 - часть канала (`gw/keep/serves.py::Part`): исходящее `keep`, входящие `keep_ok`, `keep_none`, `keep_back`, поля
   `hello.keep_hash`, `keep_new`, `keep_fresh`; порт вопросов `gw.ask.Asker` (`keep_dev`, `keep_same`);
 - блок — `wire/gwchan/keep.py` (`Items`, `block`, `clean`, `print_`, `Traffic`); нужды: `settings.kept`/`kept_put`,
@@ -65,7 +64,7 @@ MODULE = "gw.keep"
 JOB = "gw.keep.sync"
 RETURNED = "evt_backup_gateway_settings_returned"
 NOT_RETURNED = "evt_backup_gateway_settings_not_returned"
-WAKERS = ("health", "notify.mail", "gw.sshaccess", "gw.cfg")
+WAKERS = ("health", "notify.mail", "gw.cfg")
 
 MAIL_PASSWORD = "DUMMY-keep-mail-secret-41"
 MAIL_PRINT = "0123456789abcdef"                  # памятка «оставить своё» почты

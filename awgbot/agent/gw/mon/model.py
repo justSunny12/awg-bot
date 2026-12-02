@@ -17,6 +17,8 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.types import Max, Min, Moment
 
+PUSH_JOB: Final = "gw.mon.push"                  # такт снимка: его будит и сам замер, в конце
+
 # ── листовые типы проверок ───────────────────────────────────────────────────
 Token = Annotated[str, Max(64)]                  # имя цепочки, набора, интерфейса, адрес, ядро — как пришло с хоста
 Group = Literal["", "lan", "svc", "own", "ssh"]       # группа проверки; пусто — обвязка
@@ -164,7 +166,7 @@ EGRESS_PROBE_S: Final = 3                        # с — соединение �
 EGRESS_RETURN_BYTES: Final = 4096                # улика «ответы из интернета ушли пользователям» сильнее пробы
 PUSH_GAP_S: Final = 2                            # снимок серверу — не чаще (механизм ядра `MIN_WAKE_GAP_S`)
 
-__all__ = ["Check", "CheckCode", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
+__all__ = ["PUSH_JOB", "Check", "CheckCode", "EGRESS_ALERT_STREAK", "EGRESS_IDLE_MULTIPLIER", "EGRESS_PORT", "EGRESS_PROBE_S",
            "EGRESS_RETURN_BYTES", "EGRESS_TARGETS", "EgressBy", "Group", "Hardware", "Health", "LINK_ALERT_LOUD",
            "LINK_ALERT_STREAK", "MONITOR_MINUTES", "Module", "Note", "NoteCode", "POWER_STREAK", "PUSH_GAP_S", "Power",
            "QUIET_UNKNOWN", "SETTINGS", "SOFT_GROUPS", "Series", "TEMP_ALERT_C", "ThrottleCode", "Token"]

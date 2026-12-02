@@ -35,7 +35,7 @@ from awgbot.agent.gw.host.model import Link, Probe, Stale
 from awgbot.agent.gw.lan.model import Transit
 from awgbot.agent.gw.mon import hw, rule, series
 from awgbot.agent.gw.mon.ctx import Ctx
-from awgbot.agent.gw.mon.model import Check, EgressBy, Group, Health, Note
+from awgbot.agent.gw.mon.model import PUSH_JOB, Check, EgressBy, Group, Health, Note
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 
@@ -103,46 +103,49 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
     """Замер с сохранением фактов всех модулей шлюза; `alerts` — двигать серии тревог (такт); `walk` — куда отметить
     обход, пока замер не кончился."""
     near = ctx.near
-    with ctx.mem.lock:
-        probe: Probe = near.gwhost.probe()
-        if walk is not None:
-            walk.stale = probe.stale
-        link = near.gwhost.observed(probe)
-        try:
-            _followed, ssh = near.sshaccess.follow(probe.table)
-        except (HostRefused, ApiError) as e:
-            _step("SSH-доступ", e)
-            ssh = ()
-        checks = _ordered(probe.checks, ssh)
-        transit: Transit | None = None
-        lan_read = True
-        lan: tuple[Check, ...] = ()
-        try:
-            transit, lan = near.lan.observe(probe)
-        except (HostRefused, ApiError) as e:
-            _step("VPN-транзит", e)
-            lan_read = False
-        svc: tuple[Check, ...] = ()
-        try:
-            _smb, svc = near.svc.observe()
-        except (HostRefused, ApiError) as e:
-            _step("сервисы соседних сетей", e)
-        own: tuple[Check, ...] = ()
-        try:
-            _own, own = near.own.observe()
-        except (HostRefused, ApiError) as e:
-            _step("свои списки", e)
-        got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
-        checks += [hw.module_check(got), *lan, *svc, *own]
-        ok, ms, by = _measure_egress(ctx, link)
-        health = _health(ctx, checks, ok, ms, by)
-        # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
-        with ctx.store.tx():
-            ctx.store.health_put(health)
-            ctx.store.hardware_put(got.shown)
-            if alerts:
-                series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
-                                            lan_read=lan_read))
+    try:
+        with ctx.mem.lock:
+            probe: Probe = near.gwhost.probe()
+            if walk is not None:
+                walk.stale = probe.stale
+            link = near.gwhost.observed(probe)
+            try:
+                _followed, ssh = near.sshaccess.follow(probe.table)
+            except (HostRefused, ApiError) as e:
+                _step("SSH-доступ", e)
+                ssh = ()
+            checks = _ordered(probe.checks, ssh)
+            transit: Transit | None = None
+            lan_read = True
+            lan: tuple[Check, ...] = ()
+            try:
+                transit, lan = near.lan.observe(probe)
+            except (HostRefused, ApiError) as e:
+                _step("VPN-транзит", e)
+                lan_read = False
+            svc: tuple[Check, ...] = ()
+            try:
+                _smb, svc = near.svc.observe()
+            except (HostRefused, ApiError) as e:
+                _step("сервисы соседних сетей", e)
+            own: tuple[Check, ...] = ()
+            try:
+                _own, own = near.own.observe()
+            except (HostRefused, ApiError) as e:
+                _step("свои списки", e)
+            got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
+            checks += [hw.module_check(got), *lan, *svc, *own]
+            ok, ms, by = _measure_egress(ctx, link)
+            health = _health(ctx, checks, ok, ms, by)
+            # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
+            with ctx.store.tx():
+                ctx.store.health_put(health)
+                ctx.store.hardware_put(got.shown)
+                if alerts:
+                    series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
+                                                lan_read=lan_read))
+    finally:
+        ctx.timer.wake(PUSH_JOB)         # снимок — после замера (`health` уже в базе) и при любом его исходе
     return Taken(health=health, stale=probe.stale)
 
 

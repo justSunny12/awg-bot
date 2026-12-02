@@ -309,7 +309,7 @@ secret = ["email_password"]
 owner = "agent.channels.telegram"
 keys = ["bot_identity", "bot_link", "tg_ui"]
 backup = { bot_identity = "current", "*" = "out" }
-data = []
+data = ["bot_identity", "bot_link"]
 
 # `backup_prints` — отпечатки того, что лежит в последней полной копии (по слоту: ключи линка, устройство, токен,
 # момент настроек; порт канала; адрес сервера) — о живом сервере, в копию не идёт; `restore_provision` — просьба
@@ -617,10 +617,10 @@ backup.lanmap_error = "line"
 backup.smb_tunnel_applied = "current"
 data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
-        "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
+        "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
         "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
-        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_cancel_N", "gw_bot_me_N",
-        "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N"]
+        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N", "gw_token_push_N",
+        "gw_bot_off_N", "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N"]
 
 # ── семейства ключей ────────────────────────────────────────────────────────
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём — тоже
@@ -646,14 +646,14 @@ backup = "out"
 owner = "agent.slots"
 
 # ── gw.host ─────────────────────────────────────────────────────────────────
-# seen — факты последнего такта (линк, аплинк, юнит, момент «линк лежит с»); month, month_got — счёт месяца линка;
-# issued_at — метка выпуска применённого; uplink_txn — журнал транзакции аплинка (прежние ключи признания, «откат
+# seen — факты последнего такта (линк, аплинк, юнит); alive — живость линка для `peers.alive` (итог и момент
+# замера, «лежит с»); month, month_got — счёт месяца линка; issued_at — метка выпуска применённого; uplink_txn — журнал транзакции аплинка (прежние ключи признания, «откат
 # отложен»)
 [state.st_gw_host]
 owner = "agent.gw.host"
-keys = ["seen", "month", "month_got", "issued_at", "uplink_txn"]
+keys = ["seen", "alive", "month", "month_got", "issued_at", "uplink_txn"]
 backup = "out"
-data = ["month", "month_got"]
+data = ["seen"]
 secret = ["uplink_txn"]
 
 # ── gw.channel ──────────────────────────────────────────────────────────────

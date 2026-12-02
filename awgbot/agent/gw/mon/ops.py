@@ -11,13 +11,12 @@ from typing import Final
 from awgbot.agent.gw.host.model import Reasserted
 from awgbot.agent.gw.mon import collect
 from awgbot.agent.gw.mon.ctx import Ctx
-from awgbot.agent.gw.mon.model import MONITOR_MINUTES, Hardware, Health, Module
+from awgbot.agent.gw.mon.model import MONITOR_MINUTES, PUSH_JOB, Hardware, Health, Module
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.mon")
 
-PUSH_JOB: Final = "gw.mon.push"
 FRESH_TICKS: Final = 2                           # замер старше стольких периодов монитора — такт пропущен
 
 
@@ -80,4 +79,4 @@ class Mon:
         return done
 
 
-__all__ = ["FRESH_TICKS", "Mon", "PUSH_JOB"]
+__all__ = ["FRESH_TICKS", "Mon"]

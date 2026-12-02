@@ -1,7 +1,7 @@
 """serves.py — исполнение общего договора сервера `peers.api.Service` на шлюзе.
 
 Служба AWG шлюза — его линк до сервера: `alive` — по `Link.up` последнего такта монитора (и замеров «🔄 Обновить»),
-«лежит с» — своим ключом состояния; `alive_refresh` — живое чтение `iface.show` линка: интерфейс есть — жива,
+итог, момент замера и «лежит с» — своим ключом состояния (`alive`); `alive_refresh` — живое чтение `iface.show` линка: интерфейс есть — жива,
 интерфейса в ядре нет (`failed`) — лежит, служба хоста молчит — замер не пишется, ответ прежний; `restart` —
 мягкий перезапуск линка (`iface.restart`) без пересборки обвязки: секунды обрыва VPN-транзита у всех.
 """
@@ -30,8 +30,8 @@ class Service:
         self._clock: Final = clock
 
     def alive(self) -> Alive:
-        seen = self._facts.seen()
-        return Alive(ok=seen.alive_ok, at=seen.alive_at, down_since=seen.down_since)
+        got = self._facts.alive()
+        return Alive(ok=got.ok, at=got.at, down_since=got.down_since)
 
     def alive_refresh(self) -> Alive:
         try:

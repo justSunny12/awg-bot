@@ -111,6 +111,29 @@ def test_alive_follows_the_tick_and_down_since_is_kept_from_the_first_down(tmp_p
     assert len(scene.host.calls) == calls
 
 
+def test_down_since_survives_the_refresh_button_and_an_unread_tick(tmp_path):
+    """Живость — свой ключ: кнопка «обновить» двигает итог и момент, «лежит с» держит; такт, где служба хоста
+    молчала, живость не трогает."""
+    from dataclasses import replace
+    st, _ = host_stand(tmp_path)
+    peers = peers_of(st)
+    _obs(st, up=True)
+    st.clock.shift(minutes=3)
+    first_down = st.clock.moment()
+    _obs(st, up=False, alive=False)
+    st.clock.shift(minutes=1)
+    peers.alive_refresh()
+    got = peers.alive()
+    assert got.ok is True and got.at == st.clock.moment() and got.down_since == first_down, got
+    st.clock.shift(minutes=3)
+    p = make_probe(st.clock)
+    st.api.observed(replace(p, link=replace(p.link, handshake="unknown", up=False, alive=False)))
+    assert peers.alive() == got, "такт без прочитанного линка сдвинул живость"
+    st.clock.shift(minutes=3)
+    _obs(st, up=False, alive=False)
+    assert peers.alive().down_since == first_down, "«лежит с» сдвинулся после кнопки"
+
+
 def test_alive_refresh_measures_the_link_now(tmp_path):
     st, scene = host_stand(tmp_path)
     peers = peers_of(st)
