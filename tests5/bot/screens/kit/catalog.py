@@ -22,7 +22,7 @@ UPDATE_ENV = "AWG_UPDATE_SCREENS"
 PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst.", "gateway": "gw."}
 
 # эталоны без сценария по файлам; опускается вместе с каждым новым сценарием
-PENDING: dict[str, int] = {"admin": 819, "client": 207, "guest": 62, "gateway": 217}
+PENDING: dict[str, int] = {"admin": 819, "client": 207, "guest": 62, "gateway": 216}
 
 _BLOCK = re.compile(r"(?m)^### ")
 # строка-голова вызова ленты (`tape.serialize`): за ней — тело и кнопки этого вызова; адресат — хвост « → чат …»

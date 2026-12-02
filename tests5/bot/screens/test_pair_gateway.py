@@ -30,7 +30,6 @@ from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_updates as U
 from tests5.bot.screens.kit.agent import VERSION, ZONE
-from tests5.bot.screens.kit.checks import BOT_USERNAME
 from tests5.bot.screens.kit.host_gw import GatewayHost
 from tests5.bot.screens.kit.host_gw_update import Installer, archive
 from tests5.bot.screens.kit.pair import Pair, pair
@@ -185,10 +184,8 @@ async def test_a_gateway_back_on_its_version_after_a_silent_update_is_what_the_a
     """Шлюз принял команду хода, прошёл проверки и отдал ступень установщику; установщик перезапустил роль, новый
     процесс за окно сторожа не отметился, и сторож вернул прежнюю версию. Роль шлюза поднята заново над той же
     базой: по первому слову сервера в сессии команда доводится до «откатился молча», сервер получает ответ; монитор
-    нового процесса замерил хост к такту. Сессии закрыты до снимка.
-
-    Сервер называет шлюзу своего бота словом роли, и чат бота сервера на панели — ссылка; эталон 4.2.0 снят без
-    имени бота сервера. Остальное — байт в байт."""
+    нового процесса замерил хост к такту. Сессии закрыты до снимка. Сервер называет шлюзу своего бота словом роли,
+    и чат бота сервера на панели — ссылка на него."""
     shot = _shot("gw.panel.upd_failed")
     releases = U.Releases()
     async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases},
@@ -207,10 +204,7 @@ async def test_a_gateway_back_on_its_version_after_a_silent_update_is_what_the_a
         taken = list(p.installers[0].taken)
     assert (upd.state, upd.why, upd.target, upd.prev) == ("rolled_back", "silent", U.TARGET, VERSION)
     assert [v for v, _hold in taken] == [U.TARGET]
-    seen = catalog.load("gateway")[shot.id][1]
-    plain = "в чате бота сервера AWG"
-    assert seen.count(plain) == 1
-    assert block == seen.replace(plain, f'в чате <a href="https://t.me/{BOT_USERNAME}">бота сервера AWG</a>')
+    catalog.check(shot.role, {shot.id: block})
 
 
 async def test_the_restarted_gateway_role_keeps_its_base_and_slot(tmp_path, monkeypatch, sockdir):
@@ -288,5 +282,5 @@ def test_the_entry_filter_settings_are_what_the_agent_wrote():
     assert _local(host, "gw_local_put", GwLocal(ssh_port=Port(22))) is True and _local(host, "gw_local").ssh_port == 22
 
 
-SHOTS = (_shot("gw.panel.channel.active"), _shot("gw.panel.unmarked.online"),
-         _shot("gw.panel.channel.standby"), *UPDATING)   # для потолка «эталон без сценария»
+SHOTS = (_shot("gw.panel.channel.active"), _shot("gw.panel.unmarked.online"),   # для потолка «эталон без сценария»
+         _shot("gw.panel.channel.standby"), _shot("gw.panel.upd_failed"), *UPDATING)
