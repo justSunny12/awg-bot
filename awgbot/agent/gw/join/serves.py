@@ -5,7 +5,8 @@
 - `Part` — порт `gw.channel.Part`: поля `hello` сопряжения (`join`, `eph`, `host`), порт канала из токена на время
   сопряжения, слова сессии сопряжения (`join_eph`, `join_wrong`, `join_refused`, `join_ok`) и `join_done_ok`;
   исходящие `join_done`, `installed`, `claim` — из `opened` (после очереди и снимка).
-- `JoinSide` — порт `gw.rekey.JoinSide`: конфиг новых ключей из ящика `link_next.box` под ключом сопряжения.
+- `JoinSide` — порт `gw.rekey.JoinSide`: конфиг новых ключей из ящика `link_next.box` под ключом сопряжения;
+  `fixed()` — постоянные ключи закреплены (фаза `keyed`).
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.join import finish, session
 from awgbot.agent.gw.join.api import Api
 from awgbot.agent.gw.join.ctx import Ctx
+from awgbot.agent.gw.join.model import OPEN
 from awgbot.agent.gw.join.ops import GwJoin
 from awgbot.agent.gw.join.store import MODULE
 from awgbot.agent.gw.rekey.model import Box
@@ -55,7 +57,7 @@ class Part:
         """Порт канала из токена — пока сопряжение не доведено (юнит обвязки ещё прежний или его нет)."""
         st = self._ctx.store.join()
         port = st.get("channel_port")
-        if st.get("phase") not in finish.OPEN or not isinstance(port, int) or isinstance(port, bool) or port <= 0:
+        if st.get("phase") not in OPEN or not isinstance(port, int) or isinstance(port, bool) or port <= 0:
             return None
         return Port(port)
 
@@ -81,6 +83,9 @@ class JoinSide:
 
     def open(self, box: Box) -> LinkConf | None:
         return session.open_box(self._ctx, box)
+
+    def fixed(self) -> None:
+        session.fixed(self._ctx)
 
 
 __all__ = ["JoinSide", "Part"]

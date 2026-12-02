@@ -12,6 +12,12 @@ from ._make import (FAILED, K_NEW, K_OLD, NAME, RID, SERVER, Crash, asked_and_re
                     server_word, switched)
 
 
+def _switched_at(w) -> object:
+    """Момент, от которого считается срок ответа сервера, — из записи перехода (договором не показывается)."""
+    from awgbot.agent.gw.rekey.store import Store
+    return Store(w.st.kernel, clock=w.st.clock.clock).rec().get("switched_at")
+
+
 def test_switched_is_written_before_the_link_is_applied(w):
     """Процесс упал посреди постановки нового конфига: после перезапуска переход — `switched`, а не «готов»."""
     asked_and_ready(w.p)
@@ -28,10 +34,10 @@ def test_switched_is_written_before_the_link_is_applied(w):
 
 def test_after_a_restart_in_the_switch_the_term_brings_the_old_keys_back_once(w):
     switched(w.st, w.p)
-    since = w.p.api.state().since
+    since = _switched_at(w)
     p2 = restart(w.st, w.scene)
     p2.start()
-    assert p2.api.state().since == since, "отсчёт переключения начат заново после перезапуска"
+    assert _switched_at(w) == since, "отсчёт переключения начат заново после перезапуска"
     w.st.clock.shift(seconds=rekey_model.SWITCH_S + 5)
     p2.tick()
     p2.tick()

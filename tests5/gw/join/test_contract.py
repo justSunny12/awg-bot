@@ -53,7 +53,10 @@ def test_begin_goes_to_the_host_and_the_token_is_a_hidden_secret():
 def test_terms_and_codes_are_the_contract_ones():
     m = join_model
     assert (m.INSTALLED_WINDOW_S, m.SETTINGS) == (3600, ())
-    assert set(get_args(m.Phase)) == {"pairing", "accepted", "linked", "refused", "done"}
+    assert set(get_args(m.Phase)) == {"pairing", "accepted", "keyed", "linked", "refused", "done"}
+    assert (m.OPEN, m.BARE, m.CONFIRMED) == (("pairing", "accepted", "keyed", "linked"), ("pairing", "accepted", "keyed"),
+                                         ("accepted", "keyed", "linked"))
+    assert m.INSTALL_RETRY_S == 60
     assert set(get_args(m.JoinWhy)) == {"", "expired", "refused", "version", "link", "plumbing"}, \
         "кривой токен — отказ invalid{why: token}, а не причина хода"
 

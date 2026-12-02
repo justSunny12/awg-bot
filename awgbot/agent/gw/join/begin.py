@@ -18,7 +18,7 @@ from typing import Final
 
 from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
-from awgbot.agent.gw.join.model import JoinWhy, Phase, Progress
+from awgbot.agent.gw.join.model import OPEN, PHASES, JoinWhy, Phase, Progress
 from awgbot.agent.gw.join.store import Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import jointoken
@@ -28,9 +28,8 @@ from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
 
-PHASES: Final[tuple[Phase, ...]] = ("pairing", "accepted", "linked", "refused", "done")
 WHYS: Final[tuple[JoinWhy, ...]] = ("", "expired", "refused", "version", "link", "plumbing")
-GOING: Final = ("pairing", "accepted", "linked", "done")       # ход идёт — повтор той же команды линк не трогает
+GOING: Final[tuple[Phase, ...]] = (*OPEN, "done")      # ход идёт — повтор той же команды линк не трогает
 
 
 def ver(text: str) -> tuple[int, ...]:
@@ -67,7 +66,7 @@ def begin(ctx: Ctx, token: str) -> Progress:
             raise ApiError("failed", {"why": "link", "detail": applied.detail})
         rec: Rec = {"id": tok.join_id, "slot": int(tok.slot), "version": tok.version, "expires": int(tok.expires),
                     "host": tok.host, "link_port": int(tok.link_port), "channel_port": int(tok.channel_port),
-                    "phase": "pairing", "name": "", "tok_pub": conf.token_pub(tok)}
+                    "phase": "pairing", "name": ""}
         with ctx.store.tx():
             ctx.store.join_put(rec)
             ctx.channel.queue_drop()                      # ответы были прошлому серверу
@@ -138,4 +137,4 @@ def progress(ctx: Ctx) -> Progress | None:
                     refused_why=str(st.get("refused_why") or "")[:16], need=need[:24], detail=str(st.get("detail") or "")[:300])
 
 
-__all__ = ["GOING", "PHASES", "WHYS", "begin", "progress", "until_of", "ver"]
+__all__ = ["GOING", "WHYS", "begin", "progress", "until_of", "ver"]

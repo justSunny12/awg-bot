@@ -17,16 +17,17 @@
 посреди) после срока ответа сервера от `link_go` заново не ставится: сервер за свой срок уже вернулся на прежние
 ключи. Живой конфиг новый или не узнать — возврат на прежний и поиск; прежний — переходу конец, серверу отказ.
 
-Фиксация перехода после кода сопряжения (`auto = join`) на новых ключах оставляет запись `fixed` без конфигов: по
-ней `gw.join` ставит полную обвязку; запись живёт до следующего перехода или `FIXED_KEEP_S`.
+Фиксация перехода после кода сопряжения (`auto = join`) на новых ключах записи не оставляет: факт сообщается порту
+`JoinSide.fixed()` в транзакции снятия перехода — либо переход снят и сопряжение знает, что ключи закреплены, либо
+ни того ни другого. Своих сроков и часов у факта нет.
 """
 from __future__ import annotations
 
 from awgbot.agent.gw.rekey import events as ev
 from awgbot.agent.gw.rekey import flow, link
 from awgbot.agent.gw.rekey.ctx import Ctx, log
-from awgbot.agent.gw.rekey.model import (ASKED_KEEP_S, DEAD_STEP_S, DECLINED_KEEP_S, FIXED_KEEP_S, SEARCH_S,
-                                         SEARCH_STEP_S, SWITCH_S)
+from awgbot.agent.gw.rekey.model import (ASKED_KEEP_S, DEAD_STEP_S, DECLINED_KEEP_S, SEARCH_S, SEARCH_STEP_S,
+                                         SWITCH_S)
 from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
@@ -56,9 +57,8 @@ def step(ctx: Ctx) -> None:
 
 def _step(ctx: Ctx, st: Rec, now: float) -> None:
     phase = st.get("phase")
-    if phase in ("declined", "fixed"):
-        keep = DECLINED_KEEP_S if phase == "declined" else FIXED_KEEP_S
-        if now - _num(st, "at", now) > keep:
+    if phase == "declined":
+        if now - _num(st, "at", now) > DECLINED_KEEP_S:
             ctx.store.clear()
         return
     if phase in ("asked", "ready"):
@@ -191,8 +191,8 @@ def _back(ctx: Ctx, st: Rec, now: float) -> None:
 # ── ответ сервера в новой сессии ─────────────────────────────────────────────
 def answered(ctx: Ctx) -> None:
     """Первое подписанное слово сервера в новой обычной сессии: выбор закреплён. Ответ сервера пришёл на новых
-    ключах — прежний конфиг не нужен, метка выпуска поднимается (файлы до смены несут прежние ключи), переход после
-    кода сопряжения остаётся записью `fixed`; на прежних — переход снят (о возврате человек уже знает со срока
+    ключах — прежний конфиг не нужен, метка выпуска поднимается (файлы до смены несут прежние ключи), о переходе после
+    кода сопряжения узнаёт порт `JoinSide.fixed()` в той же транзакции; на прежних — переход снят (о возврате человек уже знает со срока
     переключения). Итог — `link_done` серверу; человеку — «линк на новых ключах», если переход был с вопросом."""
     with ctx.lock:
         st = ctx.store.rec()
@@ -205,10 +205,9 @@ def answered(ctx: Ctx) -> None:
         rid = str(st.get("id") or "")
         with ctx.store.tx():
             ctx.store.clear()
-            if on_new and st.get("auto") == "join":
-                # закреплено в сопряжении: коммит будит полную обвязку `gw.join`, ей нужен признак и момент фиксации
-                ctx.store.put({"id": rid, "phase": "fixed", "auto": "join", "fp": st.get("fp") or "",
-                               "at": ctx.now(), "since": str(ctx.clock.moment())})
+            if on_new and st.get("auto") == "join" and ctx.join.bound:
+                # закреплено в сопряжении: один коммит владельцев `gw.rekey` и `gw.join` — он же будит полную обвязку
+                ctx.join.get().fixed()
             if on_new and not st.get("auto"):
                 ctx.events.emit(ev.SWITCHED)
     if on_new:

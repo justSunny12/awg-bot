@@ -14,7 +14,8 @@
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 ответ на вопрос, правка списков, показ ждущих событий — коммиты их модулей;
-такт монитора — коммиты модулей, писавших в нём) и «🚑 Восстановить» (своим `Timer.wake`).
+такт монитора — коммиты модулей, писавших в нём; полная обвязка сопряжения встала — коммит `gw.join`: в снимке новый
+отпечаток `env`, по нему сервер шлёт документ, отвергнутый до обвязки) и «🚑 Восстановить» (своим `Timer.wake`).
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 TICK_JOB: Final = "gw.mon.tick"
 JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
 PUSH_WAKE: Final = ("gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.cfg", "gw.keep",
-                    "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram")
+                    "gw.upd", "gw.join", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram")
 
 
 def after(ctx: Ctx, stale: Stale | None) -> None:

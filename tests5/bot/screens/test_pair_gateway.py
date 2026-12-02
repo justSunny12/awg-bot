@@ -20,6 +20,7 @@ import pytest
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates._host.marks import GUARD, Marks
+from awgbot.agent.gw.join.model import INSTALL_RETRY_S
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import GwLocal
@@ -302,6 +303,85 @@ def test_the_binding_unit_is_absent_until_the_join_installs_it():
     assert _env_put(fresh, GwEnv(lan_mode=True)).changed is True
     assert _env_put(GatewayHost(), GwEnv(lan_mode=True)).changed is True
 
+
+
+# ── документ до полной обвязки сопряжения ───────────────────────────────────
+async def _keyed(p: Pair) -> tuple[int, object]:
+    """Сопряжение до фазы `keyed`: код принят, сервер переключил сторону, шлюз закрепил постоянные ключи; такт
+    полной обвязки мир ещё не звал. Ответ — слот и терминал шлюза."""
+    w = p.server.world
+    await WA.base(w)
+    await WA.routing(w)
+    slot = await WP.code(p)
+    slots = p.server.agent.api("slots")
+    await WP.until("сервер отдал шлюзу команду переключения ключей", lambda: slots.rekey_state(slot).stage == "going")
+    await WP.tick(p.server, "slots.rekey_commit")
+    term = p.gateway.agent.terminal()
+    await WP.until("шлюз закрепил постоянные ключи", lambda: _phase(term) == "keyed")
+    return slot, term
+
+
+def _phase(term) -> str:
+    got = term.progress()
+    return "" if got is None else got.phase
+
+
+async def _retried(p: Pair, slot: int) -> None:
+    """Снимок шлюза в `keyed` ушёл серверу, сервер прислал документ и получил ответ «повтори»."""
+    slots = p.server.agent.api("slots")
+    await WP.tick(p.gateway, "gw.mon.tick")
+    await WP.tick(p.gateway, "gw.mon.push")
+    got = await WP.until("ответ шлюза на документ до обвязки", lambda: (lambda c: c if (c.retry or c.failed) else None)(
+        slots.cfg(slot)))
+    assert got.retry is True and got.failed == [], got
+
+
+async def _done(p: Pair, slot: int, term) -> None:
+    """После полной обвязки снимок возвращает документ, шлюз доводит сопряжение до конца; у сервера отказов нет."""
+    await WP.until("полная обвязка встала", lambda: _phase(term) == "linked")
+    await WP.tick(p.gateway, "gw.mon.tick")
+    await WP.tick(p.gateway, "gw.mon.push")
+    await WP.until("сопряжение на шлюзе дошло до конца", lambda: _phase(term) == "done")
+    slots = p.server.agent.api("slots")
+    await WP.until("заявок сопряжения у сервера нет", lambda: not slots.joins())
+    env = p.gateway.agent.model.gw_env()
+    assert env.admin_ips, env
+    assert env.lan_subnets is not None, env
+    assert slots.cfg(slot).failed == []
+
+
+async def test_a_document_before_the_plumbing_waits_for_it_and_the_pairing_ends(tmp_path, monkeypatch, sockdir):
+    """Гонка проиграна: снимок шлюза в `keyed` раньше такта полной обвязки — документ сервера получает «повтори»
+    (юнита ещё нет), а не окончательный отказ; после обвязки снимок возвращает документ, сопряжение доходит до конца."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            slot, term = await _keyed(p)
+            await _retried(p, slot)
+            assert p.gateway.agent.model.join.jobs == {}, "полная обвязка встала раньше такта"
+            await WP.tick(p.gateway, "gw.join.finish")
+            await _done(p, slot, term)
+
+
+async def test_a_failed_plumbing_is_set_again_by_the_tick_and_after_a_restart(tmp_path, monkeypatch, sockdir):
+    """Скрипт обвязки упал первый раз: шлюз остаётся в `keyed` с причиной, документ — «повтори»; через срок повтора
+    такт ставит обвязку снова. Перезапуск роли шлюза в `keyed` доводит сопряжение без новой команды."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
+        p.gateway.agent.model.join.join_fails = 2
+        with p.sessions():
+            slot, term = await _keyed(p)
+            await WP.tick(p.gateway, "gw.join.finish")
+            got = term.progress()
+            assert (got.phase, got.why) == ("keyed", "plumbing"), got
+            await _retried(p, slot)
+            p.clock.shift(seconds=INSTALL_RETRY_S + 1)
+            await WP.tick(p.gateway, "gw.join.finish")
+            assert term.progress().phase == "keyed" and len(p.gateway.agent.model.join.failed_jobs) == 2
+        await p.restart(0)
+        with p.sessions():
+            term = p.gateway.agent.terminal()
+            assert term.progress().phase == "keyed"
+            await WP.tick(p.gateway, "gw.join.finish")
+            await _done(p, slot, term)
 
 SHOTS = (_shot("gw.panel.channel.active"), _shot("gw.panel.unmarked.online"),   # для потолка «эталон без сценария»
          _shot("gw.panel.channel.standby"), _shot("gw.panel.upd_failed"), *UPDATING)

@@ -23,7 +23,6 @@ from typing import Any, Awaitable, Callable, Sequence
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
-from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.routing.live.probes import HANDSHAKE_MAX_S
 from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
@@ -105,12 +104,11 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     # `going` — `link_go` ушёл шлюзу, сторона сервера ещё на прежних ключах: здесь сервер просит такт переключения
     await until("сервер отдал шлюзу команду переключения ключей", lambda: slots.rekey_state(slot).stage == "going")
     await _tick(server, "slots.rekey_commit")
-    rekey = gw.agent.api("gw.rekey")
-    await until("шлюз закрепил новые ключи", lambda: _fixed(rekey.state()))
+    term = gw.agent.terminal()
+    await until("шлюз закрепил новые ключи", lambda: _phase(term) in ("keyed", "linked"))
     await _tick(gw, "gw.mon.tick")
     await _tick(gw, "gw.mon.push")
     await _tick(gw, "gw.join.finish")
-    term = gw.agent.terminal()
     channel = gw.agent.api("gw.channel")
     await until("шлюз на постоянных ключах открыл обычную сессию",
                 lambda: _phase(term) == "linked" and _open(channel.state()))
@@ -171,6 +169,11 @@ def _applied(got: Any) -> bool:
     return got.gen_gateway == got.gen and not got.due and not got.failed
 
 
+async def tick(stand: Any, job: str) -> Any:
+    """Такт `job` роли `stand` в своём потоке (см. `_tick`)."""
+    return await _tick(stand, job)
+
+
 async def _tick(stand: Any, job: str) -> Any:
     """Такт в своём потоке, как у планировщика: такт, который спрашивает бота роли синхронным вызовом, из цикла
     событий стенда (там же живёт соединение бота) ждал бы сам себя."""
@@ -179,10 +182,6 @@ async def _tick(stand: Any, job: str) -> Any:
 
 def _open(got: State) -> bool:
     return got.online and not got.joining
-
-
-def _fixed(got: Rekey | None) -> bool:
-    return got is not None and got.phase == "fixed"
 
 
 def _code(term: join_api.Api) -> Progress | None:
@@ -195,4 +194,4 @@ def _phase(term: join_api.Api) -> str:
     return "" if got is None else got.phase
 
 
-__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "fall", "issue", "join", "settled", "until", "until_async"]
+__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "fall", "issue", "join", "settled", "tick", "until", "until_async"]

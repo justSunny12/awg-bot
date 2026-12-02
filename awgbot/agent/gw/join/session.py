@@ -9,12 +9,12 @@
 
 Приветствие несёт поля сопряжения, пока код не введён, и после верного кода, пока линк ещё на ключах токена (обрыв
 между `join_ok` и `link_go` — сервер в такой сессии повторит `join_ok` и `link_next` тому же эфемерному ключу). После
-переключения (`gw.rekey` в `switched`) и после фиксации смены этого сопряжения (`fixed`) — нет: сервер уже на
-постоянных ключах, приветствие с номером заявки он счёл бы чужим.
+переключения (`gw.rekey` в `switched`) и с фазы `keyed` — нет: сервер уже на постоянных ключах, приветствие с
+номером заявки он счёл бы чужим.
 
-Смена ключей «этого сопряжения» закреплена, когда `gw.rekey.state()` — фаза `fixed` смены после кода (`auto = join`)
-с моментом фиксации не раньше подтверждения кода (`accepted_at` записи): запись `fixed` прошлого подключения (живёт
-сутки) к новому не относится.
+Фаза `keyed` — факт, а не вывод по часам: её пишет порт `JoinSide.fixed()` в транзакции, где `gw.rekey` снимает
+закреплённый переход. Фиксация, пришедшая не в `accepted` (новая команда уже идёт, сопряжение кончено), — строка
+журнала: чужой переход фазу этого сопряжения не двигает.
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from typing import Mapping
 
 from awgbot.agent.gw.join.ctx import Ctx, log
 from awgbot.agent.gw.join.store import Rec
-from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.wire import envelope, ident, sas
 from awgbot.agent.wire.gwchan.check import CfgRefused, check_join_box
@@ -33,14 +32,20 @@ from awgbot.proto.errors import ApiError
 HOST_MAX = 63
 
 
-def fixed(ctx: Ctx, st: Rec, rk: Rekey | None) -> bool:
-    """Смена ключей этого сопряжения закреплена (см. шапку)."""
-    if rk is None or rk.phase != "fixed" or rk.auto != "join":
-        return False
-    try:
-        return ctx.clock.parse(str(rk.since)) >= ctx.clock.parse(str(st.get("accepted_at") or ""))
-    except ValueError:
-        return False
+def fixed(ctx: Ctx) -> None:
+    """Порт `gw.rekey.JoinSide.fixed`: зовётся в транзакции снятия перехода (см. шапку). Эфемерная пара отслужила:
+    сервер ведёт сессии на постоянных ключах. Запись — в транзакции вызывающего: её откат откатывает и фазу."""
+    with ctx.lock:
+        st = ctx.store.join()
+        if st.get("phase") != "accepted":
+            log.info("gateway: смена ключей закреплена вне сопряжения (фаза %s) — фаза не меняется",
+                     st.get("phase") or "нет")
+            return
+        rec: Rec = {k: v for k, v in st.items() if k not in ("eph_priv", "eph_pub")}
+        rec["phase"] = "keyed"
+        with ctx.store.tx():
+            ctx.store.join_put(rec)
+    log.info("gateway: линк на постоянных ключах — ставлю полную обвязку")
 
 
 def pairing(ctx: Ctx, st: Rec) -> bool:
@@ -55,9 +60,7 @@ def pairing(ctx: Ctx, st: Rec) -> bool:
     except Exception as e:                                # noqa: BLE001 — не узнать: по записи сопряжения
         log.info("gateway: смена ключей не прочитана: %s", e)
         return True
-    if rk is not None and rk.phase == "switched":
-        return False
-    return not fixed(ctx, st, rk)
+    return rk is None or rk.phase != "switched"
 
 
 def _pair(ctx: Ctx, st: Rec) -> tuple[bytes, bytes]:
@@ -168,8 +171,7 @@ def ok_in(ctx: Ctx, body: Body) -> None:
             log.warning("gateway: администратор шлюза не назван: %s", e.data.get("why") or e.name)
             return
         with ctx.store.tx():
-            ctx.store.join_put({**st, "phase": "accepted", "accepted_at": str(ctx.clock.moment()),
-                                "name": str(box.get("name") or st.get("name") or "")[:64]})
+            ctx.store.join_put({**st, "phase": "accepted", "name": str(box.get("name") or st.get("name") or "")[:64]})
         ctx.live.code = ""
     log.info("gateway: код подтверждён сервером AWG — жду постоянные ключи линка")
 

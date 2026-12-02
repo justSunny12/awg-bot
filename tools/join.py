@@ -40,7 +40,7 @@ USAGE: Final = "usage: AWG_JOIN_TOKEN=<команда подключения> py
 ENV: Final = "AWG_JOIN_TOKEN"
 GOING_FLAG: Final = "--going"
 # фазы, в которых повтор той же команды линк не трогает (`gw.join` `begin.GOING`): у тела соседа их не берём
-GOING: Final = frozenset({"pairing", "accepted", "linked", "done"})
+GOING: Final = frozenset({"pairing", "accepted", "keyed", "linked", "done"})
 POLL_S: Final = 1.0
 RC_INTERRUPTED: Final = 130
 RULE: Final = "─" * 42

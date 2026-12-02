@@ -92,18 +92,36 @@ def _join_switched(w):
     w.p.word("link_go", server_word("link_go", {"id": RID2}))
 
 
-def test_the_join_keys_fixed_on_the_new_keys_leave_the_fixed_mark(w):
-    """Полную обвязку после сопряжения ставит `gw.join` по записи `fixed`: без неё «не начата» и «закреплена» неотличимы
-    (обе — `None`), и обвязка встала бы на ключах токена или не встала вовсе."""
+def test_the_join_keys_fixed_on_the_new_keys_tell_the_join_side_in_the_same_transaction(w):
+    """Закрепление после кода сопряжения — факт порта в транзакции снятия перехода, а не запись со своим сроком по
+    часам: выключение на сутки или шаг часов назад его не теряют."""
     _join_switched(w)
     w.p.part.opened(SERVER)
-    rk = w.p.api.state()
-    assert rk is not None and (rk.phase, rk.auto, rk.since) == ("fixed", "join", w.st.clock.moment())
-    assert w.p.api.busy() is False
+    assert w.scene.join.calls_of("fixed") == [{}], "сопряжению не сказано, что ключи закреплены"
+    assert w.scene.fixed_in_tx == [True], "факт фиксации записан вне транзакции снятия перехода"
+    assert w.p.api.state() is None and w.p.api.busy() is False, "после фиксации осталась запись перехода"
     assert w.scene.said("link_done") == [{"id": RID2, "ok": True, "keys": "new"}]
     assert w.st.events.emitted == [], "смена без вопроса сказала человеку итог"
     w.p.part.opened(SERVER)
-    assert len(w.scene.said("link_done")) == 1
+    assert len(w.scene.said("link_done")) == 1 and len(w.scene.join.calls_of("fixed")) == 1
+
+
+def test_a_failed_write_of_the_join_side_keeps_the_change_of_keys(w):
+    """Одна фиксация: исполнитель порта не записал — переход не снят (ни фазы сопряжения, ни снятия), итог серверу
+    не ушёл; следующая сессия фиксирует снова."""
+    _join_switched(w)
+    w.scene.fixed_error = RuntimeError("DUMMY write refused")
+    try:
+        w.p.part.opened(SERVER)
+    except RuntimeError:
+        pass
+    rk = w.p.api.state()
+    assert rk is not None and rk.phase == "switched", "переход снят без факта фиксации у сопряжения"
+    assert w.scene.said("link_done") == []
+    w.scene.fixed_error = None
+    w.p.part.opened(SERVER)
+    assert w.p.api.state() is None and len(w.scene.join.calls_of("fixed")) == 2
+    assert w.scene.said("link_done") == [{"id": RID2, "ok": True, "keys": "new"}]
 
 
 def test_the_join_keys_fixed_on_the_old_keys_leave_nothing(w):
@@ -111,23 +129,11 @@ def test_the_join_keys_fixed_on_the_old_keys_leave_nothing(w):
     w.scene.live = STANDING
     w.p.part.opened(SERVER)
     assert w.p.api.state() is None
+    assert w.scene.join.calls_of("fixed") == [], "возврат на прежние ключи сказан сопряжению как фиксация"
     assert w.scene.said("link_done") == [{"id": RID2, "ok": False, "keys": "old"}]
 
 
-def test_the_fixed_mark_lives_a_day_and_gives_way_to_a_new_change(w):
-    _join_switched(w)
+def test_an_ordinary_change_fixed_does_not_tell_the_join_side(w):
+    switched(w.st, w.p)
     w.p.part.opened(SERVER)
-    w.st.clock.shift(seconds=rekey_model.FIXED_KEEP_S - 60)
-    w.p.tick()
-    assert w.p.api.state().phase == "fixed"
-    w.p.word("link_next", next_word(RID, NEW))
-    assert w.p.api.state().phase == "asked", "запись закреплённой смены заслонила новое приглашение"
-    assert w.scene.acks(RID) == [(RID, "asked", "")]
-
-
-def test_the_fixed_mark_is_gone_after_a_day(w):
-    _join_switched(w)
-    w.p.part.opened(SERVER)
-    w.st.clock.shift(seconds=rekey_model.FIXED_KEEP_S + 60)
-    w.p.tick()
-    assert w.p.api.state() is None and len(w.scene.switches) == 1, "снятие записи тронуло линк"
+    assert w.p.api.state() is None and w.scene.join.calls_of("fixed") == []

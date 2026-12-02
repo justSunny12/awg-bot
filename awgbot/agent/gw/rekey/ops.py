@@ -7,9 +7,8 @@ from awgbot.agent.gw.rekey import search
 from awgbot.agent.gw.rekey.ctx import Ctx
 from awgbot.agent.gw.rekey.model import Auto, Phase, Rekey
 from awgbot.agent.gw.rekey.store import Rec
-from awgbot.proto.types import Moment
 
-PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined", "fixed")
+PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined")
 BUSY: Final = ("ready", "switched", "back")      # обновляться нельзя: `link_go` может прийти посреди установки
 AUTOS: Final[tuple[Auto, ...]] = ("", "i1", "join")
 
@@ -19,7 +18,7 @@ def view(st: Rec) -> Rekey | None:
     if phase not in PHASES:
         return None
     return Rekey(phase=next(p for p in PHASES if p == phase), key_print=str(st.get("fp") or "")[:16],
-                 auto=next((a for a in AUTOS if a == auto), ""), since=Moment(str(st.get("since") or "")))
+                 auto=next((a for a in AUTOS if a == auto), ""))
 
 
 class GwRekey:

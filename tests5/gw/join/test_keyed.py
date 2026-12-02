@@ -1,0 +1,110 @@
+"""Фаза `keyed` — постоянные ключи закреплены, обвязки ещё нет: факт фиксации без часов, полная обвязка тактом до
+удачи, перезапуск в `keyed`, побудки ядра.
+
+Цена ошибки: шаг часов назад или выключение на сутки между кодом и фиксацией — шлюз на постоянных ключах навсегда
+без обвязки (документ сервера отвергается, сопряжение висит); не вставшая обвязка объявлена `linked` — документ сервера
+пишет в юнит, которого нет, и сервер больше не повторяет; перезапуск агента в `keyed` — обвязку никто не ставит до
+новой команды; коммит фазы `linked` не будит снимок — документ, отвергнутый до обвязки, приходит лишь тактом сверки.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+
+from awgbot.agent.gw.join import model as join_model
+from awgbot.agent.gw.mon.jobs import PUSH_WAKE
+from awgbot.agent.gw.mon.ops import PUSH_JOB
+from awgbot.agent.kernel.sched import Job, OnDemand
+from tests5.kit.sched import ManualSched
+from tests5.kit.stand import _order
+
+from ._make import FINISH, JID, accepted, fix, fixed, paired, restart
+
+
+def _commits(w) -> list[frozenset[str]]:
+    got: list[frozenset[str]] = []
+    w.st.kernel.on_commit(lambda c: got.append(c.owners))
+    return got
+
+
+# ── фиксация без часов ──────────────────────────────────────────────────────
+def test_a_clock_stepped_back_between_the_code_and_the_fixing_still_gives_keyed(w):
+    accepted(w.st, w.scene, w.p)
+    w.st.clock._now = w.st.clock._now - timedelta(hours=2)          # перевод часов назад на хосте
+    fix(w.st, w.p)
+    assert w.p.api.phase() == "keyed"
+    w.st.sched.run_woken()
+    assert w.p.api.phase() == "linked" and len(w.scene.installs) == 1
+
+
+def test_fixing_outside_accepted_changes_nothing(w):
+    """Фиксация чужого перехода (новая команда уже идёт) фазу этого сопряжения не двигает."""
+    paired(w.st, w.scene, w.p)
+    fix(w.st, w.p)
+    assert w.p.api.phase() == "pairing"
+    assert dict(w.p.part.hello()).get("join") == JID, "поля сопряжения пропали из приветствия"
+
+
+def test_the_hello_in_keyed_carries_no_pairing_fields(w):
+    fixed(w.st, w.scene, w.p)
+    assert dict(w.p.part.hello()) == {}
+    assert w.p.part.port() is not None, "порт канала из токена пропал до полной обвязки"
+    assert w.p.api.fresh_uplink() is True
+
+
+def test_a_restart_in_keyed_without_a_change_of_keys_record_asks_for_the_plumbing(w):
+    """Записи перехода у `gw.rekey` уже нет (фиксация её сняла), коммита, который разбудил бы такт, больше не будет:
+    шаг старта просит такт сам, но обвязку не ставит (она минутами держала бы старт)."""
+    fixed(w.st, w.scene, w.p)
+    w.st.sched.woken()                                                # побудка фиксации — прежнему процессу
+    w.st.sched._woken.clear()
+    p2 = restart(w.st, w.scene)
+    p2.start()
+    assert w.scene.installs == [], "шаг старта сам ставит обвязку"
+    assert FINISH in w.st.sched.woken(), "после перезапуска в keyed такт обвязки никто не просит"
+    p2.finish()
+    assert p2.api.phase() == "linked" and len(w.scene.installs) == 1
+
+
+# ── обвязка до удачи ────────────────────────────────────────────────────────
+def test_a_failed_plumbing_stays_keyed_with_the_reason_and_is_asked_again_after_the_term(w):
+    fixed(w.st, w.scene, w.p)
+    w.scene.install_outcomes = ["failed", "failed", "ok"]
+    commits = _commits(w)
+    w.p.finish()
+    got = w.p.api.progress()
+    assert (got.phase, got.why) == ("keyed", "plumbing") and got.detail, got
+    assert len(commits) == 1, "причина не записана"
+    w.p.finish()
+    w.st.clock.shift(seconds=join_model.INSTALL_RETRY_S - 5)
+    w.p.finish()
+    assert len(w.scene.installs) == 1, "служба хоста спрошена снова раньше срока"
+    w.st.clock.shift(seconds=10)
+    w.p.finish()
+    assert len(w.scene.installs) == 2 and w.p.api.phase() == "keyed"
+    assert len(commits) == 1, "та же причина переписана — коммит на каждом круге"
+    w.st.clock.shift(seconds=join_model.INSTALL_RETRY_S + 1)
+    w.p.finish()
+    got = w.p.api.progress()
+    assert (got.phase, got.why, got.detail) == ("linked", "", ""), "причина пережила вставшую обвязку"
+
+
+# ── побудки ядра ────────────────────────────────────────────────────────────
+def test_the_fixing_commit_of_both_owners_wakes_the_finish_tick(w):
+    accepted(w.st, w.scene, w.p)
+    commits = _commits(w)
+    fix(w.st, w.p)
+    assert commits == [frozenset({"gw.rekey", "gw.join"})]
+    assert FINISH in w.st.sched.woken()
+
+
+def test_the_linked_commit_of_the_pairing_wakes_the_snapshot(w):
+    """Документ, отвергнутый до обвязки, возвращает снимок: коммит фазы `linked` будит `gw.mon.push`."""
+    fixed(w.st, w.scene, w.p)
+    commits = _commits(w)
+    w.st.sched.run_woken()
+    assert w.p.api.phase() == "linked" and commits == [frozenset({"gw.join"})]
+    mon = ManualSched("gw.mon", role="gateway", order=_order("gateway"))
+    mon.add_all([Job(PUSH_JOB, OnDemand(), lambda: None, wake=PUSH_WAKE)])
+    from awgbot.agent.kernel.db import DATA, Commit
+    mon.committed(Commit(DATA, commits[0]))
+    assert mon.woken() == (PUSH_JOB,)

@@ -104,7 +104,7 @@ def test_hello_keeps_the_pairing_while_on_the_token_keys_and_drops_it_after_the_
     assert dict(w.p.part.hello()).get("join") == JID
     w.p.word("join_ok", srv.ok_word())
     assert w.p.api.phase() == "accepted", "повтор join_ok — отказ"
-    w.scene.rk_state = Rekey(phase="switched", key_print="ab12 cd34", auto="join", since=w.st.clock.moment())
+    w.scene.rk_state = Rekey(phase="switched", key_print="ab12 cd34", auto="join")
     w.scene.rk_busy = True
     assert "join" not in w.p.part.hello()
 

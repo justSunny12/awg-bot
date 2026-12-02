@@ -3,9 +3,10 @@
 Что из договора (`gw/join/{api,model}.py`, реестр `st_gw_join`):
 - шесть операций (`begin`, `progress`, `phase`, `fresh_uplink`, `doc_applied`, `first_start`); `begin`/`progress` —
   терминалу шлюза, пока администратора нет (`ADMINS`, `TERMINAL`, `unclaimed`); прочее — `@internal`;
-- такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)`): переход `auto=join` закреплён, фаза `accepted` — полная
-  обвязка `gw.host.install`, фаза `linked`;
-- исполняет порт `gw.rekey.JoinSide` (`open(box)` — конфиг новых ключей из ящика под ключом сопряжения);
+- такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)`): фаза `keyed` — полная обвязка `gw.host.install` до
+  удачи, фаза `linked`;
+- исполняет порт `gw.rekey.JoinSide` (`open(box)` — конфиг новых ключей из ящика под ключом сопряжения; `fixed()` —
+  постоянные ключи закреплены: фаза `keyed`);
 - часть канала: входящие `join_eph`, `join_wrong`, `join_refused`, `join_ok`, `join_done_ok`; исходящие `join_done`,
   `installed` (один раз и только в первый час после первого запуска); поля `hello` сопряжения (`join`, `eph`,
   `host`); порт канала из токена (`Part.port`);
@@ -24,12 +25,12 @@
    `Address` — адрес шлюза в /30 токена, `[Peer] PublicKey` — ключ стороны сервера, `Endpoint` — хост и порт линка
    токена (`jointoken.cidr`).
 4. Ответы серверу (`join_done`, `installed`, `claim`) уходят `channel.send` или `channel.queue` — тест принимает оба.
-5. «Переход ключей сопряжения закреплён» модуль узнаёт по `gw.rekey.state()`: фаза `fixed`, `auto = join`, момент
-   фиксации (`since`) не раньше подтверждения кода; живой конфиг линка (`gw.host.link_conf()`, сцена — `Scene.live`,
-   по умолчанию постоянные ключи `LINK_CONF`) — уже не на ключах токена. До этого полная обвязка не ставится.
-6. `install` ответил `retry{still_applying}`, `busy{applying}` или служба хоста временно отказала — следующий вызов
-   не раньше `join.model.INSTALL_RETRY_S` от прошлого; такт сам просит планировщик разбудить его позже (тест двигает
-   часы и зовёт такт).
+5. «Переход ключей сопряжения закреплён» модуль узнаёт портом `JoinSide.fixed()`, который `gw.rekey` зовёт в
+   транзакции снятия перехода (стенд — `fixed`: вызов порта в транзакции владельца `gw.rekey`); живой конфиг линка
+   (`gw.host.link_conf()`, сцена — `Scene.live`, по умолчанию постоянные ключи `LINK_CONF`) — окружение обвязки.
+6. `install` ответил `retry{still_applying}`, `busy{applying}`, `failed`, или служба хоста временно отказала —
+   следующий вызов не раньше `join.model.INSTALL_RETRY_S` от прошлого; такт сам просит планировщик разбудить его
+   позже (тест двигает часы и зовёт такт).
 7. Другая линия сервера в сессии сопряжения (`need_release`) — модуль видит её в `gw.channel.state().need` (канал
    словá другой линии частям не отдаёт): `progress().why == "version"`, `need` — выпуск из `State.need`. Отказ
    `begin` `failed{why: version}` — выпуск токена ниже своей линии (`proto.release.LINE`).
@@ -54,7 +55,6 @@ from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Applied, Link, Plumbing, Probe, Stale, Uplink
 from awgbot.agent.gw.rekey import api as rekey_api
-from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.kernel.clock import STORE_TZ
@@ -315,18 +315,26 @@ def accepted(st: Stand, scene: Scene, p: Proc) -> ServerSide:
     return srv
 
 
+def fix(st: Stand, p: Proc) -> None:
+    """`gw.rekey` закрепил переход после кода: порт `JoinSide.fixed()` в его транзакции (переход снят — `state()`
+    больше ничего не показывает)."""
+    with st.kernel.tx(owner="gw.rekey"):
+        p.side.fixed()
+
+
 def fixed(st: Stand, scene: Scene, p: Proc) -> ServerSide:
-    """Код подтверждён, переход ключей сопряжения закреплён на постоянных ключах (`gw.rekey` в фазе `fixed`)."""
+    """Код подтверждён, переход ключей сопряжения закреплён на постоянных ключах: фаза `keyed`."""
     srv = accepted(st, scene, p)
-    scene.rk_state = Rekey(phase="fixed", key_print="ab12 cd34", auto="join", since=st.clock.moment())
+    scene.rk_state = None
     scene.rk_busy = False
+    fix(st, p)
+    assert p.api.phase() == "keyed", f"фиксация не дала фазу keyed: {p.api.phase()}"
     return srv
 
 
 def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
-    """Переход ключей сопряжения закреплён (`fixed`), коммит `gw.rekey` разбудил такт — полная обвязка встала."""
+    """Ключи закреплены (`keyed`), коммит фиксации разбудил такт — полная обвязка встала."""
     srv = fixed(st, scene, p)
-    st.commit_of("gw.rekey")
     st.sched.run_woken()
     assert p.api.phase() == "linked", f"сопряжение не дошло до полной обвязки: {p.api.phase()}"
     return srv
@@ -334,5 +342,5 @@ def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
 
 __all__ = ["ADMIN_HANDLE", "ADMIN_SUBJECT", "BOX", "CHANNEL_PORT", "FINISH", "GW_ADDR", "GW_PRIV", "HOSTNAME", "JID",
            "JID2", "LINK_CONF", "LINK_PORT", "NAME", "Proc", "SERVER", "SERVER_HOST", "SLOT", "Scene", "ServerSide",
-           "VPS_PUB", "accepted", "b64", "claim_token", "command", "fixed", "join_stand", "linked", "moment_of",
+           "VPS_PUB", "accepted", "b64", "claim_token", "command", "fix", "fixed", "join_stand", "linked", "moment_of",
            "paired", "restart", "server_word", "token", "unix"]

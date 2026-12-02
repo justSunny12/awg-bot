@@ -23,7 +23,7 @@ def test_new_keys_are_asked_about_and_the_live_link_stays_untouched(w):
     assert w.scene.asked() == ["link"], "вопрос раздела link не поднят в gw.ask"
     assert w.scene.switches == [], "живой линк переставлен до согласия человека"
     rk = w.p.api.state()
-    assert (rk.phase, rk.auto, rk.since) == ("asked", "", w.st.clock.moment())
+    assert (rk.phase, rk.auto) == ("asked", "")
     assert rk.key_print in fps(K_NEW, SRV_NEW)
     assert w.p.api.busy() is False, "вопрос — ещё не переключение: обновляться можно"
     q = w.p.question()

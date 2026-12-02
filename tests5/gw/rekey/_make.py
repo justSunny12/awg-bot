@@ -1,7 +1,8 @@
 """Как тесты поднимают модуль `gw.rekey` — все догадки о том, чего договор не называет, в одном месте.
 
 Что из договора (`gw/rekey/{api,model}.py`, каталог событий, реестр `st_gw_rekey`):
-- три операции (`state`, `busy`, `step`), порт `JoinSide.open(box) -> LinkConf | None` (исполняет `gw.join`);
+- три операции (`state`, `busy`, `step`), порт `JoinSide`: `open(box) -> LinkConf | None`, `fixed()` (исполняет
+  `gw.join`);
 - такт `gw.rekey.step` (`Every(TICK_S)`); срок переключения `SWITCH_S`; поиск рабочего конфига `SEARCH_S` с шагом
   `SEARCH_STEP_S` (удваивается от и до); «линк мёртв» — признаком `gw.host.link().alive`, двумя замерами подряд;
 - часть канала: входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина — `RekeyWhy`) и
@@ -200,6 +201,17 @@ class Scene:
         self.ask.answer_with("closed", lambda section, how: None)
         self.join = fake(rekey_needs.JoinSide, "gw.rekey.JoinSide")
         self.join.answer_with("open", lambda box: None if self.join_conf is None else LinkConf(conf=self.join_conf))
+        self.fixed_error: BaseException | None = None      # отказ записи исполнителя `JoinSide.fixed`
+        self.fixed_in_tx: list[bool] = []                  # была ли открыта транзакция базы при вызове
+        self.kernel: Any = None
+        self.join.answer_with("fixed", self._fixed)
+
+    def _fixed(self) -> None:
+        if self.kernel is not None:
+            depth = getattr(getattr(self.kernel, "_txl", None), "depth", 0) or 0
+            self.fixed_in_tx.append(bool(depth))
+        if self.fixed_error is not None:
+            raise self.fixed_error
 
     # ── обвязка ──────────────────────────────────────────────────────────────
     def _link(self) -> Link:
@@ -317,6 +329,7 @@ def rekey_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(rekey_build.build, NAME, tmp_path, role="gateway", clock=clock, **_deps(scene))
+    scene.kernel = st.kernel
     return st, scene, Proc(st.built)
 
 

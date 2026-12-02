@@ -5,9 +5,8 @@
 Агент шлюза один и тот же до и после сопряжения: перезапуска нет; адаптер Telegram включает раздел `bot` документа (`gw.cfg`).
 
 Модуль объявляет ядру (`gw/join/build.py` → `Built`): такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)`:
-переход `auto=join` закреплён — `gw.rekey.state()` в фазе `fixed` с моментом фиксации не раньше подтверждения кода, —
-а фаза ещё `accepted` — полная обвязка `gw.host.install`, фаза `linked`). Исполняет
-порт `gw.rekey.JoinSide` (`gw/join/serves.py`). Часть канала (`gw/join/serves.py::Part`): слова сессии сопряжения
+фаза `keyed` — переход `auto=join` закреплён, её пишет порт `gw.rekey.JoinSide.fixed()` в транзакции фиксации, —
+полная обвязка `gw.host.install` до удачи, фаза `linked`). Исполняет порт `gw.rekey.JoinSide` (`gw/join/serves.py`). Часть канала (`gw/join/serves.py::Part`): слова сессии сопряжения
 (`join_eph`, `join_wrong`, `join_refused`, `join_ok`, `join_done_ok`), исходящие `join_done`, `installed` (один раз и
 только в первый час после первого запуска), поля `hello` сопряжения (`join`, `eph`, `host`), порт канала из токена.
 Администратор сервера становится администратором шлюза описателем из ящика `join_ok` (`identity.admin_put`) —

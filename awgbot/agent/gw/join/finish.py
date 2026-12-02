@@ -1,12 +1,13 @@
 """finish.py — конец сопряжения и отметки установки: полная обвязка на постоянных ключах, «доведено» серверу,
 «установлен», токен пометки устройства.
 
-Полная обвязка (`finish`): смена ключей этого сопряжения закреплена (`gw.rekey.state()` — `fixed`, см.
-`session.fixed`) и живой конфиг линка уже не на ключах токена, фаза ещё `accepted` — `gw.host.install`: карантинная
-таблица уходит, появляется юнит, строки которого дальше ведёт документ сервера. Задание службы хоста не дождались
-(`retry`), такое же ещё идёт (`busy`) или служба хоста временно отказала — спросить снова не раньше
-`INSTALL_RETRY_S` (такт, разбуженный раньше, ждёт); обвязка не встала — фаза `linked` всё равно (документ сервера
-перевыставит обвязку), причина — в ходе.
+Полная обвязка (`finish`): фаза `keyed` (постоянные ключи закреплены) — `gw.host.install`: карантинная таблица
+уходит, появляется юнит, строки которого дальше ведёт документ сервера. Обвязку ставит только этот такт и ставит,
+пока не встанет: `ok` — фаза `linked`, причина снята; задание службы хоста не дождались (`retry`), такое же ещё идёт
+(`busy`), служба хоста временно отказала, линк не прочитан или конфига линка нет — спросить снова не раньше
+`INSTALL_RETRY_S` (такт, разбуженный раньше, ждёт); обвязка не встала (`failed`) — фаза остаётся `keyed`, причина
+`plumbing` с текстом в ходе терминала (пишется, только если сменилась), и тот же вызов через `INSTALL_RETRY_S`.
+Фаза `linked` при не вставшей обвязке была бы подделкой: документ сервера обвязку не ставит.
 
 Конец сопряжения (`doc_applied`): первый документ сервера применён на постоянных ключах — бот для этого не нужен.
 Отметка первого запуска — отсюда, а не от первого запуска процесса; обычное «установлен» не нужно — итог сервер узнаёт
@@ -17,7 +18,8 @@
 перезапускал агента в конце сопряжения — первая сессия полного агента несла поля копии).
 
 Шаг старта (`resume`): записан отказ сервера (`refused`) — подключения остановлены снова (`channel.hold(True)` —
-память процесса канала); иначе — полная обвязка, если перезапуск пришёлся между фиксацией ключей и ею.
+память процесса канала); фаза `keyed` — просьба такта полной обвязки (сам шаг обвязку не ставит: она минутами
+держала бы старт агента).
 
 «Установлен» — один раз и только в первый час после первого запуска (шлюз, вышедший на связь спустя дни, «настроен»
 не говорит), после снимка (серверу нужен бот шлюза из него) и не посреди сопряжения. Токен пометки — в начале каждой
@@ -25,64 +27,62 @@
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
-from awgbot.agent.gw.join.model import INSTALL_RETRY_S, INSTALLED_WINDOW_S
-from awgbot.agent.gw.join.session import fixed
+from awgbot.agent.gw.join.model import INSTALL_RETRY_S, INSTALLED_WINDOW_S, OPEN
 from awgbot.agent.gw.join.store import FIRST_START, INSTALLED_SENT, Rec
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
 
 CLAIMABLE: Final = ("unmarked", "foreign", "unconfirmed")
-OPEN: Final = ("pairing", "accepted", "linked")
 
 
 def finish(ctx: Ctx) -> Moment | None:
-    """Тело такта `gw.join.finish` (и шага старта: перезапуск между фиксацией и обвязкой). Замок сопряжения на время
-    полной обвязки (минуты) не держится: приветствие канала его ждало бы; запись — только если сопряжение то же."""
+    """Тело такта `gw.join.finish`. Замок сопряжения на время полной обвязки (минуты) не держится: приветствие канала
+    его ждало бы; запись — только если сопряжение то же."""
     st = ctx.store.join()
-    if st.get("phase") != "accepted":
+    if st.get("phase") != "keyed":
         return None
     wait = ctx.live.install_after - ctx.now()
     if wait > 0:
         return ctx.clock.after(int(wait) + 1)             # прошлый вызов ещё ставится или был занят
     try:
-        if not fixed(ctx, st, ctx.rekey.state()):
-            return None                                   # смена ключей ещё не закреплена — её итог разбудит такт
         standing = ctx.host.link_conf()
     except (HostRefused, ApiError) as e:
         log.info("gateway: сопряжение — линк не прочитан, обвязку поставлю позже: %s", e)
         return _later(ctx)
-    if standing is None or conf.live_pub(standing.conf) in ("", str(st.get("tok_pub") or "")):
-        return None                                       # линк ещё на ключах токена
+    if standing is None:
+        log.info("gateway: сопряжение — конфига линка нет, обвязку поставлю позже")
+        return _later(ctx)
     port = st.get("channel_port")
     chan = Port(port) if isinstance(port, int) and not isinstance(port, bool) and port > 0 else None
     try:
         applied = ctx.host.install(chan, conf.install_env(standing.conf))
     except ApiError as e:
-        if e.name == "busy":
-            return _later(ctx)
-        raise
+        if e.name != "busy":
+            log.warning("gateway: обвязка после сопряжения — отказ %s, спрошу снова", e.name)
+        return _later(ctx)
     except HostRefused as e:
-        if later(e.refusal):
-            return _later(ctx)
-        raise
+        if not later(e.refusal):
+            log.warning("gateway: обвязка после сопряжения — отказ службы хоста %s, спрошу снова", e.refusal.code)
+        return _later(ctx)
     if applied.state == "retry":
         log.info("gateway: обвязка после сопряжения ещё ставится — спрошу снова")
         return _later(ctx)
     if applied.state == "failed":
-        log.warning("gateway: обвязка после сопряжения не применилась: %s %s", applied.why, applied.detail)
+        log.warning("gateway: обвязка после сопряжения не применилась: %s %s — спрошу снова", applied.why,
+                    applied.detail)
+        _note(ctx, st, applied.detail)
+        return _later(ctx)
     with ctx.lock:
         cur = ctx.store.join()
-        if cur.get("id") != st.get("id") or cur.get("phase") != "accepted":
+        if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
             return None                                   # пока ставили, пришла новая команда
-        rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub")}   # пара отслужила
+        rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub", "why", "detail")}
         rec["phase"] = "linked"
-        if applied.state == "failed":
-            rec.update(why="plumbing", detail=applied.detail)
         with ctx.store.tx():
             ctx.store.join_put(rec)
         ctx.live.reset()
@@ -90,14 +90,29 @@ def finish(ctx: Ctx) -> Moment | None:
     return None
 
 
-def resume(ctx: Ctx) -> None:
+def _note(ctx: Ctx, st: Rec, detail: str) -> None:
+    """Причина «обвязка не встала» — в ход терминала; та же причина второй раз не пишется (круг повтора без
+    коммита)."""
+    with ctx.lock:
+        cur = ctx.store.join()
+        if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
+            return
+        if cur.get("why") == "plumbing" and cur.get("detail") == detail:
+            return
+        with ctx.store.tx():
+            ctx.store.join_put({**cur, "why": "plumbing", "detail": detail})
+
+
+def resume(ctx: Ctx, wake: Callable[[], None]) -> None:
     """Шаг старта. Отказ сервера в сопряжении записан (`refused`) — подключения остановлены и после перезапуска
     агента: остановка — память процесса канала, без этого шага шлюз снова стучался бы по ключам токена до новой
-    команды. Иначе — тот же шаг, что такт полной обвязки (перезапуск между фиксацией ключей и обвязкой)."""
-    if ctx.store.join().get("phase") == "refused":
+    команды. Фаза `keyed` — просьба такта полной обвязки (`wake`): ключи закреплены до перезапуска, а коммита,
+    который разбудил бы такт, больше не будет."""
+    phase = ctx.store.join().get("phase")
+    if phase == "refused":
         ctx.channel.hold(True)
-        return
-    finish(ctx)
+    elif phase == "keyed":
+        wake()
 
 
 def _later(ctx: Ctx) -> Moment:
@@ -215,5 +230,5 @@ def note_first_start(ctx: Ctx) -> None:
         ctx.store.put_text(FIRST_START, str(ctx.clock.moment()))
 
 
-__all__ = ["CLAIMABLE", "OPEN", "doc_applied", "finish", "mark_changed", "note_first_start",
+__all__ = ["CLAIMABLE", "doc_applied", "finish", "mark_changed", "note_first_start",
            "opened", "resume"]

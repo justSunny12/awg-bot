@@ -6,6 +6,12 @@
 уже при принятых привязках); бот; аплинк. Шлюз, подключённый командой, без аплинка: токен бота — после
 аплинка (бот называет себя у Telegram через аплинк). Что применено, что ждёт человека, что отклонено и что не
 применилось — в ответе; временный отказ транзакции — ответ с `retry` и без события: сервер повторит.
+
+До полной обвязки сопряжения (фазы `gw.join` `pairing`, `accepted`, `keyed`) документ не применяется вовсе: ответ
+«занято сопряжением» с `retry`, хост не читается и не трогается, памятка не пишется. Правило — по фазе, а не по
+наличию юнита: юнита ещё нет, и любая запись в него отказала бы окончательным отказом. Документ вернёт снимок,
+который будит коммит фазы `linked`; фазу не прочитать — тоже `retry` («не узнать» — не «можно»). Ответ по фазе
+мгновенный — ждать на замке применения нельзя: поток сессии стоял бы минуты установки обвязки.
 """
 from __future__ import annotations
 
@@ -17,6 +23,7 @@ from awgbot.agent.gw.cfg import reply, sections, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SectionState
 from awgbot.agent.gw.cfg.reply import Outcome
+from awgbot.agent.gw.join.model import BARE, OPEN
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import check, check_conf, doc
 from awgbot.agent.wire.gwchan.check_conf import AllowedCheck
@@ -30,7 +37,6 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
-JOINING: Final = ("pairing", "accepted", "linked")
 # ключи, PSK и обфускация стоящего линка — документ менять не вправе (меняются только сменой ключей)
 _FIXED: Final = (("Interface", "PrivateKey"), ("Peer", "PublicKey"), ("Peer", "PresharedKey"),
                  *(("Interface", k) for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
@@ -46,6 +52,16 @@ def apply(ctx: Ctx, body: Body) -> None:
 def run(ctx: Ctx, body: Body) -> Outcome:
     raw = doc.parse(body)
     out = Outcome(gen=raw.gen, digest=raw.hash)
+    try:
+        bare = ctx.join.phase() in BARE
+    except (HostRefused, ApiError) as e:
+        out.failed["*"] = reply.refused(e)
+        out.retry = True
+        return out
+    if bare:
+        out.failed["env"] = reply.reason("busy", k="join")
+        out.retry = True
+        return out
     try:
         link = ctx.host.link_conf()
     except (HostRefused, ApiError) as e:
@@ -95,7 +111,7 @@ def _rejected(ctx: Ctx, out: Outcome, e: check.CfgRefused) -> None:
 
 def _joining(ctx: Ctx) -> bool:
     try:
-        return ctx.join.phase() in JOINING
+        return ctx.join.phase() in OPEN
     except (HostRefused, ApiError):
         return False
 
@@ -234,4 +250,4 @@ def _allowed(env: EnvPut | None, cidr: str, iface_nets: Sequence[str] = ()) -> A
     return rule
 
 
-__all__ = ["JOINING", "apply", "run"]
+__all__ = ["apply", "run"]

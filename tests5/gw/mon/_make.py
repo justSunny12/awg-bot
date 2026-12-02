@@ -112,7 +112,7 @@ CONTRACT = "2"                                   # штамп договора �
 
 # соседи, которых монитор зовёт в такте, и типы, что они отдают
 WAKE = frozenset({"gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.cfg", "gw.keep",
-                  "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram"})
+                  "gw.upd", "gw.join", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram"})
 
 
 def chk(code: str, ok: bool | None, group: Group = "", *, heal: bool = False, off: bool = False,

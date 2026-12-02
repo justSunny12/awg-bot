@@ -14,6 +14,7 @@ import json
 import logging
 from typing import Final, Mapping
 
+from awgbot.agent.gw.join.model import OPEN
 from awgbot.agent.gw.keep.ctx import Ctx
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import keep
@@ -23,7 +24,6 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.keep")
 
-JOINING: Final = ("pairing", "accepted", "linked")
 FW_EXTRA, FW_FILTER, FW_ALLOW = keep.FW_KEYS
 # группа ключа для человека (слова — у показа); ключ, объявленный позже, — по началу имени
 GROUPS: Final[tuple[tuple[KeepGroup, tuple[str, ...]], ...]] = (
@@ -119,7 +119,7 @@ def fresh(ctx: Ctx, digest: str) -> bool:
 
 def joining(ctx: Ctx) -> bool:
     try:
-        return ctx.join.phase() in JOINING
+        return ctx.join.phase() in OPEN
     except (HostRefused, ApiError):
         return False
 
@@ -138,5 +138,5 @@ def hello(ctx: Ctx) -> Mapping[HelloPart, Json]:
     return {"keep_hash": digest, "keep_new": is_new(ctx), "keep_fresh": fresh(ctx, digest)}
 
 
-__all__ = ["GROUPS", "JOINING", "collect", "differs", "first_start", "fresh", "group_of", "hello", "is_new",
+__all__ = ["GROUPS", "collect", "differs", "first_start", "fresh", "group_of", "hello", "is_new",
            "joining", "note_base", "traffic_now"]

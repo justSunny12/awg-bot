@@ -11,7 +11,9 @@ from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import Hidden, Max, Min, Moment, SysText
 
-Phase = Literal["pairing", "accepted", "linked", "refused", "done"]
+# `keyed` — постоянные ключи линка закреплены (факт фиксации записан в той же транзакции, что снятие перехода
+# `gw.rekey`), полной обвязки ещё нет
+Phase = Literal["pairing", "accepted", "keyed", "linked", "refused", "done"]
 Code = Annotated[str, Max(16)]                   # код подтверждения для экрана терминала
 # почему сопряжение не идёт: токен просрочен / сервер отказал (`refused_why` — его код `kinds.JOIN_WHY`) / другая
 # линия выпусков (`need` — какой выпуск нужен) / линк на ключах токена не поднялся / полная обвязка не встала
@@ -38,7 +40,16 @@ class Progress:
 # отказы `begin`: invalid{why: token, check} — токен не наш / повреждён / новее (`wire.token.TokenError`);
 # failed{why: expired | version | link, need, detail}
 INSTALLED_WINDOW_S: Final = 3600                 # «установлен» серверу — только в первый час после первого запуска
-INSTALL_RETRY_S: Final = 60                      # полная обвязка ещё ставится (`retry`) или занята — спросить снова
+# полную обвязку после сопряжения спросить снова (ещё ставится, занята, временный отказ, не встала) — один срок на
+# все случаи, как перезапуск юнита обвязки
+INSTALL_RETRY_S: Final = 60
 SETTINGS: Final = ()
 
-__all__ = ["Code", "INSTALLED_WINDOW_S", "INSTALL_RETRY_S", "JoinWhy", "Phase", "Progress", "SETTINGS", "Token"]
+PHASES: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked", "refused", "done")
+OPEN: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked")     # сопряжение идёт
+# обвязки ещё нет: документ сервера не применяется (ответ «занято, повтори»), хост не читается
+BARE: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed")
+CONFIRMED: Final[tuple[Phase, ...]] = ("accepted", "keyed", "linked")          # код подтверждён: первый аплинк молча
+
+__all__ = ["BARE", "CONFIRMED", "Code", "INSTALLED_WINDOW_S", "INSTALL_RETRY_S", "JoinWhy", "OPEN", "PHASES", "Phase",
+           "Progress", "SETTINGS", "Token"]

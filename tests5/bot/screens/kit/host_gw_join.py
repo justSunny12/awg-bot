@@ -49,6 +49,8 @@ class GwJoin:
     adapter_prev: str | None = None                      # прежний, отложенный до итога включения
     adapter_had: bool = False                            # прежний файл был
     adapter_waiting: bool = False                        # включение ждёт итога
+    join_fails: int = 0                                  # сколько следующих заданий полной обвязки отказывают
+    failed_jobs: set[str] = field(default_factory=set)   # задания полной обвязки, кончившиеся отказом
 
     def _host(self) -> "GatewayHost":
         assert self.owner is not None, "сопряжение без модели хоста шлюза"
@@ -84,11 +86,18 @@ class GwJoin:
         """`link.gw_join_finish`: полная обвязка заданием; на стенде её шаги не идут — исход готов сразу."""
         job = JobId(f"{len(self.jobs) + 1:016x}")
         self.jobs[job] = "gwjoin"
+        if self.join_fails > 0:
+            self.join_fails -= 1
+            self.failed_jobs.add(job)                    # скрипт обвязки упал: юнита нет, параметры не легли
+            return Started(job=job)
         self.channel_port, self.extra = channel_port, extra
         return Started(job=job)
 
     def job_wait(self, id: str, seconds: int) -> Job:
         assert id in self.jobs, f"задания {id} модель хоста шлюза не ставила"
+        if id in self.failed_jobs:
+            return Job(id=JobId(id), kind=self.jobs[id],  # type: ignore[arg-type]
+                       ran=Ran(end="refused", why="pkg_install", text="DUMMY apt failed"))
         return Job(id=JobId(id), kind=self.jobs[id], ran=Ran(end="ok", how="done"))  # type: ignore[arg-type]
 
     def link_get(self, kind: str) -> Any:
@@ -112,7 +121,7 @@ class GwJoin:
 
     def unit(self) -> bool:
         """Юнит обвязки стоит: шлюз подключён до стенда либо полная обвязка сопряжения (`install`) поставлена."""
-        return self._host().joined or "gwjoin" in self.jobs.values()
+        return self._host().joined or any(k == "gwjoin" and j not in self.failed_jobs for j, k in self.jobs.items())
 
     def gw_env_put(self, patch: GwEnv, drop: tuple[str, ...] = ()) -> GwEnvPut:
         """`link.gw_env_put`: названные поля записаны, поля из `drop` сняты; в ответе — прежние значения тех же
