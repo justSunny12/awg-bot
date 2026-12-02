@@ -5,7 +5,8 @@
 (`promise`; одно — новое заменяет прежнее). На привете после возврата агента `fulfil` забирает обещание
 (одноразово: следующий возврат давно исполненное не трогает), правит сообщение в «✅ Бот успешно перезапущен» без
 кнопок и шлёт главную роли новым сообщением в тот же чат. Сообщения уже нет — правка молча пропускается, главная
-приходит всё равно: остаться без меню человек не должен. Главная читается от имени человека этого чата.
+приходит всё равно: остаться без меню человек не должен. Правка — одна попытка: любой отказ (и пауза 429) её
+пропускает, главная не ждёт. Главная читается от имени человека этого чата.
 """
 from __future__ import annotations
 
@@ -15,9 +16,9 @@ from typing import Awaitable, Callable
 from aiogram import Bot
 
 from awgbot.bot.agent import acting
+from awgbot.bot.live import UNEDITED
 from awgbot.bot.store import Db, meta
 from awgbot.bot.tg import pace as tg_pace
-from awgbot.bot.tg import send as tg
 from awgbot.render import chat as words
 
 log = logging.getLogger("awgbot.bot.restart")
@@ -37,9 +38,12 @@ async def fulfil(bot: Bot, db: Db, panel: Panel, *, pace: tg_pace.Pace | None = 
     if held is None:
         return None
     chat, message = held
-    sent = await tg.edit(bot, chat, message, words.BOT_RESTARTED, None, pace=pace or tg_pace.of(bot))
-    if not sent.done:
-        log.info("restart: обещание в чате %d не исправлено (%s) — главная всё равно", chat, sent.outcome)
+    # не `tg.edit`: тот ждёт паузу 429 и повторяет, а главная не должна ждать отчёта о перезапуске
+    await (pace or tg_pace.of(bot)).turn(chat)
+    try:
+        await bot.edit_message_text(words.BOT_RESTARTED, chat_id=chat, message_id=message, reply_markup=None)
+    except UNEDITED as e:
+        log.info("restart: обещание в чате %d не исправлено (%s) — главная всё равно", chat, type(e).__name__)
     with acting(f"telegram:{chat}"):
         await panel(bot, chat)
     return chat

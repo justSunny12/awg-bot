@@ -15,9 +15,11 @@
 номером уже после того, как событие начала выпущено. Обработчик перед действием говорит `expect` — сообщение
 под нажатой кнопкой ждёт строку этого вида ключа в чате; строка без записи ложится в него, а не новым
 сообщением. Ответ действия — `bind`, отказ — `cancel`. Ожидание живёт только в памяти процесса: после
-перезапуска ждать некому — обработчик, который его поставил, тоже ушёл.
+перезапуска ждать некому — обработчик, который его поставил, тоже ушёл. Запись ключа читается из базы на каждой
+строке: после перезапуска, вытеснения потолком и приёма части копии поведение одно.
 
-Окна итогов (`reports`): новое окно с «⬅️ В меню» снимает кнопку у всех прежних, запоздалое — у себя.
+Окна итогов (`reports`) — в пределах чата: новое окно с «⬅️ В меню» снимает кнопку у прежних окон своего чата,
+запоздалое — у себя.
 """
 from __future__ import annotations
 
@@ -50,14 +52,16 @@ Builder = Callable[[Link, int, Event, Note], Awaitable[Note]]
 
 _builders: dict[str, Builder] = {}
 
-# ключи, закрытые в этом процессе, помнятся, чтобы поздний `bind` обработчика не завёл запись закрытого хода
+# ключи, закрытые в этом процессе, помнятся, чтобы поздний `bind` обработчика не завёл запись закрытого хода;
+# столько же помнится ключей, названных ответом действия
 _ENDED_CAP: Final = 200
 
 
 @dataclass
 class _Mem:
     waits: dict[tuple[int, str], int] = field(default_factory=dict)          # (чат, вид) → ждущее сообщение
-    bound: dict[tuple[str, int], int] = field(default_factory=dict)          # (ключ, чат) → сообщение
+    # ключ → чат, чьё действие назвало его ответом: ожидание другого чата этому ключу не отдаётся
+    claimed: OrderedDict[str, int] = field(default_factory=OrderedDict)
     ended: OrderedDict[tuple[str, int], None] = field(default_factory=OrderedDict)
 
 
@@ -83,7 +87,12 @@ def register(prefix: str, builder: Builder) -> None:
 
 
 def expect(db: Db, chat: int, message: int, prefix: str) -> None:
-    """Сообщение `message` ждёт первую строку ключа вида `prefix` в чате (до ответа действия)."""
+    """Сообщение `message` ждёт первую строку ключа вида `prefix` в чате (до ответа действия).
+
+    Два хода одного вида агент допускает одновременно: ход набора — нет (`updates.fleet_start` отказывает
+    `running`), подключение шлюза — да (`slots.join_issue` на разные слоты от разных администраторов). Поэтому
+    ключ, уже названный ответом действия в другом чате, ожидание этого чата не берёт; строка ключа, показанная
+    в другом чате раньше (событие идёт всем администраторам), — берёт."""
     _of(db).waits[(chat, prefix)] = message
 
 
@@ -94,18 +103,27 @@ def cancel(db: Db, chat: int, prefix: str) -> None:
 
 async def bind(db: Db, key: str, chat: int, message: int, *, at: str) -> None:
     """Ответ действия назвал ключ: его сообщение — `message`, ожидание вида снято. Ключ, уже закрытый строкой
-    раньше ответа, записи не заводит."""
+    раньше ответа, записи не заводит. Ключ повторяемый (`q:link`, `q:<раздел>`): новая строка после закрытия
+    заводит запись заново и забывает закрытие — поздний ответ к ней ложится."""
     mem = _of(db)
     mem.waits.pop((chat, kind_of(key)), None)
     if (key, chat) in mem.ended:
         return
-    mem.bound[(key, chat)] = message
+    mem.claimed[key] = chat
+    mem.claimed.move_to_end(key)
+    while len(mem.claimed) > _ENDED_CAP:
+        mem.claimed.popitem(last=False)
     await db.run(records.bind, key, chat, message, at)
+    if (key, chat) in mem.ended:
+        # строка закрытия легла, пока шла запись: её снятие могло пройти раньше записи
+        await db.run(records.unbind, key, chat)
 
 
 def _ended(mem: _Mem, key: str, chat: int) -> None:
-    mem.bound.pop((key, chat), None)
+    if mem.claimed.get(key) == chat:
+        del mem.claimed[key]
     mem.ended[(key, chat)] = None
+    mem.ended.move_to_end((key, chat))
     while len(mem.ended) > _ENDED_CAP:
         mem.ended.popitem(last=False)
 
@@ -130,16 +148,15 @@ async def deliver(link: Link, bot: Bot, db: Db, chat: int, event: Event, note: N
             with acting(f"telegram:{chat}"):
                 shown = await build(link, chat, event, note)
         except RemoteError as e:
-            if e.name != "denied":
-                raise
-            return Denied(f"live:{prefix}")
+            if e.name == "denied":
+                return Denied(f"live:{prefix}")
+            # прочий отказ чтения — показ из шаблона строки, как у отказа `failed` в чтениях уведомлений
+            log.warning("live: построитель %s отказал (%s) — сообщение из шаблона строки", prefix, e.name)
     mem = _of(db)
-    held = mem.bound.get((key, chat))
-    if held is None:
-        held = await db.run(records.of, key, chat)
+    held = await db.run(records.of, key, chat)
     stored = held is not None
     waited = False
-    if held is None:
+    if held is None and mem.claimed.get(key, chat) == chat:
         held = mem.waits.pop((chat, prefix), None)
         waited = held is not None
     sent = await _put(bot, chat, held, shown, note.silent, pace)
@@ -149,39 +166,47 @@ async def deliver(link: Link, bot: Bot, db: Db, chat: int, event: Event, note: N
     if sent.outcome == "gone" and held is not None:
         log.info("live: сообщение %s в чате %d не правится — строка доставлена, запись остаётся", prefix, chat)
         sent = Sent("ok", message=held)
+    if sent.outcome == "same" and held is not None:
+        sent = Sent("same", message=held)                  # итогу живого ключа нужен номер сообщения
     if not sent.done:
-        if waited and held is not None:
+        # ожидание возвращается, только если ответ действия не пришёл, пока шла правка: иначе оно уже снято
+        if waited and held is not None and (key, chat) not in mem.ended \
+                and await db.run(records.of, key, chat) is None:
             mem.waits.setdefault((chat, prefix), held)
         return sent
     message = held if held is not None else sent.message
     if event.live_end:
         _ended(mem, key, chat)
-        if stored:
-            await db.run(records.unbind, key, chat)
+        # безусловно: ответ действия мог завести запись, пока шла правка
+        await db.run(records.unbind, key, chat)
     elif not stored and message is not None:
-        mem.bound[(key, chat)] = message
+        mem.ended.pop((key, chat), None)
         await db.run(records.bind, key, chat, message, str(event.at))
     return sent
 
 
-_STRIP_FAILED: Final = (TelegramAPIError, ClientDecodeError, OSError)
+# отказы правки, после которых второй попытки нет; общие с исполнением обещания перезапуска
+UNEDITED: Final = (TelegramAPIError, ClientDecodeError, OSError)
 
 
 async def _strip(bot: Bot, chat: int, message: int, pace: Pace) -> None:
     await pace.turn(chat)
     try:
         await bot.edit_message_reply_markup(chat_id=chat, message_id=message, reply_markup=None)
-    except _STRIP_FAILED as e:
+    except UNEDITED as e:
         # не снялась (сообщение удалено, сеть) — окно уже забыто: следующего шанса нет, как и прежде
         log.info("live: кнопка окна итогов в чате %d не снята: %s", chat, type(e).__name__)
 
 
-async def reports(bot: Bot, db: Db, keep: windows.Window | None, *, at: str, pace: Pace) -> None:
-    """Окно итогов `keep` (чат, сообщение) доставлено, `at` — момент его события: снять «⬅️ В меню» у всех
-    прежних окон (тексты остаются) и запомнить это; окно старше уже показанного — снять кнопку у него самого.
-    `keep=None` — объявлено новое окно без своей «В меню»: прежние гаснут."""
-    for chat, message in await db.run(windows.turn, keep, at):
-        await _strip(bot, chat, message, pace)
+async def reports(bot: Bot, db: Db, chat: int, message: int | None, *, at: str, pace: Pace,
+                  remember: bool = True) -> None:
+    """Окно итогов `message` доставлено в чат `chat`, `at` — момент его события: снять «⬅️ В меню» у прежних окон
+    этого чата (тексты остаются) и запомнить это; окно старше уже показанного в чате — снять кнопку у него самого.
+    `message=None` — объявлено новое окно без своей «В меню»: прежние окна чата гаснут. `remember=False` —
+    нажата «В меню» на окне `message`: кнопка снимается у всех прочих окон чата, нажатое не запоминается (его
+    кнопку правит обработчик), отметка чата — не меньше `at`."""
+    for stale in await db.run(windows.turn, chat, message, at, remember):
+        await _strip(bot, chat, stale, pace)
 
 
-__all__ = ["Builder", "bind", "cancel", "deliver", "expect", "kind_of", "register", "reports"]
+__all__ = ["Builder", "UNEDITED", "bind", "cancel", "deliver", "expect", "kind_of", "register", "reports"]

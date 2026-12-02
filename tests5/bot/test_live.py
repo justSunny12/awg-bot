@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
+import pytest
+
 from aiogram.methods import EditMessageText, SendMessage
 
 from awgbot.bot import live
@@ -23,6 +25,14 @@ from tests5.bot._live import Rig, bot, db, line, msg, pace, who  # noqa: F401 �
 from tests5.kit.tg import Tg, bad, ok
 
 NOTE = Note("шаг", None, False)
+
+
+def _during(action, then):
+    """Ответ Telegram, пока идёт запрос, успевает случиться `action` (ответ действия, строка закрытия)."""
+    async def reply(tg, bot_, method):
+        await action()
+        return await then(tg, bot_, method)
+    return reply
 
 
 def _tg(*mids: int) -> Tg:
@@ -72,6 +82,7 @@ async def test_not_modified_is_success_and_keeps_the_record(db):
     await _go(tg, db, line("q:dns", 1))
     sent = await _go(tg, db, line("q:dns", 2))
     assert sent.done and records.of(db, "q:dns", 77) == 500
+    assert sent.message == 500, "у итога живого ключа есть номер сообщения"
 
 
 async def test_a_deleted_message_is_delivered_with_a_journal_line_and_the_record_stays(db, caplog):
@@ -196,3 +207,77 @@ async def test_a_denied_builder_read_hides_the_line_from_that_chat(db, sockdir):
     async with rig:
         got = await _go(tg, db, line("tq:dns", 1), link=rig.link)
     assert isinstance(got, Denied) and tg.sent == [] and records.of(db, "tq:dns", 77) is None
+
+
+async def test_the_record_is_read_from_the_base_each_time(db):
+    tg = Tg().on("sendMessage", ok(msg(500)), ok(msg(501))).on("editMessageText", ok(msg(700)))
+    await _go(tg, db, line("fleet:5", 1))
+    records.bind(db, "fleet:5", 77, 700, "2026-11-05T14:05:01+03:00")      # запись сменилась мимо процесса
+    await _go(tg, db, line("fleet:5", 2))
+    records.unbind(db, "fleet:5", 77)                                      # вытеснена потолком
+    await _go(tg, db, line("fleet:5", 3))
+    assert tg.names() == ["sendMessage", "editMessageText", "sendMessage"] and tg.sent[1].message_id == 700
+
+
+async def test_an_answer_during_a_failed_edit_does_not_bring_the_wait_back(db):
+    tg = Tg().on("editMessageText", _during(lambda: live.bind(db, "fleet:5", 77, 300, at="2026-11-05T14:05:01+03:00"),
+                                            bad("Bad Request: chat not found"))).on("sendMessage", ok(msg(900)))
+    live.expect(db, 77, 300, "fleet")
+    first = await _go(tg, db, line("fleet:5", 1))
+    assert isinstance(first, Sent) and first.outcome == "other"
+    await _go(tg, db, line("fleet:6", 2))
+    assert tg.names() == ["editMessageText", "sendMessage"], "ожидание ответом уже снято"
+
+
+async def test_an_answer_during_the_closing_edit_leaves_no_record(db):
+    tg = Tg().on("editMessageText", _during(lambda: live.bind(db, "join:2:9", 77, 300,
+                                                              at="2026-11-05T14:05:01+03:00"), ok(msg(300))))
+    live.expect(db, 77, 300, "join")
+    sent = await _go(tg, db, line("join:2:9", 1, end=True))
+    assert sent.done and records.of(db, "join:2:9", 77) is None
+
+
+async def test_a_repeated_key_after_its_close_gets_a_new_record_and_a_late_answer_lands(db):
+    tg = Tg().on("sendMessage", ok(msg(500)), ok(msg(501))).on("editMessageText", ok(msg(500)))
+    await _go(tg, db, line("q:link", 1))
+    await _go(tg, db, line("q:link", 2, end=True))
+    await _go(tg, db, line("q:link", 3))
+    assert records.of(db, "q:link", 77) == 501
+    await live.bind(db, "q:link", 77, 300, at="2026-11-05T14:05:01+03:00")
+    assert records.of(db, "q:link", 77) == 300
+
+
+async def test_a_key_answered_in_another_chat_does_not_take_this_chat_wait(db):
+    tg = Tg().on("sendMessage", ok(msg(900, 77))).on("editMessageText", ok(msg(300, 77)))
+    live.expect(db, 77, 300, "join")
+    live.expect(db, 78, 400, "join")
+    await live.bind(db, "join:2:2", 78, 400, at="2026-11-05T14:05:01+03:00")
+    await _go(tg, db, line("join:2:2", 1), chat=77)
+    await _go(tg, db, line("join:1:1", 2), chat=77)
+    assert tg.names() == ["sendMessage", "editMessageText"] and tg.sent[1].message_id == 300
+    assert records.of(db, "join:2:2", 77) == 900 and records.of(db, "join:1:1", 77) == 300
+
+
+async def test_a_key_shown_first_in_another_chat_still_takes_the_wait(db):
+    tg = Tg().on("sendMessage", ok(msg(600, 78))).on("editMessageText", ok(msg(300, 77)))
+    live.expect(db, 77, 300, "join")
+    await _go(tg, db, line("join:1:1", 1), chat=78)
+    await _go(tg, db, line("join:1:1", 1), chat=77)
+    assert tg.names() == ["sendMessage", "editMessageText"] and tg.sent[1].message_id == 300
+
+
+@pytest.mark.parametrize("code", ["failed", "unavailable"])
+async def test_a_failed_builder_read_shows_the_line_as_composed(db, sockdir, caplog, code):
+    rig = Rig(sockdir)
+    rig.identity.refuse("get", code, {"why": "DUMMY"})
+
+    async def build(link, chat, event, note):
+        await rig.read()
+        return replace(note, text="построено")
+    live.register("tf" + code, build)
+    tg = _tg(500)
+    async with rig:
+        with caplog.at_level(logging.WARNING, logger="awgbot.bot.live"):
+            got = await _go(tg, db, line(f"tf{code}:1", 1), link=rig.link)
+    assert isinstance(got, Sent) and got.done and tg.sent[0].text == NOTE.text
+    assert any(code in r.getMessage() for r in caplog.records if r.name == "awgbot.bot.live")

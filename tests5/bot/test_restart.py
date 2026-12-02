@@ -14,7 +14,7 @@ from awgbot.bot.store import open_store
 from awgbot.render import chat as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._live import Rig, bot, db, msg, pace, who  # noqa: F401 — фикстура db
-from tests5.kit.tg import Tg, bad, ok
+from tests5.kit.tg import Tg, bad, net, ok, retry
 
 
 class Panel:
@@ -93,3 +93,13 @@ async def test_the_main_screen_is_read_on_behalf_of_the_chat(db, sockdir):
     async with rig:
         await restart.fulfil(bot(_tg()), db, panel, pace=pace())
     assert rig.by("identity.get") == ["telegram:77"]
+
+
+async def test_a_refused_edit_is_not_waited_for_and_the_main_screen_follows(db):
+    for refusal in (retry(5), net(connect=True)):
+        tg, panel, p = Tg().on("editMessageText", refusal), Panel(), pace()
+        await restart.promise(db, 77, 4242)
+        assert await restart.fulfil(bot(tg), db, panel, pace=p) == 77
+        assert tg.names() == ["editMessageText"], "правка обещания не повторяется"
+        assert p.clock() < 5, "паузу 429 не ждём"
+        assert panel.calls == [77]
