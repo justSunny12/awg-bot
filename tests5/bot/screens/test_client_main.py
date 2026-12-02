@@ -11,13 +11,14 @@ from typing import Awaitable, Callable, Sequence
 
 import pytest
 
+from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.settings import api as settings_api
 from awgbot.bot.callbacks import HelpCB
 from awgbot.render.panel import start as start_words
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_people as P
-from tests5.bot.screens.kit.shots import Shot, stand, start, take
+from tests5.bot.screens.kit.shots import Shot, stand, start, take, text
 from tests5.bot.screens.kit.world import PERSON, World
 
 G = P.G
@@ -92,15 +93,19 @@ async def _traffic_blocked(w: World, cid: int, devs: list) -> None:
 async def stranger(w: World) -> None:
     """Приглашение «Гене» (профиль 2) выписано и не принято; код — первый выпущенный стендом (как в эталоне)."""
     W.at(w, P.NOW)
-    await W.admin(w)
+    # администратор без своего профиля, как у эталона 4.2.0: номер «Гены» — 2
+    w.inner("identity").admin_put([BindingRef(provider="telegram", subject=str(w.admin), label="Admin", handle="")])
     made = await W.profile(w, "Гена")
     assert made.invite.code == "CTEST0000001", made.invite
+    assert await W.seen(w, w.admin, "Admin")
 
 
 ONE = vasya(["Телефон"])
-# `cl.start.activate`, `cl.code.activate` — вне перечня: их эталон сравнивает и уведомление администратору, а его
-# включает часть, которая приносит в стенд доставку событий; мир у них — `stranger` ниже
 SHOTS = (
+    Shot("cl.start.activate", "client", (start("CTEST0000001"),), stranger, "незнакомец: активация приглашения",
+         signs=((PERSON, "Гена", ""),)),
+    Shot("cl.code.activate", "client", (text("/code CTEST0000001"),), stranger,
+         "незнакомец: активация командой /code", signs=((PERSON, "Гена", ""),)),
     Shot("cl.main", "client", (start(""),), vasya(), "главная по /start"),
     Shot("cl.main.one", "client", (start(""),), ONE, "главная: одно устройство"),
     Shot("cl.main.many", "client", (start(""),), vasya(["Телефон", "Ноутбук"], limit=5),

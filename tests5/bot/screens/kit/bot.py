@@ -10,6 +10,11 @@
 подставного Telegram, у ботов шлюзов пары — свои (`GW_TOKENS`): слоты не принимают токен бота сервера, а два шлюза —
 один токен на двоих.
 Часы входа — часы мира стенда: «сейчас» показа то же, что у агента.
+
+Доставка событий агента — цикл процесса (`bot/events/loop.Loop`) тем же кодом: `deliver()` гонит его круги, пока
+очередь «к отправке» не опустеет или круг ничего не сдвинет (строка ждёт адресата, который этому боту не писал);
+ожидания повода нет — круг зовётся, только когда очередь не пуста, а темп Telegram не спит (подставной чат пределов
+не держит, порядок отправок — тот же).
 """
 from __future__ import annotations
 
@@ -22,13 +27,16 @@ from aiogram import Bot, Dispatcher
 from aiogram.types import Message, Update
 
 from awgbot.agent.channels.telegram.model import AdapterInfo
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.settings import api as settings_api
 from awgbot.bot import main as process, routers
-from awgbot.bot.agent import Link
+from awgbot.bot.agent import SELF, Link, acting
+from awgbot.bot.events import loop as events_loop
 from awgbot.bot.api import Port
 from awgbot.bot.handlers import home
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db, open_store
+from awgbot.bot.tg.pace import Pace
 from tests5.bot._chat import TOKEN, Tg
 from tests5.kit import FakeClock
 
@@ -39,6 +47,11 @@ PAUSE = (0.01, 0.05)                 # отступ переподключени
 RIDE = 0.3                           # сколько вызов ждёт поднятия соединения, с
 # токены ботов шлюзов пары — по форме токена Telegram (номер и хвост), с заглушкой вместо секрета
 GW_TOKENS = ("4242001:DUMMY_gateway_bot_token_1", "4242002:DUMMY_gateway_bot_token_2")
+ROUNDS = 50                          # предел кругов доставки на шаг: больше — очередь не сходится, провал стенда
+
+
+async def _no_sleep(_s: float) -> None:
+    return None
 
 
 @dataclass
@@ -51,6 +64,7 @@ class StandBot:
     gate: Gate
     dp: Dispatcher
     role: str
+    queue: events_loop.Loop
     _upd: int = 0
     token: str = TOKEN
 
@@ -88,8 +102,25 @@ class StandBot:
     async def press(self, chat: int, data: str, mid: int | None = None) -> int:
         """Нажатие кнопки `data` под сообщением `mid` (по умолчанию — живое меню); номер сообщения."""
         under = mid if mid is not None else self.live(chat)
-        await self.feed(self.tg.update(chat, under, data))
+        body = self.tg.update(chat, under, data).model_dump(by_alias=True, exclude_none=True)
+        # у Telegram каждое нажатие — свой запрос; подставной чат называет запрос по сообщению, и второе нажатие
+        # под тем же меню ушло бы в ленту «повторным ответом»
+        body["callback_query"]["id"] = f"q{under}-{body['update_id']}"
+        await self.feed(Update.model_validate(body, context={"bot": self.bot}))
         return under
+
+    async def deliver(self) -> int:
+        """Круги цикла доставки, пока очередь «к отправке» не пуста и круг её сдвигает; ответ — сколько кругов."""
+        waiting = self.link.of(eventq_api.Api, "notify.eventq").waiting
+        for n in range(ROUNDS):
+            with acting(SELF):
+                rows = await waiting(events_loop.CHANNEL)
+            if not rows:
+                return n
+            # круг процесса: 0 — сдвинул; пауза или отступ — дальше без сна не сдвинется
+            if await self.queue.once() != 0.0:
+                return n + 1
+        raise AssertionError(f"очередь событий не опустела за {ROUNDS} кругов")
 
     async def close(self) -> None:
         try:
@@ -115,11 +146,14 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
         await process._zone(link.of(settings_api.Api, "settings"), db)
         gate = Gate(link, ui, db, home.show_main, now=clock.now)
         dp = routers.make_dispatcher(role, link=link, port=ui, db=db, gate=gate)
+        queue = events_loop.Loop(link, bot, db, pace=Pace(sleep=_no_sleep), forget=gate.forget,
+                                 rezone=lambda: process._zone(link.of(settings_api.Api, "settings"), db, strict=True),
+                                 username=lambda: BOT_USERNAME, now=clock.now, sleep=_no_sleep)
     except BaseException:
         await link.close()
         db.close()
         raise
-    return StandBot(tg, bot, port, link, db, gate, dp, role, token=token)
+    return StandBot(tg, bot, port, link, db, gate, dp, role, queue, token=token)
 
 
-__all__ = ["GW_TOKENS", "PAUSE", "RIDE", "StandBot", "TOKEN", "connect"]
+__all__ = ["GW_TOKENS", "PAUSE", "RIDE", "ROUNDS", "StandBot", "TOKEN", "connect"]

@@ -34,6 +34,12 @@ def confirm(cancel_cb: ui.Cb, do_text: str, do_cb: ui.Cb, *, danger: bool = True
     return ui.rows([(chat.CONFIRM_CANCEL, cancel_cb), do])
 
 
+def notify_toggle(on: bool, cb: ui.Cb) -> ui.Button:
+    """Тумблер «уведомить пользователя» на экранах правки условий администратором (лимиты, период, продление,
+    блокировка, снятие паузы): нажатие переключает и перерисовывает экран."""
+    return (chat.NOTIFY_ON if on else chat.NOTIFY_OFF, cb)
+
+
 def to_menu() -> InlineKeyboardMarkup:
     """Одна кнопка «в меню» — завершитель под содержимым."""
     return ui.rows(ui.to_menu(Menu(action="main")))
@@ -98,5 +104,5 @@ def page_nav(screen: str, ref: int, page: int, has_prev: bool, has_next: bool,
     return out
 
 
-__all__ = ["reply_hide", "cancel_input", "confirm", "to_menu", "append_hide_row", "hide_only", "MAX_ROWS",
+__all__ = ["reply_hide", "cancel_input", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_only", "MAX_ROWS",
            "entry_tag", "page_slice", "page_row", "page_nav"]

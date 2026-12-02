@@ -73,6 +73,14 @@ async def claim(w: World, uid: int, code: str, label: str = "P") -> Claimed:
     return got
 
 
+async def seen(w: World, uid: int, label: str = "") -> bool:
+    """Человек `uid` писал боту стенда — отметка «диалог открыт» со своим ботом, без которой цикл событий ему не
+    доставляет (4.2.0 слал всем привязанным). Своей привязке — от самого человека, как отмечает вход."""
+    got: bool = await w.wire(uid, identity_api.Api, "identity", "seen", "telegram", str(uid), label, "",
+                             f"telegram:{BOT_ID}")
+    return got
+
+
 async def dates(w: World, profile_id: int, start: datetime, end: datetime | None) -> Any:
     """Даты периода как есть, от администратора (4.2.0: `update_client_fields(sub_start, sub_end)`)."""
     return await w.wire(w.admin, subscription_api.Api, "subscription", "dates_put", profile_id, w.clock.clock.moment(start),
@@ -90,4 +98,4 @@ async def measure(w: World) -> Resources:
     return got
 
 
-__all__ = ["ADMIN", "PERSON", "World", "admin", "at", "claim", "dates", "measure", "profile"]
+__all__ = ["ADMIN", "PERSON", "World", "admin", "at", "claim", "dates", "measure", "profile", "seen"]

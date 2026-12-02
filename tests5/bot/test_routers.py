@@ -37,10 +37,12 @@ async def test_both_dispatchers_build_in_one_process_with_paging_lists_and_hide_
         server, gateway = _dp(s, "server"), _dp(s, "gateway")
         for dp in (server, gateway):
             names = [r.name for r in dp.sub_routers]
-            assert names[:3] == ["paging", "lists", "hide"] and names[-1] == "stale", names
+            assert names[:5] == ["paging", "lists", "hide", "cancel", "home"] and names[-1] == "stale", names
             assert dp.errors.handlers[0].callback is errors.on_error
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
         assert server["br"] is MAIN and gateway["br"] is GATEWAY
+        assert [r.name for r in server.sub_routers][5:-1] == ["admin.profiles"]
+        assert [r.name for r in gateway.sub_routers][5:-1] == []
         ids = [id(r) for dp in (server, gateway) for r in dp.sub_routers]
         assert len(set(ids)) == len(ids), "маршрутизатор включён в два диспетчера"
 
@@ -58,11 +60,16 @@ def test_an_unknown_role_word_is_refused():
         routers.routers_for("guest", _main)
 
 
+def _tree(router: Router) -> list[Router]:
+    return [router, *(r for sub in router.sub_routers for r in _tree(sub))]
+
+
 def test_each_router_has_named_public_handlers():
+    """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть."""
     for word in ("server", "gateway"):
-        for router in routers.routers_for(word, _main):
+        for router in (r for top in routers.routers_for(word, _main) for r in _tree(top)):
             handlers = [h.callback for obs in (router.message, router.callback_query) for h in obs.handlers]
-            assert router.name and handlers, router.name
+            assert router.name and (handlers or router.sub_routers), router.name
             assert not [h.__name__ for h in handlers if h.__name__.startswith("_")]
 
 

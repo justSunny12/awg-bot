@@ -25,6 +25,22 @@ HIDE: Final = "Скрыть"                    # убрать сообщени�
 PREV_PAGE: Final = "◀️ Пред. страница"
 NEXT_PAGE: Final = "След. страница ▶️"
 
+# тумблер «уведомить пользователя» на экранах правки условий профиля администратором
+NOTIFY_ON: Final = "✅ Уведомить"
+NOTIFY_OFF: Final = "☑️ Не уведомлять"
+# пресеты чисел вместо ввода: «∞» среди чисел, «∞ Без лимита» и «✏️ Другое» — рядом под ними
+PRESET_UNLIMITED: Final = "∞"
+PRESET_NO_LIMIT: Final = "∞ Без лимита"
+PRESET_OTHER: Final = "✏️ Другое"
+
+
+def preset(value: int, *, gb: bool) -> str:
+    """Подпись пресета числа: 0 — «∞», трафик — «N ГБ», иначе само число."""
+    if value == 0:
+        return PRESET_UNLIMITED
+    return f"{value} ГБ" if gb else str(value)
+
+
 # описание команды /start в меню команд Telegram — единственной у обеих ролей
 MENU_COMMAND: Final = "Меню"
 

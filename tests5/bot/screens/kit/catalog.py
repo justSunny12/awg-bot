@@ -3,7 +3,9 @@
 Файл роли — блоки `### <id> — <заголовок>`, `> <шаг>`, строки ленты; между блоками — одна пустая строка (тело
 экрана само может нести пустые строки, поэтому блок начинается строкой `### `, а не пустой). Перезапись —
 только при `AWG_UPDATE_SCREENS=1` и только блоков, у которых есть сценарий: остальные эталоны 4.2.0 ждут
-своего раздела нетронутыми. Сколько эталонов ещё без сценария — потолок `PENDING`, только вниз: сценарий,
+своего раздела нетронутыми. Лента сравнивается потоками по чатам: порядок вызовов внутри чата строгий, взаимный
+порядок чатов — нет (уведомление другому человеку доставляет цикл событий после ответа на шаг, а прежняя версия
+слала его до правки экрана; разные люди взаимного порядка не видят). Сколько эталонов ещё без сценария — потолок `PENDING`, только вниз: сценарий,
 который пропал, и сценарий, который пришёл без опускания потолка, одинаково видны провалом.
 """
 from __future__ import annotations
@@ -20,9 +22,12 @@ UPDATE_ENV = "AWG_UPDATE_SCREENS"
 PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst.", "gateway": "gw."}
 
 # эталоны без сценария по файлам; опускается вместе с каждым новым сценарием
-PENDING: dict[str, int] = {"admin": 891, "client": 210, "guest": 63, "gateway": 222}
+PENDING: dict[str, int] = {"admin": 886, "client": 208, "guest": 63, "gateway": 222}
 
 _BLOCK = re.compile(r"(?m)^### ")
+# строка-голова вызова ленты (`tape.serialize`): за ней — тело и кнопки этого вызова; адресат — хвост « → чат …»
+_CALL = re.compile(r"(?:\+ send #\d+|= (?:edit|caption|markup) #\d+|- (?:delete|markup off) #\d+|! |~|\? )")
+_TO = re.compile(r" → чат (.+)$")
 _HEAD = re.compile(r"### (\S+)(?: — (.*))?")
 
 Blocks = dict[str, tuple[str, str]]   # id → (заголовок, блок целиком с заголовком, с «\n» в конце)
@@ -51,6 +56,28 @@ def parse(text: str) -> Blocks:
     return out
 
 
+def streams(block: str) -> tuple[list[str], dict[str, list[list[str]]]]:
+    """Блок → (заголовок и шаг, {адресат: вызовы по порядку}); вызов — голова с телом и кнопками. Адресат —
+    подпись чужого чата из головы; чат снимка — пустая строка."""
+    lines = block.rstrip("\n").split("\n")
+    out: dict[str, list[list[str]]] = {}
+    current: list[str] | None = None
+    for line in lines[2:]:
+        if _CALL.match(line):
+            to = _TO.search(line)
+            current = [line]
+            out.setdefault(to.group(1) if to is not None else "", []).append(current)
+        else:
+            assert current is not None, f"строка ленты до первого вызова: {line!r}"
+            current.append(line)
+    return lines[:2], out
+
+
+def same(want: str, got: str) -> bool:
+    """Блоки равны как потоки по чатам: заголовок и шаг — те же, у каждого чата — те же вызовы в том же порядке."""
+    return want == got or streams(want) == streams(got)
+
+
 def dump(blocks: Blocks) -> str:
     return "\n".join(block for _, block in blocks.values())
 
@@ -73,6 +100,8 @@ def check(name: str, got: Mapping[str, str], folder: pathlib.Path = HERE) -> Non
     if updating():
         merged = dict(want)
         for sid, block in got.items():
+            if sid in want and same(want[sid][1], block):
+                continue                              # эталон тот же по чатам: порядок чатов в файле не трогаем
             merged[sid] = (header(block)[1], block)
         if merged != want:
             path.write_text(dump(merged), encoding="utf-8")
@@ -81,7 +110,7 @@ def check(name: str, got: Mapping[str, str], folder: pathlib.Path = HERE) -> Non
     for sid, block in got.items():
         if sid not in want:
             out.append(f"{sid}: эталона нет ({UPDATE_ENV}=1 — записать)")
-        elif block != want[sid][1]:
+        elif not same(want[sid][1], block):
             out.append("".join(difflib.unified_diff(want[sid][1].splitlines(True), block.splitlines(True),
                                                     f"{name}.txt {sid} (эталон)", f"{sid} (снято)")))
     assert not out, f"экраны разошлись с эталоном ({UPDATE_ENV}=1 — перезаписать):\n" + "\n".join(out)

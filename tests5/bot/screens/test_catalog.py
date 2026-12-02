@@ -11,11 +11,13 @@ import shutil
 
 import pytest
 
-from tests5.bot.screens import test_admin_main, test_client_main, test_gateway_panel, test_holder_main, test_start
+from tests5.bot.screens import (test_admin_main, test_client_main, test_gateway_panel, test_holder_main,
+                                test_profiles_list, test_start)
 from tests5.bot.screens.kit import catalog
 
 TOTAL = 1438
-SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel)           # модули сценариев стенда: их `SHOTS` опускают потолок
+SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel,
+             test_profiles_list)           # модули сценариев стенда: их `SHOTS` опускают потолок
 
 
 @pytest.fixture

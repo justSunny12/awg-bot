@@ -218,7 +218,7 @@ class Loop:
         delay = self._first
         while True:
             try:
-                rest = await self._round()
+                rest = await self.once()
             except asyncio.CancelledError:
                 raise
             except Exception as e:                       # noqa: BLE001 — цикл не умирает, ждёт агента
@@ -235,7 +235,7 @@ class Loop:
             if rest > 0:
                 await self._sleep(rest)
 
-    async def _round(self) -> float | None:
+    async def once(self) -> float | None:
         """Один круг; ответ — пауза перед следующим (0 — сразу, `None` — отступ: круг ничего не сдвинул)."""
         if self._recheck:
             await self._reconcile()

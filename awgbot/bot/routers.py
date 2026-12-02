@@ -2,12 +2,15 @@
 
 Процесс бота и тесты собирают диспетчер отсюда — порядок включения живёт в одном месте:
 
-  paging → lists → hide → home → [маршруты разделов роли по порядку] → stale
+  paging → lists → hide → cancel → home → [маршруты разделов роли по порядку] → stale
 
 Листание — первым: оно запоминает страницу и отдаёт колбэк экрана диспетчеру заново, а данные его кнопки
 (`PageCB`) не берёт никто другой; экран «весь список» (`ListCB`) — следом, его листание приходит тем же
-путём. «Скрыть» — за ними: его кнопка у обеих ролей и под любым сообщением.
-`/start`, `/code` и главная (`home`) — до разделов: команда начала разговора у любой роли одна.
+путём. «Скрыть» — за ними: его кнопка у обеих ролей и под любым сообщением. «✖️ Отмена» под приглашением к
+вводу (`CancelCB`) — у обеих ролей и до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
+экран-контекст — по реестру экранов, не по разделу.
+`/start`, `/code` и главная (`home`) — до разделов: команда начала разговора у любой роли одна. Разделы
+администратора («👥 Профили») — только у роли сервера: у шлюза профилей нет.
 Устаревшая кнопка — последней: туда падает
 любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся оба
 диспетчера, а один `Router` в два диспетчера не включить.
@@ -22,7 +25,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
-from awgbot.bot.handlers import hide, home, stale
+from awgbot.bot.handlers import cancel, hide, home, stale
+from awgbot.bot.handlers.admin import profiles
 from awgbot.bot.lists import router as lists_router
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db
@@ -30,7 +34,10 @@ from awgbot.bot.store import Db
 
 def _sections(word: str) -> list[Router]:
     """Маршруты разделов роли в порядке включения: вход в меню — первым."""
-    return [home.make_router(word)]
+    out = [home.make_router(word)]
+    if roles.of(word) is roles.MAIN:
+        out.append(profiles.make_router())
+    return out
 
 
 def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Router]:
@@ -39,7 +46,8 @@ def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Rout
     if roles.of(word) is None:
         raise ValueError(f"role {word!r}")
     main = show_main if show_main is not None else home.show_main
-    return [paging.make_router(), lists_router.make_router(), hide.make_router(), *_sections(word),
+    return [paging.make_router(), lists_router.make_router(), hide.make_router(), cancel.make_router(),
+            *_sections(word),
             stale.make_router(main)]
 
 

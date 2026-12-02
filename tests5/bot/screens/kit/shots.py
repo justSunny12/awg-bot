@@ -9,6 +9,8 @@
 аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает. `ready` —
 шаги до начала ленты (меню, которое нажимает снимок, присылает сам бот, а не стенд); `zone` — пояс показа
 стенда: настройка агента до сборки роли, поэтому снимок с другим поясом поднимает свой стенд.
+События агента доставляет цикл процесса (`StandBot.deliver`) после мира и после каждого шага, когда обработчик
+вернулся: то, что выпустило действие шага, ложится в ленту этого шага, а сказанное миром — до ленты.
 Проверки стенда сверх пределов Telegram: ни одно нажатие не ушло в «кнопка устарела», на последний шаг бот ответил.
 """
 from __future__ import annotations
@@ -94,6 +96,7 @@ async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -
         if tape is not None:
             tape.step(f"> press {arg}", pressed=mid)
         await s.bot.press(chat, arg, mid)
+        await s.bot.deliver()
         return
     said = ("/start" + (f" {arg}" if arg else "")) if kind == "start" else arg
     assert kind in ("start", "text"), kind
@@ -101,6 +104,7 @@ async def _step(s: Stand, tape: Tape | None, chat: int, kind: str, given: Arg) -
     if tape is not None:
         tape.step(f"> {said}" if kind == "start" else f"> text «{arg}»", person=msg.message_id)
     await s.bot.send(msg)
+    await s.bot.deliver()
 
 
 def problems(shot: Shot, rec: Record) -> list[str]:
@@ -127,6 +131,7 @@ async def run(shot: Shot, s: Stand) -> Record:
         s.bot.sign(chat, name, handle)
     if shot.world is not None:
         await shot.world(s.world)
+    await s.bot.deliver()
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
     tape = Tape(s.bot.tg, shot.me, PEERS)
