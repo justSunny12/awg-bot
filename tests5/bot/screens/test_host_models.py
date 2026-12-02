@@ -9,11 +9,11 @@ import pytest
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.keys import pubkey_of
-from awgbot.core.fw.model import HostSpec
+from awgbot.core.fw.model import AcctDevice, HostSpec
 from awgbot.core.iface.model import Peer
 from awgbot.core.link.model import Conf, ConfLine, GwEnv, SlotLink, UplinkKeys
 from awgbot.core.route.model import ProbeTarget
-from awgbot.proto.types import IfName, Net4, Port
+from awgbot.proto.types import Addr4, IfName, Net4, Port
 from tests5.bot.screens.kit.host import Live, ServerHost
 from tests5.bot.screens.kit.host_gw import LINK, UPLINK, WAN, GatewayHost
 from tests5.bot.screens.kit.host_link import wg_key
@@ -32,6 +32,7 @@ UP_PUB = pubkey_of(UP_PRIV)
 TABLE = 200                                               # таблица фичи маршрутизации
 ACCESS = 0x10000                                          # метка доступа (вне битов слотов)
 TARGETS = (ProbeTarget(host="example.org", port=Port(443)),)
+ACCT_DEV = AcctDevice(id=3, addr=Addr4("10.8.1.3"))
 
 
 def _conf(kind: str, priv: str, pub: str) -> Conf:
@@ -126,6 +127,11 @@ SERVER_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], 
     ("route.probe", (TARGETS, 3, 1 << 1), (("route.slot_put", (TABLE, 1, IfName(SLOT), None)),)),
     ("route.lanmap_present", (), ()),
     ("route.lanmap_put", ((), Net4("10.200.0.0/16"), ()), ()),
+    # таблица учёта трафика через шлюзы (`AcctHost`) и факты самопроверки обвязки
+    ("fw.acct_get", (), ()),
+    ("fw.acct_put", ((IfName(SLOT),), (Net4("10.8.1.0/24"),), (ACCT_DEV,)), ()),
+    ("fw.acct_get", (), (("fw.acct_put", ((IfName(SLOT),), (Net4("10.8.1.0/24"),), (ACCT_DEV,))),)),
+    ("route.facts", (IfName(SLOT), ("10.8.1.0/24",)), ()),
 ]
 
 GW_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]]] = [

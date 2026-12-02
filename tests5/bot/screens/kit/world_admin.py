@@ -1,5 +1,6 @@
 """Мир главной администратора для стенда экранов: замер хоста, типичная установка (профили, устройства, трафик и
-«на связи», истекающая подписка, устройство без профиля) — только операциями договоров.
+«на связи», истекающая подписка, устройство без профиля), один шлюз, несущий трафик, с учётом через шлюзы — только
+операциями договоров.
 
 Время мира идёт вперёд: заведение — за `LEAD` до `NOW`, замер ресурсов — в `NOW` (строка свежести главной — момент
 этого замера).
@@ -12,13 +13,17 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.proto.types import WgKey, WgPriv
 
 from . import world as W
+from . import world_pair as WP
 from . import world_people as P
 from .host import IFACE, SUBNET, _key
+from .pair import Pair
 from .world import World
 
 G = P.G
 MIB = 1024 ** 2
 HOST = "pi"                                   # имя хоста эталонов 4.2.0 (`socket.gethostname` подменой)
+GATEWAY = "NASPi"                             # шлюз эталонов главной: устройство администратора
+RF_UP, RF_DN = G // 10, G // 2                # через шлюзы за месяц у телефона Ксюши: 0,6 ГБ
 ADM = 2                                       # профиль администратора: №1 — служебный
 
 
@@ -48,11 +53,17 @@ async def finish(w: World, *, uptime: int = 3 * 86400) -> None:
     await P.alive(w)
 
 
-async def people(w: World) -> None:
-    """Типичная установка (4.2.0: `_people`): у администратора два устройства; Ксюша — год, два устройства; Боря —
-    месяц, предел одно устройство, истекает через два дня; Петя приглашение не принял; пир без профиля; трафик
-    месяца и «на связи» — телефон Ксюши и iPhone администратора."""
+async def people(w: World, *, online: bool = True) -> None:
+    """Типичная установка на сервере без шлюзов (4.2.0: `_people`): только администратор и `crowd`."""
     await base(w)
+    await crowd(w, online=online)
+
+
+async def crowd(w: World, *, online: bool = True, rf: bool = False) -> None:
+    """Люди типичной установки (4.2.0: `_people`) поверх администратора: у него два устройства; Ксюша — год, два
+    устройства; Боря — месяц, предел одно устройство, истекает через два дня; Петя приглашение не принял; пир без
+    профиля; трафик месяца — двумя опросами, «на связи» (`online`) — телефон Ксюши и iPhone администратора; `rf` —
+    телефон Ксюши ходил через шлюзы (`RF_UP` + `RF_DN`; таблица учёта на хосте уже стоит). Часы — до `NOW`."""
     iphone, _mac = [await P.device(w, w.admin, ADM, n) for n in ("iPhone", "MacBook")]
     ks = await P.owner(w, "Ксюша", 2001)
     phone, laptop = [await P.device(w, 2001, ks, n) for n in ("Телефон", "Ноутбук")]
@@ -67,10 +78,38 @@ async def people(w: World) -> None:
                         (tablet, G // 4, G // 20)):
         peer = model.peer_of(dev.address)
         peer.rx, peer.tx = peer.rx + rx, peer.tx + tx
-    for dev in (phone, iphone):
-        model.peer_of(dev.address).handshake = int(P.NOW.timestamp())
+    if rf:
+        model.acct.grow(RF_UP, RF_DN, phone.id)
+    if online:
+        for dev in (phone, iphone):
+            model.peer_of(dev.address).handshake = int(P.NOW.timestamp())
     W.at(w, P.NOW)
     P.poll(w)
 
 
-__all__ = ["ADM", "HOST", "base", "finish", "people", "routing"]
+async def carried(p: Pair, *, people: bool = True, online: bool = True, rf: int = 0, resolver: bool = True) -> None:
+    """Сервер с одним шлюзом «NASPi» (устройство администратора), который несёт трафик: доступ развёрнут, шлюз
+    подключён сопряжением, серия удачных тактов живости (аплинк молчит со дня подключения — устройство шлюза не «на
+    связи»); первый опрос со слотом ставит таблицу учёта. `people` — люди `crowd` с трафиком через шлюзы у телефона
+    Ксюши; без людей — `rf` байт через шлюзы от устройства, которого в составе уже нет (счётчики пиров его не
+    видят); `resolver` — резолвер обвязки стоит на хосте (нет — самопроверка доступа не проходит с первого такта,
+    учёт через шлюзы идёт и без неё). Часы — на `NOW`. Нужно `p.sessions()`."""
+    w = p.server.world
+    w.agent.model.dnsmasq = resolver
+    await base(w)
+    await routing(w)
+    nas = await P.device(w, w.admin, ADM, GATEWAY)
+    await WP.join(p, device=nas.id)
+    await WP.alive(p, uplink=False)
+    P.poll(w)
+    if people:
+        await crowd(w, online=online, rf=True)
+        return
+    P.poll(w)
+    if rf:
+        w.agent.model.acct.grow(rf, 0)
+    W.at(w, P.NOW)
+    P.poll(w)
+
+
+__all__ = ["ADM", "GATEWAY", "HOST", "RF_DN", "RF_UP", "base", "carried", "crowd", "finish", "people", "routing"]

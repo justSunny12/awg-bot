@@ -24,6 +24,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
 
+from .host_acct import ACCT_ANSWERS, AcctHost
 from .host_link import LINK_ANSWERS, LinkHost
 from .host_route import ROUTE_ANSWERS, PolicyHost
 
@@ -37,7 +38,7 @@ ANSWERS: dict[str, str] = {
     "iface.params": "params", "iface.psk": "psk", "iface.show": "show", "iface.peer_put": "peer_put",
     "iface.peer_del": "peer_del",
     "iface.addrs": "addrs", "iface.allowed": "allowed",
-    "fw.drop_put": "drop_put", "fw.drop_get": "drop_get", "fw.acct_get": "acct_get",
+    "fw.drop_put": "drop_put", "fw.drop_get": "drop_get",
     "route.host_put": "route_host_put", "route.provision": "route_provision",
     "route.provision_result": "route_provision_result", "job.wait": "job_wait",
     "route.facts": "route_facts", "route.state": "route_state", "route.hooks_put": "route_hooks_put",
@@ -90,6 +91,8 @@ class ServerHost:
     domains: tuple[Any, ...] = ()               # списки доменов наборов назначения
     links: LinkHost = field(default_factory=LinkHost)   # линки слотов и замок установки
     policy: PolicyHost = field(default_factory=PolicyHost)   # таблицы слотов и таблица адресов в туннеле
+    acct: AcctHost = field(default_factory=AcctHost)          # таблица учёта трафика через шлюзы
+    dnsmasq: bool = True                        # резолвер обвязки доступа через шлюзы стоит (факт самопроверки)
 
     def fake(self) -> FakeHost:
         """Подставная служба хоста, отвечающая из этого состояния."""
@@ -100,6 +103,8 @@ class ServerHost:
             host.answer_with(op, getattr(self.links, method))
         for op, method in ROUTE_ANSWERS.items():
             host.answer_with(op, getattr(self.policy, method))
+        for op, method in ACCT_ANSWERS.items():
+            host.answer_with(op, getattr(self.acct, method))
         self.policy.link_up = lambda link: link in self.links.link_names()
         self.policy.through = self.links.through
         self.links.server = ConfHead(name=IfName(IFACE), port=PORT, table_off=False, joining=False,
@@ -223,10 +228,11 @@ class ServerHost:
         return Provisioned(step=None, ran=Ran(end="ok", how="done"))
 
     def route_facts(self, link: str | None, subnets: tuple[str, ...]) -> Facts:
-        """`route.facts`: обвязка развёрнута — всё на месте, подсети пользователей идут в интерфейс сервера;
-        до развёртывания значений обвязки хост не видел — линка нет."""
+        """`route.facts`: обвязка развёрнута — всё на месте (кроме резолвера, если мир его снял), подсети
+        пользователей идут в интерфейс сервера; до развёртывания значений обвязки хост не видел — линка нет."""
         routes = tuple(SubnetRoute(present=True, dev=IfName(IFACE), via=None, text=f"{n} dev {IFACE}") for n in subnets)
-        return Facts(ip=True, dnsmasq=True, dnsmasq_version="2.90", nftset=True, resolver_unit=True,
+        return Facts(ip=True, dnsmasq=self.dnsmasq, dnsmasq_version="2.90" if self.dnsmasq else "",
+                     nftset=True, resolver_unit=True,
                      link=None if link is None else bool(self.jobs), subnets=routes)
 
     def route_state(self) -> State:
@@ -269,9 +275,6 @@ class ServerHost:
         и прежде, а слотам сопряжения факт нужен."""
         return UsersDns(installed=False, listen=(), active=None)
 
-    def acct_get(self) -> None:
-        """`fw.acct_get`: таблицы учёта нет — трафик через шлюзы эталонам главной не нужен."""
-        return None
 
 
 # операции, на которые модель отвечает только после старта роли: шаги старта, которые их зовут, у стендов одной
