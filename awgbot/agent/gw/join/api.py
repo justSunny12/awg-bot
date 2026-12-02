@@ -30,10 +30,11 @@ class Api(Protocol):
     @rule(ADMINS, via=TERMINAL, unclaimed=True)
     def begin(self, token: Token) -> Progress:
         """Разобрать токен подключения (`wire.gwchan.jointoken.decode`), поднять линк на его ключах с карантинной
-        таблицей (`gw.host.quarantine_put`), завести запись сопряжения; очередь ответов прошлому серверу — прочь
-        (`gw.channel.queue_drop`). Тот же id, ход уже идёт — линк не трогается, ответ — ход. Идёт смена ключей
-        прошлого подключения (`gw.rekey.busy()`) — она вытесняется. Отказы: `invalid{why: token, check}`,
-        `failed{why: expired | version | link, need, detail}`. Хост."""
+        таблицей (`gw.host.quarantine_put`), завести запись сопряжения; очередь ответов прошлому серверу
+        (`gw.channel.queue_drop`) и его висящие вопросы (порт `needs.Past`) — прочь той же транзакцией. Тот же id,
+        ход уже идёт — линк не трогается, ответ — ход. Идёт смена ключей прошлого подключения (`gw.rekey.busy()`) —
+        она вытесняется. Отказы: `invalid{why: token, check}`, `failed{why: expired | version | link, need,
+        detail}`. Хост."""
 
     @read
     @rule(ADMINS, via=TERMINAL, unclaimed=True)

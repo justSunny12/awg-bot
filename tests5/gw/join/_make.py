@@ -41,6 +41,9 @@
 10. Перезапуск агента — сборка заново над той же базой (`restart`); шаги старта исполняет `Proc.start()`.
 11. Есть ли линк на хосте при повторе той же команды, модуль узнаёт живым обходом `gw.host.probe()` (`link.handshake
     == "absent"` — интерфейса нет; сцена — `Scene.link_absent`, отказ обхода — `Scene.probe_error`).
+12. Держатели вопросов прежнего сервера — место порта `needs.Past` (`past`); стенд — один держатель, который
+    записывает, открыта ли транзакция записи при `forget()` (`Scene.forgets`), и может отказать
+    (`Scene.forget_error`).
 """
 from __future__ import annotations
 
@@ -54,10 +57,12 @@ from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Applied, Link, Plumbing, Probe, Stale, Uplink
 from awgbot.agent.gw.rekey import api as rekey_api
+from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.kernel.clock import STORE_TZ
-from awgbot.agent.kernel.wiring import Built
+from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.wiring import Bind, Built
 from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan import jointoken, kinds
 from awgbot.agent.wire.gwchan.doc import LinkConf
@@ -118,13 +123,13 @@ def b64(raw: bytes) -> str:
 
 
 def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
-    return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
+    return kinds.parse("server", {"t": kind, **body}).body
 
 
 class ServerSide:
     """Вторая сторона сессии сопряжения: эфемерная пара сервера, общий секрет, код и ключ ящика (`wire/sas`)."""
 
-    def __init__(self, hello: Mapping[str, Any], *, join_id: str = JID, slot: int = SLOT) -> None:
+    def __init__(self, hello: Mapping[Any, Any], *, join_id: str = JID, slot: int = SLOT) -> None:
         assert "eph" in hello, f"в hello нет эфемерного ключа: {dict(hello)}"
         self.gw_eph = envelope.unb64u(str(hello["eph"]))
         self.priv, self.pub = sas.new_pair()
@@ -139,7 +144,8 @@ class ServerSide:
         return server_word("join_eph", body)
 
     def ok_word(self, box: Mapping[str, Any] | None = None, key: bytes | None = None) -> Mapping[str, Any]:
-        return server_word("join_ok", {"box": sas.seal(key or self.kp, dict(box if box is not None else BOX))})
+        payload: dict[str, Any] = dict(box if box is not None else BOX)
+        return server_word("join_ok", {"box": sas.seal(key or self.kp, payload)})
 
     def link_box(self, text: str = LINK_CONF, key: bytes | None = None) -> str:
         return sas.seal(key or self.kp, {"conf": text})
@@ -192,6 +198,9 @@ class Scene:
         self.identity.answer_with("admin_put", lambda bindings: Participant(id=1, name="", roles=["admin"],
                                                                             bindings=[], chat=None))
         self.hostname: Callable[[], str] = lambda: HOSTNAME
+        self.kernel: Kernel | None = None
+        self.forgets: list[bool] = []                 # `Past.forget()`: была ли открыта транзакция записи
+        self.forget_error: BaseException | None = None
 
     def _reconnect(self) -> None:
         self.reconnects += 1
@@ -238,6 +247,19 @@ class Scene:
         return out
 
 
+class _Past:
+    """Держатель вопросов прежнего сервера (порт `gw.join.needs.Past`)."""
+
+    def __init__(self, scene: Scene) -> None:
+        self.scene = scene
+
+    def forget(self) -> None:
+        k = self.scene.kernel
+        self.scene.forgets.append(k is not None and k.conn().in_transaction)
+        if self.scene.forget_error is not None:
+            raise self.scene.forget_error
+
+
 def _fake(proto: type, name: str) -> Any:
     from tests5.kit import fake
     return fake(proto, name)
@@ -254,7 +276,7 @@ class Proc:
         self.side = join_serves.JoinSide(built.api)
 
     def word(self, kind: str, body: Mapping[str, Any]) -> None:
-        words = self.part.words()
+        words: Any = self.part.words()
         assert kind in words, f"часть gw.join не разбирает слово {kind!r} (разбирает {sorted(words)})"
         words[kind](body)
 
@@ -272,8 +294,10 @@ class Proc:
 
 
 def _deps(scene: Scene) -> dict[str, Any]:
+    past: Bind[tuple[_Past, ...]] = Bind("gw.join.past")
+    past.put((_Past(scene),))
     return {"host": scene.gwhost, "channel": scene.channel, "rekey": scene.rekey, "identity": scene.identity,
-            "fresh": lambda: scene.fresh, "hostname": scene.hostname}
+            "past": past, "fresh": lambda: scene.fresh, "hostname": scene.hostname}
 
 
 def join_stand(tmp_path: str | Path, scene: Scene | None = None, *,
@@ -283,6 +307,7 @@ def join_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(join_build.build, NAME, tmp_path, role="gateway", clock=clock, **_deps(scene))
+    scene.kernel = st.kernel
     return st, scene, Proc(st.built)
 
 

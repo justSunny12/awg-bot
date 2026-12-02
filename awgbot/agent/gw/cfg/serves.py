@@ -5,15 +5,17 @@
 - `Part` — порт `gw.channel.Part`: входящее `cfg` — проверить, применить, поставить `cfg_ack` в очередь канала;
   полей `hello` нет (отпечатки стоящего едут снимком — `prints`).
 - `Asker` — порт `gw.ask.Asker`: вопросы разделов `uplink`, `admin`, `mail` и ответ человека на них.
+- `Past` — порт `gw.join.Past`: новая команда подключения снимает вопросы прежнего сервера (как снятые сервером).
+  Памятки «оставить своё» и памятка применённого документа не трогаются: они о стоящем на шлюзе, а не о сервере, и
+  новый сервер, прислав то же значение, спросит или отклонит его по тем же правилам.
 """
 from __future__ import annotations
 
 import logging
-import re
 from typing import Final, Mapping
 
 from awgbot.agent.gw.ask.model import Answered, Question, Section
-from awgbot.agent.gw.cfg import answer, apply, reply
+from awgbot.agent.gw.cfg import answer, apply, decide, reply
 from awgbot.agent.gw.cfg.api import Api
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.ops import Cfg
@@ -22,6 +24,7 @@ from awgbot.agent.gw.channel import needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import AssemblyError
+from awgbot.agent.wire.gwchan import forms
 from awgbot.agent.wire.gwchan.doc import Ack, Print
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
 from awgbot.proto.errors import ApiError
@@ -30,7 +33,6 @@ from awgbot.proto.types import Port
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
 SECTIONS: Final[tuple[Section, ...]] = ("uplink", "admin", "mail")
-_PRINT: Final = re.compile(r"[0-9a-f]{16}")              # отпечаток документа — форма `hex16` словаря
 
 
 def _ctx(api: Api) -> Ctx:
@@ -70,8 +72,10 @@ class Part:
             apply.apply(self._ctx, body)
         except Exception as e:                            # noqa: BLE001 — любой сбой: ответ с повтором
             log.exception("шлюз: документ конфигурации не применён: %s", e)
-            gen, digest = body.get("gen"), body.get("hash")
-            if not isinstance(digest, str) or _PRINT.fullmatch(digest) is None:
+            gen = body.get("gen")
+            try:
+                digest = str(forms.take("hex16", body.get("hash")))
+            except forms.FormError:
                 return
             why = reply.refused(e) if isinstance(e, (HostRefused, ApiError)) else reply.reason("unknown")
             reply.queue(self._ctx, Ack(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) else 0,
@@ -92,4 +96,15 @@ class Asker:
         return answer.answer(self._ctx, section, server_print, accept)
 
 
-__all__ = ["Asker", "Part", "SECTIONS"]
+class Past:
+    def __init__(self, cfg: Api) -> None:
+        self._ctx: Final = _ctx(cfg)
+
+    def forget(self) -> None:
+        """Каждый раздел — через `release`, как любое снятие: значение, отпечатки и событие «снят» одной записью в
+        транзакции новой команды; вопроса не было — ничего не пишется."""
+        for section in decide.ASKED:
+            decide.release(self._ctx, section, "server")
+
+
+__all__ = ["Asker", "Part", "Past", "SECTIONS"]

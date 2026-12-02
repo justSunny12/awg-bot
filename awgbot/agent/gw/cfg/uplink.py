@@ -254,18 +254,22 @@ def tick(ctx: Ctx) -> None:
         _say_failed(ctx, put)
         return                                            # вопрос висит, попытка повторится
     with ctx.store.tx():
-        # пока ставили, мог прийти другой документ с другим аплинком: его вопрос не снимаем, а «применено» на
-        # прежний документ не шлём — он уже не последний, и сервер принял бы старый ответ за итог нового
+        # пока ставили, вопрос мог смениться: другой документ с другим аплинком — его вопрос не снимаем и «применено»
+        # не шлём (сервер принял бы ответ за итог нового); человек ответил или вопрос сняли — ответ уже дал тот, кто
+        # снял, и памятку «оставить своё» тоже ставит он; тот же аплинк в новом документе — ответ ему, его номером
         now, _ = decide.held(ctx, "uplink")
         same_question = now is not None and str(now.get("server") or "") == server
         if same_question:
             decide.release(ctx, "uplink", "server")
-        decide.remember(ctx, "uplink", "")
+            decide.remember(ctx, "uplink", "")
         ctx.events.emit(ev.evt_gateway_uplink_emergency_applied, "", {"same_device": bool(same)})
+    if now is None:
+        log.info("шлюз: аварийно поставлен аплинк, а вопрос о нём уже снят — ответ серверу дал тот, кто снял")
+        return
     if not same_question:
         log.info("шлюз: аварийно поставлен аплинк прежнего документа — вопрос нового остаётся")
         return
-    gen, digest = wait.get("gen"), wait.get("hash")
+    gen, digest = now.get("gen"), now.get("hash")
     reply.one(ctx, gen if isinstance(gen, int) else 0, str(digest or ""), "uplink", applied=True)
 
 

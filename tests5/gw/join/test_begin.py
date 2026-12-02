@@ -67,6 +67,33 @@ def test_a_refused_pairing_stops_knocking_until_a_new_command(w):
     assert len(w.scene.quarantine) == 2 and w.p.api.phase() == "pairing"
 
 
+
+def test_a_new_command_forgets_the_questions_of_the_previous_server_inside_its_write(w):
+    """Вопросы прежнего сервера снимаются в транзакции записи сопряжения, один раз на команду; повтор той же
+    команды — не новое подключение."""
+    w.p.api.begin(token(w.st.clock))
+    assert w.scene.forgets == [True], "вопросы прежнего сервера не сняты или сняты вне транзакции записи"
+    w.p.api.begin(token(w.st.clock))
+    assert w.scene.forgets == [True], "повтор той же команды снова снимает вопросы"
+    w.p.api.begin(token(w.st.clock, join_id=JID2))
+    assert w.scene.forgets == [True, True]
+
+
+def test_a_command_whose_link_did_not_come_up_forgets_nothing(w):
+    w.scene.quarantine_outcome = "failed"
+    _refusal(w.p.api.begin, token(w.st.clock))
+    assert w.scene.forgets == []
+
+
+def test_a_failed_forget_rolls_back_the_new_pairing(w):
+    """Отказ держателя вопросов откатывает запись новой команды: ход — прежнего сопряжения."""
+    w.p.api.begin(token(w.st.clock))
+    w.scene.forget_error = RuntimeError("DUMMY")
+    with pytest.raises(RuntimeError):
+        w.p.api.begin(token(w.st.clock, join_id=JID2))
+    assert w.p.api.progress().id == JID, "запись новой команды пережила отказ держателя вопросов"
+
+
 def _flipped(text: str) -> str:
     """Тот же токен с порченым знаком в середине — сумма не сходится."""
     i = len(text) // 2

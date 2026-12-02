@@ -6,13 +6,10 @@
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
-import json
 
 import pytest
 
-from awgbot.agent.wire import envelope, keys, token as tw
+from awgbot.agent.wire import token as tw
 from awgbot.agent.wire.gwchan import jointoken as jt
 from tests5.wire import _vectors as V
 

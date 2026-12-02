@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
 from awgbot.agent.gw.join.model import INSTALL_RETRY_S, INSTALLED_WINDOW_S, OPEN
@@ -40,7 +41,7 @@ from awgbot.proto.types import Moment, Port
 
 def finish(ctx: Ctx) -> Moment | None:
     """Тело такта `gw.join.finish`. Замок сопряжения на время полной обвязки (минуты) не держится: приветствие канала
-    его ждало бы; запись — только если сопряжение то же."""
+    его ждало бы; после любого ответа обвязки — фаза, причина и срок повтора, только если сопряжение то же."""
     st = ctx.store.join()
     if st.get("phase") != "keyed":
         return None
@@ -58,39 +59,40 @@ def finish(ctx: Ctx) -> Moment | None:
     port = st.get("channel_port")
     chan = Port(port) if isinstance(port, int) and not isinstance(port, bool) and port > 0 else None
     try:
-        applied = ctx.host.install(chan, conf.install_env(standing.conf))
+        applied: Applied | None = ctx.host.install(chan, conf.install_env(standing.conf))
     except (ApiError, HostRefused):
         # наружу доходят только «занято» и временный отказ службы хоста: стойкий она сводит к `failed`
-        return _later(ctx)
-    if applied.state == "retry":
+        applied = None
+    state = applied.state if applied is not None else "busy"
+    first = False
+    with ctx.lock:
+        # любой ответ сверяется с записью: пока ставили, могла прийти новая команда — её сопряжению ни фазы, ни
+        # причины, ни срока повтора от чужой обвязки (её память процесса команда уже обнулила)
+        cur = ctx.store.join()
+        if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
+            return None
+        if state == "ok":
+            rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub")}
+            rec["phase"] = "linked"
+            with ctx.store.tx():
+                ctx.store.join_put(rec)
+            ctx.live.reset()
+        else:
+            if applied is not None and state == "failed":
+                # причина — в память процесса, ход терминала берёт её оттуда: запись не трогается
+                first = not ctx.live.plumbing
+                ctx.live.plumbing = str(applied.detail or applied.why)
+            later = _later(ctx)
+    if state == "ok":
+        log.info("gateway: линк на постоянных ключах, обвязка поставлена — жду документ сервера AWG")
+        return None
+    if state == "retry":
         log.info("gateway: обвязка после сопряжения ещё ставится — спрошу снова")
-        return _later(ctx)
-    if applied.state == "failed":
-        _note(ctx, st, str(applied.detail or applied.why))
-        return _later(ctx)
-    with ctx.lock:
-        cur = ctx.store.join()
-        if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
-            return None                                   # пока ставили, пришла новая команда
-        rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub")}
-        rec["phase"] = "linked"
-        with ctx.store.tx():
-            ctx.store.join_put(rec)
-        ctx.live.reset()
-    log.info("gateway: линк на постоянных ключах, обвязка поставлена — жду документ сервера AWG")
-    return None
-
-
-def _note(ctx: Ctx, st: Rec, detail: str) -> None:
-    """Причина «обвязка не встала» — в память процесса, ход терминала берёт её оттуда: запись не трогается. Первый
-    отказ — предупреждение в журнал, следующие круги — сведения (иначе сутки отказа — строка в минуту)."""
-    with ctx.lock:
-        cur = ctx.store.join()
-        if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
-            return                                        # пока ставили, пришла новая команда
-        first = not ctx.live.plumbing
-        ctx.live.plumbing = detail
-    (log.warning if first else log.info)("gateway: обвязка после сопряжения не встала: %s — спрошу снова", detail)
+    elif state == "failed":
+        # первый отказ — предупреждение, следующие круги — сведения (иначе сутки отказа — строка в минуту)
+        (log.warning if first else log.info)("gateway: обвязка после сопряжения не встала: %s — спрошу снова",
+                                             ctx.live.plumbing)
+    return later
 
 
 def resume(ctx: Ctx, wake: Callable[[], None]) -> None:

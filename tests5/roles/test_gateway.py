@@ -107,7 +107,7 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
         "gw.ask.askers": (rekey_serves.Asker, cfg_serves.Asker, keep_serves.Asker),
         "gw.channel.parts": (lan_serves.Part, own_serves.Part, svc_serves.Part, rekey_serves.Part, join_serves.Part,
                              cfg_serves.Part, keep_serves.Part, upd_serves.Part),
-        "gw.rekey.join": (join_serves.JoinSide,),
+        "gw.rekey.join": (join_serves.JoinSide,), "gw.join.past": (cfg_serves.Past,),
     }
     got = handed(rig)
     assert {k: tuple(type(x) for x in executors(p.get())) for k, (_, p) in got.items()} == want

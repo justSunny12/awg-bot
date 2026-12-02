@@ -18,7 +18,7 @@ from awgbot.agent.kernel.sched import Job, OnDemand
 from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
 
-from ._make import FINISH, JID, accepted, fix, fixed, paired, restart
+from ._make import FINISH, JID, JID2, ServerSide, accepted, fix, fixed, paired, restart, token
 
 
 def _commits(w) -> list[frozenset[str]]:
@@ -106,6 +106,33 @@ def test_a_clock_stepped_back_after_a_refusal_does_not_stretch_the_pause(w):
     w.st.clock._now = w.st.clock._now - timedelta(days=1)
     w.p.finish()
     assert len(w.scene.installs) == 2 and w.p.api.phase() == "linked"
+
+
+
+def test_a_plumbing_refusal_after_a_new_command_leaves_the_new_pairing_alone(w):
+    """Пока обвязка ставилась, пришла новая команда: отказ чужой обвязки не даёт новому сопряжению ни причины, ни
+    срока повтора — его `keyed` ставит обвязку сразу."""
+    fixed(w.st, w.scene, w.p)
+    w.scene.install_outcomes = ["failed"]
+    put = w.scene._install
+
+    def install_while_a_new_command_comes(channel_port, env):
+        got = put(channel_port, env)
+        w.p.api.begin(token(w.st.clock, join_id=JID2))
+        return got
+    w.scene.gwhost.reset("install").answer_with("install", install_while_a_new_command_comes)
+    assert w.p.finish() is None, "такт чужой обвязки назначил себе повтор"
+    got = w.p.api.progress()
+    assert (got.phase, got.id, got.why, got.detail) == ("pairing", JID2, "", ""), got
+    assert w.p.api._ctx.live.install_after == 0, "срок повтора чужой обвязки достался новому сопряжению"
+    srv = ServerSide(w.p.part.hello(), join_id=JID2)
+    w.p.word("join_eph", srv.eph_word(w.st.clock))
+    w.p.word("join_ok", srv.ok_word())
+    assert w.p.side.open(srv.link_box()) is not None
+    fix(w.st, w.p)
+    assert w.p.api.phase() == "keyed"
+    w.p.finish()
+    assert len(w.scene.installs) == 2 and w.p.api.phase() == "linked", "обвязка нового сопряжения ждёт чужой срок"
 
 
 # ── побудки ядра ────────────────────────────────────────────────────────────

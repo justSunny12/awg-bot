@@ -11,7 +11,7 @@ from awgbot.agent.gw.cfg import build as cfg_build, serves as cfg_serves
 from awgbot.agent.gw.channel import build as channel_build, needs as channel_needs
 from awgbot.agent.gw.host import build as gwhost_build
 from awgbot.agent.gw.host._host import core as gwhost_core
-from awgbot.agent.gw.join import build as join_build, serves as join_serves
+from awgbot.agent.gw.join import build as join_build, needs as join_needs, serves as join_serves
 from awgbot.agent.gw.keep import build as keep_build, serves as keep_serves
 from awgbot.agent.gw.lan import build as lan_build, serves as lan_serves
 from awgbot.agent.gw.lan._host import core as lan_core
@@ -89,8 +89,9 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
 
     rekey_join: Bind[rekey_needs.JoinSide] = Bind("gw.rekey.join")
     rekey = rekey_build.build(of("gw.rekey"), host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
+    join_past: Bind[tuple[join_needs.Past, ...]] = Bind("gw.join.past")
     join = join_build.build(of("gw.join"), host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
-                            fresh=site.fresh)
+                            past=join_past, fresh=site.fresh)
     cfg = cfg_build.build(of("gw.cfg"), host=gw_host.api, join=join.api, ask=ask.api,
                           channel=channel.api, identity=identity.api, mail=mail.api, telegram=telegram.api)
     keep = keep_build.build(of("gw.keep"), host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
@@ -115,6 +116,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                rekey_serves.Part(rekey.api), join_serves.Part(join.api), cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
     rekey_join.put(join_serves.JoinSide(join.api))
+    join_past.put((cfg_serves.Past(cfg.api),))
     built: tuple[Built[object], ...] = (
         access, identity, settings, eventq, mail, telegram, health, updates,
         gw_host, peers, ask, channel, gw_ssh, sshaccess, firewall, lan, own, svc, rekey, join, cfg, keep, upd,

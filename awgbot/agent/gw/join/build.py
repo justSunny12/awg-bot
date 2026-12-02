@@ -1,8 +1,10 @@
 """build.py — сборка модуля gw.join: подключение шлюза командой и отметки установки (только шлюз).
 
+    join_past: Bind[tuple[gw_join_needs.Past, ...]] = Bind("gw.join.past")
     join = gw_join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=gw_channel.api,
-                               identity=identity.api, fresh=<база от установщика: () -> bool>)
+                               identity=identity.api, past=join_past, fresh=<база от установщика: () -> bool>)
     …
+    join_past.put((gw_cfg_serves.Past(cfg.api),))              # держатели вопросов прежнего сервера
     rekey_join.put(gw_join_serves.JoinSide(join.api))          # место порта `gw.rekey.JoinSide`
     gw_parts — (…, gw_join_serves.Part(join.api), …)           # порт `gw.channel.Part`, в порядке слоёв
 
@@ -24,6 +26,9 @@
   `join_done_ok` в сессии, где кончилось сопряжение, `send("join_done" | "installed", …)`,
   `state()` (`need` — сервер другой линии: ход `version`);
 - `identity` — договор `identity`: `admin_put(привязки описателя + cli:root)` по ящику `join_ok`;
+- `past` — место порта `needs.Past` (перечень держателей вопросов прежнего сервера; исполняет
+  `gw/cfg/serves.py::Past`): новая команда, чей линк встал, зовёт `forget()` каждого в транзакции записи сопряжения
+  — после записи и `queue_drop`; повтор той же команды и команда, чей линк не поднялся, — не зовут;
 - `fresh` — «база от установщика» (`() -> bool`, читается шагом старта один раз): истинно — шаг старта ставит
   отметку первого запуска, если её нет; не назван — шага нет (первый запуск отмечает только конец сопряжения).
   Источник — у сборки роли: базы агента не было до этого запуска процесса (её создаёт этот старт) либо рядом с
@@ -80,12 +85,13 @@ from awgbot.agent.gw.join import finish
 from awgbot.agent.gw.join.api import Api
 from awgbot.agent.gw.join.ctx import Ctx
 from awgbot.agent.gw.join.model import INSTALL_JITTER_S
+from awgbot.agent.gw.join.needs import Past
 from awgbot.agent.gw.join.ops import GwJoin
 from awgbot.agent.gw.join.store import MODULE, Store
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.sched import Job, OnDemand
-from awgbot.agent.kernel.wiring import Base, Built, Start
+from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 from awgbot.proto.types import Moment
 
 NAME: Final = MODULE
@@ -95,10 +101,10 @@ FIRST_START: Final = "gw.join.first_start"
 
 
 def build(base: Base, *, host: gwhost_api.Api, rekey: rekey_api.Api, channel: channel_api.Api,
-          identity: identity_api.Api, fresh: Callable[[], bool] | None = None,
+          identity: identity_api.Api, past: Bind[tuple[Past, ...]], fresh: Callable[[], bool] | None = None,
           hostname: Callable[[], str] = socket.gethostname) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), host=host, rekey=rekey,
-              channel=channel, identity=identity, clock=base.clock, hostname=hostname)
+              channel=channel, identity=identity, clock=base.clock, hostname=hostname, past=past)
 
     def run_finish() -> Moment | None:
         return finish.finish(ctx)

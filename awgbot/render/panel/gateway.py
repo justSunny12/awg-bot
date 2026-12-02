@@ -149,12 +149,12 @@ def link_line(p: Panel) -> str:
     return f"{head_} 🟡 хендшейк {age_ago(p.age)}"
 
 
-def mark_line(mark: str, channel: bool) -> str:
-    """Пометка шлюза у сервера не подтверждена — строка; токен пометки при живом канале агент отправляет сам."""
+def mark_line(mark: str) -> str:
+    """Шлюз у сервера не подтверждён — строка. Не подключён — путь один, при любом состоянии канала: команда
+    подключения из бота сервера."""
     if mark == "unmarked":
-        return ("⚠️ Шлюз в боте сервера AWG не подключён — запрос ушёл по каналу конфигурации" if channel else
-                "⚠️ Шлюз в боте сервера AWG не подключён, канала конфигурации нет — подключи это устройство "
-                "командой из бота сервера AWG: «🛰 Шлюзы» → «🛰 Подключить шлюз»")
+        return ("⚠️ Шлюз в боте сервера AWG не подключён — подключи это устройство командой из бота сервера AWG: "
+                "«🛰 Шлюзы» → «🛰 Подключить шлюз»")
     return {"foreign": "⚠️ Шлюз указывает на устройство, отличное от выбранного; линк лежит",
             "unconfirmed": "⚠️ Аплинк этого устройства не найден — шлюз не подтверждён"}.get(mark, "")
 
@@ -224,7 +224,7 @@ def panel_text(clock: Clock, username: str, p: Panel) -> str:
     up = f" · {brief_units(fmt_remaining_short(p.uptime))}" if p.uptime is not None else ""
     lines = [head(f"🛰 {_e(p.host or HOST_UNKNOWN)}", _role(p)) + up, "", link_line(p),
              "🔧 Канал конфигурации " + ("🟢" if p.channel else "🔴 нет связи")]
-    lines += [ln for ln in (mark_line(p.mark, p.channel),
+    lines += [ln for ln in (mark_line(p.mark),
                             f"⬆️ Обновляюсь до {_e(ver(p.updating))} по команде сервера AWG" if p.updating else "",
                             upd_failed_line(p.failed) if p.failed is not None else "",
                             ssh_line(p.ssh)) if ln]

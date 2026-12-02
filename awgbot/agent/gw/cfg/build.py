@@ -5,6 +5,7 @@
                              telegram=channels_telegram.api)
     parts — (…, gw_cfg_serves.Part(cfg.api), …)               # порт `gw.channel.Part`, в порядке слоёв
     askers — (…, gw_cfg_serves.Asker(cfg.api), …)             # порт `gw.ask.Asker`
+    join_past — (gw_cfg_serves.Past(cfg.api), …)              # порт `gw.join.Past`
 
 Аргументы (договор сборки сверх общего вида) — договоры соседей, которые модуль зовёт:
 - `host` — `gw.host.api.Api`: `link_conf()` (только при документе — стоящий линк: /30, свой адрес, ключи, которые
@@ -36,8 +37,8 @@
 
 Модуль объявляет ядру действие после доставки `gw.cfg.token_note_shown` (событие `evt_gateway_bot_token_switched`
 показано новым ботом: отметка прочь, затем `ask.announce(again=True)`). Тактов, долгих задач и шагов старта нет:
-`tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Asker`) — только
-над `Api` этой сборки.
+`tick` зовёт такт монитора после своей транзакции. Порты нижних исполняет `serves.py` (`Part`, `Asker`, `Past`) —
+только над `Api` этой сборки.
 
 Что модуль делает (договор для тестов):
 - слово `cfg` → проверка документа целиком (`check_conf.check_doc`, правило `AllowedIPs` стороны шлюза: без
@@ -71,9 +72,15 @@
   принят — событие о новом боте (выше), не принят — памятка прочь молча; `uplink_recover()` — исход событием
   (`evt_gateway_uplink_rolled_back`/`_rollback_failed`, вариант `interrupted`/`deferred`); вопрос об аплинке
   висит, аплинк мёртв, с прошлой аварийной попытки прошло `EMERGENCY_GAP_S`, памятки нет — `uplink_put(wait=0)`:
-  встал — вопрос снят, `evt_gateway_uplink_emergency_applied{same_device}` и `cfg_ack` с `applied: [uplink]` на
-  документ, который спросил; не встал — `evt_gateway_uplink_apply_failed` (варианты `refused`, `reverted`,
-  `revert_failed` — и отложенный откат), вопрос висит.
+  встал — `evt_gateway_uplink_emergency_applied{same_device}` и по вопросу, перечитанному после постановки: тот же
+  аплинк — вопрос снят, памятка «оставить своё» прочь, `cfg_ack` с `applied: [uplink]` на документ этого вопроса
+  (номер и отпечаток — из перечитанного: пришёл новый документ с тем же аплинком — ответ ему); другой аплинк — вопрос
+  нового остаётся, памятка и ответ не трогаются; вопроса уже нет (ответ человека, снятие) — памятка и ответ не
+  трогаются; не встал — `evt_gateway_uplink_apply_failed` (варианты `refused`, `reverted`, `revert_failed` — и
+  отложенный откат), вопрос висит;
+- порт `gw.join.Past` (`serves.Past.forget`): новая команда подключения — вопросы всех трёх разделов сняты
+  (`closed(how=server)`) в транзакции вызывающего; памятки «оставить своё» и памятка документа целы; вопросов нет —
+  ни одной записи.
 """
 from __future__ import annotations
 

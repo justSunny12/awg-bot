@@ -183,7 +183,12 @@ def open_box(ctx: Ctx, box: str) -> LinkConf | None:
     не начинается (серверу — отказ ящика, `gw.rekey`)."""
     with ctx.lock:
         kp = ctx.live.kp
-        if kp is None or ctx.store.join().get("phase") != "accepted":
+        phase = ctx.store.join().get("phase")
+        if phase != "accepted":
+            # своя строка: сторона смены ключей скажет только «ящик не принят», а причина — здесь
+            log.warning("gateway: код на шлюзе не подтверждён (фаза %s) — смена ключей не начата", phase or "нет")
+            return None
+        if kp is None:
             return None
     try:
         data = sas.unseal(kp, box)

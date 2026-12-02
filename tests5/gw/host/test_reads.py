@@ -1,9 +1,8 @@
-"""Чтения `gw.host`: последний такт без хоста, строки юнита, конфиги с ключами, пир линка, метка выпуска, токен пометки.
+"""Чтения `gw.host`: последний такт без хоста, строки юнита, конфиги с ключами, пир линка, метка выпуска.
 
 Цена ошибки: экран, читающий линк, дёргает хост на каждое нажатие; отказ службы хоста показан пустым списком
 устройств администратора — следующая правка снимет их с фильтра; «пира не узнать» сочтено «сервер не виден» —
-подсказка адреса уводит живой линк; метка выпуска пошла назад — шлюз примет устаревший документ; токен пометки
-уходит и у помеченного шлюза — сервер копит нонсы и шлёт лишние вопросы.
+подсказка адреса уводит живой линк; метка выпуска пошла назад — шлюз примет устаревший документ.
 """
 from __future__ import annotations
 
@@ -14,8 +13,8 @@ import pytest
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import (ADMIN, CHANNEL_PORT, CLIENT, GW_PUB, LAN, LINK_IF, LINK_PRIV, LINK_TEXT, PEER_LAN, ROUTER, SRV_IP,
-                    SRV_PUB, UPLINK_IF, UPLINK_PREV, UPLINK_PUB, UPLINK_TEXT, Scene, host_stand, make_probe,
+from ._make import (ADMIN, CHANNEL_PORT, CLIENT, LAN, LINK_IF, LINK_PRIV, LINK_TEXT, PEER_LAN, ROUTER, SRV_IP,
+                    SRV_PUB, UPLINK_PREV, UPLINK_PUB, UPLINK_TEXT, host_stand, make_probe,
                     moment_epoch)
 
 
