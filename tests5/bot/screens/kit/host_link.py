@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.dns.model import AdminDns
@@ -19,6 +20,9 @@ from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
 from awgbot.core.update.model import UpdateState
 from awgbot.proto.types import Bytes, IfAddr4, IfName, Net4, Port, WgKey
+
+if TYPE_CHECKING:
+    from .host_wire import Wire
 
 ENDPOINT = "203.0.113.10"                      # адрес сервера в Endpoint шлюзовой стороны (тот же, что у модели шлюза)
 KEEPALIVE = "25"
@@ -57,7 +61,8 @@ class SlotState:
     next: Keys | None = None
     prev: Keys | None = None
     up: bool = True
-    handshake: int | None = None              # последнее рукопожатие шлюза по линку (секунды эпохи); не было — нет
+    handshake: int | None = None              # последнее рукопожатие шлюза по линку (секунды эпохи); не было — нет;
+                                              # у линка с проводом читается с провода
     rx: int = 0
     tx: int = 0
 
@@ -70,7 +75,18 @@ class LinkHost:
     pong_ms: int = 4                           # медиана пинга шлюза по живому линку
     server: ConfHead | None = None             # открытое конфига интерфейса сервера (ставит модель хоста)
     fw: HostSpec | None = None                 # принятая таблица файервола хоста (карантин сопряжения в ней)
+    wires: dict[str, "Wire"] = field(default_factory=dict)   # провода до шлюзов по имени линка слота
     _n: int = 100
+
+    def _kick(self, iface: str) -> None:
+        """Линк слота перезапущен (поставлен, сменил живые ключи, снят): провод решает о рукопожатии заново."""
+        wire = self.wires.get(iface)
+        if wire is not None:
+            wire.kick()
+
+    def _handshake(self, iface: str, st: SlotState) -> int | None:
+        wire = self.wires.get(iface)
+        return st.handshake if wire is None else wire.handshake()
 
     def _pair(self) -> Keys:
         self._n += 2
@@ -102,11 +118,13 @@ class LinkHost:
             keys = self._pair()
             self.slots[link.iface] = SlotState(link=link, live=keys, stamp=join or "",
                                                prev=st.prev if st is not None and replace else None)
+            self._kick(link.iface)
             return Ran(end="ok", how="staged")
         if step == "revert":
             if st is None or st.prev is None:
                 return Ran(end="ok", how="nothing")
             st.live, st.prev = st.prev, None
+            self._kick(link.iface)
             return Ran(end="ok", how="reverted")
         if st is not None:
             st.prev = None
@@ -121,11 +139,13 @@ class LinkHost:
             if st.next is None:
                 return Ran(end="refused", why="no_next")
             st.prev, st.live, st.next, st.stamp = st.live, st.next, None, ""
+            self._kick(link.iface)
             return Ran(end="ok", how="committed")
         if step == "revert":
             st.next = None
             if st.prev is not None:
                 st.live, st.prev = st.prev, None
+                self._kick(link.iface)
             return Ran(end="ok", how="reverted")
         st.next = st.prev = None
         return Ran(end="ok", how="dropped")
@@ -135,15 +155,18 @@ class LinkHost:
         if st is None:
             return Ran(end="refused", why="no_conf")
         st.link, st.up = link, True
+        self._kick(link.iface)
         return Ran(end="ok", how="done")
 
     def slot_reset(self, link: SlotLink) -> Ran[str]:
         st = self.slots.get(link.iface)
         self.slots[link.iface] = SlotState(link=link, live=self._pair(), stamp=st.stamp if st else "")
+        self._kick(link.iface)
         return Ran(end="ok", how="done")
 
     def slot_rollback(self, link: SlotLink) -> Ran[str]:
         self.slots.pop(link.iface, None)
+        self._kick(link.iface)
         return Ran(end="ok", how="done")
 
     def slot_side(self, iface: str, stage: str = "live") -> Conf:
@@ -172,11 +195,11 @@ class LinkHost:
         st = self.slots[iface]
         _srv, gw = _hosts(st.link.net)
         return (PeerState(pub=WgKey(wg_key(st.live.gw)), endpoint=None, allowed=(Net4(f"{gw}/32"),),
-                          handshake=st.handshake, rx=Bytes(st.rx), tx=Bytes(st.tx), keepalive=None),)
+                          handshake=self._handshake(iface, st), rx=Bytes(st.rx), tx=Bytes(st.tx), keepalive=None),)
 
     def link_handshake(self, iface: str) -> Handshake:
         st = self.slots.get(iface)
-        return Handshake(present=st is not None and st.up, at=None if st is None else st.handshake)
+        return Handshake(present=st is not None and st.up, at=None if st is None else self._handshake(iface, st))
 
     def link_addrs(self, iface: str) -> tuple[IfAddr4, ...]:
         st = self.slots.get(iface)

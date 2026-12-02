@@ -3,14 +3,15 @@
 Мир стенда — состояние, а не порядок вызовов: агент шлюза спрашивает службу хоста сколько хочет и в каком хочет
 порядке, ответ — из состояния на момент вызова. Обвязка по умолчанию стоит целиком (таблица со всеми цепочками и
 наборами, пересылка, юнит с автозапуском, аплинк с политикой «Telegram → аплинк»): такт монитора видит здоровый
-шлюз, а сценарий меняет только тот факт, о котором его эталон. Чтение, о котором хост «молчит» (`silent`), —
+шлюз, а сценарий меняет только тот факт, о котором его эталон. Шлюз пары до подключения (`joined=False`) — как
+после установщика: обвязка та же, а аплинка и метки выпуска нет до их постановок. Чтение, о котором хост «молчит» (`silent`), —
 отказ службы хоста: агент видит «не узнать». Операция, которой нет в ответах, — `Unprogrammed` (провал с её
 именем), а не выдуманный ответ.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from awgbot.agent.gw.host.probe.marks import GH_RANGES, TG_RANGES
 from awgbot.agent.kernel.host import HostRefused
@@ -28,6 +29,9 @@ from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port
 from tests5.kit.host import FakeHost
 
 from .host_gw_join import JOIN_ANSWERS, GwJoin
+
+if TYPE_CHECKING:
+    from .host_wire import Wire
 
 HOST = "pi"                                    # имя хоста эталонов 4.2.0
 LINK = "awglink"                               # интерфейс линка до сервера
@@ -75,7 +79,7 @@ class GatewayHost:
     устройство корня и вердикт SMART по нему (устройства нет — SMART не спрашивается). Выход наружу — удаётся ли
     проба монитора (сети у стенда нет: пробу отвечает модель). Линк —
     поднят ли интерфейс, рукопожатие (секунды эпохи; не было — `None`) и счётчики с подъёма интерфейса. Обвязка —
-    пометка устройства у скрипта, цепочка `ssh_in` фильтра SSH (её нет — обвязка старого образца), порт sshd и его
+    пометка устройства у скрипта (постановка аплинка её не меняет: «чужой» или «не помечен» задаёт мир), цепочка `ssh_in` фильтра SSH (её нет — обвязка старого образца), порт sshd и его
     владелец; VPN-транзит — режим локальной сети."""
     moment: Callable[[], str] | None = None     # часы мира строкой хранения
     boot_id: str = "boot-1"
@@ -115,6 +119,9 @@ class GatewayHost:
         ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"), ()))
     silent: set[str] = field(default_factory=set)   # операции, на которые служба хоста не отвечает
     join: GwJoin = field(default_factory=GwJoin)    # линк и обвязка, поставленные сопряжением
+    joined: bool = True                         # шлюз уже подключён: аплинк стоит до стенда
+    link_wire: "Wire | None" = None             # провода пары: рукопожатие линка и аплинка читается с них
+    uplink_wire: "Wire | None" = None
 
     def __post_init__(self) -> None:
         self.join.owner = self
@@ -198,21 +205,38 @@ class GatewayHost:
         return 0
 
     # ── обвязка ─────────────────────────────────────────────────────────────
+    def _uplink(self) -> bool:
+        """Аплинк стоит: шлюз подключён до стенда либо аплинк поставлен транзакцией."""
+        return self.joined or self.join.uplink is not None
+
+    def _link_hs(self) -> int | None:
+        return self.link_handshake if self.link_wire is None else self.link_wire.handshake()
+
+    def _uplink_hs(self) -> int | None:
+        return self.uplink_handshake if self.uplink_wire is None else self.uplink_wire.handshake()
+
     def gw_state(self) -> GwState:
+        up = self._uplink()
         return GwState(installed=True, applied=True, mark=self.mark, gateway_pubkey=None,  # type: ignore[arg-type]
-                       uplink="unchanged", uplink_if=IfName(UPLINK), link_up=self.link_up, lan_mode=self.lan_mode,
+                       uplink="unchanged" if up else "", uplink_if=IfName(UPLINK) if up else None,
+                       link_up=self.link_up, lan_mode=self.lan_mode,
                        lan_if=IfName(WAN) if self.lan_mode else None,
                        lan_addr=Addr4(LAN_ADDR) if self.lan_mode else None, lan_fail="",
                        ssh_port=Port(self.ssh_port), ssh_filter=False, ssh_allow_count=0, router=Addr4(ROUTER))
 
     def gw_env(self) -> GwEnv:
-        return GwEnv(client_subnet=Net4(CLIENTS), link_if=IfName(LINK), admin_ips=(), lan_mode=self.lan_mode,
-                     lan_subnets=(Net4(LAN),) if self.lan_mode else (), resolver=None, peer_lan_nets=())
+        """`link.gw_env`: параметры юнита обвязки; записанное `gw_env_put` и сопряжением — поверх стоявших."""
+        return self.join.env_over(GwEnv(
+            client_subnet=Net4(CLIENTS), link_if=IfName(LINK), admin_ips=(), lan_mode=self.lan_mode,
+            lan_subnets=(Net4(LAN),) if self.lan_mode else (), resolver=None, peer_lan_nets=()))
 
-    def gw_link_get(self, kind: str) -> Conf:
+    def gw_link_get(self, kind: str) -> Conf | None:
+        """`link.gw_link_get`: поставленное на стенде; иначе стоявшее до стенда — у шлюза пары аплинка нет."""
         joined = self.join.link_get(kind)
         if joined is not None:
             return joined  # type: ignore[no-any-return]
+        if kind == "uplink" and not self.joined:
+            return None
         port = 51820 if kind == "link" else 51821
         return Conf(kind=kind, lines=(  # type: ignore[arg-type]
             ConfLine(section="Interface", index=0, key="Address", value="10.9.0.2/30"),
@@ -283,18 +307,19 @@ class GatewayHost:
 
     # ── интерфейсы ──────────────────────────────────────────────────────────
     def names(self) -> tuple[IfName, ...]:
-        return (IfName(LINK), IfName(UPLINK)) if self.link_up else (IfName(UPLINK),)
+        uplink = (IfName(UPLINK),) if self._uplink() else ()
+        return ((IfName(LINK),) if self.link_up else ()) + uplink
 
     def show(self, iface: str) -> tuple[PeerState, ...]:
         """`iface.show`: интерфейса в ядре нет — отказ `failed`, как у настоящей службы."""
-        if iface == LINK and not self.link_up:
+        if (iface == LINK and not self.link_up) or (iface == UPLINK and not self._uplink()):
             raise _refusal("iface.show")
         if iface == LINK:
             return (PeerState(pub=WgKey(_key(5)), endpoint=f"{SERVER_IP}:51820", allowed=(Net4("10.9.0.1/32"),),
-                              handshake=self.link_handshake, rx=Bytes(self.link_rx), tx=Bytes(self.link_tx),
+                              handshake=self._link_hs(), rx=Bytes(self.link_rx), tx=Bytes(self.link_tx),
                               keepalive=25),)
         return (PeerState(pub=WgKey(_key(6)), endpoint=f"{SERVER_IP}:51821", allowed=(Net4("0.0.0.0/0"),),
-                          handshake=self.uplink_handshake, rx=Bytes(0), tx=Bytes(0), keepalive=25),)
+                          handshake=self._uplink_hs(), rx=Bytes(0), tx=Bytes(0), keepalive=25),)
 
     def addrs_all(self) -> tuple[LinkAddrs, ...]:
         return (LinkAddrs(name=IfName(WAN), addrs=(IfAddr4(f"{LAN_ADDR}/24"),)),
@@ -304,8 +329,11 @@ class GatewayHost:
         return (IfAddr4("10.9.0.2/30"),) if iface == LINK else (IfAddr4("10.9.1.2/30"),)
 
     def handshake(self, iface: str) -> Handshake:
-        at = self.link_handshake if iface == LINK else self.uplink_handshake
-        return Handshake(present=True, at=at)
+        """`iface.handshake`: у пары — с провода; аплинка нет — интерфейса в ядре нет."""
+        if iface == LINK:
+            return Handshake(present=True, at=self._link_hs())
+        up = self._uplink()
+        return Handshake(present=up, at=self._uplink_hs() if up else None)
 
     def params(self, iface: str, stage: str = "live") -> Params:
         return Params(pub=WgKey(_key(7 if iface == UPLINK else 8)), port=None, opts=())
