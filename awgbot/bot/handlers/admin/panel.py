@@ -3,13 +3,14 @@
 
 Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса
 (`traffic.online`), кому подписка «истекает» — `subscription.expiring`, виден ли доступ через шлюзы и работает ли он —
-`routing.subject` профиля администратора, показывать ли строку трафика через шлюзы и почему учёт не идёт —
+`routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots`
+по замерам такта, показывать ли строку трафика через шлюзы и почему учёт не идёт —
 `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
@@ -23,7 +24,9 @@ from awgbot.agent.migration.model import MigrationState, Progress
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
-from awgbot.agent.routing.model import Subject
+from awgbot.agent.routing.model import Active, SlotHealth, Standing, Subject
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import Slot
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Online, RfShown, Total
@@ -54,6 +57,24 @@ def _rf(subject: Subject | None) -> words.Rf:
     return "up" if subject.state == "up" else "down"
 
 
+# «недоступен» и «мёртв» по окну замеров человеку — одно: резерв не отвечает
+_RESERVE: Final[dict[Standing, words.Reserve]] = {"alive": "alive", "unavailable": "silent", "dead": "silent",
+                                                   "unknown": "checking"}
+
+
+def _gateways(active: Active, health: list[SlotHealth], rows: list[Slot]) -> words.Gateways:
+    """Несущий трафик и резервные слоты выбора (по порядку замеров) с именами из перечня слотов."""
+    named = {int(s.id): words.Gw(slot=int(s.id), name=str(s.name), label=str(s.label)) for s in rows}
+
+    def gw(slot: int) -> words.Gw:
+        return named.get(slot) or words.Gw(slot=slot)
+
+    carrying = None if active.slot is None else gw(int(active.slot))
+    standby = [(gw(int(h.slot)), _RESERVE[h.standing]) for h in health
+               if carrying is None or int(h.slot) != carrying.slot]
+    return words.Gateways(active=carrying, standby=standby)
+
+
 def _tail(upd: UpdatesState, run: Run | None, mig: MigrationState, progress: Progress) -> words.Tail:
     going = run if run is not None and run.state == "running" else None
     moving = (progress.profiles_done, progress.profiles_total, progress.devices_done, progress.devices_total) \
@@ -68,14 +89,16 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     traffic = link.of(traffic_api.Api, "traffic")
     migration = link.of(migration_api.Api, "migration")
     updates = link.of(updates_api.Api, "updates")
+    routing = link.of(routing_api.Api, "routing")
     calls = [link.of(peers_api.Service, "peers").alive.call(), link.of(health_api.Api, "health").resources.call(),
              traffic.online.call(), link.of(subscription_api.Api, "subscription").expiring.call(),
              link.of(devices_api.Api, "devices").unassigned_count.call(), traffic.month_total.call(),
              traffic.rf_shown.call(), updates.state.call(), updates.run.call(), migration.state.call(),
-             migration.progress.call()]
+             migration.progress.call(), routing.active.call(), routing.slots.call(),
+             link.of(slots_api.Api, "slots").list.call()]
     profile = who.profile
     if profile is not None:
-        calls.append(link.of(routing_api.Api, "routing").subject.call(profile))
+        calls.append(routing.subject.call(profile))
     got = await link.batch(*calls)
     for one in got:
         if isinstance(one, RemoteError):
@@ -85,7 +108,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     online: list[Online] = got[2]
     total: Total = got[5]
     shown: RfShown = got[6]
-    subject: Subject | None = got[11] if profile is not None else None
+    subject: Subject | None = got[14] if profile is not None else None
     rf = _rf(subject)
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
                       rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_shown=shown.visible,
@@ -94,7 +117,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
                            alive=alive.ok, uptime=None if res is None else res.uptime, metrics=_metrics(res), rf=rf,
                            online=(len({o.profile for o in online}), len(online)), expiring=len(got[3]),
                            unassigned=int(got[4]), traffic=t, tail=_tail(got[7], got[8], got[9], got[10]),
-                           at=None if res is None else res.at)
+                           at=None if res is None else res.at, gateways=_gateways(got[11], got[12], got[13]))
     return text, kb.admin_main(rf_visible=bool(rf), profile=int(profile or 0))
 
 

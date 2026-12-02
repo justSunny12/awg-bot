@@ -1,5 +1,5 @@
 """admin.py — слова главной администратора: шапка хоста с состоянием AWG и временем работы, замер ресурсов,
-доступ через шлюзы, счётчики «на связи», «истекают», «без профиля», трафик месяца со строкой через шлюзы,
+доступ через шлюзы со шлюзом, несущим трафик, и резервом, счётчики «на связи», «истекают», «без профиля», трафик месяца со строкой через шлюзы,
 обновление и переезд, строка свежести; подписи кнопок главной и всплывашка «Обновляю…».
 
 Что показать, решает обработчик по ответам агента; здесь — только слова и склейка тем же текстом, что видел
@@ -18,7 +18,7 @@ from awgbot.render.panel.client import RF_NAME
 from awgbot.render.screen import head
 from awgbot.render.textfmt.base import _e, deep_link, rf_value, sub_line
 from awgbot.render.timeutil.fmt import brief_units, fmt_remaining_short
-from awgbot.render.units import disk_lines, online_value, plural_ru, ram_pair, volume
+from awgbot.render.units import DISK_INDENT, disk_lines, online_value, plural_ru, ram_pair, volume
 from awgbot.render.updates import release_url
 
 # ── подписи кнопок главной ──────────────────────────────────────────────────
@@ -37,6 +37,7 @@ _MONTHS: Final = ("январь", "февраль", "март", "апрель", 
                   "ноябрь", "декабрь")
 
 Rf = Literal["", "up", "down"]           # доступ через шлюзы глазами администратора; пусто — строки нет
+Reserve = Literal["alive", "silent", "checking"]   # резервный шлюз по замерам: жив / не отвечает / серии ещё нет
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,22 @@ class Metrics:
     ram_used: int | None
     ram_total: int | None
     disks: list[tuple[int, int]]
+
+
+@dataclass(frozen=True)
+class Gw:
+    """Шлюз в строке доступа: номер слота (ссылка в его карточку), имя устройства и подпись места (пусто — нет);
+    имя пусто — слот не назван в перечне."""
+    slot: int
+    name: str = ""
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class Gateways:
+    """Шлюзы доступа глазами администратора: несущий трафик (`None` — никто) и резервные в порядке замеров."""
+    active: Gw | None
+    standby: list[tuple[Gw, Reserve]]
 
 
 @dataclass(frozen=True)
@@ -94,11 +111,51 @@ def metrics_lines(m: Metrics | None) -> list[str]:
     return [f"📈 CPU {_pct(m.cpu)} · RAM {ram}", *disk_lines(m.disks)]
 
 
-def rf_status_line(rf: Rf) -> str:
-    """Доступ через шлюзы в блоке состояния: работает или нет; пусто — строки нет."""
+def _gw_name(g: Gw) -> str:
+    name = g.name or f"шлюз {g.slot}"
+    return f"{name} ({g.label})" if g.label else name
+
+
+def _gw_link(username: str, g: Gw, label: str) -> str:
+    return deep_link(username, f"{links.GW}-{g.slot}", label)
+
+
+def rf_status_line(rf: Rf, gateways: Gateways | None = None, username: str = "") -> str:
+    """Доступ через шлюзы в блоке состояния; пусто — строки нет. Шлюзов нет — работает или нет одной строкой.
+    Со шлюзами работающий — своей строкой «шлюз: имя · резерв жив / не отвечает / проверяется» (не отвечающий
+    резерв красит состояние в 🟡); не работающий — кто именно не отвечает, а при живом резерве и упавшем несущем —
+    следующий шаг человеку. Имя шлюза и слово «резерв» — ссылки в карточку слота; состояние резерва — текстом."""
     if not rf:
         return ""
-    return f"🇷🇺 {RF_NAME}: 🟢 работает" if rf == "up" else f"🇷🇺 {RF_NAME}: 🔴 временно недоступен"
+    if gateways is None or (gateways.active is None and not gateways.standby):
+        return f"🇷🇺 {RF_NAME}: 🟢 работает" if rf == "up" else f"🇷🇺 {RF_NAME}: 🔴 временно недоступен"
+    active, standby = gateways.active, gateways.standby
+    if rf == "up":
+        dot = "🟡" if any(st == "silent" for _g, st in standby) else "🟢"
+        line = f"🇷🇺 {RF_NAME}: {dot} работает"
+        gw = []
+        if active is not None:
+            gw.append(f"шлюз: {_gw_link(username, active, _gw_name(active))}")
+        if standby:
+            # ссылка — только на слове «резерв»: состояние остаётся текстом
+            g, st = standby[0]
+            tail = {"alive": "жив", "silent": "не отвечает"}.get(st, "проверяется")
+            gw.append(_gw_link(username, g, "резерв") + " " + tail)
+        # шлюзы — своей строкой под состоянием, с тем же отступом, что у носителей
+        return line + "\n" + DISK_INDENT + " · ".join(gw)
+    names = ([active] if active is not None else []) + [g for g, st in standby if st != "alive"]
+    alive = [g for g, st in standby if st == "alive"]
+    line = f"🇷🇺 {RF_NAME}: 🔴 недоступен"
+    if len(names) == 1:
+        line += f", {_gw_link(username, names[0], _gw_name(names[0]))} не отвечает"
+    elif names:
+        line += " — " + ", ".join(_gw_link(username, g, _gw_name(g)) for g in names) + " не отвечают"
+    if alive:
+        line += ", " + _gw_link(username, alive[0], "резерв") + " жив"
+        if active is not None:
+            # несущий лежит, резерв жив — следующий шаг человеку
+            line += f" — переключи на резерв в «{GATEWAYS}»"
+    return line
 
 
 def rf_traffic_line(t: Traffic) -> str:
@@ -152,11 +209,11 @@ def _counter(username: str, payload: str, label: str, value: str, n: int) -> str
 
 def main_text(clock: Clock, username: str, *, host: str | None, alive: bool | None, uptime: int | None,
               metrics: Metrics | None, rf: Rf, online: tuple[int, int], expiring: int, unassigned: int,
-              traffic: Traffic, tail: Tail, at: Moment | None) -> str:
-    """Главная: хост и состояние AWG; метрики; доступ через шлюзы, счётчики и трафик (ссылки — на значениях);
+              traffic: Traffic, tail: Tail, at: Moment | None, gateways: Gateways | None = None) -> str:
+    """Главная: хост и состояние AWG; метрики; доступ через шлюзы (со шлюзами, когда они есть), счётчики и трафик (ссылки — на значениях);
     временные строки отдельным блоком; свежесть последней строкой. `online` — (профилей, устройств)."""
     lines = [head(f"🛠 {_e(host or HOST_UNKNOWN)}", _status(alive, uptime)), "", *metrics_lines(metrics), ""]
-    status = rf_status_line(rf)
+    status = rf_status_line(rf, gateways, username)
     if status:
         lines.append(status)
     counters = [_counter(username, links.ONLINE, "📶 Онлайн", online_value(*online), online[1])]
@@ -180,6 +237,6 @@ def main_text(clock: Clock, username: str, *, host: str | None, alive: bool | No
     return "\n".join(out)
 
 
-__all__ = ["ADD_PROFILE", "BROADCAST", "GATEWAYS", "HOST_UNKNOWN", "MY_DEVICES", "MY_RF", "Metrics", "PROFILES",
-           "REFRESHING", "Rf", "SETTINGS", "Tail", "Traffic", "main_text", "metrics_lines", "migration_counts",
-           "migration_line", "month_label", "refreshed_line", "rf_status_line", "rf_traffic_line"]
+__all__ = ["ADD_PROFILE", "BROADCAST", "GATEWAYS", "Gateways", "Gw", "HOST_UNKNOWN", "MY_DEVICES", "MY_RF", "Metrics",
+           "PROFILES", "REFRESHING", "Reserve", "Rf", "SETTINGS", "Tail", "Traffic", "main_text", "metrics_lines",
+           "migration_counts", "migration_line", "month_label", "refreshed_line", "rf_status_line", "rf_traffic_line"]
