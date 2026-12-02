@@ -9,14 +9,15 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 `/start` знакомого — «начать заново»: память диалога, все прошлые меню и служебные сообщения прочь, главная
 новым сообщением; параметр ссылки, которого никто не разобрал, ведёт туда же. Ссылка на список (`list-…`) — экран
 вида на месте живого меню, если вид у роли есть; `refresh` администратора сервера («обновлено … 🔄») — замер сейчас
-и главная на месте живого меню; команда в обоих случаях убирается из чата. Незнакомцу (слово
+и главная на месте живого меню, у шлюза — замер монитора и панель так же; команда в обоих случаях убирается
+из чата. Незнакомцу (слово
 `activation`) — только активация: без кода и по ссылке на список — приветствие холодного старта, с кодом —
 предъявление (`identity.claim`). Принятый код приглашения в профиль или код передачи устройства — приветствие
 с выбором устройства (первым делом человеку нужна настройка, а не меню); код другого назначения — главная по
 новому ответу агента: роль только что сменилась, прежний ответ входа устарел.
 
-«🔄 Обновить» прежних сообщений администратора сервера (`Menu(refresh)`) — замер и главная правкой сообщения под
-кнопкой. «⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
+«🔄 Обновить» прежних сообщений администратора сервера (`Menu(refresh)`) и шлюза (`GwCB(refresh)`) — замер и
+главная правкой сообщения под кнопкой; «⬅️ В меню» бота шлюза (`GwCB(panel)`) — как `Menu(main)`. «⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
 «✅ Настрою сам» после активации) — главная правкой сообщения под кнопкой, диалог сброшен; у слова без главной
 нажатие идёт дальше — к устаревшей кнопке.
 """
@@ -36,11 +37,12 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Code
 from awgbot.bot import lists, roles, screens, show
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import FriendCB, Menu
+from awgbot.bot.callbacks import FriendCB, GwCB, Menu
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers import friend
 from awgbot.bot.handlers.admin import panel as admin_panel
 from awgbot.bot.handlers.client import main as client_main
+from awgbot.bot.handlers.gateway import panel as gateway_panel
 from awgbot.bot.keyboards import client as client_kb
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED, Gate, route
 from awgbot.bot.roles import GATEWAY
@@ -59,7 +61,10 @@ LABEL_MAX: Final = 128                    # подпись и короткое �
 HANDLE_MAX: Final = 64
 
 # слово → сборщик главной; строки дописывают разделы ролей
-MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render}
+MAINS: dict[str, Main] = {ADMIN: admin_panel.render, CLIENT: client_main.render, INVITED: friend.render,
+                          GATEWAY_MAIN: gateway_panel.render}
+# слово главной → замер по ссылке «обновлено … 🔄»
+_REFRESH: dict[str, Callable[[Link], Awaitable[None]]] = {ADMIN: admin_panel.refresh, GATEWAY_MAIN: gateway_panel.refresh}
 
 # пределы длины кода — из договора: код не по форме агенту не уходит (провод отверг бы его до операции)
 _CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
@@ -109,14 +114,15 @@ def _bot_of(message: Message) -> Bot:
 
 
 async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) -> bool:
-    """Ссылка, у которой есть свой экран: список — вид роли; `refresh` администратора сервера — замер и главная
-    на месте живого меню. `False` — ссылку никто не разобрал."""
+    """Ссылка, у которой есть свой экран: список — вид роли; `refresh` администратора сервера и шлюза — замер и
+    главная на месте живого меню. `False` — ссылку никто не разобрал."""
     listed = links.parse(payload)
     if listed is not None:
         return await lists.open_link(message, db, listed, **data)
-    if payload != links.REFRESH or _key(data) != ADMIN:
+    measure = _REFRESH.get(_key(data))
+    if payload != links.REFRESH or measure is None:
         return False
-    await admin_panel.refresh(data["link"])
+    await measure(data["link"])
     parts = await render_main(chat_id=message.chat.id, db=db, **{k: v for k, v in data.items() if k != "bot"})
     if parts is None:
         return False
@@ -236,6 +242,9 @@ def make_router(word: str) -> Router:
     router.callback_query(Menu.filter(F.action == "main"), RoleFilter(*KNOWN))(on_menu_main)
     if roles.of(word) is not GATEWAY:
         router.callback_query(Menu.filter(F.action == "refresh"), RoleFilter(ADMIN))(admin_panel.on_refresh)
+    else:
+        router.callback_query(GwCB.filter(F.action == "panel"), RoleFilter(*KNOWN))(on_menu_main)
+        router.callback_query(GwCB.filter(F.action == "refresh"), RoleFilter(*KNOWN))(gateway_panel.on_refresh)
     router.callback_query(FriendCB.filter(F.action == "refresh"), RoleFilter(INVITED))(on_holder_main)
     return router
 
