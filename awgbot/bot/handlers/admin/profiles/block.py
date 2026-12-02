@@ -23,7 +23,7 @@ from awgbot.agent.blocks.model import Closure, ManualProfile
 from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
-from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.agent.users.model import Profile
 from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB
@@ -37,7 +37,6 @@ from awgbot.render.textfmt.atoms import Toast, toast
 
 PROFILE: Final = "cli"
 MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)        # по порядку договора
-REFUSED: Final = {NO_PROFILE: Toast.no_profile}                 # профиль пропал между чтением и действием
 
 
 def _people(link: Link) -> Any:
@@ -66,7 +65,7 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link:
     try:
         sub: Sub = await link.of(subscription_api.Api, "subscription").get(int(p.id))
     except RemoteError as e:
-        await common.refused(cb, e, REFUSED)
+        await common.refused(cb, e, common.GONE)
         return
     pause = (True if first else callback_data.days >= 0) if sub.end is not None else None
     await show.edit(cb, db, words.block_profile_ask(p.name, pause=bool(pause)),
@@ -87,7 +86,7 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link
                                   None if days < 0 else days)
         await _card(cb, db, link, clock, p, words.profile_blocked(p.name, silent=not notify))
     except RemoteError as e:
-        await common.refused(cb, e, REFUSED)
+        await common.refused(cb, e, common.GONE)
 
 
 async def _unblock(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, reasons: list[str]) -> None:
@@ -98,7 +97,7 @@ async def _unblock(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profi
             await _people(link).unblock(int(p.id), reasons)
         await _card(cb, db, link, clock, p, words.profile_unblocked(p.name))
     except RemoteError as e:
-        await common.refused(cb, e, REFUSED)
+        await common.refused(cb, e, common.GONE)
 
 
 async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock,
@@ -111,7 +110,7 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, lin
     try:
         closure: Closure = await link.of(blocks_api.Api, "blocks").profile(int(p.id))
     except RemoteError as e:
-        await common.refused(cb, e, REFUSED)
+        await common.refused(cb, e, common.GONE)
         return
     manual: list[str] = [r for r in MANUAL if r in closure.reasons]
     if len(manual) <= 1:
@@ -142,7 +141,7 @@ async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Lin
     try:
         await _card(cb, db, link, clock, p)
     except RemoteError as e:
-        await common.refused(cb, e, REFUSED)
+        await common.refused(cb, e, common.GONE)
 
 
 def make_router() -> Router:
