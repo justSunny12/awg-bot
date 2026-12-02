@@ -11,9 +11,9 @@
 версия — выпуск самой поставки (`proto/release.py::VERSION`): с ней сверяется версия
 принятого архива (понижения нет).
 Реестр заданий: установка читает идущие задания и сама становится входом заданий (`Jobs.guard`) —
-файл замка заданий в каталоге состояния службы хоста (`_res.JOBS_LOCK`). Хранилище образов, замок
-обвязки и множитель сроков модулю не нужны: свои ожидания у него только в сроках программ (их
-множит хост). Шагов жизни нет.
+файл замка заданий в каталоге состояния службы хоста (`_res.JOBS_LOCK`). Множитель сроков — на
+ожидание замка установщиком после постановки юнита (`LOCK_SEEN_S`); сроки программ множит хост.
+Хранилище образов и замок обвязки модулю не нужны. Шагов жизни нет.
 """
 from __future__ import annotations
 
@@ -32,6 +32,6 @@ def build(base: Base) -> Built:
     keys = Path(base.real(str(p.keys_dir))) if p.keys_dir is not None else verify.KEYS_DIR
     state = None if p.state is None else str(p.state)
     update = Update(base.host, base.jobs, awg_bot=p.awg_bot, agent_data=p.agent_data, state=state,
-                    installed=own_release.VERSION, keys_dir=keys)
+                    installed=own_release.VERSION, keys_dir=keys, scale=base.scale)
     base.jobs.guard(update.admit, lock=None if state is None else base.real(f"{state.rstrip('/')}/{JOBS_LOCK}"))
     return Built("update", api.Api, update)

@@ -160,10 +160,47 @@ def delivery(system: FakeSystem, env: dict[str, str], roles: tuple[str, ...] = (
     return str(folder)
 
 
+TAKES = "tests5.core.update._make:takes_lock"
+LOCKING = ("update", "__update_revert", "restore")     # команды установщика, что берут замок установки
+
+
+def takes_lock(args: list[str], stdin: bytes, state: dict[str, str]) -> tuple[str, str, int]:
+    """Обработчик подставного `systemd-run`: установщик в юните первым делом берёт замок
+    установки — отметка с живым номером процесса (`state["pid"]`, его `/proc` под корнем).
+    Служебные команды без замка (`__update_commit`, `__update_guard`) отметки не пишут."""
+    words = [args[i + 1] for i, a in enumerate(args[:-1]) if a.endswith(INSTALLER)]
+    if words and words[0] in LOCKING:
+        os.makedirs(state["proc"], exist_ok=True)
+        tmp = state["mark"] + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(f"{state['pid']}\n")
+        os.replace(tmp, state["mark"])
+    return "", "", 0
+
+
+def takes_lock_state(system: FakeSystem) -> dict[str, str]:
+    pid = os.getpid()
+    return {"pid": str(pid), "mark": str(system.path(MARK)), "proc": str(system.path(f"/proc/{pid}"))}
+
+
 def installer(system: FakeSystem) -> None:
-    """Установщик на хосте (подставная программа на его пути) и `systemd-run`."""
+    """Установщик на хосте (подставная программа на его пути) и `systemd-run`, чей юнит
+    установки, отката и восстановления сразу берёт замок установки (`takes_lock`): служба хоста
+    отвечает на них, только увидев замок. Замок держится до `finished`."""
     system.program_at(INSTALLER, "awg-bot")
     system.install(SPAWN)
+    system.dir(CORE_STATE)
+    system.program(SPAWN, handler=TAKES, state=takes_lock_state(system))
+
+
+def gated(system: FakeSystem, gate: str) -> None:
+    """`systemd-run` ждёт ворот `gate`, затем юнит берёт замок установки, как в `installer`."""
+    system.program(SPAWN, gate=gate, handler=TAKES, state=takes_lock_state(system))
+
+
+def finished(system: FakeSystem) -> None:
+    """Установщик в юните закончил: замок установки свободен."""
+    system.remove(MARK)
 
 
 def no_installer(system: FakeSystem) -> None:

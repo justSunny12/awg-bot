@@ -233,7 +233,7 @@ def test_restore_while_an_installer_holds_the_lock_is_busy_update(host, core_as)
 def test_restore_while_an_archive_is_being_handed_over_is_busy_update(host, core_as):
     """Своя проверка архива держит замок так же, как живой установщик."""
     import tempfile
-    host.program(mk.SPAWN, gate="spawn")
+    mk.gated(host, "spawn")
     data = mk.archive()
     f = tempfile.TemporaryFile()
     f.write(data)

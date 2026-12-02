@@ -132,6 +132,7 @@ def test_each_install_gets_its_own_archive_file(host, core_as):
     data = mk.archive()
     for _ in range(2):
         _apply(core_as("agent"), data, mk.sign(data))
+        mk.finished(host)
     units = mk.spawns(host)
     assert len(units) == 2 and mk.command(host, units[0]) != mk.command(host, units[1]), \
         "второй приём лёг поверх архива первого"
@@ -322,7 +323,7 @@ def test_nothing_running_is_not_busy(host, core_as):
 def test_a_second_install_while_the_first_is_handed_over_is_busy_and_the_state_says_so(host, core_as):
     """Первая установка ещё отдаёт архив юниту — вторая `busy{update}`, занятость видна обоим
     классам; первая доходит до конца, затем замок свободен. Ждём факта запуска, не времени."""
-    host.program(mk.SPAWN, gate="spawn")
+    mk.gated(host, "spawn")
     data = mk.archive()
     sig = mk.sign(data)
     first: list = []
@@ -338,6 +339,8 @@ def test_a_second_install_while_the_first_is_handed_over_is_busy_and_the_state_s
         t.join(30)
     assert first and first[0].signed, first
     assert len(mk.spawns(host)) == 1, "вторая установка ушла установщику"
+    assert _state(core_as) is True, "установщик держит замок — «свободно» раньше его конца"
+    mk.finished(host)
     assert _state(core_as) is False
     _apply(core_as("agent"), data, sig)
     assert len(mk.spawns(host)) == 2, "после первой установки замок не отпущен"

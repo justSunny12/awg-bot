@@ -24,6 +24,10 @@ Version = Annotated[str, Max(32)]
 HostPath = Annotated[str, Max(PATH_MAX)]  # полный путь файла на хосте; пусто — файла нет
 UnitId = Annotated[str, Max(64)]         # имя временного юнита, который поставила служба хоста
 PrevState = Literal["none", "pending", "kept", "dropped", "busy"]   # итог уборки снимка прежних данных
+# после постановки юнита установки, отката или восстановления служба хоста ждёт, пока установщик возьмёт
+# замок установки (живой pid в его отметке), не дольше этого, и смотрит отметку с этим шагом
+LOCK_SEEN_S: Final = 10.0
+LOCK_POLL_S: Final = 0.2
 KINDS: Final = len(get_args(JobKind))    # видов заданий: каждый идёт не больше чем одним заданием
 
 
@@ -62,4 +66,4 @@ class UpdateState:
 
 
 __all__ = ["ARCHIVE_MAX", "SIG_MAX", "HOLD", "PATH_MAX", "Hold", "Sha256", "SigText", "Version", "HostPath", "UnitId",
-           "PrevState", "KINDS", "Accepted", "PrevData", "UpdateState"]
+           "PrevState", "LOCK_SEEN_S", "LOCK_POLL_S", "KINDS", "Accepted", "PrevData", "UpdateState"]

@@ -129,7 +129,7 @@ def test_a_live_installer_holds_off_a_new_job(routed, core_as):
 
 
 def test_an_archive_being_handed_over_holds_off_a_new_job(routed, core_as):
-    routed.program(mk.SPAWN, gate="spawn")
+    mk.gated(routed, "spawn")
     t = threading.Thread(target=lambda: _apply(core_as("agent"), refused=False), daemon=True)
     t.start()
     try:

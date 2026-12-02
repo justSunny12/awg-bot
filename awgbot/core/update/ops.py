@@ -14,8 +14,7 @@ root. Установщик читает архив уже после того, �
 (`version_lt`): старше — отказ, архив и подпись убраны; та же версия понижением не
 считается. Установщик сверяет ещё раз сам — вторым рубежом.
 
-Команды установщика идут временным юнитом (`systemd-run --collect`): в группе
-процессов службы хоста они были бы сняты вместе с ней на её же остановке. Окружение
+Команды установщика идут временным юнитом (`spawn.py`). Окружение
 юнита — только названное здесь; значения — по форме (шаг набора — латиница и
 цифры, sha256 — hex, роль ключа — из перечня проверки подписи), путь архива —
 свой. Проверка «есть ли на что откатиться» и уборка снимка данных по сроку
@@ -39,7 +38,8 @@ root. Установщик читает архив уже после того, �
 отвергает сценарий восстановления до остановки служб.
 
 Занятость установки: замок установки держит живой процесс (pid в отметке установщика) либо
-архив как раз проверяется здесь и уходит юниту. Отметку пишет установщик; служба хоста
+архив как раз проверяется здесь и уходит юниту. После постановки юнита установки, отката или
+восстановления `_busy` держится, пока установщик не возьмёт замок сам (`spawn.lock_seen`). Отметку пишет установщик; служба хоста
 только читает её и пробует pid сама — агент чужих процессов не пробует. Отметка лежит в
 каталоге данных агента: читается без следования ссылкам, неблокирующим открытием и только
 обычным файлом (канал на её месте не держит поток).
@@ -60,7 +60,7 @@ from datetime import datetime
 from pathlib import Path
 import json
 import os
-from typing import Final, Mapping, Sequence
+from typing import Final, Mapping
 
 from awgbot.core import verify
 from awgbot.core.os.host import Host, errno_word, read_failed, tail
@@ -68,14 +68,15 @@ from awgbot.core.os.jobs import Jobs
 from awgbot.core.update._res import (ARCHIVE_PREFIX, BACKUPS, PENDING, PENDING_PLAN, RESTORE_PREFIX, RUNNING,
                                      SIG_SUFFIX, TMP_DIR, UNIT_APPLY, UNIT_COMMIT, UNIT_RESTORE, UNIT_REVERT,
                                      WORK_PREFIX)
-from awgbot.core.update.model import ARCHIVE_MAX, SIG_MAX, Accepted, PrevData, PrevState, UpdateState, Version
+from awgbot.core.update.model import (ARCHIVE_MAX, LOCK_SEEN_S, SIG_MAX, Accepted, PrevData, PrevState, UpdateState,
+                                      Version)
+from awgbot.core.update.spawn import detach, lock_seen, spawn_failed
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import Fd, Moment
 
 log = logging.getLogger("awgbot.core")
 
-SPAWN_S: Final = 20.0                    # запуск временного юнита: работы установщика не ждёт
 RESTORE_STOP_S: Final = 900              # останов юнита восстановления: ловушка и возврат по журналу — до десятка
                                          # остановов и запусков частей и интерфейсов, у каждого свой срок до 90 с
 CHECK_S: Final = 30.0                    # `__update_revert --check`
@@ -147,18 +148,15 @@ def _keyed(fd: int) -> bool:
     return isinstance(key, str) and bool(key)
 
 
-def _spawn_failed(program: str, **more: object) -> ApiError:
-    return ApiError("failed", {"why": "spawn", "program": program, **more})
-
-
 class Update:
     def __init__(self, host: Host, jobs: Jobs, *, awg_bot: str, agent_data: str, state: str | None,
-                 installed: str, keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR) -> None:
+                 installed: str, keys_dir: Path = verify.KEYS_DIR, tmp_dir: str = TMP_DIR, scale: float = 1.0) -> None:
         """`jobs` — реестр заданий службы хоста; `awg_bot` — установщик поставки (полный путь хоста); `agent_data` — каталог данных
         агента (каталог резервных копий); `state` — каталог состояния службы хоста (в нём
         отметка установщика; `None` — каталога нет, установщика тоже); `installed` — версия
         установленной поставки; `keys_dir` — ключи подписи установленной поставки;
-        `tmp_dir` — куда ложится архив (установщик убирает его только из `/tmp`)."""
+        `tmp_dir` — куда ложится архив (установщик убирает его только из `/tmp`); `scale` —
+        множитель срока ожидания замка установщиком (`LOCK_SEEN_S`)."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._bin: Final = awg_bot
@@ -169,7 +167,8 @@ class Update:
         self._backups: Final = f"{self._data}/{BACKUPS}"
         self._state: Final = None if state is None else state.rstrip("/")
         self._running: Final = f"{self._state}/{RUNNING}"
-        self._busy: Final = threading.Lock()        # архив проверяется и уходит юниту
+        self._busy: Final = threading.Lock()        # архив проверяется и уходит юниту, установщик ещё не взял замок
+        self._seen_s: Final = LOCK_SEEN_S * scale
 
     # ── установка выпуска ────────────────────────────────────────────────────
     def apply(self, archive: Fd, sig: str, hold: str, sha256: str) -> Accepted:
@@ -217,10 +216,11 @@ class Update:
                 env["AWG_BOT_VERIFIED_SHA256"] = got.sha256
             if role:
                 env["AWG_BOT_SIGNED"] = role
-            unit = self._detach(UNIT_APPLY, [self._bin, "update", path], env)
+            unit = detach(self._host, UNIT_APPLY, [self._bin, "update", path], env)
         except BaseException:
             self._drop(work)
             raise
+        self._lock_seen()
         log.info("обновление: v%s (sha256 %s…, %s) — установщик запущен юнитом %s", got.version, got.sha256[:12],
                  f"подпись ключом {role}" if role else "без подписи", unit)
         return got
@@ -318,14 +318,21 @@ class Update:
             return False
         return pid > 1 and self._host.exists(f"/proc/{pid}")
 
+    def _lock_seen(self) -> None:
+        """Под `_busy`, после постановки юнита: ждать живой pid установщика в его отметке, не
+        дольше `LOCK_SEEN_S` — без этого между ответом и замком установщика `state().busy` ложно, и
+        вход заданий открыт. Не увидели — ответ как принято: установщик уже отказал и вышел."""
+        if not lock_seen(self._install_running, self._seen_s):
+            log.warning("обновление: установщик не взял замок установки за %g с после запуска юнита", self._seen_s)
+
     # ── служебные команды установщика ────────────────────────────────────────
     def alive(self) -> None:
         self._present()
-        self._detach(UNIT_COMMIT, [self._bin, "__update_guard", "--alive"], {})
+        detach(self._host, UNIT_COMMIT, [self._bin, "__update_guard", "--alive"], {})
 
     def commit(self) -> None:
         self._present()
-        self._detach(UNIT_COMMIT, [self._bin, "__update_commit"], {})
+        detach(self._host, UNIT_COMMIT, [self._bin, "__update_commit"], {})
 
     def revert(self) -> None:
         self._present()
@@ -333,7 +340,8 @@ class Update:
             raise ApiError("busy", {"why": "update"})
         try:
             self._idle()
-            self._detach(UNIT_REVERT, [self._bin, "__update_revert"], {})
+            detach(self._host, UNIT_REVERT, [self._bin, "__update_revert"], {})
+            self._lock_seen()
         finally:
             self._busy.release()
 
@@ -388,13 +396,14 @@ class Update:
                     # замены, оставил бы хост наполовину заменённым, а части — стоящими) и убирает каталог копии
                     # (иначе в `/tmp` осталась бы расшифровываемая копия с ключом в плане). Срок останова — на
                     # ловушку сценария и на этот возврат: их шаги — остановы и запуски частей и интерфейсов
-                    unit = self._detach(UNIT_RESTORE, [self._bin, "restore", "--yes", staged],
-                                        {"AWG_RESTORE_CLEANUP": staged}, unit_env="AWG_RESTORE_UNIT",
-                                        after=[["-" + self._bin, "restore", "--settle"], ["/bin/rm", "-rf", "--", work]],
-                                        stop_s=RESTORE_STOP_S)
+                    unit = detach(self._host, UNIT_RESTORE, [self._bin, "restore", "--yes", staged],
+                                  {"AWG_RESTORE_CLEANUP": staged}, unit_env="AWG_RESTORE_UNIT",
+                                  after=[["-" + self._bin, "restore", "--settle"], ["/bin/rm", "-rf", "--", work]],
+                                  stop_s=RESTORE_STOP_S)
                 except BaseException:
                     self._drop(work)
                     raise
+                self._lock_seen()
             finally:
                 self._busy.release()
         finally:
@@ -470,29 +479,4 @@ class Update:
     def _present(self) -> None:
         """Установщика нет на хосте — юнит не с чем запускать: `failed{why: spawn}`."""
         if not self._host.exists(self._bin):
-            raise _spawn_failed("awg-bot", detail="absent")
-
-    def _detach(self, prefix: str, argv: list[str], env: Mapping[str, str], *, unit_env: str = "",
-                after: Sequence[Sequence[str]] = (), stop_s: int = 0) -> str:
-        """Команда установщика временным юнитом; имя юнита — со случайным хвостом
-        (повтор не упрётся в «юнит уже есть»). `unit_env` — переменная окружения с именем юнита;
-        `after` — команды юнита после выхода основной при любом её исходе (`ExecStopPost=`, по
-        порядку); `stop_s` — срок его останова (`TimeoutStopSec=`). Не запустился —
-        `failed{why: spawn}`; `systemd-run` не ответил в срок — отказ срока как есть (поставлен ли
-        юнит, не известно)."""
-        unit = f"{prefix}-{secrets.token_hex(4)}"
-        setenv = [f"--setenv={key}={value}" for key, value in {**env, **({unit_env: unit} if unit_env else {})}.items()]
-        props = [f"--property=ExecStopPost={' '.join(cmd)}" for cmd in after]
-        if stop_s:
-            props.append(f"--property=TimeoutStopSec={stop_s}")
-        try:
-            self._host.run(["systemd-run", "--collect", "--quiet", *setenv, *props, f"--unit={unit}", *argv],
-                           timeout=SPAWN_S)
-        except ApiError as e:
-            if e.name == "unavailable":                  # systemd-run нет на хосте — тот же исход: не запустился
-                raise _spawn_failed("systemd-run", detail="absent") from None
-            if e.name == "failed" and e.data.get("why") in ("exit", "spawn"):
-                raise _spawn_failed("systemd-run", **{k: v for k, v in e.data.items()
-                                                      if k in ("code", "detail")}) from None
-            raise
-        return unit
+            raise spawn_failed("awg-bot", detail="absent")
