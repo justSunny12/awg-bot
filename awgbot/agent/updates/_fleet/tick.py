@@ -16,8 +16,8 @@ from typing import Final
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit, Out, Rec,
-                                                rec_reason)
+from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, STEP_MAX_S, Emit,
+                                                Out, Rec, rec_reason)
 from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
 from awgbot.agent.updates.model import BUSY_WAIT_S
 from awgbot.agent.updates.github.release import plain
@@ -156,13 +156,14 @@ def run_job(c: Ctx) -> Moment | None:
 
 
 def _deadline(c: Ctx) -> Moment | None:
-    """Ближайший срок, который такт сам видит: ответ шлюза, пропажа шлюза, шаг сервера, повтор догона, конец
-    ожидания свободы перед ступенью сервера (между ними занятость опрашивает такт набора по расписанию)."""
+    """Ближайший срок, который такт сам видит: ответ шлюза, конец минуты вернувшемуся, пропажа шлюза, шаг сервера,
+    повтор догона, конец ожидания свободы перед ступенью сервера (между ними занятость опрашивает такт набора по
+    расписанию)."""
     from datetime import timedelta
     found = []
     for slot in c.store.gw_slots():
         st = gw(c, slot)
-        for key, seconds in (("at", GW_STEP_MAX_S), ("off_since", LOST_AFTER_S)):
+        for key, seconds in (("at", GW_STEP_MAX_S), ("back", BACK_GRACE_S), ("off_since", LOST_AFTER_S)):
             if st.get(key) and (key == "off_since" or st.get("state") in IN_FLIGHT + ("reverting",)):
                 found.append((str(st[key]), seconds))
         if st.get("next_at") and not st.get("final"):

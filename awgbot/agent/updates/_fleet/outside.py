@@ -11,7 +11,9 @@
 Ответ шлюза, вернувшегося посреди своей команды, — только его `upd_ack`: сервер не выводит «done» из версии в
 приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером. Шлюз на связи, молчащий
 на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после хода, — «откат не
-удался»: удержание снято, дальше — обычное ведение вне хода.
+удался»: удержание снято, дальше — обычное ведение вне хода (удержание хода, сменившегося другим, этим не судится:
+сначала `upd_commit`, как в 4.2.0, запись закроет такт после его сдачи). Наставший срок повтора у шлюза на выпуске
+набора или новее его снимается: повторять нечего, а несданный срок держал бы такт.
 """
 from __future__ import annotations
 
@@ -98,7 +100,9 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
         st = gw(c, g["slot"])
         if not (g["participant"] and g["online"]):
             continue
-        if st.get("state") == "reverting" and not st.get("pending") and silent(c, st, g):
+        # удержание хода, сменившегося другим, сначала фиксируется (`upd_commit` ниже), как в 4.2.0
+        moved = bool(st.get("hold") and st.get("run") and st["run"] != r.get("id"))
+        if st.get("state") == "reverting" and not st.get("pending") and not moved and silent(c, st, g):
             st["error"] = why_rec(REVERT_NO_ANSWER)       # откат сдан в сессию, ответа нет — «откат не удался»
             out.merge(outside_ack(c, g["slot"], st, "revert_failed"))
             continue
@@ -139,10 +143,13 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             gw_set(c, slot, st)
         if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
             continue
-        if want is None or ver == want.version or ver is None:
+        if want is None or ver is None:
             continue
-        if ver > want.version:
-            continue                                      # шлюз новее выпуска набора: вниз не ведём
+        if ver >= want.version:                           # на выпуске набора или новее (вниз не ведём)
+            if g["online"] and st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
+                st["next_at"] = ""                        # повторять нечего — срок такт не держит
+                gw_set(c, slot, st)
+            continue
         if st.get("state") == "done" and st.get("target") == want.tag:
             continue                                      # ответил «done» — версию скажет его приветствие
         if st.get("target") and st.get("target") != want.tag and not st.get("run"):
