@@ -137,23 +137,23 @@ def rf_matrix(*, enabled: bool, resolver: bool = True) -> Callable[[World], Awai
 
 def rf_matrix_carried(*, enabled: bool) -> Callable[[Pair], Awaitable[None]]:
     """Матрица с трафиком через шлюзы у Веры и Гоши (`RF_GB`): шлюз «NASPi» подключён после людей (номера
-    устройств — как у эталонов), трафик — приростом таблицы учёта между опросами. Вере доступ выдавали в начале
-    месяца и отозвали (учёт ведётся только по устройствам с доступом); выключенный доступ — выключателем после
+    устройств — как у эталонов), трафик — приростом таблицы учёта между опросами. Вере доступ выдали до подключения
+    шлюза и отозвали после опроса (учёт ведётся только по устройствам с доступом); выключенный доступ — выключателем после
     месяца трафика. Нужно `p.sessions()`."""
     async def build(p: Pair) -> None:
         w = p.server.world
         await A.base(w)
         await A.routing(w)
         devs = await _matrix(w)
-        lent = [3 + i for i, (name, allowed) in enumerate(RF_MATRIX) if name in RF_GB and not allowed]
-        await w.wire(w.admin, routing_api.Api, "routing", "grants_put", lent, True)
+        revoked = [3 + i for i, (name, allowed) in enumerate(RF_MATRIX) if name in RF_GB and not allowed]
+        await w.wire(w.admin, routing_api.Api, "routing", "grants_put", revoked, True)
         await _gateway(p)
         for dev, (name, _allowed) in zip(devs, RF_MATRIX):
             if name in RF_GB:
                 w.agent.model.acct.grow(P.G, (RF_GB[name] - 1) * P.G, dev.id)
         W.at(w, w.clock.now() + STEP)
         P.poll(w)
-        await w.wire(w.admin, routing_api.Api, "routing", "grants_put", lent, False)
+        await w.wire(w.admin, routing_api.Api, "routing", "grants_put", revoked, False)
         if not enabled:
             await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", False)
     return build

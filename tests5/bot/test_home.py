@@ -23,14 +23,13 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Resources
+from awgbot.agent.identity.model import Claimed
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
-from awgbot.agent.identity.model import Claimed
-from awgbot.bot import routers
+from awgbot.bot import routers, screens, show
 from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin import panel as admin_panel
-from awgbot.bot import screens, show
 from awgbot.bot.lists import snapshot
 from awgbot.bot.store import expiry
 from awgbot.bot.roles import GATEWAY, MAIN

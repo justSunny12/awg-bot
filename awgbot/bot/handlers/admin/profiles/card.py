@@ -136,7 +136,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     rows = [dev_kb.Row(int(d.id), device_label.label(
                 d.name, device_label.icon(gateway=d.gateway, reasons=reasons_of.get(int(d.id), frozenset()),
                                           handover=d.handover, online=int(d.id) in online),
-                gateway=d.gateway, foreign=not d.keyed, holder=holders.get(int(d.id), "")), d.gateway)
+                gateway=d.gateway, keyless=not d.keyed, holder=holders.get(int(d.id), "")), d.gateway)
             for d in devices]
     reasons = frozenset(closure.reasons)
     pause = sub.pause

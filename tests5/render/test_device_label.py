@@ -28,10 +28,10 @@ def test_the_icon_follows_the_priority_of_the_previous_version(given, want):
     assert device_label.icon(gateway=gateway, reasons=frozenset(reasons), handover=handover, online=online) == want
 
 
-def test_the_label_marks_a_foreign_peer_a_holder_and_a_gateway():
-    assert device_label.label("Ноут", "🔴", gateway=False, foreign=True, holder="Артём") == "🔴 Ноут ✳️ [Артём]"
-    assert device_label.label("Ноут", "🔴", gateway=False, foreign=False) == "🔴 Ноут"
-    assert device_label.label("NASPi", "🛰", gateway=True, foreign=True, holder="x") == "🛰 NASPi [шлюз]"
+def test_the_label_marks_a_keyless_device_a_holder_and_a_gateway():
+    assert device_label.label("Ноут", "🔴", gateway=False, keyless=True, holder="Артём") == "🔴 Ноут ✳️ [Артём]"
+    assert device_label.label("Ноут", "🔴", gateway=False, keyless=False) == "🔴 Ноут"
+    assert device_label.label("NASPi", "🛰", gateway=True, keyless=True, holder="x") == "🛰 NASPi [шлюз]"
 
 
 def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():

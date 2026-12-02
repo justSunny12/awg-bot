@@ -3,7 +3,7 @@
 шлюзы по разрешению, включённости и самопроверке; на стенде двух ролей (шлюз «NASPi» несёт трафик, учёт через
 шлюзы — таблицей учёта): карточка с трафиком через шлюзы, пауза, ручная блокировка, устройства не влезли, ссылка
 `/start cl-<n>` — та же карточка на месте живого меню или новым сообщением, профиля нет и профиль администратора
-— главная.
+— главная; ссылка своего вида без экрана — команда и служебное убраны, главная новым меню, прежнее гаснет.
 
 Цена ошибки: администратор видит истекающую подписку бессрочной, истёкшую — действующей, предел трафика —
 безлимитом, доступ через шлюзы у того, кому он не выдан, или ссылка из уведомления открывает не тот экран либо
@@ -18,6 +18,7 @@ from typing import Awaitable, Callable
 import pytest
 
 from awgbot.agent.devices import api as devices_api
+from awgbot.bot.store import content
 from awgbot.proto.types import WgKey, WgPriv
 
 from tests5.bot.screens.kit import catalog
@@ -26,7 +27,8 @@ from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit import world_profiles as WP
 from tests5.bot.screens.kit.host import IFACE, SUBNET, _key
 from tests5.bot.screens.kit.pair import Pair, pair
-from tests5.bot.screens.kit.shots import Shot, press, stand, start, take
+from tests5.bot.screens.kit.shots import PEERS, Shot, press, stand, start, take
+from tests5.bot.screens.kit.tape import Tape, serialize
 from tests5.bot.screens.kit.world import ADMIN
 
 READY = (start(""),)
@@ -80,9 +82,6 @@ PAIRED: tuple[tuple[Shot, PairWorld], ...] = (
     _paired("adm.link.cl", (start(f"cl-{WP.KS}"),), WP.carried_late, ready=()),
     _paired("adm.link.cl.live", (start(""), start(f"cl-{WP.KS}")), WP.carried_late, ready=()),
     _paired("adm.link.cl.new", (start(""), start(f"cl-{WP.KS}-n")), WP.carried_late, ready=()),
-    # в 4.2.0 между меню и ссылкой — «📋 Сайты» Ксюши на месте живого меню, без итога; экрана в боте ещё нет,
-    # а последний шаг от него не зависит: меню без итога гаснет так же
-    _paired("adm.snap.trace.plain", (start(""), start(f"cl-{WP.KS}-n")), WP.carried_late, ready=()),
     _paired("adm.cl.admin", _open(WP.ADM), WP.main_carried),
     _paired("adm.link.cl.missing", (start("cl-99"),), WP.main_carried, ready=()),
     _paired("adm.link.cl.admin", (start(f"cl-{WP.ADM}"),), WP.main_carried, ready=()),
@@ -193,6 +192,29 @@ async def test_a_new_link_to_no_card_puts_the_main_below_and_dims_the_live_menu(
         block = await take(Shot("adm.link.x", "admin", (start("cl-99-n"),), WP.people, me=ADMIN, ready=READY), s)
     want = ["> /start cl-99-n", "- delete #1", "- markup off #2", "+ send #3"]
     assert block.split("\n")[1:5] == want and _after(block, "+ send #3") == main
+
+
+@pytest.mark.parametrize("payload", ["online", "online-n"], ids=["live", "new"])
+async def test_a_link_of_a_kind_without_a_screen_clears_the_service_and_sends_the_main_anew(payload, tmp_path,
+                                                                                           monkeypatch, sockdir):
+    """Вид ссылки бот узнаёт, а экрана у него нет: команда и служебное убраны, главная — новым меню, живое гаснет;
+    метка «-n» тут ничего не меняет — экран ссылки и так внизу."""
+    main = await _main(tmp_path, monkeypatch, sockdir)
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await WP.people(s.world)
+        await s.bot.deliver()
+        await s.bot.say(ADMIN, "/start")
+        await s.bot.deliver()
+        served = await s.bot.bot.send_message(ADMIN, "x")
+        await s.bot.db.run(content.add, ADMIN, served.message_id)
+        tape = Tape(s.bot.tg, ADMIN, PEERS)
+        cmd = s.bot.message(ADMIN, f"/start {payload}")
+        tape.step(f"> /start {payload}", person=cmd.message_id)
+        await s.bot.send(cmd)
+        await s.bot.deliver()
+        block = serialize("adm.link.x", "", tape.record())
+    want = [f"> /start {payload}", "- delete #1", "- delete #2", "- markup off #3", "+ send #4"]
+    assert block.split("\n")[1:6] == want and _after(block, "+ send #4") == main
 
 
 async def _keyless(w) -> None:

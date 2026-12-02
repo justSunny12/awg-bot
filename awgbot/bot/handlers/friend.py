@@ -51,7 +51,8 @@ def _closed(closure: Closure, terms: OwnerTerms) -> tuple[words.Closed, str | No
         return "traffic", pause
     if pause is not None:
         return "paused", pause
-    if terms.status == "expired":
+    # причину ставит такт сроков; конец периода, прошедший до такта, доступ ещё не закрыл
+    if "expiry" in closure.shown:
         return "expired", pause
     if "admin_notified" in closure.shown:
         return "blocked", pause
