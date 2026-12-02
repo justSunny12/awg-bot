@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, Print, UiLoaded, UiPart
+from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, PRINT_FORM, Print, UiLoaded, UiPart
 from awgbot.agent.channels.telegram.store import UI, Store
 from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.errors import ApiError
@@ -67,7 +67,11 @@ class Parts:
         self._store.put(UI, {"parts": [{"print": p.print} for p in parts]})
 
     def _path(self, print: str) -> Path | None:
-        return None if self._root is None else self._root / print
+        # отпечаток — имя файла в каталоге агента: не по форме — пути нет вовсе, иначе `../bot.db` или абсолютный путь
+        # вывели бы операцию за пределы каталога ждущих частей
+        if self._root is None or PRINT_FORM.fullmatch(print) is None:
+            return None
+        return self._root / print
 
     # ── операции ─────────────────────────────────────────────────────────────
 
@@ -85,6 +89,10 @@ class Parts:
         return fd_of(path.read_bytes())
 
     def taken(self, print: Print, loaded: UiLoaded) -> None:
+        # убирается только часть из перечня ждущих: отпечаток приходит от бота, а файл удаляется правами агента;
+        # чужой или уже убранный — ничего не трогать (повтор приёма той же части — не ошибка)
+        if print not in {p.print for p in self._parts()}:
+            return
         if loaded.why:
             log.warning("часть интерфейса %s отвергнута ботом (%s) — убрана", print, loaded.why)
         self._drop(print)
