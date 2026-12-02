@@ -20,35 +20,20 @@ import asyncio
 import time
 from typing import Any, Awaitable, Callable, Sequence
 
-from awgbot.agent import serve
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.gw.rekey.model import Rekey
-from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.routing.live.probes import HANDSHAKE_MAX_S
 from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
 from awgbot.agent.updates import api as updates_api
-from awgbot.proto.transport.inproc import InProc
-from tools import agentcli
 
-from .agent import Agent
-from .pair import Pair, tick
+from .pair import Pair
 
 WAIT_S = 10.0                          # предел провала: событие второй стороны так и не пришло
 BEAT_S = 30                            # шаг часов между тактами живости (период зонда маршрутизации)
-
-
-def terminal(agent: Agent) -> join_api.Api:
-    """`gw.join` от терминала хоста шлюза: диспетчер агента с классом клиента `cli` и журналом действий стенда."""
-    found = serve.dispatcher(agent.rig.assembled, idem=DbIdem(agent.rig.kernel), log=agent.log)
-    client = InProc(found, client="cli", part="cli", via=serve.PART)
-    client.hello()
-    keyed: Any = agentcli.Keyed(client, agent.path)          # тот же ключ на вызов, что у команды установщика
-    api: join_api.Api = agentcli.of(join_api.Api, "gw.join", keyed)
-    return api
 
 
 async def until(what: str, probe: Callable[[], Any], limit: float = WAIT_S) -> Any:
@@ -95,7 +80,7 @@ async def code(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     issued = await issue(p, gateway, device)
     (iface,) = set(links) - before
     p.wire(gateway, iface)
-    term = terminal(p.gateways[gateway].agent)
+    term = p.gateways[gateway].agent.terminal()
     first: Progress = term.begin(issued.command)
     assert first.phase == "pairing", first
     shown: Progress = await until("код сверки на терминале шлюза", lambda: _code(term))
@@ -111,7 +96,9 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     """Слот шлюза `gateway` пары сопряжением до конца: смена ключей линка закреплена обеими сторонами, первый
     документ применён, шлюз в фазе `done`, заявок у сервера нет, бот шлюза принят на положенном токене. Такты,
     которые в работе зовёт планировщик по просьбе сторон, зовёт мир — когда сторона дошла до места, где их
-    просит. Нужно `p.sessions()`. Ответ — номер слота."""
+    просит. Замер монитора шлюза планировщик зовёт и при старте роли, и по сроку — не только после конца
+    сопряжения: мир зовёт его и до `gw.join.finish`, а не прячет гонку порядком тактов. Нужно `p.sessions()`.
+    Ответ — номер слота."""
     slot = await code(p, gateway, device)
     server, gw = p.server, p.gateways[gateway]
     slots = server.agent.api("slots")
@@ -120,8 +107,10 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     await _tick(server, "slots.rekey_commit")
     rekey = gw.agent.api("gw.rekey")
     await until("шлюз закрепил новые ключи", lambda: _fixed(rekey.state()))
+    await _tick(gw, "gw.mon.tick")
+    await _tick(gw, "gw.mon.push")
     await _tick(gw, "gw.join.finish")
-    term = terminal(gw.agent)
+    term = gw.agent.terminal()
     channel = gw.agent.api("gw.channel")
     await until("шлюз на постоянных ключах открыл обычную сессию",
                 lambda: _phase(term) == "linked" and _open(channel.state()))
@@ -185,7 +174,7 @@ def _applied(got: Any) -> bool:
 async def _tick(stand: Any, job: str) -> Any:
     """Такт в своём потоке, как у планировщика: такт, который спрашивает бота роли синхронным вызовом, из цикла
     событий стенда (там же живёт соединение бота) ждал бы сам себя."""
-    return await asyncio.to_thread(tick, stand, job)
+    return await asyncio.to_thread(stand.agent.tick, job)
 
 
 def _open(got: State) -> bool:
@@ -206,4 +195,4 @@ def _phase(term: join_api.Api) -> str:
     return "" if got is None else got.phase
 
 
-__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "fall", "issue", "join", "settled", "terminal", "until", "until_async"]
+__all__ = ["BEAT_S", "WAIT_S", "alive", "code", "fall", "issue", "join", "settled", "until", "until_async"]

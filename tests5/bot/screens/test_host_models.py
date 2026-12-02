@@ -146,7 +146,7 @@ GW_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]
     ("job.wait", ("0000000000000001", 10), (("link.gw_join_finish", (None, GwEnv())),)),
     ("iface.params", (IfName(LINK),), ()), ("link.gw_env", (), ()), ("unit.state", ("awg-link-gw.service",), ()),
     ("link.gw_env_put", (GwEnv(lan_mode=True, lan_subnets=(Net4("192.0.2.0/24"),), link_channel_port=Port(51830)),
-                         ("resolver",)), ()),
+                         ("resolver",)), (("link.gw_join_finish", (None, GwEnv())),)),   # юнит — после `install`
     ("link.gw_reassert", (), ()),
     ("iface.handshake", (IfName(LINK),), ()), ("iface.handshake", (IfName(UPLINK),), ()),
     ("iface.show", (IfName(LINK),), ()),
@@ -352,6 +352,7 @@ def test_joined_gateway_keeps_standing_uplink() -> None:
 def test_env_put_writes_and_answers_previous() -> None:
     w = World()
     patch = GwEnv(lan_mode=True, lan_subnets=(Net4("198.51.100.0/24"),), link_channel_port=Port(51830))
+    _call(w.gwh, "link.gw_join_finish", None, GwEnv())          # юнита обвязки нет до полной обвязки сопряжения
     got = _call(w.gwh, "link.gw_env_put", patch, ("admin_ips",))
     assert got.changed is True
     assert got.prev == GwEnv(lan_mode=False, lan_subnets=(), link_channel_port=None, admin_ips=())

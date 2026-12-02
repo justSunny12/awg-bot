@@ -152,7 +152,7 @@ class Scene:
         j = self.join = fake(join_api.Api)
         j.answer_with("phase", lambda: self.phase)
         j.answer_with("fresh_uplink", lambda: self.fresh)
-        self._on(j, "join", "doc_applied", lambda: self.phase in ("accepted", "linked"))
+        self._on(j, "join", "doc_applied", lambda: self.phase == "linked")
         a = self.ask = fake(ask_api.Api)
         self._on(a, "ask", "asked", lambda section: None)
         self._on(a, "ask", "closed", lambda section, how: None)

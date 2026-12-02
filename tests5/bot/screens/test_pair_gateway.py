@@ -23,6 +23,7 @@ from awgbot.agent.updates._host.marks import GUARD, Marks
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import GwLocal
+from awgbot.core.link.model import GwEnv
 from awgbot.proto.types import Fd, Port
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -220,9 +221,10 @@ async def test_the_restarted_gateway_role_keeps_its_base_and_slot(tmp_path, monk
                            lambda: p.gateway.agent.api("gw.channel").state().online)
             role = p.gateway.agent.api("gw.channel").server().role
         after = p.gateway.agent
+        version = p.server.agent.api("slots").channel(slot).version     # роль сервера отвечает, пока пара жива
     assert after is not before and before.stopped
     assert role is not None
-    assert p.server.agent.api("slots").channel(slot).version == VERSION
+    assert version == VERSION
 
 
 def _update(installer: Installer, op: str, *args):
@@ -280,6 +282,25 @@ def test_the_entry_filter_settings_are_what_the_agent_wrote():
     got = _local(host, "gw_local")
     assert (got.ssh_port, got.ssh_filter, got.ssh_allow) == (2222, True, ("198.51.100.7",))
     assert _local(host, "gw_local_put", GwLocal(ssh_port=Port(22))) is True and _local(host, "gw_local").ssh_port == 22
+
+
+def _env_put(host: GatewayHost, patch: GwEnv):
+    value = host.fake().of("link", core_api("link")).gw_env_put(patch)
+    check_wire("core", "link.gw_env_put", methods_of(core_api("link"))["gw_env_put"], result=value, check_result=True)
+    return value
+
+
+def test_the_binding_unit_is_absent_until_the_join_installs_it():
+    """Юнита обвязки нет, пока сопряжение не поставило полную обвязку: параметры юнита переписать нечем — отказ
+    той формы, что у службы хоста. Шлюз, подключённый до стенда, юнит уже имеет."""
+    fresh = GatewayHost(joined=False)
+    with pytest.raises(HostRefused) as absent:
+        _env_put(fresh, GwEnv(lan_mode=True))
+    found = absent.value.refusal
+    assert (found.op, found.code, found.path, found.why) == ("link.gw_env_put", "invalid", "unit", "absent")
+    fresh.join.gw_join_finish(None, GwEnv())
+    assert _env_put(fresh, GwEnv(lan_mode=True)).changed is True
+    assert _env_put(GatewayHost(), GwEnv(lan_mode=True)).changed is True
 
 
 SHOTS = (_shot("gw.panel.channel.active"), _shot("gw.panel.unmarked.online"),   # для потолка «эталон без сценария»

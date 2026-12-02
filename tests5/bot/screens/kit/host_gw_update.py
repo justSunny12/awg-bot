@@ -2,16 +2,17 @@
 (`update.apply`) и итог сторожа обновления — метками в каталоге данных агента, как их кладёт установщик.
 
     installer = Installer(data=<каталог роли> / "data")
-    installer.attach(agent.host)              # к подставной службе хоста роли (после каждого подъёма роли)
+    installer.attach(agent.host)              # к подставной службе хоста роли (она переживает перезапуск агента)
     …                                         # агент отдал ступень: `installer.taken`, установка идёт
     installer.rolled_back(prev, at)           # сторож вернул прежнюю версию: метка отката, установка кончилась
+    installer.version                         # выпуск на хосте: на нём служба хоста поднимает роль
 
 Поставка проверяется по sha256, который назвал агент: ключей подписи в поставке стенда нет, и служба хоста так и
 отвечает (`signed=False`). Версию принятого архива служба читает из него самого — первой строкой (`archive`), как
 настоящая читает файл версии поставки; чужая сумма или архив без версии — отказ `denied` с кодом проверки.
-Процесса новой версии на стенде нет: агент один на процесс, и его выпуск — общий атрибут для всех ролей стенда.
-Неудача, которую видит сторож (новый процесс не отметился за окно), поэтому приходит прямо итогом — меткой отката;
-сторож к этому моменту снят.
+Установленный выпуск (`version`) — то, на чём служба хоста поднимает роль после перезапуска. Итог сторожа (новый
+процесс не отметился за окно) приходит меткой отката и возвращает на хост прежний выпуск; сторож к этому моменту
+снят.
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ from awgbot.agent.updates.model import GUARD_MINUTES
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted, UpdateState
 from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
+
+from .agent import VERSION
 
 HEAD = "awg-bot "                              # первая строка архива: «awg-bot <версия>»
 
@@ -51,8 +54,10 @@ def _denied(why: str) -> HostRefused:
 @dataclass
 class Installer:
     """Установщик хоста роли. `data` — каталог данных агента (метки); `busy` — установка идёт (замок держит
-    установщик); `taken` — принятые поставки по порядку: (версия, шаг набора)."""
+    установщик); `taken` — принятые поставки по порядку: (версия, шаг набора); `version` — выпуск, который стоит
+    на хосте."""
     data: Path
+    version: str = VERSION
     busy: bool = False
     taken: list[tuple[str, str]] = field(default_factory=list)
 
@@ -93,6 +98,7 @@ class Installer:
         (self.data / GUARD).unlink(missing_ok=True)
         mark = {"version": version, "prev": prev, "at": at, "minutes": minutes}
         (self.data / ROLLED).write_text(json.dumps(mark) + "\n", encoding="utf-8")
+        self.version = prev
         self.busy = False
 
 

@@ -24,12 +24,12 @@ from multiprocessing.connection import Connection, wait
 from typing import Any, Callable, Mapping
 
 from . import proc_child
+from .agent import STOP_S
 from .proc_child import Fault, Job
 
 PRELOAD = ["tests5.bot.screens.kit.proc_child", "tests5.bot.screens.kit.proc_role", "tests5.roles._make",
            "awgbot.agent.serve"]
 WAIT_S = 30.0                        # предел провала: роль не ответила на вызов мира
-STOP_S = 5.0                         # предел остановки процесса роли на каждом шаге (down, terminate)
 TAIL = 40                            # строк журнала роли в провале
 
 _ctx = multiprocessing.get_context("forkserver")

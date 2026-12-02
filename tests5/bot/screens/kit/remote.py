@@ -30,13 +30,19 @@ from awgbot.agent.identity.model import Purpose
 from awgbot.agent.kernel.wiring import Role
 
 from . import hostsock
-from .agent import LINE, STARTS_UNMODELED, STOP_S, VERSION, ZONE, Codes, _missing
+from .agent import LINE, STOP_S, VERSION, ZONE, Codes, _missing
 from .clockfile import WorldClock
 from .host import ServerHost
 from .host_gw import GatewayHost
 from .loop import Loop
 from .proc import RoleProc
 from .proc_child import Job
+
+
+# шаги старта роли сервера, которые не проходят у роли в своём процессе: служба хоста за сокетом на операцию без
+# ответа модели отказывает `internal`, как в работе, и сверка пиров и вставка резолвера отказ службы хоста переживают;
+# в процессе тестов подставная служба бросает `Unprogrammed` — не отказ службы, и шаг не проходит (`STARTS_UNMODELED`)
+SERVER_STARTS = frozenset({"resolver.admin"})
 
 
 def _level() -> int:
@@ -147,16 +153,18 @@ class RemoteAgent:
         """Процесс роли убит сигналом: файлы адресов линка он не снял — их снимает следующий `restart` или `down`."""
         self.proc.kill()
 
-    async def restart(self, version: str | None = None, *, line: str | None = None,
+    async def restart(self, version: str | Callable[[], str] | None = None, *, line: str | None = None,
                       stopped: Callable[[], None] | None = None) -> RemoteAgent:
         """Служба хоста перезапустила роль: прежний процесс остановлен (или убит), новый — на выпуске `version`
-        (`None` — прежний) над той же базой, службой хоста, часами и выпуском кодов. `stopped` — что случилось на
-        хосте, пока роли не было."""
+        (`None` — прежний; функция — выпуск, который стоит на хосте, когда роли нет: её спрашивают после
+        `stopped`) над той же базой, службой хоста, часами и выпуском кодов. `stopped` — что случилось на хосте,
+        пока роли не было."""
         assert not self.stopped, "роль уже остановлена: перезапускать нечего"
         await asyncio.to_thread(self._halt)
         if stopped is not None:
             stopped()
-        job = dataclasses.replace(self.job, version=version or self.job.version, line=line or self.job.line,
+        found = version() if callable(version) else version
+        job = dataclasses.replace(self.job, version=found or self.job.version, line=line or self.job.line,
                                   reopen=True, log_level=_level())
         fresh = RemoteAgent(job, self.side, self.clock, self._codes, self.nets, before=self.unanswered())
         await fresh._up()
@@ -210,11 +218,11 @@ async def launch(tmp_path: str | Path, sockdir: str, *, role: Role, name: str, c
     """Роль `role` в своём процессе на выпуске `version`: каталог роли `tmp_path`, сокеты агента и службы хоста —
     в `sockdir`, имя хоста — `name`, часы — файл мира, канал линка — каталог `links`. `model` — модель хоста (`None`
     — модель роли по умолчанию), `nets` — сетевые порты сборок по имени модуля, `unmodeled` — шаги старта, которые
-    модель хоста не отвечает (`None` — перечень роли сервера у сервера, пустой у шлюза), `codes` — выпуск кодов."""
+    модель хоста не отвечает (`None` — `SERVER_STARTS` у сервера, пустой у шлюза), `codes` — выпуск кодов."""
     found = model if model is not None else (ServerHost() if role == "server" else GatewayHost())
     if found.moment is None:
         found.moment = clock.moment
-    skipped = unmodeled if unmodeled is not None else (STARTS_UNMODELED if role == "server" else frozenset())
+    skipped = unmodeled if unmodeled is not None else (SERVER_STARTS if role == "server" else frozenset())
     side = HostSide(found, os.path.join(sockdir, "core.sock"))
     ports = ("code", "listened") + (("dial",) if role == "gateway" else ()) + (("net",) if nets else ())
     job = Job(version=version, line=line, name=name, role=role, tmp=str(tmp_path), sockdir=sockdir,
@@ -229,4 +237,4 @@ async def launch(tmp_path: str | Path, sockdir: str, *, role: Role, name: str, c
     return remote
 
 
-__all__ = ["HostSide", "RemoteAgent", "launch"]
+__all__ = ["HostSide", "RemoteAgent", "SERVER_STARTS", "launch"]

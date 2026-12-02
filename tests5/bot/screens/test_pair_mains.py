@@ -1,13 +1,16 @@
-"""Стенд двух ролей: сервер и шлюз в одном стенде, канал линка в памяти через швы транспорта обеих сторон.
+"""Стенд двух ролей: сервер и шлюз — каждая роль в своём процессе, канал линка — каталог сокетов через швы
+транспорта обеих сторон.
 
 Цена ошибки: эталоны, которым нужен слот или сеанс канала (панель шлюза с ролью от сервера, главная
 администратора со строкой доступа через шлюзы), проверяются по подставленному состоянию, а не по тому, что
 сервер и шлюз сказали бы друг другу; канал стенда, который молча теряет строку или соединяет без слушателя,
 даёт зелёный эталон там, где в работе связи нет; пара, чей пробел модели хоста проглотил поток сессии, зелёная
-там, где шлюз в работе не подключился бы.
+там, где шлюз в работе не подключился бы; шлюз, который служба хоста подняла после установки, на выпуске процесса
+тестов — эталоны обновления, где сервер и шлюз на разных выпусках, не собрать.
 """
 from __future__ import annotations
 
+import os
 import socket
 import time
 
@@ -23,48 +26,11 @@ from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_gw as GW
 from tests5.bot.screens.kit.agent import VERSION
 from tests5.bot.screens.kit.bot import GW_TOKENS
-from tests5.bot.screens.kit.pair import Bridge, pair
-from tests5.bot.screens.kit.world_updates import Releases
+from tests5.bot.screens.kit.pair import pair
+from tests5.bot.screens.kit.world_updates import TARGET, Releases
+from awgbot.proto import release as own_release
 
 LINK_SRV = "10.9.0.1"                  # адрес сервера в /30 линка
-LIMIT = 4096
-
-
-def test_the_bridge_carries_lines_both_ways():
-    bridge = Bridge()
-    lis = bridge.listen(LINK_SRV, 8443)
-    gw = bridge.connect(LINK_SRV, 8443, 1.0)
-    srv = lis.accept(1.0)
-    assert srv is not None and srv.local == LINK_SRV and srv.peer == "10.9.0.2"
-    try:
-        assert gw.write(b"hello\n", 1.0) and srv.readline(LIMIT, 1.0) == b"hello\n"
-        assert srv.write(b"back\n", 1.0) and gw.readline(LIMIT, 1.0) == b"back\n"
-        gw.close()
-        assert srv.readline(LIMIT, 1.0) == b""                 # конец соединения виден второй стороне
-    finally:
-        srv.close()
-        lis.close()
-    assert bridge.dialed == [(LINK_SRV, 8443)]
-
-
-def test_without_a_listener_the_gateway_gets_a_refusal_like_tcp():
-    bridge = Bridge()
-    with pytest.raises(OSError):
-        bridge.connect(LINK_SRV, 8443, 1.0)
-    lis = bridge.listen(LINK_SRV, 8443)
-    with pytest.raises(OSError):
-        bridge.listen(LINK_SRV, 8443)                           # адрес занят, как у TCP
-    lis.close()
-    assert bridge.listening() == []
-    with pytest.raises(OSError):
-        bridge.connect(LINK_SRV, 8443, 1.0)                     # снятый слушатель соединений не берёт
-
-
-def test_a_closed_listener_wakes_its_waiting_accept():
-    lis = Bridge().listen(LINK_SRV, 8443)
-    lis.close()
-    started = time.monotonic()
-    assert lis.accept(30.0) is None and time.monotonic() - started < 5.0
 
 
 def test_the_server_side_connection_is_the_seam_of_the_slot_listener():
@@ -86,7 +52,7 @@ async def test_both_roles_come_up_on_one_clock_each_with_its_own_bot(tmp_path, m
         await GW.admin(p.gateway.world)
         with p.sessions():
             # слотов нет: сервер не слушает ни одного линка, шлюзу не к кому соединяться
-            assert p.bridge.listening() == []
+            assert p.links.listening() == []
 
 
 async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monkeypatch, sockdir):
@@ -101,12 +67,12 @@ async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monk
         w = p.server.world
         slots = await w.wire(w.admin, slots_api.Api, "slots", "list")
         assert [s.id for s in slots] == [slot]
-        acts = [(actor.split(":")[0], op) for actor, op, outcome in p.gateway.agent.log.acts if outcome == "ok"]
+        acts = [(actor.split(":")[0], op) for actor, op, outcome in p.gateway.agent.acts() if outcome == "ok"]
         assert ("cli", "gw.join.begin") in acts                       # команда пришла с терминала шлюза
         # бот шлюза — свой, с токеном: записан на номер слота до команды, команда несёт уже записанный
         bot = await w.wire(w.admin, slots_api.Api, "slots", "bot", slot)
         assert bot.token and not bot.off
-        server_ok = [op for _actor, op, outcome in p.server.agent.log.acts if outcome == "ok"]
+        server_ok = [op for _actor, op, outcome in p.server.agent.acts() if outcome == "ok"]
         assert server_ok.index("slots.join_bot_put") < server_ok.index("slots.join_issue"), server_ok
 
 
@@ -117,6 +83,27 @@ async def test_both_roles_name_the_release_of_the_stand_as_installed(tmp_path, m
         server = await w.wire(w.admin, updates_api.Api, "updates", "installed")
         gateway = p.gateway.agent.api("updates").installed()
     assert (server.version, gateway.version) == (VERSION, VERSION) == ("1.2.3", "1.2.3")
+
+
+async def test_each_role_of_the_pair_is_its_own_process_and_none_outlives_the_pair(tmp_path, monkeypatch, sockdir):
+    async with pair(tmp_path, monkeypatch, sockdir, gateways=2) as p:
+        procs = [s.agent.proc for s in p.stands()]
+        assert all(proc.alive() for proc in procs)
+        assert len({proc.pid for proc in procs} | {os.getpid()}) == 4
+    assert not any(proc.alive() for proc in procs)
+
+
+async def test_the_host_service_restarts_the_gateway_on_the_release_its_installer_names(tmp_path, monkeypatch,
+                                                                                    sockdir):
+    """Выпуск процесса роли — то, что стоит на хосте: сервер и процесс тестов остаются на своём."""
+    async with pair(tmp_path, monkeypatch, sockdir) as p:
+        p.installers[0].version = TARGET
+        before = p.gateway.agent
+        await p.restart(0)
+        gateway = p.gateway.agent.api("updates").installed()
+        server = p.server.agent.api("updates").installed()
+    assert before.stopped and p.gateway.agent is not before
+    assert (gateway.version, server.version, own_release.VERSION) == (TARGET, VERSION, VERSION)
 
 
 async def test_two_gateways_come_up_with_the_server_on_one_clock_each_with_its_socket_and_bot(
@@ -132,7 +119,7 @@ async def test_two_gateways_come_up_with_the_server_on_one_clock_each_with_its_s
         await W.admin(p.server.world)
         measured = await W.measure(p.server.world)
         with p.sessions():
-            assert p.bridge.listening() == []
+            assert p.links.listening() == []
     assert measured.hostname == "pi"                     # имя сервера — заданное паре, не имя машины тестов
 
 

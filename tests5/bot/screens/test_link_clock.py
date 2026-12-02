@@ -197,10 +197,28 @@ def test_the_role_clock_does_not_move_and_refuses_a_moment_from_the_past(tmp_pat
         role.now()
 
 
-def test_a_rule_based_zone_is_refused(tmp_path):
+def test_the_role_reads_the_file_only_after_a_write_of_the_world(tmp_path):
+    world = WorldClock(tmp_path / "now")
+    role = RoleClock(world.path)
+    for _ in range(100):
+        assert role.now() == T0
+    assert role.reads == 1
+    world.shift(seconds=1)
+    assert [role.now(), role.now()] == [T0 + timedelta(seconds=1)] * 2 and role.reads == 2
+    world.set(world.now())                                      # тот же момент — тоже запись
+    assert role.now() == T0 + timedelta(seconds=1) and role.reads == 3
+
+
+def test_a_moment_in_a_rule_based_zone_reaches_the_role_as_the_same_instant_and_local_time(tmp_path):
     from zoneinfo import ZoneInfo
-    with pytest.raises(ValueError):
-        WorldClock(tmp_path / "now", start=T0.astimezone(ZoneInfo("Europe/Moscow")))
+    world = WorldClock(tmp_path / "now", start=T0.astimezone(ZoneInfo("Europe/Moscow")))
+    role = RoleClock(world.path)
+    at = (T0 + timedelta(hours=1)).astimezone(ZoneInfo("Asia/Yekaterinburg"))
+    world.set(at)
+    got = role.now()
+    assert world.now() is at                                    # у мира момент — как его поставили
+    assert got == at and got.utcoffset() == at.utcoffset()
+    assert got.replace(tzinfo=None) == at.replace(tzinfo=None)  # местное время то же
 
 
 WRITES = 100

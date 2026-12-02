@@ -107,10 +107,18 @@ class GwJoin:
             if getattr(self.extra, f.name) is not None}
         return dataclasses.replace(base, **{**over, **self.written})
 
+    def unit(self) -> bool:
+        """Юнит обвязки стоит: шлюз подключён до стенда либо полная обвязка сопряжения (`install`) поставлена."""
+        return self._host().joined or "gwjoin" in self.jobs.values()
+
     def gw_env_put(self, patch: GwEnv, drop: tuple[str, ...] = ()) -> GwEnvPut:
         """`link.gw_env_put`: названные поля записаны, поля из `drop` сняты; в ответе — прежние значения тех же
-        полей и какие из них не были заданы. Режим локальной сети — тот же факт, что у обвязки (`gw_state`)."""
+        полей и какие из них не были заданы. Режим локальной сети — тот же факт, что у обвязки (`gw_state`). Юнита
+        обвязки нет (до `install`) — переписывать нечего: отказ `invalid(unit, absent)`, как у службы хоста."""
         host = self._host()
+        if not self.unit():
+            raise HostRefused(HostRefusal(op="link.gw_env_put", code="invalid", why="absent", detail="",
+                                          path="unit"))
         before = host.gw_env()
         named = {f.name: getattr(patch, f.name) for f in dataclasses.fields(GwEnv)
                  if getattr(patch, f.name) is not None}

@@ -29,7 +29,7 @@ from awgbot.agent.updates.github import meta as release_meta
 
 from .agent import LINE, VERSION
 from .host_gw_update import archive
-from .pair import Pair, tick
+from .pair import Pair
 from .world_pair import until
 
 REPO = str(updates_model.REPO.default)
@@ -90,7 +90,7 @@ async def fleet(p: Pair, releases: Releases, *, gateway: int | None = 0, version
     w = p.server.world
     await w.wire(w.admin, updates_api.Api, "updates", "check")
     await w.wire(w.admin, updates_api.Api, "updates", "fleet_start", "v" + version)
-    await asyncio.to_thread(tick, p.server, "updates.fleet")      # такт в своём потоке, как у планировщика
+    await asyncio.to_thread(p.server.agent.tick, "updates.fleet")      # такт в своём потоке, как у планировщика
     if gateway is not None:
         upd = p.gateways[gateway].agent.api("gw.upd")
         await until(f"шлюз {gateway} принял команду обновления", lambda: upd.state().state == "checking")
@@ -108,7 +108,7 @@ async def staged(p: Pair, gateway: int = 0) -> None:
 async def rolled_back(p: Pair, gateway: int = 0) -> None:
     """Установщик перезапустил роль шлюза `gateway` на новой версии, новый процесс за окно сторожа не отметился —
     сторож вернул прежнюю (`VERSION`) и перезапустил роль снова: метка отката в каталоге данных, процесс — новый
-    над той же базой. Сессии должны быть закрыты."""
+    над той же базой на прежнем выпуске. Сессии должны быть закрыты."""
     at = p.clock.now().isoformat(timespec="seconds")
     await p.restart(gateway, stopped=lambda: p.installers[gateway].rolled_back(VERSION, at))
 
