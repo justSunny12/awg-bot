@@ -3,7 +3,8 @@
 Цена ошибки: часть чужого бота, легшая в базу, — `/start` удаляет свои сообщения по чужим номерам; приём, тронувший
 базу при негодной части, — живое меню и окна потеряны ни за что; повтор той же части, применённый второй раз, —
 откат показа, сделанного после первого приёма; таблица, попавшая в часть без решения, — в копию уезжают журнал
-отправленного (повтор уже доставленного на новом хосте), обещание перезапуска (правка чужого сообщения) или снимки.
+отправленного (повтор уже доставленного на новом хосте), обещание перезапуска (правка чужого сообщения), снимки,
+живые записи и окна итогов (ход набора и итоги, которые ведёт текущий хост, правились бы по номерам прежнего).
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ def _table(d, sql: str) -> list[tuple]:
         return [tuple(r) for r in cur.execute(sql)]
 
 
-def test_the_part_brings_menus_history_service_messages_live_records_and_windows(db, tmp_path):
+def test_the_part_brings_menus_history_and_service_messages_only(db, tmp_path):
     _fill(db)
     data = part.export(db, BOT)
     other = open_db(tmp_path / "other")
@@ -45,10 +46,10 @@ def test_the_part_brings_menus_history_service_messages_live_records_and_windows
         assert (nav.live(other, 77), nav.live(other, 78)) == (12, 20)
         assert nav.pop_history(other, 77) == [10, 11, 12]
         assert content.pop(other, 77) == [13, 14]
-        assert (live.of(other, "fleet:5", 77), live.of(other, "join:2:9", 78)) == (30, 31)
-        assert report.windows(other) == [(77, 41)]
-        # отметка момента чата приехала: итог старше последнего окна — запоздалый и прежних не трогает
-        assert report.turn(other, 77, 42, T1) == [42]
+        # живые записи, окна итогов и отметка момента чата остаются за хостом, где их вели
+        assert (live.of(other, "fleet:5", 77), live.of(other, "join:2:9", 78)) == (None, None)
+        assert report.windows(other) == []
+        assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == []
     finally:
         other.close()
 
@@ -74,8 +75,9 @@ def test_the_own_part_replaces_what_was_there(db, tmp_path):
         report.turn(other, 99, 503, T2)
         part.load(other, part.export(db, BOT), BOT)
         assert nav.live(other, 99) is None and nav.pop_history(other, 99) == [] and content.pop(other, 99) == []
-        assert live.of(other, "q:link", 99) is None and report.windows(other) == [(77, 41)]
-        assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == [(f"{meta.REPORT}:77",)]
+        # живые записи и окна текущего хоста приём не трогает
+        assert live.of(other, "q:link", 99) == 502 and report.windows(other) == [(99, 503)]
+        assert _table(other, "SELECT key FROM ui_meta WHERE key LIKE 'report:%'") == [(f"{meta.REPORT}:99",)]
     finally:
         other.close()
 
@@ -87,8 +89,6 @@ def test_a_part_of_another_bot_lays_nothing(db, tmp_path):
         nav.touch(other, 77, 500)
         before = part.export(other, BOT)
         assert part.load(other, part.export(db, BOT), 1).why == ""
-        assert part.load(other, part.export(db, None), BOT).why == ""
-        assert part.load(other, part.export(db, BOT), None).why == ""
         assert part.export(other, BOT) == before
     finally:
         other.close()
@@ -100,11 +100,16 @@ def test_a_part_of_another_kind_or_unreadable_is_format_and_the_base_is_untouche
     good = json.loads(before)
     bad = [b"", b"\xff\xfe", b"not json", b"[]", json.dumps({**good, "kind": "awg-bot-ui/1"}).encode(),
            json.dumps({**good, "bot": "4242"}).encode(), json.dumps({**good, "bot": True}).encode(),
+           # номер своего бота есть всегда (из токена): часть без номера — не наш вид
+           json.dumps({**good, "bot": None}).encode(), json.dumps({k: v for k, v in good.items() if k != "bot"}).encode(),
+           json.dumps({**good, "bot": 1 << 63}).encode(),
            json.dumps({**good, "tables": {"ui_nav": [[77]]}}).encode(),
            json.dumps({**good, "tables": {"ui_nav": [[77, "12"]]}}).encode(),
-           json.dumps({**good, "tables": {"ui_live": [["k", 77, 1, 5]]}}).encode(),
-           json.dumps({**good, "marks": {"zone": "UTC"}}).encode(),
-           json.dumps({**good, "marks": {"report:x": T1}}).encode(),
+           # целое шире 64 бит sqlite не примет — не наш вид, а не сбой базы
+           json.dumps({**good, "tables": {"ui_nav": [[77, 1 << 63]]}}).encode(),
+           json.dumps({**good, "tables": {"ui_content": [[-(1 << 63) - 1, 1]]}}).encode(),
+           # вложенность сверх стека разбора
+           b"[" * 200000 + b"]" * 200000, b'{"kind":' + b"[" * 200000 + b"]" * 200000 + b"}",
            # два живых меню одного чата — не наш вид, а не повод потерять базу
            json.dumps({**good, "tables": {"ui_nav": [[5, 1], [5, 2]]}}).encode()]
     for data in bad:
@@ -151,11 +156,11 @@ def test_the_sent_log_the_restart_promise_zone_display_and_snapshots_stay_out(db
                     "VALUES (77, 900, ?, '', '[]', 'DUMMY-html', '', 0, ?)", (AT, AT))
     data = part.export(db, BOT)
     doc = json.loads(data)
-    assert set(doc) == {"kind", "bot", "tables", "marks"} and doc["bot"] == BOT
-    assert set(doc["tables"]) == {"ui_nav", "ui_nav_history", "ui_content", "ui_live", "ui_report"}
-    assert set(doc["marks"]) == {f"{meta.REPORT}:77"}
+    assert set(doc) == {"kind", "bot", "tables"} and doc["bot"] == BOT
+    assert set(doc["tables"]) == {"ui_nav", "ui_nav_history", "ui_content"}
     for word in (b"ui_sent", b"evt_DUMMY", b"Europe/Moscow", b"DUMMY-print", b"snapDUMMY", b"DUMMY-html",
-                 b"DUMMY-title", b"restart"):
+                 b"DUMMY-title", b"restart", b"ui_live", b"fleet:5", b"join:2:9", b"ui_report", b"report:",
+                 T1.encode(), T2.encode()):
         assert word not in data, word
     # и приём их не трогает: обещание, журнал и пояс того хоста остаются его
     other = open_db(tmp_path / "other")

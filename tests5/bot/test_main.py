@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import signal
@@ -38,6 +39,8 @@ from awgbot.bot.lists import msgs as lists_msgs
 from awgbot.bot.lists.msgs import heal
 from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.store import meta, open_store
+from awgbot.bot.uipart import read
+from awgbot.proto.errors import RemoteError
 from awgbot.bot.tg.alive import Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.kit.tg import ME, Reply, Tg, hang, net, ok, unauthorized
@@ -227,6 +230,27 @@ async def test_an_unreachable_telegram_names_unreachable_and_polls_anyway(sockdi
         await until(lambda: len(s.agent.named) == 1 and s.polls() >= 1)
         assert s.agent.named[0].why == "unreachable"
         assert "setMyCommands" not in s.tg.names(), "профиль без имени бота не показывается"
+
+
+async def test_an_unreachable_telegram_at_the_start_keeps_the_own_number_in_the_ui_part(sockdir):
+    async with stand(sockdir, _tg(net(connect=False))) as s:
+        s.run()
+        await until(lambda: len(s.agent.named) == 1)
+        assert s.agent.named[0].bot_id is None
+        fd = await asyncio.to_thread(s.agent.ui().ui_export)
+        try:
+            assert json.loads(read(fd))["bot"] == 4242, "номер своего бота — из токена, а не из getMe"
+        finally:
+            os.close(fd)
+
+
+async def test_a_token_not_in_form_has_no_ui_part(sockdir):
+    async with stand(sockdir, _tg(), token="not-a-token") as s:
+        s.run()
+        await until(lambda: len(s.agent.named) == 1)
+        with pytest.raises(RemoteError) as out:
+            await asyncio.to_thread(s.agent.ui().ui_export)
+        assert out.value.name == "unavailable"
 
 
 async def test_the_gateway_role_builds_the_gateway_dispatcher(sockdir, monkeypatch):

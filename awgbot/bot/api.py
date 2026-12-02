@@ -13,8 +13,11 @@
 
 `ui_export` — часть интерфейса для копии из своей базы (`store/part.py`) дескриптором безымянного файла: без сети,
 укладывается в класс чтения. `ui_import(part)` — приём части при работающем боте (восстановление копии): содержимое
-читается с пределом агента, ложится только часть своего бота (номер — из той же памяти, что у `identity`), повтор той
-же части не применяется. Агент зовёт все четыре операции (`SERVED` — из `bot/agent.py`, где порт регистрируется).
+читается с пределом агента, ложится только часть своего бота, повтор той же части не применяется. Номер своего
+бота — из токена (`bot`, без сети), а не из `getMe`: Telegram, не ответивший на старте или пропавший позже, не делает
+свою часть чужой. Токен не по форме — номера нет: обе операции отказывают `unavailable{why: unnamed}` (агент оставит
+ждущую часть файлом, копия ляжет без части). Агент зовёт все четыре операции (`SERVED` — из `bot/agent.py`, где порт
+регистрируется).
 """
 from __future__ import annotations
 
@@ -41,6 +44,7 @@ log = logging.getLogger("awgbot.bot.api")
 
 GETME_S: Final = 4.0                     # проба чужого токена: ниже 5 с класса чтения у заглушки агента
 SPARE_S: Final = 0.5                     # перескок между потоком исполнителя и циклом событий
+UNNAMED: Final = "unnamed"               # номера своего бота нет (токен не по форме): части не снять и не принять
 
 Sessions = Callable[[], BaseSession]
 
@@ -74,13 +78,15 @@ async def ask(bot: Bot) -> AdapterInfo:
 
 class Port:
     """Исполнитель порта `Ui` в процессе бота. `loop` — цикл событий процесса (в нём ходит сеть), `sessions` —
-    откуда брать сессию Bot API временному боту пробы, `db` — своя база (часть интерфейса копии). До первого
-    `named` бот «не назвал себя»: `ok` ложь, `why=unreachable`."""
+    откуда брать сессию Bot API временному боту пробы, `db` — своя база (часть интерфейса копии), `bot` — номер
+    своего бота из токена (`None` — токен не по форме). До первого `named` бот «не назвал себя»: `ok` ложь,
+    `why=unreachable`."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, *, db: Db, sessions: Sessions = tg_session.make,
-                 ceiling: float = GETME_S) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, *, db: Db, bot: int | None,
+                 sessions: Sessions = tg_session.make, ceiling: float = GETME_S) -> None:
         self._loop: Final = loop
         self._db: Final = db
+        self._bot: Final = bot
         self._sessions: Final = sessions
         self._ceiling: Final = float(ceiling)
         self._info = _unnamed("unreachable")
@@ -104,14 +110,20 @@ class Port:
             return None
 
     def ui_export(self) -> Fd:
-        return uipart.fd_of(ui_part.export(self._db, self._info.bot_id))
+        return uipart.fd_of(ui_part.export(self._db, self._own()))
 
     def ui_import(self, part: Fd) -> UiLoaded:
         try:
+            bot = self._own()
             data = uipart.read(part)
         finally:
             os.close(part)                               # дескриптор запроса передан методу: закрыть — его дело
-        return ui_part.load(self._db, data, self._info.bot_id)
+        return ui_part.load(self._db, data, bot)
+
+    def _own(self) -> int:
+        if self._bot is None:
+            raise ApiError("unavailable", {"why": UNNAMED})
+        return self._bot
 
     async def _probe(self, token: str) -> BotIdentity | None:
         session = self._sessions()
@@ -132,4 +144,4 @@ class Port:
         return BotIdentity(id=me.id, username=_cut(me.username, 64), name=_cut(me.first_name, 128))
 
 
-__all__ = ["GETME_S", "Port", "SERVED", "Sessions", "ask"]
+__all__ = ["GETME_S", "Port", "SERVED", "Sessions", "UNNAMED", "ask"]

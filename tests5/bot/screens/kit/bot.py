@@ -100,7 +100,7 @@ async def connect(path: str, folder: Path, clock: FakeClock) -> StandBot:
     assert bot is not None, "токен стенда не по форме"
     tg.bot = bot
     db = open_store(Path(folder) / "ui")
-    port = Port(asyncio.get_running_loop(), db=db, sessions=Tg)
+    port = Port(asyncio.get_running_loop(), db=db, bot=bot.id, sessions=Tg)
     port.named(AdapterInfo(provider="telegram", bot_id=BOT_ID, username=BOT_USERNAME, name="Test", ok=True))
     ui: Any = port                                       # порт исполняется частью, как у процесса (`main.py`)
     link = Link(ui, path=path, pause=PAUSE, ride=RIDE)

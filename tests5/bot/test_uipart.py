@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from dataclasses import replace
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -26,6 +26,8 @@ from tests5.bot._live import INFO
 from tests5.kit.tg import Tg
 
 PRINT = Print("ab" * 16)
+BOT = 4242
+assert INFO.bot_id == BOT
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -53,7 +55,7 @@ class Rig:
         self.tg.answer_with("ui_take", self._take)
         self.tg.answer_with("ui_taken", lambda print, loaded: None)
         self.db = open_store(Path(sockdir) / "ui")
-        self.port = Port(asyncio.get_running_loop(), db=self.db, sessions=Tg)
+        self.port = Port(asyncio.get_running_loop(), db=self.db, bot=BOT, sessions=Tg)
         self.port.named(INFO)
         self.link = Link(self.port, path=self.path, pause=(0.01, 0.05))
 
@@ -83,7 +85,7 @@ class Rig:
 
 async def test_a_waiting_part_is_taken_and_its_outcome_named(sockdir, tmp_path):
     async with Rig(sockdir, _part(tmp_path)) as rig:
-        assert await uipart.pull(rig.link, rig.db, rig.port) == UiLoaded(why="")
+        assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
         assert nav.live(rig.db, 77) == 12
         assert rig.ops() == ["channels.telegram.ui_pending", "channels.telegram.ui_take",
                              "channels.telegram.ui_taken"]
@@ -93,7 +95,7 @@ async def test_a_waiting_part_is_taken_and_its_outcome_named(sockdir, tmp_path):
 
 async def test_a_part_of_another_format_is_named_format(sockdir):
     async with Rig(sockdir, b"not a part") as rig:
-        assert await uipart.pull(rig.link, rig.db, rig.port) == UiLoaded(why="format")
+        assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="format")
         assert rig.taken() == [(PRINT, UiLoaded(why="format"))]
         assert nav.live(rig.db, 77) is None
 
@@ -101,13 +103,13 @@ async def test_a_part_of_another_format_is_named_format(sockdir):
 async def test_a_part_over_the_limit_is_named_format(sockdir, monkeypatch):
     monkeypatch.setattr(uipart, "PART_MAX", 4)
     async with Rig(sockdir, b"0123456789") as rig:
-        assert await uipart.pull(rig.link, rig.db, rig.port) == UiLoaded(why="format")
+        assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="format")
         assert rig.taken() == [(PRINT, UiLoaded(why="format"))]
 
 
 async def test_nothing_waits_one_question(sockdir):
     async with Rig(sockdir, None) as rig:
-        assert await uipart.pull(rig.link, rig.db, rig.port) is None
+        assert await uipart.pull(rig.link, rig.db, BOT) is None
         assert rig.ops() == ["channels.telegram.ui_pending"]
 
 
@@ -115,10 +117,10 @@ async def test_an_agent_that_did_not_answer_leaves_the_part_for_the_next_time(so
     caplog.set_level(logging.WARNING)
     async with Rig(sockdir, _part(tmp_path)) as rig:
         rig.fail_take = 1
-        assert await uipart.pull(rig.link, rig.db, rig.port) is None
+        assert await uipart.pull(rig.link, rig.db, BOT) is None
         assert rig.taken() == [] and nav.live(rig.db, 77) is None
         assert "unavailable" in caplog.text and "DUMMY" not in caplog.text
-        assert await uipart.pull(rig.link, rig.db, rig.port) == UiLoaded(why="")
+        assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
         assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12
 
 
@@ -126,7 +128,7 @@ async def test_the_next_connection_takes_what_the_previous_could_not(sockdir, tm
     rig = Rig(sockdir, _part(tmp_path))
     rig.fail_take = 1
     pulls: list[asyncio.Task[UiLoaded | None]] = []
-    rig.link.on_connect(lambda: pulls.append(asyncio.ensure_future(uipart.pull(rig.link, rig.db, rig.port))))
+    rig.link.on_connect(lambda: pulls.append(asyncio.ensure_future(uipart.pull(rig.link, rig.db, BOT))))
     async with rig:
         await until(lambda: len(pulls) == 1 and pulls[0].done())
         assert pulls[0].result() is None and rig.taken() == []
@@ -137,10 +139,33 @@ async def test_the_next_connection_takes_what_the_previous_could_not(sockdir, tm
         assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12
 
 
-@pytest.mark.parametrize("own", [1, None])
-async def test_a_part_of_another_bot_is_accepted_without_laying_anything(sockdir, tmp_path, own):
+async def test_a_part_of_another_bot_is_accepted_without_laying_anything(sockdir, tmp_path):
     async with Rig(sockdir, _part(tmp_path)) as rig:
-        rig.port.named(replace(INFO, bot_id=own) if own is not None else
-                       replace(INFO, bot_id=None, ok=False, why="unreachable"))
-        assert await uipart.pull(rig.link, rig.db, rig.port) == UiLoaded(why="")
+        assert await uipart.pull(rig.link, rig.db, 1) == UiLoaded(why="")
+        assert rig.taken() == [(PRINT, UiLoaded(why=""))]
         assert nav.live(rig.db, 77) is None
+
+
+async def test_without_the_own_number_nothing_is_asked_and_the_part_waits(sockdir, tmp_path):
+    async with Rig(sockdir, _part(tmp_path)) as rig:
+        assert await uipart.pull(rig.link, rig.db, None) is None
+        assert rig.ops() == [] and rig.taken() == []
+
+
+async def test_a_refusal_of_the_base_names_no_outcome_and_the_next_time_takes_the_part(sockdir, tmp_path, caplog,
+                                                                                       monkeypatch):
+    caplog.set_level(logging.WARNING)
+    load = part.load
+
+    def broken(*args: object) -> UiLoaded:
+        raise sqlite3.OperationalError("database or disk is full DUMMY")
+
+    async with Rig(sockdir, _part(tmp_path)) as rig:
+        monkeypatch.setattr(part, "load", broken)
+        with pytest.raises(sqlite3.OperationalError):
+            await uipart.pull(rig.link, rig.db, BOT)
+        assert rig.taken() == [] and nav.live(rig.db, 77) is None
+        assert "OperationalError" in caplog.text and "DUMMY" not in caplog.text
+        monkeypatch.setattr(part, "load", load)
+        assert await uipart.pull(rig.link, rig.db, BOT) == UiLoaded(why="")
+        assert rig.taken() == [(PRINT, UiLoaded(why=""))] and nav.live(rig.db, 77) == 12

@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from . import content, expiry, live, meta, msgs, nav, part, report, schema, sent, snaps
-from .db import FILE, Db, Refused, open_db
+from .db import FILE, Db, DbError, Refused, open_db
 from .schema import KIND
 
 # каталог данных бота по реестру владения (`proto/owners.toml`, запись `ui.db`); в работе его называет
@@ -38,5 +38,5 @@ def open_store(directory: Path, *, now: Callable[[], float] = time.time) -> Db:
     return open_db(directory, now=now)
 
 
-__all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "Refused", "content", "expiry", "live", "meta", "msgs", "nav",
+__all__ = ["DEFAULT_DIR", "FILE", "KIND", "Db", "DbError", "Refused", "content", "expiry", "live", "meta", "msgs", "nav",
            "open_store", "part", "report", "schema", "sent", "snaps", "where"]

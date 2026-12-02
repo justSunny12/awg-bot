@@ -74,7 +74,7 @@ class Stand:
             .on("deleteMessage", ok(True)).on("sendMessage", ok(_bot_message(7, 900)))
         self.bot = Bot(f"{token_id}:" + "DUMMY" * 5, session=self.tg)
         self.db = open_store(Path(sockdir) / "ui")
-        self.port = Port(asyncio.get_running_loop(), db=self.db, sessions=Tg)
+        self.port = Port(asyncio.get_running_loop(), db=self.db, bot=token_id, sessions=Tg)
         if named is not None:
             self.port.named(AdapterInfo(provider="telegram", bot_id=named, username="alpha_bot", name="Alpha", ok=True))
         self.link = Link(self.port, path=self.agent.path, pause=(0.01, 0.05), ride=RIDE)

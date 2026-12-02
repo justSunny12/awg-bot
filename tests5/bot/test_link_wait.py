@@ -50,7 +50,7 @@ def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> tuple[
 
 
 def _link(sockdir: str, *, ride: float = timeouts.LOCAL_RIDE) -> Link:
-    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=Tg)
+    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=INFO.bot_id, sessions=Tg)
     port.named(INFO)
     return Link(port, path=_path(sockdir), pause=PAUSE, ride=ride)
 

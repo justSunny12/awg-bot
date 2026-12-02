@@ -59,7 +59,8 @@ async def rig(sockdir: str, refs: list[BindingRef], people: dict[int, Any]) -> t
     ident = agent.module("identity", identity_api.Api)
     ident.answer("stale", refs).answer("label_refresh", True)
     await agent.start()
-    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=lambda: KitTg())
+    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=INFO.bot_id,
+                sessions=lambda: KitTg())
     port.named(INFO)
     link = Link(port, path=path, pause=(0.01, 0.05))
     await link.start()

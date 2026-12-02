@@ -18,7 +18,7 @@ import pytest
 from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, UiLoaded
 from awgbot.bot import api as bot_api
 from awgbot.bot.agent import Link
-from awgbot.bot.api import GETME_S, Port, ask
+from awgbot.bot.api import GETME_S, UNNAMED, Port, ask
 from awgbot.bot.store import KIND, nav, open_store, part
 from awgbot.bot.uipart import fd_of, read
 from awgbot.common import timeouts
@@ -28,6 +28,7 @@ from tests5.kit.tg import ME, Tg, hang, net, not_found, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
 INFO = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+UNREACHABLE = AdapterInfo(provider="telegram", bot_id=None, username="", name="", ok=False, why="unreachable")
 _stores: list = []
 
 
@@ -40,8 +41,8 @@ def _store(tmp_path):
     db.close()
 
 
-def _port(tg: Tg) -> Port:
-    return Port(asyncio.get_running_loop(), db=_stores[-1], sessions=lambda: tg)
+def _port(tg: Tg, bot: int | None = 4242) -> Port:
+    return Port(asyncio.get_running_loop(), db=_stores[-1], bot=bot, sessions=lambda: tg)
 
 
 async def test_identity_is_the_memory_and_starts_as_unnamed():
@@ -174,5 +175,42 @@ async def test_a_part_not_in_form_is_refused_and_the_given_descriptor_is_closed(
     given = fd_of(b"{}")
     got = await asyncio.to_thread(port.ui_import, given)
     assert got.why == "format"
+    with pytest.raises(OSError):
+        os.fstat(given)
+
+
+async def test_a_telegram_silent_since_the_start_does_not_make_the_own_part_foreign(tmp_path):
+    port = _port(Tg())
+    port.named(UNREACHABLE)                                      # `getMe` на старте не прошёл: номера из него нет
+    nav.touch(_stores[-1], 77, 12)
+    fd = await asyncio.to_thread(port.ui_export)
+    try:
+        data = read(fd)
+    finally:
+        os.close(fd)
+    assert json.loads(data)["bot"] == 4242
+    other = open_store(tmp_path / "other")
+    try:
+        nav.touch(other, 77, 50)
+        given = fd_of(part.export(other, 4242))
+    finally:
+        other.close()
+    assert await asyncio.to_thread(port.ui_import, given) == UiLoaded(why="")
+    assert nav.live(_stores[-1], 77) == 50
+    with pytest.raises(OSError):
+        os.fstat(given)
+
+
+async def test_without_the_own_number_both_part_operations_are_unavailable():
+    port = _port(Tg(), bot=None)
+    port.named(INFO)                                             # и `getMe` не подменяет номер из токена
+    nav.touch(_stores[-1], 77, 12)
+    with pytest.raises(ApiError) as out:
+        await asyncio.to_thread(port.ui_export)
+    assert (out.value.name, out.value.data) == ("unavailable", {"why": UNNAMED})
+    given = fd_of(part.export(_stores[-1], 4242))
+    with pytest.raises(ApiError) as out:
+        await asyncio.to_thread(port.ui_import, given)
+    assert (out.value.name, out.value.data) == ("unavailable", {"why": UNNAMED})
     with pytest.raises(OSError):
         os.fstat(given)

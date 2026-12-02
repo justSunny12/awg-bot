@@ -35,7 +35,7 @@ class Stand:
         self.agent = Agent(os.path.join(sockdir, "agent.sock"), caps=("server", "updates"))
         self.updates = self.agent.module("updates", updates_api.Api)
         self.tg = tg
-        port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=Tg)
+        port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=4242, sessions=Tg)
         port.named(start or OK)
         self.link = Link(port, path=self.agent.path, pause=(0.01, 0.05), ride=0.3)
         self.port = port

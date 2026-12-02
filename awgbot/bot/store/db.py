@@ -33,6 +33,9 @@ DIR_MODE = 0o700
 
 Why = Literal["foreign", "io"]
 
+# отказ базы на работе (диск полон, замок, сбой чтения) — имя для вызывающих вне пакета: `sqlite3` есть только здесь
+DbError = sqlite3.Error
+
 log = logging.getLogger("awgbot.bot.store")
 
 P = ParamSpec("P")
