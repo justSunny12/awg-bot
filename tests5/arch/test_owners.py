@@ -326,9 +326,9 @@ def test_nobody_writes_a_retired_key(reg, uses):
     assert not written, f"снятый ключ пишется — у него есть владелец, место ему в записи state: {written}"
 
 
-def test_the_data_keys_of_the_state_are_exactly_these_eight():
+def test_the_data_keys_of_the_state_are_exactly_these_nine():
     """Ключи-данные (поле `data` записей `state`): их запись шов отмечает видом транзакции «данные».
     Перечень закреплён: новый ключ-данные или снятый — правка реестра вместе с этим тестом."""
     assert owners.load().state_forms(data=True) == (
         "email_check", "email_login", "email_password", "migration_state", "migration_ready_announced",
-        "private_dns_decision", "routing_active_gateway", "routing_manual_hold")
+        "private_dns_decision", "routing_active_gateway", "routing_manual_hold", "join")
