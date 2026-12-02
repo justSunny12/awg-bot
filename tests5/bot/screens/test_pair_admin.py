@@ -30,6 +30,7 @@ from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit.pair import Pair, pair
+from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit.shots import Shot, press, start, take
 from tests5.bot.screens.kit.host import ServerHost
 from tests5.bot.screens.kit.world import ADMIN
@@ -96,7 +97,7 @@ CASES: tuple[tuple[Shot, Main], ...] = (
 
 async def _take(tmp_path, monkeypatch, sockdir, shot: Shot, m: Main) -> tuple[str, Pair]:
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
-                    nets={"updates": WP.Releases()}) as p:
+                    nets={"updates": Releases()}) as p:
         with p.sessions():
             await _world(p, m)
             block = await take(shot, p.server)
@@ -176,7 +177,7 @@ SHOTS = tuple(c[0] for c in CASES + GWS)       # для потолка «эта�
 async def test_the_admin_main_with_gateways_is_what_he_saw(case, tmp_path, monkeypatch, sockdir):
     shot, g = case
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
-                    gateways=2 if g.second else 1, nets={"updates": WP.Releases()}) as p:
+                    gateways=2 if g.second else 1, nets={"updates": Releases()}) as p:
         with p.sessions():
             await _gws(p, g)
             block = await take(shot, p.server)
@@ -190,7 +191,7 @@ async def test_a_silent_standby_is_not_answering_only_after_the_window_fills_wit
     """Резерв с перерезанным линком «не отвечает» с `FAIL`-й неудачи окна, не раньше: до неё — без серии, но и без
     приговора; несущий и доступ при этом не меняются."""
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, gateways=2,
-                    nets={"updates": WP.Releases()}) as p:
+                    nets={"updates": Releases()}) as p:
         with p.sessions():
             w = p.server.world
             await A.base(w)
@@ -213,7 +214,7 @@ async def test_a_silent_standby_is_not_answering_only_after_the_window_fills_wit
 async def test_the_month_through_gateways_is_counted_from_the_kernel_counters(tmp_path, monkeypatch, sockdir):
     """Месяц через шлюзы — сумма приростов счётчиков таблицы учёта между опросами по направлениям; прирост без
     устройства состава — вне профилей."""
-    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
         with p.sessions():
             w = p.server.world
             acct = w.agent.model.acct
@@ -229,7 +230,7 @@ async def test_the_month_through_gateways_is_counted_from_the_kernel_counters(tm
 async def test_the_gateway_device_is_not_online_while_its_uplink_is_silent(tmp_path, monkeypatch, sockdir):
     """Устройство шлюза в счёт «на связи» не идёт: его аплинк рукопожался при подключении и молчит со дня
     подключения; люди без свежих рукопожатий — на связи никого, хотя доступ через этот шлюз работает."""
-    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
         with p.sessions():
             w = p.server.world
             await A.carried(p, online=False)
@@ -267,3 +268,4 @@ def test_the_accounting_table_is_what_the_agent_put_and_the_kernel_counted():
     with pytest.raises(HostRefused) as got:
         _fw(host, "acct_get")
     assert got.value.refusal.code == "failed"
+

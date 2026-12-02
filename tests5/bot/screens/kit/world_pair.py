@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from typing import Any, Awaitable, Callable, Sequence
 
@@ -32,7 +31,6 @@ from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
 from awgbot.agent.updates import api as updates_api
-from awgbot.agent.updates._net import Reply
 from awgbot.proto.transport.inproc import InProc
 from tools import agentcli
 
@@ -41,21 +39,6 @@ from .pair import Pair, tick
 
 WAIT_S = 10.0                          # предел провала: событие второй стороны так и не пришло
 BEAT_S = 30                            # шаг часов между тактами живости (период зонда маршрутизации)
-
-
-class Releases:
-    """Выпуски на GitHub для сервера стенда (порт `net` сборки `updates`): список `tags` (пусто — ни одного
-    выпуска; тогда шлюз ставится из набора своей версии). `asked` — адреса запросов по порядку."""
-
-    def __init__(self, tags: tuple[str, ...] = ()) -> None:
-        self.tags = tags
-        self.asked: list[str] = []
-
-    def get(self, url: str, accept: str) -> Reply:
-        self.asked.append(url)
-        assert "/releases?" in url, f"запрос к GitHub, которого стенд не знает: {url}"
-        return Reply(body=json.dumps([{"tag_name": t, "draft": False, "prerelease": False, "assets": []}
-                                      for t in self.tags]).encode())
 
 
 def terminal(agent: Agent) -> join_api.Api:

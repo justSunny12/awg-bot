@@ -17,6 +17,7 @@ from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit.pair import Pair, pair
+from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit.shots import Shot, start, take
 from tests5.bot.screens.kit.world import PERSON, World
 
@@ -65,7 +66,7 @@ SHOTS = tuple(c[0] for c in CASES)             # для потолка «эта�
 
 async def _main(tmp_path, monkeypatch, sockdir, case: tuple[Shot, People, int], ticks: int) -> str:
     shot, people, owner = case
-    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         with p.sessions():
             await _carried(p, people, owner, ticks=ticks)
             return await take(shot, p.server)

@@ -24,6 +24,7 @@ from tests5.bot.screens.kit import world_gw as GW
 from tests5.bot.screens.kit.agent import VERSION
 from tests5.bot.screens.kit.bot import GW_TOKENS
 from tests5.bot.screens.kit.pair import Bridge, pair
+from tests5.bot.screens.kit.world_updates import Releases
 
 LINK_SRV = "10.9.0.1"                  # адрес сервера в /30 линка
 LIMIT = 4096
@@ -91,7 +92,7 @@ async def test_both_roles_come_up_on_one_clock_each_with_its_own_bot(tmp_path, m
 async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monkeypatch, sockdir):
     """Команда от администратора сервера, `gw.join.begin` от терминала шлюза, код сверки с хода сопряжения шлюза
     в `slots.join_code` — строка слота у сервера появляется только так."""
-    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
         await GW.admin(p.gateway.world)
@@ -174,7 +175,7 @@ async def _brought(p, gateway: int, slot: int) -> None:
 async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypatch, sockdir):
     """Сопряжение до конца: смена ключей закреплена, первый документ применён, бот шлюза принят — без операций
     службы хоста, на которые модель не ответила (сторож на выходе из пары)."""
-    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
         with p.sessions():
@@ -188,7 +189,7 @@ async def test_pairing_brings_the_slot_to_done_on_both_sides(tmp_path, monkeypat
 
 
 async def test_two_gateways_each_bring_their_slot_to_done(tmp_path, monkeypatch, sockdir):
-    async with pair(tmp_path, monkeypatch, sockdir, gateways=2, nets={"updates": WP.Releases()}) as p:
+    async with pair(tmp_path, monkeypatch, sockdir, gateways=2, nets={"updates": Releases()}) as p:
         await WA.base(p.server.world)
         await WA.routing(p.server.world)
         with p.sessions():

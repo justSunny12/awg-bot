@@ -17,8 +17,10 @@ import pytest
 from aiogram.types import BotFullInfo
 
 from awgbot.agent.gw.mon import api as mon_api
+from awgbot.agent.gw.upd.model import Upd
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
+from awgbot.bot.agent import Link
 from awgbot.render.clock import Clock
 from awgbot.render.panel import gateway as words
 from tests5.bot._chat import BOT_ID, Tg
@@ -145,8 +147,6 @@ BASE = words.Panel(
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
     disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
 WORDS: dict[str, words.Panel] = {
-    "gw.panel.upd": dataclasses.replace(BASE, updating="1.3.0"),
-    "gw.panel.start.update": dataclasses.replace(BASE, updating="1.3.0"),
     "gw.panel.upd_failed": dataclasses.replace(
         BASE, failed=words.UpdFailed(target="1.3.0", prev="1.2.3", state="rolled_back", why="silent")),
 }
@@ -175,6 +175,32 @@ async def test_start_with_the_bot_name_opens_the_panel_like_plain_start(tmp_path
         block = await take(named, s)
     seen = catalog.load("gateway")["gw.panel.start"][1]
     assert block == seen.replace("> /start\n", f"> text «/start@{BOT_USERNAME}»\n")
+
+
+@pytest.mark.parametrize("state", ["checking", "accepted", "applying", "reverting"])
+async def test_only_a_command_going_to_its_target_gives_the_update_line(state, tmp_path, monkeypatch, sockdir):
+    """Строку хода на панели даёт команда сервера, которая идёт к цели: проверки, приём, установка. Откат набора
+    (возврат на прежнюю версию по команде сервера) строки хода не даёт — панель как без команды. Агент отвечает
+    о команде шлюза этим состоянием; прочие чтения панели — настоящие."""
+    real = Link.batch
+    swapped: list[int] = []
+
+    async def batch(self: Link, *calls: Any) -> list[Any]:
+        got = list(await real(self, *calls))
+        swapped.extend(i for i, one in enumerate(got) if isinstance(one, Upd))
+        return [Upd(state=state, target="1.3.0", prev="1.2.3") if isinstance(one, Upd) else one for one in got]
+    monkeypatch.setattr(Link, "batch", batch)
+    shot, model = _shot("gw.panel")
+    async with GW.stand(tmp_path, monkeypatch, sockdir, model=model, zone=shot.zone) as s:
+        block = await take(shot, s)
+    seen = catalog.load("gateway")["gw.panel"][1].splitlines()
+    updating = catalog.load("gateway")["gw.panel.upd"][1].splitlines()
+    added = [ln for ln in block.splitlines() if ln not in seen]
+    assert swapped, "панель не спросила агента о команде обновления"
+    if state == "reverting":
+        assert block.splitlines() == seen
+    else:
+        assert len(added) == 1 and added[0] in updating and added[0] not in seen
 
 
 def _power_lines(p: words.Panel) -> list[str]:

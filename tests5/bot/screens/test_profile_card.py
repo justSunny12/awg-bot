@@ -22,7 +22,7 @@ from awgbot.proto.types import WgKey, WgPriv
 
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_admin as A
-from tests5.bot.screens.kit import world_pair as WPR
+from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit import world_profiles as WP
 from tests5.bot.screens.kit.host import IFACE, SUBNET, _key
 from tests5.bot.screens.kit.pair import Pair, pair
@@ -99,7 +99,7 @@ async def test_the_profile_card_is_what_the_admin_saw_in_the_previous_version(sh
 
 async def _take_paired(tmp_path, monkeypatch, sockdir, shot: Shot, world: PairWorld) -> str:
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
-                    nets={"updates": WPR.Releases()}) as p:
+                    nets={"updates": Releases()}) as p:
         with p.sessions():
             await world(p)
             return await take(shot, p.server)
