@@ -1,0 +1,51 @@
+"""Адреса строк: только привязки Telegram, писавшие своему боту; администратор — держателем роли, участник —
+своими привязками; предъявивший код администратора уведомления о себе не получает; отказ чтения — `None`, не
+исход; всё — от имени адаптера одной пачкой."""
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+
+from awgbot.bot.events import rcpt
+from awgbot.proto.eventq import To
+from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
+from tests5.bot.events._queue import Rig, admin, binding, line
+
+
+def test_chats_are_own_bot_telegram_bindings_only():
+    who = admin()
+    who.bindings.extend([binding(77), binding(78, seen_by="telegram:1"), binding(79, seen_by=None),
+                         binding(80, provider="email"), binding(77)])
+    assert rcpt.chats(who, 4242) == (77,)
+    assert rcpt.chats(None, 4242) == ()
+
+
+async def test_resolve_reads_the_admin_and_the_participants_by_the_adapter_in_one_batch(sockdir, tmp_path):
+    rig = Rig(sockdir, tmp_path)
+    rig.identity.answer("admin", admin(77, 78)).answer("get", admin(90, n=5))
+    async with rig as r:
+        found = await rcpt.resolve(r.link, [To(role="admin"), To(role="user", participant=5), To(role="admin"),
+                                            To(role="holder")], 4242)
+        assert found == {("admin", None): (77, 78), ("user", 5): (90,), ("holder", None): ()}
+        assert r.by("identity.admin") == ["adapter:telegram"] and r.by("identity.get") == ["adapter:telegram"]
+        assert r.agent.batches == [2]
+
+
+async def test_a_refused_read_leaves_the_addressee_unknown(sockdir, tmp_path):
+    rig = Rig(sockdir, tmp_path)
+    rig.identity.refuse("get", "failed", {"why": "participant"})
+    async with rig as r:
+        found = await rcpt.resolve(r.link, [To(role="user", participant=5), To(role="admin")], 4242)
+        assert found == {("user", 5): None, ("admin", None): (77,)}
+
+
+def test_the_account_that_presented_the_admin_code_is_skipped():
+    found = {("admin", None): (77, 78)}
+    e = line(1, kind="evt_service_admin_access_changed",
+             fields={"account": {"provider": "telegram", "subject": "78", "name": "A", "handle": ""}})
+    assert rcpt.addresses(e, found) == (77,)
+    other = replace(e, kind="evt_test_ping")
+    assert rcpt.addresses(other, found) == (77, 78)
+    broken = replace(e, fields=json.dumps({"account": "x"}))
+    assert rcpt.addresses(broken, found) == (77, 78)
+    assert rcpt.addresses(line(2, participant=9, role="user"), found) is None

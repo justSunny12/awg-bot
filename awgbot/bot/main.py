@@ -21,11 +21,18 @@
 8. диспетчер роли и опрос (`tg/poll.py`), затем показ профиля бота (`display.py`) своей задачей — только когда
    Telegram назвал бота: без сети каждый запрос показа ждал бы своих попыток соединения, а опрос — их всех;
 9. суточные такты бота (`ticks.py`) своими задачами при опросе: снимки и «Скрыть» после полуночи у обеих
-   установок, имена аккаунтов — только у сервера (привязки администратора шлюза называет сервер).
+   установок, имена аккаунтов — только у сервера (привязки администратора шлюза называет сервер);
+10. цикл очереди событий (`events/loop.py`) своей задачей при опросе: без бота Telegram слать некуда — строки
+   ждут у агента по своим срокам, срочное уходит его письмом;
+11. на каждом привете агента (и после первого — явно: крюки, поставленные после старта, его не видят): номер
+   сигнала цикла — заново, журнал отправленного — сверить; ждущая часть интерфейса из копии (`uipart.pull`, номер
+   своего бота — из токена); обещание перезапуска (`restart.fulfil`, при опросе): перезапускается агент, и бот
+   узнаёт об этом возвратом соединения.
 Шаги 5–7 идут наперегонки с остановкой: SIGTERM не ждёт ни Telegram, ни агента.
 
 Остановка (SIGTERM, SIGINT) — по шагам, каждый с пределом (зависший шаг не оставляет следующие без закрытия,
-а юнит — висеть до `TimeoutStopSec`): опрос, начатые обработчики обновлений, фоновые задачи, соединение с
+а юнит — висеть до `TimeoutStopSec`): опрос, начатые обработчики обновлений, фоновые задачи (цикл очереди
+событий снимается здесь; его ожидание `wait` в нити кончается закрытием соединения следующим шагом), соединение с
 агентом, сессия Bot API, хранилище; код 0. Соединение больше не восстановить (роль пропала или сменилась) —
 код 1, юнит соберёт бота заново.
 
@@ -37,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import logging
 import os
 import signal
@@ -147,6 +155,43 @@ def _bot(token: str, sessions: Sessions) -> Bot | None:
         return None
 
 
+async def _pull(link: Link, db: Db, own: int | None) -> None:
+    """Ждущая часть интерфейса из копии; отказ базы уже в журнале — часть ждёт следующего привета."""
+    from awgbot.bot import uipart
+    from awgbot.bot.store import DbError
+    with contextlib.suppress(DbError):
+        await uipart.pull(link, db, own)
+
+
+def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
+    """Главная роли новым сообщением в чат вне обновления — для исполнения обещания перезапуска: роль и данные —
+    как у входа (`whoami` от имени человека чата, пояс показа из хранилища). Незнакомцу главной нет."""
+    from awgbot.agent.access import api as access_api
+    from awgbot.bot.handlers import home
+    from awgbot.bot.lists import msgs
+    from awgbot.bot.middleware import route
+    from awgbot.render.clock import Clock
+    main = show_main if show_main is not None else home.show_main
+
+    async def panel(bot: Bot, chat: int) -> None:
+        who = await dp["link"].of(access_api.Api, "access").whoami()
+        role = route(who)
+        if role is None:
+            return
+        clock = Clock(await msgs.zone(db), msgs.utc_now())
+        await main(bot, chat, **{**dp.workflow_data, "actor": f"telegram:{chat}", "who": who, "role": role,
+                                 "clock": clock})
+    return panel
+
+
+async def _fulfil(bot: Bot, db: Db, panel: Any) -> None:
+    from awgbot.bot import restart
+    try:
+        await restart.fulfil(bot, db, panel)
+    except Exception as e:                                       # noqa: BLE001 — обещание одноразовое, бот живёт
+        log.warning("обещание перезапуска не исполнено до конца (%s)", _why(e))
+
+
 Steps = list[tuple[str, Callable[[], Awaitable[Any]], float]]
 
 
@@ -222,7 +267,10 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
     # aiogram — только после хранилища: чужая база и отказ диска не стоят его импорта
     from awgbot.bot import api, display, routers, ticks
     from awgbot.bot.lists import msgs
+    from awgbot.bot import restart
+    from awgbot.bot.events import loop as events_loop
     from awgbot.bot.tg import alive, poll
+    from awgbot.bot.tg import pace as tg_pace
     from awgbot.bot.tg import session as tg_session
     make: Sessions = sessions or tg_session.make
     loop = asyncio.get_running_loop()
@@ -258,6 +306,8 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         settings = link.of(settings_api.Api, "settings")
         await _or_halt(_zone(settings, db), halt)
         gate: Any = None
+        queue: events_loop.Loop | None = None
+        panel: restart.Panel | None = None
         if bot is not None and info.why != "refused":
             dp = routers.make_dispatcher(role, link=link, port=ui, db=db, show_main=show_main)
             gate = dp["gate"]
@@ -272,12 +322,29 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
                                    info.bot_id))
             for daily in _ticks(role, bot, db, link):
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
+            queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
+                                     rezone=lambda: _zone(settings, db), username=lambda: port.identity().username,
+                                     now=msgs.utc_now, pause=pause)
+            aside(queue.run())
+            panel = _panel(dp, db, show_main)
+        own = bot.id if bot is not None else None
+
+        def greeted() -> None:
+            if queue is not None:
+                queue.connected()
+            aside(_pull(link, db, own))
+            if bot is not None and panel is not None:
+                aside(_fulfil(bot, db, panel))
 
         async def rezone() -> None:
             if await _zone(settings, db) and gate is not None:
                 gate.forget(None)                                # пояс сменился: вход перечитает его
 
         link.on_connect(lambda: aside(rezone()))
+        link.on_connect(greeted)
+        aside(_pull(link, db, own))                              # первый привет крюков не видел
+        if bot is not None and panel is not None:
+            aside(_fulfil(bot, db, panel))
         ended = asyncio.ensure_future(link.ended())
         halted = asyncio.ensure_future(halt.wait())
         await asyncio.wait({ended, halted}, return_when=asyncio.FIRST_COMPLETED)

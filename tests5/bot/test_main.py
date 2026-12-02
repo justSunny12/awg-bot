@@ -19,6 +19,8 @@ import logging
 import os
 import signal
 import sqlite3
+import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
@@ -43,6 +45,8 @@ from awgbot.bot.uipart import read
 from awgbot.proto.errors import RemoteError
 from awgbot.bot.tg.alive import Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
+from awgbot.bot.store import sent as sent_journal
+from tests5.bot.events._queue import Queue, admin, line, sent_ok
 from tests5.kit.tg import ME, Reply, Tg, hang, net, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
@@ -76,6 +80,7 @@ class Stand:
         self.conf = Path(sockdir) / "conf"
         self.stop = asyncio.Event()
         self.task: asyncio.Task[int] | None = None
+        self.part: Any = None
 
     def run(self, **kw: Any) -> asyncio.Task[int]:
         self.task = asyncio.ensure_future(bot_main.run(
@@ -481,3 +486,115 @@ async def test_a_stop_with_a_429_retry_waiting_ends_within_the_step_and_takes_it
 
 def _retries() -> list[asyncio.Task[Any]]:
     return [t for t in asyncio.all_tasks() if "_retry_later" in repr(t.get_coro())]
+
+
+# ── цикл очереди событий и крюки привета ──
+
+def _queue(s: Stand) -> Queue:
+    """Очередь событий, адреса и часть интерфейса у подставного агента стенда (до его старта)."""
+    from awgbot.agent.channels.telegram import api as telegram_api
+    from awgbot.agent.identity import api as identity_api
+    from awgbot.agent.notify.eventq import api as eventq_api
+    q = Queue()
+    s.agent.module("notify.eventq", _narrow(eventq_api.Api, "wait", "waiting", "ack")) \
+        .answer_with("wait", q.wait).answer_with("waiting", q.waiting).answer_with("ack", q.ack)
+    s.agent.module("identity", _narrow(identity_api.Api, "get", "admin")).answer("admin", admin(77))
+    s.part = s.agent.module("channels.telegram", _narrow(telegram_api.Api, "ui_pending", "ui_take", "ui_taken")) \
+        .answer("ui_pending", None)
+    return q
+
+
+def _narrow(api: type, *names: str) -> type:
+    return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
+
+
+def _sending() -> Tg:
+    return _tg().on("sendMessage", sent_ok()).on("editMessageText", sent_ok(900))
+
+
+async def _down(s: Stand) -> None:
+    s.stop.set()
+    await asyncio.gather(*(t for t in [s.task] if t is not None), return_exceptions=True)
+    await s.agent.stop()
+
+
+async def test_the_event_loop_runs_with_the_dispatcher_and_delivers(sockdir):
+    s = Stand(sockdir, _sending())
+    q = _queue(s)
+    q.put(line(1))
+    await s.agent.start()
+    try:
+        s.run()
+        await until(lambda: q.acks == [((1,), "delivered")])
+        assert [int(m.chat_id) for m in s.tg.sent if m.__api_method__ == "sendMessage"] == [77]
+        assert {a for o, a in s.agent.actors if o.startswith("notify.eventq.")} == {"adapter:telegram"}
+    finally:
+        await _down(s)
+
+
+async def test_without_a_dispatcher_there_is_no_event_loop(sockdir):
+    s = Stand(sockdir, _tg(unauthorized()))
+    q = _queue(s)
+    q.put(line(1))
+    await s.agent.start()
+    try:
+        s.run()
+        await until(lambda: len(s.part.calls_of("ui_pending")) == 1)
+        await until(lambda: len(s.settings.calls_of("zone")) == 1)
+        assert q.waits == [] and q.acks == [], "без бота Telegram строки ждут у агента"
+    finally:
+        await _down(s)
+
+
+async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_restart(sockdir):
+    shown: list[tuple[int, str]] = []
+
+    async def main(bot: Any, chat: int, **data: Any) -> None:
+        shown.append((chat, data["role"]))
+    s = Stand(sockdir, _sending())
+    q = _queue(s)
+    s.agent._modules[0][2].reset("whoami").answer("whoami", replace(WHO, roles=["admin"]))
+    db = open_store(s.store)
+    meta.set_restart(db, 77, 555)
+    db.close()
+    await s.agent.start()
+    try:
+        s.run(show_main=main)
+        await until(lambda: shown == [(77, "admin")] and q.waitings == 1)
+        edits = [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
+        assert [(int(m.chat_id), m.message_id) for m in edits] == [(77, 555)]
+        assert len(s.part.calls_of("ui_pending")) == 1
+        db = open_store(s.store)
+        meta.set_restart(db, 77, 556)
+        db.close()
+        await s.agent.stop()
+        await s.agent.start()
+        await until(lambda: len(shown) == 2 and q.waitings == 2 and len(s.part.calls_of("ui_pending")) == 2)
+        await until(lambda: 0 in q.waits[1:])
+    finally:
+        await _down(s)
+
+
+async def test_sigterm_while_waiting_ends_with_code_0_and_the_journal_intact(sockdir):
+    s = Stand(sockdir, _sending())
+    q = _queue(s)
+    q.refuse_ack = 100
+    q.put(line(3))
+    await s.agent.start()
+    try:
+        s.run(signals=True, step_s=0.5)
+        await until(lambda: len(q.acks) >= 1)
+        q.block = threading.Event()
+        await until(lambda: len(q.waits) >= 2)
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert await s.code() == 0
+    finally:
+        if q.block is not None:
+            q.block.set()
+        await _down(s)
+    e = line(3)
+    db = open_store(s.store)
+    try:
+        assert sent_journal.known(db, 3, 3, str(e.kind), str(e.at)), "отправленное без исхода — в журнале"
+    finally:
+        db.close()
