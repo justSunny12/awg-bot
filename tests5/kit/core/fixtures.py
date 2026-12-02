@@ -32,6 +32,17 @@ def core_env(core_system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> dict[s
 
 
 FAST: Final = 0.05          # множитель сроков для тестов срока: 120 с скрипта — 6 с, 3 с до SIGKILL — 0,15 с
+# Нижний предел сжатого срока, когда тест смотрит на запуск не ответившей программы (её строку
+# журнала и номер процесса): программа, снятая по сроку раньше своей строки журнала, не даёт
+# проверить, добита ли она. Запуск через прогретый общий запускатель под нагрузкой полного
+# прогона укладывается в него с запасом.
+START_S: Final = 2.0
+
+
+def scale_for(deadline_s: float) -> float:
+    """Множитель сроков для теста, который смотрит на запуск не ответившей программы со сроком
+    `deadline_s`: `FAST`, но сжатый срок не короче `START_S`."""
+    return min(1.0, max(FAST, START_S / deadline_s))
 
 
 @pytest.fixture()
@@ -140,6 +151,6 @@ def core_as(core_dispatcher: Any) -> Callable[[str], CoreCaller]:
     return caller
 
 
-__all__ = ["LazyCore", "FAST", "FASTER", "core_system", "core_env", "core_gateway", "core_fast", "core_faster",
+__all__ = ["LazyCore", "FAST", "FASTER", "START_S", "scale_for", "core_system", "core_env", "core_gateway", "core_fast", "core_faster",
            "core_built", "core_tick",
            "core_dispatcher", "core_as"]

@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.core.host.sshd import LISTEN_S
 from tests5.kit.core import models, outcome
+from tests5.kit.core.fixtures import scale_for
 from tests5.kit.core.models import SshdWorld
-from tests5.kit.core.system import PROGRAM_DIRS, alive
+from tests5.kit.core.system import alive
 
 
 # ── port_busy ────────────────────────────────────────────────────────────────
@@ -103,21 +105,23 @@ def test_a_refusal_on_the_socket_activation_path_is_a_refusal_not_no_ports(core_
     outcome.assert_refusal(err, "failed", "exit", program="sshd", code=255)
 
 
-def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_fast):
+def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_env):
     """Срок вышел — отказ по сроку, программа добита, вызов вернулся (а не завис).
 
-    Программа здесь — сценарий оболочки, а не подставная программа на Python: срок в масштабе
-    тестов короче запуска интерпретатора под нагрузкой, и программа, снятая до своей строки
-    журнала, не дала бы проверить, добита ли она. Оболочка пишет свой номер первой же строкой
-    и не реагирует на SIGTERM — снять её может только SIGKILL службы хоста."""
+    Программа — подставная через прогретый общий запускатель: свой новый исполняемый файл
+    система при первом запуске проверяет сама, под нагрузкой полного прогона — дольше сжатого
+    срока, и программа, снятая до своей первой строки, не дала бы проверить, добита ли она.
+    Срок сжат не ниже `START_S` — запуск через запускатель в него укладывается. Программа глуха
+    к SIGTERM: снять её может только SIGKILL службы хоста."""
+    core_env["AWG_CORE_TIME_SCALE"] = str(scale_for(LISTEN_S))
     SshdWorld(core_system)
-    started = core_system.base / "ss.pid"
-    for sub in PROGRAM_DIRS:
-        core_system.file(f"/{sub}/ss", f"#!/bin/sh\ntrap '' TERM\necho $$ > {started}\nexec /bin/sleep 300\n", 0o755)
+    core_system.program("ss", hang=True, ignore_term=True)
     err = core_as("agent").refused("host.sshd_listening")
     outcome.assert_refusal(err, "failed", "timeout", program="ss")
-    assert started.exists(), "программа не запускалась"
-    assert not alive(int(started.read_text().strip())), "программа, не ответившая в срок, осталась жить"
+    runs = core_system.calls("ss")
+    assert runs, "программа не запускалась"
+    assert not any(alive(c.pid) for c in runs), "программа, не ответившая в срок, осталась жить"
+    assert core_system.finished("ss") == []
 
 
 # ── sshd_effective ───────────────────────────────────────────────────────────
