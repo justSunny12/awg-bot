@@ -1,0 +1,182 @@
+"""extend.py — «⏱ Продлить» профиля у администратора: экран продления (вид `extend` реестра экранов — ссылка
+`/start extend-<n>` из «Истекают» и кнопка уведомления), тумблеры остатка и «уведомить», продление выбранным
+сроком.
+
+Срок срабатывает сразу, поэтому тумблеры стоят выше сроков: остаток — в колбэке (переживает перезапуск), «уведомить»
+— в данных диалога. После продления — всплывашка с новым концом, нажатое сообщение становится следом итога без
+кнопок, карточка профиля — новым сообщением ниже. Пришли по ссылке из «Истекают» — «Отмена» ведёт туда же
+(`return_to` в данных диалога).
+
+Чего бот не решает: какие сроки доступны (бессрочная — никакие, долг отсрочки отсекает короткие) — ответ
+`subscription.extend_kinds`; можно ли продлить вообще — отказ `subscription.extend` с кодом (`forever`,
+`unlimited`, `debt`), который раздел переводит в слова. Кому сказать о продлении — агент по аргументу `notify`.
+"""
+from __future__ import annotations
+
+from typing import Any, Final
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+from awgbot.agent.subscription import api as subscription_api
+from awgbot.agent.subscription.model import DEBT, FOREVER, UNLIMITED, Extended, KindLabel, Sub
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.bot import screens, show
+from awgbot.bot.agent import Link
+from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
+from awgbot.bot.handlers.admin.profiles import common, notify
+from awgbot.bot.keyboards.profiles import extend as kb
+from awgbot.bot.store import Db
+from awgbot.proto.errors import RemoteError
+from awgbot.render.clock import Clock
+from awgbot.render.profiles import extend as words
+from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.textfmt.base import profile_link
+
+DAY: Final = 86400
+CTX: Final = "extend"
+KEEP: Final = "keep"
+RETURN_TO: Final = "return_to"
+EXPIRING: Final = "expiring"
+# «∞» и срок короче долга — кнопки прежнего сообщения: сейчас таких на экране нет
+FAILS: Final = {NO_PROFILE: Toast.no_profile, FOREVER: Toast.stale, DEBT: Toast.stale,
+                UNLIMITED: words.EXTEND_FOREVER_TOAST}
+
+
+def _sub(link: Link) -> Any:
+    return link.of(subscription_api.Api, "subscription")
+
+
+def _back_to(data: dict[str, Any]) -> Menu | None:
+    """Куда ведёт «Отмена»: пришли из «Истекают» — туда, иначе в карточку."""
+    return Menu(action=EXPIRING) if data.get(RETURN_TO) == EXPIRING else None
+
+
+async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool = True, notify_on: bool = True,
+                back_to: Menu | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, клавиатура) экрана продления; профиля нет — отказ `no_profile` наружу."""
+    sub_api = _sub(link)
+    got = common.batch_ok(await link.batch(
+        link.of(users_api.Api, "users").get.call(profile), sub_api.get.call(profile),
+        sub_api.extend_kinds.call(profile), sub_api.kinds.call()))
+    p: Profile = got[0]
+    sub: Sub = got[1]
+    offered: list[str] = got[2]
+    kinds: list[KindLabel] = got[3]
+    who = profile_link(p.name, profile, common.bot_name(port), admin=p.admin)
+    if sub.end_shown is None:
+        return (words.extend_text(clock, who, end=None, expired=False, left_s=0, debt_days=0, keep=keep),
+                kb.extend_forever_kb(profile))
+    expired = sub.status == "expired" or int(sub.left_s) <= 0
+    text = words.extend_text(clock, who, end=sub.end_shown, expired=expired, left_s=int(sub.left_s),
+                             debt_days=int(sub.grace.debt_s) // DAY, keep=keep)
+    allowed = set(offered)
+    shown = [(str(k.kind), str(k.label)) for k in kinds if k.kind in allowed]
+    return text, kb.period_kb(CTX, profile, shown, keep=keep, has_remainder=not expired, cancel_cb=back_to,
+                              notify=notify_on)
+
+
+async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
+    """Вид `extend`: сюда — только по ссылке из «Истекают» и из уведомления, «Отмена» и итог — туда же. Профиля
+    нет — экрана нет (вызывающий покажет главную)."""
+    state: FSMContext | None = ctx.get("state")
+    if state is not None:
+        await state.update_data({RETURN_TO: EXPIRING})
+    try:
+        return await parts(ctx["link"], ctx["clock"], ctx.get("port"), ref, back_to=Menu(action=EXPIRING))
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        return None
+
+
+screens.register("extend", _screen)
+
+
+async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    port: Any = None, **_: Any) -> None:
+    """Экран продления из карточки: остаток — сохранить, «уведомить» — включён."""
+    try:
+        shown = await parts(link, clock, port, callback_data.client_id)
+    except RemoteError as e:
+        await common.refused(cb, e, FAILS)
+        return
+    await state.clear()
+    await state.update_data({KEEP: True})
+    await notify.reset_notify(state)
+    await show.edit(cb, db, *shown)
+    await cb.answer()
+
+
+async def _redraw(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, clock: Clock, port: Any, profile: int, *,
+                  keep: bool, on: bool) -> bool:
+    """Тот же экран с новыми тумблерами; профиля нет — всплывашка и `False`."""
+    try:
+        shown = await parts(link, clock, port, profile, keep=keep, notify_on=on,
+                            back_to=_back_to(await state.get_data()))
+    except RemoteError as e:
+        await common.refused(cb, e, FAILS)
+        return False
+    await show.edit(cb, db, *shown)
+    await cb.answer()
+    return True
+
+
+async def on_keep(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                  port: Any = None, **_: Any) -> None:
+    keep = bool(callback_data.keep)
+    if await _redraw(cb, db, state, link, clock, port, callback_data.ref, keep=keep,
+                     on=await notify.notify_on(state)):
+        await state.update_data({KEEP: keep})
+
+
+async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    port: Any = None, **_: Any) -> None:
+    on = not await notify.notify_on(state)
+    keep = bool((await state.get_data()).get(KEEP, True))
+    if await _redraw(cb, db, state, link, clock, port, callback_data.client_id, keep=keep, on=on):
+        await state.update_data({notify.KEY: on})
+
+
+async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
+                    port: Any = None, **data: Any) -> None:
+    """Срок выбран — продление сразу: остаток — из колбэка, «уведомить» — из данных диалога."""
+    n = callback_data.ref
+    dialog = await state.get_data()
+    try:
+        p: Profile = await link.of(users_api.Api, "users").get(n)
+        done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
+                                                 bool(dialog.get(notify.KEY, True)))
+    except RemoteError as e:
+        await common.refused(cb, e, FAILS)
+        return
+    await state.clear()
+    who = profile_link(p.name, n, common.bot_name(port), admin=p.admin)
+    credit = done.credit
+    await cb.answer(words.extended_toast(clock, done.end))
+    await show.edit(cb, db, words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
+                                                reason=credit.reason, before=int(credit.before),
+                                                after=int(credit.after)))
+    message = cb.message
+    if not isinstance(message, Message):
+        return
+    _, chat, mid = show.origin(cb)
+    data.pop("bot", None)
+    ctx = dict(data, chat_id=chat, state=state, db=db, link=link, clock=clock, port=port)
+    shown = await screens.render("cl", n, **ctx) or await screens.render("main", **ctx)
+    if shown is not None:
+        await show.send_menu(message, db, *shown, keep=mid)
+
+
+def make_router() -> Router:
+    router = Router(name="admin.profiles.extend")
+    router.callback_query(ClientCB.filter(F.action == "extend"))(on_extend)
+    router.callback_query(ClientCB.filter(F.action == "ntf_extend"))(on_toggle)
+    router.callback_query(PeriodCB.filter((F.ctx == CTX) & (F.kind == "keep_tgl")))(on_keep)
+    router.callback_query(PeriodCB.filter(F.ctx == CTX))(on_chosen)
+    return router
+
+
+__all__ = ["make_router", "parts"]
