@@ -109,7 +109,7 @@ def test_there_is_no_settings_refusal_and_no_guest_code():
 
 
 def test_the_device_name_has_an_empty_profile_when_there_is_none():
-    assert set(migration_model.DeviceName.__dataclass_fields__) == {"profile", "device"}
+    assert set(migration_model.DeviceName.__dataclass_fields__) == {"profile", "device", "gateway"}
 
 
 # ── настройки ────────────────────────────────────────────────────────────────

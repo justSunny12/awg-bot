@@ -122,10 +122,10 @@ def profile_progress(c: Ctx, profile: int) -> ProfileProgress:
 
 
 def moved_devices(c: Ctx) -> list[int]:
-    """Двойники, на которых уже было рукопожатие, — без оглядки на состояние переезда: подтверждение отмены
-    обязано знать их число."""
+    """Двойники устройств людей, на которых уже было рукопожатие, — без оглядки на состояние переезда:
+    подтверждение отмены обязано знать их число. Двойник шлюза не в счёт — ответ отмены считает так же."""
     p = pairs(c)
-    twins = [int(d.id) for d in p.by_id.values() if d.twin_of is not None]
+    twins = [int(d.id) for d in p.by_id.values() if d.twin_of is not None and not d.gateway]
     hs = handshakes(c, twins)
     return [t for t in twins if hs.get(t) is not None]
 

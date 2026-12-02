@@ -7,10 +7,12 @@
 возвращается к старым записям (окно закрыто — `devices` показывает людям первую запись пары), невыбранный код
 передачи возвращается старой записи, второй интерфейс остаётся поднятым, старый — основным. Двойники, на которых
 успели подключиться, — сироты (`orphans`): администратор решает по каждому; повторное включение берёт живых
-двойников как есть и досоздаёт только недостающих.
+двойников как есть и досоздаёт только недостающих. Ответ отмены — переехавшие устройства людей: двойник шлюза —
+не устройство человека (как в `moved_devices`, чьё число показывает подтверждение).
 
 Завершение: не переехавшие теряют связь — это цена завершения, и подтверждение называет их поимённо до нажатия
-(тем же расчётом, что и само завершение: подтверждение не может разойтись с тем, что произойдёт). Потеря не
+(тем же расчётом, что и само завершение: подтверждение не может разойтись с тем, что произойдёт). Шлюз среди них не
+называется: он не человек, о шлюзе на прежнем аплинке говорит `slots.old_uplink`. Потеря не
 навсегда: двойники живы, вернуть человека значит выдать ему конфиг. Устройству без двойника (рождение сорвалось
 при включении) двойник рождается сейчас, до закрытия пар: иначе повышение погасило бы интерфейс, на котором оно
 живёт, а на новом его нет. Пара закрывается старой записью (`devices.twin_keep`: старая запись и её пир прочь,
@@ -48,7 +50,7 @@ def cancel(c: Ctx) -> int:
         hs = handshakes(c, p.twins.values())
         moved = 0
         for origin, twin in sorted(p.twins.items()):
-            if hs.get(twin) is not None:
+            if hs.get(twin) is not None and not p.by_id[twin].gateway:
                 moved += 1
             # невыбранный код передачи при рождении перешёл к двойнику — теперь обратно: двойник прячется, и
             # предъявление ссылки включило бы невидимую запись, а владелец видел бы устройство непереданным
@@ -61,7 +63,7 @@ def cancel(c: Ctx) -> int:
 
 
 def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Device]], list[DeviceName], list[Device]]:
-    """Пары к закрытию, кто ещё не переехал (поимённо) и старые записи без двойника."""
+    """Пары к закрытию, кто из людей ещё не переехал (поимённо) и старые записи без двойника."""
     hs = handshakes(c, p.twins.values())
     names = Names(c)
     closing: list[tuple[Device, Device]] = []
@@ -71,7 +73,7 @@ def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Devic
         if old is None or twin is None:
             continue
         closing.append((old, twin))
-        if hs.get(int(twin.id)) is None:
+        if hs.get(int(twin.id)) is None and not old.gateway:
             dropped.append(names.of(old))
     twinless = [d for d in migratable(c, p, win) if int(d.id) not in p.twins]
     return closing, dropped, twinless
@@ -160,7 +162,8 @@ def orphans(c: Ctx) -> list[Orphan]:
     twins = [d for d in p.by_id.values() if d.twin_of is not None]
     hs = handshakes(c, [int(d.id) for d in twins])
     names = Names(c)
-    return [Orphan(device=int(d.id), profile=names.profile(int(d.profile)), name=str(d.name))
+    return [Orphan(device=int(d.id), profile=names.profile(int(d.profile)), name=str(d.name),
+                   gateway=bool(d.gateway))
             for d in sorted(twins, key=lambda d: int(d.id)) if hs.get(int(d.id)) is not None]
 
 

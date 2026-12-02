@@ -129,7 +129,7 @@ class Names:
         return self._seen[profile]
 
     def of(self, d: Device) -> DeviceName:
-        return DeviceName(profile=self.profile(int(d.profile)), device=str(d.name))
+        return DeviceName(profile=self.profile(int(d.profile)), device=str(d.name), gateway=bool(d.gateway))
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "live", "main",

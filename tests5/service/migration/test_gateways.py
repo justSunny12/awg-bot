@@ -1,9 +1,12 @@
 """Устройство шлюза в переезде: двойник ему рождается и готовность ждёт его, но в числах и строках людей его нет —
-у шлюзов свои числа (`gateways_*`, `gateways`) и свои строки обзора.
+у шлюзов свои числа (`gateways_*`, `gateways`) и свои строки обзора; в перечнях имён шлюз помечен, в «перестанут
+работать», переехавших и ответе отмены его нет, «устройство переехало» о нём не говорится.
 
 Цена ошибки: администратор видит «1 из 3 устройств», где устройств людей два; профиль администратора «не
 переехал», пока не переехал шлюз; «можно завершать» звучит, пока шлюз на прежнем аплинке, и завершение обрывает ему
-связь; подтверждение начала обещает одни числа, а готовность показывает другие; состав без шлюзов меняет ответы.
+связь; подтверждение начала обещает одни числа, а готовность показывает другие; состав без шлюзов меняет ответы;
+шлюз в перечне выдан за устройство профиля администратора; подтверждение завершения грозит шлюзу как человеку;
+администратору приходит «ваше устройство переехало» о шлюзе — сразу или позже, когда слот освободят.
 """
 from __future__ import annotations
 
@@ -135,3 +138,58 @@ def test_the_progress_of_a_profile_reads_the_devices_once(w, monkeypatch):
     pp = w.migration.profile_progress(p)
     assert len(reads) == 1, reads
     assert (pp.moved, pp.live, pp.visible) == (0, 1, 1)
+
+
+def _names(got) -> list[tuple[str, str, bool]]:
+    return [(n.profile, n.device, n.gateway) for n in got]
+
+
+def test_the_lists_of_names_mark_the_gateway(w):
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    assert _names(w.migration.pending()) == [("Ann", "Phone", False), ("Ann", "NAS", True)], \
+        "в перечне не переехавших шлюз не помечен"
+
+
+def test_who_stops_working_at_the_finish_are_people_only(w):
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    fp = w.migration.finish_preview()
+    assert fp.pairs == 2 and _names(fp.dropped) == [("Ann", "Phone", False)], \
+        "подтверждение завершения называет шлюз среди тех, кто перестанет работать"
+    with w.admin_as():
+        got = w.migration.finish()
+    assert got.pairs == 2 and _names(got.dropped) == [("Ann", "Phone", False)] and got.failed == []
+
+
+def test_the_moved_devices_and_the_cancel_count_people_only(w):
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    _moved(w, phone, gw)
+    assert w.migration.moved_devices() == [w.twin(phone)], "двойник шлюза посчитан переехавшим устройством"
+    with w.admin_as():
+        assert w.migration.cancel() == 1, "ответ отмены считает двойника шлюза"
+
+
+def test_an_orphan_of_a_gateway_is_marked(w):
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    t_phone, t_gw = w.twin(phone), w.twin(gw)
+    with w.admin_as():
+        w.migration.cancel()
+    w.traffic.online(t_phone)
+    w.traffic.online(t_gw)
+    got = sorted((o.device, o.name, o.gateway) for o in w.migration.orphans())
+    assert got == sorted([(t_phone, "Phone", False), (t_gw, "NAS", True)]), "сирота шлюза не помечен"
+
+
+def test_the_gateway_twin_takes_its_turn_without_a_word(w):
+    """Жребий двойника шлюза взят — «устройство переехало» о нём не скажется и тогда, когда слот освободят."""
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    _moved(w, phone, gw)
+    told = w.mig_events.of("evt_migration_device_moved")
+    assert [e.fields["device"]["id"] for e in told] == [int(w.twin(phone))], "«переехало» сказано о шлюзе"
+    w.devices.gateway_put(gw, False)
+    w.tick("migration.watch")
+    assert len(w.mig_events.of("evt_migration_device_moved")) == 1, "жребий двойника шлюза не взят"
