@@ -4,8 +4,9 @@
 
 Пресет применяется сразу, без подтверждения: экран правки на месте нажатого с итогом первой строкой. «✏️ Другое» —
 приглашение к вводу; после записи приглашение и ввод убираются, экран правки — новым сообщением с итогом. Диалог
-ввода закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Число и имя
-вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
+ввода лимита закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Диалог
+имени закрывается до записи, как в 4.2.0: отказ записи имени — ответ входа, новое имя — снова через «✏️ Имя». Число
+и имя вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
 внутреннюю ошибку) — переспрос.
 
 Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
@@ -15,7 +16,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, Mapping, get_args
+from typing import Any, Final, Mapping
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -28,24 +29,23 @@ from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Name, Profile
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.handlers.admin.profiles.card import profile_of
-from awgbot.bot.inputs import DEVICES_MAX, TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
 from awgbot.bot.store import Db, content
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Bytes, Max
+from awgbot.proto.types import Bytes
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
 from awgbot.render.textfmt.atoms import Toast
 
 GB: Final = 2 ** 30
-NAME_MAX: Final[int] = next(a.n for a in get_args(Name) if isinstance(a, Max))
 GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
@@ -70,14 +70,9 @@ async def _get(link: Link, profile: int) -> Profile:
 
 
 async def _terms(link: Link, profile: int, *more: Any) -> list[Any]:
-    """Подписка и трафик профиля (и `more`) одной пачкой; отказ — наружу, «профиля нет» прежде прочих: профиль
-    пропал между чтениями, и остальные отказы пачки — его следствие."""
-    got = await link.batch(link.of(subscription_api.Api, "subscription").get.call(profile), _month(link).call(profile),
-                           *more)
-    failed = [one for one in got if isinstance(one, RemoteError)]
-    if failed:
-        raise next((e for e in failed if common.why(e) == NO_PROFILE), failed[0])
-    return list(got)
+    """Подписка и трафик профиля (и `more`) одной пачкой — по правилу пачки раздела (`common.batch_ok`)."""
+    return common.batch_ok(await link.batch(link.of(subscription_api.Api, "subscription").get.call(profile),
+                                            _month(link).call(profile), *more))
 
 
 def _text(clock: Clock, p: Profile, sub: Sub, usage: Usage) -> str:
@@ -92,10 +87,18 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
-    """Вид `edit`: профиля нет — экрана нет (вызывающий покажет главную)."""
+    """Вид `edit`: профиля нет, и тогда, когда он пропал между чтениями, — экрана нет (вызывающий покажет главную),
+    а не упавший сборщик."""
     link: Link = ctx["link"]
     p = await profile_of(link, ref)
-    return None if p is None else await parts(link, ctx["clock"], p)
+    if p is None:
+        return None
+    try:
+        return await parts(link, ctx["clock"], p)
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        return None
 
 
 screens.register("edit", _screen)
@@ -352,4 +355,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["NAME_MAX", "make_router", "parts"]
+__all__ = ["make_router", "parts"]

@@ -59,7 +59,8 @@ def person(uid: int, first: str = "Ann", username: str | None = "ann") -> dict[s
 
 
 def _bot_message(chat: int, mid: int) -> dict[str, Any]:
-    return {"message_id": mid, "date": WHEN, "chat": {"id": chat, "type": "private"},
+    # дата числом, как у Bot API: этот же словарь — ответ подставного Telegram, а он идёт через JSON
+    return {"message_id": mid, "date": int(WHEN.timestamp()), "chat": {"id": chat, "type": "private"},
             "from": {"id": BOT_ID, "is_bot": True, "first_name": "Alpha"}, "text": "m",
             "reply_markup": {"inline_keyboard": [[{"text": "a", "callback_data": "a"}]]}}
 

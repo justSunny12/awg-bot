@@ -64,15 +64,6 @@ async def profile_of(link: Link, profile: int) -> Profile | None:
     return got
 
 
-def _ok(got: list[Any]) -> list[Any]:
-    """Ответы пачки как есть; отказ — наружу, и «профиля нет» прежде прочих: профиль пропал между чтениями, и
-    остальные отказы пачки — его следствие."""
-    failed = [one for one in got if isinstance(one, RemoteError)]
-    if failed:
-        raise next((e for e in failed if common.why(e) == NO_PROFILE), failed[0])
-    return got
-
-
 async def _devices(link: Link, profile: int, first: Any) -> list[Device]:
     """Устройства владельца: первая страница пришла пачкой, остальные — по очереди курсором ответа."""
     out, page = list(first.items), first
@@ -104,7 +95,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     traffic = link.of(traffic_api.Api, "traffic")
     blocks = link.of(blocks_api.Api, "blocks")
     routing = link.of(routing_api.Api, "routing")
-    got = _ok(await link.batch(
+    got = common.batch_ok(await link.batch(
         link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, PAGE),
         link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
         traffic.of_devices.call(n), traffic.rf_shown.call(), blocks.profile.call(n), blocks.devices.call(n),
@@ -126,7 +117,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
         more.append(sub_api.credit_for.call(n, sub.kind))
     if mig.stage == "running":
         more.append(link.of(migration_api.Api, "migration").profile_progress.call(n))
-    tail = _ok(await link.batch(*more)) if more else []
+    tail = common.batch_ok(await link.batch(*more)) if more else []
     credit: Credit | None = tail.pop(0) if sub.kind is not None else None
     progress: ProfileProgress | None = tail.pop(0) if tail else None
 
@@ -166,12 +157,18 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `cl`: профиля нет или он администратора — экраном вида служит главная: ссылка правит живое меню на
-    месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается."""
+    месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается. Профиль пропал между
+    чтениями — экрана нет (вызывающий покажет главную), а не упавший сборщик."""
     link: Link = ctx["link"]
     p = await profile_of(link, ref)
     if p is None or p.admin:
         return await home.render_main(**ctx)
-    return await parts(link, ctx["clock"], p)
+    try:
+        return await parts(link, ctx["clock"], p)
+    except RemoteError as e:
+        if common.why(e) != NO_PROFILE:
+            raise
+        return None
 
 
 screens.register("cl", _screen)

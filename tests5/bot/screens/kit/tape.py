@@ -9,7 +9,8 @@
   в чате (очередь, поставленная внутри шага, — ошибка стенда, а не тихая путаница номеров);
 - правка удалённого: удаления помнятся с начала ленты, правка удалённого — отказ, как у чата;
 - повторный ответ на колбэк — по `callback_query_id` с начала ленты.
-Нумерация — своя в каждом чате: в чате снимка #1 — нажатое меню или первое сообщение человека, новые — с #2;
+Нумерация — своя в каждом чате: в чате снимка #1 — живое меню, открытое подготовкой (`menu`: человек пишет под
+приглашением, которое прислал бот до ленты), иначе нажатое меню или первое сообщение человека, новые — с #2;
 в чужих — с #1, адресат подписью из таблицы стенда (` → чат <подпись>`).
 """
 from __future__ import annotations
@@ -70,12 +71,12 @@ class Tape:
     """Лента над подставным чатом. Стенд зовёт `step` в начале каждого шага (после сообщения человека,
     но до подачи обновления), `record` — после последнего."""
 
-    def __init__(self, tg: Tg, chat: int, peers: Mapping[int, str] | None = None) -> None:
+    def __init__(self, tg: Tg, chat: int, peers: Mapping[int, str] | None = None, *, menu: int | None = None) -> None:
         self.tg = tg
         self.chat = int(chat)
         self.peers = dict(peers or {})
-        self.nav: int | None = None                  # живое меню чата снимка — номер в чате Tg
-        self._num: dict[tuple[int, int], int] = {}
+        self.nav: int | None = None if menu is None else int(menu)   # живое меню чата снимка — номер в чате Tg
+        self._num: dict[tuple[int, int], int] = {} if menu is None else {(self.chat, int(menu)): 1}
         self._next: dict[int, int] = {self.chat: 2}
         self._mine: set[int] = set()                  # номера Tg, взятые не отправкой бота
         self._deleted: set[tuple[int, int]] = set()

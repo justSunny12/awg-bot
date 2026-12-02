@@ -15,11 +15,10 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.proto.types import Bytes
 
-from tests5.bot.screens.kit import catalog, shots
+from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
-from tests5.bot.screens.kit.shots import Shot, Stand, press, stand, start, take, text
-from tests5.bot.screens.kit.tape import Tape
+from tests5.bot.screens.kit.shots import Shot, press, stand, start, take, text
 from tests5.bot.screens.kit.world import ADMIN, World
 
 KS = WP.KS
@@ -70,27 +69,10 @@ SHOTS = (
 )
 
 
-def _menu_first(s: Stand) -> type[Tape]:
-    """Лента, в которой живое меню (приглашение к вводу) — #1 чата снимка до первого шага. Лента стенда отдаёт #1
-    сообщению человека первого шага, а ввод идёт после приглашения: в эталонах 4.2.0 приглашение — #1, ввод — #2,
-    переспрос — #3."""
-    class MenuFirst(Tape):
-        def __init__(self, *args, **kwargs) -> None:
-            super().__init__(*args, **kwargs)
-            self.number(self.chat, s.bot.live(self.chat))
-    return MenuFirst
-
-
-async def _take(shot: Shot, s: Stand, monkeypatch) -> str:
-    if shot.ready and shot.steps[0][0] == "text":
-        monkeypatch.setattr(shots, "Tape", _menu_first(s))
-    return await take(shot, s)
-
-
 @pytest.mark.parametrize("shot", SHOTS, ids=[s.id for s in SHOTS])
 async def test_editing_a_profile_is_what_the_admin_saw_in_the_previous_version(shot, tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
-        block = await _take(shot, s, monkeypatch)
+        block = await take(shot, s)
     catalog.check(shot.role, {shot.id: block})
 
 

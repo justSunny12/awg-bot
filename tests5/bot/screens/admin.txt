@@ -936,8 +936,8 @@ https://www.ozon.ru/catalog
 
 ### adm.cl.name.done — имя профиля: итог
 > text «Ксения»
-- delete #1
 - delete #2
+- delete #1
 + send #3
 ✅ Имя профиля: Ксюша → Ксения
 
@@ -1004,8 +1004,8 @@ https://www.ozon.ru/catalog
 Лимит устройств изменён: 3 → 7
   [💳 Подписка | nt:sub:0]
   [Скрыть | hd]
-- delete #1
 - delete #2
+- delete #1
 + send #3
 ✅ Лимит устройств: 3 → 7
 
@@ -6889,8 +6889,8 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 Лимит трафика изменён: 50 → 70 ГБ в месяц
   [💳 Подписка | nt:sub:0]
   [Скрыть | hd]
-- delete #1
 - delete #2
+- delete #1
 + send #3
 ✅ Лимит трафика: 50 → 70 ГБ в месяц
 

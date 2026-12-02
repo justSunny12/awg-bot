@@ -67,10 +67,6 @@ def mains(monkeypatch) -> dict[str, list[dict[str, Any]]]:
 
 
 def _dp(s, word: str = "server"):
-    # ответ Telegram на отправку — с датой числом: запись подставной сессии идёт через JSON
-    sent = {"message_id": 900, "date": 1793534400, "chat": {"id": UID, "type": "private"},
-            "from": {"id": BOT_ID, "is_bot": True, "first_name": "Alpha"}, "text": "m"}
-    s.tg.reset("sendMessage").on("sendMessage", ok(sent))
     return routers.make_dispatcher(word, link=s.link, port=s.port, db=s.db, gate=s.gate)
 
 
