@@ -1,4 +1,5 @@
-"""Обвязка прогонов сценария восстановления (`install/lib/restore.sh`): функции скрипта по тексту, подставные
+"""Обвязка прогонов сценария восстановления (`install/lib/restore.sh`): функции скрипта по тексту (частей LIBS —
+все, прочих — перечнем HELPERS), подставные
 программы — функциями bash с журналом вызовов.
 
 Хост — каталоги под каталогом теста: данные и настройки агента, настройки бота, каталог конфигов AWG, каталог
@@ -26,7 +27,7 @@ from pathlib import Path
 from tests5.kit.shell import LIB_DIR, fake_cmd, flat, parts_life, sh_func
 
 ROOT = Path(__file__).resolve().parents[3]
-LIBS = ("restore.sh", "restoreswap.sh")
+LIBS = ("restore.sh", "restoreswap.sh", "previfaces.sh")
 UNIT = "awg-bot-restore-ab12"                      # имя юнита восстановления, которое ставит служба хоста
 
 AGENT_USER = "awg-agent"
@@ -39,11 +40,9 @@ PLAN = "restore-pending.plan.json"
 KEY = "A" * 43 + "="                               # заглушка одноразового ключа: base64 по форме
 CONF_OLD = "[Interface]\nPrivateKey = DUMMYold\nAddress = 10.8.1.1/24\n\n[Peer]\nPublicKey = DUMMYp1\nAllowedIPs = 10.8.1.2/32\n"
 CONF_NEW = CONF_OLD + "\n[Peer]\nPublicKey = DUMMYp2\nAllowedIPs = 10.8.1.3/32\n"
+# функции частей install/lib сверх LIBS (юниты интерфейсов и ядро — целиком частью previfaces.sh в LIBS)
 HELPERS = ("part_run", "agent_env", "agent_sandbox", "agent_mark_put", "json_str", "tree_version", "prev_data_dir_ok", "prev_data_awg_dir",
-           "iface_conf_names", "iface_unit_candidates", "iface_units_state", "iface_kernel_state", "iface_conf_head",
-           "iface_conf_nets", "iface_conf_changed", "iface_syncconf", "iface_unit_of", "iface_of_unit",
-           "iface_was_up", "iface_up_check", "iface_units_settle", "core_stop", "jobs_probe", "update_unlock",
-           "update_mark_clear")
+           "core_stop", "jobs_probe", "update_unlock", "update_mark_clear")
 
 
 _BASH_WITH_DEFAULT_INT = ("import os, signal, sys\n"

@@ -36,7 +36,8 @@
 # шагом схемы базы, `rollback` и уборка снимка по сроку; release.sh — архив
 # выпуска с подписью для набора шлюза и запуск проверки подписи; и
 # prevhost.sh: что возврат приводит в соответствие с возвращёнными данными
-# (конфиги AWG, юниты интерфейсов, порт sshd в настройках), и prevetc.sh —
+# (конфиги AWG, порт sshd в настройках), previfaces.sh — юниты интерфейсов и
+# интерфейсы в ядре, и prevetc.sh —
 # файлы настроек хоста, которыми владеет продукт (резолверы, пересылка пакетов,
 # таблица файервола), в снимке и при возврате.
 #
@@ -268,7 +269,7 @@
 #                          вернуть версию, с которой обновление перешло через
 #                          версию совместимости или шаг схемы базы: прежние код, окружение, юниты
 #                          и данные из снимка $INSTALL_DIR/.prev-data, и хост —
-#                          к ним (install/lib/prevhost.sh): конфиги AWG и
+#                          к ним (install/lib/prevhost.sh, previfaces.sh): конфиги AWG и
 #                          стороны шлюзов из снимка (лишние — прочь), юниты
 #                          интерфейсов — к перечню снимка (которого не было —
 #                          стоп и с автозагрузки, бывший включённым и активным
@@ -1385,6 +1386,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/update.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/release.sh"
+. "$SELF_DIR/install/lib/previfaces.sh"
 . "$SELF_DIR/install/lib/prevhost.sh"
 . "$SELF_DIR/install/lib/restore.sh"
 . "$SELF_DIR/install/lib/restoreswap.sh"

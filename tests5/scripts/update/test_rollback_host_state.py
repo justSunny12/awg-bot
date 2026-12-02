@@ -1,5 +1,5 @@
 """awg-bot.sh: возврат на прежнюю версию приводит хост в согласованное состояние
-(install/lib/prevhost.sh, prev_data_copy и prev_data_restore в rollback.sh).
+(install/lib/prevhost.sh и previfaces.sh, prev_data_copy и prev_data_restore в rollback.sh).
 
 Снимок данных несёт базу и настройки «на момент обновления». Прежняя версия
 сверяет их с тем, что лежит на хосте: устройство, заведённое после обновления,

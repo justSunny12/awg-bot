@@ -1,6 +1,6 @@
 """awg-bot.sh: возврат на прежнюю версию сверяет юниты интерфейсов не только с
 systemd, но и с ядром (iface_units_settle и iface_kernel_drop_extra в
-install/lib/prevhost.sh).
+install/lib/previfaces.sh).
 
 Финал переезда пользователей на второй интерфейс гасил прежний интерфейс
 `awg-quick down` мимо systemd: oneshot-юнит оставался «active» без интерфейса в
