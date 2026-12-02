@@ -48,7 +48,6 @@ class Memory:
     verdicts: dict[int, str] = field(default_factory=dict)                # слот → вердикт последнего замера такта
     lists: list[str] | None = None                                        # общие списки; `None` — ещё не качали
     tick: int | None = None                                               # номер такта живости; `None` — не было
-    carried: int | None = None                                            # несущий трафик по прошлому такту
     last_verdict: str | None = None                                       # вердикт несущего прошлого такта
     selfcheck: tuple[tuple[bool, Any, Any], float, int] | None = None    # вердикт, момент, отказов подряд
     provisioned: bool = False                                             # развёрнута этим процессом

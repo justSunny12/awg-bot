@@ -85,7 +85,7 @@ def test_an_unknown_link_is_not_turned_into_a_dead_one(w):
 def test_the_channels_come_in_the_order_of_the_list(w):
     w.usable_slot(1)
     w.usable_slot(2, preferred=True)
-    assert [c.slot for c in w.slots.channels()] == [s.id for s in w.slots.list()] == [2, 1]
+    assert [c.slot for c in w.slots.channels()] == [s.id for s in w.slots.list()] == [1, 2]
 
 
 def test_no_channel_for_a_missing_slot(w):

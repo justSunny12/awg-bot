@@ -1,10 +1,16 @@
 """decide.py — решение такта живости по замерам: серии, окно, удержание, переключение, рубильник — одной
 транзакцией под замком переключения.
 
-Переключение: несущий трафик слот недоступен, есть кандидат (серия хороших), интервал с прошлого
-автоматического прошёл, автопереключение включено, удержания нет. Несущий трафик слот стал чужой линии — трафик уходит с него
-этим же тактом на живой пригодный, без интервала и без выключателя автомата (`reason: line`); живого нет —
+Переключение: несущий трафик слот недоступен, первый в порядке `ranked` (несущий — сразу за предпочтительным)
+среди слотов с серией хороших — не он сам, интервал с прошлого автоматического прошёл, автопереключение
+включено, удержания нет. Несущий и резервный ожили одним тактом — трафик остаётся на несущем, если резервный не
+предпочтительный: без причины адрес людям не меняем. Несущий трафик слот стал чужой линии — трафик уходит с
+него этим же тактом на живой пригодный, без интервала и без выключателя автомата (`reason: line`); живого нет —
 рубильник гаснет.
+
+Несущего нет (ключ не записан: первый слот, ключ опустел после слияния копии) — такт выбирает его сам: первый
+отвечающий в порядке `ranked`, никто — первый в порядке; функция выключена — первый в порядке без зондов. Это
+выбор, а не переключение: без события и без отметки времени (интервал автомата не тратится), как холодный старт.
 """
 from __future__ import annotations
 
@@ -29,13 +35,14 @@ class Round:
     line: int | None = None                               # несущий трафик слот чужой линии (номер)
     ups: dict[int, int] = field(default_factory=dict)
     switched_to: Cand | None = None
+    chosen: Cand | None = None                            # несущего не было — выбран этим тактом
     why: SwitchWhy | None = None
     refused: bool = False
     ok: bool = False
 
 
 def _target(c: Core, r: Round, exclude: int | None) -> Cand | None:
-    return next((g for g in r.found if g.slot != exclude and r.ups.get(g.slot, 0) >= UP_STREAK
+    return next((g for g in act_mod.ranked(r.found) if g.slot != exclude and r.ups.get(g.slot, 0) >= UP_STREAK
                  and not window.unavailable(c, g)), None)
 
 
@@ -55,8 +62,19 @@ def _switch(c: Core, r: Round, cand: Cand, why: SwitchWhy, old: int | None) -> N
     r.verdict = r.results.get(cand.slot, "down")
 
 
+def _choose(c: Core, r: Round) -> None:
+    order = act_mod.ranked(r.found)
+    g = next((g for g in order if r.results.get(g.slot) == "ok"), order[0])
+    c.store.put(ACTIVE, str(g.slot))
+    act_mod.forget(c, g.slot)                             # кэш зонда резервного — не про несущего
+    r.chosen = r.act = r.prev = g
+    r.verdict = r.results.get(g.slot, "down")
+
+
 def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) -> None:
     with c.store.tx():
+        if r.act is None and r.line is None and r.found:
+            _choose(c, r)
         if not engaged:
             # решение, а не измерение: выключение доступа администратором — не дребезг
             for g in r.found:
@@ -96,8 +114,8 @@ def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) 
             hold = ""
         unavailable = window.unavailable(c, r.act)
         if (len(r.found) > 1 and unavailable and not hand_moved and c.failover() and hold != str(akey)):
-            cand = next((g for g in r.found if g.slot != akey and r.ups.get(g.slot, 0) >= UP_STREAK), None)
-            if cand is not None:
+            cand = next((g for g in act_mod.ranked(r.found, keep=r.act) if r.ups.get(g.slot, 0) >= UP_STREAK), None)
+            if cand is not None and cand.slot != akey:
                 if window.interval_ok(c):
                     old_verdict = r.verdict
                     _switch(c, r, cand, "path" if old_verdict == "path" else "down", akey)

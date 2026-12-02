@@ -101,18 +101,20 @@ def tick(c: Core) -> Moment | None:
             raw_active = raw_now
             act = act_mod.active(c, found)
             verdict = results.get(act.slot, "down") if (engaged and act is not None) else "down"
-        # несущий трафик: записанный, а не записан — по прошлому такту (ключ пишут переключения, не каждый такт)
-        held = raw_active or ("" if c.mem.carried is None else str(c.mem.carried))
-        carried = next((int(s.id) for s in rows if str(s.id) == held and not s.usable), None)
+        # несущий — записанный ключ: его пишут холодный старт, выбор такта и переключения
+        carried = next((int(s.id) for s in rows if str(s.id) == raw_active and not s.usable), None)
         r = Round(found=found, results=results, act=act, prev=act, verdict=verdict, line=carried)
         if carried is None and not found and rows:
             r.line = next((int(s.id) for s in rows if not s.usable), None)
         decide(c, r, engaged=engaged, was_on=was_on, hand_moved=hand_moved)
-        if r.switched_to is not None:
+        moved = r.switched_to or r.chosen
+        if moved is not None:
             try:
-                act_mod.missed("переключение", c.host.active_put(c.table(), r.switched_to.link))
+                act_mod.missed("переключение", c.host.active_put(c.table(), moved.link))
             except HostRefused as e:
-                log.warning("routing: переключение на слот %s не удалось: %s", r.switched_to.slot, e)
+                log.warning("routing: переключение на слот %s не удалось: %s", moved.slot, e)
+            if r.switched_to is None:
+                log.info("routing: несущего не было — трафик через слот %s (%s)", moved.slot, moved.link)
     try:
         with c.mutation:
             marking(c, r.ok, r.act)
@@ -120,8 +122,6 @@ def tick(c: Core) -> Moment | None:
         log.warning("routing: рубильник маркировки: %s", e)
         return None
     c.store.put(LINK_OK, "1" if r.ok else "0")
-    if r.act is not None and r.line is None:
-        c.mem.carried = r.act.slot
     if engaged:
         announce(c, r, rows)
     return None

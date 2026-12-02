@@ -1,7 +1,11 @@
 """active.py — слоты выбора и слот, несущий трафик: состав, переключение рукой и автоматом, уход слота.
 
-Слоты выбора — пригодные слоты шлюзов (`Slot.usable`: шлюз своей линии выпуска) в порядке `slots.list()`
-(предпочтительный первым, затем номер). Слот чужой линии в выбор не входит.
+Слоты выбора — пригодные слоты по номеру; порядок выбора несущего — `ranked`. Пригодный — шлюз своей линии
+выпуска (`Slot.usable`); слот чужой линии в выбор не входит.
+
+Несущий — записанный выбор (`routing_active_gateway`), а не догадка по порядку: ключа нет — несущего нет, пока
+его не выберет шаг холодного старта или такт. Признак «предпочтительный» решает только порядок выбора, когда
+несущего нет, он недоступен или уходит; сам по себе трафик не двигает.
 
 Переключение — одна правка образа политики (маршрут таблицы доступа — в линк слота), маркировка не
 снимается ни на такт; под замком переключения, общим с тактом: кто активный, маршрут и запись активного —
@@ -51,12 +55,24 @@ def cands(c: Core, rows: list[Slot] | None = None) -> list[Cand]:
     return [cand_of(s) for s in rows if s.usable]
 
 
+def preferred(found: list[Cand]) -> Cand | None:
+    """Предпочтительный среди слотов выбора; единственное место, где маршрутизация читает признак."""
+    return next((g for g in found if g.preferred), None)
+
+
+def ranked(found: list[Cand], keep: Cand | None = None) -> list[Cand]:
+    """Порядок выбора несущего: предпочтительный, затем `keep` (прежний несущий), затем остальные по номеру."""
+    first = preferred(found)
+    head = [g for g in (first, keep) if g is not None]
+    head = [g for i, g in enumerate(head) if all(h.slot != g.slot for h in head[:i])]
+    taken = {g.slot for g in head}
+    return head + sorted((g for g in found if g.slot not in taken), key=lambda g: g.slot)
+
+
 def active(c: Core, found: list[Cand]) -> Cand | None:
-    """Слот, несущий трафик: из состояния; ключа нет или слот не из выбора — первый по порядку."""
-    if not found:
-        return None
+    """Слот, несущий трафик, — по записанному ключу; ключа нет или слот не из выбора — `None`."""
     raw = c.store.get(ACTIVE)
-    return next((g for g in found if str(g.slot) == raw), found[0])
+    return next((g for g in found if str(g.slot) == raw), None) if raw else None
 
 
 def missed(what: str, got: PolicyResult) -> None:
@@ -116,7 +132,8 @@ def release(c: Core, slot: int) -> None:
     cur = active(c, found)
     if cur is not None and cur.slot == slot:
         if others:
-            target = next((g for g in others if not window.unavailable(c, g)), others[0])
+            order = ranked(others)
+            target = next((g for g in order if not window.unavailable(c, g)), order[0])
             switch(c, target, found, manual=True, wait=True)
         else:
             with c.mutation:
@@ -138,5 +155,5 @@ def release(c: Core, slot: int) -> None:
             log.warning("routing: ушёл последний слот, а функция не выключена: %s", e)
 
 
-__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "ref",
-           "release", "slot_ref", "switch", "switch_now"]
+__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "preferred",
+           "ranked", "ref", "release", "slot_ref", "switch", "switch_now"]

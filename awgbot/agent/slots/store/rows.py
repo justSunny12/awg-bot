@@ -1,8 +1,10 @@
 """rows.py — запросы к строкам слотов (`gateways`).
 
-Порядок везде один: предпочтительный первым, затем по номеру слота. Он же решает споры — кандидат трафика,
-одна подсеть у двух слотов. Записи идут в транзакции вызывающего (вложенная транзакция ядра — часть внешней);
-правка — методом на колонку, имени колонки строкой у вызывающих нет.
+Порядок везде один — по номеру слота. Признак «предпочтительный» в порядок не входит: его читает только
+маршрутизация, выбирая несущего, — иначе порядок строк стал бы вторым, неявным носителем признака.
+
+Записи идут в транзакции вызывающего (вложенная транзакция ядра — часть внешней); правка — методом на колонку,
+имени колонки строкой у вызывающих нет.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from typing import Final, Iterable, Mapping
 from awgbot.agent.kernel import storebase
 
 _COLS: Final = "id, device_id, link_if, link_port, link_cidr, preferred, lan_subnets, label, lan_mode, created_at"
-_ORDER: Final = " ORDER BY preferred DESC, id"
+_ORDER: Final = " ORDER BY id"
 
 
 @dataclass(frozen=True)
@@ -65,8 +67,8 @@ class Rows:
     # ── запись ───────────────────────────────────────────────────────────────
     def insert(self, *, slot: int, device: int, link_if: str, link_port: int, link_cidr: str, at: str,
                preferred: bool = False) -> None:
-        """Строка нового слота (верный код сопряжения нового слота); занятый номер, устройство, линк, порт или /30 —
-        `sqlite3.IntegrityError`."""
+        """Строка нового слота (верный код сопряжения нового слота); `preferred` — первый слот вовсе; занятый
+        номер, устройство, линк, порт или /30 — `sqlite3.IntegrityError`."""
         self._q(f"INSERT INTO gateways ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, '', '', 0, ?)",
                 (int(slot), int(device), link_if, int(link_port), link_cidr, 1 if preferred else 0, at))
 

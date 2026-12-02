@@ -50,9 +50,10 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     live = mem.live.get(int(slot)) or {}
     with ctx.store.tx():
         if kind == "new":
+            # первый слот вовсе — предпочтительный сам: при равном выборе трафик идёт на него и после перезагрузки
             ctx.store.rows.insert(slot=int(slot), device=int(dev.id), link_if=str(rec.get("link_if") or ""),
                                   link_port=_rec.num(rec, "port"), link_cidr=str(rec.get("cidr") or ""),
-                                  at=str(ctx.clock.moment()))
+                                  at=str(ctx.clock.moment()), preferred=not ctx.store.rows.all())
             ctx.devices.gateway_put(dev.id, True)
         elif row is not None and row.device != int(dev.id):
             ctx.store.state.forget_device(row.id)

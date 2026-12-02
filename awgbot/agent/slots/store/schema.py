@@ -21,7 +21,7 @@ CREATE TABLE gateways (
     link_if     TEXT    NOT NULL UNIQUE,                  -- имя интерфейса линка
     link_port   INTEGER NOT NULL UNIQUE,
     link_cidr   TEXT    NOT NULL UNIQUE,                  -- /30 линка
-    preferred   INTEGER NOT NULL DEFAULT 0,               -- 0/1: берёт трафик при холодном старте
+    preferred   INTEGER NOT NULL DEFAULT 0,               -- 0/1: при выборе несущего идёт первым
     lan_subnets TEXT    NOT NULL DEFAULT '',              -- локальные подсети за шлюзом, через пробел
     label       TEXT    NOT NULL DEFAULT '',              -- подпись места
     lan_mode    INTEGER NOT NULL DEFAULT 0,               -- 0/1: VPN-транзит («за шлюзом — без VPN»)

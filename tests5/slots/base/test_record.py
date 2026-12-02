@@ -42,11 +42,14 @@ def test_a_missing_slot_is_refused_by_code(w):
     assert why(e) == ("failed", m.NO_SLOT)
 
 
-def test_the_list_is_the_preferred_first_then_by_number(w):
-    """Порядок слотов везде один: предпочтительный первым, затем по номеру."""
+def test_the_list_is_by_number_whatever_the_mark(w):
+    """Порядок слотов везде один — по номеру: признак «предпочтительный» порядок не меняет."""
     for n in (3, 1, 2):
         w.usable_slot(n, preferred=(n == 2))
-    assert [s.id for s in w.slots.list()] == [2, 1, 3]
+    assert [s.id for s in w.slots.list()] == [1, 2, 3]
+    with w.admin_acts():
+        w.slots.prefer(3)
+    assert [s.id for s in w.slots.list()] == [1, 2, 3]
 
 
 def test_without_a_preferred_the_list_is_by_number(w):
@@ -136,12 +139,12 @@ def test_the_twin_of_a_slot_device_finds_the_slot(w):
 # ── предпочтительный слот и подпись ──────────────────────────────────────────
 
 def test_prefer_marks_one_slot_and_moves_no_traffic(w):
-    """Признак пишется, трафик перекладывает такт маршрутизации: порт `Traffic` не зовётся."""
+    """Только признак: порт `Traffic` не зовётся."""
     w.usable_slot(1)
     w.usable_slot(2)
     with w.admin_acts():
         w.slots.prefer(2)
-    assert [(s.id, s.preferred) for s in w.slots.list()] == [(2, True), (1, False)]
+    assert [(s.id, s.preferred) for s in w.slots.list()] == [(1, False), (2, True)]
     assert not [n for n in w.trail.names() if n.startswith("traffic.")], "prefer сам двигал трафик"
 
 

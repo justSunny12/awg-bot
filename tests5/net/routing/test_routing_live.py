@@ -90,7 +90,7 @@ def test_the_active_slot_is_first_among_the_slots(make):
 
 
 def test_a_switch_by_hand_moves_the_traffic_and_is_not_said(make):
-    """Как в 4.2.0: о своём действии администратору не говорится (`manual` не выпускается)."""
+    """Как в 4.2.0: о своём действии администратору не говорится (события нет)."""
     w = _two(make)
     w.events("routing").clear()
     with w.as_(1):

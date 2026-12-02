@@ -1,8 +1,10 @@
 """coldstart.py — шаг старта `routing.cold_start`: выбор несущего слота после перезагрузки хоста.
 
 Тёплый старт (перезапустился только агент) — сохранённый несущий: людям адрес не меняем. Холодный (номер
-загрузки хоста сменился с прошлого старта или несущий не записан) — предпочтительный, если отвечает; иначе
-сохранённый, если отвечает; иначе любой отвечающий; иначе предпочтительный всё равно. Политика слотов — до
+загрузки хоста сменился с прошлого старта или несущий не записан): предпочтительного нет, а несущий записан —
+он и остаётся, без зондов; иначе первый отвечающий в порядке `ranked` (предпочтительный, сохранённый, прочие
+по номеру), никто не отвечает — первый в этом порядке; функция выключена — первый в порядке без зондов. Выбор
+пишется в ключ всегда: несущий — записанный факт, его читают `routing.active()` и такт. Политика слотов — до
 зондов: после перезагрузки правил слотов ещё нет, и зонд резервного слота шёл бы основной таблицей, отвечая
 «в порядке» и за мёртвый линк. Номер загрузки помнится при каждом старте (`routing_host_boot_id`).
 """
@@ -37,10 +39,7 @@ def cold(c: Core) -> bool:
     return is_cold
 
 
-def _set(c: Core, g: Cand, found: list[Cand]) -> None:
-    cur = act_mod.active(c, found)
-    if cur is not None and cur.slot == g.slot:
-        return
+def _set(c: Core, g: Cand) -> None:
     c.store.put(ACTIVE, str(g.slot))
     try:
         act_mod.missed("холодный старт", c.host.active_put(c.table(), g.link))
@@ -54,24 +53,22 @@ def start(c: Core) -> None:
     if not found:
         return
     saved = act_mod.active(c, found)
-    preferred = next((g for g in found if g.preferred), None)
-    if saved is None:
-        saved = preferred or found[0]
     if not cold(c):
         return
-    policy(c, found, saved)
-    if preferred is None:
+    order = act_mod.ranked(found, saved)
+    # маршрут таблицы доступа — до зондов, как и прочая политика: в сохранённый, а его нет — в первый по порядку
+    policy(c, found, saved or order[0])
+    if act_mod.preferred(found) is None and c.store.get(ACTIVE):
+        # записанный несущий (и чужой линии: его уведёт такт, сказав об этом) — без зондов, как обещает снятие ⭐
         return
     if not (engine.available(c) and c.on()):
-        _set(c, preferred, found)
+        _set(c, order[0])
         return
-    order = [preferred] + [g for g in (saved,) if g.slot != preferred.slot] + \
-        [g for g in found if g.slot not in (preferred.slot, saved.slot)]
     for g in order:
         if probes.slot_probe(c, g, active=False) == "ok":
-            _set(c, g, found)
+            _set(c, g)
             return
-    _set(c, preferred, found)
+    _set(c, order[0])
 
 
 __all__ = ["cold", "start"]
