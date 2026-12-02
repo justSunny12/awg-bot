@@ -1,37 +1,43 @@
 """Панель шлюза на стенде двух ролей — эталоны 4.2.0, которым нужен сеанс канала с сервером: роль слота от
-сервера, пометка шлюза, VPN-транзит документом сервера. Шлюз подключён сопряжением, сессии открыты во время
-снимка, сводка здоровья — из фактов, которые монитор шлюза читает после подключения (конфиги от сервера).
+сервера, пометка шлюза, VPN-транзит документом сервера, команда обновления хода набора и её итог после
+перезапуска роли шлюза. Шлюз подключён сопряжением, сессии открыты во время снимка, сводка здоровья — из фактов,
+которые монитор шлюза читает после подключения (конфиги от сервера).
 
 Цена ошибки: администратор шлюза видит «несёт трафик», когда сервер его не назначил, или не видит, что шлюз в
-боте сервера не подключён; панель, сверенная по подставленному слову сервера, зелёная там, где в работе сервер
-сказал бы другое.
+боте сервера не подключён; не видит, что обновление по команде сервера не встало и шлюз вернулся на прежнюю
+версию; панель, сверенная по подставленному слову сервера, зелёная там, где в работе сервер сказал бы другое.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import tempfile
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.updates._host.marks import GUARD, Marks
 from awgbot.agent.gw.mon import api as mon_api
-from awgbot.agent.identity import api as identity_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import GwLocal
-from awgbot.proto.types import Port
+from awgbot.proto.types import Fd, Port
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_updates as U
 from tests5.bot.screens.kit.agent import VERSION, ZONE
+from tests5.bot.screens.kit.checks import BOT_USERNAME
 from tests5.bot.screens.kit.host_gw import GatewayHost
+from tests5.bot.screens.kit.host_gw_update import Installer, archive
 from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit.shots import Shot, press, start, take
 from tests5.bot.screens.kit.world import ADMIN
-from tests5.kit.host import core_api
+from tests5.kit.host import FakeHost, core_api
 from tests5.kit.neighbour import check_wire, methods_of
 
 YEKT = ZoneInfo("Asia/Yekaterinburg")
@@ -50,6 +56,14 @@ async def _panel(p: Pair, *, transit: bool = False, carry: bool = False, mark: s
     шлюза (факт хоста); `allow` — администратор шлюза внёс эти адреса в список входа SSH и включил фильтр. К такту
     `TICK` линк и аплинк шлюза рукопожались за `AGE` с, монитор шлюза замерил хост; часы — на `NOW`. Нужно
     `p.sessions()`. Ответ — слот шлюза `at`."""
+    slot = await _joined(p, transit=transit, carry=carry, at=at, allow=allow)
+    await _ticked(p, mark=mark, at=at)
+    return slot
+
+
+async def _joined(p: Pair, *, transit: bool = False, carry: bool = False, at: int = 0,
+                  allow: tuple[str, ...] = ()) -> int:
+    """Первая половина `_panel`: шлюзы подключены, документ и фильтр — до такта монитора."""
     w = p.server.world
     await WA.base(w)
     await WA.routing(w)
@@ -67,6 +81,14 @@ async def _panel(p: Pair, *, transit: bool = False, carry: bool = False, mark: s
     if allow:
         await g.wire(g.admin, firewall_api.Api, "firewall", "allow_add", list(allow))
         await g.wire(g.admin, firewall_api.Api, "firewall", "enable")
+    return slot
+
+
+async def _ticked(p: Pair, *, mark: str = "confirmed", at: int = 0) -> None:
+    """Вторая половина `_panel`: к такту `TICK` линк и аплинк шлюза `at` рукопожались, монитор замерил хост."""
+    w = p.server.world
+    gw = p.gateways[at]
+    g = gw.world
     gw.agent.model.mark = mark
     W.at(w, TICK - timedelta(seconds=AGE))
     p.wires[at].beat(p.now())
@@ -74,7 +96,6 @@ async def _panel(p: Pair, *, transit: bool = False, carry: bool = False, mark: s
     await W.measure(g)
     await g.wire(g.admin, mon_api.Api, "gw.mon", "refresh")
     W.at(w, NOW)
-    return slot
 
 
 def _shot(sid: str) -> Shot:
@@ -133,9 +154,7 @@ async def test_a_standby_gateway_with_an_entry_filter_is_what_the_admin_saw(tmp_
 async def _seen(p: Pair, at: int = 0) -> None:
     """Администратор писал боту шлюза `at` — отметка «диалог открыт» с этим ботом (его номер — из токена)."""
     g = p.gateways[at].world
-    bot = p.gateways[at].bot.token.split(":", 1)[0]
-    await g.wire(g.admin, identity_api.Api, "identity", "seen", "telegram", str(g.admin), "Admin", "",
-                 f"telegram:{bot}")
+    await W.seen(g, g.admin, "Admin", bot=p.gateways[at].bot.token.split(":", 1)[0])
 
 
 UPDATING = (_shot("gw.panel.upd"), _started("gw.panel.start.update"))
@@ -159,6 +178,93 @@ async def test_a_gateway_taking_the_server_update_command_is_what_the_admin_saw(
         online = p.gateway.agent.api("gw.channel").state().online
     assert (upd.state, upd.target, upd.prev, online) == ("checking", U.TARGET, VERSION, False)
     catalog.check(shot.role, {shot.id: block})
+
+
+async def test_a_gateway_back_on_its_version_after_a_silent_update_is_what_the_admin_saw(tmp_path, monkeypatch,
+                                                                                         sockdir):
+    """Шлюз принял команду хода, прошёл проверки и отдал ступень установщику; установщик перезапустил роль, новый
+    процесс за окно сторожа не отметился, и сторож вернул прежнюю версию. Роль шлюза поднята заново над той же
+    базой: по первому слову сервера в сессии команда доводится до «откатился молча», сервер получает ответ; монитор
+    нового процесса замерил хост к такту. Сессии закрыты до снимка.
+
+    Сервер называет шлюзу своего бота словом роли, и чат бота сервера на панели — ссылка; эталон 4.2.0 снят без
+    имени бота сервера. Остальное — байт в байт."""
+    shot = _shot("gw.panel.upd_failed")
+    releases = U.Releases()
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": releases},
+                    gateway_nets={"updates": releases}) as p:
+        with p.sessions(U.RUN):
+            await _joined(p)
+            await U.fleet(p, releases, gateway=None)     # проверки идут сразу: ждём ступени, а не «проверяю»
+            await U.staged(p)
+        await U.rolled_back(p)
+        with p.sessions(U.RUN):
+            await U.answered(p)
+            await _ticked(p)
+        await _seen(p)
+        block = await take(shot, p.gateway)
+        upd = p.gateway.agent.api("gw.upd").state()
+        taken = list(p.installers[0].taken)
+    assert (upd.state, upd.why, upd.target, upd.prev) == ("rolled_back", "silent", U.TARGET, VERSION)
+    assert [v for v, _hold in taken] == [U.TARGET]
+    seen = catalog.load("gateway")[shot.id][1]
+    plain = "в чате бота сервера AWG"
+    assert seen.count(plain) == 1
+    assert block == seen.replace(plain, f'в чате <a href="https://t.me/{BOT_USERNAME}">бота сервера AWG</a>')
+
+
+async def test_the_restarted_gateway_role_keeps_its_base_and_slot(tmp_path, monkeypatch, sockdir):
+    """Перезапуск роли шлюза — тот же каталог и база: подключение к серверу, администратор и пометка «диалог
+    открыт» переживают его, новый процесс снова выходит на связь с сервером в той же роли слота."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            slot = await _panel(p)
+        before = p.gateway.agent
+        await p.restart(0)
+        with p.sessions():
+            await WP.until("шлюз после перезапуска на связи с сервером",
+                           lambda: p.gateway.agent.api("gw.channel").state().online)
+            role = p.gateway.agent.api("gw.channel").server().role
+        after = p.gateway.agent
+    assert after is not before and before.stopped
+    assert role is not None
+    assert p.server.agent.api("slots").channel(slot).version == VERSION
+
+
+def _update(installer: Installer, op: str, *args):
+    """Операция установщика через подставную службу хоста; ответ — кодеком договора."""
+    host = FakeHost()
+    installer.attach(host)
+    value = getattr(host.of("update", core_api("update")), op)(*args)
+    check_wire("core", f"update.{op}", methods_of(core_api("update"))[op], result=value, check_result=True)
+    return value
+
+
+def test_the_installer_takes_only_the_archive_the_agent_vouched_for(tmp_path):
+    """Установщик хоста: архив с суммой, которую назвал агент, принят (версия — из архива, без ключей подписи —
+    `signed=False`), установка занята до итога; чужая сумма — отказ проверки, вторая поставка при занятом — отказ
+    занятости. Итог сторожа — метка отката той формы, что читает агент, и сторож снят."""
+    installer = Installer(tmp_path / "data")
+    data = archive(U.TARGET)
+    assert _update(installer, "state").busy is False
+    with tempfile.TemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        with pytest.raises(HostRefused) as wrong:
+            _update(installer, "apply", Fd(f.fileno()), "", "", "0" * 64)
+        got = _update(installer, "apply", Fd(f.fileno()), "", "7", hashlib.sha256(data).hexdigest())
+        with pytest.raises(HostRefused) as busy:
+            _update(installer, "apply", Fd(f.fileno()), "", "", hashlib.sha256(data).hexdigest())
+    assert (wrong.value.refusal.code, wrong.value.refusal.why) == ("denied", "sha_mismatch")
+    assert (busy.value.refusal.code, busy.value.refusal.why) == ("busy", "update")
+    assert (got.version, got.signed) == (U.TARGET, False) and installer.taken == [(U.TARGET, "7")]
+    assert _update(installer, "state").busy is True
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / GUARD).write_text("", encoding="utf-8")
+    installer.rolled_back(VERSION, "2026-09-15T12:00:00+05:00")
+    marks = Marks(tmp_path / "data")
+    assert marks.rolled() == {"version": U.TARGET, "prev": VERSION, "at": "2026-09-15T12:00:00+05:00", "minutes": 10}
+    assert not marks.guard_armed() and _update(installer, "state").busy is False
 
 
 def _local(host: GatewayHost, op: str, *args):

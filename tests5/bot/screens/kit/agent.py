@@ -20,13 +20,16 @@ import functools
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Awaitable, Callable, Mapping
 
 import pytest
 
+from awgbot.agent import main as process
 from awgbot.agent import serve
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel import starts
+from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.wiring import ModuleDef
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.identity import build as identity_build
@@ -36,6 +39,7 @@ from awgbot.proto import release as own_release
 from awgbot.proto.transport.local import UnixServer
 from tests5.kit import FakeClock
 from tests5.kit.host import FakeHost
+from tests5.roles import _make
 from tests5.roles._make import Rig, assemble, register
 
 from .host import ServerHost
@@ -87,6 +91,9 @@ class Agent:
     nets: dict[str, Any] = field(default_factory=dict)
     missed: list[str] = field(default_factory=list)   # операции без ответа модели по порядку вызова
     boot: int = 0                                      # сколько из них — за шаги старта
+    again: Callable[[], Awaitable["Agent"]] | None = None   # подъём той же роли заново (`restart`)
+    before: list[str] = field(default_factory=list)    # операции без ответа у прежних процессов роли
+    stopped: bool = False
 
     def api(self, module: str) -> Any:
         """Исполнитель модуля в процессе — для операций `@internal`, как их зовут такты и соседи."""
@@ -94,8 +101,9 @@ class Agent:
 
     def unanswered(self) -> list[str]:
         """Операции службы хоста без ответа модели, позванные после подъёма роли (по одной, в порядке первого
-        вызова). Шаги старта сюда не входят: их непрошедшие сверяет `up` перечнем `unmodeled`."""
-        return list(dict.fromkeys(self.missed[self.boot:]))
+        вызова). Шаги старта сюда не входят: их непрошедшие сверяет `up` перечнем `unmodeled`. Роль после
+        `restart` помнит и пробелы прежних процессов: перезапуск их не снимает."""
+        return list(dict.fromkeys(self.before + self.missed[self.boot:]))
 
 
 def _missing(host: FakeHost) -> list[str]:
@@ -112,15 +120,28 @@ def _missing(host: FakeHost) -> list[str]:
     return missed
 
 
+def _reopen(path: str | Path, defs: Any) -> Kernel:
+    """База роли, которая уже есть: так её открывает вход процесса (`agent.main`) — таблицы есть, идут шаги
+    схемы, а не создание."""
+    kernel = Kernel(path)
+    found: tuple[ModuleDef, ...] = tuple(defs)
+    process._schema(kernel, found)
+    return kernel
+
+
 async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
              clock: FakeClock | None = None, model: ServerHost | None = None,
              nets: Mapping[str, Any] | None = None, zone: str = ZONE,
-             unmodeled: frozenset[str] = STARTS_UNMODELED) -> Agent:
+             unmodeled: frozenset[str] = STARTS_UNMODELED, codes: Codes | None = None,
+             reopen: bool = False) -> Agent:
     """Поднять роль и слушатель на `<sockdir>/agent.sock` (путь короче предела AF_UNIX). Регистрация — как у
     входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда. `zone` — пояс
     показа: настройка читается только при сборке, после подъёма его не сменить. `unmodeled` — шаги старта, которые
-    у этой роли не проходят на модели хоста стенда (умолчание — перечень роли сервера)."""
+    у этой роли не проходят на модели хоста стенда (умолчание — перечень роли сервера). `codes` — выпуск кодов
+    роли (перезапуск продолжает её счёт: иначе новый процесс выдал бы уже выданный код). `reopen` — база роли уже
+    есть (перезапуск): сборка стенда ролей создаёт схему заново, вход процесса — открывает существующую."""
     clock = clock if clock is not None else FakeClock()
+    codes = codes if codes is not None else Codes()
     found = model if model is not None else ServerHost()
     if found.moment is None:
         found.moment = clock.moment
@@ -132,9 +153,11 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(f"timezone: {zone}\n", encoding="utf-8")
     # сборка роли зовёт сборку identity без выпуска кодов — его даёт стенд, подменой сборки до сборки роли
-    monkeypatch.setattr(identity_build, "build", functools.partial(identity_build.build, new_code=Codes()))
-    rig = assemble(tmp_path, monkeypatch, role, host=host, clock=clock,
-                   nets=nets, actor=call_actor)
+    monkeypatch.setattr(identity_build, "build", functools.partial(identity_build.build, new_code=codes))
+    with pytest.MonkeyPatch.context() as once:
+        if reopen:
+            once.setattr(_make, "kernel_db", _reopen)
+        rig = assemble(tmp_path, monkeypatch, role, host=host, clock=clock, nets=nets, actor=call_actor)
     register(rig)
     # шаги старта — как у входа процесса: без них нет того, что роль заводит сама (служебный профиль);
     # непрошедший шаг, которого нет в перечне неотвечаемых, у стенда — провал, а не строка журнала
@@ -150,11 +173,18 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
         await server.close()
         rig.kernel.close()
         raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(unmodeled)}")
-    return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}), missed, len(missed))
+    again = functools.partial(up, tmp_path, monkeypatch, sockdir, role=role, clock=clock, model=found, nets=nets,
+                              zone=zone, unmodeled=unmodeled, codes=codes, reopen=True)
+    return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}), missed, len(missed),
+                 again)
 
 
 async def down(agent: Agent) -> None:
-    """Остановка — как у входа процесса: слушатель, начатые обновления адаптера канала, база."""
+    """Остановка — как у входа процесса: слушатель, начатые обновления адаптера канала, база. Вторая остановка
+    того же процесса — ничего."""
+    if agent.stopped:
+        return
+    agent.stopped = True
     try:
         await agent.server.close()
         await agent.seat.drain(DRAIN_S)
@@ -162,4 +192,18 @@ async def down(agent: Agent) -> None:
         agent.rig.kernel.close()
 
 
-__all__ = ["Agent", "Codes", "DRAIN_S", "LINE", "STARTS_UNMODELED", "Seen", "VERSION", "ZONE", "down", "up"]
+async def restart(agent: Agent, *, stopped: Callable[[], None] | None = None) -> Agent:
+    """Служба хоста перезапустила роль: процесс остановлен, новый поднят над той же базой, тем же каталогом, той же
+    моделью хоста и теми же часами. `stopped` — что случилось на хосте, пока роли не было (метки установщика).
+    Ответ — новый процесс; прежний больше не отвечает."""
+    assert agent.again is not None, "роль поднята не через `up` — поднять заново нечем"
+    await down(agent)
+    if stopped is not None:
+        stopped()
+    fresh = await agent.again()
+    fresh.before = agent.unanswered()
+    return fresh
+
+
+__all__ = ["Agent", "Codes", "DRAIN_S", "LINE", "STARTS_UNMODELED", "Seen", "VERSION", "ZONE", "down", "restart",
+           "up"]

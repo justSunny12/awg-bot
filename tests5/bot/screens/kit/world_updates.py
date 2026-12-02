@@ -1,5 +1,6 @@
-"""Выпуски на GitHub для сервера стенда — порт `net` сборки `updates` (`updates/_net.py`, `Net.get`), без
-`urlopen`: список выпусков, описание выпуска, архив поставки и его подпись по адресам вложений.
+"""Выпуски на GitHub для ролей стенда — порт `net` сборки `updates` (`updates/_net.py`, `Net.get`), без
+`urlopen`: список выпусков, описание выпуска, архив поставки и его подпись по адресам вложений. Сервер и шлюзы
+ходят к одному GitHub: тот же `Releases` — в `nets` и `gateway_nets` пары.
 
     releases = Releases()                      # пусто: ни одного выпуска, шлюз ставится из набора своей версии
     async with pair(…, nets={"updates": releases}) as p:
@@ -8,8 +9,11 @@
 
 Описание выпуска — та форма, что читает модуль (`updates/github/meta.py`): линия совместимости — линия поставки
 стенда (`kit/agent.LINE`), выпуск адресован серверу и шлюзам с любой версии, поколение AmneziaWG 1. Хэш вложения —
-настоящий хэш его байтов: описание с чужим хэшем модуль не читает. Архив и подпись — заглушки: ход набора их не
-качает, пока шлюз не поставит ступень.
+настоящий хэш его байтов: описание с чужим хэшем модуль не читает. Архив несёт свою версию первой строкой —
+её читает установщик хоста (`kit/host_gw_update.py`); подпись — заглушка: ключей подписи в поставке стенда нет.
+
+Ступень шлюза (`staged`) — долгая задача обновления шлюза идёт в сессиях (`RUN`): проверки, ступень, установщик
+принял поставку. Итог сторожа (`rolled_back`) — роль шлюза перезапущена над той же базой, сторож вернул прежнюю.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from awgbot.agent.updates._net import Reply
 from awgbot.agent.updates.github import meta as release_meta
 
 from .agent import LINE, VERSION
+from .host_gw_update import archive
 from .pair import Pair, tick
 from .world_pair import until
 
@@ -32,6 +37,8 @@ ASSET = str(updates_model.ASSET.default)
 META = str(updates_model.META_ASSET.default)
 API = "https://api.github.com"
 TARGET = "1.3.0"                       # новый выпуск эталонов обновления
+# долгие задачи сессий с ходом набора: канал обеих сторон и обновление шлюза по команде сервера
+RUN = ("slots.channel", "gw.channel.session", "gw.upd.run")
 
 
 class Releases:
@@ -53,7 +60,7 @@ class Releases:
                 roles["gw"] = {"requires": "0.0.0"}
             doc = {"schema": release_meta.SCHEMA, "version": version, "awg_gen": 1, "roles": roles,
                    "compat_floor": LINE}
-            assets = [self._asset(tag, ASSET, f"DUMMY archive {tag}".encode()),
+            assets = [self._asset(tag, ASSET, archive(version)),
                       self._asset(tag, ASSET + ".sig", f"DUMMY signature {tag}".encode()),
                       self._asset(tag, META, json.dumps(doc).encode())]
             self.releases.append({"tag_name": tag, "name": tag, "body": f"DUMMY changes {tag}", "draft": False,
@@ -89,4 +96,32 @@ async def fleet(p: Pair, releases: Releases, *, gateway: int | None = 0, version
         await until(f"шлюз {gateway} принял команду обновления", lambda: upd.state().state == "checking")
 
 
-__all__ = ["TARGET", "Releases", "fleet"]
+async def staged(p: Pair, gateway: int = 0) -> None:
+    """Шлюз `gateway` прошёл проверки команды и отдал ступень установщику своего хоста: установка идёт, команда —
+    в установке. Нужно `p.sessions(RUN)`."""
+    upd = p.gateways[gateway].agent.api("gw.upd")
+    installer = p.installers[gateway]
+    await until(f"шлюз {gateway} отдал ступень установщику",
+                lambda: installer.busy and upd.state().state == "applying")
+
+
+async def rolled_back(p: Pair, gateway: int = 0) -> None:
+    """Установщик перезапустил роль шлюза `gateway` на новой версии, новый процесс за окно сторожа не отметился —
+    сторож вернул прежнюю (`VERSION`) и перезапустил роль снова: метка отката в каталоге данных, процесс — новый
+    над той же базой. Сессии должны быть закрыты."""
+    at = p.clock.now().isoformat(timespec="seconds")
+    await p.restart(gateway, stopped=lambda: p.installers[gateway].rolled_back(VERSION, at))
+
+
+async def answered(p: Pair, gateway: int = 0, state: str = "rolled_back") -> None:
+    """Сервер получил ответ шлюза `gateway` о команде хода: шаг шлюза в наборе — `state`. Нужно `p.sessions(RUN)`."""
+    slot = p.server.agent.api("slots").list()[gateway].id
+    fleet_view = p.server.agent.api("updates")
+
+    def got() -> bool:
+        row = next((g for g in fleet_view.gateways() if int(g.slot) == int(slot)), None)
+        return row is not None and row.step is not None and row.step.state == state
+    await until(f"сервер получил ответ шлюза {gateway}: {state}", got)
+
+
+__all__ = ["RUN", "TARGET", "Releases", "answered", "fleet", "rolled_back", "staged"]

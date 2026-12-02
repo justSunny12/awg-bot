@@ -1,7 +1,7 @@
 """Панель шлюза — эталоны 4.2.0 на стенде над собранной ролью шлюза: хост, линк до сервера, канал, пометка, SSH,
 железо, VPN-транзит, сводка здоровья, трафик месяца и свежесть замера. Каждая строка — из фактов модели хоста
 шлюза через такт монитора (`gw.mon.refresh` от администратора) и замер ресурсов; эталоны, которым нужен сеанс
-канала или команда сервера, проверяются словами панели по фактам.
+канала или команда сервера, — на стенде двух ролей (`test_pair_gateway.py`).
 
 Цена ошибки: администратор шлюза не видит, что линк лежит, канал конфигурации молчит, SSH открыт без фильтра или
 обвязка разошлась, — либо видит позавчерашний замер как свежий.
@@ -139,31 +139,13 @@ async def test_refresh_link_measures_the_gateway_now(tmp_path, monkeypatch, sock
     assert len(ticks) == 2, "замера монитора по ссылке не было"
 
 
-# ── слова панели по фактам: эталоны, которым стенд ещё не даёт сеанса канала или команды сервера ──────────────
+# ── слова панели по фактам: строки, которых эталоны не различают ─────────────────────────────────────────────
 BASE = words.Panel(
     host="pi", role="", uptime=12 * 86400 + 3 * 3600, link_up=True, link_alive=True, age=40, server="awg-srv",
     channel=False, mark="confirmed", updating="",
     ssh=words.Ssh(port=22, owner="none", sshd_down=False, current=True, filter=False, allow=0),
     cpu=12.0, temp_c=48.0, ram_used=1630 * M, ram_total=3975 * M,
     disks=[(26 * G, 114 * G), (int(1.08 * T), int(1.68 * T)), (0, 932 * G)], throttled=(), at=TICK.isoformat())
-WORDS: dict[str, words.Panel] = {
-    "gw.panel.upd_failed": dataclasses.replace(
-        BASE, failed=words.UpdFailed(target="1.3.0", prev="1.2.3", state="rolled_back", why="silent")),
-}
-
-
-def _body(block: str) -> str:
-    """Текст сообщения ленты эталона: от строки отправки или правки до клавиатуры."""
-    lines = block.rstrip("\n").split("\n")
-    first = next(i for i, ln in enumerate(lines) if ln.startswith(("= edit #", "+ send #"))) + 1
-    last = next((i for i in range(first, len(lines)) if lines[i].startswith("  [")), len(lines))
-    return "\n".join(lines[first:last])
-
-
-@pytest.mark.parametrize("sid", sorted(WORDS))
-def test_the_panel_words_of_channel_shots_are_what_the_admin_saw(sid):
-    text = words.panel_text(Clock(tz=YEKT, now=NOW), BOT_USERNAME, WORDS[sid])
-    assert text == _body(catalog.load("gateway")[sid][1])
 
 
 async def test_start_with_the_bot_name_opens_the_panel_like_plain_start(tmp_path, monkeypatch, sockdir):

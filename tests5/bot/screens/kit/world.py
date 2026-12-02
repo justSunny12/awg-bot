@@ -73,11 +73,12 @@ async def claim(w: World, uid: int, code: str, label: str = "P") -> Claimed:
     return got
 
 
-async def seen(w: World, uid: int, label: str = "") -> bool:
-    """Человек `uid` писал боту стенда — отметка «диалог открыт» со своим ботом, без которой цикл событий ему не
-    доставляет (4.2.0 слал всем привязанным). Своей привязке — от самого человека, как отмечает вход."""
+async def seen(w: World, uid: int, label: str = "", bot: int | str = BOT_ID) -> bool:
+    """Человек `uid` писал боту `bot` (номер; умолчание — бот стенда) — отметка «диалог открыт» с этим ботом, без
+    которой цикл событий ему не доставляет (4.2.0 слал всем привязанным). Своей привязке — от самого человека, как
+    отмечает вход."""
     got: bool = await w.wire(uid, identity_api.Api, "identity", "seen", "telegram", str(uid), label, "",
-                             f"telegram:{BOT_ID}")
+                             f"telegram:{bot}")
     return got
 
 
