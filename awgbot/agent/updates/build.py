@@ -10,10 +10,10 @@
   агента с метками установщика, не назван — меток нет; тестам — по протоколу `_host.Host`);
 - `net` — сеть наружу (`_net.GitHub()` над `common.net4.urlopen`; обе роли называют его явно; не назван — он же;
   тестам — по протоколу `_net.Net` либо подмена `net4.urlopen`);
-- `slots` — `list`, `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `migration` — `state`, `generation`
-  (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта `updates.alive_self`);
-  у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы
-  набор шлюзов, потолок поколения или отметку жизни — пусть это ловит проверка типов;
+- `slots` — `list`, `channel`, `channel_alive`, `rekey_state`, `joins`, `say`; `routing` — `active`; `migration` —
+  `state`, `generation` (потолок поколения цели при идущем переезде); `telegram` — `adapter` (шаг старта
+  `updates.alive_self`); у договоров соседей умолчания нет: забытый в сборке сервера договор молча снял бы набор
+  шлюзов, потолок поколения или отметку жизни — пусть это ловит проверка типов;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом); `None` — у сборки манифеста нет.
 
 Из `base`: роль, ядро (состояние `st_updates`), часы, настройки `model.SETTINGS`, выпуск событий `events.EMITS`,
@@ -22,8 +22,8 @@
 Модуль объявляет ядру: такты `updates.check`, `updates.check_start`, `updates.prev_sweep` (сервер и шлюз),
 `updates.fleet` (сервер) — `jobs.py`; шаги старта `updates.on_start` (до подъёма сокета: digest установки, итог
 своего обновления, метка обрыва установки, разбор отката сторожем) и `updates.alive_self` (после подъёма сокета,
-только сервер); действие «после доставки» `updates.rolled_told`; «один раз» `updates.notified`; проверку владельца ключа `updates.poll_schedule` (`poll_schedule`: слово не из перечня —
-`failed{why: format}`).
+только сервер); действие «после доставки» `updates.rolled_told`; «один раз» `updates.notified`; проверку владельца
+ключа `updates.poll_schedule` (`poll_schedule`: слово не из перечня — `failed{why: format}`).
 Исполнения портов нижних (`serves.Releases`, `serves.Rider`) строятся над `Built.api` этой сборки.
 """
 from __future__ import annotations

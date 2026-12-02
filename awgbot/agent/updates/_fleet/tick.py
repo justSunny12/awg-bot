@@ -4,8 +4,9 @@
 слова шлюзам (`slots.say`; фиксация и откат удержания снимают пометку только сданными в сессию), затем действие
 сервера над собой — оно может перезапустить процесс, поэтому последним. Отказ ступени сервера — откат набора тем
 же тактом. Слова шлюза (`upd_ack`) и приветствие приходят портом `slots.Rider` в потоке слушателя канала: решение
-записывается сразу, а итог (слова другим шлюзам, шаг сервера) ложится в очередь памяти процесса — его исполняет
-такт, разбуженный тут же.
+записывается и говорится сразу; слова шлюзам и шаг сервера по записи ведёт такт, разбуженный тут же — перезапуск
+между решением и тактом ничего не теряет. В памяти процесса остаётся одна пометка: слово хода изменилось решением
+вне такта (его дополнит такт).
 """
 from __future__ import annotations
 
@@ -55,6 +56,8 @@ def progress(c: Ctx, r: Rec, variant: str) -> Emit:
 
 
 def _progress_of(c: Ctx, out: Out) -> list[Emit]:
+    if not (out.live or out.final):
+        return []                                       # слово хода не менялось — запись хода не читаем
     r = run(c)
     variant = _VARIANT.get(str(r.get("state") or ""))
     if not r.get("id") or variant is None:
@@ -106,13 +109,15 @@ def kick(c: Ctx) -> None:
     c.timer.wake(JOB)
 
 
-def queue(c: Ctx, out: Out) -> None:
-    """Итог решения из потока слушателя канала — такту: он исполнит его первым."""
-    if not (out.send or out.server or out.emits or out.live or out.final):
-        return
-    with c.mem.lock:
-        c.mem.outbox.append(out)
-    c.timer.wake(JOB)
+def decided(c: Ctx, out: Out) -> None:
+    """Итог решения вне такта (слово шлюза, приветствие): события — сразу (запись уже изменена, перезапуск до такта
+    потерял бы их); «слово хода изменилось» — пометкой такту, его будит идущий следом `kick`. Слов шлюзам и шага
+    сервера такое решение не несёт: их по записи ведёт такт."""
+    for e in out.emits:
+        c.events.emit(e.kind, e.variant, e.fields)
+    if out.live:
+        with c.mem.lock:
+            c.mem.live = True
 
 
 def run_job(c: Ctx) -> Moment | None:
@@ -124,10 +129,7 @@ def run_job(c: Ctx) -> Moment | None:
         if slot not in known:
             c.store.gw_drop(slot)                       # слот снят — его состояние в наборе прочь
     with c.mem.lock:
-        stashed, c.mem.outbox[:] = list(c.mem.outbox), []
         kicked, c.mem.kick = c.mem.kick, False
-    for one in stashed:
-        process(c, one)
     out = Out()
     if c.host.rolled():
         out.merge(rollback.rolled(c))
@@ -138,18 +140,11 @@ def run_job(c: Ctx) -> Moment | None:
             with c.mem.lock:
                 c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
         out.merge(tick(c, installing(got), occupied(got)))
-    out.merge(server.commit_due(c))
+    with c.mem.lock:
+        live, c.mem.live = c.mem.live, False            # перед исполнением: сбой такта пометку не теряет
+    out.live = out.live or live
     process(c, out)
     return _deadline(c)
-
-
-def at_start(c: Ctx, out: Out) -> None:
-    """Итог решения шага старта: события и слова шлюзам — сейчас, действие сервера над собой — такту набора: менять
-    хост вправе только такт (`acts="host"`)."""
-    own = Out(server=out.server, step=out.step)
-    out.server, out.step = "", None
-    process(c, out)
-    queue(c, own)
 
 
 def _deadline(c: Ctx) -> Moment | None:
@@ -181,4 +176,4 @@ def _deadline(c: Ctx) -> Moment | None:
     return None if best is None else c.clock.moment(best)
 
 
-__all__ = ["JOB", "at_start", "kick", "process", "progress", "queue", "run_job"]
+__all__ = ["JOB", "decided", "kick", "process", "progress", "run_job"]

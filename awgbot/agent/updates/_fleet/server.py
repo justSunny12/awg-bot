@@ -19,10 +19,11 @@
 
 Откат сервера в ходе: отказ `revert_ready` любого класса — не ответ («не узнал» — не «откатывать некуда»): шаг не
 отмечается, повтор — следующим тактом; «некуда» (`server_no_prev`) — только ответ `False`. Отказ `revert` «не начато»
-(временно или окончательно) — тоже повтор следующим тактом; «исход не узнан» — ждать факта, как у ступени. Общий
-срок отката сервера — `STEP_MAX_S` от первой попытки (`revert_at` в записи хода), затем `server_not_back`. Фиксация,
-не принятая службой хоста, — пометка `commit_at` в записи хода: такт повторяет её до принятия, не дольше
-`STEP_MAX_S` (затем строка журнала; удержанное снимет фиксация следующего хода).
+(временно или окончательно) — тоже повтор следующим тактом; «исход не узнан» — ждать факта, как у ступени. Повторы
+запуска — не дольше `STEP_MAX_S` от первой попытки (`revert_at` в записи хода), затем `server_not_back`; принятый
+откат и «исход не узнан» судятся своим сроком от принятия (отметка шага). Фиксация, не принятая службой хоста, —
+пометка `commit_at` в записи хода: такт повторяет её до принятия (`commit_due` в такте вне хода, под его замком и по
+его записи), не дольше `STEP_MAX_S` (затем строка журнала; удержанное снимет фиксация следующего хода).
 """
 from __future__ import annotations
 
@@ -185,7 +186,8 @@ def act(c: Ctx, out: Out) -> Out:
 
 def _revert_again(c: Ctx) -> Out:
     """Откат сервера не начат: отметка шага и «сервер откачен» прочь, шаг сервера снова впереди — его отметит
-    следующий такт; срок общий — от первой попытки, вышел — сервер не вернулся."""
+    следующий такт. Повторы запуска — не дольше `STEP_MAX_S` от первой попытки, затем сервер не вернулся; принятый
+    откат и «исход не узнан» судятся своим сроком от принятия."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") != ROLLING_BACK:
@@ -216,21 +218,20 @@ def _commit_sent(c: Ctx) -> None:
             run_set(c, r)
 
 
-def commit_due(c: Ctx) -> Out:
+def commit_due(c: Ctx, r: Rec, out: Out) -> Out:
     """Фиксация сервера не сдана — повторить её этим тактом; срок вышел — бросить (удержанное снимет фиксация
-    следующего хода)."""
-    with c.mem.lock:
-        r = run(c)
-        at = str(r.get("commit_at") or "")
-        if not at or r.get("state") != DONE:
-            return Out()
-        if since(c, at) < STEP_MAX_S:
-            return Out(server="commit")
-        r.pop("commit_at")
-        run_set(c, r)
+    следующего хода). Запись хода — прочитанная тактом, замок — его."""
+    at = str(r.get("commit_at") or "")
+    if not at or r.get("state") != DONE:
+        return out
+    if since(c, at) < STEP_MAX_S:
+        out.server = "commit"
+        return out
+    r.pop("commit_at")
+    run_set(c, r)
     log.warning("набор: фиксация сервера не принята за %s с — удержанное прежнее снимет фиксация следующего хода",
                 STEP_MAX_S)
-    return Out()
+    return out
 
 
 def _refusal(e: Exception) -> tuple[str, Rec]:
@@ -255,7 +256,7 @@ def failed(c: Ctx, reason: Reason, data: Rec | None = None) -> Out:
         if steps and steps[-1][0] == "main":
             steps.pop()
         r["undo"] = len(steps)
-        return rollback.begin(c, r, Out(), "main", reason, data)
+        return rollback.backward(c, r, rollback.begin(c, r, Out(), "main", reason, data))   # тем же тактом
 
 
 def revert_failed(c: Ctx, reason: Reason) -> Out:

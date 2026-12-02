@@ -18,7 +18,7 @@ from typing import Final
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, Emit, Out, Rec, Send, after, due,
+from awgbot.agent.updates._fleet.common import (FAILURES, GW_STEP_MAX_S, IN_FLIGHT, Emit, Out, Rec, after, due,
                                                 now_iso, rec_reason, since, upd_body, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import parse_version, plain
@@ -32,15 +32,15 @@ RETRY_JITTER: Final = 0.4
 RETRY_MAX: Final = len(RETRY_S)
 
 
-def hello(c: Ctx, slot: int, version: str) -> list[Send]:
+def hello(c: Ctx, slot: int, version: str) -> Out:
     """Шлюз вышел на связь (`version` — его выпуск по приветствию): команда, которую он мог не получить, — снова
-    тем же номером (ответ — слова в эту же сессию); догон, не начатый до хода, ход сделает сам; пропавший посреди
-    шага ждёт своего ответа."""
+    тем же номером (`send` — слова в эту же сессию); догон, не начатый до хода, ход сделает сам; пропавший посреди
+    шага ждёт своего ответа (`live` — пропавший шлюз хода вернулся: слово хода дополняется)."""
     with c.mem.lock:
-        send: list[Send] = []
+        out = Out()
         st = gw(c, slot)
         if not st:
-            return send
+            return out
         r = run(c)
         active = r.get("state") in ACTIVE_RUN
         mine = active and bool(st.get("run")) and st.get("run") == r.get("id")
@@ -48,14 +48,12 @@ def hello(c: Ctx, slot: int, version: str) -> list[Send]:
         if st.get("state") == "lost":
             st["state"] = st.pop("lost_from", "") or "accepted"
             st["at"], changed = now_iso(c), True
-            if mine:
-                from awgbot.agent.updates._fleet.tick import queue
-                queue(c, Out(live=True))                  # пропавший шлюз хода вернулся — слово хода дополняется
+            out.live = mine
         if st.get("state") == "sent":
             if active and not mine:
                 st["state"], changed = "", True
             else:
-                send.append((slot, "upd", upd_body(st)))
+                out.send.append((slot, "upd", upd_body(st)))
         if st.get("state") == "done" and not st.get("run"):
             if parse_version(version) != parse_version(str(st.get("target") or "")):
                 st["state"], changed = "", True           # вышел на связь не той версией — решит ведение вне хода
@@ -63,31 +61,27 @@ def hello(c: Ctx, slot: int, version: str) -> list[Send]:
             st["off_since"], changed = "", True
         if changed:
             gw_set(c, slot, st)
-        return send
+        return out
 
 
 def needs_tick(c: Ctx) -> bool:
-    """Нужен ли такт: идёт ход, или у какого-то шлюза команда в пути, срок повтора, удержание или неотправленная
-    фиксация у шлюза на связи. Ожидание без срока — пропавший шлюз, удержание и слово, которые без сессии не сдать, —
-    такт не держит: его будит открытие сессии (`kick` приветствия). Иначе вне хода всё решают приветствия и ответы
-    шлюзов."""
-    if run(c).get("state") in ACTIVE_RUN:
+    """Нужен ли такт: идёт ход или не сдана фиксация сервера — да; после неудавшегося отката — нет (до «🔁 Повторить»
+    шлюзам делать нечего); иначе — есть шлюз, у которого есть ожидание и открыта сессия. Без сессии ожидание такт не
+    держит: открытие сессии будит такт всегда (`kick` приветствия), закрытие — когда у шлюза команда в пути (очередь
+    «по одному» держит только шлюз на связи). Иначе вне хода всё решают приветствия и ответы шлюзов."""
+    r = run(c)
+    if r.get("state") in ACTIVE_RUN or r.get("commit_at"):
         return True
-    for slot in c.store.gw_slots():
-        st = gw(c, slot)
-        if not st:
-            continue
-        if st.get("state") in IN_FLIGHT + ("reverting",):
-            return True
-        if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
-            return True
-        if (st.get("hold") or st.get("pending")) and _online(c, slot):
-            return True
-    return False
+    if r.get("state") == ROLLBACK_FAILED or c.slots is None:
+        return False
+    return any(_waiting(c, gw(c, slot)) and c.slots.channel_alive(slot) for slot in c.store.gw_slots())
 
 
-def _online(c: Ctx, slot: int) -> bool:
-    return c.slots is not None and bool(c.slots.channel(slot).online)
+def _waiting(c: Ctx, st: Rec) -> bool:
+    """У шлюза есть ожидание: команда в пути или откат, удержание, несданное слово, наступивший срок повтора."""
+    if st.get("state") in IN_FLIGHT + ("reverting",) or st.get("hold") or st.get("pending"):
+        return True
+    return bool(st.get("next_at")) and not st.get("final") and due(c, str(st["next_at"]))
 
 
 def outside(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:

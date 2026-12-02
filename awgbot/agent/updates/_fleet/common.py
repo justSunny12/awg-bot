@@ -1,9 +1,12 @@
 """common.py — общее частей набора: состояния хода и шлюза, итог такта, время, причины кодом.
 
 Ход (`fleet_target`): {"id", "tag", "prev", "main_prev", "digest", "why", "at", "state", "steps", "undo",
-"failed_on", "reason", "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at"};
-`main_prev` — версия сервера до хода, `server` — шаг сервера в пути, `main_undone` — сервер уже откачен; `state` —
-running | rolling_back | done | rolled_back | rollback_failed (словарь — `store`); `steps` — что сделано вперёд по порядку
+"failed_on", "reason", "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at", "busy_at",
+"revert_at", "commit_at"}; `main_prev` — версия сервера до хода, `server` — шаг сервера в пути, `main_undone` —
+сервер уже откачен; `busy_at` — первое «занято» перед ступенью сервера (живёт до принятой ступени или отката);
+`revert_at` — первая попытка отката сервера (от неё — срок повторов запуска); `commit_at` — фиксация сервера не
+принята службой хоста (такт повторяет её до срока); `state` — running | rolling_back | done | rolled_back |
+rollback_failed (словарь — `store`); `steps` — что сделано вперёд по порядку
 ([["gw", слот, тег], ["main", тег]]), `undo` — сколько из них ещё не откачено (откат идёт с конца).
 
 Шлюз (`gwupd_<слот>`): {"id", "run", "target", "prev", "state", "step", "error", "why", "hold", "tries", "at",

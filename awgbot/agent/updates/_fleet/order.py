@@ -43,15 +43,17 @@ def begin(c: Ctx, tgt: Release) -> str:
 
 
 def tick(c: Ctx, busy: bool, why: str | None) -> Out:
-    """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора. `busy` — идёт
-    установка, `why` — чем занято перед ступенью сервера (`state.occupied`): одно чтение такта."""
+    """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора и повтор фиксации
+    сервера. `busy` — идёт установка, `why` — чем занято перед ступенью сервера (`state.occupied`): одно чтение
+    такта. Ход, ушедший в откат этим же тактом, откатывается им же."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") == RUNNING:
-            return _forward(c, r, Out(), busy, why)
+            out = _forward(c, r, Out(), busy, why)
+            return rollback.backward(c, r, out) if r.get("state") == ROLLING_BACK else out
         if r.get("state") == ROLLING_BACK:
             return rollback.backward(c, r, Out())
-        return outside.outside(c, r, Out(), busy)
+        return server.commit_due(c, r, outside.outside(c, r, Out(), busy))
 
 
 def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None) -> Out:

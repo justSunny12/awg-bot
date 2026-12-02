@@ -6,7 +6,8 @@
   сторона хоста — `updates/_host/core.py::Core(host, data_dir=<каталог меток>)` над клиентом службы хоста
   (`update.apply/state/alive/commit/revert/revert_ready/prev_sweep`, `unit.restart`); сеть наружу —
   `updates/_net.py::GitHub()` (IPv4, соединение 5 с, запрос 10 с, повтор соединения); `slots` — `list`, `get`,
-  `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `telegram` — `adapter` (шаг `updates.alive_self`);
+  `channel`, `channel_alive`, `rekey_state`, `joins`, `say`; `routing` — `active`; `telegram` — `adapter`
+  (шаг `updates.alive_self`);
 - исполнения портов нижних (`updates/serves.py`): `Releases(updates_api)` — порт `slots.Releases`, `Rider(updates_api)`
   — порт `slots.Rider` семейства `upd`;
 - такты `updates.check`, `updates.check_start`, `updates.fleet`, `updates.prev_sweep`; шаги старта `updates.on_start`
@@ -167,6 +168,7 @@ class Fleet:
         self.slots.answer_with("get", lambda slot: self._slot(self.gws[slot]))
         self.slots.answer_with("channel", lambda slot: self._channel(self.gws[slot]))
         self.slots.answer_with("channels", lambda: [self._channel(g) for g in self.gws.values()])
+        self.slots.answer_with("channel_alive", lambda slot: slot in self.gws and self.gws[slot].online)
         self.slots.answer_with("bot", lambda slot: Bot(slot=slot, token=False, off=True, identity=None))
         self.slots.answer_with("joins", lambda: [] if not self.joining else [self._join()])
         self.slots.answer_with("link", lambda slot: self._link(slot))

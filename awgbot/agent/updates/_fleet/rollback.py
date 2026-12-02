@@ -6,6 +6,10 @@
 «🔁 Повторить». Удержание сервера одно на ход и держит самое первое прежнее: сервер откатывается один раз — на
 первом же его шаге с конца, сразу на версию до хода.
 
+Решение об откате (слово шлюза, шаг старта, такт) только записывается: отметку шага и действие ставит и исполняет
+один такт набора (`backward`). Иначе отметка шага сервера, поставленная вне такта, без вызова пережила бы
+перезапуск и судилась бы как «сервер не вернулся».
+
 Откат сервера сторожем: метку пишет установщик, процесс на старте и такт разбирают по ней ход один раз (в метку
 дописываются `taken` и версия) и говорят событием; метка уходит, когда о нём сказано (действие «после доставки»
 `updates.rolled_told`), — не сказано (недоступный Telegram и есть частая причина такого отката) — повторяет такт,
@@ -32,6 +36,7 @@ REVERT_NO_ANSWER = Reason(why="gw_revert_no_answer")
 
 
 def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: Rec | None = None) -> Out:
+    """Ход — в откат; шаги отката ведёт такт набора."""
     r["state"] = ROLLING_BACK
     r["failed_on"] = failed_on
     r["reason"] = why_rec(reason, data)
@@ -39,7 +44,7 @@ def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: 
     run_set(c, r)
     out.live = True
     log.info("набор: ход до %s — откат (%s: %s)", r.get("tag"), failed_on, reason.why)
-    return backward(c, r, out)
+    return out
 
 
 def backward(c: Ctx, r: Rec, out: Out) -> Out:
@@ -86,12 +91,14 @@ def backward(c: Ctx, r: Rec, out: Out) -> Out:
         if r.get("main_undone"):
             continue
         r["main_undone"] = True
-        if not r.get("revert_at"):
-            r["revert_at"] = now_iso(c)               # срок отката сервера — от первой попытки: повторы не продлевают
+        first = not r.get("revert_at")
+        if first:
+            r["revert_at"] = now_iso(c)               # срок повторов запуска — от первой попытки
         order.expect(c, r, rows)
         server.mark(c, r, "revert", str(r.get("main_prev") or ""))
         run_set(c, r)
-        out.server, out.live = "revert", True
+        out.server = "revert"
+        out.live = out.live or first                  # повтор шага слово хода не меняет
         return out
     r["state"] = ROLLBACK_FAILED if r.get("revert_failed") else ROLLED_BACK
     r["at"] = now_iso(c)
@@ -139,7 +146,7 @@ def retry_reset(c: Ctx) -> Rec:
 
 def rolled(c: Ctx) -> Out:
     """Сторож вернул прежнюю версию сервера: событие; в ходе — снимается только последний шаг сервера (сторож
-    вернул одну ступень), остальное откатывается обратным ходом. Ход разбирается один раз (`taken`)."""
+    вернул одну ступень), ход переходит в откат, остальное откатывает такт. Ход разбирается один раз (`taken`)."""
     with c.mem.lock:
         out = Out()
         mark = c.host.rolled()
