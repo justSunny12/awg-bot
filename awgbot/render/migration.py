@@ -39,15 +39,20 @@ def migration_hello(device_name: str) -> str:
 
 
 def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int,
-                    gateways_done: int = 0, gateways_total: int = 0) -> str:
+                    gateways_done: int, gateways_total: int) -> str:
     """Все живые переехали. Сообщение НЕ завершает переезд — решение за администратором,
     и в тексте сразу сказано, что дальше, иначе «готово» повиснет фактом без
     следствия. Числа — люди и их устройства; шлюзы — хвостом «🛰», только если они
-    были в составе: их устройства — не устройства людей, но готовность ждала и их."""
-    gateways = f" · 🛰 {gateways_done} из {gateways_total}" if gateways_total else ""
+    были в составе: их устройства — не устройства людей, но готовность ждала и их.
+    Людей в составе нет — нет и их чисел (нули не выводим)."""
+    counts = []
+    if clients_total:
+        counts.append(f"Профилей: {clients_done} из {clients_total}, устройств: {devices_done} из {devices_total}")
+    if gateways_total:
+        counts.append(f"🛰 {gateways_done} из {gateways_total}")
+    line = " · ".join(counts)
     return ("🚚 Все недавно активные устройства переехали\n"
-            f"Профилей: {clients_done} из {clients_total}, "
-            f"устройств: {devices_done} из {devices_total}{gateways}\n\n"
+            + (f"{line}\n" if line else "") + "\n"
             "Можно завершать: «⚙️ Настройки» → «🔧 Сервис» → «✅ Завершить». "
             "До завершения прежние конфигурации продолжают работать, а отмена по-прежнему "
             "безопасна")

@@ -4,9 +4,9 @@
 Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса,
 только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не
 профиль), кому подписка «истекает» — `subscription.expiring`, кто в переезде человек, а кто шлюз —
-`migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots`
-по замерам такта, показывать ли строку трафика через шлюзы и почему учёт не идёт —
-`traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
+`migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора,
+кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots` по замерам такта, показывать ли строку
+трафика через шлюзы и почему учёт не идёт — `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
 """
 from __future__ import annotations
@@ -116,10 +116,19 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
                       rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_shown=shown.visible,
                       rf_fault=shown.fault is not None)
-    text = words.main_text(clock, port.identity().username or "", host=None if res is None else res.hostname,
-                           alive=alive.ok, uptime=None if res is None else res.uptime, metrics=_metrics(res), rf=rf,
-                           online=(people, len(online)), expiring=len(got[3]), unassigned=int(got[4]), traffic=t, tail=_tail(got[7], got[8], got[9], got[10]),
-                           at=None if res is None else res.at, gateways=_gateways(got[11], got[12], got[13]))
+    text = words.main_text(clock, port.identity().username or "",
+                           host=None if res is None else res.hostname,
+                           alive=alive.ok,
+                           uptime=None if res is None else res.uptime,
+                           metrics=_metrics(res),
+                           rf=rf,
+                           online=(people, len(online)),
+                           expiring=len(got[3]),
+                           unassigned=int(got[4]),
+                           traffic=t,
+                           tail=_tail(got[7], got[8], got[9], got[10]),
+                           at=None if res is None else res.at,
+                           gateways=_gateways(got[11], got[12], got[13]))
     return text, kb.admin_main(rf_visible=bool(rf), profile=int(profile or 0))
 
 

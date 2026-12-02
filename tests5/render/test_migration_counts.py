@@ -54,6 +54,13 @@ def test_the_readiness_names_the_gateways_it_waited_for():
     base = {"profiles_done": 2, "profiles_total": 2, "devices_done": 2, "devices_total": 2}
     without = _ready({**base, "gateways_done": 0, "gateways_total": 0})
     got = _ready({**base, "gateways_done": 1, "gateways_total": 1})
-    assert GW not in without and without == migration_ready(2, 2, 2, 2)
+    assert GW not in without and without == migration_ready(2, 2, 2, 2, 0, 0)
     assert f"{GW} 1 из 1" in got
     assert got.splitlines()[0] == without.splitlines()[0] and got.splitlines()[-1] == without.splitlines()[-1]
+
+
+def test_the_readiness_of_a_composition_of_only_gateways_has_no_zeros_of_people():
+    got = _ready({"profiles_done": 0, "profiles_total": 0, "devices_done": 0, "devices_total": 0,
+                  "gateways_done": 1, "gateways_total": 1})
+    assert got == migration_ready(0, 0, 0, 0, 1, 1)
+    assert "0 из 0" not in got and f"{GW} 1 из 1" in got.splitlines()

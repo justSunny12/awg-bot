@@ -198,8 +198,15 @@ async def test_a_device_without_a_profile_on_the_air_is_a_device_and_not_a_profi
         alone = await s.main()
         s.traffic.reset("online").answer("online", [_online(7, None), _online(3, PROFILE)])
         beside = await s.main()
-    assert words.online_value(0, 1) in alone, "устройство без профиля добавило главной профиль"
-    assert words.online_value(1, 2) in beside
+    assert _online_line(alone).endswith(f">{words.online_value(0, 1)}</a>"), \
+        "устройство без профиля добавило главной профиль"
+    assert "профил" not in _online_line(alone)
+    assert _online_line(beside).endswith(f">{words.online_value(1, 2)}</a>")
+
+
+def _online_line(text: str) -> str:
+    """Строка счётчика «на связи» целиком: значение сверяется до конца, а не подстрокой."""
+    return next(line for line in text.splitlines() if "📶" in line)
 
 
 async def test_the_move_line_carries_the_gateways_of_the_composition(sockdir):

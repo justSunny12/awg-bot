@@ -97,8 +97,8 @@ class ProfileRow:
 
 @dataclass(frozen=True)
 class DeviceRow:
-    """Устройство профиля в переезде: переехало ли и когда выходило на связь
-    (двойник, иначе старая строка; 0 — никогда)."""
+    """Устройство в переезде — профиля (`profile_devices`) или шлюза (`Overview.gateways`): переехало ли и
+    когда выходило на связь (двойник, иначе старая строка; 0 — никогда)."""
     device: DeviceId
     moved: bool
     seen: Count

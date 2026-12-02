@@ -110,3 +110,28 @@ def test_the_gateway_mark_is_read_at_the_moment_of_the_read(w):
     w.devices.gateway_put(gw, False)
     assert _counts(w.migration.progress()) == (0, 1, 0, 2, 0, 0)
     assert w.migration.overview().gateways == []
+
+
+def test_the_progress_asks_the_handshakes_of_the_twins_only(w):
+    """Готовности нужен только переезд — выход на связь старых записей шлюзов (он нужен строкам обзора) не читается."""
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    before = len(w.traffic.api.calls_of("handshakes"))
+    w.migration.progress()
+    asked = [set(int(d) for d in c["devices"]) for c in w.traffic.api.calls_of("handshakes")[before:]]
+    assert asked == [{int(w.twin(phone)), int(w.twin(gw))}]
+
+
+def test_the_progress_of_a_profile_reads_the_devices_once(w, monkeypatch):
+    """Видимые записи профиля — из того же снимка, что и состав: второе чтение могло бы разойтись с первым."""
+    p, phone, gw = _person_and_gateway(w)
+    w.started()
+    reads: list[str] = []
+    for op in ("all", "of_profile"):
+        def counted(*a, _op=op, _was=getattr(w.devices, op)):
+            reads.append(_op)
+            return _was(*a)
+        monkeypatch.setattr(w.devices, op, counted)
+    pp = w.migration.profile_progress(p)
+    assert len(reads) == 1, reads
+    assert (pp.moved, pp.live, pp.visible) == (0, 1, 1)

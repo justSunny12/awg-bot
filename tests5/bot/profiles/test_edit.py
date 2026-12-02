@@ -33,7 +33,7 @@ from awgbot.bot.handlers.admin.profiles import card, edit
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes, Moment
-from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
+from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.kit.tg import ok
 
@@ -71,8 +71,11 @@ async def _section(s) -> tuple[Any, Any]:
     traffic = s.agent.module("traffic", _narrow(traffic_api.Api, "month", "limit_profile_put"))
     traffic.answer("month", USAGE).answer("limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
     s.tg.on("editMessageText", ok(True))
+    old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
+    # первое обновление — по новому соединению: окно ожидания вызова короче переподключения под нагрузкой
+    await until(lambda: s.link.held() not in (None, old))
     return users, traffic
 
 
