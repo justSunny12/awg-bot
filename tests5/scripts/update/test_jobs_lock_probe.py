@@ -27,7 +27,6 @@ import pytest
 
 from awgbot.core.update import _res
 from tests5.kit.shell import core_value, fake_cmd, flat, sh_func
-from tests5.scripts.restore._stand import Stand
 from tests5.scripts.update import test_update_signature as sig
 from tests5.scripts.update.test_update_prev_data import _Cross
 
@@ -236,20 +235,6 @@ def test_an_expired_snapshot_is_dropped_without_probing_the_jobs(tmp_path, jobs_
     assert r.returncode == 1, r.stdout + r.stderr
     assert "prev_data_drop" in calls and lk.probes() == [], calls
     assert not lk.mark.exists()
-
-
-# ── сценарий восстановления ───────────────────────────────────────────────────
-
-@pytest.mark.parametrize("rc", [1, 66])
-def test_a_restore_during_a_job_is_busy_and_the_parts_are_left_alone(tmp_path, rc):
-    st = Stand(tmp_path)
-    (tmp_path / "lk").mkdir()
-    lk = _Lock(tmp_path / "lk", jobs_rc=rc)
-    extra = f'JOBS_LOCK="{lk.jobs}"; flock() {{ echo "flock $*" >> "$T/log"; return {rc}; }}'
-    assert st.run(extra=extra).returncode == 1
-    assert st.marker("restore-failed.json")["code"] == "busy"
-    assert [c for c in st.calls if c.startswith("flock")] == [f"flock -n {lk.jobs} true"], st.calls
-    assert not [c for c in st.calls if c.startswith("systemctl")], st.calls
 
 
 # ── каталог службы хоста с архивом — прочь на каждом выходе установщика ────────

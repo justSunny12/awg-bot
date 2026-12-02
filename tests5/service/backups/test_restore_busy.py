@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import pytest
 
+import json
+
+from awgbot.agent.backups import _restore
 from awgbot.agent.backups.model import RestoreFailed
-from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.updates.model import Install
-from awgbot.proto.errors import ApiError, HostRefusal
+from awgbot.core.update.model import UpdateState
+from awgbot.proto.errors import ApiError
 from awgbot.render import restore as render
 from awgbot.render.words import OCCUPIED
 
@@ -76,12 +78,12 @@ def test_a_press_while_the_launch_call_goes_is_running_without_asking_the_host(r
     seen: list[object] = []
 
     def launch(*_a, **_kw):                           # второе нажатие посреди вызова запуска
-        asked = len(ready.w.updates.calls_of("install"))
+        asked = len(ready.w.updates.calls_of("install")) + len(ready.w.host.calls_of("update.state"))
         try:
             ready.api.restore(fp)
         except ApiError as e:
             seen.append(why(e))
-        seen.append(len(ready.w.updates.calls_of("install")) - asked)
+        seen.append(len(ready.w.updates.calls_of("install")) + len(ready.w.host.calls_of("update.state")) - asked)
         return UNIT
 
     ready.w.host.reset("update.restore").answer_with("update.restore", launch)
@@ -111,9 +113,9 @@ def test_the_sweep_settles_a_launch_at_once_and_not_after_an_hour(ready):
 def test_the_sweep_keeps_the_mark_when_the_installer_is_unknown(ready):
     ready.api.restore(deferred(ready))
     marker = busy_marker(ready)
-    ready.w.updates.reset("install").raises("install", HostRefused(HostRefusal(op="update.state", code="failed")))
+    ready.w.host.reset("update.state").refuse("update.state", "failed")
     ready.st.tick("backups.sweep")
-    ready.w.updates.reset("install").answer_with("install", lambda: Install(busy=True, guard=False, jobs=()))
+    ready.w.host.reset("update.state").answer("update.state", UpdateState(busy=True))
     assert ready.api.restore_ready("").running is True, "не узнать занятость — признак снят"
     assert not marker.exists() and reasons(ready) == ["busy"], "такт не прочёл маркер без условия на признак"
 
@@ -122,3 +124,39 @@ def test_the_words_of_a_busy_refusal_are_the_occupied_words():
     assert render.restore_why("busy") == OCCUPIED
     assert "installing" not in render.RESTORE_WHY, "прежний код занятости вернулся в слова"
     assert OCCUPIED in render.failed_text(render.restore_why("busy"))
+
+
+def test_the_settling_asks_the_host_once_and_only_whether_the_installer_is_busy(ready):
+    ready.api.restore(deferred(ready))
+    states, installs = len(ready.w.host.calls_of("update.state")), len(ready.w.updates.calls_of("install"))
+    ready.st.tick("backups.sweep")
+    assert len(ready.w.host.calls_of("update.state")) - states == 1
+    assert len(ready.w.updates.calls_of("install")) == installs, "сверка спросила и сторожа установки"
+
+
+def test_a_fresh_preparation_beside_an_orphaned_old_one_is_kept(ready):
+    """Нажатие посреди такта уборки: такт уже прочёл план осиротевшей подготовки старше часа."""
+    ready.dir.mkdir(parents=True, exist_ok=True)
+    (ready.dir / _restore.PENDING).write_bytes(b"DUMMY orphan")
+    (ready.dir / _restore.PLAN).write_text(json.dumps({_restore.PREPARED_AT: ready.st.clock.moment()}))
+    ready.st.clock.shift(hours=2)
+    fp = deferred(ready)
+    old = _restore._prepared_old
+    pressed: list[str] = []
+
+    def racing(ctx):
+        got = old(ctx)
+        if not ctx.live.restoring.locked():             # такт вне замка: нажатие успевает до уборки
+            pressed.append(ready.api.restore(fp))
+        return got
+
+    _restore._prepared_old = racing
+    try:
+        ready.st.tick("backups.sweep")
+    finally:
+        _restore._prepared_old = old
+    if not pressed:
+        pressed.append(ready.api.restore(fp))
+    assert pressed == [UNIT] and len(ready.w.host.calls_of("update.restore")) == 1
+    assert (ready.dir / _restore.PENDING).exists(), "такт убрал свежую подготовку запуска"
+    assert (ready.dir / _restore.PENDING).read_bytes() != b"DUMMY orphan", "осиротевшая подготовка не убрана"

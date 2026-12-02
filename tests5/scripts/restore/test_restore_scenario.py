@@ -196,6 +196,16 @@ def test_a_busy_or_unread_jobs_lock_is_busy_and_nobody_is_restarted(st, rc):
     _live_untouched(st)
 
 
+def test_the_install_lock_is_let_go_only_when_the_busy_marker_is_down(st):
+    """Свободный установщик агент судит как «сценарий кончился»: маркер к этому мигу уже лежит."""
+    jobs = st.t / "jobs.lock"
+    jobs.write_text("", encoding="utf-8")
+    extra = (f'JOBS_LOCK="{jobs}"; flock() {{ return 1; }}; '
+             'update_unlock() { J "unlock marker=$([[ -e "$DATA_DIR/restore-failed.json" ]] && echo yes || echo no)"; }')
+    assert st.run(extra=extra).returncode == 1
+    assert [c for c in st.calls if c.startswith("unlock")] == ["unlock marker=yes"], st.calls
+
+
 def test_an_agent_that_does_not_stop_is_refused_before_the_entry(st):
     assert st.run(sticky=AGENT).returncode == 1
     assert st.marker("restore-failed.json")["code"] == "stop"

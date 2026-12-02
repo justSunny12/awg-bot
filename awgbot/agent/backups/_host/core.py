@@ -24,5 +24,8 @@ class Core:
     def restore(self, copy: str) -> str:
         return str(self._update.restore(HostPath(copy)))
 
+    def installing(self) -> bool:
+        return bool(self._update.state().busy)
+
 
 __all__ = ["BACKUP_SET", "Core"]

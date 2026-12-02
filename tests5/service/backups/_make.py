@@ -52,6 +52,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import I1, Bot, Channel, ChannelPorts, KeepBlock, Link, Rekey, Slot
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
+from awgbot.core.update.model import UpdateState
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Fd, IfName, Moment, Net4
 from tests5.kit import FakeClock, FakeHost, Stand, T0, fake, release_as, stand
@@ -233,6 +234,7 @@ class World:
         self.host = FakeHost()
         self.host.answer_with("files.export", lambda **kw: fd_of(export_tar(), self.tmp / "export", "tar"))
         self.host.answer("update.restore", UNIT)
+        self.host.answer_with("update.state", lambda **kw: UpdateState(busy=self.install_busy, jobs=self.install_jobs))
         from awgbot.agent.backups import _words
         self.words = fake(_words.Words)
         self.words.answer("copy_letter", ("DUMMY subject", "DUMMY body"))

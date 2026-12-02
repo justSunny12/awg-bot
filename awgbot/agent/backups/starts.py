@@ -17,6 +17,10 @@
 
 Оба маркера сразу бывают, когда прежнее восстановление доведено по его журналу перед новым: они говорятся в
 порядке записи (время изменения файла), иначе отказ нового запуска встал бы перед итогом прежнего.
+
+Маркер убирается в той же транзакции, в которой событие о нём легло в очередь: отказ записи события оставляет
+маркер следующему чтению, а не теряет итог; маркер, который не убрался, откатывает событие — иначе каждое
+следующее чтение сказало бы его ещё раз.
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Final, Mapping, get_args
+from typing import Any, Callable, Final, Mapping, get_args
 
 from awgbot.agent.backups import _files, _wait
 from awgbot.agent.backups._ctx import Ctx
@@ -47,18 +51,36 @@ _CASES: Final = frozenset(("same", "rekeyed", "device", "twin", "removed", "rest
 _LINES: Final = frozenset(("same", "clean", "unreadable", "foreign"))
 
 
-def _pop(path: Path) -> dict[str, Any] | None:
-    """Маркер — прочитать и убрать; нет или не JSON-объект — `None` (не объект — тоже убирается)."""
-    try:
-        raw = _files.read(path)
-    except OSError:
-        return None
-    _files.remove(path)
+class _Kept(Exception):
+    """Маркер не убрался — событие о нём откатывается вместе с транзакцией."""
+
+
+def _parsed(raw: bytes) -> dict[str, Any] | None:
     try:
         got = json.loads(raw.decode("utf-8"))
     except ValueError:
         return None
     return got if isinstance(got, dict) else None
+
+
+def _take(ctx: Ctx, path: Path, say: Callable[[dict[str, Any] | None], None]) -> bool:
+    """Маркер — прочитать, сказать (`say`, его записи — в транзакции) и убрать одной фиксацией; не JSON-объект
+    — `say(None)` и тоже прочь. Ответ — маркер убран и сказан; нет маркера или он не убрался — `False`."""
+    try:
+        raw = _files.read(path)
+    except OSError:
+        return False
+    try:
+        with ctx.store.tx(immediate=True):
+            say(_parsed(raw))
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as e:
+                raise _Kept(str(e)) from None
+    except _Kept as e:
+        log.warning("маркер восстановления %s не убран, скажу его при следующем чтении: %s", path.name, e)
+        return False
+    return True
 
 
 def _text(v: object, limit: int) -> str:
@@ -129,7 +151,7 @@ def tell_failed(ctx: Ctx) -> None:
     data = ctx.paths.data
     if (data / DONE).exists():
         return
-    _say_failed(ctx, _pop(data / FAILED))
+    _take(ctx, data / FAILED, lambda got: _say_failed(ctx, got))
 
 
 def _profile_ids(d: Mapping[str, Any]) -> list[int]:
@@ -149,22 +171,27 @@ class Steps:
         found = [(at, p) for p in (data / FAILED, data / DONE) if (at := _written(p)) is not None]
         for _at, path in sorted(found, key=lambda x: x[0]):          # равные — отказ первым, как прежде
             if path.name == FAILED:
-                self._failed(_pop(path))
+                _take(self._ctx, path, lambda got: _say_failed(self._ctx, got))
             else:
-                self._done(_pop(path))
+                self._done(path)
 
-    def _failed(self, failed: Mapping[str, Any] | None) -> None:
-        _say_failed(self._ctx, failed)
-
-    def _done(self, done: Mapping[str, Any] | None) -> None:
+    def _done(self, path: Path) -> None:
         ctx = self._ctx
-        if done is None:
+        said: list[RestoreMerge | None] = []
+
+        def say(done: dict[str, Any] | None) -> None:     # событие итога и просьба развернуть — с маркером
+            if done is None:
+                return
+            merge = merge_of(done.get("merge"))
+            self._report(done, merge)
+            if merge is not None and merge.provision:
+                with ctx.store.tx(immediate=True):
+                    ctx.store.put(PROVISION, "1")
+            said.append(merge)
+
+        if not _take(ctx, path, say) or not said:
             return
-        merge = merge_of(done.get("merge"))
-        self._report(done, merge)
-        if merge is not None and merge.provision:
-            with ctx.store.tx(immediate=True):
-                ctx.store.put(PROVISION, "1")
+        merge = said[0]
         if merge is not None:
             try:
                 _wait.start(ctx, merge)

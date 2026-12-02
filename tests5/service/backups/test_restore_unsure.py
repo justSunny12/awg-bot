@@ -10,8 +10,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.backups import _restore
-from awgbot.agent.kernel.host import HostRefused
-from awgbot.proto.errors import ApiError, HostRefusal
+from awgbot.proto.errors import ApiError
 
 from ._make import PHRASE, UNIT, why
 
@@ -73,7 +72,7 @@ def test_a_second_press_when_nothing_goes_launches(ready):
 def test_an_unknown_installer_keeps_the_mark(ready):
     """Не узнать, идёт ли восстановление, — не «не идёт»: признак остаётся, подготовленное лежит."""
     fp = _no_answer(ready, "timeout")
-    ready.w.updates.reset("install").raises("install", HostRefused(HostRefusal(op="update.state", code="failed")))
+    ready.w.host.reset("update.state").refuse("update.state", "failed")
     with pytest.raises(Exception):
         ready.api.restore(fp)
     assert ready.w.host.calls_of("update.restore") and len(ready.w.host.calls_of("update.restore")) == 1

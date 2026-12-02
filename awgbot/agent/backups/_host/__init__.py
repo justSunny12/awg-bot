@@ -32,5 +32,10 @@ class Host(Protocol):
         `failed`) — `HostRefused`."""
         ...
 
+    def installing(self) -> bool:
+        """Занят ли установщик (`update.state().busy`: установка, фиксация, откат или восстановление) —
+        сверке признака «идёт» после запуска. Не узнать — `HostRefused`, а не «свободен»."""
+        ...
+
 
 __all__ = ["Host"]

@@ -319,9 +319,15 @@ restore_exit() {  # ловушка сценария: по журналу — о�
     elif [[ "$rc" -ne 0 && -n "$RESTORE_CODE" ]]; then
         restore_fail_mark
         # хост занят — ничего не начато, никого не трогаем: агент узнаёт сам (следующее обращение, такт
-        # уборки), при идущем обновлении — его следующий старт. Иначе агент работает и об отказе не знает:
-        # перезапуск — новый процесс скажет его из маркера
-        [[ "$RESTORE_CODE" == "busy" ]] || systemctl try-restart "$AGENT_SERVICE" 2>/dev/null || true
+        # уборки), при идущем обновлении — его следующий старт. Замок установки — только после маркера:
+        # «установщик свободен» агент увидит, когда маркер уже лежит, и скажет отказ той же сверкой (при
+        # чужом замке отпускать нечего). Иначе агент работает и об отказе не знает: перезапуск — новый
+        # процесс скажет его из маркера
+        if [[ "$RESTORE_CODE" == "busy" ]]; then
+            update_unlock
+        else
+            systemctl try-restart "$AGENT_SERVICE" 2>/dev/null || true
+        fi
     fi
     RESTORE_PHASE=""
     restore_result "${RESTORE_CODE:-ok}"
@@ -338,7 +344,7 @@ cmd_restore_yes() {  # awg-bot restore --yes <копия> — сценарий �
     restore_take "$1"
     update_lock -n || restore_fail busy "уже идёт обновление, фиксация или откат — ничего не изменилось"
     # задание службы хоста — то же «занято, ничего не тронуто»: словарь маркера не растёт
-    jobs_probe "ничего не изменилось" || { update_unlock; restore_fail busy "$JOBS_WHY"; }
+    jobs_probe "ничего не изменилось" || restore_fail busy "$JOBS_WHY"
     awg="$(prev_data_awg_dir)" || restore_fail awg_dir "каталог конфигов AWG в $CORE_ENV не по форме — ничего не изменилось"
     if [[ -f "$RESTORE_SWAP" ]]; then
         warn "прежнее восстановление не доведено — довожу по его журналу"

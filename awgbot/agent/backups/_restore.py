@@ -223,7 +223,7 @@ def _unprepare(ctx: Ctx) -> None:
 
 
 def _installing(ctx: Ctx) -> bool:
-    return bool(ctx.updates.install().busy)
+    return ctx.host.installing()        # сверке нужна только занятость: одно обращение к службе хоста
 
 
 def _occupied(ctx: Ctx) -> str:
@@ -316,8 +316,10 @@ def sweep(ctx: Ctx) -> None:
             except HostRefused:
                 pass                                       # не узнать — до следующего такта
         starts.tell_failed(ctx)
-    if not ctx.live.running and _prepared_old(ctx):
-        _unprepare(ctx)
+        # под замком: нажатие между проверкой признака и уборкой подготовило бы свежую копию, а такт убрал бы её
+        # по плану прежней
+        if not ctx.live.running and _prepared_old(ctx):
+            _unprepare(ctx)
 
 
 def _prepared_old(ctx: Ctx) -> bool:

@@ -239,7 +239,7 @@ def test_the_running_mark_lives_while_the_installer_is_busy(ready):
     ready.st.clock.shift(hours=3)
     ready.st.tick("backups.sweep")
     fp = deferred(ready)
-    assert ready.api.restore_ready(fp).running is True, "признак «идёт» сброшен до конца процесса"
+    assert ready.api.restore_ready(fp).running is True, "признак «идёт» сброшен, пока установщик занят"
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
     assert why(e) == ("failed", "running")
