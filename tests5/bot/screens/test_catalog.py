@@ -11,11 +11,11 @@ import shutil
 
 import pytest
 
-from tests5.bot.screens import test_admin_main, test_client_main, test_holder_main, test_start
+from tests5.bot.screens import test_admin_main, test_client_main, test_gateway_panel, test_holder_main, test_start
 from tests5.bot.screens.kit import catalog
 
 TOTAL = 1438
-SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main)           # модули сценариев стенда: их `SHOTS` опускают потолок
+SCENARIOS = (test_start, test_client_main, test_holder_main, test_admin_main, test_gateway_panel)           # модули сценариев стенда: их `SHOTS` опускают потолок
 
 
 @pytest.fixture
@@ -108,8 +108,8 @@ def test_an_id_of_another_role_is_refused(folder):
 
 def test_the_pending_ceiling_only_goes_down(folder):
     sid, _ = _one(folder, "gateway")
-    assert catalog.pending_problems("gateway", set(), folder) == []
-    assert catalog.pending_problems("gateway", {sid}, folder) == [
+    assert catalog.pending_problems("gateway", set(), folder, {"gateway": 238}) == []
+    assert catalog.pending_problems("gateway", {sid}, folder, {"gateway": 238}) == [
         "gateway: эталонов без сценария 237 < 238 — опусти PENDING['gateway'] до 237"]
     assert catalog.pending_problems("gateway", set(), folder, {"gateway": 237}) == [
         "gateway: эталонов без сценария 238 > 237 — сценарий пропал"]

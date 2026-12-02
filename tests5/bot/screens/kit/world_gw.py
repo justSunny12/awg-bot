@@ -6,7 +6,7 @@
 
 Имя сервера для показа — настройка `app.gateway.server_name` файлом части настроек до сборки (как пояс показа):
 без канала и документа сервера другого источника имени нет. Проба выхода наружу монитора — подставной набор
-номера (сеть стенду закрыта), имя машины железа — имя хоста эталонов.
+номера (сеть стенду закрыта), имя машины железа и замера ресурсов — имя хоста эталонов.
 """
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ from typing import Any, AsyncIterator
 import pytest
 
 from awgbot.agent.gw.mon import build as mon_build
+from awgbot.agent.health import build as health_build
 from awgbot.agent.identity.model import BindingRef
 from tests5.kit import FakeClock
 
-from . import agent as stand_agent
 from .agent import ZONE, down, up
 from .bot import connect
 from .host_gw import HOST, GatewayHost
@@ -46,10 +46,11 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(f"gateway:\n  server_name: {server}\n", encoding="utf-8")
     monkeypatch.setattr(mon_build, "build", functools.partial(mon_build.build, dial=_dial, hostname=lambda: HOST))
-    monkeypatch.setattr(stand_agent, "STARTS_UNMODELED", STARTS_UNMODELED)
+    monkeypatch.setattr(health_build, "build", functools.partial(health_build.build, hostname=lambda: HOST))
     clock = FakeClock()
     found: Any = model if model is not None else GatewayHost()    # модель хоста той же формы, что у сервера
-    agent = await up(tmp_path, monkeypatch, sockdir, role="gateway", clock=clock, model=found, zone=zone)
+    agent = await up(tmp_path, monkeypatch, sockdir, role="gateway", clock=clock, model=found, zone=zone,
+                     unmodeled=STARTS_UNMODELED)
     try:
         bot = await connect(agent.path, tmp_path, clock)
         try:

@@ -35,7 +35,7 @@ Arg = str | Callable[[], str]
 Step = tuple[str, Arg]
 WorldFn = Callable[[World], Awaitable[None]]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
-ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}}   # пояс показа стенда → метки времени эталонов
+ZONE_LABELS = {ZONE: {"UTC+5"}, "Etc/UTC": {"UTC"}, "Asia/Kolkata": {"UTC+5:30"}}   # пояс показа стенда → метки времени эталонов
 
 
 def start(payload: Arg = "") -> Step:

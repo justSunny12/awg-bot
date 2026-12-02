@@ -35,9 +35,9 @@ from tests5.roles._make import Rig, assemble, register
 from .host import ServerHost
 
 ZONE = "Asia/Yekaterinburg"            # пояс показа эталонов 4.2.0 (`config.TZ`): ключ `app.timezone` до сборки
-# шаги старта, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер,
+# шаги старта роли сервера, чью сторону хоста модель хоста стенда ещё не отвечает (резолвер,
 # сверка пиров с конфигом): главным они не нужны; перечень только сокращается — шаг, который
-# прошёл, и новый непрошедший одинаково видны провалом
+# прошёл, и новый непрошедший одинаково видны провалом. Своя роль — свой перечень (`up(unmodeled=…)`)
 STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin"})
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
 
@@ -85,10 +85,12 @@ class Agent:
 
 async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
              clock: FakeClock | None = None, model: ServerHost | None = None,
-             nets: Mapping[str, Any] | None = None, zone: str = ZONE) -> Agent:
+             nets: Mapping[str, Any] | None = None, zone: str = ZONE,
+             unmodeled: frozenset[str] = STARTS_UNMODELED) -> Agent:
     """Поднять роль и слушатель на `<sockdir>/agent.sock` (путь короче предела AF_UNIX). Регистрация — как у
     входа процесса: такты запоминаются планировщиком, но сами не идут — время двигает мир стенда. `zone` — пояс
-    показа: настройка читается только при сборке, после подъёма его не сменить."""
+    показа: настройка читается только при сборке, после подъёма его не сменить. `unmodeled` — шаги старта, которые
+    у этой роли не проходят на модели хоста стенда (умолчание — перечень роли сервера)."""
     clock = clock if clock is not None else FakeClock()
     found = model if model is not None else ServerHost()
     if found.moment is None:
@@ -112,10 +114,10 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
                             path=path)
     await server.start()
     failed |= starts.run(rig.assembled.modules, after_listen=True)
-    if failed != STARTS_UNMODELED:
+    if failed != unmodeled:
         await server.close()
         rig.kernel.close()
-        raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(STARTS_UNMODELED)}")
+        raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(unmodeled)}")
     return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}))
 
 
