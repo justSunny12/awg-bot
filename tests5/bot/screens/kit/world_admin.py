@@ -42,11 +42,11 @@ async def base(w: World) -> None:
 
 
 async def routing(w: World, *, enabled: bool = True) -> None:
-    """Доступ через шлюзы развёрнут (4.2.0: `_routing`) — развёртыванием обвязки от администратора над моделью
-    хоста; выключенный — его же выключателем. Слотов нет: живость доступа не замерялась."""
+    """Доступ через шлюзы развёрнут (4.2.0: `_routing`) — развёртыванием и включением от администратора над моделью
+    хоста, как кнопкой «🚀 Развернуть»; выключенный — его же выключателем. Слотов нет: живость доступа не
+    замерялась."""
     await w.wire(w.admin, routing_api.Api, "routing", "provision")
-    if not enabled:
-        await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", False)
+    await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", enabled)
 
 
 async def finish(w: World, *, uptime: int = 3 * 86400) -> None:

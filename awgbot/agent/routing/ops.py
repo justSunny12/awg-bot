@@ -3,11 +3,13 @@
 диспетчера)."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing import doctor as doctor_mod
 from awgbot.agent.routing import engine, lists, sync
 from awgbot.agent.routing._core import Core
@@ -23,6 +25,8 @@ from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot, SlotId, SlotRoute
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Seconds
+
+log = logging.getLogger("awgbot.agent.routing")
 
 _VERDICTS: Final[tuple[Verdict, ...]] = ("ok", "path", "down")
 
@@ -104,7 +108,15 @@ class Routing:
         return doctor_mod.doctor(self._core)
 
     def provision(self) -> None:
-        engine.provision(self._core)
+        c = self._core
+        engine.provision(c)
+        # обвязка встала: включённый доступ работает с этого вызова, а не со следующего такта сверки; первое
+        # развёртывание (линк процессу ещё не известен) сверка пропускает сама. Шаги прошли и линк записан —
+        # отказ сверки развёртывание не отменяет, её доведёт такт
+        try:
+            sync.reconcile(c)
+        except (HostRefused, ApiError) as e:
+            log.warning("routing: сверка после развёртывания: %s", e)
 
     def enabled_put(self, on: bool) -> Engine:
         c = self._core

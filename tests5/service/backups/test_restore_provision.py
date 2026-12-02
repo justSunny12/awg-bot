@@ -62,10 +62,23 @@ class Routing:
             raise ApiError("failed", {"why": "script"})
 
 
+class OnlyProvision(Routing):
+    """Модуль маршрутов, у которого такту позволено звать только развёртывание: любой другой вызов записан."""
+
+    def __init__(self, refuse: bool) -> None:
+        super().__init__(refuse)
+        self.other: list[str] = []
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *a, **k: self.other.append(name)
+
+
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    def make(refuse: bool = False):
-        routing = Routing(refuse)
+    def make(refuse: bool = False, strict: bool = False):
+        routing = (OnlyProvision if strict else Routing)(refuse)
         orig = _make.deps
         monkeypatch.setattr(_make, "deps", lambda w, d, c: {**orig(w, d, c), "routing": routing})
         return _make.Bk(tmp_path, monkeypatch), routing
@@ -246,3 +259,13 @@ def test_a_refusal_of_a_live_host_service_is_the_outcome(rig, caplog, op, code, 
         _tick(b)
     assert len([r for r in caplog.records if r.name == "awgbot.agent.backups"]) == 1, "итог не сказан одной строкой"
     assert Provisioning(b.api).pending() is False
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+def test_the_tick_calls_only_the_provision_and_leaves_the_switch_alone(rig, refuse):
+    b, routing = rig(refuse, strict=True)
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge(provision=True)))
+    run_step(b)
+    _tick(b)
+    assert routing.calls == 1
+    assert routing.other == [], f"такт звал модуль маршрутов сверх развёртывания: {routing.other}"
