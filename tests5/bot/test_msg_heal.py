@@ -243,7 +243,15 @@ async def test_a_message_needing_both_link_and_hide_gets_one_text_edit_with_the_
     assert rig.edits(a) == [("editMessageText", a)] and rig.kb(a) is None and rig.rec(a) is None
 
 
-async def test_a_hundred_recipients_get_one_edit_each_at_the_bot_pace(rig):
+async def test_a_hundred_recipients_get_one_edit_each_at_the_bot_pace(rig, monkeypatch):
+    # чтение записи между стартом и запросом идёт потоком, а подставные часы ждут потоки короткой настоящей
+    # паузой: под нагрузкой они будят следующий старт раньше, чем разбуженный дошёл до запроса, и запрос
+    # записывается с чужим временем. База — прямо в цикле: от старта до запроса настоящего времени нет
+    db = rig.db
+
+    async def inline(fn, *args, **kw):
+        return fn(db, *args, **kw)
+    monkeypatch.setattr(db, "run", inline)
     rig.tg.date = T0 - timedelta(hours=25)
     mids = [await rig.send("✅ Готово", HIDE, 7000 + i) for i in range(100)]
     n = len(rig.tg.calls)

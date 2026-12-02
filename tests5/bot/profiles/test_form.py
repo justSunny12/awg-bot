@@ -28,7 +28,7 @@ from awgbot.bot.handlers.admin.profiles import common
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Page
 from awgbot.render.textfmt.atoms import Toast, fail
-from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
+from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.kit.tg import ok
 
@@ -58,8 +58,12 @@ async def _section(s, pages: list[Page[Profile]]) -> list[int]:
     s.agent.module("blocks", _narrow(blocks_api.Api, "profiles")).answer("profiles", [])
     s.agent.module("subscription", _narrow(subscription_api.Api, "list")).answer("list", [])
     s.tg.on("editMessageText", ok(True))
+    old = s.link.held()
     await s.agent.stop()                              # модули подставного агента — с нового подъёма
     await s.agent.start()
+    # подъём агента ещё не значит, что бот к нему переподключился: без нового соединения первый вызов раздела
+    # уходит в оборванное
+    await until(lambda: s.link.held() not in (None, old))
     return asked
 
 
@@ -132,8 +136,10 @@ async def _card(s, profile: Profile, refuse: dict[str, tuple[str, dict]] | None 
         if module == "users":
             fake.answer("get", profile)
     s.tg.on("editMessageText", ok(True))
+    old = s.link.held()
     await s.agent.stop()
     await s.agent.start()
+    await until(lambda: s.link.held() not in (None, old))
 
 
 async def _press_open(s) -> None:

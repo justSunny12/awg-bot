@@ -307,9 +307,12 @@ def test_an_already_built_host_with_the_sources_in_the_cache_fetches_nothing(tmp
              f"amneziawg-linux-kernel-module-{lock['AWG_MODULE_TAG'].lstrip('v')}.tar.gz": b"module"}
     for name, blob in blobs.items():
         (cache / name).write_bytes(blob)
-    patched = _lock_file(tmp_path).read_text(encoding="utf-8")
-    patched = patched.replace(lock["AWG_TOOLS_SHA256"], hashlib.sha256(b"tools").hexdigest())
-    patched = patched.replace(lock["AWG_MODULE_SHA256"], hashlib.sha256(b"module").hexdigest())
+    # подстановка — по ключу строки: значения-заглушки однобуквенные, замена по значению задела бы и уже
+    # подставленную сумму
+    sums = {"AWG_TOOLS_SHA256": hashlib.sha256(b"tools").hexdigest(),
+            "AWG_MODULE_SHA256": hashlib.sha256(b"module").hexdigest()}
+    lines = _lock_file(tmp_path).read_text(encoding="utf-8").splitlines()
+    patched = "".join(f"{k}={sums[k]}\n" if (k := line.split("=", 1)[0]) in sums else f"{line}\n" for line in lines)
     mine = tmp_path / "mine.lock"; mine.write_text(patched, encoding="utf-8")
     res = _run_kernel(tmp_path, "plan", module=ver, loaded=ver, tools=ver, lock=mine,
                       built_tag="v3.1.20260906", tools_built="v3.1.20260812", cache=cache)

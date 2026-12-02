@@ -18,7 +18,9 @@ from tests5.scripts.update.test_update_then_join import TOKEN, _fragment
 
 pytestmark = pytest.mark.unit
 
-PROBE = 'if { : >&9; } 2>/dev/null; then echo "FD9=open"; else echo "FD9=closed"; fi'
+# проба — в подоболочке: ошибка перенаправления у специальной встроенной (`:`, `exec`) завершает dash, а с ним и
+# пробу кодом 2 вместо ответа «закрыт»; завершается только подоболочка
+PROBE = 'if ( exec 3>&9 ) 2>/dev/null; then echo "FD9=open"; else echo "FD9=closed"; fi'
 
 
 def _bash(prog: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
