@@ -3,39 +3,58 @@
 Переехало устройство ⇔ у его двойника было рукопожатие; профиль переехал ⇔ переехали все его живые устройства
 («хотя бы одно» дало бы число, которое врёт). Реальность выглядит как «11 из 12» в течение недели, и
 администратору нужно видеть не только что кто-то отстал, но и кто именно.
+
+Устройство в слоте шлюза — не устройство человека: в числах и строках профилей его нет, у шлюзов — свои числа и
+строки. Из состава шлюз не выбывает — двойник ему нужен, и готовность ждёт его так же, как людей. Признак шлюза —
+на момент чтения: слот могли занять или освободить, пока идёт переезд.
 """
 from __future__ import annotations
 
+from awgbot.agent.devices.model import Device
 from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import Names, handshakes, main, moved, pairs, prefix_of, seen_ts, window
+from awgbot.agent.migration._view import (Names, Pairs, handshakes, main, moved, pairs, prefix_of, seen_ts,
+                                          window)
 from awgbot.agent.migration.model import (Change, DeviceName, DeviceRow, Overview, ProfileProgress, ProfileRow,
                                           Progress)
+from awgbot.proto.types import Moment
 
 
-def _cohort_flags(c: Ctx) -> dict[int, list[bool]]:
-    """Профиль → переехало ли каждое его устройство замороженного состава (удалённые в окне выбыли)."""
+def _row(c: Ctx, p: Pairs, hs: dict[int, Moment | None], old: int) -> DeviceRow:
+    """Строка устройства: переехало ли и когда выходило на связь — двойник, иначе старая запись."""
+    twin = p.twin(old)
+    went = twin is not None and hs.get(int(twin.id)) is not None
+    at = hs.get(int(twin.id)) if went and twin is not None else hs.get(old)
+    return DeviceRow(device=old, moved=went, seen=seen_ts(c, at))
+
+
+def _cohort(c: Ctx) -> tuple[dict[int, list[bool]], list[DeviceRow]]:
+    """Замороженный состав (удалённые в окне выбыли): профиль → переехало ли каждое его личное устройство и строки
+    устройств шлюзов. Рукопожатия — одним чтением: двойники и старые записи шлюзов (строке шлюза нужен его выход
+    на связь и до переезда)."""
     cohort = c.store.cohort()
     if not cohort:
-        return {}
+        return {}, []
     p = pairs(c)
-    hs = handshakes(c, p.twins.values())
-    out: dict[int, list[bool]] = {}
-    for old in sorted(cohort):
-        dev = p.by_id.get(old)
-        if dev is None:
-            continue
-        out.setdefault(int(dev.profile), []).append(moved(p, hs, old))
-    return out
+    members = [p.by_id[old] for old in sorted(cohort) if old in p.by_id]
+    gateways = [int(d.id) for d in members if d.gateway]
+    hs = handshakes(c, [*p.twins.values(), *gateways])
+    people: dict[int, list[bool]] = {}
+    for dev in members:
+        if not dev.gateway:
+            people.setdefault(int(dev.profile), []).append(moved(p, hs, int(dev.id)))
+    return people, [_row(c, p, hs, old) for old in gateways]
 
 
 def progress(c: Ctx) -> Progress:
-    flags = _cohort_flags(c)
-    done = sum(sum(f) for f in flags.values())
-    total = sum(len(f) for f in flags.values())
+    people, gateways = _cohort(c)
+    done = sum(sum(f) for f in people.values())
+    total = sum(len(f) for f in people.values())
+    gw_done = sum(1 for g in gateways if g.moved)
     # пустой состав — завершённость, а не «ещё не начали»: живых пиров не было, переезжать некому
-    return Progress(profiles_done=sum(1 for f in flags.values() if all(f)), profiles_total=len(flags),
-                    devices_done=done, devices_total=total, complete=done >= total)
+    return Progress(profiles_done=sum(1 for f in people.values() if all(f)), profiles_total=len(people),
+                    devices_done=done, devices_total=total, gateways_done=gw_done, gateways_total=len(gateways),
+                    complete=done >= total and gw_done >= len(gateways))
 
 
 def pending(c: Ctx) -> list[DeviceName]:
@@ -54,7 +73,8 @@ def pending(c: Ctx) -> list[DeviceName]:
 
 
 def overview(c: Ctx) -> Overview:
-    """Что меняется (только известное: порт, подсеть — как в «🖥 Сервер AWG», поколение ядра) и профили состава."""
+    """Что меняется (только известное: порт, подсеть — как в «🖥 Сервер AWG», поколение ядра), профили состава и
+    устройства шлюзов."""
     m, win = main(c), window(c)
     port = subnet = gen = None
     if win is not None:
@@ -67,35 +87,35 @@ def overview(c: Ctx) -> Overview:
         target = _state.driven_target(g)
         if target is not None:
             gen = Change(was=str(g.applied), now=str(target))
-    rows = [ProfileRow(profile=profile, moved=sum(f), live=len(f)) for profile, f in _cohort_flags(c).items()]
-    return Overview(port=port, subnet=subnet, generation=gen, rows=rows)
+    people, gateways = _cohort(c)
+    rows = [ProfileRow(profile=profile, moved=sum(f), live=len(f)) for profile, f in people.items()]
+    return Overview(port=port, subnet=subnet, generation=gen, rows=rows, gateways=gateways)
+
+
+def _own(c: Ctx, p: Pairs, profile: int) -> list[Device]:
+    """Личные устройства профиля в составе — без устройств шлюзов."""
+    cohort = c.store.cohort()
+    return [d for d in p.by_id.values()
+            if int(d.profile) == int(profile) and int(d.id) in cohort and not d.gateway]
 
 
 def profile_devices(c: Ctx, profile: int) -> list[DeviceRow]:
-    cohort = c.store.cohort()
     p = pairs(c)
-    own = [d for d in p.by_id.values() if int(d.profile) == int(profile) and int(d.id) in cohort]
-    ids = [int(d.id) for d in own] + [t for o, t in p.twins.items() if o in cohort]
-    hs = handshakes(c, ids)
-    out: list[DeviceRow] = []
-    for old in sorted(own, key=lambda d: int(d.id)):
-        twin = p.twin(int(old.id))
-        went = twin is not None and hs.get(int(twin.id)) is not None
-        at = hs.get(int(twin.id)) if went and twin is not None else hs.get(int(old.id))
-        out.append(DeviceRow(device=int(old.id), moved=went, seen=seen_ts(c, at)))
-    return out
+    own = _own(c, p, profile)
+    hs = handshakes(c, [int(d.id) for d in own] + [p.twins[int(d.id)] for d in own if int(d.id) in p.twins])
+    return [_row(c, p, hs, int(d.id)) for d in sorted(own, key=lambda d: int(d.id))]
 
 
 def profile_progress(c: Ctx, profile: int) -> ProfileProgress:
     """«Всего» — по видимым записям, а не по строкам: в окне каждое устройство задвоено, и наивный счёт показал
     бы «всего 6» на трёхустройственном профиле; непарная старая запись (двойник не родился) видна человеку и
-    обязана попасть в счёт."""
-    cohort = c.store.cohort()
+    обязана попасть в счёт. Устройства шлюзов — ни в составе, ни во «всего»."""
     p = pairs(c)
-    own = [int(d.id) for d in p.by_id.values() if int(d.profile) == int(profile) and int(d.id) in cohort]
+    own = [int(d.id) for d in _own(c, p, profile)]
     hs = handshakes(c, [p.twins[o] for o in own if o in p.twins])
     done = sum(1 for o in own if moved(p, hs, o))
-    return ProfileProgress(moved=done, live=len(own), visible=len(c.devices.of_profile(profile)))
+    visible = sum(1 for d in c.devices.of_profile(profile) if not d.gateway)
+    return ProfileProgress(moved=done, live=len(own), visible=visible)
 
 
 def moved_devices(c: Ctx) -> list[int]:

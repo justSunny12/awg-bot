@@ -45,6 +45,13 @@ def _live_origins(c: Ctx, origins: list[Device]) -> list[Device]:
     return [d for d in origins if live(c, hs.get(int(d.id)))]
 
 
+def _counts(chosen: list[Device]) -> tuple[int, int, int]:
+    """(профилей, устройств людей, устройств шлюзов) состава: устройство в слоте шлюза — не устройство человека,
+    профиль в счёте — по личным устройствам."""
+    people = [d for d in chosen if not d.gateway]
+    return len({int(d.profile) for d in people}), len(people), len(chosen) - len(people)
+
+
 def start_preview(c: Ctx) -> StartPreview:
     """Считается ровно так же, как состав заморозит включение, — иначе подтверждение обещало бы один
     знаменатель, а готовность показывала другой. Уже замороженный (повтор после сбоя) берётся как есть."""
@@ -54,7 +61,8 @@ def start_preview(c: Ctx) -> StartPreview:
     frozen = c.store.cohort()
     chosen = [d for d in origins if int(d.id) in frozen] if frozen else _live_origins(c, origins)
     create = sum(1 for d in origins if int(d.id) not in p.twins)
-    return StartPreview(profiles=len({int(d.profile) for d in chosen}), devices=len(chosen), create=create)
+    profiles, devices, gateways = _counts(chosen)
+    return StartPreview(profiles=profiles, devices=devices, gateways=gateways, create=create)
 
 
 def _resolver_refused(e: Exception) -> ApiError:
@@ -115,17 +123,18 @@ def _births(c: Ctx, win: Iface) -> Started:
         except (ApiError, HostRefused) as e:
             log.warning("переезд: двойник устройства %s не создан: %s", dev.id, e)
             failed_names.append(names.of(dev))
+    profiles, devices, gateways = _counts(chosen)
     if born == 0 and already == 0 and failed_names:
         # не родился ни один, и опереться не на что — переезд не включается; состав размораживается: к
         # следующей попытке состав живых мог измениться
         c.store.cohort_drop()
-        return Started(started=False, born=0, already=0, devices=len(chosen),
-                       profiles=len({int(d.profile) for d in chosen}), failed=failed_names)
+        return Started(started=False, born=0, already=0, devices=devices, profiles=profiles, gateways=gateways,
+                       failed=failed_names)
     with c.store.tx():
         c.store.running_put(True)
         c.store.ready_put(False)                             # следующий переезд доложит о себе сам
-    return Started(started=True, born=born, already=already, devices=len(chosen),
-                   profiles=len({int(d.profile) for d in chosen}), failed=failed_names)
+    return Started(started=True, born=born, already=already, devices=devices, profiles=profiles, gateways=gateways,
+                   failed=failed_names)
 
 
 def dedup_twins(c: Ctx) -> int:

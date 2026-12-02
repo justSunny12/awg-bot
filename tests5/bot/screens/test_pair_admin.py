@@ -346,15 +346,18 @@ def test_the_second_interface_rises_by_a_job_and_keeps_its_own_peers():
     assert _core(host, "iface", "addrs", IfName("awg1")) == ("10.8.2.1/24",)
 
 
-async def _progress(w) -> tuple[int, int, int, int]:
+async def _progress(w) -> tuple[int, int, int, int, int, int, bool]:
     got = await w.wire(w.admin, migration_api.Api, "migration", "progress")
-    return got.profiles_done, got.profiles_total, got.devices_done, got.devices_total
+    return (got.profiles_done, got.profiles_total, got.devices_done, got.devices_total, got.gateways_done,
+            got.gateways_total, got.complete)
 
 
 async def test_the_move_counts_a_twin_as_moved_only_after_the_poll_saw_its_handshake(tmp_path, monkeypatch, sockdir):
     """Переезд на втором интерфейсе, поднятом подготовкой: состав — устройства с рукопожатием за срок живости
     (телефон Ксюши, iPhone администратора и устройство шлюза, чей аплинк рукопожался при подключении); переехал
-    телефон Ксюши. Рукопожатие двойника iPhone в модели хоста счёт не меняет, пока его не увидел опрос трафика."""
+    телефон Ксюши. Шлюз — своим счётом, не устройством администратора. Рукопожатие двойника iPhone в модели хоста
+    счёт не меняет, пока его не увидел опрос трафика; переехавший iPhone — и профиль администратора переехал, а
+    готовность ждёт шлюз."""
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
         with p.sessions():
             w = p.server.world
@@ -368,8 +371,8 @@ async def test_the_move_counts_a_twin_as_moved_only_after_the_poll_saw_its_hands
             P.poll(w)
             seen = await _progress(w)
     assert (state.stage, state.interface) == ("running", "awg1")
-    assert moved == unseen == (1, 2, 1, 3)
-    assert seen == (1, 2, 2, 3)
+    assert moved == unseen == (1, 2, 1, 2, 0, 1, False)
+    assert seen == (2, 2, 2, 2, 0, 1, False)
 
 
 async def test_the_card_counts_recently_active_devices_and_shows_the_twins(tmp_path, monkeypatch, sockdir):

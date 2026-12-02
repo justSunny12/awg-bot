@@ -38,13 +38,16 @@ def migration_hello(device_name: str) -> str:
             f"AmneziaVPN — она скоро перестанет работать")
 
 
-def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int) -> str:
-    """Все живые переехали. Сообщение НЕ завершает переезд — решение за админом,
+def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int,
+                    gateways_done: int = 0, gateways_total: int = 0) -> str:
+    """Все живые переехали. Сообщение НЕ завершает переезд — решение за администратором,
     и в тексте сразу сказано, что дальше, иначе «готово» повиснет фактом без
-    следствия."""
+    следствия. Числа — люди и их устройства; шлюзы — хвостом «🛰», только если они
+    были в составе: их устройства — не устройства людей, но готовность ждала и их."""
+    gateways = f" · 🛰 {gateways_done} из {gateways_total}" if gateways_total else ""
     return ("🚚 Все недавно активные устройства переехали\n"
             f"Профилей: {clients_done} из {clients_total}, "
-            f"устройств: {devices_done} из {devices_total}\n\n"
+            f"устройств: {devices_done} из {devices_total}{gateways}\n\n"
             "Можно завершать: «⚙️ Настройки» → «🔧 Сервис» → «✅ Завершить». "
             "До завершения прежние конфигурации продолжают работать, а отмена по-прежнему "
             "безопасна")
@@ -95,7 +98,7 @@ def _moved(s: Shown) -> str:
 @template(ev.evt_migration_ready)
 def _ready(s: Shown) -> str:
     return migration_ready(num(s, "profiles_done"), num(s, "profiles_total"), num(s, "devices_done"),
-                           num(s, "devices_total"))
+                           num(s, "devices_total"), num(s, "gateways_done"), num(s, "gateways_total"))
 
 
 @template(ev.evt_migration_needed, variants=["interface_pending"])

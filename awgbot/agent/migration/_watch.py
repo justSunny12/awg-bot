@@ -59,18 +59,21 @@ def greet(c: Ctx) -> int:
 
 
 def ready(c: Ctx) -> bool:
-    """Все живые устройства состава переехали — сказать один раз; ответ — сказано этим вызовом."""
+    """Все живые устройства состава переехали — и людей, и шлюзов — сказать один раз; ответ — сказано этим
+    вызовом. Состав из одних шлюзов — тоже переезд: его готовность говорится так же."""
     if c.store.ready_told():
         return False
     p = _report.progress(c)
-    if p.profiles_total == 0 or not p.complete:
+    if (p.profiles_total == 0 and p.gateways_total == 0) or not p.complete:
         return False
     with c.store.tx():
         c.store.ready_put(True)
         c.events.emit(ev.evt_migration_ready, "", {"profiles_done": p.profiles_done,
                                                   "profiles_total": p.profiles_total,
                                                   "devices_done": p.devices_done,
-                                                  "devices_total": p.devices_total})
+                                                  "devices_total": p.devices_total,
+                                                  "gateways_done": p.gateways_done,
+                                                  "gateways_total": p.gateways_total})
     return True
 
 

@@ -1551,11 +1551,15 @@ profiles_done = "int"
 profiles_total = "int"
 devices_done = "int"
 devices_total = "int"
+gateways_done = "int"
+gateways_total = "int"
 [evt_migration_ready.sample]
 profiles_done = 12
 profiles_total = 14
 devices_done = 30
 devices_total = 33
+gateways_done = 1
+gateways_total = 1
 
 # выпускает `health` в сборке шлюза: слова шлюза — без порога, действие «после доставки» — своё
 [evt_health_gateway_load_high]

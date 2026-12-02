@@ -31,7 +31,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Slot
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Flow, RfShown, Total
+from awgbot.agent.traffic.model import Flow, Online, RfShown, Total
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import UpdatesState
 from awgbot.bot.agent import Link, acting
@@ -74,16 +74,17 @@ class Stand:
         self.peers = self.agent.module("peers", peers_api.Service).answer("alive", Alive(ok=True, at=None,
                                                                                           down_since=None))
         self.agent.module("health", health_api.Api).answer("resources", None)
-        self.agent.module("traffic", traffic_api.Api).answer("online", []) \
+        self.traffic = self.agent.module("traffic", traffic_api.Api).answer("online", []) \
             .answer("month_total", Total(month=zero, rf_devices=zero, rf_server=zero, rf_outside=0)) \
             .answer("rf_shown", RfShown(enabled=True, visible=False, fault=None))
         self.agent.module("subscription", subscription_api.Api).answer("expiring", [])
         self.agent.module("devices", devices_api.Api).answer("unassigned_count", 0)
         self.agent.module("updates", updates_api.Api).answer("state", UpdatesState(
             available="", target="", muted=False, checked=None, blocked=None, skipped=[])).answer("run", None)
-        self.agent.module("migration", migration_api.Api).answer("state", MigrationState(stage="off", blocked=None)) \
+        self.migration = self.agent.module("migration", migration_api.Api) \
+            .answer("state", MigrationState(stage="off", blocked=None)) \
             .answer("progress", Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_total=0,
-                                         complete=False))
+                                         gateways_done=0, gateways_total=0, complete=False))
         self.routing = self.agent.module("routing", routing_api.Api)
         self.slots = self.agent.module("slots", _narrow(slots_api.Api, "list"))
         self.db = open_store(Path(sockdir) / "ui")
@@ -185,3 +186,27 @@ async def test_a_refused_read_of_gateways_is_refused_like_every_read_of_the_batc
         with pytest.raises(RemoteError):
             await s.main()
 
+
+
+def _online(device: int, profile: int | None) -> Online:
+    return Online(device=device, profile=profile, last_handshake="2026-09-15T11:59:00+05:00")
+
+
+async def test_a_device_without_a_profile_on_the_air_is_a_device_and_not_a_profile(sockdir):
+    async with stand(sockdir) as s:
+        s.traffic.reset("online").answer("online", [_online(7, None)])
+        alone = await s.main()
+        s.traffic.reset("online").answer("online", [_online(7, None), _online(3, PROFILE)])
+        beside = await s.main()
+    assert words.online_value(0, 1) in alone, "устройство без профиля добавило главной профиль"
+    assert words.online_value(1, 2) in beside
+
+
+async def test_the_move_line_carries_the_gateways_of_the_composition(sockdir):
+    async with stand(sockdir) as s:
+        s.migration.reset("state").answer("state", MigrationState(stage="running", blocked="running"))
+        s.migration.reset("progress").answer("progress", Progress(profiles_done=1, profiles_total=2, devices_done=1,
+                                                                   devices_total=2, gateways_done=0,
+                                                                   gateways_total=1, complete=False))
+        text = await s.main()
+    assert words.migration_counts((1, 2, 1, 2, 0, 1)) in text

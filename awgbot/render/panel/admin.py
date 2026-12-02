@@ -79,11 +79,11 @@ class Traffic:
 
 @dataclass(frozen=True)
 class Tail:
-    """Временные строки: доступная версия, ход набора обновлений (тег, шаг, всего), ход переезда (профили и
-    устройства: готово, всего)."""
+    """Временные строки: доступная версия, ход набора обновлений (тег, шаг, всего), ход переезда (профили,
+    устройства людей и устройства шлюзов: готово, всего)."""
     available: str = ""
     run: tuple[str, int, int] | None = None
-    migration: tuple[int, int, int, int] | None = None
+    migration: tuple[int, int, int, int, int, int] | None = None
 
 
 def month_label(clock: Clock) -> str:
@@ -165,16 +165,24 @@ def rf_traffic_line(t: Traffic) -> str:
     return line + (" · ⚠️ учёт трафика РФ-доступа не идёт" if t.rf_fault else "")
 
 
-def migration_counts(p: tuple[int, int, int, int]) -> str:
-    """«1 из 2 профилей · 1 из 2 устройств» — ход переезда."""
-    pd, pt, dd, dt = p
-    return (f"{pd} из {pt} {plural_ru(pt, 'профиля', 'профилей', 'профилей')} · "
-            f"{dd} из {dt} {plural_ru(dt, 'устройства', 'устройств', 'устройств')}")
+def migration_counts(p: tuple[int, int, int, int, int, int]) -> str:
+    """«1 из 2 профилей · 1 из 2 устройств · 🛰 0 из 1» — ход переезда: люди и их устройства, шлюзы — хвостом (их
+    устройства — не устройства людей, но готовность ждёт и их). Шлюзов в составе нет — хвоста нет; людей нет — нет
+    и их чисел (нули не выводим)."""
+    pd, pt, dd, dt, gd, gt = p
+    parts = []
+    if pt:
+        parts += [f"{pd} из {pt} {plural_ru(pt, 'профиля', 'профилей', 'профилей')}",
+                  f"{dd} из {dt} {plural_ru(dt, 'устройства', 'устройств', 'устройств')}"]
+    if gt:
+        parts.append(f"🛰 {gd} из {gt}")
+    return " · ".join(parts)
 
 
-def migration_line(p: tuple[int, int, int, int] | None, username: str) -> str:
-    """«🚚 Переезд: 11 из 12 профилей · 18 из 20 устройств» — пока идёт переезд; «🚚 Переезд» — ссылка на обзор."""
-    if p is None or p[1] == 0:
+def migration_line(p: tuple[int, int, int, int, int, int] | None, username: str) -> str:
+    """«🚚 Переезд: 11 из 12 профилей · 18 из 20 устройств · 🛰 0 из 1» — пока идёт переезд; «🚚 Переезд» — ссылка
+    на обзор. Пустой состав — строки нет."""
+    if p is None or (p[1] == 0 and p[5] == 0):
         return ""
     return f"{deep_link(username, links.MIGRATION, '🚚 Переезд')}: {migration_counts(p)}"
 

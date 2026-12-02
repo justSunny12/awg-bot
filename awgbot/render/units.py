@@ -117,8 +117,11 @@ def disk_lines(disks: list[tuple[int, int]]) -> list[str]:
 
 
 def online_value(profiles: int, devices: int) -> str:
-    """«2 профиля, 2 устройства» — значение счётчика «на связи»; никого — «0»."""
+    """«2 профиля, 2 устройства» — значение счётчика «на связи»; на связи только устройства без профиля — одни
+    устройства, «1 устройство» (нули не выводим); никого — «0»."""
     if not devices:
         return "0"
-    return (f"{profiles} {plural_ru(profiles, 'профиль', 'профиля', 'профилей')}, "
-            f"{devices} {plural_ru(devices, 'устройство', 'устройства', 'устройств')}")
+    shown = f"{devices} {plural_ru(devices, 'устройство', 'устройства', 'устройств')}"
+    if not profiles:
+        return shown
+    return f"{profiles} {plural_ru(profiles, 'профиль', 'профиля', 'профилей')}, {shown}"

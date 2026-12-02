@@ -2,8 +2,9 @@
 и ссылка «обновлено … 🔄» — замер сейчас и главная на месте.
 
 Что в прежней версии было решением о предмете, бот не повторяет: кто «на связи» — по опорному моменту опроса,
-только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не профиль), кому подписка «истекает» — `subscription.expiring`, виден ли доступ через шлюзы и работает ли он —
-`routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots`
+только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не
+профиль), кому подписка «истекает» — `subscription.expiring`, кто в переезде человек, а кто шлюз —
+`migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора, кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots`
 по замерам такта, показывать ли строку трафика через шлюзы и почему учёт не идёт —
 `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
@@ -77,8 +78,8 @@ def _gateways(active: Active, health: list[SlotHealth], rows: list[Slot]) -> wor
 
 def _tail(upd: UpdatesState, run: Run | None, mig: MigrationState, progress: Progress) -> words.Tail:
     going = run if run is not None and run.state == "running" else None
-    moving = (progress.profiles_done, progress.profiles_total, progress.devices_done, progress.devices_total) \
-        if mig.stage == "running" else None
+    moving = (progress.profiles_done, progress.profiles_total, progress.devices_done, progress.devices_total,
+              progress.gateways_done, progress.gateways_total) if mig.stage == "running" else None
     return words.Tail(available=str(upd.available or ""),
                       run=None if going is None else (str(going.tag), int(going.n), int(going.total)),
                       migration=moving)
@@ -109,14 +110,15 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     total: Total = got[5]
     shown: RfShown = got[6]
     subject: Subject | None = got[14] if profile is not None else None
+    # профилей — без устройств без профиля: у них `profile` — `None`
+    people = len({o.profile for o in online if o.profile is not None})
     rf = _rf(subject)
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
                       rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_shown=shown.visible,
                       rf_fault=shown.fault is not None)
     text = words.main_text(clock, port.identity().username or "", host=None if res is None else res.hostname,
                            alive=alive.ok, uptime=None if res is None else res.uptime, metrics=_metrics(res), rf=rf,
-                           online=(len({o.profile for o in online if o.profile is not None}), len(online)), expiring=len(got[3]),
-                           unassigned=int(got[4]), traffic=t, tail=_tail(got[7], got[8], got[9], got[10]),
+                           online=(people, len(online)), expiring=len(got[3]), unassigned=int(got[4]), traffic=t, tail=_tail(got[7], got[8], got[9], got[10]),
                            at=None if res is None else res.at, gateways=_gateways(got[11], got[12], got[13]))
     return text, kb.admin_main(rf_visible=bool(rf), profile=int(profile or 0))
 

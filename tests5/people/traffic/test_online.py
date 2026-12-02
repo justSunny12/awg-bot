@@ -132,6 +132,26 @@ def test_a_migration_pair_is_one_online_device_with_the_freshest_handshake(w, ol
         "пара переезда на связи не одним устройством со свежим рукопожатием"
 
 
+def test_with_the_new_records_shown_the_pair_is_one_online_device_by_its_twin(w):
+    """Окно показывает новые записи: видимая запись пары — двойник; на связи — он один, со свежим рукопожатием."""
+    from ..devices._make import NEXT
+    w.wires.window()
+    w.window.open(show_new=True)
+    w.wg.moving = True
+    p = w.user(700)
+    d = w.dev(p)
+    pair = w.devices.pair(d)
+    shown = next(x.id for x in pair if x.visible)
+    twin = next(x.id for x in pair if x.twin_of is not None)
+    first = next(x.id for x in pair if x.twin_of is None)            # заведённое в окне — номер видимой записи
+    w.counters(first, 1, 1, _ago(w, 5))
+    w.wg.put(w.pub(twin), 1, 1, _ago(w, 60), iface=NEXT)
+    w.poll()
+    assert shown == twin
+    assert [(o.device, o.profile, o.last_handshake) for o in w.traffic.online()] == [(twin, p, _ago(w, 5))], \
+        "пара при показе новых записей — не одно устройство по двойнику"
+
+
 def test_a_gateway_with_a_beating_uplink_is_not_a_person_online_and_is_seen_among_the_gateways(w):
     p = w.user(700)
     phone = w.dev(p)

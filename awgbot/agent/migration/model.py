@@ -49,12 +49,17 @@ class MigrationState:
 
 @dataclass(frozen=True)
 class Progress:
-    """Готовность по замороженному составу. Пустой состав — завершённость: живых
-    устройств не было, переезжать некому."""
+    """Готовность по замороженному составу. `profiles_*`, `devices_*` — люди: устройство в слоте шлюза — не
+    устройство человека, профиль «переехал» по своим личным устройствам; `gateways_*` — устройства шлюзов состава
+    (двойник им рождается, слот переходит на него при завершении). `complete` — переехали и те, и другие: иначе
+    «можно завершать» прозвучало бы, пока шлюз на прежнем аплинке, и завершение оборвало бы ему связь. Признак
+    шлюза — на момент чтения. Пустой состав — завершённость: живых устройств не было, переезжать некому."""
     profiles_done: Count
     profiles_total: Count
     devices_done: Count
     devices_total: Count
+    gateways_done: Count
+    gateways_total: Count
     complete: bool
 
 
@@ -91,16 +96,6 @@ class ProfileRow:
 
 
 @dataclass(frozen=True)
-class Overview:
-    """Обзор переезда: что меняется (`None` — неизвестно или не меняется) и
-    профили состава."""
-    port: Change | None
-    subnet: Change | None
-    generation: Change | None
-    rows: list[ProfileRow]
-
-
-@dataclass(frozen=True)
 class DeviceRow:
     """Устройство профиля в переезде: переехало ли и когда выходило на связь
     (двойник, иначе старая строка; 0 — никогда)."""
@@ -110,11 +105,24 @@ class DeviceRow:
 
 
 @dataclass(frozen=True)
+class Overview:
+    """Обзор переезда: что меняется (`None` — неизвестно или не меняется), профили
+    состава по личным устройствам и устройства шлюзов состава своими строками."""
+    port: Change | None
+    subnet: Change | None
+    generation: Change | None
+    rows: list[ProfileRow]
+    gateways: list[DeviceRow]
+
+
+@dataclass(frozen=True)
 class StartPreview:
     """Что произойдёт при включении; ничего не меняет. Считается ровно так же,
-    как состав заморозит включение."""
+    как состав заморозит включение. `profiles`, `devices` — люди и их устройства,
+    `gateways` — устройств шлюзов в составе; `create` — записи двойников всем."""
     profiles: Count
     devices: Count
+    gateways: Count
     create: Count                                        # двойников предстоит создать
 
 
@@ -140,12 +148,15 @@ class Prepared:
 @dataclass(frozen=True)
 class Started:
     """Итог включения. `started` — `False`: ни одного двойника нет и ни один не
-    родился (второй интерфейс не поднят) — переезд не включён."""
+    родился (второй интерфейс не поднят) — переезд не включён. `devices`, `profiles` —
+    люди состава, `gateways` — устройства шлюзов в нём; `born`, `already` — записи
+    двойников всем."""
     started: bool
     born: Count
     already: Count
     devices: Count
     profiles: Count
+    gateways: Count
     failed: list[DeviceName]                             # кому двойник не родился
 
 
