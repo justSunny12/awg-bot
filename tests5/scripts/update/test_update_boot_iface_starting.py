@@ -49,11 +49,13 @@ SHOW = r'''    show)
 '''
 # Обвязка как на деле: остановка интерфейс не снимает (ExecStop нет), запуск поднимает линк по конфигу на
 # месте, только когда интерфейса нет; остановка обрывает идущий прогон и снимает задание. GW_STOP_RC —
-# остановка отказывает. `--no-block` первым словом — задание в очереди: ничего не исполняется
+# остановка отказывает, GW_START_RC — запуск; GW_NO_LINK — скрипт линк сознательно не поднимает (шлюз помечен
+# другому устройству, аплинк не найден). `--no-block` первым словом — задание в очереди: ничего не исполняется
 GW_RUN = r'''    start|restart)
         if [ -n "$u" ]; then
+            [ "$u" = awg-link-gw.service ] && [ "${GW_START_RC:-0}" != 0 ] && exit 1
             : > "$SD/active/$u"
-            if [ "$u" = awg-link-gw.service ] && [ ! -e "$SD/links/awglink" ]; then
+            if [ "$u" = awg-link-gw.service ] && [ -z "${GW_NO_LINK:-}" ] && [ ! -e "$SD/links/awglink" ]; then
                 : > "$SD/links/awglink"; cp "$AWGD/awglink.conf" "$SD/kernel/awglink"
             fi
         fi ;;
@@ -66,6 +68,8 @@ GW_RUN = r'''    start|restart)
 # awg-quick down снимает интерфейс и запоминает конфиг, по которому снимал
 QUICK = AWG_QUICK + ('if [ "$1" = down ]; then n="$(basename "$2" .conf)"; rm -f "$SD/links/$n"; '
                      'cp "$2" "$SD/down-conf"; fi\n')
+# awg-quick down отказывает: интерфейс остаётся в ядре
+QUICK_DOWN_FAILS = QUICK.replace('if [ "$1" = down ]; then', 'if [ "$1" = down ]; then exit 1; fi; if false; then')
 # перенос в каталог конфигов отказывает на втором файле снимка (awg0.conf, awglink.conf)
 MV = '#!/bin/sh\ncase "$2|$3" in */awglink.conf"|$AWGD"*) exit 1 ;; esac\nexec /bin/mv "$@"\n'
 # каталог на месте конфига линка не снимается
@@ -119,14 +123,14 @@ class _Gw(_Net):
                 or c.startswith(("awg-quick down awglink", "awg-quick up awglink"))]
 
 
-def _from_start(host: _Gw, path: str):
+def _from_start(host: _Gw, path: str, env: dict | None = None):
     """Возврат из запуска службы хоста: по отметке второй половины или сторожем, которому нечем взвести таймер."""
     if path == "post":
-        return _boot(host)
+        return _boot(host, env=env or {})
     _exe(host.bin / "sleep", SLEEP)
     _age(host, 11)
     host.calls.write_text("", encoding="utf-8")
-    return host.run("__update_guard", "--start", run_rc=1)
+    return host.run("__update_guard", "--start", run_rc=1, env=env)
 
 
 def _prepared(tmp_path: Path, path: str) -> _Gw:
@@ -150,6 +154,11 @@ def _stages(host: _Gw) -> list[Path]:
 
 def _iface_lines(r) -> list[str]:
     return [ln for ln in (r.stdout + r.stderr).splitlines() if "awglink" in ln]
+
+
+def _gw_said(r) -> list[str]:
+    """Строки хода (не предупреждения) о юните обвязки и её интерфейсе разом."""
+    return [ln for ln in r.stdout.splitlines() if GW in ln and "awglink" in ln]
 
 
 # ── из запуска службы хоста ─────────────────────────────────────────────────
@@ -201,6 +210,19 @@ def test_a_stopped_plumbing_without_a_job_is_queued_not_waited_for(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.gw_calls() == [f"systemctl --no-block start {GW}"], host.did()
     _returned(host)
+
+
+def test_a_running_plumbing_without_its_link_is_restarted_in_the_queue_and_said_so(tmp_path):
+    started = _prepared(tmp_path / "start", "post")
+    started.plumbing()
+    r_start = _from_start(started, "post")
+    host = _prepared(tmp_path / "restart", "post")
+    (host.sd / "links" / "awglink").unlink()
+    r = _from_start(host, "post")
+    assert r.returncode == 0 and r_start.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl --no-block restart {GW}"], host.did()
+    said = [ln for ln in r.stdout.splitlines() if GW in ln]
+    assert len(said) == 1 and said[0] not in r_start.stdout.splitlines(), (said, r_start.stdout)
 
 
 # ── вне запуска службы хоста ────────────────────────────────────────────────
@@ -265,6 +287,17 @@ def test_a_plumbing_that_did_not_stop_keeps_its_interface_and_the_rollback_goes_
     assert not host.snap.exists(), "возврат не дошёл до конца"
 
 
+def test_rollback_starts_a_starting_plumbing_with_the_same_config_without_asking(tmp_path):
+    # «уже запускается — не ждём» — только из запуска службы хоста: вне его юнит запускается, как всегда
+    host = _Gw(tmp_path).updated()
+    host.live()
+    host.plumbing(activating=True)
+    r = host.rollback()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl start {GW}"], host.did()
+    assert not [c for c in host.log() if c.startswith("systemctl show") and GW in c], host.log()
+
+
 def test_a_plumbing_stopped_at_the_snapshot_is_halted_only_if_it_runs_now(tmp_path):
     running = _Gw(tmp_path / "running", gw_was_running=False).updated()
     running.unit_set(GW, enabled=True, active=True)
@@ -274,9 +307,86 @@ def test_a_plumbing_stopped_at_the_snapshot_is_halted_only_if_it_runs_now(tmp_pa
         running.did()
     stopped = _Gw(tmp_path / "stopped", gw_was_running=False).updated()
     stopped.rekeyed()
-    assert stopped.rollback().returncode == 0
+    r = stopped.rollback()
+    assert r.returncode == 0, r.stdout + r.stderr
     calls = stopped.gw_calls()
     assert f"systemctl stop {GW}" not in calls and "awg-quick down awglink.conf" not in calls, calls
+    assert f"systemctl restart {GW}" not in calls, calls
+    # поднятый линк на прежних значениях без работающего юнита — прежнее предупреждение остаётся
+    assert [ln for ln in r.stderr.splitlines() if "awglink" in ln], r.stderr
+
+
+# ── отказы посреди возврата ─────────────────────────────────────────────────
+
+@pytest.mark.parametrize("path,starting", [("rollback", False), ("post", False), ("post", True), ("guard", False)])
+def test_a_plumbing_that_did_not_stop_is_left_to_its_warning_on_every_path(tmp_path, path, starting):
+    # перезапуск обвязки поднятый линк к вернувшемуся конфигу не приводит, а из запуска службы хоста её прогон
+    # не ждётся: после отказа остановки — ни перезапуска, ни слова «приведён», ни вопросов о владельце линка
+    stop = {"GW_STOP_RC": "1"}
+    if path == "rollback":
+        host = _Gw(tmp_path).updated()
+        host.rekeyed()
+        r = host.rollback(env=stop)
+    else:
+        host = _prepared(tmp_path, path)
+        host.rekeyed()
+        if starting:
+            host.plumbing(activating=True)
+        r = _from_start(host, path, env=stop)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl stop {GW}"], host.did()
+    assert not _gw_said(r), r.stdout
+    assert [ln for ln in r.stderr.splitlines() if GW in ln and "awglink" in ln], r.stderr
+    log = host.log()
+    after = log[log.index(f"systemctl stop {GW}") + 1:]
+    assert not [c for c in after if "awglink.service" in c], after
+    # вопрос о юните обвязки после отказа — только первого прохода: «уже запускается» у запускающейся
+    assert len([c for c in after if c.startswith("systemctl show") and GW in c]) == int(starting), after
+    assert (host.awg / "awglink.conf").read_text(encoding="utf-8") == LINK
+
+
+def test_an_interface_that_did_not_go_down_is_not_said_to_be_brought_to_the_returned_config(tmp_path):
+    host = _Gw(tmp_path).updated()
+    host.rekeyed()
+    _exe(host.bin / "awg-quick", QUICK_DOWN_FAILS)
+    r = host.rollback()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl stop {GW}", "awg-quick down awglink.conf", f"systemctl start {GW}"], \
+        host.did()
+    assert host.kernel() == NEWLINK
+    assert not _gw_said(r), r.stdout
+    assert [ln for ln in r.stderr.splitlines() if "awglink" in ln], r.stderr
+
+
+def test_a_link_the_plumbing_keeps_down_is_neither_said_to_be_taken_down_nor_to_be_raised(tmp_path):
+    ok = _Gw(tmp_path / "ok").updated()
+    ok.rekeyed()
+    r_ok = ok.rollback()
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    host = _Gw(tmp_path / "kept-down")
+    (host.sd / "links" / "awglink").unlink()
+    host.updated()
+    (host.sd / "links" / "awglink").unlink(missing_ok=True)
+    host.rekeyed()
+    r = host.rollback(env={"GW_NO_LINK": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl stop {GW}", f"systemctl start {GW}"], host.did()
+    assert not (host.sd / "links" / "awglink").exists()
+    assert not [ln for ln in r.stderr.splitlines() if "awglink" in ln], "совет поднять линк, который скрипт не поднимает"
+    said = _gw_said(r)
+    assert len(said) == 1 and said[0] not in _gw_said(r_ok), (said, _gw_said(r_ok))
+
+
+def test_a_halted_plumbing_that_did_not_start_names_the_interface_left_down(tmp_path):
+    host = _Gw(tmp_path).updated()
+    host.rekeyed()
+    r = host.rollback(env={"GW_START_RC": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_calls() == [f"systemctl stop {GW}", "awg-quick down awglink.conf", f"systemctl start {GW}"], \
+        host.did()
+    assert not (host.sd / "links" / "awglink").exists()
+    warned = [ln for ln in r.stderr.splitlines() if GW in ln]
+    assert len(warned) == 1 and "awglink" in warned[0], r.stderr
 
 
 # ── замена каталога конфигов AWG ────────────────────────────────────────────

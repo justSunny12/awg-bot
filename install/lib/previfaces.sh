@@ -34,7 +34,12 @@
 #                   другим — юнит останавливается, а интерфейс снимается по нынешнему
 #                   конфигу до замены файлов; после замены юнит запускается. Не трогается
 #                   только юнит, который не работает, не запускается и на момент снимка
-#                   не работал: возврат его и так не запустит.
+#                   не работал: возврат его и так не запустит. Сверка ядра с вернувшимися
+#                   конфигами интерфейс такого юнита не трогает никогда: перезапуск поднятый
+#                   линк к конфигу не приводит, а отказ остановки уже назван с командой.
+#                   Снимок без IFUPS (на хосте не было ip): юнит, работавший без
+#                   интерфейса, перезапускается, только если он был включён
+#                   (отслуживший интерфейс снят с автозагрузки — поднимать его нельзя).
 #   ядро            интерфейс, чей конфиг вернулся другим: изменились только пиры
 #                   интерфейса с пользователями (юнит awg-quick@) — `awg syncconf`
 #                   среза `awg-quick strip`, как это делает само приложение:
@@ -52,7 +57,9 @@
 IFACE_FIXED_UNITS="awg-link-gw.service"
 IFACE_FIXED_U=""          # ответ iface_fixed_unit
 IFACE_LIFE=""             # ответ iface_unit_life
-IFACE_HALTED=" "          # юниты, остановленные до замены файлов (iface_fixed_halt): после неё — запустить
+IFACE_HALTED=" "          # «юнит:исход» остановленных до замены файлов (iface_fixed_halt): после неё — запустить;
+                          # исход — down: интерфейс снят, none: его в ядре не было, kept: снять не вышло
+IFACE_IDLE=" "            # юниты обвязки, которые iface_fixed_halt не тронул: не работают и не работали
 
 # ── юниты интерфейсов ────────────────────────────────────────────────────────
 iface_conf_names() {  # iface_conf_names КАТАЛОГ… — имена интерфейсов по файлам *.conf, по строке
@@ -73,7 +80,7 @@ iface_unit_candidates() {  # iface_unit_candidates КАТАЛОГ… — юни�
     done
     # юнит с постоянным именем — только если он на хосте стоит: о чужом systemd не спрашиваем
     for u in $IFACE_FIXED_UNITS; do
-        if [[ -f "$(dirname "$UNIT_PATH")/$u" ]]; then printf '%s\n' "$u"; fi
+        if [[ -f "${UNIT_PATH%/*}/$u" ]]; then printf '%s\n' "$u"; fi
     done
 }
 
@@ -105,7 +112,7 @@ iface_fixed_unit() {  # iface_fixed_unit ИМЯ → IFACE_FIXED_U: юнит с �
     local u f
     IFACE_FIXED_U=""
     for u in $IFACE_FIXED_UNITS; do
-        f="$(dirname "$UNIT_PATH")/$u"
+        f="${UNIT_PATH%/*}/$u"
         if [[ -f "$f" ]] && grep -qE "^Environment=\"?[A-Z_]*_IF=$1\"?[[:space:]]*\$" "$f" 2>/dev/null; then
             IFACE_FIXED_U="$u"; return 0
         fi
@@ -130,7 +137,7 @@ iface_fixed_halt() {  # iface_fixed_halt НЫНЕШНИЙ_КАТАЛОГ «ИЗ�
     # (IFACE_FIXED_UNITS). До замены: прогон, начатый раньше, держит копию нынешнего конфига и положил бы её
     # поверх вернувшегося; снятию интерфейса нужен конфиг, с которым он поднят
     local cur="$1" n how u
-    IFACE_HALTED=" "
+    IFACE_HALTED=" "; IFACE_IDLE=" "
     while read -r n how; do
         [[ -n "$n" ]] || continue
         iface_fixed_unit "$n"; u="$IFACE_FIXED_U"
@@ -138,16 +145,21 @@ iface_fixed_halt() {  # iface_fixed_halt НЫНЕШНИЙ_КАТАЛОГ «ИЗ�
         iface_unit_life "$u"
         # не работает, не запускается и на момент снимка не работал — возврат его не запустит: не трогаем
         if [[ -z "$IFACE_LIFE" ]] && ! grep -qxF -e "UNIT=$u 0 1" -e "UNIT=$u 1 1" "$PREV_DATA/meta" 2>/dev/null; then
+            IFACE_IDLE="$IFACE_IDLE$u "
             continue
         fi
         if ! systemctl stop "$u" >/dev/null 2>&1; then
             warn "юнит $u не остановлен — интерфейс $n останется на прежних значениях: systemctl stop $u && awg-quick down $n && systemctl start $u"
             continue
         fi
-        IFACE_HALTED="$IFACE_HALTED$u "
-        if ip link show "$n" >/dev/null 2>&1 && ! awg-quick down "$cur/$n.conf" >/dev/null 2>&1; then
+        if ! ip link show "$n" >/dev/null 2>&1; then
+            IFACE_HALTED="$IFACE_HALTED$u:none "
+            log "юнит $u остановлен, интерфейс $n не поднят — снимать нечего: его конфиг вернётся другим"
+        elif ! awg-quick down "$cur/$n.conf" >/dev/null 2>&1; then
+            IFACE_HALTED="$IFACE_HALTED$u:kept "
             warn "интерфейс $n не снят — он останется на прежних значениях: awg-quick down $n && systemctl restart $u"
         else
+            IFACE_HALTED="$IFACE_HALTED$u:down "
             log "юнит $u остановлен, интерфейс $n снят: его конфиг вернётся другим"
         fi
     done <<< "$2"
@@ -158,7 +170,11 @@ iface_unit_run() {  # iface_unit_run start|restart ЮНИТ — 0: исполн�
     # Из запуска службы хоста прогон обвязки не ждётся никогда: срок её юнита — 15 минут, срок запуска службы хоста — 90 с
     if [[ "${IN_CORE_START:-0}" == "1" && " $IFACE_FIXED_UNITS " == *" $2 "* ]]; then
         systemctl --no-block "$1" "$2" >/dev/null 2>&1 || return 1
-        log "запуск $2 поставлен в очередь — возврат его не ждёт"
+        if [[ "$1" == "restart" ]]; then
+            log "перезапуск $2 поставлен в очередь — возврат его не ждёт"
+        else
+            log "запуск $2 поставлен в очередь — возврат его не ждёт"
+        fi
         return 2
     fi
     systemctl "$1" "$2" >/dev/null 2>&1 || return 1
@@ -169,7 +185,7 @@ iface_of_unit() {  # iface_of_unit ЮНИТ → имя интерфейса, к�
     case "$u" in
         awg-quick@*.service|awg-link@*.service) n="${u#*@}"; n="${n%.service}" ;;
         *)
-            f="$(dirname "$UNIT_PATH")/$u"
+            f="${UNIT_PATH%/*}/$u"
             # первая строка — не конвейером в head: под pipefail ранний выход head роняет sed
             n="$(sed -nE 's/^Environment="?[A-Z_]*_IF=([A-Za-z0-9_.-]{1,15})"?[[:space:]]*$/\1/p' "$f" 2>/dev/null)" || n=""
             n="${n%%$'\n'*}"
@@ -276,24 +292,41 @@ iface_up_check() {  # iface_up_check ЮНИТ ИМЯ — после запуск
     warn "интерфейс $2 не поднялся после запуска $1 — подними его руками: systemctl restart $1, проверка — ip link show $2, причина — journalctl -u $1 -e -o short-iso"
 }
 
+iface_ownerless_warn() {  # iface_ownerless_warn ИМЯ — конфиг поднятого интерфейса вернулся, а держащего его юнита нет
+    warn "конфиг интерфейса $1 вернулся, а его юнит не найден — интерфейс работает на прежних значениях: перезапусти его"
+}
+
 iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫЕ» [КОГДА] — после замены файлов: юниты к перечню снимка, ядро — к вернувшимся конфигам
     # КОГДА — о каком моменте перечень, словами вызывающего (откат — снимок, восстановление — до него)
-    local dir="$1" changed="$2" when="${3:-на момент снимка}" line u en ac started=" " n how owner boot up r
+    local dir="$1" changed="$2" when="${3:-на момент снимка}" line u en ac started=" " n how owner boot up r e was
+    local idle="${IFACE_IDLE:- }"
     # остановленные до замены (iface_fixed_halt) — снова: интерфейс поднимется по конфигу на месте
-    for u in ${IFACE_HALTED:-}; do
+    for e in ${IFACE_HALTED:-}; do
+        u="${e%:*}"; was="${e##*:}"
         n="$(iface_of_unit "$u")"
         started="$started$u "                       # отказ запуска — тоже: второй попытки и второй строки не будет
         r=0; iface_unit_run start "$u" || r=$?
-        if [[ "$r" -eq 1 ]]; then warn "юнит $u не запустился — journalctl -u $u -e -o short-iso"; continue; fi
-        [[ "$r" -eq 0 ]] || continue
-        if [[ $'\n'"$changed"$'\n' == *$'\n'"$n "* ]]; then
-            log "интерфейс $n приведён к вернувшемуся конфигу перезапуском $u"
-        else
-            log "юнит $u запущен снова — конфиг интерфейса $n не вернулся"
+        if [[ "$r" -eq 1 ]]; then
+            if [[ "$was" == "down" ]]; then
+                warn "юнит $u не запустился — интерфейс $n снят возвратом и не поднят: journalctl -u $u"
+            else
+                warn "юнит $u не запустился — journalctl -u $u -e -o short-iso"
+            fi
+            continue
         fi
-        iface_up_check "$u" "$n"
+        [[ "$r" -eq 0 ]] || continue
+        # интерфейс не снялся — запуск поднятый не трогает: последнее слово за предупреждением о снятии
+        [[ "$was" != "kept" ]] || continue
+        if [[ $'\n'"$changed"$'\n' != *$'\n'"$n "* ]]; then
+            log "юнит $u запущен снова — конфиг интерфейса $n не вернулся"
+        elif ip link show "$n" >/dev/null 2>&1; then
+            log "интерфейс $n приведён к вернувшемуся конфигу перезапуском $u"
+        fi
+        # линк, которого по снимку в ядре не было, скрипт обвязки мог не поднять сознательно — совет не к месту
+        en=0; if grep -qxF -e "UNIT=$u 1 0" -e "UNIT=$u 1 1" "$PREV_DATA/meta" 2>/dev/null; then en=1; fi
+        if iface_was_up "$n" "$en"; then iface_up_check "$u" "$n"; fi
     done
-    IFACE_HALTED=" "
+    IFACE_HALTED=" "; IFACE_IDLE=" "
     while IFS= read -r line; do
         case "$line" in UNIT=*) ;; *) continue ;; esac
         line="${line#UNIT=}"; u="${line%% *}"; line="${line#* }"; en="${line%% *}"; ac="${line#* }"
@@ -337,6 +370,14 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
     if [[ -z "$changed" ]]; then return 0; fi
     printf '%s\n' "$changed" | while read -r n how; do
         if [[ -z "$n" ]]; then continue; fi
+        # линк обвязки шлюза ведёт только iface_fixed_halt: её перезапуск поднятый линк к вернувшемуся конфигу не
+        # приводит, а из запуска службы хоста её прогон не ждётся; отказ остановки уже назван с командой. Остаётся
+        # прежнее слово о поднятом линке юнита, которого остановка не тронула: он не работал и не работает
+        iface_fixed_unit "$n"
+        if [[ -n "$IFACE_FIXED_U" ]]; then
+            case "$idle" in *" $IFACE_FIXED_U "*) if ip link show "$n" >/dev/null 2>&1; then iface_ownerless_warn "$n"; fi ;; esac
+            continue
+        fi
         up=0; if ip link show "$n" >/dev/null 2>&1; then up=1; fi
         # не поднят — конфиг возьмёт запуск юнита; кроме уже идущего: он мог прочесть прежний
         if [[ "$up" -eq 0 && "${IN_CORE_START:-0}" != "1" ]]; then continue; fi
@@ -358,7 +399,7 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
             continue
         fi
         if [[ -z "$owner" ]]; then
-            warn "конфиг интерфейса $n вернулся, а его юнит не найден — интерфейс работает на прежних значениях: перезапусти его"
+            iface_ownerless_warn "$n"
         elif systemctl restart "$owner" >/dev/null 2>&1; then
             log "интерфейс $n приведён к вернувшемуся конфигу перезапуском $owner"
         else
