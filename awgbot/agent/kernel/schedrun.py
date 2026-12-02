@@ -24,8 +24,8 @@ from .errors import WriteHeld
 from .host.client import Flight
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, MONITOR_ID, MONITOR_JITTER, TASK_PAUSE_S,
                     TASK_STOP_S, _NAME, Daily, Engine, Every, Job, JobError, Monthly, OnDemand, OnStart, Period, Task,
-                    Timer, Weekly, When, _Timer, _when_problem, module_of, problem, task_failed, wake_problem,
-                    wake_tasks)
+                    Timer, Weekly, When, _Timer, _when_problem, job_failed, module_of, problem, task_failed,
+                    wake_problem, wake_tasks)
 
 log = logging.getLogger("awgbot.kernel.sched")
 
@@ -42,6 +42,7 @@ class _Slot:
         self.running = False
         self.again = False
         self.started = float("-inf")             # момент последнего запуска (монотонный); не было — давно
+        self.fails = 0                           # сбоев подряд: от него пауза повтора такта без расписания
         self.when: When = when                   # расписание, которое сейчас стоит
         # период при регистрации: пересчёт по настройке держит сдвиг той же доли периода
         self.every: Final = when.seconds if isinstance(when, Every) else 0
@@ -261,8 +262,12 @@ class Scheduler:
         except Exception:                                # noqa: BLE001 — сбой такта не роняет планировщик
             with self._lock:
                 self._failed[job.name] = self._failed.get(job.name, 0) + 1
-            log.exception("такт %s: сбой — следующий запуск по расписанию", job.name)
+            slot.fails += 1                              # ходы такта не идут вместе (`_run`): замок не нужен
+            pause = job_failed(job.name, slot.when, slot.fails)
+            if pause is not None and not self._stop.is_set():     # останавливающемуся повтор некому исполнить
+                self._defer(job.name, pause, job.jitter if job.network else 0, replace=False)
             return
+        slot.fails = 0
         if delay is None:
             return
         # Срок в прошлом (ход не справился с тем, что увидел) — не раньше промежутка от начала хода: иначе

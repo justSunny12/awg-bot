@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.agent.kernel.db import Commit
 from awgbot.agent.kernel.errors import WriteHeld
-from awgbot.agent.kernel.sched import (MIN_WAKE_GAP_S, Daily, Every, Job, JobError, OnDemand, Period, Scheduler,
+from awgbot.agent.kernel.sched import (FAIL_RETRY_S, MIN_WAKE_GAP_S, Daily, Every, Job, JobError, OnDemand, Period, Scheduler,
                                        own_jobs)
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.roles import SERVER_ORDER
@@ -342,7 +342,8 @@ def test_a_moment_without_a_zone_is_a_failure_of_the_run_and_not_of_the_schedule
     clock, mono = FakeClock(), Mono()
     s = _moment_sched(lambda: "2026-01-15T12:00:00", clock, mono)
     s.run_now("traffic.sync")                     # не поднимается наружу исполнителю
-    assert s.failures() == {"traffic.sync": 1} and s.due() == {}, "момент без пояса — не сбой хода"
+    assert s.failures() == {"traffic.sync": 1} and s.due() == {"traffic.sync": float(FAIL_RETRY_S)}, \
+        "момент без пояса — не сбой хода"
 
 
 def test_a_moment_that_cannot_be_compared_has_passed_and_raises_nothing():
