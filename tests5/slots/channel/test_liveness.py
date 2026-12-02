@@ -52,14 +52,19 @@ def test_an_open_session_with_a_fresh_link_is_online(w):
     assert ch.since == now and ch.seen_at == now
 
 
-def test_the_snapshot_names_the_gateway_release(w):
+# Выпуск снимка — не выпуск сборки: иначе тест не отличит выпуск приветствия от выпуска снимка
+OLD = "4.8.9"
+assert OLD != VERSION
+
+
+def test_an_open_session_names_the_release_of_its_greeting_and_the_snapshot_the_rest(w):
     gw = w.usable_slot(1)
     w.listen()
     conn, _ = w.session(1)
-    conn.send(gw.snap(agent_version="4.9.0", egress_ok=True))
+    conn.send(gw.snap(agent_version=OLD, egress_ok=True))
     assert until(lambda: w.slots.channel(1).has_snap)
     ch = w.slots.channel(1)
-    assert (ch.version, ch.egress_ok, ch.snapshot_at) == ("4.9.0", True, moment(w.clock.now()))
+    assert (ch.version, ch.egress_ok, ch.snapshot_at) == (VERSION, True, moment(w.clock.now()))
 
 
 def _snapped_then_gone(w, gw, version):
@@ -76,7 +81,7 @@ def test_the_release_comes_from_the_greeting_of_an_open_session_before_the_next_
     gw = w.usable_slot(1)
     w.live(1)
     w.listen()
-    _snapped_then_gone(w, gw, "4.9.0")
+    _snapped_then_gone(w, gw, OLD)
     w.session(1, again(gw, agent=VERSION))
     assert w.slots.channel(1).version == VERSION, "вернувшемуся шлюзу назван выпуск прежнего снимка"
 
@@ -85,8 +90,8 @@ def test_without_a_session_the_release_comes_from_the_last_snapshot(w):
     gw = w.usable_slot(1)
     w.live(1)
     w.listen()
-    _snapped_then_gone(w, gw, "4.9.0")
-    assert w.slots.channel(1).version == "4.9.0"
+    _snapped_then_gone(w, gw, OLD)
+    assert w.slots.channel(1).version == OLD
 
 
 def test_before_any_snapshot_the_release_comes_from_the_greeting(w):
