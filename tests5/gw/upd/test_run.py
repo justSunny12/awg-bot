@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.updates import model as updates_model
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.proto.errors import ApiError, HostRefusal
@@ -54,9 +55,9 @@ def test_a_busy_installer_is_polled_until_the_term_and_then_refused_busy(w):
     assert w.scene.applies() == [], "установка поверх идущей у службы хоста"
     last = w.scene.acks(UPD_ID)[-1]
     assert last[1] in ("refused", "failed") and last[2] == "busy"
-    polls = [s for s in w.p.waiter.asked if s == upd_model.BUSY_POLL_S]
-    assert polls, f"опроса раз в {upd_model.BUSY_POLL_S} с не было: {w.p.waiter.asked}"
-    assert sum(polls) <= upd_model.BUSY_WAIT_S + upd_model.BUSY_POLL_S, "ждали занятый установщик дольше срока"
+    polls = [s for s in w.p.waiter.asked if s == updates_model.BUSY_POLL_S]
+    assert polls, f"опроса раз в {updates_model.BUSY_POLL_S} с не было: {w.p.waiter.asked}"
+    assert sum(polls) <= updates_model.BUSY_WAIT_S + updates_model.BUSY_POLL_S, "ждали занятый установщик дольше срока"
 
 
 def test_a_busy_installer_that_frees_up_gets_the_install(w):

@@ -58,7 +58,8 @@ class Updates:
                          generation=version.supply(self._c.lock).generation)
 
     def install(self) -> Install:
-        return Install(busy=self._c.host.busy(), guard=self._c.host.guard_armed())
+        got = self._c.host.state()
+        return Install(busy=bool(got.busy), guard=self._c.host.guard_armed(), jobs=tuple(got.jobs))
 
     def releases(self) -> list[ReleaseRef] | None:
         got = cache.cached(self._c, strict=False)

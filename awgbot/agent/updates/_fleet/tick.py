@@ -155,7 +155,7 @@ def _deadline(c: Ctx) -> Moment | None:
     mark = run(c).get("server") or {}
     if isinstance(mark, dict) and mark.get("at"):
         found.append((str(mark["at"]), STEP_MAX_S))
-    best = None
+    best = server.busy_due(c)
     for at, seconds in found:
         try:
             when = c.clock.parse(at) + timedelta(seconds=seconds)

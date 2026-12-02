@@ -11,10 +11,9 @@ import pytest
 
 from awgbot.agent.migration.model import MigrationState
 from awgbot.agent.updates.model import ReleaseRef
-from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
-from ._make import NEWER, OLDER, VERSION, accept_apply, archive_of, bare, sha_of
+from ._make import NEWER, OLDER, VERSION, accept_apply, archive_of, bare, host_state, sha_of
 
 
 def _target(u, version: str = NEWER, **kw) -> ReleaseRef:
@@ -211,7 +210,7 @@ def test_a_refused_restart_refuses(u):
 
 def test_install_tells_busy_and_the_armed_guard(u):
     assert (u.api.install().busy, u.api.install().guard) == (False, False)
-    u.p.host.reset("update.state").answer("update.state", UpdateState(busy=True))
+    host_state(u.p, busy=True)
     u.p.marks.guard()
     got = u.api.install()
     assert (got.busy, got.guard) == (True, True)

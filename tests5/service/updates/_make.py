@@ -236,7 +236,7 @@ class Ports:
 
 def ports(tmp_path: Path) -> Ports:
     host = FakeHost()
-    host.answer("update.state", UpdateState(busy=False))
+    host.answer("update.state", UpdateState(busy=False, jobs=()))
     migration = fake(migration_api.Api, "migration.Api")
     migration.answer("state", MigrationState(stage="off", blocked=None))
     telegram = fake(telegram_api.Api, "channels.telegram.Api")
@@ -320,6 +320,12 @@ def accept_apply(p: Ports, version: str = NEWER, *, signed: bool = True) -> list
     return got
 
 
+def host_state(p: Ports, *, busy: bool = False, jobs: tuple[str, ...] = ()) -> None:
+    """Модель установщика: замок установки (`busy`) и виды идущих заданий службы хоста (`jobs`) — ответ
+    `update.state` с этого момента."""
+    p.host.reset("update.state").answer("update.state", UpdateState(busy=busy, jobs=jobs))  # type: ignore[arg-type]
+
+
 # ── события и порты ──────────────────────────────────────────────────────────
 
 def row(kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> Row:
@@ -371,6 +377,6 @@ def code(e: Any) -> tuple[str, object]:
 _ = (Bind,)
 
 __all__ = ["ORIGINAL", "ASSET", "Applied", "bare", "Asked", "Fleet", "GitHub", "Gw", "LINE", "META", "Marks", "NEWER", "NEWEST", "OLDER",
-           "OTHER_LINE", "Ports", "REPO", "VERSION", "accept_apply", "ack", "archive_of", "code", "job",
+           "OTHER_LINE", "Ports", "REPO", "VERSION", "accept_apply", "ack", "archive_of", "code", "host_state", "job",
            "moment", "ports", "release_as", "releases_port", "restart", "rider", "row", "sha_of", "side", "step", "upd_ack",
            "updates_stand"]

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 
-from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.updates import model as updates_model
 from awgbot.agent.updates.model import ReleaseRef
 from awgbot.agent.wire.gwchan import reasons
 from tests5.kit import FakeClock
@@ -19,8 +19,8 @@ from ._make import TARGET, UPD_ID, Scene, Waiter, upd_word
 def test_a_short_wait_passes_at_once_and_moves_the_clock():
     clock = FakeClock()
     waiter = Waiter(clock, threading.Event())
-    assert waiter(threading.Event(), upd_model.BUSY_POLL_S) is False
-    assert clock.monotonic() == upd_model.BUSY_POLL_S and waiter.asked == [upd_model.BUSY_POLL_S]
+    assert waiter(threading.Event(), updates_model.BUSY_POLL_S) is False
+    assert clock.monotonic() == updates_model.BUSY_POLL_S and waiter.asked == [updates_model.BUSY_POLL_S]
 
 
 def test_a_long_wait_stands_until_the_stop():

@@ -22,6 +22,7 @@ from awgbot.proto.types import sys_text
 _CODES: Final = frozenset(get_args(HostCode))
 _ERRNO: Final = re.compile(r"E[A-Z0-9]{2,15}")
 _LATER: Final = frozenset({"absent", "connect", "unsent"})       # `unavailable`, повтор которого имеет смысл
+_UNSURE: Final = frozenset({"io", "closed"})                    # `unavailable` после того, как вызов ушёл
 
 
 class HostRefused(Exception):
@@ -74,6 +75,12 @@ def later(refusal: HostRefusal) -> bool:
     return refusal.code == "busy" or (refusal.code == "unavailable" and refusal.why in _LATER)
 
 
+def unsure(refusal: HostRefusal) -> bool:
+    """Исход вызова не узнан: `timeout` либо `unavailable{why: io | closed}` — вызов ушёл, а ответ не пришёл,
+    операция могла начаться. Такой отказ не «не удалось»: ничего не снимать и не повторять, судить по факту."""
+    return refusal.code == "timeout" or (refusal.code == "unavailable" and refusal.why in _UNSURE)
+
+
 # отказы транспорта: службы хоста на сокете нет или соединение с ней оборвалось — она пропала (перезапуск,
 # падение), а не отказала живой (`internal`, `version`, `frame`, `parse`, `limit`, `scripts`, … — это сбой)
 GONE: Final = frozenset({"absent", "connect", "unsent", "io", "closed"})
@@ -84,4 +91,4 @@ def gone(r: HostRefusal) -> bool:
     return r.code == "unavailable" and r.why in GONE
 
 
-__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal"]
+__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal", "unsure"]

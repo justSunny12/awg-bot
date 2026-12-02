@@ -22,7 +22,7 @@ from awgbot.proto import release as own_release
 
 
 def _installing(c: Ctx) -> None:
-    if c.host.busy():
+    if c.host.state().busy:
         raise own.failed(INSTALLING)
 
 

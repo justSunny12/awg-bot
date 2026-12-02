@@ -13,10 +13,9 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.slots.model import JoinRelease
-from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
-from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, release_as, \
+from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, host_state, release_as, \
     releases_port, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
@@ -126,7 +125,7 @@ def test_a_joining_gateway_or_a_rekey_holds_the_start(make, what):
 def test_an_installation_in_progress_refuses_installing(make, op):
     """Замок установки держит и ход переходного пакета: кнопка «⬆️ Обновить» — постоянный отказ."""
     u = _fleet(make, Gw(1))
-    u.p.host.reset("update.state").answer("update.state", UpdateState(busy=True))
+    host_state(u.p, busy=True)
     args = {"fleet_start": ("v" + NEWER,), "fleet_retry": (), "fleet_gw_retry": (1,)}[op]
     e = refused(getattr(u.api, op), *args)
     assert (e.name, e.data["why"]) == ("failed", "installing")
@@ -503,10 +502,10 @@ def test_the_catchup_retry_is_refused_during_a_run_and_when_nothing_to_retry(mak
 def test_no_new_command_goes_while_an_installation_is_in_progress(make):
     """Пока замок установки занят (в том числе ходом переходного пакета), такт догона не шлёт — ждёт конца."""
     u = _behind(make)
-    u.p.host.reset("update.state").answer("update.state", UpdateState(busy=True))
+    host_state(u.p, busy=True)
     u.st.tick("updates.fleet")
     assert u.p.fleet.words("upd") == [], "команда догона ушла посреди установки"
-    u.p.host.reset("update.state").answer("update.state", UpdateState(busy=False))
+    host_state(u.p, busy=False)
     u.st.tick("updates.fleet")
     assert len(u.p.fleet.words("upd")) == 1
 

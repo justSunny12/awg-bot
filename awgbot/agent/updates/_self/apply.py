@@ -3,7 +3,8 @@
 Ступень: понижение — отказ до сети (обновление только вперёд, назад — откат по снимку); идёт переезд, а выпуск
 несёт поколение дальше его цели; архив и подпись — сверка sha256 с выпуском; отметка ожидания итога — до
 установщика: следующий старт сверит фактическую версию. Установщик не запустился — отметка прочь (иначе следующий
-перезапуск по любой причине принёс бы ложное «не обновился»), от архива ничего не осталось.
+перезапуск по любой причине принёс бы ложное «не обновился»), от архива ничего не осталось. Исход вызова не узнан
+(`kernel.host.unsure`: срок, обрыв после отправки) — отметка остаётся: установщик мог пойти, судит факт.
 
 Отметка жизни нового процесса — не раньше признака, что он работает (первый ответ Telegram интерфейсу, первое
 подписанное слово сервера шлюзу; у сервера без адаптера Telegram — подъём сокета), одна на процесс; за ней сразу
@@ -14,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, unsure
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
@@ -69,8 +70,10 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None
     try:
         c.host.apply(got.blob, sig, hold_id, str(target.sha256))
     except HostRefused as e:
-        c.store.put(st.PENDING, "")
         r = e.refusal
+        if unsure(r):
+            raise
+        c.store.put(st.PENDING, "")
         if r.code == "denied" and r.why in ARCHIVE_CHECKS:
             raise failed(ARCHIVE, check=r.why, signed=bool(sig)) from None
         if r.code == "denied" and r.why == "older":

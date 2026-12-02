@@ -14,6 +14,7 @@ from typing import get_args
 from awgbot.agent.access.model import ADMINS, ON_HOST
 from awgbot.agent.gw.upd import api as upd_api
 from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.updates import model as updates_model
 from awgbot.agent.wire.gwchan import kinds, reasons
 from tests5.kit.events import shipped
 from tests5.net._rules import Want, problems
@@ -30,7 +31,8 @@ def test_one_read_open_to_the_admin_on_the_host():
 
 def test_terms_of_the_waits_are_the_contract_ones():
     m = upd_model
-    assert (m.BUSY_POLL_S, m.BUSY_WAIT_S, m.START_DELAY_S, m.SETTINGS) == (15, 600, (20, 120), ())
+    assert (m.START_DELAY_S, m.SETTINGS) == ((20, 120), ())
+    assert (updates_model.BUSY_POLL_S, updates_model.BUSY_WAIT_S) == (15, 600), "срок ожидания занятости — общий для ролей"
 
 
 def test_the_ack_states_are_the_states_of_the_wire_dictionary():

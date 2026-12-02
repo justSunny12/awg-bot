@@ -28,7 +28,8 @@ class Host(Protocol):
 
     def restore(self, copy: str) -> str:
         """Запустить восстановление из файла `copy` (каталог копий, прямо в нём): ответ — имя юнита,
-        когда он поставлен; отказ (`denied{why: copy | installing}`, `failed`) — `HostRefused`."""
+        когда он поставлен; отказ (`denied{why: copy}`, `busy{why: update | job}` — ничего не начато,
+        `failed`) — `HostRefused`."""
         ...
 
 

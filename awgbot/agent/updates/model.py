@@ -27,6 +27,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
+
 from awgbot.proto.types import Max, Min, Moment, SysText
 
 Tag = Annotated[str, Max(32)]                            # тег выпуска или версия, как записаны («v4.2.0»); пусто — нет
@@ -42,6 +43,7 @@ GuardMinutes = Annotated[int, Min(2), Max(60)]           # окно сторож
 # слово сервера (шлюз); agent — служба агента поднялась и открыла сокет, а адаптера Telegram у установки нет
 # (сервер «настроить позже»: ждать ответа Telegram не от кого)
 AliveBy = Literal["telegram", "channel", "agent"]
+JobName = Annotated[str, Max(16)]                        # вид задания службы хоста (`core.job.model.JobKind`)
 
 
 # ── выпуск ───────────────────────────────────────────────────────────────────
@@ -127,9 +129,12 @@ class Installed:
 class Install:
     """Состояние установщика: `busy` — идёт установка, фиксация или откат (чтение службы хоста
     `update.state`; не узнать — отказ службы хоста, а не «свободен»); `guard` — сторож обновления
-    взведён (новая версия ещё не подтвердила жизнь; метка `update-guard`)."""
+    взведён (новая версия ещё не подтвердила жизнь; метка `update-guard`); `jobs` — виды идущих заданий
+    службы хоста (пусто — нет). Начать установку можно, когда `not busy and not jobs`; сопряжение, смену
+    ключей и ход набора держит только `busy`."""
     busy: bool
     guard: bool
+    jobs: Annotated[tuple[JobName, ...], Max(16)] = ()
 
 
 @dataclass(frozen=True)
@@ -318,6 +323,12 @@ LINE: Final = "line"                     # выпуск другой линии 
 ARCHIVE: Final = "archive"               # архив не принят службой хоста: `data.check` — её код проверки
                                          # (`core.model.DeniedWhy`), `data.signed` — подписан ли выпуск
 FETCH_FAILED: Final = "fetch_failed"     # архив не скачался или sha256 не совпал
+
+# ── ожидание занятости ───────────────────────────────────────────────────────
+# Ступень (шаг сервера в ходе, ступень шлюза по команде) начинается, только когда установщик свободен и заданий
+# службы хоста нет; занято — опрос `BUSY_POLL_S`, не дольше `BUSY_WAIT_S` от первого «занято» (одно правило ролей)
+BUSY_POLL_S: Final = 15
+BUSY_WAIT_S: Final = 600
 
 # ── настройки ────────────────────────────────────────────────────────────────
 _UPD: Final = "agent/updates.yaml"

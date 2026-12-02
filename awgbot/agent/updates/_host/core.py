@@ -15,7 +15,7 @@ from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.updates._host.marks import Marks
 from awgbot.core.unit import api as unit_api
 from awgbot.core.update import api as update_api
-from awgbot.core.update.model import SIG_MAX, Accepted, PrevData
+from awgbot.core.update.model import SIG_MAX, Accepted, PrevData, UpdateState
 from awgbot.proto.types import Fd
 
 log = logging.getLogger("awgbot.agent.updates")
@@ -45,8 +45,8 @@ class Core:
                         got.version)
         return got
 
-    def busy(self) -> bool:
-        return bool(self._update.state().busy)
+    def state(self) -> UpdateState:
+        return self._update.state()
 
     def alive(self) -> None:
         self._update.alive()

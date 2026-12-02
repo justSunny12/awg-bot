@@ -41,6 +41,7 @@ from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.gw.upd import model as upd_model
+from awgbot.agent.updates import model as updates_model
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Checked, Gate, Install, Installed, ReleaseRef, Rolled
@@ -100,6 +101,7 @@ class Scene:
         self.changed = threading.Condition()
         self.version = STAND
         self.busy: list[bool | BaseException] = []     # ответы `install().busy` по порядку; пусто — свободен
+        self.jobs: list[tuple[str, ...]] = []          # ответы `install().jobs` по порядку; пусто — заданий нет
         self.guard: bool | list[bool] = False         # сторож взведён; список — ответы по порядку, последний остаётся
         self.trail: list[str] = []                     # общий порядок: «guard:True», «ack:done» …
         self.gate: Gate | None = None
@@ -154,7 +156,8 @@ class Scene:
         else:
             guard = self.guard
         self.trail.append(f"guard:{guard}")
-        return self._seen(Install(busy=bool(nxt), guard=guard))
+        jobs = self.jobs.pop(0) if self.jobs else ()
+        return self._seen(Install(busy=bool(nxt), guard=guard, jobs=jobs))  # type: ignore[arg-type]
 
     def _apply(self, target: ReleaseRef, hold: str = "", goal: str = "") -> None:
         if self.apply_error is not None:
@@ -210,7 +213,7 @@ class Waiter:
     def __call__(self, event: threading.Event, timeout_s: float) -> bool:
         with self.lock:
             self.asked.append(float(timeout_s))
-        if timeout_s <= upd_model.BUSY_WAIT_S:
+        if timeout_s <= updates_model.BUSY_WAIT_S:
             if not event.is_set():
                 self.clock.shift(seconds=float(timeout_s))
             got = event.is_set()

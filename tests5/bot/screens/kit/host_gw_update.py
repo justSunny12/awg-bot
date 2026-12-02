@@ -32,6 +32,7 @@ from pathlib import Path
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates._host.marks import GUARD, ROLLED
 from awgbot.agent.updates.model import GUARD_MINUTES
+from awgbot.core.job.model import JobKind
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted, UpdateState
 from awgbot.proto.errors import HostCode, HostRefusal
 from tests5.kit.host import FakeHost
@@ -63,12 +64,14 @@ def _refused(code: HostCode, why: str) -> HostRefused:
 @dataclass
 class Installer:
     """Установщик хоста роли. `data` — каталог данных агента (метки); `busy` — установка идёт (замок держит
-    установщик); `taken` — принятые поставки по порядку: (версия, шаг набора); `version` — выпуск, который стоит
+    установщик); `jobs` — виды идущих заданий службы хоста (ставить поставку нельзя, замок установки свободен);
+    `taken` — принятые поставки по порядку: (версия, шаг набора); `version` — выпуск, который стоит
     на хосте; `held` — прежний выпуск, который держится до фиксации или отката набора (пусто — не держится);
     `spawn` — юнит установщика запускается; `reverts` — откатов набора на месте."""
     data: Path
     version: str = VERSION
     busy: bool = False
+    jobs: tuple[JobKind, ...] = ()
     taken: list[tuple[str, str]] = field(default_factory=list)
     held: str = ""
     spawn: bool = True
@@ -80,13 +83,15 @@ class Installer:
 
     # ── ответы ──────────────────────────────────────────────────────────────
     def state(self) -> UpdateState:
-        return UpdateState(busy=self.busy)
+        return UpdateState(busy=self.busy, jobs=self.jobs)
 
     def apply(self, archive: int, sig: str, hold: str, sha256: str) -> Accepted:
         """`update.apply`: архив читается с начала своей копией дескриптора; принят — установщик пошёл (замок
         занят до его итога)."""
         if self.busy:
             raise HostRefused(HostRefusal(op="update.apply", code="busy", why="update", detail="", path=""))
+        if self.jobs:
+            raise HostRefused(HostRefusal(op="update.apply", code="busy", why="job", detail=self.jobs[0], path=""))
         with os.fdopen(os.dup(archive), "rb") as f:
             f.seek(0)
             data = f.read(ARCHIVE_MAX + 1)

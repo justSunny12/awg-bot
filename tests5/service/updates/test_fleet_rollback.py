@@ -9,9 +9,8 @@
 """
 from __future__ import annotations
 
-from awgbot.core.update.model import UpdateState
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, release_as, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, host_state, release_as, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
@@ -152,7 +151,7 @@ def test_after_the_server_step_the_rollback_reverts_the_server_once_to_the_versi
     assert u.p.fleet.words("upd_revert") == [], "шлюз 1 откачен раньше сервера — откат не с конца"
     # прежний процесс сервера встал: версия до хода
     release_as(u.monkeypatch, VERSION)
-    u.p.host.reset("update.state").answer("update.state", UpdateState(busy=False))
+    host_state(u.p, busy=False)
     u.restart()
     u.st.start()
     u.p.fleet.gws[1].online = True

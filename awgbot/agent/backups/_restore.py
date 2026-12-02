@@ -17,6 +17,12 @@
 задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском) убирает такт
 `backups.sweep`.
 
+Занятость — не отказ копии: перед запуском агент спрашивает службу хоста (`update.state` через
+`updates.install`), и идёт установка или задание — отказ запуска с кодом службы хоста `busy` (`host_why`:
+`update` или `job`) до подготовки, служба хоста не тронута. Та же занятость в ответе самого запуска (гонка с
+проверкой) убирает только подготовленное: отложенная копия остаётся — повтор той же кнопкой, без повторной
+присылки файла.
+
 Признак «идёт» (`Live.running`) после принятого запуска живёт до конца процесса: сценарий
 восстановления останавливает агента и поднимает его при любом исходе, новый процесс начинает без
 признака. Служба хоста не ответила на запуск в срок или недоступна — юнит мог встать: признак остаётся,
@@ -43,7 +49,7 @@ from nacl.exceptions import CryptoError
 
 from awgbot.agent.backups import _crypto, _files
 from awgbot.agent.backups._ctx import Ctx
-from awgbot.agent.backups.model import INSTALLING, LAUNCH, NO_FILE, RUNNING, RestoreReady
+from awgbot.agent.backups.model import LAUNCH, NO_FILE, RUNNING, RestoreReady
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 
@@ -217,6 +223,15 @@ def _installing(ctx: Ctx) -> bool:
     return bool(ctx.updates.install().busy)
 
 
+def _occupied(ctx: Ctx) -> None:
+    """Перед запуском: идёт установка или задание службы хоста — отказ запуска той же формы, что её `busy`
+    (`update` раньше `job`: замок установки держит и сценарий восстановления); не узнать — отказ службы хоста."""
+    got = ctx.updates.install()
+    if got.busy or got.jobs:
+        failed(LAUNCH, op="update.state", code="busy", host_why="update" if got.busy else "job", detail="",
+               path="")
+
+
 def _settled(ctx: Ctx) -> bool:
     """Признак «идёт» поднят запуском без ответа службы хоста, а установщик не занят: запуск не
     состоялся — признак снят, подготовленное убрано. Замок `restoring` держит вызывающий; не узнать
@@ -250,8 +265,7 @@ def restore(ctx: Ctx, fp: str) -> str:
         got = stashed(ctx, fp)
         if got is None:
             failed(NO_FILE)
-        if _installing(ctx):
-            failed(INSTALLING)
+        _occupied(ctx)
         prepared = True
         path = _prepare(ctx, fp, got)
         try:
@@ -259,6 +273,8 @@ def restore(ctx: Ctx, fp: str) -> str:
         except HostRefused as e:
             if e.refusal.code in UNSURE:                   # юнит мог встать: ничего не убираем
                 ctx.live.unsure = True
+            elif e.refusal.code == "busy":                 # ничего не начато: копия ждёт повтора
+                _unprepare(ctx)
             else:
                 _unprepare(ctx)
                 drop(ctx, fp)

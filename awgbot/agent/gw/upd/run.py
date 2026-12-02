@@ -1,11 +1,17 @@
 """run.py — долгая задача `gw.upd.run`: проверки и ступень команды, доведение команды новым процессом.
 
-Когда: занят — ждём факта опросом `BUSY_POLL_S`, не дольше `BUSY_WAIT_S`; по сроку отказ называет причину
-последнего опроса (сначала смена ключей, затем установщик): переход ключей линка в переключении или поиске —
-`refused{rekey}`, установщик занят — `refused{busy}`, занятость не прочитана (служба хоста или сосед отказали;
-ждём как занятость, иначе обновимся вслепую) — `failed{host}` с кодом и текстом отказа; принято — пауза `START_DELAY_S` (шлюзы одного сервера не
-стартуют разом), затем установщик (`updates.apply` с целью команды: промежуточная ступень идёт молча). Шаг
-установщика — последний шаг этого процесса: итог скажет новый.
+Когда: занят — ждём факта опросом `BUSY_POLL_S`, не дольше `BUSY_WAIT_S` (`updates.model`: правило ролей одно); по
+сроку отказ называет причину последнего опроса (сначала смена ключей, затем установщик): переход ключей линка в
+переключении или поиске — `refused{rekey}`, установщик занят или идут задания службы хоста — `refused{busy}`,
+занятость не прочитана (служба хоста или сосед отказали; ждём как занятость, иначе обновимся вслепую) —
+`failed{host}` с кодом и текстом отказа; принято — пауза `START_DELAY_S` (шлюзы одного сервера не стартуют разом),
+затем установщик (`updates.apply` с целью команды: промежуточная ступень идёт молча). Шаг установщика — последний
+шаг этого процесса: итог скажет новый.
+
+Отказ установщика судится по классу (`kernel.host`): «не начато, временно» (`later`: занято — гонка с проверкой) —
+команда снова `accepted` и ждёт свободы в том же сроке; «исход не узнан» (`unsure`) — ни отказа, ни повтора:
+команда остаётся `applying`, задача сама доводит её судом того же процесса (опрос `BUSY_POLL_S` до `APPLY_MAX_S`),
+а не ждёт открытия сессии; прочие — `failed` с причиной.
 
 Новый процесс доводит команду по первому слову сервера в сессии (`Part.opened`): ступень стоит и сторож её не
 откатил — следующая ступень той же команды или `done`; иначе `rolled_back` (сторож вернул прежнюю — `silent`, просто
@@ -19,17 +25,17 @@
 from __future__ import annotations
 
 import threading
-from typing import Final, Literal
+from typing import Final, Literal, cast
 
 from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.model import BUSY_POLL_S, BUSY_WAIT_S, START_DELAY_S
+from awgbot.agent.gw.upd.model import START_DELAY_S
 from awgbot.agent.gw.upd.plan import plan, refused_code, said, ver
 from awgbot.agent.gw.upd.store import Rec
-from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.updates.model import ReleaseRef
-from awgbot.proto.errors import ApiError
+from awgbot.agent.kernel.host import HostRefused, later, unsure
+from awgbot.agent.updates.model import BUSY_POLL_S, BUSY_WAIT_S, ReleaseRef
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 
 SETTLE_POLL_S: Final = 5
 SETTLE_MAX_S: Final = 60 * 60 + 60      # окно сторожа (до 60 минут) и минута сверху — дольше ждать нечего
@@ -71,7 +77,8 @@ def _busy(ctx: Ctx) -> Why | None:
     try:
         if ctx.rekey.busy():
             return Why("rekey")
-        if ctx.updates.install().busy:
+        got = ctx.updates.install()
+        if got.busy or got.jobs:
             return Why("busy")
     except (HostRefused, ApiError) as e:
         log.info("набор: занятость не прочитана: %s", e)
@@ -84,21 +91,33 @@ def _same(ctx: Ctx, cmd: Rec, state: str) -> bool:
     return cur.get("id") == cmd.get("id") and cur.get("state") == state
 
 
-def check(ctx: Ctx, stop: threading.Event) -> None:
-    cmd = ctx.store.cmd()
-    waited = 0
+def _over(ctx: Ctx, cmd: Rec, state: str, why: Why) -> None:
+    log.warning("набор: команда обновления не принята — шлюз занят (%s)", why.code)
+    with ctx.lock:
+        if _same(ctx, cmd, state):
+            ack.record(ctx, ctx.store.cmd(), "failed" if why.code == "host" else "refused", why)
+
+
+def _free(ctx: Ctx, stop: threading.Event, cmd: Rec, state: str, waited: int) -> int | None:
+    """Ждать, пока шлюз свободен, в сроке `BUSY_WAIT_S` от первого «занято» (`waited` — уже прождано); ответ —
+    прождано всего; `None` — срок вышел (отказ записан), остановка или команда сменилась."""
     while (why := _busy(ctx)) is not None:
         if waited >= BUSY_WAIT_S:
-            log.warning("набор: команда обновления не принята — шлюз занят (%s)", why.code)
-            with ctx.lock:
-                if _same(ctx, cmd, "checking"):
-                    ack.record(ctx, ctx.store.cmd(), "failed" if why.code == "host" else "refused", why)
-            return
+            _over(ctx, cmd, state, why)
+            return None
         if ctx.wait(stop, BUSY_POLL_S):
-            return
+            return None
         waited += BUSY_POLL_S
-        if not _same(ctx, cmd, "checking"):
-            return
+        if not _same(ctx, cmd, state):
+            return None
+    return waited
+
+
+def check(ctx: Ctx, stop: threading.Event) -> None:
+    cmd = ctx.store.cmd()
+    waited = _free(ctx, stop, cmd, "checking", 0)
+    if waited is None:
+        return
     got = plan(ctx, cmd)
     with ctx.lock:
         if not _same(ctx, cmd, "checking"):
@@ -118,35 +137,114 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
     assert got.step is not None
     if ctx.wait(stop, ctx.jitter(float(START_DELAY_S[0]), float(START_DELAY_S[1]))):
         return
-    apply(ctx, cmd, got.step)
-
-
-def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> None:
-    """Отдать ступень установщику; отказ — `failed` с причиной кодом. Сбой установщика сверх его отказов (любое
-    другое исключение) — тоже сразу `failed{install}` с текстом сбоя: ответ серверу и событие человеку."""
-    with ctx.lock:
+    while (busy := apply(ctx, cmd, got.step)) is not None:
+        # гонка с проверкой: установщик или задание встали между ними — то же ожидание в том же сроке
+        if waited >= BUSY_WAIT_S:
+            _over(ctx, cmd, "accepted", busy)
+            return
+        if ctx.wait(stop, BUSY_POLL_S):
+            return
+        waited += BUSY_POLL_S
         if not _same(ctx, cmd, "accepted"):
             return
-        cmd = {**ctx.store.cmd(), "state": "applying", "step": step.tag, "proc": ctx.proc, "applied_at": ctx.now()}
+        nxt = _free(ctx, stop, cmd, "accepted", waited)
+        if nxt is None:
+            return
+        waited = nxt
+    cur = ctx.store.cmd()
+    if cur.get("id") == cmd.get("id") and cur.get("state") == "applying" and cur.get("unsure"):
+        _settle_same(ctx, stop, cur)
+
+
+_HOST_CODES: Final = frozenset({"unavailable", "busy", "invalid", "failed", "timeout", "denied", "limit", "stale"})
+
+
+def _host_refusal(e: ApiError | HostRefused) -> HostRefusal | None:
+    """Отказ службы хоста в любой из двух форм: как есть или отказом операции соседа (`via: core`)."""
+    if isinstance(e, HostRefused):
+        return e.refusal
+    d = e.data or {}
+    code = str(d.get("code") or "")
+    if e.name == "unavailable" and d.get("via") == "core" and code in _HOST_CODES:
+        return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, code), why=str(d.get("why") or ""),
+                           detail=said(e), path="")
+    return None
+
+
+def _apply_class(e: ApiError | HostRefused) -> str:
+    """Класс отказа установки: `later` — не начато, временно; `unsure` — исход не узнан; пусто — прочие."""
+    r = _host_refusal(e)
+    if r is not None:
+        return "later" if later(r) else "unsure" if unsure(r) else ""
+    if isinstance(e, ApiError) and e.name == "busy":
+        return "later"
+    if isinstance(e, ApiError) and e.name == "timeout":
+        return "unsure"                                   # вызов соседа ушёл, ответ не пришёл
+    return ""
+
+
+def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
+    """Отдать ступень установщику; отказ — `failed` с причиной кодом. Сбой установщика сверх его отказов (любое
+    другое исключение) — тоже сразу `failed{install}` с текстом сбоя: ответ серверу и событие человеку. Ответ —
+    причина отказа «не начато, временно» (команда снова `accepted`), иначе `None`; исход не узнан — команда
+    остаётся `applying` с пометкой `unsure`."""
+    with ctx.lock:
+        if not _same(ctx, cmd, "accepted"):
+            return None
+        cmd = {**ctx.store.cmd(), "state": "applying", "step": step.tag, "proc": ctx.proc, "applied_at": ctx.now(),
+               "unsure": False}
         with ctx.store.tx():
             ctx.store.put(cmd)
     log.info("набор: ступень %s — скачиваю и ставлю", step.tag)
     hold = str(cmd.get("id") or "") if cmd.get("hold") else ""
     try:
         ctx.updates.apply(step, hold=hold, goal=ack.tag(cmd.get("target")))
-    except ApiError as e:
+    except (ApiError, HostRefused) as e:
+        kind = _apply_class(e)
+        if kind:
+            return _undecided(ctx, cmd, e, kind)
+        if isinstance(e, HostRefused):
+            _failed(ctx, cmd, Why("host", detail=e.refusal.detail or e.refusal.why or e.refusal.code))
+            return None
         why = _apply_why(e)
         # цель старше установленного — отказ условия цели до сети, ничего не тронуто: `refused`, как у проверок
         _failed(ctx, cmd, why, "refused" if why.code == "older" else "failed")
-        return
-    except HostRefused as e:
-        _failed(ctx, cmd, Why("host", detail=e.refusal.detail or e.refusal.why or e.refusal.code))
-        return
+        return None
     except Exception as e:                                # noqa: BLE001 — иначе команда висела бы в `applying`
         # до следующей сессии канала: неудача установки — сразу, ответом серверу и событием человеку
         _failed(ctx, cmd, Why("install", detail=str(e) or type(e).__name__))
-        return
+        return None
     log.info("набор: ступень %s отдана установщику — он перезапустит агента", step.tag)
+    return None
+
+
+def _undecided(ctx: Ctx, cmd: Rec, e: ApiError | HostRefused, kind: str) -> Why | None:
+    """Отказ «не начато, временно» — команда снова `accepted`, ответ — причина для ожидания; исход не узнан —
+    пометка `unsure`, команда остаётся `applying`."""
+    with ctx.lock:
+        cur = ctx.store.cmd()
+        if cur.get("id") != cmd.get("id") or cur.get("state") != "applying":
+            return None
+        if kind == "unsure":
+            log.warning("набор: исход ступени %s не узнан — сужу по факту: %s", cmd.get("step"), e)
+            with ctx.store.tx():
+                ctx.store.put({**cur, "unsure": True})
+            return None
+        log.info("набор: ступень %s не начата — служба хоста занята, жду: %s", cmd.get("step"), e)
+        with ctx.store.tx():
+            ctx.store.put({**cur, "state": "accepted", "unsure": False})
+    r = _host_refusal(e)
+    if r is not None and r.code != "busy":
+        return Why("host", k=r.why or r.code, detail=said(e))
+    return Why("busy")
+
+
+def _settle_same(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:
+    """Исход ступени не узнан: тот же суд, что у переподключившейся сессии того же процесса, — опросом, не дожидаясь
+    сессии; установщик пошёл — он остановит процесс, итог скажет новый."""
+    while not _same_process(ctx, cmd):
+        if ctx.wait(stop, BUSY_POLL_S):
+            return
 
 
 def _apply_why(e: ApiError) -> Why:
@@ -230,8 +328,9 @@ def resume(ctx: Ctx, stop: threading.Event) -> None:
                     ctx.store.put({**ctx.store.cmd(), "state": "checking"})   # проверки — заново
 
 
-def _same_process(ctx: Ctx, cmd: Rec) -> None:
-    """Тот же процесс видит свою ступень в работе: пока установщик жив — ничего; иначе не встала."""
+def _same_process(ctx: Ctx, cmd: Rec) -> bool:
+    """Тот же процесс видит свою ступень в работе: пока установщик жив — ничего (`False`); иначе не встала.
+    `True` — решено или команда уже другая."""
     at = cmd.get("applied_at")
     age = ctx.now() - float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else float(APPLY_MAX_S)
     try:
@@ -239,15 +338,16 @@ def _same_process(ctx: Ctx, cmd: Rec) -> None:
     except (HostRefused, ApiError):
         busy = True                                       # не узнать — не «свободен»
     if age < APPLY_MAX_S and (busy or age < SPAWN_GRACE_S):
-        return
+        return False
     with ctx.lock:
         cur = ctx.store.cmd()
         if cur.get("id") != cmd.get("id") or cur.get("state") != cmd.get("state"):
-            return
+            return True
         if cur.get("state") == "applying":
             ack.record(ctx, cur, "failed", Why("not_applied"))
         else:
             ack.record(ctx, cur, "revert_failed", Why("revert"))
+    return True
 
 
 def _applied(ctx: Ctx, cmd: Rec) -> None:

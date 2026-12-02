@@ -47,11 +47,10 @@ class Upd:
     detail: SysText = ""
 
 
-BUSY_POLL_S: Final = 15                          # установщик занят — опрос
-BUSY_WAIT_S: Final = 600                         # и не дольше
+
 START_DELAY_S: Final = (20, 120)                 # пауза перед установкой: шлюзы одного сервера не стартуют разом
 RETRY_STEPS: Final = 3                           # повторов догона у сервера (30 мин, 2 ч, 6 ч): дальше — «последний»
 SETTINGS: Final = ()
 
-__all__ = ["AckState", "BUSY_POLL_S", "BUSY_WAIT_S", "Cause", "RETRY_STEPS", "SETTINGS", "START_DELAY_S", "State",
+__all__ = ["AckState", "Cause", "RETRY_STEPS", "SETTINGS", "START_DELAY_S", "State",
            "Upd", "Version"]

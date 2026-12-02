@@ -14,6 +14,7 @@ from typing import Final
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
+from awgbot.render.restore import BUSY
 from awgbot.render.updates import JOURNAL
 from awgbot.render.words import entity, esc_q, gw_ref, num, os_line, text, ver
 
@@ -31,9 +32,16 @@ WHY: Final = {
 }
 
 
+# код второго уровня, у которого есть слова: ступень (сервера или шлюза) ждала свободы службы хоста весь срок
+_CODE: Final = {"busy": BUSY}
+
+
 def why_words(reason: str, code: str = "") -> str:
-    """Причина словами; код второго уровня — моноширинным в скобках; незнакомый код — сам код."""
+    """Причина словами; код второго уровня — словами, если они есть, иначе моноширинным в скобках; незнакомый
+    код — сам код."""
     words = WHY.get(reason) or f"<code>{esc_q(reason)}</code>"
+    if reason in ("server_apply_failed", "gateway") and code in _CODE:
+        return f"{words} — {_CODE[code]}"
     return words + (f" (<code>{esc_q(code)}</code>)" if code else "")
 
 

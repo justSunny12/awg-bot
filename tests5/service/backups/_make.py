@@ -186,6 +186,7 @@ class World:
         self.server_host = "vpn.example.org"
         self.installed = RELEASE
         self.install_busy = False
+        self.install_jobs: tuple[str, ...] = ()           # виды идущих заданий службы хоста
         self.fleet_running = False
         self.generation = 2
         self.chport: int | None = 7443
@@ -223,7 +224,8 @@ class World:
         self.updates.answer_with("installed", lambda: Installed(version=self.installed, digest="",
                                                                 release_build=True,
                                                                 generation=self.generation))
-        self.updates.answer_with("install", lambda: Install(busy=self.install_busy, guard=False))
+        self.updates.answer_with("install", lambda: Install(busy=self.install_busy, guard=False,
+                                                            jobs=self.install_jobs))
         self.updates.answer_with("running", lambda: self.fleet_running)
         self.configs = fake(configs_api.Api)
         self.configs.answer_with("server_host", lambda: self.server_host)
