@@ -320,8 +320,26 @@ def pair_key(gw: Gw, eph: kinds.Message, join_id: str) -> bytes:
     return sas.pair_key(join_id, k)
 
 
+def accepted(w: Any, **kw: Any) -> Any:
+    """Команда выдана, шлюз прислал приветствие, администратор ввёл верный код."""
+    j = w.issue(**kw).join
+    gw = w.gws[j.slot]
+    s = Session(w, gw, j.slot)
+    eph = first_of(s.send(gw.join_hello(j.id)), "join_eph")
+    with w.acts():
+        w.slots.join_code(j.slot, j.id, code_for(gw, eph, j.id))
+    return j
+
+
+def tx_open(w: Any) -> bool:
+    """Транзакция потока открыта: `after_commit` вне транзакции исполняет сразу, внутри — откладывает до коммита."""
+    ran: list[int] = []
+    w.kernel.after_commit(lambda: ran.append(1))
+    return not ran
+
+
 __all__ = ["GW_ME", "GW_ME_2", "I1_LINE", "JOIN_REPO", "JOIN_TTL_S", "UNDO_NEW_FIRST", "UNDO_NEW_NEXT",
-           "UNDO_REPLACE", "fields", "JoinGw", "OBF", "OTHER_BOT_TOKEN", "REKEY_TTL_H", "SAME_BOT_TOKEN",
+           "UNDO_REPLACE", "accepted", "fields", "JoinGw", "OBF", "OTHER_BOT_TOKEN", "REKEY_TTL_H", "SAME_BOT_TOKEN",
            "SERVER_BOT_TOKEN", "SERVER_IFACE", "SESSIONS_MAX", "Session", "Stand", "TOKEN", "UNDO", "code_for",
            "dial", "expires_moment", "expires_unix", "first_of", "fresh", "join_hello_as", "link_steps", "pair_key",
-           "secrets_in", "three_slots", "token_of", "wrong_code"]
+           "secrets_in", "three_slots", "token_of", "tx_open", "wrong_code"]

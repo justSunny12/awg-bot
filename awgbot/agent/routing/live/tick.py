@@ -108,10 +108,13 @@ def held(c: Core) -> set[int] | None:
     """Номера таблиц слотов в образе — копия памяти; образ ещё не читан — читается сейчас, отказ — `None` (не
     узнали — снимать нечего, следующий такт спросит снова)."""
     if c.mem.tables is None:
+        # множество — до чтения: постановка таблицы слота за время чтения дописывает номер в него, а не в пустоту
+        c.mem.tables = seen = set()
         try:
-            c.mem.tables = {int(s.slot) for s in c.host.policy_state().slots}
+            seen |= {int(s.slot) for s in c.host.policy_state().slots}
         except HostRefused as e:
             log.warning("routing: образ политики слотов не прочитан: %s", e)
+            c.mem.tables = None
             return None
     return set(c.mem.tables)
 
@@ -122,13 +125,16 @@ def tables(c: Core, rows: list[Slot], known: set[int] | None) -> None:
         return
     have = {int(s.id) for s in rows}
     for n in sorted(known - have):
+        # номер — прочь до вызова: постановка той же таблицы, легшая за время снятия, вписывает его снова, и
+        # следующий такт снимает её повторно; при любом порядке с постановкой номер остаётся в памяти
+        c.mem.tables.discard(n)
         try:
             got = c.host.slot_drop(c.table(), n)
         except HostRefused as e:
             log.warning("routing: таблица ушедшего слота %s не снята: %s", n, e)
+            c.mem.tables.add(n)
             continue
         act_mod.missed(f"снятие таблицы слота {n}", got)   # образ уже без слота — ядро доведёт служба хоста
-        c.mem.tables.discard(n)
     c.mem.tables |= have
 
 

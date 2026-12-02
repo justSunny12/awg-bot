@@ -43,7 +43,11 @@ def remarks(c: Core) -> tuple[Remark, ...]:
         out: list[Remark] = []
         for g in found:
             is_active = act is not None and act.slot == g.slot
-            if probes.slot_probe(c, g, active=is_active) == "ok":
+            # слот в замене устройства не зондируется: линк в карантине, замер — не про шлюз; несущий в замене
+            # недоступен, резервному в замене замечания нет, как у такта
+            if g.replacing and not is_active:
+                continue
+            if not g.replacing and probes.slot_probe(c, g, active=is_active) == "ok":
                 continue
             if is_active:
                 out.append(Remark("active_down", RANKS["active_down"], {"slot": int(g.slot)}))

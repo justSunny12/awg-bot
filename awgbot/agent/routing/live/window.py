@@ -25,7 +25,7 @@ class Cand:
     preferred: bool
     replacing: bool
     name: str
-    born: str = ""
+    born: str
 
     @property
     def mark(self) -> int:
@@ -56,9 +56,14 @@ def push(c: Core, cand: Cand, good: bool) -> None:
 
 
 def reset(c: Core, slot: int | None = None) -> None:
-    for n, m in c.mem.slots.items():
-        if slot is None or n == slot:
+    # обход — по копии: такт в другом потоке заводит и убирает записи (`claim`), пока рука сбрасывает окна
+    if slot is not None:
+        m = c.mem.slots.get(slot)
+        if m is not None:
             m.window = []
+        return
+    for m in list(c.mem.slots.values()):
+        m.window = []
 
 
 def of(c: Core, cand: Cand) -> list[bool]:

@@ -12,15 +12,14 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from typing import Any
 
 from awgbot.agent.routing.live import active as act_mod
-from awgbot.agent.routing.live import tick as tick_mod
 from awgbot.agent.routing.store import ACTIVE, HOLD
 
 from ._make import ON, World, slot, two
-
-LIVE = "routing.liveness"
+from ._run import after_probes, one as _one
+from ._run import tick as _tick
 SPARSE = {"app.routing.failover.standby_probe_minutes": 5}     # резервный — редким зондом, между ними кэш
 
 
@@ -40,23 +39,8 @@ def _gone(w: World, n: int) -> None:
     _commit(w, n)
 
 
-def _tick(w: World, k: int = 1) -> None:
-    for _ in range(k):
-        w.clock.shift(seconds=31)
-        w.tick(LIVE)
-
-
-def _after_probes(w: World, monkeypatch: Any, fn: Callable[[], None]) -> None:
-    """Такт, в котором `fn` ложится после замеров, до замка переключения."""
-    probe_all = tick_mod.probes.all_slots
-
-    def run(c: Any, found: Any, act: Any) -> Any:
-        got = probe_all(c, found, act)
-        fn()
-        return got
-    monkeypatch.setattr(tick_mod.probes, "all_slots", run)
-    _tick(w)
-    monkeypatch.setattr(tick_mod.probes, "all_slots", probe_all)
+def _after_probes(w: World, monkeypatch: Any, fn: Any) -> None:
+    after_probes(monkeypatch, fn, lambda: _tick(w))
 
 
 def _probes(w: World, n: int) -> int:
@@ -71,15 +55,6 @@ def _newcomer(w: World, n: int, *, alive: bool) -> None:
         w.route.alive.discard(n)
     w.route.shaking = {n}
     w.slot_list = w.slot_list + [slot(n, device=900 + n, created_at=w.clock.now().isoformat())]
-
-
-def _one(make: Callable[..., World]) -> World:
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
-    w.route.alive = {1}
-    w.admin(1)
-    w.run_start()
-    _tick(w, 3)
-    return w
 
 
 # ── снятие во время такта ────────────────────────────────────────────────────
@@ -152,19 +127,21 @@ def test_the_carrier_of_two_removed_after_the_probes_hands_over_and_leaves_no_tr
     assert 1 not in w.rt._core.mem.slots
 
 
-def test_a_manual_switch_between_the_standby_probe_and_its_handshake_read_keeps_the_tick(make):
+def test_a_manual_switch_during_the_standby_probe_keeps_the_tick(make):
     w = two(make)
     core = w.rt._core
     fired: list[int] = []
+    probe = w.route._logged("route.probe", w.route._probe)
 
-    def reading(slot: Any) -> Any:
-        if int(slot) == 2 and not fired:
+    def switching(**a: Any) -> Any:
+        if a["mark"] == 1 << 2 and not fired:
             fired.append(1)
             found = act_mod.cands(core)
             act_mod.switch(core, next(g for g in found if g.slot == 2), found, manual=True)
-        return w._link_state(slot)
-    w.slots._script.reset("link_state")
-    w.slots.answer_with("link_state", reading)
+        return probe(**a)
+    w.route.host._script.reset("route.probe")
+    w.route.host.answer_with("route.probe", switching)
+    core.mem.slots[2].standby_next = 0.0
     before = core.mem.tick
     _tick(w)
     assert fired and core.mem.tick == before + 1, "такт сорвался"

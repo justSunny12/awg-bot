@@ -12,14 +12,8 @@ import pytest
 from awgbot.agent.slots.model import SlotRoute
 
 from ._make import ON, World, slot, two
-
-LIVE = "routing.liveness"
-
-
-def _tick(w: World, k: int = 1) -> None:
-    for _ in range(k):
-        w.clock.shift(seconds=31)
-        w.tick(LIVE)
+from ._run import one as _one
+from ._run import tick as _tick
 
 
 def _drops(w: World) -> list[int]:
@@ -34,15 +28,6 @@ def _leave(w: World, n: int) -> None:
     """Строка слота ушла без `release`."""
     w.slot_list = [s for s in w.slot_list if s.id != n]
     w.route.alive.discard(n)
-
-
-def _one(make) -> World:
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
-    w.route.alive = {1}
-    w.admin(1)
-    w.run_start()
-    _tick(w, 3)
-    return w
 
 
 @pytest.mark.parametrize("case", ["standby", "carrier_of_two", "last"])
@@ -147,3 +132,49 @@ def test_without_the_base_link_the_tick_calls_nothing(make):
     w.route.journal.clear()
     _tick(w, 2)
     assert w.route.journal == []
+
+
+def test_a_put_landing_during_the_drop_is_dropped_again_by_the_next_tick(make, monkeypatch):
+    """Постановка таблицы по устаревшему чтению состава легла у службы хоста после снятия, а отметка в памяти —
+    до того, как такт вычеркнул номер."""
+    w = two(make)
+    c = w.rt._core
+    _leave(w, 2)
+    drop = c.host.slot_drop
+
+    def racing(table, n):
+        got = drop(table, n)
+        w.serves("Policy").put(SlotRoute(slot=2, link="awg-gw2"))
+        return got
+    monkeypatch.setattr(c.host, "slot_drop", racing)
+    _tick(w)
+    monkeypatch.setattr(c.host, "slot_drop", drop)
+    assert 2 in w.route.slot_routes, "стенд не тот: постановка не легла после снятия"
+    _tick(w)
+    assert 2 not in w.route.slot_routes and 2 not in c.mem.tables, "таблица ушедшего слота осталась навсегда"
+
+
+def test_a_put_during_the_first_image_read_is_not_lost(make):
+    w = two(make)
+    w.restart()
+    read = w.route._logged("route.policy_state", w.route._policy)
+
+    def reading(**a):
+        got = read(**a)
+        w.serves("Policy").put(SlotRoute(slot=3, link="awg-gw3"))
+        return got
+    w.route.host._script.reset("route.policy_state")
+    w.route.host.answer_with("route.policy_state", reading)
+    _tick(w, 2)
+    assert 3 not in w.route.slot_routes, "постановка за время первого чтения образа потеряна"
+
+
+def test_a_number_known_only_from_the_composition_is_dropped_when_it_leaves(make):
+    w = _one(make)
+    w.slot_list = w.slot_list + [slot(2)]
+    w.route.alive.add(2)
+    _tick(w)
+    w.route.journal.clear()
+    _leave(w, 2)
+    _tick(w)
+    assert _drops(w) == [2]

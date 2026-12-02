@@ -16,12 +16,12 @@ from typing import Any, Callable
 import pytest
 
 from awgbot.agent.routing.live import active as act_mod
-from awgbot.agent.routing.live import tick as tick_mod
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.store import ACTIVE
 from awgbot.proto.errors import ApiError
 
 from ._make import FWMARK, ON, World, seen, slot
+from ._run import after_probes
 
 LIVE = "routing.liveness"
 SPARSE = {"app.routing.failover.standby_probe_minutes": 5}
@@ -83,15 +83,7 @@ def _replace(r: Run, n: int, *, dark: int, shaking: int, carrier_dies: bool = Fa
 
 
 def _after_probes(r: Run, monkeypatch: Any, fn: Callable[[], None]) -> None:
-    probe_all = tick_mod.probes.all_slots
-
-    def run(c: Any, found: Any, act: Any) -> Any:
-        got = probe_all(c, found, act)
-        fn()
-        return got
-    monkeypatch.setattr(tick_mod.probes, "all_slots", run)
-    r.tick()
-    monkeypatch.setattr(tick_mod.probes, "all_slots", probe_all)
+    after_probes(monkeypatch, fn, r.tick)
 
 
 def _to(r: Run, link: str) -> list[Any]:
@@ -171,16 +163,29 @@ def test_a_long_standby_replacement_is_not_said_down(make):
     assert seen(r.w, STANDBY_DOWN) == []
 
 
-def test_a_carrier_in_replacement_is_not_probed_dims_and_is_said_unavailable_once(make):
+@pytest.mark.parametrize("dark,shaking", [(1, 0), (0, 1), (4, 2)])
+def test_a_carrier_in_replacement_is_not_probed_dims_and_is_said_gateway_down_once(make, dark, shaking):
+    """Первый такт после выдачи команды — рукопожатия нет; рукопожатие свежее (новое устройство на ключах токена) —
+    вердикт тот же: замер в карантине — не замер."""
     r = Run(make, slots=[slot(1, preferred=True)], alive=(1,))
     r.tick(3)
     assert r.w.route.hooks != ()
     r.w.route.journal.clear()
     r.w.events("routing").clear()
-    _replace(r, 1, dark=4, shaking=2)
+    _replace(r, 1, dark=dark, shaking=shaking)
     assert r.probes(0) == 0 and r.probes(1) == 0, "линк в карантине зондируется"
     assert r.w.route.hooks == ()
-    assert len(seen(r.w, DOWN)) == 1
+    assert [e.variant for e in seen(r.w, DOWN)] == ["gateway_down"]
+
+
+def test_leaving_a_carrier_in_replacement_for_a_ready_target_is_a_switch_for_down(make):
+    r = Run(make)
+    r.tick(3)
+    r.w.events("routing").clear()
+    r.put(1, replacing=True)
+    r.tick(3)
+    assert r.c.store.get(ACTIVE) == "2"
+    assert [e.fields["reason"] for e in seen(r.w, SWITCHED)] == ["down"]
 
 
 # ── замена посреди зондов ────────────────────────────────────────────────────
@@ -229,7 +234,7 @@ def test_a_cancelled_replacement_probes_the_slot_itself_at_once(make):
 # ── порядок выбора ───────────────────────────────────────────────────────────
 
 def _c(n: int, *, preferred: bool = False, replacing: bool = False) -> Cand:
-    return Cand(slot=n, link=f"awg-gw{n}", preferred=preferred, replacing=replacing, name=f"gw{n}")
+    return Cand(slot=n, link=f"awg-gw{n}", preferred=preferred, replacing=replacing, name=f"gw{n}", born="")
 
 
 def test_a_slot_in_replacement_is_last_in_the_order():
@@ -291,7 +296,7 @@ BEFORE_PROBES_STANDBY = 2
 
 # ── зонд резервного — при живой связи ────────────────────────────────────────
 
-def test_a_standby_with_a_stale_handshake_is_not_probed_and_loses_its_cache(make):
+def test_a_standby_with_a_stale_handshake_is_not_probed_even_when_its_probe_is_due(make):
     r = Run(make)
     r.tick(3)
     r.fresh_ok(2)
@@ -300,6 +305,17 @@ def test_a_standby_with_a_stale_handshake_is_not_probed_and_loses_its_cache(make
     r.w.route.journal.clear()
     r.tick(2)
     assert r.probes(2) == 0, "резервный без связи зондируется"
+
+
+def test_a_standby_back_from_a_stale_handshake_loses_its_cache_before_it_expires(make):
+    """Шлюз резервного перезагрузился за минуту-другую: срок кэша зонда до обрыва ещё не вышел."""
+    r = Run(make)
+    r.tick(3)
+    r.fresh_ok(2)
+    assert r.c.mem.slots[2].standby_next > r.mono[0] + 3 * 31, "стенд не тот: срок кэша выйдет раньше"
+    r.w.route.alive.discard(2)
+    r.tick(2)
+    r.w.route.journal.clear()
     r.w.route.shaking.add(2)
     r.tick()
     assert r.probes(2) >= 1, "связь вернулась — судится кэшем до обрыва"

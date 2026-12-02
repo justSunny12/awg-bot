@@ -16,6 +16,7 @@ from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
 from .._make import FIRST_LINK, TOKEN, link_name, why
+from ..join._make import tx_open
 
 
 def _two(w):
@@ -170,6 +171,15 @@ def test_the_routing_history_of_the_number_goes_with_the_row_after_the_link_step
         w.slots.remove(2)
     assert w.trail.of("traffic.forget") == [{"slot": 2}]
     assert w.trail.index("link.slot_rollback") < w.trail.index("traffic.forget")
+
+
+def test_the_routing_history_goes_in_the_transaction_of_the_removal(w):
+    _two(w)
+    opened: list[bool] = []
+    w.up.set("traffic.forget", lambda slot: opened.append(tx_open(w)))
+    with w.admin_acts():
+        w.slots.remove(2)
+    assert opened == [True], "история номера стёрта отдельной фиксацией"
 
 
 def test_a_refused_traffic_move_keeps_the_routing_history(w):

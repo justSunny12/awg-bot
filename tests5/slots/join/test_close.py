@@ -15,8 +15,8 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 
 from .._make import TOKEN, link_name, why
-from ._make import GW_ME, JOIN_TTL_S, SERVER_BOT_TOKEN, UNDO_NEW_FIRST, Session, code_for, first_of, link_steps, \
-    secrets_in
+from ._make import GW_ME, JOIN_TTL_S, SERVER_BOT_TOKEN, UNDO_NEW_FIRST, accepted, link_steps, secrets_in, \
+    tx_open
 
 PROGRESS = "evt_gateway_join_progress"
 FAILED = "evt_gateway_join_failed"
@@ -258,24 +258,14 @@ def test_a_join_token_not_of_the_form_is_refused(w):
 
 # ── история номера у маршрутизации при возврате ──────────────────────────────
 
-def _accepted(w, **kw):
-    j = w.issue(**kw).join
-    gw = w.gws[j.slot]
-    s = Session(w, gw, j.slot)
-    eph = first_of(s.send(gw.join_hello(j.id)), "join_eph")
-    with w.acts():
-        w.slots.join_code(j.slot, j.id, code_for(gw, eph, j.id))
-    return j
-
-
 def test_a_rolled_back_new_slot_clears_the_routing_history_of_its_number_with_the_row(w):
     """Ключи после верного кода не встали за час: строка нового слота уходит, номер снова свободен."""
-    _accepted(w)
-    seen: list[tuple[int, list[int]]] = []
-    w.up.set("traffic.forget", lambda slot: seen.append((int(slot), [s.id for s in w.slots.list()])))
+    accepted(w)
+    seen: list[tuple[int, list[int], bool]] = []
+    w.up.set("traffic.forget", lambda slot: seen.append((int(slot), [s.id for s in w.slots.list()], tx_open(w))))
     w.clock.shift(seconds=JOIN_TTL_S + 60)
     w.tick("slots.liveness")
-    assert seen == [(1, [1])], "история номера не стёрта вместе с уходом строки"
+    assert seen == [(1, [1], True)], "история номера не стёрта вместе с уходом строки в его транзакции"
     assert w.slots.list() == []
 
 
@@ -291,7 +281,7 @@ def test_a_cancel_or_an_expiry_before_the_code_forgets_nothing(w):
 
 def test_the_revert_of_a_replacement_forgets_nothing(w):
     w.slot(1, lan=["192.168.1.0/24"], lan_mode=True)
-    _accepted(w, kind="replace", slot=1)
+    accepted(w, kind="replace", slot=1)
     w.trail.clear()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
     w.tick("slots.liveness")

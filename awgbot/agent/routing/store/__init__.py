@@ -158,7 +158,8 @@ class Store:
                 (int(slot), new.up, "1" if new.announced else "0", new.down_since), counters=True)
 
     def slot_drop(self, slot: int) -> None:
-        self._w("DELETE FROM routing_slot WHERE slot_id = ?", (int(slot),), counters=True)
+        # не счётчики: строку снимает уход слота (снятие, откат нового слота, слияние копии) — это данные
+        self._w("DELETE FROM routing_slot WHERE slot_id = ?", (int(slot),))
 
     # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
 
