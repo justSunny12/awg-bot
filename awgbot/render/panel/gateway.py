@@ -1,5 +1,5 @@
 """gateway.py — слова панели шлюза: шапка хоста с ролью и временем работы, линк до сервера, канал конфигурации,
-пометка шлюза у сервера, ход обновления по команде сервера, SSH, железо, VPN-транзит, ждущие вопросы сервера,
+пометка шлюза у сервера, ход и неудача обновления по команде сервера, SSH, железо, VPN-транзит, ждущие вопросы сервера,
 сводка здоровья, трафик месяца и строка свежести; подписи кнопок панели и всплывашка «Снимаю показания…».
 
 Что показать, решает обработчик по ответам агента; здесь — только слова и склейка тем же текстом, что видел
@@ -7,17 +7,20 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
+from awgbot.render.gateway.own import where_final, where_fleet, where_retry
 from awgbot.render.panel.admin import refreshed_line
 from awgbot.render.screen import head
 from awgbot.render.textfmt.base import _e, updown_brief
 from awgbot.render.textfmt.tail import more_count
 from awgbot.render.timeutil.fmt import age_ago, age_short, brief_units, fmt_remaining_short
 from awgbot.render.units import disk_lines, plural_ru, ram_pair, volume
+from awgbot.render.words import ver
 
 # ── подписи кнопок панели ───────────────────────────────────────────────────
 HEALTH: Final = "🩺 Здоровье"
@@ -54,6 +57,68 @@ QUESTIONS: Final[dict[str, str]] = {"link": "ключи линка", "uplink": "
 _OWNERS: Final = {"omv": "OMV", "generator": "другой процесс"}
 
 
+_SERVER_CHAT: Final = "бота сервера AWG"
+_BOT_NAME: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
+
+
+@dataclass(frozen=True)
+class UpdFailed:
+    """Неудачная команда обновления для строки панели: цель и прежняя версия (без буквы «v»), состояние команды
+    (`rolled_back` — обновлённый шлюз откатился; иначе до перезапуска не дошло), причина кодом и её данные
+    (`need` — версия при коде, `detail` — текст системы), почему пришла команда (`fleet` — ход набора, `retry` —
+    догон, сервер повторит; `final` — догон последний) и прошлых неудач, короткое имя бота сервера (пусто — нет)."""
+    target: str
+    prev: str
+    state: str
+    why: str
+    need: str = ""
+    detail: str = ""
+    cause: str = "fleet"
+    tries: int = 0
+    bot: str = ""
+
+
+def upd_reason(f: UpdFailed) -> str:
+    """Причина неудачи словами — теми же, что писал прежний шлюз о каждом исходе проверки и ступени; кода без
+    слов нет — пусто."""
+    t, need = _e(ver(f.target)), _e(ver(f.need))
+    detail = _e(f.detail)
+    words = {
+        "busy": "идёт смена ключей линка",
+        "signature": "подпись выпуска не сошлась",
+        "fetch": "GitHub не ответил" + (f": {detail}" if detail else ""),
+        "requires": f"{t} нужен сервер AWG новее",
+        "install": detail or "установка не удалась",
+        "host": "служба хоста отказала" + (f": {detail}" if detail else ""),
+        "version": "версия не читается",
+        "older": f"{t} старше установленной {need} — обновление только вперёд",
+        "line": f"{t} другой линии выпусков, чем сервер AWG",
+        "not_release": f"шлюз — сборка не из выпуска ({_e(ver(f.prev))})",
+        "no_release": f"выпуска {t} нет на GitHub",
+        "meta": f"метаданные {t} не прочитаны",
+        "barrier": f"{t} за пропущенным выпуском {need}",
+        "digest": f"digest {t} у GitHub не совпал с названным сервером AWG",
+        "generation": f"{t} несёт другое поколение AmneziaWG, чем у шлюза",
+        "no_step": f"ступени до {t} для шлюза нет",
+        "not_applied": "обновление не применилось" + (" — шлюз на прежней версии" if f.state == "failed" else ""),
+        "revert": "прежняя версия не вернулась",
+        "silent": "обновлённый шлюз не вышел на связь за 10 минут",
+    }
+    return words.get(f.why, "")
+
+
+def upd_failed_line(f: UpdFailed) -> str:
+    """«⚠️ Обновление до v1.3.0 не удалось — шлюз вернулся на v1.2.3: <причина>. Подробности — в чате бота сервера
+    AWG»; до перезапуска не дошло — «не выполнено — шлюз остался на». Чат бота сервера — ссылкой, если бот известен."""
+    chat = f'<a href="https://t.me/{f.bot}">{_SERVER_CHAT}</a>' if _BOT_NAME.fullmatch(f.bot) else _SERVER_CHAT
+    where = where_retry(chat, f.tries) if f.cause == "retry" else where_final(chat) if f.cause == "final" \
+        else where_fleet(chat)
+    how = "не удалось — шлюз вернулся на" if f.state == "rolled_back" else "не выполнено — шлюз остался на"
+    reason = upd_reason(f)
+    return (f"⚠️ Обновление до {_e(ver(f.target))} {how} {_e(ver(f.prev))}" + (f": {reason}" if reason else "")
+            + f". {where}")
+
+
 def answer_label(n: int) -> str:
     """«⏳ Ответить (N)» — ждут вопросы сервера."""
     return f"⏳ Ответить ({n})"
@@ -76,7 +141,8 @@ class Panel:
     """Всё, что панель показывает. `role` — роль слота по слову сервера при живом канале (пусто — не говорим);
     `link_alive` — рукопожатие не старше порога агента; `age` — возраст рукопожатия, с (не было — `None`);
     `mark` — пометка шлюза у сервера (`confirmed` и `unknown` строки не дают); `updating` — версия, до которой идёт
-    обновление по команде сервера (пусто — не идёт); `ssh` — `None`: не узнать, строки нет; `cpu`, `temp_c`,
+    обновление по команде сервера (пусто — не идёт), `failed` — неудачная команда (нет — `None`); `ssh` — `None`:
+    не узнать, строки нет; `cpu`, `temp_c`,
     `ram_used`/`ram_total` (байты; нет — процент `ram_pct`), `disks` [(занято, всего)] — `None`/пусто: величины нет; `transit` — VPN-транзит
     включён, `transit_faults` — коды его непрошедших проверок; `pending` — разделы ждущих вопросов по порядку;
     `problems` — коды проблемных проверок в порядке монитора, `smart_fail` — сбой SMART; `at` — момент замера."""
@@ -106,6 +172,7 @@ class Panel:
     month_rx: int = 0
     month_tx: int = 0
     at: Moment | None = None
+    failed: UpdFailed | None = None
 
 
 def _role(p: Panel) -> str:
@@ -206,7 +273,8 @@ def panel_text(clock: Clock, username: str, p: Panel) -> str:
     lines = [head(f"🛰 {_e(p.host or HOST_UNKNOWN)}", _role(p)) + up, "", link_line(p),
              "🔧 Канал конфигурации " + ("🟢" if p.channel else "🔴 нет связи")]
     lines += [ln for ln in (mark_line(p.mark, p.channel),
-                            f"⬆️ Обновляюсь до v{p.updating} по команде сервера AWG" if p.updating else "",
+                            f"⬆️ Обновляюсь до {_e(ver(p.updating))} по команде сервера AWG" if p.updating else "",
+                            upd_failed_line(p.failed) if p.failed is not None else "",
                             ssh_line(p.ssh)) if ln]
     lines += ["", *hardware_lines(p), ""]
     if p.transit:
@@ -225,5 +293,6 @@ def panel_text(clock: Clock, username: str, p: Panel) -> str:
 
 
 __all__ = ["CHECK_NAMES", "HEALTH", "HOST_UNKNOWN", "Panel", "QUESTIONS", "REFRESHING", "REPAIR", "SERVER_UNKNOWN",
-           "SETTINGS", "Ssh", "THROTTLE", "TRANSIT", "answer_label", "hardware_lines", "health_summary", "link_line",
-           "mark_line", "panel_text", "pending_line", "ssh_line", "transit_line"]
+           "SETTINGS", "Ssh", "THROTTLE", "TRANSIT", "UpdFailed", "answer_label", "hardware_lines", "health_summary",
+           "link_line", "mark_line", "panel_text", "pending_line", "ssh_line", "transit_line", "upd_failed_line",
+           "upd_reason"]

@@ -45,7 +45,7 @@ ANSWERS: dict[str, str] = {
     "host.boot": "boot", "host.metrics": "metrics", "host.throttled": "throttled", "host.kernels": "kernels",
     "host.awg_module": "awg_module", "host.awg_gen": "awg_gen", "host.sshd_owner": "sshd_owner",
     "host.sshd_listening": "sshd_ports", "host.sshd_effective": "sshd_ports",
-    "host.omv_firewall_rules": "omv_rules",
+    "host.omv_firewall_rules": "omv_rules", "host.smart": "smart",
     "link.gw_state": "gw_state", "link.gw_env": "gw_env", "link.gw_link_get": "gw_link_get",
     "unit.state": "unit_state",
     "fw.gw_table": "gw_table", "fw.gw_forward": "gw_forward", "fw.gw_local": "gw_local",
@@ -69,7 +69,9 @@ class GatewayHost:
 
     Загрузка — идентификатор и момент. Замер — тики процессора (`cpu_step` — прирост на чтение: загрузку агент
     считает по двум замерам), память, носители (точка монтирования → всего, занято; корень первым), время с
-    загрузки, температура SoC и слово питания платы (`board` — одноплатный компьютер со словом питания). Линк —
+    загрузки, температура SoC и слово питания платы (`board` — одноплатный компьютер со словом питания), блочное
+    устройство корня и вердикт SMART по нему (устройства нет — SMART не спрашивается). Выход наружу — удаётся ли
+    проба монитора (сети у стенда нет: пробу отвечает модель). Линк —
     поднят ли интерфейс, рукопожатие (секунды эпохи; не было — `None`) и счётчики с подъёма интерфейса. Обвязка —
     пометка устройства у скрипта, цепочка `ssh_in` фильтра SSH (её нет — обвязка старого образца), порт sshd и его
     владелец; VPN-транзит — режим локальной сети."""
@@ -87,6 +89,9 @@ class GatewayHost:
     temp_mc: int | None = 48_000
     board: bool = True
     throttle_word: int | None = 0
+    root_dev: str | None = None                 # блочное устройство корня
+    smart_verdict: str | None = None            # вердикт SMART корня: OK, FAIL; нет вердикта — None
+    egress: bool = True                         # проба выхода наружу удаётся
     kernels_total: int = 2
     kernels_missing: tuple[str, ...] = ()
     link_up: bool = True
@@ -146,8 +151,18 @@ class GatewayHost:
                        ram_total=None if self.ram_total is None else Bytes(self.ram_total),
                        ram_available=None if self.ram_available is None else Bytes(self.ram_available),
                        root=root, data=root, disks=tuple(self._disk(m) for m in mounts),
-                       uptime=None if self.uptime is None else Seconds(self.uptime), root_dev=None,
+                       uptime=None if self.uptime is None else Seconds(self.uptime), root_dev=self.root_dev,
                        soc_temp_mc=self.temp_mc, board=self.board, at=Moment(self._now()))
+
+    def smart(self, dev: str) -> str | None:
+        """`host.smart`: вердикт по коду возврата `smartctl -H`; спрашивают только о названном устройстве корня."""
+        assert dev == self.root_dev, f"SMART спрошен о {dev}, а корень — {self.root_dev}"
+        return self.smart_verdict
+
+    def dial(self, host: str, port: int, timeout: float) -> None:
+        """Проба выхода наружу монитора: удаётся или отказ соединения, как у настоящего набора номера."""
+        if not self.egress:
+            raise ConnectionRefusedError(f"{host}:{port}")
 
     def throttled(self) -> int | None:
         """`host.throttled`: слово питания прошивки; платы со словом нет — `None`."""

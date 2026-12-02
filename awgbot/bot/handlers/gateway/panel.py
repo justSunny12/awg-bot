@@ -41,8 +41,10 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.panel import gateway as words
 
-# команда сервера ещё идёт: проверка, приём, установка, откат — строка хода
-_UPDATING = ("checking", "accepted", "applying", "reverting")
+# команда сервера ещё идёт: проверка, приём, установка — строка хода; понижение при откате набора строки не даёт
+_UPDATING = ("checking", "accepted", "applying")
+# команда кончилась неудачей — строка до следующей удачной; несостоявшийся откат набора — забота сервера
+_FAILED = ("failed", "rolled_back", "refused")
 
 
 def _problem(c: Check) -> bool:
@@ -74,6 +76,13 @@ def _strict(got: list[Any], upto: int) -> None:
             raise one
 
 
+def _failed(upd: Upd, srv: Server) -> words.UpdFailed | None:
+    if upd.state not in _FAILED:
+        return None
+    return words.UpdFailed(target=upd.target, prev=upd.prev, state=upd.state, why=upd.why, need=upd.need,
+                           detail=upd.detail, cause=upd.cause, tries=upd.tries, bot=srv.bot)
+
+
 def _panel(got: list[Any]) -> words.Panel:
     hw: Hardware = got[0]
     res: Resources | None = got[1]
@@ -90,6 +99,7 @@ def _panel(got: list[Any]) -> words.Panel:
         host=hw.hostname, role=str(srv.role or ""), uptime=None if res is None or res.uptime is None else int(res.uptime),
         link_up=lk.up, link_alive=lk.alive, age=None if lk.age is None else int(lk.age), server=doc.server_name,
         channel=st.online, mark=pl.mark, updating=upd.target if upd.state in _UPDATING else "",
+        failed=_failed(upd, srv),
         ssh=_ssh(got[10], got[13], got[14], got[11]),
         cpu=None if res is None or res.cpu is None else float(res.cpu.shown),
         temp_c=None if hw.temp_mc is None else hw.temp_mc / 1000, ram_used=used,

@@ -10,21 +10,26 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import datetime, timedelta
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, get_args
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiogram.types import BotFullInfo
 
 from awgbot.agent.gw.mon import api as mon_api
 from awgbot.agent.settings import api as settings_api
+from awgbot.agent.wire.gwchan.reasons import UpdWhy
 from awgbot.render.clock import Clock
 from awgbot.render.panel import gateway as words
+from tests5.bot._chat import BOT_ID, Tg
+from tests5.kit.tg import ME
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_gw as GW
 from tests5.bot.screens.kit.checks import BOT_USERNAME
 from tests5.bot.screens.kit.host_gw import GatewayHost
-from tests5.bot.screens.kit.shots import Shot, press, start, take
+from tests5.bot.screens.kit import bot as stand_bot
+from tests5.bot.screens.kit.shots import Shot, press, start, take, text
 from tests5.bot.screens.kit.world import ADMIN, World
 
 YEKT = ZoneInfo("Asia/Yekaterinburg")
@@ -33,6 +38,13 @@ G, T, M = 1024 ** 3, 1024 ** 4, 1024 ** 2
 TICK = NOW - timedelta(minutes=2)                        # такт монитора 2 мин назад
 
 Facts = Callable[[GatewayHost], None]
+
+
+class _Named(Tg):
+    """Подставной Telegram, который знает себя: фильтр `/start@имя` спрашивает имя бота у `getMe`."""
+
+    def _getMe(self, m: Any) -> BotFullInfo:
+        return BotFullInfo.model_validate({**ME, "id": BOT_ID, "first_name": "Test", "username": BOT_USERNAME})
 
 
 def gateway(model: GatewayHost, *, tick: datetime = TICK, age: int = 40, traffic: bool = False,
@@ -89,7 +101,8 @@ CASES: dict[str, tuple[tuple[Any, ...], dict[str, Any], dict[str, Any], str]] = 
     "gw.panel.down": (MENU, {"link_up": False, "uptime": None}, {}, ""),
     "gw.panel.broken": (MENU, {"mark": "foreign", "link_up": False, "sshd_up": False, "cpu_step": (97, 100),
                                "temp_mc": 81_000, "ram_available": 477 * M, "throttle_word": 0x1,
-                               "silent": {"fw.gw_table"}}, {}, ""),
+                               "silent": {"fw.gw_table"}, "egress": False, "root_dev": "/dev/sda",
+                               "smart_verdict": "FAIL"}, {}, ""),
     "gw.panel.own_pending": (MENU, {"lan_mode": True, "resolver_up": False}, {}, ""),
 }
 
@@ -138,6 +151,9 @@ WORDS: dict[str, words.Panel] = {
     "gw.panel.channel.standby": dataclasses.replace(
         BASE, channel=True, role="standby", ssh=dataclasses.replace(BASE.ssh, filter=True, allow=2)),  # type: ignore[arg-type]
     "gw.panel.upd": dataclasses.replace(BASE, updating="1.3.0"),
+    "gw.panel.start.update": dataclasses.replace(BASE, updating="1.3.0"),
+    "gw.panel.upd_failed": dataclasses.replace(
+        BASE, failed=words.UpdFailed(target="1.3.0", prev="1.2.3", state="rolled_back", why="silent")),
 }
 
 
@@ -155,6 +171,56 @@ def test_the_panel_words_of_channel_shots_are_what_the_admin_saw(sid):
     assert text == _body(catalog.load("gateway")[sid][1])
 
 
+async def test_start_with_the_bot_name_opens_the_panel_like_plain_start(tmp_path, monkeypatch, sockdir):
+    """`/start@имя` в чате бота шлюза — та же панель, что `/start`: упоминание сверяется с ответом `getMe`."""
+    monkeypatch.setattr(stand_bot, "Tg", _Named)
+    shot, model = _shot("gw.panel.start")
+    named = dataclasses.replace(shot, steps=(text(f"/start@{BOT_USERNAME}"),))
+    async with GW.stand(tmp_path, monkeypatch, sockdir, model=model, zone=shot.zone) as s:
+        block = await take(named, s)
+    seen = catalog.load("gateway")["gw.panel.start"][1]
+    assert block == seen.replace("> /start\n", f"> text «/start@{BOT_USERNAME}»\n")
+
+
 def test_without_a_bot_name_the_refresh_line_is_plain_text():
     text = words.panel_text(Clock(tz=YEKT, now=NOW), "", BASE)
     assert "href" not in text and text.splitlines()[-1].startswith("<i>")
+
+
+# ── неудача обновления: у каждого кода причины — слова, данные кода — в разметке экранированы ─────────────────
+FAILED = words.UpdFailed(target="1.3.0", prev="1.2.3", state="rolled_back", why="silent")
+
+
+@pytest.mark.parametrize("code", [c for c in get_args(UpdWhy) if c != "unknown"])
+def test_every_update_failure_code_has_words(code):
+    f = dataclasses.replace(FAILED, why=code, need="1.2.9", detail="x")
+    assert words.upd_reason(f), f"у кода {code} нет слов"
+
+
+def test_an_unknown_reason_leaves_the_line_without_a_reason():
+    line = words.upd_failed_line(dataclasses.replace(FAILED, why="unknown"))
+    assert words.upd_reason(dataclasses.replace(FAILED, why="unknown")) == ""
+    assert ": " not in line.split(" — ", 1)[1].split(". ", 1)[0]
+
+
+def test_system_text_of_the_reason_is_escaped():
+    f = dataclasses.replace(FAILED, why="install", detail="<b>&")
+    assert "&lt;b&gt;&amp;" in words.upd_failed_line(f)
+
+
+def test_a_command_stopped_before_restart_reads_differently_from_a_rollback():
+    rolled = words.upd_failed_line(FAILED)
+    refused = words.upd_failed_line(dataclasses.replace(FAILED, state="refused"))
+    assert rolled != refused and rolled.split(":")[1:] == refused.split(":")[1:]
+
+
+def test_the_server_bot_chat_is_a_link_when_the_bot_is_known():
+    assert 'href="https://t.me/srv_bot"' in words.upd_failed_line(dataclasses.replace(FAILED, bot="srv_bot"))
+    assert "href" not in words.upd_failed_line(FAILED)
+
+
+def test_catch_up_commands_say_whether_the_server_retries():
+    fleet = words.upd_failed_line(FAILED)
+    retry = words.upd_failed_line(dataclasses.replace(FAILED, cause="retry", tries=1))
+    final = words.upd_failed_line(dataclasses.replace(FAILED, cause="final", tries=3))
+    assert len({fleet, retry, final}) == 3
