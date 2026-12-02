@@ -30,7 +30,7 @@ def gw_target(c: Ctx, rel: str = "") -> Release | None:
 
 def gateways(c: Ctx) -> list[Rec]:
     """Слоты для набора по порядку хода: резервные (по номеру), активный последним. Поля: slot, name, label,
-    version, online, active, device, usable, release, participant."""
+    version, online, active, usable, release, participant."""
     if c.slots is None:
         return []
     got = releases(c) or []
@@ -43,7 +43,7 @@ def gateways(c: Ctx) -> list[Rec]:
         is_release = parsed is not None and bool(got) and pk.is_release_build(parsed, got)
         online = bool(ch.online)
         row: Rec = {"slot": int(s.id), "name": str(s.name), "label": str(s.label or ""), "version": ver,
-                    "online": online, "active": active is not None and int(active) == int(s.id), "device": True,
+                    "online": online, "active": active is not None and int(active) == int(s.id),
                     "usable": bool(s.usable), "release": is_release}
         row["participant"] = online and bool(s.usable) and is_release
         out.append(row)

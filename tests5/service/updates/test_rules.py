@@ -192,9 +192,9 @@ def test_the_rollback_by_the_guard_is_dropped_after_delivery_and_deduplicated_by
     assert "agent_down" not in rec["fields"], "поле, которое не выпускает никто"
 
 
-def test_the_result_of_the_own_update_is_shown_once_after_delivery():
+def test_the_result_of_the_own_update_has_no_action_after_delivery():
     for kind in ("evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied", "evt_gateway_updated"):
-        assert shipped()._records[kind]["after_ack"] == "updates.result_shown", kind
+        assert not shipped()._records[kind].get("after_ack"), kind
 
 
 def test_the_fleet_progress_is_one_live_message_closed_by_its_result():

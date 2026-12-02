@@ -27,3 +27,45 @@ def test_the_start_takes_the_mark_even_without_an_awaited_update(u):
     u.st.start(after_listen=False)
     assert not u.p.marks.has(FIRST_FAILED), "метка пережила старт без ожидаемого обновления"
     assert not {k for k, _ in u.st.events.kinds()} & {"evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied"}
+
+
+# ── новая попытка установщика снимает метку прошлой ──────────────────────────
+
+def test_a_failed_first_half_then_a_successful_attempt_tells_the_gateway_updated(make):
+    """Первая половина отказала до остановки службы — процесс тот же, метка лежит; повтор (догон сервером) ставит
+    выпуск и перезапускает агента: метку прошлой попытки сняла новая, взявшая замок, и шлюз говорит «обновился»."""
+    from ._make import NEWER, VERSION, accept_apply, bare, release_as
+    u = make(role="gateway")
+    u.p.gh.add(VERSION)
+    u.p.gh.add(NEWER)
+    u.api.check()
+    t = next(r for r in u.api.releases() if bare(r.tag) == NEWER)
+    accept_apply(u.p)
+    u.api.apply(t)
+    u.p.marks.put(FIRST_FAILED, NEWER + "\n")
+    u.api.apply(t)
+    release_as(u.monkeypatch, NEWER)
+    u.restart()
+    u.st.start(after_listen=False)
+    told = u.st.events.of("evt_gateway_updated")
+    assert [e.fields["version"] for e in told] == [NEWER], "метка прошлой попытки погасила итог удачной"
+
+
+def test_the_stand_installer_drops_the_old_mark_only_when_it_takes_the_lock(tmp_path):
+    import hashlib
+    import tempfile
+
+    from awgbot.agent.kernel.host import HostRefused
+    from tests5.bot.screens.kit.host_gw_update import Installer, archive
+    data = archive("5.0.2")
+    inst = Installer(data=tmp_path, busy=True)
+    (tmp_path / FIRST_FAILED).write_text("5.0.2\n", encoding="utf-8")
+    with tempfile.TemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        with pytest.raises(HostRefused):
+            inst.apply(f.fileno(), "", "", hashlib.sha256(data).hexdigest())
+        assert (tmp_path / FIRST_FAILED).exists(), "замок не взят, а метка прошлой попытки снята"
+        inst.busy = False
+        inst.apply(f.fileno(), "", "", hashlib.sha256(data).hexdigest())
+    assert not (tmp_path / FIRST_FAILED).exists(), "новая попытка не сняла метку прошлой"

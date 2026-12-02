@@ -138,8 +138,18 @@ def run_job(c: Ctx) -> Moment | None:
             with c.mem.lock:
                 c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
         out.merge(tick(c, installing(got), occupied(got)))
+    out.merge(server.commit_due(c))
     process(c, out)
     return _deadline(c)
+
+
+def at_start(c: Ctx, out: Out) -> None:
+    """Итог решения шага старта: события и слова шлюзам — сейчас, действие сервера над собой — такту набора: менять
+    хост вправе только такт (`acts="host"`)."""
+    own = Out(server=out.server, step=out.step)
+    out.server, out.step = "", None
+    process(c, out)
+    queue(c, own)
 
 
 def _deadline(c: Ctx) -> Moment | None:
@@ -171,4 +181,4 @@ def _deadline(c: Ctx) -> Moment | None:
     return None if best is None else c.clock.moment(best)
 
 
-__all__ = ["JOB", "kick", "process", "progress", "queue", "run_job"]
+__all__ = ["JOB", "at_start", "kick", "process", "progress", "queue", "run_job"]

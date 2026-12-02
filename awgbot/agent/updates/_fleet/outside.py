@@ -48,6 +48,9 @@ def hello(c: Ctx, slot: int, version: str) -> list[Send]:
         if st.get("state") == "lost":
             st["state"] = st.pop("lost_from", "") or "accepted"
             st["at"], changed = now_iso(c), True
+            if mine:
+                from awgbot.agent.updates._fleet.tick import queue
+                queue(c, Out(live=True))                  # пропавший шлюз хода вернулся — слово хода дополняется
         if st.get("state") == "sent":
             if active and not mine:
                 st["state"], changed = "", True
@@ -64,19 +67,27 @@ def hello(c: Ctx, slot: int, version: str) -> list[Send]:
 
 
 def needs_tick(c: Ctx) -> bool:
-    """Нужен ли такт: идёт ход, или у какого-то шлюза команда в пути, удержание, неотправленная фиксация,
-    срок повтора. Иначе вне хода всё решают приветствия и ответы шлюзов."""
+    """Нужен ли такт: идёт ход, или у какого-то шлюза команда в пути, срок повтора, удержание или неотправленная
+    фиксация у шлюза на связи. Ожидание без срока — пропавший шлюз, удержание и слово, которые без сессии не сдать, —
+    такт не держит: его будит открытие сессии (`kick` приветствия). Иначе вне хода всё решают приветствия и ответы
+    шлюзов."""
     if run(c).get("state") in ACTIVE_RUN:
         return True
     for slot in c.store.gw_slots():
         st = gw(c, slot)
         if not st:
             continue
-        if st.get("hold") or st.get("pending") or st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+        if st.get("state") in IN_FLIGHT + ("reverting",):
             return True
         if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
             return True
+        if (st.get("hold") or st.get("pending")) and _online(c, slot):
+            return True
     return False
+
+
+def _online(c: Ctx, slot: int) -> bool:
+    return c.slots is not None and bool(c.slots.channel(slot).online)
 
 
 def outside(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:

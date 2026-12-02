@@ -22,8 +22,7 @@
 Модуль объявляет ядру: такты `updates.check`, `updates.check_start`, `updates.prev_sweep` (сервер и шлюз),
 `updates.fleet` (сервер) — `jobs.py`; шаги старта `updates.on_start` (до подъёма сокета: digest установки, итог
 своего обновления, метка обрыва установки, разбор отката сторожем) и `updates.alive_self` (после подъёма сокета,
-только сервер); действия «после доставки» `updates.rolled_told`, `updates.result_shown`; «один раз»
-`updates.notified`; проверку владельца ключа `updates.poll_schedule` (`poll_schedule`: слово не из перечня —
+только сервер); действие «после доставки» `updates.rolled_told`; «один раз» `updates.notified`; проверку владельца ключа `updates.poll_schedule` (`poll_schedule`: слово не из перечня —
 `failed{why: format}`).
 Исполнения портов нижних (`serves.Releases`, `serves.Rider`) строятся над `Built.api` этой сборки.
 """

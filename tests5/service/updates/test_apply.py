@@ -154,8 +154,6 @@ def test_the_new_version_tells_applied_once_after_restart(u):
     u.st.start(after_listen=False)
     told = u.st.events.of("evt_softwareUpdate_applied")
     assert [e.fields["version"] for e in told] == [NEWER], "итог обновления не сказан или сказан не тот"
-    from ._make import ack
-    ack(u.st, "updates.result_shown", told[0])
     u.restart()
     u.st.start(after_listen=False)
     assert u.st.events.of("evt_softwareUpdate_applied") == [], "итог обновления сказан второй раз"

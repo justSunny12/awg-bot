@@ -2,10 +2,10 @@
 установки, уборка снимка данных) и набор (слово хода, догон и следование шлюзов); у шлюза — «обновился по команде
 сервера».
 
-Действия «после доставки»: `updates.rolled_told` — о метке отката сторожем сказано (или адресату не доставить —
-повторять некому): та же метка снимается; `updates.result_shown` — итог обновления показан: отметок сообщений у
-агента нет (их держит бот), делать модулю по доставке нечего. «Один раз» — `updates.notified` (отметка — ключ
-`update_notified_tag`, её ставит такт проверки в той же транзакции, что выпуск).
+Действие «после доставки» — одно: `updates.rolled_told` — о метке отката сторожем сказано (или адресату не
+доставить — повторять некому): та же метка снимается. У итога своего обновления действия по доставке нет: отметок
+сообщений у агента нет (их держит бот). «Один раз» — `updates.notified` (отметка — ключ `update_notified_tag`, её
+ставит такт проверки в той же транзакции, что выпуск).
 """
 from __future__ import annotations
 
@@ -23,8 +23,7 @@ EMITS: Final = (evt_gateway_catchup_failed, evt_gateway_caught_up, evt_gateway_f
                 evt_softwareUpdate_install_aborted, evt_softwareUpdate_not_applied,
                 evt_softwareUpdate_prev_data_dropped, evt_softwareUpdate_rolled_back)
 ROLLED_TOLD: Final = "updates.rolled_told"
-RESULT_SHOWN: Final = "updates.result_shown"
-ACKS: Final = frozenset({ROLLED_TOLD, RESULT_SHOWN})
+ACKS: Final = frozenset({ROLLED_TOLD})
 ONCE: Final = frozenset({"updates.notified"})
 
 
@@ -34,10 +33,7 @@ def acks(rolled_told: Callable[[str], None]) -> Mapping[str, Ack]:
         if isinstance(mark, str) and mark:
             rolled_told(mark)
 
-    def shown(row: Row) -> None:
-        return None
-
-    return {ROLLED_TOLD: Ack(rolled), RESULT_SHOWN: Ack(shown)}
+    return {ROLLED_TOLD: Ack(rolled)}
 
 
-__all__ = ["ACKS", "EMITS", "ONCE", "RESULT_SHOWN", "ROLLED_TOLD", "acks"]
+__all__ = ["ACKS", "EMITS", "ONCE", "ROLLED_TOLD", "acks"]

@@ -19,7 +19,8 @@
 `revert_ready`): без удержанного прежнего юнит кончается сразу, ничего не вернув, а отказ `failed{why: spawn}` —
 только у юнита, который не запускается. Итог сторожа (новый процесс не отметился за окно) приходит меткой отката и
 возвращает на хост прежний выпуск; сторож к этому моменту снят. Установщик, юнит которого не запускается
-(`spawn=False`), отказывает приёму `failed{why: spawn}` — после проверок, как служба хоста.
+(`spawn=False`), отказывает приёму `failed{why: spawn}` — после проверок, как служба хоста. Попытка, взявшая замок
+установки, снимает метку отказа первой половины прошлой попытки (`update-first-failed`): она не о ней.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.updates._host.marks import GUARD, ROLLED
+from awgbot.agent.updates._host.marks import FIRST_FAILED, GUARD, ROLLED
 from awgbot.agent.updates.model import GUARD_MINUTES
 from awgbot.core.job.model import JobKind
 from awgbot.core.update.model import ARCHIVE_MAX, Accepted, UpdateState
@@ -103,6 +104,7 @@ class Installer:
             raise _refused("denied", "no_version")
         if not self.spawn:
             raise _refused("failed", "spawn")
+        (self.data / FIRST_FAILED).unlink(missing_ok=True)
         self.busy = True
         self.taken.append((version, hold))
         return Accepted(version=version, sha256=got, signed=False)

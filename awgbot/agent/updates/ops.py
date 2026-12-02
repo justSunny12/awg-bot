@@ -194,7 +194,7 @@ class Updates:
         own.aborted(self._c)
         if self._c.fleet and self._c.host.rolled():
             from awgbot.agent.updates._fleet import rollback
-            fleet_tick.process(self._c, rollback.rolled(self._c))
+            fleet_tick.at_start(self._c, rollback.rolled(self._c))
 
     def _alive_self(self) -> None:
         """Сервер без адаптера Telegram: сторож взведён — отметка жизни от подъёма сокета (ждать ответа Telegram

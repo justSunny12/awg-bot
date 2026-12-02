@@ -981,7 +981,6 @@ urgency = "silent"
 ttl = "24h"
 thread = "gateway_update"
 clears = true
-after_ack = "updates.result_shown"
 [evt_gateway_updated.fields]
 version = "version"
 
@@ -1237,7 +1236,6 @@ owner = "agent.updates"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
-after_ack = "updates.result_shown"
 [evt_softwareUpdate_applied.fields]
 version = "version"
 body = "str?"
@@ -1310,7 +1308,6 @@ owner = "agent.updates"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
-after_ack = "updates.result_shown"
 [evt_softwareUpdate_not_applied.fields]
 version = "version"
 installed = "version"

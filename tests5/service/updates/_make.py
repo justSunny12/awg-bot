@@ -11,13 +11,14 @@
   — порт `slots.Rider` семейства `upd`;
 - такты `updates.check`, `updates.check_start`, `updates.fleet`, `updates.prev_sweep`; шаги старта `updates.on_start`
   (`after_listen=False`) и `updates.alive_self` (`after_listen=True`, только сервер); действия «после доставки»
-  `updates.rolled_told`, `updates.result_shown`; отметка «один раз» `updates.notified`;
+  `updates.rolled_told`; отметка «один раз» `updates.notified`;
 - слова канала семейства `upd` — словарь `agent/wire/gwchan/kinds.py` (`upd`, `upd_commit`, `upd_revert`, `upd_ack`);
   `slots.say` — подставным `fake` (операция в своём процессе с деревом JSON сверяется обвязкой по частям);
 - метки установщика — файлы каталога данных агента (формы 4.2.0): `installed-digest` — «<версия> <sha256>»;
   `update-guard` — взведён, пока файл есть (снимает служба хоста по отметке жизни — стенд снимает сам);
   `update-ok` — «<версия> <момент>»; `update-rolled-back` — JSON `{version, prev, at, minutes}` (+ `taken`, `tag`);
-  `update-first-failed` — файл есть; `update-aborted` — JSON `{variant, at}`.
+  `update-first-failed` — файл есть, его снимает новая попытка установщика, взявшая замок (`accept_apply` — так
+  же); `update-aborted` — JSON `{variant, at}`.
 
 Подставной GitHub лежит рядом, в `_github.py` (его форма — в догадках ниже).
 
@@ -314,6 +315,7 @@ def accept_apply(p: Ports, version: str = NEWER, *, signed: bool = True) -> list
                 break
             chunks.append(b)
         data = b"".join(chunks)
+        p.marks.drop("update-first-failed")             # новая попытка взяла замок: метка прошлой — не о ней
         got.append(Applied(data, sig, hold, sha256))
         return Accepted(version=version, sha256=sha_of(data), signed=signed)
     p.host.answer_with("update.apply", take)

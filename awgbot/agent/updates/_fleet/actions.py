@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from awgbot.agent.updates import _aim as aim
+from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, rollback
 from awgbot.agent.updates._fleet.state import run, run_set
@@ -47,6 +48,7 @@ def _begin(c: Ctx, tag: str) -> RunId:
 
 def fleet_start(c: Ctx, tag: str) -> RunId:
     _installing(c)
+    cache.check_note(c)                                  # поход на GitHub — в счёт «не чаще интервала», как у кнопки
     _found, failed = tg.scan(c)
     if failed:
         raise own.failed(CHECK)

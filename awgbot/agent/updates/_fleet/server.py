@@ -16,6 +16,13 @@
 узнан» (`kernel.host.unsure`) ничего не снимает: отметка шага остаётся, судит факт, как после принятой ступени; прочие
 отказы — откат набора с кодом отказа. Ступень, признанную невставшей по факту, ход рассудил сам: отметку ожидания
 итога снимает он (`_self.apply.judged`), второго слова на старте нет.
+
+Откат сервера в ходе: отказ `revert_ready` любого класса — не ответ («не узнал» — не «откатывать некуда»): шаг не
+отмечается, повтор — следующим тактом; «некуда» (`server_no_prev`) — только ответ `False`. Отказ `revert` «не начато»
+(временно или окончательно) — тоже повтор следующим тактом; «исход не узнан» — ждать факта, как у ступени. Общий
+срок отката сервера — `STEP_MAX_S` от первой попытки (`revert_at` в записи хода), затем `server_not_back`. Фиксация,
+не принятая службой хоста, — пометка `commit_at` в записи хода: такт повторяет её до принятия, не дольше
+`STEP_MAX_S` (затем строка журнала; удержанное снимет фиксация следующего хода).
 """
 from __future__ import annotations
 
@@ -30,7 +37,7 @@ from awgbot.agent.updates._fleet.state import busy, run, run_set
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import BUSY_WAIT_S, ReleaseRef, Reason
-from awgbot.agent.updates.store import ROLLING_BACK, RUNNING
+from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.updates")
@@ -152,19 +159,77 @@ def act(c: Ctx, out: Out) -> Out:
         try:
             c.host.commit()
         except HostRefused as e:
-            log.warning("набор: фиксация сервера не запущена: %s", e)
+            log.warning("набор: фиксация сервера не принята — повторю тактом: %s", e)
+            _commit_unsent(c)
+            return Out()
+        _commit_sent(c)
         return Out()
     if out.server == "revert":
         try:
             ready = c.host.revert_ready()
-        except HostRefused:
-            ready = False                       # не узнать — откат на месте без уверенности не начинают
+        except HostRefused as e:
+            log.warning("набор: есть ли куда откатить сервер — не узнать, повторю тактом: %s", e)
+            return _revert_again(c)
         if not ready:
             return revert_failed(c, Reason(why="server_no_prev"))
         try:
             c.host.revert()
         except HostRefused as e:
-            log.warning("набор: откат сервера не запущен: %s", e)
+            if unsure(e.refusal):
+                log.warning("набор: исход отката сервера не узнан — сужу по факту: %s", e)
+                return Out()
+            log.warning("набор: откат сервера не запущен — повторю тактом: %s", e)
+            return _revert_again(c)
+    return Out()
+
+
+def _revert_again(c: Ctx) -> Out:
+    """Откат сервера не начат: отметка шага и «сервер откачен» прочь, шаг сервера снова впереди — его отметит
+    следующий такт; срок общий — от первой попытки, вышел — сервер не вернулся."""
+    with c.mem.lock:
+        r = run(c)
+        if r.get("state") != ROLLING_BACK:
+            return Out()
+        r.pop("server", None)
+        if since(c, str(r.get("revert_at") or "")) >= STEP_MAX_S:
+            return _revert_failed_run(c, r, Reason(why="server_not_back"))
+        r["main_undone"] = False
+        r["undo"] = int(r.get("undo") or 0) + 1
+        r["expect"], r["expect_at"] = [], ""              # перезапуска не было — переподключений не ждём
+        run_set(c, r)
+    return Out()
+
+
+def _commit_unsent(c: Ctx) -> None:
+    with c.mem.lock:
+        r = run(c)
+        if r.get("state") == DONE and not r.get("commit_at"):
+            r["commit_at"] = now_iso(c)
+            run_set(c, r)
+
+
+def _commit_sent(c: Ctx) -> None:
+    with c.mem.lock:
+        r = run(c)
+        if "commit_at" in r:
+            r.pop("commit_at")
+            run_set(c, r)
+
+
+def commit_due(c: Ctx) -> Out:
+    """Фиксация сервера не сдана — повторить её этим тактом; срок вышел — бросить (удержанное снимет фиксация
+    следующего хода)."""
+    with c.mem.lock:
+        r = run(c)
+        at = str(r.get("commit_at") or "")
+        if not at or r.get("state") != DONE:
+            return Out()
+        if since(c, at) < STEP_MAX_S:
+            return Out(server="commit")
+        r.pop("commit_at")
+        run_set(c, r)
+    log.warning("набор: фиксация сервера не принята за %s с — удержанное прежнее снимет фиксация следующего хода",
+                STEP_MAX_S)
     return Out()
 
 
@@ -211,4 +276,4 @@ def _revert_failed_run(c: Ctx, r: Rec, reason: Reason) -> Out:
     return rollback.backward(c, r, Out(live=True))
 
 
-__all__ = ["act", "failed", "held", "mark", "revert_failed", "settled", "wait"]
+__all__ = ["act", "commit_due", "failed", "held", "mark", "revert_failed", "settled", "wait"]

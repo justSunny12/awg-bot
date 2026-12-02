@@ -86,6 +86,8 @@ def backward(c: Ctx, r: Rec, out: Out) -> Out:
         if r.get("main_undone"):
             continue
         r["main_undone"] = True
+        if not r.get("revert_at"):
+            r["revert_at"] = now_iso(c)               # срок отката сервера — от первой попытки: повторы не продлевают
         order.expect(c, r, rows)
         server.mark(c, r, "revert", str(r.get("main_prev") or ""))
         run_set(c, r)

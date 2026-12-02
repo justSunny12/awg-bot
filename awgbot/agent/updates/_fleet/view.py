@@ -38,7 +38,7 @@ def step(st: Rec) -> GwStep | None:
 
 def gateway(c: Ctx, row: Rec, want: str) -> FleetGw:
     return FleetGw(slot=int(row["slot"]), version=str(row["version"] or ""), online=bool(row["online"]),
-                   active=bool(row["active"]), device=bool(row["device"]), release=bool(row["release"]),
+                   active=bool(row["active"]), release=bool(row["release"]),
                    participant=bool(row["participant"]), want=want, step=step(gw(c, int(row["slot"]))))
 
 
