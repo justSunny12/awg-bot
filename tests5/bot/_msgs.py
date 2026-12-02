@@ -1,14 +1,15 @@
 """Обвязка тестов учёта и правки сообщений (`bot/lists/msgs`): настоящий `Bot` на подставном Telegram с памятью
 чатов (`_chat.py`) и посредником учёта, как в работе; хранилище бота на временной базе; подставные часы темпа
-(сон ставит ждущего в очередь пробуждений, часы двигает `run`); «сейчас» записей — `rig.now`.
+(сон ставит ждущего в очередь пробуждений, часы двигает `run`, когда работы базы в потоке вернулись); «сейчас»
+записей — `rig.now`.
 """
 from __future__ import annotations
 
 import asyncio
 import heapq
-from collections.abc import Awaitable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -30,16 +31,21 @@ MENU = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="👥 П
 EXTEND = append_hide_row(InlineKeyboardMarkup(inline_keyboard=[[
     InlineKeyboardButton(text="⏱ Продлить", callback_data="ext:take:5")]]))
 HIDE = hide_only()
+T = TypeVar("T")
 
 
 class VClock:
-    """Подставные часы темпа. Запись в базу идёт в потоке — её дожидаются короткой настоящей паузой, прежде
-    чем будить следующего спящего."""
+    """Подставные часы темпа. Сон ставит ждущего в очередь пробуждений; `run` будит следующего, только когда
+    работ базы в потоке нет и за последние такты ни одна не начиналась и не кончалась (`work`): разбуженный
+    успевает дойти от старта до своего запроса, сколько бы поток базы ни писал под нагрузкой, — короткой
+    настоящей паузы для этого мало. Сами работы остаются в потоке, как в работе."""
 
     def __init__(self) -> None:
         self.now = 0.0
         self._wake: list[tuple[float, int, asyncio.Future[None]]] = []
         self._n = 0
+        self.busy = 0                                            # работ базы в потоке сейчас
+        self.moves = 0                                           # начал и концов работ: тишина — без перемен
 
     def __call__(self) -> float:
         return self.now
@@ -50,21 +56,37 @@ class VClock:
         heapq.heappush(self._wake, (self.now + max(0.0, float(seconds)), self._n, fut))
         await fut
 
+    def work(self, real: Callable[..., Awaitable[T]]) -> Callable[..., Awaitable[T]]:
+        """Обёртка `Db.run`, которую часы считают: пока работа не вернулась в цикл, время стоит."""
+        async def counted(*args: Any, **kw: Any) -> T:
+            self.busy += 1
+            self.moves += 1
+            try:
+                return await real(*args, **kw)
+            finally:
+                self.busy -= 1
+                self.moves += 1
+        return counted
+
     async def run(self, aw: Awaitable[Any]) -> Any:
         task = asyncio.ensure_future(aw)
-        idle = 0
+        idle = quiet = 0
+        seen = self.moves
         while not task.done():
             await asyncio.sleep(0.002)
             if task.done():
                 break
+            if self.busy or self.moves != seen:
+                seen, quiet = self.moves, 0
+                continue
             if not self._wake:
                 idle += 1
                 assert idle < 2500, "задача стоит, а будить некого"
                 continue
-            idle += 1
-            if idle < 3:                                         # дать потокам базы дописать
+            quiet += 1
+            if quiet < 3:                                        # дать разбуженным дойти до следующего ожидания
                 continue
-            idle = 0
+            idle = quiet = 0
             at, _, fut = heapq.heappop(self._wake)
             self.now = max(self.now, at)
             fut.set_result(None)
@@ -74,10 +96,11 @@ class VClock:
 class Rig:
     def __init__(self, tmp_path: Any, monkeypatch: Any) -> None:
         self.db = open_store(tmp_path / "ui")
+        self.clk = VClock()
+        monkeypatch.setattr(self.db, "run", self.clk.work(self.db.run))
         meta.set_zone(self.db, "UTC+3")
         self.bot, self.tg = telegram()
         self.tg.date = T0
-        self.clk = VClock()
         self.tg.clock = self.clk
         self.pace = tg_pace.Pace(clock=self.clk, sleep=self.clk.sleep)
         monkeypatch.setattr(tg_pace, "of", lambda bot: self.pace)
