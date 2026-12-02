@@ -69,8 +69,9 @@ ROLES: Final = ("server", "gateway")     # слово роли в возможн
 SELF: Final = "adapter:telegram"         # актор циклов бота — единственный адаптер этого процесса
 KEYLESS: Final = frozenset({"identity.seen", "updates.alive"})
 SHARES: Final[Mapping[str, int]] = {"agent": 2}
-# операции порта, которые исполняет бот; `ui_export`/`ui_import` не регистрируются (`bot/api.py`)
-SERVED: Final = frozenset({"identity", "getme"})
+# операции порта, которые исполняет бот (`bot/api.py`): весь порт `Ui` — перечнем, чтобы новая операция договора
+# не стала исполняемой молча
+SERVED: Final = frozenset({"identity", "getme", "ui_export", "ui_import"})
 _READ_MS: Final = timeouts.CLASS_MS["read"]
 
 

@@ -8,26 +8,40 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
 
 import pytest
 
-from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity
+from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, UiLoaded
 from awgbot.bot import api as bot_api
 from awgbot.bot.agent import Link
 from awgbot.bot.api import GETME_S, Port, ask
+from awgbot.bot.store import KIND, nav, open_store, part
+from awgbot.bot.uipart import fd_of, read
 from awgbot.common import timeouts
 from awgbot.proto.errors import ApiError, RemoteError
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.kit.tg import ME, Tg, hang, net, not_found, ok, unauthorized
 
 TOKEN = "4242:" + "DUMMY" * 5
+INFO = AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
+_stores: list = []
+
+
+@pytest.fixture(autouse=True)
+def _store(tmp_path):
+    db = open_store(tmp_path / "ui")
+    _stores.append(db)
+    yield
+    _stores.remove(db)
+    db.close()
 
 
 def _port(tg: Tg) -> Port:
-    return Port(asyncio.get_running_loop(), sessions=lambda: tg)
+    return Port(asyncio.get_running_loop(), db=_stores[-1], sessions=lambda: tg)
 
 
 async def test_identity_is_the_memory_and_starts_as_unnamed():
@@ -114,5 +128,51 @@ async def test_the_own_getme_accepted():
     assert info == AdapterInfo(provider="telegram", bot_id=4242, username="alpha_bot", name="Alpha", ok=True)
 
 
-def test_the_port_serves_only_identity_and_getme():
-    assert bot_api.SERVED == frozenset({"identity", "getme"})
+def test_the_port_serves_the_whole_ui_port():
+    assert bot_api.SERVED == frozenset({"identity", "getme", "ui_export", "ui_import"})
+
+
+async def test_the_agent_takes_and_gives_the_ui_part_over_the_wire(sockdir, tmp_path):
+    agent = Agent(os.path.join(sockdir, "agent.sock"))
+    await agent.start()
+    port = _port(Tg())
+    port.named(INFO)
+    nav.touch(_stores[-1], 77, 12)
+    link = Link(port, path=os.path.join(sockdir, "agent.sock"), pause=(0.01, 0.05))
+    try:
+        await link.start()
+        await until(lambda: bool(agent.peers))
+        began = time.monotonic()
+        fd = await asyncio.to_thread(agent.ui().ui_export)
+        assert time.monotonic() - began < timeouts.LOCAL_READ
+        try:
+            data = read(fd)
+        finally:
+            os.close(fd)
+        assert json.loads(data)["kind"] == KIND and json.loads(data)["bot"] == 4242
+        other = open_store(tmp_path / "other")
+        try:
+            assert part.load(other, data, 4242) == UiLoaded(why="")
+            nav.touch(other, 77, 50)
+            moved = part.export(other, 4242)
+        finally:
+            other.close()
+        for payload, why in ((moved, ""), (b"not a part", "format")):
+            given = fd_of(payload)
+            try:
+                assert await asyncio.to_thread(agent.ui().ui_import, given) == UiLoaded(why=why)
+            finally:
+                os.close(given)
+        assert nav.live(_stores[-1], 77) == 50
+    finally:
+        await link.close()
+        await agent.stop()
+
+
+async def test_a_part_not_in_form_is_refused_and_the_given_descriptor_is_closed():
+    port = _port(Tg())
+    given = fd_of(b"{}")
+    got = await asyncio.to_thread(port.ui_import, given)
+    assert got.why == "format"
+    with pytest.raises(OSError):
+        os.fstat(given)

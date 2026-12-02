@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from pathlib import Path
 
 import pytest
 from aiogram import Bot, Dispatcher
@@ -19,6 +20,7 @@ from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import Link
 from awgbot.bot.api import Port, ask
+from awgbot.bot.store import open_store
 from awgbot.bot.tg.alive import UNREACHABLE_STREAK, Alive
 from awgbot.bot.tg.poll import Poller
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
@@ -33,7 +35,7 @@ class Stand:
         self.agent = Agent(os.path.join(sockdir, "agent.sock"), caps=("server", "updates"))
         self.updates = self.agent.module("updates", updates_api.Api)
         self.tg = tg
-        port = Port(asyncio.get_running_loop(), sessions=Tg)
+        port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=Tg)
         port.named(start or OK)
         self.link = Link(port, path=self.agent.path, pause=(0.01, 0.05), ride=0.3)
         self.port = port

@@ -10,8 +10,9 @@ Telegram: привязки из `identity.stale` получают имя из `g
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from awgbot.agent.identity.model import BindingRef
 from awgbot.bot import main, names
 from awgbot.bot.agent import Link
 from awgbot.bot.api import Port
+from awgbot.bot.store import open_store
 from awgbot.bot.store import expiry
 from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
 from tests5.bot._chat import TOKEN, Tg, forbidden
@@ -57,7 +59,7 @@ async def rig(sockdir: str, refs: list[BindingRef], people: dict[int, Any]) -> t
     ident = agent.module("identity", identity_api.Api)
     ident.answer("stale", refs).answer("label_refresh", True)
     await agent.start()
-    port = Port(asyncio.get_running_loop(), sessions=lambda: KitTg())
+    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=lambda: KitTg())
     port.named(INFO)
     link = Link(port, path=path, pause=(0.01, 0.05))
     await link.start()

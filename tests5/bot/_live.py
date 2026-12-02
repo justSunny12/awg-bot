@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from pathlib import Path
 from dataclasses import replace
 from typing import Any
 
@@ -86,7 +87,7 @@ class Rig:
 
     async def __aenter__(self) -> "Rig":
         await self.agent.start()
-        port = Port(asyncio.get_running_loop(), sessions=lambda: Tg())
+        port = Port(asyncio.get_running_loop(), db=open_store(Path(self.path).parent / "ui"), sessions=lambda: Tg())
         port.named(INFO)
         self.link = Link(port, path=self.path, pause=(0.01, 0.05))
         await self.link.start()

@@ -10,8 +10,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
+from pathlib import Path
 import time
 from typing import Any
 
@@ -26,6 +28,8 @@ from awgbot.agent.settings.model import Zone
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import SELF, Link, acting, pressed, written
 from awgbot.bot.api import Port
+from awgbot.bot.store import KIND, open_store
+from awgbot.bot.uipart import read
 from awgbot.common import timeouts
 from awgbot.proto.client import options
 from awgbot.proto.errors import RemoteError
@@ -49,7 +53,8 @@ def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> Agent:
 
 
 def _link(sockdir: str, tg: Tg | None = None, *, ride: float = timeouts.LOCAL_RIDE) -> Link:
-    port = Port(asyncio.get_running_loop(), sessions=lambda: tg if tg is not None else Tg())
+    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"),
+                sessions=lambda: tg if tg is not None else Tg())
     port.named(INFO)
     return Link(port, path=_path(sockdir), pause=(0.01, 0.05), ride=ride)
 
@@ -96,16 +101,18 @@ async def test_the_agent_asks_who_the_bot_is_and_gets_the_memory_without_the_net
         await agent.stop()
 
 
-async def test_the_ui_part_of_the_port_is_not_served_yet(sockdir):
+async def test_the_ui_part_of_the_port_is_served(sockdir):
     agent = _agent(sockdir)
     await agent.start()
     link = _link(sockdir)
     try:
         await link.start()
         await until(lambda: bool(agent.peers))
-        with pytest.raises(RemoteError) as out:
-            await asyncio.to_thread(agent.ui().ui_export)
-        assert out.value.name == "unknown_op"
+        fd = await asyncio.to_thread(agent.ui().ui_export)
+        try:
+            assert json.loads(read(fd))["kind"] == KIND
+        finally:
+            os.close(fd)
     finally:
         await link.close()
         await agent.stop()

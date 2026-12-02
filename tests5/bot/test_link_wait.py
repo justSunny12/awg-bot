@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from pathlib import Path
 import threading
 import time
 from typing import Any
@@ -27,6 +28,7 @@ from awgbot.bot import agent as bot_agent
 from awgbot.bot import api as bot_api
 from awgbot.bot.agent import SELF, SERVED, Link, acting, pressed, written
 from awgbot.bot.api import Port
+from awgbot.bot.store import open_store
 from awgbot.common import timeouts
 from awgbot.proto.errors import RemoteError
 from tests5.bot._agent import LIMIT_S, Agent, sockdir, until  # noqa: F401 — фикстура
@@ -48,7 +50,7 @@ def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> tuple[
 
 
 def _link(sockdir: str, *, ride: float = timeouts.LOCAL_RIDE) -> Link:
-    port = Port(asyncio.get_running_loop(), sessions=Tg)
+    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), sessions=Tg)
     port.named(INFO)
     return Link(port, path=_path(sockdir), pause=PAUSE, ride=ride)
 

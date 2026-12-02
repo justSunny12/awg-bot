@@ -11,14 +11,17 @@
 `failed{why: token}`; не ответил — `None` (агент поставит токен без пробы, итог скажет бот на новом токене).
 Токен не идёт ни в журнал, ни в данные отказа.
 
-`ui_export`/`ui_import` здесь не исполняются: порт регистрируется частью (`SERVED` — из `bot/agent.py`, где он
-регистрируется), агент на них получает `unknown_op` — копия снимается без части интерфейса, ждущая часть остаётся у агента файлом.
+`ui_export` — часть интерфейса для копии из своей базы (`store/part.py`) дескриптором безымянного файла: без сети,
+укладывается в класс чтения. `ui_import(part)` — приём части при работающем боте (восстановление копии): содержимое
+читается с пределом агента, ложится только часть своего бота (номер — из той же памяти, что у `identity`), повтор той
+же части не применяется. Агент зовёт все четыре операции (`SERVED` — из `bot/agent.py`, где порт регистрируется).
 """
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
 import logging
+import os
 from typing import Callable, Final
 
 from aiogram import Bot
@@ -26,10 +29,13 @@ from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramNotFound, TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError
 
-from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, Token
+from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, Token, UiLoaded
+from awgbot.bot import uipart
 from awgbot.bot.agent import SERVED
+from awgbot.bot.store import Db, part as ui_part
 from awgbot.bot.tg import session as tg_session
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Fd
 
 log = logging.getLogger("awgbot.bot.api")
 
@@ -68,12 +74,13 @@ async def ask(bot: Bot) -> AdapterInfo:
 
 class Port:
     """Исполнитель порта `Ui` в процессе бота. `loop` — цикл событий процесса (в нём ходит сеть), `sessions` —
-    откуда брать сессию Bot API временному боту пробы. До первого `named` бот «не назвал себя»: `ok` ложь,
-    `why=unreachable`."""
+    откуда брать сессию Bot API временному боту пробы, `db` — своя база (часть интерфейса копии). До первого
+    `named` бот «не назвал себя»: `ok` ложь, `why=unreachable`."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, *, sessions: Sessions = tg_session.make,
+    def __init__(self, loop: asyncio.AbstractEventLoop, *, db: Db, sessions: Sessions = tg_session.make,
                  ceiling: float = GETME_S) -> None:
         self._loop: Final = loop
+        self._db: Final = db
         self._sessions: Final = sessions
         self._ceiling: Final = float(ceiling)
         self._info = _unnamed("unreachable")
@@ -95,6 +102,16 @@ class Port:
             return None
         except concurrent.futures.CancelledError:                # цикл остановлен, не дождавшись ответа
             return None
+
+    def ui_export(self) -> Fd:
+        return uipart.fd_of(ui_part.export(self._db, self._info.bot_id))
+
+    def ui_import(self, part: Fd) -> UiLoaded:
+        try:
+            data = uipart.read(part)
+        finally:
+            os.close(part)                               # дескриптор запроса передан методу: закрыть — его дело
+        return ui_part.load(self._db, data, self._info.bot_id)
 
     async def _probe(self, token: str) -> BotIdentity | None:
         session = self._sessions()

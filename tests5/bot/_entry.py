@@ -73,11 +73,11 @@ class Stand:
         self.tg = Tg().on("answerCallbackQuery", ok(True)).on("editMessageReplyMarkup", ok(True)) \
             .on("deleteMessage", ok(True)).on("sendMessage", ok(_bot_message(7, 900)))
         self.bot = Bot(f"{token_id}:" + "DUMMY" * 5, session=self.tg)
-        self.port = Port(asyncio.get_running_loop(), sessions=Tg)
+        self.db = open_store(Path(sockdir) / "ui")
+        self.port = Port(asyncio.get_running_loop(), db=self.db, sessions=Tg)
         if named is not None:
             self.port.named(AdapterInfo(provider="telegram", bot_id=named, username="alpha_bot", name="Alpha", ok=True))
         self.link = Link(self.port, path=self.agent.path, pause=(0.01, 0.05), ride=RIDE)
-        self.db = open_store(Path(sockdir) / "ui")
         self.t = 0.0
         self.got: list[dict[str, Any]] = []
         self.act: Callable[[dict[str, Any]], Awaitable[Any]] | None = None

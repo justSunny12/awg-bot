@@ -248,9 +248,9 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         bot = _bot(token, make)
         info = await _or_halt(api.ask(bot), halt) if bot is not None else AdapterInfo(
             provider="telegram", bot_id=None, username="", name="", ok=False, why="refused")
-        port = api.Port(loop, sessions=make)
+        port = api.Port(loop, db=db, sessions=make)
         port.named(info)
-        ui: Any = port                                           # порт исполняется частью (`bot/api.py`)
+        ui: Any = port
         link = Link(ui, path=sock, pause=pause, ride=ride)
         role = await _or_halt(_start(link), halt)
         if not role:
