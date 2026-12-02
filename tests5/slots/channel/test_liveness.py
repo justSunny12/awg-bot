@@ -17,6 +17,8 @@ import pytest
 
 from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
+from awgbot.proto.release import VERSION
+from tests5.slots._gw import again
 from tests5.slots._make import moment, why
 
 from ._make import STALE, alive_word, until
@@ -58,6 +60,42 @@ def test_the_snapshot_names_the_gateway_release(w):
     assert until(lambda: w.slots.channel(1).has_snap)
     ch = w.slots.channel(1)
     assert (ch.version, ch.egress_ok, ch.snapshot_at) == ("4.9.0", True, moment(w.clock.now()))
+
+
+def _snapped_then_gone(w, gw, version):
+    """Сессия, снимок с выпуском `version`, сессия закрыта: снимок остаётся у сервера."""
+    conn, _ = w.session(1)
+    conn.send(gw.snap(agent_version=version))
+    assert until(lambda: w.slots.channel(1).has_snap)
+    conn.close()
+    assert _gone(w), "сессия не закрылась вслед за шлюзом"
+
+
+def test_the_release_comes_from_the_greeting_of_an_open_session_before_the_next_snapshot(w):
+    """Шлюз вернулся другим выпуском: до его нового снимка выпуск — из приветствия, а не из прежнего снимка."""
+    gw = w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    _snapped_then_gone(w, gw, "4.9.0")
+    w.session(1, again(gw, agent=VERSION))
+    assert w.slots.channel(1).version == VERSION, "вернувшемуся шлюзу назван выпуск прежнего снимка"
+
+
+def test_without_a_session_the_release_comes_from_the_last_snapshot(w):
+    gw = w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    _snapped_then_gone(w, gw, "4.9.0")
+    assert w.slots.channel(1).version == "4.9.0"
+
+
+def test_before_any_snapshot_the_release_comes_from_the_greeting(w):
+    gw = w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    w.session(1)
+    ch = w.slots.channel(1)
+    assert (ch.has_snap, ch.version) == (False, gw.agent)
 
 
 def test_a_stale_link_is_not_online_even_with_a_session(w):
