@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.updates import api as updates_api
 from awgbot.agent.kernel.host import HostClient, HostRefused
 from awgbot.bot.agent import acting
 from awgbot.bot.middleware import route
@@ -20,6 +22,7 @@ from tests5.kit.clock import T0
 from tests5.kit.script import Unprogrammed
 from tests5.roles._make import assemble
 from tests5.bot.screens.kit import world as w
+from tests5.bot.screens.kit import world_gw
 from tests5.bot.screens.kit.host import ANSWERS
 from tests5.bot.screens.kit.shots import stand
 
@@ -53,6 +56,19 @@ async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp
                     (f"telegram:{w.PERSON}", "identity.claim", "ok"),
                     (f"telegram:{w.ADMIN}", "subscription.dates_put", "ok"),
                     (f"telegram:{w.ADMIN}", "health.measure", "ok")], acts
+
+
+async def test_a_stand_of_one_role_names_the_release_of_the_stand_as_installed(tmp_path, monkeypatch, sockdir):
+    """Эталоны называют установленную v1.2.3 — у стенда одной роли та же поставка, что у пары."""
+    for sub in ("s", "g"):
+        (tmp_path / sub).mkdir()
+        (Path(sockdir) / sub).mkdir()
+    async with stand(tmp_path / "s", monkeypatch, str(Path(sockdir) / "s")) as s:
+        await w.admin(s.world)
+        server = await s.world.wire(s.world.admin, updates_api.Api, "updates", "installed")
+    async with world_gw.stand(tmp_path / "g", monkeypatch, str(Path(sockdir) / "g")) as g:
+        gateway = g.agent.api("updates").installed()
+    assert (server.version, gateway.version) == ("1.2.3", "1.2.3")
 
 
 async def test_the_clock_of_the_world_does_not_go_back(tmp_path, monkeypatch, sockdir):

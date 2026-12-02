@@ -6,6 +6,9 @@
         with p.sessions():
             slot = await join(p)                   # команда от администратора сервера → терминал шлюза → код
 
+Бот шлюза подключается путём продукта: номер слота следующей команды (`slots.join_peek`), токен бота шлюза на
+этот номер (`slots.join_bot_put`), команда с уже записанным токеном (`BotChoice(keep=True)`).
+
 Команда подключения уходит на шлюз так же, как её вставил бы администратор в терминал: операцией `gw.join.begin`
 от терминала хоста шлюза (класс клиента `cli`, правило `unclaimed`) — диспетчером агента шлюза с тем же журналом
 действий. Код сверки шлюз показывает в ходе сопряжения (`gw.join.progress`), администратор сервера вводит его в
@@ -83,21 +86,23 @@ async def until_async(what: str, probe: Callable[[], Awaitable[Any]], limit: flo
         await asyncio.sleep(0.01)
 
 
-async def issue(p: Pair) -> Issued:
-    """Команда подключения нового слота от администратора сервера (шлюз без бота: бот шлюза стенда — свой)."""
+async def issue(p: Pair, gateway: int = 0) -> Issued:
+    """Команда подключения нового слота от администратора сервера с токеном бота шлюза `gateway` пары."""
     w = p.server.world
     await w.wire(w.admin, updates_api.Api, "updates", "check")
+    slot = await w.wire(w.admin, slots_api.Api, "slots", "join_peek")
+    await w.wire(w.admin, slots_api.Api, "slots", "join_bot_put", slot, p.gateways[gateway].bot.token, None)
     got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, None,
-                               BotChoice(token=None))
+                               BotChoice(token=None, keep=True))
     return got
 
 
-async def join(p: Pair) -> int:
-    """Слот сопряжением до принятого кода: строка слота у сервера, шлюз вышел из фазы сверки. Нужно
-    `p.sessions()` (слушатель канала сервера и сессия шлюза). Ответ — номер слота. Доведение (смена ключей и
-    первый документ `gw.cfg`) идёт тактами сторон — его сценарии зовут сами."""
-    issued = await issue(p)
-    term = terminal(p.gateway.agent)
+async def join(p: Pair, gateway: int = 0) -> int:
+    """Слот шлюза `gateway` пары сопряжением до принятого кода: строка слота у сервера, шлюз вышел из фазы
+    сверки. Нужно `p.sessions()` (слушатель канала сервера и сессия шлюза). Ответ — номер слота. Доведение (смена
+    ключей и первый документ `gw.cfg`) идёт тактами сторон — его сценарии зовут сами."""
+    issued = await issue(p, gateway)
+    term = terminal(p.gateways[gateway].agent)
     first: Progress = term.begin(issued.command)
     assert first.phase == "pairing", first
     shown: Progress = await until("код сверки на терминале шлюза", lambda: _code(term))

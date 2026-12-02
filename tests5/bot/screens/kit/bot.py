@@ -6,7 +6,9 @@
     await bot.press(1001, "m:info")      # нажатие на живое меню чата
     await bot.close()
 
-Имя бота — `test_bot` (по нему стенд судит ссылки `t.me/…?start=`), номер — из токена подставного Telegram.
+Имя бота — `test_bot` (по нему стенд судит ссылки `t.me/…?start=`), номер — из токена: у бота сервера — токен
+подставного Telegram, у ботов шлюзов пары — свои (`GW_TOKENS`): слоты не принимают токен бота сервера, а два шлюза —
+один токен на двоих.
 Часы входа — часы мира стенда: «сейчас» показа то же, что у агента.
 """
 from __future__ import annotations
@@ -27,7 +29,7 @@ from awgbot.bot.api import Port
 from awgbot.bot.handlers import home
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db, open_store
-from tests5.bot._chat import BOT_ID, TOKEN, Tg
+from tests5.bot._chat import TOKEN, Tg
 from tests5.kit import FakeClock
 
 from .checks import BOT_USERNAME
@@ -35,6 +37,8 @@ from .tape import is_menu
 
 PAUSE = (0.01, 0.05)                 # отступ переподключения бота стенда, с
 RIDE = 0.3                           # сколько вызов ждёт поднятия соединения, с
+# токены ботов шлюзов пары — по форме токена Telegram (номер и хвост), с заглушкой вместо секрета
+GW_TOKENS = ("4242001:DUMMY_gateway_bot_token_1", "4242002:DUMMY_gateway_bot_token_2")
 
 
 @dataclass
@@ -48,6 +52,7 @@ class StandBot:
     dp: Dispatcher
     role: str
     _upd: int = 0
+    token: str = TOKEN
 
     def _next(self) -> int:
         self._upd += 1
@@ -93,15 +98,16 @@ class StandBot:
             await asyncio.to_thread(self.db.close)
 
 
-async def connect(path: str, folder: Path, clock: FakeClock) -> StandBot:
-    """Бот стенда на сокете агента `path`: соединение, пояс показа в хранилище, вход и диспетчер роли привета."""
+async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOKEN) -> StandBot:
+    """Бот стенда на сокете агента `path`: соединение, пояс показа в хранилище, вход и диспетчер роли привета.
+    `token` — токен бота (номер бота — из него)."""
     tg = Tg()
-    bot = process._bot(TOKEN, lambda: tg)
+    bot = process._bot(token, lambda: tg)
     assert bot is not None, "токен стенда не по форме"
     tg.bot = bot
     db = open_store(Path(folder) / "ui")
     port = Port(asyncio.get_running_loop(), db=db, bot=bot.id, sessions=Tg)
-    port.named(AdapterInfo(provider="telegram", bot_id=BOT_ID, username=BOT_USERNAME, name="Test", ok=True))
+    port.named(AdapterInfo(provider="telegram", bot_id=bot.id, username=BOT_USERNAME, name="Test", ok=True))
     ui: Any = port                                       # порт исполняется частью, как у процесса (`main.py`)
     link = Link(ui, path=path, pause=PAUSE, ride=RIDE)
     try:
@@ -113,7 +119,7 @@ async def connect(path: str, folder: Path, clock: FakeClock) -> StandBot:
         await link.close()
         db.close()
         raise
-    return StandBot(tg, bot, port, link, db, gate, dp, role)
+    return StandBot(tg, bot, port, link, db, gate, dp, role, token=token)
 
 
-__all__ = ["PAUSE", "RIDE", "StandBot", "connect"]
+__all__ = ["GW_TOKENS", "PAUSE", "RIDE", "StandBot", "TOKEN", "connect"]

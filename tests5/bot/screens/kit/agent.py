@@ -8,6 +8,11 @@
 Журнал действий — настоящий (`ActionLog` над базой роли), но то, что он записал, стенд видит и сам (`Seen.acts`):
 читать таблицу журнала мимо операций стенду нельзя, а «каждое действие мира прошло провод и права» проверяется
 по нему.
+
+Выпуск поставки стенда — `VERSION` линии `LINE` у всех ролей (подмена атрибутов `awgbot.proto.release` до сборки):
+эталоны называют установленную v1.2.3 и новую v1.3.0, а номер дерева до выпуска — прежней линии, ниже которой шлюз
+команду сопряжения не принимает. Операции службы хоста, на которые у модели нет ответа, агент стенда помнит
+(`Agent.unanswered`): из потоков сессий и тактов отказ `Unprogrammed` глотают широкие `except` модулей.
 """
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.identity import build as identity_build
 from awgbot.agent.identity.model import PREFIX, Purpose
 from awgbot.agent.kernel.wiring import Role
+from awgbot.proto import release as own_release
 from awgbot.proto.transport.local import UnixServer
 from tests5.kit import FakeClock
 from tests5.kit.host import FakeHost
@@ -39,6 +45,8 @@ ZONE = "Asia/Yekaterinburg"            # пояс показа эталонов 
 # сверка пиров с конфигом): главным они не нужны; перечень только сокращается — шаг, который
 # прошёл, и новый непрошедший одинаково видны провалом. Своя роль — свой перечень (`up(unmodeled=…)`)
 STARTS_UNMODELED = frozenset({"peers.sweep", "resolver.admin", "resolver.dropin"})
+VERSION = "1.2.3"                    # выпуск поставки стенда — установленный в эталонах 4.2.0
+LINE = "1.0.0"                       # его линия: выпуск 1.3.0 эталонов обновления — цель той же линии
 DRAIN_S = 10.0                       # предел провала: обновление адаптера канала после остановки слушателя
 
 
@@ -77,10 +85,31 @@ class Agent:
     path: str
     clock: FakeClock
     nets: dict[str, Any] = field(default_factory=dict)
+    missed: list[str] = field(default_factory=list)   # операции без ответа модели по порядку вызова
+    boot: int = 0                                      # сколько из них — за шаги старта
 
     def api(self, module: str) -> Any:
         """Исполнитель модуля в процессе — для операций `@internal`, как их зовут такты и соседи."""
         return self.rig.assembled.of(module).api
+
+    def unanswered(self) -> list[str]:
+        """Операции службы хоста без ответа модели, позванные после подъёма роли (по одной, в порядке первого
+        вызова). Шаги старта сюда не входят: их непрошедшие сверяет `up` перечнем `unmodeled`."""
+        return list(dict.fromkeys(self.missed[self.boot:]))
+
+
+def _missing(host: FakeHost) -> list[str]:
+    """Журнал операций, позванных без заданного ответа, — пишется в момент вызова, до отказа `Unprogrammed`."""
+    script = host._script
+    real = script.take
+    missed: list[str] = []
+
+    def take(op: str, args: Mapping[str, Any]) -> Any:
+        if not script.programmed(op):
+            missed.append(op)
+        return real(op, args)
+    setattr(script, "take", take)
+    return missed
 
 
 async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, role: Role = "server",
@@ -96,6 +125,9 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
     if found.moment is None:
         found.moment = clock.moment
     host = found.fake()
+    missed = _missing(host)
+    monkeypatch.setattr(own_release, "VERSION", VERSION)
+    monkeypatch.setattr(own_release, "LINE", LINE)
     conf = Path(tmp_path) / "etc" / "agent" / "schedule.yaml"
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(f"timezone: {zone}\n", encoding="utf-8")
@@ -118,7 +150,7 @@ async def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, r
         await server.close()
         rig.kernel.close()
         raise AssertionError(f"шаги старта не прошли: {sorted(failed)}, ждали {sorted(unmodeled)}")
-    return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}))
+    return Agent(rig, host, found, server, seat, log, path, rig.clock, dict(nets or {}), missed, len(missed))
 
 
 async def down(agent: Agent) -> None:
@@ -130,4 +162,4 @@ async def down(agent: Agent) -> None:
         agent.rig.kernel.close()
 
 
-__all__ = ["Agent", "Codes", "DRAIN_S", "STARTS_UNMODELED", "Seen", "ZONE", "down", "up"]
+__all__ = ["Agent", "Codes", "DRAIN_S", "LINE", "STARTS_UNMODELED", "Seen", "VERSION", "ZONE", "down", "up"]

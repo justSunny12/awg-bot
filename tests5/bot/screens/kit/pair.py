@@ -14,6 +14,12 @@
 до сборки роли, и записанная сборка зовёт подменённую — транспорт стенда заменяет названный. Долгие задачи модулей
 (слушатель канала, сессия шлюза) стенд запускает сам и только на время `sessions()`: такты планировщика стенд, как и
 у одной роли, зовёт руками.
+
+Шлюзов в паре — один или два (`gateways`): у каждого своя модель хоста, каталог, сокет и бот со своим токеном
+(`bot.GW_TOKENS`); `Pair.gateway` — первый. Имя хоста — одно на роль: сервер называет себя `server_host` и в замере
+ресурсов, и шлюзам разделом документа (порт `names` сборки слотов), шлюз — `gateway_host`. Выход из `pair()` после
+тела без ошибки — провал, если хоть одна роль звала операцию службы хоста, на которую у модели нет ответа
+(`Agent.unanswered`): потоки сессий и такты глотают отказ широким `except`, и иначе пробел модели не виден.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ import socket
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Iterator, Mapping
+from typing import Any, AsyncIterator, Callable, Iterator, Mapping, Sequence
 
 import pytest
 
@@ -34,14 +40,12 @@ from awgbot.agent.gw.channel import build as gwchannel_build
 from awgbot.agent.gw.channel import transport as gw_transport
 from awgbot.agent.gw.mon import build as mon_build
 from awgbot.agent.health import build as health_build
-from awgbot.agent.kernel.wiring import Base
 from awgbot.agent.slots import build as slots_build
 from awgbot.agent.slots.channel import transport as srv_transport
-from awgbot.proto import release as own_release
 from tests5.kit import FakeClock
 
 from .agent import ZONE, Agent, down, up
-from .bot import StandBot, connect
+from .bot import GW_TOKENS, TOKEN, StandBot, connect
 from .host import ServerHost
 from .host_gw import HOST, GatewayHost
 from .shots import Stand
@@ -49,6 +53,7 @@ from .world import World
 from .world_gw import SERVER, STARTS_UNMODELED as GW_STARTS
 
 STOP_S = 5.0                         # предел остановки долгой задачи модуля после `stop`, с
+PAUSE_CAP_S = 0.05                   # потолок паузы переподключения канала шлюза: срок стенда вместо 5 с ±40 %
 
 
 class _Listener:
@@ -116,40 +121,63 @@ class Bridge:
             return sorted(self._open)
 
 
-def _through(monkeypatch: pytest.MonkeyPatch, module: Any, transport: Any) -> None:
-    """Сборка модуля с транспортом стенда вместо названного ролью (и вместо подменённого стендом ролей)."""
+def _through(monkeypatch: pytest.MonkeyPatch, module: Any, **swap: Any) -> None:
+    """Сборка модуля с портами стенда `swap` вместо названных ролью (и вместо подменённых стендом ролей)."""
     real = module.build
 
     def build(*args: Any, **kw: Any) -> Any:
-        kw["transport"] = transport
+        kw.update(swap)
         return real(*args, **kw)
     monkeypatch.setattr(module, "build", build)
 
 
-def _gateway_named(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Имя хоста замера ресурсов — эталонное у роли шлюза; у сервера — как у стенда одной роли."""
-    real = health_build.build
+@dataclass(frozen=True)
+class Names:
+    """Порт `names` сборки слотов: имя сервера — имя роли стенда; сети у стенда нет — разрешение имени не
+    отвечает (`OSError`), как DNS, который не ответил."""
+    host: str
 
-    def build(base: Base, **kw: Any) -> Any:
-        if base.role == "gateway":
-            kw["hostname"] = lambda: HOST
-        return real(base, **kw)
-    monkeypatch.setattr(health_build, "build", build)
+    def resolve(self, name: str) -> list[str]:
+        raise OSError(f"{name}: сети у стенда нет")
+
+    def hostname(self) -> str:
+        return self.host
+
+
+def _pause(event: threading.Event, timeout_s: float) -> bool:
+    """Пауза канала шлюза с потолком стенда: событие будит сразу, как у настоящей паузы."""
+    return event.wait(min(timeout_s, PAUSE_CAP_S))
+
+
+def _named(monkeypatch: pytest.MonkeyPatch, health: Any, mon: Any, hostname: str,
+           dial: Callable[..., Any] | None = None) -> None:
+    """Имя хоста замера ресурсов (и железа монитора шлюза с его набором номера) для роли, которая собирается
+    следующей: сборки зовутся при подъёме роли, поэтому подмена до каждого `up` — своя для каждой роли."""
+    monkeypatch.setattr(health_build, "build", functools.partial(health, hostname=lambda: hostname))
+    if dial is not None:
+        monkeypatch.setattr(mon_build, "build", functools.partial(mon, dial=dial, hostname=lambda: hostname))
 
 
 @dataclass
 class Pair:
     server: Stand
-    gateway: Stand
+    gateways: list[Stand]
     bridge: Bridge
     clock: FakeClock
 
+    @property
+    def gateway(self) -> Stand:
+        return self.gateways[0]
+
+    def stands(self) -> list[Stand]:
+        return [self.server, *self.gateways]
+
     @contextlib.contextmanager
     def sessions(self, names: tuple[str, ...] = ("slots.channel", "gw.channel.session")) -> Iterator[None]:
-        """Долгие задачи `names` обеих ролей — каждая в своём потоке до выхода из блока."""
+        """Долгие задачи `names` всех ролей — каждая в своём потоке до выхода из блока."""
         stop = threading.Event()
         threads = [threading.Thread(target=t.run, args=(stop,), name=t.name, daemon=True)
-                   for a in (self.server.agent, self.gateway.agent) for m in a.rig.assembled.modules
+                   for s in self.stands() for m in s.agent.rig.assembled.modules
                    for t in m.tasks if t.name in names]
         missing = sorted(set(names) - {t.name for t in threads})
         assert not missing, f"долгих задач нет у ролей стенда: {missing}"
@@ -164,6 +192,11 @@ class Pair:
             alive = [t.name for t in threads if t.is_alive()]
             assert not alive, f"долгие задачи не остановились за {STOP_S} с: {alive}"
 
+    def unanswered(self) -> dict[str, list[str]]:
+        """Операции службы хоста без ответа модели — по ролям (`server`, `gateway1`, …); пусто — пробелов нет."""
+        named = {"server": self.server, **{f"gateway{i + 1}": g for i, g in enumerate(self.gateways)}}
+        return {name: got for name, s in named.items() if (got := s.agent.unanswered())}
+
 
 def _sub(base: str | Path, name: str) -> Path:
     path = Path(base) / name
@@ -173,41 +206,52 @@ def _sub(base: str | Path, name: str) -> Path:
 
 @contextlib.asynccontextmanager
 async def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *, server: ServerHost | None = None,
-               gateway: GatewayHost | None = None, zone: str = ZONE,
-               server_name: str = SERVER, nets: Mapping[str, Any] | None = None) -> AsyncIterator[Pair]:
-    """Обе роли на общих часах, канал линка — `Bridge`, бот у каждой роли; мир каждой — над соединением её бота.
+               gateway: GatewayHost | Sequence[GatewayHost] | None = None, gateways: int = 1, zone: str = ZONE,
+               server_host: str = SERVER, gateway_host: str = HOST,
+               nets: Mapping[str, Any] | None = None) -> AsyncIterator[Pair]:
+    """Сервер и `gateways` шлюзов (1 или 2) на общих часах, канал линка — `Bridge`, бот у каждой роли; мир
+    каждой — над соединением её бота. `gateway` — модель хоста шлюза (при двух — по одной на шлюз).
     `nets` — сетевые порты сборок сервера по имени модуля (`updates` — выпуски на GitHub)."""
+    assert gateways in (1, 2), f"шлюзов в паре — один или два, не {gateways}"
+    models = _gateway_models(gateway, gateways)
     clock = FakeClock()
     bridge = Bridge()
-    # выпуск поставки обеих ролей — первый своей линии: дерево до выпуска носит номер прежней линии, а шлюз
-    # сопряжения с сервером ниже своей линии не принимает
-    monkeypatch.setattr(own_release, "VERSION", own_release.LINE)
-    _through(monkeypatch, slots_build, bridge)
-    _through(monkeypatch, gwchannel_build, bridge)
-    _gateway_named(monkeypatch)
-    gmodel = gateway if gateway is not None else GatewayHost()
-    monkeypatch.setattr(mon_build, "build", functools.partial(mon_build.build, dial=gmodel.dial, hostname=lambda: HOST))
-    srv_dir, gw_dir = _sub(tmp_path, "server"), _sub(tmp_path, "gateway")
-    conf = gw_dir / "etc" / "agent" / "gateways.yaml"
-    conf.parent.mkdir(parents=True, exist_ok=True)
-    conf.write_text(f"gateway:\n  server_name: {server_name}\n", encoding="utf-8")
+    _through(monkeypatch, slots_build, transport=bridge, names=Names(server_host))
+    _through(monkeypatch, gwchannel_build, transport=bridge, wait=_pause)
+    health, mon = health_build.build, mon_build.build
+    dirs = [_sub(tmp_path, "server")] + [_sub(tmp_path, f"gateway{i or ''}") for i in range(gateways)]
+    socks = [_sub(sockdir, "s")] + [_sub(sockdir, f"g{i or ''}") for i in range(gateways)]
     agents: list[Agent] = []
     bots: list[StandBot] = []
     try:
-        agents.append(await up(srv_dir, monkeypatch, str(_sub(sockdir, "s")), role="server", clock=clock,
+        _named(monkeypatch, health, mon, server_host)
+        agents.append(await up(dirs[0], monkeypatch, str(socks[0]), role="server", clock=clock,
                                model=server, zone=zone, nets=nets))
-        found: Any = gmodel                                 # модель хоста той же формы, что у сервера
-        agents.append(await up(gw_dir, monkeypatch, str(_sub(sockdir, "g")), role="gateway", clock=clock,
-                               model=found, zone=zone, unmodeled=GW_STARTS))
-        for agent, folder in zip(agents, (srv_dir, gw_dir)):
-            bots.append(await connect(agent.path, folder, clock))
-        srv, gw = (Stand(a, b, World(a, b.link, clock)) for a, b in zip(agents, bots))
-        yield Pair(srv, gw, bridge, clock)
+        for model, folder, sock in zip(models, dirs[1:], socks[1:]):
+            _named(monkeypatch, health, mon, gateway_host, dial=model.dial)
+            found: Any = model                              # модель хоста той же формы, что у сервера
+            agents.append(await up(folder, monkeypatch, str(sock), role="gateway", clock=clock,
+                                   model=found, zone=zone, unmodeled=GW_STARTS))
+        for agent, folder, token in zip(agents, dirs, (TOKEN, *GW_TOKENS)):
+            bots.append(await connect(agent.path, folder, clock, token=token))
+        stands = [Stand(a, b, World(a, b.link, clock)) for a, b in zip(agents, bots)]
+        made = Pair(stands[0], stands[1:], bridge, clock)
+        yield made
+        missed = made.unanswered()
+        assert not missed, f"операции службы хоста без ответа модели стенда: {missed}"
     finally:
         for b in bots:
             await b.close()
         for a in agents:
             await down(a)
+
+
+def _gateway_models(given: GatewayHost | Sequence[GatewayHost] | None, count: int) -> list[GatewayHost]:
+    if given is None:
+        return [GatewayHost() for _ in range(count)]
+    found = [given] if isinstance(given, GatewayHost) else list(given)
+    assert len(found) == count, f"моделей хоста шлюза {len(found)}, шлюзов {count}"
+    return found
 
 
 def tick(stand: Stand, job: str) -> Any:
@@ -220,4 +264,4 @@ def tick(stand: Stand, job: str) -> Any:
     raise AssertionError(f"такта {job} у роли нет")
 
 
-__all__ = ["Bridge", "Pair", "STOP_S", "pair", "tick"]
+__all__ = ["Bridge", "Names", "PAUSE_CAP_S", "Pair", "STOP_S", "pair", "tick"]
