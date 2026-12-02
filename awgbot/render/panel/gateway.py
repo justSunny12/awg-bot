@@ -13,7 +13,7 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.gateway.own import where_final, where_fleet, where_retry
+from awgbot.render.gateway.own import UpdFailed, update_failed, upd_reason
 from awgbot.render.panel.admin import refreshed_line
 from awgbot.render.screen import head
 from awgbot.render.textfmt.base import _e, updown_brief
@@ -61,62 +61,11 @@ _SERVER_CHAT: Final = "бота сервера AWG"
 _BOT_NAME: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
 
 
-@dataclass(frozen=True)
-class UpdFailed:
-    """Неудачная команда обновления для строки панели: цель и прежняя версия (без буквы «v»), состояние команды
-    (`rolled_back` — обновлённый шлюз откатился; иначе до перезапуска не дошло), причина кодом и её данные
-    (`need` — версия при коде, `detail` — текст системы), почему пришла команда (`fleet` — ход набора, `retry` —
-    догон, сервер повторит; `final` — догон последний) и прошлых неудач, короткое имя бота сервера (пусто — нет)."""
-    target: str
-    prev: str
-    state: str
-    why: str
-    need: str = ""
-    detail: str = ""
-    cause: str = "fleet"
-    tries: int = 0
-    bot: str = ""
-
-
-def upd_reason(f: UpdFailed) -> str:
-    """Причина неудачи словами — теми же, что писал прежний шлюз о каждом исходе проверки и ступени; кода без
-    слов нет — пусто."""
-    t, need = _e(ver(f.target)), _e(ver(f.need))
-    detail = _e(f.detail)
-    words = {
-        "busy": "идёт смена ключей линка",
-        "signature": "подпись выпуска не сошлась",
-        "fetch": "GitHub не ответил" + (f": {detail}" if detail else ""),
-        "requires": f"{t} нужен сервер AWG новее",
-        "install": detail or "установка не удалась",
-        "host": "служба хоста отказала" + (f": {detail}" if detail else ""),
-        "version": "версия не читается",
-        "older": f"{t} старше установленной {need} — обновление только вперёд",
-        "line": f"{t} другой линии выпусков, чем сервер AWG",
-        "not_release": f"шлюз — сборка не из выпуска ({_e(ver(f.prev))})",
-        "no_release": f"выпуска {t} нет на GitHub",
-        "meta": f"метаданные {t} не прочитаны",
-        "barrier": f"{t} за пропущенным выпуском {need}",
-        "digest": f"digest {t} у GitHub не совпал с названным сервером AWG",
-        "generation": f"{t} несёт другое поколение AmneziaWG, чем у шлюза",
-        "no_step": f"ступени до {t} для шлюза нет",
-        "not_applied": "обновление не применилось" + (" — шлюз на прежней версии" if f.state == "failed" else ""),
-        "revert": "прежняя версия не вернулась",
-        "silent": "обновлённый шлюз не вышел на связь за 10 минут",
-    }
-    return words.get(f.why, "")
-
-
 def upd_failed_line(f: UpdFailed) -> str:
-    """«⚠️ Обновление до v1.3.0 не удалось — шлюз вернулся на v1.2.3: <причина>. Подробности — в чате бота сервера
-    AWG»; до перезапуска не дошло — «не выполнено — шлюз остался на». Чат бота сервера — ссылкой, если бот известен."""
-    chat = f'<a href="https://t.me/{f.bot}">{_SERVER_CHAT}</a>' if _BOT_NAME.fullmatch(f.bot) else _SERVER_CHAT
-    where = where_retry(chat, f.tries) if f.cause == "retry" else where_final(chat) if f.cause == "final" \
-        else where_fleet(chat)
-    how = "не удалось — шлюз вернулся на" if f.state == "rolled_back" else "не выполнено — шлюз остался на"
-    reason = upd_reason(f)
-    return (f"⚠️ Обновление до {_e(ver(f.target))} {how} {_e(ver(f.prev))}" + (f": {reason}" if reason else "")
-            + f". {where}")
+    """Строка неудачи обновления на панели — словами уведомления (`render.gateway.own`); чат бота сервера —
+    ссылкой, если бот известен."""
+    return update_failed(f, f'<a href="https://t.me/{f.bot}">{_SERVER_CHAT}</a>' if _BOT_NAME.fullmatch(f.bot)
+                         else _SERVER_CHAT)
 
 
 def answer_label(n: int) -> str:
