@@ -56,6 +56,12 @@ class Registry:
             got = self._live.get(int(slot))
         return got if got is not None and got.kind == "slot" and got.opened and got.alive else None
 
+    def lives(self) -> dict[int, Sess]:
+        """Все сессии, которые `live` назвал бы живыми, — по слотам, одним чтением."""
+        with self._lock:
+            got = list(self._live.values())
+        return {s.slot: s for s in got if s.kind == "slot" and s.opened and s.alive}
+
     def join(self, slot: int) -> Sess | None:
         with self._lock:
             got = self._join.get(int(slot))

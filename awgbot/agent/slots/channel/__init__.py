@@ -66,15 +66,20 @@ class Part:
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
+    # Реестр сессий — до снимка базы: сессия, которую он назвал живой, уже записана (запись о сессии коммитится
+    # раньше, чем сессия встаёт живой), и снимок, начатый после, её запись видит. Прочитай реестр внутри снимка —
+    # сессия, открывшаяся между началом снимка и чтением реестра, вышла бы «на связи» без момента открытия.
     def channels(self) -> list[Channel]:
         c = self._ctx
+        live = self._reg.lives()
         with c.store.snapshot():
-            return [facts.channel(c, self._reg, row) for row in c.store.rows.all()]
+            return [facts.channel(c, live.get(row.id), row) for row in c.store.rows.all()]
 
     def channel(self, slot: SlotId) -> Channel:
         c = self._ctx
+        sess = self._reg.live(slot)
         with c.store.snapshot():
-            return facts.channel(c, self._reg, _slot.row_of(c, slot))
+            return facts.channel(c, sess, _slot.row_of(c, slot))
 
     def channel_alive(self, slot: SlotId) -> bool:
         _slot.row_of(self._ctx, slot)

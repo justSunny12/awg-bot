@@ -2,7 +2,8 @@
 
 «На связи» — сессия открыта И рукопожатие линка свежее (`FRESH_S`): прикладного опроса в канале нет намеренно, и
 полуоткрытая сессия (у шлюза выдернули питание) перестаёт врать не позже, чем протухнет рукопожатие. Свежесть не
-узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Выпуск шлюза — приветствие открытой
+узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Открытая сессия — живая по реестру И
+записанная в снимке базы: «на связи» всегда с моментом открытия (`since`). Выпуск шлюза — приветствие открытой
 сессии, без неё — последний снимок; прочие факты шлюза — из последнего снимка; «нет данных» — `None`, а не «нет».
 Бот шлюза: «без бота» — решение администратора либо снимок без адаптера (снимка с адаптерами ещё не было — бот есть:
 «нет данных» не превращается в «бота нет»); кто бот — адаптер снимка, до него — что назвал мессенджер при вводе
@@ -20,7 +21,7 @@ from typing import Final
 from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import line, record
-from awgbot.agent.slots.channel.registry import Registry
+from awgbot.agent.slots.channel.session import Sess
 from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
@@ -110,13 +111,16 @@ def bots(ctx: Ctx, slot: int, snap: Snapshot | None) -> tuple[BotIdent | None, b
     return (bot.identity if bot is not None else None), False
 
 
-def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
+def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
+    """Канал слота `row`; `sess` — живая сессия слота, прочитанная реестром до снимка базы, в котором идёт чтение."""
     slot = row.id
-    sess = reg.live(slot)
     known, hs = handshake(ctx, row.link_if)
     hs_age = age(ctx, hs)
     fresh = (hs_age is not None and hs_age <= FRESH_S) if known else None
     rec = record.session(ctx, slot) if sess is not None else None
+    if rec is None:
+        # записи в снимке нет — сессия закрылась, пока читали: её нет и для «на связи», и для выпуска
+        sess = None
     snap = ctx.store.state.snap(slot)
     seen = record.seen_at(ctx, slot)
     # Снимок закрытие сессии не снимает, а новый приходит уже после приветствия: версия снимка первой назвала бы
