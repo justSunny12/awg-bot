@@ -8,6 +8,12 @@
 первом такте до зондов (без правила по метке зонд резервного слота ушёл бы основной таблицей и «прошёл» бы за
 мёртвый линк), при смене вердикта и каждый 10-й такт.
 
+Долг маршрута: маршрут таблицы доступа в линк несущего ставит одна функция `route` — из политики, после выбора
+или переключения такта и на холодном старте. Не встал (отказ службы хоста или часть образа не встала) — зонд
+несущего пошёл бы мимо его линка, и неудача легла бы в окно и в кэш улик как отказ шлюза: ложное
+переключение. Поэтому долг помнится (`Memory.unrouted`), и следующий такт отдаёт его до зондов одним вызовом;
+отдан — улики несущего забываются: замеры без маршрута — не про шлюз.
+
 Рубильник — переходы маркировки по подсетям пользователей (основной и окна переезда — оба). Частично
 поставленные переходы — «не поставлен». Включение ставит только то, без чего метка никуда не ведёт: правило
 метки и — если маршрута таблицы доступа нет вовсе — маршрут в линк несущего; стоящий маршрут не трогается.
@@ -35,14 +41,24 @@ log = logging.getLogger("awgbot.agent.routing")
 POLICY_EVERY: Final = 10                 # страховочная постановка политики слотов — каждый N-й такт
 
 
-def _step(what: str, fn: Callable[[], PolicyResult | bool]) -> None:
+def _step(what: str, fn: Callable[[], PolicyResult | bool]) -> bool:
+    """Шаг политики; встал целиком — `True`."""
     try:
         got = fn()
     except HostRefused as e:
         log.warning("routing: %s: %s", what, e)
-        return
+        return False
     if isinstance(got, PolicyResult):
         act_mod.missed(what, got)
+        return not got.missed
+    return True
+
+
+def route(c: Core, what: str, cand: Cand) -> bool:
+    """Маршрут таблицы доступа — в линк несущего; встал — `True`, не встал — долг маршрута до следующего такта."""
+    ok = _step(what, lambda: c.host.active_put(c.table(), cand.link))
+    c.mem.unrouted = not ok
+    return ok
 
 
 def policy(c: Core, found: list[Cand], act: Cand | None) -> None:
@@ -50,7 +66,7 @@ def policy(c: Core, found: list[Cand], act: Cand | None) -> None:
     каждого слота выбора, подрезка MSS на его линке, правило метки. Отказ одного шага остальные не ждут."""
     table = c.table()
     if act is not None:
-        _step("маршрут таблицы доступа", lambda: c.host.active_put(table, act.link))
+        route(c, "маршрут таблицы доступа", act)
     for g in found:
         _step(f"политика слота {g.slot}", partial(c.host.slot_put, table, g.slot, g.link, None))
         _step(f"подрезка MSS на {g.link}", partial(c.host.clamp_add, g.link))
@@ -84,6 +100,8 @@ def tick(c: Core) -> Moment | None:
     first = c.mem.tick is None
     if engaged and found and first:
         policy(c, found, act)
+    elif act is not None and c.mem.unrouted and route(c, "маршрут таблицы доступа", act):
+        act_mod.forget(c, act.slot)
     results = probes.all_slots(c, found, act) if engaged and found else {}
     c.mem.verdicts = dict(results)
     verdict = results.get(act.slot, "down") if (engaged and act is not None) else "down"
@@ -102,19 +120,15 @@ def tick(c: Core) -> Moment | None:
             act = act_mod.active(c, found)
             verdict = results.get(act.slot, "down") if (engaged and act is not None) else "down"
         # несущий — записанный ключ: его пишут холодный старт, выбор такта и переключения
-        carried = next((int(s.id) for s in rows if str(s.id) == raw_active and not s.usable), None)
+        carried = act_mod.foreign(raw_active, rows)
         r = Round(found=found, results=results, act=act, prev=act, verdict=verdict, line=carried)
         if carried is None and not found and rows:
             r.line = next((int(s.id) for s in rows if not s.usable), None)
         decide(c, r, engaged=engaged, was_on=was_on, hand_moved=hand_moved)
-        moved = r.switched_to or r.chosen
-        if moved is not None:
-            try:
-                act_mod.missed("переключение", c.host.active_put(c.table(), moved.link))
-            except HostRefused as e:
-                log.warning("routing: переключение на слот %s не удалось: %s", moved.slot, e)
-            if r.switched_to is None:
-                log.info("routing: несущего не было — трафик через слот %s (%s)", moved.slot, moved.link)
+        if r.switched_to is not None:
+            route(c, f"переключение на слот {r.switched_to.slot}", r.switched_to)
+        elif r.chosen is not None and route(c, f"выбор несущего, слот {r.chosen.slot}", r.chosen):
+            log.info("routing: несущего не было — трафик через слот %s (%s)", r.chosen.slot, r.chosen.link)
     try:
         with c.mutation:
             marking(c, r.ok, r.act)
@@ -127,4 +141,4 @@ def tick(c: Core) -> Moment | None:
     return None
 
 
-__all__ = ["marking", "policy", "tick"]
+__all__ = ["marking", "policy", "route", "tick"]

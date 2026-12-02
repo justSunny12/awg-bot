@@ -49,6 +49,7 @@ class Memory:
     lists: list[str] | None = None                                        # общие списки; `None` — ещё не качали
     tick: int | None = None                                               # номер такта живости; `None` — не было
     last_verdict: str | None = None                                       # вердикт несущего прошлого такта
+    unrouted: bool = False                                                # маршрут несущего не встал — долг такту
     selfcheck: tuple[tuple[bool, Any, Any], float, int] | None = None    # вердикт, момент, отказов подряд
     provisioned: bool = False                                             # развёрнута этим процессом
     no_main: bool = False                                                 # «основного интерфейса нет» сказано

@@ -75,6 +75,12 @@ def active(c: Core, found: list[Cand]) -> Cand | None:
     return next((g for g in found if str(g.slot) == raw), None) if raw else None
 
 
+def foreign(raw: str, rows: list[Slot]) -> int | None:
+    """Записанный несущий — слот чужой линии: его номер. Ключ пуст, называет слот выбора или слот, строки
+    которого нет, — `None`: последний — то же, что пустой ключ."""
+    return next((int(s.id) for s in rows if str(s.id) == raw and not s.usable), None) if raw else None
+
+
 def missed(what: str, got: PolicyResult) -> None:
     """Часть образа политики не встала (образ принят; служба хоста доставит своим тактом) — строка журнала."""
     for m in got.missed:
@@ -94,7 +100,10 @@ def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
     cur = active(c, found)
     if cur is not None and cur.slot == cand.slot:
         return
-    missed("переключение", c.host.active_put(c.table(), cand.link))
+    got = c.host.active_put(c.table(), cand.link)
+    missed("переключение", got)
+    if not got.missed:
+        c.mem.unrouted = False                            # маршрут несущего на месте — долга такта больше нет
     # «лежащий» — недоступен по окну и не набрал серии хороших (ожил — уже живой, хоть окно и помнит провал)
     dead = window.unavailable(c, cand) and c.store.slot(cand.slot).up < UP_STREAK
     window.reset(c, cand.slot)
@@ -111,10 +120,9 @@ def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
              cand.link)
 
 
-def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool, wait: bool = False) -> None:
-    """Под замком переключения; `wait` — ждать сколько надо (уход слота: отменять из-за такта нельзя), иначе —
-    `SWITCH_WAIT_S`, дальше `failed{why: busy}`."""
-    if not c.switch.acquire(timeout=-1 if wait else SWITCH_WAIT_S):
+def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
+    """Под замком переключения: ждёт его `SWITCH_WAIT_S`, дальше `failed{why: busy}`."""
+    if not c.switch.acquire(timeout=SWITCH_WAIT_S):
         raise ApiError("failed", {"why": BUSY})
     try:
         switch_now(c, cand, found, manual=manual)
@@ -123,22 +131,27 @@ def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool, wait: bool =
 
 
 def release(c: Core, slot: int) -> None:
-    """Слот уходит: трафик — на другой живой (нет живого — на первый оставшийся; никого — маркировка гаснет),
-    затем его окно, серии, удержание и таблица — прочь. Перекладка не удалась — отказ, слот как был. Ушёл
-    последний слот — функция выключается: новый шлюз не понесёт трафик, пока администратор не включит её сам."""
+    """Слот уходит. Записанный ключ несущего называет его (слот выбора или чужой линии) — трафик на первого в
+    порядке `ranked` среди оставшихся слотов выбора, кто не недоступен по окну (таких нет — на первого в этом
+    порядке; оставшихся нет — маркировка гаснет, ключ пуст). Затем его окно, серии, удержание и таблица — прочь.
+    Перекладка не удалась — отказ, слот как был. Ушёл последний слот — функция выключается: новый шлюз не
+    понесёт трафик, пока администратор не включит её сам.
+
+    Чтение ключа и перекладка — под замком переключения, ждать его сколько надо (уход слота из-за такта не
+    отменяется): иначе такт между ними переписал бы ключ, и трафик ушёл бы на снимаемый слот."""
     last = not [s for s in c.slots.list() if int(s.id) != int(slot)]
-    found = cands(c)
-    others = [g for g in found if g.slot != slot]
-    cur = active(c, found)
-    if cur is not None and cur.slot == slot:
-        if others:
-            order = ranked(others)
-            target = next((g for g in order if not window.unavailable(c, g)), order[0])
-            switch(c, target, found, manual=True, wait=True)
-        else:
-            with c.mutation:
-                c.host.hooks_put(())
-            c.store.put(ACTIVE, "")
+    with c.switch:
+        found = cands(c)
+        if c.store.get(ACTIVE) == str(slot):
+            others = [g for g in found if g.slot != slot]
+            if others:
+                order = ranked(others)
+                target = next((g for g in order if not window.unavailable(c, g)), order[0])
+                switch_now(c, target, found, manual=True)
+            else:
+                with c.mutation:
+                    c.host.hooks_put(())
+                c.store.put(ACTIVE, "")
     if c.store.get(HOLD) == str(slot):
         c.store.put(HOLD, "")
     forget(c, slot)
@@ -155,5 +168,5 @@ def release(c: Core, slot: int) -> None:
             log.warning("routing: ушёл последний слот, а функция не выключена: %s", e)
 
 
-__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "preferred",
+__all__ = ["SWITCH_WAIT_S", "active", "cand_of", "cands", "foreign", "forget", "label", "missed", "preferred",
            "ranked", "ref", "release", "slot_ref", "switch", "switch_now"]

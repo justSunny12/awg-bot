@@ -98,6 +98,21 @@ def test_a_live_row_that_does_not_fit_fails_the_merge(tmp_path):
         C.merge(tmp_path, S.by_name("clean_same"), before=clash)
 
 
+STARS = "SELECT id FROM gateways WHERE preferred = 1"
+
+
+@pytest.mark.parametrize(("live_star", "want"), [(True, [(1,)]), (False, [(2,)])], ids=["live", "copy"])
+def test_after_the_merge_one_star_and_the_live_one_wins(tmp_path, live_star, want):
+    """Строка текущего слота — живая всеми колонками: её ⭐ снимает ⭐ остающейся строки копии."""
+    def stars(copy, live):
+        C.write(copy, "UPDATE gateways SET preferred = 0")
+        C.write(copy, "INSERT INTO gateways (id, device_id, link_if, link_port, link_cidr, preferred, label, "
+                "created_at) VALUES (2, 2, 'awglink2', 999, '10.99.99.8/30', 1, '', '2026-06-01T10:00:00+03:00')")
+        C.write(live, f"UPDATE gateways SET preferred = {int(live_star)} WHERE id = 1")
+    got = C.merge(tmp_path, S.by_name("clean_same"), before=stars)
+    assert C.rows(got.result, ("gateways",), STARS) == want
+
+
 def test_the_tokens_of_current_slots_are_live_the_rest_from_the_copy(tmp_path):
     got = C.merge(tmp_path, S.by_name("clean_added"), files={ENV: COPY_TOKENS},
                   etc=_live_env("GW_BOT_TOKEN_1=111:DUMMYlive\nGW_BOT_TOKEN_2=222:DUMMYlive\n"))

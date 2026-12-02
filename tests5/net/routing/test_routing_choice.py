@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.routing.live import active as act_mod
+from awgbot.agent.routing.live import tick as tick_mod
+from awgbot.agent.routing.store import ACTIVE
+
 from ._make import ON, World, slot, seen
 
 SWITCHED = "evt_regionalRouting_gateway_switched"
@@ -26,6 +30,15 @@ def _ticks(w: World, n: int) -> None:
 
 def _links(w: World) -> list[str]:
     return [a["link"] for op, a in w.route.journal if op == "route.active_put"]
+
+
+def _key(w: World) -> str:
+    """Записанный несущий — прямым чтением ключа: `active()` ключ без строки и ключ чужой линии сглаживает."""
+    return w.rt._core.store.get(ACTIVE)
+
+
+def _put_key(w: World, value: str) -> None:
+    w.rt._core.store.put(ACTIVE, value)
 
 
 def _mark(w: World, star: int | None, *, ahead: bool = False) -> None:
@@ -80,18 +93,21 @@ def test_the_mark_before_any_choice_moves_nothing_once_chosen(make, star):
 
 # ── ключ записан во всех ветках ──────────────────────────────────────────────
 
-@pytest.mark.parametrize(("stars", "alive", "settings", "want"), [
-    ((2,), {1, 2}, FAST, 2),               # предпочтительный отвечает
-    ((), {2}, FAST, 2),                    # предпочтительного нет — первый отвечающий по номеру
-    ((2,), set(), FAST, 2),                # никто не отвечает — предпочтительный
-    ((), set(), FAST, 1),                  # никто не отвечает, предпочтительного нет — первый по номеру
-    ((2,), {1, 2}, {}, 2),                 # функция выключена — первый в порядке без зондов
-    ((), {2}, {}, 1),
+# `puts` — вызовов маршрута: политика ставит его в первый по порядку до зондов, выбор — ещё раз, только если
+# выбран другой
+@pytest.mark.parametrize(("stars", "alive", "settings", "want", "puts"), [
+    ((2,), {1, 2}, FAST, 2, 1),            # предпочтительный отвечает
+    ((), {2}, FAST, 2, 2),                 # предпочтительного нет — первый отвечающий по номеру
+    ((2,), set(), FAST, 2, 1),             # никто не отвечает — предпочтительный
+    ((), set(), FAST, 1, 1),               # никто не отвечает, предпочтительного нет — первый по номеру
+    ((2,), {1, 2}, {}, 2, 1),              # функция выключена — первый в порядке без зондов
+    ((), {2}, {}, 1, 1),
 ], ids=["preferred", "none", "nobody", "nobody-no-star", "off", "off-no-star"])
-def test_the_cold_start_writes_the_carrier_in_every_branch(make, stars, alive, settings, want):
+def test_the_cold_start_writes_the_carrier_in_every_branch(make, stars, alive, settings, want, puts):
     w = _started(make, stars=stars, alive=alive, settings=settings)
-    assert w.rt.active().slot == want
+    assert _key(w) == str(want)
     assert _links(w)[-1] == f"awg-gw{want}"
+    assert len(_links(w)) == puts, "маршрут в цель политики поставлен дважды"
     if not settings:
         assert w.route.ops("route.probe") == [], "выключенная функция зондировала слоты"
 
@@ -109,7 +125,7 @@ def test_the_first_tick_without_a_carrier_writes_one_without_a_word(make, stars,
     w.route.alive = set(alive)
     w.admin(1)
     _ticks(w, 1)
-    assert w.rt.active().slot == want
+    assert _key(w) == str(want)
     assert _links(w)[-1] == f"awg-gw{want}"
     assert seen(w, SWITCHED) == [], "первый выбор сказан как переключение"
     assert w.rt.active().switched_at is None, "первый выбор потратил интервал автомата"
@@ -209,3 +225,160 @@ def test_release_of_the_carrier_skips_an_unavailable_preferred(make):
     _ticks(w, 6)
     w.rt.release(1)
     assert w.rt.active().slot == 2, "уход отдал трафик недоступному предпочтительному"
+
+
+def test_release_of_a_carrier_of_the_other_line_goes_to_the_first_ranked(make):
+    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2), slot(3, preferred=True)])
+    w.route.alive = {2, 3}
+    w.admin(1)
+    _put_key(w, "1")
+    w.rt.release(1)
+    assert _key(w) == "3" and w.route.route == "awg-gw3"
+
+
+def test_release_of_the_only_carrier_of_the_other_line_empties_the_key(make):
+    w = make(settings=dict(FAST), slots=[slot(1, usable=False)])
+    w.admin(1)
+    _put_key(w, "1")
+    w.rt.release(1)
+    assert _key(w) == ""
+
+
+# ── долг маршрута ────────────────────────────────────────────────────────────
+
+def _tick_ops(w: World) -> list[str]:
+    w.route.journal.clear()
+    _ticks(w, 1)
+    return [op for op, _a in w.route.journal]
+
+
+def _owed_tick(w: World, *, alone: bool = True) -> None:
+    """Такт с долгом маршрута: до зондов — ровно один вызов маршрута; `alone` — и за весь такт один (без
+    страховочной политики: вердикт несущего не сменился)."""
+    ops = _tick_ops(w)
+    puts = [i for i, op in enumerate(ops) if op == "route.active_put"]
+    probes = [i for i, op in enumerate(ops) if op == "route.probe"]
+    assert probes and len([i for i in puts if i < probes[0]]) == 1, ops
+    if alone:
+        assert len(puts) == 1, ops
+
+
+@pytest.mark.parametrize("refused", [1, 2])
+def test_a_refused_route_of_the_chosen_carrier_switches_nothing(make, refused):
+    """Маршрут выбранного не встал: зонд несущего без маршрута — не замер шлюза."""
+    w = make(settings=dict(FAST), slots=[slot(1, preferred=True), slot(2)])
+    w.route.alive = {1, 2}
+    w.admin(1)
+    w.route.refuse("route.active_put")
+    _ticks(w, refused)
+    w.route.allow("route.active_put")
+    _ticks(w, 10)
+    assert seen(w, SWITCHED) == [], "отказ маршрута обернулся переключением"
+    assert _key(w) == "1" and w.route.route == "awg-gw1"
+
+
+def test_while_the_route_of_the_chosen_is_owed_it_goes_once_per_tick_before_the_probes(make):
+    w = make(settings=dict(FAST), slots=[slot(1, preferred=True), slot(2)])
+    w.route.alive = {1, 2}
+    w.admin(1)
+    w.route.refuse("route.active_put")
+    _ticks(w, 1)
+    _owed_tick(w, alone=False)                         # вердикт несущего сменился — страховочная политика
+    _owed_tick(w)
+    w.route.allow("route.active_put")
+    _owed_tick(w, alone=False)                         # долг отдан; вердикт сменился — страховочная политика
+    assert "route.active_put" not in _tick_ops(w), "долг отдан, а маршрут ставится снова"
+
+
+def test_after_a_refused_switch_the_route_is_owed_before_the_probes(make):
+    w = _started(make)
+    _ticks(w, 3)
+    w.route.alive = {2}
+    w.route.refuse("route.active_put")
+    for _ in range(12):
+        _ticks(w, 1)
+        if _key(w) == "2":
+            break
+    assert _key(w) == "2" and w.route.route == "awg-gw1"
+    _owed_tick(w, alone=False)
+    _owed_tick(w)
+
+
+def test_a_route_refused_by_the_first_policy_is_owed_before_the_probes(make):
+    w = _started(make)
+    w.route.refuse("route.active_put")
+    _ticks(w, 1)
+    _owed_tick(w)
+
+
+def test_a_settled_tick_puts_no_route(make):
+    w = _started(make)
+    _ticks(w, 3)
+    assert "route.active_put" not in _tick_ops(w)
+
+
+# ── ключ не из выбора ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("star", [2, None])
+def test_the_cold_start_leaves_a_carrier_of_the_other_line_to_the_tick(make, star):
+    w = make(settings=dict(FAST), slots=[slot(1, usable=False), slot(2, preferred=star == 2)])
+    w.route.alive = {2}
+    w.admin(1)
+    _put_key(w, "1")
+    w.run_start()
+    assert w.route.ops("route.probe") == [] and _links(w) == []
+    assert _key(w) == "1"
+    _ticks(w, 3)                                       # замене нужна серия хороших
+    assert _key(w) == "2" and w.route.route == "awg-gw2"
+    assert [e.fields["reason"] for e in seen(w, SWITCHED)] == ["line"]
+
+
+def test_the_cold_start_treats_a_key_without_a_row_as_empty(make):
+    w = make(settings=dict(FAST), slots=[slot(1), slot(2)])
+    w.route.alive = {2}
+    w.admin(1)
+    _put_key(w, "9")
+    w.run_start()
+    assert w.route.ops("route.probe") != [], "ключ без строки сочтён записанным несущим"
+    assert _key(w) == "2" and w.route.route == "awg-gw2"
+
+
+def test_a_key_emptied_during_the_probes_is_not_written_back(make, monkeypatch):
+    """Снят последний слот, пока шли зонды: строка уходит позже ключа, такт видит прежний состав."""
+    w = _started(make, n=1, alive={1})
+    _ticks(w, 2)
+    core = w.rt._core
+    probe_all = tick_mod.probes.all_slots
+
+    def removed(c, found, act):
+        got = probe_all(c, found, act)
+        act_mod.release(core, 1)
+        w.slot_list = []
+        return got
+    monkeypatch.setattr(tick_mod.probes, "all_slots", removed)
+    w.route.journal.clear()
+    _ticks(w, 1)
+    assert _key(w) == "", "такт записал несущего снятого слота"
+    assert _links(w) == []
+
+
+@pytest.mark.parametrize("replacing", [False, True])
+def test_a_key_without_a_row_chooses_without_a_switch(make, replacing):
+    """Ключ называет слот, которого нет (после слияния копии): выбор ⭐ — не переключение, даже если окно ⭐
+    помнит провал резервным."""
+    w = make(settings=dict(FAST), slots=[slot(1, preferred=True, replacing=replacing), slot(2)])
+    w.route.alive = {2}
+    w.admin(1)
+    w.run_start()
+    _ticks(w, 7)
+    assert _key(w) == "2"
+    w.route.alive = {1, 2}
+    _put_key(w, "9")
+    _ticks(w, 1)
+    assert _key(w) == "1" and w.route.route == "awg-gw1"
+    assert seen(w, SWITCHED) == [], "выбор сказан как переключение"
+    assert w.rt.active().switched_at is None, "выбор потратил интервал автомата"
+    if not replacing:                                  # уходящий слот автомат уводит следующими тактами
+        _ticks(w, 6)
+        assert _key(w) == "1" and w.route.route == "awg-gw1"
+        assert seen(w, SWITCHED) == []

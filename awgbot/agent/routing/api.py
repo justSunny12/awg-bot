@@ -33,7 +33,6 @@ from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Doctor, D
                                         Grant, Lists, Monitor, Probe, SlotHealth, Subject, Switch)
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Net4
 
 
 class Api(Protocol):
@@ -101,7 +100,7 @@ class Api(Protocol):
     def switch(self, slot: SlotId) -> None:
         """Переложить трафик на слот рукой. Слот уже несёт трафик — ничего. Нет слота — `failed{why: no_slot}`; шлюз
         слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `failed{why: busy}`. События нет:
-        о своём действии администратору не говорится (`SwitchWhy.manual` не выпускается)."""
+        о своём действии администратору не говорится."""
 
     @act(time="script")
     @internal

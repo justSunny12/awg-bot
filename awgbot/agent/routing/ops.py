@@ -76,9 +76,9 @@ class Routing:
         c = self._core
         rows, found = self._rows()
         raw = c.store.get(ACTIVE)
-        carried = next((s for s in rows if str(s.id) == raw and not s.usable), None)
+        carried = act_mod.foreign(raw, rows)
         act = act_mod.active(c, found)
-        slot = int(carried.id) if carried is not None else (act.slot if act is not None else None)
+        slot = carried if carried is not None else (act.slot if act is not None else None)
         hold = c.store.get(HOLD)
         switched = c.store.get(SWITCHED)
         return Active(slot=None if slot is None else SlotId(slot),

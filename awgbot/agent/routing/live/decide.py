@@ -11,6 +11,9 @@
 Несущего нет (ключ не записан: первый слот, ключ опустел после слияния копии) — такт выбирает его сам: первый
 отвечающий в порядке `ranked`, никто — первый в порядке; функция выключена — первый в порядке без зондов. Это
 выбор, а не переключение: без события и без отметки времени (интервал автомата не тратится), как холодный старт.
+Выбранного автомат тем же тактом не трогает, а окно выбранного начинается заново: провалы, которые оно помнит со
+времён резервного, — не про несущего. Ключ сдвинула рука, пока шли зонды (и опустошила: слот снят), — выбора
+нет: состав, по которому выбирал бы такт, мог уже уйти.
 """
 from __future__ import annotations
 
@@ -66,6 +69,7 @@ def _choose(c: Core, r: Round) -> None:
     order = act_mod.ranked(r.found)
     g = next((g for g in order if r.results.get(g.slot) == "ok"), order[0])
     c.store.put(ACTIVE, str(g.slot))
+    window.reset(c, g.slot)                               # с чистого листа, как у переключения
     act_mod.forget(c, g.slot)                             # кэш зонда резервного — не про несущего
     r.chosen = r.act = r.prev = g
     r.verdict = r.results.get(g.slot, "down")
@@ -73,7 +77,7 @@ def _choose(c: Core, r: Round) -> None:
 
 def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) -> None:
     with c.store.tx():
-        if r.act is None and r.line is None and r.found:
+        if r.act is None and r.line is None and r.found and not hand_moved:
             _choose(c, r)
         if not engaged:
             # решение, а не измерение: выключение доступа администратором — не дребезг
@@ -113,7 +117,8 @@ def decide(c: Core, r: Round, *, engaged: bool, was_on: bool, hand_moved: bool) 
             c.store.put(HOLD, "")                        # ожил — удержание снято
             hold = ""
         unavailable = window.unavailable(c, r.act)
-        if (len(r.found) > 1 and unavailable and not hand_moved and c.failover() and hold != str(akey)):
+        if (len(r.found) > 1 and unavailable and not hand_moved and r.chosen is None and c.failover()
+                and hold != str(akey)):
             cand = next((g for g in act_mod.ranked(r.found, keep=r.act) if r.ups.get(g.slot, 0) >= UP_STREAK), None)
             if cand is not None and cand.slot != akey:
                 if window.interval_ok(c):
