@@ -117,7 +117,7 @@ class Table:
                     why = f"{e}: {e.refusal.detail}"
                 self._once("table", why, "slots: таблица адресов в туннеле не поставлена: %s")
                 error = sys_text(why, ERROR_MAX) or "-"
-                if st.text("lanmap_error") != error:   # пустая запись будила бы такты соседей зря
+                if st.text("lanmap_error") != error:   # то же значение — лишний коммит
                     with self._ctx.store.tx():
                         st.put("lanmap_error", error)
                 raise

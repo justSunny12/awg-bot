@@ -101,14 +101,13 @@ def _locked(ctx: Ctx) -> None:
     polled = ctx.clock.now()
     at = polled.timestamp()
     stamp = ctx.clock.moment(polled)
-    with ctx.store.tx():
+    with ctx.store.tx(counters=True):
         ctx.store.state_put(POLLED_AT, str(int(at)))
         _counters(ctx, peers, wire, boot, stamp)
         if links and image is not None and boot:
             # загрузка хоста не прочитана — поколение таблицы не назвать: такт учёта через шлюзы пропускается
             # целиком (базы и поколение не переписываются), иначе всё показание счётчиков легло бы в месяц
             _rf.accumulate(ctx.store, image, boot, _rf.counted(wire), stamp)
-        ctx.store.counted()
     if links:
         # чтение отказало — состав не известен: писать вслепую поверх живой таблицы нельзя
         if fault is None:

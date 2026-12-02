@@ -45,7 +45,7 @@
   связи с мессенджером едет в снимке), затем `gw.host.heal(probe.stale)` (обхода не было — нет; политика аплинка
   перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.own.tick()`, `gw.cfg.tick()`, `gw.keep.tick()`; отказ
   одного шага — строка журнала, следующие идут; сорвавшийся замер уходит планировщику после них;
-- такт `gw.mon.push` — снимок серверу: `OnDemand`, `wake` — `jobs.PUSH_WAKE` (модули ниже), не чаще механизма ядра
+- такт `gw.mon.push` — снимок серверу: `OnDemand`, `wake` — `jobs.PUSH_WAKE`: модули, чьи факты несёт снимок, не чаще механизма ядра
   `MIN_WAKE_GAP_S` (= `model.PUSH_GAP_S`); «🚑 Восстановить» будит его сам (`Timer.wake`), в том числе при отказе.
   Свежий снимок — `gw.channel.snapshot_put` (пустая дельта не уходит — решает канал);
 - действия после доставки `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (оба `Ack.eager`);

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.peers.model import IfaceRole
 from awgbot.proto import owners
@@ -70,8 +70,7 @@ class Store:
     # ── живость службы AWG ───────────────────────────────────────────────────
 
     def _put(self, key: str, value: str) -> None:
-        if self._state.put(key, value, skip_same=True):
-            self._kernel.note(COUNTERS)                   # отметка — после записи
+        self._state.put(key, value, skip_same=True)
 
     def server_ok(self) -> bool | None:
         raw = self._state.get(SERVER_OK)

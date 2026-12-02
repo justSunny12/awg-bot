@@ -40,13 +40,11 @@ from .errors import SnapshotWriteError, WriteBusy, WriteHeld
 log = logging.getLogger("awgbot.kernel")
 
 # ── вид транзакции ───────────────────────────────────────────────────────────
-# Любая запись в данные пользователей будит такты, назвавшие модуль в `wake`;
-# запись счётчиков (трафик, рукопожатия, отметки опроса) — только такты с
-# `wake_counters`: её пишет каждый опрос, и прочие такты крутились бы с ним. Поэтому писатели
-# счётчиков помечают транзакцию «counters», всё прочее — «data»; подписчик
-# коммита получает вид внешней транзакции. Внутри вложенных — старшинство
-# у «data»; запись после отметки счётчиков — «data». Подписчик — лёгкий:
-# отметка в памяти, не запись в базу.
+# Запись данных будит такты, назвавшие модуль в `wake`; запись счётчиков (трафик, рукопожатия, отметки опроса) —
+# только такты с `wake_counters`: её пишет каждый опрос, и прочие такты крутились бы с ним. Запись — данные, пока
+# писатель не объявил её счётчиком рамкой `tx(counters=True)` (шов состояния — по реестру, ключ не из `data`);
+# коммит — «счётчики», только если счётчиками объявлено каждое его изменение. Порядок записей, их число,
+# `immediate` и вложенность на вид не влияют. Счёт — по `total_changes` под рамками, как у `Commit.owners`.
 COUNTERS: Final = "counters"
 DATA: Final = "data"
 TxKind = Literal["counters", "data"]
@@ -209,14 +207,12 @@ class Kernel:
 
     # ── вид транзакции и подписчики коммита ──────────────────────────────────
 
-    def note(self, kind: TxKind) -> None:
-        """Писатели счётчиков зовут ПОСЛЕ своих записей: запоминаем счётчик изменений
-        соединения — всё, что запишут после, считается данными (непомеченный писатель ничего
-        не отмечает, но пишет)."""
-        if kind == DATA or getattr(self._txl, "kind", None) is None:
-            self._txl.kind = kind
-        if kind == COUNTERS:
-            self._txl.counters_changes = self.conn().total_changes
+    def _mode(self, conn: sqlite3.Connection, counting: bool) -> None:
+        """Сменить вид изменений потока: закрытый отрезок «счётчиков» идёт в счёт."""
+        if self._txl.counting:
+            self._txl.counted += conn.total_changes - self._txl.cmark
+        self._txl.cmark = conn.total_changes
+        self._txl.counting = counting
 
     def on_commit(self, fn: CommitHook) -> None:
         """`fn(commit)` — после каждого коммита внешней транзакции, в порядке подписки; подписка
@@ -257,9 +253,8 @@ class Kernel:
 
     def _committed(self, conn: sqlite3.Connection) -> None:
         self._commits += 1
-        kind: TxKind = getattr(self._txl, "kind", None) or DATA
-        if kind == COUNTERS and conn.total_changes != getattr(self._txl, "counters_changes", -1):
-            kind = DATA                                # после отметки счётчиков писали ещё — это данные
+        self._mode(conn, False)
+        kind: TxKind = COUNTERS if self._txl.counted == conn.total_changes - self._txl.start else DATA
         owners = frozenset() if self._txl.stray else frozenset(self._txl.owners)
         commit = Commit(kind, owners)
         for fn in tuple(self._subs):
@@ -270,7 +265,8 @@ class Kernel:
 
     # ── транзакция ───────────────────────────────────────────────────────────
 
-    def tx(self, *, immediate: bool = False, owner: str = "") -> AbstractContextManager[sqlite3.Cursor]:
+    def tx(self, *, immediate: bool = False, owner: str = "",
+           counters: bool | None = None) -> AbstractContextManager[sqlite3.Cursor]:
         """Транзакция с поддержкой вложенности: commit/rollback делает только внешний уровень.
         Всё внутри — один атомарный commit (и один fsync вместо десятков).
 
@@ -278,16 +274,18 @@ class Kernel:
         «прочитал — решил — записал». Не по умолчанию: длинная транзакция опросчика держала бы
         замок все свои чтения. Внутри уже идущей транзакции — без эффекта; при отказе замка
         глубина возвращается (поток не остаётся «внутри»), а «занято» — `errors.WriteBusy`. `owner` — имя
-        модуля, под чьей рамкой идёт запись (для `Commit.owners`). Отказ сторожа записи — откат и `errors.WriteHeld`.
+        модуля, под чьей рамкой идёт запись (для `Commit.owners`). `counters` — вид изменений под рамкой: True —
+        счётчики, False — данные, не назван — как у объемлющей (у внешней — данные). Отказ сторожа — `errors.WriteHeld`.
 
         Под снимком транзакция — только чтение: запись в ней (и сама просьба о замке записи) —
         `SnapshotWriteError`."""
-        return self._tx(immediate, owner)
+        return self._tx(immediate, owner, counters)
 
     def _begin_marks(self, conn: sqlite3.Connection) -> None:
         """Отметки внешнего уровня потока: вид, владельцы, действия после коммита."""
-        self._txl.kind = None
-        self._txl.counters_changes = -1
+        self._txl.counting = False
+        self._txl.counted = 0                          # изменений под рамками счётчиков
+        self._txl.cmark = conn.total_changes
         self._txl.owners = set()
         self._txl.owned = 0                            # изменений под рамками владельцев (внешними из них)
         self._txl.owner_depth = 0
@@ -297,7 +295,7 @@ class Kernel:
         self._txl.start = conn.total_changes
 
     @contextmanager
-    def _tx(self, immediate: bool, owner: str) -> Iterator[sqlite3.Cursor]:
+    def _tx(self, immediate: bool, owner: str, counters: bool | None) -> Iterator[sqlite3.Cursor]:
         conn = self.conn()
         depth: int = getattr(self._txl, "depth", 0)
         snap: int | None = getattr(self._txl, "snap", None)
@@ -320,6 +318,9 @@ class Kernel:
                     if isinstance(e, sqlite3.OperationalError) and getattr(e, "sqlite_errorname", "") == _BUSY_ERRNAME:
                         raise WriteBusy() from e
                     raise
+        was: bool = self._txl.counting
+        if counters is not None and counters != was:
+            self._mode(conn, counters)
         framed = bool(owner) and self._txl.owner_depth == 0
         if owner:
             self._txl.owner_depth += 1
@@ -369,6 +370,8 @@ class Kernel:
                         log.exception("действие после отката не исполнено")
             raise
         finally:
+            if self._txl.counting != was:
+                self._mode(conn, was)
             if owner:
                 self._txl.owner_depth -= 1
             self._txl.depth = depth

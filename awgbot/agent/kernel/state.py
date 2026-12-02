@@ -26,7 +26,7 @@ from typing import Final, Iterable, Sequence
 from awgbot.proto import owners
 
 from .clock import Clock
-from .db import COUNTERS, DATA, Kernel
+from .db import Kernel
 from .errors import KernelError
 
 log = logging.getLogger("awgbot.db")
@@ -72,8 +72,8 @@ def _now() -> str:
 class State:
     """Таблица состояния одного владельца. Транзакций не ведёт: пишет в транзакции
     вызывающего, а вне её — открывает свою под именем владельца таблицы (`Kernel.tx(owner=…)`).
-    Вид транзакции ставит сам: ключ-данные записи реестра (`data = [...]`) — «данные»,
-    прочие — «счётчики».
+    Вид записи ключа — по реестру, в чьей бы транзакции она ни шла: ключ-данные записи реестра
+    (`data = [...]`) — «данные», прочие — «счётчики» (рамка `tx(counters=…)` ядра).
     Ключ-секрет записи реестра (`secret = [...]`) в строки журнала не попадает."""
 
     def __init__(self, kernel: Kernel, table: str, *, owner: str, strict: bool = False,
@@ -126,12 +126,6 @@ class State:
             raise UnownedKeyError(prefix + "*")
         return FALLBACK
 
-    def _write(self, data: bool) -> None:
-        """Вид транзакции записи ключа: ключ данных — данные; прочее — счётчики, только в своей
-        транзакции (в транзакции вызывающего её вид решает он)."""
-        if data:
-            self._kernel.note(DATA)
-
     # ── чтение ───────────────────────────────────────────────────────────────
 
     def get(self, key: str) -> str | None:
@@ -154,14 +148,9 @@ class State:
     # ── запись ───────────────────────────────────────────────────────────────
 
     def _exec(self, data: bool, statement: str, args: tuple[object, ...]) -> int:
-        own = not self._kernel.conn().in_transaction
-        with self._kernel.tx(owner=self._owner) as cur:
+        with self._kernel.tx(owner=self._owner, counters=not data) as cur:
             cur.execute(statement, args)
-            changed = int(cur.rowcount)
-            self._write(data)
-            if own and not data and changed > 0:
-                self._kernel.note(COUNTERS)
-        return changed
+            return int(cur.rowcount)
 
     def put(self, key: str, value: str, *, skip_same: bool = False) -> bool:
         """Записать; ответ — была ли запись (`skip_same` — то же значение не пишется: запись того же —

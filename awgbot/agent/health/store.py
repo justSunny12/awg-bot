@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import ContextManager, Final
 
 from awgbot.agent.health.model import Resource
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.proto import owners
 
@@ -39,10 +39,8 @@ class Store:
     def snapshot(self) -> ContextManager[None]:
         return self._kernel.snapshot()
 
-    def _put(self, key: str, value: str, *, counters: bool = True) -> None:
-        # отметка счётчиков — после записи: всё записанное до неё в этой транзакции — счётчики
-        if self._state.put(key, value, skip_same=True) and counters:
-            self._kernel.note(COUNTERS)
+    def _put(self, key: str, value: str) -> None:
+        self._state.put(key, value, skip_same=True)          # вид записи — по ключу (шов)
 
     # ── загрузка ─────────────────────────────────────────────────────────────
 
@@ -73,9 +71,9 @@ class Store:
         self._put(f"res_lo_{resource}", str(lo))
 
     def armed_put(self, resource: Resource, armed: bool) -> None:
-        """Отметка взведённой тревоги — в транзакции подтверждения доставки: вид той транзакции решает
-        очередь, отметку счётчика здесь не ставим."""
-        self._put(f"res_alert_{resource}", "1" if armed else "0", counters=False)
+        """Отметка взведённой тревоги — в транзакции подтверждения доставки: вид той транзакции — по её
+        остальным записям."""
+        self._put(f"res_alert_{resource}", "1" if armed else "0")
 
 
 def _count(raw: str | None) -> int:

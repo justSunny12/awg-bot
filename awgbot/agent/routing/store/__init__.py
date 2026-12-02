@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.kernel.wholedb import Ro
 from awgbot.proto import owners
@@ -72,12 +72,9 @@ class Store:
         return self._db.conn().execute(sql, args)
 
     def _w(self, sql: str, args: tuple[object, ...] = (), *, counters: bool = False) -> int:
-        with self._db.tx() as cur:
+        with self._db.tx(counters=True if counters else None) as cur:
             cur.execute(sql, args)
-            n = int(cur.rowcount)
-            if counters and n:
-                self._kernel.note(COUNTERS)              # отметка — после записи
-        return n
+            return int(cur.rowcount)
 
     # ── ключи состояния ──────────────────────────────────────────────────────
     def get(self, key: str) -> str:

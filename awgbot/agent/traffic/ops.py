@@ -87,8 +87,8 @@ class Traffic:
             self._merge(source, target)
 
     def _merge(self, source: DeviceId, target: DeviceId) -> None:
-        self._ctx.store.merge(source, target)
-        self._ctx.store.counted()
+        with self._ctx.store.tx(counters=True):
+            self._ctx.store.merge(source, target)
 
     def poll(self) -> None:
         _poll.poll(self._ctx)

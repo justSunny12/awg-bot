@@ -34,10 +34,11 @@ class Store:
         self._kernel: Final = kernel
         self._module: Final = module
 
-    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
+    def tx(self, *, immediate: bool = False, counters: bool | None = None) -> ContextManager[sqlite3.Cursor]:
         """Транзакция ядра под именем модуля (вложенная — часть внешней); `immediate` — замок
-        записи с первой строки, для «прочитал — решил — записал»."""
-        return self._kernel.tx(immediate=immediate, owner=self._module)
+        записи с первой строки, для «прочитал — решил — записал»; `counters` — вид изменений под
+        рамкой (`Kernel.tx`)."""
+        return self._kernel.tx(immediate=immediate, owner=self._module, counters=counters)
 
     def conn(self) -> sqlite3.Connection:
         """Соединение потока: внутри транзакции — её соединение."""

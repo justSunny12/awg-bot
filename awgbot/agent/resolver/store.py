@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import ContextManager, Final
 
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.resolver.model import Decision
 from awgbot.proto import owners
@@ -43,9 +43,8 @@ class Store:
     def _flag(self, key: str) -> bool:
         return self._state.get(key) == "1"
 
-    def _flag_put(self, key: str, on: bool, *, counters: bool = True) -> None:
-        if self._state.put(key, "1" if on else "0", skip_same=True) and counters and self._kernel.conn().in_transaction:
-            self._kernel.note(COUNTERS)          # в чужой транзакции — после записи; своя отмечается швом
+    def _flag_put(self, key: str, on: bool) -> None:
+        self._state.put(key, "1" if on else "0", skip_same=True)
 
     # ── решение администратора ───────────────────────────────────────────────
 
@@ -77,8 +76,8 @@ class Store:
         return self._flag(ADMIN_ALERT)
 
     def admin_alert_put(self, on: bool) -> None:
-        """В транзакции подтверждения доставки: её вид решает очередь."""
-        self._flag_put(ADMIN_ALERT, on, counters=False)
+        """В транзакции подтверждения доставки: её вид — по её остальным записям."""
+        self._flag_put(ADMIN_ALERT, on)
 
     def admin_failed(self) -> bool:
         return self._flag(ADMIN_FAILED)

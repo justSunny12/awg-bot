@@ -12,7 +12,7 @@ import sqlite3
 from typing import ContextManager, Final, Mapping, Sequence
 
 from awgbot.agent.kernel import storebase
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.kernel.wholedb import Ro
 
@@ -187,16 +187,12 @@ class Store:
 
     def misses_put(self, seen: Mapping[str, Sequence[str]]) -> None:
         """Счёт целиком; пустой — записи нет вовсе. То же значение не пишется. Зовётся в
-        транзакции вызывающего: она помечается как запись счётчиков."""
+        транзакции вызывающего."""
         if seen:
             body = json.dumps({actor: list(seen[actor]) for actor in sorted(seen)}, ensure_ascii=False)
-            wrote = self._state.put(MISSES, body, skip_same=True)
-        else:
-            wrote = self._state.has(MISSES)
-            if wrote:
-                self._state.delete(MISSES)
-        if wrote:
-            self._kernel.note(COUNTERS)
+            self._state.put(MISSES, body, skip_same=True)
+        elif self._state.has(MISSES):
+            self._state.delete(MISSES)
 
     # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
 

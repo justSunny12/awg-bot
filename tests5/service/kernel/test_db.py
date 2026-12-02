@@ -122,25 +122,41 @@ def test_busy_on_the_first_write_of_a_deferred_transaction_stays_a_database_erro
 
 # ── вид и владелец ───────────────────────────────────────────────────────────
 
-def test_the_kind_is_counters_only_when_noted_after_the_writes(k):
+def test_an_unmarked_write_before_or_after_a_counters_frame_makes_the_commit_data(k):
     got = heard(k)
     with k.tx():
-        put(k, "a")
-        k.note(COUNTERS)
+        put(k, "a")                                # непомеченная запись до рамки счётчиков
+        with k.tx(counters=True):
+            put(k, "b")
     with k.tx():
-        k.note(COUNTERS)
-        put(k, "b")
-    with k.tx():
-        with k.tx():
+        with k.tx(counters=True):
             put(k, "c")
-            k.note(COUNTERS)
-        put(k, "d")                                # вложенный уровень отметил, внешний писал после
-    with k.tx():
-        put(k, "e")
+        put(k, "d")                                # и после неё
+    assert [c.kind for c in got] == [DATA, DATA], "чужая непомеченная запись объявлена счётчиками"
+
+
+def test_a_counters_frame_declares_only_what_is_written_under_it(k):
+    got = heard(k)
+    with k.tx(counters=True):
+        put(k, "a")
+    with k.tx(counters=True):
         with k.tx():
-            put(k, "f")
-            k.note(COUNTERS)                       # после отметки ничего не писали — счётчики
-    assert [c.kind for c in got] == [COUNTERS, DATA, DATA, COUNTERS], "вид транзакции посчитан не так"
+            put(k, "b")                            # вложенная без слова — как объемлющая
+    with k.tx(counters=True):
+        with k.tx(counters=False):
+            put(k, "c")                            # вложенная «данные» под рамкой счётчиков
+    with k.tx():
+        with pytest.raises(ValueError):
+            with k.tx(counters=True):
+                put(k, "d")
+                raise ValueError("DUMMY")
+        put(k, "e")                                # рамка упала и поймана — дальше снова данные
+    with k.tx(counters=True):
+        pass                                       # пустая — коммита нет
+    with k.tx(immediate=True, counters=True):
+        put(k, "f")
+        put(k, "g")                                # число записей и замок вид не меняют
+    assert [c.kind for c in got] == [COUNTERS, COUNTERS, DATA, DATA, COUNTERS], "вид рамки посчитан не так"
 
 
 def test_the_commit_names_the_modules_whose_frames_wrote(k):

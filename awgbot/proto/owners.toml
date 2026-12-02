@@ -53,8 +53,9 @@
 #              линии текущий слот — текущий, снятый — ключ прочь, и у ключей его семейств `stateprefix`; прочее —
 #              по основе результата).
 #   data       ключи-данные: `["private_dns_decision"]` — их запись шов отмечает видом транзакции «данные»
-#              (она будит такты, ждущие изменений владельца); запись прочих ключей — «счётчики». Поле обязательно:
-#              у записи без ключей-данных — `data = []` (выбор сделан, а не забыт).
+#              (она будит такты, ждущие изменений владельца); запись прочих ключей — «счётчики». Вид решает ключ,
+#              где бы запись ни шла; у владельца, которого никто не называет в `wake`, поле ни на что не влияет.
+#              Поле обязательно: у записи без ключей-данных — `data = []` (выбор сделан, а не забыт).
 #   secret     ключи-секреты: `["email_password"]` — значение не идёт в журнал действий, данные отказа
 #              и строки журнала процесса; в копии — шифрованным, как всё.
 #
@@ -233,7 +234,7 @@ data = []
 [state.st_devices]
 owner = "agent.devices"
 keys = ["admin_bootstrap_device"]
-data = []
+data = ["admin_bootstrap_device"]
 
 # номер загрузки хоста при последней сверке блокировок ядра (`health.boot().id`) — факт этого хоста
 [state.st_blocks]
@@ -614,7 +615,12 @@ backup.gwlink_lan_feeds_checked = "line"
 backup.lanmap_text = "line"
 backup.lanmap_error = "line"
 backup.smb_tunnel_applied = "current"
-data = []
+data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
+        "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
+        "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
+        "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
+        "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_cancel_N", "gw_bot_me_N",
+        "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N"]
 
 # ── семейства ключей ────────────────────────────────────────────────────────
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём — тоже
@@ -647,7 +653,7 @@ owner = "agent.slots"
 owner = "agent.gw.host"
 keys = ["seen", "month", "month_got", "issued_at", "uplink_txn"]
 backup = "out"
-data = []
+data = ["month", "month_got"]
 secret = ["uplink_txn"]
 
 # ── gw.channel ──────────────────────────────────────────────────────────────
@@ -657,7 +663,7 @@ secret = ["uplink_txn"]
 owner = "agent.gw.channel"
 keys = ["server", "queue", "retry"]
 backup = "out"
-data = []
+data = ["server", "queue", "retry"]
 
 # ── gw.sshaccess ────────────────────────────────────────────────────────────
 [state.st_gw_sshaccess]
@@ -692,7 +698,7 @@ data = []
 owner = "agent.gw.rekey"
 keys = ["state", "next", "prev"]
 backup = "out"
-data = []
+data = ["next", "prev"]
 secret = ["next", "prev"]
 
 # ── gw.join ─────────────────────────────────────────────────────────────────
@@ -712,7 +718,7 @@ secret = ["join"]
 owner = "agent.gw.cfg"
 keys = ["doc", "declined", "pending", "wait", "token_note"]
 backup = "out"
-data = []
+data = ["doc", "declined", "pending", "wait", "token_note"]
 secret = ["pending"]
 
 # ── gw.keep ─────────────────────────────────────────────────────────────────
@@ -720,7 +726,7 @@ secret = ["pending"]
 owner = "agent.gw.keep"
 keys = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
 backup = "out"
-data = []
+data = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
 secret = ["base", "ask"]
 
 # ── gw.upd ──────────────────────────────────────────────────────────────────

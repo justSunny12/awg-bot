@@ -37,7 +37,7 @@ from typing import Callable, Final
 from awgbot.proto.errors import ApiError
 from awgbot.proto.idem import Outcome
 
-from .db import COUNTERS, KERNEL, Kernel
+from .db import KERNEL, Kernel
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -75,8 +75,9 @@ class DbIdem:
     def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
         now = int(self._clock())
         # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
-        # ключом иначе занял бы ключ дважды.
-        with self._kernel.tx(immediate=True, owner=KERNEL) as cur:
+        # ключом иначе занял бы ключ дважды. Запись служебная (рамка счётчиков): не повод считать данные
+        # пользователей изменившимися.
+        with self._kernel.tx(immediate=True, owner=KERNEL, counters=True) as cur:
             row = cur.execute("SELECT print, state, boot, outcome, expires FROM kernel_idem "
                               "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
             mine = row is not None and row["state"] == RUN and row["boot"] == self._boot
@@ -91,7 +92,6 @@ class DbIdem:
                 # прерванная становится завершённой с этим исходом: следующий повтор читает уже её
                 cur.execute("UPDATE kernel_idem SET state = ?, outcome = ? WHERE scope = ? AND key = ?",
                             (DONE, _dump(kept), scope, key))
-                self._kernel.note(COUNTERS)
                 return kept
             actor, cut, _ = key.partition("|")
             if cut:
@@ -102,24 +102,20 @@ class DbIdem:
             cur.execute("INSERT OR REPLACE INTO kernel_idem (scope, key, print, state, boot, outcome, at, expires) "
                         "VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
                         (scope, key, print_, RUN, self._boot, now, now + self._ttl))
-            # служебная запись: не повод считать данные пользователей изменившимися
-            self._kernel.note(COUNTERS)
         return None
 
     def finish(self, scope: str, key: str, outcome: Outcome) -> None:
-        with self._kernel.tx(owner=KERNEL) as cur:
+        with self._kernel.tx(owner=KERNEL, counters=True) as cur:
             cur.execute("UPDATE kernel_idem SET state = ?, outcome = ? "
                         "WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
                         (DONE, _dump(outcome), scope, key, RUN, self._boot))
-            self._kernel.note(COUNTERS)
 
     def drop(self, scope: str, key: str) -> None:
         """Действие не исполнено — ключ свободен. Снимается только своя
         исполняющаяся запись: завершённый исход отказ повтора не стирает."""
-        with self._kernel.tx(owner=KERNEL) as cur:
+        with self._kernel.tx(owner=KERNEL, counters=True) as cur:
             cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
                         (scope, key, RUN, self._boot))
-            self._kernel.note(COUNTERS)
 
     # ── потолок области ──────────────────────────────────────────────────────
 
@@ -165,7 +161,7 @@ class DbIdem:
         size = max(1, int(batch))
         total = 0
         while True:
-            with self._kernel.tx(owner=KERNEL) as cur:
+            with self._kernel.tx(owner=KERNEL, counters=True) as cur:
                 due = "expires <= ? AND NOT (state = ? AND boot = ?)"
                 removed = 0
                 # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк
@@ -174,7 +170,6 @@ class DbIdem:
                                 f"SELECT scope, key FROM kernel_idem WHERE {due} LIMIT ?)",
                                 (now, RUN, self._boot, size))
                     removed = int(cur.rowcount)
-                    self._kernel.note(COUNTERS)
             total += removed
             if removed < size:
                 return total

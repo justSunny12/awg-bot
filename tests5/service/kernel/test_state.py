@@ -85,6 +85,41 @@ def test_outside_a_transaction_the_write_is_its_owners_and_its_kind_follows_the_
         (COUNTERS, frozenset({"health"})), (DATA, frozenset({"resolver"})), (COUNTERS, frozenset({"resolver"}))]
 
 
+def test_inside_a_callers_transaction_the_kind_follows_the_data_mark_as_well(k):
+    """Вид записи ключа — по реестру, в чьей бы транзакции она ни шла; ключ-данные делает данными и
+    транзакцию со счётчиками, и рамку счётчиков вокруг себя."""
+    got: list[Commit] = []
+    k.on_commit(got.append)
+    resolver = State(k, "st_resolver", owner="resolver", strict=True)
+    with k.tx():
+        health(k).put("host_metrics", "y")
+    with k.tx():
+        resolver.put("private_dns_decision", "off")
+    with k.tx():
+        resolver.put("resolver_alerted", "0")
+    with k.tx():
+        resolver.put("resolver_alerted", "1")
+        resolver.put("private_dns_decision", "on")
+    with k.tx(counters=True):
+        resolver.put("private_dns_decision", "off")
+    assert [c.kind for c in got] == [COUNTERS, DATA, COUNTERS, DATA, DATA]
+
+
+def test_a_counters_key_in_a_callers_transaction_is_counters_whatever_its_shape(k):
+    """Одна запись, две, замок записи с первой строки — вид один."""
+    got: list[Commit] = []
+    k.on_commit(got.append)
+    st = health(k)
+    with k.tx(owner="health"):
+        st.put("host_metrics", "a")
+    with k.tx(owner="health"):
+        st.put("host_metrics", "b")
+        st.put("host_metrics", "c")
+    with k.tx(immediate=True, owner="health"):
+        st.put("host_metrics", "d")
+    assert [c.kind for c in got] == [COUNTERS, COUNTERS, COUNTERS], "вид ключа-счётчика зависит от формы транзакции"
+
+
 def test_inside_a_transaction_the_write_belongs_to_it(k):
     got: list[Commit] = []
     k.on_commit(got.append)

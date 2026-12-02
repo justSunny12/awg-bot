@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import ContextManager, Final, Iterable, Mapping, Sequence
 
 from awgbot.agent.kernel import storebase
-from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.kernel.wholedb import Ro, Row
 from awgbot.proto import owners
@@ -101,15 +101,11 @@ class Store:
         self._db: Final = storebase.Store(kernel, module=MODULE)
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
-        return self._db.tx(immediate=immediate)
+    def tx(self, *, immediate: bool = False, counters: bool | None = None) -> ContextManager[sqlite3.Cursor]:
+        return self._db.tx(immediate=immediate, counters=counters)
 
     def snapshot(self) -> ContextManager[None]:
         return self._kernel.snapshot()
-
-    def counted(self) -> None:
-        """Запись транзакции до этого места — счётчики: не повод для пакета переезда."""
-        self._kernel.note(COUNTERS)
 
     def _q(self, sql: str, args: Sequence[object] = ()) -> sqlite3.Cursor:
         return self._db.conn().execute(sql, tuple(args))

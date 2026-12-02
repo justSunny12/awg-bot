@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, Mapping
 from awgbot.proto.errors import clip
 from awgbot.proto.idem import Outcome
 
-from .db import COUNTERS, KERNEL, Kernel
+from .db import KERNEL, Kernel
 
 if TYPE_CHECKING:                       # диспетчер тянет транспорт — ядру нужен только тип вызова
     from awgbot.proto.dispatch import Call
@@ -93,11 +93,10 @@ class ActionLog:
         правило одно, каким бы путём строка ни пришла."""
         if not actor.startswith(LOGGED):
             return
-        with self._kernel.tx(owner=KERNEL) as cur:
+        # журнал — местная служебная запись (рамка счётчиков): данные пользователей от неё не изменились
+        with self._kernel.tx(owner=KERNEL, counters=True) as cur:
             cur.execute("INSERT INTO action_log (at, actor, op, target, outcome, req) VALUES (?, ?, ?, ?, ?, ?)",
                         (stamp(self._clock()), actor, op, target, outcome, req))
-            # журнал — местная служебная запись: данные пользователей от неё не изменились
-            self._kernel.note(COUNTERS)
 
     def _target(self, op: str, kwargs: Mapping[str, Any]) -> str:
         if self._target_of is None:
@@ -144,13 +143,12 @@ class ActionLog:
         total = 0
         while want is None or total < want:
             step = size if want is None else min(size, want - total)
-            with self._kernel.tx(owner=KERNEL) as cur:
+            with self._kernel.tx(owner=KERNEL, counters=True) as cur:
                 removed = 0
                 # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк
                 if cur.execute(select, (*args, 1)).fetchone() is not None:
                     cur.execute(f"DELETE FROM action_log WHERE id IN ({select})", (*args, step))
                     removed = int(cur.rowcount)
-                    self._kernel.note(COUNTERS)
             total += removed
             if removed < step:
                 break

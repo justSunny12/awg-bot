@@ -111,8 +111,8 @@ BOOT_ID = "0f0e0d0c-DUMMY"
 CONTRACT = "2"                                   # штамп договора линка в стоящем конфиге
 
 # соседи, которых монитор зовёт в такте, и типы, что они отдают
-WAKE = frozenset({"gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.cfg", "gw.keep",
-                  "gw.upd", "gw.join", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram"})
+WAKE = frozenset({"gw.host", "gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
+                  "channels.telegram"})
 
 
 def chk(code: str, ok: bool | None, group: Group = "", *, heal: bool = False, off: bool = False,
