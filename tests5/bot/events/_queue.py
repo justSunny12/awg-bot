@@ -28,6 +28,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.api import Port
 from awgbot.bot.events.loop import Loop
 from awgbot.bot.store import open_store
+from awgbot.bot.store import sent as journal
 from awgbot.bot.tg.pace import Backoff, Pace
 from awgbot.proto.errors import ApiError
 from tests5.bot._agent import LIMIT_S, Agent
@@ -54,6 +55,7 @@ class Queue:
         self.zero: set[int] = set()
         self.refuse_ack = 0
         self.block: threading.Event | None = None
+        self.hold_waiting: threading.Event | None = None
         self.idle_s = 0.05
 
     def put(self, *events: Event) -> None:
@@ -62,9 +64,12 @@ class Queue:
                 self.rows[e.seq] = e
             self.cond.notify_all()
 
-    def digest(self, d: Digest) -> None:
+    def digest(self, d: Digest, *rows: Event) -> None:
+        """Сводка; `rows` — её строки: их отдаёт `waiting`, а `wait` — только в сводке."""
         with self.cond:
             self.digests.append(d)
+            for e in rows:
+                self.rows[e.seq] = e
             self.cond.notify_all()
 
     def signal(self, n: int, name: str, fields: str = "{}") -> None:
@@ -73,8 +78,9 @@ class Queue:
             self.cond.notify_all()
 
     def _batch(self, signal: int) -> Batch:
-        return Batch(events=tuple(self.rows[s] for s in sorted(self.rows)), digests=tuple(self.digests),
-                     signals=tuple(s for s in self.signals if s.n > signal))
+        grouped = {s for d in self.digests for s in d.seqs}
+        return Batch(events=tuple(self.rows[s] for s in sorted(self.rows) if s not in grouped),
+                     digests=tuple(self.digests), signals=tuple(s for s in self.signals if s.n > signal))
 
     def wait(self, channel: str, timeout_s: int = 25, signal: int = 0, kinds: Any = None) -> Batch:
         with self.cond:
@@ -91,6 +97,9 @@ class Queue:
     def waiting(self, channel: str) -> list[Event]:
         with self.cond:
             self.waitings += 1
+        if self.hold_waiting is not None:
+            self.hold_waiting.wait(LIMIT_S)
+        with self.cond:
             return [self.rows[s] for s in sorted(self.rows)]
 
     def ack(self, channel: str, seqs: list[int], outcome: str = "delivered") -> int:
@@ -135,6 +144,12 @@ def line(seq: int, *, kind: str = "evt_test_ping", variant: str = "", role: str 
     base = event(kind, variant, role, fields if fields is not None else {}, actions=actions, quiet=quiet,
                  participant=participant)
     return replace(base, seq=seq, eid=eid if eid is not None else seq, live=live, live_end=end)
+
+
+def journaled(db: Any, e: Event) -> frozenset[int]:
+    """Чаты, куда строка записана в журнал отправленного."""
+    k = (e.seq, e.eid, str(e.kind), str(e.at))
+    return journal.chats(db, [k]).get(k, frozenset())
 
 
 def sent_ok(start: int = 100) -> Reply:
@@ -216,4 +231,4 @@ class Rig:
         return [m for m in self.tg.sent if m.__api_method__ == method]
 
 
-__all__ = ["OWN", "Queue", "Rig", "admin", "binding", "line", "per_chat", "sent_ok"]
+__all__ = ["OWN", "Queue", "Rig", "admin", "binding", "journaled", "line", "per_chat", "sent_ok"]

@@ -7,27 +7,37 @@
 вызов: служебное и адресное (`wait`, `waiting`, `ack`, `identity.*`) — от имени адаптера; чтения для показа
 (`reads`, построители живых сообщений) — от имени человека чата, внутри них самих.
 
-Исход строки (бот только называет факт; что дальше — правило агента): дошло хоть по одному адресу — `delivered`;
-ни по одному, а у какого-то адреса сеть или пауза Telegram — `failed_network` (событие ждёт, срочное агент шлёт
-письмом); иначе — `failed_other`, в том числе когда адресов нет или чтение для показа отказало `denied` у всех.
-Адрес, до которого очередь не дошла (пауза, сбой чтения), исхода не имеет: строка без исхода ждёт следующего круга.
+Исход строки (бот только называет факт; что дальше — правило агента) называется, когда исход есть у каждого её
+адреса, — `ok`, сеть или пауза Telegram, прочее (отказ Telegram, `denied` чтения для показа, сбой построения):
+дошло хоть по одному — `delivered`; ни по одному, а у какого-то адреса сеть или пауза Telegram — `failed_network`
+(событие ждёт, срочное агент шлёт письмом); иначе — `failed_other`, в том числе когда адресовать некого. Адрес, до
+которого очередь не дошла (пауза, сбой чтения, агент не ответил), исхода не имеет: строка ждёт следующего круга и
+на нём уходит только туда, куда ещё не ушла (журнал отправленного); не дошла никуда, а сеть уже легла — исход
+`failed_network` сразу, до паузы.
 
-Ровно один раз. Строка, уже взятая в работу, второй раз не берётся, пока исход не назван. После первой удачной
-отправки строка записывается в журнал отправленного (`store/sent`), и до принятого исхода повторная выдача той же
-строки — только `ack`, без отправки: так переживается отказ `ack`, его ответ 0 (действие «после доставки» отказало)
-и гибель процесса между отправкой и подтверждением. Сверка журнала — на старте и после каждого привета агента:
-запись, чьей строки нет среди ждущих (`waiting`), снимается; есть — `ack(delivered)` без отправки. Сводку журнал
-не помнит: у её строк нет полей, по которым её узнать.
+Ровно один раз. Строка, уже взятая в работу, второй раз не берётся, пока исход не назван. Удачная отправка в чат
+записывается в журнал отправленного (`store/sent`) — по паре (строка, чат), сводка — по каждой своей строке
+(момент и номер события её строк — из `waiting`): до принятого исхода повторная выдача той же строки в этот чат не
+уходит, а у которой записи есть во всех её чатах — получает только `ack`. Так переживается отказ `ack`, его ответ
+0 (действие «после доставки» отказало) и гибель процесса между отправкой и подтверждением; отправку и запись
+остановка процесса не разрывает (ждёт их до своего предела). Сверка журнала — на старте и после каждого привета
+агента: запись, чьей строки нет среди ждущих (`waiting`), снимается.
 
 Сигналы — по номеру поколениями: номер агента живёт до разрыва соединения, поэтому на каждом привете номер
 сбрасывается в 0, а ответ ожидания, начатого до сброса, номер не поднимает (его сигналы исполняются — сброс кэша
-повторять безвредно). `sig_access_changed` — сброс кэша входа актора (без поля — всех); `sig_settings_changed` —
-пояс показа заново и сброс кэша всех.
+повторять безвредно); пропуск номеров в том же поколении (ответ потерялся) — как перемена всего: пояс заново и
+сброс кэша всех. `sig_access_changed` — сброс кэша входа актора (без поля — всех); `sig_settings_changed` — пояс
+показа заново и сброс кэша всех; пояс не получен — номер не поднимается, сигнал придёт снова.
 
-Пауза. Сеть или пауза Telegram (`pace.Backoff`): исход называется сразу, дальше цикл спит — новых строк не берёт
-и `wait` не зовёт (ждущие строки отдаются сразу, и цикл крутился бы вхолостую). Агент не ответил или круг ничего не
-сдвинул (адресат не прочитан, `ack` отказал) — отступ от `LOCAL_RETRY_FIRST` до `LOCAL_RETRY_LAST` со сдвигом,
-строка журнала — раз на значение отказа.
+Пауза. Сеть или пауза Telegram (`pace.Backoff`): дальше цикл спит — новых строк не берёт и `wait` не зовёт
+(ждущие строки отдаются сразу, и цикл крутился бы вхолостую). Агент не ответил, `ack` отказал хоть у одной строки
+или ни один исход не принят (адресат не прочитан, ответ 0) — отступ от `LOCAL_RETRY_FIRST` до `LOCAL_RETRY_LAST`
+со сдвигом, строка журнала — раз на значение отказа.
+
+Сбой доставки в чат делится: агент не ответил на чтение для показа или соединение оборвалось — исхода у адреса нет,
+остальные строки чата ждут следующего круга (не обгоняют); прочее (ошибка кода, построения, ответа агента
+`invalid`/`internal`) — исход адреса «прочее», строка журнала раз на строку и класс сбоя, очередь чата идёт дальше:
+строка, падающая всякий раз, не держит чат.
 
 Чего бот не решает: кому и будет ли событие (строки по виду не отбрасываются), беспокоить ли ночью (звук — признак
 `quiet` строки), письмо о срочном — всё у агента.
@@ -72,30 +82,50 @@ WAIT_S: Final = 25
 MENU: Final = "open:menu"            # окно итогов со своей «⬅️ В меню»
 UPDATE: Final = "do:update"          # объявление обновления: прежние окна итогов гаснут
 _PAUSING: Final = frozenset({"network", "later"})
+# агент не ответил или соединение с ним оборвалось: у адреса исхода нет, строка ждёт следующего круга
+_TEMPORARY: Final = frozenset({"unavailable", "closing", "timeout", "busy"})
 _TAGS: Final = re.compile(r"<[^>]*>")
+SETTLE_S: Final = 2.5                # с — столько остановка ждёт начатую отправку и её запись в журнал
 
 Forget = Callable[[str | None], None]
 
 
 @dataclass
 class _Item:
-    """Строка или сводка в работе круга: чаты-адреса и исход каждого (`ok`, `network`, `later`, `other`)."""
+    """Строка или сводка в работе круга: чаты-адреса, строки очереди (`keys` — что пишется в журнал), чаты, куда
+    она уже ушла (`done`, из журнала), и исход каждого адреса этого круга (`ok`, `network`, `later`, `other`)."""
     seqs: tuple[int, ...]
     chats: tuple[int, ...]
+    keys: tuple[journal.Key, ...]
+    done: frozenset[int] = frozenset()
     event: Event | None = None
     digest: Digest | None = None
     got: dict[int, str] = field(default_factory=dict)
-    noted: bool = False
 
     def outcome(self) -> str | None:
-        found = [self.got.get(c) for c in self.chats]
-        if "ok" in found:
-            return "delivered"
-        if any(x in _PAUSING for x in found):
-            return "failed_network"
+        found = [self.got.get(c) for c in self.chats if c not in self.done]
+        reached = bool(self.done) or "ok" in found
+        paused = any(x in _PAUSING for x in found)
         if None in found:
-            return None
-        return "failed_other"
+            # дошла до одного, а до другого очередь не дошла — ждать; не дошла никуда, а сеть легла — назвать сразу
+            return "failed_network" if paused and not reached else None
+        if reached:
+            return "delivered"
+        return "failed_network" if paused else "failed_other"
+
+
+def _key(event: Event) -> journal.Key:
+    return (int(event.seq), int(event.eid), str(event.kind), str(event.at))
+
+
+def _why(e: BaseException) -> str:
+    return e.name if isinstance(e, RemoteError) else type(e).__name__
+
+
+def _temporary(e: BaseException) -> bool:
+    if isinstance(e, RemoteError):
+        return e.name in _TEMPORARY or str(e.data.get("why", "")) in _TEMPORARY
+    return isinstance(e, (ConnectionError, TimeoutError))
 
 
 def _name(event: Event) -> str:
@@ -147,26 +177,33 @@ def _sig_actor(s: Signal) -> str | None:
 
 class Loop:
     """Цикл доставки одного бота. `forget` — сброс кэша входа (актор или все); `rezone` — пояс показа от агента в
-    хранилище; `username` — имя своего бота для ссылок (пусто — ссылки текстом); `now` — часы журнала и снимков;
-    `sleep` — сон пауз (по умолчанию — сон темпа); `pause` — отступ после отказа агента (первый, последний)."""
+    хранилище (агент не ответил — исключение: номер сигнала не поднимается); `username` — имя своего бота для
+    ссылок (пусто — ссылки текстом); `now` — часы журнала и снимков; `sleep` — сон пауз (по умолчанию — сон темпа);
+    `pause` — отступ после отказа агента (первый, последний); `settle_s` — сколько отмена ждёт начатую отправку и
+    её запись в журнал."""
 
     def __init__(self, link: Link, bot: Bot, db: Db, *, pace: Pace, forget: Forget,
                  rezone: Callable[[], Awaitable[Any]], username: Callable[[], str],
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  sleep: Callable[[float], Awaitable[Any]] | None = None,
                  pause: tuple[float, float] = (timeouts.LOCAL_RETRY_FIRST, timeouts.LOCAL_RETRY_LAST),
-                 net: Backoff | None = None) -> None:
+                 net: Backoff | None = None, settle_s: float = SETTLE_S) -> None:
         self._link, self._bot, self._db, self._pace = link, bot, db, pace
         self._queue = link.of(eventq_api.Api, "notify.eventq")
         self._forget, self._rezone, self._username, self._now = forget, rezone, username, now
         self._sleep = sleep or pace.sleep
         self._first, self._last = pause
         self._net = net or Backoff()
+        self._settle_s = settle_s
         self._n = 0                      # наибольший номер сигнала нынешнего поколения
         self._gen = 0                    # поколение: растёт на каждом привете
         self._recheck = True             # сверить журнал до следующего ожидания
         self._busy: set[int] = set()     # строки в работе: исход ещё не назван
+        # уже названное журналом — строка на значение, не на каждый круг
         self._said: set[tuple[str, str]] = set()
+        self._unread: set[tuple[rcpt.Key, str]] = set()
+        self._broken: set[tuple[int, str]] = set()
+        self._faults: set[tuple[tuple[int, ...], str]] = set()
         self._hold = 0.0                 # пауза круга после сети или 429
         self._tz: tzinfo = timezone.utc
 
@@ -188,7 +225,7 @@ class Loop:
                 why = (e.name, str(e.data.get("why", ""))) if isinstance(e, RemoteError) else (type(e).__name__, "")
                 if why not in self._said:
                     self._said.add(why)
-                    log.warning("events: очередь событий недоступна (%s %s) — повтор с отступом", *why)
+                    log.warning("events: круг очереди событий не прошёл (%s %s) — повтор с отступом", *why)
                 rest = None
             if rest is None:
                 await self._sleep(backoff.jitter(delay))
@@ -211,32 +248,37 @@ class Loop:
 
     # ── сигналы ──────────────────────────────────────────────────────────────
     async def _signals(self, signals: Iterable[Signal], gen: int) -> None:
+        got = list(signals)
         rezone = False
-        top = 0
-        for s in signals:
-            top = max(top, int(s.n))
+        for s in got:
             if s.name == ev.sig_access_changed:
                 self._forget(_sig_actor(s))
             elif s.name == ev.sig_settings_changed:
                 rezone = True
+        numbers = [int(s.n) for s in got]
+        if gen == self._gen and numbers and self._n > 0 and min(numbers) > self._n + 1:
+            rezone = True                                # номера пропущены: что было в пропуске — не узнать
         if rezone:
             await self._rezone()
             self._forget(None)
         if gen == self._gen:
-            self._n = max(self._n, top)
+            self._n = max([self._n, *numbers])
 
     # ── сверка журнала ───────────────────────────────────────────────────────
     async def _reconcile(self) -> None:
-        before = self._now()
-        with acting(SELF):
-            rows: list[Event] = await self._queue.waiting(CHANNEL)
-        keep = [(e.seq, e.eid, str(e.kind), str(e.at)) for e in rows]
-        gone = await self._db.run(journal.stale, before, keep)
-        await self._db.run(journal.drop, [r.seq for r in gone])
-        for e in rows:
-            if await self._db.run(journal.known, e.seq, e.eid, str(e.kind), str(e.at)):
-                await self._ack(_Item((e.seq,), (), e), "delivered")
-        self._recheck = False
+        """Записи журнала, чьих строк очередь больше не отдаёт, снимаются; признать строку дошедшей сверка не
+        может (адреса строки знает только круг), это делает круг, когда строка придёт. Строку, придержанную агентом,
+        `waiting` не отдаёт — её запись снимается, и при отпуске строка может уйти второй раз (редкость, принято)."""
+        self._recheck = False                            # привет посреди сверки поставит её снова
+        try:
+            before = self._now()
+            with acting(SELF):
+                rows: list[Event] = await self._queue.waiting(CHANNEL)
+            gone = await self._db.run(journal.stale, before, [_key(e) for e in rows])
+            await self._db.run(journal.drop, sorted({r.seq for r in gone}))
+        except BaseException:
+            self._recheck = True
+            raise
 
     # ── доставка ─────────────────────────────────────────────────────────────
     async def _deliver(self, batch: Batch) -> float | None:
@@ -254,74 +296,131 @@ class Loop:
         finally:
             self._busy -= taken
 
-    async def _work(self, events: list[Event], digests: list[Digest]) -> float | None:
-        found = await rcpt.resolve(self._link, [*(e.to for e in events), *(d.to for d in digests)], self._bot.id)
-        known: list[_Item] = []
+    async def _items(self, events: list[Event], digests: list[Digest]) -> list[_Item]:
+        """Строки и сводки круга с адресами и отметками журнала; адресат не прочитан или не узнать — строки нет."""
+        found = await rcpt.resolve(self._link, [*(e.to for e in events), *(d.to for d in digests)], self._bot.id,
+                                   self._unread)
+        keys = {e.seq: _key(e) for e in events}
+        if digests:                                      # у сводки нет полей строк — их отдаёт `waiting`
+            with acting(SELF):
+                for e in await self._queue.waiting(CHANNEL):
+                    keys.setdefault(e.seq, _key(e))
+        sent = await self._db.run(journal.chats, list(keys.values()))
         items: list[_Item] = []
         for e in events:
-            if await self._db.run(journal.known, e.seq, e.eid, str(e.kind), str(e.at)):
-                known.append(_Item((e.seq,), (), e))
-                continue
             chats = rcpt.addresses(e, found)
             if chats is not None:
-                items.append(_Item((e.seq,), chats, e))
+                k = keys[e.seq]
+                items.append(_Item((e.seq,), chats, (k,), sent.get(k, frozenset()), event=e))
         for d in digests:
             chats = rcpt.addresses(d, found)
-            if chats is not None:
-                items.append(_Item(tuple(d.seqs), chats, digest=d))
+            if chats is None:
+                continue
+            ks = tuple(keys[s] for s in d.seqs if s in keys)
+            # сводка в чате уже есть, только когда там записана каждая её строка
+            done = frozenset.intersection(*(sent.get(k, frozenset()) for k in ks)) \
+                if ks and len(ks) == len(d.seqs) else frozenset()
+            items.append(_Item(tuple(d.seqs), chats, ks, done, digest=d))
+        return items
+
+    async def _work(self, events: list[Event], digests: list[Digest]) -> float | None:
+        items = await self._items(events, digests)
         queues: dict[int, list[_Item]] = {}
         for item in items:
             for chat in item.chats:
-                queues.setdefault(chat, []).append(item)
+                if chat not in item.done:
+                    queues.setdefault(chat, []).append(item)
         self._hold = 0.0
         zone = await self._db.run(meta.zone)
         self._tz = show_zone(zone, timezone.utc) if zone else timezone.utc
         for result in await self._pace.window(list(queues.items()), lambda q: self._chat(q[0], q[1])):
             if isinstance(result, BaseException):
                 log.warning("events: доставка прервана: %s", type(result).__name__)
-        moved = any(i.got.get(c) == "ok" for i in items for c in i.chats)
-        for item, outcome in [*((k, "delivered") for k in known), *((i, i.outcome()) for i in items)]:
+        moved = failed = False
+        for item in items:
+            outcome = item.outcome()
             if outcome is None:
                 continue
             try:
                 moved = await self._ack(item, outcome) or moved
             except Exception as e:                       # noqa: BLE001 — исход назовёт следующий круг
-                log.warning("events: исход не принят агентом (%s) — повтор на следующем круге",
-                            e.name if isinstance(e, RemoteError) else type(e).__name__)
+                log.warning("events: исход не принят агентом (%s) — повтор на следующем круге", _why(e))
+                failed = True
                 break
         if self._hold > 0:
             return self._hold
-        return 0.0 if moved else None
+        return 0.0 if moved and not failed else None
 
     async def _ack(self, item: _Item, outcome: str) -> bool:
-        """Исход строки агенту; принят — запись журнала снята. Ответ — принят ли."""
+        """Исход строки агенту; принят — записи журнала сняты. Ответ — принят ли."""
         with acting(SELF):
             took = int(await self._queue.ack(CHANNEL, list(item.seqs), outcome))
-        if took and item.event is not None:
+        if took:
             await self._db.run(journal.drop, item.seqs)
+            self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
         return took > 0
 
     async def _chat(self, chat: int, items: list[_Item]) -> None:
-        """Строки одного чата по порядку; сбой — остальные строки чата ждут следующего круга (не обгоняют)."""
+        """Строки одного чата по порядку; агент не ответил или запись в журнал отказала — остальные строки чата
+        ждут следующего круга (не обгоняют)."""
         for item in items:
             if self._hold > 0:
                 return
-            try:
-                cls, sent = await self._one(item, chat)
-            except Exception as e:                       # noqa: BLE001 — только имя класса: в тексте — данные
-                log.warning("events: доставка в чат %d прервана: %s", chat, type(e).__name__)
+            got = await self._settled(item, chat)
+            if got is None:
                 return
+            cls, sent, noted = got
             item.got[chat] = cls
+            self._broken.difference_update({b for b in self._broken if b[0] == chat})
             if sent is not None:
                 self._hold = max(self._hold, self._net.after(sent))
-            if cls == "ok" and item.event is not None:
-                await self._delivered(item, item.event, chat, sent)
+            if cls != "ok":
+                continue
+            if not noted:
+                return
+            if item.event is not None:
+                await self._reports(item.event, chat, sent)
 
-    async def _delivered(self, item: _Item, event: Event, chat: int, sent: Sent | None) -> None:
-        if not item.noted:
-            item.noted = True
-            await self._db.run(journal.put, journal.Row(event.seq, event.eid, str(event.kind), str(event.at),
-                                                        self._now().isoformat()))
+    async def _settled(self, item: _Item, chat: int) -> tuple[str, Sent | None, bool] | None:
+        """Отправка с записью в журнал, которую отмена не разрывает: отменённый цикл ждёт её до `settle_s` —
+        сообщение, ушедшее без записи, ушло бы после старта второй раз."""
+        task = asyncio.ensure_future(self._send(item, chat))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if not task.done():
+                await asyncio.wait({task}, timeout=self._settle_s)
+            raise
+        finally:
+            if not task.done():
+                task.cancel()
+
+    async def _send(self, item: _Item, chat: int) -> tuple[str, Sent | None, bool] | None:
+        """Ответ — класс исхода адреса, ответ Telegram и записан ли журнал; `None` — исхода у адреса нет."""
+        try:
+            cls, sent = await self._one(item, chat)
+        except Exception as e:                           # noqa: BLE001 — только имя класса: в тексте — данные
+            name = _why(e)
+            if _temporary(e):
+                if (chat, name) not in self._broken:
+                    self._broken.add((chat, name))
+                    log.warning("events: доставка в чат %d прервана: %s", chat, name)
+                return None
+            if (item.seqs, name) not in self._faults:
+                self._faults.add((item.seqs, name))
+                log.warning("events: строка %d не доставлена — сбой %s, исход «прочее»", item.seqs[0], name)
+            return "other", None, False
+        if cls != "ok":
+            return cls, sent, False
+        at = self._now().isoformat()
+        try:
+            await self._db.run(journal.put, *(journal.Row(*k, chat, at) for k in item.keys))
+        except Exception as e:                           # noqa: BLE001 — отправлено; повтор возможен, если ack откажет
+            log.warning("events: журнал отправленного не записан (%s) — чат %d ждёт следующего круга", _why(e), chat)
+            return cls, sent, False
+        return cls, sent, True
+
+    async def _reports(self, event: Event, chat: int, sent: Sent | None) -> None:
         if sent is None:
             return
         if MENU in event.actions and sent.message is not None:
@@ -386,4 +485,4 @@ class Loop:
         return (sent.outcome if sent.outcome in _PAUSING else "other"), sent
 
 
-__all__ = ["CHANNEL", "Forget", "Loop", "MENU", "UPDATE", "WAIT_S"]
+__all__ = ["CHANNEL", "Forget", "Loop", "MENU", "SETTLE_S", "UPDATE", "WAIT_S"]

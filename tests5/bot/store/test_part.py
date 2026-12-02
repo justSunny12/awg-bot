@@ -145,7 +145,7 @@ def test_a_new_table_without_a_line_in_the_list_stays_out_of_the_part(tmp_path):
 
 def test_the_sent_log_the_restart_promise_zone_display_and_snapshots_stay_out(db, tmp_path):
     _fill(db)
-    sent.put(db, Row(seq=7, eid=70, kind="evt_DUMMY", at=AT, sent_at=AT))
+    sent.put(db, Row(seq=7, eid=70, kind="evt_DUMMY", at=AT, chat=77, sent_at=AT))
     meta.set_restart(db, 77, 4242)
     meta.set_zone(db, "Europe/Moscow")
     meta.set_display_print(db, "DUMMY-print")
@@ -165,7 +165,7 @@ def test_the_sent_log_the_restart_promise_zone_display_and_snapshots_stay_out(db
     # и приём их не трогает: обещание, журнал и пояс того хоста остаются его
     other = open_db(tmp_path / "other")
     try:
-        sent.put(other, Row(seq=8, eid=80, kind="evt_OWN", at=AT, sent_at=AT))
+        sent.put(other, Row(seq=8, eid=80, kind="evt_OWN", at=AT, chat=78, sent_at=AT))
         meta.set_restart(other, 78, 5)
         meta.set_zone(other, "UTC")
         part.load(other, data, BOT)

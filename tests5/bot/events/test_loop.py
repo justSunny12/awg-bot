@@ -62,11 +62,11 @@ async def test_the_row_outcome_follows_its_addresses(sockdir, tmp_path, replies,
         assert sorted(int(m.chat_id) for m in r.sends()[:2]) == [77, 78], "отказ одному чату не срывает другой"
 
 
-@pytest.mark.parametrize("who", [None, "other"])
-async def test_an_addressee_without_a_binding_to_this_bot_is_failed_other_without_sending(sockdir, tmp_path, who):
+@pytest.mark.parametrize("who", [None, "cli"])
+async def test_an_addressee_without_a_telegram_binding_is_failed_other_without_sending(sockdir, tmp_path, who):
     rig = Rig(sockdir, tmp_path)
     found = admin()
-    found.bindings.extend([binding(77, seen_by="telegram:1"), binding(78, seen_by=None)])
+    found.bindings.append(binding(77, provider="cli"))
     rig.identity.answer("admin", None if who is None else found)
     async with rig as r:
         r.queue.put(line(1))
@@ -249,9 +249,9 @@ async def test_an_unknown_error_is_logged_by_class_only(sockdir, tmp_path, monke
     async with Rig(sockdir, tmp_path) as r:
         r.queue.put(line(1))
         r.start()
-        await until(lambda: "ValueError" in caplog.text)
-        assert "DUMMY" not in caplog.text
-        assert all(o != "delivered" for _, o in r.queue.acks), "исхода по сбою кода нет"
+        await until(lambda: r.queue.acks)
+        assert "ValueError" in caplog.text and "DUMMY" not in caplog.text
+        assert r.queue.acks == [((1,), "failed_other")], "сбой кода — исход «прочее», строка не держит чат"
 
 
 async def test_the_lost_rows_tail_links_the_snapshot(sockdir, tmp_path, monkeypatch):

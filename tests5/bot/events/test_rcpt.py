@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 
 from awgbot.bot.events import rcpt
@@ -18,6 +19,29 @@ def test_chats_are_own_bot_telegram_bindings_only():
                          binding(80, provider="email"), binding(77)])
     assert rcpt.chats(who, 4242) == (77,)
     assert rcpt.chats(None, 4242) == ()
+
+
+def test_telegram_bindings_that_wrote_to_another_bot_only_are_unknown_not_empty():
+    other = admin()
+    other.bindings.extend([binding(78, seen_by="telegram:1"), binding(79, seen_by=None)])
+    assert rcpt.chats(other, 4242) is None, "токен сменился: человек ещё напишет новому боту"
+    mail = admin()
+    mail.bindings.append(binding(80, provider="cli"))
+    assert rcpt.chats(mail, 4242) == (), "привязок Telegram нет — адресовать некого"
+
+
+async def test_a_refused_read_is_logged_once_per_value_until_it_reads(sockdir, tmp_path, caplog):
+    rig = Rig(sockdir, tmp_path)
+    rig.identity.refuse("get", "failed", {"why": "participant"})
+    said: set = set()
+    async with rig as r:
+        with caplog.at_level(logging.INFO, logger="awgbot.bot.events"):
+            for _ in range(3):
+                await rcpt.resolve(r.link, [To(role="user", participant=5)], 4242, said)
+            assert caplog.text.count("не прочитан") == 1
+            r.identity.reset("get").answer("get", admin(90, n=5))
+            await rcpt.resolve(r.link, [To(role="user", participant=5)], 4242, said)
+            assert said == set(), "прочитан — отказ снова назовётся"
 
 
 async def test_resolve_reads_the_admin_and_the_participants_by_the_adapter_in_one_batch(sockdir, tmp_path):

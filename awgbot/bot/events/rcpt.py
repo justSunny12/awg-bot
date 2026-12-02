@@ -2,16 +2,18 @@
 
 Адресат строки — роль и участник (`To`). Участник назван — его привязки (`identity.get`); не назван — у роли
 администратора её держатель (`identity.admin`); у прочих ролей без участника адресовать некого. Чат — привязка
-Telegram, которая писала именно этому боту (`seen_by` — `telegram:<номер своего бота>`): очередь отдаёт строку,
-только когда такая есть хотя бы одна, а привязке, писавшей прежнему боту, Telegram этому боту написать не даст. Бот
-работает только в личных чатах — номер чата и есть номер аккаунта.
+Telegram, которая писала именно этому боту (`seen_by` — `telegram:<номер своего бота>`): привязке, писавшей
+прежнему боту, Telegram этому боту написать не даст. Бот работает только в личных чатах — номер чата и есть номер
+аккаунта. Привязки Telegram у адресата есть, а этому боту не писала ни одна (токен сменился, человек ещё не написал
+новому боту) — адреса «не узнать» (`None`), как при отказе чтения: строка ждёт следующего круга, а не кончается
+исходом; адресовать некого — только когда привязок Telegram нет совсем.
 
 У `evt_service_admin_access_changed` аккаунт из поля `account` — тот, кто предъявил код: ему — ответ операции,
 уведомление о нём самом ему не идёт.
 
 Кому адресован показ — адресное, а не содержимое: читается от имени адаптера, одной пачкой на все адресаты круга
 (по `reads.BATCH` вызовов в строке). Отказ чтения адресата — `None`: у его строк исхода нет, они ждут следующего
-круга.
+круга. Строка журнала об отказе — раз на адресата и значение отказа, пока адресат не прочитается.
 """
 from __future__ import annotations
 
@@ -41,22 +43,30 @@ def key(to: To) -> Key:
     return (str(to.role), to.participant)
 
 
-def chats(who: Participant | None, bot: int) -> tuple[int, ...]:
-    """Чаты участника, писавшие боту `bot`, по порядку привязок, без повторов; участника нет — пусто."""
+def chats(who: Participant | None, bot: int) -> tuple[int, ...] | None:
+    """Чаты участника, писавшие боту `bot`, по порядку привязок, без повторов; участника нет или привязок Telegram
+    у него нет — пусто; привязки Telegram есть, но этому боту не писала ни одна — `None` (не узнать)."""
     if who is None:
         return ()
     mark = f"telegram:{bot}"
     out: list[int] = []
+    some = False
     for b in who.bindings:
         subject = str(b.subject)
-        if b.provider == "telegram" and b.seen_by == mark and _SUBJECT.fullmatch(subject) and int(subject) not in out:
+        if b.provider != "telegram" or not _SUBJECT.fullmatch(subject):
+            continue
+        some = True
+        if b.seen_by == mark and int(subject) not in out:
             out.append(int(subject))
-    return tuple(out)
+    return tuple(out) if out or not some else None
 
 
-async def resolve(link: Link, tos: Iterable[To], bot: int) -> dict[Key, tuple[int, ...] | None]:
-    """Чаты каждого различного адресата; `None` — чтение адресата отказало. Агент не ответил на пачку целиком —
-    исключение наверх."""
+async def resolve(link: Link, tos: Iterable[To], bot: int,
+                  said: set[tuple[Key, str]] | None = None) -> dict[Key, tuple[int, ...] | None]:
+    """Чаты каждого различного адресата; `None` — чтение адресата отказало или адрес не узнать (`chats`). Агент не
+    ответил на пачку целиком — исключение наверх. `said` — отказы, уже названные журналом (их хранит вызывающий
+    между кругами)."""
+    told: set[tuple[Key, str]] = said if said is not None else set()
     identity = link.of(identity_api.Api, "identity")
     out: dict[Key, tuple[int, ...] | None] = {}
     asked: list[Key] = []
@@ -77,9 +87,12 @@ async def resolve(link: Link, tos: Iterable[To], bot: int) -> dict[Key, tuple[in
             got += await link.batch(*calls[i:i + BATCH])
     for k, one in zip(asked, got):
         if isinstance(one, RemoteError):
-            log.info("events: адресат %s не прочитан (%s) — его строки ждут следующего круга", k[0], one.name)
+            if (k, one.name) not in told:
+                told.add((k, one.name))
+                log.info("events: адресат %s не прочитан (%s) — его строки ждут следующего круга", k[0], one.name)
             out[k] = None
         else:
+            told.difference_update({x for x in told if x[0] == k})
             out[k] = chats(one, bot)
     return out
 

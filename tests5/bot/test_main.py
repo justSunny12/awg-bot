@@ -548,9 +548,11 @@ async def test_without_a_dispatcher_there_is_no_event_loop(sockdir):
 
 async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_restart(sockdir):
     shown: list[tuple[int, str]] = []
+    zones: list[int] = []
 
     async def main(bot: Any, chat: int, **data: Any) -> None:
         shown.append((chat, data["role"]))
+        zones.append(len(s.settings.calls_of("zone")))
     s = Stand(sockdir, _sending())
     q = _queue(s)
     s.agent._modules[0][2].reset("whoami").answer("whoami", replace(WHO, roles=["admin"]))
@@ -571,6 +573,9 @@ async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_r
         await s.agent.start()
         await until(lambda: len(shown) == 2 and q.waitings == 2 and len(s.part.calls_of("ui_pending")) == 2)
         await until(lambda: 0 in q.waits[1:])
+        assert zones == [1, 2], "главная на привете — после пояса"
+        assert [a for o, a in s.agent.actors if o == "access.whoami"][-2:] == ["telegram:77"] * 2, \
+            "главная обещания — от имени человека чата"
     finally:
         await _down(s)
 
@@ -595,6 +600,7 @@ async def test_sigterm_while_waiting_ends_with_code_0_and_the_journal_intact(soc
     e = line(3)
     db = open_store(s.store)
     try:
-        assert sent_journal.known(db, 3, 3, str(e.kind), str(e.at)), "отправленное без исхода — в журнале"
+        key = (3, 3, str(e.kind), str(e.at))
+        assert sent_journal.chats(db, [key]) == {key: frozenset({77})}, "отправленное без исхода — в журнале"
     finally:
         db.close()

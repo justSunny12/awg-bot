@@ -26,8 +26,9 @@
    ждут у агента по своим срокам, срочное уходит его письмом;
 11. на каждом привете агента (и после первого — явно: крюки, поставленные после старта, его не видят): номер
    сигнала цикла — заново, журнал отправленного — сверить; ждущая часть интерфейса из копии (`uipart.pull`, номер
-   своего бота — из токена); обещание перезапуска (`restart.fulfil`, при опросе): перезапускается агент, и бот
-   узнаёт об этом возвратом соединения.
+   своего бота — из токена); обещание перезапуска (`restart.fulfil`, при опросе) — после пояса показа, главная
+   по свежему: перезапускается агент, и бот узнаёт об этом возвратом соединения. Сбой фоновой задачи — строка
+   журнала именем класса.
 Шаги 5–7 идут наперегонки с остановкой: SIGTERM не ждёт ни Telegram, ни агента.
 
 Остановка (SIGTERM, SIGINT) — по шагам, каждый с пределом (зависший шаг не оставляет следующие без закрытия,
@@ -125,12 +126,16 @@ async def _start(link: Link) -> str:
         return ""
 
 
-async def _zone(settings: Any, db: Db) -> bool:
-    """Пояс показа от агента — в хранилище; `True` — сменился. Агент не ответил — остаётся последний известный."""
+async def _zone(settings: Any, db: Db, *, strict: bool = False) -> bool:
+    """Пояс показа от агента — в хранилище; `True` — сменился. Агент не ответил — остаётся последний известный;
+    `strict` — исключение наверх (циклу очереди: номер сигнала не поднимается, сигнал придёт снова)."""
     try:
         with acting(SELF):
             got = await settings.zone()
     except Exception as e:                                       # noqa: BLE001 — показ по последнему известному
+        if strict:
+            log.warning("пояс показа не получен от агента (%s) — сигнал придёт снова", _why(e))
+            raise
         log.warning("пояс показа не получен от агента (%s) — показ по последнему известному", _why(e))
         return False
     if await db.run(meta.zone) == got.name:
@@ -178,6 +183,8 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
         role = route(who)
         if role is None:
             return
+        # главная — новый вход, как `/start`: начатый до перезапуска диалог ждал бы ввода под новой главной
+        await dp.fsm.get_context(bot, chat_id=chat, user_id=chat).clear()
         clock = Clock(await msgs.zone(db), msgs.utc_now())
         await main(bot, chat, **{**dp.workflow_data, "actor": f"telegram:{chat}", "who": who, "role": role,
                                  "clock": clock})
@@ -190,6 +197,37 @@ async def _fulfil(bot: Bot, db: Db, panel: Any) -> None:
         await restart.fulfil(bot, db, panel)
     except Exception as e:                                       # noqa: BLE001 — обещание одноразовое, бот живёт
         log.warning("обещание перезапуска не исполнено до конца (%s)", _why(e))
+
+
+def _aside(side: set[asyncio.Task[Any]], job: Awaitable[Any]) -> asyncio.Task[Any]:
+    """Фоновая задача процесса; её сбой — строка журнала именем класса (в тексте исключения бывают данные), не
+    «исключение не забрано» при сборке мусора."""
+    name = getattr(job, "__qualname__", type(job).__name__)
+    task = asyncio.ensure_future(job)
+    side.add(task)
+
+    def reaped(done: asyncio.Task[Any]) -> None:
+        side.discard(done)
+        if done.cancelled():
+            return
+        e = done.exception()
+        if e is not None:
+            log.warning("фоновая задача %s завершилась сбоем (%s)", name, type(e).__name__)
+    task.add_done_callback(reaped)
+    return task
+
+
+def _last_name(port: Any) -> Callable[[], str]:
+    """Имя своего бота для ссылок — последнее непустое: Telegram, на время переставший отвечать, не превращает
+    ссылки в уведомлениях в текст (агенту `identity()` отдаёт как есть)."""
+    last = [""]
+
+    def name() -> str:
+        got = port.identity().username
+        if got:
+            last[0] = got
+        return got or last[0]
+    return name
 
 
 Steps = list[tuple[str, Callable[[], Awaitable[Any]], float]]
@@ -281,9 +319,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
     side: set[asyncio.Task[Any]] = set()
 
     def aside(job: Awaitable[Any]) -> None:
-        task = asyncio.ensure_future(job)
-        side.add(task)
-        task.add_done_callback(side.discard)
+        _aside(side, job)
 
     async def background() -> None:
         for task in list(side):
@@ -323,24 +359,27 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             for daily in _ticks(role, bot, db, link):
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
             queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
-                                     rezone=lambda: _zone(settings, db), username=lambda: port.identity().username,
-                                     now=msgs.utc_now, pause=pause)
+                                     rezone=lambda: _zone(settings, db, strict=True), username=_last_name(port),
+                                     now=msgs.utc_now, pause=pause, settle_s=step_s / 2)
             aside(queue.run())
             panel = _panel(dp, db, show_main)
         own = bot.id if bot is not None else None
-
-        def greeted() -> None:
-            if queue is not None:
-                queue.connected()
-            aside(_pull(link, db, own))
-            if bot is not None and panel is not None:
-                aside(_fulfil(bot, db, panel))
 
         async def rezone() -> None:
             if await _zone(settings, db) and gate is not None:
                 gate.forget(None)                                # пояс сменился: вход перечитает его
 
-        link.on_connect(lambda: aside(rezone()))
+        async def renewed() -> None:
+            await rezone()
+            if bot is not None and panel is not None:            # главная — по свежему поясу
+                await _fulfil(bot, db, panel)
+
+        def greeted() -> None:
+            if queue is not None:
+                queue.connected()
+            aside(_pull(link, db, own))
+            aside(renewed())
+
         link.on_connect(greeted)
         aside(_pull(link, db, own))                              # первый привет крюков не видел
         if bot is not None and panel is not None:

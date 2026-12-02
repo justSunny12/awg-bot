@@ -6,13 +6,17 @@ from datetime import datetime, timedelta, timezone
 
 from awgbot.bot.store import sent as journal
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
-from tests5.bot.events._queue import Rig, line
+from tests5.bot.events._queue import Rig, journaled, line
 
 
-def _row(seq: int, *, sent_at: datetime | None = None) -> journal.Row:
+def _row(seq: int, *, chat: int = 77, sent_at: datetime | None = None) -> journal.Row:
     e = line(seq)
-    return journal.Row(e.seq, e.eid, str(e.kind), str(e.at),
+    return journal.Row(e.seq, e.eid, str(e.kind), str(e.at), chat,
                        (sent_at or datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat())
+
+
+def _known(db: object, seq: int) -> bool:
+    return bool(journaled(db, line(seq)))
 
 
 async def test_a_refused_ack_after_the_send_is_only_acked_next_round(sockdir, tmp_path):
@@ -23,7 +27,7 @@ async def test_a_refused_ack_after_the_send_is_only_acked_next_round(sockdir, tm
         await until(lambda: len(r.queue.acks) == 2)
         assert r.queue.acks == [((1,), "delivered"), ((1,), "delivered")]
         assert len(r.sends()) == 1, "второго сообщения нет"
-        await until(lambda: not journal.known(r.db, 1, 1, "evt_test_ping", line(1).at))
+        await until(lambda: not _known(r.db, 1))
 
 
 async def test_a_process_killed_between_send_and_ack_does_not_send_again(sockdir, tmp_path):
@@ -34,7 +38,7 @@ async def test_a_process_killed_between_send_and_ack_does_not_send_again(sockdir
         await until(lambda: r.queue.acks)
         assert r.queue.acks == [((1,), "delivered")] and r.tg.sent == []
         assert r.queue.waitings >= 1, "на старте — сверка журнала"
-        assert not journal.known(r.db, 1, 1, "evt_test_ping", line(1).at)
+        await until(lambda: not _known(r.db, 1))         # запись снимается после ответа `ack`
 
 
 async def test_an_ack_answered_0_is_repeated_without_a_send(sockdir, tmp_path):
@@ -44,10 +48,10 @@ async def test_an_ack_answered_0_is_repeated_without_a_send(sockdir, tmp_path):
         r.start()
         await until(lambda: len(r.queue.acks) >= 3)
         assert len(r.sends()) == 1
-        assert journal.known(r.db, 1, 1, "evt_test_ping", line(1).at), "запись ждёт принятого исхода"
+        assert _known(r.db, 1), "запись ждёт принятого исхода"
         r.queue.zero.clear()
         n = len(r.queue.acks)
-        await until(lambda: not journal.known(r.db, 1, 1, "evt_test_ping", line(1).at))
+        await until(lambda: not _known(r.db, 1))
         assert len(r.sends()) == 1 and len(r.queue.acks) > n
 
 
@@ -55,7 +59,7 @@ async def test_a_row_out_of_its_time_is_dropped_from_the_journal_by_the_check(so
     async with Rig(sockdir, tmp_path) as r:
         journal.put(r.db, _row(5))                       # строки 5 очередь больше не отдаёт
         r.start()
-        await until(lambda: r.queue.waitings >= 1 and not journal.known(r.db, 5, 5, "evt_test_ping", line(5).at))
+        await until(lambda: r.queue.waitings >= 1 and not _known(r.db, 5))
         assert r.queue.acks == [] and r.tg.sent == []
 
 
@@ -66,7 +70,7 @@ async def test_the_check_runs_again_after_each_hello(sockdir, tmp_path):
         journal.put(r.db, _row(6))
         r.loop.connected()
         await until(lambda: r.queue.waitings == 2)
-        await until(lambda: not journal.known(r.db, 6, 6, "evt_test_ping", line(6).at))
+        await until(lambda: not _known(r.db, 6))
 
 
 async def test_a_row_given_twice_in_one_answer_goes_once(sockdir, tmp_path):
