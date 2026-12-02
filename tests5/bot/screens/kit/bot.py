@@ -70,6 +70,10 @@ class StandBot:
         await self.send(msg)
         return msg.message_id
 
+    def sign(self, chat: int, name: str, handle: str = "") -> None:
+        """Подпись аккаунта человека чата `chat` — с ней приходят его сообщения и нажатия."""
+        self.tg.sign(chat, name, handle)
+
     def live(self, chat: int) -> int:
         """Живое меню чата: последнее сообщение бота с кнопками, кроме единственной «Скрыть»."""
         found = [mid for mid, v in self.tg.chats.get(chat, {}).items() if v["mine"] and is_menu(v["kb"])]

@@ -3,8 +3,10 @@
     SHOT = Shot("cl.start.cold", "client", (start(""),), title="незнакомец: /start без кода")
     block = await take(SHOT, stand)      # блок эталона «### id — заголовок» с лентой последнего шага
 
-Шаги: `start(payload)` — `/start` с параметром ссылки или без, `press(data)` — нажатие на живое меню (данные
-кнопки строкой; кнопка прежней версии — тоже строкой), `text(…)` — сообщение человека. Печатается последний шаг.
+Шаги: `start(payload)` — `/start` с параметром ссылки или без (параметр, который выписывает мир, — функцией без
+аргументов: её зовут перед шагом), `press(data)` — нажатие на живое меню (данные кнопки строкой; кнопка прежней
+версии — тоже строкой), `text(…)` — сообщение человека. Печатается последний шаг. `signs` снимка — подписи
+аккаунтов людей по номеру чата (имя, короткое имя), как у мира: с ними человек пишет и нажимает.
 Проверки стенда сверх пределов Telegram: ни одно нажатие не ушло в «кнопка устарела», на последний шаг бот ответил.
 """
 from __future__ import annotations
@@ -27,13 +29,14 @@ from .host import ServerHost
 from .tape import Record, Tape, serialize
 from .world import ADMIN, PERSON, World
 
-Step = tuple[str, str]
+Arg = str | Callable[[], str]
+Step = tuple[str, Arg]
 WorldFn = Callable[[World], Awaitable[None]]
 PEERS = {ADMIN: "админ"}               # подписи чужих чатов в ленте
 ZONE_LABELS = {"UTC+5"}               # пояс показа эталонов: Asia/Yekaterinburg
 
 
-def start(payload: str = "") -> Step:
+def start(payload: Arg = "") -> Step:
     return ("start", payload)
 
 
@@ -53,6 +56,7 @@ class Shot:
     world: WorldFn | None = None
     title: str = ""
     me: int = PERSON                            # чат снимка
+    signs: tuple[tuple[int, str, str], ...] = ()  # (чат, имя, короткое имя) аккаунтов людей
 
 
 @dataclass
@@ -78,7 +82,8 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *
         await down(agent)
 
 
-async def _step(s: Stand, tape: Tape, chat: int, kind: str, arg: str) -> None:
+async def _step(s: Stand, tape: Tape, chat: int, kind: str, given: Arg) -> None:
+    arg = given() if callable(given) else given
     if kind == "press":
         mid = s.bot.live(chat)
         tape.step(f"> press {arg}", pressed=mid)
@@ -111,6 +116,8 @@ def notes_of(tape: Tape, db: Db, chat: int) -> dict[int, str]:
 
 async def run(shot: Shot, s: Stand) -> Record:
     """Мир, шаги, запись последнего шага; нарушения проверок — провал."""
+    for chat, name, handle in shot.signs:
+        s.bot.sign(chat, name, handle)
     if shot.world is not None:
         await shot.world(s.world)
     tape = Tape(s.bot.tg, shot.me, PEERS)
@@ -128,5 +135,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "notes_of", "press", "problems", "run",
+__all__ = ["Arg", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "notes_of", "press", "problems", "run",
            "stand", "start", "take", "text"]

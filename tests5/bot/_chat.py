@@ -7,7 +7,8 @@
 (очередь: строка — `TelegramBadRequest` с этим описанием, исключение — как есть, вызываемое — исключение по
 запросу) или `refuse(метод, отказ, mid=…)` — только запросу о сообщении `mid`. Сообщение с подписью (фото,
 файл) правится только правкой подписи; дата ответа — `date` в момент отправки (правка её не двигает);
-`when` — показания `clock` на каждый запрос (подставные часы темпа).
+`when` — показания `clock` на каждый запрос (подставные часы темпа). Человек подписан именем и коротким
+именем аккаунта своего чата (`sign`); не подписанный — «P» без короткого имени.
 """
 from __future__ import annotations
 
@@ -78,6 +79,7 @@ class Tg(BaseSession):
         self.clock: Callable[[], float] = lambda: 0.0
         self.when: list[float] = []
         self.bot: Bot | None = None
+        self.signs: dict[int, tuple[str, str]] = {}       # чат → (имя, короткое имя) аккаунта человека
         self._mid = 100
         self._upd = 0
 
@@ -97,6 +99,15 @@ class Tg(BaseSession):
         """Сообщения чата с кнопками — то, что человек ещё может нажать."""
         return [m for m, v in self.chats.get(chat, {}).items() if v["kb"] is not None]
 
+    def sign(self, chat: int, name: str, handle: str = "") -> None:
+        """Подпись аккаунта человека в чате `chat`: имя и короткое имя (без «@»)."""
+        self.signs[chat] = (name, handle)
+
+    def person(self, chat: int) -> dict[str, Any]:
+        """Отправитель-человек сообщений и нажатий чата — с подписью его аккаунта."""
+        name, handle = self.signs.get(chat, ("P", ""))
+        return {"id": chat, "is_bot": False, "first_name": name, **({"username": handle} if handle else {})}
+
     def has(self, chat: int, mid: int) -> bool:
         return mid in self.chats.get(chat, {})
 
@@ -105,8 +116,7 @@ class Tg(BaseSession):
 
     def _msg(self, chat: int, mid: int) -> Message:
         v = self.chats[chat][mid]
-        sender = {"id": BOT_ID, "is_bot": True, "first_name": "B"} if v["mine"] \
-            else {"id": chat, "is_bot": False, "first_name": "P"}
+        sender = {"id": BOT_ID, "is_bot": True, "first_name": "B"} if v["mine"] else self.person(chat)
         body = {"message_id": mid, "date": v.get("date", WHEN), "chat": {"id": chat, "type": "private"},
                 "from": sender, "reply_markup": v["kb"], ("caption" if v.get("caption") else "text"): v["text"]}
         return Message.model_validate(body, context={"bot": self.bot})
@@ -117,7 +127,7 @@ class Tg(BaseSession):
 
     def _cb(self, chat: int, mid: int, data: str) -> dict[str, Any]:
         msg = self._msg(chat, mid).model_dump(by_alias=True, exclude_none=True)
-        return {"id": f"q{mid}", "from": {"id": chat, "is_bot": False, "first_name": "P"},
+        return {"id": f"q{mid}", "from": self.person(chat),
                 "chat_instance": "ci", "message": msg, "data": data}
 
     def press(self, chat: int, mid: int, data: str = "x") -> CallbackQuery:

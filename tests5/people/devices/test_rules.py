@@ -34,7 +34,7 @@ OPS = ops_of(devices_api.Api, "devices")
     ("list", Rule(roles=USERS, owning="profile", arg="profile")),
     ("seats", Rule(roles=USERS, owning="profile", arg="profile")),
     ("lent", Rule(roles=USERS, owning="profile", arg="profile")),
-    ("held", Rule(roles=USERS, owning="profile", arg="holder")),
+    ("held", Rule(roles=HANDS, owning="self", arg="holder")),
     ("all", Rule(roles=ADMINS)),
     ("unassigned", Rule(roles=ADMINS)),
     ("unassigned_count", Rule(roles=ADMINS)),

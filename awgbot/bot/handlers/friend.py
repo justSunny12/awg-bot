@@ -1,9 +1,8 @@
 """friend.py — главная держателя переданных устройств: чтения агента от его имени и склейка экрана.
 
-Что держит, бот берёт из ответа входа (`Who.held`: устройство и профиль владельца), а остальное — чтениями,
-открытыми держателю (`HANDS`), по каждому переданному: имя устройства, расход, владелец. Чтения «всё переданное
-профилю одним вызовом» (`devices.held`, `traffic.of_held`) открыты только владельцам профилей (`USERS`), а у
-держателя без своего профиля роль одна — `holder`.
+Держит ли что-то и чей это профиль, бот берёт из ответа входа (`Who.held`), а переданное — одной пачкой чтений
+от имени держателя по его номеру (`devices.held` — устройства с владельцем, `traffic.of_held` — их расход, в том же
+порядке): у держателя без своего профиля роль одна — `holder`, и эти чтения открыты ему на своё.
 
 Держатель видит то, что решает, работает ли VPN на переданном: сервер и доступ через шлюзы, почему доступа нет
 и подписку владельца одним статусом, расход по устройствам. Срок владельца, его счёт паузы и отсрочки — не его
@@ -21,7 +20,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device, Parties
+from awgbot.agent.devices.model import Held
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
@@ -59,16 +58,16 @@ def _closed(closure: Closure, terms: OwnerTerms) -> tuple[words.Closed, str | No
     return "", pause
 
 
-def _usage(username: str, held: list[tuple[Device, DeviceUsage]]) -> list[str]:
+def _usage(username: str, held: list[Held], usage: list[DeviceUsage]) -> list[str]:
     """Расход по каждому переданному — против предела устройства, иначе профиля владельца; без предела и без
     расхода — строки нет."""
     out = []
-    for device, u in held:
+    for one, u in zip(held, usage):
         used = u.month.rx + u.month.tx
         limit = u.limit or u.profile_limit
         if not limit and not used:
             continue
-        out.append(words.usage_line(username, device.id, device.name, used, limit))
+        out.append(words.usage_line(username, one.device.id, one.device.name, used, limit))
     return out
 
 
@@ -79,27 +78,26 @@ async def render(*, who: Who, link: Link, port: Any, **_: Any) -> tuple[str, Inl
     if not who.held:
         return words.empty_main(who.name), kb.holder_main(has_devices=False, rf_visible=False, profile=holder)
     owner = who.held[0].owner                     # у держателя один владелец: устройства принимаются от одного
-    devices = link.of(devices_api.Api, "devices")
-    traffic = link.of(traffic_api.Api, "traffic")
-    calls = [link.of(routing_api.Api, "routing").subject.call(holder), link.of(peers_api.Service, "peers").alive.call(),
-             link.of(subscription_api.Api, "subscription").owner_terms.call(owner),
-             link.of(blocks_api.Api, "blocks").profile.call(owner), devices.parties.call(who.held[0].device)]
-    for ref in who.held:
-        calls += [devices.get.call(ref.device), traffic.of_device.call(ref.device)]
-    got = _batch(await link.batch(*calls))
+    got = _batch(await link.batch(
+        link.of(routing_api.Api, "routing").subject.call(holder), link.of(peers_api.Service, "peers").alive.call(),
+        link.of(subscription_api.Api, "subscription").owner_terms.call(owner),
+        link.of(blocks_api.Api, "blocks").profile.call(owner), link.of(devices_api.Api, "devices").held.call(holder),
+        link.of(traffic_api.Api, "traffic").of_held.call(holder)))
     subject: Subject = got[0]
     alive: Alive = got[1]
     terms: OwnerTerms = got[2]
     closure: Closure = got[3]
-    parties: Parties = got[4]
-    held: list[tuple[Device, DeviceUsage]] = list(zip(got[5::2], got[6::2]))
+    held: list[Held] = got[4]
+    usage: list[DeviceUsage] = got[5]
+    if not held:                                  # всё переданное снято между входом и чтением
+        return words.empty_main(who.name), kb.holder_main(has_devices=False, rf_visible=False, profile=holder)
     username = port.identity().username or ""
     closed, pause = _closed(closure, terms)
     rf = rf_state(subject)
     # «не мерили» — ещё не «лежит»: красная строка только по замеру
     text = words.main_text(who.name, client_words.server_line(alive.ok is not False, rf), closed,
-                           party_owner(parties.owner), words.status_only(pause, terms.status == "expired"),
-                           _usage(username, held))
+                           party_owner(held[0].owner), words.status_only(pause, terms.status == "expired"),
+                           _usage(username, held, usage))
     return text, kb.holder_main(has_devices=True, rf_visible=bool(rf), profile=holder)
 
 

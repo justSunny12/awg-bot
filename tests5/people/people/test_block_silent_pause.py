@@ -27,12 +27,11 @@ def _shown(w, p, d, holder):
     return {"profile": w.blocks.profile(p).shown,
             "devices": [c.shown for c in w.blocks.devices(p)],
             "device": w.blocks.device(d).shown,
-            "held": [c.shown for c in w.blocks.held(holder)],
             "profiles": [c.shown for c in w.blocks.profiles() if c.profile == p]}
 
 
 def _all(shown):
-    return {"profile": shown, "devices": [shown], "device": shown, "held": [shown], "profiles": [shown]}
+    return {"profile": shown, "devices": [shown], "device": shown, "profiles": [shown]}
 
 
 @pytest.mark.parametrize("days, mode", [(0, "admin_open"), (3, "admin_fixed")])
@@ -48,7 +47,7 @@ def test_a_silent_block_with_a_pause_hides_the_pause_from_every_read(w, monkeypa
         return real(self, profile)
     monkeypatch.setattr(Subscription, "_admin_paused", counted)
     assert _shown(w, p, d, holder) == _all([])
-    assert asked == [int(p)] * 5, "порт спрошен не по разу на чтение"
+    assert asked == [int(p)] * 4, "порт спрошен не по разу на чтение"
     assert w.profile_reasons(p) == ["admin_silent", "paused"] and w.reasons(d) == ["admin_silent", "paused"]
     assert w.subscription.get(p).pause.mode == mode, "администратор не видит вида приостановки"
 
@@ -102,7 +101,7 @@ def test_a_silent_unblock_lifts_everything_and_tells_nobody(w):
     with w.as_(1):
         w.people.unblock(p, ["admin_silent"])
     assert w.profile_reasons(p) == [] and w.reasons(d) == []
-    assert _shown(w, p, d, holder) == {"profile": [], "devices": [], "device": [], "held": [], "profiles": []}
+    assert _shown(w, p, d, holder) == {"profile": [], "devices": [], "device": [], "profiles": []}
     assert w.subscription.get(p).pause is None
     assert w.events("blocks").kinds() == [] and w.events("subscription").kinds() == [], \
         "снятие тихой блокировки сказало о себе"

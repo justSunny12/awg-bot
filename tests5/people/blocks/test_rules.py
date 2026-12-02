@@ -27,7 +27,6 @@ def rules() -> dict[str, Rule]:
 @pytest.mark.parametrize("op, want", [
     ("device", Rule(roles=HANDS, owning="device", arg="device")),
     ("devices", Rule(roles=USERS, owning="profile", arg="profile")),
-    ("held", Rule(roles=USERS, owning="profile", arg="holder")),
     ("profile", Rule(roles=HANDS, owning="donor", arg="profile")),
     ("profiles", Rule(roles=ADMINS)),
     ("device_block", Rule(roles=HANDS, owning="device", arg="device", via=CHAT, target="device")),
@@ -43,8 +42,9 @@ def test_operations_for_modules_are_internal(rules, op):
     assert rules[op] == Rule(), f"blocks.{op} открыта с провода"
 
 
-def test_the_contract_has_the_thirteen_operations_and_serves_the_server():
-    assert set(OPS) == {"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
+def test_the_contract_has_the_twelve_operations_and_serves_the_server():
+    """Причин на переданных устройствах отдельным чтением нет: держателю их показывает профиль владельца."""
+    assert set(OPS) == {"device", "devices", "profile", "profiles", "closed", "device_block", "device_unblock",
                         "profile_block", "profile_unblock", "device_put", "profile_put", "sync"}
     assert set(blocks_api.SERVED["server"]) == set(OPS)
     assert blocks_api.SERVED["gateway"] == frozenset()

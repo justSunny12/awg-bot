@@ -48,11 +48,6 @@ class Api(Protocol):
         """Причины на устройствах владельца — только у закрытых, по записи на устройство."""
 
     @read
-    @rule(USERS, owning="profile", arg="holder")
-    def held(self, holder: ProfileId) -> list[DeviceClosure]:
-        """Причины на устройствах, переданных профилю, — только у закрытых."""
-
-    @read
     @rule(HANDS, owning="donor", arg="profile")
     def profile(self, profile: ProfileId) -> Closure:
         """Причины на профиле; нет его — `failed{no_profile}`. Держателю открыт и профиль
@@ -134,7 +129,7 @@ class Api(Protocol):
         целиком. Ответ — число исправлений. Зовёт такт `blocks.sync`. Ходит к службе хоста."""
 
 
-_ALL: Final = frozenset({"device", "devices", "held", "profile", "profiles", "closed", "device_block", "device_unblock",
+_ALL: Final = frozenset({"device", "devices", "profile", "profiles", "closed", "device_block", "device_unblock",
                          "profile_block", "profile_unblock", "device_put", "profile_put", "sync"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 

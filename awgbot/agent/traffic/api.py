@@ -47,7 +47,7 @@ class Api(Protocol):
         """Трафик каждого устройства владельца — по записи на устройство, в порядке `devices.of_profile`."""
 
     @read
-    @rule(USERS, owning="profile", arg="holder")
+    @rule(HANDS, owning="self", arg="holder")
     def of_held(self, holder: ProfileId) -> list[DeviceUsage]:
         """Трафик устройств, переданных профилю."""
 

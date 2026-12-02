@@ -99,10 +99,6 @@ class Blocks:
         with self._core.store.snapshot():
             return self._closed(list(self._core.devices.of_profile(profile)))
 
-    def held(self, holder: ProfileId) -> list[DeviceClosure]:
-        with self._core.store.snapshot():
-            return self._closed([h.device for h in self._core.devices.held(holder)])
-
     def profile(self, profile: ProfileId) -> Closure:
         core = self._core
         with core.store.snapshot():

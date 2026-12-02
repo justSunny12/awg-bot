@@ -29,16 +29,20 @@ After = Callable[[World, int, Device], Awaitable[None]]
 
 
 def artyom(*, holder: int = P.GUEST, label: str = "Артём", traffic: int = 0, device_limit: int = 0,
-           usage: tuple[int, int] = (0, 0), gone: bool = False,
-           after: After | None = None) -> Callable[[World], Awaitable[None]]:
+           usage: tuple[int, int] = (0, 0), gone: bool = False, after: After | None = None,
+           offered: dict[str, str] | None = None) -> Callable[[World], Awaitable[None]]:
     """Владелец «Вася» (профиль 2) передал «Телефон Артёма» держателю (профиль 3) — как `_guest` 4.2.0: предел
-    профиля владельца, предел устройства, расход месяца (байт от устройства, к устройству), снятое владельцем."""
+    профиля владельца, предел устройства, расход месяца (байт от устройства, к устройству), снятое владельцем.
+    `offered` — код передачи только выписан и кладётся сюда (`code`): предъявит его сам держатель."""
     async def build(w: World) -> None:
         W.at(w, P.NOW - P.LEAD)
         await W.admin(w)
         cid = await P.owner(w, "Вася", OWNER, traffic=traffic)
         dev = await P.device(w, OWNER, cid, "Телефон Артёма")
-        await P.lend(w, OWNER, dev, holder, label=label)
+        if offered is not None:
+            offered["code"] = await P.invite(w, OWNER, dev)
+        else:
+            await P.lend(w, OWNER, dev, holder, label=label)
         if device_limit:
             await P.device_limit(w, OWNER, dev, device_limit)
         if gone:
@@ -88,15 +92,19 @@ def _shot(sid: str, title: str, world: Callable[[World], Awaitable[None]]) -> Sh
     return Shot(sid, "guest", (start(""),), world, title, me=P.GUEST)
 
 
+def _settled() -> Shot:
+    """Держатель «Гена» сам предъявляет выписанный код и жмёт «✅ Настрою сам» на приветствии."""
+    offered: dict[str, str] = {}
+    return Shot("gst.start.activate.skip", "guest", (start(lambda: offered["code"]), press("fr:refresh:0")),
+                artyom(holder=GENA, offered=offered), "после активации: «✅ Настрою сам» — главная гостя", me=GENA,
+                signs=((GENA, "Гена", ""),))
+
+
 USED = (int(20.1 * G), 4 * G)                  # 24,1 ГБ за месяц
 # `gst.start.activate` — вне перечня: эталон сравнивает и уведомление владельцу, а его включает
 # часть, которая приносит в стенд доставку событий; приветствие проверяет тест ниже.
-# `gst.start.activate.skip`: подпись аккаунта у подставного Telegram одна на всех («P»), а имя на главной —
-# подпись, с которой держатель предъявил код; код предъявляет мир с подписью «Гена», печатается то же нажатие
-# `FriendCB(refresh)` на живом меню
 SHOTS = (
-    Shot("gst.start.activate.skip", "guest", (start(""), press("fr:refresh:0")), artyom(holder=GENA, label="Гена"),
-         "после активации: «✅ Настрою сам» — главная гостя", me=GENA),
+    _settled(),
     _shot("gst.main.one", "главная гостя: одно устройство", artyom()),
     _shot("gst.main.none", "главная гостя: устройств нет", artyom(gone=True)),
     _shot("gst.main.owner_expired", "главная гостя: у владельца подписка истекла", artyom(after=_expired)),
@@ -120,6 +128,25 @@ async def test_the_holder_main_is_what_he_saw_in_the_previous_version(shot, tmp_
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
     catalog.check(shot.role, {shot.id: block})
+
+
+async def test_the_holder_main_reads_all_held_devices_in_one_batch(tmp_path, monkeypatch, sockdir):
+    """Главная держателя — одна пачка с чтениями всего переданного его номером, без чтений по устройству."""
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await artyom(usage=(3 * G, G))(s.world)
+        sent: list[list[str]] = []
+        batch = s.bot.link.batch
+
+        async def spy(*calls):
+            sent.append([c.op for c in calls])
+            return await batch(*calls)
+
+        monkeypatch.setattr(s.bot.link, "batch", spy)
+        await s.bot.say(P.GUEST, "/start")
+    reads = [ops for ops in sent if "devices.held" in ops]
+    assert len(reads) == 1 and "traffic.of_held" in reads[0], sent
+    each = {"devices.get", "traffic.of_device", "devices.parties"}
+    assert not [ops for ops in sent if each & set(ops)], "главная держателя читает переданное по устройству"
 
 
 async def _invited(w: World) -> str:

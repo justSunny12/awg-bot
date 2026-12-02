@@ -60,7 +60,7 @@ class Api(Protocol):
         администратору — имена устройств к перечням других модулей («📶 Онлайн») одной пачкой."""
 
     @read
-    @rule(USERS, owning="profile", arg="holder")
+    @rule(HANDS, owning="self", arg="holder")
     def held(self, holder: ProfileId) -> builtins.list[Held]:
         """Устройства, переданные профилю, с их владельцами (имя владельца — `Held.owner`)."""
 

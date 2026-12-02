@@ -96,14 +96,11 @@ def test_both_records_of_the_pair_close_and_open_together(w):
     assert w.closed() == set() and w.reasons(d) == []
 
 
-def test_devices_and_held_list_only_closed_devices(w):
+def test_devices_list_only_closed_devices(w):
     p = w.user(700)
-    a, b = w.dev(p, "a"), w.dev(p, "b")
+    _a, b = w.dev(p, "a"), w.dev(p, "b")
     w.blocks.device_put(b, "user", True)
     assert [(c.device, c.reasons) for c in w.blocks.devices(p)] == [(b, ["user"])]
-    holder = w.hand(b, 700, 800)
-    w.hand(a, 700, 800)
-    assert [c.device for c in w.blocks.held(holder)] == [b]
 
 
 def test_closed_lists_closed_addresses_ascending_without_gateways(w):

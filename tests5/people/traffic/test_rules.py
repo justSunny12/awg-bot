@@ -53,9 +53,13 @@ def test_a_device_usage_is_open_to_whoever_holds_the_device(rules):
     assert rules["of_device"] == Rule(roles=HANDS, owning="device", arg="device")
 
 
-@pytest.mark.parametrize("op, arg", [("of_devices", "profile"), ("of_held", "holder")])
-def test_lists_of_devices_are_for_the_owner_of_the_profile(rules, op, arg):
-    assert rules[op] == Rule(roles=USERS, owning="profile", arg=arg)
+def test_the_devices_of_a_profile_are_for_its_owner(rules):
+    assert rules["of_devices"] == Rule(roles=USERS, owning="profile", arg="profile")
+
+
+def test_the_usage_of_held_devices_is_for_the_holder_himself(rules):
+    """Держатель без своего профиля читает расход всего переданного ему одним вызовом."""
+    assert rules["of_held"] == Rule(roles=HANDS, owning="self", arg="holder")
 
 
 @pytest.mark.parametrize("op", ["of_gateways", "month_total", "months", "online", "rf_by_profile", "rf_shown", "bonus",

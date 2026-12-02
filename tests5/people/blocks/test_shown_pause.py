@@ -22,18 +22,17 @@ def _closed(w, reason="admin_silent"):
 
 
 def _shown(w, p, d, holder):
-    """`shown` всех пяти чтений: профиль, устройства владельца, устройство, переданные, перечень профилей."""
+    """`shown` всех четырёх чтений: профиль, устройства владельца, устройство, перечень профилей."""
     return {"profile": w.blocks.profile(p).shown,
             "devices": [c.shown for c in w.blocks.devices(p)],
             "device": w.blocks.device(d).shown,
-            "held": [c.shown for c in w.blocks.held(holder)],
             "profiles": [c.shown for c in w.blocks.profiles() if c.profile == p]}
 
 
 def test_an_admin_pause_under_the_silent_reason_is_hidden_everywhere(w):
     p, d, holder = _closed(w)
     w.ports["pauses"].admin.add(int(p))
-    assert _shown(w, p, d, holder) == {"profile": [], "devices": [[]], "device": [], "held": [[]],
+    assert _shown(w, p, d, holder) == {"profile": [], "devices": [[]], "device": [],
                                        "profiles": [[]]}
     assert w.blocks.profile(p).reasons == ["admin_silent", "paused"], "скрыт показ — пропали и сами причины"
     assert w.blocks.device(d).reasons == ["admin_silent", "paused"]
@@ -42,7 +41,7 @@ def test_an_admin_pause_under_the_silent_reason_is_hidden_everywhere(w):
 def test_the_owner_pause_under_the_silent_reason_stays_visible(w):
     p, d, holder = _closed(w)
     assert _shown(w, p, d, holder) == {"profile": ["paused"], "devices": [["paused"]], "device": ["paused"],
-                                       "held": [["paused"]], "profiles": [["paused"]]}
+                                       "profiles": [["paused"]]}
 
 
 def test_a_device_manual_reason_does_not_reveal_the_admin_pause(w):
