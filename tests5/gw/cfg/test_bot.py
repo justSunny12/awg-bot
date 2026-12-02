@@ -66,7 +66,7 @@ def test_the_switch_event_waits_out_an_agent_restart(rig):
     assert len(rig.events.of(SWITCHED)) == 1, rig.events.kinds()
 
 
-def test_a_gateway_in_pairing_is_not_told_of_a_new_bot(rig):
+def test_a_gateway_linked_but_not_done_is_not_told_of_a_new_bot(rig):
     rig.scene.phase = "linked"                      # до обвязки документ не применяется вовсе
     rig.send(document(bot=_bot()))
     rig.scene.accept()

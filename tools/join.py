@@ -29,7 +29,7 @@ from typing import Callable, Final, Mapping, cast
 from awgbot.agent.channels.telegram import api as tg_api
 from awgbot.agent.gw.channel import api as chan_api
 from awgbot.agent.gw.join import api as join_api
-from awgbot.agent.gw.join.model import Progress
+from awgbot.agent.gw.join.model import OPEN, Progress
 from awgbot.agent.slots.model import JOIN_TRIES
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Moment
@@ -39,8 +39,8 @@ from tools import agentcli
 USAGE: Final = "usage: AWG_JOIN_TOKEN=<команда подключения> python -m tools.join | python -m tools.join --going"
 ENV: Final = "AWG_JOIN_TOKEN"
 GOING_FLAG: Final = "--going"
-# фазы, в которых повтор той же команды линк не трогает (`gw.join` `begin.GOING`): у тела соседа их не берём
-GOING: Final = frozenset({"pairing", "accepted", "keyed", "linked", "done"})
+# фазы, в которых повтор той же команды линк не трогает (`gw.join` `begin.GOING`): из договора, не из тела соседа
+GOING: Final = frozenset((*OPEN, "done"))
 POLL_S: Final = 1.0
 RC_INTERRUPTED: Final = 130
 RULE: Final = "─" * 42
@@ -154,12 +154,13 @@ class _Follow:
             self._phase = got.phase
             if got.phase == "accepted":
                 _p("[awg-bot] код подтверждён — ставлю постоянные ключи линка…")
+            elif got.phase == "keyed":
+                _p("[awg-bot] постоянные ключи приняты — ставлю обвязку шлюза (на свежем хосте — несколько минут)…")
             elif got.phase == "linked":
                 _p("[awg-bot] получаю настройки шлюза: аплинк, бот шлюза, обвязка…")
-        if got.phase == "linked" and got.why == "plumbing" and not self._plumbing:
+        if got.phase == "keyed" and got.why == "plumbing" and not self._plumbing:
             self._plumbing = True
-            _p(f"[awg-bot] полная обвязка не встала: {got.detail or '?'} — сервер AWG перевыставит её своим "
-               "документом")
+            _p(f"[awg-bot] обвязка не встала: {got.detail or '?'} — повторяю раз в минуту, пока не встанет")
         if got.phase == "done":
             _p(_done(self._link))
             return agentcli.RC_OK

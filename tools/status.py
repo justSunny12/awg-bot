@@ -25,6 +25,7 @@ from typing import Callable, Final, cast
 from awgbot.agent.channels.telegram import api as tg_api
 from awgbot.agent.gw.channel import api as chan_api
 from awgbot.agent.gw.join import api as join_api
+from awgbot.agent.gw.join.model import CONFIRMED
 from awgbot.agent.updates import api as updates_api
 from awgbot.proto.errors import RemoteError
 from tools import agentcli
@@ -133,7 +134,9 @@ def _pairing(link: agentcli.Keyed, now: datetime) -> None:
         print(f"подключение командой: ждёт кода — код {got.code}" + (f", до {until}" if until else ""))
     elif got.phase == "pairing":
         print("подключение командой: ждёт ответа сервера AWG")
-    elif got.phase in ("accepted", "linked"):
+    elif got.phase == "keyed" and got.why == "plumbing":
+        print(f"подключение командой: ключи приняты, обвязка не встала: {got.detail or '?'} — повтор раз в минуту")
+    elif got.phase in CONFIRMED:
         print("подключение командой: код подтверждён, настройка идёт")
 
 

@@ -4,7 +4,8 @@
 одно чтение состояния). Вопрос раздела `link` и ответ на него — порт `gw.ask.Asker` (`gw/rekey/serves.py`). Часть
 канала (`gw/rekey/serves.py::Part`): входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина —
 `wire.gwchan.reasons.RekeyWhy`), `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой
-сессии; переход после кода сопряжения — портом `JoinSide.fixed()` в той же транзакции). Конфиг перехода встал — `gw.channel.reconnect()`: сессия на прежних ключах закрывается, новая — сразу.
+сессии; переход после кода сопряжения — портом `JoinSide.fixed()` в той же транзакции). Конфиг перехода встал —
+`gw.channel.reconnect()`: сессия на прежних ключах закрывается, новая — сразу.
 Очередь ответов прошлому серверу модуль не трогает: её снимает новая команда подключения (`gw.join.begin`).
 Выпускает `evt_gateway_link_keys_superseded`, `_withdrawn` (`cancelled`, `expired`), `_failed`, `_switched` — с ключом
 обновляемого сообщения `q:link` (бот правит сообщение приглашения).
@@ -15,7 +16,6 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.rekey.model import Rekey
-from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.proto.ops import act, read
 
 

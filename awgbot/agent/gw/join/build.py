@@ -13,7 +13,7 @@
   окружение полной обвязки из `AllowedIPs`), `install(channel_port, env)` (`env` — `CLIENT_SUBNET` и, если есть,
   `PEER_LAN_NETS` из конфига линка; `ok` — фаза `linked`; `retry`, `busy`, временный отказ и `failed` — фаза
   остаётся `keyed`, следующий вызов не раньше `model.INSTALL_RETRY_S`, такт, разбуженный раньше, ждёт; `failed` —
-  причина `plumbing` в ходе), `claim()`
+  причина `plumbing` в ходе, из памяти процесса), `claim()`
   (токен пометки), `plumbing().mark` (пометка устройства по фактам такта), `probe().link.handshake` (повтор той же
   команды при фазе `pairing`: `absent` — интерфейса линка нет, линк по токену ставится заново);
 - `rekey` — договор `gw.rekey`: `state()` — поля сопряжения в `hello` фазы `accepted`, пока переход после кода не в
@@ -39,8 +39,8 @@
 
 Модуль объявляет ядру:
 - такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)` — фазу `keyed` пишет транзакция фиксации `gw.rekey`,
-  действует над хостом): фаза `keyed` — `install`, пока не встанет, затем фаза `linked`; может вернуть момент
-  повтора;
+  действует над хостом, ходит в сеть — сдвиг `model.INSTALL_JITTER_S` ставит ядро и первой обвязке, и повтору):
+  фаза `keyed` — `install`, пока не встанет, затем фаза `linked`; может вернуть момент повтора;
 - такт `gw.join.claim` (`OnDemand`, `wake=("gw.host",)`): при живой обычной сессии пометка устройства по фактам такта
   обвязки сменилась на `unmarked | foreign | unconfirmed` — токен пометки снова;
 - шаг старта `gw.join.resume`: записана фаза `refused` — `channel.hold(True)` до первой попытки канала (остановка
@@ -82,6 +82,7 @@ from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.join import finish
 from awgbot.agent.gw.join.api import Api
 from awgbot.agent.gw.join.ctx import Ctx
+from awgbot.agent.gw.join.model import INSTALL_JITTER_S
 from awgbot.agent.gw.join.ops import GwJoin
 from awgbot.agent.gw.join.store import MODULE, Store
 from awgbot.agent.gw.rekey import api as rekey_api
@@ -121,7 +122,8 @@ def build(base: Base, *, host: gwhost_api.Api, rekey: rekey_api.Api, channel: ch
                 finish.note_first_start(ctx)
 
         starts.insert(0, Start(FIRST_START, first))
-    jobs = (Job(FINISH_JOB, OnDemand(), run_finish, wake=("gw.rekey",), acts="host"),
+    jobs = (Job(FINISH_JOB, OnDemand(), run_finish, wake=("gw.rekey",), acts="host", network=True,
+                jitter=INSTALL_JITTER_S),
             Job(CLAIM_JOB, OnDemand(), run_claim, wake=("gw.host",)))
     return Built[Api](NAME, Api, GwJoin(ctx), jobs=jobs, starts=tuple(starts))
 

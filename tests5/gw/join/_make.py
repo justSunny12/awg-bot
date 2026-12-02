@@ -164,6 +164,7 @@ class Scene:
         self.quarantine_outcome: Any = "ok"            # "ok" | "failed" | исключение
         self.installs: list[tuple[int | None, Any]] = []
         self.install_outcomes: list[Any] = []          # "ok" | "retry" | "busy" | "failed"
+        self.install_detail = "DUMMY plumbing"         # текст отказа `failed` (хвост вывода прогона)
         self.claim: str | None = None
         self.online = True
         self.joining = False
@@ -234,7 +235,7 @@ class Scene:
         if o == "retry":
             return Applied(state="retry", changed=(), how=None, why="still_applying")
         if o == "failed":
-            return Applied(state="failed", changed=(), how=None, why="reassert", detail="DUMMY plumbing")
+            return Applied(state="failed", changed=(), how=None, why="reassert", detail=self.install_detail)
         return Applied(state="ok", changed=("CLIENT_SUBNET",), how="restarted")
 
     def said(self, kind: str) -> list[Mapping[str, Any]]:
@@ -316,10 +317,15 @@ def accepted(st: Stand, scene: Scene, p: Proc) -> ServerSide:
 
 
 def fix(st: Stand, p: Proc) -> None:
-    """`gw.rekey` закрепил переход после кода: порт `JoinSide.fixed()` в его транзакции (переход снят — `state()`
-    больше ничего не показывает)."""
+    """`gw.rekey` закрепил переход после кода: порт `JoinSide.fixed()` в его транзакции — первым, затем снятие записи
+    перехода (порядок фиксации: замок сопряжения раньше замка записи базы); переход снят — `state()` больше ничего не
+    показывает."""
+    from awgbot.agent.gw.rekey.store import Store as RekeyStore
+    rk = RekeyStore(st.kernel, clock=st.base.clock)
     with st.kernel.tx(owner="gw.rekey"):
         p.side.fixed()
+        rk.put({"id": "DUMMY", "phase": "switched"})   # модуля `gw.rekey` на стенде нет: запись и её снятие — здесь
+        rk.clear()
 
 
 def fixed(st: Stand, scene: Scene, p: Proc) -> ServerSide:

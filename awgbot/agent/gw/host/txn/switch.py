@@ -125,8 +125,7 @@ class Switch:
         if ran.end == "timeout":
             return Applied("retry", (), None, "still_applying")
         if ran.end != "ok":
-            log.warning("gateway: обвязка после сопряжения не встала: %s %s", ran.why, ran.text[-200:])
-            return Applied("failed", (), None, "reassert", ran_text(ran))
+            return Applied("failed", (), None, "reassert", ran_text(ran))   # строку журнала пишет зовущий
         self._prober.forget()
         return Applied("ok", tuple(k for k in envmap.FIELD if k in env), None)
 

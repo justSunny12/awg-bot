@@ -217,9 +217,10 @@ def _p(phase: str, code: str = "", left: int | None = None, **kw) -> Progress:
 
 
 @pytest.mark.parametrize("got, line", [
-    (_p("pairing", "4321", 3), True), (_p("pairing"), True), (_p("accepted"), True), (_p("linked"), True),
+    (_p("pairing", "4321", 3), True), (_p("pairing"), True), (_p("accepted"), True), (_p("keyed"), True),
+    (_p("keyed", why="plumbing", detail="nft: DUMMY"), True), (_p("linked"), True),
     (_p("done"), False), (_p("refused", why="refused", refused_why="code"), False), (None, False),
-], ids=["code", "waiting", "accepted", "linked", "done", "refused", "none"])
+], ids=["code", "waiting", "accepted", "keyed", "keyed_plumbing", "linked", "done", "refused", "none"])
 def test_the_pairing_line_on_a_gateway_before_the_admin_precedes_the_hint(gateway, capsys, monkeypatch, got, line):
     _progress(gateway, monkeypatch, got)
     rc, lines, _err = _run(capsys, _cli(gateway), "gateway")
@@ -232,10 +233,18 @@ def test_the_pairing_line_on_a_gateway_before_the_admin_precedes_the_hint(gatewa
 
 def test_the_three_pairing_lines_differ(gateway, capsys, monkeypatch):
     seen = set()
-    for got in (_p("pairing", "4321", 3), _p("pairing"), _p("accepted"), _p("linked")):
+    for got in (_p("pairing", "4321", 3), _p("pairing"), _p("accepted"), _p("keyed"), _p("linked")):
         _progress(gateway, monkeypatch, got)
         seen.add(_run(capsys, _cli(gateway), "gateway")[1][0])
     assert len(seen) == 3, "ожидание кода, ожидание ответа и настройка после кода — разные строки"
+
+
+def test_a_broken_plumbing_after_the_keys_is_its_own_line_with_the_reason(gateway, capsys, monkeypatch):
+    _progress(gateway, monkeypatch, _p("accepted"))
+    going = _run(capsys, _cli(gateway), "gateway")[1][0]
+    _progress(gateway, monkeypatch, _p("keyed", why="plumbing", detail="nft: DUMMY"))
+    broken = _run(capsys, _cli(gateway), "gateway")[1][0]
+    assert broken != going and "nft: DUMMY" in broken
 
 
 def test_with_the_admin_the_pairing_line_comes_first(gateway, capsys, monkeypatch):

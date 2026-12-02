@@ -694,7 +694,7 @@ secret = ["next", "prev"]
 owner = "agent.gw.join"
 keys = ["join", "first_start", "installed_sent"]
 backup = "out"
-data = ["join"]                 # фаза сопряжения: её смена будит полную обвязку и снимок серверу
+data = ["join"]                 # вид коммита — данные: коммит фиксации будит полную обвязку, `linked` — снимок
 secret = ["join"]
 
 # ── gw.cfg ──────────────────────────────────────────────────────────────────

@@ -16,7 +16,6 @@ from awgbot.agent.wire import token as tw
 from awgbot.agent.wire.gwchan.doc import LINK_CONTRACT, EnvKey, EnvPut
 from awgbot.agent.wire.gwchan.jointoken import JoinToken, cidr
 from awgbot.agent.wire.gwchan.wgconf import Parsed, WgConfError, norm, parse, render, split_list
-from awgbot.agent.wire.keys import pubkey_of
 
 KEEPALIVE = "25"
 OBF_KEYS = ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")
@@ -35,19 +34,6 @@ def token_link(tok: JoinToken) -> str:
     conf.sections.append(("Peer", [("PublicKey", b64(tok.vps_pub)), ("Endpoint", f"{tok.host}:{tok.link_port}"),
                                    ("AllowedIPs", cidr(tok)), ("PersistentKeepalive", KEEPALIVE)]))
     return render(conf, "link", stamp=LINK_CONTRACT)
-
-
-def token_pub(tok: JoinToken) -> str:
-    """Открытый ключ шлюзовой стороны токена: линк ушёл с ключей токена, когда открытый ключ живого конфига другой."""
-    return pubkey_of(b64(tok.gw_priv))
-
-
-def live_pub(conf_text: str) -> str:
-    """Открытый ключ шлюзовой стороны конфига линка; не разобрать — пусто."""
-    try:
-        return pubkey_of(parse(conf_text).get("Interface", "PrivateKey"))
-    except (WgConfError, ValueError):
-        return ""
 
 
 def install_env(conf_text: str) -> EnvPut:
@@ -73,4 +59,4 @@ def install_env(conf_text: str) -> EnvPut:
     return out
 
 
-__all__ = ["install_env", "live_pub", "token_link", "token_pub"]
+__all__ = ["install_env", "token_link"]

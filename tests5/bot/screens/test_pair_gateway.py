@@ -345,8 +345,11 @@ async def _done(p: Pair, slot: int, term) -> None:
     slots = p.server.agent.api("slots")
     await WP.until("заявок сопряжения у сервера нет", lambda: not slots.joins())
     env = p.gateway.agent.model.gw_env()
-    assert env.admin_ips, env
-    assert env.lan_subnets is not None, env
+    lan, row = slots.lan(slot), slots.get(slot)
+    admins = sorted(str(a) for a in p.server.agent.api("devices").admin_addresses())
+    assert admins and sorted(str(a) for a in env.admin_ips) == admins, env
+    assert [str(n) for n in env.lan_subnets] == [str(n) for n in lan.nets], env
+    assert str(env.resolver or "") == (str(lan.resolver or "") if row.lan_mode else ""), env
     assert slots.cfg(slot).failed == []
 
 

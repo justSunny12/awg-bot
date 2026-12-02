@@ -216,12 +216,22 @@ def test_a_new_code_is_a_new_frame(rig, monkeypatch, capsys):
 def test_a_broken_plumbing_is_one_line_and_the_follow_goes_on(rig, monkeypatch, capsys):
     _admin(rig)
     _named(rig, monkeypatch)
-    _script(rig, monkeypatch, Script(P("accepted"), P("linked"), P("linked", why="plumbing", detail="nft: DUMMY"),
-                                     P("linked", why="plumbing", detail="nft: DUMMY"), P("done")))
+    _script(rig, monkeypatch, Script(P("accepted"), P("keyed"), P("keyed", why="plumbing", detail="nft: DUMMY"),
+                                     P("keyed", why="plumbing", detail="nft: DUMMY"), P("linked"), P("done")))
     run = _run(rig, capsys)
     assert run.rc == agentcli.RC_OK
     assert sum("nft: DUMMY" in ln for ln in run.lines) == 1
     assert "nft: DUMMY" not in run.lines[-1]
+
+
+def test_each_phase_after_the_code_is_one_line(rig, monkeypatch, capsys):
+    """Подтверждён код, приняты постоянные ключи, встала обвязка — по строке на смену; опросы той же фазы молчат."""
+    _admin(rig)
+    _named(rig, monkeypatch)
+    _script(rig, monkeypatch, Script(P("accepted"), P("accepted"), P("keyed"), P("keyed"), P("linked"), P("done")))
+    run = _run(rig, capsys)
+    phase_lines = [ln for ln in run.lines if ln.startswith("[awg-bot]")]
+    assert run.rc == agentcli.RC_OK and len(phase_lines) == len(set(phase_lines)) >= 4, run.lines
 
 
 @pytest.mark.parametrize("slot, bot", [(None, "awg_gw_bot"), ("Офис", None), (None, None), ("Офис", "")],

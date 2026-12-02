@@ -14,6 +14,7 @@ import dataclasses
 import pytest
 
 from awgbot.agent.wire.gwchan import snapshot as wsnap
+from awgbot.proto.errors import ApiError
 from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, Snapshot
 
 from ._make import BOT, CONTRACT, LAN_ADDR, LINK_PEER, OTHER_BOT, PUSH, WAKE, mon_stand, tick
@@ -240,3 +241,22 @@ def test_a_gateway_without_a_bot_sends_no_word(tmp_path):
     scene.bot_on = False
     scene.heard = "unreachable"
     assert _push(st, scene).adapters == ()
+
+
+def test_in_a_pairing_session_the_snapshot_is_not_built(tmp_path):
+    """Канал в сессии сопряжения снимок не шлёт: собирать его — чтения службы хоста впустую на каждый коммит
+    сопряжения."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    scene.joining = True
+    scene.clear()
+    st.tick(PUSH)
+    assert scene.snapshots() == []
+    assert [op for op in scene.ops() if op.startswith("gw.host.")] == [], scene.ops()
+
+
+def test_an_unknown_state_of_the_channel_still_builds_the_snapshot(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    scene.state_error = ApiError("failed", {"why": "io"})
+    assert _push(st, scene) is not None

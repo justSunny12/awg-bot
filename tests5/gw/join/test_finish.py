@@ -24,6 +24,12 @@ def test_the_finish_tick_is_woken_by_the_change_of_keys(w):
     assert FINISH in jobs and "gw.rekey" in jobs[FINISH].wake
 
 
+def test_the_finish_tick_goes_to_the_network_with_a_jitter(w):
+    """Прогон обвязки на свежем хосте ходит к зеркалам пакетов: повтор ровным шагом был бы маячком."""
+    job = next(j for j in w.st.built.jobs if j.name == FINISH)
+    assert job.network is True and job.jitter == join_model.INSTALL_JITTER_S
+
+
 def test_the_full_plumbing_waits_for_the_fixed_change_of_keys(w):
     accepted(w.st, w.scene, w.p)
     for phase in ("ready", "switched"):

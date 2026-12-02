@@ -96,7 +96,7 @@ def _take(ctx: Ctx, st: Rec, rid: str, auto: str, parsed: Parsed, displace: bool
     phase = st.get("phase")
     fp = cf.key_print(parsed)
     now = ctx.now()
-    rec: Rec = {"id": rid, "fp": fp, "at": now, "since": str(ctx.clock.moment())}
+    rec: Rec = {"id": rid, "fp": fp, "at": now}
     quiet = auto in AUTO
     if quiet:
         rec.update(phase="ready", auto=auto)

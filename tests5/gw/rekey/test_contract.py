@@ -40,7 +40,7 @@ def test_the_step_goes_to_the_host_and_the_reads_are_instant():
     assert getattr(ops["state"], "__op_time__", "") != "script" and getattr(ops["busy"], "__op_time__", "") != "script"
 
 
-def test_the_join_side_port_has_one_method_open():
+def test_the_join_side_port_has_two_methods_open_and_fixed():
     assert set(methods_of(rekey_needs.JoinSide)) == {"open", "fixed"}
 
 

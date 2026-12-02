@@ -5,8 +5,9 @@
 уходит, появляется юнит, строки которого дальше ведёт документ сервера. Обвязку ставит только этот такт и ставит,
 пока не встанет: `ok` — фаза `linked`, причина снята; задание службы хоста не дождались (`retry`), такое же ещё идёт
 (`busy`), служба хоста временно отказала, линк не прочитан или конфига линка нет — спросить снова не раньше
-`INSTALL_RETRY_S` (такт, разбуженный раньше, ждёт); обвязка не встала (`failed`) — фаза остаётся `keyed`, причина
-`plumbing` с текстом в ходе терминала (пишется, только если сменилась), и тот же вызов через `INSTALL_RETRY_S`.
+`INSTALL_RETRY_S` (такт, разбуженный раньше, ждёт; срок дальше `INSTALL_RETRY_S` — часы шагнули назад, ставить
+сейчас); обвязка не встала (`failed`) — фаза остаётся `keyed`, причина `plumbing` с текстом в ходе терминала (память
+процесса: круг повтора — ни одного коммита при любом хвосте вывода), и тот же вызов через `INSTALL_RETRY_S`.
 Фаза `linked` при не вставшей обвязке была бы подделкой: документ сервера обвязку не ставит.
 
 Конец сопряжения (`doc_applied`): первый документ сервера применён на постоянных ключах — бот для этого не нужен.
@@ -33,7 +34,7 @@ from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
 from awgbot.agent.gw.join.model import INSTALL_RETRY_S, INSTALLED_WINDOW_S, OPEN
 from awgbot.agent.gw.join.store import FIRST_START, INSTALLED_SENT, Rec
-from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
 
@@ -47,7 +48,7 @@ def finish(ctx: Ctx) -> Moment | None:
     if st.get("phase") != "keyed":
         return None
     wait = ctx.live.install_after - ctx.now()
-    if wait > 0:
+    if 0 < wait <= INSTALL_RETRY_S:
         return ctx.clock.after(int(wait) + 1)             # прошлый вызов ещё ставится или был занят
     try:
         standing = ctx.host.link_conf()
@@ -61,27 +62,20 @@ def finish(ctx: Ctx) -> Moment | None:
     chan = Port(port) if isinstance(port, int) and not isinstance(port, bool) and port > 0 else None
     try:
         applied = ctx.host.install(chan, conf.install_env(standing.conf))
-    except ApiError as e:
-        if e.name != "busy":
-            log.warning("gateway: обвязка после сопряжения — отказ %s, спрошу снова", e.name)
-        return _later(ctx)
-    except HostRefused as e:
-        if not later(e.refusal):
-            log.warning("gateway: обвязка после сопряжения — отказ службы хоста %s, спрошу снова", e.refusal.code)
+    except (ApiError, HostRefused):
+        # наружу доходят только «занято» и временный отказ службы хоста: стойкий она сводит к `failed`
         return _later(ctx)
     if applied.state == "retry":
         log.info("gateway: обвязка после сопряжения ещё ставится — спрошу снова")
         return _later(ctx)
     if applied.state == "failed":
-        log.warning("gateway: обвязка после сопряжения не применилась: %s %s — спрошу снова", applied.why,
-                    applied.detail)
-        _note(ctx, st, applied.detail)
+        _note(ctx, st, str(applied.detail or applied.why))
         return _later(ctx)
     with ctx.lock:
         cur = ctx.store.join()
         if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
             return None                                   # пока ставили, пришла новая команда
-        rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub", "why", "detail")}
+        rec: Rec = {k: v for k, v in cur.items() if k not in ("eph_priv", "eph_pub")}
         rec["phase"] = "linked"
         with ctx.store.tx():
             ctx.store.join_put(rec)
@@ -91,16 +85,15 @@ def finish(ctx: Ctx) -> Moment | None:
 
 
 def _note(ctx: Ctx, st: Rec, detail: str) -> None:
-    """Причина «обвязка не встала» — в ход терминала; та же причина второй раз не пишется (круг повтора без
-    коммита)."""
+    """Причина «обвязка не встала» — в память процесса, ход терминала берёт её оттуда: запись не трогается. Первый
+    отказ — предупреждение в журнал, следующие круги — сведения (иначе сутки отказа — строка в минуту)."""
     with ctx.lock:
         cur = ctx.store.join()
         if cur.get("id") != st.get("id") or cur.get("phase") != "keyed":
-            return
-        if cur.get("why") == "plumbing" and cur.get("detail") == detail:
-            return
-        with ctx.store.tx():
-            ctx.store.join_put({**cur, "why": "plumbing", "detail": detail})
+            return                                        # пока ставили, пришла новая команда
+        first = not ctx.live.plumbing
+        ctx.live.plumbing = detail
+    (log.warning if first else log.info)("gateway: обвязка после сопряжения не встала: %s — спрошу снова", detail)
 
 
 def resume(ctx: Ctx, wake: Callable[[], None]) -> None:

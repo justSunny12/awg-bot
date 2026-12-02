@@ -13,6 +13,7 @@ from datetime import timedelta
 from awgbot.agent.gw.join import model as join_model
 from awgbot.agent.gw.mon.jobs import PUSH_WAKE
 from awgbot.agent.gw.mon.ops import PUSH_JOB
+from awgbot.agent.kernel.db import DATA, Commit
 from awgbot.agent.kernel.sched import Job, OnDemand
 from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
@@ -66,26 +67,45 @@ def test_a_restart_in_keyed_without_a_change_of_keys_record_asks_for_the_plumbin
 
 
 # ── обвязка до удачи ────────────────────────────────────────────────────────
-def test_a_failed_plumbing_stays_keyed_with_the_reason_and_is_asked_again_after_the_term(w):
+def test_failed_plumbing_rounds_commit_nothing_and_the_reason_is_fresh_until_a_restart(w):
+    """Причина отказа — память процесса: круг повтора ничего не пишет при любом хвосте вывода, ход несёт текст
+    последнего круга; после перезапуска причина не известна до первого круга."""
     fixed(w.st, w.scene, w.p)
-    w.scene.install_outcomes = ["failed", "failed", "ok"]
+    w.scene.install_outcomes = ["failed", "failed", "failed", "ok"]
     commits = _commits(w)
     w.p.finish()
     got = w.p.api.progress()
-    assert (got.phase, got.why) == ("keyed", "plumbing") and got.detail, got
-    assert len(commits) == 1, "причина не записана"
+    assert (got.phase, got.why, got.detail) == ("keyed", "plumbing", "DUMMY plumbing"), got
     w.p.finish()
     w.st.clock.shift(seconds=join_model.INSTALL_RETRY_S - 5)
     w.p.finish()
     assert len(w.scene.installs) == 1, "служба хоста спрошена снова раньше срока"
+    w.scene.install_detail = "DUMMY other tail"
     w.st.clock.shift(seconds=10)
     w.p.finish()
     assert len(w.scene.installs) == 2 and w.p.api.phase() == "keyed"
-    assert len(commits) == 1, "та же причина переписана — коммит на каждом круге"
+    assert w.p.api.progress().detail == "DUMMY other tail", "в ходе — причина прошлого круга"
+    assert commits == [], "круг отказа обвязки пишет в базу"
+    p2 = restart(w.st, w.scene)
+    got = p2.api.progress()
+    assert (got.phase, got.why, got.detail) == ("keyed", "", ""), "причина пережила перезапуск без нового круга"
+    p2.finish()
+    assert len(w.scene.installs) == 3 and p2.api.progress().why == "plumbing"
+    assert commits == []
     w.st.clock.shift(seconds=join_model.INSTALL_RETRY_S + 1)
-    w.p.finish()
-    got = w.p.api.progress()
+    p2.finish()
+    got = p2.api.progress()
     assert (got.phase, got.why, got.detail) == ("linked", "", ""), "причина пережила вставшую обвязку"
+
+
+def test_a_clock_stepped_back_after_a_refusal_does_not_stretch_the_pause(w):
+    """Пауза повтора — секунды эпохи: шаг часов назад на сутки не превращает минуту в сутки."""
+    fixed(w.st, w.scene, w.p)
+    w.scene.install_outcomes = ["failed", "ok"]
+    w.p.finish()
+    w.st.clock._now = w.st.clock._now - timedelta(days=1)
+    w.p.finish()
+    assert len(w.scene.installs) == 2 and w.p.api.phase() == "linked"
 
 
 # ── побудки ядра ────────────────────────────────────────────────────────────
@@ -100,11 +120,12 @@ def test_the_fixing_commit_of_both_owners_wakes_the_finish_tick(w):
 def test_the_linked_commit_of_the_pairing_wakes_the_snapshot(w):
     """Документ, отвергнутый до обвязки, возвращает снимок: коммит фазы `linked` будит `gw.mon.push`."""
     fixed(w.st, w.scene, w.p)
-    commits = _commits(w)
+    commits: list[Commit] = []
+    w.st.kernel.on_commit(commits.append)
     w.st.sched.run_woken()
-    assert w.p.api.phase() == "linked" and commits == [frozenset({"gw.join"})]
+    assert w.p.api.phase() == "linked" and [c.owners for c in commits] == [frozenset({"gw.join"})]
+    assert commits[0].kind == DATA, "коммит фазы linked отмечен счётчиками — снимок он не разбудит"
     mon = ManualSched("gw.mon", role="gateway", order=_order("gateway"))
     mon.add_all([Job(PUSH_JOB, OnDemand(), lambda: None, wake=PUSH_WAKE)])
-    from awgbot.agent.kernel.db import DATA, Commit
-    mon.committed(Commit(DATA, commits[0]))
+    mon.committed(commits[0])
     assert mon.woken() == (PUSH_JOB,)

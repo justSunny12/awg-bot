@@ -84,7 +84,7 @@ def why_of(applied: Applied | None) -> RekeyWhy:
 def decline(ctx: Ctx, st: Rec) -> None:
     """Метка отказа без конфигов: повтор того же номера получит «отказ» без вопроса (до срока метки)."""
     with ctx.store.tx():
-        ctx.store.put({"id": st.get("id"), "phase": "declined", "at": ctx.now(), "since": str(ctx.clock.moment()),
+        ctx.store.put({"id": st.get("id"), "phase": "declined", "at": ctx.now(),
                        "fp": st.get("fp") or "", "auto": st.get("auto") or ""})
         ctx.store.put_text(NEXT, "")
         ctx.store.put_text(PREV, "")

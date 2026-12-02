@@ -111,7 +111,8 @@ def until_of(ctx: Ctx, st: Rec) -> Moment | None:
 
 
 def progress(ctx: Ctx) -> Progress | None:
-    """Ход для терминала. В сопряжении: сервер другой линии (канал закрыл сессию с «нужен выпуск X») — `version`
+    """Ход для терминала. Фаза `keyed` и отказ полной обвязки в памяти процесса — `plumbing` с его текстом. В
+    сопряжении: сервер другой линии (канал закрыл сессию с «нужен выпуск X») — `version`
     с нужным выпуском; срок токена вышел, а код не подтверждён — `expired`."""
     st = ctx.store.join()
     phase = st.get("phase")
@@ -122,6 +123,9 @@ def progress(ctx: Ctx) -> Progress | None:
     need = str(st.get("need") or "")
     live = ctx.live
     code = live.code if ph == "pairing" else ""
+    detail = str(st.get("detail") or "")
+    if ph == "keyed" and live.plumbing:
+        why, detail = "plumbing", live.plumbing
     if ph == "pairing":
         try:
             state = ctx.channel.state()
@@ -134,7 +138,7 @@ def progress(ctx: Ctx) -> Progress | None:
             why = "expired"
     return Progress(phase=ph, code=code, tries_left=live.left if ph == "pairing" else None,
                     until=until_of(ctx, st), id=str(st.get("id") or "")[:16], why=why,
-                    refused_why=str(st.get("refused_why") or "")[:16], need=need[:24], detail=str(st.get("detail") or "")[:300])
+                    refused_why=str(st.get("refused_why") or "")[:16], need=need[:24], detail=detail[:300])
 
 
 __all__ = ["GOING", "WHYS", "begin", "progress", "until_of", "ver"]

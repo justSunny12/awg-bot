@@ -214,6 +214,8 @@ class Scene:
         self.ch_rx = 0
         self.ch_tx = 0
         self.put_answer = True                       # ответ `gw.channel.snapshot_put`: ушло ли что-то
+        self.joining = False                         # `gw.channel.state().joining`: идёт сессия сопряжения
+        self.state_error: BaseException | None = None    # отказ `gw.channel.state`
         # железо
         self.temp_mc: int | None = 50_000
         self.throttled: int | None = 0
@@ -305,8 +307,7 @@ class Scene:
                                                   resolver="10.8.0.1", channel_port=8787))          # type: ignore[arg-type]
         c = self.channel = fake(channel_api.Api)
         self._on("gw.channel", c, "snapshot_put", lambda snapshot: self.put_answer)
-        self._on("gw.channel", c, "state", lambda: State(online=self.online, since=None, joining=False, need=None,
-                                                         need_here=False))
+        self._on("gw.channel", c, "state", self._state)
         self._on("gw.channel", c, "server", lambda: Server(role=self.role, carries=self.role == "active",  # type: ignore[arg-type]
                                                            standby=self.standby, slot_name="gw-one", version=None,
                                                            bot="", bot_name="", lan_virtual=()))
@@ -358,6 +359,11 @@ class Scene:
 
     def args_of(self, who: str, op: str) -> list[dict[str, Any]]:
         return [a for w, o, a in self.journal if (w, o) == (who, op)]
+
+    def _state(self) -> State:
+        if self.state_error is not None:
+            raise self.state_error
+        return State(online=self.online, since=None, joining=self.joining, need=None, need_here=False)
 
     def snapshots(self) -> list[Snapshot]:
         """Снимки, отданные каналу (`gw.channel.snapshot_put`), по порядку."""

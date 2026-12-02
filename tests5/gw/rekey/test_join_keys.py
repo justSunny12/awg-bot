@@ -7,7 +7,11 @@
 """
 from __future__ import annotations
 
+import threading
+
 from awgbot.agent.gw.rekey import model as rekey_model
+from awgbot.agent.gw.rekey.store import PREV
+from awgbot.agent.gw.rekey.store import Store as RekeyStore
 
 from ._make import (K_NEW2, NEW, NEW2, RID, RID2, SERVER, SUPERSEDED, STANDING, next_word, sealed_box, server_word,
                     switched)
@@ -104,6 +108,42 @@ def test_the_join_keys_fixed_on_the_new_keys_tell_the_join_side_in_the_same_tran
     assert w.st.events.emitted == [], "смена без вопроса сказала человеку итог"
     w.p.part.opened(SERVER)
     assert len(w.scene.said("link_done")) == 1 and len(w.scene.join.calls_of("fixed")) == 1
+
+
+def test_the_fixing_takes_the_pairing_lock_before_the_database(w):
+    """Новая команда подключения держит замок сопряжения и пишет в базу ровно в момент фиксации прошлого сопряжения:
+    оба доходят до коммита. Фиксация, взявшая замок записи базы раньше замка сопряжения, держала бы новую команду до
+    срока ожидания базы — та падала бы с уже переставленным линком."""
+    _join_switched(w)
+    lock = threading.Lock()
+    w.scene.join_lock = lock
+    errors: list[BaseException] = []
+    rk = RekeyStore(w.st.kernel, clock=w.st.clock)
+
+    def command() -> None:
+        with lock:
+            if not w.scene.at_fixed.wait(10):
+                errors.append(TimeoutError("фиксация не дошла до порта"))
+                return
+            try:
+                with w.st.kernel.tx(owner="gw.rekey"):
+                    rk.put_text(PREV, "DUMMY new command")
+            except BaseException as e:                     # noqa: BLE001 — итог потока сверяет тест
+                errors.append(e)
+
+    def fixing() -> None:
+        try:
+            w.p.part.opened(SERVER)
+        except BaseException as e:                         # noqa: BLE001 — итог потока сверяет тест
+            errors.append(e)
+
+    threads = [threading.Thread(target=command), threading.Thread(target=fixing)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert errors == [], errors
+    assert w.scene.join.calls_of("fixed") == [{}] and w.p.api.state() is None
 
 
 def test_a_failed_write_of_the_join_side_keeps_the_change_of_keys(w):

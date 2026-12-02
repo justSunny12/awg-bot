@@ -43,6 +43,8 @@ INSTALLED_WINDOW_S: Final = 3600                 # «установлен» се
 # полную обвязку после сопряжения спросить снова (ещё ставится, занята, временный отказ, не встала) — один срок на
 # все случаи, как перезапуск юнита обвязки
 INSTALL_RETRY_S: Final = 60
+# сдвиг такта полной обвязки: прогон на свежем хосте ходит к зеркалам пакетов — повтор ровным шагом был бы маячком
+INSTALL_JITTER_S: Final = 20
 SETTINGS: Final = ()
 
 PHASES: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked", "refused", "done")
@@ -51,5 +53,5 @@ OPEN: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed", "linked")     
 BARE: Final[tuple[Phase, ...]] = ("pairing", "accepted", "keyed")
 CONFIRMED: Final[tuple[Phase, ...]] = ("accepted", "keyed", "linked")          # код подтверждён: первый аплинк молча
 
-__all__ = ["BARE", "CONFIRMED", "Code", "INSTALLED_WINDOW_S", "INSTALL_RETRY_S", "JoinWhy", "OPEN", "PHASES", "Phase",
-           "Progress", "SETTINGS", "Token"]
+__all__ = ["BARE", "CONFIRMED", "Code", "INSTALLED_WINDOW_S", "INSTALL_JITTER_S", "INSTALL_RETRY_S", "JoinWhy", "OPEN",
+           "PHASES", "Phase", "Progress", "SETTINGS", "Token"]

@@ -36,6 +36,8 @@
 """
 from __future__ import annotations
 
+import threading
+
 import base64
 from dataclasses import dataclass
 from datetime import timedelta
@@ -203,10 +205,16 @@ class Scene:
         self.join.answer_with("open", lambda box: None if self.join_conf is None else LinkConf(conf=self.join_conf))
         self.fixed_error: BaseException | None = None      # отказ записи исполнителя `JoinSide.fixed`
         self.fixed_in_tx: list[bool] = []                  # была ли открыта транзакция базы при вызове
+        self.join_lock: threading.Lock | None = None       # замок сопряжения исполнителя `JoinSide.fixed`
+        self.at_fixed = threading.Event()                  # фиксация дошла до порта
         self.kernel: Any = None
         self.join.answer_with("fixed", self._fixed)
 
     def _fixed(self) -> None:
+        if self.join_lock is not None:
+            self.at_fixed.set()
+            with self.join_lock:
+                pass
         if self.kernel is not None:
             depth = getattr(getattr(self.kernel, "_txl", None), "depth", 0) or 0
             self.fixed_in_tx.append(bool(depth))
