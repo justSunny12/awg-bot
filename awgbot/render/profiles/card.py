@@ -19,9 +19,9 @@ from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds
+from awgbot.render.profiles.terms import left_brief
 from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
-from awgbot.render.timeutil import ceil_days
 from awgbot.render.units import volume
 
 MANUAL: Final = frozenset({"admin_silent", "admin_notified"})
@@ -30,7 +30,6 @@ _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
 RESUME: Final = "▶️ Снять паузу"
 REINVITE: Final = "🔁 Новое приглашение"
 EXTEND: Final = "⏱ Продлить"
-EDIT: Final = "✏️ Изменить"
 RF: Final = f"🇷🇺 {RF_NAME}"
 ADD_DEVICE: Final = "➕ Устройство"
 
@@ -52,16 +51,6 @@ class SubFacts:
     warned: bool
     pause_mode: str | None             # `None` — приостановки нет
     pause_until: Moment | None
-
-
-def left_brief(seconds: int) -> str:
-    """Остаток коротко по секундам агента (`Sub.left_s`): «18 дн.» (дни — вверх), меньше суток — «11 ч», меньше
-    часа — «40 мин»."""
-    if seconds >= 86400:
-        return f"{ceil_days(seconds)} дн."
-    if seconds >= 3600:
-        return f"{seconds // 3600} ч"
-    return f"{max(1, seconds // 60)} мин"
 
 
 def head_line(name_html: str, *, pending: bool, online: bool) -> str:
@@ -161,6 +150,6 @@ def card(*, head: str, reasons: AbstractSet[str], admin_pause: bool, sub: str, p
     return "\n".join(lines)
 
 
-__all__ = ["ADD_DEVICE", "EDIT", "EXTEND", "MANUAL", "REINVITE", "RESUME", "RF", "SubFacts", "access_line", "card",
-           "devices_button", "head_line", "left_brief", "manual_line", "migration_line", "pause_line", "rf_line", "seats_line",
+__all__ = ["ADD_DEVICE", "EXTEND", "MANUAL", "REINVITE", "RESUME", "RF", "SubFacts", "access_line", "card",
+           "devices_button", "head_line", "manual_line", "migration_line", "pause_line", "rf_line", "seats_line",
            "sub_text", "traffic_line"]

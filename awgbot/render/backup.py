@@ -17,13 +17,14 @@ from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
 from awgbot.render.moment import fmt_dt_ui, iso_dt
 from awgbot.render.events import Shown, plain, template
+from awgbot.render.textfmt.atoms import _u16
 from awgbot.render.units import plural_ru
 from awgbot.render.words import chat_ref, entity, esc_blank as esc, esc_q, gw_ref, items, now, nth, text
 
 _e = esc
 
 RESTORE_WAIT_MIN: Final = 15          # сколько ждать выхода шлюза на связь после восстановления
-CAPTION_MAX: Final = 1024             # подпись файла в Telegram — не длиннее (видимый текст)
+CAPTION_MAX: Final = 1024             # подпись файла в Telegram — не длиннее (видимый текст, единицы UTF-16)
 
 
 def missed_text(has_gateways: bool) -> str:
@@ -81,7 +82,7 @@ def caption(created: str, refs: list[str], offline: Sequence[tuple[str, str, str
         head += "\n" + PARTIAL_LINE
 
     def size(refs_line: str, off: list[str]) -> int:
-        return len(plain("\n".join([head] + ([refs_line] if refs_line else []) + off)))
+        return _u16(plain("\n".join([head] + ([refs_line] if refs_line else []) + off)))
 
     # сначала — кто не на связи (по ним человеку решать), перечень шлюзов — в оставшееся место
     least = _refs_line(refs, 0) if refs else ""

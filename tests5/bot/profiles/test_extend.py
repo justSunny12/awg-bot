@@ -240,3 +240,18 @@ async def test_the_extend_view_over_a_dirty_dialog_sets_the_defaults_of_the_scre
             notify.KEY: True, "keep": True, "client_id": None}
         await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
         assert [c["notify"] for c in sub.calls_of("extend")] == [True]
+
+
+async def test_extend_from_the_card_over_an_open_input_closes_it_and_sets_the_defaults(sockdir):
+    async with entry(sockdir) as s:
+        sub = await _section(s, ["month"])
+        dp = _dp(s)
+        ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+        await ctx.set_state(EditPeriod.end)
+        await ctx.set_data({"client_id": P, notify.KEY: False, "keep": False})
+        await _press(s, dp, ClientCB(action="extend", client_id=P))
+        assert await ctx.get_state() is None
+        assert {k: (await ctx.get_data()).get(k) for k in (notify.KEY, "keep", "client_id")} == {
+            notify.KEY: True, "keep": True, "client_id": None}
+        await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
+        assert [c["notify"] for c in sub.calls_of("extend")] == [True]

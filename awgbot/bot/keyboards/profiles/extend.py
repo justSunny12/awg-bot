@@ -14,8 +14,8 @@ from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.keyboards.common import notify_toggle
 from awgbot.bot.keyboards.profiles import kinds as kinds_kb
 from awgbot.render import chat
-from awgbot.render.profiles import card as card_words
 from awgbot.render.profiles import extend as words
+from awgbot.render.profiles import terms
 
 EXTEND: Final = "extend"              # контекст кнопок срока продления (`PeriodCB.ctx`)
 
@@ -32,7 +32,7 @@ def extend_kb(ref: int, kinds: Sequence[tuple[str, str]], *, keep: bool, has_rem
 
 def extend_forever_kb(profile: int) -> InlineKeyboardMarkup:
     """Продление бессрочной: срок задаётся в «✏️ Изменить» — туда и назад."""
-    return ui.rows([(card_words.EDIT, ClientCB(action="edit", client_id=profile)),
+    return ui.rows([(terms.EDIT, ClientCB(action="edit", client_id=profile)),
                     ui.back(ClientCB(action="open", client_id=profile))])
 
 

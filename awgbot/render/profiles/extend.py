@@ -12,7 +12,7 @@ from typing import Final
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds
-from awgbot.render.profiles.card import left_brief
+from awgbot.render.profiles.terms import left_brief
 from awgbot.render.screen import head
 
 KEEP_ON: Final = "✅ Остаток: сохранить"

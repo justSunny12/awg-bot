@@ -19,7 +19,7 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import AsyncIterator, Awaitable, Callable
+from typing import AsyncIterator, Awaitable, Callable, Sequence
 
 import pytest
 
@@ -133,15 +133,18 @@ def _content(db: Db, chat: int) -> list[int]:
             "SELECT message_id FROM ui_content WHERE chat_id = ? ORDER BY rowid", (chat,))]
 
 
-async def known_of(s: Stand, chat: int) -> tuple[int, ...]:
-    """Номера ленты, известные до шага, когда подготовка кончилась вводом под открытым диалогом: живое меню бота
-    первым, остальные служебные — по порядку выдачи; диалога нет — пусто."""
-    content = await s.bot.db.run(_content, chat)
+def known_of(content: Sequence[int], live: int | None, seen: int | None) -> tuple[int, ...]:
+    """Номера ленты, известные до шага, когда подготовка кончилась вводом под открытым диалогом: первым — меню,
+    которое стенд видел живым после последнего нажатия подготовки, остальные служебные (`content` — порядок выдачи
+    у бота) — следом; диалога нет — пусто. Живое меню бота (`live`) номера не задаёт: иначе нумерация подстроилась
+    бы под бота, назначившего живым не то сообщение, и эталон этого бы не увидел. Расхождение — провал снимка."""
     if not content:
         return ()
-    live = await s.bot.db.run(nav.live, chat)
-    head = [live] if live is not None else []
-    return tuple(head + [m for m in content if m != live])
+    if seen is None:
+        return tuple(content)
+    assert live == seen, (f"живое меню бота — сообщение {live}, а нажатие подготовки открыло {seen}: бот считает "
+                          "живым не то меню, которое видит человек")
+    return (seen,) + tuple(m for m in content if m != seen)
 
 
 async def run(shot: Shot, s: Stand) -> Record:
@@ -151,10 +154,16 @@ async def run(shot: Shot, s: Stand) -> Record:
     if shot.world is not None:
         await shot.world(s.world)
     await s.bot.deliver()
+    seen: int | None = None                       # меню, открытое последним нажатием подготовки, — как видит стенд
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
-    menu = s.bot.live(shot.me) if shot.ready and shot.ready[-1][0] == "press" else None
-    known = await known_of(s, shot.me) if shot.ready and shot.ready[-1][0] == "text" else ()
+        if kind == "press":
+            seen = s.bot.live(shot.me)
+    last = shot.ready[-1][0] if shot.ready else None
+    menu = seen if last == "press" else None
+    known: tuple[int, ...] = ()
+    if last == "text":
+        known = known_of(await s.bot.db.run(_content, shot.me), await s.bot.db.run(nav.live, shot.me), seen)
     tape = Tape(s.bot.tg, shot.me, PEERS, menu=menu, known=known)
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)
@@ -170,5 +179,5 @@ async def take(shot: Shot, s: Stand) -> str:
     return serialize(shot.id, shot.title, await run(shot, s))
 
 
-__all__ = ["Arg", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "notes_of", "press", "problems", "run",
-           "stand", "start", "take", "text"]
+__all__ = ["Arg", "PEERS", "Shot", "Stand", "Step", "WorldFn", "ZONE_LABELS", "known_of", "notes_of", "press",
+           "problems", "run", "stand", "start", "take", "text"]
