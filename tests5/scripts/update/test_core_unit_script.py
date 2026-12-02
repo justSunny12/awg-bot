@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env
+from tests5.scripts._parts import GATE_OFF
 
 pytestmark = pytest.mark.unit
 
@@ -683,7 +684,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
         f'userdel() {{ echo "userdel $*" >> "{log}"; }}',
         'warn() { :; }; ok() { :; }; log() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
-        rfunc(CLI, "cmd_uninstall"), "cmd_uninstall"])
+        rfunc(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path)})
     assert r.returncode == 0, r.stdout + r.stderr

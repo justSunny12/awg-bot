@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env, sh_func
+from tests5.scripts._parts import GATE_OFF
 
 pytestmark = pytest.mark.unit
 
@@ -73,7 +74,7 @@ def run(tmp_path: Path, *args: str, role: str | None = "gateway", token: str = "
         f'warn() {{ echo "WARN $*" >> "{log}"; }}; log() {{ echo "LOG $*" >> "{log}"; }}; sleep() {{ :; }}',
         f'systemctl() {{ return 0; }}', core_funcs(SRC), steps,
         *(sh_func(SRC, n) for n in ("install_role", "is_gateway_role", "bot_step_why", "join_step", "cmd_reconfigure")),
-        "cmd_reconfigure " + " ".join(args)])
+        GATE_OFF, "cmd_reconfigure " + " ".join(args)])
     env = {"PATH": "/usr/bin:/bin"}
     if token:
         env["AWG_JOIN_TOKEN"] = token

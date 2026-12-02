@@ -42,7 +42,8 @@ CONF_NEW = CONF_OLD + "\n[Peer]\nPublicKey = DUMMYp2\nAllowedIPs = 10.8.1.3/32\n
 HELPERS = ("part_run", "agent_env", "agent_sandbox", "agent_mark_put", "json_str", "tree_version", "prev_data_dir_ok", "prev_data_awg_dir",
            "iface_conf_names", "iface_unit_candidates", "iface_units_state", "iface_kernel_state", "iface_conf_head",
            "iface_conf_nets", "iface_conf_changed", "iface_syncconf", "iface_unit_of", "iface_of_unit",
-           "iface_was_up", "iface_up_check", "iface_units_settle", "core_stop")
+           "iface_was_up", "iface_up_check", "iface_units_settle", "core_stop", "jobs_probe", "update_unlock",
+           "update_mark_clear")
 
 
 _BASH_WITH_DEFAULT_INT = ("import os, signal, sys\n"

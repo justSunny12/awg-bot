@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_globals, core_value, etc_globals, flat, put_core_env, sh_func
+from tests5.scripts._parts import GATE_OFF
 
 pytestmark = pytest.mark.unit
 
@@ -65,7 +66,7 @@ def _run(tmp_path: Path, role: str, *args: str, put_rc: int = 0, ready_rc: int =
         f'die() {{ echo "DIE $*" >> "{log}"; exit 1; }}; ok() {{ :; }}; warn() {{ echo "WARN $*" >> "{log}"; }}',
         'log() { :; }; sleep() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; return 0; }}', core_funcs(src), steps,
-        *(sh_func(src, n) for n in REAL), f"cmd_reconfigure {' '.join(args)}"])
+        *(sh_func(src, n) for n in REAL), GATE_OFF, f"cmd_reconfigure {' '.join(args)}"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == rc, r.stdout + r.stderr

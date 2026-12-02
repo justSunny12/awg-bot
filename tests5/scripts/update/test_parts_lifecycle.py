@@ -219,7 +219,7 @@ def test_a_broken_first_half_gives_its_mark_to_the_agent(tmp_path):
     prog = "\n".join([
         "set -euo pipefail", f'AGENT_USER="{AGENT_USER}"; UPDATE_LOCK_MINE=1; UPDATE_TMP=""; UPDATE_NEWVER=5.0.1',
         f'UPDATE_EARLY_FAIL="{data}/update-first-failed"; UPDATE_RUNNING="{tmp_path}/update-running"',
-        *(sh_func(SRC, n) for n in ("agent_mark_put", "update_mark_clear", "update_sig_drop", "update_first_exit")),
+        *(sh_func(SRC, n) for n in ("agent_mark_put", "update_mark_clear", "update_work_drop", "update_first_exit")),
         "update_first_exit 1"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp_path)})

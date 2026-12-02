@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import etc_globals, flat, put_core_env
-from tests5.scripts._parts import INSTALLER, _func
+from tests5.scripts._parts import GATE_OFF, INSTALLER, _func
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +79,7 @@ def _first_run(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list[str], 
         f'ensure_python() {{ PYBIN="{py}"; echo ensure_python >> "{log}"; }}',
         *(_func(src, n) for n in ("core_get", "install_role", "is_gateway_role", "bot_tool", "ensure_venv_ready",
                                   "venv_build_next", "venv_switch", "build_venv", "cmd_reconfigure")),
-        "cmd_reconfigure --first-run",
+        GATE_OFF, "cmd_reconfigure --first-run",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin"})

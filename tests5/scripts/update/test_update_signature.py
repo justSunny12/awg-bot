@@ -38,7 +38,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt",
          "update_stdin_tty", "release_verify_run", "release_describe", "release_key_note",
-         "update_signature_gate", "journal_line", "update_first_exit", "update_sig_drop", "agent_mark_put", "parts_stop", "cmd_update")
+         "update_signature_gate", "journal_line", "update_first_exit", "update_work_drop", "agent_mark_put", "parts_stop", "cmd_update")
 VERSION = "5.0.1"
 
 
@@ -112,7 +112,7 @@ class Stage:
             f'SELF_DIR="{self.tmp}"',
             'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
             "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-            "update_lock() { :; }; update_mark_clear() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }",
+            "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; note_installed_digest() { :; }; ensure_resolver_sets() { :; }",
             "update_guard_disarm() { :; }",
             f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{self.calls}"; '
             f'[[ "$1" == stop ]] && exit 0; }}',

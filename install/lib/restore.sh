@@ -336,6 +336,8 @@ cmd_restore_yes() {  # awg-bot restore --yes <копия> — сценарий �
     trap 'exit 129' HUP
     restore_take "$1"
     update_lock -n || restore_fail installing "уже идёт обновление, фиксация или откат — ничего не изменилось"
+    # задание службы хоста — то же «занято, ничего не тронуто»: словарь маркера не растёт
+    jobs_probe "ничего не изменилось" || { update_unlock; restore_fail installing "$JOBS_WHY"; }
     awg="$(prev_data_awg_dir)" || restore_fail awg_dir "каталог конфигов AWG в $CORE_ENV не по форме — ничего не изменилось"
     if [[ -f "$RESTORE_SWAP" ]]; then
         warn "прежнее восстановление не доведено — довожу по его журналу"

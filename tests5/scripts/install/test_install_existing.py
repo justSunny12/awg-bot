@@ -667,7 +667,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         "INSTALL_DIR=/x; DATA_DIR=/x\n" + etc_globals(None, etc="/x") + "\n"
         "log() { echo \"LOG $*\"; }\n"
         "die() { echo \"DIE $*\"; exit 1; }\n"
-        "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }\n"
+        "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }\n"
         "update_first_exit() { :; }\n"                   # ловушка первой половины — test_update_sig_on_failure.py
         'locate_tgz() { echo "$2"; }\n'
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
@@ -724,6 +724,7 @@ class _PostUpdate:
             "adopt_resolver", "seed_conf",
             "prune_old_kernel_builds", "update_done", "sleep",
             "prev_data_begin", "release_keep",             # снимок данных и пара выпуска — test_update_prev_data.py
+            "update_work_drop",                            # каталог службы хоста с архивом — test_jobs_lock_probe.py
             "prev_units_save",                             # юниты рядом с прежним кодом — test_update_units_back.py
             "update_post_mark"))                           # отметка второй половины — test_update_post_reboot.py
         prog = (

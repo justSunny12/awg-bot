@@ -445,6 +445,7 @@ cmd_rollback() {  # rollback | rollback --forget
     prev="$(prev_data_get PREV)"; at="$(prev_data_get AT)"
     if prev_data_expired; then
         update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+        jobs_probe "ничего не изменилось; повтори позже" || { update_unlock; die "$JOBS_WHY"; }
         prev_data_drop "прошло $PREV_DATA_DAYS дней после обновления"
         venv_prune
         rm -f "$UPDATE_RUNNING"
@@ -460,6 +461,7 @@ cmd_rollback() {  # rollback | rollback --forget
     read -r -p "Для подтверждения набери rollback: " typed || typed=""
     [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    jobs_probe "ничего не изменилось; повтори позже" || { update_unlock; die "$JOBS_WHY"; }
     trap 'rm -f "$UPDATE_RUNNING"' EXIT
     # под замком — заново: пока ждали слово, сторож или следующее обновление могли решить своё
     [[ -f "$PREV_DATA/meta" && "$(prev_data_get PREV)" == "$prev" ]] && prev_data_source \

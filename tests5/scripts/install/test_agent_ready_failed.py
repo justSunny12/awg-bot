@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_globals, etc_globals, put_core_env, sh_func
-from tests5.scripts._parts import STUBS, _func
+from tests5.scripts._parts import GATE_OFF, STUBS, _func
 from tests5.scripts.install.test_reconfigure_gw_join import SRC
 
 pytestmark = pytest.mark.unit
@@ -47,7 +47,7 @@ def _run(tmp_path: Path, state: str, *, ready_s: int = 5) -> tuple[int, list[str
         core_funcs(SRC), steps,
         *(sh_func(SRC, n) for n in ("install_role", "is_gateway_role", "bot_step_why", "agent_up", "agent_ready",
                                      "cmd_reconfigure")),
-        "cmd_reconfigure"])
+        GATE_OFF, "cmd_reconfigure"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert not r.stderr.strip(), r.stderr
     return r.returncode, log.read_text(encoding="utf-8").splitlines() if log.exists() else []

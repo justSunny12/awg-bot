@@ -60,7 +60,7 @@ def test_the_trap_after_the_stop_drops_the_signature_only(tmp_path, drop):
     prog = "\n".join([
         'SERVICE=awg-bot; UPDATE_PREV=""; UPDATE_TMP=""',
         'warn() { :; }; systemctl() { :; }; restore_prev_code() { :; }; update_mark_clear() { :; }',
-        _extract_func(script, "update_sig_drop"), _extract_func(script, "update_rescue"),
+        _extract_func(script, "update_work_drop"), _extract_func(script, "update_rescue"),
         "trap update_rescue EXIT", "exit 3",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,

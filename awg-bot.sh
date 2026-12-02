@@ -247,6 +247,13 @@
 #                          отметку $CORE_STATE_DIR/update-running снимает только
 #                          процесс, взявший замок (__update_revert --check и
 #                          сторож без состояния её не трогают).
+#                          update, rollback, reconfigure, uninstall (и сценарий
+#                          восстановления), взяв замок, пробуют замок заданий
+#                          службы хоста ($CORE_STATE_DIR/jobs.lock): идёт её
+#                          задание — отказ до остановки частей. reconfigure и
+#                          uninstall при взведённом стороже отказывают;
+#                          reconfigure отпускает замок до первого шага, который
+#                          зовёт агента.
 #                          Архив, которым ставилась версия, и принятая подпись
 #                          остаются в $INSTALL_DIR/.release (0700: awg-bot.tgz,
 #                          awg-bot.tgz.sig, version) — для gw-kit; прежняя пара
@@ -430,6 +437,9 @@ SRC_CACHE_DIR="$CORE_STATE_DIR/awg-src"
 # каталог из своего юнита (AWG_CORE_STATE) и читает в нём update-running
 UPDATE_ROOT_DIR="$CORE_STATE_DIR"
 UPDATE_RUNNING="$UPDATE_ROOT_DIR/update-running"   # pid установщика под замком установки
+# замок заданий службы хоста (то же имя — JOBS_LOCK в awgbot/core/update/_res.py): установщик только пробует
+# его (jobs_probe), не создаёт и не удаляет
+JOBS_LOCK="$UPDATE_ROOT_DIR/jobs.lock"
 CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
 CORE_ROUTE_TABLE="inet awg_bot_route"   # VPN-транзит: наборы адресов и правила маркировки
 # агент и бот — свои пользователи и юниты (install/lib/parts.sh); цель — все три части разом
@@ -1092,6 +1102,40 @@ cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <ар�
     return 0
 }
 
+# Замок заданий — пара к отметке update-running: служба хоста берёт его и потом читает отметку, установщик
+# пишет отметку (update_lock) и потом пробует замок. Обратный порядок у любой из сторон пропускает обоих —
+# поэтому проба зовётся только после update_lock этого же процесса, и между ними ни остановки частей, ни
+# записи на хост.
+jobs_probe() {  # jobs_probe ХВОСТ — 0: заданий нет; 1: идёт задание или замок не опрошен (строка отказа — JOBS_WHY)
+    # Только проба: без -w и без удержания — служба хоста ждёт этот замок до 2 с под своим замком реестра.
+    # Файла нет (смотрим до flock: он файл создаёт) или нет flock — заданий нет, как у замка установки
+    JOBS_WHY=""
+    [[ -n "${JOBS_LOCK:-}" && -f "$JOBS_LOCK" ]] || return 0
+    command -v flock >/dev/null 2>&1 || return 0
+    local rc=0
+    flock -n "$JOBS_LOCK" true || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) JOBS_WHY="служба хоста выполняет задание — $1" ;;
+        # не узнать ≠ свободно: остановленная служба хоста замок не держит — тогда проба пройдёт
+        *) JOBS_WHY="замок заданий не опрошен (код $rc) — ничего не изменилось" ;;
+    esac
+    return 1
+}
+
+install_gate() {  # install_gate — вход reconfigure и uninstall: замок установки, сторож, задания; отказ — die
+    # Окружение, юниты и код меняет только само обновление, пока его новая версия под сторожем: решит
+    # сторож — тогда и перенастройка, и снятие. Своя отметка update-running снимается на любом выходе
+    update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    trap update_mark_clear EXIT
+    if [[ -f "$UPDATE_GUARD" ]]; then
+        local left; left="$(update_guard_left)"
+        update_unlock
+        die "новая версия ещё проверяется, сторож решит за $(minutes_ru "$left")"
+    fi
+    jobs_probe "ничего не изменилось; повтори позже" || { update_unlock; die "$JOBS_WHY"; }
+}
+
 cmd_reconfigure() {
     local first_run=0 bot_only=0 cleanup_inst="" cleanup_tgz="" role="" join_named=0
     while [[ $# -gt 0 ]]; do
@@ -1118,6 +1162,9 @@ cmd_reconfigure() {
     # прочие дети его в окружении не получают
     unset AWG_JOIN_TOKEN
     require_root
+    install_gate
+    # Замок отпускается до первого шага, который зовёт агента (update_unlock): дальше перенастройка код,
+    # окружение и юниты не меняет, а агент по занятому замку отказал бы в сопряжении
     [[ -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "код не распакован в $INSTALL_DIR (запусти внешний установщик)"
     # Роль не названа — роль установки: `awg-bot reconfigure` на шлюзе перенастраивает шлюз, а не
     # запускает мастер сервера AWG поверх его настроек. Установки ещё нет (роли в core.env нет или
@@ -1147,6 +1194,7 @@ cmd_reconfigure() {
         # без терминала шаг токена отказал бы сам, а отказ ниже добавил бы к его строке вторую — «повторить»
         tty_here || die "токен бота вводится только в терминале — запусти в SSH-сессии: sudo awg-bot reconfigure --bot"
         local brc=0
+        update_unlock
         bot_step || brc=$?
         [[ "$brc" -eq 0 ]] || die "$(bot_step_why "$brc" "повторить: sudo awg-bot reconfigure --bot")"
         return
@@ -1182,6 +1230,7 @@ cmd_reconfigure() {
             # Автозагрузку службы хоста и агента install_unit ставит ОТДЕЛЬНО от запуска: слитое
             # `enable --now || restart` при упавшем первом старте уходило в запасную ветку, и автозагрузка
             # терялась молча. Агент поднимает и службу хоста (Wants=)
+            update_unlock
             agent_up
             if ! agent_ready; then
                 cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
@@ -1213,6 +1262,7 @@ cmd_reconfigure() {
         seed_conf gateway
         core_env_seed gateway
         install_unit
+        update_unlock
         agent_up
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
         # агент молчит — части стоят, но шлюзом без него не управлять: «Готово» было бы неправдой
@@ -1270,6 +1320,7 @@ cmd_reconfigure() {
         local svc_state="failed"
         systemctl is-active --quiet "$CORE_SERVICE" && { svc_state="active"; ok "служба хоста ($CORE_SERVICE) запущена."; } \
             || warn "служба хоста ($CORE_SERVICE) не активна — journalctl -u $CORE_SERVICE -e -o short-iso"
+        update_unlock
         agent_up
         # пара выпуска для набора шлюза — до шага токена: установка, оборванная на нём, код уже поставила,
         # а архив поставки уберёт cleanup_delivery
@@ -1299,6 +1350,7 @@ cmd_reconfigure() {
             systemctl try-restart "$CORE_SERVICE" 2>/dev/null || true
         fi
         # настройки читает агент — работающий перезапускается; бот настроек топологии не читает
+        update_unlock
         agent_up try
         ok "Переконфигурация завершена."
     fi
@@ -1428,6 +1480,7 @@ bot_tool() {  # bot_tool MODULE ARGS… — python -m MODULE кодом уста
 # ── uninstall (self-removal через отсоединённый пост-хук) ─────────────────────
 cmd_uninstall() {
     require_root
+    install_gate
     warn "Снятие сервиса awg-bot: будут удалены сервис, код и команда awg-bot."
     confirm "Точно снять awg-bot?" n || { log "отменено."; return 0; }
     # Роль — до того, как настройки исчезнут: хвост снимает обвязку своей роли
@@ -1469,6 +1522,8 @@ cmd_uninstall() {
     fi
     rm -rf "$INSTALL_DIR"
     ok "сервис снят, код и команда удалены — хост чист для переустановки."
+    # exec ловушку выхода не зовёт: своя отметка — прочь здесь (замок fd 9 хвост держит до конца)
+    update_mark_clear
     # bash явно: /tmp бывает смонтирован с noexec
     AWG_ROLE="${role:-server}" AWG_ZONE_SCRIPT="$tmp_zone" AWG_UNINSTALL_DIR="$tmp_dir" \
         exec bash "$tmp_dir/awg-bot.sh" __post_uninstall

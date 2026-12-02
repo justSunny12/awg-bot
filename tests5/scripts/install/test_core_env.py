@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_funcs, core_value, etc_globals, fake_cmd, flat
-from tests5.scripts._parts import _func
+from tests5.scripts._parts import GATE_OFF, _func
 
 pytestmark = pytest.mark.unit
 
@@ -222,7 +222,7 @@ def test_the_first_run_writes_the_role_and_the_awg_dir_before_the_units(tmp_path
         *(_func(src, n) for n in ("yaml_get", "part_owner", "part_run", "part_read", "yaml_set", "yaml_get_in", "awg_state_set",
                                   "install_role", "is_gateway_role", "bot_tool", "ensure_awg_server",
                                   "cmd_reconfigure")),
-        "lock_get() { :; }",
+        "lock_get() { :; }", GATE_OFF,
         "cmd_reconfigure --first-run",
     ])
     # BSD sed не понимает `-i -E` в том виде, как пишет скрипт под GNU

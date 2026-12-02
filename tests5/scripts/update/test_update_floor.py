@@ -25,7 +25,7 @@ from tests5.scripts.update.test_cli_script import _extract_func
 pytestmark = pytest.mark.unit
 
 FUNCS = ("locate_tgz", "compat_floor", "tree_version", "version_lt", "update_first_exit",
-         "update_sig_drop", "parts_stop", "cmd_update")
+         "update_work_drop", "parts_stop", "cmd_update")
 
 
 def _release(path, version: str, floor: str = "") -> None:
@@ -60,7 +60,7 @@ def _run(tmp_path, version: str, *, installed: str = "", floor: str = "", timer:
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-        "update_lock() { :; }; update_mark_clear() { :; }",
+        "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }",
         f'systemctl() {{ if [[ "$1" == is-active ]]; then echo "$*" >> "{tmp_path}/asked"; '
         f'[[ {"1" if timer else "0"} == 1 && "$3" == awg-bot-fw-rollback.timer ]]; return; fi; '
         f'echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',

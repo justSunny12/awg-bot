@@ -227,7 +227,7 @@ def _first_half(tmp_path: Path, *, archive_step: int | None, db: int | str | Non
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         # подпись — не предмет этих случаев (test_update_signature.py)
-        "update_lock() { :; }; update_mark_clear() { :; }; update_signature_gate() { :; }",
+        "update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }; update_signature_gate() { :; }",
         f'systemctl() {{ [[ "$1" == is-active ]] && return 1; echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',
         *(_extract_func(script, f) for f in FUNCS),
         f'cmd_update "{tgz}"',

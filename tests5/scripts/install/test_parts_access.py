@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import core_value, etc_globals, fake_cmd, flat, sh_func
-from tests5.scripts._parts import CLI, INSTALLER, _func
+from tests5.scripts._parts import CLI, GATE_OFF, INSTALLER, _func
 from tests5.scripts.update.test_core_unit_script import _Units
 from tests5.scripts.update.test_update_guard import _Host
 
@@ -299,7 +299,7 @@ def test_uninstall_takes_the_units_away_and_gives_the_part_folders_to_root_befor
         "rm() { _j rm $*; }; cp() { _j cp; exit 0; }; mkdir() { :; }; mktemp() { echo /nonexistent; }",
         "require_root() { :; }; confirm() { return 0; }; warn() { :; }; log() { :; }; ok() { :; }",
         "install_role() { echo server; }; update_guard_disarm() { :; }",
-        _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
+        _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = _bash(prog)
     assert r.returncode == 0, r.stderr
     calls = log.read_text(encoding="utf-8").splitlines()

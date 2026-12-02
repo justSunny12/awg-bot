@@ -615,7 +615,7 @@ def _rescue(script, tmp_path, before: str):
         f'systemctl() {{ case "$1" in is-active) return 3 ;; show) return 0 ;; esac; echo "systemctl $* {whose}" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
         _extract_func(script, "venv_path_ok"), _extract_func(script, "venv_rollback"),
-        _extract_func(script, "restore_prev_code"), _extract_func(script, "update_sig_drop"),
+        _extract_func(script, "restore_prev_code"), _extract_func(script, "update_work_drop"),
         _extract_func(script, "post_update_rescue"), _extract_func(script, "update_aborted_mark"),
         f"{before}; post_update_rescue",
     ])

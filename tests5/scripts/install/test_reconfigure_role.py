@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from tests5.kit.shell import etc_globals, flat, put_core_env
-from tests5.scripts._parts import STUBS, _func
+from tests5.scripts._parts import GATE_OFF, STUBS, _func
 
 pytestmark = pytest.mark.unit
 
@@ -59,7 +59,7 @@ class _Install:
                 'ADVANCED=0\ndie() { echo "DIE $*" >&2; exit 1; }\nok() { echo "OK $*"; }\n' + stubs + steps
                 + "\n".join(_func(src, n) for n in ("core_get", "install_role", "is_gateway_role", "require_installed",
                                                      "cmd_reconfigure"))
-                + "\ncmd_reconfigure " + " ".join(args) + "\n")
+                + "\n" + GATE_OFF + "\ncmd_reconfigure " + " ".join(args) + "\n")
         env = {"PATH": "/usr/bin:/bin"}
         if token:
             env["AWG_JOIN_TOKEN"] = token
