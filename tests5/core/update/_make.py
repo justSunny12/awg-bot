@@ -44,10 +44,10 @@ from nacl.signing import SigningKey
 from awgbot.core import verify
 from awgbot.proto.release import VERSION
 
+from tests5.core.update._marks import INSTALLER, LOCKING, takes_lock  # noqa: F401
 from tests5.kit.core import models
 from tests5.kit.core.system import AGENT_DATA, CORE_STATE, FakeSystem
 
-INSTALLER = "/usr/local/bin/awg-bot"
 SPAWN = "systemd-run"
 KEYS_ENV = "AWG_CORE_KEYS"                     # каталог ключей подписи стенда (путь хоста под корнем)
 KEYS_DIR = "/opt/awg-bot/awgbot/core/keys"     # где тест кладёт ключи «поставки» под корнем
@@ -160,22 +160,7 @@ def delivery(system: FakeSystem, env: dict[str, str], roles: tuple[str, ...] = (
     return str(folder)
 
 
-TAKES = "tests5.core.update._make:takes_lock"
-LOCKING = ("update", "__update_revert", "restore")     # команды установщика, что берут замок установки
-
-
-def takes_lock(args: list[str], stdin: bytes, state: dict[str, str]) -> tuple[str, str, int]:
-    """Обработчик подставного `systemd-run`: установщик в юните первым делом берёт замок
-    установки — отметка с живым номером процесса (`state["pid"]`, его `/proc` под корнем).
-    Служебные команды без замка (`__update_commit`, `__update_guard`) отметки не пишут."""
-    words = [args[i + 1] for i, a in enumerate(args[:-1]) if a.endswith(INSTALLER)]
-    if words and words[0] in LOCKING:
-        os.makedirs(state["proc"], exist_ok=True)
-        tmp = state["mark"] + ".tmp"
-        with open(tmp, "w", encoding="ascii") as f:
-            f.write(f"{state['pid']}\n")
-        os.replace(tmp, state["mark"])
-    return "", "", 0
+TAKES = "tests5.core.update._marks:takes_lock"         # лёгкий модуль: грузится в процессе программы
 
 
 def takes_lock_state(system: FakeSystem) -> dict[str, str]:

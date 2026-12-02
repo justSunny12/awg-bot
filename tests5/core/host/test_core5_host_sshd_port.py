@@ -119,7 +119,7 @@ def test_without_sshd_on_the_host_the_job_names_the_missing_tool(core_system, co
 
 def test_a_second_change_while_the_first_runs_is_busy_and_reads_go_alongside(core_system, core_as):
     world = _world(core_system)
-    core_system.program("sshd", args=["-t"], gate="check", handler="tests5.kit.core.models:world_sshd",
+    core_system.program("sshd", args=["-t"], gate="check", handler="hostprog:world_sshd",
                         state=world.state)
     agent, job = _put(core_as, 2222)
     core_system.wait_started("sshd")

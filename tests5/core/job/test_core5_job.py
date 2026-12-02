@@ -19,7 +19,7 @@ from tests5.kit.core.models import SshdWorld
 
 def _blocked_job(core_system, agent):
     world = SshdWorld(core_system)
-    core_system.program("sshd", args=["-t"], gate="hold", handler="tests5.kit.core.models:world_sshd",
+    core_system.program("sshd", args=["-t"], gate="hold", handler="hostprog:world_sshd",
                         state=world.state)
     job = agent.call("host.sshd_port_put", port=2222).job
     core_system.wait_started("sshd")

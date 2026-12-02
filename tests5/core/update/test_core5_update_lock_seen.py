@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from typing import Any, Callable
 
@@ -81,14 +80,8 @@ def test_no_lock_for_the_whole_wait_is_accepted_and_frees_the_host(routed, core_
     core_as("agent").call("route.provision", keepalive="20-40")      # вход заданий открыт
 
 
-def unreadable_mark(args: list[str], stdin: bytes, state: dict[str, str]) -> tuple[str, str, int]:
-    """Юнит поставлен, а на месте отметки — то, что не читается (каталог)."""
-    os.makedirs(state["mark"], exist_ok=True)
-    return "", "", 0
-
-
 def test_an_unreadable_mark_while_waiting_is_not_a_refusal(routed, core_fast, core_as):  # noqa: F811
-    routed.program(mk.SPAWN, handler="tests5.core.update.test_core5_update_lock_seen:unreadable_mark",
+    routed.program(mk.SPAWN, handler="tests5.core.update._marks:unreadable_mark",
                    state={"mark": str(routed.path(mk.MARK))})
     got = _apply(core_as("agent"), refused=False)
     assert got.signed is True

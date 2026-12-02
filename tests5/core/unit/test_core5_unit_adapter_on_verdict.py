@@ -134,20 +134,11 @@ def test_a_verdict_repeated_after_an_accepted_enable_is_idle_and_leaves_the_unit
     assert len(core_system.calls("systemctl")) == n, "повтор итога выключил принятый юнит"
 
 
-def restart_breaks_the_mark(args, stdin, state):
-    """`systemctl restart`, который отказывает, а отметку выключенного юнита подменяет каталогом: её уборка
-    отказывает тоже."""
-    import os
-    os.remove(state)
-    os.mkdir(state)
-    return "", "Failed to restart unit\n", 1
-
-
 def test_a_mark_that_cannot_be_removed_after_a_refused_enable_does_not_replace_the_refusal(core_system, core_as,
                                                                                           caplog):
     _lay(core_system, enabled=False)
     core_system.program("systemctl", has=["restart"],
-                        handler="tests5.core.unit.test_core5_unit_adapter_on_verdict:restart_breaks_the_mark",
+                        handler="tests5.core.unit._marks:restart_breaks_the_mark",
                         state=str(core_system.path(f"{ENV}.off")))
     agent = core_as("agent")
     agent.hello()
