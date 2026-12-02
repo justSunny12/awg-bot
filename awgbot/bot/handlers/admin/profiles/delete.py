@@ -14,7 +14,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device, Lent
+from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.users import api as users_api
@@ -23,36 +23,20 @@ from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
-from awgbot.bot.keyboards.profiles import create as kb
+from awgbot.bot.keyboards.profiles import delete as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.render.profiles import create as words
+from awgbot.render.profiles import delete as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 
-PAGE: Final = 200                     # страница `devices.list`: наибольшая, что принимает договор
-TELEGRAM: Final = "telegram"
-GONE: Final = {NO_PROFILE: Toast.no_profile}
 WORDS: Final = {NO_PROFILE: Toast.no_profile, SERVICE: words.ADMIN_UNDELETABLE}
-
-
-async def _devices(link: Link, profile: int) -> list[Device]:
-    """Все устройства владельца — страницами по очереди, курсором ответа."""
-    devices = link.of(devices_api.Api, "devices")
-    out: list[Device] = []
-    after = 0
-    while True:
-        page = await devices.list(profile, after, PAGE)
-        out += page.items
-        if page.next is None:
-            return out
-        after = int(page.next)
 
 
 def _lent(x: Lent) -> words.Lent:
     """Держатель переданного устройства: подпись и аккаунт его Telegram, пока их нет — имя профиля."""
-    for b in x.holder.bindings:
-        if b.provider == TELEGRAM:
-            return b.label or x.holder.name, int(b.subject), b.handle or "", x.device.name
+    b = common.telegram_of(x.holder.bindings)
+    if b is not None:
+        return b.label or x.holder.name, int(b.subject), b.handle or "", x.device.name
     return x.holder.name, 0, "", x.device.name
 
 
@@ -60,10 +44,10 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
     n = callback_data.client_id
     try:
         p: Profile = await link.of(users_api.Api, "users").get(n)
-        devices = await _devices(link, n)
+        devices = await common.devices_all(link, n)
         lent: list[Lent] = await link.of(devices_api.Api, "devices").lent(n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await show.edit(cb, db, words.delete_ask(p.name, len(devices), [_lent(x) for x in lent]),
                     kb.client_delete_confirm(n))
@@ -76,7 +60,7 @@ async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link
         p: Profile = await link.of(users_api.Api, "users").get(n)
         removed: Removed = await link.of(people_api.Api, "people").remove(n)
         kept = set() if removed.done else {int(d) for d in removed.kept}
-        left = [d.name for d in await _devices(link, n) if int(d.id) in kept] if kept else []
+        left = [d.name for d in await common.devices_all(link, n) if int(d.id) in kept] if kept else []
     except RemoteError as e:
         await common.refused(cb, e, WORDS)
         return

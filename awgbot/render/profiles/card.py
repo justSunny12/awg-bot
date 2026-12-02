@@ -18,13 +18,13 @@ from typing import AbstractSet, Final
 from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
+from awgbot.render.profiles import kinds
 from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
 from awgbot.render.timeutil import ceil_days
 from awgbot.render.units import volume
 
 MANUAL: Final = frozenset({"admin_silent", "admin_notified"})
-_KIND_SHORT: Final = {"day": "день", "week": "неделя", "month": "месяц", "year": "год"}
 _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
 
 RESUME: Final = "▶️ Снять паузу"
@@ -96,7 +96,7 @@ def sub_text(clock: Clock, s: SubFacts) -> str:
         return "💳 ⏸️ на паузе на время блокировки"
     if s.end_shown is None:
         return "💳 🟢 бессрочная"
-    kind = _KIND_SHORT.get(s.kind or "", "")
+    kind = kinds.nominative(s.kind)
     since = f", с {clock.date(s.start)}" if s.start else ""
     tail = f" · {kind}{since}" if kind else (f" · {since[2:]}" if since else "")
     if s.expired:

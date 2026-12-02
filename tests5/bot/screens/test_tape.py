@@ -246,3 +246,19 @@ def test_serialize_writes_a_title_less_header_and_skips_toast_bodies():
     rec = Record(action="> call ping", calls=[Call("~ x", body="не печатается", toast="x"), Call("- delete #2")])
     assert serialize("adm.ev", "", rec) == "### adm.ev\n> call ping\n~ x\n- delete #2\n"
     assert markup_lines(None) == []
+
+
+async def test_after_an_input_under_an_open_dialog_the_live_menu_is_one_and_the_step_input_is_next():
+    """Подготовка кончилась вводом: живое меню #1, служебные по порядку выдачи, ввод шага — следующий; кончилась
+    нажатием — меню под нажатием #1, как было."""
+    bot, tg = telegram()
+    prompt = tg.post(CH, "приглашение", kb([("➡️", "c:keep:1")]))
+    said = tg.says(CH, "-").message_id
+    second = tg.post(CH, "приглашение 2", kb([("➡️", "c:keep:1")]))
+    tape = Tape(tg, CH, known=(prompt, said, second))
+    step = tg.says(CH, "15.10.2027").message_id
+    tape.step("> text «15.10.2027»", person=step)
+    assert tape.nav == prompt
+    assert [tape.number(CH, m) for m in (prompt, said, second, step)] == [1, 2, 3, 4]
+    pressed = Tape(tg, CH, menu=second)
+    assert pressed.nav == second and pressed.number(CH, second) == 1

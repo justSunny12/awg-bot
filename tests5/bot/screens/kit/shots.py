@@ -23,7 +23,7 @@ from typing import AsyncIterator, Awaitable, Callable
 
 import pytest
 
-from awgbot.bot.store import Db, msgs
+from awgbot.bot.store import Db, msgs, nav
 from awgbot.render import chat as chat_words
 from tests5.kit import FakeClock
 
@@ -126,6 +126,24 @@ def notes_of(tape: Tape, db: Db, chat: int) -> dict[int, str]:
     return {tape.number(chat, r.mid): r.note for r in msgs.all(db, chat) if r.note}
 
 
+def _content(db: Db, chat: int) -> list[int]:
+    """Служебные сообщения диалога, учтённые ботом, — в порядке выдачи (чтение, без снятия)."""
+    with db.read() as cur:
+        return [int(r[0]) for r in cur.execute(
+            "SELECT message_id FROM ui_content WHERE chat_id = ? ORDER BY rowid", (chat,))]
+
+
+async def known_of(s: Stand, chat: int) -> tuple[int, ...]:
+    """Номера ленты, известные до шага, когда подготовка кончилась вводом под открытым диалогом: живое меню бота
+    первым, остальные служебные — по порядку выдачи; диалога нет — пусто."""
+    content = await s.bot.db.run(_content, chat)
+    if not content:
+        return ()
+    live = await s.bot.db.run(nav.live, chat)
+    head = [live] if live is not None else []
+    return tuple(head + [m for m in content if m != live])
+
+
 async def run(shot: Shot, s: Stand) -> Record:
     """Мир, шаги, запись последнего шага; нарушения проверок — провал."""
     for chat, name, handle in shot.signs:
@@ -136,7 +154,8 @@ async def run(shot: Shot, s: Stand) -> Record:
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
     menu = s.bot.live(shot.me) if shot.ready and shot.ready[-1][0] == "press" else None
-    tape = Tape(s.bot.tg, shot.me, PEERS, menu=menu)
+    known = await known_of(s, shot.me) if shot.ready and shot.ready[-1][0] == "text" else ()
+    tape = Tape(s.bot.tg, shot.me, PEERS, menu=menu, known=known)
     for kind, arg in shot.steps:
         await _step(s, tape, shot.me, kind, arg)
     rec = tape.record()

@@ -1,5 +1,6 @@
 """Период и продление профиля у администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: период
-(приглашение начала, «-» и «➡️ Не менять», тумблер, не дата, итог датой и «0» — бессрочно), продление (с остатком,
+(приглашение начала, «-» и «➡️ Не менять», тумблер, не дата, итог датой и «0» — бессрочно: служебное убрано,
+живое меню последним, экран правки с итогом, владельцу — уведомление), продление (с остатком,
 тумблеры остатка и «уведомить», истёкшая, долг отсрочки в три дня и в неделю, бессрочная, «∞» из прежнего
 сообщения), ссылка `/start extend-<n>` из «Истекают»; продление с картой и уведомлением владельцу — на стенде двух
 ролей. Уведомление владельцу о правке приходит от агента событием, его доставляет цикл событий стенда.
@@ -80,10 +81,6 @@ ALONE = (
     _shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),)),
 )
 LINK = _shot("adm.link.extend", (start(f"extend-{BR}"),), None, ready=())
-# итог периода: экран и уведомление владельцу — как в 4.2.0, порядок удаления служебных сообщений — нет (живое меню
-# под приглашением уходит последним); до решения о порядке эталоны ждут без сценария
-UNORDERED = tuple(s for s in ALONE if s.id in ("adm.cl.period.done", "adm.cl.period.forever"))
-ALONE = tuple(s for s in ALONE if s not in UNORDERED)
 
 PairWorld = Callable[[Pair], Awaitable[None]]
 PAIRED: tuple[tuple[Shot, PairWorld], ...] = (
@@ -137,16 +134,3 @@ async def test_the_extension_link_from_expiring_is_what_the_admin_saw_in_the_pre
         block = await take(LINK, s)
     catalog.check(LINK.role, {LINK.id: block})
 
-
-@pytest.mark.parametrize("shot", UNORDERED, ids=[s.id for s in UNORDERED])
-async def test_the_period_result_is_the_edit_screen_with_the_note_and_the_owner_is_told(shot, tmp_path, monkeypatch,
-                                                                                       sockdir):
-    """Итог периода: служебное убрано, экран правки с итогом первой строкой, владельцу — уведомление; каждый чат —
-    те же вызовы, что у 4.2.0, кроме порядка удалений в чате администратора."""
-    async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
-        block = await take(shot, s)
-    want = catalog.streams(catalog.load("admin")[shot.id][1])
-    got = catalog.streams(block)
-    assert got[0] == want[0] and {k: v for k, v in got[1].items() if k} == {k: v for k, v in want[1].items() if k}
-    mine, theirs = got[1][""], want[1][""]
-    assert sorted(mine[:-1]) == sorted(theirs[:-1]) and mine[-1] == theirs[-1]

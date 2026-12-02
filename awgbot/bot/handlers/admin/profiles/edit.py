@@ -16,7 +16,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, Mapping
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -38,15 +38,14 @@ from awgbot.bot.handlers.admin.profiles.card import profile_of
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
-from awgbot.bot.store import Db, content
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
-from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.profiles import terms
 
 GB: Final = 2 ** 30
-GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
 
@@ -76,7 +75,7 @@ async def _terms(link: Link, profile: int, *more: Any) -> list[Any]:
 
 
 def _text(clock: Clock, p: Profile, sub: Sub, usage: Usage) -> str:
-    return words.edit_text(clock, p.name, start=sub.start, end=sub.end, device_limit=int(p.device_limit),
+    return words.edit_text(clock, p.name, start=sub.start, end=sub.end_shown, device_limit=int(p.device_limit),
                            traffic_limit=int(usage.limit))
 
 
@@ -104,25 +103,6 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
 screens.register("edit", _screen)
 
 
-async def _keep(db: Db, message: Message) -> None:
-    """Ввод человека — служебный: уходит вместе с приглашением при возврате к экрану."""
-    await db.run(content.add, message.chat.id, message.message_id)
-
-
-async def _back(message: Message, db: Db, state: FSMContext, data: Mapping[str, Any], ctx: dict[str, Any], *,
-                note: str = "") -> None:
-    """Экран-контекст диалога новым сообщением с итогом; пустые `data` — главная."""
-    ctx.pop("bot", None)
-    ctx.pop("chat_id", None)
-    await show.back_to_context(message, db, data, note=note, state=state, **ctx)
-
-
-async def _gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any]) -> None:
-    """Профиль пропал, пока шёл диалог: диалог закрыт, экрана правки нет — главная."""
-    await state.clear()
-    await _back(message, db, state, {}, ctx)
-
-
 # ── экран правки и имя ───────────────────────────────────────────────────────
 
 async def on_edit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
@@ -131,7 +111,7 @@ async def on_edit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
     try:
         shown = await parts(link, clock, await _get(link, callback_data.client_id))
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await show.edit(cb, db, *shown)
     await cb.answer()
@@ -143,7 +123,7 @@ async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
     try:
         p = await _get(link, callback_data.client_id)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     n = int(p.id)
     await state.set_state(EditName.value)
@@ -153,18 +133,18 @@ async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
 
 async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
     name = (message.text or "").strip()
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if not name:
-        await show.ask_tracked(message, db, words.NAME_EMPTY)
+        await show.ask_tracked(message, db, terms.NAME_EMPTY)
         return
     if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, words.name_long(NAME_MAX))
+        await show.ask_tracked(message, db, terms.name_long(NAME_MAX))
         return
     data = await state.get_data()
     await state.clear()
     ref = data.get("client_id")
     if ref is None:
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
     try:
         old = await _get(link, int(ref))
@@ -172,9 +152,9 @@ async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link,
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
-    await _back(message, db, state, data, dict(ctx, link=link), note=words.name_note(old.name, name))
+    await common.back(message, db, state, data, dict(ctx, link=link), note=words.name_note(old.name, name))
 
 
 # ── лимит устройств ──────────────────────────────────────────────────────────
@@ -186,7 +166,7 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
         p = await _get(link, n)
         seat: Seat = await _seats(link)(n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await state.clear()
     await notify.reset_notify(state)
@@ -211,7 +191,7 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
         new: Profile = await _users(link).limit_put(n, int(callback_data.val), on)
         sub, usage, seat = await _terms(link, n, _seats(link).call(n))
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
     await show.edit(cb, db, _text(clock, new, sub, usage), kb.client_edit_kb(n), note=note)
@@ -220,14 +200,14 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
 
 async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
     limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if limit is None:
-        await show.ask_tracked(message, db, words.NUMBER_BAD_LIMIT)
+        await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
         return
     data = await state.get_data()
     ref = data.get("client_id")
     if ref is None:
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
     try:
         n = int(ref)
@@ -238,10 +218,10 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
     note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
-    await _back(message, db, state, data, dict(ctx, link=link), note=note)
+    await common.back(message, db, state, data, dict(ctx, link=link), note=note)
 
 
 # ── лимит трафика профиля ────────────────────────────────────────────────────
@@ -253,7 +233,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
         p = await _get(link, n)
         usage: Usage = await _month(link)(n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await state.clear()
     await notify.reset_notify(state)
@@ -278,7 +258,7 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
         await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), on)
         sub, usage = await _terms(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     note = words.traffic_limit_note(int(before.limit), new)
     await show.edit(cb, db, _text(clock, p, sub, usage), kb.client_edit_kb(n), note=note)
@@ -292,14 +272,14 @@ async def _for_profile(message: Message, state: FSMContext) -> bool:
 
 async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
     value = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if value is None:
-        await show.ask_tracked(message, db, words.NUMBER_BAD_TRAFFIC)
+        await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
         return
     data = await state.get_data()
     ref = data.get("client_id")
     if ref is None:
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
     try:
         n = int(ref)
@@ -309,11 +289,11 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
-        await _gone(message, db, state, dict(ctx, link=link))
+        await common.gone(message, db, state, dict(ctx, link=link))
         return
     await state.clear()              # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
     note = words.traffic_limit_note(int(before.limit), value * GB)
-    await _back(message, db, state, data, dict(ctx, link=link), note=note)
+    await common.back(message, db, state, data, dict(ctx, link=link), note=note)
 
 
 # ── тумблер «уведомить» на экранах лимитов ───────────────────────────────────
@@ -333,7 +313,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
             usage: Usage = await _month(link)(n)
             text, markup = words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n, on)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await state.update_data({notify.KEY: on})
     await show.edit(cb, db, text, markup)

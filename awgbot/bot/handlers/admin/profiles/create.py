@@ -2,9 +2,12 @@
 
 Шаги мастера — данные диалога (`CreateClient`): имя, места, трафик в ГБ; срок — кнопкой, вид периода — в ней.
 Срок заводит профиль и выпускает код приглашения — пара «завести → выпустить» двумя действиями одной обработки:
-заведение кода не отдаёт, поэтому повтор доставки нажатия получает тот же профиль, а не второй. Выпуск на повторе
-отвечает «код уже выдан»: диалог уже закрыт, на месте мастера — карточка заведённого профиля (останься мастер,
-следующее нажатие срока завело бы второй профиль), всплывашка — слова входа о выданном коде.
+заведение кода не отдаёт, поэтому повтор доставки нажатия получает тот же профиль, а не второй. Заведение удалось —
+мастера больше нет: диалог помнит только номер заведённого (`MADE`), и следующее нажатие срока лишь выпускает код.
+Любой отказ выпуска («код уже выдан» на повторе, нет ответа в срок, замок другого писателя) — на месте мастера
+карточка заведённого профиля живым меню (останься мастер, следующее нажатие срока завело бы второй профиль), диалог
+закрыт, слова отказа — входа. Не собралась и карточка — мастер остаётся с `MADE`: следующее нажатие срока выпускает
+код тому же профилю.
 
 Числа и имя вне границ договора агенту не уходят — переспрос (провод отверг бы их до операции, и вместо
 переспроса человек увидел бы внутреннюю ошибку). Виды периода и их подписи — `subscription.kinds`; вида нет в
@@ -22,6 +25,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KindLabel
+from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
@@ -30,29 +34,24 @@ from awgbot.bot.handlers.admin.profiles import card, common, invite
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
 from awgbot.bot.states import CreateClient
-from awgbot.bot.store import Db, content, nav
+from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
-from awgbot.render import chat as chat_words
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import create as words
-from awgbot.render.profiles import edit as edit_words
+from awgbot.render.profiles import kinds as kinds_words
+from awgbot.render.profiles import terms
 from awgbot.render.textfmt.atoms import toast_cap
 
 GB: Final = 2 ** 30
 KIND: Final = "kind"                  # `people.create`: вида периода нет в настройках
-SHOWN_ONCE: Final = "shown_once"      # выпуск под ключом, исход которого уже отдан
+MADE: Final = "made"                  # номер заведённого профиля: мастер кончился, осталось выпустить код
 
 
 def _bot(message: Message) -> Bot:
     if message.bot is None:
         raise RuntimeError("message without bot")
     return message.bot
-
-
-async def _keep(db: Db, message: Message) -> None:
-    """Ввод человека — служебный: уходит вместе с приглашением, когда приходит следующий шаг."""
-    await db.run(content.add, message.chat.id, message.message_id)
 
 
 async def _next(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup) -> None:
@@ -68,18 +67,19 @@ async def _period(link: Link, name: str, devs: int, gb: int) -> tuple[str, Inlin
 
 async def on_start(cb: CallbackQuery, state: FSMContext, db: Db, **_: Any) -> None:
     await state.set_state(CreateClient.name)
+    await state.update_data({MADE: None})      # заведённый прошлым мастером к новому отношения не имеет
     await show.ask_here(cb, db, state, words.NEW_NAME, "main")
     await cb.answer()
 
 
 async def on_name(message: Message, state: FSMContext, db: Db, **_: Any) -> None:
     name = (message.text or "").strip()
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if not name:
-        await show.ask_tracked(message, db, edit_words.NAME_EMPTY)
+        await show.ask_tracked(message, db, terms.NAME_EMPTY)
         return
     if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, edit_words.name_long(NAME_MAX))
+        await show.ask_tracked(message, db, terms.name_long(NAME_MAX))
         return
     await state.update_data(name=name)
     await state.set_state(CreateClient.limit)
@@ -102,9 +102,9 @@ async def on_devs_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMC
 
 async def on_limit_input(message: Message, state: FSMContext, db: Db, **_: Any) -> None:
     limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if limit is None:
-        await show.ask_tracked(message, db, edit_words.NUMBER_BAD_LIMIT)
+        await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
         return
     name = str((await state.get_data()).get("name") or "")
     await state.update_data(limit=limit)
@@ -128,9 +128,9 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
 
 async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
     gb = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
-    await _keep(db, message)
+    await common.keep_input(db, message)
     if gb is None:
-        await show.ask_tracked(message, db, edit_words.NUMBER_BAD_TRAFFIC)
+        await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
         return
     data = await state.get_data()
     name, limit = str(data.get("name") or ""), int(data.get("limit") or 0)
@@ -156,28 +156,33 @@ async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, An
 async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link,
                     clock: Clock, port: Any, **ctx: Any) -> None:
     data = await state.get_data()
-    name, limit, traffic = data.get("name"), data.get("limit"), data.get("traffic_gb")
-    if not name or limit is None or traffic is None:      # ноль мест и трафика — «без лимита», а не пусто
-        await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
-        return
+    made = data.get(MADE)
     try:
-        p: Profile = await link.of(people_api.Api, "people").create(
-            str(name), int(limit), callback_data.kind, Bytes(int(traffic) * GB))
+        if made is not None:
+            p: Profile = await link.of(users_api.Api, "users").get(int(made))
+        else:
+            name, limit, traffic = data.get("name"), data.get("limit"), data.get("traffic_gb")
+            if not name or limit is None or traffic is None:      # ноль мест и трафика — «без лимита», а не пусто
+                await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
+                return
+            p = await link.of(people_api.Api, "people").create(
+                str(name), int(limit), callback_data.kind, Bytes(int(traffic) * GB))
     except RemoteError as e:
-        await common.refused(cb, e, {KIND: words.unknown_kind(callback_data.kind)})     # диалог жив
+        await common.refused(cb, e, {KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
         return
     await state.clear()
+    await state.update_data({MADE: int(p.id)})
+    bot, chat, _ = show.origin(cb)
     try:
-        shown = await invite.issue(link, clock, port, p, new=True)
-    except RemoteError as e:
-        if common.why(e) != SHOWN_ONCE:
-            raise
-        await show.edit(cb, db, *await card.parts(link, clock, p))
-        await cb.answer(toast_cap(chat_words.SHOWN_ONCE), show_alert=True)
-        return
+        shown = await invite.issue(link, clock, port, bot, p, new=True)
+    except RemoteError:
+        # мастер кончился: на его месте — карточка живым меню; не собралась и она — `MADE` остаётся
+        await show.edit_nav(cb, db, *await card.parts(link, clock, p))
+        await state.clear()
+        raise
+    await state.clear()
     await cb.answer()
     await show.drop_message(cb, db)
-    bot, chat, _ = show.origin(cb)
     await show.send_menu_to(bot, db, chat, *shown)
 
 

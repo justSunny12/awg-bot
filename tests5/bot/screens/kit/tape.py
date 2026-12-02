@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Sequence
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
@@ -71,13 +71,21 @@ class Tape:
     """Лента над подставным чатом. Стенд зовёт `step` в начале каждого шага (после сообщения человека,
     но до подачи обновления), `record` — после последнего."""
 
-    def __init__(self, tg: Tg, chat: int, peers: Mapping[int, str] | None = None, *, menu: int | None = None) -> None:
+    def __init__(self, tg: Tg, chat: int, peers: Mapping[int, str] | None = None, *, menu: int | None = None,
+                 known: Sequence[int] = ()) -> None:
+        """`menu` — живое меню, под которым нажали в конце подготовки: оно #1. `known` — подготовка кончилась вводом
+        под открытым диалогом: служебные сообщения диалога, первым — живое меню, нумеруются с #1 по порядку, ввод
+        шага — следующий; иначе ввод шага занял бы #1, и из эталона не понять, что живое меню ушло последним."""
         self.tg = tg
         self.chat = int(chat)
         self.peers = dict(peers or {})
         self.nav: int | None = None if menu is None else int(menu)   # живое меню чата снимка — номер в чате Tg
         self._num: dict[tuple[int, int], int] = {} if menu is None else {(self.chat, int(menu)): 1}
         self._next: dict[int, int] = {self.chat: 2}
+        if known:
+            self.nav = int(known[0])
+            self._num = {(self.chat, int(mid)): i for i, mid in enumerate(known, 1)}
+            self._next = {self.chat: len(known) + 1}
         self._mine: set[int] = set()                  # номера Tg, взятые не отправкой бота
         self._deleted: set[tuple[int, int]] = set()
         self._answered: set[str] = set()

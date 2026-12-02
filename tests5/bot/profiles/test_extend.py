@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,17 +18,25 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.subscription.model import (DEBT, FOREVER, UNLIMITED, Credit, DatesSet, Extended, GraceState,
-                                             KindLabel, Sub)
+from awgbot.agent.subscription.model import (DEBT, FOREVER, KIND, UNLIMITED, Credit, DatesSet, Extended, GraceState,
+                                             KindLabel, Pause, Sub)
+from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.traffic.model import Flow, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
-from awgbot.bot.callbacks import ClientCB, PeriodCB
+from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
+from awgbot.bot.handlers.admin.profiles import notify
 from awgbot.bot.handlers import home
+from awgbot.bot.keyboards.profiles import create as create_kb
 from awgbot.bot.keyboards.profiles import extend as kb
+from awgbot.bot.states import EditPeriod
 from awgbot.bot.store import meta
-from awgbot.proto.types import Moment
+from awgbot.proto.types import Bytes, Moment
+from awgbot.render.clock import Clock
+from awgbot.render.profiles import edit as edit_words
 from awgbot.render.profiles import extend as words
+from awgbot.render.profiles import kinds as kinds_words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -43,6 +52,10 @@ KINDS = [KindLabel("year", ""), KindLabel("day", ""), KindLabel("month", "Мес
 SUB = Sub(profile=P, kind="year", start=START, end=END, end_shown=END, status="active", left_s=86400, warned=False,
           grace=GraceState(used=False, debt_s=0, offer_days=0), pause=None, pause_balance=0, pause_used=0,
           can_pause=False, can_resume=False)
+# заблокирован с открытой приостановкой: записанного конца нет, настоящий — отложен
+PAUSED = replace(SUB, end=None, pause=Pause(mode="admin_open", since=START, reserved_days=0, until=None, frozen_s=0))
+ZERO = Flow(rx=Bytes(0), tx=Bytes(0))
+USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=ZERO, period=ZERO, rf_month=ZERO)
 DONE = Extended(end=Moment("2027-10-15T12:00:00+05:00"),
                 credit=Credit(kind="month", before=2, after=4, cap=24, reason="credited"))
 
@@ -55,12 +68,13 @@ PROFILE = Profile(id=P, name="A", kind="owner", service=False, admin=False, stat
                   device_limit=3, created_at="2026-09-01T12:00:00+05:00")
 
 
-async def _section(s, offered: list[str]) -> Any:
+async def _section(s, offered: list[str], got: Sub = SUB) -> Any:
     """Подставной агент периода и продления; пояс показа — UTC+5."""
     s.agent.module("users", _narrow(users_api.Api, "get")).answer("get", PROFILE)
+    s.agent.module("traffic", _narrow(traffic_api.Api, "month")).answer("month", USAGE)
     sub = s.agent.module("subscription", _narrow(subscription_api.Api, "get", "extend_kinds", "kinds", "extend",
                                                   "dates_put"))
-    sub.answer("get", SUB).answer("extend_kinds", offered).answer("kinds", KINDS).answer("extend", DONE)
+    sub.answer("get", got).answer("extend_kinds", offered).answer("kinds", KINDS).answer("extend", DONE)
     sub.answer_with("dates_put", lambda profile, start, end, notify: DatesSet(start=start, end=end, status="active"))
     s.tg.on("editMessageText", ok(True))
     await s.db.run(meta.set_zone, "Asia/Yekaterinburg")
@@ -107,11 +121,20 @@ async def test_the_terms_are_what_the_agent_offers_in_the_install_order(sockdir)
         assert _terms(shown[-1].reply_markup) == ["year", "day", "month"]
 
 
-def test_infinite_is_offered_to_a_new_profile_only_when_installed_and_never_to_an_extension():
+def _labels(markup: InlineKeyboardMarkup) -> dict[str, str]:
+    return {PeriodCB.unpack(b.callback_data).kind: b.text for row in markup.inline_keyboard for b in row
+            if b.callback_data and b.callback_data.startswith("p:") and PeriodCB.unpack(b.callback_data).kind != "keep_tgl"}
+
+
+def test_a_kind_has_one_label_on_the_wizard_and_the_extension_and_infinite_is_the_wizard_s_only():
     pairs = [(k.kind, k.label) for k in KINDS]
-    assert _terms(kb.period_kb("create", 0, pairs)) == ["year", "day", "month", "week", "never"]
-    assert "never" not in _terms(kb.period_kb("create", 0, [p for p in pairs if p[0] != "never"]))
-    assert "never" not in _terms(kb.period_kb("extend", P, pairs, has_remainder=True, notify=True))
+    wizard = create_kb.period_kb(pairs)
+    assert _terms(wizard) == ["year", "day", "month", "week", "never"]
+    assert "never" not in _terms(create_kb.period_kb([p for p in pairs if p[0] != "never"]))
+    for back in (ClientCB(action="open", client_id=P), Menu(action="expiring")):
+        extension = kb.extend_kb(P, pairs, keep=True, has_remainder=True, back=back, notify=True)
+        assert _labels(extension) == {k: v for k, v in _labels(wizard).items() if k != "never"}
+        assert [b.callback_data for b in extension.inline_keyboard[-1]] == [back.pack()]
 
 
 async def test_dates_go_as_moments_of_the_display_zone(sockdir):
@@ -172,3 +195,48 @@ async def test_a_refused_extension_is_the_words_of_the_section(sockdir, code, sa
         await _press(s, _dp(s), PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
         assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [
             ("answerCallbackQuery", toast_cap(said), True)]
+
+
+@pytest.mark.parametrize("how", ["button", "text"])
+async def test_keep_at_the_end_of_a_paused_profile_writes_the_deferred_end_and_the_edit_screen_shows_it(sockdir, how):
+    async with entry(sockdir) as s:
+        sub = await _section(s, [], PAUSED)
+        dp = _dp(s)
+        await _press(s, dp, ClientCB(action="edit_period", client_id=P))
+        await _press(s, dp, ClientCB(action="period_keep", client_id=P))
+        if how == "button":
+            await _press(s, dp, ClientCB(action="period_keep", client_id=P))
+        else:
+            await dp.feed_update(s.bot, s.says(UID, "-"))
+        assert [c["end"] for c in sub.calls_of("dates_put")] == [END]
+        shown = edit_words.edit_text(Clock(YEKT, datetime.now(YEKT)), "A", start=START, end=END, device_limit=3,
+                                     traffic_limit=0)
+        assert any(shown in (m.text or "") for m in s.tg.sent if m.__api_method__ == "sendMessage")
+
+
+async def test_an_unknown_kind_of_the_extension_is_the_section_s_toast_and_another_code_goes_to_the_entry(sockdir):
+    async with entry(sockdir) as s:
+        sub = await _section(s, ["month"])
+        sub.reset("extend").refuse("extend", "failed", {"why": KIND}).refuse("extend", "failed", {"why": "other"})
+        dp = _dp(s)
+        mine = toast_cap(kinds_words.unknown("month"))
+        await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
+        assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [("answerCallbackQuery", mine, True)]
+        s.tg.sent.clear()
+        await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
+        assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery"] and s.tg.sent[0].text != mine
+
+
+async def test_the_extend_view_over_a_dirty_dialog_sets_the_defaults_of_the_screen(sockdir):
+    async with entry(sockdir) as s:
+        sub = await _section(s, ["month"])
+        dp = _dp(s)
+        ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+        await ctx.set_state(EditPeriod.end)
+        await ctx.set_data({"client_id": P, notify.KEY: False, "keep": False})
+        await dp.feed_update(s.bot, s.says(UID, f"/start extend-{P}"))
+        assert await ctx.get_state() is None
+        assert {k: (await ctx.get_data()).get(k) for k in (notify.KEY, "keep", "client_id")} == {
+            notify.KEY: True, "keep": True, "client_id": None}
+        await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
+        assert [c["notify"] for c in sub.calls_of("extend")] == [True]

@@ -28,13 +28,19 @@ def _hint(clock: Clock) -> str:
             "без времени — начало суток")
 
 
+def _now_at(clock: Clock, at: Moment) -> str:
+    """«сейчас …» приглашения — с секундами, если они не :00, как прежде: человек видит записанное значение, а не
+    округлённое до минуты."""
+    return _m.fmt_dt_ui(_m.parse_iso(at, clock.tz), clock.tz, clock.now, seconds=True)
+
+
 def start_prompt(clock: Clock, name: str, start: Moment | None) -> str:
-    cur = clock.dt(start) if start is not None else "—"
+    cur = _now_at(clock, start) if start is not None else "—"
     return head(f"📅 Начало периода профиля {_e(name)}", meta=[f"сейчас {cur}"]) + f"\n\n{_hint(clock)}"
 
 
 def end_prompt(clock: Clock, name: str, end: Moment | None) -> str:
-    cur = clock.dt(end) if end is not None else "бессрочно"
+    cur = _now_at(clock, end) if end is not None else "бессрочно"
     return head(f"📅 Окончание периода профиля {_e(name)}", meta=[f"сейчас {cur}"]) + f"\n\n{_hint(clock)}"
 
 

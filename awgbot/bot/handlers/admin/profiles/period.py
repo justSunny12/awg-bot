@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, Mapping
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -26,7 +26,7 @@ from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
-from awgbot.bot.keyboards.profiles import extend as kb
+from awgbot.bot.keyboards.profiles import period as kb
 from awgbot.bot.states import EditPeriod
 from awgbot.bot.store import Db, content
 from awgbot.proto.errors import RemoteError
@@ -35,7 +35,6 @@ from awgbot.render.clock import Clock
 from awgbot.render.profiles import period as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 
-GONE: Final = {NO_PROFILE: Toast.no_profile}
 KEEP_TEXT: Final = "-"
 NEVER_TEXT: Final = "0"
 NEW_START: Final = "new_start"
@@ -49,19 +48,6 @@ async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
     return p, sub
 
 
-async def _keep(db: Db, message: Message) -> None:
-    """Ввод человека — служебный: уходит вместе с приглашением при возврате к экрану."""
-    await db.run(content.add, message.chat.id, message.message_id)
-
-
-async def _back(message: Message, db: Db, state: FSMContext, data: Mapping[str, Any], ctx: dict[str, Any], *,
-                note: str = "") -> None:
-    """Экран-контекст диалога новым сообщением с итогом; пустые `data` — главная."""
-    ctx.pop("bot", None)
-    ctx.pop("chat_id", None)
-    await show.back_to_context(message, db, data, note=note, state=state, **ctx)
-
-
 async def _opened(message: Message, state: FSMContext, db: Db, link: Link,
                   ctx: dict[str, Any]) -> tuple[Profile, Sub] | None:
     """Профиль открытого диалога; пропал (или диалог без профиля) — диалог закрыт, главная, `None`."""
@@ -72,8 +58,7 @@ async def _opened(message: Message, state: FSMContext, db: Db, link: Link,
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
-    await state.clear()
-    await _back(message, db, state, {}, ctx)
+    await common.gone(message, db, state, ctx)
     return None
 
 
@@ -84,7 +69,7 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     await state.clear()
     await state.set_state(EditPeriod.start)
@@ -115,21 +100,21 @@ async def _end_chosen(message: Message, db: Db, state: FSMContext, link: Link, c
     await state.clear()
     start = data.get(NEW_START)
     if start is None:
-        await _back(message, db, state, data, ctx, note=words.PERIOD_NO_START)
+        await common.back(message, db, state, data, ctx, note=words.PERIOD_NO_START)
         return
     try:
         got: DatesSet = await link.of(subscription_api.Api, "subscription").dates_put(
             int(p.id), Moment(str(start)), end, bool(data.get(notify.KEY, True)))
     except RemoteError as e:
-        await _back(message, db, state, data, ctx, note=await common.refused(message, e, GONE))
+        await common.back(message, db, state, data, ctx, note=await common.refused(message, e, common.GONE))
         return
-    await _back(message, db, state, data, ctx, note=words.changed_note(clock, got.start, got.end))
+    await common.back(message, db, state, data, ctx, note=words.changed_note(clock, got.start, got.end))
 
 
 async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock,
                          **ctx: Any) -> None:
     raw = (message.text or "").strip()
-    await _keep(db, message)
+    await common.keep_input(db, message)
     read = await _opened(message, state, db, link, dict(ctx, link=link, clock=clock))
     if read is None:
         return
@@ -150,7 +135,7 @@ async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link
 
 async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
     raw = (message.text or "").strip()
-    await _keep(db, message)
+    await common.keep_input(db, message)
     full = dict(ctx, link=link, clock=clock)
     read = await _opened(message, state, db, link, full)
     if read is None:
@@ -182,7 +167,7 @@ async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, callback_data.client_id)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         await state.clear()
         return
     message = cb.message
@@ -208,7 +193,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, GONE)
+        await common.refused(cb, e, common.GONE)
         return
     on = not await notify.notify_on(state)
     end = await state.get_state() == EditPeriod.end.state

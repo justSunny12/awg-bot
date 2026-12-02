@@ -27,12 +27,16 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, listing
+from awgbot.bot.handlers.admin.profiles import card, common, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
+from awgbot.bot.store import nav
+from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes, Moment
+from tests5.bot._chat import NOT_FOUND_EDIT
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
-from tests5.kit.tg import ok
+from tests5.kit.tg import ME as BOT_ME
+from tests5.kit.tg import bad, ok
 
 UID, MID, P = 7, 500, 6
 ME = f"telegram:{UID}"
@@ -158,8 +162,9 @@ async def test_a_repeated_period_press_is_the_same_profile_and_no_second_code(so
         assert len(s.agent.keys) == 4 and s.agent.keys[:2] == s.agent.keys[2:]
         assert await _dialog(s, dp) == (None, {})
         again = s.tg.sent[before:]
-        assert [m.__api_method__ for m in again] == ["editMessageText", "answerCallbackQuery"]
-        assert again[0].text == SCREEN[0] and again[1].show_alert
+        # прежнее живое меню (приглашение) гаснет: живым становится карточка на месте мастера
+        assert [m.__api_method__ for m in again] == ["editMessageReplyMarkup", "editMessageText", "answerCallbackQuery"]
+        assert again[1].text == SCREEN[0] and again[2].show_alert
         assert not any(m.__api_method__ == "sendMessage" for m in again)
 
 
@@ -225,3 +230,82 @@ async def test_a_delete_is_one_removal_by_the_admin_and_the_list_below(sockdir, 
         assert _acts(s) == [("people.remove", ME)] and len(s.agent.keys) == 1
         assert [m.__api_method__ for m in s.tg.sent] == ["answerCallbackQuery", "editMessageText", "sendMessage"]
         assert s.tg.sent[1].reply_markup is None and s.tg.sent[2].text == SCREEN[0]
+        assert {m.chat_id for m in s.tg.sent[1:]} == {UID}              # держателям говорит агент, не обработчик
+
+
+async def test_a_refused_issue_after_the_creation_puts_the_card_in_place_of_the_wizard(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        people, users = await _section(s, monkeypatch)
+        users.reset("invite").refuse("invite", "timeout", {})
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert len(people.calls_of("create")) == 1 and await _dialog(s, dp) == (None, {})
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "editMessageText"][-1] == SCREEN[0]
+        assert await s.db.run(nav.live, UID) == MID and len(_alerts(s)) == 1
+
+
+async def test_when_the_card_also_fails_the_next_period_press_issues_without_a_second_profile(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        people, users = await _section(s, monkeypatch)
+        users.reset("invite").refuse("invite", "timeout", {}).answer("invite", Issued(code="CDUMMY0002",
+                                                                                      expires_at=None))
+        failed: list[int] = []
+
+        async def once(*_: Any, **__: Any) -> tuple[str, InlineKeyboardMarkup]:
+            if not failed:
+                failed.append(1)
+                raise RemoteError("unavailable")
+            return SCREEN
+        monkeypatch.setattr(card, "parts", once)
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert len(people.calls_of("create")) == 1 and len(users.calls_of("invite")) == 2
+        assert any("start=CDUMMY0002" in (m.text or "") for m in s.tg.sent if m.__api_method__ == "sendMessage")
+        assert await _dialog(s, dp) == (None, {})
+
+
+async def test_a_repeated_press_with_the_wizard_message_gone_shows_one_live_card(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        await _section(s, monkeypatch)
+        dp = _dp(s)
+        await _wizard(s, dp)
+        state, data = await _dialog(s, dp)
+        update = s.presses(UID, PeriodCB(kind="year", ctx="create", ref=0, keep=1).pack(), mid=MID)
+        await dp.feed_update(s.bot, update)
+        ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+        await ctx.set_state(state)
+        await ctx.set_data(data)
+        invite = await s.db.run(nav.live, UID)
+        s.tg.reset("editMessageText").on("editMessageText", bad(NOT_FOUND_EDIT))
+        s.tg.sent.clear()
+        await dp.feed_update(s.bot, update)
+        assert await s.db.run(nav.live, UID) != MID                        # живое — карточка новым сообщением
+        assert invite in [m.message_id for m in s.tg.sent if m.__api_method__ == "editMessageReplyMarkup"]
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "sendMessage"] == [SCREEN[0]]
+
+
+async def test_the_bot_name_is_taken_from_the_bot_before_the_issue(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        _, users = await _section(s, monkeypatch)
+        monkeypatch.setattr(common, "bot_name", lambda port: "")
+        s.tg.on("getMe", ok(BOT_ME))
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        name = BOT_ME["username"]
+        assert name and any(f"t.me/{name}?start=CDUMMY0001" in (getattr(m, "text", None) or "") for m in s.tg.sent)
+
+
+async def test_no_bot_name_means_no_issue(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        _, users = await _section(s, monkeypatch)
+        monkeypatch.setattr(common, "bot_name", lambda port: "")
+        s.tg.on("getMe", bad("Bad Request: no name"))
+        monkeypatch.setattr(s.bot, "_me", None, raising=False)
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert users.calls_of("invite") == []

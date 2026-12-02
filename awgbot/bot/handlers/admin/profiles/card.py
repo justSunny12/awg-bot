@@ -23,7 +23,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Closure, DeviceClosure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device, Lent
+from awgbot.agent.devices.model import Lent
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import MigrationState, ProfileProgress
 from awgbot.agent.routing import api as routing_api
@@ -49,9 +49,6 @@ from awgbot.render.profiles import card as words
 from awgbot.render.textfmt.atoms import Toast
 from awgbot.render.textfmt.base import tg_link
 
-PAGE = 200                            # страница `devices.list`: наибольшая, что принимает договор
-TELEGRAM = "telegram"
-
 
 async def profile_of(link: Link, profile: int) -> Profile | None:
     """Профиль по номеру; нет его — `None`."""
@@ -64,27 +61,18 @@ async def profile_of(link: Link, profile: int) -> Profile | None:
     return got
 
 
-async def _devices(link: Link, profile: int, first: Any) -> list[Device]:
-    """Устройства владельца: первая страница пришла пачкой, остальные — по очереди курсором ответа."""
-    out, page = list(first.items), first
-    while page.next is not None:
-        page = await link.of(devices_api.Api, "devices").list(profile, int(page.next), PAGE)
-        out += page.items
-    return out
-
-
 def _name(p: Profile, people: list[Recipient]) -> str:
     """Имя профиля ссылкой на учётку Telegram его участника; привязки нет — просто имя."""
     for r in people:
-        for b in r.bindings:
-            if b.provider == TELEGRAM:
-                return tg_link(p.name, b.subject, b.handle)
+        b = common.telegram_of(r.bindings)
+        if b is not None:
+            return tg_link(p.name, b.subject, b.handle)
     return tg_link(p.name, 0)
 
 
 def _holder(lent: Lent) -> str:
     """Как звать держателя на кнопке: подпись его учётки Telegram, пока её нет — имя профиля."""
-    label = next((b.label for b in lent.holder.bindings if b.provider == TELEGRAM and b.label), "")
+    label = next((b.label for b in lent.holder.bindings if b.provider == common.TELEGRAM and b.label), "")
     return label or lent.holder.name
 
 
@@ -96,12 +84,12 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     blocks = link.of(blocks_api.Api, "blocks")
     routing = link.of(routing_api.Api, "routing")
     got = common.batch_ok(await link.batch(
-        link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, PAGE),
+        link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, common.PAGE),
         link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
         traffic.of_devices.call(n), traffic.rf_shown.call(), blocks.profile.call(n), blocks.devices.call(n),
         routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()))
     people: list[Recipient] = got[0]
-    devices = await _devices(link, n, got[1])
+    devices = await common.devices_all(link, n, got[1])
     lent: list[Lent] = got[2]
     sub: Sub = got[3]
     usage: Usage = got[4]

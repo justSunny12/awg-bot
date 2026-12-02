@@ -5,7 +5,8 @@
 Срок срабатывает сразу, поэтому тумблеры стоят выше сроков: остаток — в колбэке (переживает перезапуск), «уведомить»
 — в данных диалога. После продления — всплывашка с новым концом, нажатое сообщение становится следом итога без
 кнопок, карточка профиля — новым сообщением ниже. Пришли по ссылке из «Истекают» — «Отмена» ведёт туда же
-(`return_to` в данных диалога).
+(`return_to` в данных диалога). Умолчания экрана (остаток — сохранить, «уведомить» — включён, чужой диалог
+закрыт) ставит одна функция у всех путей открытия: нажатие из карточки, ссылка и кнопка уведомления.
 
 Чего бот не решает: какие сроки доступны (бессрочная — никакие, долг отсрочки отсекает короткие) — ответ
 `subscription.extend_kinds`; можно ли продлить вообще — отказ `subscription.extend` с кодом (`forever`,
@@ -20,7 +21,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.subscription.model import DEBT, FOREVER, UNLIMITED, Extended, KindLabel, Sub
+from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED, Extended, KindLabel, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import screens, show
@@ -32,11 +33,11 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import extend as words
+from awgbot.render.profiles import kinds as kinds_words
 from awgbot.render.textfmt.atoms import Toast
 from awgbot.render.textfmt.base import profile_link
 
 DAY: Final = 86400
-CTX: Final = "extend"
 KEEP: Final = "keep"
 RETURN_TO: Final = "return_to"
 EXPIRING: Final = "expiring"
@@ -66,6 +67,7 @@ async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool
     offered: list[str] = got[2]
     kinds: list[KindLabel] = got[3]
     who = profile_link(p.name, profile, common.bot_name(port), admin=p.admin)
+    back = back_to or ClientCB(action="open", client_id=profile)
     if sub.end_shown is None:
         return (words.extend_text(clock, who, end=None, expired=False, left_s=0, debt_days=0, keep=keep),
                 kb.extend_forever_kb(profile))
@@ -74,22 +76,32 @@ async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool
                              debt_days=int(sub.grace.debt_s) // DAY, keep=keep)
     allowed = set(offered)
     shown = [(str(k.kind), str(k.label)) for k in kinds if k.kind in allowed]
-    return text, kb.period_kb(CTX, profile, shown, keep=keep, has_remainder=not expired, cancel_cb=back_to,
-                              notify=notify_on)
+    return text, kb.extend_kb(profile, shown, keep=keep, has_remainder=not expired, back=back, notify=notify_on)
+
+
+async def _defaults(state: FSMContext, *, return_to: str | None = None) -> None:
+    """Умолчания экрана продления: прежний диалог закрыт, остаток — сохранить, «уведомить» — включён; пришли из
+    «Истекают» — «Отмена» и итог туда же."""
+    await state.clear()
+    await state.update_data({KEEP: True})
+    await notify.reset_notify(state)
+    if return_to is not None:
+        await state.update_data({RETURN_TO: return_to})
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `extend`: сюда — только по ссылке из «Истекают» и из уведомления, «Отмена» и итог — туда же. Профиля
     нет — экрана нет (вызывающий покажет главную)."""
-    state: FSMContext | None = ctx.get("state")
-    if state is not None:
-        await state.update_data({RETURN_TO: EXPIRING})
     try:
-        return await parts(ctx["link"], ctx["clock"], ctx.get("port"), ref, back_to=Menu(action=EXPIRING))
+        shown = await parts(ctx["link"], ctx["clock"], ctx.get("port"), ref, back_to=Menu(action=EXPIRING))
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
         return None
+    state: FSMContext | None = ctx.get("state")
+    if state is not None:
+        await _defaults(state, return_to=EXPIRING)
+    return shown
 
 
 screens.register("extend", _screen)
@@ -103,9 +115,7 @@ async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
         return
-    await state.clear()
-    await state.update_data({KEEP: True})
-    await notify.reset_notify(state)
+    await _defaults(state)
     await show.edit(cb, db, *shown)
     await cb.answer()
 
@@ -150,7 +160,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
                                                  bool(dialog.get(notify.KEY, True)))
     except RemoteError as e:
-        await common.refused(cb, e, FAILS)
+        await common.refused(cb, e, {**FAILS, KIND: kinds_words.unknown(callback_data.kind)})
         return
     await state.clear()
     who = profile_link(p.name, n, common.bot_name(port), admin=p.admin)
@@ -174,8 +184,8 @@ def make_router() -> Router:
     router = Router(name="admin.profiles.extend")
     router.callback_query(ClientCB.filter(F.action == "extend"))(on_extend)
     router.callback_query(ClientCB.filter(F.action == "ntf_extend"))(on_toggle)
-    router.callback_query(PeriodCB.filter((F.ctx == CTX) & (F.kind == "keep_tgl")))(on_keep)
-    router.callback_query(PeriodCB.filter(F.ctx == CTX))(on_chosen)
+    router.callback_query(PeriodCB.filter((F.ctx == kb.EXTEND) & (F.kind == "keep_tgl")))(on_keep)
+    router.callback_query(PeriodCB.filter(F.ctx == kb.EXTEND))(on_chosen)
     return router
 
 

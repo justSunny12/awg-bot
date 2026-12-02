@@ -1,9 +1,9 @@
 """edit.py — слова экрана «✏️ Изменить» профиля и его диалогов: имя, лимит устройств, лимит трафика; подписи
 кнопок экрана.
 
-Строки собираются из простых значений ответов агента: имя профиля, начало и конец периода как записаны (у
-бессрочной подписки и открытой приостановки конца нет), предел мест, предел трафика профиля в байтах, занятые
-места. Год в датах — только не текущий (часы показа).
+Строки собираются из простых значений ответов агента: имя профиля, начало периода как записано и конец, каким его
+показывает карточка (у бессрочной подписки конца нет), предел мест, предел трафика профиля в байтах, занятые
+места. Переспросы имени и чисел — `terms`, общие с мастером нового профиля. Год в датах — только не текущий (часы показа).
 """
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from typing import Final
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e, _limit_devices_str, _n_devices, gb
+from awgbot.render.profiles import terms
+from awgbot.render.textfmt.base import _e, _limit_devices_str, gb
 from awgbot.render.units import volume
 
 EDIT_NAME: Final = "✏️ Имя"
@@ -20,16 +21,6 @@ EDIT_PERIOD: Final = "✏️ Период"
 EDIT_DEVICES: Final = "✏️ Устройства"
 EDIT_TRAFFIC: Final = "✏️ Трафик"
 DELETE: Final = "🗑 Удалить профиль"
-
-NUMBER_BAD_LIMIT: Final = "⚠️ Лимит — целое число (0 — без лимита), попробуй ещё раз"
-NUMBER_BAD_TRAFFIC: Final = "⚠️ Лимит — целое число ГБ (0 — без лимита), попробуй ещё раз"
-NAME_EMPTY: Final = "⚠️ Имя пустое — пришли ещё раз"
-
-
-def name_long(most: int) -> str:
-    """Имя длиннее, чем принимает профиль, — переспрос: обрезать молча значило бы назвать профиль не тем именем,
-    которое прислали."""
-    return f"⚠️ Имя длиннее {most} знаков — пришли короче"
 
 
 def edit_text(clock: Clock, name: str, *, start: Moment | None, end: Moment | None, device_limit: int,
@@ -41,8 +32,8 @@ def edit_text(clock: Clock, name: str, *, start: Moment | None, end: Moment | No
                   else f"Период: до {clock.date(end)}")
     else:
         period = "Период: бессрочно"
-    devs = _n_devices(device_limit) if device_limit else "∞ устройств"
-    traffic = f"{volume(traffic_limit)} в месяц" if traffic_limit else "∞ ГБ в месяц"
+    devs = terms.devices(device_limit)
+    traffic = terms.traffic_month(traffic_limit)
     return f"{head(f'✏️ {_e(name)}')} — изменить\n{period} · {devs} · {traffic}"
 
 
@@ -95,7 +86,6 @@ def traffic_limit_note(old: int, new: int) -> str:
     return f"✅ Лимит трафика: {_f(old)} → {_f(new)}{tail}"
 
 
-__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_PERIOD", "EDIT_TRAFFIC", "NAME_EMPTY", "NUMBER_BAD_LIMIT",
-           "NUMBER_BAD_TRAFFIC", "devs_limit_note", "devs_limit_other_prompt", "devs_limit_prompt", "edit_text",
-           "name_long", "name_note", "name_prompt", "traffic_limit_note", "traffic_limit_other_prompt",
+__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_PERIOD", "EDIT_TRAFFIC", "devs_limit_note",
+           "devs_limit_other_prompt", "devs_limit_prompt", "edit_text", "name_note", "name_prompt", "traffic_limit_note", "traffic_limit_other_prompt",
            "traffic_limit_prompt"]
