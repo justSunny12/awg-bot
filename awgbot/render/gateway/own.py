@@ -120,7 +120,8 @@ def where_final(server: str) -> str:
 class UpdFailed:
     """Неудачная команда обновления: цель и прежняя версия (без буквы «v»), состояние команды (`rolled_back` —
     обновлённый шлюз откатился; иначе до перезапуска не дошло), причина кодом (`wire.gwchan.reasons.UpdWhy`) и её
-    данные (`need` — версия при коде, `detail` — текст системы), почему пришла команда (`fleet` — ход набора,
+    данные (`need` — версия при коде, `detail` — текст системы; при коде `generation` — поколения AmneziaWG выпуска
+    `release_generation` и шлюза `generation`, 0 — не известно), почему пришла команда (`fleet` — ход набора,
     `retry` — догон, сервер повторит; `final` — догон последний) и прошлых неудач, короткое имя бота сервера
     (пусто — нет; уведомлению не нужно: чат бота сервера там — меткой)."""
     target: str
@@ -132,6 +133,8 @@ class UpdFailed:
     cause: str = "fleet"
     tries: int = 0
     bot: str = ""
+    generation: int = 0
+    release_generation: int = 0
 
 
 def upd_reason(f: UpdFailed) -> str:
@@ -141,10 +144,10 @@ def upd_reason(f: UpdFailed) -> str:
     t, need = esc_q(ver(f.target)), esc_q(ver(f.need))
     detail = esc_q(f.detail)
     words = {
-        "busy": "занят: идёт смена ключей линка",
+        "busy": "занят: идёт другая установка",
+        "rekey": "занят: идёт смена ключей линка",
         "signature": "подпись выпуска не сошлась",
         "fetch": "GitHub не ответил" + (f": {detail}" if detail else ""),
-        "requires": f"{t} нужен сервер AWG новее",
         "install": detail or "установка не удалась",
         "host": "служба хоста отказала" + (f": {detail}" if detail else ""),
         "version": "версия не читается",
@@ -155,7 +158,8 @@ def upd_reason(f: UpdFailed) -> str:
         "meta": f"метаданные {t} не прочитаны",
         "barrier": f"{t} за пропущенным выпуском {need}",
         "digest": f"digest {t} у GitHub не совпал с названным сервером AWG",
-        "generation": f"{t} несёт другое поколение AmneziaWG, чем у шлюза",
+        "generation": f"{t} несёт AmneziaWG поколения {f.release_generation}, у шлюза — {f.generation}"
+        if f.release_generation > 0 and f.generation > 0 else f"{t} несёт другое поколение AmneziaWG, чем у шлюза",
         "no_step": f"ступени до {t} для шлюза нет",
         "not_applied": "обновление не применилось" + (" — шлюз на прежней версии" if f.state == "failed" else ""),
         "revert": "прежняя версия не вернулась",
@@ -334,7 +338,8 @@ def _keys_switched(s: Shown) -> str:
 def failed_of(s: Shown, cause: str) -> UpdFailed:
     """Неудача из полей уведомления: причина кодом, версия при коде, текст системы; `cause` — вариант события."""
     return UpdFailed(target=text(s, "version"), prev=text(s, "prev"), state=text(s, "state"), why=text(s, "reason"),
-                     need=text(s, "need"), detail=text(s, "os"), cause=cause, tries=num(s, "tries"))
+                     need=text(s, "need"), detail=text(s, "os"), cause=cause, tries=num(s, "tries"),
+                     generation=num(s, "generation"), release_generation=num(s, "release_generation"))
 
 
 @template(ev.evt_gateway_update_failed, variants=["fleet"])

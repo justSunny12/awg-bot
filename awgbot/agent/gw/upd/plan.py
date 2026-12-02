@@ -57,8 +57,8 @@ def ver(text: object) -> tuple[int, ...]:
     return got if 3 <= len(got) <= 4 else ()
 
 
-def _refused(code: UpdWhy, k: str = "", n: int = 0, detail: str = "") -> Plan:
-    return Plan("refused", why=Why(code, k=k, n=n, detail=detail))
+def _refused(code: UpdWhy, k: str = "", n: int = 0, detail: str = "", generation: int = 0) -> Plan:
+    return Plan("refused", why=Why(code, k=k, n=n, detail=detail, generation=generation))
 
 
 def _no_meta(g: Gate | None) -> bool:
@@ -101,7 +101,9 @@ def plan(ctx: Ctx, cmd: Rec) -> Plan:
     if sent and (not ref.sha256 or ref.sha256 != sent):
         return _refused("digest", k=ref.tag)
     if g is not None and g.why == "generation":
-        return _refused("generation", n=int(g.need) if g.need.isdigit() else 0)
+        # `n` — поколение выпуска (так его называет провод), поколение шлюза — в записи рядом: «выпуск нёс N,
+        # шлюз — M» — факт сверки, позже его не собрать
+        return _refused("generation", n=ref.generation, generation=int(g.need) if g.need.isdigit() else 0)
     if g is not None and g.why == "older":
         return _refused("older", k=inst_text)
     if g is not None and g.why == "requires":

@@ -43,12 +43,13 @@ ListsWhy = Literal["off", "damaged", "write", "host", "unknown"]         # VPN-�
 OwnWhy = Literal["off", "write", "host", "no_helper", "unknown"]
 SvcWhy = Literal["off", "write", "host", "form", "unknown"]             # form — запись не по форме (core.dns.model.shaped)
 RekeyWhy = Literal["busy", "conf", "link_down", "declined", "host", "unknown"]   # busy — идёт другая смена ключей
-# коды отказа ступени обновления шлюза (перечень — `gw.upd`): `k` — цель (`busy`),
-# установленный выпуск (`older`: цель старше — обновление только вперёд), линия цели (`line`: цель другой линии
-# выпусков, чем у сервера — отказ `updates.gate`) или пропущенный выпуск (`barrier`); `n` — поколение AmneziaWG
-# выпуска (`generation`). Кода «нужен сервер новее» нет: внутри линии выпуски совместимы, несовместимость —
-# другая линия (`need_release`)
-UpdWhy = Literal["busy", "signature", "fetch", "requires", "install", "host", "version", "older", "line", "not_release",
+# коды отказа ступени обновления шлюза (перечень — `gw.upd`). `busy` — идёт другое обновление или установка:
+# другая команда сервера (`k` — её цель) либо установщик занят (`k` пусто); `rekey` — идёт смена ключей линка.
+# `k` — установленный выпуск (`older`: цель старше — обновление только вперёд), линия цели (`line`: цель другой
+# линии выпусков, чем у сервера — отказ `updates.gate`), пропущенный выпуск (`barrier`), минимум, с которого цель
+# ставится (`no_step`); `n` — поколение AmneziaWG выпуска (`generation`). Кода «нужен сервер новее» нет: внутри
+# линии выпуски совместимы, несовместимость — другая линия
+UpdWhy = Literal["busy", "rekey", "signature", "fetch", "install", "host", "version", "older", "line", "not_release",
                  "no_release", "meta", "barrier", "digest", "generation", "no_step", "not_applied", "revert",
                  "silent", "unknown"]
 RstWhy = Literal["big", "empty", "marks", "broken", "damaged", "superseded", "small", "closed", "rate", "unreadable",

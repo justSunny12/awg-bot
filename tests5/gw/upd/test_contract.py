@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import tomllib
 from pathlib import Path
 from typing import get_args
@@ -42,7 +43,15 @@ def test_the_ack_states_are_the_states_of_the_wire_dictionary():
 def test_only_forward_and_one_line_codes_and_no_newer_server_condition():
     codes = set(reasons.CODES["upd"])
     assert {"busy", "older", "line", "not_applied", "revert", "silent", "version", "unknown"} <= codes
-    assert not {"below_floor", "needs_main"} & codes, "условия «нужен сервер новее» в 5.x нет"
+    assert not {"below_floor", "needs_main", "requires"} & codes, "условия «нужен сервер новее» в 5.x нет"
+    assert {"busy", "rekey", "host", "generation"} <= codes
+
+
+def test_the_fields_of_the_command_read():
+    assert [f.name for f in dataclasses.fields(upd_model.Upd)] == [
+        "state", "target", "prev", "why", "need", "generation", "release_generation", "cause", "tries", "detail"]
+    got = upd_model.Upd(state="idle", target="", prev="")
+    assert (got.generation, got.release_generation) == (0, 0)
 
 
 def test_the_module_owns_the_failure_and_the_revert_events_and_not_the_update_one():

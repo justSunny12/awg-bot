@@ -1,7 +1,9 @@
 """run.py — долгая задача `gw.upd.run`: проверки и ступень команды, доведение команды новым процессом.
 
-Когда: занят (переход ключей линка в переключении или поиске, установщик занят) — ждём факта опросом
-`BUSY_POLL_S`, не дольше `BUSY_WAIT_S`, затем отказ `busy`; принято — пауза `START_DELAY_S` (шлюзы одного сервера не
+Когда: занят — ждём факта опросом `BUSY_POLL_S`, не дольше `BUSY_WAIT_S`; по сроку отказ называет причину
+последнего опроса (сначала смена ключей, затем установщик): переход ключей линка в переключении или поиске —
+`refused{rekey}`, установщик занят — `refused{busy}`, занятость не прочитана (служба хоста или сосед отказали;
+ждём как занятость, иначе обновимся вслепую) — `failed{host}` с кодом и текстом отказа; принято — пауза `START_DELAY_S` (шлюзы одного сервера не
 стартуют разом), затем установщик (`updates.apply` с целью команды: промежуточная ступень идёт молча). Шаг
 установщика — последний шаг этого процесса: итог скажет новый.
 
@@ -63,13 +65,18 @@ def once(ctx: Ctx, stop: threading.Event) -> None:
 
 
 # ── проверки и ступень ───────────────────────────────────────────────────────
-def _busy(ctx: Ctx) -> bool:
-    """Переход ключей линка в переключении или поиске либо установщик занят; не узнать — занят."""
+def _busy(ctx: Ctx) -> Why | None:
+    """Чем шлюз занят так, что ставить ступень нельзя: смена ключей линка (`rekey`), установщик (`busy`), занятость
+    не прочитана (`host`: не узнать — не «свободен»); свободен — `None`."""
     try:
-        return ctx.rekey.busy() or ctx.updates.install().busy
+        if ctx.rekey.busy():
+            return Why("rekey")
+        if ctx.updates.install().busy:
+            return Why("busy")
     except (HostRefused, ApiError) as e:
         log.info("набор: занятость не прочитана: %s", e)
-        return True
+        return Why("host", k=refused_code(e), detail=said(e))
+    return None
 
 
 def _same(ctx: Ctx, cmd: Rec, state: str) -> bool:
@@ -80,12 +87,12 @@ def _same(ctx: Ctx, cmd: Rec, state: str) -> bool:
 def check(ctx: Ctx, stop: threading.Event) -> None:
     cmd = ctx.store.cmd()
     waited = 0
-    while _busy(ctx):
+    while (why := _busy(ctx)) is not None:
         if waited >= BUSY_WAIT_S:
-            log.warning("набор: команда обновления не принята — шлюз занят")
+            log.warning("набор: команда обновления не принята — шлюз занят (%s)", why.code)
             with ctx.lock:
                 if _same(ctx, cmd, "checking"):
-                    ack.record(ctx, ctx.store.cmd(), "refused", Why("busy"))
+                    ack.record(ctx, ctx.store.cmd(), "failed" if why.code == "host" else "refused", why)
             return
         if ctx.wait(stop, BUSY_POLL_S):
             return
@@ -153,8 +160,14 @@ def _apply_why(e: ApiError) -> Why:
     if why == "archive":
         return Why("signature", k=str(e.data.get("check") or ""))
     if why == "migration_generation":
-        return Why("generation")
+        # на шлюзе переезда профилей нет и ветка недостижима, но форма причины одна: числа — из данных отказа
+        return Why("generation", n=_count(e.data.get("release_generation")),
+                   generation=_count(e.data.get("generation")))
     return Why("install", k=why)
+
+
+def _count(v: object) -> int:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
 
 
 def _failed(ctx: Ctx, cmd: Rec, why: Why, state: Literal["failed", "refused"] = "failed") -> None:

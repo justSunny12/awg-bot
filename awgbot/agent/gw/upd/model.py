@@ -28,8 +28,11 @@ Cause = Literal["fleet", "retry", "final"]
 @dataclass(frozen=True)
 class Upd:
     """Команда обновления: состояние, цель, прежняя версия (установленная при приёме команды —
-    `updates.installed().version`), причина неудачи кодом и её данные (`need` — какой версии не хватает; пусто —
-    нет), сколько было попыток, текст системы. Версии — без буквы «v». Событие о неудаче
+    `updates.installed().version`), причина неудачи кодом и её данные, сколько было попыток, текст системы.
+    Версии — без буквы «v». Данные причины: `need` — версия при коде (`older` — установленная; `barrier` —
+    пропущенный выпуск; `no_step` — минимум, с которого цель ставится; `line` — линия цели; пусто — нет); при коде
+    `generation` — `release_generation` (поколение AmneziaWG выпуска-цели) и `generation` (поколение AmneziaWG
+    шлюза, с которым цель сверялась); 0 — нет (поколения считаются с 1). Событие о неудаче
     (`evt_gateway_update_failed`) несёт те же поля и `state` — состояние команды (`failed`, `rolled_back`,
     `refused`)."""
     state: State
@@ -37,6 +40,8 @@ class Upd:
     prev: Version
     why: Literal[UpdWhy, ""] = ""
     need: Version = ""
+    generation: Annotated[int, Min(0)] = 0
+    release_generation: Annotated[int, Min(0)] = 0
     cause: Cause = "fleet"
     tries: Annotated[int, Min(0)] = 0
     detail: SysText = ""

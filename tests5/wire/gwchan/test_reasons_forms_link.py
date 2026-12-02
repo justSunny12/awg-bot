@@ -30,6 +30,8 @@ def test_families_and_code_lists():
     assert set(reasons.REJECT_CODES) == {"not_domain", "server_host", "limit", "unknown"}
     assert "older" in reasons.CODES["upd"] and "line" in reasons.CODES["upd"]
     assert "downgrade" not in reasons.CODES["upd"] and "needs_main" not in reasons.CODES["upd"]
+    assert "requires" not in reasons.CODES["upd"], "условия «нужен сервер новее» в 5.x нет"
+    assert "rekey" in reasons.CODES["upd"] and "busy" in reasons.CODES["upd"]
     assert set(reasons.CODES["rst"]) >= {"big", "empty", "marks", "broken", "damaged"}, "коды relay.RelayWhy"
 
 

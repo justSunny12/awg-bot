@@ -39,6 +39,10 @@ def _notice(f: own.UpdFailed, variant: str = "fleet") -> str:
         fields["need"] = f.need
     if f.detail:
         fields["os"] = f.detail
+    if f.generation:
+        fields["generation"] = f.generation
+    if f.release_generation:
+        fields["release_generation"] = f.release_generation
     return _shown(ev.evt_gateway_update_failed, variant, fields)
 
 
@@ -89,8 +93,33 @@ def test_an_unknown_code_leaves_the_notice_without_a_reason():
     assert "unknown" not in seen and own.upd_reason(dataclasses.replace(FAILED, why="unknown")) == ""
 
 
+def test_the_generation_reason_names_both_numbers_alike_in_the_notice_and_the_panel():
+    f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=3, generation=2)
+    said = own.upd_reason(f)
+    assert said.index("3") < said.index("2"), said
+    assert _reason(_notice(f)) == _reason(panel.upd_failed_line(f)) == said
+
+
+@pytest.mark.parametrize("gens", [(0, 0), (3, 0), (0, 2)])
+def test_without_both_generations_the_reason_has_no_numbers(gens):
+    rel, own_gen = gens
+    f = dataclasses.replace(FAILED, state="refused", why="generation", release_generation=rel, generation=own_gen)
+    bare = dataclasses.replace(FAILED, state="refused", why="generation")
+    assert own.upd_reason(f) == own.upd_reason(bare)
+    assert "поколения 0" not in own.upd_reason(f) and "поколения 0" not in _notice(f)
+    assert not re.search(r"\d", own.upd_reason(f).replace("5.0.1", "")), own.upd_reason(f)
+
+
+def test_busy_and_a_change_of_keys_have_different_words_and_keys_keep_the_old_line():
+    busy = own.upd_reason(dataclasses.replace(FAILED, state="refused", why="busy"))
+    keys = own.upd_reason(dataclasses.replace(FAILED, state="refused", why="rekey"))
+    assert busy and keys and busy != keys
+    assert keys == "занят: идёт смена ключей линка", "слова прежнего шлюза при смене ключей"
+
+
 def test_update_words_name_the_gateway_not_the_agent():
     said = [own.updated("5.0.1"), own.reverted("5.0.0", "5.0.1"), _notice(FAILED),
-            _notice(dataclasses.replace(FAILED, state="refused", why="busy"))]
+            _notice(dataclasses.replace(FAILED, state="refused", why="busy")),
+            _notice(dataclasses.replace(FAILED, state="refused", why="rekey"))]
     assert all("гент" not in s for s in said), said
     assert all("Шлюз" in s or "шлюз" in s for s in said)

@@ -250,3 +250,15 @@ def test_catch_up_commands_say_whether_the_server_retries():
     retry = words.upd_failed_line(dataclasses.replace(FAILED, cause="retry", tries=1))
     final = words.upd_failed_line(dataclasses.replace(FAILED, cause="final", tries=3))
     assert len({fleet, retry, final}) == 3
+
+
+def test_the_panel_names_both_generations_of_a_failed_update():
+    from types import SimpleNamespace
+
+    from awgbot.agent.gw.upd.model import Upd
+    from awgbot.bot.handlers.gateway import panel as handler
+
+    upd = Upd(state="refused", target="1.3.0", prev="1.2.3", why="generation", generation=1, release_generation=2)
+    f = handler._failed(upd, SimpleNamespace(bot=""))  # type: ignore[arg-type]
+    assert f is not None and (f.generation, f.release_generation) == (1, 2)
+    assert "поколения 2, у шлюза — 1" in words.upd_failed_line(f)

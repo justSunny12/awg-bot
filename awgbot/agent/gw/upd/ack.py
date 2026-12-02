@@ -1,8 +1,8 @@
 """ack.py — итог шага команды: запись, ответ серверу `upd_ack` (очередью канала — обязан дойти, сессии нет — уйдёт
 первыми словами следующей), событие человеку.
 
-Человеку — неудача обновления (`failed`, `rolled_back`, `refused` проверки цели; отказ «занят» — нет: команду сервер
-повторит) и откат набора (`reverted`); вариант неудачи — почему пришла команда: ход набора — подробности в чате бота
+Человеку — неудача обновления (`failed`, `rolled_back`, `refused` проверки цели; отказ «занят» и «смена ключей» —
+нет: команду сервер повторит) и откат набора (`reverted`); вариант неудачи — почему пришла команда: ход набора — подробности в чате бота
 сервера; догон — сервер повторит сам, пока повторы не кончились (`RETRY_STEPS`).
 """
 from __future__ import annotations
@@ -30,11 +30,13 @@ TOLD: Final = ("failed", "rolled_back", "refused")          # неудачи, о
 
 @dataclass(frozen=True)
 class Why:
-    """Причина неудачи кодом провода и её данные (`k` — о чём, `n` — число, `detail` — текст системы)."""
+    """Причина неудачи кодом провода и её данные: `k` — о чём, `n` — число при коде (у `generation` — поколение
+    выпуска), `generation` — поколение шлюза, `detail` — текст системы."""
     code: UpdWhy
     k: str = ""
     n: int = 0
     detail: str = ""
+    generation: int = 0
 
 
 def plain(tag: object) -> str:
@@ -97,9 +99,10 @@ def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, *, say: 
     номером, ответ на повтор — по записи."""
     out: Rec = {**cmd, **extra, "state": state, "at": str(ctx.clock.moment())}
     if why is not None:
-        out.update(reason=why.code, k=why.k, n=why.n, detail=sys_text(why.detail) if why.detail else "")
+        out.update(reason=why.code, k=why.k, n=why.n, generation=why.generation,
+                   detail=sys_text(why.detail) if why.detail else "")
     elif state not in ("refused", "failed", "rolled_back", "revert_failed"):
-        out.update(reason="", k="", n=0, detail="")
+        out.update(reason="", k="", n=0, generation=0, detail="")
     with ctx.store.tx():
         ctx.store.put(out)
         if say and state in TOLD:
@@ -112,7 +115,7 @@ def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, *, say: 
 
 
 def _say_failed(ctx: Ctx, cmd: Rec) -> None:
-    if cmd.get("reason") == "busy":
+    if cmd.get("reason") in ("busy", "rekey"):
         return                                            # занят — сервер повторит команду, человеку сказать нечего
     fields: dict[str, object] = {"version": plain(cmd.get("target")), "state": str(cmd.get("state") or "failed"),
                                  "tries": int(str(cmd.get("tries") or 0))}
@@ -124,6 +127,10 @@ def _say_failed(ctx: Ctx, cmd: Rec) -> None:
     need = plain(cmd.get("k"))
     if cmd.get("reason") in ("older", "barrier", "no_step") and fits("version", need):
         fields["need"] = need
+    if cmd.get("reason") == "generation":
+        gens = _generations(cmd)
+        if gens is not None:
+            fields["release_generation"], fields["generation"] = gens
     if cmd.get("detail"):
         fields["os"] = str(cmd["detail"])
     ctx.events.emit(ev.FAILED, cause_of(cmd), fields)
@@ -137,13 +144,26 @@ def view(cmd: Rec) -> Upd:
     code = str(cmd.get("reason") or "") if state in ("failed", "rolled_back", "refused", "revert_failed") else ""
     why: UpdWhy | None = next((c for c in _UPD if c == code), None)
     need = plain(cmd.get("k")) if code in ("older", "barrier", "no_step", "line") else ""
+    gens = _generations(cmd) if code == "generation" else None
+    rel_gen, gen = gens if gens is not None else (0, 0)
     tries = cmd.get("tries")
     return Upd(state=state, target=plain(cmd.get("target"))[:24], prev=plain(cmd.get("prev"))[:24],
-               why=why if why is not None else "", need=need[:24], cause=cause_of(cmd),
+               why=why if why is not None else "", need=need[:24], generation=gen, release_generation=rel_gen,
+               cause=cause_of(cmd),
                tries=tries if isinstance(tries, int) and tries >= 0 else 0, detail=str(cmd.get("detail") or "")[:300])
 
 
-_UPD: Final[tuple[UpdWhy, ...]] = ("busy", "signature", "fetch", "requires", "install", "host", "version", "older",
+def _generations(cmd: Rec) -> tuple[int, int] | None:
+    """Поколения причины `generation` — (выпуска, шлюза); оба известны — или ничего: «поколения 0» не бывает, а
+    одно число без другого сверку не называет."""
+    rel, own = cmd.get("n"), cmd.get("generation")
+    if isinstance(rel, int) and isinstance(own, int) and not isinstance(rel, bool) and not isinstance(own, bool) \
+            and rel > 0 and own > 0:
+        return rel, own
+    return None
+
+
+_UPD: Final[tuple[UpdWhy, ...]] = ("busy", "rekey", "signature", "fetch", "install", "host", "version", "older",
                                    "line", "not_release", "no_release", "meta", "barrier", "digest", "generation",
                                    "no_step", "not_applied", "revert", "silent", "unknown")
 

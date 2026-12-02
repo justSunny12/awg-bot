@@ -1,15 +1,35 @@
-"""Приём команды обновления (`upd`): ответ «принято», повтор той же команды, другая посреди, смена ключей линка,
-условия цели — только вперёд и в своей линии.
+"""Приём команды обновления (`upd`): ответ «принято», повтор той же команды, другая посреди, ожидание занятого шлюза
+(смена ключей линка, установщик, занятость не прочитана) и чем оно кончается, условия цели — только вперёд и в своей
+линии.
 
 Цена ошибки: повтор той же команды ставит вторую установку поверх идущей; команда понижает шлюз (в 5.x назад —
 только откатом набора); смена ключей линка рвётся установкой — шлюз без связи; сервер не узнаёт, почему шлюз
-отказал, и ждёт до срока.
+отказал, и ждёт до срока; неузнанная занятость принята за «свободен» — установка вслепую, или названа «занят» —
+сбой службы хоста никто не увидит.
 """
 from __future__ import annotations
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import Gate
+from awgbot.agent.wire.gwchan import reasons
+from awgbot.proto.errors import HostRefusal
 
-from ._make import STAND, TARGET_V, UPD_ID, UPD_ID2, bare, upd_word
+from ._make import FAILED, STAND, TARGET, TARGET_V, UPD_ID, UPD_ID2, bare, upd_word
+
+
+def _why(w, uid: str = UPD_ID) -> reasons.Reason:
+    body = [b for b in w.scene.ack_bodies() if b["id"] == uid][-1]
+    return reasons.parse_reason("upd", body["why"])
+
+
+def _rekey(w, busy_at) -> None:
+    """Ответ `gw.rekey.busy()` по номеру опроса (с нуля): `busy_at(i)`."""
+    calls = [0]
+
+    def busy() -> bool:
+        i, calls[0] = calls[0], calls[0] + 1
+        return bool(busy_at(i))
+    w.scene.rekey.answer_with("busy", busy)
 
 
 def test_without_a_command_the_state_is_idle(w):
@@ -46,6 +66,7 @@ def test_another_command_in_the_middle_is_refused_busy_and_the_first_goes_on(w):
     w.p.word("upd", upd_word())
     w.p.word("upd", upd_word(UPD_ID2, "v" + TARGET_V))
     assert w.scene.acks(UPD_ID2) == [(UPD_ID2, "refused", "busy")]
+    assert _why(w, UPD_ID2).k == TARGET, "отказ «занят» другой команде не называет цель идущей"
     assert bare(w.p.api.state().target) == TARGET_V and w.p.api.state().state != "refused"
     assert w.p.until(lambda: bool(w.scene.applies()))
     assert len(w.scene.applies()) == 1
@@ -55,7 +76,54 @@ def test_a_change_of_link_keys_in_flight_refuses_the_command(w):
     w.scene.rk_busy = True
     w.p.word("upd", upd_word())
     assert w.p.until(lambda: bool(w.scene.acks())), "занятый сменой ключей шлюз ждали без конца"
+    assert w.scene.acks() == [(UPD_ID, "refused", "rekey")]
+    assert w.scene.applies() == []
+    assert w.st.events.of(FAILED) == [], "смена ключей — сервер повторит команду, человеку сказать нечего"
+
+
+def test_a_busy_installer_for_the_whole_term_refuses_busy_without_a_target(w):
+    w.scene.busy = [True] * 1000
+    w.p.word("upd", upd_word())
+    assert w.p.until(lambda: any(a[1] != "accepted" for a in w.scene.acks())), "занятый установщик ждали без конца"
     assert w.scene.acks() == [(UPD_ID, "refused", "busy")]
+    assert _why(w).k == "", "у занятого установщика цели нет"
+    assert (w.p.api.state().state, w.p.api.state().why) == ("refused", "busy")
+    assert w.scene.applies() == [] and w.st.events.of(FAILED) == []
+
+
+def test_an_unreadable_busy_state_for_the_whole_term_is_a_failure_of_the_host_service(w):
+    """«Не узнать» ждём как занятость, но по сроку называем правду: служба хоста отказала — с её текстом, и человеку
+    это говорится."""
+    w.scene.busy = [HostRefused(HostRefusal(op="update.state", code="unavailable", why="connect",
+                                            detail="DUMMY"))] * 1000                          # type: ignore[arg-type]
+    w.p.word("upd", upd_word())
+    assert w.p.until(lambda: any(a[1] != "accepted" for a in w.scene.acks())), "неузнанную занятость ждали без конца"
+    assert w.scene.acks() == [(UPD_ID, "failed", "host")]
+    got = _why(w)
+    assert (got.k, got.d) == ("connect", "DUMMY")
+    st = w.p.api.state()
+    assert (st.state, st.why, st.detail) == ("failed", "host", "DUMMY")
+    ev = w.st.events.of(FAILED)
+    assert [e.fields.get("reason") for e in ev] == ["host"] and ev[0].fields.get("os") == "DUMMY"
+    assert w.scene.applies() == []
+
+
+def test_the_refusal_names_the_reason_of_the_last_poll_installer_after_keys(w):
+    """Опрос — сначала смена ключей, затем установщик; отказ по сроку — причина последнего опроса."""
+    _rekey(w, lambda i: i < 3)
+    w.scene.busy = [True] * 1000
+    w.p.word("upd", upd_word())
+    assert w.p.until(lambda: any(a[1] != "accepted" for a in w.scene.acks()))
+    assert w.scene.acks() == [(UPD_ID, "refused", "busy")]
+
+
+def test_the_refusal_names_the_reason_of_the_last_poll_keys_after_installer(w):
+    _rekey(w, lambda i: i >= 3)
+    w.scene.busy = [True] * 1000
+    w.p.word("upd", upd_word())
+    assert w.p.until(lambda: any(a[1] != "accepted" for a in w.scene.acks()))
+    assert w.scene.acks() == [(UPD_ID, "refused", "rekey")]
+    assert w.scene.updates.calls_of("install"), "установщик не опрошен"
     assert w.scene.applies() == []
 
 

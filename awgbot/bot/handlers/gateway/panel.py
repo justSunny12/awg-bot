@@ -80,7 +80,8 @@ def _failed(upd: Upd, srv: Server) -> words.UpdFailed | None:
     if upd.state not in _FAILED:
         return None
     return words.UpdFailed(target=upd.target, prev=upd.prev, state=upd.state, why=upd.why, need=upd.need,
-                           detail=upd.detail, cause=upd.cause, tries=upd.tries, bot=srv.bot)
+                           detail=upd.detail, cause=upd.cause, tries=upd.tries, bot=srv.bot,
+                           generation=upd.generation, release_generation=upd.release_generation)
 
 
 def _panel(got: list[Any]) -> words.Panel:
