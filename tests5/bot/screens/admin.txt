@@ -4116,11 +4116,12 @@ Pi4 — 🟢 Резерв
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 3 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
-<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 2 устройств
+<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 3 устройств
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
@@ -5330,12 +5331,13 @@ IMAP и SMTP отвечают, вход выполнен
        диск 10/200 ГБ
 
 🇷🇺 РФ-доступ: 🟢 работает
+       шлюз: <a href="https://t.me/test_bot?start=gw-1">NASPi</a>
 📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 3 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
 📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
 └ 🇷🇺 РФ-доступ: 0,6 ГБ
 
 <b><a href="https://t.me/test_bot?start=upd">⬆️ Доступна v1.3.0</a></b> — <a href="https://github.com/justSunny12/awg-bot/releases/tag/v1.3.0">список изменений</a>
-<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 2 устройств
+<a href="https://t.me/test_bot?start=migration">🚚 Переезд</a>: 1 из 2 профилей · 1 из 3 устройств
 
 <i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
   [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
@@ -6429,8 +6431,8 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 🚚 Переезд: 1 из 2 недавно активных устройств
   [⏱ Продлить | c:extend:3] [✏️ Изменить | c:edit:3]
   [🇷🇺 РФ-доступ | rt:panel:3:-1:] [🔒 Заблокировать | bl:cli:menu_block:3::-1]
-  [🟢 Телефон | d:open:9]
-  [🔴 Ноутбук | d:open:10]
+  [🟢 Телефон | d:open:10]
+  [🔴 Ноутбук | d:open:11]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
 ~ (пустой ответ)
 

@@ -27,18 +27,21 @@ from awgbot.core.fw.model import ACCT_DN, ACCT_UP, AcctDevice
 from awgbot.core.iface.model import Peer
 from awgbot.proto.types import Addr4, IfName, Net4, WgKey, WgPriv
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.updates import api as updates_api
 from tests5.bot.screens.kit import catalog
+from tests5.bot.screens.kit.agent import VERSION
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit import world_profiles as WPF
-from tests5.bot.screens.kit.world_updates import Releases
+from tests5.bot.screens.kit.world_updates import TARGET, Releases
 from tests5.bot.screens.kit.shots import Shot, press, start, take
 from tests5.bot.screens.kit.host import ServerHost
 from tests5.bot.screens.kit.host_ifaces import FREE_PORT
 from tests5.bot.screens.kit.world import ADMIN
+from tests5.bot.screens.test_profile_card import KS_CARD, _paired, _take_paired
 from tests5.kit.host import core_api
 from tests5.kit.neighbour import check_wire, methods_of
 
@@ -52,7 +55,8 @@ D3, D4 = AcctDevice(id=3, addr=Addr4("10.8.1.3")), AcctDevice(id=4, addr=Addr4("
 class Main:
     """Мир главной поверх `world_admin.carried`: `people`, `online`, `rf`, `resolver` — его; `uptime` — время с
     загрузки хоста; `off` — администратор выключил доступ после прироста; `broken` — последнее чтение учёта
-    отказало; `unnamed` — Telegram не назвал бота (имя для ссылок неизвестно)."""
+    отказало; `unnamed` — Telegram не назвал бота (имя для ссылок неизвестно); `moving` — идёт переезд профилей
+    (`world_admin.migration`); `update` — на GitHub вышел `TARGET`, администратор проверил обновления."""
     people: bool = True
     online: bool = True
     rf: int = 0
@@ -61,11 +65,18 @@ class Main:
     off: bool = False
     broken: bool = False
     unnamed: bool = False
+    moving: bool = False
+    update: bool = False
 
 
-async def _world(p: Pair, m: Main) -> None:
+async def _world(p: Pair, m: Main, releases: Releases) -> None:
     w = p.server.world
     await A.carried(p, people=m.people, online=m.online, rf=m.rf, resolver=m.resolver)
+    if m.moving:
+        await A.migration(w)
+    if m.update:
+        releases.publish(VERSION, TARGET)          # рядом — выпуск установленной сборки: без него цели не ищут
+        await w.wire(w.admin, updates_api.Api, "updates", "check")
     if m.off:
         await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", False)
     if m.broken:
@@ -97,14 +108,17 @@ CASES: tuple[tuple[Shot, Main], ...] = (
     (_shot("adm.main.rf_only"), Main(people=False, rf=P.G)),
     (_shot("adm.main.rt_off"), Main(resolver=False)),
     (_shot("adm.main.quiet"), Main(people=False)),
+    (_shot("adm.main.migration"), Main(moving=True)),
+    (_shot("adm.main.update"), Main(moving=True, update=True)),
 )
 
 
 async def _take(tmp_path, monkeypatch, sockdir, shot: Shot, m: Main) -> tuple[str, Pair]:
+    releases = Releases()
     async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, zone=shot.zone,
-                    nets={"updates": Releases()}) as p:
+                    nets={"updates": releases}) as p:
         with p.sessions():
-            await _world(p, m)
+            await _world(p, m, releases)
             block = await take(shot, p.server)
     return block, p
 
@@ -175,7 +189,17 @@ GWS: tuple[tuple[Shot, Gws], ...] = (
     (_shot("adm.main.gw.slot2"), Gws(fall=(0,), active=2)),
     (_shot("adm.main.down"), Gws(second=False, fall=(0,), awg_down=True)),
 )
-SHOTS = tuple(c[0] for c in CASES + GWS)       # для потолка «эталон без сценария»
+
+
+async def _card_moving(p: Pair) -> None:
+    """Карточка Ксюши в переезде: типичная установка со шлюзом, ноутбук рукопожался сутки назад — недавно
+    активен, но не на связи; телефон переехал."""
+    await WPF.carried_late(p)
+    await A.migration(p.server.world, live=("Ноутбук",))
+
+
+CARDS = (_paired("adm.cl.migration", KS_CARD, _card_moving),)
+SHOTS = tuple(c[0] for c in CASES + GWS + CARDS)       # для потолка «эталон без сценария»
 
 
 @pytest.mark.parametrize("case", GWS, ids=[c[0].id for c in GWS])
@@ -188,6 +212,13 @@ async def test_the_admin_main_with_gateways_is_what_he_saw(case, tmp_path, monke
             block = await take(shot, p.server)
         active = p.server.agent.api("routing").active()
     assert active.slot == g.active
+    catalog.check(shot.role, {shot.id: block})
+
+
+@pytest.mark.parametrize("case", CARDS, ids=[c[0].id for c in CARDS])
+async def test_the_card_during_the_move_is_what_the_admin_saw(case, tmp_path, monkeypatch, sockdir):
+    shot, world = case
+    block = await _take_paired(tmp_path, monkeypatch, sockdir, shot, world)
     catalog.check(shot.role, {shot.id: block})
 
 
