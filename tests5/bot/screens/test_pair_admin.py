@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import base64
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -17,12 +18,14 @@ from dataclasses import dataclass
 import pytest
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import FAILOVER, MIN_AVAIL, WINDOW
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import ACCT_DN, ACCT_UP, AcctDevice
-from awgbot.proto.types import Addr4, IfName, Net4
+from awgbot.core.iface.model import Peer
+from awgbot.proto.types import Addr4, IfName, Net4, WgKey, WgPriv
 from awgbot.agent.traffic import api as traffic_api
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
@@ -30,9 +33,11 @@ from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit.pair import Pair, pair
+from tests5.bot.screens.kit import world_profiles as WPF
 from tests5.bot.screens.kit.world_updates import Releases
 from tests5.bot.screens.kit.shots import Shot, press, start, take
 from tests5.bot.screens.kit.host import ServerHost
+from tests5.bot.screens.kit.host_ifaces import FREE_PORT
 from tests5.bot.screens.kit.world import ADMIN
 from tests5.kit.host import core_api
 from tests5.kit.neighbour import check_wire, methods_of
@@ -269,3 +274,80 @@ def test_the_accounting_table_is_what_the_agent_put_and_the_kernel_counted():
         _fw(host, "acct_get")
     assert got.value.refusal.code == "failed"
 
+
+# ── переезд профилей: второй интерфейс и двойники над моделью хоста ──────────────────────────────────────────────
+def _core(host: ServerHost, module: str, op: str, *args):
+    """Операция службы хоста через подставную службу; ответ — кодеком договора."""
+    value = getattr(host.fake().of(module, core_api(module)), op)(*args)
+    check_wire("core", f"{module}.{op}", methods_of(core_api(module))[op], result=value, check_result=True)
+    return value
+
+
+def _dummy(n: int) -> str:
+    """Заглушка формы ключа (base64 от 32 байт), не секрет."""
+    return base64.b64encode(bytes([n]) * 32).decode()
+
+
+def test_the_second_interface_rises_by_a_job_and_keeps_its_own_peers():
+    """Второй интерфейс заводится заданием подъёма: исход — «создан», порт — итогом задания, идущих заданий нет,
+    юнит активен; дальше он виден списком интерфейсов и конфигов, а пиры, адреса и рукопожатие — свои, отдельно
+    от основного."""
+    host = ServerHost()
+    started = _core(host, "iface", "define", IfName("awg1"), "10.8.2", None)
+    job = _core(host, "job", "wait", started.job, 30)
+    assert (job.kind, job.ran.end, job.ran.how) == ("ifdefine", "ok", "created")
+    made = _core(host, "iface", "define_result", started.job)
+    assert (made.created, made.port) == (True, FREE_PORT)
+    assert _core(host, "job", "running") == () and _core(host, "unit", "iface_state", IfName("awg1")).active == "active"
+    assert _core(host, "host", "awg_gen").target is None
+    assert _core(host, "iface", "names") == (IfName("awg0"), IfName("awg1"))
+    assert [(str(h.name), h.port) for h in _core(host, "iface", "heads")] == [("awg0", 51820), ("awg1", FREE_PORT)]
+    peer = Peer(pub=WgKey(_dummy(40)), psk=WgPriv(_dummy(41)), ips=(Net4("10.8.2.2/32"),))
+    assert _core(host, "iface", "peer_put", IfName("awg1"), peer) is True
+    host.peer_of("10.8.2.2").handshake = 1_000
+    assert _core(host, "iface", "allowed", IfName("awg1")) == ("10.8.2.2/32",)
+    assert [p.handshake for p in _core(host, "iface", "show", IfName("awg1"))] == [1_000]
+    assert _core(host, "iface", "show", IfName("awg0")) == ()
+    assert _core(host, "iface", "params", IfName("awg1")).port == FREE_PORT
+    assert _core(host, "iface", "addrs", IfName("awg1")) == ("10.8.2.1/24",)
+
+
+async def _progress(w) -> tuple[int, int, int, int]:
+    got = await w.wire(w.admin, migration_api.Api, "migration", "progress")
+    return got.profiles_done, got.profiles_total, got.devices_done, got.devices_total
+
+
+async def test_the_move_counts_a_twin_as_moved_only_after_the_poll_saw_its_handshake(tmp_path, monkeypatch, sockdir):
+    """Переезд на втором интерфейсе, поднятом подготовкой: состав — устройства с рукопожатием за срок живости
+    (телефон Ксюши, iPhone администратора и устройство шлюза, чей аплинк рукопожался при подключении); переехал
+    телефон Ксюши. Рукопожатие двойника iPhone в модели хоста счёт не меняет, пока его не увидел опрос трафика."""
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            w = p.server.world
+            await A.carried(p)
+            await A.migration(w)
+            state = await w.wire(w.admin, migration_api.Api, "migration", "state")
+            moved = await _progress(w)
+            twin = (await A.own(w, A.ADM))["iPhone"]
+            w.agent.model.peer_of(twin.address).handshake = int(w.clock.now().timestamp())
+            unseen = await _progress(w)
+            P.poll(w)
+            seen = await _progress(w)
+    assert (state.stage, state.interface) == ("running", "awg1")
+    assert moved == unseen == (1, 2, 1, 3)
+    assert seen == (1, 2, 2, 3)
+
+
+async def test_the_card_counts_recently_active_devices_and_shows_the_twins(tmp_path, monkeypatch, sockdir):
+    """Профиль Ксюши в переезде: оба её устройства недавно активны (ноутбук — сутки назад, не на связи), переехал
+    телефон; видимые записи профиля — двойники, рождённые всем устройствам по порядку номеров."""
+    async with pair(tmp_path, monkeypatch, sockdir, server_host=A.HOST, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            w = p.server.world
+            await WPF.carried_late(p)
+            await A.migration(w, live=("Ноутбук",))
+            got = await w.wire(w.admin, migration_api.Api, "migration", "profile_progress", A.KS)
+            shown = await A.own(w, A.KS)
+    assert (got.moved, got.live, got.visible) == (1, 2, 2)
+    assert {name: (int(d.id), int(d.twin_of or 0)) for name, d in shown.items()} == {"Телефон": (10, 3),
+                                                                                   "Ноутбук": (11, 4)}

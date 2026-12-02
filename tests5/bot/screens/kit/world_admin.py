@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device
+from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.proto.types import WgKey, WgPriv
 
@@ -25,6 +28,7 @@ HOST = "pi"                                   # имя хоста эталоно
 GATEWAY = "NASPi"                             # шлюз эталонов главной: устройство администратора
 RF_UP, RF_DN = G // 10, G // 2                # через шлюзы за месяц у телефона Ксюши: 0,6 ГБ
 ADM = 2                                       # профиль администратора: №1 — служебный
+KS = 3                                        # профиль Ксюши у типичной установки
 
 
 async def base(w: World) -> None:
@@ -112,4 +116,31 @@ async def carried(p: Pair, *, people: bool = True, online: bool = True, rf: int 
     P.poll(w)
 
 
-__all__ = ["ADM", "GATEWAY", "HOST", "RF_DN", "RF_UP", "base", "carried", "crowd", "finish", "people", "routing"]
+async def own(w: World, profile: int) -> dict[str, Device]:
+    """Видимые записи устройств профиля по имени — глазами администратора."""
+    got = await w.wire(w.admin, devices_api.Api, "devices", "list", profile)
+    return {str(d.name): d for d in got.items}
+
+
+async def migration(w: World, *, live: tuple[str, ...] = ()) -> None:
+    """Идёт переезд профилей: администратор поднял второй интерфейс (`migration.prepare` — порт и подсеть выбирает
+    подготовка) и включил переезд (`migration.start`) — состав заморожен по рукопожатиям за срок живости, двойники
+    родились устройствам; телефон Ксюши уже подключился к своему двойнику (рукопожатие пира двойника в модели хоста,
+    опрос трафика его видит). `live` — её устройства, рукопожавшиеся сутки назад: недавно активные (войдут в состав),
+    но не на связи. Часы стоят."""
+    now = int(w.clock.now().timestamp())
+    for dev in (await own(w, KS)).values():
+        if dev.name in live:
+            w.agent.model.peer_of(dev.address).handshake = now - 86400
+    if live:
+        P.poll(w)
+    await w.wire(w.admin, migration_api.Api, "migration", "prepare", None, "")
+    await w.wire(w.admin, migration_api.Api, "migration", "start")
+    twin = (await own(w, KS))["Телефон"]
+    assert twin.twin_of is not None, "в видимых записях — не двойник"
+    w.agent.model.peer_of(twin.address).handshake = now
+    P.poll(w)
+
+
+__all__ = ["ADM", "GATEWAY", "HOST", "KS", "RF_DN", "RF_UP", "base", "carried", "crowd", "finish", "migration", "own",
+           "people", "routing"]

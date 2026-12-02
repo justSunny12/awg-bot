@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
 from awgbot.core.iface.model import ConfHead, Handshake, Params, Peer, PeerState
 from awgbot.core.dns.model import UsersDns
 from awgbot.core.fw.model import DropImage, HostSpec
-from awgbot.core.job.model import Job, JobId, Started
+from awgbot.core.job.model import Job, JobHow, JobId, JobKind, Started
 from awgbot.core.model import Ran
 from awgbot.core.route.model import Facts, HostParams, Provisioned, State, SubnetRoute
 from awgbot.proto.types import Addr4, Applied, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds, WgKey, WgPriv
@@ -25,6 +25,7 @@ from awgbot.proto.errors import HostRefusal
 from tests5.kit.host import FakeHost
 
 from .host_acct import ACCT_ANSWERS, AcctHost
+from .host_ifaces import IFACES_ANSWERS, IfacesHost
 from .host_link import LINK_ANSWERS, LinkHost
 from .host_route import ROUTE_ANSWERS, PolicyHost
 
@@ -92,6 +93,7 @@ class ServerHost:
     links: LinkHost = field(default_factory=LinkHost)   # линки слотов и замок установки
     policy: PolicyHost = field(default_factory=PolicyHost)   # таблицы слотов и таблица адресов в туннеле
     acct: AcctHost = field(default_factory=AcctHost)          # таблица учёта трафика через шлюзы
+    ifaces: IfacesHost = field(default_factory=IfacesHost)    # интерфейсы сервера сверх основного (переезд)
     dnsmasq: bool = True                        # резолвер обвязки доступа через шлюзы стоит (факт самопроверки)
 
     def fake(self) -> FakeHost:
@@ -100,11 +102,15 @@ class ServerHost:
         for op, method in ANSWERS.items():
             host.answer_with(op, getattr(self, method))
         for op, method in LINK_ANSWERS.items():
-            host.answer_with(op, getattr(self.links, method))
+            # конфиги каталога AWG — общий ответ: линки слотов и интерфейсы под переезд лежат в одном каталоге
+            host.answer_with(op, self.heads if op == "iface.heads" else getattr(self.links, method))
         for op, method in ROUTE_ANSWERS.items():
             host.answer_with(op, getattr(self.policy, method))
         for op, method in ACCT_ANSWERS.items():
             host.answer_with(op, getattr(self.acct, method))
+        for op, method in IFACES_ANSWERS.items():
+            host.answer_with(op, getattr(self.ifaces, method))
+        self.ifaces.jobs = self.jobs                # номера заданий службы хоста одни на все виды
         self.policy.link_up = lambda link: link in self.links.link_names()
         self.policy.through = self.links.through
         self.links.server = ConfHead(name=IfName(IFACE), port=PORT, table_off=False, joining=False,
@@ -112,10 +118,21 @@ class ServerHost:
         return host
 
     def peer_of(self, address: str) -> Live:
-        """Пир по адресу в туннеле — миру: счётчики и рукопожатие устройства."""
-        found = [p for p in self.peers.values() if p.address == address]
-        assert found, f"пира с адресом {address} в модели хоста нет"
+        """Пир по адресу в туннеле — миру: счётчики и рукопожатие устройства (и двойника на втором интерфейсе)."""
+        found = [p for p in self.peers.values() if p.address == address] or [self.ifaces.peer_of(address)]
+        assert found[0] is not None, f"пира с адресом {address} в модели хоста нет"
         return found[0]
+
+    def _peers(self, iface: str) -> dict[str, Live]:
+        """Пиры интерфейса по имени: основного или заведённого сверх него."""
+        if iface == IFACE:
+            return self.peers
+        assert iface in self.ifaces, f"интерфейса {iface} в модели хоста нет"
+        return self.ifaces.ifaces[iface].peers
+
+    def heads(self) -> tuple[ConfHead, ...]:
+        """`iface.heads`: конфиги каталога AWG — интерфейс сервера, линки слотов и интерфейсы под переезд."""
+        return tuple(sorted(self.links.heads() + self.ifaces.heads(), key=lambda h: str(h.name)))
 
     # ── ответы ──────────────────────────────────────────────────────────────
     def _disk(self, mount: str) -> DiskUse:
@@ -146,6 +163,8 @@ class ServerHost:
 
     def params(self, iface: str, stage: str = "live") -> Params:
         """`iface.params`: ключ и порт интерфейса сервера; параметров протокола в эталонах нет."""
+        if iface in self.ifaces:
+            return self.ifaces.params(iface)
         assert iface == IFACE, iface
         return Params(pub=WgKey(_key(1)), port=None, opts=())
 
@@ -153,24 +172,29 @@ class ServerHost:
         return WgPriv(_key(2))
 
     def addrs(self, iface: str) -> tuple[str, ...]:
+        if iface in self.ifaces:
+            return self.ifaces.addrs(iface)
         assert iface == IFACE, iface
         return (f"{SUBNET}.1/24",)
 
     def allowed(self, iface: str) -> tuple[str, ...]:
-        assert iface == IFACE, iface
-        return tuple(f"{p.address}/32" for p in self.peers.values())
+        return tuple(f"{p.address}/32" for p in self._peers(iface).values())
 
     def names(self) -> tuple[IfName, ...]:
-        """`iface.names`: интерфейс сервера (если поднят) и поднятые линки слотов."""
-        return ((IfName(IFACE),) if self.up else ()) + self.links.link_names()
+        """`iface.names`: интерфейс сервера (если поднят), интерфейсы под переезд и поднятые линки слотов."""
+        return ((IfName(IFACE),) if self.up else ()) + self.ifaces.names() + self.links.link_names()
 
     def handshake(self, iface: str) -> Handshake:
+        if iface in self.ifaces:
+            return self.ifaces.handshake(iface)
         if iface != IFACE:
             return self.links.link_handshake(iface)
         seen = [p.handshake for p in self.peers.values() if p.handshake is not None]
         return Handshake(present=self.up, at=max(seen) if seen else None)
 
     def live_addrs(self, iface: str) -> tuple[IfAddr4, ...]:
+        if iface in self.ifaces:
+            return self.ifaces.live_addrs(iface)
         if iface != IFACE:
             return self.links.link_addrs(iface)
         return (IfAddr4(f"{SUBNET}.1/24"),) if self.up else ()
@@ -179,6 +203,8 @@ class ServerHost:
         """`iface.show`: пиры со слов ядра; интерфейс опущен — отказ, как у настоящей службы."""
         if iface in self.links.slots:
             return self.links.link_show(iface)
+        if iface in self.ifaces:
+            return self.ifaces.show(iface)
         assert iface == IFACE, iface
         if not self.up:                         # интерфейса в ядре нет — `failed` без ключей
             raise HostRefused(HostRefusal(op="iface.show", code="failed", why="", detail="", path=""))
@@ -187,17 +213,16 @@ class ServerHost:
                      for pub, p in self.peers.items())
 
     def peer_put(self, iface: str, peer: Peer) -> bool:
-        assert iface == IFACE, iface
-        if peer.pub in self.peers:
+        peers = self._peers(iface)
+        if peer.pub in peers:
             return False
         (net,) = peer.ips
-        self.peers[peer.pub] = Live(psk=peer.psk, address=net.split("/")[0])
+        peers[peer.pub] = Live(psk=peer.psk, address=net.split("/")[0])
         return True
 
     def peer_del(self, iface: str, pub: str) -> bool:
         """`iface.peer_del`: устройство снято — пира в ядре больше нет."""
-        assert iface == IFACE, iface
-        return self.peers.pop(pub, None) is not None
+        return self._peers(iface).pop(pub, None) is not None
 
     def drop_put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
         changed = tuple(addrs) != self.drop
@@ -219,8 +244,11 @@ class ServerHost:
         return Started(job=job)
 
     def job_wait(self, id: str, seconds: int) -> Job:
+        """`job.wait`: задания модели кончаются сразу удачно — исход своего вида (подъём интерфейса — «создан»)."""
         assert id in self.jobs, f"задания {id} модель хоста не ставила"
-        return Job(id=JobId(id), kind="routeprov", ran=Ran(end="ok", how="done"))
+        kind = cast(JobKind, self.jobs[id])
+        how: JobHow = "created" if kind == "ifdefine" else "done"
+        return Job(id=JobId(id), kind=kind, ran=Ran(end="ok", how=how))
 
     def route_provision_result(self, job: str) -> Provisioned:
         """Все шаги развёртывания прошли: шага остановки нет, исход последнего — «сделано»."""
@@ -233,7 +261,7 @@ class ServerHost:
         routes = tuple(SubnetRoute(present=True, dev=IfName(IFACE), via=None, text=f"{n} dev {IFACE}") for n in subnets)
         return Facts(ip=True, dnsmasq=self.dnsmasq, dnsmasq_version="2.90" if self.dnsmasq else "",
                      nftset=True, resolver_unit=True,
-                     link=None if link is None else bool(self.jobs), subnets=routes)
+                     link=None if link is None else "routeprov" in self.jobs.values(), subnets=routes)
 
     def route_state(self) -> State:
         """`route.state`: таблица транзита стоит, наборов и правил в ней ещё нет; подрезка MSS — поставленная."""
