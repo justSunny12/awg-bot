@@ -41,7 +41,7 @@
 
 Модуль объявляет ядру такты (в этом порядке): `routing.liveness` (`Every(app.routing.probe_seconds)`,
 пересчёт при её правке; сдвиг до 9 с, сеть; будится коммитом `slots` — «сделать предпочтительным» перекладывает
-этот такт), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
+этот такт), `routing.lists` (`Every(900)`, первый — на старте, сдвиг до 180 с, сеть; поход —
 по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
 60 с; будится коммитом `slots`), `routing.sync` (период `monitor`, первый — на старте; будится коммитами `users`,
 `devices`, `slots`), `routing.host` (период `monitor`; будится коммитами и настройками `peers`, `resolver`: значения
@@ -142,8 +142,10 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(LIVENESS_JOB, every, liveness, network=True, jitter=LIVENESS_JITTER_S,
                                 rethink=(PROBE_SECONDS,), wake=("slots",)),
+                            # на старте: при пустом кэше (свежая установка, переход с 4.2.x) списки качаются
+                            # сразу, а не через полный период
                             Job(LISTS_JOB, Every(LISTS_EVERY_S), guarded("общие списки", lambda: lists.tick(core)),
-                                network=True, jitter=LISTS_JITTER_S),
+                                network=True, jitter=LISTS_JITTER_S, at_start=True),
                             Job(FEEDS_JOB, Period("monitor"), guarded("фиды", lambda: feeds.tick(core)),
                                 network=True, jitter=FEEDS_JITTER_S, wake=("slots",)),
                             Job(SYNC_JOB, Period("monitor"), guarded("сверка", lambda: sync.tick(core)),

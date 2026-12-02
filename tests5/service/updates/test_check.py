@@ -45,6 +45,14 @@ def test_a_newer_version_is_told_again_once(u):
     assert [e.fields["version"] for e in u.st.events.of("evt_softwareUpdate_available")] == [NEWER, NEWEST]
 
 
+def test_a_huge_release_body_is_cut_as_in_the_cache(u):
+    """Тело выпуска чужого репозитория бывает длиннее записи очереди событий: в событии — не длиннее кэша."""
+    _own(u, NEWER, body="x" * 70_000)
+    u.st.tick("updates.check")
+    [told] = u.st.events.of("evt_softwareUpdate_available")
+    assert told.fields["body"] == "x" * cache.BODY_MAX
+
+
 def test_muted_updates_are_not_told_but_checked(u):
     _own(u, NEWER)
     u.api.mute(True)

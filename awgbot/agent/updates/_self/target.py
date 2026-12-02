@@ -194,7 +194,7 @@ def notify(c: Ctx, found: Release | None) -> bool:
             fields: dict[str, object] = {"version": plain(found.tag), "installed": plain(own_release.VERSION),
                                          "repo": str(c.conf.get(REPO))}
             if found.body:
-                fields["body"] = found.body
+                fields["body"] = found.body[:cache.BODY_MAX]     # как в кэше: тело чужого выпуска бывает огромным
             c.events.emit(ev.evt_softwareUpdate_available, "", fields)
     return True
 

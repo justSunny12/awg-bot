@@ -40,6 +40,19 @@ def test_the_new_keys_are_staged_beside_the_live_ones(w):
     assert got.rekey.auto == "", "ручная смена названа сменой без вопроса"
 
 
+def test_the_staged_link_carries_the_prefixes_of_the_neighbours(w):
+    """Подсети соседей в шлюзовой стороне линка — их префиксы целиком (как документ шлюзу), а не адреса подсетей."""
+    w.slot(1, lan=["192.168.1.0/24"], lan_mode=True)
+    w.slot(2, lan=["192.168.2.0/24"], lan_mode=True)
+    w.trail.clear()
+    _rekey(w)
+    staged = [a["link"] for who, name, a in w.trail.calls
+              if who == "core" and name == "link.slot_rekey" and a.get("step") == "stage"]
+    assert len(staged) == 1
+    want = {str(n) for n in w.slots.lan(1).peer_nets}
+    assert want and {str(n) for n in staged[0].peer_lan_nets} == want, "линк несёт не префиксы соседей"
+
+
 def test_the_state_reads_the_change_in_progress(w):
     w.slot(1)
     started = _rekey(w)

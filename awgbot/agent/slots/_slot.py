@@ -1,8 +1,8 @@
 """_slot.py — слот как запись: строка → `Slot`, линк обвязки и «первый слот», пригодность, подпись, отказы.
 
 Имя слота — имя его устройства (запись пары переезда — та, на которой стоит слот); не прочиталось — пусто:
-назовёт показ. Пригоден — нет состояния «чужая линия» (`gwlink_line_N`). Заменяет устройство — открыта заявка
-вида `replace`.
+назовёт показ. Пригоден — нет состояния «чужая линия» (`gwlink_line_N`). В замене — открыта заявка вида
+`replace` или `same`, пока ключи не зафиксированы (стадия сопряжения): слот вне VPN-транзита (так и 4.2.0).
 
 «Первый слот» — тот, чей линк — линк обвязки маршрутизации (`app.routing.gw_interface`, `base_link`): так выбирал
 и 4.2.0 (линк слота 1 — линк обвязки). Его линк при снятии остаётся на новых ключах, прочие снимаются.
@@ -78,8 +78,9 @@ def usable(ctx: Ctx, slot: int) -> bool:
 
 
 def replacing(ctx: Ctx, slot: int) -> bool:
+    from awgbot.agent.slots.join._rec import PAIRING        # здесь: `_rec` сам импортирует этот модуль
     head = ctx.store.state.join_head(int(slot))
-    return head is not None and head.kind == "replace"
+    return head is not None and head.kind in ("replace", "same") and head.state in PAIRING
 
 
 def label_norm(text: str) -> str:

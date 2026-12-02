@@ -131,6 +131,31 @@ def test_a_delivered_queue_is_not_repeated_in_the_next_session(ch):
     assert [m for m in ch.mark() if m.kind == "cfg_ack"] == [], "дошедший ответ отправлен повторно"
 
 
+def test_a_word_queued_while_a_closed_session_finishes_its_words_waits_for_the_next(ch):
+    """Сервер закрыл соединение, пока обработчик документа работает: шлюз закрывает свою сторону сразу, и слово,
+    поставленное обработчиком, ждёт следующей сессии (запись в мёртвый сокет сдаётся и сняла бы его из очереди)."""
+    import threading
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(kind, body):
+        entered.set()
+        release.wait(10)
+        ch.api.queue("upd_ack", _upd(7))
+    ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
+    srv = ch.open()
+    try:
+        srv.say("cfg", words.body("cfg"))
+        assert entered.wait(5), "обработчик документа не начался"
+        srv.peer.close()
+        assert wait(lambda: srv.peer.gw_closed), "шлюз держит сессию открытой, пока дообрабатывает прочитанное"
+    finally:
+        release.set()
+    assert wait(lambda: not ch.api.state().online)
+    ch.redial()
+    ch.open()
+    assert [m.body["id"] for m in ch.mark() if m.kind == "upd_ack"] == ["00000007"], "слово конца сессии потеряно"
+
+
 # ── queue_drop ───────────────────────────────────────────────────────────────
 
 def test_queue_drop_answers_how_many_and_the_next_session_hears_none(ch):

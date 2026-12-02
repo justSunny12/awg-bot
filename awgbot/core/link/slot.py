@@ -99,6 +99,7 @@ class Slot:
 
     def _env(self, link: SlotLink) -> dict[str, str]:
         """Окружение скрипта из `SlotLink`; значение не по форме — `invalid` до замка и до запуска."""
+        _slot_name(str(link.iface))                       # действия — только по линкам слотов, как чтения
         env = {"LINK_IF": str(link.iface), "LINK_PORT": str(int(link.port)),
                "LINK_CIDR": S.link_net("link.net", str(link.net)), "AWG_CONF_DIR": self._conf_dir}
         if link.endpoint_host is not None:

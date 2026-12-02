@@ -232,6 +232,9 @@ class Inbound:
             sess.inbox.abandon()
             sess.abandon()
         else:
+            # сервер закрыл соединение: пока дообрабатывается прочитанное, слово «обязано дойти» не пишется в
+            # мёртвый сокет (запись после FIN сдаётся и снимала бы его из очереди) — ждёт следующей сессии
+            sess.close()
             sess.inbox.drain()
             sess.finish()
         with live.lock:

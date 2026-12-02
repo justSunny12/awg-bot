@@ -477,6 +477,20 @@ def test_the_catchup_retry_by_button_goes_on_the_next_tick(make):
     assert len(u.p.fleet.words("upd")) == n + 1, "догон по кнопке ждал срока повтора"
 
 
+def test_the_retry_without_a_run_wakes_the_tick_for_the_catchups(make):
+    """«Повторить» на старом итоге, когда хода уже нет: сброшенные догоны идут следующим тактом, а не сроком."""
+    u = _behind(make)
+    u.st.tick("updates.fleet")
+    upd_ack(u.st, 1, u.p.fleet.words("upd")[0][1], "failed", version=OLDER, why=FAIL)
+    u.st.tick("updates.fleet")
+    n = len(u.p.fleet.words("upd"))
+    assert u.api.fleet_retry() is None
+    assert "updates.fleet" in u.st.sched.woken() or ("wake", "updates.fleet", 0, 0) in u.st.sched.requests, \
+        "повтор без хода не разбудил такт"
+    u.st.tick("updates.fleet")
+    assert len(u.p.fleet.words("upd")) == n + 1, "сброшенный догон ждал срока повтора"
+
+
 def test_the_catchup_retry_is_refused_during_a_run_and_when_nothing_to_retry(make):
     u = _fleet(make, Gw(1))
     e = refused(u.api.fleet_gw_retry, 1)

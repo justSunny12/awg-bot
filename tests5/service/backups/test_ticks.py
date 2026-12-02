@@ -190,12 +190,22 @@ def test_a_delivered_monthly_copy_covers_an_earlier_mark(b):
     assert b.api.state().event_at is None, "доставленная месячная копия не покрыла отметку"
 
 
-def test_an_undelivered_monthly_copy_is_retried_in_an_hour(b):
+def test_an_undelivered_monthly_copy_waits_for_its_event_without_a_retry(b):
+    """Событие копии живёт без срока: копия ждёт доставки, даже когда бот лежал дольше суток; такт её не повторяет."""
+    from awgbot.proto import events_load
+    cat = events_load.catalog()
+    assert [cat[k].resolved("").ttl.kind for k in ("evt_backup_done", "evt_backup_partial")] == ["none", "none"], \
+        "событие копии истекает раньше доставки"
     b.phrase(PHRASE)
     month_due(b)
     b.st.tick("backups.monthly")
-    assert asked_retry(b, "backups.monthly") == 3600, "недоставленная месячная копия не повторяется через час"
+    assert asked_retry(b, "backups.monthly") is None, "недоставленная копия повторяется тактом"
+    b.st.clock.shift(hours=25)
+    b.st.tick("backups.monthly")
+    assert len(done(b)) == 1, "копия месяца снята второй раз, пока первая ждёт доставки"
     assert b.api.state().last_month == "2026-01", "месяц закрыт без доставки"
+    b.api.delivered(done(b)[0].fields["at"])
+    assert b.api.state().last_month == "2026-02", "доставка через сутки не закрыла месяц"
 
 
 def test_without_the_telegram_adapter_the_chat_copy_waits_without_retry(b):

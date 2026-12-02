@@ -1361,7 +1361,7 @@ fp = "0123456789ab"
 [evt_backup_done]
 owner = "agent.backups"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 after_ack = "backups.delivered"
 after_fail = "backups.refused"
 [evt_backup_done.fields]

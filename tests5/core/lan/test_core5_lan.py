@@ -179,6 +179,37 @@ def test_a_feed_over_the_limit_is_limit_file_and_writes_nothing(helpers, core_as
     assert not helpers.exists(f"{mk.FEEDS}/nets.lst")
 
 
+def _holders(path) -> list[int]:
+    """Открытые дескрипторы процесса на файл `path` (служба хоста стенда — в том же процессе)."""
+    want = os.stat(path)
+    out = []
+    for name in os.listdir("/dev/fd"):
+        try:
+            got = os.fstat(int(name))
+        except OSError:
+            continue
+        if (got.st_dev, got.st_ino) == (want.st_dev, want.st_ino):
+            out.append(int(name))
+    return out
+
+
+@pytest.mark.parametrize("size, code", [(12, None), (FEED_MAX + 1, "limit")])
+def test_the_host_service_closes_the_feed_descriptor_it_took(helpers, core_as, tmp_path, size, code):
+    src = tmp_path / "feed.lst"
+    with open(src, "wb") as f:
+        f.write(b"example.org\n")
+        f.truncate(size)
+    fd = os.open(src, os.O_RDONLY)
+    try:
+        if code is None:
+            assert core_as("agent").call("lan.feed_put", name="domains.lst", data=fd) is None
+        else:
+            assert core_as("agent").refused("lan.feed_put", name="domains.lst", data=fd).name == code
+    finally:
+        os.close(fd)
+    assert _holders(src) == [], "служба хоста держит принятый дескриптор фида"
+
+
 def test_a_feed_that_cannot_be_written_is_failed_write(helpers, core_as):
     helpers.file(mk.FEEDS, b"not a directory\n")          # на месте каталога — файл: запись не удаётся и от root
     fd = contract.scratch_fd(b"example.org\n")

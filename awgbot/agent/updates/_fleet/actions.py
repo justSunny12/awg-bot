@@ -71,6 +71,7 @@ def fleet_retry(c: Ctx) -> RunId | None:
     with c.mem.lock:
         r = rollback.retry_reset(c)
         if r.get("state") not in (ROLLED_BACK, ROLLBACK_FAILED):
+            kick(c)                                      # хода нет: сброшенные догоны ведёт такт, не их срок
             return None
         tgt = aim.target(c)
         if tgt is None:

@@ -483,7 +483,8 @@ def test_provision_sends_the_values_first_and_the_keepalive_of_the_configs(make)
     assert ops[1][1] == {"keepalive": "20-40"}, ops
 
 
-def test_the_sync_runs_first_at_the_start_and_the_network_ticks_do_not(make):
+def test_the_sync_and_the_lists_run_first_at_the_start_and_the_feeds_do_not(make):
     jobs = {j.name: j for j in make().built.jobs}
     assert jobs["routing.sync"].at_start is True, "первая сверка маршрутизации — не на старте агента"
-    assert not jobs["routing.lists"].at_start and not jobs["routing.feeds"].at_start
+    assert jobs["routing.lists"].at_start is True, "пустой кэш списков ждёт полного периода"
+    assert not jobs["routing.feeds"].at_start

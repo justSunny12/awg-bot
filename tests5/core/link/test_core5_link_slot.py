@@ -123,6 +123,18 @@ def test_a_value_out_of_shape_is_invalid_before_the_lock_and_the_script(scripts,
     assert scripts.calls(mk.SLOT) == []
 
 
+@pytest.mark.parametrize("op, kw", [("link.slot_put", {"step": "reassert"}),
+                                    ("link.slot_join", {"step": "stage", "join": mk.JOIN}),
+                                    ("link.slot_rekey", {"step": "stage"}), ("link.slot_reset", {}),
+                                    ("link.slot_rollback", {})])
+def test_an_action_on_a_link_not_of_a_slot_is_invalid_and_runs_nothing(scripts, core_as, op, kw):
+    """Действия, как и чтения, — только по линкам слотов: `--rollback` по чужому имени стёр бы его конфиг."""
+    import dataclasses
+    err = core_as("agent").refused(op, link=dataclasses.replace(mk.slot(), iface="awg0"), **kw)
+    assert (err.name, err.data.get("path"), err.data.get("why")) == ("invalid", "iface", "link"), err
+    assert scripts.calls(mk.SLOT) == []
+
+
 def test_without_the_scripts_directory_the_operation_is_unavailable(core_system, core_as):
     core_system.remove("/opt/awg-bot/install")
     err = core_as("agent").refused("link.slot_put", link=mk.slot(), step="reassert")

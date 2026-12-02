@@ -12,6 +12,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.eventq import Channel, Outcome, Role, State, To, Urgency
+from awgbot.proto.events_records import FIELDS_MAX
 from awgbot.proto.types import Max, Min, Moment
 
 PAGE: Final = 50                                  # строк за вызов
@@ -24,7 +25,7 @@ Area = Annotated[str, Max(32)]
 Count = Annotated[int, Min(1), Max(PAGE)]
 Text = Annotated[str, Max(TEXT_MAX)]
 # поля события: JSON-объект по схеме каталога (виды — `proto/events_types.py`); разбирает шаблон по виду
-FieldsJson = Annotated[str, Max(64_000)]
+FieldsJson = Annotated[str, Max(FIELDS_MAX)]          # тот же предел проверяет выпуск события
 # чем событие не сошлось с каталогом: kind — имени нет; variant — варианта нет; to — роль вне audience;
 # actions — кнопка вне допустимых; fields — поле не по схеме; показывать запасным шаблоном («stage» снят
 # вместе с полем каталога `stage`)

@@ -38,8 +38,8 @@ def slot_link(ctx: Ctx, slot: int, iface: str, port: int, cidr: str, *, peers: b
     nets: tuple[Net4, ...] = ()
     if peers:
         try:
-            got = ctx.parts.lan.peers(SlotId(int(slot)))
-            nets = tuple(dict.fromkeys(Net4(str(n)) for p in got.peers for n in p.twins))[:NEIGHBOURS]
+            got = ctx.parts.lan.peer_lan_nets(SlotId(int(slot)))     # префиксы соседей, как в документе шлюзу
+            nets = tuple(dict.fromkeys(Net4(str(n)) for n in got))[:NEIGHBOURS]
         except Exception as e:                            # noqa: BLE001 — соседей не узнать: линк без них
             log.warning("slots: подсети соседей слота %s для смены ключей не прочитаны: %s", slot, e)
     return SlotLink(iface=IfName(iface), port=Port(int(port)), net=Net4(cidr), endpoint_host=host, keepalive=keepalive,

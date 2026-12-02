@@ -14,6 +14,7 @@ from typing import Final, Literal, Mapping
 from awgbot.proto.events_types import fits, optional, sample_of
 
 _HOLE: Final = re.compile(r"\{([^{}]*)\}")
+FIELDS_MAX: Final = 64_000                            # поля записи очереди (JSON): длиннее — чтение пачки ломается
 VARIANT_HOLE: Final = "variant"                       # подстановка шаблона ключа: вариант события
 
 
@@ -176,9 +177,11 @@ def field_problem(schema: Mapping[str, str], fields: Mapping[str, object]) -> st
         if not fits(kind, fields[name]):
             return f"поле {name} не вида {kind}"
     try:
-        json.dumps(fields, ensure_ascii=False, allow_nan=False)
+        text = json.dumps(fields, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError):
         return "поля не сериализуются"
+    if len(text) > FIELDS_MAX:
+        return "поля длиннее предела"
     return None
 
 
@@ -187,5 +190,5 @@ def check_fields(resolved: Resolved, fields: Mapping[str, object]) -> str | None
     return field_problem(resolved.fields, fields)
 
 
-__all__ = ["Catalog", "EventsError", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
+__all__ = ["Catalog", "EventsError", "FIELDS_MAX", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
            "check_fields", "field_problem", "module_of"]

@@ -14,7 +14,8 @@
 отметки. Какая это была копия, модуль знает по моменту снятия — памятью процесса: перезапуск до доставки
 её забывает, месяц остаётся не закрытым, и догон на старте снимет копию заново. Копия, отданная на
 доставку, второй раз не отдаётся:
-её событие ждёт в очереди по своему сроку (и при выключенном адаптере Telegram — без повторов).
+её событие ждёт в очереди без срока, пока его не доставят или не отвергнут (копия нужнее всего, когда бот
+лежал дольше суток).
 """
 from __future__ import annotations
 
@@ -35,7 +36,6 @@ from awgbot.proto.types import Moment, sys_text
 log = logging.getLogger("awgbot.agent.backups")
 
 SETTLE_S: Final = 600                      # с последнего события до копии по отметке
-RETRY_S: Final = 3600                      # месячная копия собрана, но не доставлена — проверить снова
 BUSY_S: Final = (180, 240)                 # копия ждёт подключения или смены ключей: 300 с ± 40 %
 
 
@@ -203,8 +203,6 @@ def monthly(ctx: Ctx, catchup: bool) -> None:
         return
     with ctx.live.lock:
         ctx.live.months[made_at] = ym
-    if ctx.telegram.adapter().on:
-        ctx.timer.after(MONTHLY, RETRY_S)
     _emit(ctx, made)
 
 

@@ -27,6 +27,7 @@ from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import Fd
 
 LIST_S: Final = 30.0                                  # `list` — без замка, два файла
@@ -66,14 +67,17 @@ class Lan:
         return Started(self._jobs.start(JOB_LISTS, work))
 
     def feed_put(self, name: FeedName, data: Fd) -> None:
-        if name not in ("domains.lst", "nets.lst"):
-            raise invalid("name", "enum")
-        try:
-            self._host.mkdir(VAR_DIR, mode=0o700)
-            self._host.mkdir(FEED_DIR, mode=0o700)
-            self._host.place(FEED_DIR, name, int(data), mode=0o600, owner=None, limit=FEED_MAX)
-        except OSError as e:
-            raise write_failed(f"{FEED_DIR}/{name}", e) from None
+        try:                                          # принятым дескриптором владеет метод: закрыть при любом исходе
+            if name not in ("domains.lst", "nets.lst"):
+                raise invalid("name", "enum")
+            try:
+                self._host.mkdir(VAR_DIR, mode=0o700)
+                self._host.mkdir(FEED_DIR, mode=0o700)
+                self._host.place(FEED_DIR, name, int(data), mode=0o600, owner=None, limit=FEED_MAX)
+            except OSError as e:
+                raise write_failed(f"{FEED_DIR}/{name}", e) from None
+        finally:
+            close_all((int(data),))
 
     # ── свои списки ─────────────────────────────────────────────────────────
     def domain_edit(self, cmd: DomainCmd, domains: tuple[str, ...]) -> Started:

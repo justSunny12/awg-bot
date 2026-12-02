@@ -164,6 +164,18 @@ def test_same_device_again(w):
     assert issued.join.kind == "same" and w.slots.get(1).device == d
 
 
+def test_a_rejoin_of_the_same_device_takes_the_slot_out_of_the_transit(w):
+    """Повторное подключение того же устройства — замена ключей: до их фиксации слот не сосед по связи подсетей."""
+    d = w.admin_device("Pi1")
+    w.slot(1, d, lan=["192.168.1.0/24"], lan_mode=True)
+    w.slot(2, lan=["192.168.2.0/24"], lan_mode=True)
+    w.slot(3, lan=["192.168.3.0/24"], lan_mode=True)
+    assert 1 in [p.slot for p in w.slots.peers(2).peers]
+    w.issue("same", 1)
+    assert w.slots.get(1).replacing is True, "повторное подключение не названо заменой"
+    assert 1 not in [p.slot for p in w.slots.peers(2).peers], "слот в замене ключей остался соседом"
+
+
 # ── выбор номера ─────────────────────────────────────────────────────────────
 
 def test_peek_names_the_first_free_number(w):

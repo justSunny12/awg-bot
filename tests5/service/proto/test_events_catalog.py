@@ -95,6 +95,19 @@ def test_a_signal_carries_only_owner_and_fields():
     assert {n: v for n, v in extra.items() if v} == {}, "у сигнала поля события"
 
 
+def test_fields_longer_than_a_queue_row_are_not_by_the_catalog():
+    """Поля длиннее записи очереди (`FieldsJson`) — не по каталогу: событие уходит запасным шаблоном без полей, а не
+    ложится в очередь строкой, которая ломает чтение всей пачки."""
+    import typing
+    from awgbot.agent.notify.eventq.model import FieldsJson
+    from awgbot.proto.events_records import FIELDS_MAX, field_problem
+    from awgbot.proto.types import Max
+    assert [a.n for a in typing.get_args(FieldsJson)[1:] if isinstance(a, Max)] == [FIELDS_MAX]
+    room = FIELDS_MAX - len('{"body": ""}')
+    assert field_problem({"body": "str"}, {"body": "x" * room}) is None
+    assert field_problem({"body": "str"}, {"body": "x" * (room + 1)}) is not None
+
+
 def test_the_settings_signal_and_refusal_are_the_settings_modules():
     assert SHIPPED["sig_settings_changed"] == {"owner": "agent.settings", "fields": {"keys": "list<str>"}}
     refused = SHIPPED["evt_service_settings_refused"]
