@@ -33,7 +33,7 @@ from awgbot.proto.types import sys_text
 log = logging.getLogger("awgbot.gateway")
 H = TypeVar("H")
 
-POLL_S: Final = 5                      # опрос юнита обвязки, пока он в `activating`
+POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
 

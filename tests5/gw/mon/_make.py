@@ -378,7 +378,7 @@ class Scene:
         self.net.calls.clear()
 
 
-def _deps(scene: Scene, clock: FakeClock, params: Mapping[str, inspect.Parameter]) -> dict[str, Any]:
+def _deps(scene: Scene, params: Mapping[str, inspect.Parameter]) -> dict[str, Any]:
     known: dict[str, Callable[[], Any]] = {
         "gwhost": lambda: scene.gwhost, "channel": lambda: scene.channel, "sshaccess": lambda: scene.sshaccess,
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
@@ -406,7 +406,7 @@ def mon_stand(tmp_path: str | Path, scene: Scene | None = None, *, settings: dic
         scene.monotonic = monotonic
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     build = _build()
-    deps = _deps(scene, clock, inspect.signature(build).parameters)
+    deps = _deps(scene, inspect.signature(build).parameters)
     st = stand(build, MODULE, tmp_path, role="gateway", clock=clock, settings=settings, **deps)
     return st, scene
 
@@ -414,7 +414,7 @@ def mon_stand(tmp_path: str | Path, scene: Scene | None = None, *, settings: dic
 def restart(st: Stand, scene: Scene) -> Stand:
     """Перезапуск процесса глазами модуля: новая сборка над той же базой, часами, настройками и соседями."""
     build = _build()
-    made = build(st.base, **_deps(scene, st.clock, inspect.signature(build).parameters))
+    made = build(st.base, **_deps(scene, inspect.signature(build).parameters))
     own = made[0] if isinstance(made, tuple) else made
     sched = ManualSched(MODULE, role="gateway", order=st.sched.order)
     sched.add_all(own.jobs)

@@ -1,4 +1,5 @@
-"""reads.py — что агент видит на хосте шлюза: линк, аплинк, юнит, таблица — по одному чтению службы хоста.
+"""reads.py — что агент видит на хосте шлюза: линк, аплинк, таблица — по одному чтению службы хоста; юнит
+обвязки читает замок (`lock.Reasserter.unit`).
 
 Каждое чтение отдаёт значение, а не бросает: панель обязана рисоваться и на полумёртвом шлюзе. Отказ службы
 хоста — «не узнать» (`None`, `unknown`), а не отрицательный факт; исключение — `iface.show` линка: интерфейса в
@@ -278,5 +279,5 @@ def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -
 
 __all__ = ["CHAINS", "LINK_IF", "LinkFacts", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE", "conf_endpoint",
            "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts", "link_if",
-           "moment_of", "plumbing", "set_items", "state", "table", "table_of", "token", "unit", "unit_state",
-           "uplink", "uplink_conf", "uplink_if", "uplink_named"]
+           "moment_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink", "uplink_conf",
+           "uplink_if", "uplink_named"]
