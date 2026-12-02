@@ -197,16 +197,17 @@ def test_unit_requires_no_foreign_service(tmp_path, script):
     assert "WantedBy=multi-user.target" in unit
 
 
-def test_gateway_agent_starts_after_the_plumbing_unit(tmp_path, script):
+def test_gateway_host_service_wants_the_plumbing_unit_without_waiting_for_it(tmp_path, script):
     """Таблицу awg_gw_guard ставит юнит обвязки, и живёт она только в ядре:
     после ребута её восстанавливает он же, теперь ещё и дождавшись аплинка.
-    Без упорядочивания агент успевал сделать проверки раньше и первым
-    сообщением после каждой перезагрузки говорил «таблицы нет, шлюз открыт
-    пользователям туннеля». Requires не ставим: не отработавшая обвязка не должна
-    уносить агента — через него её и чинят. Порядок — цепочкой: после обвязки служба
-    хоста, после неё агент."""
+    Порядка за обвязкой нет: попытка идёт до четверти часа, и служба хоста, агент
+    и бот стояли бы за ней в очереди — а через них её и чинят; первую проверку
+    до таблицы («таблицы нет, шлюз открыт пользователям туннеля») не даёт агент,
+    дожидаясь обвязки первым тактом монитора. Requires не ставим: не отработавшая
+    обвязка не должна уносить службу хоста. Агент — после службы хоста."""
     unit = _render_unit(tmp_path, script, role="gateway", which="CORE_UNIT_PATH")
-    assert "After=network-online.target awg-link-gw.service" in unit
+    assert "After=network-online.target\n" in unit + "\n"
+    assert "awg-link-gw.service" not in next(ln for ln in unit.splitlines() if ln.startswith("After=")).split()
     assert "Wants=network-online.target awg-link-gw.service" in unit
     assert "Requires=awg-link-gw.service" not in unit
     agent = _render_unit(tmp_path, script, role="gateway", which="AGENT_UNIT_PATH")

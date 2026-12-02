@@ -12,7 +12,7 @@
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)` / `forget_static()`,
   `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
-  `host.awg_gen` (`module_built` — тег модуля);
+  `host.awg_gen` (`module_built` — тег модуля), `unit.state` юнита обвязки (`Scene.link_unit`);
 - порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
 
 Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
@@ -84,6 +84,7 @@ from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints, Snapshot
 from awgbot.core.host.model import AwgGen
+from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import HostRefusal
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -235,7 +236,14 @@ class Scene:
         self.host = FakeHost()
         self.host.answer_with("host.awg_gen", lambda: AwgGen(applied=1, target=None,             # type: ignore[arg-type]
                                                              module_built=MODULE_TAG))
+        self.link_unit: str | None = "active"            # ActiveState юнита обвязки; None — служба хоста отказала
+        self.host.answer_with("unit.state", lambda name: self._link_unit())
         self._fakes()
+
+    def _link_unit(self) -> UnitState:
+        if self.link_unit is None:
+            raise refusal("unit.state")
+        return UnitState(active=self.link_unit, file_state="enabled", result="")      # type: ignore[arg-type]
 
     # ── обстановка: готовые повороты ─────────────────────────────────────────
     def link(self) -> Link:

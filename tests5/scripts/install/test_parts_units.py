@@ -151,10 +151,11 @@ def test_the_target_wants_the_three_parts_and_nothing_more(units):
     assert sorted({ln.split("=", 1)[0] for ln in units.lines("target") if "=" in ln}) == ["Description", "Wants"]
 
 
-def test_the_agent_orders_after_the_host_service_and_on_a_gateway_the_host_service_after_the_plumbing(units):
+def test_the_agent_orders_after_the_host_service_and_the_host_service_not_after_the_plumbing(units):
     core_after = _one(units, "core", "After").split()
     assert _one(units, "agent", "After").split() == ["network-online.target", f"{CORE}.service"]
-    assert ("awg-link-gw.service" in core_after) is (units.role == "gateway"), core_after
+    assert core_after == ["network-online.target"], core_after
+    assert ("awg-link-gw.service" in _one(units, "core", "Wants").split()) is (units.role == "gateway")
 
 
 def test_autostart_is_for_the_host_service_and_the_agent_only(units):

@@ -355,16 +355,17 @@ def test_the_core_stop_waits_for_its_jobs_and_signals_only_the_main_process(unit
     assert v("KillMode") == ["mixed"] and v("TimeoutStopSec") == ["45min"], units.text("core")
 
 
-def test_the_core_unit_orders_after_the_gateway_plumbing_only_on_a_gateway(units):
-    """На шлюзе core — после юнита обвязки, агент и бот — после core цепочкой (сами обвязку
-    не называют); на сервере про обвязку шлюза ни один юнит не знает."""
+def test_the_core_unit_wants_the_gateway_plumbing_without_waiting_for_it_only_on_a_gateway(units):
+    """На шлюзе core обвязку хочет, но не идёт после неё: попытка обвязки длится до четверти часа, и
+    порядок за ней держал бы core, агента и бота — а через них её и чинят (первая проверка ждёт обвязку
+    у агента). Агент и бот обвязку не называют; на сервере про неё ни один юнит не знает."""
     for which in ("core", "agent", "bot"):
         after, wants = units.values(which, "After"), units.values(which, "Wants")
         assert len(after) == 1 and len(wants) == 1, (which, after, wants)
         assert after[0].split()[0] == "network-online.target" and wants[0].split()[0] == "network-online.target"
+        assert "awg-link-gw.service" not in after[0].split(), (which, after)
         if units.role == "gateway" and which == "core":
-            assert "awg-link-gw.service" in after[0].split() and "awg-link-gw.service" in wants[0].split(), \
-                (which, after, wants)
+            assert "awg-link-gw.service" in wants[0].split(), (which, wants)
         else:
             assert "awg-link-gw" not in units.text(which), which
 

@@ -12,6 +12,12 @@
 пропавшая и перевыставленная, — одно событие на факт (обычно её снимает перезапуск systemd-networkd), а не серия.
 Такт ходит в сеть (проба выхода наружу) — со сдвигом: строго периодический запрос выглядит маячком.
 
+Первый такт после старта процесса ждёт обвязку: служба хоста идёт не после юнита обвязки (порядок держал бы
+службу хоста, агента и бота всю попытку обвязки — а через них её и чинят), и замер до её таблицы первым сообщением
+после перезагрузки сказал бы, что таблицы нет и шлюз открыт. Пока юнит в `activating` или не прочитан, такт ничего
+не замеряет и просит повтор через `POLL_S`, поток не держит; не дольше `FIRST_WAIT_S` от старта. Второй и следующие
+такты судят как всегда.
+
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 ответ на вопрос, показ ждущих событий — коммиты их модулей;
 такт монитора — коммиты модулей, писавших в нём; полная обвязка сопряжения встала — коммит `gw.join`: в снимке новый
@@ -36,6 +42,8 @@ from awgbot.proto.types import Moment
 log = logging.getLogger("awgbot.agent.gw.mon")
 
 TICK_JOB: Final = "gw.mon.tick"
+FIRST_WAIT_S: Final = 15 * 60                    # первый такт ждёт обвязку не дольше срока её запуска (TimeoutStartSec)
+POLL_S: Final = 5                                # повтор первого такта, пока обвязка запускается, — шаг опроса юнита
 JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
 # модули, чьи факты несёт снимок (поля снимка и отпечатки документа); коммиты прочих нижних его не меняют
 PUSH_WAKE: Final = ("gw.host", "gw.cfg", "gw.keep", "gw.join", "gw.channel", "notify.eventq", "identity",
@@ -77,8 +85,24 @@ def keep_tick(ctx: Ctx) -> None:
         log.warning("шлюз: копия настроек после правки монитора не ушла: %s", e)
 
 
+def starting(ctx: Ctx) -> bool:
+    """Юнит обвязки ещё запускается или его состояние не прочитано (служба хоста или systemd не ответили)."""
+    try:
+        active = str(ctx.host.link_unit().active)
+    except HostRefused:
+        return True
+    return active in ("activating", "")
+
+
 def jobs(ctx: Ctx) -> tuple[Job, Job]:
+    wait_until = ctx.clock.after(FIRST_WAIT_S)
+    first = [True]                                   # такт ещё не замерял в этом процессе
+
     def tick() -> Moment | None:
+        if first[0]:
+            if not ctx.clock.passed(wait_until) and starting(ctx):
+                return ctx.clock.after(POLL_S)
+            first[0] = False
         walk = collect.Walk()
         try:
             collect.take(ctx, alerts=True, walk=walk)
@@ -99,4 +123,4 @@ def jobs(ctx: Ctx) -> tuple[Job, Job]:
             Job(PUSH_JOB, OnDemand(), push, wake=PUSH_WAKE))
 
 
-__all__ = ["JITTER_SHARE", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick"]
+__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick", "starting"]
