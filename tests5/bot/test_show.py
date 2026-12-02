@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import random
+from datetime import timedelta
 
 import pytest
 from aiogram.fsm.context import FSMContext
@@ -21,8 +22,9 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import screens, show
 from awgbot.bot.keyboards import common as kb
-from awgbot.bot.store import content, nav, open_store
-from tests5.bot._chat import BOT_ID, NOT_MODIFIED, telegram
+from awgbot.bot.lists import msgs as tracked
+from awgbot.bot.store import content, msgs, nav, open_store
+from tests5.bot._chat import BOT_ID, NOT_MODIFIED, WHEN, telegram
 
 CH = 7
 
@@ -319,10 +321,12 @@ async def test_back_to_context_cleans_and_draws_context_or_main(chat, db):
     typed = tg.says(CH, "5")
     await db.run(content.add, CH, typed.message_id)
     await show.back_to_context(typed, db, {"ctx_kind": "dev", "ctx_ref": 4}, note="ok")
-    assert not tg.has(CH, typed.message_id) and calls == [("dev", 4, "ok")]
-    assert tg.chats[CH][nav.live(db, CH)]["text"] == "dev"
+    # итог клеит показ, сборщику экрана он не передаётся
+    assert not tg.has(CH, typed.message_id) and calls == [("dev", 4, None)]
+    assert tg.chats[CH][nav.live(db, CH)]["text"] == "ok\n\ndev"
+    assert msgs.get(db, CH, nav.live(db, CH)).note == "ok"                           # type: ignore[union-attr]
     await show.back_to_context(tg.says(CH), db, {"ctx_kind": "gone"})
-    assert calls[-2:] == [("gone", 0, ""), ("main", 0, "")]
+    assert calls[-2:] == [("gone", 0, None), ("main", 0, None)]
     assert tg.chats[CH][nav.live(db, CH)]["text"] == "main"
     one_live(tg, db)
 
@@ -425,3 +429,54 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
 
 def test_not_modified_marker_matches_telegram_wording():
     assert show.NOT_MODIFIED in NOT_MODIFIED
+
+
+# ── итог первой строкой ─────────────────────────────────────────────────
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setattr(tracked, "utc_now", lambda: WHEN + timedelta(hours=1))
+
+
+def note_of(db, mid):
+    rec = msgs.get(db, CH, mid)
+    return rec.note if rec is not None else ""
+
+
+async def test_the_note_is_in_the_record_exactly_of_the_message_it_heads(chat, db, clock):
+    bot, tg = chat
+    old = await show.send_menu_to(bot, db, CH, "m", menu(), note="✅ ok")
+    assert tg.chats[CH][old]["text"] == "✅ ok\n\nm" and note_of(db, old) == "✅ ok"
+    new = await show.send_menu_to(bot, db, CH, "n", menu("b"))
+    assert tg.chats[CH][old]["text"] == "✅ ok" and note_of(db, old) == "" and note_of(db, new) == ""
+    assert [m for m in tg.alive(CH) if tg.chats[CH][m]["kb"].inline_keyboard[0][0].callback_data != "hd"] == [new]
+
+
+async def test_start_drops_the_notes_of_all_deleted_menus_and_of_the_live_one_outside_history(chat, db, clock):
+    bot, tg = chat
+    ids = [await live_menu(bot, tg, db, f"m{i}", f"l{i}") for i in range(3)]
+    outside = tg.post(CH, "fin", menu("f"))
+    await db.run(nav.set_live, CH, outside)
+    for mid in [*ids, outside]:
+        await db.run(msgs.put, CH, mid, "2026-11-01T00:00:00+00:00", "x", None, [], "✅ ok", now=WHEN)
+    tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
+    tg.rules.append(("deleteMessage", ids[0], "Bad Request: message can't be deleted"))
+    await show.purge_menus(bot, db, CH)
+    assert all(note_of(db, m) == "" for m in [*ids, outside])
+    assert tg.has(CH, ids[0])                                    # Telegram не дал удалить — итога всё равно нет
+
+
+async def test_a_deleted_live_menu_loses_its_note(chat, db, clock):
+    bot, tg = chat
+    mid = await show.send_menu_to(bot, db, CH, "m", menu(), note="✅ ok")
+    await show.forget_nav_if(db, CH, mid)
+    assert nav.live(db, CH) is None and note_of(db, mid) == ""
+
+
+async def test_show_parts_and_edit_nav_put_the_note_after_telegram_answers(chat, db, clock):
+    bot, tg = chat
+    mid = await live_menu(bot, tg, db)
+    await show.show_parts(tg.says(CH, "/start x"), db, "card", menu("c"), note="✅ a")
+    assert tg.chats[CH][mid]["text"] == "✅ a\n\ncard" and note_of(db, mid) == "✅ a"
+    await show.edit_nav(tg.press(CH, mid), db, "card2", menu("d"), note="✅ b")
+    assert tg.chats[CH][mid]["text"] == "✅ b\n\ncard2" and note_of(db, mid) == "✅ b"

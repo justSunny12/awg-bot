@@ -105,7 +105,7 @@ class Watch(BaseRequestMiddleware):
         try:
             await self._after(bot, method, result)
         except Exception as e:                                   # noqa: BLE001 — отправка уже состоялась
-            log.warning("lists: запись сообщения не обновлена: %s", e)
+            log.warning("lists: запись сообщения не обновлена: %s", type(e).__name__)
         return result
 
     def _sent(self, result: object) -> str:
@@ -160,7 +160,8 @@ class Watch(BaseRequestMiddleware):
             if rec is not None and gone:
                 await self._db.run(msgs.forget, chat, mid, False)
         except Exception as err:                                 # noqa: BLE001 — отказ уже уходит наверх
-            log.warning("lists: запись сообщения %d чата %d не снята после отказа правки: %s", mid, chat, err)
+            log.warning("lists: запись сообщения %d чата %d не снята после отказа правки: %s", mid, chat,
+                        type(err).__name__)
             return
         if rec is None:
             return

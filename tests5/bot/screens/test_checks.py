@@ -159,6 +159,14 @@ def test_a_list_snapshot_link_needs_hide_or_a_live_menu():
     assert out == ["adm.x + send #1 → чат пользователь: ссылка на снимок без «Скрыть» и не на живом меню"]
 
 
+def test_a_menu_with_a_note_is_not_dimmed_whole():
+    off = [Call("- markup off #2"), Call("- markup off #3")]
+    noted = Record(action="> press x", calls=[], everything=off, notes={2: "✅ ok"})
+    out = checks.listmsg_problems("adm.x", noted)
+    assert len(out) == 1 and out[0].startswith("adm.x - markup off #2:")
+    assert checks.listmsg_problems("adm.x", Record(action="> press x", everything=off)) == []
+
+
 # ── метки пояса ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [

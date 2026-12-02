@@ -1,7 +1,13 @@
 """show.py — помощники показа: одно живое меню в чате, служебные сообщения, приглашения к вводу.
 
 Живое меню — одно на чат: его номер держит хранилище (`store.nav`), при показе нового прежнее гаснет
-(кнопки прочь, текст остаётся). Так старые кнопки нельзя нажать, и линейность экранов не рушится.
+(кнопки прочь, текст остаётся; меню с итогом первой строкой становится следом из итога и «Скрыть» —
+`lists/msgs/retire`). Так старые кнопки нельзя нажать, и линейность экранов не рушится.
+
+Итог действия первой строкой — аргумент `note` помощников показа: показ сам клеит «итог, пустая строка,
+экран» и после ответа Telegram кладёт итог в запись сообщения (`store.msgs`), по которой меню потом гаснет
+следом. Итог — только через показ: посредник учёта его не угадывает, а склеенный мимо показа итог следа не
+даст.
 Служебные сообщения (ссылка, файл, инструкция, приглашение к вводу, ввод человека) запоминаются
 (`store.content`) и убираются при возврате в меню, чтобы чат не копил секреты и вопросы.
 
@@ -13,6 +19,7 @@
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -23,7 +30,12 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, LinkPreviewOption
 
 from awgbot.bot import screens
 from awgbot.bot.keyboards import common as kb
-from awgbot.bot.store import Db, content, nav
+from awgbot.bot.lists import msgs as tracked
+from awgbot.bot.lists.msgs import retire as retiring
+from awgbot.bot.lists.msgs import scan
+from awgbot.bot.store import Db, content, expiry, msgs, nav
+
+log = logging.getLogger(__name__)
 
 # меню и экраны несут ссылки на самого бота (t.me/…): превью-вложение им не нужно никогда
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
@@ -53,6 +65,26 @@ def _not_modified(e: TelegramBadRequest) -> bool:
     return NOT_MODIFIED in str(e)
 
 
+def noted(note: str, text: str) -> str:
+    """Экран с итогом первой строкой через пустую."""
+    return f"{note}\n\n{text}" if note else text
+
+
+async def _remember(db: Db, chat: int, mid: int, answer: object, html: str, markup: InlineKeyboardMarkup | None,
+                    note: str) -> None:
+    """Итог — в запись сообщения, после ответа Telegram: те же текст, клавиатура и ссылки, что учёл посредник.
+    Сбой записи — строкой журнала: сообщение уже в чате."""
+    if not note:
+        return
+    now = tracked.utc_now()
+    date = answer.date if isinstance(answer, Message) else None
+    try:
+        await db.run(msgs.put, chat, mid, expiry.iso(date or now), html, scan.kb_json(markup), scan.keys(html),
+                     note, now=now)
+    except Exception as e:                                 # noqa: BLE001 — сообщение уже в чате
+        log.warning("итог меню %d чата %d не записан (%s)", mid, chat, type(e).__name__)
+
+
 async def dim(bot: Bot, chat: int, mid: int) -> None:
     """Погасить меню: кнопки прочь, текст остаётся. Сообщения нет или оно старое — не страшно."""
     try:
@@ -61,58 +93,75 @@ async def dim(bot: Bot, chat: int, mid: int) -> None:
         pass
 
 
+async def retire(bot: Bot, db: Db, chat: int, mid: int) -> None:
+    """Погасить прежнее меню: с итогом — следом из итога и «Скрыть», без итога — как `dim`."""
+    await retiring.retire(bot, db, chat, mid, now=tracked.utc_now())
+
+
 async def dim_previous(bot: Bot, db: Db, chat: int, keep: int | None = None) -> None:
     """Погасить живое меню чата перед показом нового; keep — сообщение, которое вызывающий уже
     превратил в след: гасить его повторно — гарантированный «без изменений»."""
     prev = await db.run(nav.live, chat)
     if prev is None or prev == keep:
         return
-    await dim(bot, chat, prev)
+    await retire(bot, db, chat, prev)
 
 
-async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None = None) -> None:
+async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None = None, *,
+               note: str = "") -> None:
     """Правка сообщения под нажатой кнопкой; «без изменений» — молча, иная отвергнутая — новым
-    сообщением (а было живым меню — живым становится новое)."""
+    сообщением (а было живым меню — живым становится новое). note — итог первой строкой."""
     bot, chat, mid = origin(cb)
+    text = noted(note, text)
     try:
-        await bot.edit_message_text(text=text, chat_id=chat, message_id=mid, reply_markup=markup,
-                                    link_preview_options=NO_PREVIEW)
+        answer = await bot.edit_message_text(text=text, chat_id=chat, message_id=mid, reply_markup=markup,
+                                             link_preview_options=NO_PREVIEW)
     except TelegramBadRequest as e:
         if _not_modified(e):
+            await _remember(db, chat, mid, None, text, markup, note)
             return
         sent = await bot.send_message(chat, text, reply_markup=markup, link_preview_options=NO_PREVIEW)
+        await _remember(db, chat, sent.message_id, sent, text, markup, note)
         if await db.run(nav.live, chat) == mid:
             await db.run(nav.touch, chat, sent.message_id)
+        return
+    await _remember(db, chat, mid, answer, text, markup, note)
 
 
-async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None) -> None:
+async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
+                   note: str = "") -> None:
     """Переход по кнопке: сообщение под ней правится и становится живым меню; прежнее живое,
     если это было другое сообщение, гаснет."""
     bot, chat, mid = origin(cb)
     # прежнее живое, новое живое и история — одной транзакцией хранилища
     prev = await db.run(nav.touch, chat, mid)
     if prev is not None and prev != mid:
-        await dim(bot, chat, prev)
-    await edit(cb, db, text, markup)
+        await retire(bot, db, chat, prev)
+    await edit(cb, db, text, markup, note=note)
 
 
-async def send_menu_to(bot: Bot, db: Db, chat: int, text: str, markup: InlineKeyboardMarkup | None) -> int:
-    """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
-    прежнее живое гаснет. Номер нового сообщения."""
-    await dim_previous(bot, db, chat)
+async def _send_menu(bot: Bot, db: Db, chat: int, text: str, markup: InlineKeyboardMarkup | None, note: str,
+                     keep: int | None = None) -> int:
+    """Меню (текст уже с итогом) новым сообщением, прежнее живое гаснет; номер нового."""
+    await dim_previous(bot, db, chat, keep=keep)
     sent = await bot.send_message(chat, text, reply_markup=markup, link_preview_options=NO_PREVIEW)
+    await _remember(db, chat, sent.message_id, sent, text, markup, note)
     await db.run(nav.touch, chat, sent.message_id)
     return sent.message_id
 
 
+async def send_menu_to(bot: Bot, db: Db, chat: int, text: str, markup: InlineKeyboardMarkup | None, *,
+                       note: str = "") -> int:
+    """Меню новым сообщением без входящего сообщения — по событию (старт процесса, уведомление);
+    прежнее живое гаснет. Номер нового сообщения."""
+    return await _send_menu(bot, db, chat, noted(note, text), markup, note)
+
+
 async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None,
-                    keep: int | None = None) -> None:
+                    keep: int | None = None, *, note: str = "") -> None:
     """Меню новым сообщением в чат входящего, прежнее живое гаснет — единая точка показа, держит
     «одно живое меню в чате». keep — как у `dim_previous`."""
-    bot, chat = _bot(message), message.chat.id
-    await dim_previous(bot, db, chat, keep=keep)
-    sent = await bot.send_message(chat, text, reply_markup=markup, link_preview_options=NO_PREVIEW)
-    await db.run(nav.touch, chat, sent.message_id)
+    await _send_menu(_bot(message), db, message.chat.id, noted(note, text), markup, note, keep=keep)
 
 
 async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> None:
@@ -145,6 +194,9 @@ async def purge_menus(bot: Bot, db: Db, chat: int) -> None:
         ids.append(live)
     await delete_many(bot, chat, ids)
     await db.run(nav.set_live, chat, None)
+    # удаление пачкой посредник не учитывает: итоги удалённых меню снимаются здесь — иначе меню, которое
+    # Telegram удалить не дал, следующее гашение превратило бы в след под новой главной
+    await db.run(msgs.drop_notes, chat, ids, now=tracked.utc_now())
 
 
 async def _track(db: Db, sent: Message | None) -> None:
@@ -166,16 +218,17 @@ async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, ki
 async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, note: str = "",
                           state: FSMContext | None = None, **ctx: Any) -> None:
     """После ввода: убрать приглашение и ввод, показать экран-контекст новым сообщением с итогом
-    первой строкой. Экрана нет (объект пропал, старый диалог) — главная роли; нет и её — ничего."""
+    первой строкой. Экрана нет (объект пропал, старый диалог) — главная роли; нет и её — ничего. Итог
+    клеит показ, сборщику экрана он не передаётся."""
     chat = message.chat.id
     await cleanup_content(_bot(message), db, chat)
     parts = await screens.render(str(data.get("ctx_kind") or "main"), int(data.get("ctx_ref") or 0),
-                                 chat_id=chat, note=note, state=state, **ctx)
+                                 chat_id=chat, state=state, **ctx)
     if parts is None:
-        parts = await screens.render("main", chat_id=chat, note=note, **ctx)
+        parts = await screens.render("main", chat_id=chat, **ctx)
     if parts is None:
         return
-    await send_menu(message, db, *parts)
+    await send_menu(message, db, *parts, note=note)
 
 
 async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new: bool = False,
@@ -195,14 +248,16 @@ async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new:
 
 
 async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
-                     new: bool = False) -> None:
-    """Готовый экран на месте живого меню или, с new, новым сообщением."""
+                     new: bool = False, note: str = "") -> None:
+    """Готовый экран на месте живого меню или, с new, новым сообщением; note — итог первой строкой."""
     bot, chat = _bot(message), message.chat.id
+    text = noted(note, text)
     live = None if new else await db.run(nav.live, chat)
     if live is not None:
+        answer: object = None
         try:
-            await bot.edit_message_text(text=text, chat_id=chat, message_id=live, reply_markup=markup,
-                                        link_preview_options=NO_PREVIEW)
+            answer = await bot.edit_message_text(text=text, chat_id=chat, message_id=live, reply_markup=markup,
+                                                 link_preview_options=NO_PREVIEW)
             edited = True
         except TelegramBadRequest as e:
             # «без изменений» — экран уже такой (две ссылки за секунду): второе меню не нужно
@@ -213,8 +268,9 @@ async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboard
             # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт; запись —
             # вне попытки правки: её сбой не повод слать второе меню поверх правленого
             await db.run(content.remove, chat, live)
+            await _remember(db, chat, live, answer, text, markup, note)
             return
-    await send_menu(message, db, text, markup)
+    await _send_menu(bot, db, chat, text, markup, note)
 
 
 async def ask_tracked(message: Message, db: Db, text: str, **kw: Any) -> Message:
@@ -235,11 +291,12 @@ async def cleanup_content(bot: Bot, db: Db, chat: int, keep: int | None = None) 
 
 
 async def forget_nav_if(db: Db, chat: int, deleted: int | Iterable[int]) -> None:
-    """Живое меню среди удалённых — указатель прочь."""
+    """Живое меню среди удалённых — указатель прочь, его итог из записи — тоже."""
     gone = {int(deleted)} if isinstance(deleted, int) else {int(i) for i in deleted}
     live = await db.run(nav.live, chat)
     if live is not None and live in gone:
         await db.run(nav.set_live, chat, None)
+        await db.run(msgs.drop_note, chat, live, now=tracked.utc_now())
 
 
 async def content_finisher(message: Message, db: Db, text: str, role: str,
@@ -283,4 +340,5 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 __all__ = ["NO_PREVIEW", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
            "delete_many", "dim", "dim_previous", "drop_message", "edit", "edit_nav", "forget_nav_if",
-           "forget_secret", "origin", "purge_menus", "send_menu", "send_menu_to", "show_parts", "show_screen"]
+           "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts",
+           "show_screen"]

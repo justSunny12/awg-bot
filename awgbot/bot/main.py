@@ -19,7 +19,9 @@
 7. пояс показа (`settings.zone`) — в хранилище: показ после перезапуска бота не ждёт агента; на каждом новом
    привете — снова (пока связи не было, пояс могли сменить);
 8. диспетчер роли и опрос (`tg/poll.py`), затем показ профиля бота (`display.py`) своей задачей — только когда
-   Telegram назвал бота: без сети каждый запрос показа ждал бы своих попыток соединения, а опрос — их всех.
+   Telegram назвал бота: без сети каждый запрос показа ждал бы своих попыток соединения, а опрос — их всех;
+9. суточные такты бота (`ticks.py`) своими задачами при опросе: снимки и «Скрыть» после полуночи у обеих
+   установок, имена аккаунтов — только у сервера (привязки администратора шлюза называет сервер).
 Шаги 5–7 идут наперегонки с остановкой: SIGTERM не ждёт ни Telegram, ни агента.
 
 Остановка (SIGTERM, SIGINT) — по шагам, каждый с пределом (зависший шаг не оставляет следующие без закрытия,
@@ -58,6 +60,10 @@ if TYPE_CHECKING:
     from aiogram.client.session.base import BaseSession
 
 log = logging.getLogger("awgbot.bot")
+
+SNAP_AT: Final = (0, 1)                   # такт снимков — 00:01 пояса показа
+SNAP_SPREAD_S: Final = 300                # + до 5 минут
+SNAP_STARTUP: Final = (30.0, 120.0)       # догон на старте: полночь могла пройти, пока бот стоял
 
 T = TypeVar("T")
 
@@ -158,6 +164,19 @@ def _clip(text: str | None) -> str:
     return (text or "")[:FOUND_CUT]
 
 
+def _ticks(role: str, bot: Bot, db: Db, link: Link) -> list[Any]:
+    """Суточные такты установки: снимки и «Скрыть» — у обеих, имена аккаунтов — у сервера."""
+    from awgbot.bot import names, ticks
+    from awgbot.bot.lists.msgs import heal
+
+    async def snaps(now: Any, tz: Any) -> None:
+        await heal.nightly(bot, db, now=now, tz=tz)
+    out = [ticks.Daily("listsnap", SNAP_AT, SNAP_SPREAD_S, SNAP_STARTUP, snaps)]
+    if role == "server":
+        out.append(names.tick(bot, link))
+    return out
+
+
 async def run(token: str, *, store: Path, conf: Path | None = None, sock: str = AGENT_SOCK,
               sessions: Sessions | None = None, show_main: ShowMain | None = None,
               stop: asyncio.Event | None = None, signals: bool = False,
@@ -193,7 +212,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
                        show_main: ShowMain | None, halt: asyncio.Event, pause: tuple[float, float], ride: float,
                        step_s: float) -> int:
     # aiogram — только после хранилища: чужая база и отказ диска не стоят его импорта
-    from awgbot.bot import api, display, routers
+    from awgbot.bot import api, display, routers, ticks
     from awgbot.bot.lists import msgs
     from awgbot.bot.tg import alive, poll
     from awgbot.bot.tg import session as tg_session
@@ -243,6 +262,8 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
             if info.ok:
                 aside(display.show(bot, db, display.wanted(role, conf or display.CONF_DIR), version.current(),
                                    info.bot_id))
+            for daily in _ticks(role, bot, db, link):
+                aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
 
         async def rezone() -> None:
             if await _zone(settings, db) and gate is not None:
