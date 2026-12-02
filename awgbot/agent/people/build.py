@@ -7,8 +7,8 @@
 
 Аргументы (договор сборки сверх общего вида):
 - `users` — `create`, `get`, `remove`, `activate`, `of_participant`, `person`, `recipients`, `admin_ensure`;
-- `devices` — `add`, `remove_with_profile`, `discard`, `handover`, `of_profile`, `held`, `lent`, `rehome`,
-  `seats`, `admin_device`;
+- `devices` — `add`, `remove_with_profile`, `discard`, `of_profile`, `held`, `lent`, `rehome`, `seats`,
+  `admin_device`;
 - `blocks` — `profile`, `profile_block`, `profile_unblock`; `traffic` — `limit_profile_put`,
   `limit_device_put`; `subscription` — `start`, `pause_admin`, `resume_admin`;
 - `identity` — `admin`, `admin_ensure`, `get` (привязка предъявившего код — полю `account`).

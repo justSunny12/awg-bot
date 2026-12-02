@@ -16,7 +16,7 @@ from awgbot.agent.people import model as people_model
 from awgbot.proto.ops import kind_of, ops_of
 from tests5.kit.events import shipped
 
-OPS = {"create", "remove", "block", "unblock", "friend_device", "admin_bootstrap", "recipients"}
+OPS = {"create", "remove", "block", "unblock", "device_limited", "admin_bootstrap", "recipients"}
 
 
 @pytest.fixture(scope="module")
@@ -44,8 +44,8 @@ def test_profile_scenarios_are_for_the_admin_from_the_chat(rules, op):
     assert rules[op] == Rule(roles=ADMINS, arg="profile", via=CHAT, target="profile")
 
 
-def test_the_friend_device_is_for_the_owner_from_the_chat(rules):
-    assert rules["friend_device"] == Rule(roles=USERS, owning="profile", arg="profile", via=CHAT, target="profile")
+def test_the_limited_device_is_for_the_owner_from_the_chat(rules):
+    assert rules["device_limited"] == Rule(roles=USERS, owning="profile", arg="profile", via=CHAT, target="profile")
 
 
 def test_the_first_admin_device_is_open_to_the_terminal_before_the_admin(rules):

@@ -53,6 +53,7 @@ async def test_every_action_of_the_world_goes_through_the_wire_and_is_logged(tmp
         assert {c.op for c in s.agent.host.calls[started:]} == {"host.metrics"}, s.agent.host.ops()
     assert got.uptime == 7200 and got.at == s.world.clock.moment()
     assert acts == [(f"telegram:{w.ADMIN}", "people.create", "ok"),
+                    (f"telegram:{w.ADMIN}", "users.invite", "ok"),
                     (f"telegram:{w.PERSON}", "identity.claim", "ok"),
                     (f"telegram:{w.ADMIN}", "subscription.dates_put", "ok"),
                     (f"telegram:{w.ADMIN}", "health.measure", "ok")], acts

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import ParticipantId, StoredRole
-from awgbot.proto.types import Max, Min, Moment
+from awgbot.proto.types import Hidden, Max, Min, Moment
 
 Provider = Literal["telegram", "cli"]                    # `cli` — терминал хоста (`cli:root`)
 # поставщики, через которых участнику можно написать: «основная привязка чата» — первая по
@@ -29,7 +29,9 @@ TargetId = Annotated[int, Min(1)]                        # номер профи
 Subject = Annotated[str, Min(1), Max(64)]                # кто это у поставщика
 Label = Annotated[str, Max(128)]                         # имя у поставщика; пусто — не назвал
 Handle = Annotated[str, Max(64)]                         # короткое имя у поставщика (без «@»)
-Code = Annotated[str, Min(8), Max(64)]
+# секрет: ответ выпуска отдаётся один раз (повтор тем же ключом — `failed{shown_once}`), предъявленный код
+# не входит в отпечаток повтора
+Code = Annotated[str, Min(8), Max(64), Hidden()]
 Bindings = Annotated[list["BindingRef"], Max(8)]
 Adapter = Annotated[str, Min(1), Max(64)]                # кому аккаунт писал: `telegram:<номер бота>`
 StaleLimit = Annotated[int, Min(1), Max(500)]

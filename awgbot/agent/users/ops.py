@@ -24,7 +24,7 @@ from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.users._say import Say
 from awgbot.agent.users.needs import Dependents
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_ADMIN, NO_PROFILE, NOT_EMPTY, SERVICE, TARGET_GONE,
-                                      Created, DeviceLimit, Kind, Leaving, Name, Order, Owned, PageLimit, Person,
+                                      DeviceLimit, Kind, Leaving, Name, Order, Owned, PageLimit, Person,
                                       Profile, ProfileSet, Recipient, Recipients, State, Title)
 from awgbot.agent.users.store import Row, Store
 from awgbot.proto.errors import ApiError
@@ -195,11 +195,10 @@ class Users:
             return after
 
     # ── для модулей агента ───────────────────────────────────────────────────
-    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
+    def create(self, name: Name, device_limit: DeviceLimit) -> Profile:
         with self._store.tx(immediate=True):
             profile = self._store.insert(str(name), int(device_limit), self._clock.moment())
-            invite = self._identity.code_issue("profile", profile)
-            return Created(profile=self._profile(self._must(profile), self._admin_id()), invite=invite)
+            return self._profile(self._must(profile), self._admin_id())
 
     def limit_raise(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool) -> DeviceLimit:
         with self._store.tx(immediate=True):

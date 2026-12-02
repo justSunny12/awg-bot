@@ -4,7 +4,7 @@
 (`clients.participant_id`), строки устройств — на профили (`devices.client_id`), причины — на профили и
 устройства, поэтому база стенда — схемы всех модулей стека, а нижние модули собраны своими сборками
 (`access`, `identity` — по их `build.py`). Всё состояние стенд заводит операциями договоров: профиль —
-`users.create` и предъявленным кодом (`identity.claim`), администратор — кодом «первый», устройство —
+`users.create`, кодом `users.invite` и его предъявлением (`identity.claim`), администратор — кодом «первый», устройство —
 `devices.add`.
 
 Что взято из договора: `users/api.py` (порт `Dependents` — перечень исполнений `Bind[tuple[Dependents, ...]]`
@@ -285,9 +285,10 @@ class People:
     def user(self, tg: int, name: str = "Ann", limit: int = 0) -> Any:
         """Активный профиль владельца с аккаунтом `telegram:<tg>`; ответ — номер профиля."""
         created = self.users.create(name, limit)
+        code = self.users.invite(created.id).code
         with self.as_(tg):
-            self.identity.claim(created.invite.code, "", "")
-        return created.profile.id
+            self.identity.claim(code, "", "")
+        return created.id
 
     def participant_of(self, profile: Any) -> Any:
         return self.users.get(profile).participant

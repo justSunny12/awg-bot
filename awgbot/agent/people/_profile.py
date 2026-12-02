@@ -15,20 +15,19 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.people._ctx import Ctx
 from awgbot.agent.people.model import Removed
 from awgbot.agent.subscription.model import Kind
-from awgbot.agent.users.model import SERVICE, Created, DeviceLimit, Name
+from awgbot.agent.users.model import SERVICE, DeviceLimit, Name, Profile
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
 
 log = logging.getLogger("awgbot.agent.people")
 
 
-def create(ctx: Ctx, name: Name, device_limit: DeviceLimit, kind: Kind | None, traffic_limit: Bytes) -> Created:
+def create(ctx: Ctx, name: Name, device_limit: DeviceLimit, kind: Kind | None, traffic_limit: Bytes) -> Profile:
     with ctx.tx():
         created = ctx.users.create(name, device_limit)
-        profile = created.profile.id
         if traffic_limit:
-            ctx.traffic.limit_profile_put(profile, traffic_limit, notify=False)
-        ctx.subscription.start(profile, kind)            # вида нет — его отказ `kind`, профиля нет
+            ctx.traffic.limit_profile_put(created.id, traffic_limit, notify=False)
+        ctx.subscription.start(created.id, kind)         # вида нет — его отказ `kind`, профиля нет
     return created
 
 

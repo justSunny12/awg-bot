@@ -29,7 +29,8 @@ def test_a_removed_profile_takes_its_term_grace_and_pause_and_goes_through(w):
 def test_a_removed_paused_profile_leaves_no_live_code(w):
     p = subscribed(w, 700, "year")
     with w.as_(700):
-        code = w.subscription.pause(p, 3).code
+        w.subscription.pause(p, 3)
+        code = w.subscription.resume_code(p)
     w.users.remove(p)
     assert w.subscription.resume_by_code(code) is None and w.subscription.code_live() is False
 

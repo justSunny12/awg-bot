@@ -10,6 +10,9 @@
   (`code: busy`) — `host_busy`: повторить позже;
 - `stale` — состояние ушло вперёд: кнопка устарела, раздел открыть заново;
 - `timeout`, `interrupted` — исход неизвестен: проверить результат, прежде чем повторять;
+- `shown` — повтор доставки нажатия, по которому код уже выпущен (`failed{shown_once}`): второй раз код не
+  показывается. Бот сам не перевыпускает: чаще всего сообщение с кодом уже в чате, а новый выпуск молча погасил
+  бы показанный код; новый код — новым нажатием;
 - `repeat` — повтор доставки того же обновления, пока его ключ ещё исполняется: `busy{retry}` различается
   по `why` — `running` (ключ занят своим исполнением) — повтор доставки, молча, нажатию — пустой ответ, иначе
   спиннер. Ключ нажатия — его уникальный id: два касания одной кнопки — два нажатия, и от второго касания этот
@@ -36,7 +39,8 @@ from awgbot.render.textfmt.atoms import fail, toast_cap
 
 log = logging.getLogger("awgbot.bot.errors")
 
-Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "repeat", "internal"]
+Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "shown", "repeat",
+               "internal"]
 
 HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
 
@@ -48,6 +52,7 @@ _WORDS: Final[dict[str, str]] = {
     "stale": chat.STALE,
     "timeout": chat.TIMED_OUT,
     "interrupted": chat.INTERRUPTED,
+    "shown": chat.SHOWN_ONCE,
     "internal": chat.INTERNAL,
 }
 
@@ -72,6 +77,8 @@ def kind_of(e: BaseException) -> Kind:
         return "timeout"
     if e.name == "failed" and d.get("why") == "interrupted":
         return "interrupted"
+    if e.name == "failed" and d.get("why") == "shown_once":
+        return "shown"
     if e.name == "stale":
         return "stale"
     if e.name == "busy" and d.get("retry"):

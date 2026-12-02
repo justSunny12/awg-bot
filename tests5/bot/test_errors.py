@@ -47,6 +47,7 @@ CASES = [
     (agent("busy", retry=True), words.AGENT_SILENT),
     (agent("timeout"), words.TIMED_OUT),
     (agent("failed", why="interrupted"), words.INTERRUPTED),
+    (agent("failed", why="shown_once"), words.SHOWN_ONCE),
     (agent("failed", why="read", path=SECRET), words.INTERNAL),
     (agent("busy", why="locked"), words.INTERNAL),
     (agent("internal"), words.INTERNAL),
@@ -56,7 +57,7 @@ CASES = [
 ]
 IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop", "stale",
        "busy-executor", "busy-in-flight", "busy-read-scope", "busy-no-why", "timeout", "interrupted",
-       "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
+       "shown-once", "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 
 
 def _raising(e: BaseException):
@@ -160,6 +161,12 @@ async def test_the_dispatcher_fallback_answers_without_calling_the_agent(sockdir
         await errors.on_error(ErrorEvent(update=message, exception=agent("timeout")))
         assert sent_texts(s.tg) == [toast_cap(words.INTERNAL), fail(words.TIMED_OUT)]
         assert s.agent.actors == []
+
+
+def test_a_secret_already_shown_is_its_own_kind_and_not_internal():
+    """Повтор доставки нажатия с выпущенным кодом — не сбой: свой вид, без трассы как у внутренней ошибки."""
+    assert errors.kind_of(agent("failed", why="shown_once")) == "shown"
+    assert errors.kind_of(agent("failed", why="code_unknown")) == "internal"
 
 
 def test_a_refusal_of_another_link_is_internal():

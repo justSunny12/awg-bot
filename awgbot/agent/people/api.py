@@ -24,10 +24,11 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, ON_HOST, USERS, ProfileId, rule
 from awgbot.agent.blocks.model import Blocked, ManualProfile, ManualProfiles
+from awgbot.agent.devices.model import Device
 from awgbot.agent.devices.model import Name as DeviceName
-from awgbot.agent.people.model import Bootstrap, FriendDevice, PauseDays, Recipient, Removed
+from awgbot.agent.people.model import Bootstrap, PauseDays, Recipient, Removed
 from awgbot.agent.subscription.model import Kind
-from awgbot.agent.users.model import Created, DeviceLimit, Name, ProfileSet
+from awgbot.agent.users.model import DeviceLimit, Name, Profile, ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
 
@@ -36,11 +37,12 @@ class Api(Protocol):
     @act
     @rule(ADMINS, via=CHAT)
     def create(self, name: Name, device_limit: DeviceLimit, kind: Kind | None = None,
-               traffic_limit: Bytes = Bytes(0)) -> Created:
+               traffic_limit: Bytes = Bytes(0)) -> Profile:
         """Завести профиль, ждущий приглашения, со сроком и пределом — одной транзакцией:
         `users.create` → `traffic.limit_profile_put` (если предел назван; без слов) →
         `subscription.start(profile, kind)` (`None` — без срока). Вида периода нет в настройках —
-        `failed{kind}` с `KindData`, профиля нет. Никому не говорится. Мгновенная."""
+        `failed{kind}` с `KindData`, профиля нет. Кода приглашения не выпускает — это `users.invite`:
+        повтор заведения тем же ключом отдаёт тот же профиль. Никому не говорится. Мгновенная."""
 
     @act
     @rule(ADMINS, arg="profile", via=CHAT, target="profile")
@@ -86,13 +88,14 @@ class Api(Protocol):
 
     @act
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
-    def friend_device(self, profile: ProfileId, name: DeviceName, limit: Bytes = Bytes(0)) -> FriendDevice:
-        """Устройство для друга: устройство, предел трафика и код передачи.
+    def device_limited(self, profile: ProfileId, name: DeviceName, limit: Bytes = Bytes(0)) -> Device:
+        """Устройство с пределом трафика — одной операцией; кода передачи не выпускает (это
+        `devices.handover`: повтор заведения тем же ключом отдаёт то же устройство).
 
         Порядок: `devices.add(profile, name)` (его отказы и откаты — в нём: ничего не заведено) →
-        одной транзакцией `traffic.limit_device_put(device, limit)` (если предел назван) и
-        `devices.handover(device)`. Отказ второго шага (`failed{over_profile}` — предел профиля
-        понизили; отказ кода) убирает заведённое устройство компенсацией — `devices.discard`:
+        `traffic.limit_device_put(device, limit)` (если предел назван). Отказ второго шага
+        (`failed{over_profile}` — предел профиля понизили) убирает заведённое устройство
+        компенсацией — `devices.discard`:
         пир, блокировка адреса, запись и двойник окна переезда, без архива и без слов. Отказ
         операции — отказ шага. Откат не снял пир — запись остаётся (иначе доступ работал бы без
         записи, по которой его найти), строка журнала; отказ операции — тот же отказ шага.
@@ -133,7 +136,7 @@ class Api(Protocol):
         номера, с привязками. Служебный и профиль без участника пропускаются."""
 
 
-_ALL: Final = frozenset({"create", "remove", "block", "unblock", "friend_device", "admin_bootstrap", "recipients"})
+_ALL: Final = frozenset({"create", "remove", "block", "unblock", "device_limited", "admin_bootstrap", "recipients"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

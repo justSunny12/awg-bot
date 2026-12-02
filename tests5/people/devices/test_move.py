@@ -131,7 +131,7 @@ def test_move_targets_are_owner_profiles_but_the_current_one(w):
 def test_rehome_gives_the_device_to_its_holder_without_counting_seats(w):
     a = w.user(700, limit=0)
     d = w.dev(a)
-    new_owner = w.users.create("Heir", 1).profile.id
+    new_owner = w.users.create("Heir", 1).id
     w.hand(d, 700, 800)
     w.devices.rehome(d, new_owner)
     got = w.devices.get(d)
@@ -142,7 +142,7 @@ def test_rehome_gives_the_device_to_its_holder_without_counting_seats(w):
 def test_rehome_does_not_count_seats(w):
     a = w.user(700)
     d1, d2 = w.dev(a, "x"), w.dev(a, "y")
-    heir = w.users.create("Heir", 1).profile.id
+    heir = w.users.create("Heir", 1).id
     w.devices.rehome(d1, heir)
     w.devices.rehome(d2, heir)
     s = w.devices.seats(heir)

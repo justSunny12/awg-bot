@@ -138,7 +138,7 @@ class Api(Protocol):
     def code_live(self, purpose: TargetPurpose, target: TargetId) -> bool:
         """Есть ли у цели живой код."""
 
-    @act(secret=True)
+    @act
     @rule(ADMINS, via=TERMINAL, unclaimed=True)
     def admin_code(self, mode: AdminMode) -> Issued:
         """Код администратора; прежний гаснет. «Первый» — на сутки (`ADMIN_FIRST_CODE_S`), при

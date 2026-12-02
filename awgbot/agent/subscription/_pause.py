@@ -17,7 +17,7 @@ from awgbot.agent.subscription import _credit, _say
 from awgbot.agent.subscription._ctx import Ctx
 from awgbot.agent.subscription._period import failed, must, time
 from awgbot.agent.subscription._time import DAY_S, ceil_days, seconds
-from awgbot.agent.subscription.model import ADMIN_PAUSE, CODE_LEN, NO_PAUSE, Paused, Resumed
+from awgbot.agent.subscription.model import ADMIN_PAUSE, CODE_LEN, NO_PAUSE, NOT_PAUSED, Paused, Resumed
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -60,18 +60,30 @@ def enter(ctx: Ctx, profile: ProfileId, days: int | None) -> Paused:
         reserved = avail if days is None else max(0, min(int(days), avail))
         if expired or reserved <= 0 or not st.end:
             raise failed(NO_PAUSE)
-        # код выхода письмом — при каждом входе, даже если выход письмом выключен: код безвреден, а
-        # включат выход позже — сработает
-        resume_code = code(ctx)
+        # кода выхода письмом вход не заводит: показать его можно только один раз, а повтор заведения тем
+        # же ключом должен вернуть ответ целиком — код выпускает отдельное действие (`issue_code`)
         since = t.moment(now)
         ctx.store.pause_put(profile, since=since, reserved=reserved, used=st.pause_used,
-                            balance=st.pause_balance - reserved, mode="user", code=resume_code)
+                            balance=st.pause_balance - reserved, mode="user")
         ctx.store.sub_set(profile, {"period_end": t.days(st.end, reserved)})
         _say.reason(ctx, profile, "paused", True)
         for d, to in _say.holders(ctx, profile):
             ctx.events.emit(ev.evt_subscription_paused, "", {"profile": _say.ref(ctx, profile),
                                                              "device": _say.device_ref(d)}, to=[to])
-    return Paused(reserved_days=reserved, until=Moment(t.moment(now + timedelta(days=reserved))), code=resume_code)
+    return Paused(reserved_days=reserved, until=Moment(t.moment(now + timedelta(days=reserved))))
+
+
+def issue_code(ctx: Ctx, profile: ProfileId) -> str:
+    """Код выхода письмом идущей приостановке владельца; прежний гаснет. Эпизод и счёт не трогаются:
+    строка переписывается теми же значениями с новым кодом."""
+    with ctx.store.tx(immediate=True):
+        st = must(ctx, profile)
+        if st is None or not st.paused or (st.pause_mode or "user") != "user":
+            raise failed(NOT_PAUSED)
+        fresh = code(ctx)
+        ctx.store.pause_put(profile, since=st.pause_since, reserved=st.pause_reserved, used=st.pause_used,
+                            balance=st.pause_balance, mode=st.pause_mode, saved_end=st.pause_saved_end, code=fresh)
+    return fresh
 
 
 def enter_admin(ctx: Ctx, profile: ProfileId, days: int) -> int:
@@ -232,4 +244,4 @@ def tick(ctx: Ctx) -> list[ProfileId]:
     return out
 
 
-__all__ = ["How", "can_pause", "code", "enter", "enter_admin", "leave", "resume", "resume_admin", "said", "tick"]
+__all__ = ["How", "can_pause", "code", "enter", "enter_admin", "issue_code", "leave", "resume", "resume_admin", "said", "tick"]

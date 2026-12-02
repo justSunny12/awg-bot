@@ -21,7 +21,7 @@ def _bare(w) -> int:
 
 
 def test_activate_gives_the_pending_profile_its_participant(w):
-    p = w.users.create("Ann", 0).profile.id
+    p = w.users.create("Ann", 0).id
     part = _bare(w)
     got = w.users.activate(p, part)
     assert (got.state, got.participant) == ("active", part)
@@ -31,7 +31,7 @@ def test_activate_gives_the_pending_profile_its_participant(w):
 
 def test_a_participant_with_an_own_profile_cannot_take_a_second(w):
     first = w.user(700)
-    other = w.users.create("Bob", 0).profile.id
+    other = w.users.create("Bob", 0).id
     with pytest.raises(ApiError) as e:
         w.users.activate(other, w.participant_of(first))
     assert why(e) == ("failed", "has_access")
@@ -54,7 +54,7 @@ def test_a_holder_profile_does_not_stop_the_participant_from_activating(w):
     part = w.participant_of(first)                        # сам он остался (`upgraded`)
     w.users.remove(first, "upgraded")
     holder = w.users.holder_ensure(part, "").id
-    p = w.users.create("Ann", 0).profile.id
+    p = w.users.create("Ann", 0).id
     assert w.users.remove(holder, "upgraded", p) is True
     assert w.users.activate(p, part).participant == part
     owned = w.users.of_participant(part)

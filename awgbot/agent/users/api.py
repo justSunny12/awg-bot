@@ -13,7 +13,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS, ParticipantId, ProfileId, internal, rule
 from awgbot.agent.identity.model import Issued
-from awgbot.agent.users.model import (Created, DeviceLimit, Leaving, Name, Order, Owned, PageLimit, Person, Profile,
+from awgbot.agent.users.model import (DeviceLimit, Leaving, Name, Order, Owned, PageLimit, Person, Profile,
                                       ProfileSet, Recipients, Title)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Page
@@ -73,7 +73,8 @@ class Api(Protocol):
     @act
     @rule(ADMINS, arg="profile", via=CHAT, target="profile")
     def invite(self, profile: ProfileId) -> Issued:
-        """Приглашение заново: прежний код гаснет. Уже предъявлено — `failed{active}`."""
+        """Код приглашения профиля, ждущего активации; прежний гаснет. Уже предъявлено —
+        `failed{active}`. Первый выпуск — тоже здесь: заведение (`people.create`) кода не выпускает."""
 
     @act
     @rule(ADMINS, arg="profile", via=CHAT, target="profile")
@@ -90,9 +91,9 @@ class Api(Protocol):
     # ── для модулей агента ───────────────────────────────────────────────────
     @act
     @internal
-    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
-        """Профиль, ждущий приглашения, и его код. Только строка профиля: срок и предел задаёт
-        сценарий (`people.create`) в той же транзакции."""
+    def create(self, name: Name, device_limit: DeviceLimit) -> Profile:
+        """Профиль, ждущий приглашения, — без кода: его выпускает `invite`. Только строка профиля:
+        срок и предел задаёт сценарий (`people.create`) в той же транзакции."""
 
     @act
     @internal

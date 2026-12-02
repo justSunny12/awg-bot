@@ -21,7 +21,7 @@ from awgbot.proto.ops import kind_of, ops_of
 from tests5.kit.events import shipped
 
 OPS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
-       "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause", "resume", "start",
+       "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause", "resume_code", "resume", "start",
        "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck", "expiry_tick", "pause_tick"}
 READS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
          "code_live"}
@@ -32,7 +32,7 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"subscription": sub_api.Api}).items()}
 
 
-def test_the_contract_has_exactly_the_twenty_five_operations():
+def test_the_contract_has_exactly_the_twenty_six_operations():
     ops = ops_of(sub_api.Api, "subscription")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -78,7 +78,7 @@ def test_announcement_days_are_granted_by_the_admin_from_the_chat(rules, op):
     assert rules[op] == Rule(roles=ADMINS, via=CHAT)
 
 
-@pytest.mark.parametrize("op", ["grace_take", "pause", "resume"])
+@pytest.mark.parametrize("op", ["grace_take", "pause", "resume_code", "resume"])
 def test_the_owner_acts_on_his_profile_from_the_chat(rules, op):
     """`profile`: держатель переданного устройства подпиской владельца не распоряжается."""
     assert rules[op] == Rule(roles=USERS, owning="profile", arg="profile", via=CHAT, target="profile")
@@ -100,6 +100,14 @@ def test_the_only_flag_is_notify_and_it_tells_by_default(op):
 def test_resume_by_code_has_no_tell_flag_and_say_is_gone():
     assert list(inspect.signature(sub_api.Api.resume_by_code).parameters) == ["self", "code"]
     assert "say" not in set(ops_of(sub_api.Api, "subscription"))
+
+
+def test_only_the_issue_of_the_resume_code_carries_a_secret():
+    """Код выхода — секрет на один показ: его отдаёт только выпуск; заведение приостановки его не несёт, и
+    повтор приостановки тем же ключом отдаёт ответ целиком."""
+    assert MethodCodec(sub_api.Api.resume_code, owner="subscription").secret_result is True
+    assert MethodCodec(sub_api.Api.pause, owner="subscription").secret_result is False
+    assert set(sub_model.Paused.__dataclass_fields__) == {"reserved_days", "until"}
 
 
 def test_profile_leaving_is_a_port_not_an_operation():

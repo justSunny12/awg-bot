@@ -18,10 +18,11 @@ from typing import Any
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Resources
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import BindingRef, Claimed
+from awgbot.agent.identity.model import BindingRef, Claimed, Issued
 from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.users.model import Created
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import Profile
 from awgbot.bot.agent import Link, acting, written
 from tests5.bot._chat import BOT_ID
 from tests5.kit import FakeClock
@@ -60,11 +61,19 @@ async def admin(w: World, uid: int = ADMIN) -> None:
     w.inner("users").admin_ensure()
 
 
-async def profile(w: World, name: str, limit: int = 3, kind: str | None = None) -> Created:
-    """Профиль, ждущий приглашения, от администратора (4.2.0: `db.add_client` в `shots_client.py`); код
-    приглашения — в ответе."""
-    got: Created = await w.wire(w.admin, people_api.Api, "people", "create", name, limit, kind)
-    return got
+@dataclass(frozen=True)
+class Made:
+    """Новый профиль и код его приглашения."""
+    profile: Profile
+    invite: Issued
+
+
+async def profile(w: World, name: str, limit: int = 3, kind: str | None = None) -> Made:
+    """Профиль, ждущий приглашения, от администратора (4.2.0: `db.add_client` в `shots_client.py`) и код
+    приглашения — как их получает бот: заведение, затем выпуск кода."""
+    got: Profile = await w.wire(w.admin, people_api.Api, "people", "create", name, limit, kind)
+    issued: Issued = await w.wire(w.admin, users_api.Api, "users", "invite", got.id)
+    return Made(got, issued)
 
 
 async def claim(w: World, uid: int, code: str, label: str = "P") -> Claimed:
@@ -99,4 +108,4 @@ async def measure(w: World) -> Resources:
     return got
 
 
-__all__ = ["ADMIN", "PERSON", "World", "admin", "at", "claim", "dates", "measure", "profile", "seen"]
+__all__ = ["ADMIN", "PERSON", "Made", "World", "admin", "at", "claim", "dates", "measure", "profile", "seen"]

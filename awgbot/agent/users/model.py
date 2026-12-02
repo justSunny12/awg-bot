@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import ParticipantId, ProfileId
-from awgbot.agent.identity.model import BindingRef, Issued, Label
+from awgbot.agent.identity.model import BindingRef, Label
 from awgbot.proto.types import Max, Min, Moment
 
 Name = Annotated[str, Min(1), Max(64)]                   # имя, которое даёт человек (ввод)
@@ -46,13 +46,6 @@ class Profile:
     participant: ParticipantId | None                    # `None` — приглашение не предъявлено, служебный
     device_limit: DeviceLimit
     created_at: Moment
-
-
-@dataclass(frozen=True)
-class Created:
-    """Новый профиль и его приглашение — код показывается один раз."""
-    profile: Profile
-    invite: Issued
 
 
 @dataclass(frozen=True)
@@ -94,6 +87,6 @@ NOT_EMPTY: Final = "not_empty"                           # у профиля е�
 NO_ADMIN: Final = "no_admin"                             # участника с ролью `admin` нет
 TARGET_GONE: Final = "target_gone"                       # код `identity` (`activate`: профиль-цель не ждёт приглашения)
 
-__all__ = ["ACTIVE", "Created", "DeviceLimit", "Failed", "HAS_ACCESS", "Kind", "Leaving", "NOT_EMPTY", "NO_ADMIN",
+__all__ = ["ACTIVE", "DeviceLimit", "Failed", "HAS_ACCESS", "Kind", "Leaving", "NOT_EMPTY", "NO_ADMIN",
            "NO_PROFILE", "Name", "Order", "Owned", "PageLimit", "Person", "Profile", "ProfileSet", "Recipient",
            "Recipients", "SERVICE", "State", "TARGET_GONE", "Title"]

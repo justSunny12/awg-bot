@@ -47,7 +47,7 @@ def test_the_admin_profile_is_not_told_of_its_own_seats(w):
 
 
 def test_a_pending_profile_has_nobody_to_tell(w):
-    p = w.users.create("Ann", 1).profile.id
+    p = w.users.create("Ann", 1).id
     w.users.limit_put(p, 3)
     assert w.users.get(p).device_limit == 3
     assert w.events("users").of(EVT) == []

@@ -240,10 +240,11 @@ class People:
 
     def profile(self, tg: int, name: str, kind: str | None) -> int:
         created = self.api("users").create(name, 0)
+        code = self.api("users").invite(created.id).code
         self.as_(f"telegram:{tg}")
-        self.api("identity").claim(created.invite.code, "", "")
+        self.api("identity").claim(code, "", "")
         self.as_(None)
-        pid = int(created.profile.id)
+        pid = int(created.id)
         if kind is not None:
             with self.kernel.tx(immediate=True):
                 self.api("subscription").start(pid, kind)

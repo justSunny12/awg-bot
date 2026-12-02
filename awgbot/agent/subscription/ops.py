@@ -92,6 +92,9 @@ class Subscription:
     def pause(self, profile: ProfileId, days: Days | None = None) -> Paused:
         return _pause.enter(self._ctx, profile, days)
 
+    def resume_code(self, profile: ProfileId) -> ResumeCode:
+        return _pause.issue_code(self._ctx, profile)
+
     def resume(self, profile: ProfileId, notify: bool = True) -> Resumed:
         return _pause.resume(self._ctx, profile, notify, owner_only=not self._admin_acts())
 

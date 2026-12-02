@@ -21,9 +21,11 @@ def _why(e):
 
 
 def _invited(w, created, tg):
+    with w.as_(1):
+        code = w.users.invite(created.id).code
     with w.as_(tg):
-        w.identity.claim(created.invite.code, "", "")
-    return created.profile.id
+        w.identity.claim(code, "", "")
+    return created.id
 
 
 # ── создание ─────────────────────────────────────────────────────────────────
@@ -31,16 +33,16 @@ def _invited(w, created, tg):
 def test_create_makes_a_pending_profile_with_its_term_and_limit(w):
     with w.as_(1):
         got = w.people.create("Ann", 3, "month", 5 * GB)
-    p = got.profile.id
-    assert (got.profile.state, got.profile.device_limit, got.profile.name) == ("pending", 3, "Ann")
-    assert got.invite.code, "код приглашения не выдан"
+    p = got.id
+    assert (got.state, got.device_limit, got.name) == ("pending", 3, "Ann")
+    assert not w.identity.code_live("profile", p), "заведение выпустило код приглашения"
     assert w.subscription.get(p).kind == "month"
     assert w.traffic.month(p).limit == 5 * GB
 
 
 def test_create_without_kind_and_limit_makes_an_unlimited_profile(w):
     with w.as_(1):
-        p = w.people.create("Ann", 0).profile.id
+        p = w.people.create("Ann", 0).id
     assert w.subscription.get(p).kind is None and w.traffic.month(p).limit == 0
 
 
@@ -92,9 +94,10 @@ def test_remove_takes_the_devices_then_the_profile_and_all_about_it(w):
 def test_the_removed_profile_invite_opens_nothing(w):
     with w.as_(1):
         created = w.people.create("Ann", 0)
-        w.people.remove(created.profile.id)
+        code = w.users.invite(created.id).code
+        w.people.remove(created.id)
     with w.as_(700), pytest.raises(ApiError) as e:
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(code, "", "")
     assert e.value.name == "failed"
 
 
@@ -187,6 +190,6 @@ def test_the_holder_of_a_profile_device_is_a_recipient(w):
 
 def test_the_service_profile_and_a_pending_profile_are_skipped(w):
     with w.as_(1):
-        pending = w.people.create("P", 0).profile.id
+        pending = w.people.create("P", 0).id
     assert w.people.recipients([w.users.service(), pending]) == []
 

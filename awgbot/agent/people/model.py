@@ -12,7 +12,7 @@ from typing import Annotated, Final
 from awgbot.agent.access.model import DeviceId, ParticipantId, ProfileId
 from awgbot.agent.devices.model import Device
 from awgbot.agent.devices.model import Removed as DeviceRemoved
-from awgbot.agent.identity.model import BindingRef, Issued
+from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.types import Max, Min
 
@@ -26,13 +26,6 @@ class Removed:
     done: bool
     kept: list[DeviceId]
     gone: list[DeviceRemoved]
-
-
-@dataclass(frozen=True)
-class FriendDevice:
-    """Устройство для друга: запись (код передачи выпущен) и сам код — показывается один раз."""
-    device: Device
-    code: Issued
 
 
 @dataclass(frozen=True)
@@ -59,4 +52,4 @@ TELL_ACTIVATION: Final = Setting("notifications.client_events.activation", True,
                                  "agent/notifications.yaml", settable=True)
 SETTINGS: Final = (TELL_ACTIVATION,)
 
-__all__ = ["Bootstrap", "FriendDevice", "PauseDays", "Recipient", "Removed", "SETTINGS", "TELL_ACTIVATION"]
+__all__ = ["Bootstrap", "PauseDays", "Recipient", "Removed", "SETTINGS", "TELL_ACTIVATION"]

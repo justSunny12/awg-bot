@@ -152,7 +152,14 @@ class Api(Protocol):
         """Приостановить: `days` дней со счёта (`None` — весь счёт; больше счёта — сколько есть),
         конец сдвигается, `paused` — на профиль и устройства. Нельзя (`Sub.can_pause` ложно:
         уже идёт, счёт пуст, срока нет, подписка истекла) — `failed{no_pause}`.
-        Держателям — `evt_subscription_paused`."""
+        Держателям — `evt_subscription_paused`. Кода выхода письмом не заводит — его выпускает
+        `resume_code`; до него выйти письмом нечем."""
+
+    @act
+    @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
+    def resume_code(self, profile: ProfileId) -> ResumeCode:
+        """Код выхода из приостановки письмом; прежний гаснет. Идёт не приостановка владельца —
+        `failed{not_paused}`. Код живёт, пока идёт эта приостановка: выход любым путём его гасит."""
 
     @act
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
@@ -231,7 +238,7 @@ class Api(Protocol):
 
 _ALL: Final = frozenset({"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds",
                          "rules", "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause",
-                         "resume", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck",
+                         "resume_code", "resume", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck",
                          "expiry_tick", "pause_tick"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 

@@ -16,15 +16,23 @@ from awgbot.proto.eventq import To
 ACTIVATED, UPGRADED = "evt_profile_invite_activated", "evt_profile_guest_upgraded"
 
 
+class _Made:
+    """Профиль от администратора и код его приглашения — заведение, затем выпуск."""
+
+    def __init__(self, profile, code):
+        self.profile, self.code = profile, code
+
+
 def _create(w, name="New", limit=0, kind="year"):
     with w.as_(1):
-        return w.people.create(name, limit, kind)
+        profile = w.people.create(name, limit, kind)
+        return _Made(profile, w.users.invite(profile.id).code)
 
 
 def test_activation_tells_the_admin_with_the_account(w):
     created = _create(w)
     with w.as_(700):
-        w.identity.claim(created.invite.code, "DUMMY-label", "")
+        w.identity.claim(created.code, "DUMMY-label", "")
     got = w.events("people").of(ACTIVATED)
     assert [(e.variant, {t.role for t in e.to}) for e in got] == [("plain", {"admin"})]
     assert got[0].fields["profile"]["id"] == created.profile.id
@@ -35,7 +43,7 @@ def test_activation_is_silent_when_switched_off(make):
     w = make(settings={"notifications.client_events.activation": False})
     created = _create(w)
     with w.as_(700):
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     assert w.users.get(created.profile.id).state == "active"
     assert w.events("people").of(ACTIVATED) == []
 
@@ -44,7 +52,7 @@ def test_a_participant_with_his_own_profile_cannot_take_another(w):
     w.user(700, "Mine")
     created = _create(w)
     with w.as_(700), pytest.raises(ApiError) as e:
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     assert (e.value.name, e.value.data.get("why")) == ("failed", "has_access")
     assert w.users.get(created.profile.id).state == "pending"
     assert w.identity.code_live("profile", created.profile.id), "отказ погасил приглашение"
@@ -67,7 +75,7 @@ def test_the_holder_becomes_the_owner_of_every_lent_device(w):
     created = _create(w, limit=1)                         # мест меньше, чем переехавших: «2 из 1» честно
     part = w.users.get(holder).participant
     with w.as_(800):
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     target = created.profile.id
     assert {w.devices.get(a).profile, w.devices.get(b).profile} == {target}, \
         "переданное не переехало к новому владельцу"
@@ -84,7 +92,7 @@ def test_the_moved_devices_follow_the_new_owner_terms(w):
     assert "paused" in w.reasons(a)
     created = _create(w)
     with w.as_(800):
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     assert "paused" not in w.reasons(a) and "paused" not in w.reasons(b), \
         "переехавшие устройства несут приостановку прежнего владельца"
 
@@ -94,7 +102,7 @@ def test_the_upgrade_tells_the_admin_and_the_former_owner(w):
     created = _create(w)
     w.events("people").clear()                            # активация профиля владельца при заведении стенда
     with w.as_(800):
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     act = w.events("people").of(ACTIVATED)
     assert [e.variant for e in act] == ["guest_upgraded"]
     assert act[0].fields["donor"]["id"] == owner
@@ -108,6 +116,6 @@ def test_the_holders_personal_list_goes_to_the_heir(w):
     owner, a, b, holder = _held_two(w)
     created = _create(w)
     with w.as_(800):
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(created.code, "", "")
     assert (holder, "upgraded", created.profile.id) in [x for _, x in w.leaving.of("profile_leaving")], \
         "личный список держателя не передан наследнику"

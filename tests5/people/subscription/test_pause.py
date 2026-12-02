@@ -40,7 +40,7 @@ def test_pause_takes_days_from_the_account_shifts_the_end_and_closes_access(w):
     with w.as_(700):
         got = w.subscription.pause(p, 5)
     assert got.reserved_days == 5 and _at(got.until) == w.clock.now() + timedelta(days=5)
-    assert len(got.code) >= 4, "код выхода письмом не выдан"
+    assert w.subscription.code_live() is False, "приостановка сама завела код выхода письмом"
     s = w.subscription.get(p)
     assert _at(s.end) == end + timedelta(days=5), "конец не сдвинут на взятые дни"
     assert (s.pause.mode, s.pause.reserved_days, s.pause_balance) == ("user", 5, 23)
@@ -60,7 +60,8 @@ def test_pause_without_days_takes_the_whole_account_and_more_than_it_takes_what_
 def test_the_code_is_shown_only_in_the_answer(w):
     p = _year(w)
     with w.as_(700):
-        code = w.subscription.pause(p, 3).code
+        w.subscription.pause(p, 3)
+        code = w.subscription.resume_code(p)
     assert code not in repr(w.subscription.get(p)), "код выхода виден в чтении подписки"
     assert all(code not in repr(e.fields) for e in w.events("subscription").of(PAUSED))
 
@@ -255,7 +256,8 @@ def test_a_due_owner_pause_ends_by_itself(w):
 def test_the_code_lifts_the_owner_pause_once(w):
     p = _year(w)
     with w.as_(700):
-        code = w.subscription.pause(p, 5).code
+        w.subscription.pause(p, 5)
+        code = w.subscription.resume_code(p)
     assert w.subscription.code_live() is True
     got = w.subscription.resume_by_code(code)
     assert got is not None and got.profile == p
@@ -278,7 +280,8 @@ def test_the_mail_tick_lifts_by_the_letter_subject_and_replies(w):
     mail.enabled = True
     p = _year(w)
     with w.as_(700):
-        code = w.subscription.pause(p, 5).code
+        w.subscription.pause(p, 5)
+        code = w.subscription.resume_code(p)
     mail.letter(code)
     assert w.subscription.mail_codes() == 1
     assert w.subscription.get(p).pause is None
@@ -291,6 +294,7 @@ def test_the_mail_tick_reads_nothing_when_the_exit_by_mail_is_off_or_no_code_liv
     assert w.subscription.mail_codes() == 0                 # кода нет
     with w.as_(700):
         w.subscription.pause(p, 5)
+        w.subscription.resume_code(p)
     assert w.subscription.mail_codes() == 0                 # выход письмом выключен
     assert mail.api.calls_of("unread_take") == [], "ящик читается без нужды"
 
@@ -301,6 +305,7 @@ def test_an_unread_mailbox_is_not_a_failure_and_the_pause_stays(w):
     p = _year(w)
     with w.as_(700):
         w.subscription.pause(p, 5)
+        w.subscription.resume_code(p)
     mail.api.reset("unread_take").refuse("unread_take", "failed", {"why": "read", "check": "", "detail": "DUMMY"})
     try:
         w.subscription.mail_codes()

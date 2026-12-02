@@ -6,7 +6,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import Max, Min, Moment
+from awgbot.proto.types import Hidden, Max, Min, Moment
 
 Kind = Literal["day", "week", "month", "year", "never"]
 KIND_MIN_DAYS: Final[dict[Kind, int]] = {"day": 1, "week": 7, "month": 28, "year": 365}
@@ -14,7 +14,7 @@ Status = Literal["active", "expired"]
 PauseMode = Literal["user", "admin_fixed", "admin_open"]
 Days = Annotated[int, Min(1), Max(3650)]
 AdminDays = Annotated[int, Min(0), Max(3650)]            # приостановка администратора: 0 — без срока
-ResumeCode = Annotated[str, Min(4), Max(64)]
+ResumeCode = Annotated[str, Min(4), Max(64), Hidden()]   # секрет: показывается один раз
 KindText = Annotated[str, Max(64)]                       # подпись вида периода из настроек; пусто — назовёт показ
 
 
@@ -136,10 +136,10 @@ class GraceTaken:
 
 @dataclass(frozen=True)
 class Paused:
-    """Приостановка владельца началась. `code` — код выхода письмом: показывается один раз."""
+    """Приостановка владельца началась. Кода выхода письмом в ответе нет: его выпускает
+    `subscription.resume_code` — повтор заведения тем же ключом отдаёт этот ответ целиком."""
     reserved_days: Annotated[int, Min(1)]
     until: Moment
-    code: ResumeCode
 
 
 @dataclass(frozen=True)

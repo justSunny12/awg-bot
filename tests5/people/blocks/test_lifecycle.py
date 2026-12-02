@@ -133,7 +133,7 @@ def test_rehomed_follows_only_the_subscription_of_the_new_owner(w):
     w.blocks.device_put(d, "expiry", True)
     with w.as_(1):
         w.blocks.device_block(d, "admin_notified")
-    heir = w.users.create("Heir", 0).profile.id
+    heir = w.users.create("Heir", 0).id
     w.blocks.profile_put(heir, "paused", True)
     w.blocks.profile_put(heir, "traffic_profile", True)
     w.devices.rehome(d, heir)

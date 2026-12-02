@@ -18,7 +18,7 @@ LAYERS = ["devices.Dependents", "blocks.Dependents", "traffic.Dependents", "subs
 
 
 def test_remove_tells_every_dependent_in_layer_order_and_takes_the_profile(w):
-    p = w.users.create("Ann", 0).profile.id
+    p = w.users.create("Ann", 0).id
     assert w.users.remove(p) is True
     assert w.leaving.of("profile_leaving") == [(n, (p, "deleted", None)) for n in LAYERS], \
         "не все строки соседей узнали об уходе профиля или не в порядке слоёв"
@@ -29,10 +29,11 @@ def test_remove_tells_every_dependent_in_layer_order_and_takes_the_profile(w):
 
 def test_remove_kills_the_invite_code(w):
     created = w.users.create("Ann", 0)
-    w.users.remove(created.profile.id)
-    assert not w.identity.code_live("profile", created.profile.id), "код приглашения удалённого профиля жив"
+    code = w.users.invite(created.id).code
+    w.users.remove(created.id)
+    assert not w.identity.code_live("profile", created.id), "код приглашения удалённого профиля жив"
     with w.as_(700), pytest.raises(ApiError) as e:
-        w.identity.claim(created.invite.code, "", "")
+        w.identity.claim(code, "", "")
     assert why(e)[0] == "failed", "ссылка удалённого профиля что-то открыла"
 
 
@@ -49,7 +50,7 @@ def test_remove_drops_a_participant_without_roles(w):
 def test_a_holder_that_became_the_owner_keeps_the_participant(w):
     """`upgraded`: держатель стал владельцем — его участник активирует наследника."""
     p = w.user(700)
-    heir = w.users.create("Heir", 0).profile.id
+    heir = w.users.create("Heir", 0).id
     part = w.participant_of(p)
     w.users.remove(p, why="upgraded", heir=heir)
     assert w.identity.get(part).id == part, "участник ушёл вместе с профилем-держателем"
@@ -65,7 +66,7 @@ def test_remove_is_signalled_to_the_interfaces(w):
 
 
 def test_a_second_remove_is_false_and_tells_nobody(w):
-    p = w.users.create("Ann", 0).profile.id
+    p = w.users.create("Ann", 0).id
     w.users.remove(p)
     calls = len(w.leaving.calls)
     assert w.users.remove(p) is False
@@ -85,7 +86,8 @@ def test_the_service_and_the_admin_profile_are_not_removed(w, which):
 def test_a_failing_dependent_rolls_the_whole_remove_back(w):
     """Сбой исполнения откатывает снятие целиком: профиль, код и участник на месте."""
     p = w.user(700)
-    pending = w.users.create("Bob", 0).profile.id
+    pending = w.users.create("Bob", 0).id
+    w.users.invite(pending)
     part = w.participant_of(p)
     boom = RuntimeError("DUMMY: сбой соседа")
     fakes = {name: f for name, f in zip(LAYERS, w.binds["users.dependents"].get())}
