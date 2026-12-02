@@ -111,7 +111,7 @@ def test_a_new_command_takes_down_the_settings_copy_question_of_the_previous_ser
     from tests5.gw.join._make import token
     keep = rig.assembled.of("gw.keep").api._ctx                                  # type: ignore[attr-defined]
     with keep.store.tx():
-        keep.store.ask_put({"why": "device", "at": "", "from": "", "hash": "c" * 16,
+        keep.store.ask_put({"why": "device", "at": "", "hash": "c" * 16,
                             "items": {"conf": {}, "fw": {}, "mail": None}})
         keep.ask.asked("keep_dev")
     _joining(rig, monkeypatch).begin(token(rig.clock))                           # type: ignore[attr-defined]

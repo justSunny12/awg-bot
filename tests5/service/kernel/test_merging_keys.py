@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from awgbot.agent.kernel import merging, state
 from awgbot.agent.kernel.host import HostClient, HostRefused
 from awgbot.agent.kernel.merging import Ids, MergeError, Merging
-from awgbot.agent.kernel.wholedb import Ro, copy_file, open_ro
+from awgbot.agent.kernel.wholedb import copy_file, open_ro
 from awgbot.agent.kernel.wiring import Built
 from awgbot.proto import owners
 from tests5.kit.db import kernel_db

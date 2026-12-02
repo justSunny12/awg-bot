@@ -55,13 +55,24 @@ def _without(value: object, fields: tuple[str, ...]) -> object:
 
 
 # копия настроек шлюза: текущему слоту на читаемой живой — живая (значение другое целиком), слоту из копии и
-# любому при нечитаемой живой — блок копии без пометки вопроса; оба множества — по описанию корпуса тем же
-# признаком, которым судит слияние, а не перечнем имён: новый сценарий не окажется молча вне правила или под ним
+# любому при нечитаемой живой — блок копии без пометки вопроса; пары «сценарий → слот» — по описанию корпуса тем
+# же признаком, которым судит слияние, а не перечнем имён. Правило — одной записью на номер слота с одним путём:
+# `covers` берёт произведение сценариев и путей, и общие множества прикрыли бы в сценарии и чужой слот (добавленный
+# после копии), а по слоту произведение совпадает с парами — новый сценарий не окажется молча вне правила или под
+# ним
 _KEPT_CASES = ("same", "rekeyed", "device", "twin")
 _KEPT = sorted({(s.name, n) for s in scenarios.SCENARIOS if not s.live.unreadable
                 for n, c in s.cases if c in _KEPT_CASES})
 _COPIED = sorted({(s.name, n) for s in scenarios.SCENARIOS
                   for n, c in s.cases if c == "restored" or (s.live.unreadable and c in _KEPT_CASES)})
+
+
+def _by_slot(pairs: list[tuple[str, int]]) -> list[tuple[int, tuple[str, ...]]]:
+    """Пары «сценарий → слот» по номеру слота: сценарии, где этот слот попадает под правило."""
+    out: dict[int, set[str]] = {}
+    for name, slot in pairs:
+        out.setdefault(slot, set()).add(name)
+    return [(slot, tuple(sorted(names))) for slot, names in sorted(out.items())]
 
 
 ALLOWED: tuple[Allowed, ...] = (
@@ -74,12 +85,12 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed(("clean_removed_added", "foreign_removed_added"), ("state/gwkeep_1",),
             "слот, снятый и назначенный заново после копии, берёт копию настроек шлюза живой базы: новому шлюзу — "
             "его настройки, а не копии снятого"),
-    Allowed(tuple(sorted({n for n, _ in _KEPT})), tuple(sorted({f"state/gwkeep_{k}" for _, k in _KEPT})),
-            "текущему слоту — его живая копия настроек шлюза, а не блок из резервной копии с вопросом «вернуть?»: "
-            "шлюз остаётся на своих настройках"),
-    Allowed(tuple(sorted({n for n, _ in _COPIED})), tuple(sorted({f"state/gwkeep_{k}" for _, k in _COPIED})),
-            "блок из резервной копии кладётся без пометки вопроса: шлюз получит подтверждение и пришлёт свои "
-            "настройки сам", fields=("offer", "offer_from")),
+    *(Allowed(names, (f"state/gwkeep_{slot}",),
+              "текущему слоту — его живая копия настроек шлюза, а не блок из резервной копии с вопросом "
+              "«вернуть?»: шлюз остаётся на своих настройках") for slot, names in _by_slot(_KEPT)),
+    *(Allowed(names, (f"state/gwkeep_{slot}",),
+              "блок из резервной копии кладётся без пометки вопроса: шлюз получит подтверждение и пришлёт свои "
+              "настройки сам", fields=("offer", "offer_from")) for slot, names in _by_slot(_COPIED)),
     Allowed(("clean_*", "foreign_*"), tuple(f"state/{k}" for k in scenarios.HOST_FACTS),
             "факты хоста на другой линии — текущие: отметки, счётчики и признаки этого хоста, а не того, где снята "
             "копия"),

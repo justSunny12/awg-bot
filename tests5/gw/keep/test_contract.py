@@ -48,7 +48,7 @@ def test_there_is_no_question_about_the_copy_after_a_server_restore():
     assert "restore" not in kinds.KEEP_WHY and "restore" not in get_args(model.Why)
     assert "keep" not in get_args(ask_model.Section) and "keep" not in ask_model.ORDER
     assert "other" not in kinds.WORDS["keep_back"].fields and "from" not in kinds.WORDS["keep_back"].fields
-    assert {f.name for f in fields(ask_model.KeepQ)} == {"source", "at", "groups"}, "момент копии в вопросе"
+    assert {f.name for f in fields(ask_model.KeepQ)} == {"source", "at", "groups"}, "поля вопроса копии — ровно эти"
 
 
 def test_the_link_count_goes_not_more_often_than_six_hours():
