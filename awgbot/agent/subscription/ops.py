@@ -4,8 +4,8 @@
 объявления; причины `expiry` и `paused` ставит и снимает операциями модуля блокировок, счётчики периода
 обнуляет модуль трафика — в той же транзакции. Кто действует, тело узнаёт по актору вызова
 (`access.whoami`): владелец снимает только свою приостановку, администратору о взятой им самим отсрочке
-не говорится. Публичных методов вне `Api` нет; исполнение порта нижнего (`serves.py`) зовёт закрытое
-`_profile_leaving`, такты — `_expiry_tick`, `_mail_tick`.
+не говорится. Публичных методов вне `Api` нет; исполнения портов нижних (`serves.py`) зовут закрытые
+`_profile_leaving` и `_admin_paused`, такты — `_expiry_tick`, `_mail_tick`.
 """
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ class Subscription:
     def pause_tick(self) -> _ProfileIds:
         return _pause.tick(self._ctx)
 
-    # ── закрытое: исполнение порта нижнего и такты ───────────────────────────
+    # ── закрытое: исполнения портов нижних и такты ───────────────────────────
     def _profile_leaving(self, profile: ProfileId, why: Leaving) -> None:
         """Профиль уходит: срок — снимком в историю, приостановка и отсрочка — в историю, строки прочь."""
         ctx = self._ctx
@@ -131,6 +131,12 @@ class Subscription:
             ctx.store.pause_archive(profile, why, at)
             ctx.store.grace_archive(profile, why, at)
             ctx.store.sub_drop(profile)
+
+    def _admin_paused(self, profile: ProfileId) -> bool:
+        """Идёт приостановка администратора. Своего снимка нет: зовётся из снимка или транзакции
+        блокировок на том же соединении — вложенный снимок был бы тем же."""
+        st = self._ctx.store.state(profile)
+        return st is not None and st.paused and st.pause_mode in ("admin_fixed", "admin_open")
 
     def _expiry_tick(self) -> None:
         """Такт сроков: истечения и пороги, затем приостановки с вышедшим сроком."""

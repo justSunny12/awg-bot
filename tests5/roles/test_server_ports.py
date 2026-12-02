@@ -46,6 +46,7 @@ TABLE: dict[str, tuple[type, ...]] = {
     "notify.mail.egress": (mail_serves.Always,),
     "users.dependents": (devices_serves.Dependents, blocks_serves.Dependents, traffic_serves.Dependents,
                          subscription_serves.Dependents, routing_serves.Dependents),
+    "blocks.pauses": (subscription_serves.Pauses,),
     "devices.peering": (peers_serves.Peering,),
     "devices.lifecycle": (blocks_serves.Lifecycle, traffic_serves.Lifecycle, slots_serves.Lifecycle,
                           routing_serves.Lifecycle),

@@ -87,6 +87,30 @@ class Health:
         self.n += 1
 
 
+class AdminPauses:
+    """Порт `blocks.Pauses` без подписок: на паузе администратора — профили из `admin`; `calls` — кого
+    спрашивали, по порядку."""
+
+    def __init__(self) -> None:
+        self.admin: set[int] = set()
+        self.calls: list[int] = []
+
+    def by_admin(self, profile: Any) -> bool:
+        self.calls.append(int(profile))
+        return int(profile) in self.admin
+
+
+def seal_pauses(stack: Any) -> None:
+    """Порт `blocks.pauses`: подписки в стеке — их исполнение, иначе подставной `AdminPauses`
+    (`stack.ports["pauses"]`)."""
+    names = getattr(stack, "names", ())
+    if "subscription" in names:
+        from awgbot.agent.subscription import serves as subscription_serves
+        stack.binds["blocks.pauses"].put(subscription_serves.Pauses(stack.subscription))
+    else:
+        stack.binds["blocks.pauses"].put(stack.ports.setdefault("pauses", AdminPauses()))
+
+
 def ports(stack: Any) -> tuple[Drops, Health]:
     drops = stack.ports.setdefault("drops", Drops())
     health = stack.ports.setdefault("health", Health())
@@ -99,7 +123,8 @@ def build_blocks(stack: Any) -> Any:
     from awgbot.agent.blocks._host import core as blocks_host
     drops, health = ports(stack)
     return blocks_build.build(stack.base("blocks"), access=stack.access, users=stack.users, devices=stack.devices,
-                              health=health.api, host=blocks_host.Core(drops.host))
+                              health=health.api, host=blocks_host.Core(drops.host),
+                              pauses=stack.bind("blocks.pauses"))
 
 
 def seal_blocks(stack: Any, dependents: list[Any]) -> None:
@@ -112,4 +137,5 @@ def blocks_lifecycle(stack: Any) -> Any:
     return blocks_serves.Lifecycle(stack.blocks)
 
 
-__all__ = ["Drops", "Health", "blocks_lifecycle", "build_blocks", "ports", "seal_blocks"]
+__all__ = ["AdminPauses", "Drops", "Health", "blocks_lifecycle", "build_blocks", "ports", "seal_blocks",
+           "seal_pauses"]

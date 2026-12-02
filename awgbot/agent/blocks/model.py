@@ -16,14 +16,16 @@ ManualProfile = Literal["admin_silent", "admin_notified"]
 ManualDevices = Annotated[list[ManualDevice], Max(3)]
 ManualProfiles = Annotated[list[ManualProfile], Max(2)]
 
-HIDDEN: Final[frozenset[Reason]] = frozenset({"admin_silent"})   # пользователю и держателю не показываются
+HIDDEN: Final[frozenset[Reason]] = frozenset({"admin_silent"})   # всегда скрыта от пользователя и держателя
 # следствия подписки и предела профиля: на устройстве они всегда от владельца
 FROM_OWNER: Final[frozenset[Reason]] = frozenset({"expiry", "traffic_profile", "paused"})
 
 
 @dataclass(frozen=True)
 class Closure:
-    """Причины на цели. `reasons` — все; `shown` — без скрытых от пользователя и держателя."""
+    """Причины на цели. `reasons` — все; `shown` — без скрытых от пользователя и держателя: `admin_silent`
+    всегда; `paused` — когда идёт приостановка администратора, а из ручных причин на профиле-владельце
+    стоит только `admin_silent`."""
     reasons: list[Reason]
     shown: list[Reason]
 

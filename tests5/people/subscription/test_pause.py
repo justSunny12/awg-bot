@@ -185,7 +185,8 @@ def test_an_open_admin_pause_has_no_end_and_keeps_the_real_one(w):
     end = w.subscription.get(p).end
     assert w.subscription.pause_admin(p, 0) == 0
     s = w.subscription.get(p)
-    assert (s.pause.mode, s.pause.until, s.end, s.end_shown, s.left_s) == ("admin_open", None, None, end, 0)
+    assert (s.pause.mode, s.pause.until, s.end, s.end_shown) == ("admin_open", None, None, end)
+    assert s.left_s == int((_at(end) - w.clock.now()).total_seconds()), "остаток открытой приостановки — не до end_shown"
 
 
 def test_an_admin_pause_on_a_paused_or_unlimited_profile_does_nothing(w):

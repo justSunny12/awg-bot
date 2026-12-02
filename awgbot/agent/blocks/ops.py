@@ -17,7 +17,7 @@ from typing import Final
 from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
 from awgbot.agent.blocks import _life, _sync
 from awgbot.agent.blocks._bits import BITS, reasons_of
-from awgbot.agent.blocks._core import Core, closure, failed
+from awgbot.agent.blocks._core import Core, failed
 from awgbot.agent.blocks._say import By, Lent, Scene, ref
 from awgbot.agent.blocks.model import (ADMIN_PROFILE, GATEWAY, HIDDEN, REASON, Blocked, Closure, DeviceClosure,
                                        ManualDevice, ManualDevices, ManualProfile, ManualProfiles, ProfileClosure,
@@ -48,7 +48,7 @@ class Blocks:
     def _closed(self, devices: list[Device]) -> list[DeviceClosure]:
         out: list[DeviceClosure] = []
         for d in devices:
-            found = closure(self._core.store.device(d.id))
+            found = self._core.closure(self._core.store.device(d.id), d.profile)
             if found.reasons:
                 out.append(DeviceClosure(device=d.id, reasons=found.reasons, shown=found.shown))
         return out
@@ -93,7 +93,7 @@ class Blocks:
         core = self._core
         with core.store.snapshot():
             look = core.must_device(device)
-            return closure(core.store.device(look.id))
+            return core.closure(core.store.device(look.id), look.profile)
 
     def devices(self, profile: ProfileId) -> list[DeviceClosure]:
         with self._core.store.snapshot():
@@ -107,13 +107,13 @@ class Blocks:
         core = self._core
         with core.store.snapshot():
             core.users.get(profile)                      # профиля нет — его отказ `no_profile`
-            return closure(core.store.profile(profile))
+            return core.closure(core.store.profile(profile), profile)
 
     def profiles(self) -> list[ProfileClosure]:
         with self._core.store.snapshot():
             out: list[ProfileClosure] = []
             for profile, mask in self._core.store.profiles():
-                found = closure(mask)
+                found = self._core.closure(mask, profile)
                 out.append(ProfileClosure(profile=profile, reasons=found.reasons, shown=found.shown))
             return out
 

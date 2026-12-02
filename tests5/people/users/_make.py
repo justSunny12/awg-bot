@@ -216,6 +216,7 @@ class People:
         if "blocks" in self.names:
             from tests5.people.blocks import _make as blocks_make
             blocks_make.seal_blocks(self, dependents)
+            blocks_make.seal_pauses(self)                # подписок в стеке нет: пауз администратора нет
         b["users.dependents"].put(tuple(dependents) + self.extra_dependents)
         if "devices" in self.names:
             from tests5.people.devices import _make as devices_make

@@ -1,5 +1,9 @@
 """_core.py — общее частей модуля blocks: что модуль получил от сборки и причины на цели.
 
+От сборки модуль получил и порт `needs.Pauses`: чья приостановка идёт, знает только модуль подписок, а
+без этого показ причин не решить — своя пауза владельца под тихой блокировкой видна, пауза
+администратора — нет.
+
 Причина ставится и снимается на обеих записях пары переезда: закрыть одну, оставив вторую, значит
 подарить доступ. Устройство в слоте шлюза причин не получает: его трафик — линк шлюза, закрыть его
 значит отрезать всех за шлюзом. Ядро приводится к записанному после коммита (`_gate.Gate`).
@@ -20,7 +24,9 @@ from awgbot.agent.blocks.store import Store
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.health import api as health_api
+from awgbot.agent.blocks.needs import Pauses
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.proto.errors import ApiError
@@ -38,11 +44,6 @@ def failed(why: str) -> ApiError:
     return ApiError("failed", {"why": why})
 
 
-def closure(mask: int) -> Closure:
-    reasons = reasons_of(mask)
-    return Closure(reasons=reasons, shown=[r for r in reasons if r not in HIDDEN])
-
-
 @dataclass(frozen=True)
 class Core:
     store: Store
@@ -55,6 +56,7 @@ class Core:
     gate: Gate
     say: Say
     actor: Callable[[], str | None]
+    pauses: Bind[Pauses]
 
     # ── цели ─────────────────────────────────────────────────────────────────
     def profile_or_none(self, profile: ProfileId) -> Profile | None:
@@ -78,6 +80,19 @@ class Core:
     def who(self) -> Who | None:
         """Кто действует; вызов без актора (свой процесс) — `None`."""
         return None if self.actor() is None else self.access.whoami()
+
+    def closure(self, mask: int, owner: ProfileId) -> Closure:
+        """Причины цели `mask`; `owner` — профиль-владелец (у профиля — он сам). Приостановку, которую
+        администратор поставил вместе с тихой блокировкой, пользователь и держатель не видят: иначе она
+        выдала бы молчащую блокировку. Решает маска ручных причин владельца и для устройства:
+        приостановка администратора ставится только с ручной блокировкой профиля, и ручная причина
+        одного устройства не должна раскрывать её на одной карточке при молчащей главной. Порт
+        спрашивается последним — только когда без него не решить."""
+        reasons = reasons_of(mask)
+        hide = (bool(mask & PAUSED) and self.store.profile(owner) & MANUAL_PROFILE == BITS["admin_silent"]
+                and self.pauses.get().by_admin(owner))
+        return Closure(reasons=reasons,
+                       shown=[r for r in reasons if r not in HIDDEN and not (hide and r == "paused")])
 
     def owed(self, profile: ProfileId) -> int:
         """Причины, которые профиль раздаёт своим устройствам; служебный — никаких, профиля нет — тоже."""
@@ -126,4 +141,4 @@ class Core:
             return True
 
 
-__all__ = ["Core", "FOLLOW", "MANUAL_PROFILE", "OWED", "UNBLOCKED", "closure", "failed"]
+__all__ = ["Core", "FOLLOW", "MANUAL_PROFILE", "OWED", "UNBLOCKED", "failed"]

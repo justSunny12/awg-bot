@@ -62,7 +62,10 @@ def sub(ctx: Ctx, profile: ProfileId, st: State | None) -> Sub:
                    pause_used=0, can_pause=False, can_resume=False)
     t = time(ctx)
     status = _status(ctx, st)
-    left = max(0, int(seconds(t.now(), t.local(st.end)))) if st.end and status == "active" else 0
+    # до настоящего конца: у открытой приостановки записанного конца нет, а остаток показывают и там,
+    # где пауза скрыта от пользователя
+    end = st.effective_end
+    left = max(0, int(seconds(t.now(), t.local(end)))) if end and status == "active" else 0
     pause = _pause_of(ctx, st)
     return Sub(profile=profile, kind=_kind(st.kind), start=Moment(st.start) if st.start else None,
                end=Moment(st.end) if st.end else None,

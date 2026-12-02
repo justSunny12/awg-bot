@@ -98,7 +98,6 @@ async def stranger(w: World) -> None:
 
 
 ONE = vasya(["Телефон"])
-# `cl.main.admin_silent` (мир `_admin_silent` выше) — вне перечня: тихая пауза администратора ждёт агента.
 # `cl.start.activate`, `cl.code.activate` — вне перечня: их эталон сравнивает и уведомление администратору, а его
 # включает часть, которая приносит в стенд доставку событий; мир у них — `stranger` ниже
 SHOTS = (
@@ -130,6 +129,8 @@ SHOTS = (
     Shot("cl.main.vpn_down", "client", (start(""),), vasya(["Телефон"], down=True), "главная: VPN не отвечает"),
     Shot("cl.main.held_only", "client", (start(""),), vasya(holds=True),
          "главная: своих нет, чужое в держании — ряд выдачи"),
+    Shot("cl.main.admin_silent", "client", (start(""),), vasya(["Телефон"], after=_admin_silent),
+         "главная: тихая пауза администратора не видна"),
 )
 
 

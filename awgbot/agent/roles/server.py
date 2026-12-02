@@ -4,7 +4,7 @@ from __future__ import annotations
 from awgbot.agent.access import build as access_build, model as access_model, needs as access_needs
 from awgbot.agent.backups import build as backups_build, serves as backups_serves
 from awgbot.agent.backups._host import core as backups_core
-from awgbot.agent.blocks import build as blocks_build, serves as blocks_serves
+from awgbot.agent.blocks import build as blocks_build, needs as blocks_needs, serves as blocks_serves
 from awgbot.agent.blocks._host import core as blocks_core
 from awgbot.agent.channels.telegram import api as telegram_api, build as telegram_build
 from awgbot.agent.channels.telegram import serves as telegram_serves
@@ -108,8 +108,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     generation: Bind[configs_needs.Generation] = Bind("configs.generation")
     configs = configs_build.build(of("configs"), devices=devices.api, users=users.api, peers=peers.api,
                                   resolver=resolver.api, lan=lan, generation=generation)
+    pauses: Bind[blocks_needs.Pauses] = Bind("blocks.pauses")
     blocks = blocks_build.build(of("blocks"), host=blocks_core.Core(host), users=users.api, devices=devices.api,
-                                health=health.api, access=access.api)
+                                health=health.api, access=access.api, pauses=pauses)
     links: Bind[traffic_needs.Links] = Bind("traffic.links")
     traffic = traffic_build.build(of("traffic"), host=traffic_core.Core(host), users=users.api, devices=devices.api,
                                   peers=peers.api, health=health.api, blocks=blocks.api, links=links)
@@ -163,6 +164,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     dependents.put((devices_serves.Dependents(devices.api), blocks_serves.Dependents(blocks.api),
                     traffic_serves.Dependents(traffic.api), subscription_serves.Dependents(subscription.api),
                     routing_serves.Dependents(routing.api)))
+    pauses.put(subscription_serves.Pauses(subscription.api))
     peering.put(peers_serves.Peering(peers.api))
     lifecycle.put((blocks_serves.Lifecycle(blocks.api), traffic_serves.Lifecycle(traffic.api),
                    slots_serves.Lifecycle(slots.api), routing_serves.Lifecycle(routing.api)))

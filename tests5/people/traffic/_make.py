@@ -208,6 +208,7 @@ class Area(People):
         dependents: list[Any] = []
         devices_make.seal_devices(self, dependents)
         blocks_make.seal_blocks(self, dependents)
+        blocks_make.seal_pauses(self)                    # подписки в стеке — их исполнение, иначе подставной
         lifecycle: list[Any] = [blocks_make.blocks_lifecycle(self)]
         if "traffic" in self.names:
             dependents.append(traffic_dependents(self.traffic))

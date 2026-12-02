@@ -50,7 +50,7 @@ class Sub:
     end: Moment | None                                   # как записан: `None` — без срока либо открытая приостановка
     end_shown: Moment | None                             # настоящий конец: у открытой приостановки — сохранённый
     status: Status                                       # `expired` — записано тактом сроков либо конец уже прошёл по часам агента
-    left_s: Annotated[int, Min(0)]                       # секунд до конца; без срока, истёкшей, на открытой приостановке — 0
+    left_s: Annotated[int, Min(0)]                       # секунд до `end_shown`; без срока и истёкшей — 0
     warned: bool                                         # о скором конце этого периода владельцу уже говорили
     grace: GraceState
     pause: Pause | None
