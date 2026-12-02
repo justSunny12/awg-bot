@@ -152,8 +152,65 @@ def test_a_failed_run_of_a_scheduled_job_waits_for_its_schedule(when):
     assert s.failures() == {NAME: 2} and s.due() == {}, "такт с расписанием получил повтор вне его"
 
 
-def test_a_failed_run_of_a_job_at_start_gets_no_retry():
+def test_a_failed_run_of_a_job_at_start_is_retried_like_one_on_demand():
+    """Повод такта старта — сам старт процесса: после сбоя его не повторит никто."""
+    s, mono, run, _ = make(OnStart(0))
+    s.run_now(NAME)
+    pauses = [s.due()[NAME]]
+    for _ in range(5):
+        due_run(s, mono)
+        pauses.append(s.due()[NAME])
+    assert pauses == [60.0, 120.0, 240.0, 480.0, 900.0, 900.0], "лестница пауз повтора такта старта не та"
+    run.fail = False
+    due_run(s, mono)
+    assert s.due() == {}, "удачный ход такта старта оставил запуск"
+    run.fail = True
+    mono.now += 10
+    s.run_now(NAME)
+    assert s.due() == {NAME: float(FAIL_RETRY_S)}, "после удачи пауза не с первой"
+
+
+def test_the_line_of_a_failed_job_at_start_names_the_retry(caplog):
     s, _, _, _ = make(OnStart(0))
+    with caplog.at_level(logging.ERROR, logger="awgbot.kernel.sched"):
+        s.run_now(NAME)
+    lines = [r for r in caplog.records if r.name == "awgbot.kernel.sched" and NAME in r.getMessage()]
+    assert len(lines) == 1 and lines[0].exc_info is not None and lines[0].args == (NAME, FAIL_RETRY_S), \
+        "строка сбоя такта старта обещает не тот запуск"
+
+
+def test_a_job_at_start_that_failed_and_then_named_a_moment_runs_at_that_moment():
+    from datetime import timedelta
+
+    from tests5.kit.clock import FakeClock
+
+    clock, mono, run = FakeClock(), Mono(), Run()
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=mono, clock=clock)
+    s.writes_by(Writes())
+    later = {"at": None}
+
+    def go() -> Any:
+        run()
+        return later["at"]
+
+    s.add_all([Job(NAME, OnStart(0), go)])
+    s.run_now(NAME)
+    assert s.due() == {NAME: float(FAIL_RETRY_S)}
+    run.fail = False
+    later["at"] = (clock.now() + timedelta(seconds=300)).isoformat()
+    due_run(s, mono)
+    assert s.due() == {NAME: 300.0}, "момент удачного хода после сбоя не стал запуском"
+
+
+def test_a_network_job_at_start_is_retried_with_its_jitter():
+    s, _, _, _ = make(OnStart(0), network=True, jitter=30)
+    s.run_now(NAME)
+    assert FAIL_RETRY_S <= s.due()[NAME] <= FAIL_RETRY_S + 30
+
+
+def test_a_failure_at_start_while_the_process_stops_sets_no_retry():
+    s, _, run, _ = make(OnStart(0))
+    run.inside = lambda: s.stop(limit=0)
     s.run_now(NAME)
     assert s.failures() == {NAME: 1} and s.due() == {}
 

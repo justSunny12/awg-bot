@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from awgbot.agent.backups.starts import merge_of
 from awgbot.agent.backups.store import PROVISION as KEY
 from awgbot.agent.backups.model import RestoreFailed, RestoreMerge, RestoreReport
 from awgbot.agent.kernel.conf import place
+from awgbot.agent.kernel.host.errors import HostRefusal, HostRefused
 from awgbot.agent.restore import provision_due, windows_of
 from awgbot.proto import owners
 from awgbot.agent.slots.model import GW_INTERFACE
@@ -46,6 +48,7 @@ class Routing:
     def __init__(self, refuse: bool) -> None:
         self.calls = 0
         self.refuse = refuse
+        self.host: HostRefused | None = None          # отказ службы хоста вместо отказа операции
         self.during: list[bool] = []                 # стояла ли просьба, пока шло развёртывание
         self.asked: Provisioning | None = None
 
@@ -53,6 +56,8 @@ class Routing:
         self.calls += 1
         if self.asked is not None:
             self.during.append(self.asked.pending())
+        if self.host is not None:
+            raise self.host
         if self.refuse:
             raise ApiError("failed", {"why": "script"})
 
@@ -182,3 +187,30 @@ def _layout(value: str) -> dict[str, bytes]:
 ])
 def test_the_entry_asks_to_provision_only_when_the_result_brings_a_link_this_server_lacks(live, files, due):
     assert provision_due(_assembled(live), files) is due
+
+
+def test_a_final_refusal_of_the_host_service_is_the_outcome_the_ask_is_dropped(rig, caplog):
+    b, routing = rig()
+    routing.host = HostRefused(HostRefusal(op="routing.provision", code="failed", why="script"))
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge(provision=True)))
+    run_step(b)
+    with caplog.at_level(logging.WARNING, logger="awgbot.agent.backups"):
+        _tick(b)
+    assert [r.levelno for r in caplog.records if r.name == "awgbot.agent.backups"] == [logging.WARNING]
+    assert Provisioning(b.api).pending() is False and b.api._ctx.store.get(KEY) == ""
+    _tick(b)
+    assert routing.calls == 1, "окончательный отказ развёртывается снова"
+
+
+@pytest.mark.parametrize("code, why", [("busy", ""), ("unavailable", "absent"), ("unavailable", "connect")])
+def test_a_temporary_refusal_of_the_host_service_fails_the_run_and_the_ask_stands(rig, code, why):
+    b, routing = rig()
+    routing.host = HostRefused(HostRefusal(op="routing.provision", code=code, why=why))
+    b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge(provision=True)))
+    run_step(b)
+    with pytest.raises(HostRefused):
+        _tick(b)
+    assert Provisioning(b.api).pending() is True, "просьба снята после временного отказа"
+    routing.host = None
+    _tick(b)
+    assert routing.calls == 2 and Provisioning(b.api).pending() is False
