@@ -36,9 +36,10 @@ def tg_missing(tab: Table | None) -> tuple[Net4, ...]:
     return tuple(n for n in TG_RANGES if n not in have)
 
 
-def tg_check(tab: Table | None, unread: bool) -> Check:
-    if unread:
-        return Check("tg_route", None, note=Note("unread"))
+def tg_check(tab: Table | None) -> Check:
+    """Непрочитанная таблица судится как пропавшая: диапазонов не видно — значит, их нет все, и такт перевыставит
+    обвязку тем же путём, что при неполной таблице. «Не узнать» здесь было бы хуже: без этого пути шлюз нем, а
+    перевыставление идемпотентно и под общим окном, так что лечение вслепую ничего не ломает."""
     missing = tg_missing(tab)
     if not missing:
         return Check("tg_route", True)

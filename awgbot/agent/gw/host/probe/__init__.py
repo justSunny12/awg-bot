@@ -114,13 +114,13 @@ class Prober:
         router, router_stale = marks.router_check(tab, st, env, route)
         if router is not None:
             out.append(router)
-        out += [marks.tg_check(tab, unread), marks.gh_check(tab, unread)]
+        out += [marks.tg_check(tab), marks.gh_check(tab, unread)]
         peer = marks.peer_nets_check(tab, unread, env)
         if peer is not None:
             out.append(peer)
         out.append(checks.link_check(link))
         bare = st is not None and not st.installed
-        stale = Stale() if bare else Stale(tg_missing=() if unread else marks.tg_missing(tab),
+        stale = Stale() if bare else Stale(tg_missing=marks.tg_missing(tab),
                                            client_masq=client_stale, router_masq=router_stale)
         plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(routes, route),
                                   link=reads.link_facts(rig))

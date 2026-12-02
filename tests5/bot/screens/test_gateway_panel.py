@@ -86,6 +86,11 @@ CASES: dict[str, tuple[tuple[Any, ...], dict[str, Any], dict[str, Any], str]] = 
     "gw.panel.link_late": (MENU, {}, {"tick": NOW - timedelta(seconds=40), "age": 720}, ""),
     "gw.panel.link_late.raised": (MENU, {}, {"age": 720, "max_age": 900}, ""),
     "gw.panel.link_hours": (MENU, {}, {"age": 3 * 3600}, ""),
+    "gw.panel.down": (MENU, {"link_up": False, "uptime": None}, {}, ""),
+    "gw.panel.broken": (MENU, {"mark": "foreign", "link_up": False, "sshd_up": False, "cpu_step": (97, 100),
+                               "temp_mc": 81_000, "ram_available": 477 * M, "throttle_word": 0x1,
+                               "silent": {"fw.gw_table"}}, {}, ""),
+    "gw.panel.own_pending": (MENU, {"lan_mode": True, "resolver_up": False}, {}, ""),
 }
 
 

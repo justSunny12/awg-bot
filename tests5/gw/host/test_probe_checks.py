@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 
+from awgbot.agent.gw.mon import rule
 from awgbot.core.fw.model import GwSet, GwTable
 
 from ._make import CLIENT, GH_NETS, PEER_LAN, TG_NETS, UPLINK_IF, Scene, host_stand
@@ -115,3 +116,22 @@ def test_a_peer_subnet_missing_from_the_table_is_red_and_named(tmp_path):
     c = _one(st.api.probe(), "peer_nets")
     assert c.ok is False, "подсети другого шлюза нет в таблице — а проверка зелёная"
     assert c.note is not None and c.note.code == "missing" and c.note.names == (PEER_LAN,), c.note
+
+
+def test_an_unread_guard_table_is_healed_as_a_lost_one_and_not_counted_for_telegram(tmp_path):
+    """Служба хоста не отдала таблицу — путь к Telegram судится как пропавший целиком: проверка жёлтая (такт лечит
+    сам, человеку жать «🚑 Восстановить» незачем), такту названы все диапазоны, и он перевыставляет обвязку. Фильтр
+    шлюза и маршрут к GitHub при этом остаются проблемами: их такт не лечит."""
+    scene = Scene()
+    scene.fail("fw.gw_table", times=5)
+    st, _ = host_stand(tmp_path, scene)
+    p = st.api.probe()
+    tg = _one(p, "tg_route")
+    assert (tg.ok, tg.heal) == (False, True), f"таблица не прочиталась — а путь к Telegram {tg}"
+    assert not rule.problem(tg), "путь к Telegram, который такт лечит сам, попал в счёт проблем"
+    assert tg.note is not None and tg.note.code == "missing" and tg.note.number == len(TG_NETS), tg.note
+    assert tuple(str(n) for n in p.stale.tg_missing) == TG_NETS, "такту названы не все диапазоны Telegram"
+    for code in ("guard", "gh_route"):
+        assert rule.problem(_one(p, code)), f"{code} при непрочитанной таблице выпал из счёта проблем"
+    assert "tg_ranges" in st.api.heal(p.stale).reasserted, "непрочитанная таблица не перевыставлена"
+    assert scene.ops().count("link.gw_reassert") == 1
