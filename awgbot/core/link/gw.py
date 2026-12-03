@@ -136,7 +136,7 @@ class GwLink:
             raise ApiError("unavailable", {"why": "scripts"})   # до замка и до ключей в юните
         text = render(conf, "uplink")                 # форма — до замка: отказ формы ничего не трогает
         # строку юнита правит только `gw_env_put` под замком обвязки — окно до замка ничтожно
-        _not_link(uplink_if, self._env.get().link_if)
+        _not_link(uplink_if, self._unit_link())
         deadline = self._clock() + BEGIN_S * self._scale
         with self._guard:
             if self._phase in ("beginning", "ending") or (self._phase == "begun" and self._lock.held):
@@ -166,6 +166,16 @@ class GwLink:
             self._set_phase("none")
             raise
 
+    def _unit_link(self) -> str | None:
+        """Имя линка из юнита для сверки до замка. Юнит не прочитан — `None`: сверка только с
+        именем по умолчанию, а отказ чтения выходит под замком, после уборки давней копии
+        аплинка. Отказ здесь, до уборки, агент счёл бы исходом неизвестным и пошёл бы в откат —
+        `--uplink-revert` поставил бы давнюю копию поверх стоящего конфига."""
+        try:
+            return self._env.get().link_if
+        except ApiError:
+            return None
+
     def _drop_stale_before(self, uplink_if: str) -> None:
         """Копия прежнего конфига аплинка (`<аплинк>.conf.before`) от прежней транзакции — её итог её не убрал
         (`--uplink-commit` не дошёл, `--uplink-revert` не вернул) — прочь до ключей и скрипта. Иначе отказ
@@ -192,11 +202,13 @@ class GwLink:
         или служба хоста перезапускались посреди неё) — шаг идёт под коротким замком: откат по
         журналу агента возвращает прежнее и без начала. Начало ещё идёт — `busy{why: ours}`.
 
-        Юнит обвязки здесь не читается: режимам итога нужны только имя аплинка и каталог
-        конфигов, а отказ чтения при начатой транзакции вышел бы, не отпустив замок, — до
-        предельного срока удержания прочие прогоны обвязки получали бы `busy`, а откат не
-        возвращал бы прежний конфиг."""
-        _not_link(uplink_if, None)
+        Окружение скрипта из юнита здесь не берётся: режимам итога нужны только имя аплинка и
+        каталог конфигов, а отказ чтения при начатой транзакции вышел бы до скрипта — откат не
+        вернул бы прежний конфиг. Прежние ключи `restore` пишутся в юнит после скрипта; их отказ —
+        `refused{why: unit_restore}`, замок отпущен.
+
+        Имя линка сверяется после взятой фазы: при начатой транзакции отказ отпускает замок
+        (иначе прочие прогоны обвязки получали бы `busy` до предельного срока удержания)."""
         env = {"UPLINK_IF": uplink_if, "HOST_CONF_DIR": self._conf_dir, "AWG_GW_LOCK_HELD": "1"}
         args = ["--uplink-commit" if commit else "--uplink-revert"]
         back = None if commit else restore
@@ -208,9 +220,11 @@ class GwLink:
         try:
             if ours:
                 try:
+                    _not_link(uplink_if, None)        # начало это имя отвергло — сюда оно не доходит
                     return self._end(args, env, back)
                 finally:
                     self._lock.release()
+            _not_link(uplink_if, None)
             with self._lock.brief(RECOVER_WAIT_S * self._scale):
                 return self._end(args, env, back)
         finally:

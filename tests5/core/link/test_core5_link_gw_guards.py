@@ -6,7 +6,10 @@
 же номером (после перезагрузки он повторяется), — закрытый ключ остаётся на диске; юнит, который
 не прочитан, отданный скрипту пустыми строками, — скрипт идёт с умолчаниями и сверяет конфиг не
 с тем, с чем стартует обвязка; тот же отказ в конце транзакции аплинка — замок не отпущен до
-предельного срока, откат не возвращает прежний конфиг; таблица аплинка 254 в юните — маршрут по
+предельного срока, откат не возвращает прежний конфиг; тот же отказ в начале транзакции до уборки
+давней копии аплинка — агент идёт в откат, и давняя копия встаёт поверх стоящего конфига; итог с
+именем линка при начатой транзакции, не отпустивший замок, — прочие прогоны обвязки получают `busy`
+до предельного срока; таблица аплинка 254 в юните — маршрут по
 умолчанию основной таблицы шлюза уходит в аплинк, шлюз без сети; аплинк с именем линка —
 транзакция переписывает конфиг линка.
 """
@@ -22,6 +25,7 @@ from awgbot.core.link.model import GwEnv, UplinkKeys
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
 from tests5.kit.core.client import CoreCaller
+from tests5.kit.core.system import AWG_DIR
 
 
 @pytest.fixture()
@@ -117,6 +121,48 @@ def test_an_end_without_a_begin_does_not_read_the_unit(scripts, core_as, commit)
     assert len(scripts.calls(mk.GW)) == 1
 
 
+def test_a_begin_with_an_unreadable_unit_drops_a_stale_copy_and_fails_read_under_the_lock(
+        scripts, core_as, core_fast):
+    standing, before = f"{AWG_DIR}/awg0.conf", f"{AWG_DIR}/awg0.conf.before"
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.unreadable(mk.UNIT)
+    scripts.file(standing, "[Interface]\n# стоящий\n")
+    scripts.file(before, "[Interface]\n# давний\n")
+    mk.answer(scripts, mk.GW, out="uplink: installed\n")
+    agent = core_as("agent")
+    err = agent.refused("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=5)
+    outcome.assert_refusal(err, "failed", "read")
+    assert not scripts.exists(before), "давняя копия пережила отказ чтения юнита"
+    assert scripts.read(standing) == "[Interface]\n# стоящий\n".encode()
+    assert scripts.calls(mk.GW) == []
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    mk.answer(scripts, mk.GW, out="link: unchanged\n")
+    outcome.assert_ran(agent.call("link.gw_link_apply", conf=mk.conf(), iface_nets=()), "ok", how="unchanged")
+
+
+def test_a_begin_with_an_unreadable_unit_waits_for_the_lock_before_the_read_refusal(
+        scripts, core_as, core_dispatcher, core_fast):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    t = _holding(scripts, core_as, "read")
+    try:
+        scripts.unreadable(mk.UNIT)
+        err = CoreCaller(core_dispatcher, "agent").refused("link.gw_uplink_begin", conf=mk.conf("uplink"),
+                                                           uplink_if="awg0", keys=KEYS, wait=0)
+        assert err.name == "busy", err
+    finally:
+        scripts.open_gate("read")
+        t.join(60)
+
+
+def test_a_begin_with_the_default_link_name_and_an_unreadable_unit_is_invalid(scripts, core_as):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.unreadable(mk.UNIT)
+    err = core_as("agent").refused("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awglink",
+                                   keys=KEYS, wait=5)
+    outcome.assert_refusal(err, "invalid", "link")
+    assert scripts.calls(mk.GW) == []
+
+
 def test_link_apply_without_a_unit_still_runs(scripts, core_as):
     mk.answer(scripts, mk.GW, out="link: unchanged\n")
     ran = core_as("agent").call("link.gw_link_apply", conf=mk.conf(), iface_nets=("192.0.2.0/24",))
@@ -192,3 +238,19 @@ def test_an_end_with_the_default_link_name_is_invalid_and_runs_nothing(scripts, 
     outcome.assert_refusal(err, "invalid", "link")
     assert err.data.get("path") == "uplink_if", err
     assert scripts.calls(mk.GW) == []
+
+
+@pytest.mark.parametrize("commit", [True, False])
+def test_an_end_with_the_link_name_after_a_begin_runs_nothing_and_releases_the_lock(scripts, core_as, core_fast,
+                                                                                     commit):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    agent = core_as("agent")
+    mk.answer(scripts, mk.GW, out="uplink: installed\n")
+    outcome.assert_ran(agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS,
+                                  wait=5), "ok", how="installed")
+    err = agent.refused("link.gw_uplink_end", uplink_if="awglink", commit=commit)
+    outcome.assert_refusal(err, "invalid", "link")
+    assert err.data.get("path") == "uplink_if", err
+    assert len(scripts.calls(mk.GW)) == 1, "итог транзакции с именем линка запущен"
+    mk.answer(scripts, mk.GW, out="link: unchanged\n")
+    outcome.assert_ran(agent.call("link.gw_link_apply", conf=mk.conf(), iface_nets=()), "ok", how="unchanged")

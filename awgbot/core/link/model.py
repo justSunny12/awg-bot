@@ -138,8 +138,9 @@ class GwEnv:
     gateway_pubkey: WgKey | None = None           # ключ признания аплинка
     gateway_prev_pubkey: WgKey | None = None      #   и прежний
     tg_mark: Annotated[int, Min(1), Max(0x7FFFFFFF)] | None = None
-    uplink_table: Annotated[int, Min(1), Max(0xFFFF)] | None = None   # служебные таблицы ядра 253–255 скрипту
-                                                                       # не идут: `invalid{path: uplink_table, why: range}`
+    uplink_table: Annotated[int, Min(1), Max(0xFFFF)] | None = None   # служебные таблицы ядра 253–255 в юнит
+                                                                       # и полную обвязку не идут: `invalid{path:
+                                                                       # uplink_table, why: range}`
 
 
 @dataclass(frozen=True)

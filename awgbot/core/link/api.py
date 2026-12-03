@@ -137,8 +137,9 @@ class Api(Protocol):
         """Начать транзакцию аплинка: замок обвязки (ждать до `wait` с; занято — `busy`),
         ключи признания — в юнит, конфиг аплинка — скриптом (копия прежнего остаётся до
         итога). Замок остаётся у службы хоста до `gw_uplink_end` или до предельного срока
-        удержания. Имя аплинка — имя линка (по умолчанию или из юнита) — `invalid{path:
-        uplink_if, why: link}` до замка. Отказы исполнителя: `conf_rejected`, `uplink_no_table_off`,
+        удержания. Имя аплинка — имя линка (по умолчанию или из юнита, если прочитан) —
+        `invalid{path: uplink_if, why: link}` до замка; юнит не прочитан — `failed{why: read}`
+        под замком. Отказы исполнителя: `conf_rejected`, `uplink_no_table_off`,
         `uplink_backup`, `uplink_write`, `uplink_down_reverted` (аплинк на новом конфиге не
         поднялся — возвращён прежний), `uplink_prev_lost` (и прежний не вернулся)."""
 
@@ -148,9 +149,10 @@ class Api(Protocol):
         место и подъём, `restore` — прежние ключи признания, возвращаются под тем же замком
         (`why="unit_restore"` — не вернулись). Копии нет — `how="unchanged"`. Замок
         отпускается в любом исходе. Без начатой транзакции — шаг под коротким замком;
-        занято — `busy{why: script}`; начало транзакции ещё идёт — `busy{why: ours}`. Юнит
-        обвязки шаг не читает. Имя аплинка — имя линка по умолчанию — `invalid{path:
-        uplink_if, why: link}`. Отказы исполнителя: `uplink_prev_write`, `uplink_down_prev`."""
+        занято — `busy{why: script}`; начало транзакции ещё идёт — `busy{why: ours}`. Окружение
+        скрипта из юнита не берётся; прежние ключи признания (`restore`) пишутся в юнит. Имя
+        аплинка — имя линка по умолчанию — `invalid{path: uplink_if, why: link}`, при начатой
+        транзакции замок отпускается. Отказы исполнителя: `uplink_prev_write`, `uplink_down_prev`."""
 
     @act(time="script")
     def gw_join(self, conf: Conf, channel_port: Port | None) -> Ran[GwJoinHow]:
