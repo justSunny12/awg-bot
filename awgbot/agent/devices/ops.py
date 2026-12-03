@@ -12,7 +12,7 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices import _add, _handover, _move, _rekey, _remove, _twin
-from awgbot.agent.devices._core import Core, View, failed
+from awgbot.agent.devices._core import Core, Pairs, View, failed
 from awgbot.agent.devices.model import (NO_DEVICE, Addresses, Device, Held, Lent, Moved, Name, Named, Owners,
                                         PageLimit, Parties, Party, Removed, Seat, Secret, Target, Wire)
 from awgbot.agent.devices.store import Row
@@ -28,8 +28,8 @@ class Devices:
         self._core: Final = core
 
     # ── общее чтений ─────────────────────────────────────────────────────────
-    def _devices(self, rows: builtins.list[Row], view: View) -> builtins.list[Device]:
-        return [self._core.device(r, view) for r in rows]
+    def _devices(self, rows: builtins.list[Row], view: View, pairs: Pairs | None = None) -> builtins.list[Device]:
+        return [self._core.device(r, view, pairs) for r in rows]
 
     def _party(self, profile: ProfileId) -> Party:
         """Сторона — профилем и привязками его участника; участника нет (приглашение не предъявлено,
@@ -69,7 +69,8 @@ class Devices:
     def all(self) -> builtins.list[Device]:
         core = self._core
         with core.store.snapshot():
-            return self._devices(core.store.all(), core.view())
+            rows = core.store.all()
+            return self._devices(rows, core.view(), Pairs(rows))
 
     def held(self, holder: ProfileId) -> builtins.list[Held]:
         core = self._core
@@ -134,16 +135,23 @@ class Devices:
                 after = page.next
 
     def wire(self) -> builtins.list[Wire]:
+        # строки одного запроса и ничего на запись: сверке и опросу трафика нужны ключ, адрес, интерфейс и
+        # ссылка пары — без кода передачи, окна переезда и служебного профиля
         core = self._core
         with core.store.snapshot():
-            view = core.view()
-            out: builtins.list[Wire] = []
-            for row in core.store.all():
-                found = core.device(row, view)
-                out.append(Wire(device=found.id, profile=found.profile, holder=found.holder, name=found.name,
-                                public_key=WgKey(str(row["public_key"])), address=found.address, iface=found.iface,
-                                gateway=found.gateway, twin_of=found.twin_of))
-            return out
+            rows = core.store.all()
+            lanes = tuple(core.peering.get().lanes())
+        ids = {int(r["id"]) for r in rows}
+        out: builtins.list[Wire] = []
+        for row in rows:
+            holder, first = row["holder_client_id"], row["twin_of"]
+            out.append(Wire(device=int(row["id"]), profile=int(row["client_id"]),
+                            holder=None if holder is None else int(holder), name=str(row["name"]),
+                            public_key=WgKey(str(row["public_key"])), address=Addr4(str(row["address"])),
+                            iface=core.iface(row["iface"], lanes), gateway=bool(row["is_gateway"]),
+                            # висячая ссылка (первой записи уже нет) — «пары нет», как у `Core.device`
+                            twin_of=int(first) if first is not None and int(first) in ids else None))
+        return out
 
     def pair(self, device: DeviceId) -> builtins.list[Device]:
         core = self._core

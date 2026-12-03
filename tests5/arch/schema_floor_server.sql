@@ -26,7 +26,6 @@ CREATE INDEX idx_h_quota_at ON client_quota_histories(archived_at);
 CREATE INDEX idx_h_quota_cli ON client_quota_histories(client_id);
 CREATE INDEX idx_h_sub_at ON client_subscription_histories(archived_at);
 CREATE INDEX idx_h_sub_cli ON client_subscription_histories(client_id);
-CREATE INDEX idx_sub_end ON client_subscription(status, period_end);
 CREATE INDEX idx_tm_at ON traffic_monthly(archived_at);
 CREATE INDEX idx_tm_cli ON traffic_monthly(client_id);
 CREATE INDEX idx_tm_dev_month ON traffic_monthly(device_id, month);

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import secrets
 from datetime import timedelta
-from typing import Final, Literal
+from functools import partial
+from typing import Callable, Final, Literal
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.subscription import _credit, _say
@@ -18,6 +19,7 @@ from awgbot.agent.subscription._ctx import Ctx
 from awgbot.agent.subscription._period import failed, must, time
 from awgbot.agent.subscription._time import DAY_S, ceil_days, seconds
 from awgbot.agent.subscription.model import ADMIN_PAUSE, CODE_LEN, NO_PAUSE, NOT_PAUSED, Paused, Resumed
+from awgbot.agent.subscription.store import State
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -37,13 +39,17 @@ def _paused_reason(ctx: Ctx, profile: ProfileId) -> bool:
     return "paused" in ctx.blocks.profile(profile).reasons
 
 
-def can_pause(ctx: Ctx, profile: ProfileId, expired: bool) -> bool:
+def can_pause(ctx: Ctx, profile: ProfileId, st: State | None, expired: bool,
+              paused_reason: Callable[[ProfileId], bool] | None = None) -> bool:
     """Владелец может приостановить сейчас: профиль не служебный, приостановка не идёт, причины
-    `paused` на профиле нет, подписка не истекла, на счёте есть дни и у срока есть конец."""
-    st = ctx.store.state(profile)
+    `paused` на профиле нет, подписка не истекла, на счёте есть дни и у срока есть конец. `st` — строка
+    срока, уже прочитанная вызывающим; `paused_reason` — проверка причины, которую список считает одним
+    чтением на все профили (иначе — чтение причин этого профиля)."""
     if st is None or st.paused or expired or _credit.available(st) <= 0:
         return False
-    return not ctx.users.person(profile).service and not _paused_reason(ctx, profile)
+    if profile == ctx.users.service():
+        return False
+    return not (paused_reason or partial(_paused_reason, ctx))(profile)
 
 
 def enter(ctx: Ctx, profile: ProfileId, days: int | None) -> Paused:

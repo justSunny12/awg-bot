@@ -38,6 +38,21 @@ class View:
     service: ProfileId
 
 
+class Pairs:
+    """Пары переезда среди строк одного чтения всей таблицы: вторая запись пары ищется в них, а не
+    запросом на каждую строку (чтения всего списка зовут каждый такт опроса трафика и сверки)."""
+
+    def __init__(self, rows: list[Row]) -> None:
+        self._by_id = {int(r["id"]): r for r in rows}
+        self._by_first = {int(r["twin_of"]): r for r in rows if r["twin_of"] is not None}
+
+    def pair(self, row: Row) -> list[Row]:
+        """Как `Core.pair`, но по строкам чтения; годится только для чтения всех записей разом."""
+        other = self._by_id.get(int(row["twin_of"])) if row["twin_of"] is not None else \
+            self._by_first.get(int(row["id"]))
+        return [row] if other is None else [row, other]
+
+
 @dataclass(frozen=True)
 class Core:
     store: Store
@@ -79,9 +94,9 @@ class Core:
             self.store.twin(int(row["id"]))
         return [row] if other is None else [row, other]
 
-    def device(self, row: Row, view: View) -> Device:
+    def device(self, row: Row, view: View, pairs: Pairs | None = None) -> Device:
         did, holder = int(row["id"]), row["holder_client_id"]
-        pair = self.pair(row)
+        pair = self.pair(row) if pairs is None else pairs.pair(row)
         other = pair[1] if len(pair) > 1 else None
         twin_of = int(row["twin_of"]) if other is not None and row["twin_of"] is not None else None
         if other is None:
@@ -135,4 +150,4 @@ class Core:
             one.device_leaving(device, archive)
 
 
-__all__ = ["Core", "View", "failed"]
+__all__ = ["Core", "Pairs", "View", "failed"]

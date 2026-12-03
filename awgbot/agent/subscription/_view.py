@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Sequence
+from typing import Callable, Sequence
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.subscription import _credit, _pause
@@ -55,7 +55,8 @@ def _pause_of(ctx: Ctx, st: State) -> Pause | None:
     return Pause(mode=mode, since=Moment(t.moment(since)), reserved_days=reserved, until=until, frozen_s=frozen_s)
 
 
-def sub(ctx: Ctx, profile: ProfileId, st: State | None) -> Sub:
+def sub(ctx: Ctx, profile: ProfileId, st: State | None,
+        paused_reason: Callable[[ProfileId], bool] | None = None) -> Sub:
     if st is None:
         return Sub(profile=profile, kind=None, start=None, end=None, end_shown=None, status="active", left_s=0,
                    warned=False, grace=GraceState(used=False, debt_s=0, offer_days=0), pause=None, pause_balance=0,
@@ -73,7 +74,7 @@ def sub(ctx: Ctx, profile: ProfileId, st: State | None) -> Sub:
                warned=bool(st.notified),
                grace=GraceState(used=st.grace_used, debt_s=max(0, st.grace_cut), offer_days=offer_days(ctx.conf, st)),
                pause=pause, pause_balance=max(0, st.pause_balance), pause_used=max(0, st.pause_used),
-               can_pause=_pause.can_pause(ctx, profile, status == "expired"),
+               can_pause=_pause.can_pause(ctx, profile, st, status == "expired", paused_reason),
                can_resume=pause is not None and pause.mode == "user")
 
 
@@ -107,7 +108,22 @@ def many(ctx: Ctx, profiles: Sequence[ProfileId] | None) -> list[Sub]:
                 except ApiError:
                     continue
         states = ctx.store.states()
-        return [sub(ctx, p, states.get(p)) for p in ids]
+        paused = _PausedReasons(ctx)
+        return [sub(ctx, p, states.get(p), paused) for p in ids]
+
+
+class _PausedReasons:
+    """Причина `paused` профилей списка — одним чтением закрытых профилей, и только если хоть одному профилю
+    без неё не решить, можно ли приостановить: на профиль по чтению причин список был бы дороже на порядок."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx = ctx
+        self._paused: frozenset[int] | None = None
+
+    def __call__(self, profile: ProfileId) -> bool:
+        if self._paused is None:
+            self._paused = frozenset(int(c.profile) for c in self._ctx.blocks.profiles() if "paused" in c.reasons)
+        return int(profile) in self._paused
 
 
 def credit_for(ctx: Ctx, profile: ProfileId | None, kind: Kind) -> Credit:
