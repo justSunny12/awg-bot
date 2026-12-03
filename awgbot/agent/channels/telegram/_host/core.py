@@ -10,7 +10,7 @@ import os
 import tempfile
 from typing import Callable, Final, ParamSpec, TypeVar
 
-from awgbot.agent.channels.telegram._host import Refused, Settle
+from awgbot.agent.channels.telegram._host import Refused, Settle, Unsure
 from awgbot.agent.kernel.host import HostClient, HostRefused, api_error
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.model import FileState, UnitName
@@ -63,9 +63,13 @@ class Core:
         return bool(self._unit.adapter_off(ADAPTER))
 
     @_refused
-    def adapter_enabled(self) -> bool | None:
-        got = self._unit.state(UNIT).file_state
-        return None if got == "" else got in ENABLED
+    def adapter_enabled(self) -> bool | Unsure:
+        got = self._unit.state(UNIT)
+        if got.file_state == "":
+            # служба хоста пустым полем говорит и «systemd молчит», и «слово вне перечня»: ответил ли systemd вовсе —
+            # видно по активности юнита
+            return "silent" if got.active == "" else "strange"
+        return got.file_state in ENABLED
 
 
 __all__ = ["Core"]

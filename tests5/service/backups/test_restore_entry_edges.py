@@ -94,6 +94,23 @@ def test_a_socket_that_cannot_be_reached_is_judged_running(rig, monkeypatch):
     assert (rc, refusal(err)["code"]) == (1, "stop")
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root проходит права каталога")
+def test_a_socket_behind_a_folder_without_access_is_judged_running(tmp_path, monkeypatch):
+    """Путь к сокету не прочесть — это «не узнать», а не «сокета нет»: агент считается работающим."""
+    monkeypatch.chdir(tmp_path)
+    os.mkdir("d")
+    os.chmod("d", 0)
+    try:
+        assert entry._running("d/a.sock") is True
+    finally:
+        os.chmod("d", 0o700)
+
+
+def test_no_socket_file_is_not_running(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert entry._running("a.sock") is False
+
+
 def _live_files(rig: Any) -> tuple[Path, Path]:
     conf = rig.etc / "agent/subscription.yaml"
     files = Files(rig.etc)

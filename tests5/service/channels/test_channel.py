@@ -125,9 +125,10 @@ def test_both_roles_serve_the_adapter_and_the_ui_part_and_the_gateway_not_the_to
     assert declared == ADAPTER_AND_UI, "в договоре операция, которую роль не исполняет, или наоборот"
 
 
-def test_the_module_has_no_ticks_and_no_start_steps(tmp_path):
+def test_the_module_ticks_only_to_ask_the_bot_and_its_start_leaves_an_adapter_off_alone(tmp_path):
+    from awgbot.agent.channels.telegram.build import ASK_JOB
     st = _make.stand_tg(tmp_path)
-    assert list(st.sched.jobs) == [], "у адаптера появился такт"
+    assert list(st.sched.jobs) == [ASK_JOB], "у адаптера появился такт"
     st.start()
     assert st.fakehost.ops() == [] and st.events.signals() == [], "старт модуля ходил к службе хоста или звал бота"
 

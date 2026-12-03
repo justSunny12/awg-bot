@@ -47,7 +47,9 @@ class Rig:
         (self.etc / "agent").mkdir(parents=True)
         (self.data / COPIES).mkdir(parents=True)
         self.live = self.data / DB_FILE
-        self.conf = Settings(role="server", sock=str(tmp / "a.sock"), core_sock=str(tmp / "absent.sock"),
+        # сокет агента — коротким путём от рабочего каталога (фикстура переходит в `tmp`): длина пути сокета
+        # ограничена ядром, и длинный путь вход судил бы как «не узнать» — агент работает
+        self.conf = Settings(role="server", sock="a.sock", core_sock=str(tmp / "absent.sock"),
                              data=self.data, etc=self.etc, bot_uid=None, sock_gid=None)
         self.clock = FakeClock()
         kernel = self._started(self.live, "live-boot")
@@ -101,6 +103,7 @@ class Rig:
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     monkeypatch.setattr(release, "VERSION", "5.0.0")
+    monkeypatch.chdir(tmp_path)
     return Rig(tmp_path)
 
 

@@ -12,6 +12,8 @@ from typing import Final, Literal, Protocol
 from awgbot.proto.errors import ApiError
 
 Settle = Literal["kept", "restored", "off", "idle"]
+# «не узнать», включён ли юнит: systemd не ответил (пусты и активность, и файл юнита) или ответил словом вне перечня
+Unsure = Literal["silent", "strange"]
 
 
 class Refused(Exception):
@@ -45,11 +47,11 @@ class Host(Protocol):
         """Остановить и выключить часть бота, убрать файл токена; ответ — был ли он."""
         ...
 
-    def adapter_enabled(self) -> bool | None:
-        """Включён ли юнит части бота на автозагрузку — со слов systemd (`unit.state`); systemd не ответил —
-        `None` («не узнать»). Адаптер выключают остановкой и выключением юнита, включают — включением: повтор
+    def adapter_enabled(self) -> bool | Unsure:
+        """Включён ли юнит части бота на автозагрузку — со слов systemd (`unit.state`); не узнать — почему
+        (`Unsure`), а не «нет». Адаптер выключают остановкой и выключением юнита, включают — включением: повтор
         итога (`idle`) его состояния не называет, юнит — называет."""
         ...
 
 
-__all__ = ["Host", "Refused", "Settle"]
+__all__ = ["Host", "Refused", "Settle", "Unsure"]

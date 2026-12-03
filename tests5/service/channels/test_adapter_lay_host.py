@@ -52,9 +52,10 @@ def _rebuilt(st, host, ui):
 
 # ── отказ итогу «не принят» ──────────────────────────────────────────────────
 
-@pytest.mark.parametrize("why", ["restart", "stop"])
+@pytest.mark.parametrize("why", ["restart"])
 def test_a_refused_restart_or_stop_still_settles_the_refusal(tmp_path, host, why):
-    """Прежний файл уже на месте (или юнит не остановился) — итог вынесен: ожидание прочь, отметка стоит."""
+    """Прежний файл уже на месте — итог вынесен: ожидание прочь, отметка стоит (отказ остановки — итог не доведён:
+    `test_adapter_settle_edges`)."""
     st = _laid_over_old(tmp_path, host)
     host.reset("unit.adapter_settle")
     host.refuse("unit.adapter_settle", "failed", why=why)
