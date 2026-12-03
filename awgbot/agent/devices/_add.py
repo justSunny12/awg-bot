@@ -1,6 +1,10 @@
 """_add.py — заведение записи устройства: выдача адреса, новое устройство (с местом под него), первое
 устройство администратора, пир карантина.
 
+Подсеть интерфейса (`Peering.prefix`) спрашивается у службы хоста до замка выдачи и приходит в выдачу
+готовой: срок чтения зависшей службы хоста замок не держит, и заведение, которому подсеть не нужна,
+её не ждёт. Интерфейса уже нет — отказ `no_iface` тоже до замка.
+
 Порядок с хостом: под замком выдачи адреса — адрес, ключи, затем запись одной транзакцией со
 строками соседей (`Lifecycle.device_born`: закрытый профиль — закрытое устройство с первой записи,
 адрес закрывается после её коммита, до пира), затем пир. Два добавления разом иначе получили бы
@@ -32,13 +36,12 @@ log = logging.getLogger("awgbot.agent")
 _FIRST: Final = 2                                        # `.1` — у сервера: адреса выдаются не раньше `.2`
 
 
-def free(core: Core, lane: Lane) -> Addr4:
-    """Первый свободный адрес пула интерфейса: заняты записи базы, пиры живого конфига (в том числе
-    те, кого в базе нет) и адреса, которым ещё доверяют шлюзы."""
+def free(core: Core, lane: Lane, prefix: str) -> Addr4:
+    """Первый свободный адрес пула интерфейса в подсети `prefix`: заняты записи базы, пиры живого конфига
+    (в том числе те, кого в базе нет) и адреса, которым ещё доверяют шлюзы."""
     start = max(int(core.conf.get(IP_HOST_START)), _FIRST)
     end = int(core.conf.get(IP_HOST_END))
     peering = core.peering.get()
-    prefix = peering.prefix(lane.name)
     busy = core.store.addresses() | {str(a) for a in peering.occupied(lane.name)} | \
         {str(a) for a in core.reserved.get()()}
     for n in range(start, end + 1):
@@ -48,13 +51,15 @@ def free(core: Core, lane: Lane) -> Addr4:
     raise failed(POOL_FULL)
 
 
-def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, stored: str, holder: ProfileId | None = None,
-          gateway: bool = False, twin_of: DeviceId | None = None, bootstrap: bool = False) -> DeviceId:
-    """Запись и пир на интерфейсе `lane` (`stored` — как интерфейс лежит в базе). `bootstrap` —
-    отметка первого устройства администратора ложится той же транзакцией и уходит с откатом."""
+def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str, stored: str,
+          holder: ProfileId | None = None, gateway: bool = False, twin_of: DeviceId | None = None,
+          bootstrap: bool = False) -> DeviceId:
+    """Запись и пир на интерфейсе `lane` в подсети `prefix`, прочитанной до замка (`stored` — как интерфейс
+    лежит в базе). `bootstrap` — отметка первого устройства администратора ложится той же транзакцией и
+    уходит с откатом."""
     peering = core.peering.get()
     with core.lock:
-        address = free(core, lane)
+        address = free(core, lane, prefix)
         private, public = wgkeys.keypair()
         psk = peering.psk(lane.name)
         with core.store.tx(immediate=True):
@@ -117,8 +122,9 @@ def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
     full = limit != 0 and core.store.count(profile, state.show_new) >= limit
     if full and not add_slot:
         raise failed(NO_SEAT)
-    lanes = core.peering.get().lanes()
-    device = birth(core, profile=profile, name=name, lane=lanes[0], stored="")
+    peering = core.peering.get()
+    lane = peering.lanes()[0]
+    device = birth(core, profile=profile, name=name, lane=lane, prefix=peering.prefix(lane.name), stored="")
     if full:
         try:
             limit = int(core.users.limit_raise(profile, core.store.count(profile, state.show_new), notify=True))
@@ -137,23 +143,31 @@ def admin_device(core: Core, again: bool) -> Device:
     if prof is None:
         raise failed(NO_PROFILE)
     state = core.relocation.get().state()
-    with core.lock:
-        mark = core.store.bootstrap()
-        if mark is not None:
-            row = core.store.get(mark) if mark else None
-            if again and row is not None:
-                pair = core.pair(row)
-                view = core.view()
-                shown = next((d for d in (core.device(r, view) for r in pair) if d.visible), None)
-                return shown if shown is not None else core.device(row, view)
-            raise failed(ISSUED)
-        if core.store.owner_records(prof.id):
-            # отметки не было, а устройства у профиля есть: выдано, номер не известен
-            with core.store.tx(immediate=True):
-                core.store.bootstrap_put(0)
-            raise failed(ISSUED)
-        lanes = core.peering.get().lanes()
-        device = birth(core, profile=prof.id, name="", lane=lanes[0], stored="", bootstrap=True)
+    peering = core.peering.get()
+    asked: tuple[str, str] | None = None                 # (интерфейс, его подсеть), прочитанные вне замка
+    while True:
+        with core.lock:
+            mark = core.store.bootstrap()
+            if mark is not None:
+                row = core.store.get(mark) if mark else None
+                if again and row is not None:
+                    pair = core.pair(row)
+                    view = core.view()
+                    shown = next((d for d in (core.device(r, view) for r in pair) if d.visible), None)
+                    return shown if shown is not None else core.device(row, view)
+                raise failed(ISSUED)
+            if core.store.owner_records(prof.id):
+                # отметки не было, а устройства у профиля есть: выдано, номер не известен
+                with core.store.tx(immediate=True):
+                    core.store.bootstrap_put(0)
+                raise failed(ISSUED)
+            lane = peering.lanes()[0]
+            if asked is not None and asked[0] == lane.name:
+                device = birth(core, profile=prof.id, name="", lane=lane, prefix=asked[1], stored="",
+                               bootstrap=True)
+                break
+        # выдавать нужно, а подсети нет: спросить её вне замка и пройти проверки заново
+        asked = (lane.name, peering.prefix(lane.name))
     return core.get(_shown(core, device, state.open))
 
 

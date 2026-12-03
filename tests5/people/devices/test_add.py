@@ -306,7 +306,7 @@ def test_an_address_the_base_already_holds_is_refused_as_busy_and_leaves_nothing
     p = w.user(700, limit=0)
     first = w.dev(p, "a")
     peers, born = dict(w.wires.peers[MAIN]), list(w.life.of("device_born"))
-    monkeypatch.setattr(_add, "free", lambda core, lane: Addr4("192.0.2.2"))
+    monkeypatch.setattr(_add, "free", lambda core, lane, prefix: Addr4("192.0.2.2"))
     with pytest.raises(ApiError) as e:
         w.dev(p, "b")
     assert why(e) == ("failed", "address_busy")

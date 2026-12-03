@@ -29,8 +29,11 @@ class Devices:
 
     # ── общее чтений ─────────────────────────────────────────────────────────
     def _devices(self, rows: builtins.list[Row], view: View, pairs: Pairs | None = None) -> builtins.list[Device]:
-        # коды передачи — одним чтением на ответ, а не запросом на запись
-        handovers = self._core.handovers() if rows else frozenset()
+        # коды передачи и вторые записи пар — одним чтением на ответ, а не запросом на запись
+        if not rows:
+            return []
+        handovers = self._core.handovers()
+        pairs = self._core.pairs(rows) if pairs is None else pairs
         return [self._core.device(r, view, pairs, handovers) for r in rows]
 
     def _party(self, profile: ProfileId) -> Party:
@@ -80,7 +83,8 @@ class Devices:
             view = core.view()
             rows = core.store.held(holder, view.relocating.show_new)
             handovers = core.handovers() if rows else frozenset()
-            return [Held(device=core.device(r, view, None, handovers), owner=self._party(int(r["client_id"])))
+            pairs = core.pairs(rows)
+            return [Held(device=core.device(r, view, pairs, handovers), owner=self._party(int(r["client_id"])))
                     for r in rows]
 
     def lent(self, profile: ProfileId) -> builtins.list[Lent]:
@@ -89,7 +93,8 @@ class Devices:
             view = core.view()
             rows = core.store.lent(profile, view.relocating.show_new)
             handovers = core.handovers() if rows else frozenset()
-            return [Lent(device=core.device(r, view, None, handovers),
+            pairs = core.pairs(rows)
+            return [Lent(device=core.device(r, view, pairs, handovers),
                          holder=self._party(int(r["holder_client_id"]))) for r in rows]
 
     def seats(self, profile: ProfileId) -> Seat:

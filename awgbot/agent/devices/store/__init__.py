@@ -76,6 +76,17 @@ class Store:
         row: Row | None = self._q(f"SELECT {_COLS} FROM devices d WHERE d.twin_of = ?", (device,)).fetchone()
         return row
 
+    def partners(self, rows: list[Row]) -> list[Row]:
+        """Вторые записи пар для строк одного чтения — одним запросом: двойники этих строк и первые записи,
+        на которые они ссылаются (висячей ссылке ответа нет)."""
+        if not rows:
+            return []
+        ids = [int(r["id"]) for r in rows]
+        firsts = [int(r["twin_of"]) for r in rows if r["twin_of"] is not None]
+        refs = f" OR d.id IN ({_marks(len(firsts))})" if firsts else ""
+        return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.twin_of IN ({_marks(len(ids))}){refs}",
+                            [*ids, *firsts]))
+
     def by_pubkey(self, public_key: str) -> Row | None:
         row: Row | None = self._q(f"SELECT {_COLS} FROM devices d WHERE d.public_key = ?", (public_key,)).fetchone()
         return row

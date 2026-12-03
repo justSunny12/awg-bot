@@ -23,20 +23,28 @@ MIGRATION: Final = "migration"                           # причина арх
 
 
 def twin_add(core: Core, device: DeviceId, iface: IfName) -> DeviceId:
-    with core.lock:
-        row = core.must(device)
-        origin = row if row["twin_of"] is None else (core.store.get(int(row["twin_of"])) or row)
-        have = core.store.twin(int(origin["id"]))
-        if have is not None:
-            return int(have["id"])
-        lanes = list(core.peering.get().lanes())
-        lane = next((x for x in lanes if x.name == iface), None)
-        if lane is None:
-            raise RuntimeError(f"интерфейса {iface} нет среди интерфейсов устройств")
-        holder = origin["holder_client_id"]
-        return birth(core, profile=int(origin["client_id"]), name=str(origin["name"]), lane=lane,
-                     stored="" if lane == lanes[0] else str(iface), holder=None if holder is None else int(holder),
-                     gateway=bool(origin["is_gateway"]), twin_of=int(origin["id"]))
+    peering = core.peering.get()
+    prefix: str | None = None                            # подсеть интерфейса окна, прочитанная вне замка
+    while True:
+        with core.lock:
+            row = core.must(device)
+            origin = row if row["twin_of"] is None else (core.store.get(int(row["twin_of"])) or row)
+            have = core.store.twin(int(origin["id"]))
+            if have is not None:
+                return int(have["id"])
+            lanes = list(peering.lanes())
+            lane = next((x for x in lanes if x.name == iface), None)
+            if lane is None:
+                raise RuntimeError(f"интерфейса {iface} нет среди интерфейсов устройств")
+            if prefix is not None:
+                holder = origin["holder_client_id"]
+                return birth(core, profile=int(origin["client_id"]), name=str(origin["name"]), lane=lane,
+                             prefix=prefix, stored="" if lane == lanes[0] else str(iface),
+                             holder=None if holder is None else int(holder), gateway=bool(origin["is_gateway"]),
+                             twin_of=int(origin["id"]))
+        # двойник нужен, а подсети нет: срок чтения службы хоста замок выдачи не держит — спросить вне
+        # замка и пройти проверки заново
+        prefix = peering.prefix(iface)
 
 
 def _split(core: Core, device: DeviceId) -> tuple[Row, Row] | None:

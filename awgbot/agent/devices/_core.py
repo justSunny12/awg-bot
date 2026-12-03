@@ -39,15 +39,16 @@ class View:
 
 
 class Pairs:
-    """Пары переезда среди строк одного чтения всей таблицы: вторая запись пары ищется в них, а не
-    запросом на каждую строку (чтения всего списка зовут каждый такт опроса трафика и сверки)."""
+    """Пары переезда среди строк, прочитанных заранее: вторая запись пары ищется в них, а не запросом на
+    каждую строку (чтения всего списка зовут каждый такт опроса трафика и сверки, страницы — экраны).
+    Строки — вся таблица или строки ответа вместе с их вторыми записями (`Core.pairs`)."""
 
     def __init__(self, rows: list[Row]) -> None:
         self._by_id = {int(r["id"]): r for r in rows}
         self._by_first = {int(r["twin_of"]): r for r in rows if r["twin_of"] is not None}
 
     def pair(self, row: Row) -> list[Row]:
-        """Как `Core.pair`, но по строкам чтения; годится только для чтения всех записей разом."""
+        """Как `Core.pair`, но по строкам чтения; вторая запись, которой среди них нет, — «пары нет»."""
         other = self._by_id.get(int(row["twin_of"])) if row["twin_of"] is not None else \
             self._by_first.get(int(row["id"]))
         return [row] if other is None else [row, other]
@@ -93,6 +94,10 @@ class Core:
         other = self.store.get(int(row["twin_of"])) if row["twin_of"] is not None else \
             self.store.twin(int(row["id"]))
         return [row] if other is None else [row, other]
+
+    def pairs(self, rows: list[Row]) -> Pairs:
+        """Пары переезда строк одного ответа: вторые записи — одним запросом на ответ, а не на строку."""
+        return Pairs(rows + self.store.partners(rows))
 
     def handovers(self) -> frozenset[int]:
         """Записи с живым кодом передачи — одним чтением, для ответа из многих записей."""
