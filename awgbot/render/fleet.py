@@ -120,6 +120,7 @@ def _not_back(s: Shown) -> str:
     prev = f"на {esc_q(ver(text(s, 'prev')))}" if text(s, "prev") else "на прежнюю версию"
     head = (f"⚠️ {_gw(s) or 'Шлюз'} не вернулся {prev} после отмены обновления до {esc_q(ver(text(s, 'version')))}: "
             f"{why_words(text(s, 'reason'), text(s, 'code'))}")
+    tag = esc_q(ver(text(s, 'version')))
     return "\n".join([head, *[x for x in (os_line(s),) if x],
-                      "Сам шлюз назад не вернётся. Сравнять версии — повторить обновление в «⚙️ Настройки» → "
-                      "«⬆️ Обновления»"])
+                      f"Сам шлюз назад не вернётся. «🔁 Повторить» — обновить все хосты до {tag} заново; то же — в "
+                      "«⚙️ Настройки» → «⬆️ Обновления»"])

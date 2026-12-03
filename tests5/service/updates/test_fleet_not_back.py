@@ -1,11 +1,13 @@
 """Шлюз не вернулся на прежнюю версию после хода: откат удержания, сданный вне хода, — по сроку или ответом
 «откат не удался» — одно событие администратору на команду, только на переходе записи и только о последнем ходе;
-строка журнала службы на том же переходе; «🔁 Повторить» под событием — новый ход тем же действием, что у итога хода.
+строка журнала службы на том же переходе; «🔁 Повторить» под событием — новый ход к выпуску из самого события
+(`fleet_start`), а не «последний ход, каким бы он ни был». Запоздалый ответ вперёд после суждения об откате
+записи не трогает; ответ «откат не удался» без причины — причина `gateway` без кода.
 
 Цена ошибки: шлюз остаётся на новой версии, остальные на прежней, а администратор об этом не знает (так молчал
 4.2.0); или слово повторяется на каждый поздний ответ, или тревога «не вернулся» приходит о ходе, который сменился
 другим и мог пройти; кнопка под старым сообщением заводит второй ход или ведёт обновление к цели, которой
-администратор не видел.
+администратор не видел; повторная доставка ответов после обрыва сессии стирает суждение и повторяет слово.
 """
 from __future__ import annotations
 
@@ -189,39 +191,139 @@ def test_the_service_journal_has_one_line_on_the_transition(make, caplog):
 
 # ── «🔁 Повторить» под словом ────────────────────────────────────────────────
 
-def test_the_word_carries_the_retry_of_the_fleet_and_is_heard():
+def test_the_word_carries_the_start_of_the_fleet_and_is_heard():
     rec = catalog()[KIND].resolved("")
-    assert rec.actions == ("do:fleet_retry",)
+    assert rec.actions == ("do:fleet_start",)
     assert rec.urgency == "normal"
 
 
-def _retry(disp: Dispatcher, key: str):
-    got, _fds = InProc(disp, client="bot", part="bot", via="agent").call("updates.fleet_retry", {},
+def _disp(u) -> Dispatcher:
+    disp = Dispatcher(classes=CLASSES, primary=frozenset({"bot"}), actor_rules=ACTORS, idem=MemoryIdem())
+    disp.add("updates", updates_api.Api, u.api, only=frozenset({"fleet_start"}))
+    return disp
+
+
+def _press(disp: Dispatcher, tag: str, key: str):
+    """Нажатие кнопки: поле `version` выпущенного слова как есть — параметром `updates.fleet_start`."""
+    got, _fds = InProc(disp, client="bot", part="bot", via="agent").call("updates.fleet_start", {"tag": tag},
                                                                         actor="telegram:1", idem=key)
     return got
 
 
-def test_retry_under_the_word_starts_a_new_run_once_per_press(make):
-    u, _store = _after_run(make)
+def _word_after(make, last: str):
+    """Слово сказано; последний ход к моменту нажатия — в состоянии `last` (итог «откат не удался» придерживает
+    команды вне хода, поэтому состояние ставится после слова)."""
+    u, store = _after_run(make)
     u.st.tick(JOB)
-    assert len(_told(u)) == 1
-    disp = Dispatcher(classes=CLASSES, primary=frozenset({"bot"}), actor_rules=ACTORS, idem=MemoryIdem())
-    disp.add("updates", updates_api.Api, u.api, only=frozenset({"fleet_retry"}))
-    first = _retry(disp, "bot-DUMMY.1")
+    [word] = _told(u)
+    store.put_dict(RUN, {**store.get_dict(RUN), "state": last})
+    return u, word.fields["version"]
+
+
+@pytest.mark.parametrize("last", ["rolled_back", "rollback_failed"])
+def test_retry_under_the_word_starts_a_run_to_its_release_once_per_press(make, last):
+    u, tag = _word_after(make, last)
+    disp = _disp(u)
+    first = _press(disp, tag, "bot-DUMMY.1")
     assert first and first != "r1", "«🔁 Повторить» не завёл ход с новым номером"
     run = u.api.run()
-    assert run.state == "running" and run.id == first
-    assert _retry(disp, "bot-DUMMY.1") == first, "повтор того же нажатия завёл второй ход"
+    assert run.state == "running" and run.id == first and run.tag == "v" + NEWER
+    assert _press(disp, tag, "bot-DUMMY.1") == first, "повтор того же нажатия завёл второй ход"
     started = [e for e in u.st.events.of("evt_softwareUpdate_fleet_progress") if e.variant == "started"]
     assert len(started) == 1
 
 
-def test_retry_under_the_word_is_refused_when_the_target_changed(make):
-    u, _store = _after_run(make)
-    u.st.tick(JOB)
+@pytest.mark.parametrize("last", ["rolled_back", "rollback_failed"])
+def test_retry_under_the_word_is_refused_when_the_target_changed(make, last):
+    u, tag = _word_after(make, last)
     u.p.gh.add(NEWEST)
     u.api.check()
     with pytest.raises(ApiError) as e:
-        u.api.fleet_retry()
+        _press(_disp(u), tag, "bot-DUMMY.2")
     assert code(e.value) == ("failed", CHANGED)
-    assert u.api.run().state == "rolled_back"
+    assert u.api.run().state == last and u.api.run().id == "r1", "отказ тронул ход"
+
+
+def test_retry_under_an_old_word_after_another_run_to_a_newer_release_is_refused(make):
+    """Слово о ходе r1; после него ход r2 к более новому выпуску откатился — кнопка старого слова его не заводит."""
+    u, tag = _word_after(make, "rolled_back")
+    u.p.gh.add(NEWEST)
+    u.api.check()
+    store = Store(u.st.kernel)
+    store.put_dict(RUN, {**store.get_dict(RUN), "id": "r2", "tag": "v" + NEWEST})
+    with pytest.raises(ApiError) as e:
+        _press(_disp(u), tag, "bot-DUMMY.3")
+    assert code(e.value) == ("failed", CHANGED)
+    assert u.api.run().id == "r2" and u.api.run().state == "rolled_back"
+
+
+# ── запоздалый ответ вперёд после суждения об откате ────────────────────────
+
+def _judged(make, how: str):
+    """Откат после хода рассужен: по сроку или ответом «откат не удался»."""
+    if how == "term":
+        u, store = _after_run(make)
+        u.st.tick(JOB)
+    else:
+        u, store = _after_run(make, minutes=1)
+        _answer(u, "revert_failed", {"c": "revert"})
+    assert len(_told(u)) == 1
+    return u, store
+
+
+def _journal(caplog) -> int:
+    return len([r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"])
+
+
+@pytest.mark.parametrize("late", ["accepted", "done", "failed"])
+@pytest.mark.parametrize("how", ["term", "answer"])
+def test_a_late_forward_answer_after_the_verdict_leaves_the_record_and_the_word(make, caplog, how, late):
+    caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
+    u, store = _judged(make, how)
+    before = dict(store.gw(1))
+    _answer(u, late, FAIL if late == "failed" else None)
+    assert store.gw(1) == before, "запоздалый ответ вперёд переписал рассуженную запись"
+    _answer(u, "revert_failed", {"c": "revert"})
+    assert len(_told(u)) == 1, "повтор ответа после запоздалого — второе слово"
+    assert _journal(caplog) == 1, "повтор ответа после запоздалого — вторая строка журнала"
+
+
+def test_a_late_done_after_reverted_keeps_reverted(make):
+    u, store = _after_run(make, minutes=1)
+    _answer(u, "reverted")
+    _answer(u, "done")
+    assert store.gw(1)["state"] == "reverted"
+
+
+def test_a_late_done_after_a_failed_revert_inside_the_run_brings_no_word(make):
+    u = _fleet(make, Gw(1), Gw(2))
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+    s1, c1 = u.p.fleet.words("upd")[-1]
+    upd_ack(u.st, s1, c1, "done", version=NEWER)
+    u.st.tick(JOB)
+    s2, c2 = u.p.fleet.words("upd")[-1]
+    upd_ack(u.st, s2, c2, "failed", version=VERSION, why=FAIL)
+    u.st.tick(JOB)
+    (_s, rev), = u.p.fleet.words("upd_revert")
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    u.st.tick(JOB)
+    assert u.api.run().state == "rollback_failed"
+    upd_ack(u.st, s1, c1, "done", version=NEWER)          # запоздалый ответ вперёд той же команды
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    assert _told(u) == [], "шлюз, уже названный итогом хода, назван отдельным словом"
+
+
+def test_the_term_then_reverted_takes_the_answer_without_a_second_word(make):
+    u, store = _judged(make, "term")
+    _answer(u, "reverted")
+    assert store.gw(1)["state"] == "reverted", "ответ отката после суждения по сроку не записан"
+    assert len(_told(u)) == 1
+
+
+def test_the_term_then_an_answer_without_a_reason_is_the_gateway_without_a_code(make):
+    u, store = _judged(make, "term")
+    _answer(u, "revert_failed")
+    err = store.gw(1)["error"]
+    assert err and err["why"] == "gateway" and not err.get("code"), "ответ без причины стёр причину в записи"
+    assert len(_told(u)) == 1

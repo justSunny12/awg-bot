@@ -13,7 +13,7 @@ from typing import get_args
 from awgbot.agent.settings.model import FlawWhy
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import events, regional, service
+from awgbot.render import events, notice, regional, service
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
@@ -122,6 +122,12 @@ def test_the_gateway_not_back_names_both_versions_and_the_reason():
     assert not head.endswith(".") and not last.endswith(".") and "." in last
     revert = _not_back(prev="5.0.1", reason="gateway", code="revert").split("\n")[0]
     assert "<code>" not in revert and revert != term.split("\n")[0], "у кода «revert» нет слов"
+
+
+def test_the_gateway_not_back_last_line_names_the_button_and_the_release():
+    # кнопка ведёт ход одним нажатием — строка обязана сказать, к какому выпуску
+    last = _not_back(prev="5.0.1", reason="gw_revert_no_answer").split("\n")[-1]
+    assert notice.RETRY in last and "v5.0.2" in last
 
 
 def test_the_gateway_not_back_with_the_system_text_has_it_on_its_own_line():

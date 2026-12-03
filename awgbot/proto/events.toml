@@ -868,16 +868,17 @@ os = "os_text?"
 # шлюз после хода не вернулся на прежнюю версию: откат удержания, сданный вне хода, — без ответа за срок
 # (`gw_revert_no_answer`) или с ответом «откат не удался» (`gateway`, `code` — код шлюза); причины —
 # `updates.model.FleetWhy`. Одно слово на команду отката: выпуск — на переходе записи шлюза в `revert_failed`.
-# «🔁 Повторить» — новый ход всех хостов (`updates.fleet_retry`): цель сменилась — отказ действия
+# «🔁 Повторить» — новый ход к выпуску поля `version` (`updates.fleet_start`): цель уже другая — отказ `changed`
 [evt_gateway_revert_failed]
 owner = "agent.updates"
 side = "server"
 audience = ["admin"]
 ttl = "none"
-actions = ["do:fleet_retry"]
+actions = ["do:fleet_start"]
 [evt_gateway_revert_failed.fields]
 slot = "slot"
-version = "version"                     # выпуск отменённого хода (на нём шлюз обновлялся)
+version = "version"                     # тег отменённого хода — цель набора: его называет текст и несёт кнопка
+                                        # (шлюз в ходе мог идти к своему выпуску — `FleetGw.step`)
 prev = "version?"                       # на что не вернулся
 reason = "reason_code"                  # updates.model.FleetWhy
 code = "reason_code?"

@@ -240,8 +240,8 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
 
 def _not_back(slot: int, place: dict[str, object], st: Rec, r: Rec) -> Emit:
     """Шлюз не вернулся на прежнюю версию после хода: слово администратору и строка журнала службы (журнал
-    читает и эксплуатант без чата). Ответ без причины — «шлюз ответил неудачей» без кода: код `revert_failed`
-    повторял бы само состояние."""
+    читает и эксплуатант без чата). Ответ без причины записью уже назван `gateway` (`order.ack`); `or` — для
+    записи с неразборной причиной: «шлюз ответил неудачей» без кода (код `revert_failed` повторял бы состояние)."""
     why = rec_reason(st.get("error")) or Reason(why="gateway")
     fields: dict[str, object] = {"slot": place, "version": plain(str(r.get("tag") or "")), "reason": why.why}
     prev = plain(str(st.get("prev") or ""))

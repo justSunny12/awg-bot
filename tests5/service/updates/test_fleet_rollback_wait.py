@@ -124,6 +124,33 @@ def test_after_the_result_the_plan_names_neither_wait_nor_expect(make):
     assert plan.wait is None and plan.expect is None
 
 
+def _channels(u) -> int:
+    return len(u.p.fleet.slots.calls_of("channel"))
+
+
+def test_the_plan_of_a_rollback_mid_server_step_names_no_expect_and_reads_no_channel(make):
+    """Посреди шага сервера ход стоит за ним и шлюзов не ждёт — план повторяет такт: каналов не читает."""
+    u = _server_reverted(make)
+    u.p.marks.guard(VERSION)
+    before = _channels(u)
+    plan = u.api.plan()
+    assert not plan.settled and plan.expect is None
+    assert _channels(u) == before, "план посреди шага сервера читает каналы слотов"
+    u.p.marks.drop("update-guard")
+    plan = u.api.plan()
+    assert plan.settled and plan.expect is not None and sorted(plan.expect.slots) == [1, 2]
+
+
+def test_the_plan_of_a_run_forward_mid_server_step_names_no_expect_and_reads_no_channel(make):
+    u = _step_accepted(make)
+    assert _record(u).get("expect")
+    u.p.marks.guard(NEWER)
+    before = _channels(u)
+    plan = u.api.plan()
+    assert not plan.settled and plan.expect is None
+    assert _channels(u) == before, "план посреди ступени сервера читает каналы слотов"
+
+
 # ── ступень без перезапуска: ждать некого ────────────────────────────────────
 
 def test_a_refused_step_with_a_gateway_gone_meanwhile_rolls_back_without_waiting(make):

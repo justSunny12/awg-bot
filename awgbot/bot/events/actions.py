@@ -82,6 +82,7 @@ TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "do:update": _one(notice.UPDATE, lambda f: UpdateCB(action="install", tag=str(f.get("version") or ""))),
     "do:update_mute": _one(notice.MUTE, lambda f: UpdateCB(action="mute")),
     "do:fleet_retry": _one(notice.RETRY, lambda f: UpdateCB(action="retry")),
+    "do:fleet_start": _one(notice.RETRY, lambda f: UpdateCB(action="go", tag=str(f.get("version") or ""))),
     MENU: _one(chat.TO_MENU, lambda f: UpdateCB(action="menu")),
     "do:restore_drop": _one(chat.CONFIRM_CANCEL, lambda f: SetCB(sec="backup", act="do", key="restore_drop",
                                                                  val=str(f.get("fp") or ""))),

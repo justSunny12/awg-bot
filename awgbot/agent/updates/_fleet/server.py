@@ -51,6 +51,8 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.updates")
 
+_LATE_REFUSAL = "набор: ступень сервера не применилась — откат хода уже идёт, причина прежняя"
+
 
 def settled(c: Ctx) -> bool:
     """Сервер не посреди своего шага: сторож не взведён и отметки шага нет."""
@@ -86,7 +88,7 @@ def _late_refusal(c: Ctx, r: Rec, rows: Rows) -> Out:
     _unstep(r)
     _no_restart(r)
     run_set(c, r)
-    log.warning("набор: ступень сервера не применилась — откат хода уже идёт, причина прежняя")
+    log.warning(_LATE_REFUSAL)
     return rollback.backward(c, r, Out(), rows)
 
 
@@ -115,7 +117,7 @@ def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
         _unstep(r)
         if r.get("state") == ROLLING_BACK:                # откат уже шёл: сервер на прежнем — шаги шлюзов дальше
             run_set(c, r)
-            log.warning("набор: ступень сервера не применилась — откат хода уже идёт, причина прежняя")
+            log.warning(_LATE_REFUSAL)
             return False
         why = Reason(why="server_step_late") if age >= STEP_MAX_S else Reason(why="server_step_not_applied")
         out.merge(rollback.begin(c, r, Out(), "main", why))
@@ -183,7 +185,7 @@ def act(c: Ctx, out: Out, rows: Rows) -> Out:
             own.apply(c, step, hold_id)
         except HostRefused as e:
             if later(e.refusal):
-                log.info("набор: ступень сервера %s не начата — служба хоста занята, жду: %s", step.tag, e)
+                log.info("набор: ступень сервера %s не начата — служба хоста занята: %s", step.tag, e)
                 return _again(c, rows)
             if unsure(e.refusal):
                 log.warning("набор: исход ступени сервера %s не узнан — сужу по факту: %s", step.tag, e)

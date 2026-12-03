@@ -15,6 +15,10 @@
 после своего шага — бывших на связи участников по записи `expect` (`LOST_AFTER_S`), без неё или исчерпав её — всех,
 кто участвовал бы, будь на связи, первые `START_GRACE_S` жизни процесса. Не вернувшийся к концу окна судится как
 обычно: недоступный ход не держит.
+
+Ответ шлюза вперёд (`accepted`, `done`, неудачи) на команду, откат которой уже рассужен (`reverted`,
+`revert_failed`), — устаревший: новая команда всегда с новым номером, а откат идёт тем же. Он записи не трогает —
+иначе повторная доставка ответов после обрыва сессии стёрла бы суждение и повторила слово «не вернулся».
 """
 from __future__ import annotations
 
@@ -35,6 +39,8 @@ from awgbot.agent.wire.gwchan.reasons import parse_reason
 from awgbot.proto import release as own_release
 
 log = logging.getLogger("awgbot.agent.updates")
+
+_JUDGED = ("reverted", "revert_failed")               # откат команды рассужен
 
 
 def begin(c: Ctx, tgt: Release) -> str:
@@ -263,6 +269,8 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
         if state not in ("accepted", "done", "reverted", "revert_failed") + FAILURES:
             return out
         was = str(st.get("state") or "")                  # до суждения: слово «не вернулся» — только на переходе
+        if was in _JUDGED and state not in _JUDGED:
+            return out                                    # запоздалый ответ вперёд после суждения об откате
         st["state"] = state
         st["step"] = str(body.get("step") or st.get("step") or "")[:32]
         why = body.get("why")
@@ -270,6 +278,8 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
         if why is not None:
             parsed = parse_reason("upd", why)
             reason = Reason(why="gateway", code=parsed.c[:32], detail=parsed.d)
+        elif state == "revert_failed":
+            reason = Reason(why="gateway")                # шлюз ответил — «молчал» уже неправда; кода нет
         st["error"] = why_rec(reason) if reason is not None else ""
         st["at"] = now_iso(c)
         st["off_since"] = ""

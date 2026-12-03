@@ -106,13 +106,14 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     mt = plan.main_target(c, tgt)
     r = run(c)
     state = r.get("state")
-    # откат ждёт переподключения тех же шлюзов тем же правилом, что ход вперёд (`rollback.backward`)
-    expect = order.expect_view(c, r, plan.once(c)) if state in ("running", "rolling_back") else None
     settled = server.settled(c)
+    # откат ждёт переподключения тех же шлюзов тем же правилом, что ход вперёд (`rollback.backward`); посреди шага
+    # сервера ход стоит за ним и шлюзов не ждёт — такт тогда каналов не читает, план повторяет такт
+    expect = order.expect_view(c, r, plan.once(c)) if settled and state in ("running", "rolling_back") else None
     wait: Wait | None = None
     if state == "running":
         wait = _wait(c.mem.waits.get(str(r.get("id") or "")))
-    elif state == "rolling_back" and expect is not None and settled:
+    elif state == "rolling_back" and expect is not None:
         # память причин пишет только ход вперёд; в откате ход стоит за сервером (это говорит `settled`) или за
         # переподключением — его называют факты, а не прежняя причина хода вперёд
         wait = Wait(why="reconnect")

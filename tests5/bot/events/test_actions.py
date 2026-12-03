@@ -136,7 +136,8 @@ def test_each_migration_variant_carries_only_its_own_button(variant, label):
 
 
 def test_the_gateway_not_back_word_has_the_retry_of_the_fleet_above_hide():
+    """Кнопка начинает ход к выпуску, названному в сообщении, — не «последний ход, каким бы он ни был»."""
     row = event("evt_gateway_revert_failed", "")
     m = actions.markup(row.actions, {"slot": {"id": 4, "name": "G"}, "version": "5.0.2"})
     assert _layout(m) == [[notice.RETRY], [chat.HIDE]]
-    assert _data(m)[0] == [UpdateCB(action="retry").pack()]
+    assert UpdateCB.unpack(_data(m)[0][0]) == UpdateCB(action="go", tag="5.0.2")
