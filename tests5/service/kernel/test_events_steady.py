@@ -15,7 +15,9 @@ import threading
 import pytest
 
 from awgbot.agent.kernel.events import Ack
-from awgbot.agent.kernel.events.queue import ACK_TRIES, KEY_MAX, fold_key
+from awgbot.agent.kernel.errors import WriteHeld
+from awgbot.agent.kernel.events.outbox import Outbox
+from awgbot.agent.kernel.events.queue import KEY_MAX, fold_key
 from awgbot.proto import events_load
 from awgbot.proto.eventq import To
 from tests5.kit import FakeClock, kernel_db
@@ -128,38 +130,42 @@ def test_a_failing_action_after_an_undeliverable_outcome_does_not_stop_the_batch
     assert [w.state(s) for s in seqs] == ["new", "failed"]
 
 
-def test_a_row_whose_action_keeps_failing_is_accepted_after_the_limit_with_an_error_line(w, caplog):
+def test_a_row_whose_action_keeps_failing_is_never_accepted_without_it(w):
+    fail = {"on": True}
     calls: list[int] = []
 
-    def bad(row) -> None:
-        calls.append(row.seq)
-        raise RuntimeError("DUMMY")
-
-    w.q.on_ack("health.told", Ack(bad))
-    seq, = w.ev.emit("evt_health_told", "", {"n": 1})
-    for _ in range(ACK_TRIES):
-        assert w.q.settle(TG, [seq], "delivered") == 0
-        assert w.state(seq) == "new", "строка принята, хотя действие отказало"
-    with caplog.at_level(logging.ERROR, logger="awgbot.kernel.events"):
-        assert w.q.settle(TG, [seq], "delivered") == 1, "строка возвращается подписчику без предела"
-    assert w.state(seq) == "acked" and len(calls) == ACK_TRIES, "после предела действие исполнялось снова"
-    assert any(r.levelno == logging.ERROR and "evt_health_told" in r.getMessage() for r in caplog.records), \
-        "строка принята без действия молча"
-
-
-def test_a_success_forgets_the_failures_of_the_row(w):
-    fail = {"on": True}
-
     def flaky(row) -> None:
+        calls.append(row.seq)
         if fail["on"]:
             raise RuntimeError("DUMMY")
 
     w.q.on_ack("health.told", Ack(flaky))
-    a, = w.ev.emit("evt_health_told", "", {"n": 1})
-    for _ in range(ACK_TRIES - 1):
-        w.q.settle(TG, [a], "delivered")
+    seq, = w.ev.emit("evt_health_told", "", {"n": 1})
+    for _ in range(6):
+        assert w.q.settle(TG, [seq], "delivered") == 0, "строка принята, хотя действие отказало"
+        assert w.state(seq) == "new", "строка принята без действия"
     fail["on"] = False
-    assert w.q.settle(TG, [a], "delivered") == 1 and w.state(a) == "acked"
+    assert w.q.settle(TG, [seq], "delivered") == 1 and w.state(seq) == "acked"
+    assert len(calls) == 7, "повтор подписчика не дошёл до действия"
+
+
+def test_settle_inside_an_open_transaction_is_refused_and_accepts_nothing(w):
+    seq, = w.ev.emit("evt_health_told", "", {"n": 1})
+    with w.kernel.tx():
+        with pytest.raises(RuntimeError):
+            w.q.settle(TG, [seq], "delivered")
+    assert w.state(seq) == "new"
+
+
+def test_a_kernel_refusal_inside_the_action_goes_out_and_is_not_a_row_failure(w):
+    def held(row) -> None:
+        raise WriteHeld()
+
+    w.q.on_ack("health.told", Ack(held))
+    seq, = w.ev.emit("evt_health_told", "", {"n": 1})
+    with pytest.raises(WriteHeld):
+        w.q.settle(TG, [seq], "delivered")
+    assert w.state(seq) == "new", "подтверждение не откатано с отказом ядра"
 
 
 # ── письмо ───────────────────────────────────────────────────────────────────
@@ -214,6 +220,86 @@ def test_the_next_life_of_the_process_repeats_a_letter_the_previous_one_held(w):
     w.ok = True
     assert nxt.escalate() == 1, "занятие прежней жизни процесса не снято"
     assert [r.mailed != "" for r in nxt.pending() if r.seq == seq] == [True]
+
+
+def _mark_fails_once(monkeypatch) -> None:
+    real = Outbox.mail_done
+    left = {"n": 1}
+
+    def once(self, seq: int, claim: str, now: str) -> None:
+        if left["n"]:
+            left["n"] -= 1
+            raise RuntimeError("DUMMY")
+        real(self, seq, claim, now)
+    monkeypatch.setattr(Outbox, "mail_done", once)
+
+
+def test_a_letter_whose_mark_was_not_written_is_not_sent_again_by_the_tick(w, monkeypatch):
+    _mark_fails_once(monkeypatch)
+    w.q.mail_by(w)
+    w.ok = True
+    seq, = _alarms(w, 1)
+    with pytest.raises(RuntimeError):
+        w.q.escalate()
+    assert w.q.escalate() == 0
+    row, = w.q.pending()
+    assert row.seq == seq and row.mailed, "отметка ушедшего письма не дописана"
+    assert len(w.letters) == 1, "письмо ушло дважды"
+
+
+def test_a_letter_whose_mark_was_not_written_is_not_sent_again_by_a_channel_failure(w, monkeypatch):
+    _mark_fails_once(monkeypatch)
+    w.q.mail_by(w)
+    w.ok = True
+    seq, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    with pytest.raises(RuntimeError):
+        w.q.settle(TG, [seq], "failed_network")
+    assert w.q.settle(TG, [seq], "failed_network") == 1
+    assert len(w.letters) == 1, "письмо ушло дважды"
+    assert [r.mailed != "" for r in w.q.pending()] == [True], "отметка ушедшего письма не дописана"
+
+
+def test_the_mark_of_a_sent_letter_is_written_by_the_next_tick_after_the_row_stopped_waiting(w, monkeypatch):
+    _mark_fails_once(monkeypatch)
+    w.q.mail_by(w)
+    w.ok = True
+    seq, = _alarms(w, 1)
+    with pytest.raises(RuntimeError):
+        w.q.escalate()
+    assert w.q.settle(TG, [seq], "delivered") == 1
+    w.q.escalate()
+    assert [r.mailed != "" for r in w.q.recent(10) if r.seq == seq] == [True], "ушедшее письмо осталось без отметки"
+    assert len(w.letters) == 1
+
+
+def test_a_claim_left_on_a_row_that_no_longer_waits_costs_the_next_life_nothing(w, caplog):
+    w.q.mail_by(w)
+    seq, = _alarms(w, 1)
+    w.q.escalate()                                 # письмо не ушло — занятие осталось
+    assert w.q.settle(TG, [seq], "delivered") == 1
+    nxt = w.queue()
+    nxt.mail_by(w)
+    seen: list[str] = []
+    w.kernel.conn().set_trace_callback(seen.append)
+    try:
+        with caplog.at_level(logging.INFO, logger="awgbot.kernel.events"):
+            nxt.escalate()
+    finally:
+        w.kernel.conn().set_trace_callback(None)
+    assert _writes(seen) == [], f"старт снимает занятие строки, которая не ждёт: {_writes(seen)}"
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_letter_held_by_the_previous_life_is_repeated_without_a_warning(w, caplog):
+    w.q.mail_by(w)
+    _alarms(w, 1)
+    w.q.escalate()
+    nxt = w.queue()
+    nxt.mail_by(w)
+    with caplog.at_level(logging.INFO, logger="awgbot.kernel.events"):
+        nxt.escalate()
+    assert len(w.letters) == 2, "занятие прежней жизни не снято"
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_two_threads_of_the_process_do_not_send_one_letter_twice(w):

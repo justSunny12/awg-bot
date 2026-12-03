@@ -12,8 +12,9 @@
 Отметка письма — в два шага в одном столбце `mailed`: занятие перед отправкой — меткой жизни процесса
 (`CLAIM` + метка), итог после отправки — моментом письма. Занятие читателям не видно (`Row.mailed`
 пуст): письмо ещё не ушло. Письмо не ушло — занятие остаётся: повтор той же жизнью процесса берёт его без
-записи. Занятие, оставшееся от прежней жизни процесса, снимается
-(`unclaim_others`): письмо, которое могло не уйти, лучше повторить, чем потерять.
+записи. Занятие ждущей строки, оставшееся от прежней жизни процесса, снимается (`unclaim_others`): письмо,
+которое могло не уйти, лучше повторить, чем потерять; у строки, которая уже не ждёт, занятие остаётся как есть —
+письма по ней не будет, а читателям оно не видно.
 """
 from __future__ import annotations
 
@@ -177,11 +178,15 @@ class Outbox:
             cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ? AND mailed = ?", (now, int(seq), claim))
 
     def unclaim_others(self, claim: str) -> int:
-        """Занятия писем не этой жизни процесса — прочь (процесс остановился между занятием и итогом).
-        Ответ — сколько снято."""
+        """Занятия писем ждущих строк не этой жизни процесса — прочь (письмо не ушло либо процесс остановился
+        между занятием и итогом). Сначала чтение: старт без таких занятий не берёт замок записи. Ответ — сколько
+        снято."""
+        where = "state = ? AND substr(mailed, 1, ?) = ? AND mailed != ?"
+        args = (NEW, len(CLAIM), CLAIM, claim)
+        if self._kernel.conn().execute(f"SELECT 1 FROM ev_outbox WHERE {where} LIMIT 1", args).fetchone() is None:
+            return 0
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET mailed = '' WHERE substr(mailed, 1, ?) = ? AND mailed != ?",
-                        (len(CLAIM), CLAIM, claim))
+            cur.execute(f"UPDATE ev_outbox SET mailed = '' WHERE {where}", args)
             return int(cur.rowcount)
 
     # ── чтение ───────────────────────────────────────────────────────────────

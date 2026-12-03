@@ -30,7 +30,6 @@ import functools
 import hashlib
 import json
 import logging
-import threading
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable, Final, Mapping, Sequence
@@ -40,6 +39,7 @@ from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as Signal
 
 from ..clock import Clock
 from ..db import Commit, Kernel
+from ..errors import KernelError
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
 from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To, Urgency
 from .letters import LATE, Letters, event_name as _name
@@ -61,9 +61,6 @@ PURGE_BATCH: Final = 500
 # выдаче склеила бы разные нити с общим началом, и снять нить полученным ключом было бы нечем.
 KEY_MAX: Final = 128
 _KEY_HASH: Final = 16
-# Отказ действия «после исхода» — строка не принята, подписчик назовёт исход снова; после `ACK_TRIES` отказов
-# подряд строка принимается без действия строкой журнала: иначе она возвращалась бы каждым кругом без предела.
-ACK_TRIES: Final = 5
 FLAW_KIND: Final = "kind"
 FLAW_VARIANT: Final = "variant"
 FLAW_TO: Final = "to"
@@ -104,8 +101,6 @@ class Queue:
         self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
         self._letters: Final = Letters(self._outbox, self._clock)
-        self._lock: Final = threading.Lock()
-        self._tries: dict[int, int] = {}                      # отказы действия после исхода по строке
         kernel.on_commit(self._committed)
 
     @property
@@ -368,31 +363,35 @@ class Queue:
     def settle(self, channel: Channel, seqs: Sequence[int], outcome: Outcome) -> int:
         if outcome not in OUTCOMES:
             raise ValueError(f"исхода доставки {outcome!r} нет")
+        if self._in_tx():
+            # каждая строка — своей транзакцией, чтобы отказ одной не откатывал принятые; внутри чужой транзакции
+            # принятое ушло бы в её коммит или откат вместе с отказавшей строкой — ответ счётом солгал бы
+            raise RuntimeError("исход доставки внутри открытой транзакции: строки принимаются каждая своей")
         return sum(1 for seq in seqs if self._settle_safe(channel, seq, outcome))
 
+    def _in_tx(self) -> bool:
+        # вне транзакции действие после коммита исполняется сразу: так ядро и отвечает, открыта ли она у потока
+        ran: list[bool] = []
+        self._kernel.after_commit(lambda: ran.append(True))
+        return not ran
+
     def _settle_safe(self, channel: str, seq: int, outcome: str) -> bool:
-        # отказ действия одной строки не стопорит пачку: эта строка не принята, остальные идут своим чередом
+        # отказ действия одной строки не стопорит пачку: эта строка не принята, остальные идут своим чередом;
+        # повторит исход подписчик — сколько бы раз действие ни отказало, строка без него не принимается
         try:
-            done = self._settle_one(channel, seq, outcome)
+            return self._settle_one(channel, seq, outcome)
         except _ActionFailed as e:
-            with self._lock:
-                tries = self._tries[seq] = self._tries.get(seq, 0) + 1
-            log.error("строка %d: действие после исхода %s отказало (%d из %d) — исход не принят", seq, outcome,
-                      tries, ACK_TRIES, exc_info=e.__cause__)
+            log.error("строка %d: действие после исхода %s отказало — исход не принят", seq, outcome,
+                      exc_info=e.__cause__)
             return False
-        with self._lock:
-            self._tries.pop(seq, None)
-        return done
 
     def _run(self, ack: Ack | None, row: Row) -> None:
         if ack is None:
             return
-        if self._tries.get(row.seq, 0) >= ACK_TRIES:
-            log.error("%s → %s: действие после исхода отказало %d раз подряд — строка принята без него",
-                      _name(row.kind, row.variant), row.to.role, ACK_TRIES)
-            return
         try:
             ack.run(row)
+        except KernelError:
+            raise                                         # отказ ядра (сторож записи) — хуку диспетчера, не строке
         except Exception as e:                            # noqa: BLE001 — отказ действия судит `_settle_safe`
             raise _ActionFailed() from e
 
@@ -443,6 +442,7 @@ class Queue:
         выпуске). Ответ — сколько писем ушло."""
         now = self._clock.now()
         self._letters.unclaim_once()
+        self._letters.flush()
         self._outbox.expire(str(self._clock.moment(now)))
         absent = self._absent()
         sent = 0
@@ -467,12 +467,6 @@ class Queue:
     def purge(self) -> int:
         """Суточная уборка: события, которые уже не ждут, — по сроку хранения и потолку."""
         before = str(self._clock.moment(self._clock.now() - timedelta(days=KEEP_DAYS)))
-        with self._lock:                                  # отказы строк, которые уже не ждут, помнить незачем
-            tries = dict(self._tries)
-        gone = {s for s in tries if (r := self._outbox.get(s)) is None or r.state != "new"}
-        with self._lock:
-            for s in gone:
-                self._tries.pop(s, None)
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
 
 
@@ -487,5 +481,5 @@ def fold_key(key: str) -> str:
     return f"{key[:KEY_MAX - _KEY_HASH - 1]}~{hashlib.sha256(key.encode()).hexdigest()[:_KEY_HASH]}"
 
 
-__all__ = ["ACK_TRIES", "DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",
+__all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",
            "fold_key"]

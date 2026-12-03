@@ -4,8 +4,12 @@
 после отправки. Письмо не ушло — занятие остаётся за этой жизнью процесса: повтор следующим поводом
 берёт его без записи, и неушедшее письмо (почта не настроена или лежит) не стоит коммитов и побудок
 тактов каждую минуту. Два потока процесса на одно письмо не идут: второй отступает, пока первый шлёт.
-Занятия прежней жизни процесса снимает первый такт писем (`unclaim_once`): письмо могло не уйти —
-лучше одно повторное.
+Занятия ждущих строк прежней жизни процесса снимает первый такт писем (`unclaim_once`): письмо могло не
+уйти — лучше одно повторное. Строкой журнала это сведение, а не предупреждение: по занятию не узнать, оборвала
+ли остановка отправку или письмо просто не ушло (это различие стоило бы записи на каждый отказ почты).
+
+Письмо ушло, а итоговая отметка не записалась — строка помнится этой жизнью процесса (`flush`, `send`):
+следующий повод пишет только отметку, второго письма о том же не уходит.
 """
 from __future__ import annotations
 
@@ -43,6 +47,7 @@ class Letters:
         self._unclaimed = False                               # занятия прежней жизни ещё не сняты
         self._lock: Final = threading.Lock()
         self._mailing: set[int] = set()                       # письма, которые сейчас шлёт поток этого процесса
+        self._owed: set[int] = set()                          # письмо ушло, итоговая отметка не записана
 
     def unclaim_once(self) -> None:
         if self._unclaimed:
@@ -50,7 +55,25 @@ class Letters:
         gone = self._outbox.unclaim_others(self._claim)
         self._unclaimed = True
         if gone:
-            log.warning("писем, занятых прежней жизнью процесса и не отмеченных ушедшими, — %d: повтор", gone)
+            log.info("писем, занятых прежней жизнью процесса и не отмеченных ушедшими, — %d: повтор", gone)
+
+    def flush(self) -> None:
+        """Итоговые отметки ушедших писем, чья запись отказала, — без писем. Отказ записи — дальше вызывающему,
+        строка помнится до следующего повода."""
+        with self._lock:
+            owed = sorted(self._owed - self._mailing)
+            self._mailing.update(owed)
+        try:
+            for seq in owed:
+                self._mark(seq)
+        finally:
+            with self._lock:
+                self._mailing.difference_update(owed)
+
+    def _mark(self, seq: int) -> None:
+        self._outbox.mail_done(seq, self._claim, str(self._clock.moment()))
+        with self._lock:
+            self._owed.discard(seq)
 
     def send(self, seq: int, *, escalated: bool, nobot: Callable[[], bool]) -> bool:
         """Письмо по ждущему событию; `escalated` — по сроку эскалации: событие не подтверждено за срок,
@@ -70,6 +93,9 @@ class Letters:
                 self._mailing.discard(seq)
 
     def _send(self, mailer: Mailer, seq: int, escalated: bool, nobot: Callable[[], bool]) -> bool:
+        if seq in self._owed:
+            self._mark(seq)                               # письмо уже ушло — только его отметка
+            return False
         row = self._outbox.mail_claim(seq, self._claim)
         if row is None:
             return False
@@ -83,7 +109,9 @@ class Letters:
             ok = False
         if not ok:
             return False                                  # занятие остаётся за этой жизнью процесса
-        self._outbox.mail_done(seq, self._claim, str(self._clock.moment()))
+        with self._lock:
+            self._owed.add(seq)
+        self._mark(seq)
         log.info("%s → %s: письмом", event_name(row.kind, row.variant), row.to.role)
         return True
 

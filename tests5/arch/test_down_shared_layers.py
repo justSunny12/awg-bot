@@ -44,7 +44,7 @@ COMMON_LIST = ROOT / "tests5" / "arch" / "down_common_one_part.txt"
 READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 
 KERNEL_CEILING = 30                                     # файлов ядра вне шагов схемы — новых не появляется
-# (30-й — events/letters.py: письма очереди вынесены из events/queue.py, когда тот перерос 500 строк)
+# (30-й — events/letters.py: письма очереди вынесены, чтобы events/queue.py не перерос 500 строк)
 # (29-й — `merging.py`: шов слияния копии у владельцев — форма шага и правила ключей состояния по реестру, ядро о
 # плане восстановления не знает)
 SUBJECT_CEILING = 1                                     # из них предметных (строки с пояснением) — только вниз

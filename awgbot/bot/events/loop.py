@@ -352,11 +352,14 @@ class Loop:
         return 0.0 if moved and not failed else None
 
     async def _ack(self, item: _Item, outcome: str) -> bool:
-        """Исход строки агенту; принят — записи журнала сняты. Ответ — принят ли."""
+        """Исход строки агенту; принят всеми строками — записи журнала сняты. Ответ — принят ли хоть одной."""
         with acting(SELF):
             took = int(await self._queue.ack(CHANNEL, list(item.seqs), outcome))
-        if took:
+        if took == len(item.seqs):
+            # сводка, принятая не целиком: непринятая строка придёт снова одна, и запись журнала держит её от
+            # второй отправки; записи принятых снимет сверка журнала — очередь их больше не отдаёт
             await self._db.run(journal.drop, item.seqs)
+        if took:
             self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
         return took > 0
 
