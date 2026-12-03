@@ -12,7 +12,9 @@
 перезагрузку не переживают — старт службы хоста ставит их заново из образа.
 
 Чужие правила, даже ведущие в те же таблицы, не трогаются. Таблицы убранных слотов
-очищаются только правкой образа, не тактом: о чужих таблицах такт не судит.
+очищаются только правкой образа, не тактом: о чужих таблицах такт не судит. Маршрут
+таблицы фичи образ может и не вести (`active_put(table, None)` — шлюзов не осталось):
+тогда такт о таблице фичи ядро не спрашивает вовсе, а стоявший маршрут снимает правка.
 
 Команды `ip` короткие, но их много (таблица на слот): у постановки и у чтения
 общий бюджет времени — класс операции, и каждая команда получает не больше
@@ -97,9 +99,26 @@ class PolicyOps:
         _span_clear(table)
         return self._edit(lambda before: replace(self._based(before, table), mark=mark))
 
-    def active_put(self, table: int, link: IfName) -> PolicyResult:
+    def active_put(self, table: int, link: IfName | None) -> PolicyResult:
         _span_clear(table)
+        if link is None:
+            return self._unroute(table)
         return self._edit(lambda before: replace(self._based(before, table), active=str(link)))
+
+    def _unroute(self, table: int) -> PolicyResult:
+        """«Маршрута нет»: образ без маршрута таблицы фичи, стоявший в ядре — снят. Без этого образ вёл бы
+        маршрут в линк ушедшего шлюза, и такт каждым кругом ставил бы его заново и выяснял, есть ли линк.
+        Образа нет или маршрута в нём уже нет — образ не меняется и не заводится (хосту без политики она не
+        нужна), а ядро всё равно проверяется: снятие, не дошедшее до ядра прошлым вызовом, доводит повтор."""
+        with self._lock:
+            before = self._accepted()
+            if before.table != 0 and before.table != table:
+                raise invalid("table", "mismatch")
+            if before.table == 0 or before.active is None:
+                budget, out = _Budget(APPLY_S, self._clock), _Out()
+                self._route_del(table, budget, out)
+                return PolicyResult(False, tuple(out.missed))
+        return self._edit(lambda img: replace(self._based(img, table), active=None))
 
     def slot_put(self, table: int, slot: int, link: IfName, via: str | None) -> PolicyResult:
         """`via` не назван (None) при том же линке — остаётся заданный раньше:
@@ -285,7 +304,21 @@ class PolicyOps:
             gone = {s for s, _l, _v in before.slots} - {s for s, _l, _v in image.slots}
             for s in sorted(gone):
                 self._flush(image.table + s, s, budget, out)
+            if before.active is not None and image.active is None:
+                self._route_del(image.table, budget, out)
         return out.missed
+
+    def _route_del(self, table: int, budget: _Budget, out: _Out) -> None:
+        """Маршрут по умолчанию таблицы фичи — прочь, только если стоит: снятие отсутствующего — отказ `ip`, и
+        вызывающий повторял бы его без конца (линк ушедшего шлюза снят — ядро уже убрало его маршруты). Снимается
+        ровно маршрут по умолчанию, не вся таблица."""
+        try:
+            cur = self._route(table, budget)
+        except ApiError as e:
+            out.add("route", None, text=_detail(e))
+            return
+        if cur is not None and self._ip(["route", "del", "default", "table", str(table)], budget, out, "route", None):
+            log.info("политика маршрутизации: маршрут таблицы %d снят", table)
 
     def _drop_rules(self, rules: Iterable[dict[str, Any]], table: int, budget: _Budget, out: _Out) -> None:
         for r in rules:

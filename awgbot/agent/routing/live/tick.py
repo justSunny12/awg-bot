@@ -18,6 +18,9 @@
 повторяется следующим тактом. Номера помнятся до чтения состава: таблица слота, рождённого после чтения, не
 снимается по устаревшему составу. Самопроверка обвязки не прошла — сверка таблиц всё равно идёт (линк обвязки
 задан), иначе снятый при сломанной обвязке слот оставил бы таблицу навсегда; линка обвязки нет — такт без чтений.
+Маршрут таблицы доступа при пустом составе: строк слотов нет — маршрут прочь из образа службы хоста (`unroute`), иначе
+образ вёл бы его в линк ушедшего шлюза, и служба хоста каждым своим тактом ставила бы его заново. Один вызов на
+пустой состав (`Memory.route_off`); любая постановка маршрута в линк снова его взводит.
 Политика слотов (таблицы и правила слотов, правило метки, маршрут таблицы доступа, подрезка MSS) — на
 первом такте до зондов (без правила по метке зонд резервного слота ушёл бы основной таблицей и «прошёл» бы за
 мёртвый линк), при смене вердикта и каждый 10-й такт.
@@ -71,6 +74,7 @@ def _step(what: str, fn: Callable[[], PolicyResult | bool]) -> bool:
 
 def route(c: Core, what: str, cand: Cand) -> bool:
     """Маршрут таблицы доступа — в линк несущего; встал — `True`, не встал — долг маршрута до следующего такта."""
+    c.mem.route_off = False
     ok = _step(what, lambda: c.host.active_put(c.table(), cand.link))
     c.mem.unrouted = not ok
     return ok
@@ -99,6 +103,7 @@ def marking(c: Core, on: bool, act: Cand | None) -> None:
         return
     act_mod.missed("правило метки", c.host.rule_put(c.table(), c.fwmark()))
     if c.host.policy_state().route is None and act is not None:
+        c.mem.route_off = False
         act_mod.missed("маршрут таблицы доступа", c.host.active_put(c.table(), act.link))
     c.host.hooks_put(subnets)
     log.info("routing: маркировка включена (%d подсет.)", len(subnets))
@@ -138,16 +143,38 @@ def tables(c: Core, rows: list[Slot], known: set[int] | None) -> None:
     c.mem.tables |= have
 
 
+def unroute(c: Core, rows: list[Slot]) -> None:
+    """Строк состава нет — маршрут таблицы доступа прочь (`active_put(table, None)`). Снят — помнится до следующей
+    постановки маршрута; отказ службы хоста или часть не снята — повтор следующим тактом. Под замком переключения
+    и по составу, перечитанному под ним: перекладка рукой и уход слота пишут маршрут под тем же замком, и снятие не
+    ляжет поверх маршрута слота, заведённого после чтения состава тактом."""
+    if rows or c.mem.route_off:
+        return
+    with c.switch:
+        if c.slots.list():
+            return
+        try:
+            got = c.host.active_put(c.table(), None)
+        except HostRefused as e:
+            log.warning("routing: маршрут таблицы доступа без слотов не снят: %s", e)
+            return
+        act_mod.missed("снятие маршрута таблицы доступа", got)
+        c.mem.route_off = not got.missed
+
+
 def tick(c: Core) -> Moment | None:
     if not engine.available(c):
-        if c.slots.base_link() is not None and (c.mem.tables is None or c.mem.tables):
+        if c.slots.base_link() is not None and (c.mem.tables is None or c.mem.tables or not c.mem.route_off):
             known = held(c)
-            tables(c, c.slots.list(), known)
+            rows = c.slots.list()
+            tables(c, rows, known)
+            unroute(c, rows)
         return None
     engaged = c.on()
     known = held(c)
     rows = c.slots.list()
     tables(c, rows, known)
+    unroute(c, rows)
     window.claim(c, rows)
     found = act_mod.cands(c, rows)
     act = act_mod.active(c, found)
@@ -201,4 +228,4 @@ def tick(c: Core) -> Moment | None:
     return None
 
 
-__all__ = ["held", "marking", "policy", "route", "tables", "tick"]
+__all__ = ["held", "marking", "policy", "route", "tables", "tick", "unroute"]

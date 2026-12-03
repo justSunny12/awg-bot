@@ -68,6 +68,7 @@ class Memory:
     provisioned: bool = False                                             # развёрнута этим процессом
     no_main: bool = False                                                 # «основного интерфейса нет» сказано
     tables: set[int] | None = None                                        # номера таблиц слотов в образе; `None` — не читан
+    route_off: bool = False                                               # маршрут таблицы доступа снят при пустом составе
 
 
 @dataclass

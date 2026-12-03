@@ -437,7 +437,9 @@ def test_without_usable_slots_the_tick_sets_up_no_policy_image(make):
         w.tick("routing.liveness")
         w.clock.shift(seconds=31)
     image = {"route.rule_put", "route.active_put", "route.slot_put", "route.slot_drop", "route.clamp_add"}
-    assert [op for op in w.route.ops("route.") if op in image] == [], "без слотов такт завёл образ политики"
+    # «маршрута нет» (`active_put` без линка) образа не заводит — это снятие, его ждёт пустой состав
+    edits = [op for op, a in w.route.journal if op in image and not (op == "route.active_put" and a["link"] is None)]
+    assert edits == [], "без слотов такт завёл образ политики"
     assert (w.route.rule, w.route.route, w.route.slot_routes, w.route.hooks) == (False, None, {}, ())
     w.serves("Policy").put(SlotRoute(slot=1, link="awg-gw1"))
     assert w.route.slot_routes == {1: "awg-gw1"}, "правка слота не завела образ"

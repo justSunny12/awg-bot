@@ -71,9 +71,14 @@ class Api(Protocol):
         `slot_put`, `slot_drop`: до замка, образа и команд ядра."""
 
     @act
-    def active_put(self, table: Table, link: IfName) -> PolicyResult:
+    def active_put(self, table: Table, link: IfName | None) -> PolicyResult:
         """Переложить трафик на другой линк: маршрут по умолчанию таблицы фичи
-        `table` — в `link`. Одна правка, маркировка не снимается ни на такт."""
+        `table` — в `link`. Одна правка, маркировка не снимается ни на такт.
+        `link` — None: маршрута нет (шлюзов не осталось) — образ без маршрута,
+        стоявший в ядре маршрут по умолчанию таблицы снят, такт о таблице фичи
+        ядро больше не спрашивает. Образа нет или маршрута в нём нет — образ не
+        меняется и не заводится (`changed` — false), ядро всё равно проверяется:
+        повтор доводит снятие, не дошедшее до ядра."""
 
     @act
     def slot_put(self, table: Table, slot: Slot, link: IfName, via: Addr4 | None) -> PolicyResult:

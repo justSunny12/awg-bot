@@ -52,8 +52,8 @@ class Core:
     def rule_put(self, table: int, mark: int) -> PolicyResult:
         return self._route.rule_put(int(table), int(mark))
 
-    def active_put(self, table: int, link: str) -> PolicyResult:
-        return self._route.active_put(int(table), IfName(link))
+    def active_put(self, table: int, link: str | None) -> PolicyResult:
+        return self._route.active_put(int(table), None if link is None else IfName(link))
 
     def slot_put(self, table: int, slot: int, link: str, via: str | None) -> PolicyResult:
         return self._route.slot_put(int(table), int(slot), IfName(link), None if via is None else Addr4(via))

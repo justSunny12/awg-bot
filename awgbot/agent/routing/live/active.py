@@ -112,6 +112,7 @@ def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
     cur = active(c, found)
     if cur is not None and cur.slot == cand.slot:
         return
+    c.mem.route_off = False                               # маршрут снова ведётся — снимать его есть что
     got = c.host.active_put(c.table(), cand.link)
     missed("переключение", got)
     if not got.missed:

@@ -115,7 +115,7 @@ class Route:
     def rule_put(self, table: int, mark: int) -> PolicyResult:
         return self._policy.rule_put(table, mark)
 
-    def active_put(self, table: int, link: IfName) -> PolicyResult:
+    def active_put(self, table: int, link: IfName | None) -> PolicyResult:
         return self._policy.active_put(table, link)
 
     def slot_put(self, table: int, slot: int, link: IfName, via: Addr4 | None) -> PolicyResult:
