@@ -162,29 +162,38 @@ class Awaited(NamedTuple):
     record: bool
 
 
+def window_ends(c: Ctx, r: Rec) -> tuple[datetime | None, datetime]:
+    """Концы окон ожидания переподключения: записи `expect` и старта. Запись — `LOST_AFTER_S` от позднего из двух
+    моментов, планирование шага и запуск этого процесса (ступень с ядром длится минуты, и окно от планирования истекало
+    бы раньше, чем шлюзы успели бы переподключиться); записи нет или момент планирования не разобран — `None`. Старт —
+    `started + START_GRACE_S`. Одна формула и суждению (`awaited`), и будильнику такта."""
+    record = None
+    if r.get("expect"):
+        try:
+            begin_at = max(c.clock.parse(str(r.get("expect_at") or "")), started(c))
+            record = begin_at + timedelta(seconds=LOST_AFTER_S)
+        except (TypeError, ValueError):
+            record = None
+    return record, started(c) + timedelta(seconds=START_GRACE_S)
+
+
 def _by_record(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
-    """По записи `expect`: окно `LOST_AFTER_S` от позднего из двух моментов — планирование шага и запуск этого
-    процесса (ступень с ядром длится минуты, и окно от планирования истекало бы раньше, чем шлюзы успели бы
-    переподключиться). Момент планирования не разобран — окно от «сейчас», как и было."""
+    """По записи `expect` (`window_ends`). Момент планирования не разобран — окно от «сейчас», как и было."""
     if not r.get("expect"):
         return None
-    try:
-        begin_at = max(c.clock.parse(str(r.get("expect_at") or "")), started(c))
-    except (TypeError, ValueError):
-        begin_at = c.clock.now()
-    until = begin_at + timedelta(seconds=LOST_AFTER_S)
+    until = window_ends(c, r)[0] or c.clock.now() + timedelta(seconds=LOST_AFTER_S)
     if until <= c.clock.now():
         return None
     left = _left(r, each())
     return Awaited(left, until, True) if left else None
 
 
-def _by_start(c: Ctx, each: plan.Rows) -> Awaited | None:
-    """Окно старта: процесс запущен посреди хода не своим шагом (сбой, перезагрузка, ручной перезапуск) — сессий
-    ещё нет ни у кого, и судить шлюзы недоступными в первые секунды — суждение без факта. Ждём слоты, которые
-    участвовали бы, будь они на связи (своя линия, сборка из выпуска), до `started + START_GRACE_S`; ничего не
-    пишется — окно считается от запуска процесса."""
-    until = started(c) + timedelta(seconds=START_GRACE_S)
+def _by_start(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
+    """Окно старта: первые `START_GRACE_S` жизни процесса — любой идущий ход (перезапуск посреди хода не своим шагом:
+    сбой, перезагрузка, ручной перезапуск — главный случай). Сессий на старте ещё нет ни у кого, и судить шлюзы
+    недоступными в первые секунды — суждение без факта. Ждём слоты, которые участвовали бы, будь они на связи (своя
+    линия, сборка из выпуска), до конца окна (`window_ends`); ничего не пишется — окно считается от запуска процесса."""
+    until = window_ends(c, r)[1]
     if until <= c.clock.now():
         return None
     left = [int(g["slot"]) for g in each() if g["usable"] and g["release"] and not g["online"]]
@@ -195,7 +204,7 @@ def awaited(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
     """Кого ход ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Сначала — запись `expect`;
     без неё или исчерпав её — окно старта. Строки слотов (`each` — сборщик) читаются, только если какое-то окно
     не кончилось."""
-    return _by_record(c, r, each) or _by_start(c, each)
+    return _by_record(c, r, each) or _by_start(c, r, each)
 
 
 def expect_view(c: Ctx, r: Rec, each: plan.Rows) -> tuple[list[int], Any] | None:
@@ -282,5 +291,5 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
         return out
 
 
-__all__ = ["Awaited", "ack", "awaited", "begin", "command", "commit", "expect", "expect_view", "expecting", "tick",
-           "wait_note"]
+__all__ = ["ack", "begin", "command", "commit", "expect", "expect_view", "expecting", "tick", "wait_note",
+           "window_ends"]

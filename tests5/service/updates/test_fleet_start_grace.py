@@ -191,3 +191,62 @@ def test_a_run_started_after_the_window_does_not_wait_for_an_offline_gateway(mak
     assert u.api.fleet_start("v" + NEWER)
     u.st.tick(JOB)
     assert u.p.fleet.order() == [2], "ход, начатый после окна старта, ждёт шлюз вне связи"
+
+
+def _own_step_and_restart(u, *offline: int) -> datetime:
+    """Ступень сервера принята (участники записаны в `expect`), процесс перезапущен новым выпуском; `offline` — шлюзы
+    без сессии после перезапуска. Ответ — момент запуска процесса (он же момент планирования шага)."""
+    u.st.tick(JOB)
+    assert _applies(u) == 1
+    release_as(u.monkeypatch, NEWER)
+    u.p.marks.guard(NEWER)
+    u.p.host.answer("update.alive", None)
+    u.p.host.answer("update.commit", None)
+    for slot in offline:
+        u.p.fleet.gws[slot].online = False
+    at = u.st.base.clock.now()
+    u.restart()
+    u.st.start()
+    u.api.alive("telegram")
+    u.p.marks.drop("update-guard")
+    return at
+
+
+def test_the_tick_wakes_at_the_end_of_the_start_window_and_then_skips_the_offline_gateway(make):
+    u, at = _midway(make, Gw(1), Gw(2), Gw(3))
+    n = len(u.p.fleet.words("upd"))
+    _back(u, 1, 2)
+    assert u.st.tick(JOB) == _moment(u, at, START_GRACE_S), "такт не проснётся к концу окна старта"
+    u.st.clock.set(at + timedelta(seconds=START_GRACE_S))
+    _done(u, 2, _step(u, 2))
+    u.st.tick(JOB)
+    assert [s for s, _ in u.p.fleet.words("upd")[n:]] == [2], "после окна старта ход ждёт выключенный шлюз"
+    assert _applies(u) == 1
+
+
+def test_after_its_own_step_the_tick_wakes_at_the_end_of_the_record_window(make):
+    u = _fleet(make, Gw(1), Gw(2))
+    assert u.api.fleet_start("v" + NEWER)
+    for slot in (1, 2):
+        _done(u, slot, _step(u, slot))
+    at = _own_step_and_restart(u, 2)
+    u.st.clock.set(at + timedelta(seconds=START_GRACE_S + 1))
+    assert u.st.tick(JOB) == _moment(u, at, LOST_AFTER_S), "такт не проснётся к концу окна записи"
+    assert u.api.run().state == "running"
+
+
+def test_after_its_own_step_a_gateway_offline_before_it_is_waited_for_until_the_start_window_ends(make):
+    u = _fleet(make, Gw(1), Gw(2), Gw(3))
+    u.p.fleet.gws[3].online = False                       # вне связи ещё до хода: в `expect` его нет
+    assert u.api.fleet_start("v" + NEWER)
+    for slot in (1, 2):
+        _done(u, slot, _step(u, slot))
+    at = _own_step_and_restart(u, 1, 2)
+    _back(u, 1, 2)
+    assert u.st.tick(JOB) == _moment(u, at, START_GRACE_S)
+    assert u.api.run().state == "running", "ход завершён, пока окно старта не кончилось"
+    expect = u.api.plan().expect
+    assert expect is not None and expect.slots == [3] and expect.until == _moment(u, at, START_GRACE_S)
+    u.st.clock.set(at + timedelta(seconds=START_GRACE_S))
+    u.st.tick(JOB)
+    assert u.api.run().state == "done"

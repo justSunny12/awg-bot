@@ -20,6 +20,7 @@ from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_
                                                 Out, Rec, fresh_back, rec_reason)
 from awgbot.agent.updates._fleet.state import gw, installing, occupied, read, run
 from awgbot.agent.updates.model import BUSY_WAIT_S
+from awgbot.agent.updates.store import ROLLING_BACK, RUNNING
 from awgbot.agent.updates.github.release import plain
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -158,7 +159,9 @@ def run_job(c: Ctx) -> Moment | None:
 def _deadline(c: Ctx) -> Moment | None:
     """Ближайший срок, который такт сам видит: ответ шлюза, конец минуты вернувшемуся, пропажа шлюза, шаг сервера,
     повтор догона, конец ожидания свободы перед ступенью сервера (между ними занятость опрашивает такт набора по
-    расписанию)."""
+    расписанию); пока ход идёт вперёд или откатывается — концы окон ожидания переподключения шлюзов (запись `expect`
+    и окно старта, `order.window_ends`): шлюз, не вернувшийся к концу окна, пропускается сразу, а не плановым тактом.
+    Каналы для этого не читаются: конец окна будит такт, даже если ждать уже некого, — такт выйдет без дела."""
     from datetime import timedelta
     found = []
     for slot in c.store.gw_slots():
@@ -176,14 +179,17 @@ def _deadline(c: Ctx) -> Moment | None:
         found.append((str(mark["at"]), STEP_MAX_S))
     if r.get("busy_at"):
         found.append((str(r["busy_at"]), BUSY_WAIT_S))
-    best = None
+    whens = []
     for at, seconds in found:
         try:
-            when = c.clock.parse(at) + timedelta(seconds=seconds)
+            whens.append(c.clock.parse(at) + timedelta(seconds=seconds))
         except (TypeError, ValueError):
             continue
-        if when > c.clock.now() and (best is None or when < best):
-            best = when
+    if r.get("state") in (RUNNING, ROLLING_BACK):
+        from awgbot.agent.updates._fleet.order import window_ends
+        whens += [when for when in window_ends(c, r) if when is not None]
+    now = c.clock.now()
+    best = min((when for when in whens if when > now), default=None)
     return None if best is None else c.clock.moment(best)
 
 
