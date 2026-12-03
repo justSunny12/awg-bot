@@ -64,7 +64,7 @@ def _shot(sid: str, steps: tuple, world=WP.people, ready: tuple = READY) -> Shot
 ALONE = (
     _shot("adm.cl.period", (press(f"c:edit_period:{KS}"),), ks_dated),
     _shot("adm.cl.period.start", (text("-"),), ks_dated, ready=PERIOD),
-    _shot("adm.cl.period.keep", (press(f"c:period_keep:{KS}"),), ks_dated, ready=PERIOD),
+    _shot("adm.cl.period.keep", (press(f"c:period_keep_start:{KS}"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.notify_off", (press(f"c:ntf_period:{KS}"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.bad", (text("вчера"),), ks_dated, ready=PERIOD),
     _shot("adm.cl.period.done", (text("15.10.2027"),), ks_dated, ready=PERIOD_END),

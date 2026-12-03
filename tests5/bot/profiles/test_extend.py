@@ -158,8 +158,8 @@ async def test_keep_and_infinite_buttons_write_the_current_start_and_no_end_with
         dp = _dp(s)
         await _press(s, dp, ClientCB(action="edit_period", client_id=P))
         await _press(s, dp, ClientCB(action="ntf_period", client_id=P))
-        await _press(s, dp, ClientCB(action="period_keep", client_id=P))
-        await _press(s, dp, ClientCB(action="period_never", client_id=P))
+        await _press(s, dp, ClientCB(action="period_keep_start", client_id=P))
+        await _press(s, dp, ClientCB(action="period_never_end", client_id=P))
         assert [(c["start"], c["end"], c["notify"]) for c in sub.calls_of("dates_put")] == [(START, None, False)]
 
 
@@ -167,10 +167,10 @@ async def test_a_period_button_without_the_dialog_or_of_another_profile_is_stale
     async with entry(sockdir) as s:
         sub = await _section(s, [])
         dp = _dp(s)
-        await _press(s, dp, ClientCB(action="period_keep", client_id=P))
+        await _press(s, dp, ClientCB(action="period_keep_start", client_id=P))
         await _press(s, dp, ClientCB(action="edit_period", client_id=P))
         s.tg.sent.clear()
-        await _press(s, dp, ClientCB(action="period_never", client_id=P + 1))
+        await _press(s, dp, ClientCB(action="period_never_end", client_id=P + 1))
         assert sub.calls_of("dates_put") == []
         # ответ устаревшей кнопки каркаса: всплывашка и главная новым сообщением — на оба нажатия
         assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [chat.STALE_MENU]
@@ -209,9 +209,9 @@ async def test_keep_at_the_end_of_a_paused_profile_writes_the_deferred_end_and_t
         sub = await _section(s, [], PAUSED)
         dp = _dp(s)
         await _press(s, dp, ClientCB(action="edit_period", client_id=P))
-        await _press(s, dp, ClientCB(action="period_keep", client_id=P))
+        await _press(s, dp, ClientCB(action="period_keep_start", client_id=P))
         if how == "button":
-            await _press(s, dp, ClientCB(action="period_keep", client_id=P))
+            await _press(s, dp, ClientCB(action="period_keep_end", client_id=P))
         else:
             await dp.feed_update(s.bot, s.says(UID, "-"))
         assert [c["end"] for c in sub.calls_of("dates_put")] == [END]

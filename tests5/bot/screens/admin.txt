@@ -1062,7 +1062,7 @@ https://www.ozon.ru/catalog
 
 Пришли дату и время по UTC+5 в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток
   [✅ Уведомить | c:ntf_period:3]
-  [➡️ Не менять | c:period_keep:3]
+  [➡️ Не менять | c:period_keep_start:3]
   [✖️ Отмена | x:edit:3]
 ~ (пустой ответ)
 
@@ -1073,17 +1073,17 @@ https://www.ozon.ru/catalog
 
 Пришли дату и время по UTC+5 в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток
   [✅ Уведомить | c:ntf_period:3]
-  [➡️ Не менять | c:period_keep:3] [∞ Бессрочно | c:period_never:3]
+  [➡️ Не менять | c:period_keep_end:3] [∞ Бессрочно | c:period_never_end:3]
   [✖️ Отмена | x:edit:3]
 
 ### adm.cl.period.keep — период: «➡️ Не менять» начало — окончание на месте, с «∞ Бессрочно»
-> press c:period_keep:3
+> press c:period_keep_start:3
 = edit #1
 📅 <b>Окончание периода профиля Ксюша</b> · сейчас 15.09.27 12:00 (UTC+5)
 
 Пришли дату и время по UTC+5 в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток
   [✅ Уведомить | c:ntf_period:3]
-  [➡️ Не менять | c:period_keep:3] [∞ Бессрочно | c:period_never:3]
+  [➡️ Не менять | c:period_keep_end:3] [∞ Бессрочно | c:period_never_end:3]
   [✖️ Отмена | x:edit:3]
 ~ (пустой ответ)
 
@@ -1094,7 +1094,7 @@ https://www.ozon.ru/catalog
 
 Пришли дату и время по UTC+5 в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>; без времени — начало суток
   [☑️ Не уведомлять | c:ntf_period:3]
-  [➡️ Не менять | c:period_keep:3]
+  [➡️ Не менять | c:period_keep_start:3]
   [✖️ Отмена | x:edit:3]
 ~ (пустой ответ)
 

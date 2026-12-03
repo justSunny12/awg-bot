@@ -14,7 +14,8 @@
 переспроса человек увидел бы внутреннюю ошибку). Виды периода и их подписи — `subscription.kinds`; вида нет в
 настройках — отказ операции, диалог жив: срок можно выбрать снова. Данных мастера нет (бот перезапускался, кнопка
 старого мастера) — всплывашка, кнопки нажатого прочь, главная новым сообщением. Мастер — диалог (`bot/dialog.py`):
-срок закрывает его до заведения — второе нажатие, пришедшее, пока первое ждёт агента, второго профиля не заводит.
+срок закрывает его до заведения — второе нажатие, пришедшее, пока первое ждёт агента, второго профиля не заводит и
+данных мастера не трогает: они — идущего первого (его отказ возвращает мастер целым) или уже другого диалога.
 """
 from __future__ import annotations
 
@@ -139,9 +140,11 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
     await _next(message, db, *shown)
 
 
-async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any]) -> None:
-    """Мастера нет (или заведённый им пропал): всплывашка, кнопки нажатого прочь, главная новым сообщением (прежнее живое меню гаснет)."""
-    await state.clear()
+async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any], *, drop: bool = True) -> None:
+    """Мастера нет (или заведённый им пропал): всплывашка, кнопки нажатого прочь, главная новым сообщением (прежнее
+    живое меню гаснет). `drop` — данные диалога свои и убираются; чужие (или идущего нажатия) не трогаем."""
+    if drop:
+        await state.clear()
     await cb.answer(toast_cap(words.STALE_DIALOG), show_alert=True)
     bot, chat, mid = show.origin(cb)
     if await db.run(nav.live, chat) != mid:
@@ -155,7 +158,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
                     clock: Clock, port: Any, **ctx: Any) -> None:
     data = await dialog.take(state, kb.CREATE)
     if data is None:                       # мастера нет или его срок уже нажат и ждёт агента
-        await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
+        await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port), drop=False)
         return
     made = data.get(MADE)
     try:
@@ -172,14 +175,13 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         if made is not None and common.why(e) == NO_PROFILE:
             await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
             return
-        await dialog.reopen(state, kb.CREATE)
+        await dialog.reopen(state, data, kb.CREATE)
         await common.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
         return
     except BaseException:
-        await dialog.reopen(state, kb.CREATE)             # срыв иного рода — диалог тоже жив, слова — входа
+        await dialog.reopen(state, data, kb.CREATE)       # срыв иного рода — диалог тоже жив, слова — входа
         raise
-    await state.clear()
-    await state.update_data({MADE: int(p.id)})
+    await dialog.settle(state, data, {MADE: int(p.id)})     # мастер кончился, взятие помнится до выпуска
     bot, chat, _ = show.origin(cb)
     try:
         shown = await invite.issue(link, clock, port, bot, p, new=True)
@@ -189,9 +191,12 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         try:
             await show.edit_nav(cb, db, *await card.parts(link, clock, p))
         except BaseException:
-            await dialog.reopen(state, kb.CREATE)
+            await dialog.reopen(state, data, kb.CREATE)
             raise
         await state.clear()
+        raise
+    except BaseException:
+        await dialog.reopen(state, data, kb.CREATE)       # срыв иного рода — `MADE` остаётся, повтор срока выпускает
         raise
     await state.clear()
     await cb.answer()

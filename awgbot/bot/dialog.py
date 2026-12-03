@@ -12,13 +12,18 @@
 вызова агента, так что второе нажатие видит диалог уже закрытым. Отказ агента возвращает метку — повтор нажатия
 проходит, как прежде; удача оставляет диалог закрытым (данные, кроме метки, обработчик убирает сам, как раньше).
 
+Взятый диалог помечен отметкой «взято» (вид, объект, счётчик), а не пустым местом: пока действие ждёт агента,
+человек может открыть другой диалог или закрыть этот. Метка возвращается, только если в данных всё ещё своя
+отметка, — иначе отказ агента погасил бы кнопки нового экрана и оживил кнопки старого с данными по умолчанию.
+
 Проверка стоит перед первым чтением данных диалога, а не в начале обработчика: чтения объекта идут раньше, и «объекта
 нет» говорится, как прежде, а не «кнопка устарела».
 """
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+import itertools
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Final
 
@@ -31,20 +36,21 @@ KEY: Final = "dialog"
 # замок проверки-и-снятия на чат: хранилище диалогов может уступать цикл между чтением и записью; замков столько,
 # сколько чатов администраторов, — не чистятся, чтобы ожидающий не остался со своим замком, а пришедший — с новым
 _locks: dict[StorageKey, asyncio.Lock] = {}
+# счётчик отметок «взято»: одинаковый вид и объект у двух взятий подряд не дают одинаковой отметки
+_taken = itertools.count(1)
 
 
 def _tag(kind: str, ref: int) -> str:
     return f"{kind}:{int(ref)}"
 
 
+def _lock(state: FSMContext) -> asyncio.Lock:
+    return _locks.setdefault(state.key, asyncio.Lock())
+
+
 async def opened(state: FSMContext, kind: str, ref: int = 0) -> None:
     """Диалог вида `kind` над объектом `ref` открыт: его кнопки живы до закрытия или открытия другого."""
     await state.update_data({KEY: _tag(kind, ref)})
-
-
-async def reopen(state: FSMContext, kind: str, ref: int = 0) -> None:
-    """Действие не удалось — диалог снова жив: повтор нажатия идёт с теми же данными."""
-    await opened(state, kind, ref)
 
 
 async def alive(state: FSMContext, kind: str, ref: int = 0) -> dict[str, Any]:
@@ -57,14 +63,35 @@ async def alive(state: FSMContext, kind: str, ref: int = 0) -> dict[str, Any]:
 
 async def take(state: FSMContext, kind: str, ref: int = 0) -> dict[str, Any] | None:
     """Данные живого диалога с закрытием его одним шагом (до действия); закрыт или чужой — `None` (свой ответ
-    вызывающего)."""
-    lock = _locks.setdefault(state.key, asyncio.Lock())
-    async with lock:
+    вызывающего). В возвращённых данных под `KEY` — отметка взятия: её ждут `reopen` и `settle`."""
+    async with _lock(state):
         data = await state.get_data()
         if data.get(KEY) != _tag(kind, ref):
             return None
-        await state.update_data({KEY: None})
-        return data
+        mark = f"taken:{_tag(kind, ref)}:{next(_taken)}"
+        await state.update_data({KEY: mark})
+        return {**data, KEY: mark}
+
+
+async def reopen(state: FSMContext, taken: Mapping[str, Any], kind: str, ref: int = 0) -> bool:
+    """Действие не удалось — диалог снова жив: повтор нажатия идёт с теми же данными. `taken` — данные от `take`;
+    за время действия открыт другой диалог или этот закрыт — метку не возвращаем (`False`)."""
+    async with _lock(state):
+        if (await state.get_data()).get(KEY) != taken.get(KEY):
+            return False
+        await opened(state, kind, ref)
+        return True
+
+
+async def settle(state: FSMContext, taken: Mapping[str, Any], data: Mapping[str, Any]) -> bool:
+    """Действие удалось частью: шаг снят, данные диалога — `data`, отметка взятия остаётся — `reopen` по ней ещё
+    вернёт метку. Открыт другой диалог или этот закрыт — данные не трогаем (`False`)."""
+    async with _lock(state):
+        if (await state.get_data()).get(KEY) != taken.get(KEY):
+            return False
+        await state.set_state(None)
+        await state.set_data({**data, KEY: taken.get(KEY)})
+        return True
 
 
 async def claim(state: FSMContext, kind: str, ref: int = 0) -> dict[str, Any]:
@@ -82,8 +109,8 @@ async def acting(state: FSMContext, kind: str, ref: int = 0) -> AsyncIterator[di
     try:
         yield data
     except BaseException:
-        await reopen(state, kind, ref)
+        await reopen(state, data, kind, ref)
         raise
 
 
-__all__ = ["KEY", "acting", "alive", "claim", "opened", "reopen", "take"]
+__all__ = ["KEY", "acting", "alive", "claim", "opened", "reopen", "settle", "take"]

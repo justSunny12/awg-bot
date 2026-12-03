@@ -8,14 +8,17 @@
 Приглашения — служебные сообщения диалога: после записи они и ввод убираются, экран правки — новым сообщением с
 итогом первой строкой. Диалог закрывается до записи, как прежде: отказ записи — строкой итога на экране-контексте.
 Кнопка под приглашением прошлого диалога (другого профиля или уже закрытого) — ответ устаревшей кнопки
-(`bot/dialog.py`): чужую дату к открытому вводу не применяем; кнопка окончания закрывает диалог до записи — двойной
-тап пишет один раз. Тумблер «уведомить» — данные диалога, уходит аргументом `notify`.
+(`bot/dialog.py`): чужую дату к открытому вводу не применяем. Шаг — в метке диалога и в данных кнопок: кнопка шага
+начала на шаге окончания (двойной тап «Не менять» начала) — устаревшая. Кнопка окончания закрывает диалог после
+чтения профиля и до записи — двойной тап пишет один раз, а отказ чтения диалог не закрывает. Тумблер «уведомить» —
+данные диалога, уходит аргументом `notify`.
 """
 from __future__ import annotations
 
 from typing import Any, Final
 
 from aiogram import F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
@@ -39,8 +42,15 @@ from awgbot.render.textfmt.atoms import Toast, toast_cap
 KEEP_TEXT: Final = "-"
 NEVER_TEXT: Final = "0"
 NEW_START: Final = "new_start"
-BUTTONS: Final = frozenset({"period_keep", "period_never"})
-PERIOD: Final = "period"                 # вид диалога дат
+# кнопка → шаг, на котором она стоит
+BUTTONS: Final = {kb.action(kb.KEEP, kb.START): kb.START, kb.action(kb.KEEP, kb.END): kb.END,
+                  kb.action(kb.NEVER, kb.END): kb.END}
+STEPS: Final = {kb.START: EditPeriod.start.state, kb.END: EditPeriod.end.state}
+
+
+def _kind(step: str) -> str:
+    """Вид диалога дат на шаге `step`: метка меняется с шагом, кнопки прежнего шага гаснут."""
+    return f"period:{step}"
 
 
 async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
@@ -76,7 +86,7 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.clear()
     await state.set_state(EditPeriod.start)
     await state.update_data({"ctx_kind": "edit", "ctx_ref": n, "client_id": n, notify.KEY: True})
-    await dialog.opened(state, PERIOD, n)
+    await dialog.opened(state, _kind(kb.START), n)
     chat, mid = show.origin(cb)[1:]
     await show.edit(cb, db, words.start_prompt(clock, p.name, sub.start), kb.period_input_kb(n, end=False))
     await db.run(content.add, chat, mid)
@@ -89,6 +99,7 @@ async def _start_chosen(message: Message, db: Db, state: FSMContext, clock: Cloc
     await state.update_data({NEW_START: start})
     await state.set_state(EditPeriod.end)
     n = int(p.id)
+    await dialog.opened(state, _kind(kb.END), n)
     prompt = words.end_prompt(clock, p.name, sub.end_shown)
     markup = kb.period_input_kb(n, end=True, notify=await notify.notify_on(state))
     if via is not None:
@@ -159,30 +170,31 @@ async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, 
 async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     **ctx: Any) -> None:
     """«➡️ Не менять» / «∞ Бессрочно» под приглашением даты — вместо ввода. Кнопка под приглашением другого профиля
-    (прошлое приглашение живёт в чате до конца ввода) — диалог чужой."""
-    current = await state.get_state()
-    message = cb.message
-    if current == EditPeriod.end.state and isinstance(message, Message):
-        await dialog.claim(state, PERIOD, callback_data.client_id)    # окончание пишет: диалог закрыт до записи
-    else:
-        await dialog.alive(state, PERIOD, callback_data.client_id)
+    (прошлое приглашение живёт в чате до конца ввода) или другого шага — диалог чужой."""
+    n = callback_data.client_id
+    step = BUTTONS[callback_data.action]
+    if await state.get_state() not in STEPS.values():
+        raise SkipHandler()             # шаг другого диалога, а метка периода от него осталась
+    await dialog.alive(state, _kind(step), n)
     try:
-        p, sub = await _read(link, callback_data.client_id)
+        p, sub = await _read(link, n)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         await state.clear()
         return
+    message = cb.message
     if not isinstance(message, Message):
         await cb.answer(Toast.stale, show_alert=True)
         return
-    if current == EditPeriod.start.state:
+    if step == kb.START:
         if sub.start is None:
             await cb.answer(toast_cap(words.PERIOD_NO_START), show_alert=True)
             return
         await _start_chosen(message, db, state, clock, p, sub, sub.start, via=cb)
         await cb.answer()
         return
-    end = None if callback_data.action == "period_never" else sub.end_shown
+    await dialog.claim(state, _kind(kb.END), n)        # окончание пишет: диалог закрыт до записи
+    end = None if callback_data.action == kb.action(kb.NEVER, kb.END) else sub.end_shown
     await cb.answer()
     await _end_chosen(message, db, state, link, clock, p, end, dict(ctx, link=link, clock=clock))
 
@@ -196,8 +208,8 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    on = not bool((await dialog.alive(state, PERIOD, n)).get(notify.KEY, True))
     end = await state.get_state() == EditPeriod.end.state
+    on = not bool((await dialog.alive(state, _kind(kb.END if end else kb.START), n)).get(notify.KEY, True))
     prompt = words.end_prompt(clock, p.name, sub.end_shown) if end else words.start_prompt(clock, p.name, sub.start)
     await state.update_data({notify.KEY: on})
     await show.edit(cb, db, prompt, kb.period_input_kb(n, end=end, notify=on))
@@ -207,7 +219,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
 def make_router() -> Router:
     router = Router(name="admin.profiles.period")
     router.callback_query(ClientCB.filter(F.action == "edit_period"))(on_period)
-    router.callback_query(ClientCB.filter(F.action.in_(BUTTONS)))(on_button)
+    router.callback_query(ClientCB.filter(F.action.in_(frozenset(BUTTONS))))(on_button)
     router.callback_query(ClientCB.filter(F.action == "ntf_period"))(on_toggle)
     router.message(EditPeriod.start)(on_start_input)
     router.message(EditPeriod.end)(on_end_input)

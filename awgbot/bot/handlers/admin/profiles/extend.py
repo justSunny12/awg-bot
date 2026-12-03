@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Final
 
 from aiogram import F, Router
@@ -58,10 +59,20 @@ def _back_to(data: dict[str, Any]) -> Menu | None:
 async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool = True, notify_on: bool = True,
                 back_to: Menu | None = None) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) экрана продления; профиля нет — отказ `no_profile` наружу."""
+    return _compose(clock, port, profile, await _fetch(link, profile), keep=keep, notify_on=notify_on, back_to=back_to)
+
+
+async def _fetch(link: Link, profile: int) -> list[Any]:
+    """Профиль, подписка, доступные сроки и подписи видов — одной пачкой; профиля нет — отказ `no_profile` наружу."""
     sub_api = _sub(link)
-    got = common.batch_ok(await link.batch(
+    got: list[Any] = common.batch_ok(await link.batch(
         link.of(users_api.Api, "users").get.call(profile), sub_api.get.call(profile),
         sub_api.extend_kinds.call(profile), sub_api.kinds.call()))
+    return got
+
+
+def _compose(clock: Clock, port: Any, profile: int, got: list[Any], *, keep: bool, notify_on: bool,
+             back_to: Menu | None) -> tuple[str, InlineKeyboardMarkup]:
     p: Profile = got[0]
     sub: Sub = got[1]
     offered: list[str] = got[2]
@@ -124,35 +135,33 @@ async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await cb.answer()
 
 
-async def _redraw(cb: CallbackQuery, db: Db, data: dict[str, Any], link: Link, clock: Clock, port: Any, profile: int, *,
-                  keep: bool, on: bool) -> bool:
-    """Тот же экран с новыми тумблерами (`data` — данные живого диалога); профиля нет — всплывашка и `False`."""
+async def _redraw(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, port: Any, profile: int,
+                  flip: Callable[[dict[str, Any]], tuple[bool, bool]]) -> None:
+    """Тот же экран с новыми тумблерами: `flip` по данным живого диалога даёт (остаток, «уведомить»). Профиль читается
+    до проверки диалога — пропал — всплывашка «профиля нет», а не ответ устаревшей кнопки."""
     try:
-        shown = await parts(link, clock, port, profile, keep=keep, notify_on=on, back_to=_back_to(data))
+        got = await _fetch(link, profile)
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
-        return False
-    await show.edit(cb, db, *shown)
+        return
+    data = await dialog.alive(state, kb.EXTEND, profile)
+    keep, on = flip(data)
+    await show.edit(cb, db, *_compose(clock, port, profile, got, keep=keep, notify_on=on, back_to=_back_to(data)))
     await cb.answer()
-    return True
+    await state.update_data({KEEP: keep, notify.KEY: on})
 
 
 async def on_keep(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                   port: Any = None, **_: Any) -> None:
     keep = bool(callback_data.keep)
-    data = await dialog.alive(state, kb.EXTEND, callback_data.ref)
-    if await _redraw(cb, db, data, link, clock, port, callback_data.ref, keep=keep,
-                     on=bool(data.get(notify.KEY, True))):
-        await state.update_data({KEEP: keep})
+    await _redraw(cb, state, db, link, clock, port, callback_data.ref,
+                  lambda data: (keep, bool(data.get(notify.KEY, True))))
 
 
 async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     port: Any = None, **_: Any) -> None:
-    data = await dialog.alive(state, kb.EXTEND, callback_data.client_id)
-    on = not bool(data.get(notify.KEY, True))
-    keep = bool(data.get(KEEP, True))
-    if await _redraw(cb, db, data, link, clock, port, callback_data.client_id, keep=keep, on=on):
-        await state.update_data({notify.KEY: on})
+    await _redraw(cb, state, db, link, clock, port, callback_data.client_id,
+                  lambda data: (bool(data.get(KEEP, True)), not bool(data.get(notify.KEY, True))))
 
 
 async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
@@ -190,7 +199,8 @@ def make_router() -> Router:
     router.callback_query(ClientCB.filter(F.action.in_(("extend", "extend_exp"))))(on_extend)
     router.callback_query(ClientCB.filter(F.action == "ntf_extend"))(on_toggle)
     router.callback_query(PeriodCB.filter((F.ctx == kb.EXTEND) & (F.kind == "keep_tgl")))(on_keep)
-    router.callback_query(PeriodCB.filter(F.ctx == kb.EXTEND))(on_chosen)
+    # тумблер остатка, отвергнутый своим обработчиком (диалог закрыт), не должен попасть в срок
+    router.callback_query(PeriodCB.filter((F.ctx == kb.EXTEND) & (F.kind != "keep_tgl")))(on_chosen)
     return router
 
 
