@@ -203,7 +203,7 @@ def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
     assert _fields(m.Bot) == {"slot", "token", "identity", "token_print"}
     # у заявки и у бота шлюза выбора «без бота» нет: без токена шлюз подключается и ждёт токен
     assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
-                               "left"}
+                               "left", "bot_token", "bot_me"}
     assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut", "BotToken"}
     assert _fields(m.OldUplink) == {"slot", "no_bot"}
 

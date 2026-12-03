@@ -16,9 +16,12 @@
   (`BotPart.carry_due`: код по нему принят, перенос не удался).
 Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`).
 
-Уборка (`sweep`): сначала перенос токенов заявок, чей код принят (`BotPart.carry`; перенесённый — документ слота
-сейчас); затем линк — как в `remove` (линк обвязки — на новые ключи, прочие — прочь), пометка снимается после
-удачного шага; секреты-хвосты номера — прочь (хвост из одного токена — только он). Отказ службы хоста — строка
+Уборка (`sweep`): сначала токены — по номеру под замком переходов, с файлом секретов, перечитанным под ним:
+перенос токена заявки, чей код принят (`BotPart.carry` ровно того значения, что сверено; перенесённый — документ
+слота сейчас), затем секреты-хвосты номера прочь; затем линк — как в `remove` (линк обвязки — на новые ключи,
+прочие — прочь), пометка снимается после удачного шага. Секрет слота без строки снимается токенной частью
+независимо от того, убран ли линк (он хвост всегда). Файл секретов читается один раз на проход (и ещё раз под
+замком — только у номеров, где есть что решать); `numbers` — один раз. Отказ службы хоста — строка
 журнала, следующий такт повторит. Каталог AWG не прочитан (`peers.heads` отказал) — «не узнать», а не «конфигов
 нет»: хвосты по конфигам не считаются и не убираются, по пометкам журнала — как обычно.
 """
@@ -28,6 +31,7 @@ import ipaddress
 import logging
 from dataclasses import dataclass
 from functools import partial
+from typing import Mapping
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots._ctx import Ctx
@@ -106,22 +110,52 @@ def configured(ctx: Ctx) -> dict[int, Tail]:
     return out
 
 
+def _read(ctx: Ctx) -> dict[str, str] | None:
+    """Токены одним чтением файла секретов. Не прочитан — `None` (строка журнала): «не узнать» — не «хвост»."""
+    try:
+        return dict(ctx.secrets.items())
+    except (OSError, ValueError) as e:
+        log.warning("slots: хвосты токенов ботов без файла секретов: %s", e)
+        return None
+
+
+def _tail_names(ctx: Ctx, n: int, tokens: Mapping[str, str]) -> list[str]:
+    names = [token_name(n)] if tokens.get(token_name(n)) and ctx.store.rows.get(n) is None else []
+    join = tokens.get(join_token_name(n)) or ""
+    if join and not ctx.parts.join.bot_held(SlotId(n)) and not ctx.parts.bot.carry_due(SlotId(n), join):
+        names.append(join_token_name(n))
+    return names
+
+
 def _token_tails(ctx: Ctx) -> dict[int, list[str]]:
-    """Секреты-хвосты по номерам. Файл секретов не прочитан — пусто (строка журнала): «не узнать» — не «хвост»."""
+    """Секреты-хвосты по номерам. Файл секретов не прочитан — пусто."""
+    tokens = _read(ctx)
+    if tokens is None:
+        return {}
     out: dict[int, list[str]] = {}
     for n in range(1, SLOTS_MAX + 1):
-        try:
-            own = ctx.store.rows.get(n) is None and ctx.secrets.get(token_name(n))
-            join = ctx.secrets.get(join_token_name(n))
-        except (OSError, ValueError) as e:
-            log.warning("slots: хвосты токенов ботов без файла секретов: %s", e)
-            return {}
-        names = [token_name(n)] if own else []
-        if join and not ctx.parts.join.bot_held(SlotId(n)) and not ctx.parts.bot.carry_due(SlotId(n)):
-            names.append(join_token_name(n))
+        names = _tail_names(ctx, n, tokens)
         if names:
             out[n] = names
     return out
+
+
+def _tokens(ctx: Ctx, n: int) -> None:
+    """Токены номера `n`: перенос, затем хвосты. Под замком переходов и с файлом, перечитанным под ним: верный код,
+    ввод токена и перенос пишут секреты и отметки под тем же замком — решение по прочитанному до него могло бы снять
+    только что введённый токен или вернуть перенесённый."""
+    with ctx.live.lock:
+        tokens = _read(ctx)
+        if tokens is None:
+            return
+        join = tokens.get(join_token_name(n)) or ""
+        if join and ctx.parts.bot.carry_due(SlotId(n), join) and ctx.parts.bot.carry(SlotId(n), join):
+            # шлюз с принятым кодом ждёт токен: раздел `bot` теперь сверится с отметкой — документ сейчас
+            _slot.later("документ после переноса токена", partial(_document, ctx, SlotId(n)))
+            tokens = {k: v for k, v in tokens.items() if k != join_token_name(n)}
+            tokens[token_name(n)] = join
+        for name in _tail_names(ctx, n, tokens):
+            _drop_token(ctx, n, name)
 
 
 def tokened(ctx: Ctx) -> set[int]:
@@ -141,10 +175,11 @@ def numbers(ctx: Ctx) -> set[int]:
 
 def sweep(ctx: Ctx) -> None:
     """Ход такта `slots.links` (и шага старта) по хвостам."""
-    for n in range(1, SLOTS_MAX + 1):
-        if ctx.parts.bot.carry(SlotId(n)):
-            # шлюз с принятым кодом ждёт токен: раздел `bot` теперь сверится с отметкой — документ сейчас
-            _slot.later("документ после переноса токена", partial(_document, ctx, SlotId(n)))
+    first = _read(ctx)
+    # кандидаты — по одному чтению без замка; решает только перечитанное под замком (`_tokens`)
+    for n in sorted(n for n in range(1, SLOTS_MAX + 1) if first is not None and (
+            first.get(join_token_name(n)) or (first.get(token_name(n)) and ctx.store.rows.get(n) is None))):
+        _tokens(ctx, n)
     base = base_link(ctx)
     tails = marked(ctx)
     try:
@@ -158,10 +193,6 @@ def sweep(ctx: Ctx) -> None:
             log.warning("slots: линк хвоста слота %s не убран: %s", n, e)
             continue
         _unmark(ctx, n)
-        _drop_token(ctx, n, token_name(n))
-    for n, names in sorted(_token_tails(ctx).items()):
-        for name in names:
-            _drop_token(ctx, n, name)                     # хвост из одного токена: линка нет
 
 
 def _document(ctx: Ctx, slot: SlotId) -> None:

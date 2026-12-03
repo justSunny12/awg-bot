@@ -62,7 +62,8 @@ def _replace_with_new_token(w):
 
 
 def _refuse(monkeypatch, w, op, name=None):
-    """Файл секретов модуля отказывает операцией `op` (`get`/`put`) — по всем именам или по одному."""
+    """Файл секретов модуля отказывает операцией `op` (`get` — любое чтение, и всех записей разом; `put`) — по
+    всем именам или по одному."""
     secrets = _ctx(w).secrets
     real = getattr(secrets, op)
 
@@ -71,6 +72,8 @@ def _refuse(monkeypatch, w, op, name=None):
             raise OSError(5, "DUMMY input/output error")
         return real(key, *a)
     monkeypatch.setattr(secrets, op, broken)
+    if op == "get" and name is None:
+        monkeypatch.setattr(secrets, "items", lambda: broken(None))
 
 
 # ── замена с новым токеном ───────────────────────────────────────────────────

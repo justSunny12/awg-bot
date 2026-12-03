@@ -43,7 +43,7 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     dev_id = rec.get("device")
     made = 0
     # секреты — до устройства: файл не читается — отказ, а заведённого устройства и потраченной попытки нет
-    token = ctx.parts.bot.code_token(SlotId(int(slot)))
+    token, joined = ctx.parts.bot.code_token(SlotId(int(slot)))
     if kind in ("new", "replace") and dev_id in ("new", None):
         name = str(rec.get("name") or "") if kind == "new" else ""
         dev_id = made = int(ctx.devices.add(admin.id, name or _rec.new_name(slot)).id)
@@ -75,8 +75,10 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
     # токен заявки — секретом слота только после коммита кода; не вышло — доведут шаг старта и такт хвостов, а до
-    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний)
-    ctx.parts.bot.carry(SlotId(int(slot)))
+    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний). Переносится ровно прочитанное
+    # до кода: под тем же замком его никто не сменил, а перечитывать файл незачем
+    if joined:
+        ctx.parts.bot.carry(SlotId(int(slot)), token)
     try:
         ctx.parts.rekey.join_stage(SlotId(int(slot)))
     except (HostRefused, ApiError) as e:

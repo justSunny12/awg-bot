@@ -8,8 +8,8 @@
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`):
   `link.slot_*`, `route.lanmap_*`, занятость установки (`update.state().busy`);
 - `secrets` — секреты модуля (`kernel.secretfile.EnvFile` над `PATH_IN_PART` каталога частей с именами
-  `BOT_TOKENS`):
-  токены ботов шлюзов `GW_BOT_TOKEN_<N>`;
+  `BOT_TOKENS` и `JOIN_BOT_TOKENS`): токены ботов шлюзов `GW_BOT_TOKEN_<N>` и токены, введённые к заявкам
+  сопряжения до кода, `GW_JOIN_BOT_TOKEN_<N>`;
 - `identity` — администратор и его привязки (`admin`); `mail` — ящик (`secret`); `telegram` — адаптер бота сервера
   (`adapter`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
   записи устройств (`get`, `all`, `pair`, `wire`, `by_pubkey`, `admin_addresses`, `of_profile`, `add`,

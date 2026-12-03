@@ -60,8 +60,8 @@ def of_token(ctx: Ctx, slot: int, token: str) -> BotIdent | None:
 
 
 def identity(ctx: Ctx, slot: int) -> BotIdent | None:
-    """Кто бот шлюза слота; не известно — `None`."""
-    return of_token(ctx, slot, tok.get(ctx, slot))
+    """Кто бот шлюза слота; не известно — `None`. Файл секретов не читается — `failed{bot: refused}`."""
+    return of_token(ctx, slot, tok.read(ctx, slot))
 
 
 __all__ = ["cached", "identity", "keep", "memo", "of_snapshot", "of_token", "remember", "token_id"]

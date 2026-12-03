@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import Final, Mapping
 
 from awgbot.agent.slots import _tails
 from awgbot.agent.slots._ctx import Ctx
@@ -44,6 +44,33 @@ def form_ok(token: str) -> bool:
 def head(token: str) -> str:
     """Номер бота из токена («123456789:…»)."""
     return token.split(":", 1)[0]
+
+
+Tokens = Mapping[str, str]                            # записи файла секретов модуля одним чтением (`load`)
+
+
+def load(ctx: Ctx) -> dict[str, str]:
+    """Все токены одним чтением файла: проход, сверяющий несколько номеров, видит одно состояние файла и не читает
+    его на каждое имя. Файл не читается (или не в UTF-8) — `OSError`/`ValueError` как есть."""
+    return dict(ctx.secrets.items())
+
+
+def loaded(ctx: Ctx) -> dict[str, str]:
+    """`load` для действий и чтений договора: отказ файла — `failed{bot: refused}`, а не сырое исключение."""
+    try:
+        return load(ctx)
+    except (OSError, ValueError):
+        raise bad("refused") from None
+
+
+def of(tokens: Tokens, slot: int) -> str:
+    """Токен слота из прочитанного (`load`); нет — пусто."""
+    return str(tokens.get(_tails.token_name(slot)) or "") if in_range(slot) else ""
+
+
+def join_of(tokens: Tokens, slot: int) -> str:
+    """Токен заявки номера из прочитанного (`load`); нет — пусто."""
+    return str(tokens.get(_tails.join_token_name(slot)) or "") if in_range(slot) else ""
 
 
 def get(ctx: Ctx, slot: int) -> str:
@@ -104,5 +131,5 @@ def server_bot(ctx: Ctx) -> str:
     return str(number) if number > 0 else ""
 
 
-__all__ = ["bad", "form_ok", "get", "head", "in_range", "join_drop", "join_get", "mark", "push_print", "pushed",
-           "put", "read", "server_bot"]
+__all__ = ["Tokens", "bad", "form_ok", "get", "head", "in_range", "join_drop", "join_get", "join_of", "load", "loaded",
+           "mark", "of", "push_print", "pushed", "put", "read", "server_bot"]

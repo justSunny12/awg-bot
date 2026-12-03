@@ -3,7 +3,8 @@
 Читает и пишет файл только ядро; модуль-владелец секрета получает от сборки `SecretFile`
 аргументом `build` (не через `Conf`) и обращается только к именам своих объявлений
 (`Setting(..., secret=True, file="agent/secrets.env")` в своём `model.py`; имя записи —
-`Setting.key`). Сейчас владелец один — `slots` (токены ботов слотов `GW_BOT_TOKEN_<N>`); прочие
+`Setting.key`). Сейчас владелец один — `slots` (токены ботов слотов `GW_BOT_TOKEN_<N>` и токены, введённые к
+заявкам сопряжения, `GW_JOIN_BOT_TOKEN_<N>`); прочие
 секреты агента лежат в базе у своих модулей (пароль ящика — `st_mail`, фраза копий —
 `st_backups`) и остаются там. Значения в журнал процесса,
 данные отказа и хранилище идемпотентности не идут. Форма значений — одна строка печатных знаков
@@ -31,6 +32,11 @@ class SecretFile(Protocol):
 
     def get(self, name: Name) -> Secret | None:
         """Значение; записи нет — `None`. Файл не читается — `OSError`."""
+        ...
+
+    def items(self) -> dict[Name, Secret]:
+        """Все записи владельца одним чтением файла (имя → значение; пустых и чужих нет): тому, кто сверяет
+        несколько имён за проход, — одно состояние файла, а не по чтению на имя. Файл не читается — `OSError`."""
         ...
 
     def put(self, name: Name, value: Secret) -> None:
@@ -81,6 +87,17 @@ def _value(lines: Sequence[str], name: str) -> str | None:
     return None
 
 
+def _all(lines: Sequence[str], names: frozenset[str]) -> dict[str, str]:
+    """Записи владельца по строкам; у повторённого имени — первая, как у `_value`."""
+    out: dict[str, str] = {}
+    for line in lines:
+        key, sep, value = line.partition("=")
+        name = key.strip()
+        if sep and name in names and name not in out:
+            out[name] = value.strip()
+    return {k: v for k, v in out.items() if v}
+
+
 def _without(lines: Sequence[str], name: str) -> list[str]:
     """Строки без записи `name`; чужие строки, пустые и комментарии — как были."""
     return [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
@@ -111,6 +128,9 @@ class EnvFile:
     def get(self, name: Name) -> Secret | None:
         self._check(name)
         return _value(self._lines(), name)
+
+    def items(self) -> dict[Name, Secret]:
+        return _all(self._lines(), self._names)
 
     def put(self, name: Name, value: Secret) -> None:
         self._check(name)
@@ -174,6 +194,9 @@ class EnvBytes:
     def get(self, name: Name) -> Secret | None:
         self._check(name)
         return _value(self._lines, name)
+
+    def items(self) -> dict[Name, Secret]:
+        return _all(self._lines, self._names)
 
     def put(self, name: Name, value: Secret) -> None:
         self._check(name)

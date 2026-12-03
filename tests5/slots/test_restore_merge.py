@@ -120,6 +120,15 @@ def test_the_tokens_of_current_slots_are_live_the_rest_from_the_copy(tmp_path):
                          "GW_BOT_TOKEN_3": "333:DUMMYcopy"}
 
 
+def test_on_the_other_line_the_join_tokens_are_live_as_the_join_records(tmp_path):
+    """Записи заявок `gw_join_N` при восстановлении — живые: токены, введённые к ним, — тоже живые, а не копии."""
+    copy = COPY_TOKENS + b"GW_JOIN_BOT_TOKEN_2=222:DUMMYcopyjoin\n"
+    got = C.merge(tmp_path, S.by_name("clean_added"), files={ENV: copy},
+                  etc=_live_env("GW_BOT_TOKEN_1=111:DUMMYlive\nGW_JOIN_BOT_TOKEN_3=333:DUMMYlivejoin\n"))
+    assert _env(got) == {"GW_BOT_TOKEN_1": "111:DUMMYlive", "GW_BOT_TOKEN_3": "333:DUMMYcopy",
+                         "GW_JOIN_BOT_TOKEN_3": "333:DUMMYlivejoin"}
+
+
 def test_the_token_of_a_removed_slot_goes_and_a_current_without_a_live_token_too(tmp_path):
     removed = C.merge(tmp_path / "removed", S.by_name("clean_removed"), files={ENV: COPY_TOKENS})
     assert _env(removed) == {"GW_BOT_TOKEN_3": "333:DUMMYcopy"}

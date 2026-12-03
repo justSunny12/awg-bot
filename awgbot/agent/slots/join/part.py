@@ -248,6 +248,20 @@ class Join:
             cur["bot_me"] = me
         _rec.put(c, slot, cur)
 
+    def bot_unhold(self, slot: SlotId) -> bool:
+        """Ввод токена слота (`bot_put`, в транзакции и под замком вызывающего): заявка номера, код по которой не
+        принят (до кода, закрывается) или одна отметка без заявки, — отметка ввода и память о боте токена заявки
+        прочь: последний ввод побеждает, иначе верный код увёз бы шлюзу прежний. Ответ — секрет заявки больше ничего
+        не значит (код принят — `False`: его токен уже токен слота или ждёт переноса)."""
+        c = self._ctx
+        rec = _rec.get(c, slot)
+        if rec.get("id") and rec.get("state") in ("accepted", "linked"):
+            return False
+        if "bot_at" in rec or "bot_me" in rec:
+            cur: _rec.Rec = {k: v for k, v in rec.items() if k not in ("bot_at", "bot_me")}
+            _rec.put(c, slot, cur if rec.get("id") else None)
+        return True
+
     def bot_held(self, slot: SlotId) -> bool:
         rec = _rec.get(self._ctx, slot)
         if rec.get("id") and rec.get("state") in _rec.OPEN:

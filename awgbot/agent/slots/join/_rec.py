@@ -19,7 +19,9 @@ from typing import Final, Mapping
 
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import JOIN_TRIES, SLOTS_MAX, Join, JoinHost, JoinKind, JoinState, SlotId
+from awgbot.agent.slots.model import (JOIN_TRIES, SLOTS_MAX, BotIdent, Join, JoinHost, JoinKind, JoinState,
+                                      SlotId)
+from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto import events as ev
 from awgbot.proto.types import Addr4, Moment
@@ -132,7 +134,15 @@ def view(ctx: Ctx, rec: Mapping[str, Json]) -> Join | None:
     return Join(slot=SlotId(slot), id=str(rec["id"]), kind=jkind, state=jstate, name=str(rec.get("name") or "")[:64],
                 row=ctx.store.rows.get(slot) is not None, version=str(rec.get("version") or "")[:24],
                 kit=bool(rec.get("kit")), expires_at=Moment(str(rec.get("expires") or "")), hosts=hosts(rec),
-                left=left(rec))
+                left=left(rec), bot_token=bool(rec.get("bot_at")), bot_me=_bot_me(rec))
+
+
+def _bot_me(rec: Mapping[str, Json]) -> BotIdent | None:
+    """Кто бот токена, введённого к заявке, по памяти ответа мессенджера (`bot_me`, вид `gw_bot_me_N`)."""
+    got = rec.get("bot_me")
+    if not rec.get("bot_at") or not isinstance(got, dict) or not got.get("handle"):
+        return None
+    return BotIdent(provider=doc.BOT_PROVIDER, handle=str(got["handle"])[:32], name=str(got.get("name") or "")[:64])
 
 
 # ── события ──────────────────────────────────────────────────────────────────
