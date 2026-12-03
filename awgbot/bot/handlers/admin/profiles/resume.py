@@ -5,7 +5,8 @@
 (сняли из другого места, кнопка из старого сообщения) — всплывашка и карточка на месте экрана: и до подтверждения
 (по `Sub.pause`), и после — отказом `not_paused` самого снятия. Диалог с тумблером «уведомить» закрывают удача и
 ветка «паузы нет»; иной отказ снятия оставляет экран на месте — и тумблер в диалоге тем, что на экране, иначе
-повтор нажатия ушёл бы с умолчанием, а не с тем, что видит человек.
+повтор нажатия ушёл бы с умолчанием, а не с тем, что видит человек. Подтверждение — диалог (`bot/dialog.py`): его
+кнопки после закрытия отвечают как устаревшие, а снятие закрывает его до вызова агента — двойной тап снимает один раз.
 
 Чего бот не решает: можно ли снять (отказ `subscription.resume` с кодом), сколько дней пауза шла и каким стал
 конец — ответ агента; кому сказать о снятии — агент по аргументу `notify`.
@@ -16,13 +17,13 @@ from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import NOT_PAUSED, Resumed, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
-from awgbot.bot import screens, show
+from awgbot.bot import dialog, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -36,6 +37,7 @@ from awgbot.render.textfmt.base import profile_link
 
 # паузы нет — особый путь (всплывашка и карточка), его ловит обработчик до таблицы
 FAILS: Final = common.GONE
+LIFT: Final = "resume"                 # вид диалога подтверждения
 
 
 def _who(p: Profile, port: Any) -> str:
@@ -49,12 +51,6 @@ async def _not_paused(cb: CallbackQuery, db: Db, n: int, data: dict[str, Any], *
     shown = await screens.render("cl", n, data, chat_id=show.origin(cb)[1], db=db, **ctx)
     if shown is not None:
         await show.edit(cb, db, *shown)
-
-
-async def _ask(link: Link, port: Any, n: int, on: bool) -> tuple[str, InlineKeyboardMarkup]:
-    """Подтверждение снятия с тумблером; профиля нет — отказ `no_profile` наружу."""
-    p = await common.profile(link, n)
-    return words.resume_ask(_who(p, port)), kb.resume_pause_kb(n, notify=on)
 
 
 async def on_resume(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
@@ -74,20 +70,22 @@ async def on_resume(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
         return
     await state.clear()
     await notify.reset_notify(state)
+    await dialog.opened(state, LIFT, n)
     await show.edit(cb, db, words.resume_ask(_who(p, port)), kb.resume_pause_kb(n, notify=True))
     await cb.answer()
 
 
 async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
                     port: Any = None, **_: Any) -> None:
-    on = not await notify.notify_on(state)
+    n = callback_data.client_id
     try:
-        shown = await _ask(link, port, callback_data.client_id, on)
+        p = await common.profile(link, n)
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
         return
+    on = not bool((await dialog.alive(state, LIFT, n)).get(notify.KEY, True))
     await state.update_data({notify.KEY: on})
-    await show.edit(cb, db, *shown)
+    await show.edit(cb, db, words.resume_ask(_who(p, port)), kb.resume_pause_kb(n, notify=on))
     await cb.answer()
 
 
@@ -95,11 +93,12 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
                  port: Any = None, **data: Any) -> None:
     """Подтверждено — снятие с «уведомить» из данных диалога; всплывашка, след итога, карточка новым."""
     n = callback_data.client_id
-    on = await notify.notify_on(state)
     ctx = dict(state=state, link=link, clock=clock, port=port)
     try:
         p = await common.profile(link, n)
-        done: Resumed = await link.of(subscription_api.Api, "subscription").resume(n, on)
+        async with dialog.acting(state, LIFT, n) as opened:
+            done: Resumed = await link.of(subscription_api.Api, "subscription").resume(
+                n, bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
         if common.why(e) == NOT_PAUSED:
             await state.clear()

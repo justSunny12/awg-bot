@@ -6,7 +6,8 @@
 — в данных диалога. После продления — всплывашка с новым концом, нажатое сообщение становится следом итога без
 кнопок, карточка профиля — новым сообщением ниже. Пришли из «Истекают» (кнопкой «⏱ Имя» или ссылкой) — «Отмена»
 ведёт туда же (`return_to` в данных диалога), итог — тоже, пока в списке кто-то есть. Умолчания экрана (остаток — сохранить, «уведомить» — включён, чужой диалог
-закрыт) ставит одна функция у всех путей открытия: нажатие из карточки, ссылка и кнопка уведомления.
+закрыт) ставит одна функция у всех путей открытия: нажатие из карточки, ссылка и кнопка уведомления; она же открывает
+диалог (`bot/dialog.py`) — кнопки закрытого или чужого диалога отвечают как устаревшие, срок продлевает один раз.
 
 Чего бот не решает: какие сроки доступны (бессрочная — никакие, долг отсрочки отсекает короткие) — ответ
 `subscription.extend_kinds`; можно ли продлить вообще — отказ `subscription.extend` с кодом (`forever`,
@@ -24,7 +25,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED, Extended, KindLabel, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import screens, show
+from awgbot.bot import dialog, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.handlers.admin.profiles import common, expiring, notify
@@ -78,7 +79,7 @@ async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool
     return text, kb.extend_kb(profile, shown, keep=keep, has_remainder=not expired, back=back, notify=notify_on)
 
 
-async def _defaults(state: FSMContext, *, return_to: str | None = None) -> None:
+async def _defaults(state: FSMContext, profile: int, *, return_to: str | None = None) -> None:
     """Умолчания экрана продления: прежний диалог закрыт, остаток — сохранить, «уведомить» — включён; пришли из
     «Истекают» — «Отмена» и итог туда же."""
     await state.clear()
@@ -86,6 +87,7 @@ async def _defaults(state: FSMContext, *, return_to: str | None = None) -> None:
     await notify.reset_notify(state)
     if return_to is not None:
         await state.update_data({RETURN_TO: return_to})
+    await dialog.opened(state, kb.EXTEND, profile)
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
@@ -99,7 +101,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
         return None
     state: FSMContext | None = ctx.get("state")
     if state is not None:
-        await _defaults(state, return_to=EXPIRING)
+        await _defaults(state, ref, return_to=EXPIRING)
     return shown
 
 
@@ -117,17 +119,16 @@ async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
         return
-    await _defaults(state, return_to=EXPIRING if listed else None)
+    await _defaults(state, callback_data.client_id, return_to=EXPIRING if listed else None)
     await show.edit(cb, db, *shown)
     await cb.answer()
 
 
-async def _redraw(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, clock: Clock, port: Any, profile: int, *,
+async def _redraw(cb: CallbackQuery, db: Db, data: dict[str, Any], link: Link, clock: Clock, port: Any, profile: int, *,
                   keep: bool, on: bool) -> bool:
-    """Тот же экран с новыми тумблерами; профиля нет — всплывашка и `False`."""
+    """Тот же экран с новыми тумблерами (`data` — данные живого диалога); профиля нет — всплывашка и `False`."""
     try:
-        shown = await parts(link, clock, port, profile, keep=keep, notify_on=on,
-                            back_to=_back_to(await state.get_data()))
+        shown = await parts(link, clock, port, profile, keep=keep, notify_on=on, back_to=_back_to(data))
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
         return False
@@ -139,29 +140,32 @@ async def _redraw(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, cloc
 async def on_keep(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                   port: Any = None, **_: Any) -> None:
     keep = bool(callback_data.keep)
-    if await _redraw(cb, db, state, link, clock, port, callback_data.ref, keep=keep,
-                     on=await notify.notify_on(state)):
+    data = await dialog.alive(state, kb.EXTEND, callback_data.ref)
+    if await _redraw(cb, db, data, link, clock, port, callback_data.ref, keep=keep,
+                     on=bool(data.get(notify.KEY, True))):
         await state.update_data({KEEP: keep})
 
 
 async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     port: Any = None, **_: Any) -> None:
-    on = not await notify.notify_on(state)
-    keep = bool((await state.get_data()).get(KEEP, True))
-    if await _redraw(cb, db, state, link, clock, port, callback_data.client_id, keep=keep, on=on):
+    data = await dialog.alive(state, kb.EXTEND, callback_data.client_id)
+    on = not bool(data.get(notify.KEY, True))
+    keep = bool(data.get(KEEP, True))
+    if await _redraw(cb, db, data, link, clock, port, callback_data.client_id, keep=keep, on=on):
         await state.update_data({notify.KEY: on})
 
 
 async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     port: Any = None, **data: Any) -> None:
-    """Срок выбран — продление сразу: остаток — из колбэка, «уведомить» — из данных диалога."""
+    """Срок выбран — продление сразу: остаток — из колбэка, «уведомить» — из данных диалога; диалог закрывается до
+    вызова агента — второе нажатие того же экрана (двойной тап) устарело, отказ агента оставляет его живым."""
     n = callback_data.ref
-    dialog = await state.get_data()
-    listed = dialog.get(RETURN_TO) == EXPIRING
     try:
         p = await common.profile(link, n)
-        done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
-                                                 bool(dialog.get(notify.KEY, True)))
+        async with dialog.acting(state, kb.EXTEND, n) as opened:
+            listed = opened.get(RETURN_TO) == EXPIRING
+            done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
+                                                     bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
         await common.refused(cb, e, {**FAILS, KIND: kinds_words.unknown(callback_data.kind)})
         return

@@ -8,7 +8,9 @@
 ввода лимита закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Диалог
 имени закрывается до записи, как в 4.2.0: отказ записи имени — ответ входа, новое имя — снова через «✏️ Имя». Число
 и имя вне границ договора агенту не уходят (провод отверг бы их до операции, и вместо переспроса человек увидел бы
-внутреннюю ошибку) — переспрос.
+внутреннюю ошибку) — переспрос. Экран лимита — диалог (`bot/dialog.py`): тумблер и пресеты закрытого или чужого
+экрана отвечают как устаревшие, пресет закрывает диалог до записи — двойной тап пишет один раз, отказ записи
+оставляет экран живым.
 
 Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
 каждом новом экране лимита снова «уведомить»); можно ли добавить устройство при пределе ниже занятого — места
@@ -32,7 +34,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import screens, show
+from awgbot.bot import dialog, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -49,6 +51,8 @@ from awgbot.render.textfmt.base import profile_link
 
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
+DEVS: Final = "cli_devs"                           # вид диалога экрана лимита устройств
+TRAFFIC: Final = "cli_traffic"                     # вид диалога экрана лимита трафика
 
 
 def _users(link: Link) -> Any:
@@ -165,6 +169,7 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
         return
     await state.clear()
     await notify.reset_notify(state)
+    await dialog.opened(state, DEVS, n)
     await show.edit(cb, db, words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used)), kb.devs_limit_kb(n))
     await cb.answer()
 
@@ -178,10 +183,10 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
     """Пресет — сразу запись и экран правки с итогом (профиль пропал в ту же секунду — главная с итогом, который
     называет профиль); «✏️ Другое» — приглашение к вводу, тумблер — в данные диалога."""
     n = callback_data.ref
-    on = await notify.notify_on(state)
     try:
         if callback_data.val < 0:
             p = await common.profile(link, n)
+            on = bool((await dialog.alive(state, DEVS, n)).get(notify.KEY, True))
             await state.set_state(EditLimit.value)
             await show.ask_here(cb, db, state, words.devs_limit_other_prompt(p.name, int(p.device_limit)), "edit", n,
                                 client_id=n, notify=on)
@@ -189,7 +194,8 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
             return
         got = common.batch_ok(await link.batch(_users(link).get.call(n), _seats(link).call(n)))
         p, seat = got[0], got[1]
-        new: Profile = await _users(link).limit_put(n, int(callback_data.val), on)
+        async with dialog.acting(state, DEVS, n) as opened:
+            new: Profile = await _users(link).limit_put(n, int(callback_data.val), bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
@@ -238,6 +244,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
         return
     await state.clear()
     await notify.reset_notify(state)
+    await dialog.opened(state, TRAFFIC, n)
     await show.edit(cb, db, words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n))
     await cb.answer()
 
@@ -245,18 +252,19 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
 async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
                             clock: Clock, port: Any = None, **data: Any) -> None:
     n = callback_data.ref
-    on = await notify.notify_on(state)
     try:
         p = await common.profile(link, n)
         before: Usage = await _month(link)(n)
         if callback_data.val < 0:
+            on = bool((await dialog.alive(state, TRAFFIC, n)).get(notify.KEY, True))
             await state.set_state(EditTrafficLimit.value)
             await show.ask_here(cb, db, state, words.traffic_limit_other_prompt(p.name, int(before.limit)), "edit", n,
                                 target=PROFILE, client_id=n, notify=on)
             await cb.answer()
             return
         new = int(callback_data.val) * GB
-        await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), on)
+        async with dialog.acting(state, TRAFFIC, n) as opened:
+            await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
@@ -303,19 +311,20 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
                     **_: Any) -> None:
     """Перевернуть тумблер и перерисовать экран, на котором он стоит."""
     n = callback_data.client_id
-    on = not await notify.notify_on(state)
+    devs = callback_data.action == "ntf_cli_devs"
     try:
         p = await common.profile(link, n)
-        if callback_data.action == "ntf_cli_devs":
+        if devs:
             seat: Seat = await _seats(link)(n)
             text = words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used))
-            markup = kb.devs_limit_kb(n, on)
         else:
             usage: Usage = await _month(link)(n)
-            text, markup = words.traffic_limit_prompt(p.name, int(usage.limit)), kb.traffic_limit_kb(n, on)
+            text = words.traffic_limit_prompt(p.name, int(usage.limit))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
+    on = not bool((await dialog.alive(state, DEVS if devs else TRAFFIC, n)).get(notify.KEY, True))
+    markup = kb.devs_limit_kb(n, on) if devs else kb.traffic_limit_kb(n, on)
     await state.update_data({notify.KEY: on})
     await show.edit(cb, db, text, markup)
     await cb.answer()

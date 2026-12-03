@@ -13,7 +13,8 @@
 Числа и имя вне границ договора агенту не уходят — переспрос (провод отверг бы их до операции, и вместо
 переспроса человек увидел бы внутреннюю ошибку). Виды периода и их подписи — `subscription.kinds`; вида нет в
 настройках — отказ операции, диалог жив: срок можно выбрать снова. Данных мастера нет (бот перезапускался, кнопка
-старого мастера) — всплывашка, кнопки нажатого прочь, главная новым сообщением.
+старого мастера) — всплывашка, кнопки нажатого прочь, главная новым сообщением. Мастер — диалог (`bot/dialog.py`):
+срок закрывает его до заведения — второе нажатие, пришедшее, пока первое ждёт агента, второго профиля не заводит.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KIND, KindLabel
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import screens, show
+from awgbot.bot import dialog, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite
@@ -66,6 +67,7 @@ async def _period(link: Link, name: str, devs: int, gb: int) -> tuple[str, Inlin
 async def on_start(cb: CallbackQuery, state: FSMContext, db: Db, **_: Any) -> None:
     await state.set_state(CreateClient.name)
     await state.update_data({MADE: None})      # заведённый прошлым мастером к новому отношения не имеет
+    await dialog.opened(state, kb.CREATE)
     await show.ask_here(cb, db, state, words.NEW_NAME, "main")
     await cb.answer()
 
@@ -86,7 +88,7 @@ async def on_name(message: Message, state: FSMContext, db: Db, **_: Any) -> None
 
 async def on_devs_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, **_: Any) -> None:
     """Пресет — сразу шаг трафика на месте нажатого; «✏️ Другое» — приглашение к числу."""
-    name = str((await state.get_data()).get("name") or "")
+    name = str((await dialog.alive(state, kb.CREATE)).get("name") or "")
     if callback_data.val < 0:
         await show.ask_here(cb, db, state, words.new_devs_other(name), "main")
         await cb.answer()
@@ -112,7 +114,7 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, **_: Any) 
 
 async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
                             **_: Any) -> None:
-    data = await state.get_data()
+    data = await dialog.alive(state, kb.CREATE)
     name, limit = str(data.get("name") or ""), int(data.get("limit") or 0)
     if callback_data.val < 0:
         await show.ask_here(cb, db, state, words.new_traffic_other(name, limit), "main")
@@ -151,7 +153,10 @@ async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, An
 
 async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContext, db: Db, link: Link,
                     clock: Clock, port: Any, **ctx: Any) -> None:
-    data = await state.get_data()
+    data = await dialog.take(state, kb.CREATE)
+    if data is None:                       # мастера нет или его срок уже нажат и ждёт агента
+        await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
+        return
     made = data.get(MADE)
     try:
         if made is not None:
@@ -167,16 +172,25 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         if made is not None and common.why(e) == NO_PROFILE:
             await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
             return
+        await dialog.reopen(state, kb.CREATE)
         await common.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
         return
+    except BaseException:
+        await dialog.reopen(state, kb.CREATE)             # срыв иного рода — диалог тоже жив, слова — входа
+        raise
     await state.clear()
     await state.update_data({MADE: int(p.id)})
     bot, chat, _ = show.origin(cb)
     try:
         shown = await invite.issue(link, clock, port, bot, p, new=True)
     except RemoteError:
-        # мастер кончился: на его месте — карточка живым меню; не собралась и она — `MADE` остаётся
-        await show.edit_nav(cb, db, *await card.parts(link, clock, p))
+        # мастер кончился: на его месте — карточка живым меню; не собралась и она — `MADE` остаётся, диалог снова жив,
+        # и следующее нажатие срока выпускает код тому же профилю
+        try:
+            await show.edit_nav(cb, db, *await card.parts(link, clock, p))
+        except BaseException:
+            await dialog.reopen(state, kb.CREATE)
+            raise
         await state.clear()
         raise
     await state.clear()

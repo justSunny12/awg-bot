@@ -33,6 +33,7 @@ from awgbot.bot.keyboards.profiles import extend as kb
 from awgbot.bot.states import EditPeriod
 from awgbot.bot.store import meta
 from awgbot.proto.types import Bytes, Moment
+from awgbot.render import chat
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as edit_words
 from awgbot.render.profiles import extend as words
@@ -171,7 +172,9 @@ async def test_a_period_button_without_the_dialog_or_of_another_profile_is_stale
         s.tg.sent.clear()
         await _press(s, dp, ClientCB(action="period_never", client_id=P + 1))
         assert sub.calls_of("dates_put") == []
-        assert [(m.__api_method__, m.show_alert) for m in s.tg.sent] == [("answerCallbackQuery", True)]
+        # ответ устаревшей кнопки каркаса: всплывашка и главная новым сообщением — на оба нажатия
+        assert [m.text for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"] == [chat.STALE_MENU]
+        assert [c for c, _ in s.main] == [UID, UID]
 
 
 async def test_the_extension_takes_the_remainder_from_the_button_and_notify_from_the_toggle(sockdir):
@@ -192,7 +195,10 @@ async def test_a_refused_extension_is_the_words_of_the_section(sockdir, code, sa
     async with entry(sockdir) as s:
         sub = await _section(s, ["month"])
         sub.reset("extend").refuse("extend", "failed", {"why": code})
-        await _press(s, _dp(s), PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
+        dp = _dp(s)
+        await _press(s, dp, ClientCB(action="extend", client_id=P))
+        s.tg.sent.clear()
+        await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
         assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [
             ("answerCallbackQuery", toast_cap(said), True)]
 
@@ -220,6 +226,8 @@ async def test_an_unknown_kind_of_the_extension_is_the_section_s_toast_and_anoth
         sub.reset("extend").refuse("extend", "failed", {"why": KIND}).refuse("extend", "failed", {"why": "other"})
         dp = _dp(s)
         mine = toast_cap(kinds_words.unknown("month"))
+        await _press(s, dp, ClientCB(action="extend", client_id=P))
+        s.tg.sent.clear()
         await _press(s, dp, PeriodCB(kind="month", ctx="extend", ref=P, keep=1))
         assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [("answerCallbackQuery", mine, True)]
         s.tg.sent.clear()

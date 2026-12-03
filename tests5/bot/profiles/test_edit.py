@@ -98,6 +98,7 @@ async def test_notify_goes_as_the_argument_and_a_new_limit_screen_resets_it(sock
         five = PresetCB(kind="cli_devs", ref=P, val=5)
         await _press(s, dp, _cb("edit_limit"))
         await _press(s, dp, five)
+        await _press(s, dp, _cb("edit_limit"))      # пресет закрыл экран лимита: тумблер — на новом
         await _press(s, dp, _cb("ntf_cli_devs"))
         await _press(s, dp, five)
         await _press(s, dp, _cb("edit_limit"))
@@ -127,9 +128,11 @@ async def test_input_beyond_the_contract_is_asked_again_without_calling_the_agen
     async with entry(sockdir) as s:
         users, traffic = await _section(s)
         dp = _dp(s)
+        await _press(s, dp, _cb("edit_limit"))
         await _press(s, dp, PresetCB(kind="cli_devs", ref=P, val=-1))
         for said in (str(DEVICES_MAX + 1), "много", "-1", "５"):
             await dp.feed_update(s.bot, s.says(UID, said))
+        await _press(s, dp, _cb("edit_traffic"))
         await _press(s, dp, PresetCB(kind="cli_traffic", ref=P, val=-1))
         await dp.feed_update(s.bot, s.says(UID, str(TRAFFIC_GB_MAX + 1)))
         await _press(s, dp, _cb("edit_name"))
@@ -148,6 +151,7 @@ async def test_a_repeated_delivery_of_the_same_input_is_the_same_key_and_no_seco
     async with entry(sockdir) as s:
         users, _ = await _section(s)
         dp = _dp(s)
+        await _press(s, dp, _cb("edit_limit"))
         await _press(s, dp, PresetCB(kind="cli_devs", ref=P, val=-1))
         ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
         state, data = await ctx.get_state(), await ctx.get_data()
@@ -194,6 +198,7 @@ async def test_a_busy_write_keeps_the_dialog_open_and_the_next_input_writes(sock
             fake, op, arg = traffic, "limit_profile_put", "limit"
             traffic.reset(op).refuse(op, "failed", BUSY).answer(op, LimitSet(limit=Bytes(0), opened=False))
         dp = _dp(s)
+        await _press(s, dp, _cb("edit_limit" if kind == "cli_devs" else "edit_traffic"))
         await _press(s, dp, PresetCB(kind=kind, ref=P, val=-1))
         await dp.feed_update(s.bot, s.says(UID, "7"))
         assert (await _dialog(s, dp))[0] is not None                     # отказ записи — диалог открыт
@@ -209,6 +214,8 @@ async def test_a_profile_gone_by_the_input_is_no_write_an_empty_dialog_and_the_m
     async with entry(sockdir) as s:
         users, traffic = await _section(s)
         dp = _dp(s)
+        if kind != "name":
+            await _press(s, dp, _cb("edit_limit" if kind == "cli_devs" else "edit_traffic"))
         await _press(s, dp, _cb("edit_name") if kind == "name" else PresetCB(kind=kind, ref=P, val=-1))
         # ввод лимита трафика профиль не читает — пропажу видит его первое чтение, трафик месяца
         reader, op = (traffic, "month") if kind == "cli_traffic" else (users, "get")

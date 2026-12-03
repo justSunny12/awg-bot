@@ -78,13 +78,13 @@ ALONE = (
     _shot("adm.cl.extend.grace", (press(f"c:extend:{BR}"),), grace(3)),
     _shot("adm.cl.extend.grace_week", (press(f"c:extend:{BR}"),), grace(7)),
     _shot("adm.cl.extend.forever", (press(f"c:extend:{WP.FOREVER}"),), forever),
-    _shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),)),
+    _shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),), ready=EXTEND),
 )
 LINK = _shot("adm.link.extend", (start(f"extend-{BR}"),), None, ready=())
 
 PairWorld = Callable[[Pair], Awaitable[None]]
 PAIRED: tuple[tuple[Shot, PairWorld], ...] = (
-    (_shot("adm.cl.extend.done", (press(f"p:month:extend:{KS}:1"),), None), WP.carried_late),
+    (_shot("adm.cl.extend.done", (press(f"p:month:extend:{KS}:1"),), None, ready=EXTEND), WP.carried_late),
 )
 SHOTS = ALONE + (LINK,) + tuple(c[0] for c in PAIRED)       # для потолка «эталон без сценария»
 
@@ -119,7 +119,7 @@ async def test_an_infinite_term_from_an_old_message_leaves_the_subscription_as_i
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         await WP.people(s.world)
         before = await _sub(s.world, KS)
-        await take(_shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),), None), s)
+        await take(_shot("adm.cl.extend.never", (press(f"p:never:extend:{KS}:1"),), None, ready=EXTEND), s)
         assert await _sub(s.world, KS) == before
 
 

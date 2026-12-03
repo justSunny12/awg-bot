@@ -27,10 +27,10 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, LimitSet, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import routers
+from awgbot.bot import dialog, routers
 from awgbot.bot.callbacks import BlockCB, ClientCB, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, common, edit, expiring, extend, listing
+from awgbot.bot.handlers.admin.profiles import card, common, edit, expiring, extend, listing, resume
 from awgbot.bot.keyboards.profiles import extend as extend_kb
 from awgbot.proto.types import Bytes, Moment, Page
 from awgbot.render.profiles import edit as edit_words
@@ -112,6 +112,9 @@ async def _section(s) -> Any:
 
 
 async def _press(s, dp, data: str) -> None:
+    """Кнопка действия экрана-диалога нажимается в живом диалоге: экран открыт (метка диалога — как у открытия)."""
+    if data in OPENED:
+        await dialog.opened(dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID), OPENED[data], P)
     await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
 
 
@@ -124,6 +127,8 @@ ANEW = {"extend": PeriodCB(kind="month", ctx=extend_kb.EXTEND, ref=P, keep=1).pa
         "resume": ClientCB(action="resume_pause_yes", client_id=P).pack(),
         "delete": ClientCB(action="delete_yes", client_id=P).pack()}
 ANEW_TARGET = {"extend": "card", "resume": "card", "delete": "list"}
+OPENED = {HERE["devs"]: edit.DEVS, HERE["traffic"]: edit.TRAFFIC, ANEW["extend"]: extend_kb.EXTEND,
+          ANEW["resume"]: resume.LIFT}
 
 
 def _calls(s, name: str) -> list[Any]:

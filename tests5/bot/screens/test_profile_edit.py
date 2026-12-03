@@ -24,8 +24,11 @@ from tests5.bot.screens.kit.world import ADMIN, World
 KS = WP.KS
 READY = (start(""),)
 NAME = READY + (press(f"c:edit_name:{KS}"),)
-DEVS_OTHER = READY + (press(f"ps:cli_devs:{KS}:-1"),)
-TRAFFIC_OTHER = READY + (press(f"ps:cli_traffic:{KS}:-1"),)
+# кнопки экранов лимитов действуют в живом диалоге — экран открыт до нажатия
+LIMIT = READY + (press(f"c:edit_limit:{KS}"),)
+TRAFFIC = READY + (press(f"c:edit_traffic:{KS}"),)
+DEVS_OTHER = LIMIT + (press(f"ps:cli_devs:{KS}:-1"),)
+TRAFFIC_OTHER = TRAFFIC + (press(f"ps:cli_traffic:{KS}:-1"),)
 
 
 async def forever(w: World) -> None:
@@ -53,18 +56,18 @@ SHOTS = (
     _shot("adm.cl.name.empty", (text("  "),), ready=NAME),
     _shot("adm.cl.name.cancel", (press(f"x:edit:{KS}"),), ready=NAME),
     _shot("adm.cl.limit", (press(f"c:edit_limit:{KS}"),)),
-    _shot("adm.cl.limit.preset", (press(f"ps:cli_devs:{KS}:5"),)),
-    _shot("adm.cl.limit.preset.low", (press(f"ps:cli_devs:{KS}:1"),)),
-    _shot("adm.cl.limit.other", (press(f"ps:cli_devs:{KS}:-1"),)),
+    _shot("adm.cl.limit.preset", (press(f"ps:cli_devs:{KS}:5"),), ready=LIMIT),
+    _shot("adm.cl.limit.preset.low", (press(f"ps:cli_devs:{KS}:1"),), ready=LIMIT),
+    _shot("adm.cl.limit.other", (press(f"ps:cli_devs:{KS}:-1"),), ready=LIMIT),
     _shot("adm.cl.limit.notify_off", (press(f"ps:cli_devs:{KS}:5"),),
           ready=READY + (press(f"c:edit_limit:{KS}"), press(f"c:ntf_cli_devs:{KS}"))),
     _shot("adm.cl.limit.other.done", (text("7"),), ready=DEVS_OTHER),
     _shot("adm.cl.limit.other.bad", (text("много"),), ready=DEVS_OTHER),
     _shot("adm.cl.traffic", (press(f"c:edit_traffic:{KS}"),)),
-    _shot("adm.cl.traffic.preset", (press(f"ps:cli_traffic:{KS}:100"),)),
+    _shot("adm.cl.traffic.preset", (press(f"ps:cli_traffic:{KS}:100"),), ready=TRAFFIC),
     _shot("adm.cl.traffic.notify_tgl", (press(f"c:ntf_cli_traffic:{KS}"),),
           ready=READY + (press(f"c:edit_traffic:{KS}"),)),
-    _shot("adm.cl.traffic.other", (press(f"ps:cli_traffic:{KS}:-1"),), ks_traffic_50),
+    _shot("adm.cl.traffic.other", (press(f"ps:cli_traffic:{KS}:-1"),), ks_traffic_50, ready=TRAFFIC),
     _shot("adm.cl.traffic.other.done", (text("70"),), ks_traffic_50, ready=TRAFFIC_OTHER),
 )
 

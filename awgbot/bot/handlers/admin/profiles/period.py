@@ -7,8 +7,9 @@
 
 Приглашения — служебные сообщения диалога: после записи они и ввод убираются, экран правки — новым сообщением с
 итогом первой строкой. Диалог закрывается до записи, как прежде: отказ записи — строкой итога на экране-контексте.
-Кнопка под приглашением прошлого диалога (другого профиля или уже закрытого) — «кнопка устарела»: чужую дату к
-открытому вводу не применяем. Тумблер «уведомить» — данные диалога, уходит аргументом `notify`.
+Кнопка под приглашением прошлого диалога (другого профиля или уже закрытого) — ответ устаревшей кнопки
+(`bot/dialog.py`): чужую дату к открытому вводу не применяем; кнопка окончания закрывает диалог до записи — двойной
+тап пишет один раз. Тумблер «уведомить» — данные диалога, уходит аргументом `notify`.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DatesSet, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import show
+from awgbot.bot import dialog, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -39,6 +40,7 @@ KEEP_TEXT: Final = "-"
 NEVER_TEXT: Final = "0"
 NEW_START: Final = "new_start"
 BUTTONS: Final = frozenset({"period_keep", "period_never"})
+PERIOD: Final = "period"                 # вид диалога дат
 
 
 async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
@@ -74,6 +76,7 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.clear()
     await state.set_state(EditPeriod.start)
     await state.update_data({"ctx_kind": "edit", "ctx_ref": n, "client_id": n, notify.KEY: True})
+    await dialog.opened(state, PERIOD, n)
     chat, mid = show.origin(cb)[1:]
     await show.edit(cb, db, words.start_prompt(clock, p.name, sub.start), kb.period_input_kb(n, end=False))
     await db.run(content.add, chat, mid)
@@ -155,22 +158,20 @@ async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, 
 
 async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     **ctx: Any) -> None:
-    """«➡️ Не менять» / «∞ Бессрочно» под приглашением даты — вместо ввода."""
+    """«➡️ Не менять» / «∞ Бессрочно» под приглашением даты — вместо ввода. Кнопка под приглашением другого профиля
+    (прошлое приглашение живёт в чате до конца ввода) — диалог чужой."""
     current = await state.get_state()
-    if current not in (EditPeriod.start.state, EditPeriod.end.state):
-        await cb.answer(Toast.stale, show_alert=True)
-        return
-    # кнопка под приглашением другого профиля (прошлое приглашение живёт в чате до конца ввода)
-    if int(callback_data.client_id) != int((await state.get_data()).get("client_id") or 0):
-        await cb.answer(Toast.stale, show_alert=True)
-        return
+    message = cb.message
+    if current == EditPeriod.end.state and isinstance(message, Message):
+        await dialog.claim(state, PERIOD, callback_data.client_id)    # окончание пишет: диалог закрыт до записи
+    else:
+        await dialog.alive(state, PERIOD, callback_data.client_id)
     try:
         p, sub = await _read(link, callback_data.client_id)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         await state.clear()
         return
-    message = cb.message
     if not isinstance(message, Message):
         await cb.answer(Toast.stale, show_alert=True)
         return
@@ -195,7 +196,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    on = not await notify.notify_on(state)
+    on = not bool((await dialog.alive(state, PERIOD, n)).get(notify.KEY, True))
     end = await state.get_state() == EditPeriod.end.state
     prompt = words.end_prompt(clock, p.name, sub.end_shown) if end else words.start_prompt(clock, p.name, sub.start)
     await state.update_data({notify.KEY: on})
