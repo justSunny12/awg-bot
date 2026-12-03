@@ -32,8 +32,8 @@ from awgbot.core.desired import Desired
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
-from awgbot.core.route.model import (MISS_TEXT, SLOT_MAX, SLOT_MIN, PolicyMiss, PolicyMissWhy, PolicyPart,
-                                     PolicyResult, PolicyState, SlotState)
+from awgbot.core.route.model import (KERNEL_TABLES, MISS_TEXT, SLOT_MAX, SLOT_MIN, PolicyMiss, PolicyMissWhy,
+                                     PolicyPart, PolicyResult, PolicyState, SlotState)
 from awgbot.core.route.rules import Image, del_argv, dev_of, is_shape, mark_rule, marked, matches, part_of, rule_argv
 from awgbot.proto.errors import ApiError, clip, invalid
 from awgbot.proto.types import Addr4, IfName
@@ -112,6 +112,7 @@ class PolicyOps:
         return self._edit(change)
 
     def slot_drop(self, table: int, slot: int) -> PolicyResult:
+        _span_clear(table)                       # снятие слота очищает таблицу `table + slot` — до замка и до ядра
         with self._lock:
             before = self._accepted()
             if before.table != 0 and before.table != table:
@@ -185,6 +186,7 @@ class PolicyOps:
     def _based(self, before: Image, table: int) -> Image:
         """Образ, в котором правится часть: есть — он (таблица обязана совпасть),
         нет — образ, принятый из ядра (`_adopt`)."""
+        _span_clear(table)
         if before.table == 0:
             return self._adopt(table)
         if before.table != table:
@@ -343,6 +345,14 @@ class PolicyOps:
         except ValueError:
             raise ApiError("failed", {"why": "output", "program": "ip"}) from None
         return got if isinstance(got, list) else []
+
+
+def _span_clear(table: int) -> None:
+    """Таблица фичи и таблицы её слотов (`table + slot`) не задевают служебных таблиц ядра:
+    иначе маршрут слота заменил бы маршрут по умолчанию основной таблицы, а снятие слота
+    очистило бы её. Отказ — до образа и до команд ядра."""
+    if any(table <= t <= table + SLOT_MAX for t in KERNEL_TABLES):
+        raise invalid("table", "range")
 
 
 def _detail(e: ApiError) -> str:

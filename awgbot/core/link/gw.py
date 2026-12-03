@@ -42,6 +42,7 @@ from awgbot.core.os import scriptout
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.core.os.jobs import Jobs, Outcome
+from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Net4, Port
 
@@ -111,6 +112,7 @@ class GwLink:
     # ── линк ────────────────────────────────────────────────────────────────
     def link_apply(self, conf: Conf, iface_nets: tuple[Net4, ...], extra: GwEnv | None) -> Ran[GwLinkHow]:
         text = render(conf, "link")
+        _table_clear(extra)
         env = self._script_env(extra)
         env["IFACE_NETS"] = " ".join(str(n) for n in iface_nets)
         if not self._host.exists(UNIT_PATH) and _token_only(conf):
@@ -242,6 +244,7 @@ class GwLink:
         и идёт минуты, в класс операции не укладывается. Итог — чтением `job.wait`."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
+        _table_clear(extra)
         env = self._join_env(channel_port)
         env.update(env_for_script(extra))
         env["JOIN_FINISH"] = "1"                      # карантин снимает только этот прогон
@@ -300,8 +303,11 @@ class GwLink:
         """Старт службы хоста: временные файлы конфигов прежнего процесса (обрыв посреди
         прогона — в них закрытые ключи) — прочь; копии конфигов, которые скрипт обвязки берёт
         из аргумента (`.conf-in.*`, с ключами), остаются после снятого по сроку прогона —
-        прочь, если чужой прогон (юнит) сейчас не идёт."""
-        self._sweep_dir(self._tmp, lambda name: name.endswith(".conf"))
+        прочь, если чужой прогон (юнит) сейчас не идёт. Уборка идёт после открытия сокета:
+        файлы с номером этого процесса в имени — конфиги вызовов, которые уже идут, их не трогаем
+        (иначе скрипт получил бы путь без файла)."""
+        mine = str(os.getpid())
+        self._sweep_dir(self._tmp, lambda name: name.endswith(".conf") and name.split("-")[1:2] != [mine])
         try:
             left = any(name.startswith(CONF_IN) for name in self._host.names(GW_ETC))
         except (ApiError, OSError):
@@ -328,10 +334,10 @@ class GwLink:
 
     # ── окружение, файлы, прогон ────────────────────────────────────────────
     def _script_env(self, extra: GwEnv | None) -> dict[str, str]:
-        try:
-            unit = self._env.get()
-        except ApiError:
-            unit = GwEnv()
+        """Окружение скрипта: строки юнита, сверх них — `extra`. Юнит не прочитан — отказ
+        `failed{why: read}` (как у чтения `gw_env`): с пустыми строками скрипт пошёл бы с
+        умолчаниями и сверял конфиг не с тем, с чем стартует обвязка. Юнита нет — пусто."""
+        unit = self._env.get()
         env = env_for_script(unit)
         env.setdefault("LINK_IF", LINK_IF)
         env["HOST_CONF_DIR"] = self._conf_dir
@@ -373,6 +379,13 @@ class GwLink:
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
         return S.run(self._host, self._scripts, GW_SCRIPT, args, env, timeout=timeout)
+
+
+def _table_clear(extra: GwEnv | None) -> None:
+    """Таблица аплинка, которую называет агент, — не служебная таблица ядра: скрипт поставил бы
+    в неё маршрут по умолчанию в аплинк и правило по метке, а в таблице 254 это весь трафик хоста."""
+    if extra is not None and extra.uplink_table in KERNEL_TABLES:
+        raise invalid("uplink_table", "range")
 
 
 def _token_only(conf: Conf) -> bool:

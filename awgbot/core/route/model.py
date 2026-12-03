@@ -20,6 +20,10 @@ TABLE_MIN, TABLE_MAX = 1, 0xFFFF         # номер таблицы маршр�
 SLOT_MIN, SLOT_MAX = 1, 30               # слот шлюза: его таблица — `table + slot`, метка — бит `1 << slot`
 Slot = Annotated[int, Min(SLOT_MIN), Max(SLOT_MAX)]
 Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
+# служебные таблицы ядра (default, main, local): маршрут по умолчанию в линк в таблице 254 уводит весь трафик
+# хоста, а снятие слота очищает её целиком — хост без сети и без SSH-доступа. Номер, чей отрезок
+# `[table, table + SLOT_MAX]` (у шлюза — сам номер) задевает их, — отказ `invalid{path: table, why: range}`
+KERNEL_TABLES: Final = frozenset({253, 254, 255})
 MISS_TEXT: Final = 200                   # знаков текста системы о части политики, которая не встала
 UNIT_S: Final = 30.0                     # с — шаг развёртывания `unit`: вопрос systemd о юните и вопрос dpkg о пакете
 STEP_S: Final = 600.0                    # с — пакет резолвера и каждый прогон скрипта развёртывания

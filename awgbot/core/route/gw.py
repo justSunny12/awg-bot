@@ -18,8 +18,8 @@ from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Host, exit_failed
-from awgbot.core.route.model import DEFAULT_DEVS, LINK_ROUTES, DefaultRoute, GwPolicy, Net6
-from awgbot.proto.errors import ApiError
+from awgbot.core.route.model import DEFAULT_DEVS, KERNEL_TABLES, LINK_ROUTES, DefaultRoute, GwPolicy, Net6
+from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
 
 log = logging.getLogger("awgbot.core")
@@ -117,7 +117,11 @@ class GwRoute:
         return tuple(out[:LINK_ROUTES])
 
     def gw_policy(self, table: int, mark: int, uplink: IfName) -> GwPolicy:
-        rules = self._json(["rule", "show"], READ_S)
+        """Таблица — служебная таблица ядра: `invalid{path: table, why: range}` (и у постановки,
+        которая начинается этим чтением): маршрут в аплинк в таблице 254 увёл бы весь трафик хоста."""
+        if table in KERNEL_TABLES:
+            raise invalid("table", "range")
+        rules =self._json(["rule", "show"], READ_S)
         routes = self._json(["route", "show", "table", str(table)], READ_S, ok=(0, 2))
         return GwPolicy(any(isinstance(r, dict) and fwmark_of(r) == mark and str(r.get("table")) == str(table) for r in rules),
                         any(isinstance(r, dict) and r.get("dst") == "default" and r.get("dev") == uplink for r in routes))

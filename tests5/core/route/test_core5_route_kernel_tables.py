@@ -1,0 +1,76 @@
+"""Номер таблицы маршрутизации и служебные таблицы ядра (253 default, 254 main, 255 local).
+
+Цена ошибки: таблица фичи 250 и шлюз в слоте 4 — `ip route replace default dev <линк> table 254`,
+маршрут по умолчанию основной таблицы сервера уходит в линк; снятие слота — `ip route flush
+table 254`, основная таблица пуста, хост без сети и без SSH-доступа. У шлюза то же даёт
+таблица аплинка 254.
+"""
+from __future__ import annotations
+
+import pytest
+
+from tests5.core.route import _make
+from tests5.core.route._make import MARK
+from tests5.kit.core import outcome
+
+
+@pytest.fixture()
+def ip(core_system):
+    _nft, ip = _make.host(core_system, links=(*_make.LINKS, "end0"))
+    return ip
+
+
+POLICY_OPS = [("route.rule_put", {"mark": MARK}), ("route.active_put", {"link": "awggw1"}),
+              ("route.slot_put", {"slot": 1, "link": "awggw1", "via": None}),
+              ("route.slot_drop", {"slot": 1})]
+
+
+@pytest.mark.parametrize("table", [223, 240, 250, 253, 254, 255])
+@pytest.mark.parametrize("op, kw", POLICY_OPS, ids=[op for op, _ in POLICY_OPS])
+def test_a_feature_table_whose_slot_tables_reach_the_kernel_tables_is_invalid_and_touches_nothing(
+        core_system, core_as, ip, op, kw, table):
+    agent = core_as("agent")
+    agent.call("route.policy_state")                     # старт службы хоста — до снимка вызовов
+    calls = len(ip.calls())
+    err = agent.refused(op, table=table, **kw)
+    outcome.assert_refusal(err, "invalid", "range")
+    assert err.data.get("path") == "table", err
+    assert ip.calls()[calls:] == [], "отказанная правка дошла до ядра"
+    assert agent.call("route.policy_state").route is None
+
+
+@pytest.mark.parametrize("table", [222, 256])
+def test_tables_next_to_the_kernel_tables_are_taken(core_system, core_as, ip, table):
+    agent = core_as("agent")
+    assert agent.call("route.rule_put", table=table, mark=MARK).changed is True
+    assert agent.call("route.slot_put", table=table, slot=30, link="awggw1", via=None).missed == ()
+    assert ip.default_dev(table + 30) == "awggw1"
+    assert agent.call("route.slot_drop", table=table, slot=30).changed is True
+
+
+def test_a_slot_drop_without_an_image_never_flushes_the_main_table(core_system, core_as, ip):
+    agent = core_as("agent")
+    agent.call("route.policy_state")
+    calls = len(ip.calls())
+    outcome.assert_refusal(agent.refused("route.slot_drop", table=250, slot=4), "invalid", "range")
+    assert not [c for c in ip.calls()[calls:] if "flush" in c], "основная таблица очищена"
+
+
+@pytest.mark.parametrize("table", [253, 254, 255])
+@pytest.mark.parametrize("op", ["route.gw_policy", "route.gw_policy_put"])
+def test_a_gateway_policy_in_a_kernel_table_is_invalid_and_touches_nothing(core_system, core_as, ip, op, table):
+    agent = core_as("agent")
+    agent.call("route.default_route")
+    calls = len(ip.calls())
+    err = agent.refused(op, table=table, mark=MARK, uplink="end0")
+    outcome.assert_refusal(err, "invalid", "range")
+    assert err.data.get("path") == "table", err
+    assert ip.calls()[calls:] == [], "отказанная политика шлюза дошла до ядра"
+
+
+@pytest.mark.parametrize("table", [252, 256])
+def test_a_gateway_policy_next_to_the_kernel_tables_is_put(core_system, core_as, ip, table):
+    agent = core_as("agent")
+    got = agent.call("route.gw_policy_put", table=table, mark=MARK, uplink="end0")
+    assert (got.rule, got.route) == (True, True), got
+    assert ip.default_dev(table) == "end0"
