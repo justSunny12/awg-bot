@@ -233,11 +233,22 @@ class World:
 
         self.host = FakeHost()
         self.host.answer_with("files.export", lambda **kw: fd_of(export_tar(), self.tmp / "export", "tar"))
-        self.host.answer("update.restore", UNIT)
+        self.host.answer_with("update.restore", self.launched)
         self.host.answer_with("update.state", lambda **kw: UpdateState(busy=self.install_busy, jobs=self.install_jobs))
         from awgbot.agent.backups import _words
         self.words = fake(_words.Words)
         self.words.answer("copy_letter", ("DUMMY subject", "DUMMY body"))
+
+    def launched(self, *_a: Any, **_kw: Any) -> str:
+        """Ответ службы хоста на запуск восстановления. По договору `update.restore` ответ приходит, когда
+        установщик уже взял замок установки, — стенд, отвечающий при свободном установщике, показывал бы
+        продукту состояние, которого на хосте не бывает (сверка признака «идёт» сочла бы сценарий отказавшим)."""
+        self.install_busy = True
+        return UNIT
+
+    def installer_done(self) -> None:
+        """Сценарий восстановления закончил или отказал, не тронув частей, — замок установки свободен."""
+        self.install_busy = False
 
     def _slot(self, slot: int) -> Slot:
         got = next((s for s in self.slots if s.id == slot), None)

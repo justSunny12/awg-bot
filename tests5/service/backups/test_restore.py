@@ -87,7 +87,7 @@ def test_restore_hands_the_copy_to_the_host_in_the_catalog(ready):
 def test_after_the_launch_the_deferred_copy_is_gone_and_restore_is_running(ready):
     fp = deferred(ready)
     ready.api.restore(fp)
-    ready.w.install_busy = True                       # замок установки держит сценарий восстановления
+    assert ready.w.install_busy, "стенд ответил на запуск при свободном установщике"
     got = ready.api.restore_ready(fp)
     assert got.file is False, "отложенная копия не убрана после запуска"
     assert got.running is True, "кнопка не видит запущенного восстановления"
@@ -95,7 +95,6 @@ def test_after_the_launch_the_deferred_copy_is_gone_and_restore_is_running(ready
 
 def test_a_second_restore_while_running_is_refused(ready):
     ready.api.restore(deferred(ready))
-    ready.w.install_busy = True
     ready.st.clock.shift(minutes=1)
     fp2 = deferred(ready)
     with pytest.raises(ApiError) as e:
@@ -235,7 +234,6 @@ def test_the_running_mark_lives_while_the_installer_is_busy(ready):
     """Признак «идёт» после принятого запуска не сбрасывается, пока сценарий держит замок установки: он сам
     остановит и поднимет агента."""
     ready.api.restore(deferred(ready))
-    ready.w.install_busy = True
     ready.st.clock.shift(hours=3)
     ready.st.tick("backups.sweep")
     fp = deferred(ready)

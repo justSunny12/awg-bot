@@ -46,6 +46,7 @@ def test_beside_a_result_marker_only_the_start_tells_both_in_the_order_written(b
     if asked == "ready":                                 # принятый запуск, установщик свободен — сверка
         b.phrase(PHRASE)
         b.api.restore(deferred(b))
+        b.w.installer_done()
     done, failed = done_marker(b), failed_marker(b)
     os.utime(failed, ns=(10**18, 10**18))
     os.utime(done, ns=(2 * 10**18, 2 * 10**18))

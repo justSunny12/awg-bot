@@ -48,6 +48,7 @@ def reasons(b) -> list[str]:
 def test_a_free_installer_after_an_accepted_launch_settles_and_tells_the_busy_refusal(ready):
     ready.api.restore(deferred(ready))
     marker = busy_marker(ready)
+    ready.w.installer_done()                          # сценарий отказал, не тронув частей, и отпустил замок
     assert ready.api.restore_ready("").running is False, "признак «идёт» живёт при свободном установщике"
     assert reasons(ready) == ["busy"], "отказ «хост занят» не сказан или сказан не тем кодом"
     assert not marker.exists(), "маркер отказа не убран"
@@ -60,7 +61,6 @@ def test_a_free_installer_after_an_accepted_launch_settles_and_tells_the_busy_re
 
 def test_a_busy_installer_keeps_the_mark_until_it_is_free(ready):
     ready.api.restore(deferred(ready))
-    ready.w.install_busy = True                       # замок установки держит сценарий восстановления
     busy_marker(ready)
     assert ready.api.restore_ready("").running is True
     ready.st.clock.shift(minutes=1)
@@ -68,7 +68,7 @@ def test_a_busy_installer_keeps_the_mark_until_it_is_free(ready):
         ready.api.restore(deferred(ready))
     assert why(e) == ("failed", "running")
     assert reasons(ready) == [], "отказ сказан, пока установщик занят"
-    ready.w.install_busy = False
+    ready.w.installer_done()
     assert ready.api.restore_ready("").running is False
     assert reasons(ready) == ["busy"]
 
@@ -84,7 +84,7 @@ def test_a_press_while_the_launch_call_goes_is_running_without_asking_the_host(r
         except ApiError as e:
             seen.append(why(e))
         seen.append(len(ready.w.updates.calls_of("install")) + len(ready.w.host.calls_of("update.state")) - asked)
-        return UNIT
+        return ready.w.launched()
 
     ready.w.host.reset("update.restore").answer_with("update.restore", launch)
     assert ready.api.restore(fp) == UNIT
@@ -105,6 +105,7 @@ def test_the_sweep_tells_a_refusal_without_a_launch_here(ready):
 def test_the_sweep_settles_a_launch_at_once_and_not_after_an_hour(ready):
     ready.api.restore(deferred(ready))
     busy_marker(ready)
+    ready.w.installer_done()                          # сценарий отказал, не тронув частей, и отпустил замок
     ready.st.tick("backups.sweep")
     assert reasons(ready) == ["busy"]
     assert ready.api.restore_ready("").running is False

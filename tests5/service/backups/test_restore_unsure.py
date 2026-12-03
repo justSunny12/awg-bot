@@ -37,7 +37,7 @@ def _no_answer(b, code: str) -> str:
     with pytest.raises(ApiError) as e:
         b.api.restore(fp)
     assert why(e) == ("failed", "launch") and e.value.data.get("code") == code
-    b.w.host.reset("update.restore").answer("update.restore", UNIT)
+    b.w.host.reset("update.restore").answer_with("update.restore", b.w.launched)
     return fp
 
 
@@ -65,7 +65,6 @@ def test_a_second_press_when_nothing_goes_launches(ready):
     assert (got.running, got.file) == (False, True), "кнопка не видит, что запуск не состоялся"
     assert ready.api.restore(fp) == UNIT
     assert len(ready.w.host.calls_of("update.restore")) == 2
-    ready.w.install_busy = True
     assert ready.api.restore_ready(fp).running is True
 
 
