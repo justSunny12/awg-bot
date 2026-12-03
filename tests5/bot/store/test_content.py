@@ -23,6 +23,15 @@ def test_add_keeps_order_without_repeats_and_pop_takes_all(db):
     assert content.pop(db, 7) == []
 
 
+def test_take_forgets_one_and_says_whether_it_was_held(db):
+    for m in (5, 3, 9):
+        content.add(db, 7, m)
+    content.add(db, 8, 3)
+    assert content.take(db, 7, 3) is True and content.take(db, 7, 3) is False
+    assert content.take(db, 7, 404) is False
+    assert content.pop(db, 7) == [5, 9] and content.pop(db, 8) == [3]
+
+
 def test_remove_forgets_one_and_absent_is_quiet(db):
     for m in (5, 3, 9):
         content.add(db, 7, m)

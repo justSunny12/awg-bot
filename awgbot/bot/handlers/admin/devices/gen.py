@@ -12,8 +12,10 @@
 Выдача одного устройства: устройство без закрытого ключа на сервере — диалог «удали и добавь заново» на месте; иначе
 конфиг читается до того, как нажатое уходит: любой отказ — всплывашка с причиной, меню на месте, ничего не удалено.
 Удалось — нажатое прочь, содержимое с «⬅️ В меню» — живое меню. Действий раздел здесь не зовёт. Секрет уходит
-на нажатие один раз: обновления чата разбираются параллельно, и второе нажатие того же сообщения, пришедшее, пока
-первое ждёт агента или уже выдало, — устаревшая кнопка (`dialog.pressing`); отказ снимает взятие — повтор выдаёт.
+на нажатие один раз: обновления чата разбираются параллельно, и нажатое берётся первым шагом, до чтений агента
+(`dialog.pressing`); второе нажатие того же сообщения — пока первое читает, выдаёт и после выдачи — получает только
+всплывашку устаревшей кнопки: новая главная погасила бы только что выданное, и ключ остался бы в чате без выхода.
+Отказ до ухода нажатого снимает взятие — повтор выдаёт; после — не снимает. Нажатого в чате уже нет — выдачи нет.
 
 Старая «Выдать конфиг» профиля — как нажатие на профиль в списке: профиля нет (и тогда, когда он пропал между
 чтениями) — всплывашка, сообщение на месте; профиль администратора или служебный — главная; иначе — карточка профиля.
@@ -48,6 +50,7 @@ from awgbot.bot.keyboards.devices import gen as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import device_label
+from awgbot.render import chat as chat_words
 from awgbot.render import issue as words
 from awgbot.render.clock import Clock
 from awgbot.render.devices import terms
@@ -89,7 +92,7 @@ async def _pick(cb: CallbackQuery, db: Db, link: Link, who: Who, devices: list[D
     await cb.answer()
 
 
-async def _issue(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, d: Device, action: str) -> None:
+async def _issue(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, taken: dialog.Press) -> None:
     """Выдача одного устройства. Отказ чтения конфига — наружу, до того как нажатое ушло."""
     if not d.keyed:
         await show.edit(cb, db, words.unmanaged(_title(d)), kb.unmanaged_device_dialog(int(d.id)))
@@ -98,11 +101,13 @@ async def _issue(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, d: De
     target = cb.message
     if not isinstance(target, Message):
         raise RuntimeError("callback query without an accessible message")
-    # диалог без ключа выше не берётся: он секрета не выдаёт, а его же экран сменяет нажатое правкой на месте
-    async with dialog.pressing(state, target.message_id):
-        cfg = await link.of(configs_api.Api, "configs").of_device(int(d.id))
-        await show.drop_message(cb, db)
-        await issue.send(target, db, cfg, _title(d), issue_kb.kind(action), finisher=issue_kb.finisher())
+    cfg = await link.of(configs_api.Api, "configs").of_device(int(d.id))
+    # с запроса удаления Telegram мог нажатое уже убрать: повтор по срыву дальше прислал бы ключ второй раз
+    taken.seal()
+    if not await issue.vacate(cb, db):
+        await cb.answer(chat_words.STALE_MENU)
+        return
+    await issue.send(target, db, cfg, _title(d), issue_kb.kind(action), finisher=issue_kb.finisher())
     await cb.answer()
 
 
@@ -110,14 +115,17 @@ async def on_menu(cb: CallbackQuery, callback_data: Menu, state: FSMContext, db:
                   **data: Any) -> None:
     """Ряд выдачи главной — своим устройствам."""
     try:
-        devices = await _issuable(link, who)
-        if not devices:
-            await cb.answer(Toast.add_device_first, show_alert=True)
-            return
-        if len(devices) == 1:
-            await _issue(cb, state, db, link, devices[0], callback_data.action)
-            return
-        await _pick(cb, db, link, who, devices, callback_data.action, ui.to_menu(Menu(action="main")))
+        async with dialog.pressing(state, show.origin(cb)[2]) as taken:
+            devices = await _issuable(link, who)
+            if not devices:
+                await cb.answer(Toast.add_device_first, show_alert=True)
+                return
+            if len(devices) == 1:
+                await _issue(cb, db, link, devices[0], callback_data.action, taken)
+                return
+            await _pick(cb, db, link, who, devices, callback_data.action, ui.to_menu(Menu(action="main")))
+    except dialog.Taken:
+        await cb.answer(chat_words.STALE_MENU)
     except RemoteError as e:
         await errors.refused(cb, e, REFUSED)
 
@@ -138,8 +146,11 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
                     **data: Any) -> None:
     """Выдача одного устройства — из выбора, карточки, уведомления."""
     try:
-        d = await common.device(link, callback_data.device_id)
-        await _issue(cb, state, db, link, d, callback_data.action)
+        async with dialog.pressing(state, show.origin(cb)[2]) as taken:
+            d = await common.device(link, callback_data.device_id)
+            await _issue(cb, db, link, d, callback_data.action, taken)
+    except dialog.Taken:
+        await cb.answer(chat_words.STALE_MENU)
     except RemoteError as e:
         await errors.refused(cb, e, REFUSED)
 

@@ -4,7 +4,8 @@
 Конфиг приходит готовым (`configs.of_device`, секрет): здесь только как его прислать. С выходом (`finisher`) пояснение
 и «⬅️ В меню» едут в одном сообщении с содержимым, и оно становится живым меню чата; без выхода — голое содержимое
 с подписью по умолчанию (дальше ведёт инструкция). Присланное служебное в обоих случаях: возврат в меню его убирает,
-чтобы чат не копил секреты. Прежнее живое меню гаснет после отправки: сорвалась она — кнопки прежнего меню на месте.
+чтобы чат не копил секреты. Прежнее живое меню гаснет после отправки (прежнее выданное — удаляется): сорвалась она —
+кнопки прежнего меню на месте.
 
 QR — анимированный GIF из двух кадров серии AmneziaVPN (`bot/qr.py`): Telegram проигрывает его в ленте, получателю
 не нужно открывать файл. Картинки рисуются в потоке: это сотни миллисекунд работы процессора, цикл бота в это время
@@ -15,7 +16,8 @@ from __future__ import annotations
 import asyncio
 from typing import Final
 
-from aiogram.types import BufferedInputFile, InlineKeyboardMarkup, Message
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.configs.model import Config
 from awgbot.bot import qr, show
@@ -24,12 +26,34 @@ from awgbot.render import issue as words
 
 KINDS: Final = ("link", "qr", "file")
 QR_FILE: Final = "amnezia_qr.gif"
+# ответ Telegram на удаление сообщения, которого в чате нет
+GONE: Final = "message to delete not found"
 
 
 def conf_name(name: str) -> str:
     """Имя файла конфига по имени устройства: буквы, цифры и «-_.», прочее — «_»; пусто — «config»."""
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in name) or "config"
     return f"{safe}.conf"
+
+
+async def vacate(cb: CallbackQuery, db: Db) -> bool:
+    """Нажатое уходит до выдачи (прежнее меню не висит над ключом); удалить нельзя (старше 48 ч) — гаснет, выдача
+    идёт. Telegram его не нашёл — `False`, выдачи нет: нажатие пришло к уже убранному сообщению (повторная доставка,
+    перезапуск стёр отметку взятия), и ключ по нему уже ушёл."""
+    bot, chat, mid = show.origin(cb)
+    try:
+        await bot.delete_message(chat_id=chat, message_id=mid)
+    except TelegramBadRequest as e:
+        if GONE in str(e):
+            await show.forget_nav_if(db, chat, mid)
+            return False
+        await show.dim(bot, chat, mid)
+        return True
+    except Exception:                                      # noqa: BLE001 — гасим, выдача важнее
+        await show.dim(bot, chat, mid)
+        return True
+    await show.forget_nav_if(db, chat, mid)
+    return True
 
 
 async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
@@ -55,4 +79,4 @@ async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
         media, caption=caption, reply_markup=finisher), live=live, dim_after=True)
 
 
-__all__ = ["KINDS", "QR_FILE", "conf_name", "send"]
+__all__ = ["GONE", "KINDS", "QR_FILE", "conf_name", "send", "vacate"]

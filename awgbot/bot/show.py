@@ -109,9 +109,14 @@ async def retire(bot: Bot, db: Db, chat: int, mid: int) -> None:
 
 async def dim_previous(bot: Bot, db: Db, chat: int, keep: int | None = None) -> None:
     """Погасить живое меню чата перед показом нового; keep — сообщение, которое вызывающий уже
-    превратил в след: гасить его повторно — гарантированный «без изменений»."""
+    превратил в след: гасить его повторно — гарантированный «без изменений». Живое меню на учёте служебных (QR,
+    файл, ссылка с выходом) удаляется, а гаснет, только если удалить нельзя: погашенное, оно висело бы с ключом
+    без кнопок до следующей уборки, а через 48 ч Telegram его уже не удалит."""
     prev = await db.run(nav.live, chat)
     if prev is None or prev == keep:
+        return
+    if await db.run(content.take, chat, prev):
+        await _drop_live(bot, chat, prev)
         return
     await retire(bot, db, chat, prev)
 

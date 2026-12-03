@@ -52,7 +52,9 @@ def _said(s) -> list[str | None]:
 
 
 def _secrets(s) -> list[Any]:
-    return [m for m in s.tg.sent if m.__api_method__ in SECRETS]
+    """Отправки с ключом: файл и QR — всегда, текст — только со ссылкой (главная и прочие тексты не в счёт)."""
+    return [m for m in s.tg.sent if m.__api_method__ in SECRETS
+            and (m.__api_method__ != "sendMessage" or VPN in str(m.text))]
 
 
 @pytest.mark.parametrize(("button", "mid", "kind"), [(f"d:gen_qr:{PHONE}", QR, "animation"),

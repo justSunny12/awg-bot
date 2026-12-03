@@ -20,6 +20,14 @@ def remove(db: Db, chat: int, message: int) -> None:
         cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
 
 
+def take(db: Db, chat: int, message: int) -> bool:
+    """Забыть одно и сказать, было ли оно на учёте, — одной транзакцией: выданное, которое уходит при показе
+    нового меню, удаляется, а не гаснет, и решить это можно только по учёту."""
+    with db.tx() as cur:
+        cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
+        return cur.rowcount > 0
+
+
 def pop(db: Db, chat: int) -> list[int]:
     """Забрать служебные сообщения чата (в порядке выдачи) и очистить список одной транзакцией."""
     with db.tx() as cur:
