@@ -21,7 +21,8 @@ None`; `ctx` — данные обновления (`who`, `role`, `clock`, `db`
 «🔄 Обновить» прежних сообщений администратора сервера (`Menu(refresh)`) и шлюза (`GwCB(refresh)`) — замер и
 главная правкой сообщения под кнопкой; «⬅️ В меню» бота шлюза (`GwCB(panel)`) — как `Menu(main)`. «⬅️ В меню» (`Menu(main)`) знакомого и выход держателя на его главную (`FriendCB(refresh)`, в том числе
 «✅ Настрою сам» после активации) — главная правкой сообщения под кнопкой, диалог сброшен; у слова без главной
-нажатие идёт дальше — к устаревшей кнопке.
+нажатие идёт дальше — к устаревшей кнопке. Под выданным QR или файлом (служебное без текста — главной ему не стать)
+выход удаляет это сообщение вместе с прочим служебным, и главная приходит новым: ключ в чате не остаётся.
 """
 from __future__ import annotations
 
@@ -216,6 +217,12 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
 
 
+def _no_text(cb: CallbackQuery) -> bool:
+    """Под кнопкой — QR (анимация) или файл: подпись есть, текста нет."""
+    msg = cb.message
+    return isinstance(msg, Message) and (msg.animation is not None or msg.document is not None)
+
+
 async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dict[str, Any], *,
                          answer_first: bool) -> None:
     if main_of(data) is None:
@@ -226,8 +233,13 @@ async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dic
     bot, chat, mid = show.origin(cb)
     parts = await render_main(**screens.context(data, chat_id=chat, state=state, db=db))
     if parts is not None:
-        await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
-        await show.edit_nav(cb, db, *parts)
+        held = await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
+        if mid in held and _no_text(cb):
+            # правка текстом у QR и файла не пройдёт: без удаления ключ остался бы в чате без кнопок
+            await show.drop_pressed(cb, db)
+            await show.send_menu_to(bot, db, chat, *parts)
+        else:
+            await show.edit_nav(cb, db, *parts)
     if not answer_first:
         await cb.answer()
 

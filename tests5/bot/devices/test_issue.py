@@ -139,8 +139,10 @@ async def test_the_secret_is_neither_in_the_bot_records_nor_in_its_log(sockdir, 
         watch.attach(s.bot, s.db, spawn=lambda c: c.close(), now=lambda: WHEN)
         with caplog.at_level(logging.DEBUG):
             await press(s, dp, f"d:gen_link:{PHONE}")
-            await press(s, dp, f"d:gen_file:{PHONE}")
+            # другое сообщение: второе нажатие выдачи под тем же — устаревшая кнопка
+            await dp.feed_update(s.bot, s.presses(UID, f"d:gen_file:{PHONE}", mid=501))
         assert ("sendMessage" in s.tg.names()) is (refuse is None)
+        assert ("sendDocument" in s.tg.names()) is (refuse is None)
         assert [r for r in await s.db.run(records.all, UID) if VPN in r.html or "PrivateKey" in r.html] == []
         assert await s.db.run(records.get, UID, 900) is None
         assert VPN not in caplog.text and CONF not in caplog.text and "PrivateKey" not in caplog.text

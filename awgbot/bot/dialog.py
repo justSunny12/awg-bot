@@ -18,6 +18,13 @@
 
 Проверка стоит перед первым чтением данных диалога, а не в начале обработчика: чтения объекта идут раньше, и «объекта
 нет» говорится, как прежде, а не «кнопка устарела».
+
+Кнопка с секретом вне диалога (выдача конфига с главной, из выбора, из карточки) метки не имеет: её экран не открывает
+диалога, и открытие гасило бы кнопки соседнего. Её берёт нажатое сообщение (`pressing`): номер сообщения ложится в
+данные диалога под замком чата до вызова агента, второе нажатие того же сообщения — во время выдачи и после неё —
+уходит обработчику устаревшей кнопки, а срыв внутри номер снимает, и повтор выдаёт, как прежде. Номер живёт в данных
+диалога, а не рядом в памяти: данные у каждого диспетчера свои, а последних `PRESSED_MAX` хватает — взятое сообщение
+выдача удаляет (не удалилось — гасит), и отметка нужна только нажатиям, уже стоящим в очереди обновлений.
 """
 from __future__ import annotations
 
@@ -32,6 +39,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 
 KEY: Final = "dialog"
+PRESSED: Final = "pressed"
+PRESSED_MAX: Final = 16
 
 # замок проверки-и-снятия на чат: хранилище диалогов может уступать цикл между чтением и записью; замков столько,
 # сколько чатов администраторов, — не чистятся, чтобы ожидающий не остался со своим замком, а пришедший — с новым
@@ -113,4 +122,29 @@ async def acting(state: FSMContext, kind: str, ref: int = 0) -> AsyncIterator[di
         raise
 
 
-__all__ = ["KEY", "acting", "alive", "claim", "opened", "reopen", "settle", "take"]
+async def _held(state: FSMContext) -> list[int]:
+    return [int(i) for i in (await state.get_data()).get(PRESSED) or []]
+
+
+@asynccontextmanager
+async def pressing(state: FSMContext, mid: int) -> AsyncIterator[None]:
+    """Действие с секретом по кнопке сообщения `mid` вне диалога: сообщение взято одним шагом до вызова агента;
+    взято уже — нажатие уходит обработчику устаревшей кнопки; любой срыв внутри снимает взятие — повтор проходит."""
+    mid = int(mid)
+    async with _lock(state):
+        held = await _held(state)
+        if mid in held:
+            raise SkipHandler()
+        await state.update_data({PRESSED: (held + [mid])[-PRESSED_MAX:]})
+    try:
+        yield
+    except BaseException:
+        async with _lock(state):
+            held = await _held(state)
+            if mid in held:
+                await state.update_data({PRESSED: [i for i in held if i != mid]})
+        raise
+
+
+__all__ = ["KEY", "PRESSED", "PRESSED_MAX", "acting", "alive", "claim", "opened", "pressing", "reopen", "settle",
+           "take"]

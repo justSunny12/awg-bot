@@ -399,17 +399,29 @@ async def ask_tracked(message: Message, db: Db, text: str, **kw: Any) -> Message
     return sent
 
 
-async def cleanup_content(bot: Bot, db: Db, chat: int, keep: int | None = None) -> None:
+async def cleanup_content(bot: Bot, db: Db, chat: int, keep: int | None = None) -> list[int]:
     """Удалить выданные служебные сообщения — при возврате в меню. keep — сообщение под нажатой
     кнопкой: оно станет экраном, а не улетит (его учёт снимается тоже). Удалённое живое меню
     забывается — иначе следующий показ правил бы то, чего в чате нет; неудалённое — гаснет до того, как
-    забыто (`_drop_live`): потом его уже никто не погасит."""
-    ids = [i for i in await db.run(content.pop, chat) if i != keep]
+    забыто (`_drop_live`): потом его уже никто не погасит. Ответ — номера, бывшие на учёте, с keep: был ли он
+    служебным, знает только учёт."""
+    held = await db.run(content.pop, chat)
+    ids = [i for i in held if i != keep]
     live = await db.run(nav.live, chat)
     await delete_many(bot, chat, [i for i in ids if i != live])
     if live is not None and live in ids:
         await _drop_live(bot, chat, live)
     await forget_nav_if(db, chat, ids)
+    return held
+
+
+async def drop_pressed(cb: CallbackQuery, db: Db) -> None:
+    """Служебное сообщение под нажатой кнопкой, которое экраном не станет (QR, файл: текста у них нет), уходит
+    отдельным запросом; удалить нельзя — гаснет. Живым меню оно перестаёт быть в обоих случаях: погашенное уже не
+    меню, а гасить его второй раз при показе нового — лишний запрос."""
+    bot, chat, mid = origin(cb)
+    await _drop_live(bot, chat, mid)
+    await forget_nav_if(db, chat, mid)
 
 
 async def forget_nav_if(db: Db, chat: int, deleted: int | Iterable[int]) -> None:
@@ -476,5 +488,5 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 __all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content",
            "content_finisher", "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here",
-           "drop_message", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
+           "drop_message", "drop_pressed", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
            "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts", "show_screen"]

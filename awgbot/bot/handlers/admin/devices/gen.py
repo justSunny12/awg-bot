@@ -11,7 +11,9 @@
 
 Выдача одного устройства: устройство без закрытого ключа на сервере — диалог «удали и добавь заново» на месте; иначе
 конфиг читается до того, как нажатое уходит: любой отказ — всплывашка с причиной, меню на месте, ничего не удалено.
-Удалось — нажатое прочь, содержимое с «⬅️ В меню» — живое меню. Действий раздел здесь не зовёт.
+Удалось — нажатое прочь, содержимое с «⬅️ В меню» — живое меню. Действий раздел здесь не зовёт. Секрет уходит
+на нажатие один раз: обновления чата разбираются параллельно, и второе нажатие того же сообщения, пришедшее, пока
+первое ждёт агента или уже выдало, — устаревшая кнопка (`dialog.pressing`); отказ снимает взятие — повтор выдаёт.
 
 Старая «Выдать конфиг» профиля — как нажатие на профиль в списке: профиля нет (и тогда, когда он пропал между
 чтениями) — всплывашка, сообщение на месте; профиль администратора или служебный — главная; иначе — карточка профиля.
@@ -34,7 +36,7 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, issue, paging, reads, screens, show, ui
+from awgbot.bot import dialog, errors, issue, paging, reads, screens, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import AdminSelfCB, ClientCB, DeviceCB, Menu
 from awgbot.bot.handlers import home
@@ -87,22 +89,25 @@ async def _pick(cb: CallbackQuery, db: Db, link: Link, who: Who, devices: list[D
     await cb.answer()
 
 
-async def _issue(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str) -> None:
+async def _issue(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, d: Device, action: str) -> None:
     """Выдача одного устройства. Отказ чтения конфига — наружу, до того как нажатое ушло."""
     if not d.keyed:
         await show.edit(cb, db, words.unmanaged(_title(d)), kb.unmanaged_device_dialog(int(d.id)))
         await cb.answer()
         return
-    cfg = await link.of(configs_api.Api, "configs").of_device(int(d.id))
     target = cb.message
     if not isinstance(target, Message):
         raise RuntimeError("callback query without an accessible message")
-    await show.drop_message(cb, db)
-    await issue.send(target, db, cfg, _title(d), issue_kb.kind(action), finisher=issue_kb.finisher())
+    # диалог без ключа выше не берётся: он секрета не выдаёт, а его же экран сменяет нажатое правкой на месте
+    async with dialog.pressing(state, target.message_id):
+        cfg = await link.of(configs_api.Api, "configs").of_device(int(d.id))
+        await show.drop_message(cb, db)
+        await issue.send(target, db, cfg, _title(d), issue_kb.kind(action), finisher=issue_kb.finisher())
     await cb.answer()
 
 
-async def on_menu(cb: CallbackQuery, callback_data: Menu, db: Db, link: Link, who: Who, **data: Any) -> None:
+async def on_menu(cb: CallbackQuery, callback_data: Menu, state: FSMContext, db: Db, link: Link, who: Who,
+                  **data: Any) -> None:
     """Ряд выдачи главной — своим устройствам."""
     try:
         devices = await _issuable(link, who)
@@ -110,7 +115,7 @@ async def on_menu(cb: CallbackQuery, callback_data: Menu, db: Db, link: Link, wh
             await cb.answer(Toast.add_device_first, show_alert=True)
             return
         if len(devices) == 1:
-            await _issue(cb, db, link, devices[0], callback_data.action)
+            await _issue(cb, state, db, link, devices[0], callback_data.action)
             return
         await _pick(cb, db, link, who, devices, callback_data.action, ui.to_menu(Menu(action="main")))
     except RemoteError as e:
@@ -129,11 +134,12 @@ async def on_self(cb: CallbackQuery, callback_data: AdminSelfCB, db: Db, link: L
         await errors.refused(cb, e, REFUSED)
 
 
-async def on_device(cb: CallbackQuery, callback_data: DeviceCB, db: Db, link: Link, **data: Any) -> None:
+async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, db: Db, link: Link,
+                    **data: Any) -> None:
     """Выдача одного устройства — из выбора, карточки, уведомления."""
     try:
         d = await common.device(link, callback_data.device_id)
-        await _issue(cb, db, link, d, callback_data.action)
+        await _issue(cb, state, db, link, d, callback_data.action)
     except RemoteError as e:
         await errors.refused(cb, e, REFUSED)
 
