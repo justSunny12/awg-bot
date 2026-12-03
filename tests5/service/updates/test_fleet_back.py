@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 import pytest
@@ -70,9 +71,10 @@ def test_a_gateway_back_while_the_server_step_was_refused_is_reverted_first(make
     assert u.api.run().state == "rolling_back"
 
 
-def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make):
+def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make, caplog):
     """Шлюз 2 пропал посреди шага, сервер начал ступень; шлюз вернулся и ответил неудачей — откат; ступень сервера
-    затем признана невставшей: откат идёт тем же тактом (причина хода — невставшая ступень)."""
+    затем признана невставшей: откат идёт тем же тактом, «на ком упало» и причина — шлюза, о ступени — строка
+    журнала службы."""
     u = _fleet(make, Gw(1), Gw(2))
     fleet = u.p.fleet
     assert u.api.fleet_start("v" + NEWER)
@@ -89,10 +91,16 @@ def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make
     rider(u.st).opened(2, VERSION)
     upd_ack(u.st, 2, c2, "failed", version=VERSION, why=FAIL)
     assert u.api.run().state == "rolling_back"
+    caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
+    caplog.clear()
     u.st.tick(JOB)
     assert [s for s, _ in fleet.words("upd_revert")] == [1], "откат ждал такт после невставшей ступени"
     run = u.api.run()
-    assert run.failed_main and run.reason is not None and run.reason.why == "server_step_not_applied"
+    assert not run.failed_main and run.failed_slot == 2, "невставшая ступень сменила того, на ком упало"
+    assert run.reason is not None and (run.reason.why, run.reason.code) == ("gateway", "install"), \
+        "невставшая ступень сменила причину отката"
+    assert [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "server"], \
+        "о невставшей ступени в журнале службы ни строки"
 
 
 # ── минута вернувшемуся: вне хода ────────────────────────────────────────────

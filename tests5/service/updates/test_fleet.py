@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.slots.model import JoinRelease
+from awgbot.agent.updates._fleet.common import START_GRACE_S
 from tests5.kit import refused
 
 from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, host_state, release_as, \
@@ -435,6 +436,7 @@ def test_a_gateway_that_missed_the_run_catches_up_and_is_told_once(make):
     u.st.start()
     u.api.alive("telegram")
     u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
+    u.st.clock.shift(seconds=START_GRACE_S + 1)          # окно старта кончилось: шлюз 2 вне связи и ход не держит
     u.st.tick("updates.fleet")
     assert u.api.run().state == "done"
     n = len(u.p.fleet.words("upd"))

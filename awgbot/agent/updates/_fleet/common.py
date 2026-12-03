@@ -23,6 +23,9 @@ rollback_failed (словарь — `store`); `steps` — что сделано 
 ответ первыми словами сессии, и признать его молчащим в первую же секунду — потерять ответ. Минута одна на срок
 команды: запас нужен на одну доставку, и шлюз, чья сессия рвётся раньше минуты, новыми сессиями её не продлевает;
 новый срок команды (новый момент `at`) — новая минута.
+
+Процесс, запущенный посреди хода, первые `START_GRACE_S` ждёт шлюзы без сессии (`order.awaited`): шлюз
+переподключается за секунды, и такт на старте иначе счёл бы недоступными всех.
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ GW_STEP_MAX_S: Final = 30 * 60         # шлюз на связи без отв�
 SPAWN_GRACE_S: Final = 90              # установщик успевает взять замок
 STEP_MAX_S: Final = 20 * 60            # ступень сервера (с ядром) или его откат дольше — не удались
 BACK_GRACE_S: Final = 60               # вернувшемуся после срока ответа шлюзу — на сдачу готового ответа
+START_GRACE_S: Final = 60              # процессу, запущенному посреди хода, — шлюзам на переподключение
 
 NO_ANSWER: Final = Reason(why="gw_no_answer")
 REVERT_NO_ANSWER: Final = Reason(why="gw_revert_no_answer")
@@ -189,5 +193,5 @@ def rec_reason(value: Any) -> Reason | None:
 
 
 __all__ = ["BACK_GRACE_S", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "NO_ANSWER", "Out",
-           "REVERT_NO_ANSWER", "Rec", "SPAWN_GRACE_S", "STEP_MAX_S", "Send", "after", "due", "new_id", "now_iso",
+           "REVERT_NO_ANSWER", "Rec", "SPAWN_GRACE_S", "START_GRACE_S", "STEP_MAX_S", "Send", "after", "due", "new_id", "now_iso",
            "rec_reason", "silent", "since", "started", "upd_body", "v_", "why_rec"]

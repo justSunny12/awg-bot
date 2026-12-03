@@ -2,7 +2,8 @@
 (`u.p.gh`), каталогом меток установщика (`u.p.marks`) и слотами шлюзов (`u.p.fleet`).
 
 Стенд по умолчанию — сервер на сборке из выпуска установленной версии (метка `installed-digest`), шаги старта
-исполнены. `make(...)` — стенд со своими слотами, ролью, настройками; `u.st` — стенд модуля, `u.api` — его исполнитель.
+исполнены, процесс запущен раньше окна старта набора (`U.restart` — запущен сейчас). `make(...)` — стенд со своими
+слотами, ролью, настройками; `u.st` — стенд модуля, `u.api` — его исполнитель.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import pytest
 
 from tests5.kit import Stand
 
-from ._make import Gw, Ports, ports, restart, updates_stand
+from ._make import Gw, Ports, aged, ports, restart, updates_stand
 
 
 @dataclass
@@ -27,6 +28,7 @@ class U:
         return self.st.api
 
     def restart(self) -> "U":
+        """Перезапуск агента: процесс запущен сейчас — окно старта набора открыто."""
         self.st = restart(self.st, self.p)
         return self
 
@@ -45,6 +47,7 @@ def make(tmp_path, monkeypatch):
         p.fleet.add(*gws)
         p.fleet.active = active
         st, p = updates_stand(root, monkeypatch, role=role, p=p, settings=settings)
+        aged(st)                                          # запущен давно; окно старта — тестам перезапуска
         if start:                                         # как сборка роли: шаги старта до первого вызова
             st.start()
         return U(st, p, monkeypatch)

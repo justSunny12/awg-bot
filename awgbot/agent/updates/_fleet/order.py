@@ -10,17 +10,23 @@
 неудача шага. Команда вне хода (догон, следование), ещё в пути у шлюза на связи, ход держит, пока шлюз не признан
 молчащим: два обновления разом шлюз не примет. Пока идёт установка (`update.state().busy`), новых команд шлюзам такт не шлёт;
 ступень сервера ждёт, пока установщик свободен и заданий службы хоста нет (`server.held`).
+
+После перезапуска сервера посреди хода (и вперёд, и в откате) ход сначала ждёт переподключения шлюзов (`awaited`):
+после своего шага — бывших на связи участников по записи `expect` (`LOST_AFTER_S`), без неё или исчерпав её — всех,
+кто участвовал бы, будь на связи, первые `START_GRACE_S` жизни процесса. Не вернувшийся к концу окна судится как
+обычно: недоступный ход не держит.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, NamedTuple
 
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, Out, Rec, Send, new_id,
-                                                now_iso, silent, since, started, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, Out, Rec,
+                                                Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, release_set, run, run_set
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import Reason
@@ -149,36 +155,62 @@ def _left(r: Rec, rows: list[Rec]) -> list[int]:
     return [x for x in waited if x not in online and any(g["slot"] == x for g in rows)]
 
 
-def expect_view(c: Ctx, r: Rec, each: plan.Rows) -> tuple[list[int], Any] | None:
-    """Кого ход ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Окно — от позднего из двух
-    моментов (планирование шага, запуск этого процесса). Строки слотов (`each` — сборщик) читаются, только если
-    ходу есть кого ждать и окно не кончилось."""
+class Awaited(NamedTuple):
+    """Кого ход ждёт и до какого момента; `record` — ждём по записи `expect` (свой шаг), а не по окну старта."""
+    slots: list[int]
+    until: datetime
+    record: bool
+
+
+def _by_record(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
+    """По записи `expect`: окно `LOST_AFTER_S` от позднего из двух моментов — планирование шага и запуск этого
+    процесса (ступень с ядром длится минуты, и окно от планирования истекало бы раньше, чем шлюзы успели бы
+    переподключиться). Момент планирования не разобран — окно от «сейчас», как и было."""
     if not r.get("expect"):
         return None
     try:
         begin_at = max(c.clock.parse(str(r.get("expect_at") or "")), started(c))
     except (TypeError, ValueError):
         begin_at = c.clock.now()
-    from datetime import timedelta
     until = begin_at + timedelta(seconds=LOST_AFTER_S)
     if until <= c.clock.now():
         return None
     left = _left(r, each())
-    return (left, c.clock.moment(until)) if left else None
+    return Awaited(left, until, True) if left else None
+
+
+def _by_start(c: Ctx, each: plan.Rows) -> Awaited | None:
+    """Окно старта: процесс запущен посреди хода не своим шагом (сбой, перезагрузка, ручной перезапуск) — сессий
+    ещё нет ни у кого, и судить шлюзы недоступными в первые секунды — суждение без факта. Ждём слоты, которые
+    участвовали бы, будь они на связи (своя линия, сборка из выпуска), до `started + START_GRACE_S`; ничего не
+    пишется — окно считается от запуска процесса."""
+    until = started(c) + timedelta(seconds=START_GRACE_S)
+    if until <= c.clock.now():
+        return None
+    left = [int(g["slot"]) for g in each() if g["usable"] and g["release"] and not g["online"]]
+    return Awaited(left, until, False) if left else None
+
+
+def awaited(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
+    """Кого ход ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Сначала — запись `expect`;
+    без неё или исчерпав её — окно старта. Строки слотов (`each` — сборщик) читаются, только если какое-то окно
+    не кончилось."""
+    return _by_record(c, r, each) or _by_start(c, each)
+
+
+def expect_view(c: Ctx, r: Rec, each: plan.Rows) -> tuple[list[int], Any] | None:
+    """`awaited` для плана: кого ждём и момент конца окна."""
+    got = awaited(c, r, each)
+    return None if got is None else (got.slots, c.clock.moment(got.until))
 
 
 def expecting(c: Ctx, r: Rec, rows: list[Rec]) -> bool:
-    """Ждём ли переподключения шлюзов: окно считается от запуска этого процесса, не от планирования шага —
-    ступень с ядром длится минуты, и окно от планирования истекало бы раньше, чем шлюзы успели бы
-    переподключиться."""
-    if not r.get("expect"):
-        return False
-    alive = (c.clock.now() - started(c)).total_seconds()
-    if _left(r, rows) and min(since(c, str(r.get("expect_at") or "")), alive) < LOST_AFTER_S:
-        return True
-    r["expect"], r["expect_at"] = [], ""
-    run_set(c, r)
-    return False
+    """Ждём ли переподключения шлюзов (`awaited`); исчерпанная запись `expect` снимается."""
+    got = awaited(c, r, lambda: rows)
+    if r.get("expect") and (got is None or not got.record):
+        r["expect"], r["expect_at"] = [], ""
+        run_set(c, r)
+    return got is not None
 
 
 def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries: int = 0) -> Send:
@@ -250,4 +282,5 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
         return out
 
 
-__all__ = ["ack", "begin", "command", "commit", "expect", "expect_view", "expecting", "tick", "wait_note"]
+__all__ = ["Awaited", "ack", "awaited", "begin", "command", "commit", "expect", "expect_view", "expecting", "tick",
+           "wait_note"]

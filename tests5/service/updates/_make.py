@@ -42,6 +42,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -297,8 +298,16 @@ def updates_stand(tmp_path: Path, monkeypatch: Any, *, role: str = "server", p: 
     return st, p
 
 
+def aged(st: Stand) -> None:
+    """Процесс стенда запущен раньше окна старта набора (`START_GRACE_S`): такт не ждёт шлюзы без сессии, если
+    тест сам не перезапускал агент. Сборка ставит запуск «сейчас» — стенд сдвигает его назад, часы не трогает."""
+    from awgbot.agent.updates._fleet.common import START_GRACE_S
+    st.api._c.mem.started = st.base.clock.now() - timedelta(seconds=START_GRACE_S)
+
+
 def restart(st: Stand, p: Ports) -> Stand:
-    """Перезапуск агента: новая сборка над той же базой, часами, каталогом меток и службой хоста; такты — заново."""
+    """Перезапуск агента: новая сборка над той же базой, часами, каталогом меток и службой хоста; такты — заново.
+    Процесс запущен сейчас: окно старта набора открыто."""
     from awgbot.agent.updates import build as updates_build
     made = updates_build.build(st.base, **_deps(p, st.base.role))
     built = made[0] if isinstance(made, tuple) else made
