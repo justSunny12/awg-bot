@@ -4,8 +4,8 @@
 
 Срок срабатывает сразу, поэтому тумблеры стоят выше сроков: остаток — в колбэке (переживает перезапуск), «уведомить»
 — в данных диалога. После продления — всплывашка с новым концом, нажатое сообщение становится следом итога без
-кнопок, карточка профиля — новым сообщением ниже. Пришли по ссылке из «Истекают» — «Отмена» ведёт туда же
-(`return_to` в данных диалога). Умолчания экрана (остаток — сохранить, «уведомить» — включён, чужой диалог
+кнопок, карточка профиля — новым сообщением ниже. Пришли из «Истекают» (кнопкой «⏱ Имя» или ссылкой) — «Отмена»
+ведёт туда же (`return_to` в данных диалога), итог — тоже, пока в списке кто-то есть. Умолчания экрана (остаток — сохранить, «уведомить» — включён, чужой диалог
 закрыт) ставит одна функция у всех путей открытия: нажатие из карточки, ссылка и кнопка уведомления.
 
 Чего бот не решает: какие сроки доступны (бессрочная — никакие, долг отсрочки отсекает короткие) — ответ
@@ -27,7 +27,7 @@ from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
-from awgbot.bot.handlers.admin.profiles import common, notify
+from awgbot.bot.handlers.admin.profiles import common, expiring, notify
 from awgbot.bot.keyboards.profiles import extend as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -109,13 +109,16 @@ screens.register("extend", _screen)
 
 async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     port: Any = None, **_: Any) -> None:
-    """Экран продления из карточки: остаток — сохранить, «уведомить» — включён."""
+    """Экран продления из карточки и «⏱ Имя» из «Истекают» (`extend_exp` — «Отмена» и итог туда же): остаток —
+    сохранить, «уведомить» — включён."""
+    listed = callback_data.action == "extend_exp"
     try:
-        shown = await parts(link, clock, port, callback_data.client_id)
+        shown = await parts(link, clock, port, callback_data.client_id,
+                            back_to=Menu(action=EXPIRING) if listed else None)
     except RemoteError as e:
         await common.refused(cb, e, FAILS)
         return
-    await _defaults(state)
+    await _defaults(state, return_to=EXPIRING if listed else None)
     await show.edit(cb, db, *shown)
     await cb.answer()
 
@@ -155,6 +158,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     """Срок выбран — продление сразу: остаток — из колбэка, «уведомить» — из данных диалога."""
     n = callback_data.ref
     dialog = await state.get_data()
+    listed = dialog.get(RETURN_TO) == EXPIRING
     try:
         p: Profile = await link.of(users_api.Api, "users").get(n)
         done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
@@ -175,14 +179,16 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     _, chat, mid = show.origin(cb)
     data.pop("bot", None)
     ctx = dict(data, chat_id=chat, state=state, db=db, link=link, clock=clock, port=port)
-    shown = await screens.render("cl", n, **ctx) or await screens.render("main", **ctx)
+    # из «Истекают» — туда же, пока в нём кто-то есть; иначе карточка
+    shown = await expiring.parts(link, clock, port, chat, empty=False) if listed else None
+    shown = shown or await screens.render("cl", n, **ctx) or await screens.render("main", **ctx)
     if shown is not None:
         await show.send_menu(message, db, *shown, keep=mid)
 
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.extend")
-    router.callback_query(ClientCB.filter(F.action == "extend"))(on_extend)
+    router.callback_query(ClientCB.filter(F.action.in_(("extend", "extend_exp"))))(on_extend)
     router.callback_query(ClientCB.filter(F.action == "ntf_extend"))(on_toggle)
     router.callback_query(PeriodCB.filter((F.ctx == kb.EXTEND) & (F.kind == "keep_tgl")))(on_keep)
     router.callback_query(PeriodCB.filter(F.ctx == kb.EXTEND))(on_chosen)

@@ -19,6 +19,7 @@ from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds
+from awgbot.render.profiles.resume import RESUME  # вход с карточки — подпись кнопки самого снятия
 from awgbot.render.profiles.terms import left_brief
 from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
@@ -27,7 +28,6 @@ from awgbot.render.units import volume
 MANUAL: Final = frozenset({"admin_silent", "admin_notified"})
 _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
 
-RESUME: Final = "▶️ Снять паузу"
 REINVITE: Final = "🔁 Новое приглашение"
 EXTEND: Final = "⏱ Продлить"
 RF: Final = f"🇷🇺 {RF_NAME}"
