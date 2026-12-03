@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 
 from tests5.bot._chat import telegram
 from tests5.bot.screens.kit import catalog
-from tests5.bot.screens.kit.tape import Tape, serialize
+from tests5.bot.screens.kit.tape import Tape, UnknownMethod, serialize
 
 CH, PEER = 1000, 7
 
@@ -107,3 +107,15 @@ async def test_a_serialized_file_step_reads_back_as_the_same_calls(chat):
     block = serialize("adm.gen.qr", "QR", tape.record())
     _, streams = catalog.streams(block)
     assert [call[0] for call in streams[""]] == ["- delete #1", "+ animation #2"]
+
+
+@pytest.mark.parametrize("name", ["sendVideo", "sendMediaGroup"])
+async def test_an_unknown_sending_method_is_named_before_the_numbers_are_reconciled(chat, name):
+    bot, tg, tape, menu = chat
+    tape.step("> press m:gen_qr", pressed=menu)
+    if name == "sendVideo":
+        await bot.send_video(CH, "DUMMY", caption="видео")
+    else:
+        await bot.send_media_group(CH, [InputMediaPhoto(media="DUMMY"), InputMediaPhoto(media="DUMMY")])
+    with pytest.raises(UnknownMethod, match=name):
+        tape.record()

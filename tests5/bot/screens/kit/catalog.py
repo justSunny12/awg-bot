@@ -31,8 +31,9 @@ _BLOCK = re.compile(r"(?m)^### ")
 _CALL = re.compile(r"(?:\+ (?:send|animation|document|photo) #\d+|= (?:edit|caption|markup) #\d+|- (?:delete|markup off) #\d+|! |~|\? )")
 _TO = re.compile(r" → чат (.+)$")
 _HEAD = re.compile(r"### (\S+)(?: — (.*))?")
-# тело ссылки на конфигурацию: от `vpn://` до `</code>` в пределах строки, без разметки внутри
-_VPN = re.compile(r"(<code>vpn://)[^<\n]*(</code>)")
+# тело ссылки на конфигурацию: от `vpn://` до `</code>` в пределах строки, без разметки внутри; пустое тело — не
+# ссылка, а провал выдачи, маска его не прячет
+_VPN = re.compile(r"(<code>vpn://)[^<\n]+(</code>)")
 _VPN_MASK = r"\1…\2"
 
 Blocks = dict[str, tuple[str, str]]   # id → (заголовок, блок целиком с заголовком, с «\n» в конце)

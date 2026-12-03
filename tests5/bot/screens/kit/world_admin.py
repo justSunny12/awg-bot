@@ -11,10 +11,12 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Device
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.routing import api as routing_api
-from awgbot.proto.types import WgKey, WgPriv
+from awgbot.agent.access.model import DeviceId
+from awgbot.agent.devices.model import Device
+from awgbot.core.iface.model import Peer
+from awgbot.proto.types import Addr4, IfName, Net4, WgKey
 
 from . import world as W
 from . import world_pair as WP
@@ -30,6 +32,16 @@ GATEWAY = "NASPi"                             # шлюз эталонов гла
 RF_UP, RF_DN = G // 10, G // 2                # через шлюзы за месяц у телефона Ксюши: 0,6 ГБ
 ADM = 2                                       # профиль администратора: №1 — служебный
 KS = 3                                        # профиль Ксюши у типичной установки
+
+
+def quarantined(w: World, pub: int, address: str) -> DeviceId | None:
+    """Чужой пир в ядре сервера, как его оставляет сверка пиров: карантинное устройство с общим ключом сервера
+    (`iface.psk`) и тот же пир в модели интерфейса тем же шагом. Своего общего ключа у чужого пира сверка не
+    знает; состояния, которого она не даёт, мир не держит."""
+    key, psk, ip = WgKey(_key(pub)), w.agent.model.psk(), Addr4(address)
+    got: DeviceId | None = w.inner("devices").quarantine(key, psk, ip, IfName(IFACE))
+    w.agent.model.peer_put(IFACE, Peer(pub=key, psk=psk, ips=(Net4(f"{ip}/32"),)))
+    return got
 
 
 async def base(w: World) -> None:
@@ -78,7 +90,7 @@ async def crowd(w: World, *, online: bool = True, rf: bool = False,
     tablet = await P.device(w, 2002, br, "Планшет")
     await W.profile(w, "Петя", 2, "year")
     await P.dates(w, br, P.NOW - timedelta(days=28), P.NOW + timedelta(days=2))
-    w.inner("devices").quarantine(WgKey(_key(70)), WgPriv(_key(71)), f"{SUBNET}.70", IFACE)
+    quarantined(w, 70, f"{SUBNET}.70")
     P.poll(w)
     model = w.agent.model
     for dev, rx, tx in ((phone, 3 * G, int(0.6 * G)), (laptop, G // 2, G // 10), (iphone, 2 * G, G // 5),

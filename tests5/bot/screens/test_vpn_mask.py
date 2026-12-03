@@ -35,6 +35,11 @@ def test_a_difference_outside_the_body_fails(got):
     assert not catalog.same(block("🔗 Ссылка", "<code>vpn://RFVNTVktQ09ORklH</code>"), got)
 
 
+def test_an_empty_link_body_fails():
+    assert not catalog.same(block("🔗 Ссылка", "<code>vpn://RFVNTVktQ09ORklH</code>"), block("🔗 Ссылка", "<code>vpn://</code>"))
+    assert not catalog.same(block("🔗 Ссылка", "<code>vpn://</code>"), block("🔗 Ссылка", "<code>vpn://AAAJ</code>"))
+
+
 def test_two_links_against_one_fail():
     one = block("<code>vpn://RFVNTVktQ09ORklH</code>")
     two = block("<code>vpn://AAAJ</code>", "<code>vpn://BBBB</code>")
@@ -44,5 +49,5 @@ def test_two_links_against_one_fail():
 
 def test_the_mask_covers_the_body_only():
     assert catalog.masked("x <code>vpn://AAAJ</code> y\n<code>vpn://</code>") == \
-        "x <code>vpn://…</code> y\n<code>vpn://…</code>"
+        "x <code>vpn://…</code> y\n<code>vpn://</code>", "пустое тело маска не прячет"
     assert catalog.masked("<code>vpn://A\nB</code>") == "<code>vpn://A\nB</code>", "тело в одну строку"

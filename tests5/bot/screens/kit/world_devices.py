@@ -8,15 +8,15 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.users import api as users_api
-from awgbot.proto.types import WgKey, WgPriv
 
 from . import world as W
 from . import world_admin as A
 from . import world_people as P
-from .host import IFACE, SUBNET, _key
+from .host import SUBNET
 from .world import World
 
 ADM, KS = A.ADM, A.KS
+BR = KS + 1                                   # профиль Бори: следом за Ксюшей у типичной установки
 KS_TG = 2001
 IPHONE, MAC, PHONE, LAPTOP, TABLET, ALIEN = 1, 2, 3, 4, 5, 6   # номера устройств типичной установки
 UNMANAGED = 7                                 # «Роутер» администратора без ключа сервера (после типичной установки)
@@ -47,7 +47,7 @@ async def unmanaged(w: World) -> None:
     `create_device(ADM, "Роутер", …, "10.8.1.71")`). Сверка пиров кладёт его в карантин, администратор переводит его
     себе и называет «Роутер»."""
     await A.people(w)
-    got = w.inner("devices").quarantine(WgKey(_key(72)), WgPriv(_key(73)), f"{SUBNET}.71", IFACE)
+    got = A.quarantined(w, 72, f"{SUBNET}.71")
     assert got == UNMANAGED, f"пир мимо бота — номер {got}, а не {UNMANAGED}"
     await w.wire(w.admin, devices_api.Api, "devices", "move", UNMANAGED, ADM)
     await w.wire(w.admin, devices_api.Api, "devices", "rename", UNMANAGED, ROUTER)
@@ -97,6 +97,6 @@ async def dev_blocked_twice(w: World) -> None:
     await w.wire(KS_TG, blocks_api.Api, "blocks", "device_block", PHONE, "user")
 
 
-__all__ = ["ALIEN", "ALIEN_NAME", "IPHONE", "KS_TG", "LAPTOP", "MAC", "MANY", "PHONE", "ROUTER", "SELF_LIMIT",
+__all__ = ["ALIEN", "ALIEN_NAME", "BR", "IPHONE", "KS_TG", "LAPTOP", "MAC", "MANY", "PHONE", "ROUTER", "SELF_LIMIT",
            "TABLET", "UNMANAGED", "admin_many", "admin_one", "dev_blocked", "dev_blocked_twice", "ks_friend_pending",
            "people_devices", "self_limited", "unmanaged"]

@@ -33,6 +33,7 @@ async def test_the_typical_devices_keep_the_reference_numbers_and_the_foreign_pe
         w = s.world
         assert await _devices(w, D.ADM) == [(D.IPHONE, "iPhone"), (D.MAC, "MacBook")]
         assert await _devices(w, D.KS) == [(D.PHONE, "Телефон"), (D.LAPTOP, "Ноутбук")]
+        assert await _devices(w, D.BR) == [(D.TABLET, "Планшет")]
         alien = await _read(w, devices_api.Api, "devices", "get", D.ALIEN)
         service = await _read(w, users_api.Api, "users", "service")
         assert (alien.name, alien.profile, alien.foreign) == (D.ALIEN_NAME, service, True)
@@ -44,6 +45,16 @@ async def test_the_unmanaged_router_is_the_admins_seventh_device_without_a_key(t
         got = await _read(s.world, devices_api.Api, "devices", "get", D.UNMANAGED)
         assert (got.name, got.profile, got.keyed, got.address) == (D.ROUTER, D.ADM, False, f"{SUBNET}.71")
         assert await _devices(s.world, D.ADM) == [(D.IPHONE, "iPhone"), (D.MAC, "MacBook"), (D.UNMANAGED, D.ROUTER)]
+
+
+async def test_both_quarantined_peers_carry_the_server_key_and_sit_in_the_interface(tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        await D.unmanaged(s.world)
+        model, devices = s.world.agent.model, s.world.inner("devices")
+        shared = model.psk()
+        for device, last in ((D.ALIEN, 70), (D.UNMANAGED, 71)):
+            assert devices.secret(device).preshared_key == shared, f"карантинный .{last} — не с общим ключом сервера"
+            assert model.peer_of(f"{SUBNET}.{last}").psk == shared, f"пира .{last} в модели интерфейса нет"
 
 
 async def test_the_admin_with_one_device_has_only_the_iphone(tmp_path, monkeypatch, sockdir):

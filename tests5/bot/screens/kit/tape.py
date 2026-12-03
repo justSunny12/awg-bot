@@ -148,6 +148,15 @@ class Tape:
                 f"очередь отказов {name} менялась внутри шага — ставь её до начала шага"
         sends = [i for i, (name, _) in enumerate(batch) if name in _SENDS and outcomes[i] is None]
         fresh = self._fresh(batch)
+        unknown = [name for name, _ in batch if name not in _KNOWN and name not in SILENT
+                   and name != "answerCallbackQuery"]
+        if unknown and len(fresh) != len(sends):
+            # незнакомый ленте метод отправки (`sendVideo`, `sendMediaGroup`) берёт номера, которых лента не
+            # считает: номера не сводятся из-за него, и диагноз — он, а не стенд, не назвавший сообщение
+            self._fails = self._fail_snapshot()
+            self._last = [Call(f"? {name}") for name in unknown]
+            self._all += self._last
+            raise UnknownMethod(f"лента не знает метод {', '.join(unknown)} — добавь его в ленту")
         assert len(fresh) == len(sends), (
             f"лента не сводит номера: отправок {len(sends)}, новых сообщений {len(fresh)} — сообщение "
             "человека или меню, поставленное стендом, не названо в step()")
