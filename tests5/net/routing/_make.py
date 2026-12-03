@@ -93,6 +93,7 @@ class RouteHost:
         self.provision_end: tuple[str, str | None, str | None] = ("ok", None, None)   # end, why, step
         self.acct: AcctImage | None = None              # таблица учёта трафика через шлюзы (`fw.acct_get`)
         self.rule = False                               # правило «метка → таблица» стоит (ставит `rule_put`)
+        self.active_missed: tuple[Any, ...] = ()        # части `active_put`, которые не встали (ответ `missed`)
         self.clamps: set[str] = set()                   # линки с подрезкой MSS (ставит `clamp_add`)
         self.dst_count: dict[str, int] = {}             # набор назначений → сколько адресов выучил резолвер
         self.ms = 20                                    # задержка прошедшего зонда
@@ -182,7 +183,7 @@ class RouteHost:
         changed = self.route != link
         self.route = link
         self.active_slot = self.links.get(link)
-        return PolicyResult(changed=changed, missed=())
+        return PolicyResult(changed=changed, missed=self.active_missed)
 
     def _slot_put(self, table: int, slot: int, link: str, via: str | None) -> PolicyResult:
         self.slot_routes[slot] = link

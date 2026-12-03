@@ -69,6 +69,13 @@ class Memory:
     no_main: bool = False                                                 # «основного интерфейса нет» сказано
     tables: set[int] | None = None                                        # номера таблиц слотов в образе; `None` — не читан
     route_off: bool = False                                               # маршрут таблицы доступа снят при пустом составе
+    route_told: tuple[Any, ...] | None = None                             # отказ его снятия, сказанный журналу; `None` — нет
+
+    def routed(self) -> None:
+        """Маршрут таблицы доступа снова ведётся в линк: следующий пустой состав снимает его заново, и отказ того
+        снятия — новый случай, его строка журнала пишется снова."""
+        self.route_off = False
+        self.route_told = None
 
 
 @dataclass

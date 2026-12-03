@@ -62,11 +62,13 @@ class PolicyHost:
         changed, self.mark = self.mark != int(mark), int(mark)
         return PolicyResult(changed=changed, missed=())
 
-    def active_put(self, table: int, link: str) -> PolicyResult:
-        """`route.active_put`: маршрут по умолчанию таблицы доступа — в линк несущего слота."""
+    def active_put(self, table: int, link: str | None) -> PolicyResult:
+        """`route.active_put`: маршрут по умолчанию таблицы доступа — в линк несущего слота; `None` — маршрута нет
+        (снимать нечего — ничего не пропущено, как у службы хоста)."""
         self._table(table, "route.active_put")
-        changed, self.active = self.active != str(link), str(link)
-        missed = () if self.link_up(str(link)) else (PolicyMiss(part="route", slot=None, why="no_link"),)
+        new = None if link is None else str(link)
+        changed, self.active = self.active != new, new
+        missed = () if new is None or self.link_up(new) else (PolicyMiss(part="route", slot=None, why="no_link"),)
         return PolicyResult(changed=changed, missed=missed)
 
     def slot_put(self, table: int, slot: int, link: str, via: str | None) -> PolicyResult:

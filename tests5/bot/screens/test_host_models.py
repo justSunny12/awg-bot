@@ -456,6 +456,18 @@ def test_policy_state_names_only_routes_into_links_that_are_up() -> None:
     assert _call(w.srv, "route.active_put", TABLE, IfName(SLOT)).missed[0].why == "no_link"
 
 
+def test_no_access_route_is_taken_and_misses_nothing() -> None:
+    """Маршрута нет (`active_put(table, None)`): как служба хоста — без пропущенных частей; иначе такт агента
+    повторял бы снятие вечно."""
+    w = World()
+    _carrying(w)
+    got = _call(w.srv, "route.active_put", TABLE, None)
+    assert (w.server.policy.active, got.missed, got.changed) == (None, (), True)
+    assert _call(w.srv, "route.policy_state").route is None
+    assert not _call(w.srv, "route.probe", TARGETS, 3, ACCESS).ok, "метка ведёт в снятый маршрут"
+    assert _call(w.srv, "route.active_put", TABLE, None).changed is False
+
+
 def test_one_table_for_all_policy_edits_and_clamps_reach_the_transit_state() -> None:
     w = World()
     _call(w.srv, "route.rule_put", TABLE, ACCESS)
