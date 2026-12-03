@@ -37,7 +37,7 @@ def test_a_task_the_host_service_does_not_answer_says_so_once_without_a_trace(mo
             pauses.append(float(timeout or 0))
             return self.is_set()
 
-    s._stop = Stop()
+    s._stop = s._tasks._stop = Stop()
     runs = iter([_away(), _away(), _away(), RuntimeError("DUMMY"), None])
 
     def run(stop: threading.Event) -> None:
@@ -50,7 +50,7 @@ def test_a_task_the_host_service_does_not_answer_says_so_once_without_a_trace(mo
     task = Task("peers.watch", run)
     s.tasks([task])
     with caplog.at_level(logging.INFO, logger="awgbot.kernel.sched"):
-        s._task(task)
+        s._tasks._run(task)
     records = [r for r in caplog.records if r.name == "awgbot.kernel.sched"]
     away = [r for r in records if r.levelno == logging.WARNING]
     assert len(away) == 1 and away[0].exc_info is None, "пропажа службы хоста сказана не одной строкой без трассы"
@@ -107,7 +107,7 @@ def _drive(monkeypatch, caplog, outcomes: list) -> list[logging.LogRecord]:
         def wait(self, timeout: float | None = None) -> bool:
             return self.is_set()
 
-    s._stop = Stop()
+    s._stop = s._tasks._stop = Stop()
     runs = iter(outcomes)
 
     def run(stop: threading.Event) -> None:
@@ -123,7 +123,7 @@ def _drive(monkeypatch, caplog, outcomes: list) -> list[logging.LogRecord]:
     task = Task("peers.watch", run)
     s.tasks([task])
     with caplog.at_level(logging.INFO, logger="awgbot.kernel.sched"):
-        s._task(task)
+        s._tasks._run(task)
     return [r for r in caplog.records if r.name == "awgbot.kernel.sched"]
 
 
@@ -163,7 +163,7 @@ def test_a_task_refused_the_write_lock_says_so_without_a_trace_and_restarts_by_i
             pauses.append(float(timeout or 0))
             return self.is_set()
 
-    s._stop = Stop()
+    s._stop = s._tasks._stop = Stop()
     runs = iter([WriteBusy(), WriteBusy(), None])
 
     def run(stop: threading.Event) -> None:
@@ -176,7 +176,7 @@ def test_a_task_refused_the_write_lock_says_so_without_a_trace_and_restarts_by_i
     task = Task("peers.watch", run)
     s.tasks([task])
     with caplog.at_level(logging.INFO, logger="awgbot.kernel.sched"):
-        s._task(task)
+        s._tasks._run(task)
     records = [r for r in caplog.records if r.name == "awgbot.kernel.sched"]
     assert [(r.levelno, r.exc_info) for r in records] == [(logging.WARNING, None)] * 2, \
         "занятая база в задаче — не строка без трассы на каждый отказ"

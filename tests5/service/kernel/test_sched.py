@@ -19,8 +19,9 @@ import pytest
 
 from awgbot.agent.kernel.db import Commit
 from awgbot.agent.kernel.errors import WriteHeld
-from awgbot.agent.kernel.sched import (FAIL_RETRY_S, MIN_WAKE_GAP_S, Daily, Every, Job, JobError, OnDemand, Period, Scheduler,
+from awgbot.agent.kernel.sched import (FAIL_RETRY_S, MIN_WAKE_GAP_S, Daily, Every, Job, JobError, OnDemand, Period,
                                        own_jobs)
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.roles import SERVER_ORDER
 from awgbot.agent.settings.model import GRACE_CRON_S, GRACE_INTERVAL_S, KERNEL_SETTINGS, MONITOR_MINUTES
@@ -371,7 +372,7 @@ def test_the_restart_pause_of_a_task_is_the_lowest_again_after_a_long_run(monkey
             pauses.append(float(timeout or 0))
             return self.is_set()
 
-    s._stop = Stop()
+    s._stop = s._tasks._stop = Stop()
     lengths = iter([0.0] * 7 + [TASK_PAUSE_S[1] + 1.0, 0.0])
 
     def run(stop: threading.Event) -> None:
@@ -382,7 +383,7 @@ def test_the_restart_pause_of_a_task_is_the_lowest_again_after_a_long_run(monkey
 
     task = Task("peers.watch", run)
     s.tasks([task])
-    s._task(task)
+    s._tasks._run(task)
     assert pauses == [1, 2, 4, 8, 16, 32, 60, 1, 2], "пауза не вернулась к нижней после долгой работы"
 
 

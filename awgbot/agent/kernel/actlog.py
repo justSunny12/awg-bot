@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Callable, Final, Mapping
 
 from awgbot.proto.errors import clip
 from awgbot.proto.idem import Outcome
 
+from .clock import STORE_TZ, Clock
 from .db import KERNEL, Kernel
 
 if TYPE_CHECKING:                       # диспетчер тянет транспорт — ядру нужен только тип вызова
@@ -40,19 +41,14 @@ TRIM_SHARE: Final = 0.95                # до какой доли потолк�
 PURGE_BATCH: Final = 500                # строк за один DELETE уборки
 TARGET_MAX: Final = 64
 
-# Пояс хранения — постоянный UTC+3, как у остальных моментов базы: у одного
+# Пояс хранения — пояс часов ядра (`clock.STORE_TZ`), как у остальных моментов базы: у одного
 # смещения моменты сравниваются строкой, и срок считается сравнением строк.
-STORE_TZ: Final = timezone(timedelta(hours=3))
 
 SYSTEM_PREFIX: Final = "system:"
 LOGGED: Final = ("telegram:", "cli:")                  # чьи действия идут в журнал
 
 # (операция, аргументы) → цель: «profile:12», «device:40»; пусто — цели нет
 TargetOf = Callable[[str, Mapping[str, Any]], str]
-
-
-def _now() -> datetime:
-    return datetime.now(STORE_TZ)
 
 
 def stamp(moment: datetime) -> str:
@@ -70,10 +66,11 @@ class Purged:
 
 
 class ActionLog:
-    """Журнал действий в таблице `action_log`."""
+    """Журнал действий в таблице `action_log`. `clock` — «сейчас» часов ядра (`Clock.now`): у журнала тот же
+    «сейчас», что у модулей; не названы — настоящие."""
 
     def __init__(self, kernel: Kernel, *, target_of: TargetOf | None = None,
-                 clock: Callable[[], datetime] = _now) -> None:
+                 clock: Callable[[], datetime] = Clock().now) -> None:
         self._kernel: Final = kernel
         self._target_of: Final = target_of
         self._clock: Final = clock

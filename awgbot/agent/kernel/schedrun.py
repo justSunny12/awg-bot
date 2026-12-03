@@ -22,14 +22,17 @@ from .conf import Conf, Declared
 from .db import COUNTERS, Commit
 from .errors import WriteHeld
 from .host.client import Flight
-from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, MONITOR_ID, MONITOR_JITTER, TASK_PAUSE_S,
-                    TASK_STOP_S, _NAME, Daily, Engine, Every, Job, JobError, Monthly, OnDemand, OnStart, Period, Task,
-                    Timer, Weekly, When, _Timer, _when_problem, job_failed, module_of, problem, task_failed,
-                    wake_problem, wake_tasks)
+from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, TASK_STOP_S, Daily, Engine, Every, Job, JobError,
+                    Monthly, OnDemand, OnStart, Period, Task, Timer, Weekly, When, module_of, problem, wake_problem,
+                    when_problem)
+from .schedlog import job_failed
+from .schedtask import Tasks
+from .wiring import AssemblyError
 
 log = logging.getLogger("awgbot.kernel.sched")
 
-
+MONITOR_JITTER: Final = 0.2                 # сдвиг периода `monitor` — доля периода
+MONITOR_ID: Final = "kernel.monitor"        # одно задание исполнителя на все такты периода `monitor`
 _ENGINE_KINDS: Final = (Every, Daily, Weekly, Monthly)     # расписания, которые стоят заданием исполнителя
 
 
@@ -88,14 +91,18 @@ class Scheduler:
         self._order: tuple[str, ...] = ()
         self._key_owner: dict[str, str] = {}
         self._writes: Any = None
-        self._due: dict[str, float] = {}          # такт → когда исполнить вне расписания (монотонно)
-        self._tasks: list[Task] = []
+        # Запуски вне расписания (монотонно): повод (коммит нижнего, правка настройки, `wake`, момент хода, повтор
+        # после сбоя) копится меньшим сроком; отложенный запуск (`after`, старт) заменяется и снимается. В одной
+        # ячейке `after` и `cancel` затирали бы ждущий повод — такт не узнал бы о записи нижнего.
+        self._due: dict[str, float] = {}
+        self._later: dict[str, float] = {}
         self._threads: list[threading.Thread] = []
         self._ticks: set[threading.Thread] = set()     # идущие запуски вне расписания: остановка их ждёт
         self._stop: Final = threading.Event()
         self._started = False
         self._role: Final = role
         self._flight: Final = flight if flight is not None else Flight()
+        self._tasks: Final = Tasks(self._stop, self._flight, role=role, monotonic=monotonic)
 
     # ── регистрация ──────────────────────────────────────────────────────────
 
@@ -122,12 +129,11 @@ class Scheduler:
             return
         why = problem(job)
         when = self._when(job)
-        why = why or _when_problem(job, when)
+        why = why or when_problem(job, when)
         if why is not None:
             raise JobError(f"такт {job.name!r}: {why}")
         wrong = wake_problem(job, self._order)
         if wrong is not None:
-            from .wiring import AssemblyError             # wiring импортирует sched: ленивый импорт
             raise AssemblyError(f"такт {job.name!r}: {wrong}")
         with self._lock:
             if job.name in self._slots:
@@ -188,10 +194,7 @@ class Scheduler:
             self._run(slot)
 
     def tasks(self, tasks: Sequence[Task]) -> None:
-        for task in tasks:
-            if _NAME.fullmatch(task.name) is None:
-                raise JobError(f"задача {task.name!r}: имя — «модуль.задача»")
-        self._tasks += list(tasks)
+        self._tasks.add(tasks)
 
     def writes_by(self, writes: Any) -> None:
         self._writes = writes
@@ -291,10 +294,14 @@ class Scheduler:
     # ── вне расписания ───────────────────────────────────────────────────────
 
     def _defer(self, name: str, seconds: float, jitter: int = 0, *, replace: bool = True) -> None:
+        """`replace` — отложенный запуск (заменяет прежний отложенный), иначе повод (копится меньшим сроком)."""
         due = self._mono() + seconds + (random.uniform(0, jitter) if jitter > 0 else 0.0)
         with self._cond:
-            have = self._due.get(name)
-            self._due[name] = due if replace or have is None else min(have, due)
+            if replace:
+                self._later[name] = due
+            else:
+                have = self._due.get(name)
+                self._due[name] = due if have is None else min(have, due)
             self._cond.notify_all()
 
     def _check_name(self, name: str) -> None:
@@ -304,7 +311,7 @@ class Scheduler:
             raise JobError(f"такт {name!r}: такого нет")
 
     def timer(self) -> Timer:
-        return _Timer(self)                              # `sched._Timer`: просьбы модулей о своих тактах
+        return _Timer(self)
 
     def committed(self, commit: Commit) -> None:
         for slot in self._listed():
@@ -338,7 +345,7 @@ class Scheduler:
         if isinstance(when, Every) and slot.every and job.jitter >= when.seconds:
             share = job.jitter * when.seconds // slot.every
             job = replace(job, jitter=max(1, share) if job.network else share)
-        why = _when_problem(job, when)
+        why = when_problem(job, when)
         if why is not None:
             log.error("такт %s: расписание по новой настройке не по договору (%s) — прежнее остаётся",
                       job.name, why)
@@ -362,11 +369,14 @@ class Scheduler:
         while not self._stop.is_set():
             with self._cond:
                 now = self._mono()
-                ready = [n for n, at in self._due.items() if at <= now]
-                for n in ready:
-                    del self._due[n]
+                ready: list[str] = []
+                for cell in (self._due, self._later):
+                    for n in [n for n, at in cell.items() if at <= now]:
+                        del cell[n]
+                        if n not in ready:
+                            ready.append(n)
                 if not ready:
-                    wait = min(self._due.values(), default=now + 60) - now
+                    wait = min((*self._due.values(), *self._later.values()), default=now + 60) - now
                     self._cond.wait(timeout=max(0.05, min(wait, 60)))
                     continue
             for name in ready:
@@ -382,31 +392,7 @@ class Scheduler:
             with self._lock:
                 self._ticks.discard(threading.current_thread())
 
-    # ── долгие задачи ────────────────────────────────────────────────────────
-
-    def _task(self, task: Task) -> None:
-        pause = float(TASK_PAUSE_S[0])
-        away = False                                     # пропажа службы хоста уже сказана
-        while not self._stop.is_set():
-            began = self._mono()
-            try:
-                with self._flight.work():
-                    task.run(self._stop)
-                if self._stop.is_set():
-                    return
-                pause, away = self._task_pause(pause, began), False
-                log.warning("задача %s вышла — перезапуск через %.0f с", task.name, pause)
-            except Exception as e:                       # noqa: BLE001 — задача перезапускается
-                away = away and self._mono() - began <= pause   # прожила дольше паузы: пропажа, если она, — новая
-                pause = self._task_pause(pause, began)
-                away = task_failed(task.name, e, pause, away)
-            if self._stop.wait(pause * random.uniform(0.7, 1.3)):
-                return
-            pause = min(float(TASK_PAUSE_S[1]), pause * 2)
-
-    def _task_pause(self, pause: float, began: float) -> float:
-        """Задача проработала дольше верхней паузы — её выход не звено череды сбоев: пауза снова с нижней."""
-        return float(TASK_PAUSE_S[0]) if self._mono() - began > TASK_PAUSE_S[1] else pause
+    # ── старт и остановка ────────────────────────────────────────────────────
 
     def start(self) -> None:
         if self._started:
@@ -417,12 +403,7 @@ class Scheduler:
         loop = threading.Thread(target=self._loop, name="kernel.sched", daemon=True)
         loop.start()
         self._threads.append(loop)
-        for task in self._tasks:
-            if task.roles and self._role and self._role not in task.roles:
-                continue
-            thread = threading.Thread(target=self._task, args=(task,), name=f"task:{task.name}", daemon=True)
-            thread.start()
-            self._threads.append(thread)
+        self._threads += self._tasks.start()
         for slot in self._listed():
             when = self._when(slot.job)
             if isinstance(when, OnStart):
@@ -454,7 +435,7 @@ class Scheduler:
         self._stop.set()
         with self._cond:
             self._cond.notify_all()
-        wake_tasks(self._tasks)
+        self._tasks.wake()
         deadline = time.monotonic() + limit
         with self._lock:
             waits = self._threads + list(self._ticks)
@@ -477,7 +458,10 @@ class Scheduler:
         пора, ждёт потока планировщика)."""
         now = self._mono()
         with self._cond:
-            return {name: max(0.0, at - now) for name, at in self._due.items()}
+            at = dict(self._later)
+            for name, due in self._due.items():
+                at[name] = min(due, at.get(name, due))
+            return {name: max(0.0, due - now) for name, due in at.items()}
 
     def failures(self) -> dict[str, int]:
         """Сколько раз упал каждый такт с начала процесса."""
@@ -493,4 +477,24 @@ class Scheduler:
         self._run(slot)
 
 
-__all__ = ["Scheduler"]
+class _Timer:
+    """`Timer` модулям: просьбы о своих тактах."""
+
+    def __init__(self, sched: Scheduler) -> None:
+        self._sched: Final = sched
+
+    def wake(self, name: str) -> None:
+        self._sched._check_name(name)
+        self._sched._defer(name, 0.0, replace=False)
+
+    def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
+        self._sched._check_name(name)
+        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
+
+    def cancel(self, name: str) -> None:
+        self._sched._check_name(name)
+        with self._sched._cond:
+            self._sched._later.pop(name, None)
+
+
+__all__ = ["MONITOR_ID", "MONITOR_JITTER", "Scheduler"]

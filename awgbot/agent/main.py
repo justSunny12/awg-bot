@@ -60,7 +60,8 @@ from awgbot.agent.kernel.events import KERNEL, Queue
 from awgbot.agent.kernel.host import Flight, HostClient
 from awgbot.agent.kernel.host.client import PART as HOST_PART, VIA as HOST_VIA
 from awgbot.agent.kernel.idem import DbIdem
-from awgbot.agent.kernel.sched import TASK_STOP_S, Scheduler, own_jobs
+from awgbot.agent.kernel.sched import TASK_STOP_S, own_jobs
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Base, Halt, ModuleDef, Role
 from awgbot.agent.roles import gateway as gateway_role, server as server_role
 from awgbot.agent.settings import model as settings_model
@@ -333,7 +334,7 @@ async def serve(conf: Settings, stop: asyncio.Event, *, signalled: _Signal | Non
         built = await asyncio.to_thread(_assemble, conf, core, host)
         if stop.is_set():
             return
-        idem, actions = DbIdem(core.kernel), ActionLog(core.kernel, target_of=built.guard.target_of)
+        idem, actions = DbIdem(core.kernel), ActionLog(core.kernel, target_of=built.guard.target_of, clock=core.clock.now)
         _register(core, built, idem, actions)
         failed = await _steps(built, after_listen=False)
         if stop.is_set():

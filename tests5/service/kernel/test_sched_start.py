@@ -9,7 +9,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from awgbot.agent.kernel.sched import Every, Job, OnDemand, Period, Scheduler
+from awgbot.agent.kernel.sched import Every, Job, OnDemand, Period
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.roles import SERVER_ORDER
 from awgbot.agent.settings.model import KERNEL_SETTINGS
 from tests5.kit import DictConf

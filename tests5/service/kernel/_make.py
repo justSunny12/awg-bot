@@ -15,7 +15,8 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Declared, Files
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Queue
-from awgbot.agent.kernel.sched import Engine, Scheduler
+from awgbot.agent.kernel.sched import Engine
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.proto.events_load import Catalog
 
 

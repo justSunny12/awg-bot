@@ -58,6 +58,7 @@ class Sweeper:
         self._accepted: dict[str, object] = {}         # ключ → принятое из файла (с какого файла — ниже)
         self._from: dict[str, str] = {}                # ключ → файл, где принятое лежало
         self._refused: dict[str, set[str]] = {}     # файл → ключи, чьё значение в нём не принято
+        self._swept = False                            # первая сверка процесса прошла
 
     # ── что помнит процесс ───────────────────────────────────────────────────
 
@@ -149,8 +150,15 @@ class Sweeper:
                 self._accepted[key], self._from[key] = accepted[key], file
             for name in contents:
                 self._refused[name] = refused[name]                  # сломанный файл — прежние отметки
+            first, self._swept = not self._swept, True
         changed = tuple(k for k, v in accepted.items() if prev.get(k, self._decls[k].default) != v)
-        self._table.accept(accepted)
+        start: dict[str, object] = {}
+        if first:
+            # Ключ без `hot` действует со значением старта: и того, что лежало в файле, и умолчания, если ключа в
+            # принятом нет. Иначе первое его появление в файле после старта вступило бы в силу сразу — у читателей
+            # настройки новое значение, у того, кто взял её при старте (пояс исполнителя расписания), — прежнее.
+            start = {k: d.default for k, d in self._decls.items() if not d.hot and not d.secret and k not in accepted}
+        self._table.accept({**start, **accepted})
         return Swept(changed, tuple(flaws))
 
 

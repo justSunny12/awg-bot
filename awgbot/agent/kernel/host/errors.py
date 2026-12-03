@@ -59,14 +59,20 @@ def refusal(op: str, e: RemoteError) -> HostRefusal:
                        path=str(path)[:4096] if isinstance(path, str) and code == "failed" else "")
 
 
+def host_part(refusal: HostRefusal) -> dict[str, object]:
+    """Отказ службы хоста частью отказа модуля: `{op, code, why, detail}` (и `path`, когда служба хоста его
+    назвала). Одна форма у всех модулей — вложенным объектом `failed{why: …, host: host_part(r)}` и телом
+    `unavailable{via: "core"}` (`api_error`): клиент разбирает отказ хоста одним разбором, где бы он ни лежал."""
+    data: dict[str, object] = {"op": refusal.op, "code": refusal.code, "why": refusal.why, "detail": refusal.detail}
+    if refusal.path:
+        data["path"] = refusal.path
+    return data
+
+
 def api_error(refusal: HostRefusal) -> ApiError:
     """Отказ операции модуля агента: `unavailable{via: "core", op, code, why, detail}` (и `path`,
     когда служба хоста его назвала)."""
-    data: dict[str, object] = {"via": "core", "op": refusal.op, "code": refusal.code, "why": refusal.why,
-                               "detail": refusal.detail}
-    if refusal.path:
-        data["path"] = refusal.path
-    return ApiError("unavailable", data)
+    return ApiError("unavailable", {"via": "core", **host_part(refusal)})
 
 
 def later(refusal: HostRefusal) -> bool:
@@ -103,4 +109,4 @@ def gone(r: HostRefusal) -> bool:
     return r.code == "unavailable" and r.why in GONE
 
 
-__all__ = ["GONE", "gone", "HostRefused", "api_error", "later", "os_word", "refusal", "unsettled", "unsure"]
+__all__ = ["GONE", "gone", "HostRefused", "api_error", "host_part", "later", "os_word", "refusal", "unsettled", "unsure"]

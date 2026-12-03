@@ -34,7 +34,7 @@ from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import EmitError, Queue
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.sched import Scheduler
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Base, Bind, ModuleDef, Role
 from awgbot.agent.settings import model as settings_model
 from awgbot.proto.errors import RemoteError

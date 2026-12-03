@@ -363,17 +363,11 @@ class Queue:
     def settle(self, channel: Channel, seqs: Sequence[int], outcome: Outcome) -> int:
         if outcome not in OUTCOMES:
             raise ValueError(f"исхода доставки {outcome!r} нет")
-        if self._in_tx():
+        if self._kernel.in_tx():
             # каждая строка — своей транзакцией, чтобы отказ одной не откатывал принятые; внутри чужой транзакции
             # принятое ушло бы в её коммит или откат вместе с отказавшей строкой — ответ счётом солгал бы
             raise RuntimeError("исход доставки внутри открытой транзакции: строки принимаются каждая своей")
         return sum(1 for seq in seqs if self._settle_safe(channel, seq, outcome))
-
-    def _in_tx(self) -> bool:
-        # вне транзакции действие после коммита исполняется сразу: так ядро и отвечает, открыта ли она у потока
-        ran: list[bool] = []
-        self._kernel.after_commit(lambda: ran.append(True))
-        return not ran
 
     def _settle_safe(self, channel: str, seq: int, outcome: str) -> bool:
         # отказ действия одной строки не стопорит пачку: эта строка не принята, остальные идут своим чередом;

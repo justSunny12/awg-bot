@@ -23,7 +23,8 @@ from awgbot.agent.channels.telegram import build as telegram_build
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.sched import Job, Scheduler, module_of
+from awgbot.agent.kernel.sched import Job, module_of
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.secretfile import PATH_IN_PART
 from awgbot.agent.kernel.wiring import AssemblyError, Built
 from awgbot.agent.roles import server as server_role

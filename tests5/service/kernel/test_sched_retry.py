@@ -81,7 +81,8 @@ def make(when: Any = None, **kw: Any):
 def due_run(s, mono: Mono) -> None:
     """Срок повтора наступил: поток планировщика снимает его и исполняет ход."""
     mono.now += s.due()[NAME]
-    s.timer().cancel(NAME)
+    s._due.pop(NAME, None)             # повтор после сбоя — повод, а не отложенный запуск: `Timer.cancel` его не снимает
+    s._later.pop(NAME, None)
     s.run_now(NAME)
 
 
@@ -281,7 +282,7 @@ def test_a_host_refusal_that_is_not_an_outcome_is_one_warning_without_a_trace(ca
 
 def test_the_line_of_a_busy_database_carries_the_word_of_the_exception(caplog):
     """Слово занятой базы — у исключения, одно: строка такта и строка задачи берут его оттуда."""
-    from awgbot.agent.kernel.sched import task_failed
+    from awgbot.agent.kernel.schedlog import task_failed
     word = str(WriteBusy())
     assert word, "у отказа замка записи нет текста"
     s, _, run, _ = make()

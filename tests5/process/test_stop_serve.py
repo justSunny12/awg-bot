@@ -22,7 +22,7 @@ import pytest
 
 from awgbot.agent import main, serve as agent_serve
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.sched import Scheduler
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.local import connect_unix
 from tests5.process._agent import Journal, conf_of, host_reached

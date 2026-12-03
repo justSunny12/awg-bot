@@ -158,9 +158,6 @@ class EnvFile:
             os.close(dirfd)
 
 
-__all__ = ["EnvFile", "Name", "PATH_IN_PART", "Secret", "SecretFile", "valid"]
-
-
 class EnvBytes:
     """`SecretFile` одного владельца над содержимым файла секретов в памяти — шагу слияния копии: файл копии
     или живой читается и правится, не касаясь диска; `data()` — байты результата для раскладки
@@ -191,3 +188,6 @@ class EnvBytes:
 
     def data(self) -> bytes:
         return "".join(f"{ln}\n" for ln in self._lines).encode("utf-8")
+
+
+__all__ = ["EnvBytes", "EnvFile", "Name", "PATH_IN_PART", "Secret", "SecretFile", "valid"]

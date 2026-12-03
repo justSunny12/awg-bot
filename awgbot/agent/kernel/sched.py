@@ -33,6 +33,9 @@
 
 Исполнитель расписания — APScheduler (`Engine`): ядро его не импортирует, получает готовым от
 входа процесса. Пояс расписаний — `settings.zone()` (через `Conf` ядра).
+
+Здесь — договор и проверки по нему; исполнение — `schedrun.Scheduler`, долгие задачи — `schedtask`,
+строки журнала о сбоях и пропусках — `schedlog`. Договор исполнения не импортирует.
 """
 from __future__ import annotations
 
@@ -40,16 +43,13 @@ import inspect
 import logging
 import re
 import threading
-import time
 from dataclasses import dataclass
-from typing import Iterable, Any, Callable, Final, Literal, Protocol, Sequence
+from typing import Any, Callable, Final, Literal, Protocol, Sequence
 
 from awgbot.proto.types import Moment
 
 from .conf import Declared
 from .db import Commit
-from .errors import WriteBusy
-from .host.errors import HostRefused, gone, unsettled
 
 GRACE_EVERY_S: Final = 120              # на сколько периодический такт вправе опоздать (умолчание настройки)
 GRACE_DAILY_S: Final = 3600             # на сколько вправе опоздать суточный и реже (умолчание настройки)
@@ -58,8 +58,6 @@ TASK_PAUSE_S: Final = (1, 60)           # пауза перезапуска до
 TASK_STOP_S: Final = 5                  # сколько остановка процесса ждёт долгую задачу
 FAIL_RETRY_S: Final = 60                # повтор такта без расписания после сбоя: первая пауза
 FAIL_RETRY_MAX_S: Final = 900           # ... и верхняя (череда сбоев подряд удваивает паузу до неё)
-
-_log = logging.getLogger("awgbot.kernel.sched")
 
 
 # ── расписание ───────────────────────────────────────────────────────────────
@@ -176,10 +174,11 @@ class Timer(Protocol):
 
     def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
         """Исполнить такт один раз через `seconds`; прежний отложенный запуск того же такта
-        заменяется."""
+        заменяется. Ждущий повод (коммит нижнего, правка настройки, `wake`, момент хода, повтор после
+        сбоя) он не отодвигает и не снимает: такт исполнится и по поводу, и в отложенный срок."""
 
     def cancel(self, name: str) -> None:
-        """Снять отложенный запуск."""
+        """Снять отложенный запуск (`after`); ждущий повод остаётся."""
 
 
 class JobError(Exception):
@@ -230,17 +229,15 @@ class Sched(Protocol):
 # `kernel.events_purge` (суточный). Их настройки объявляет `settings` (ядро договоров не импортирует).
 
 
-# ── исполнение ───────────────────────────────────────────────────────────────
+# ── проверки договора ────────────────────────────────────────────────────────
 
 log = logging.getLogger("awgbot.kernel.sched")
 
 _NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
-MONITOR_JITTER: Final = 0.2                 # сдвиг периода `monitor` — доля периода
 CLEANUP_HOUR: Final = 3                     # уборки ядра — ночью
 CLEANUP_JITTER_S: Final = 3600              # и не в одну и ту же минуту каждую ночь
 ESCALATE_EVERY_S: Final = 60                # как часто будить очередь событий ради писем по сроку
 ESCALATE_JITTER_S: Final = 10               # такты установок — не в одну секунду
-MONITOR_ID: Final = "kernel.monitor"        # одно задание исполнителя на все такты периода `monitor`
 
 
 def module_of(name: str) -> str:
@@ -276,7 +273,7 @@ def wake_problem(job: Job, order: Sequence[str]) -> str | None:
     return f"wake называет модуль не ниже: {above[0]}" if above else None
 
 
-def _when_problem(job: Job, when: When) -> str | None:
+def when_problem(job: Job, when: When) -> str | None:
     if isinstance(when, Every):
         if when.seconds < 1:
             return "период — не меньше секунды"
@@ -295,6 +292,11 @@ def _when_problem(job: Job, when: When) -> str | None:
     elif not isinstance(when, (OnDemand, Period)):
         return "расписание — Every, Daily, Weekly, Monthly, OnStart, OnDemand или Period"
     return None
+
+
+def task_problem(task: Task) -> str | None:
+    """Чем долгая задача не по договору; `None` — по договору."""
+    return None if _NAME.fullmatch(task.name) else "имя — «модуль.задача»"
 
 
 # ── свои такты ядра ──────────────────────────────────────────────────────────
@@ -357,139 +359,7 @@ def _none(fn: Callable[[], object]) -> Callable[[], Moment | None]:
     return run
 
 
-# ── пропуск запуска исполнителем ─────────────────────────────────────────────
-
-# дословно строка APScheduler 3.x (BaseScheduler._process_jobs); сверяет тест
-SKIP_FMT: Final = 'Execution of job "%s" skipped: maximum number of running instances reached (%d)'
-SKIP_EVERY_S: Final = 60.0
-
-
-class SkipLog:
-    """Журнал исполнителя расписания: пропуск запуска, пока прошлый ещё идёт, — строкой не чаще раза
-    в минуту на задание с числом пропусков, а не строкой на каждый пропуск (задание с тактом в 3 с,
-    застрявшее на медленном DNS, иначе давало строку каждые 3 с). Прочие строки — журналу `base` как
-    есть. Вход процесса отдаёт его исполнителю журналом и слушателем «запуск принят» (`submitted`)."""
-
-    def __init__(self, base: logging.Logger, *, every: float = SKIP_EVERY_S,
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        self._base, self._every, self._clock = base, float(every), clock
-        self._seen: dict[str, list[Any]] = {}        # задание → [имя, момент последней строки, пропусков после неё]
-
-    def warning(self, msg: object, *args: Any, **kwargs: Any) -> None:
-        if msg == SKIP_FMT and args:
-            self._skip(args[0])
-            return
-        self._base.warning(msg, *args, **kwargs)
-
-    def _skip(self, job: Any) -> None:
-        key = str(getattr(job, "id", "") or job)
-        now = self._clock()
-        seen = self._seen.get(key)
-        if seen is None:
-            name = str(getattr(job, "name", "") or key)
-            self._seen[key] = [name, now, 0]
-            log.warning("задание %s пропущено: прошлый запуск ещё идёт", name)
-            return
-        seen[2] += 1
-        if now - seen[1] >= self._every:
-            log.warning("задание %s: прошлый запуск ещё идёт — пропусков за %d с: %d", seen[0], int(now - seen[1]),
-                        seen[2])
-            seen[1], seen[2] = now, 0
-
-    def submitted(self, event: Any) -> None:
-        """Слушатель «запуск принят исполнителем»: пропуски этого задания кончились."""
-        seen = self._seen.pop(str(getattr(event, "job_id", "") or ""), None)
-        if seen and seen[2]:
-            log.warning("задание %s: прошлый запуск закончился — пропусков за %d с: %d",
-                        seen[0], int(self._clock() - seen[1]), seen[2])
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._base, name)
-
-
-def wake_tasks(tasks: Iterable[Task]) -> None:
-    """Побудки задач на остановку (`Task.wake`); отказ одной — строка журнала, остальные будятся."""
-    for task in tasks:
-        if task.wake is not None:
-            try:
-                task.wake()
-            except Exception:                            # noqa: BLE001 — побудка одной задачи не держит остановку
-                _log.exception("задача %s: побудка на остановку не прошла", task.name)
-
-
-class _Timer:
-    """`Timer` модулям: просьбы о своих тактах."""
-
-    def __init__(self, sched: "Scheduler") -> None:
-        self._sched: Final = sched
-
-    def wake(self, name: str) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, 0.0, replace=False)
-
-    def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
-        self._sched._check_name(name)
-        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
-
-    def cancel(self, name: str) -> None:
-        self._sched._check_name(name)
-        with self._sched._cond:
-            self._sched._due.pop(name, None)
-
-
-# исполнение `Sched` — после форм выше: оно берёт их отсюда
-def _calm(e: BaseException) -> str:
-    """Причина сбоя, которая не поломка кода, — словами для строки без трассы; иначе пусто."""
-    if isinstance(e, WriteBusy):
-        return str(e)
-    if isinstance(e, HostRefused) and unsettled(e.refusal):
-        return f"служба хоста не дала итога ({e})"
-    return ""
-
-
-def job_failed(name: str, when: object, fails: int, e: BaseException) -> float | None:
-    """Строка журнала об упавшем ходе такта (зовётся из обработчика исключения `e`); ответ — через сколько секунд
-    повторить ход, `None` — не повторять: такт с расписанием ждёт его. Такт без расписания (и такт старта: его
-    повод — сам старт) будят поводы (коммит нижнего, просьба модуля, момент прошлого хода), и упавший ход их съел:
-    без повтора такт ждал бы следующего повода, которого может не быть до перезапуска процесса. `fails` — сбоев
-    подряд вместе с этим: пауза удваивается с каждым, чтобы стойкая поломка не крутила такт впустую. Строка — с
-    трассой; замок записи не взят (`WriteBusy`) или служба хоста не дала итога (`unsettled`) — `warning` без неё."""
-    calm = _calm(e)
-    if not isinstance(when, (OnDemand, OnStart)):
-        if calm:
-            _log.warning("такт %s: %s — следующий запуск по расписанию", name, calm)
-        else:
-            _log.exception("такт %s: сбой — следующий запуск по расписанию", name)
-        return None
-    pause = min(FAIL_RETRY_MAX_S, FAIL_RETRY_S * 2 ** min(fails - 1, 16))
-    if calm:
-        _log.warning("такт %s: %s — повтор через %d с", name, calm, pause)
-    else:
-        _log.exception("такт %s: сбой — повтор через %d с", name, pause)
-    return float(pause)
-
-
-def task_failed(name: str, e: BaseException, pause: float, away: bool) -> bool:
-    """Строка журнала об упавшей долгой задаче; ответ — сказана ли пропажа службы хоста. Служба хоста пропала
-    (отказ транспорта: перезапуск, падение) — это не сбой задачи: строка одна на пропажу, без трассы; `away` —
-    пропажа уже сказана (задача, прожившая дольше своей паузы, его сбрасывает: это уже новая пропажа). Иной
-    отказ — и отказ живой службы хоста тоже — строка с трассой; кроме замка записи (`WriteBusy`): строка без трассы."""
-    if isinstance(e, WriteBusy):
-        _log.warning("задача %s: %s — перезапуск через %.0f с", name, e, pause)
-        return False
-    if not (isinstance(e, HostRefused) and gone(e.refusal)):
-        _log.error("задача %s упала — перезапуск через %.0f с", name, pause, exc_info=e)
-        return False
-    if not away:
-        _log.warning("задача %s: служба хоста не отвечает — жду", name)
-    return True
-
-
-
-from .schedrun import Scheduler  # noqa: E402
-
-
 __all__ = ["Acts", "Daily", "Engine", "Every", "FAIL_RETRY_MAX_S", "FAIL_RETRY_S", "GRACE_DAILY_S", "GRACE_EVERY_S",
-           "Job", "JobError", "job_failed", "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "Scheduler", "SkipLog",
-           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "task_failed", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem",
-           "wake_problem", "wake_tasks"]
+           "Job", "JobError", "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "TASK_PAUSE_S",
+           "TASK_STOP_S", "Task", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem", "task_problem",
+           "wake_problem", "when_problem"]

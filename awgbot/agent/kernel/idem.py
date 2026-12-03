@@ -38,6 +38,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.idem import Outcome
 
 from .db import KERNEL, Kernel
+from .errors import WriteBusy
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -76,7 +77,13 @@ class DbIdem:
         now = int(self._clock())
         # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
         # ключом иначе занял бы ключ дважды. Запись служебная (рамка счётчиков): не повод считать данные
-        # пользователей изменившимися.
+        # пользователей изменившимися. Замок не взят — действие не начато, повтор безопасен: «занято», а не сбой.
+        try:
+            return self._begin(scope, key, print_, now)
+        except WriteBusy:
+            raise ApiError("busy", {"retry": True, "why": "db"}) from None
+
+    def _begin(self, scope: str, key: str, print_: str, now: int) -> Outcome | None:
         with self._kernel.tx(immediate=True, owner=KERNEL, counters=True) as cur:
             row = cur.execute("SELECT print, state, boot, outcome, expires FROM kernel_idem "
                               "WHERE scope = ? AND key = ?", (scope, key)).fetchone()

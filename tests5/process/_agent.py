@@ -21,7 +21,8 @@ from awgbot.agent import main, serve as agent_serve
 from awgbot.agent.kernel import starts
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.host import HostClient
-from awgbot.agent.kernel.sched import Job, Scheduler, Task
+from awgbot.agent.kernel.sched import Job, Task
+from awgbot.agent.kernel.schedrun import Scheduler
 from tests5.roles._make import LIMIT_S, Down
 
 WATCH = "settings.watch"

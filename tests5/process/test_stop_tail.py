@@ -18,7 +18,8 @@ import pytest
 from awgbot.agent import main, serve as agent_serve
 from awgbot.agent.kernel.host import Flight, HostClient
 from awgbot.agent.kernel.host.errors import HostRefused
-from awgbot.agent.kernel.sched import Job, OnDemand, Scheduler, Task
+from awgbot.agent.kernel.sched import Job, OnDemand, Task
+from awgbot.agent.kernel.schedrun import Scheduler
 from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.settings.model import KERNEL_SETTINGS
 from awgbot.proto.dispatch import Session
@@ -113,7 +114,7 @@ def test_a_long_task_is_a_work_until_it_ends_on_the_stop():
         entered.set()
         stop.wait(LIMIT_S)
     task = Task("peers.watch", run)
-    runner = threading.Thread(target=sched._task, args=(task,), daemon=True)
+    runner = threading.Thread(target=sched._tasks._run, args=(task,), daemon=True)
     runner.start()
     assert entered.wait(LIMIT_S)
     assert flight.busy() and not flight.settle(0.05), "долгая задача — не работа процесса"

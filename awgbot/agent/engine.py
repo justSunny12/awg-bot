@@ -8,7 +8,7 @@ import threading
 from datetime import tzinfo
 from typing import Any, Callable, Final
 
-from awgbot.agent.kernel.sched import SkipLog
+from awgbot.agent.kernel.schedlog import SkipLog
 
 
 class Engine:

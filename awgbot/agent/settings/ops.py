@@ -222,11 +222,12 @@ class Settings:
     def _undo(self, done: list[tuple[Setting[object], bool, object]]) -> None:
         """Записанное до отказа — к прежним значениям; ключа прежде в файле не было — снимается (не
         умолчанием: записанное умолчание `kept()` повезло бы серверу как заданное значение, и смена
-        умолчания в следующем выпуске до шлюза не дошла бы)."""
+        умолчания в следующем выпуске до шлюза не дошла бы). Ключ, лежавший пустым, остаётся пустым, а не
+        умолчанием — по той же причине; что принято, решает сверка ниже."""
         for decl, found, held in reversed(done):
             try:
                 if found:
-                    self._files.put(decl, held if held is not None else decl.default)
+                    self._files.put(decl, held)
                 else:
                     self._files.drop(decl)
             except OSError as e:

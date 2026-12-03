@@ -47,7 +47,9 @@ class Steps:
         self._dirs: Final = tuple(dirs)
         self._busy: Final = busy
         self._changed: Final = changed
-        self._told = False                        # прошлая сверка назвала непринятое
+        # прошлая сверка назвала непринятое. До первой сверки — «могла»: событие прежнего процесса ждёт в очереди и
+        # после перезапуска, и первая сверка без замечаний его снимает
+        self._told = True
 
     def starts(self) -> tuple[Start, ...]:
         return (Start("settings.load", self.load),)
