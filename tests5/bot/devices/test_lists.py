@@ -35,7 +35,6 @@ from awgbot.render.devices import unassigned as unassigned_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry
-from tests5.bot.screens.test_devices_lists import wired
 from tests5.kit.tg import ok
 
 UID, MID, ADM, KS = 7, 500, 2, 3
@@ -79,8 +78,7 @@ async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
     return asked
 
 
-def _dp(s, monkeypatch) -> Any:
-    wired(monkeypatch)
+def _dp(s) -> Any:
     return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
 
 
@@ -104,7 +102,7 @@ async def test_a_list_over_two_hundred_reads_every_page_by_the_cursor_and_turns_
              Page(items=tuple(_device(n) for n in range(201, 251)), next=None)]
     async with entry(sockdir, _me()) as s:
         asked = await _agent(s, pages)
-        dp = _dp(s, monkeypatch)
+        dp = _dp(s)
         await dp.feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
         assert asked == [0, 200]
         first = _opened(s)
@@ -114,36 +112,36 @@ async def test_a_list_over_two_hundred_reads_every_page_by_the_cursor_and_turns_
 
 
 @pytest.mark.parametrize("free", [True, False])
-async def test_the_add_button_is_there_only_while_a_seat_is_free(sockdir, monkeypatch, free):
+async def test_the_add_button_is_there_only_while_a_seat_is_free(sockdir, free):
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=(_device(1),), next=None)],
                      seat=Seat(profile=ADM, used=1, limit=0 if free else 1, free=free))
-        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, AdminSelfCB(action="devices").pack(), mid=MID))
+        await _dp(s).feed_update(s.bot, s.presses(UID, AdminSelfCB(action="devices").pack(), mid=MID))
         assert (AdminSelfCB(action="add").pack() in [d for _t, d in _shown(s)[1]]) is free
 
 
-async def test_the_lists_go_in_creation_order_with_gateways_first(sockdir, monkeypatch):
+async def test_the_lists_go_in_creation_order_with_gateways_first(sockdir):
     # номера — по возрастанию, как отдаёт договор; заведены — в обратном порядке (часы переводили назад)
     listed = (_device(1, at=30), _device(2, at=20), _device(3, at=25, gateway=True), _device(4, at=10),
               _device(5, at=10))
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=listed, next=None)])
-        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
+        await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
         assert _opened(s) == [3, 4, 5, 2, 1]
 
 
-async def test_unassigned_keeps_the_agent_order_and_marks_a_peer_without_a_key(sockdir, monkeypatch):
+async def test_unassigned_keeps_the_agent_order_and_marks_a_peer_without_a_key(sockdir):
     alien = [_device(9, owner=1, keyed=True), _device(4, owner=1, keyed=False, name="")]
     async with entry(sockdir) as s:
         await _agent(s, [], alien=alien)
-        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, Menu(action="unassigned").pack(), mid=MID))
+        await _dp(s).feed_update(s.bot, s.presses(UID, Menu(action="unassigned").pack(), mid=MID))
         got = [(t, d) for t, d in _shown(s)[1] if d.startswith("d:open:")]
         assert got == [(unassigned_words.entry(d.name, d.address, keyed=d.keyed), f"d:open:{d.id}") for d in alien]
         assert unassigned_words.entry("", "192.0.2.5", keyed=False) != unassigned_words.entry("", "192.0.2.5",
                                                                                                keyed=True)
 
 
-async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir, monkeypatch):
+async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir):
     async with entry(sockdir) as s:
         for module, api, ops in (("users", users_api.Api, ("get",)),
                                  ("devices", devices_api.Api, ("seats", "list", "lent")),
@@ -155,7 +153,7 @@ async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir, monkeypatch):
         await s.agent.stop()
         await s.agent.start()
         await until(lambda: s.link.held() not in (None, old))
-        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, ClientCB(action="devices", client_id=KS).pack(),
+        await _dp(s).feed_update(s.bot, s.presses(UID, ClientCB(action="devices", client_id=KS).pack(),
                                                                mid=MID))
         assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [
             ("answerCallbackQuery", toast_cap(common.PROFILE_GONE[NO_PROFILE]), True)]
@@ -170,10 +168,10 @@ async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
 @pytest.mark.parametrize(("data", "drops"), [
     (Menu(action="devices").pack(), True), (AdminSelfCB(action="devices").pack(), True),
     (ClientCB(action="devices", client_id=KS).pack(), False), (Menu(action="unassigned").pack(), False)])
-async def test_my_devices_drop_an_open_dialog_and_the_other_lists_keep_it(sockdir, monkeypatch, data, drops):
+async def test_my_devices_drop_an_open_dialog_and_the_other_lists_keep_it(sockdir, data, drops):
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=(_device(1),), next=None)])
-        dp = _dp(s, monkeypatch)
+        dp = _dp(s)
         state = FSMContext(dp.storage, StorageKey(bot_id=s.bot.id, chat_id=UID, user_id=UID))
         await state.set_state("EditName:value")
         await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))

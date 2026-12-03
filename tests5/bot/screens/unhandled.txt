@@ -5,11 +5,10 @@
 admin as:add
 admin bc:pick
 admin c:add_device
-admin c:devices
+# d:open — нажатие на устройство в списках: карточку устройства снимет её раздел
 admin d:open
 # dd:<устройство> — «🗑 Удалить» в диалоге выдачи устройству, добавленному не ботом: снимет раздел удаления устройства
 admin dd:7
-admin m:devices
 admin rt:panel
 admin set:root
 admin set:rt

@@ -8,13 +8,10 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import pytest
 
 from awgbot.agent.users import api as users_api
-from awgbot.bot import paging, roles, routers
-from awgbot.bot.handlers.admin import devices
+from awgbot.bot import paging
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -30,19 +27,6 @@ from tests5.bot.screens.test_profile_card import _paired, _take_paired
 READY = (start(""),)
 MINE = press("m:devices")
 NAS, PI4 = 7, 8                               # устройства шлюзов администратора — следом за типичной установкой
-
-
-def wired(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Раздел устройств — в маршрутах роли сервера; когда сборка маршрутов включает его сама, второй раз не
-    включается."""
-    real: Callable[[str], list] = routers._sections
-
-    def sections(word: str) -> list:
-        out = real(word)
-        if roles.of(word) is roles.MAIN and not any(r.name == "admin.devices" for r in out):
-            out.append(devices.make_router())
-        return out
-    monkeypatch.setattr(routers, "_sections", sections)
 
 
 def _shot(sid: str, steps: tuple, world: WorldFn, ready: tuple = READY) -> Shot:
@@ -92,7 +76,6 @@ SHOTS = ALONE + (LINK,) + tuple(c[0] for c in PAIRED)       # для потол�
 
 @pytest.mark.parametrize("shot", ALONE, ids=[s.id for s in ALONE])
 async def test_the_device_lists_are_what_the_admin_saw_in_the_previous_version(shot, tmp_path, monkeypatch, sockdir):
-    wired(monkeypatch)
     monkeypatch.setattr(paging, "_pages", {})
     async with stand(tmp_path, monkeypatch, sockdir, zone=shot.zone) as s:
         block = await take(shot, s)
@@ -102,7 +85,6 @@ async def test_the_device_lists_are_what_the_admin_saw_in_the_previous_version(s
 async def test_the_unassigned_link_is_what_the_admin_saw_in_the_previous_version(tmp_path, monkeypatch, sockdir):
     """Ссылка в чате без живого меню: администратор писал боту, уведомления об активации людей мира доставлены до
     неё, как в 4.2.0."""
-    wired(monkeypatch)
     monkeypatch.setattr(paging, "_pages", {})
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         await WD.people_devices(s.world)
@@ -114,7 +96,6 @@ async def test_the_unassigned_link_is_what_the_admin_saw_in_the_previous_version
 
 @pytest.mark.parametrize("case", PAIRED, ids=[c[0].id for c in PAIRED])
 async def test_the_gateway_is_on_top_of_the_admin_devices_with_its_own_sign(case, tmp_path, monkeypatch, sockdir):
-    wired(monkeypatch)
     monkeypatch.setattr(paging, "_pages", {})
     shot, world = case
     block = await _take_paired(tmp_path, monkeypatch, sockdir, shot, world)
