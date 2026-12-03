@@ -11,7 +11,8 @@
 
 Отметка письма — в два шага в одном столбце `mailed`: занятие перед отправкой — меткой жизни процесса
 (`CLAIM` + метка), итог после отправки — моментом письма. Занятие читателям не видно (`Row.mailed`
-пуст): письмо ещё не ушло. Занятие, оставшееся от прежней жизни процесса, снимается
+пуст): письмо ещё не ушло. Письмо не ушло — занятие остаётся: повтор той же жизнью процесса берёт его без
+записи. Занятие, оставшееся от прежней жизни процесса, снимается
 (`unclaim_others`): письмо, которое могло не уйти, лучше повторить, чем потерять.
 """
 from __future__ import annotations
@@ -125,10 +126,13 @@ class Outbox:
             cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (mailed, int(seq)))
 
     def expire(self, now: str) -> int:
-        """Ждущие события, чей срок вышел, — сняты (такт ядра)."""
+        """Ждущие события, чей срок вышел, — сняты (такт ядра). Сначала чтение: такт, которому снимать
+        нечего, не берёт замок записи."""
+        where = "state = ? AND until != '' AND until <= ?"
+        if self._kernel.conn().execute(f"SELECT 1 FROM ev_outbox WHERE {where} LIMIT 1", (NEW, now)).fetchone() is None:
+            return 0
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND until != '' AND until <= ?",
-                        (EXPIRED, NEW, now))
+            cur.execute(f"UPDATE ev_outbox SET state = ? WHERE {where}", (EXPIRED, NEW, now))
             return int(cur.rowcount)
 
     def ack(self, seq: int, channel: str, now: str) -> Row | None:
@@ -150,25 +154,27 @@ class Outbox:
 
     def mail_claim(self, seq: int, claim: str) -> Row | None:
         """Занять письмо по ждущему событию: занятие `claim` (`CLAIM` + метка жизни процесса) ставится
-        до отправки, чтобы два такта не написали дважды. Ответ — строка; `None` — не ждёт или письмо
-        уже занято либо ушло."""
+        до отправки, чтобы два такта не написали дважды. Занятие той же жизни (прошлое письмо не ушло) —
+        снова её, без записи: неушедшее письмо не стоит коммита на каждый повтор; два потока одной жизни
+        на одно письмо не пускает вызывающий. Ответ — строка; `None` — не ждёт или письмо занято другой
+        жизнью процесса либо ушло."""
+        sql = f"SELECT mailed, {_COLS} FROM ev_outbox WHERE seq = ? AND state = ? AND mailed IN ('', ?)"
+        args = (int(seq), NEW, claim)
+        row = self._kernel.conn().execute(sql, args).fetchone()
+        if row is not None and row[0] == claim:
+            return _row(tuple(row)[1:])
         with self._kernel.tx(immediate=True, owner=self._owner) as cur:
-            row = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE seq = ? AND state = ? AND mailed = ''",
-                              (int(seq), NEW)).fetchone()
+            row = cur.execute(sql, args).fetchone()
             if row is None:
                 return None
-            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (claim, int(seq)))
-            return _row(row)
+            if row[0] != claim:
+                cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (claim, int(seq)))
+            return _row(tuple(row)[1:])
 
     def mail_done(self, seq: int, claim: str, now: str) -> None:
         """Письмо ушло: своё занятие — итоговой отметкой (моментом письма)."""
         with self._kernel.tx(owner=self._owner) as cur:
             cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ? AND mailed = ?", (now, int(seq), claim))
-
-    def mail_release(self, seq: int, claim: str) -> None:
-        """Письмо не ушло: своё занятие прочь — попробует следующий повод."""
-        with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET mailed = '' WHERE seq = ? AND mailed = ?", (int(seq), claim))
 
     def unclaim_others(self, claim: str) -> int:
         """Занятия писем не этой жизни процесса — прочь (процесс остановился между занятием и итогом).

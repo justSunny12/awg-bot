@@ -387,8 +387,7 @@ def test_a_failed_action_after_delivery_leaves_the_event_waiting(w):
 
     w.q.on_ack("health.told", Ack(bad))
     seq, = w.ev.emit("evt_health_told", "", {})
-    with pytest.raises(RuntimeError):
-        w.q.settle(TG, [seq], "delivered")
+    assert w.q.settle(TG, [seq], "delivered") == 0, "отказ действия — строка не принята"
     assert w.state(seq) == "new", "строка принята, хотя действие отказало"
 
 

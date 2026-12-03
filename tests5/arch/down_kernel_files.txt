@@ -12,6 +12,7 @@ awgbot/agent/kernel/db.py
 awgbot/agent/kernel/errors.py
 awgbot/agent/kernel/events/__init__.py
 awgbot/agent/kernel/events/items.py
+awgbot/agent/kernel/events/letters.py
 awgbot/agent/kernel/events/outbox.py
 awgbot/agent/kernel/events/queue.py
 awgbot/agent/kernel/events/signals.py

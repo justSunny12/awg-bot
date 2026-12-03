@@ -1,0 +1,279 @@
+"""Очередь событий ядра — устойчивость: отказ действия одной строки не стопорит пачку исходов, неушедшее
+письмо не пишет в базу на каждом повторе, такт без вышедших строк не берёт замок записи, длинный ключ
+нити различает нити и снимается тем ключом, что получил подписчик.
+
+Цена ошибки: одна строка с упавшим действием возвращает подписчику всю пачку, хвост доставляется
+повторно каждым кругом без предела; при лежащей почте каждая ждущая строка стоит два коммита и
+побудку тактов в минуту; две нити с общим началом адреса склеиваются у подписчика, и снять строку
+полученным ключом нечем.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+
+import pytest
+
+from awgbot.agent.kernel.events import Ack
+from awgbot.agent.kernel.events.queue import ACK_TRIES, KEY_MAX, fold_key
+from awgbot.proto import events_load
+from awgbot.proto.eventq import To
+from tests5.kit import FakeClock, kernel_db
+
+from . import _make
+
+CATALOG = '''
+[evt_health_told]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+after_ack = "health.told"
+[evt_health_told.fields]
+n = "int"
+
+[evt_health_gone]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+after_fail = "health.gone"
+[evt_health_gone.fields]
+n = "int"
+
+[evt_health_alarm]
+owner = "agent.health"
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_link:{n}"
+escalate = "mail:15m"
+mail_now = true
+[evt_health_alarm.fields]
+n = "int"
+
+[evt_health_short]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "2h"
+
+[evt_health_list]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+thread = "health_list:{url}"
+live = "list:{url}"
+[evt_health_list.fields]
+url = "str"
+'''
+
+TG = "telegram"
+ADMIN = To("admin")
+
+
+class World:
+    def __init__(self, tmp_path) -> None:
+        self.kernel = kernel_db(tmp_path / "a.db")
+        self.clock = FakeClock()
+        self.q = self.queue()
+        self.ev = self.q.emitter
+        self.letters: list[int] = []
+        self.ok = False
+
+    def queue(self):
+        return _make.queue(self.kernel, self.clock.clock, catalog=events_load.parse_all(CATALOG),
+                           owner="notify.eventq")
+
+    def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+        self.letters.append(1)
+        return self.ok
+
+    def state(self, seq: int) -> str:
+        found = [r for r in self.q.recent(500) if r.seq == seq]
+        assert found, f"строки {seq} нет"
+        return found[0].state
+
+
+@pytest.fixture
+def w(tmp_path):
+    world = World(tmp_path)
+    yield world
+    world.kernel.close()
+
+
+# ── отказ действия «после исхода» ────────────────────────────────────────────
+
+def test_a_failing_action_of_one_row_does_not_stop_the_batch(w):
+    ran: list[int] = []
+    seqs = [w.ev.emit("evt_health_told", "", {"n": n})[0] for n in (1, 2, 3)]
+
+    def told(row) -> None:
+        if row.seq == seqs[1]:
+            raise RuntimeError("DUMMY")
+        ran.append(row.seq)
+
+    w.q.on_ack("health.told", Ack(told))
+    assert w.q.settle(TG, seqs, "delivered") == 2, "ответ не счёт принятых строк"
+    assert [w.state(s) for s in seqs] == ["acked", "new", "acked"], "хвост пачки после упавшей строки не обработан"
+    assert ran == [seqs[0], seqs[2]]
+
+
+def test_a_failing_action_after_an_undeliverable_outcome_does_not_stop_the_batch(w):
+    seqs = [w.ev.emit("evt_health_gone", "", {"n": n})[0] for n in (1, 2)]
+
+    def gone(row) -> None:
+        if row.seq == seqs[0]:
+            raise RuntimeError("DUMMY")
+
+    w.q.on_ack("health.gone", Ack(gone))
+    assert w.q.settle(TG, seqs, "failed_other") == 1
+    assert [w.state(s) for s in seqs] == ["new", "failed"]
+
+
+def test_a_row_whose_action_keeps_failing_is_accepted_after_the_limit_with_an_error_line(w, caplog):
+    calls: list[int] = []
+
+    def bad(row) -> None:
+        calls.append(row.seq)
+        raise RuntimeError("DUMMY")
+
+    w.q.on_ack("health.told", Ack(bad))
+    seq, = w.ev.emit("evt_health_told", "", {"n": 1})
+    for _ in range(ACK_TRIES):
+        assert w.q.settle(TG, [seq], "delivered") == 0
+        assert w.state(seq) == "new", "строка принята, хотя действие отказало"
+    with caplog.at_level(logging.ERROR, logger="awgbot.kernel.events"):
+        assert w.q.settle(TG, [seq], "delivered") == 1, "строка возвращается подписчику без предела"
+    assert w.state(seq) == "acked" and len(calls) == ACK_TRIES, "после предела действие исполнялось снова"
+    assert any(r.levelno == logging.ERROR and "evt_health_told" in r.getMessage() for r in caplog.records), \
+        "строка принята без действия молча"
+
+
+def test_a_success_forgets_the_failures_of_the_row(w):
+    fail = {"on": True}
+
+    def flaky(row) -> None:
+        if fail["on"]:
+            raise RuntimeError("DUMMY")
+
+    w.q.on_ack("health.told", Ack(flaky))
+    a, = w.ev.emit("evt_health_told", "", {"n": 1})
+    for _ in range(ACK_TRIES - 1):
+        w.q.settle(TG, [a], "delivered")
+    fail["on"] = False
+    assert w.q.settle(TG, [a], "delivered") == 1 and w.state(a) == "acked"
+
+
+# ── письмо ───────────────────────────────────────────────────────────────────
+
+def _writes(statements: list[str]) -> list[str]:
+    return [s for s in statements if s.lstrip().upper().startswith(("UPDATE", "BEGIN", "DELETE", "INSERT"))]
+
+
+def _alarms(w, count: int) -> list[int]:
+    seqs = [w.ev.emit("evt_health_alarm", "", {"n": n})[0] for n in range(1, count + 1)]
+    w.clock.shift(minutes=20)
+    return seqs
+
+
+def test_an_unsent_letter_costs_no_commits_on_repeated_ticks(w):
+    w.q.mail_by(w)
+    _alarms(w, 3)
+    before = w.kernel.commits
+    assert w.q.escalate() == 0
+    first = w.kernel.commits - before
+    assert len(w.letters) == 3 and first <= 3, f"первый такт по трём письмам — {first} коммитов"
+    tick = w.kernel.commits
+    seen: list[str] = []
+    w.kernel.conn().set_trace_callback(seen.append)
+    try:
+        for _ in range(3):
+            assert w.q.escalate() == 0
+    finally:
+        w.kernel.conn().set_trace_callback(None)
+    assert len(w.letters) == 12, "неушедшее письмо не повторялось тактом"
+    assert w.kernel.commits == tick, f"повторы неушедших писем — {w.kernel.commits - tick} коммитов"
+    assert _writes(seen) == [], f"повторы неушедших писем берут замок записи: {_writes(seen)}"
+
+
+def test_a_letter_that_did_not_go_goes_on_a_later_tick_once(w):
+    w.q.mail_by(w)
+    seq, = _alarms(w, 1)
+    assert w.q.escalate() == 0
+    w.ok = True
+    assert w.q.escalate() == 1
+    row, = w.q.pending()
+    assert row.seq == seq and row.mailed, "ушедшее письмо не отмечено"
+    assert w.q.escalate() == 0 and len(w.letters) == 2, "письмо ушло дважды"
+
+
+def test_the_next_life_of_the_process_repeats_a_letter_the_previous_one_held(w):
+    w.q.mail_by(w)
+    seq, = _alarms(w, 1)
+    w.q.escalate()
+    nxt = w.queue()
+    nxt.mail_by(w)
+    w.ok = True
+    assert nxt.escalate() == 1, "занятие прежней жизни процесса не снято"
+    assert [r.mailed != "" for r in nxt.pending() if r.seq == seq] == [True]
+
+
+def test_two_threads_of_the_process_do_not_send_one_letter_twice(w):
+    entered, go = threading.Event(), threading.Event()
+
+    class Slow:
+        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+            w.letters.append(1)
+            entered.set()
+            go.wait(5)
+            return True
+
+    w.q.mail_by(Slow())
+    seq, = _alarms(w, 1)
+    tick = threading.Thread(target=w.q.escalate)
+    tick.start()
+    assert entered.wait(5), "такт писем не дошёл до почтальона"
+    assert w.q.settle(TG, [seq], "failed_network") == 1
+    go.set()
+    tick.join(5)
+    assert len(w.letters) == 1, "одно письмо отправлено двумя потоками"
+
+
+def test_a_tick_with_nothing_past_its_lifetime_takes_no_write_lock(w):
+    w.ev.emit("evt_health_short")
+    w.q.escalate()                                 # первый такт жизни снимает занятия прежней — не этот случай
+    seen: list[str] = []
+    w.kernel.conn().set_trace_callback(seen.append)
+    try:
+        w.q.escalate()
+    finally:
+        w.kernel.conn().set_trace_callback(None)
+    assert _writes(seen) == [], f"такт без вышедших строк пишет: {_writes(seen)}"
+    w.clock.shift(hours=3)
+    w.q.escalate()
+    assert [r.state for r in w.q.recent(10)] == ["expired"], "вышедшее по сроку не снято"
+
+
+# ── длинный ключ нити ────────────────────────────────────────────────────────
+
+def _url(tail: str) -> str:
+    return "https://example.org/" + "a" * 150 + tail
+
+
+def test_long_thread_keys_stay_apart_within_the_limit_and_take_off_by_the_key_handed_out(w):
+    one, = w.ev.emit("evt_health_list", "", {"url": _url("/one")})
+    two, = w.ev.emit("evt_health_list", "", {"url": _url("/two")})
+    rows = {r.seq: r for r in w.q.pending()}
+    assert set(rows) == {one, two}, "вторая нить заместила первую"
+    keys = [rows[one].thread, rows[two].thread, rows[one].live, rows[two].live]
+    assert all(len(k) <= KEY_MAX for k in keys), "ключ длиннее предела договора подписчика"
+    assert len(set(keys)) == 4, "ключи разных нитей совпали"
+    assert w.q.withdraw(rows[one].thread, ADMIN) == 1, "строку не снять ключом, полученным подписчиком"
+    assert w.q.withdraw("health_list:" + _url("/two"), ADMIN) == 1, "модуль не снимает нить своим ключом"
+    assert w.q.pending() == ()
+
+
+def test_a_short_key_is_kept_as_is_and_a_folded_one_folds_to_itself(w):
+    seq, = w.ev.emit("evt_health_list", "", {"url": "https://example.org/x"})
+    row, = w.q.pending()
+    assert row.seq == seq and row.thread == "health_list:https://example.org/x"
+    long = "k" * 400
+    assert fold_key(fold_key(long)) == fold_key(long) and fold_key(long)[:100] == long[:100]

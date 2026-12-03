@@ -19,9 +19,7 @@
 события одному адресату сводятся в одно, срочные идут по одному.
 
 Письмо. Событие с эскалацией, не подтверждённое за её срок, отдаётся почтальону (`escalate`); событие
-с письмом «всегда» — при выпуске; письмо занимается до отправки меткой жизни процесса, итоговая
-отметка ставится после отправки, занятие снимается, если письмо не ушло; занятия прежней жизни
-процесса снимает первый такт писем (письмо могло не уйти — лучше одно повторное). Письмо по сроку
+с письмом «всегда» — при выпуске; занятие письма и его отметка — `letters.py`. Письмо по сроку
 несёт момент события, письмо «сразу» — нет (`LATE`). Установка без интерфейса (`absent`): события
 людям не ждут подписчика — запись с письмом «сразу» уходит письмом при выпуске (не ушло — следующим
 тактом писем), прочее — строкой журнала.
@@ -29,9 +27,10 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
-import secrets
+import threading
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable, Final, Mapping, Sequence
@@ -43,7 +42,8 @@ from ..clock import Clock
 from ..db import Commit, Kernel
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
 from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To, Urgency
-from .outbox import CLAIM, Outbox
+from .letters import LATE, Letters, event_name as _name
+from .outbox import Outbox
 from .signals import Ring
 
 log = logging.getLogger("awgbot.kernel.events")
@@ -56,10 +56,14 @@ DIGEST_AFTER: Final = timedelta(hours=1)
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
-# Письмо «сразу» (`mail_now`, `mail_always`) уходит при выпуске или сбое канала — без момента события. У
-# установки без интерфейса оно, не ушедшее при выпуске, повторяется тактом писем: позже этого порога от
-# события оно уже не «сразу» и несёт момент события. Письмо по сроку эскалации — всегда с моментом.
-LATE: Final = timedelta(seconds=90)
+# Ключ нити и обновляемого сообщения подписчик получает не длиннее `KEY_MAX` (договор `notify.eventq.Event`).
+# Длинный ключ (шаблон с адресом источника) сворачивается при вычислении — началом и хэшем целого: обрезка при
+# выдаче склеила бы разные нити с общим началом, и снять нить полученным ключом было бы нечем.
+KEY_MAX: Final = 128
+_KEY_HASH: Final = 16
+# Отказ действия «после исхода» — строка не принята, подписчик назовёт исход снова; после `ACK_TRIES` отказов
+# подряд строка принимается без действия строкой журнала: иначе она возвращалась бы каждым кругом без предела.
+ACK_TRIES: Final = 5
 FLAW_KIND: Final = "kind"
 FLAW_VARIANT: Final = "variant"
 FLAW_TO: Final = "to"
@@ -96,13 +100,12 @@ class Queue:
         self._catalog: Final = catalog
         self._ring: Final = Ring()
         self._acks: dict[str, Ack] = {}
-        self._mailer: Mailer | None = None
-        self._text: Callable[[Row], str] = lambda row: _name(row.kind, row.variant)
         self._own: Callable[[], bool] = lambda: True
         self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
-        self._claim: Final = CLAIM + secrets.token_hex(8)     # занятие письма этой жизнью процесса
-        self._unclaimed = False                               # занятия прежней жизни ещё не сняты
+        self._letters: Final = Letters(self._outbox, self._clock)
+        self._lock: Final = threading.Lock()
+        self._tries: dict[int, int] = {}                      # отказы действия после исхода по строке
         kernel.on_commit(self._committed)
 
     @property
@@ -144,9 +147,9 @@ class Queue:
         уходят письма по сроку эскалации, «сразу» и «всегда». `text(row)` — простая форма события
         для письма: слов у ядра нет, их даёт модуль подписчиков; не названа — имя события с
         вариантом. Без почтальона письма не уходят, отметка письма не ставится."""
-        self._mailer = mailer
+        self._letters.mailer = mailer
         if text is not None:
-            self._text = text
+            self._letters.text = text
 
     def own_channel_by(self, own: Callable[[], bool], *, absent: Callable[[], bool]) -> None:
         self._own = own
@@ -172,7 +175,7 @@ class Queue:
     # ── выпуск ───────────────────────────────────────────────────────────────
 
     def withdraw(self, thread: str, to: To | None = None) -> int:
-        gone = self._outbox.withdraw(thread, to)
+        gone = self._outbox.withdraw(fold_key(thread), to)
         if gone:
             log.info("события нити %s сняты — %d", thread, gone)
         return gone
@@ -209,9 +212,9 @@ class Queue:
             return seqs
         rcpt = tuple(to) if to is not None else (To(ADMIN),)
         now = self._clock.now()
-        thread = resolved.thread.key(data, variant) if resolved.thread is not None else ""
+        thread = fold_key(resolved.thread.key(data, variant)) if resolved.thread is not None else ""
         dedup = resolved.dedup.key(data, variant) if resolved.dedup is not None else ""
-        live = resolved.live.key(data, variant) if resolved.live is not None else ""
+        live = fold_key(resolved.live.key(data, variant)) if resolved.live is not None else ""
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
         absent = self._absent()
         # своя транзакция — с замком записи с первой строки: «уже говорилось» и замещение нити двух потоков
@@ -365,7 +368,33 @@ class Queue:
     def settle(self, channel: Channel, seqs: Sequence[int], outcome: Outcome) -> int:
         if outcome not in OUTCOMES:
             raise ValueError(f"исхода доставки {outcome!r} нет")
-        return sum(1 for seq in seqs if self._settle_one(channel, seq, outcome))
+        return sum(1 for seq in seqs if self._settle_safe(channel, seq, outcome))
+
+    def _settle_safe(self, channel: str, seq: int, outcome: str) -> bool:
+        # отказ действия одной строки не стопорит пачку: эта строка не принята, остальные идут своим чередом
+        try:
+            done = self._settle_one(channel, seq, outcome)
+        except _ActionFailed as e:
+            with self._lock:
+                tries = self._tries[seq] = self._tries.get(seq, 0) + 1
+            log.error("строка %d: действие после исхода %s отказало (%d из %d) — исход не принят", seq, outcome,
+                      tries, ACK_TRIES, exc_info=e.__cause__)
+            return False
+        with self._lock:
+            self._tries.pop(seq, None)
+        return done
+
+    def _run(self, ack: Ack | None, row: Row) -> None:
+        if ack is None:
+            return
+        if self._tries.get(row.seq, 0) >= ACK_TRIES:
+            log.error("%s → %s: действие после исхода отказало %d раз подряд — строка принята без него",
+                      _name(row.kind, row.variant), row.to.role, ACK_TRIES)
+            return
+        try:
+            ack.run(row)
+        except Exception as e:                            # noqa: BLE001 — отказ действия судит `_settle_safe`
+            raise _ActionFailed() from e
 
     def _settle_one(self, channel: str, seq: int, outcome: str) -> bool:
         now = str(self._clock.moment())
@@ -374,9 +403,7 @@ class Queue:
                 row = self._outbox.get(seq)
                 if row is None or not self._outbox.fail(seq, channel, now):
                     return False
-                ack = self._ack_for(row, "fail")
-                if ack is not None:
-                    ack.run(row)                          # отказ — исход не записан: событие возьмут снова
+                self._run(self._ack_for(row, "fail"), row)   # отказ — исход не записан: событие возьмут снова
             log.warning("%s → %s: адресату не доставить (%s) — повтора не будет", _name(row.kind, row.variant),
                         row.to.role, channel)
             return True
@@ -392,9 +419,7 @@ class Queue:
             acked = self._outbox.ack(seq, channel, now)
             if acked is None:
                 return False
-            ack = self._ack_for(acked, "ack")
-            if ack is not None:
-                ack.run(acked)                            # отказ — откат подтверждения: доставят снова
+            self._run(self._ack_for(acked, "ack"), acked)    # отказ — откат подтверждения: доставят снова
         log.info("%s → %s: доставлено (%s)", _name(acked.kind, acked.variant), acked.to.role, channel)
         return True
 
@@ -417,11 +442,7 @@ class Queue:
         подтверждения вышел (у установки без интерфейса — по записям с письмом «сразу», не ушедшим при
         выпуске). Ответ — сколько писем ушло."""
         now = self._clock.now()
-        if not self._unclaimed:
-            gone = self._outbox.unclaim_others(self._claim)
-            self._unclaimed = True
-            if gone:
-                log.warning("писем, занятых прежней жизнью процесса и не отмеченных ушедшими, — %d: повтор", gone)
+        self._letters.unclaim_once()
         self._outbox.expire(str(self._clock.moment(now)))
         absent = self._absent()
         sent = 0
@@ -441,36 +462,30 @@ class Queue:
         self._mail(seq)
 
     def _mail(self, seq: int, *, escalated: bool = False) -> bool:
-        """Письмо по ждущему событию; `escalated` — по сроку эскалации: событие не подтверждено за срок,
-        письмо уходит не сразу и несёт момент события (см. `LATE`)."""
-        if self._mailer is None:
-            return False
-        row = self._outbox.mail_claim(seq, self._claim)
-        if row is None:
-            return False
-        nobot = self._absent()
-        try:
-            late = nobot and self._clock.now() - self._clock.parse(row.at) > LATE
-            queued = row.at if escalated or late else ""
-            ok = bool(self._mailer.alert(self._text(row), queued, nobot))
-        except Exception as e:                            # noqa: BLE001 — почта не роняет доставку
-            log.warning("письмо по событию %s не ушло: %s", _name(row.kind, row.variant), e)
-            ok = False
-        if not ok:
-            self._outbox.mail_release(seq, self._claim)
-            return False
-        self._outbox.mail_done(seq, self._claim, str(self._clock.moment()))
-        log.info("%s → %s: письмом", _name(row.kind, row.variant), row.to.role)
-        return True
+        return self._letters.send(seq, escalated=escalated, nobot=self._absent)
 
     def purge(self) -> int:
         """Суточная уборка: события, которые уже не ждут, — по сроку хранения и потолку."""
         before = str(self._clock.moment(self._clock.now() - timedelta(days=KEEP_DAYS)))
+        with self._lock:                                  # отказы строк, которые уже не ждут, помнить незачем
+            tries = dict(self._tries)
+        gone = {s for s in tries if (r := self._outbox.get(s)) is None or r.state != "new"}
+        with self._lock:
+            for s in gone:
+                self._tries.pop(s, None)
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
 
 
-def _name(kind: str, variant: str) -> str:
-    return f"{kind}.{variant}" if variant else kind
+class _ActionFailed(Exception):
+    """Действие «после исхода» отказало; причина — `__cause__`."""
 
 
-__all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "Queue"]
+def fold_key(key: str) -> str:
+    """Ключ не длиннее `KEY_MAX`: длинный — началом и хэшем целого. Свёрнутый ключ остаётся собой."""
+    if len(key) <= KEY_MAX:
+        return key
+    return f"{key[:KEY_MAX - _KEY_HASH - 1]}~{hashlib.sha256(key.encode()).hexdigest()[:_KEY_HASH]}"
+
+
+__all__ = ["ACK_TRIES", "DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",
+           "fold_key"]
