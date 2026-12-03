@@ -68,7 +68,7 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
                    accepted_at=str(ctx.clock.moment()))
         if made:
             rec["made"] = made                            # заведено кодом — возврат его снимет
-        ctx.parts.bot.after_code(SlotId(int(slot)), no_bot=rec.get("bot") == "off", new=kind == "new")
+        ctx.parts.bot.after_code(SlotId(int(slot)))
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
     try:

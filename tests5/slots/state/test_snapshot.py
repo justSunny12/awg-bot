@@ -113,7 +113,7 @@ def test_the_snapshot_survives_the_session(w):
     assert w.slots.channel(1).has_snap is True
 
 
-def test_no_bot_is_the_decision_or_an_empty_adapter_list_not_missing_data(w):
+def test_no_bot_is_an_adapter_list_without_telegram_not_missing_data(w):
     """Правило 27: снимок без адаптеров — «бота нет»; снимок без поля — «не знаю», а не «нет»."""
     s = _session(w)
     s.snap(egress_ok=True)

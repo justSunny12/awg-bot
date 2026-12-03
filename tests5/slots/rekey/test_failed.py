@@ -127,10 +127,9 @@ def test_a_change_without_asking_fails_silently(make):
 
 def _no_bot_asked(w):
     gw = w.slot(1)
-    with w.acts():
-        w.slots.bot_off(1)
     s = Session(w, gw, 1)
     s.send(gw.hello())
+    s.send(gw.snap(adapters=[]))                    # снимок назвал адаптеры, Telegram среди них нет
     with w.acts():
         started = w.slots.rekey(1)
     nxt = first_of(s.read(), "link_next")

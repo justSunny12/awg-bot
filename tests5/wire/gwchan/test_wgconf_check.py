@@ -143,9 +143,16 @@ def test_check_env_not_a_dict():
     assert e.value.code == "not_dict"
 
 
+def test_check_bot_refuses_an_empty_provider():
+    """Раздела «без бота» на проводе нет: пустой поставщик — тот же отказ, что чужой."""
+    for raw in ({"p": ""}, {"p": "", "token": ""}):
+        with pytest.raises(check.CfgRefused) as e:
+            check.check_bot(raw)
+        assert e.value.code == "bot_provider", raw
+
+
 def test_check_bot_strict():
     assert check.check_bot({"p": "telegram", "token": "12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"}).p == "telegram"
-    assert check.check_bot({"p": ""}).p == ""
     with pytest.raises(check.CfgRefused) as e:
         check.check_bot({"p": "telegram", "token": "12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM", "x": 1})
     assert e.value.code == "extra_key"

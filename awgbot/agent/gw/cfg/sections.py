@@ -151,9 +151,8 @@ def admin(ctx: Ctx, out: Outcome, entries: tuple[ident.Entry, ...] | None) -> No
 
 # ── бот шлюза ────────────────────────────────────────────────────────────────
 def bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
-    """Раздел `bot`: «без бота» — адаптер выключается; с токеном — тот же бот (отпечаток совпал) ничего не меняет,
-    иначе проба токена и `adapter_lay` (агент не перезапускается, слова бота не ждём: итог скажет бот, когда бы
-    ни заговорил). Новый бот говорит о себе событием после итога «принят» (такт `tick`), кроме шлюза в сопряжении
+    """Раздел `bot` (токен): тот же бот (отпечаток совпал) ничего не меняет, иначе проба токена и `adapter_lay`
+    (агент не перезапускается, слова бота не ждём: итог скажет бот, когда бы ни заговорил). Новый бот говорит о себе событием после итога «принят» (такт `tick`), кроме шлюза в сопряжении
     (новому шлюзу «бот на новом токене» ни к чему) и токена, о котором не известно, что он другой (бот включили
     мимо документа, номер тот же). Раздел не встал — пояснение итога `bot_failed`: бот на прежнем токене может быть
     жив и скажет об этом."""
@@ -168,20 +167,6 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
         before = ctx.telegram.adapter()
     except (ApiError, HostRefused) as e:
         out.failed["bot"] = reply.refused(e)
-        return
-    if not sec.p:
-        if not before.on and not before.refused:
-            out.ok("bot")                                 # бота и так нет
-            return
-        try:
-            ctx.telegram.adapter_off()                    # и отметку «не принят» снять
-        except (ApiError, HostRefused) as e:
-            out.failed["bot"] = reply.refused(e)
-            return
-        out.ok("bot", changed=before.on)
-        out.switched, out.bot_memo, out.bot_set = before.on, None, True
-        if before.on:                                     # снята одна отметка «не принят» — бот не выключался
-            log.info("шлюз: бот шлюза выключен с сервера AWG")
         return
     theirs = prints.bot_print(sec)
     had = standing.bot_print(ctx)
@@ -213,7 +198,7 @@ def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     memo: dict[str, object] = {"print": theirs, "number": int(after.number)}
     if other and not joining:
         memo["tell"] = True                              # событие о новом боте — после итога «принят»
-    out.switched, out.bot_memo, out.bot_set = True, memo, True
+    out.switched, out.bot_memo = True, memo
     log.info("шлюз: токен бота шлюза положен с сервера AWG — итог скажет бот")
 
 

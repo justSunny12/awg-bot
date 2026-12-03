@@ -207,8 +207,7 @@ class Stand(Slots):
         return gw
 
     # ── действия администратора ──────────────────────────────────────────────
-    def issue(self, kind: str = "new", slot: int | None = None, device: Any = None,
-              bot: m.BotChoice | None = None) -> m.Issued:
+    def issue(self, kind: str = "new", slot: int | None = None, device: Any = None) -> m.Issued:
         """Команда подключения от администратора: шлюзовая сторона нужного номера готова заранее. Профиля
         администратора нет — стенд заводит его операциями нижних (`People.admin`): без него команда не выдаётся
         (`no_admin` — по `users.admin()`), а этот отказ проверяет свой тест мимо `issue`."""
@@ -218,7 +217,7 @@ class Stand(Slots):
         self.issued_n += 1
         self.prepare(n, byte=0x60 + n + 0x10 * self.issued_n)      # у каждой команды — свои ключи токена
         with self.admin_acts():
-            return self.slots.join_issue(kind, slot, device, bot or m.BotChoice(token=None))
+            return self.slots.join_issue(kind, slot, device)
 
     def due(self) -> list[str]:
         """Планировщик исполнил отложенные просьбы модуля (`Timer.after`): их срок вышел — такты сейчас, по порядку

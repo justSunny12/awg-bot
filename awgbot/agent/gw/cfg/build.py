@@ -28,7 +28,7 @@
 - `identity` — `identity.api.Api`: `admin()` (стоящий описатель), `admin_put(привязки)` (принятый ответ `admin`);
 - `mail` — `notify.mail.api.Api`: `secret()` (стоящий ящик), `put(draft)` и `check()` (раздел `mail`);
 - `telegram` — `channels.telegram.api.Api`: `adapter()` (стоящий бот, `waiting`/`refused` — итог положенного токена),
-  `probe(token)`, `adapter_lay(token)`, `adapter_off()`;
+  `probe(token)`, `adapter_lay(token)`;
 - `monotonic` — монотонные часы окна «аплинк мёртв» (`model.UPLINK_DEAD_S`) и паузы аварийной постановки
   (`model.EMERGENCY_GAP_S`); тестам — `FakeClock.monotonic`.
 Из `base`: ядро (ключи состояния `st_gw_cfg`: `doc`, `declined`, `pending`, `wait`, `token_note`; запись — в
@@ -61,7 +61,7 @@
   отпечатком — `bot_refused` без постановки; иначе `probe` (токен не принят или проба назвала другого бота, чем номер
   в токене, — `bot_refused`) и `adapter_lay` (без ожидания слова бота: мессенджер не ответил — раздел применён;
   не по форме — `bot_refused`, служба хоста — `host`); любой отказ раздела — пояснение `bot_failed`; `retry` у
-  раздела нет никогда; «без бота» — `adapter_off` (и при отметке `refused`); новый бот, о котором известно, что он
+  раздела нет никогда; адаптер выключен — отпечаток пуст; новый бот, о котором известно, что он
   другой, вне сопряжения — памятка `tell`, а после итога «принят» (`tick`) — отметка `token_note` и событие
   `evt_gateway_bot_token_switched` (второе не выпускается, пока отметка стоит);
 - итог: `evt_gateway_cfg_applied{sections, notes}` — сменившиеся разделы, вместо `env` — сменившиеся строки юнита

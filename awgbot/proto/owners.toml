@@ -302,7 +302,7 @@ backup = { email_check = "reset", "*" = "copy" }
 data = ["email_check", "email_login", "email_password"]
 secret = ["email_password"]
 
-# кто бот установки и включён ли адаптер (адаптера может не быть — шлюз «без бота», сервер «настроить позже»);
+# кто бот установки и включён ли адаптер (адаптера может не быть — шлюз ждёт токен, сервер «настроить позже»);
 # итог токена, положенного без ожидания (номер, которого ждём, и «Telegram не принял»; о живом хосте — в копию не
 # идёт); ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
 [state.st_channel_telegram]
@@ -596,7 +596,7 @@ keys = [
     "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N",
     "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N",
     "gwlink_rekey_N", "gwlink_rekey_cancel_N", "gwlink_i1_N",
-    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_bot_off_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
+    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
     # память пинга линка — слотов (замер — их операция)
     "routing_gw_ping_N",
     "gwlink_own_lists", "gwlink_lan_feeds_checked",
@@ -620,7 +620,7 @@ data = ["gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_h
         "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N", "gwlink_snap_ts_N",
         "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",
         "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_rekey_N", "gw_token_push_N",
-        "gw_bot_off_N", "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N"]
+        "gwkeep_N", "gwlink_own_lists", "gwlink_lan_feeds_checked", "smb_tunnel_applied", "gw_join_N"]
 
 # ── семейства ключей ────────────────────────────────────────────────────────
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём — тоже

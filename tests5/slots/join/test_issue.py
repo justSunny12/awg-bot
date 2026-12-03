@@ -127,14 +127,6 @@ def test_a_second_new_command_takes_the_next_slot(w):
     assert {j.slot for j in w.slots.joins()} == {1, 2}
 
 
-def test_a_bot_choice_without_token_is_a_gateway_without_bot(w):
-    assert w.issue().join.no_bot is True
-
-
-def test_a_bot_choice_with_a_token_is_not_botless(w):
-    assert w.issue(bot=m.BotChoice(token=TOKEN)).join.no_bot is False
-
-
 # ── замена устройства и «настроить заново» ───────────────────────────────────
 
 def test_a_replacement_sets_the_old_keys_aside(w):
@@ -248,7 +240,7 @@ def test_peek_and_issue_refuse_at_the_ceiling(make):
     assert (e.value.data.get("limit"), e.value.data.get("max")) == ("max", 1)
     w.prepare(2)
     with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_issue("new", None, None, m.BotChoice(token=None))
+        w.slots.join_issue("new", None, None)
     assert why(e) == ("failed", m.LIMIT)
     assert "link.slot_join" not in w.trail.names("core")
 
@@ -258,8 +250,7 @@ def test_peek_and_issue_refuse_at_the_ceiling(make):
 def _issue_refused(w, **kw):
     w.prepare(1)
     with w.acts():
-        e = refused(w.slots.join_issue, kw.get("kind", "new"), kw.get("slot"), kw.get("device"),
-                    m.BotChoice(token=None))
+        e = refused(w.slots.join_issue, kw.get("kind", "new"), kw.get("slot"), kw.get("device"))
     return e
 
 
@@ -314,7 +305,7 @@ def test_a_device_of_another_slot_is_refused(w):
     w.slot(1, d1)
     w.prepare(2)
     with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_issue("new", None, d1, m.BotChoice(token=None))
+        w.slots.join_issue("new", None, d1)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "busy"
 
 
@@ -325,7 +316,7 @@ def test_a_device_of_a_user_is_refused(w):
         dev = w.devices.add(user, "phone").id
     w.prepare(1)
     with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_issue("new", None, dev, m.BotChoice(token=None))
+        w.slots.join_issue("new", None, dev)
     assert why(e) == ("failed", m.DEVICE) and e.value.data.get("device") == "foreign"
 
 
@@ -333,7 +324,7 @@ def test_replacing_a_missing_slot_is_refused(w):
     w.admin_device("Pi1")
     w.prepare(2)
     with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.join_issue("replace", 2, None, m.BotChoice(token=None))
+        w.slots.join_issue("replace", 2, None)
     assert why(e) == ("failed", m.NO_SLOT)
 
 
@@ -380,7 +371,7 @@ def test_a_refused_filter_takes_a_second_link_away(w):
     w.prepare(2)
     w.up.fail("filter.refresh", ApiError("failed", {"why": "DUMMY_table"}))
     with w.acts():
-        e = refused(w.slots.join_issue, "new", None, None, m.BotChoice(token=None))
+        e = refused(w.slots.join_issue, "new", None, None)
     assert (e.name, e.data.get("why")) == ("failed", m.FILTER)
     assert UNDO_NEW_NEXT in link_steps(w, link_name(2))
     assert ("link.slot_reset", "") not in link_steps(w, link_name(2))

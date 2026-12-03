@@ -6,7 +6,8 @@
 ради него по проводу агент ↔ служба хоста не ходит; ящик — у
 `notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки. Токена бота агент не держит:
 отпечаток раздела `bot` — памятка применённого раздела, пока адаптер включён и бот тот же; бот включили мимо документа
-(установщик) или мессенджер не принял положенный токен — отпечаток пуст («не знаю»), сервер пришлёт раздел.
+(установщик), мессенджер не принял положенный токен или адаптер выключен — отпечаток пуст («не знаю»): сервер
+пришлёт раздел, если он у него есть.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import BotSec, EnvKey, MailSec, Print, SectionName, UplinkConf
+from awgbot.agent.wire.gwchan.doc import EnvKey, MailSec, Print, SectionName, UplinkConf
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, canonical, drop_keys, parse
 from awgbot.agent.wire.keys import pubkey_of
@@ -63,13 +64,12 @@ def admin_entries(ctx: Ctx) -> tuple[ident.Entry, ...]:
 
 def bot_print(ctx: Ctx) -> Print:
     """Отпечаток раздела `bot` по стоящему: мессенджер не принял положенный токен — пусто («не знаю»: стоит прежний
-    бот или никакого, а памятка — об отвергнутом); адаптер выключен — «без бота»; включён — памятка раздела,
-    применённого с токеном, если бот тот же (номер не назван — тоже он); иначе — пусто."""
+    бот или никакого, а памятка — об отвергнутом); адаптер выключен — пусто («не знаю»): сервер пришлёт раздел, если он
+    у него есть; включён — памятка раздела, применённого с токеном, если бот тот же (номер не назван — тоже он);
+    иначе — пусто."""
     adapter = ctx.telegram.adapter()
-    if adapter.refused:
+    if adapter.refused or not adapter.on:
         return ""
-    if not adapter.on:
-        return prints.bot_print(BotSec(p=""))
     got, number, _ = bot_memo(ctx)
     if not got:
         return ""

@@ -159,15 +159,6 @@ def test_a_token_left_in_the_secrets_without_the_button_does_not_go(w):
     assert d.bot is None, "на шлюз ушёл токен, которого администратор ему не давал"
 
 
-def test_no_bot_goes_as_the_empty_provider(w):
-    """«Без бота» — тот же раздел с пустым поставщиком: шлюз гасит своего бота, а не оставляет прежний."""
-    w.usable_slot(1)
-    with w.admin_acts():
-        w.slots.bot_off(1)
-    d = first_doc(Sess(w, 1))
-    assert d.bot == doc.BotSec(p="")
-
-
 def test_the_document_print_is_the_print_of_its_sections(w):
     """Поле `hash` — `doc_print` от отпечатков разделов по их каноническому тексту: им шлюз называет в снимке, что
     стоит, и иначе сервер слал бы документ без конца."""

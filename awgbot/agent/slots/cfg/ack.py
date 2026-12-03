@@ -78,7 +78,7 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
         "failed": {str(s): pack_reason("cfg", r) for s, r in a.failed.items()}, "retry": bool(a.retry)}
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
     snap = ctx.store.state.snap(slot)
-    speak = awaited.no_bot(ctx, slot, snap)
+    speak = awaited.no_bot(snap)
     up_wait = _prints(got["wait"]).get("uplink", "")
     # отпечаток ключей — до записи: желаемое собирается чтениями службы хоста, их не держат под замком базы
     up_fp = (up_wait, _uplink_fp(ctx, row, up_wait)) if speak and up_wait and not a.retry else ("", "")

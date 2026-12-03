@@ -71,7 +71,7 @@ async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monk
         assert ("cli", "gw.join.begin") in acts                       # команда пришла с терминала шлюза
         # бот шлюза — свой, с токеном: записан на номер слота до команды, команда несёт уже записанный
         bot = await w.wire(w.admin, slots_api.Api, "slots", "bot", slot)
-        assert bot.token and not bot.off
+        assert bot.token
         server_ok = [op for _actor, op, outcome in p.server.agent.acts() if outcome == "ok"]
         assert server_ok.index("slots.join_bot_put") < server_ok.index("slots.join_issue"), server_ok
 

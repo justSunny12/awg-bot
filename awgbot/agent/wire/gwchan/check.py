@@ -122,14 +122,11 @@ def check_mail(raw: Json) -> MailSec:
 
 
 def check_bot(raw: Json) -> BotSec:
-    """Раздел `bot`: `{"p": "telegram", "token": …}` либо `{"p": ""}` (без бота); лишнее поле — `extra_key`."""
+    """Раздел `bot`: `{"p": "telegram", "token": …}`; другой поставщик (и пустой) — `bot_provider`, лишнее поле —
+    `extra_key`."""
     if not isinstance(raw, dict):
         raise CfgRefused("bot", "not_dict")
     provider = raw.get("p")
-    if provider == "":
-        if set(raw) != {"p"}:
-            raise CfgRefused("bot", "extra_key")
-        return BotSec(p="")
     if provider != BOT_PROVIDER:
         raise CfgRefused("bot", "bot_provider")
     if set(raw) != {"p", "token"}:

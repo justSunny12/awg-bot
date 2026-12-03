@@ -68,7 +68,7 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
     ts = body.get("ts")
     sent_at = _sent_at(ctx, ts)
     n = awaited.attn(snap)
-    speak = bool(n) and not awaited.no_bot(ctx, slot, snap)
+    speak = bool(n) and not awaited.no_bot(snap)
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if speak else {}
     now = ctx.clock.moment()
     with ctx.store.tx(immediate=True):

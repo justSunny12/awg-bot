@@ -7,7 +7,7 @@
             slot = await join(p)                   # команда → терминал шлюза → код → смена ключей → документ
 
 Бот шлюза подключается путём продукта: номер слота следующей команды (`slots.join_peek`), токен бота шлюза на
-этот номер (`slots.join_bot_put`), команда с уже записанным токеном (`BotChoice(keep=True)`).
+этот номер (`slots.join_bot_put`), команда после записанного токена — шлюзу его повезёт документ после кода.
 
 Команда подключения уходит на шлюз так же, как её вставил бы администратор в терминал: операцией `gw.join.begin`
 от терминала хоста шлюза (класс клиента `cli`, правило `unclaimed`) — диспетчером агента шлюза с тем же журналом
@@ -26,7 +26,7 @@ from awgbot.agent.gw.join.model import Progress
 from awgbot.agent.routing.live.probes import HANDSHAKE_MAX_S
 from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import BotChoice, Issued, JoinVerdict
+from awgbot.agent.slots.model import Issued, JoinVerdict
 from awgbot.agent.updates import api as updates_api
 
 from .pair import Pair
@@ -65,8 +65,7 @@ async def issue(p: Pair, gateway: int = 0, device: int | None = None) -> Issued:
     await w.wire(w.admin, updates_api.Api, "updates", "check")
     slot = await w.wire(w.admin, slots_api.Api, "slots", "join_peek")
     await w.wire(w.admin, slots_api.Api, "slots", "join_bot_put", slot, p.gateways[gateway].bot.token, None)
-    got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, device,
-                               BotChoice(token=None, keep=True))
+    got: Issued = await w.wire(w.admin, slots_api.Api, "slots", "join_issue", "new", None, device)
     return got
 
 

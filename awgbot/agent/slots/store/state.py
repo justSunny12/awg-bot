@@ -37,7 +37,7 @@ SlotKey = Literal[
     # смена ключей линка
     "gwlink_rekey", "gwlink_rekey_cancel",
     # место: расхождение, бот, ручной порт, пинг, копия настроек, заявка
-    "gw_drift_notified", "gw_bot_me", "gw_token_push", "gw_bot_off", "gw_link_port_hand", "routing_gw_ping",
+    "gw_drift_notified", "gw_bot_me", "gw_token_push", "gw_link_port_hand", "routing_gw_ping",
     "gwkeep", "gw_join",
 ]
 CommonKey = Literal["gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_i1_none_told",
@@ -61,7 +61,7 @@ SLOT_KEYS: Final[Mapping[SlotKey, Literal["slot", "device"]]] = {
     "gwlink_line": DEVICE,
     # замена устройства снимает смену ключей своим путём; со слотом — ключи
     "gwlink_rekey": SLOT, "gwlink_rekey_cancel": SLOT,
-    "gw_drift_notified": SLOT, "gw_bot_me": SLOT, "gw_token_push": SLOT, "gw_bot_off": SLOT,
+    "gw_drift_notified": SLOT, "gw_bot_me": SLOT, "gw_token_push": SLOT,
     "gw_link_port_hand": SLOT, "routing_gw_ping": SLOT,
     # копия настроек нужна новому устройству слота — переживает замену
     "gwkeep": SLOT,

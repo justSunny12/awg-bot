@@ -19,7 +19,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots import _numbers, _remove, _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotChoice, BotPut, BotToken, CanAdd, Candidate, Cfg,
+from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotPut, BotToken, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
                                       JoinClosed, JoinId, JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label,
                                       Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists, PeerNets,
@@ -248,8 +248,8 @@ class Slots:
     def candidates(self) -> builtins.list[Candidate]:
         return self._ctx.parts.join.candidates()
 
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None, bot: BotChoice) -> Issued:
-        return self._ctx.parts.join.join_issue(kind, slot, device, bot)
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
+        return self._ctx.parts.join.join_issue(kind, slot, device)
 
     def join_code(self, slot: SlotId, join: JoinId, code: Code) -> JoinVerdict:
         return self._ctx.parts.join.join_code(slot, join, code)
@@ -269,9 +269,6 @@ class Slots:
 
     def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> BotPut:
         return self._ctx.parts.bot.bot_put(slot, token, me)
-
-    def bot_off(self, slot: SlotId) -> bool:
-        return self._ctx.parts.bot.bot_off(slot)
 
 
 __all__ = ["Slots"]

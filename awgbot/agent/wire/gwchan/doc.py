@@ -72,8 +72,8 @@ class MailSec:
 
 @dataclass(frozen=True)
 class BotSec:
-    """Раздел `bot`: `p` — поставщик («telegram») и токен; `p` пусто — шлюз без бота."""
-    p: Literal["telegram", ""]
+    """Раздел `bot`: `p` — поставщик («telegram») и токен."""
+    p: Literal["telegram"]
     token: Annotated[str, Max(128)] = ""
 
 
@@ -202,7 +202,8 @@ def _typed(name: str, f: Json) -> object:
     if name == "bot":
         src = f if isinstance(f, dict) else {}
         p, token = src.get("p"), src.get("token")
-        return BotSec(p=cast(Literal["telegram", ""], p if isinstance(p, str) else ""),
+        # поставщик — как пришёл: чужой или пустой отвергнет проверка (`check.check_bot`)
+        return BotSec(p=cast(Literal["telegram"], p if isinstance(p, str) else ""),
                       token=token if isinstance(token, str) else "")
     assert isinstance(f, dict)
     if name == "server":
@@ -226,7 +227,7 @@ def _dump(name: str, sec: object) -> Json:
         assert isinstance(sec, tuple)
         return [dict(e) for e in sec]
     if isinstance(sec, BotSec):
-        return {"p": sec.p} if not sec.p else {"p": sec.p, "token": sec.token}
+        return {"p": sec.p, "token": sec.token}
     assert dataclasses.is_dataclass(sec) and not isinstance(sec, type)
     return {f.name: getattr(sec, f.name) for f in dataclasses.fields(sec)}
 

@@ -149,7 +149,7 @@ def slot(n: int, *, device: int | None = None, name: str = "", label: str = "") 
 def channel(n: int, *, online: bool = False, seen_at: Moment | None = None, no_bot: bool = False) -> Channel:
     return Channel(slot=n, online=online, link_fresh=None, since=None, seen_at=seen_at, ever=seen_at is not None,
                    has_snap=False, snapshot_at=None, version=RELEASE, awg_generation=2, outdated=False, other=None,
-                   clock_skew=None, egress_ok=None, lan_addr=None, bot=None, no_bot=no_bot, bot_removable=False,
+                   clock_skew=None, egress_ok=None, lan_addr=None, bot=None, no_bot=no_bot,
                    attn=None, srv_ep=None, fault=None)
 
 
@@ -215,7 +215,7 @@ class World:
         self.slots_api.answer_with("link", lambda slot: self.links.get(self._slot(slot).id) or link(slot))
         self.slots_api.answer_with("rekey_state",
                                    lambda slot: (self.links.get(self._slot(slot).id) or link(slot)).rekey)
-        self.slots_api.answer_with("bot", lambda slot: self.bots.get(slot) or Bot(slot=slot, token=False, off=False,
+        self.slots_api.answer_with("bot", lambda slot: self.bots.get(slot) or Bot(slot=slot, token=False,
                                                                                  identity=None))
         self.slots_api.answer_with("channel_ports", lambda: ChannelPorts(port=self.chport, extra=[]))
         self.peers = fake(peers_api.Api)

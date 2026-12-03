@@ -117,4 +117,3 @@ def test_a_bot_put_to_a_gateway_on_line_goes_now(w):
     gw, s = _online(w)
     with w.acts():
         assert w.slots.bot_put(1, TOKEN, GW_ME).online is True
-        assert w.slots.bot_off(1) is True

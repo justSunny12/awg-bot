@@ -70,7 +70,7 @@ def save(ctx: Ctx, slot: int, block: Mapping[str, Json]) -> None:
         return
     was = str(get(ctx, slot).get("asked") or "")
     now = str(block.get("asked") or "")
-    speak = bool(now) and now != was and awaited.no_bot(ctx, slot, ctx.store.state.snap(int(slot)))
+    speak = bool(now) and now != was and awaited.no_bot(ctx.store.state.snap(int(slot)))
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if speak else {}
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(int(slot)) is None:

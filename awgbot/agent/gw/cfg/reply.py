@@ -33,8 +33,8 @@ _APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
 class Outcome:
     """Итог документа по разделам; `changed` — что сменилось (заголовок итога: разделы, а вместо `env` — строки юнита
     строчными именами ключей), `notes` — пояснения;
-    `switched` — бот сменён или выключен (итог документа слал бы ещё прежний бот); `bot_memo` — памятка раздела
-    `bot` после применения (`bot_set` — её переписать; `tell` в ней — новый бот скажет о себе событием после итога);
+    `switched` — бот сменён (итог документа слал бы ещё прежний бот); `bot_memo` — памятка раздела `bot` после
+    применения, `None` — не трогать (`tell` в ней — новый бот скажет о себе событием после итога);
     `finished` — документ довёл сопряжение."""
     gen: int
     digest: Print
@@ -47,7 +47,6 @@ class Outcome:
     retry: bool = False
     switched: bool = False
     bot_memo: dict[str, object] | None = None
-    bot_set: bool = False
     finished: bool = False
 
     def ok(self, section: SectionName, changed: bool = False) -> None:

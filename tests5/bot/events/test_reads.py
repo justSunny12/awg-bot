@@ -90,7 +90,7 @@ def rig(sockdir):
 
 
 async def test_bots_are_read_on_behalf_of_the_addressee(rig):
-    rig.slots.answer("bot", Bot(slot=2, token=True, off=False, identity=BotIdent("telegram", "gw_two_bot", "Gw")))
+    rig.slots.answer("bot", Bot(slot=2, token=True, identity=BotIdent("telegram", "gw_two_bot", "Gw")))
     rig.channel.answer("server", Server(role=None, carries=False, standby=None, slot_name="", version=None,
                                         bot="srv_one_bot", bot_name="S", lan_virtual=()))
     async with rig:
@@ -157,7 +157,7 @@ async def test_a_failed_bot_read_leaves_the_link_as_text(rig):
 
 
 async def test_no_content_read_goes_on_behalf_of_the_adapter_and_no_settings_are_read(rig):
-    rig.slots.answer("bot", Bot(slot=2, token=True, off=False, identity=None))
+    rig.slots.answer("bot", Bot(slot=2, token=True, identity=None))
     rig.users.answer("person", _person(3, 7))
     rig.identity.answer("get", _who(7, _binding("h_one")))
     async with rig:

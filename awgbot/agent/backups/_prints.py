@@ -33,7 +33,7 @@ def _slot(ctx: Ctx, s: Slot) -> dict[str, Any]:
         pass
     try:
         bot = ctx.slots.bot(s.id)
-        token = f"{int(bot.token)}{int(bot.off)}:{bot.token_print}"
+        token = f"{int(bot.token)}:{bot.token_print}"
     except ApiError:
         pass
     block = ctx.slots.keep_block(s.id)
@@ -52,7 +52,7 @@ def current(ctx: Ctx) -> Prints:
 
 
 def _token_changed(old: str, new: str) -> bool:
-    """Токен сменился: есть ли он и «без бота» — всегда; сам токен — когда оба отпечатка известны."""
+    """Токен сменился: есть ли он — всегда; сам токен — когда оба отпечатка известны."""
     if not old or not new:
         return False
     (o_flags, _, o_print), (n_flags, _, n_print) = old.partition(":"), new.partition(":")

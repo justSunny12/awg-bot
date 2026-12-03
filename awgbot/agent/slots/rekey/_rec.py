@@ -96,14 +96,6 @@ def answer_thread(slot: int) -> str | None:
     return None if tpl is None else tpl.key({"slot": {"id": int(slot)}}, "link")
 
 
-def no_bot(ctx: Ctx, slot: int) -> bool:
-    """Своего бота у шлюза нет: решение администратора или снимок без адаптеров; «нет данных» — не «бота нет»."""
-    if ctx.store.state.text("gw_bot_off", int(slot)) == "1":
-        return True
-    snap = ctx.store.state.snap(int(slot))
-    return snap is not None and snap.adapters is not None and not snap.adapters
-
-
 # ── события ──────────────────────────────────────────────────────────────────
 def said(ctx: Ctx, rec: Mapping[str, Json], slot: int, *, done: bool = False,
          extra: Mapping[str, object] | None = None) -> tuple[dict[str, object], bool] | None:
@@ -131,5 +123,5 @@ def restarted(ctx: Ctx, slot: int, link_if: str) -> None:
 
 
 __all__ = ["ASK_HOURS", "BUSY", "COMMIT_DELAY_S", "DECLINED_HOURS", "LOCK_WAIT_S", "SWITCH_S", "active",
-           "answer_thread", "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "no_bot", "put",
+           "answer_thread", "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "put",
            "restarted", "said", "view"]

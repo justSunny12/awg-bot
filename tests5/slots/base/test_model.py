@@ -186,7 +186,11 @@ def test_the_channel_has_no_capabilities_or_prior_form(gone):
 
 def test_the_channel_names_other_line_bot_attn_and_fault_by_code():
     f = _fields(m.Channel)
-    assert {"other", "bot", "no_bot", "bot_removable", "attn", "srv_ep", "fault", "seen_at", "online"} <= f
+    assert {"other", "bot", "no_bot", "attn", "srv_ep", "fault", "seen_at", "online"} <= f
+    # перечень закрыт: поля «убрать бота можно» у канала нет — бот шлюза меняется только новым токеном
+    assert f == {"slot", "online", "link_fresh", "since", "seen_at", "ever", "has_snap", "snapshot_at", "version",
+                 "awg_generation", "outdated", "other", "clock_skew", "egress_ok", "lan_addr", "bot", "no_bot", "attn",
+                 "srv_ep", "fault", "bot_heard"}
     hints = typing.get_type_hints(m.Fault, include_extras=True)
     assert hints["code"] is m.ChannelFault or _values(hints["code"]) == _values(m.ChannelFault)
 
@@ -196,7 +200,11 @@ def test_removed_names_device_name_and_a_token_left_but_no_host_paths():
 
 
 def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
-    assert _fields(m.Bot) == {"slot", "token", "off", "identity", "token_print"}
+    assert _fields(m.Bot) == {"slot", "token", "identity", "token_print"}
+    # у заявки и у бота шлюза выбора «без бота» нет: без токена шлюз подключается и ждёт токен
+    assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
+                               "left"}
+    assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut", "BotToken"}
     assert _fields(m.OldUplink) == {"slot", "no_bot"}
 
 

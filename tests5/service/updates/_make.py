@@ -172,7 +172,7 @@ class Fleet:
         self.slots.answer_with("channel", self._channel_of)
         self.slots.answer_with("channels", lambda: [self._channel(g) for g in self.gws.values()])
         self.slots.answer_with("channel_alive", lambda slot: slot in self.gws and self.gws[slot].online)
-        self.slots.answer_with("bot", lambda slot: Bot(slot=slot, token=False, off=True, identity=None))
+        self.slots.answer_with("bot", lambda slot: Bot(slot=slot, token=False, identity=None))
         self.slots.answer_with("joins", lambda: [] if not self.joining else [self._join()])
         self.slots.answer_with("link", lambda slot: self._link(slot))
         self.slots.answer_with("rekey_slots", lambda: sorted(self.rekeying))
@@ -210,7 +210,7 @@ class Fleet:
         return Channel(slot=g.id, online=g.online, link_fresh=g.online, since=since,  # type: ignore[arg-type]
                        seen_at=moment(g.seen_at), ever=True, has_snap=True, snapshot_at=moment(),
                        version=g.version, awg_generation=1, outdated=False, other=other, clock_skew=None,
-                       egress_ok=True, lan_addr=None, bot=None, no_bot=True, bot_removable=False, attn=None,
+                       egress_ok=True, lan_addr=None, bot=None, no_bot=True, attn=None,
                        srv_ep=None, fault=None)
 
     def _link(self, slot: int) -> Link:
@@ -224,7 +224,7 @@ class Fleet:
     def _join(self) -> Any:
         from awgbot.agent.slots.model import Join
         return Join(slot=9, id="0123456789abcdef", kind="new", state="waiting", name="gw9", row=False,  # type: ignore[arg-type]
-                    version=VERSION, kit=False, expires_at=moment(), hosts=[], left=3, no_bot=True)
+                    version=VERSION, kit=False, expires_at=moment(), hosts=[], left=3)
 
     def _say(self, slot: int, kind: str, body: Mapping[str, Any]) -> bool:
         g = self.gws.get(slot)

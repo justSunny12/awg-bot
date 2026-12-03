@@ -144,11 +144,8 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         if name is not None:
             rec["server"] = name
         rec["sections"] = [[s, st] for s, st in states]
-        if out.bot_set:
-            if out.bot_memo is None:
-                rec.pop("bot", None)
-            else:
-                rec["bot"] = dict(out.bot_memo)
+        if out.bot_memo is not None:
+            rec["bot"] = dict(out.bot_memo)
         ctx.store.doc_put(rec)
         if (changed or out.notes) and not quiet:
             notes: list[dict[str, str]] = [{"code": n.code, **({"os": n.detail} if n.detail else {}),

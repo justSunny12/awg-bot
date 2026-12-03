@@ -20,13 +20,13 @@ from awgbot.agent.slots.model._base import (BOT, BOT_TOKENS, FEED_NETS_MAX, CHAN
                                             KeepBlock, KeyPrint, Label, LanText, Link, LinkFact, LinkState,
                                             Name, OtherLine, PeerNetsSeen, Ping, Print, Rekey, RekeyAuto, RekeyFail, RekeyStage,
                                             Slot, SlotId, SlotRoute, Unbuilt, Value, Version, WRITE)
-from awgbot.agent.slots.model._join import (Bot, BotChoice, BotPut, Candidate, Issued, Join, JoinClosed,
+from awgbot.agent.slots.model._join import (Bot, BotPut, Candidate, Issued, Join, JoinClosed,
                                             JoinHost, JoinVerdict, OldUplink, RekeyStarted, Removed, Revert)
 from awgbot.agent.slots.model._lan import (Keep, Lan, LanIssue, LanIssueKind, LanPut, LanRefused, OwnLists,
                                            OwnRejected, Peer, PeerNets, Peers, PeersOff, Smb, SmbBlock, SmbTunnel,
                                            Space, SpaceProblem, Twin)
 
-__all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotChoice", "BotIdent", "BotPut", "BotToken", "CHANNEL_PORT",
+__all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotIdent", "BotPut", "BotToken", "CHANNEL_PORT",
            "CanAdd", "Candidate", "Cfg", "CfgFailed", "Channel", "ChannelFault", "ChannelPorts", "Code", "DEVICE",
            "Delivery", "DeliveryState", "DeviceBad", "Drift", "DriftItem", "DriftKey", "DriftKind", "FEED_NETS_MAX",
            "FILTER", "FLEET", "Fault", "FeedText", "FeedsHeld", "GATEWAYS_MAX", "GW_INTERFACE", "GwReason", "I1",

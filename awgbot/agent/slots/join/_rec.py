@@ -3,8 +3,8 @@
 
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
 prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
-state (waiting | connected | accepted | linked | closing), bot ("off" — шлюз без бота), made, eph, accepted_at,
-linked_at, why, err_told, foreign_told, bot_at}`; `bot_at` — момент, когда токен бота записали номеру до
+state (waiting | connected | accepted | linked | closing), made, eph, accepted_at, linked_at, why, err_told,
+foreign_told, bot_at}`; `bot_at` — момент, когда токен бота записали номеру до
 выдачи команды (`join_bot_put`). Без заявки на месте записи может лежать только отметка `{slot, bot_at}` (заявки
 нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код) и не удался или ещё не
 сделан: такт его повторяет. Эфемерные ключи, код и ключ сопряжения в базу не пишутся — только в памяти процесса:
@@ -127,7 +127,7 @@ def view(ctx: Ctx, rec: Mapping[str, Json]) -> Join | None:
     return Join(slot=SlotId(slot), id=str(rec["id"]), kind=jkind, state=jstate, name=str(rec.get("name") or "")[:64],
                 row=ctx.store.rows.get(slot) is not None, version=str(rec.get("version") or "")[:24],
                 kit=bool(rec.get("kit")), expires_at=Moment(str(rec.get("expires") or "")), hosts=hosts(rec),
-                left=left(rec), no_bot=rec.get("bot") == "off")
+                left=left(rec))
 
 
 # ── события ──────────────────────────────────────────────────────────────────

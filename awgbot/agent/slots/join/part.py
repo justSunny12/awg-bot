@@ -19,7 +19,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Pairing, Words
 from awgbot.agent.slots.join import _accept, _close, _issue, _rec
 from awgbot.agent.slots.join._pairing import Pairing as PairingPart
-from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE, BotChoice,
+from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE,
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
                                       JoinResult, JoinVerdict, JoinWait, SlotId)
 from awgbot.agent.wire import sas
@@ -78,8 +78,7 @@ class Join:
         return _issue.candidates(self._ctx)
 
     # ── действия ─────────────────────────────────────────────────────────────
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None, bot: BotChoice) -> Issued:
-        # токен бота шлюза при подключении пишет `join_bot_put` (номер — `join_peek`); здесь — только «без бота»
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
         c, mem = self._ctx, self._mem
         if c.users.admin() is None:
             raise _failed(NO_ADMIN)
@@ -125,8 +124,6 @@ class Join:
                 "issued": str(c.clock.moment(now)),
                 "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
                 "hosts": {}, "state": "waiting"}
-            if bot.token is None and not bot.keep:
-                rec["bot"] = "off"                        # шлюз без бота — решение администратора при подключении
             if not old.get("id") and old.get("bot_at"):
                 rec["bot_at"] = old["bot_at"]             # токен, введённый до команды: отметка живёт с заявкой
             try:

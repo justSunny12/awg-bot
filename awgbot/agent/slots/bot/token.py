@@ -1,12 +1,11 @@
 """token.py — токен бота шлюза на сервере: секрет `GW_BOT_TOKEN_<N>` в файле секретов агента, отметка «введён на
-сервере» (`gw_token_push_N`), решение «без бота» (`gw_bot_off_N`), проверка, что бот годится слоту.
+сервере» (`gw_token_push_N`), проверка, что бот годится слоту.
 
 Токен бота шлюза меняют только на сервере (утёк — отозвали в BotFather, бот шлюза из мессенджера пропал), на шлюз
 его везёт раздел `bot` документа — и только токен, введённый здесь: токен из секретов без отметки шлюзу не шлётся
 (отметка — отпечаток токена `wire.gwchan.prints.section_print("token", …)`, тот же, что в 4.2.0). Бот может быть и
 новым — шлюз продолжит со всей прежней настройкой под другим ботом; не годятся бот сервера AWG и бот, уже занятый
-другим шлюзом (два агента на одном боте перехватывали бы обновления друг у друга). «Без бота» — тоже решение
-администратора: токен уходит из секретов, отметка решения остаётся; новый токен её снимает.
+другим шлюзом (два агента на одном боте перехватывали бы обновления друг у друга).
 
 Значение токена — секрет: не в событиях, не в отказах, не в журнале.
 """
@@ -60,37 +59,17 @@ def put(ctx: Ctx, slot: int, token: str) -> None:
         raise bad("refused") from None
 
 
-def drop(ctx: Ctx, slot: int) -> None:
-    if in_range(slot):
-        ctx.secrets.drop(_tails.token_name(slot))
-
-
 def push_print(token: str) -> str:
     return prints.section_print("token", token.strip())
 
 
 def mark(ctx: Ctx, slot: int, token: str) -> None:
-    """Токен введён на сервере — едет шлюзу разделом `bot`; прежнее «без бота» этим снято."""
+    """Токен введён на сервере — едет шлюзу разделом `bot`."""
     ctx.store.state.put("gw_token_push", push_print(token), int(slot))
-    ctx.store.state.drop("gw_bot_off", int(slot))
 
 
 def pushed(ctx: Ctx, slot: int, token: str) -> bool:
     return bool(token) and ctx.store.state.text("gw_token_push", int(slot)) == push_print(token)
-
-
-def off(ctx: Ctx, slot: int) -> bool:
-    return ctx.store.state.text("gw_bot_off", int(slot)) == "1"
-
-
-def off_put(ctx: Ctx, slot: int, on: bool) -> None:
-    """Решение «без бота» (`on`) или его снятие. Решение «без бота» убирает и отметку «введён», и память о боте."""
-    if not on:
-        ctx.store.state.drop("gw_bot_off", int(slot))
-        return
-    ctx.store.state.drop("gw_token_push", int(slot))
-    ctx.store.state.drop("gw_bot_me", int(slot))
-    ctx.store.state.put("gw_bot_off", "1", int(slot))
 
 
 def server_bot(ctx: Ctx) -> str:
@@ -99,5 +78,4 @@ def server_bot(ctx: Ctx) -> str:
     return str(number) if number > 0 else ""
 
 
-__all__ = ["bad", "drop", "form_ok", "get", "head", "in_range", "mark", "off", "off_put", "push_print", "pushed",
-           "put", "server_bot"]
+__all__ = ["bad", "form_ok", "get", "head", "in_range", "mark", "push_print", "pushed", "put", "server_bot"]

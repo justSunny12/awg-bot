@@ -245,7 +245,7 @@ def test_a_failed_letter_of_the_monthly_copy_goes_to_the_chat(make):
 
 def _join() -> Join:
     return Join(slot=1, id="0123456789abcdef", kind="new", state="connected", name="Gw1", row=False,
-                version=RELEASE, kit=False, expires_at=at(T0 + timedelta(hours=1)), hosts=[], left=3, no_bot=False)
+                version=RELEASE, kit=False, expires_at=at(T0 + timedelta(hours=1)), hosts=[], left=3)
 
 
 def test_during_a_gateway_join_the_monthly_copy_waits_minutes(b):
@@ -394,17 +394,17 @@ def test_an_unread_link_is_not_new_keys(b):
 def test_a_new_token_of_the_same_bot_needs_a_copy(b):
     """Токен сверяется отпечатком, а не именем бота: новый токен того же бота — тоже изменение."""
     b.w.slots = [slot(1)]
-    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT1")
+    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT1")
     _primed(b)
-    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT2")
+    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT2")
     assert _why_after(b) == [["token"]]
 
 
 def test_a_removed_token_needs_a_copy(b):
     b.w.slots = [slot(1)]
-    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT1")
+    b.w.bots[1] = Bot(slot=1, token=True, identity=None, token_print="DUMMYTOKENPRINT1")
     _primed(b)
-    b.w.bots[1] = Bot(slot=1, token=False, off=True, identity=None)
+    b.w.bots[1] = Bot(slot=1, token=False, identity=None)
     assert _why_after(b) == [["token"]]
 
 

@@ -1,5 +1,5 @@
 """Раздел `bot` документа (`gw/cfg/api.py`): токен — пробой и `adapter_lay` модуля канала
-Telegram (без ожидания слова бота), «без бота» — `adapter_off`; агент не перезапускается; только бот сменён — итог
+Telegram (без ожидания слова бота); агент не перезапускается; только бот сменён — итог
 говорит новый бот, событие о нём — после итога «принят» (такт); действие после доставки `gw.cfg.token_note_shown`.
 
 Цена ошибки: итог документа говорит отозванный бот — администратор его не увидит; новый бот не открывает висящие
@@ -94,11 +94,21 @@ def test_the_same_bot_document_twice_puts_the_token_once(rig):
     assert len(rig.scene.calls("telegram.adapter_lay")) == 1
 
 
-def test_a_bot_section_without_a_provider_turns_the_adapter_off(rig):
-    ack = rig.send(document(bot=doc.BotSec(p="")))
-    assert rig.scene.calls("telegram.adapter_off") == [{}], rig.scene.journal
-    assert rig.scene.calls("telegram.adapter_lay") == []
-    assert ack is not None and "bot" in ack.applied, ack
+def test_a_bot_section_without_a_provider_refuses_the_document(rig):
+    """Раздела «выключить бота» на проводе нет: пустой поставщик — отказ документа целиком, на шлюзе ничего не
+    тронуто."""
+    ack = rig.send(document(bot=doc.BotSec(p="")))  # type: ignore[arg-type]
+    assert ack is not None and set(ack.failed) == {"*"} and ack.failed["*"].c == "bot_provider", ack
+    assert rig.scene.telegram.calls == [], "адаптер тронут отвергнутым документом"
+    assert rig.scene.writes() == [], rig.scene.journal
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["waiting", "refused"])
+def test_an_adapter_turned_off_has_an_empty_bot_print(rig, refused):
+    """Адаптер выключен (шлюз ждёт токен; Telegram первый токен не принял) — отпечаток раздела `bot` пуст, «не
+    знаю»: сервер пришлёт свой раздел, если он у него есть."""
+    rig.scene.adapter = Adapter(on=False, refused=refused)
+    assert rig.api.prints().prints.get("bot") == ""
 
 
 def test_a_token_telegram_refuses_fails_the_section_and_keeps_the_running_bot(rig):
@@ -198,15 +208,6 @@ def test_a_late_refusal_and_a_new_token_lays_it(rig):
     rig.scene.late_refusal()
     ack = rig.send(document(gen=8, bot=_bot(TOKEN2)))
     assert [a["token"] for a in rig.scene.calls("telegram.adapter_lay")] == [TOKEN, TOKEN2]
-    assert ack is not None and "bot" in ack.applied, ack
-
-
-@pytest.mark.parametrize("restored", [True, False])
-def test_no_bot_after_a_late_refusal_turns_the_adapter_off(rig, restored):
-    rig.send(document(bot=_bot()))
-    rig.scene.late_refusal(restored=restored)
-    ack = rig.send(document(gen=8, bot=doc.BotSec(p="")))
-    assert rig.scene.calls("telegram.adapter_off") == [{}], "отметка «не принят» не снята выключением"
     assert ack is not None and "bot" in ack.applied, ack
 
 

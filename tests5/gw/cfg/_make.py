@@ -8,7 +8,7 @@
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink`, `uplink_conf`, `link_conf`,
   `env`, `reassert("first_uplink")`), `gw.join` (`phase`,
   `fresh_uplink`, `doc_applied`), `gw.ask`, `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
-  `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_lay`, `adapter_off`, `adapter`);
+  `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_lay`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
 
 Сборка — по докстроке `gw/cfg/build.py` (договор сборки):
@@ -175,7 +175,6 @@ class Scene:
         self._on(t, "telegram", "probe", lambda token: BotIdentity(id=self._bot_id(token), username="gw_new_bot",
                                                                    name="New"))
         self._on(t, "telegram", "adapter_lay", self._adapter_lay)
-        self._on(t, "telegram", "adapter_off", self._adapter_off)
 
     # ── исполнение действий соседей ──────────────────────────────────────────
     def _apply(self, env: Mapping[str, str], link: doc.LinkConf | None) -> Applied:
@@ -235,11 +234,6 @@ class Scene:
         assert self.adapter.waiting, "итога никто не ждёт"
         self.adapter = Adapter(on=True, refused=True) if restored else Adapter(on=False, refused=True)
 
-    def _adapter_off(self) -> bool:
-        was = self.adapter.on
-        self.adapter = Adapter(on=False)                 # и отметка «не принят» прочь
-        return was
-
     # ── выборки журнала ──────────────────────────────────────────────────────
     def acks(self) -> list[doc.Ack]:
         """Ответы `cfg_ack`, поставленные в очередь канала, — разобранные словарём и `doc.ack_parse`."""
@@ -263,7 +257,7 @@ class Scene:
     def writes(self) -> list[str]:
         """Действия, меняющие шлюз (без чтений и без вопросов/ответов серверу)."""
         keep = {"gwhost.apply", "gwhost.uplink_put", "gwhost.uplink_keys_put", "gwhost.reassert", "mail.put",
-                "identity.admin_put", "telegram.adapter_lay", "telegram.adapter_off"}
+                "identity.admin_put", "telegram.adapter_lay"}
         return [n for n in self.journal if n in keep]
 
 

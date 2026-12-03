@@ -112,13 +112,6 @@ def test_label_and_prefer_are_written(w):
     assert (s.label, s.preferred, s.usable) == ("дача", True, False)
 
 
-def test_no_bot_is_written_and_waits_for_the_gateway(w):
-    _card(w)
-    with w.admin_acts():
-        assert w.slots.bot_off(2) is False, "шлюз чужой линии назван «на связи»"
-    assert w.slots.bot(2).off is True
-
-
 def test_the_slot_can_be_removed(w):
     _card(w)
     with w.admin_acts():

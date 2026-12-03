@@ -5,10 +5,10 @@
 узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Открытая сессия — живая по реестру И
 записанная в снимке базы: «на связи» всегда с моментом открытия (`since`). Выпуск шлюза — приветствие открытой
 сессии, без неё — последний снимок; прочие факты шлюза — из последнего снимка; «нет данных» — `None`, а не «нет».
-Бот шлюза: «без бота» — решение администратора либо снимок без адаптера (снимка с адаптерами ещё не было — бот есть:
-«нет данных» не превращается в «бота нет»); кто бот — адаптер снимка, до него — что назвал мессенджер при вводе
-токена; связь бота с мессенджером — слово адаптера снимка (поля нет — «не узнать», у шлюза без бота — тоже `None`);
-уведомления, ждущие на шлюзе (`attn`), — только у шлюза с ботом. Расхождение часов — `ts` снимка по часам шлюза
+Бот шлюза: своего бота нет — по снимку (`_awaited.no_bot`: снимка с адаптерами ещё не было — бот есть: «нет данных» не
+превращается в «бота нет»); кто бот — адаптер снимка, до него — что назвал мессенджер при вводе токена (только тогда
+читается секрет токена); связь бота с мессенджером — слово адаптера снимка (поля нет — «не узнать», у шлюза без
+бота — тоже `None`); уведомления, ждущие на шлюзе (`attn`), — только у шлюза с ботом. Расхождение часов — `ts` снимка по часам шлюза
 против момента приёма по часам сервера (доставка внутри линка — доли секунды); меньше двух минут — не показывается.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ import logging
 from datetime import datetime
 from typing import Final
 
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import line, record
@@ -99,15 +100,14 @@ def heard(snap: Snapshot | None) -> Heard | None:
 
 
 def bots(ctx: Ctx, slot: int, snap: Snapshot | None) -> tuple[BotIdent | None, bool]:
-    """(кто бот шлюза, «без бота»)."""
-    bot = _bot(ctx, slot)
-    adapters = snap.adapters if snap is not None else None
-    tg = next((a for a in adapters or () if a.p == ident.PROVIDER), None)
-    no_bot = (bot is not None and bot.off) or (adapters is not None and tg is None)
-    if no_bot:
+    """(кто бот шлюза, своего бота нет)."""
+    if awaited.no_bot(snap):
         return None, True
+    tg = next((a for a in (snap.adapters if snap is not None else None) or () if a.p == ident.PROVIDER), None)
     if tg is not None:
         return BotIdent(provider=tg.p, handle=tg.handle[:32], name=tg.name[:64]), False
+    # снимка с адаптерами ещё не было — кто бот, по токену: только здесь нужен файл секретов
+    bot = _bot(ctx, slot)
     return (bot.identity if bot is not None else None), False
 
 
@@ -140,7 +140,7 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,
         clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
         lan_addr=_addr(snap.lan_addr if snap is not None else None), bot=bot, no_bot=no_bot,
-        bot_removable=not no_bot, attn=min(int(attn), ATTN_MAX) if attn else None, srv_ep=_srv_ep(ctx, slot),
+        attn=min(int(attn), ATTN_MAX) if attn else None, srv_ep=_srv_ep(ctx, slot),
         fault=record.fault_of(ctx, slot), bot_heard=None if no_bot else heard(snap))
 
 

@@ -204,7 +204,7 @@ def old_uplink(ctx: Ctx) -> list[OldUplink]:
             continue
         if any(str(p.pub) == pub and p.handshake for p in live):
             continue
-        out.append(OldUplink(slot=SlotId(row.id), no_bot=awaited.no_bot(ctx, row.id, ctx.store.state.snap(row.id))))
+        out.append(OldUplink(slot=SlotId(row.id), no_bot=awaited.no_bot(ctx.store.state.snap(row.id))))
     return out
 
 

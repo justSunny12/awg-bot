@@ -55,7 +55,7 @@
 | `smb`, `smb_tunnel`, `smb_tunnel_put`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/**` |
 | `joins`, `join`, `join_wait`, `join_command`, `join_peek`, `candidates`, `join_issue`, `join_code`, `join_cancel`; `forget`, `tick`, `pairing` | `parts.join` | `JoinPart`, `Pairing` | `join/**` |
 | `rekey_state`, `rekey_slots`, `rekey`, `rekey_cancel`; `abort`, `boot`, `tick`, `i1_tick`, `words` | `parts.rekey` | `RekeyPart`, `Words` | `rekey/**` |
-| `bot`, `token_slots`, `bot_put`, `bot_off`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
+| `bot`, `token_slots`, `bot_put`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
 | `channels`, `channel`, `channel_alive`, `say`; `send`, `role`, `drop`, `relisten`, `session_key`, `jobs`, `tasks` | `parts.channel` | `ChannelPart` | `channel/**`, `jobs.py` |
 """
 from __future__ import annotations

@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Mapping, Sequence
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _bare, _keylink, _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
@@ -249,7 +250,7 @@ def _asked(ctx: Ctx, slot: int, rec: dict[str, Json]) -> None:
     rec["state"] = "asked"
     with ctx.store.tx():
         _rec.put(ctx, slot, rec)
-        if not rec.get("auto") and _rec.no_bot(ctx, slot):
+        if not rec.get("auto") and awaited.no_bot(ctx.store.state.snap(int(slot))):
             fields: dict[str, object] = {"slot": _slot.ref_of(ctx, slot)}
             if rec.get("fp"):
                 fields["fp"] = str(rec["fp"])

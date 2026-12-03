@@ -126,8 +126,7 @@ def check_doc(doc: Doc, *, link_cidr: str, address: str = "", fixed: Mapping[str
         server=None if doc.server is None else check_server({"name": doc.server.name}),
         mail=None if doc.mail is None else check_mail(dataclasses.asdict(doc.mail)),
         admin=None if doc.admin is None else check_admin(cast(Json, list(doc.admin))),
-        bot=None if doc.bot is None else check_bot({"p": doc.bot.p} if not doc.bot.p
-                                                    else {"p": doc.bot.p, "token": doc.bot.token}),
+        bot=None if doc.bot is None else check_bot({"p": doc.bot.p, "token": doc.bot.token}),
         uplink=None if doc.uplink is None else _uplink_checked(doc.uplink))
 
 

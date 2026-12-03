@@ -35,7 +35,7 @@ from typing import Annotated, Final, Mapping, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.channels.telegram.model import BotIdentity
-from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, CanAdd, Candidate, Cfg, Channel,
+from awgbot.agent.slots.model import (Bot, BotPut, BotToken, CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
@@ -353,12 +353,13 @@ class Api(Protocol):
 
     @act(time="script", secret=True)
     @rule(ADMINS, via=CHAT)
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None, bot: BotChoice) -> Issued:
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
         """Выдать команду подключения шлюза. `new` — новый слот (`slot` — `None`); `replace` — другое устройство
         в слоте; `same` — то же устройство заново. `device` — своё устройство администратора без слота, `None` —
         завести новое. Прежняя заявка слота закрывается (`replaced`). Линк встаёт на ключи токена, файервол
         получает карантин строго (порт `Filter.refresh`): не обновился — линк назад, `failed{why: filter}`.
-        `bot` без токена и без `keep` — шлюз без бота. Отказы: `no_admin`, `limit`, `device` (`data.device`),
+        Токен бота шлюзу повезёт документ после верного кода, если он к этому времени записан номеру
+        (`join_bot_put`) или стоит у слота; токена нет — шлюз подключается и ждёт токен (`bot_put`). Отказы: `no_admin`, `limit`, `device` (`data.device`),
         `fleet`, `installing` (служба хоста отвечает «идёт установка»), `release`, `filter`; служба хоста —
         `unavailable`. Событие `evt_gateway_join_progress{issued}`."""
 
@@ -397,16 +398,9 @@ class Api(Protocol):
     @act(secret=True)
     @rule(ADMINS, via=CHAT)
     def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> BotPut:
-        """Новый токен бота шлюза: уедет разделом документа (сейчас, если шлюз на связи); «без бота» снимается.
+        """Новый токен бота шлюза: уедет разделом документа (сейчас, если шлюз на связи).
         `me` — как у `join_bot_put`; без него бот сверяется по номеру в токене. Токен не по форме, бот сервера,
         бот другого шлюза — `failed{why: bot}` (`data.bot`)."""
-
-    @act
-    @rule(ADMINS, via=CHAT)
-    def bot_off(self, slot: SlotId) -> bool:
-        """Убрать бота шлюза: шлюз остаётся на связи с сервером, администратору пишет письмом. Ответ — шлюз на
-        связи (решение уходит сейчас, иначе при подключении; шлюзу чужой линии — когда он придёт с линией
-        сервера)."""
 
     # ── переезд профилей ─────────────────────────────────────────────────────
     @read
@@ -441,7 +435,6 @@ _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "
                            "channel_ports", "trusted_addresses"})
 _ACTS: Final = frozenset({"base_link_put", "prefer", "label", "remove", "device_put", "ping", "rekey", "rekey_cancel", "channel_touch",
                           "say", "lan_nets", "lan_mode", "feeds_put", "smb_tunnel_put", "smb_sync",
-                          "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put",
-                          "bot_off"})
+                          "keep_device_moved", "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put"})
 # модуль есть только в сборке сервера
 SERVED: Final = {"server": _READS | _ACTS}

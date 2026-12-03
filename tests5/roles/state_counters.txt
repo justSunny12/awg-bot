@@ -11,7 +11,7 @@ st_slots gwlink_i1_N — память такта довоза; смену, ко�
 st_slots routing_gw_ping_N — замер по просьбе человека, тактами не зовётся
 st_slots lanmap_text — таблицу адресов вне слотов не читает никто
 st_slots lanmap_error — таблицу адресов вне слотов не читает никто
-st_slots gw_bot_me_N — память имени бота читает только экран; токен и «без бота» несут `gw_token_push_N`, `gw_bot_off_N`
+st_slots gw_bot_me_N — память имени бота читает только экран; токен несёт `gw_token_push_N`
 st_slots gwlink_rekey_cancel_N — очередь отзыва читает только смена ключей; отзыв несёт запись `gwlink_rekey_N`
 st_slots gwlink_seen_N — отметка живой сессии раз в две минуты; открытие и закрытие сессии несёт `gwlink_session_N`
 st_peers last_server_ok — замер каждого такта; скачок и тревога — события в той же транзакции

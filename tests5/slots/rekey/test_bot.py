@@ -1,10 +1,9 @@
-"""Бот шлюза (`bot`, `bot_put`, `bot_off`, `token_slots`): токен меняется только на
-сервере, хранится секретом `GW_BOT_TOKEN_<N>`, бот сервера и бот другого шлюза не годятся, новый токен снимает
-«без бота», кто бот — по ответу мессенджера.
+"""Бот шлюза (`bot`, `bot_put`, `token_slots`): токен меняется только на сервере, хранится секретом
+`GW_BOT_TOKEN_<N>`, бот сервера и бот другого шлюза не годятся, кто бот — по ответу мессенджера.
 
 Цена ошибки: шлюз получает токен бота сервера — два процесса на одном боте, бот сервера замолкает; один бот
-достаётся двум шлюзам; токен оказывается в данных отказа (в чате и журнале); «без бота» остаётся после нового
-токена — шлюз молчит; «нет данных» о боте показан как «бота нет».
+достаётся двум шлюзам; токен оказывается в данных отказа (в чате и журнале); «нет данных» о боте показан как «бота
+нет».
 """
 from __future__ import annotations
 
@@ -25,13 +24,13 @@ def _put(w, n, token, me=None):
 # ── чтение ───────────────────────────────────────────────────────────────────
 
 def test_a_number_without_a_row_has_an_empty_bot(w):
-    assert w.slots.bot(3) == m.Bot(slot=3, token=False, off=False, identity=None)
+    assert w.slots.bot(3) == m.Bot(slot=3, token=False, identity=None)
 
 
 def test_a_slot_without_a_token_has_no_bot_but_is_not_botless(w):
     """«Нет данных» не превращается в «бота нет»."""
     w.slot(1)
-    assert w.slots.bot(1) == m.Bot(slot=1, token=False, off=False, identity=None)
+    assert w.slots.bot(1) == m.Bot(slot=1, token=False, identity=None)
     assert w.slots.channel(1).no_bot is False
 
 
@@ -43,7 +42,7 @@ def test_a_token_is_kept_as_the_secret_of_the_slot(w):
     assert got == m.BotPut(new_bot=False, online=False), "первый токен — «новый бот» или шлюз «на связи»"
     assert w.secrets().get("GW_BOT_TOKEN_1") == TOKEN
     bot = w.slots.bot(1)
-    assert (bot.token, bot.off) == (True, False)
+    assert bot.token is True
     assert bot.identity == m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name)
 
 
@@ -58,15 +57,6 @@ def test_a_new_token_of_the_same_bot_is_not_a_new_bot(w):
     w.slot(1)
     _put(w, 1, TOKEN, GW_ME)
     assert _put(w, 1, SAME_BOT_TOKEN, GW_ME).new_bot is False
-
-
-def test_a_new_token_lifts_no_bot(w):
-    w.slot(1)
-    with w.acts():
-        w.slots.bot_off(1)
-    _put(w, 1, TOKEN, GW_ME)
-    assert w.slots.bot(1).off is False, "«без бота» осталось после нового токена"
-    assert w.slots.channel(1).no_bot is False
 
 
 def test_tokens_of_two_slots_live_apart(w):
@@ -132,31 +122,6 @@ def test_a_token_without_an_answer_is_checked_by_its_number(w):
     assert _put(w, 1, TOKEN).online is False
 
 
-# ── «без бота» ───────────────────────────────────────────────────────────────
-
-def test_no_bot_is_written_and_answers_offline(w):
-    w.slot(1)
-    _put(w, 1, TOKEN, GW_ME)
-    with w.acts():
-        assert w.slots.bot_off(1) is False, "шлюз не на связи назван «на связи»"
-    assert w.slots.bot(1).off is True
-    assert w.slots.channel(1).no_bot is True, "решение «без бота» не видно в канале"
-
-
-def test_no_bot_twice_is_the_same(w):
-    w.slot(1)
-    with w.acts():
-        w.slots.bot_off(1)
-        w.slots.bot_off(1)
-    assert w.slots.bot(1).off is True
-
-
-def test_no_bot_of_a_missing_slot(w):
-    with w.acts(), pytest.raises(ApiError) as e:
-        w.slots.bot_off(3)
-    assert why(e) == ("failed", m.NO_SLOT)
-
-
 # ── перечень для нового токена ───────────────────────────────────────────────
 
 def test_token_slots_name_the_usable_slots(w):
@@ -170,11 +135,9 @@ def test_no_slots_no_token_slots(w):
 
 
 def test_bot_actions_tell_nothing(w):
-    """Токен и «без бота» — решения администратора: событий о них слоты не выпускают."""
+    """Токен — решение администратора: событий о нём слоты не выпускают."""
     w.slot(1)
     _put(w, 1, TOKEN, GW_ME)
-    with w.acts():
-        w.slots.bot_off(1)
     assert w.events("slots").kinds() == []
 
 
@@ -191,6 +154,3 @@ def test_the_bot_names_the_print_of_its_token_not_the_token(w):
     assert got.token_print == prints.section_print("token", TOKEN) and TOKEN not in repr(got)
     _put(w, 1, SAME_BOT_TOKEN, GW_ME)
     assert w.slots.bot(1).token_print == prints.section_print("token", SAME_BOT_TOKEN), "смена токена не видна"
-    with w.acts():
-        w.slots.bot_off(1)
-    assert w.slots.bot(1).token_print == ""

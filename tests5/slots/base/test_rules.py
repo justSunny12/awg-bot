@@ -23,7 +23,7 @@ READS_ADMIN = ("list", "get", "can_add", "by_device", "links", "link", "rekey_st
                "keep", "joins", "join", "join_wait", "join_command", "join_peek", "candidates", "bot", "token_slots",
                "old_uplink")
 ACTS_ADMIN = ("prefer", "label", "remove", "ping", "rekey", "rekey_cancel", "lan_nets", "lan_mode", "smb_tunnel_put",
-              "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put", "bot_off")
+              "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put")
 INTERNAL = ("base_link", "base_link_put", "device_put", "link_state", "snapshot", "channel_alive", "channel_touch", "say", "lan_twins",
             "feeds_put", "feeds", "smb_sync", "keep_block", "keep_device_moved", "fw_links", "channel_ports",
             "trusted_addresses")
@@ -37,12 +37,12 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"slots": slots_api.Api}).items()}
 
 
-def test_the_contract_has_61_operations_39_reads_and_22_acts():
+def test_the_contract_has_60_operations_39_reads_and_21_acts():
     """Перечень операций закрыт: новая операция без решения — не по договору."""
     assert set(OPS) == set(READS_ADMIN) | set(ACTS_ADMIN) | set(INTERNAL), "операции договора разошлись с таблицей"
     reads = {n for n, fn in OPS.items() if kind_of(fn) == "read"}
     acts = {n for n, fn in OPS.items() if kind_of(fn) == "act"}
-    assert (len(OPS), len(reads), len(acts)) == (61, 39, 22)
+    assert (len(OPS), len(reads), len(acts)) == (60, 39, 21)
     assert reads == set(slots_api._READS) and acts == set(slots_api._ACTS), "перечни _READS/_ACTS не по видам"
 
 

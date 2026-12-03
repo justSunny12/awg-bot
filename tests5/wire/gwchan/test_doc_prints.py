@@ -114,10 +114,6 @@ def test_bot_print_is_the_section_print_of_bot_text():
     sec = doc.BotSec(p="telegram", token="12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM")
     assert prints.bot_text(sec) == "p=telegram\ntoken=12345:DUMMYdummyDUMMYdummyDUMMYdummyDUMM\n"
     assert prints.bot_print(sec) == prints.section_print("bot", prints.bot_text(sec))
-    none = doc.BotSec(p="")
-    assert prints.bot_text(none) == prints.NO_BOT_TEXT == "p=\n"
-    assert prints.bot_print(none) == prints.section_print("bot", "p=\n") != "", "«без бота» — тоже значение раздела"
-    assert prints.bot_print(none) != prints.bot_print(sec)
 
 
 def test_admin_print_over_subjects_only():

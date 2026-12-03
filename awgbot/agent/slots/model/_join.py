@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.slots.model._base import (BotIdent, BotToken, JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
+from awgbot.agent.slots.model._base import (BotIdent, JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
                                             SlotId, Version)
 from awgbot.proto.types import Addr4, Max, Min, Moment, SysText
 
@@ -13,23 +13,13 @@ from awgbot.proto.types import Addr4, Max, Min, Moment, SysText
 # ── бот шлюза ────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Bot:
-    """Бот шлюза по номеру слота (строки слота может ещё не быть): токен на сервере есть, администратор решил
-    «без бота», кто он (`None` — не известно); `token_print` — отпечаток нынешнего токена
-    (`wire.gwchan.prints.section_print("token", токен)`, сам токен не выводится; пусто — токена нет): по нему
-    соседи сверяют, сменился ли токен."""
+    """Бот шлюза по номеру слота (строки слота может ещё не быть): токен на сервере есть, кто он (`None` — не
+    известно); `token_print` — отпечаток нынешнего токена (`wire.gwchan.prints.section_print("token", токен)`, сам
+    токен не выводится; пусто — токена нет): по нему соседи сверяют, сменился ли токен."""
     slot: SlotId
     token: bool
-    off: bool
     identity: BotIdent | None
     token_print: Annotated[str, Max(64)] = ""
-
-
-@dataclass(frozen=True)
-class BotChoice:
-    """Бот шлюза при сопряжении: токен, либо `keep` — токен у слота уже записан, либо ни того ни другого —
-    шлюз без бота."""
-    token: BotToken | None
-    keep: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,7 +41,7 @@ class JoinHost:
 class Join:
     """Сопряжение слота. `row` — строка слота уже есть (у нового слота до верного кода — нет); `kit` — выпуска
     этой версии в открытом доступе нет: шлюз ставится только из набора; `hosts` — адреса шлюза по порядку,
-    последний — живой сессии; `left` — попыток кода осталось; `no_bot` — шлюз подключается без бота."""
+    последний — живой сессии; `left` — попыток кода осталось."""
     slot: SlotId
     id: JoinId
     kind: JoinKind
@@ -63,7 +53,6 @@ class Join:
     expires_at: Moment
     hosts: list[JoinHost]
     left: Annotated[int, Min(0), Max(3)]
-    no_bot: bool
 
 
 @dataclass(frozen=True)
@@ -128,7 +117,7 @@ class RekeyStarted:
 
 @dataclass(frozen=True)
 class OldUplink:
-    """Слот, чей шлюз ещё не поднимал аплинк нового интерфейса переезда профилей; `no_bot` — подтверждать
-    аплинк придётся на самом шлюзе."""
+    """Слот, чей шлюз ещё не поднимал аплинк нового интерфейса переезда профилей; `no_bot` — своего бота у
+    шлюза нет (по снимку): подтверждать аплинк придётся на самом шлюзе."""
     slot: SlotId
     no_bot: bool

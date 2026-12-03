@@ -4,7 +4,7 @@
 Отпечаток раздела — sha256(«awgbot-cfg-v1» ‖ раздел ‖ канонический текст), первые 16 знаков; пустой текст
 (заглушка: ящик не задан, раздела нет) — пустой отпечаток. Простой хэш, не HMAC ключом канала: значения сервер
 и так знает, а отпечаток не должен меняться при смене ключей линка. Отпечаток раздела `bot` — от его
-канонического текста (`bot_text`): поставщик и токен; «без бота» — тот же раздел с пустым поставщиком.
+канонического текста (`bot_text`): поставщик и токен.
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from awgbot.agent.wire.ident import Entry, descriptor_print
 
 PRINT_LEN: Final = 16
 DOMAIN: Final = "awgbot-cfg-v1"
-NO_BOT_TEXT: Final = "p=\n"                      # «без бота»: section_print("bot", NO_BOT_TEXT)
 
 
 def section_print(section: str, text: str) -> Print:
@@ -61,9 +60,7 @@ def server_print(name: str) -> Print:
 
 
 def bot_text(sec: BotSec) -> str:
-    """«p=<поставщик>\ntoken=<токен>\n»; без бота — `NO_BOT_TEXT`."""
-    if not sec.p:
-        return NO_BOT_TEXT
+    """«p=<поставщик>\ntoken=<токен>\n»."""
     return f"p={sec.p}\ntoken={sec.token}\n"
 
 

@@ -22,7 +22,7 @@ from typing import Callable, Mapping, Protocol, Sequence
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.kernel.sched import Job, Task
-from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidate, Cfg, Channel, ChannelPorts, Code,
+from awgbot.agent.slots.model import (Bot, BotPut, BotToken, Candidate, Cfg, Channel, ChannelPorts, Code,
                                       Delivery, Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link,
                                       LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
@@ -278,7 +278,7 @@ class JoinPart(Protocol):
 
     def candidates(self) -> list[Candidate]: ...
 
-    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None, bot: BotChoice) -> Issued: ...
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued: ...
 
     def join_code(self, slot: SlotId, join: JoinId, code: Code) -> JoinVerdict: ...
 
@@ -385,15 +385,13 @@ class RekeyPart(Protocol):
 
 
 class BotPart(Protocol):
-    """Бот (`bot/**`): бот шлюза — токен, «без бота», кто он."""
+    """Бот (`bot/**`): бот шлюза — токен, кто он."""
 
     def bot(self, slot: SlotId) -> Bot: ...
 
     def token_slots(self) -> list[SlotId]: ...
 
     def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> BotPut: ...
-
-    def bot_off(self, slot: SlotId) -> bool: ...
 
     def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> None: ...
 
@@ -403,10 +401,10 @@ class BotPart(Protocol):
         отметки мог устареть); файл секретов не читается — тоже `None`: раздела нет, бот шлюза не трогается."""
         ...
 
-    def after_code(self, slot: SlotId, *, no_bot: bool, new: bool) -> None:
-        """Решение о боте при верном коде сопряжения (в транзакции вызывающего): `no_bot` — токен слота прочь,
-        «без бота» — шлюзу документом; токен у слота есть — отметка «введён», прежнее «без бота» снято; новый слот
-        (`new`) без токена — решение о прежнем слоте с этим номером снято. Секреты не пишутся — `OSError` как есть."""
+    def after_code(self, slot: SlotId) -> None:
+        """Токен слота при верном коде сопряжения (в транзакции вызывающего): токен у слота есть (введён при
+        подключении или стоял) — отметка «введён», шлюзу его повезёт документ; токена нет — ничего: шлюз ждёт
+        токен. Файл секретов не прочитан — `OSError` как есть."""
         ...
 
 

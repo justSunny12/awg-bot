@@ -1,6 +1,6 @@
 """_awaited.py — что ждёт человека на самом шлюзе: вопросы шлюза без бота и уведомления шлюза с ботом до /start.
 
-Шлюз без бота (решение администратора либо снимок без адаптера Telegram) чата не имеет: о разделе документа,
+Шлюз без бота (снимок назвал адаптеры, и адаптера бота среди них нет) чата не имеет: о разделе документа,
 копии настроек, ключах линка, которые он держит до ответа человека на нём, сервер говорит одним событием на
 ожидание (`evt_gateway_answer_awaited`, вариант — раздел) и снимает ждущее, когда ожидание кончилось само. У шлюза
 с ботом вопрос задаёт его бот — сервер молчит. «Нет данных» не превращается в «бота нет»: снимка с адаптерами
@@ -12,35 +12,22 @@
 """
 from __future__ import annotations
 
-import logging
 from typing import Final, Iterable, Mapping
 
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
-
-log = logging.getLogger("awgbot.agent.slots")
 
 # разделы документа, решения по которым ждут на шлюзе (те же, что у строки ожидания карточки)
 SECTIONS: Final = ("uplink", "mail", "admin")
 ATTN_MAX: Final = 999
 
 
-def no_bot(ctx: Ctx, slot: int, snap: Snapshot | None) -> bool:
-    """У шлюза слота своего бота нет: решение администратора или снимок, где адаптеров Telegram нет. Бот слота не
-    прочитан — решения не знаем: судим только по снимку."""
-    try:
-        off = bool(ctx.parts.bot.bot(SlotId(int(slot))).off)
-    except Exception as e:                                # noqa: BLE001 — решение не узнать: «нет данных»
-        if ctx.live.tell_once(f"{int(slot)}:awaited_bot:{e}"):
-            log.warning("slots: бот шлюза слота %s не прочитан: %s", slot, e)
-        off = False
-    if off:
-        return True
+def no_bot(snap: Snapshot | None) -> bool:
+    """Своего бота у шлюза нет: снимок назвал адаптеры, и адаптера бота среди них нет. Снимка нет или он
+    адаптеров не назвал — «нет данных», а не «бота нет»."""
     adapters = snap.adapters if snap is not None else None
     return adapters is not None and not any(a.p == ident.PROVIDER for a in adapters)
 

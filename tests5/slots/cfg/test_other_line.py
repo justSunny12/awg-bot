@@ -7,6 +7,9 @@
 """
 from __future__ import annotations
 
+from awgbot.agent.wire.gwchan import doc
+
+from .._make import TOKEN
 from ._make import Sess, first_doc
 
 
@@ -49,14 +52,14 @@ def test_the_drift_tick_says_nothing_about_the_card(w):
     assert w.events("slots").of("evt_gateway_config_drift") == []
 
 
-def test_a_bot_decision_for_the_card_waits_and_goes_with_the_line(w):
-    """Решение для слота чужой линии записывается и уходит, когда шлюз придёт с линией сервера: первое `hello`
-    линии сервера снимает состояние, и документ несёт решение «без бота»."""
+def test_a_token_for_the_card_waits_and_goes_with_the_line(w):
+    """Токен для слота чужой линии записывается и уходит, когда шлюз придёт с линией сервера: первое `hello`
+    линии сервера снимает состояние, и документ несёт токен."""
     _card(w)
     with w.admin_acts():
-        w.slots.bot_off(2)
+        assert w.slots.bot_put(2, TOKEN, None).online is False, "шлюз чужой линии назван «на связи»"
     assert w.slots.get(2).usable is False
     s = Sess(w, 2)
     assert w.slots.get(2).usable is True
     d = first_doc(s)
-    assert d.bot is not None and d.bot.p == "", "решение, принятое для карточки, потеряно"
+    assert d.bot == doc.BotSec(p="telegram", token=TOKEN), "токен, введённый для карточки, потерян"
