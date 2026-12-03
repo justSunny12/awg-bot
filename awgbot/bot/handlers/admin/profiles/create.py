@@ -144,9 +144,7 @@ async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, An
     bot, chat, mid = show.origin(cb)
     if await db.run(nav.live, chat) != mid:
         await show.dim(bot, chat, mid)          # живое меню погасит показ главной — второй раз не трогать
-    ctx.pop("bot", None)
-    ctx.pop("chat_id", None)
-    parts = await screens.render("main", chat_id=chat, state=state, db=db, **ctx)
+    parts = await screens.render("main", 0, ctx, chat_id=chat, state=state, db=db)
     if parts is not None:
         await show.send_menu_to(bot, db, chat, *parts)
 

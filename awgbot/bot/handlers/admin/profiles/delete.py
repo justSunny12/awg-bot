@@ -11,14 +11,14 @@ from __future__ import annotations
 from typing import Any, Final
 
 from aiogram import F, Router
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.users.model import SERVICE
-from awgbot.bot import show
+from awgbot.bot import reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
@@ -33,7 +33,7 @@ WORDS: Final = {**common.GONE, SERVICE: words.ADMIN_UNDELETABLE}
 
 def _lent(x: Lent) -> words.Lent:
     """Держатель переданного устройства: подпись и аккаунт его Telegram, пока их нет — имя профиля."""
-    b = common.telegram_of(x.holder.bindings)
+    b = reads.telegram_of(x.holder.bindings)
     if b is not None:
         return b.label or x.holder.name, int(b.subject), b.handle or "", x.device.name
     return x.holder.name, 0, "", x.device.name
@@ -53,7 +53,7 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
     await cb.answer()
 
 
-async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:
+async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **data: Any) -> None:
     n = callback_data.client_id
     try:
         p = await common.profile(link, n)
@@ -67,14 +67,9 @@ async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link
         await show.edit(cb, db, words.delete_partial(p.name, left), kb.client_delete_retry(n))
         await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
         return
-    await cb.answer()
-    bot, chat, mid = show.origin(cb)
-    await show.edit(cb, db, words.deleted_note(p.name, len(removed.gone)), None)
-    parts = await listing.parts(link, chat)
-    if isinstance(cb.message, Message):
-        await show.send_menu(cb.message, db, *parts, keep=mid)       # след уже без кнопок — второй раз не гасить
-    else:
-        await show.send_menu_to(bot, db, chat, *parts)
+    chat = show.origin(cb)[1]
+    await show.done_anew(cb, db, words.deleted_note(p.name, len(removed.gone)), lambda: listing.parts(link, chat),
+                         data, link=link)
 
 
 def make_router() -> Router:

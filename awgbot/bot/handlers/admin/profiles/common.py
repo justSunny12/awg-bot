@@ -1,6 +1,5 @@
 """common.py — помощники раздела профилей: профиль по номеру, ответы пачки чтений, предметный отказ агента словами
-раздела, имя бота для ссылок, помощники диалогов ввода, обход страниц списков агента, все устройства профиля,
-привязка Telegram, ручные причины блокировки.
+раздела, имя бота для ссылок, помощники диалогов ввода, все устройства профиля, ручные причины блокировки.
 
 Профиль по номеру читается двумя способами, оба здесь: `profile` — отказ «профиля нет» наружу, его ловит обработчик
 своей таблицей; `profile_of` — `None`, для вида реестра и развилки «нет — другой экран». Таблица «профиля нет» одна
@@ -21,7 +20,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Awaitable, Callable, Final, Mapping, Sequence, TypeVar, get_args
+from typing import Any, Final, Mapping, Sequence, get_args
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
@@ -31,7 +30,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import show
+from awgbot.bot import reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.store import Db, content
 from awgbot.proto.errors import RemoteError
@@ -39,11 +38,8 @@ from awgbot.proto.types import Page
 from awgbot.render.textfmt.atoms import Toast, fail, toast_cap
 
 PAGE: Final = 200                     # страница списков агента (`users.list`, `devices.list`): наибольшая по договору
-TELEGRAM: Final = "telegram"
 GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
 MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)     # ручные причины блокировки профиля, по порядку договора
-
-T = TypeVar("T")
 
 
 async def profile(link: Link, n: int) -> Profile:
@@ -107,8 +103,6 @@ async def keep_input(db: Db, message: Message) -> None:
 async def back(message: Message, db: Db, state: FSMContext, data: Mapping[str, Any], ctx: dict[str, Any], *,
                note: str = "") -> None:
     """Экран-контекст диалога новым сообщением с итогом; пустые `data` — главная."""
-    ctx.pop("bot", None)
-    ctx.pop("chat_id", None)
     await show.back_to_context(message, db, data, note=note, state=state, **ctx)
 
 
@@ -120,31 +114,14 @@ async def gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any])
 
 # ── чтения ───────────────────────────────────────────────────────────────────
 
-async def pages(fetch: Callable[[int], Awaitable[Page[T]]], first: Page[T] | None = None) -> AsyncIterator[Page[T]]:
-    """Страницы списка агента по очереди, курсором ответа: `fetch(after)` читает страницу с курсора, `first` —
-    первая, если она уже пришла пачкой. Следующая читается, только когда её просят: вызывающий, который нашёл всё
-    нужное, выходит раньше и лишних чтений не делает."""
-    page = first if first is not None else await fetch(0)
-    while True:
-        yield page
-        if page.next is None:
-            return
-        page = await fetch(int(page.next))
-
-
 async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
     """Все устройства владельца; `first` — первая страница, если она уже пришла пачкой."""
     devices = link.of(devices_api.Api, "devices")
     out: list[Device] = []
-    async for page in pages(lambda after: devices.list(n, after, PAGE), first):
+    async for page in reads.pages(lambda after: devices.list(n, after, PAGE), first):
         out += page.items
     return out
 
 
-def telegram_of(bindings: Sequence[Any]) -> Any | None:
-    """Привязка Telegram среди привязок участника — первая; нет её — `None`."""
-    return next((b for b in bindings if b.provider == TELEGRAM), None)
-
-
-__all__ = ["GONE", "MANUAL", "PAGE", "TELEGRAM", "back", "batch_ok", "bot_name", "devices_all", "gone", "keep_input",
-           "pages", "profile", "profile_of", "refused", "telegram_of", "why"]
+__all__ = ["GONE", "MANUAL", "PAGE", "back", "batch_ok", "bot_name", "devices_all", "gone", "keep_input", "profile",
+           "profile_of", "refused", "why"]

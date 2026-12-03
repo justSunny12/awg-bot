@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable
 from aiogram import Router
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import show
+from awgbot.bot import screens, show
 from awgbot.render import chat
 
 # главная роли новым сообщением в чат: (бот, номер чата, данные обновления) — панели рисуют разделы
@@ -35,9 +35,8 @@ async def answer_stale(cb: CallbackQuery, show_main: ShowMain, **ctx: Any) -> No
     msg = cb.message
     if msg is not None:
         await show.dim(bot, msg.chat.id, msg.message_id)
-    # бот уходит первым аргументом; тот же объект в данных обновления дал бы второе значение того же имени
-    ctx.pop("bot", None)
-    await show_main(bot, msg.chat.id if msg is not None else cb.from_user.id, **ctx)
+    # бот и чат уходят первыми аргументами; служебные имена в данных обновления дали бы второе значение того же имени
+    await show_main(bot, msg.chat.id if msg is not None else cb.from_user.id, **screens.context(ctx))
 
 
 def make_router(show_main: ShowMain) -> Router:

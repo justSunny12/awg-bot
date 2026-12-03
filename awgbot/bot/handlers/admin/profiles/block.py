@@ -4,7 +4,7 @@
 Экран блокировки один: тумблер приостановки (только у подписки со сроком) и тумблер «уведомить», «✖️ Отмена» и
 «🔒 Заблокировать». Состояние тумблеров — в данных кнопок, а не в диалоге: нажатие тумблера приходит сюда же с
 новым состоянием, первое открытие (вид пуст) — оба включены. После блокировки и снятия — карточка на месте
-экрана и всплывашка исхода. Снятие: ручная причина одна (или ни одной) — снимается сразу; несколько — выбор, что
+экрана и всплывашка исхода (профиль пропал в ту же секунду — главная с той же всплывашкой). Снятие: ручная причина одна (или ни одной) — снимается сразу; несколько — выбор, что
 снять, или «🔓 Снять все» одним действием.
 
 Чего бот не решает: можно ли закрыть профиль (администратора и служебный — отказ агента), что делается с
@@ -42,10 +42,11 @@ def _people(link: Link) -> Any:
     return link.of(people_api.Api, "people")
 
 
-async def _card(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, said: str = "") -> None:
-    """Карточка профиля на месте экрана блокировки и всплывашка `said` (пусто — пустой ответ)."""
-    await show.edit(cb, db, *await card.parts(link, clock, p))
-    await cb.answer(toast(said) if said else None)
+async def _done(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, said: str,
+                data: dict[str, Any]) -> None:
+    """Действие удалось: карточка на месте экрана блокировки и всплывашка `said`; профиль пропал в ту же секунду
+    — главная с той же всплывашкой (помощник показа)."""
+    await show.done_here(cb, db, lambda: card.parts(link, clock, p), data, toast=toast(said), link=link, clock=clock)
 
 
 async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, **_: Any) -> None:
@@ -65,7 +66,8 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link:
     await cb.answer()
 
 
-async def on_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
+async def on_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock,
+                   **data: Any) -> None:
     """«🔒 Заблокировать»: `days` `-1` — без приостановки, `0` — до снятия."""
     notify = callback_data.kind == "notified"
     days = callback_data.days
@@ -73,24 +75,27 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link
         p = await common.profile(link, callback_data.ref)
         await _people(link).block(int(p.id), "admin_notified" if notify else "admin_silent",
                                   None if days < 0 else days)
-        await _card(cb, db, link, clock, p, words.profile_blocked(p.name, silent=not notify))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
+        return
+    await _done(cb, db, link, clock, p, words.profile_blocked(p.name, silent=not notify), data)
 
 
-async def _unblock(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, reasons: list[str]) -> None:
+async def _unblock(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, reasons: list[str],
+                   data: dict[str, Any]) -> None:
     """Снять `reasons` одним действием и показать карточку; снимать нечего — без действия, исход тот же, что
     в 4.2.x (карточка и всплывашка)."""
     try:
         if reasons:
             await _people(link).unblock(int(p.id), reasons)
-        await _card(cb, db, link, clock, p, words.profile_unblocked(p.name))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
+        return
+    await _done(cb, db, link, clock, p, words.profile_unblocked(p.name), data)
 
 
 async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock,
-                          **_: Any) -> None:
+                          **data: Any) -> None:
     """«🔓 Разблокировать»: одна ручная причина или ни одной — снять сразу; несколько — выбор."""
     try:
         p = await common.profile(link, callback_data.ref)
@@ -101,13 +106,14 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, lin
     manual: list[str] = [r for r in common.MANUAL if r in closure.reasons]
     if len(manual) <= 1:
         # ни одной — «все»: агент снимает только стоящие, а ручная могла встать между чтением и нажатием
-        await _unblock(cb, db, link, clock, p, manual or list(common.MANUAL))
+        await _unblock(cb, db, link, clock, p, manual or list(common.MANUAL), data)
         return
     await show.edit(cb, db, words.unblock_profile_ask(p.name), kb.block_unblock_reasons(PROFILE, int(p.id), manual))
     await cb.answer()
 
 
-async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
+async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock,
+                     **data: Any) -> None:
     """Выбранная причина или «🔓 Снять все» — одним действием."""
     kind = callback_data.kind
     reasons = list(common.MANUAL) if kind == "all" else [r for r in common.MANUAL if kb.kind_of(r) == kind]
@@ -116,16 +122,18 @@ async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Li
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    await _unblock(cb, db, link, clock, p, reasons)
+    await _unblock(cb, db, link, clock, p, reasons, data)
 
 
 async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
     """«✖️ Отмена» экрана блокировки и «⬅️ Отмена» выбора причины — карточка."""
     try:
         p = await common.profile(link, callback_data.ref)
-        await _card(cb, db, link, clock, p)
+        await show.edit(cb, db, *await card.parts(link, clock, p))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
+        return
+    await cb.answer()
 
 
 def make_router() -> Router:

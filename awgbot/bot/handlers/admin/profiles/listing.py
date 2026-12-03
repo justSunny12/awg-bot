@@ -22,7 +22,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Online
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
-from awgbot.bot import paging, show
+from awgbot.bot import paging, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.handlers.admin.profiles import common
@@ -36,7 +36,7 @@ async def _owners(link: Link) -> list[Profile]:
     """Владельцы без профиля администратора, в порядке списка агента."""
     users = link.of(users_api.Api, "users")
     out: list[Profile] = []
-    async for page in common.pages(lambda after: users.list("name", after, common.PAGE)):
+    async for page in reads.pages(lambda after: users.list("name", after, common.PAGE)):
         out += [p for p in page.items if p.kind == "owner" and not p.admin]
     return out
 

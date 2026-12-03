@@ -33,7 +33,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Online, RfShown, Total
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Run, UpdatesState
-from awgbot.bot import show
+from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import admin as kb
 from awgbot.bot.store import Db
@@ -143,9 +143,7 @@ async def on_refresh(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) 
     await cb.answer(words.REFRESHING)
     await refresh(data["link"])
     _, chat, _ = show.origin(cb)
-    data.pop("bot", None)
-    data.pop("chat_id", None)
-    await show.edit_nav(cb, db, *await render(chat_id=chat, state=state, db=db, **data))
+    await show.edit_nav(cb, db, *await render(**screens.context(data, chat_id=chat, state=state, db=db)))
 
 
 __all__ = ["on_refresh", "refresh", "render"]

@@ -16,7 +16,7 @@ from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import NOT_PAUSED, Resumed, Sub
@@ -42,20 +42,13 @@ def _who(p: Profile, port: Any) -> str:
     return profile_link(p.name, int(p.id), common.bot_name(port), admin=p.admin)
 
 
-def _ctx(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, port: Any,
-         data: dict[str, Any]) -> dict[str, Any]:
-    """Данные обновления для сборщиков реестра экранов."""
-    data.pop("bot", None)
-    return dict(data, chat_id=show.origin(cb)[1], state=state, db=db, link=link, clock=clock, port=port)
-
-
-async def _not_paused(cb: CallbackQuery, n: int, ctx: dict[str, Any]) -> None:
+async def _not_paused(cb: CallbackQuery, db: Db, n: int, data: dict[str, Any], **ctx: Any) -> None:
     """Паузы нет: всплывашка, затем карточка на месте экрана. Профиль пропал — вид `cl` отдаёт главную; пропал
     между чтениями карточки — экрана нет, остаётся одна всплывашка."""
     await cb.answer(Toast.not_paused, show_alert=True)
-    shown = await screens.render("cl", n, **ctx)
+    shown = await screens.render("cl", n, data, chat_id=show.origin(cb)[1], db=db, **ctx)
     if shown is not None:
-        await show.edit(cb, ctx["db"], *shown)
+        await show.edit(cb, db, *shown)
 
 
 async def _ask(link: Link, port: Any, n: int, on: bool) -> tuple[str, InlineKeyboardMarkup]:
@@ -77,7 +70,7 @@ async def on_resume(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     p: Profile = got[0]
     sub: Sub = got[1]
     if sub.pause is None:
-        await _not_paused(cb, n, _ctx(cb, state, db, link, clock, port, data))
+        await _not_paused(cb, db, n, data, state=state, link=link, clock=clock, port=port)
         return
     await state.clear()
     await notify.reset_notify(state)
@@ -103,27 +96,21 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
     """Подтверждено — снятие с «уведомить» из данных диалога; всплывашка, след итога, карточка новым."""
     n = callback_data.client_id
     on = await notify.notify_on(state)
-    ctx = _ctx(cb, state, db, link, clock, port, data)
+    ctx = dict(state=state, link=link, clock=clock, port=port)
     try:
         p = await common.profile(link, n)
         done: Resumed = await link.of(subscription_api.Api, "subscription").resume(n, on)
     except RemoteError as e:
         if common.why(e) == NOT_PAUSED:
             await state.clear()
-            await _not_paused(cb, n, ctx)
+            await _not_paused(cb, db, n, data, **ctx)
             return
         await common.refused(cb, e, FAILS)
         return
     await state.clear()
-    await cb.answer(Toast.pause_lifted)
-    await show.edit(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end))
-    message = cb.message
-    if not isinstance(message, Message):
-        return
-    # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — экрана нет, остаётся след
-    shown = await screens.render("cl", n, **ctx)
-    if shown is not None:
-        await show.send_menu(message, db, *shown, keep=show.origin(cb)[2])
+    # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — главная помощником показа
+    await show.done_anew(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end), ("cl", n), data,
+                         toast=Toast.pause_lifted, **ctx)
 
 
 def make_router() -> Router:

@@ -95,9 +95,10 @@ def test_why_there_is_no_access_has_one_source_with_the_main_of_the_user():
         client.TRAFFIC_EXHAUSTED, client.PAUSED, client.EXPIRED]
 
 
-def test_the_pause_count_is_of_a_year_or_a_month_only_and_an_empty_one_without_a_cap_is_shown():
+def test_the_pause_count_is_of_a_year_or_a_month_only_and_without_a_cap_it_is_the_bare_count():
     assert [words.pause_line(3, 5, k) for k in ("day", "week", None)] == ["", "", ""]
-    assert words.pause_line(0, 0, "month") != "" and words.pause_line(0, 0, "year") != ""
-    left = words.pause_line(2, 0, "month")           # потолок выключен настройкой, счёт остался
-    assert left and left == words.pause_line(2, 1, "month").replace("— 1", "— 0")
+    assert words.pause_line(0, 0, "month") == "" and words.pause_line(0, 0, "year") == ""
+    left = words.pause_line(2, 0, "month")           # потолок выключен настройкой, счёт остался — одно число
+    assert left and words.pause_line(2, 24, "month") == left + " из 24"
+    assert words.pause_line(30, 0, "month") == words.pause_line(2, 0, "month").replace("2", "30")
     assert words.pause_line(0, 24, "month") != ""    # потолок есть — пустой счёт виден

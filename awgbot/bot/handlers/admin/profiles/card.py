@@ -2,7 +2,7 @@
 `/start cl-<n>`, возврат после ввода, «✖️ Отмена»).
 
 Сначала профиль одним чтением: у профиля администратора карточки нет — его устройства и доступ через шлюзы на
-главной, и туда нажатие и ссылка ведут; профиля нет (и тогда, когда он пропал между чтениями) — нажатию
+главной, и туда нажатие и ссылка ведут (ссылка на служебный — тоже: карточки у него нет); профиля нет (и тогда, когда он пропал между чтениями) — нажатию
 всплывашка, единственный ответ (иначе она теряется), ссылке — главная. Дальше
 — чтения карточки одной пачкой и, где нужно, второй: счёт приостановки зависит от вида подписки, ход переезда —
 от того, идёт ли он. Действий карточка не зовёт.
@@ -34,7 +34,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, RfShown, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile, Recipient
-from awgbot.bot import screens, show
+from awgbot.bot import reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
@@ -52,7 +52,7 @@ from awgbot.render.textfmt.base import tg_link
 def _name(p: Profile, people: list[Recipient]) -> str:
     """Имя профиля ссылкой на учётку Telegram его участника; привязки нет — просто имя."""
     for r in people:
-        b = common.telegram_of(r.bindings)
+        b = reads.telegram_of(r.bindings)
         if b is not None:
             return tg_link(p.name, b.subject, b.handle)
     return tg_link(p.name, 0)
@@ -60,7 +60,7 @@ def _name(p: Profile, people: list[Recipient]) -> str:
 
 def _holder(lent: Lent) -> str:
     """Как звать держателя на кнопке: подпись его учётки Telegram, пока её нет — имя профиля."""
-    label = next((b.label for b in lent.holder.bindings if b.provider == common.TELEGRAM and b.label), "")
+    label = next((b.label for b in lent.holder.bindings if b.provider == reads.TELEGRAM and b.label), "")
     return label or lent.holder.name
 
 
@@ -132,12 +132,12 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
-    """Вид `cl`: профиля нет или он администратора — экраном вида служит главная: ссылка правит живое меню на
-    месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается. Профиль пропал между
-    чтениями — экрана нет (вызывающий покажет главную), а не упавший сборщик."""
+    """Вид `cl`: профиля нет, он администратора или служебный — экраном вида служит главная: ссылка правит живое
+    меню на месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается. Профиль пропал
+    между чтениями — экрана нет (вызывающий покажет главную), а не упавший сборщик."""
     link: Link = ctx["link"]
     p = await common.profile_of(link, ref)
-    if p is None or p.admin:
+    if p is None or p.admin or p.service:
         return await home.render_main(**ctx)
     try:
         return await parts(link, ctx["clock"], p)
@@ -163,8 +163,8 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
         return
     if shown is None:
         chat = show.origin(cb)[1]
-        data.pop("bot", None)
-        main = await home.render_main(chat_id=chat, state=state, db=db, link=link, clock=clock, **data)
+        main = await home.render_main(**screens.context(data, chat_id=chat, state=state, db=db, link=link,
+                                                        clock=clock))
         if main is not None:
             await show.edit(cb, db, *main)
         await cb.answer()

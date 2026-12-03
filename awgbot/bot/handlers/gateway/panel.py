@@ -33,7 +33,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Resources
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.sshaccess.model import PortFact, SshdOwner
-from awgbot.bot import show
+from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import gateway as kb
 from awgbot.bot.store import Db
@@ -155,9 +155,7 @@ async def on_refresh(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) 
     await state.clear()
     await cb.answer(words.REFRESHING)
     await refresh(data["link"])
-    data.pop("bot", None)
-    data.pop("chat_id", None)
-    await show.edit_nav(cb, db, *await render(state=state, db=db, **data))
+    await show.edit_nav(cb, db, *await render(**screens.context(data, state=state, db=db)))
 
 
 __all__ = ["on_refresh", "refresh", "render"]

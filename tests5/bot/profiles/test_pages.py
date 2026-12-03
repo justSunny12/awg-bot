@@ -20,7 +20,7 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
-from awgbot.bot import paging, routers
+from awgbot.bot import paging, reads, routers
 from awgbot.bot.callbacks import BlockCB, Menu
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.proto.types import Moment, Page
@@ -66,16 +66,16 @@ THREE = [Page(items=(1, 2), next=2), Page(items=(3,), next=3), Page(items=(4,), 
 
 async def test_pages_go_by_the_cursor_one_by_one_and_the_first_may_come_with_a_batch():
     asked, fetch = _fetcher(THREE)
-    got = [x async for page in common.pages(fetch) for x in page.items]
+    got = [x async for page in reads.pages(fetch) for x in page.items]
     assert got == [1, 2, 3, 4] and asked == [0, 2, 3]
     asked, fetch = _fetcher(THREE[1:])
-    got = [x async for page in common.pages(fetch, THREE[0]) for x in page.items]
+    got = [x async for page in reads.pages(fetch, THREE[0]) for x in page.items]
     assert got == [1, 2, 3, 4] and asked == [2, 3]
 
 
 async def test_a_walk_left_after_the_first_page_reads_one_page():
     asked, fetch = _fetcher(THREE)
-    async for _ in common.pages(fetch):
+    async for _ in reads.pages(fetch):
         break
     assert asked == [0]
 

@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 from aiogram import Bot
@@ -251,16 +251,76 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
                           state: FSMContext | None = None, **ctx: Any) -> None:
     """После ввода: убрать приглашение и ввод, показать экран-контекст новым сообщением с итогом
     первой строкой. Экрана нет (объект пропал, старый диалог) — главная роли; нет и её — ничего. Итог
-    клеит показ, сборщику экрана он не передаётся."""
+    клеит показ, сборщику экрана он не передаётся. `ctx` — данные обновления как есть: служебные имена снимает
+    реестр."""
     chat = message.chat.id
     await cleanup_content(_bot(message), db, chat)
-    parts = await screens.render(str(data.get("ctx_kind") or "main"), int(data.get("ctx_ref") or 0),
-                                 chat_id=chat, state=state, **ctx)
+    parts = await screens.render(str(data.get("ctx_kind") or "main"), int(data.get("ctx_ref") or 0), ctx,
+                                 chat_id=chat, state=state)
     if parts is None:
-        parts = await screens.render("main", chat_id=chat, **ctx)
+        parts = await screens.render("main", 0, ctx, chat_id=chat)
     if parts is None:
         return
     await send_menu(message, db, *parts, note=note)
+
+
+# ── экран после действия ─────────────────────────────────────────────────────
+#
+# Действие удалось — дальше одно правило у всех разделов: исход говорится всегда, кнопок исполненного действия на
+# экране не остаётся; затем — экран-цель; не собрался — главная роли; не собралась и она — остаётся сказанный исход.
+# «Не собрался» — и «экрана нет» (объект пропал, список пуст), и отказ чтения: отказ — строкой журнала, входу не
+# поднимается — исход человеку уже сказан, а слова входа «не выполнено» были бы неправдой. Между действием и показом
+# обработчик сам агента не читает: слова исхода — из ответа действия и прочитанного до него, экран собирает цель.
+# Формы — по экрану, как в 4.2.0: «на месте» (`done_here`) — цель на месте нажатого, затем всплывашка исхода; при
+# полном отказе нажатое гаснет (итог строкой — остаётся следом); «след и новым» (`done_anew`) — всплывашка исхода,
+# нажатое — след итога без кнопок, цель новым сообщением ниже. После ввода — `back_to_context` (та же цепочка).
+
+# цель: сборщик (`None` — экрана нет) или вид реестра с параметром
+Target = Callable[[], Awaitable[screens.Parts | None]] | tuple[str, int]
+
+
+async def _settle(target: Target, data: Mapping[str, Any], chat: int, extra: dict[str, Any]) -> screens.Parts | None:
+    """Экран-цель, не собрался — главная роли, не собралась и она — `None`."""
+    if isinstance(target, tuple):
+        parts = await screens.render(target[0], target[1], data, chat_id=chat, **extra)
+    else:
+        try:
+            parts = await target()
+        except Exception as e:                             # noqa: BLE001 — отмена задачи проходит мимо
+            log.warning("экран после действия в чате %d не собрался: %s", chat, type(e).__name__)
+            parts = None
+    if parts is None:
+        parts = await screens.render("main", 0, data, chat_id=chat, **extra)
+    return parts
+
+
+async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
+                    alert: bool = False, note: str = "", **extra: Any) -> None:
+    """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого с итогом `note` первой строкой,
+    затем всплывашка `toast` (пусто — пустой ответ). Не собралось ничего — итог строкой остаётся следом без кнопок,
+    без строки нажатое гаснет. `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
+    bot, chat, mid = origin(cb)
+    parts = await _settle(target, data, chat, dict(extra, db=db))
+    if parts is not None:
+        await edit(cb, db, *parts, note=note)
+    elif note:
+        await edit(cb, db, note, None)
+    else:
+        await dim(bot, chat, mid)
+    await cb.answer(toast or None, show_alert=alert)
+
+
+async def done_anew(cb: CallbackQuery, db: Db, trace: str, target: Target, data: Mapping[str, Any], *,
+                    toast: str = "", alert: bool = False, **extra: Any) -> None:
+    """Действие удалось, форма «след и новым»: всплывашка `toast`, нажатое — след `trace` без кнопок, цель (или
+    главная) новым сообщением ниже; не собралось ничего — остаётся след."""
+    await cb.answer(toast or None, show_alert=alert)
+    await edit(cb, db, trace, None)
+    bot, chat, mid = origin(cb)
+    parts = await _settle(target, data, chat, dict(extra, db=db))
+    if parts is not None:
+        # след уже без кнопок — второй раз не гасить
+        await _send_menu(bot, db, chat, *parts, "", keep=mid)
 
 
 async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new: bool = False,
@@ -268,10 +328,10 @@ async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new:
     """Экран реестра по ссылке /start <параметр>: команда убирается из чата (она служебная — и
     когда экрана нет), экран — на месте живого меню, как переход по кнопке. new — ссылка из
     уведомления: живое меню может быть далеко выше, экран сразу новым сообщением внизу.
-    False — такого экрана нет (чужой объект): вызывающий покажет главную."""
+    False — такого экрана нет (чужой объект): вызывающий покажет главную. `ctx` — данные обновления как есть."""
     chat = message.chat.id
     await forget_secret(message)
-    parts = await screens.render(kind, ref, chat_id=chat, **ctx)
+    parts = await screens.render(kind, ref, ctx, chat_id=chat)
     if parts is None:
         return False
     text, markup = parts
@@ -374,7 +434,7 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
         await forget_nav_if(db, chat, mid)
 
 
-__all__ = ["NO_PREVIEW", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
-           "delete_many", "dim", "dim_previous", "drop_message", "edit", "edit_nav", "forget_nav_if",
-           "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts",
+__all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
+           "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
+           "forget_nav_if", "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts",
            "show_screen"]

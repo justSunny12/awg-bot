@@ -24,19 +24,18 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
+from awgbot.bot import reads
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards import client as kb
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.panel import client as words
 
-TELEGRAM = "telegram"
-
 
 def party_owner(party: Party) -> words.Owner:
     """Владелец переданного устройства для ссылки на человека: подпись его аккаунта Telegram, иначе имя
     профиля (общее с главной держателя)."""
-    chat = next((b for b in party.bindings if b.provider == TELEGRAM), None)
+    chat = reads.telegram_of(party.bindings)
     if chat is None:
         return words.Owner(party.name, "", "")
     return words.Owner(chat.label or party.name, chat.subject, chat.handle)

@@ -12,7 +12,8 @@
 Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
 каждом новом экране лимита снова «уведомить»); можно ли добавить устройство при пределе ниже занятого — места
 (`devices.seats`) лишь показываются в итоге. Прежнее значение для итога «3 → 5» — чтением до действия: ответ
-действия его не несёт.
+действия его не несёт; занятые места — тоже до действия: между действием и экраном после него обработчик агента
+не читает (экран собирает помощник показа).
 """
 from __future__ import annotations
 
@@ -167,9 +168,9 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
 
 
 async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                          clock: Clock, **_: Any) -> None:
-    """Пресет — сразу запись и экран правки с итогом; «✏️ Другое» — приглашение к вводу, тумблер — в данные
-    диалога."""
+                          clock: Clock, **data: Any) -> None:
+    """Пресет — сразу запись и экран правки с итогом (профиль пропал в ту же секунду — главная с итогом); «✏️
+    Другое» — приглашение к вводу, тумблер — в данные диалога."""
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
@@ -180,14 +181,13 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
                                 client_id=n, notify=on)
             await cb.answer()
             return
+        seat: Seat = await _seats(link)(n)
         new: Profile = await _users(link).limit_put(n, int(callback_data.val), on)
-        sub, usage, seat = await _terms(link, n, _seats(link).call(n))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
     note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
-    await show.edit(cb, db, _text(clock, new, sub, usage), kb.client_edit_kb(n), note=note)
-    await cb.answer()
+    await show.done_here(cb, db, lambda: parts(link, clock, new), data, note=note, state=state, link=link, clock=clock)
 
 
 async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
@@ -204,9 +204,9 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link
     try:
         n = int(ref)
         p = await common.profile(link, n)
+        seat: Seat = await _seats(link)(n)
         new: Profile = await _users(link).limit_put(n, limit, bool(data.get(notify.KEY, True)))
         await state.clear()          # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
-        seat: Seat = await _seats(link)(n)
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
             raise
@@ -234,7 +234,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
 
 
 async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                            clock: Clock, **_: Any) -> None:
+                            clock: Clock, **data: Any) -> None:
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
@@ -248,13 +248,11 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
             return
         new = int(callback_data.val) * GB
         await link.of(traffic_api.Api, "traffic").limit_profile_put(n, Bytes(new), on)
-        sub, usage = await _terms(link, n)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
     note = words.traffic_limit_note(int(before.limit), new)
-    await show.edit(cb, db, _text(clock, p, sub, usage), kb.client_edit_kb(n), note=note)
-    await cb.answer()
+    await show.done_here(cb, db, lambda: parts(link, clock, p), data, note=note, state=state, link=link, clock=clock)
 
 
 async def _for_profile(message: Message, state: FSMContext) -> bool:

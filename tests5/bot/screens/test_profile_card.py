@@ -2,8 +2,8 @@
 такта и после него, ждёт приглашения, профиля нет, предел трафика без трафика и исчерпанный, строка доступа через
 шлюзы по разрешению, включённости и самопроверке; на стенде двух ролей (шлюз «NASPi» несёт трафик, учёт через
 шлюзы — таблицей учёта): карточка с трафиком через шлюзы, пауза, ручная блокировка, устройства не влезли, ссылка
-`/start cl-<n>` — та же карточка на месте живого меню или новым сообщением, профиля нет и профиль администратора
-— главная; ссылка своего вида без экрана — команда и служебное убраны, главная новым меню, прежнее гаснет.
+`/start cl-<n>` — та же карточка на месте живого меню или новым сообщением, профиля нет, профиль администратора и
+служебный — главная; ссылка своего вида без экрана — команда и служебное убраны, главная новым меню, прежнее гаснет.
 
 Цена ошибки: администратор видит истекающую подписку бессрочной, истёкшую — действующей, предел трафика —
 безлимитом, доступ через шлюзы у того, кому он не выдан, или ссылка из уведомления открывает не тот экран либо
@@ -161,7 +161,7 @@ async def _main(tmp_path, monkeypatch, sockdir) -> str:
     return _after(block, "+ send #2")
 
 
-@pytest.mark.parametrize("payload", ["cl-99", f"cl-{WP.ADM}"], ids=["missing", "admin"])
+@pytest.mark.parametrize("payload", ["cl-99", f"cl-{WP.ADM}", "cl-1"], ids=["missing", "admin", "service"])
 async def test_a_link_to_no_card_shows_the_main_and_the_command_is_gone(payload, tmp_path, monkeypatch, sockdir):
     main = await _main(tmp_path, monkeypatch, sockdir)
     async with stand(tmp_path, monkeypatch, sockdir) as s:
@@ -176,7 +176,7 @@ async def test_pressing_the_admin_profile_shows_the_main_in_place(tmp_path, monk
     assert block.split("\n")[2] == "= edit #1" and _after(block, "= edit #1") == main
 
 
-@pytest.mark.parametrize("payload", ["cl-99", f"cl-{WP.ADM}"], ids=["missing", "admin"])
+@pytest.mark.parametrize("payload", ["cl-99", f"cl-{WP.ADM}", "cl-1"], ids=["missing", "admin", "service"])
 async def test_a_link_to_no_card_puts_the_main_in_place_of_the_live_menu(payload, tmp_path, monkeypatch, sockdir):
     """Карточки нет — экраном ссылки служит главная: живое меню правится на месте, история меню цела."""
     main = await _main(tmp_path, monkeypatch, sockdir)

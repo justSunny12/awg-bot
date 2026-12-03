@@ -99,11 +99,10 @@ async def _main_screen(ref: int, **ctx: Any) -> screens.Parts | None:
 screens.register("main", _main_screen)
 
 
-async def show_main(bot: Bot, chat: int, **data: Any) -> None:
-    """Главная роли новым сообщением в чат (прежнее живое меню гаснет). `data` — данные обновления без `bot`;
-    у слова без главной — ничего."""
-    data.pop("chat_id", None)
-    parts = await render_main(chat_id=chat, **data)
+async def show_main(bot: Bot, chat: int, /, **data: Any) -> None:
+    """Главная роли новым сообщением в чат (прежнее живое меню гаснет). `data` — данные обновления как есть
+    (служебные имена снимает `screens.context`); у слова без главной — ничего."""
+    parts = await render_main(**screens.context(data, chat_id=chat))
     if parts is None:
         return
     db: Db = data["db"]
@@ -127,20 +126,19 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
         screen = screen_links.parse_admin(bare)
         if screen is None:
             return False
-        ctx = {k: v for k, v in data.items() if k not in ("bot", "chat_id")}
-        if await show.show_screen(message, db, *screen, new=new, **ctx):
+        if await show.show_screen(message, db, *screen, new=new, **data):
             return True
         # ссылка своя, а экрана нет: команда уже убрана, служебное — тоже, главная новым меню (прежнее гаснет);
         # история меню остаётся — стирает её только «начать заново»
         bot = _bot_of(message)
         await show.cleanup_content(bot, db, message.chat.id)
-        await show_main(bot, message.chat.id, db=db, **ctx)
+        await show_main(bot, message.chat.id, db=db, **data)
         return True
     measure = _REFRESH.get(_key(data))
     if payload != links.REFRESH or measure is None:
         return False
     await measure(data["link"])
-    parts = await render_main(chat_id=message.chat.id, db=db, **{k: v for k, v in data.items() if k != "bot"})
+    parts = await render_main(**screens.context(data, chat_id=message.chat.id, db=db))
     if parts is None:
         return False
     await show.forget_secret(message)
@@ -160,7 +158,6 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
     bot, chat = _bot_of(message), message.chat.id
     await show.purge_menus(bot, db, chat)
     await show.cleanup_content(bot, db, chat)
-    data.pop("bot", None)
     await show_main(bot, chat, state=state, db=db, **data)
 
 
@@ -215,7 +212,6 @@ async def _claim(message: Message, code: str, *, link: Link, gate: Gate, actor: 
     word = route(who)
     if word is None:
         return
-    data.pop("bot", None)
     data.update(who=who, role=word)
     await show_main(bot, message.chat.id, link=link, gate=gate, actor=actor, **data)
 
@@ -228,8 +224,7 @@ async def _main_in_place(cb: CallbackQuery, state: FSMContext, db: Db, data: dic
     if answer_first:
         await cb.answer()                              # спиннер гаснет сразу, сборка главной — чтения агента
     bot, chat, mid = show.origin(cb)
-    data.pop("bot", None)
-    parts = await render_main(chat_id=chat, state=state, db=db, **data)
+    parts = await render_main(**screens.context(data, chat_id=chat, state=state, db=db))
     if parts is not None:
         await show.cleanup_content(bot, db, chat, keep=mid)    # сообщение под кнопкой становится главной
         await show.edit_nav(cb, db, *parts)

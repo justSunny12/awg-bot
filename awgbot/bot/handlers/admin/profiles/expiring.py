@@ -20,7 +20,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Expiring, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
-from awgbot.bot import paging, screens, show
+from awgbot.bot import paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
 from awgbot.bot.handlers.admin.profiles import common
@@ -39,7 +39,7 @@ async def _names(link: Link, wanted: set[int], first: Any) -> dict[int, Profile]
     пришедшая пачкой."""
     users = link.of(users_api.Api, "users")
     found: dict[int, Profile] = {}
-    async for page in common.pages(lambda after: users.list("name", after, common.PAGE), first):
+    async for page in reads.pages(lambda after: users.list("name", after, common.PAGE), first):
         found.update({int(p.id): p for p in page.items if int(p.id) in wanted})
         if len(found) == len(wanted):
             break

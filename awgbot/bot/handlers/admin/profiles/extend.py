@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED, Extended, KindLabel, Sub
@@ -168,21 +168,17 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     await state.clear()
     who = profile_link(p.name, n, common.bot_name(port), admin=p.admin)
     credit = done.credit
-    await cb.answer(words.extended_toast(clock, done.end))
-    await show.edit(cb, db, words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
-                                                reason=credit.reason, before=int(credit.before),
-                                                after=int(credit.after)))
-    message = cb.message
-    if not isinstance(message, Message):
-        return
-    _, chat, mid = show.origin(cb)
-    data.pop("bot", None)
-    ctx = dict(data, chat_id=chat, state=state, db=db, link=link, clock=clock, port=port)
-    # из «Истекают» — туда же, пока в нём кто-то есть; иначе карточка
-    shown = await expiring.parts(link, clock, port, chat, empty=False) if listed else None
-    shown = shown or await screens.render("cl", n, **ctx) or await screens.render("main", **ctx)
-    if shown is not None:
-        await show.send_menu(message, db, *shown, keep=mid)
+    chat = show.origin(cb)[1]
+    ctx = dict(state=state, link=link, clock=clock, port=port)
+
+    async def target() -> tuple[str, InlineKeyboardMarkup] | None:
+        # из «Истекают» — туда же, пока в нём кто-то есть; иначе карточка
+        shown = await expiring.parts(link, clock, port, chat, empty=False) if listed else None
+        return shown or await screens.render("cl", n, data, chat_id=chat, db=db, **ctx)
+
+    note = words.extended_note(clock, who, callback_data.kind, done.end, credit_kind=credit.kind,
+                               reason=credit.reason, before=int(credit.before), after=int(credit.after))
+    await show.done_anew(cb, db, note, target, data, toast=words.extended_toast(clock, done.end), **ctx)
 
 
 def make_router() -> Router:

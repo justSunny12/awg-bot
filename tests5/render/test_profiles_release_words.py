@@ -1,5 +1,6 @@
 """Слова раздела профилей, перенесённые из выпущенного бота, — те же, что у тега `v4.2.0`, и собраны из одной
-константы там, где ситуация одна: строка счёта паузы при выключенном потолке и пустом счёте, подсказки продления
+константы там, где ситуация одна (строка счёта паузы при выключенном потолке и пустом счёте — намеренно иная: её
+нет), подсказки продления
 бессрочной (из подписей кнопок «Изменить» и «Период»), слова устаревшей кнопки раздела и входа; частичное удаление
 без имён — без пустого места в строке; строка ручной блокировки есть у каждой ручной причины договора.
 
@@ -56,10 +57,11 @@ def _fill(js: Any, values: dict[str, int]) -> str:
 
 
 @pytest.mark.parametrize("kind", ["month", "year"])
-def test_an_empty_pause_count_without_a_cap_is_the_release_line(kind):
+def test_an_empty_pause_count_without_a_cap_is_no_line_unlike_the_release(kind):
+    """Намеренное отличие от выпущенного: там пустой счёт без потолка — строка «… 0 из 0», здесь строки нет."""
     last = _fn("_pause_of").body[-1]
     assert isinstance(last, ast.Return)
-    assert card_words.pause_line(0, 0, kind) == _fill(last.value, {"bal": 0, "cap": 0})
+    assert _fill(last.value, {"bal": 0, "cap": 0}) and card_words.pause_line(0, 0, kind) == ""
 
 
 def test_the_hints_of_extending_an_endless_subscription_are_the_release_words_from_the_labels():

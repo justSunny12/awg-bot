@@ -22,11 +22,9 @@ from awgbot.bot.store import Db, content
 async def on_cancel(cb: CallbackQuery, callback_data: CancelCB, state: FSMContext, db: Db, **data: Any) -> None:
     await pick.clear_keep(state)
     _, chat, mid = show.origin(cb)
-    data.pop("bot", None)
-    data.pop("chat_id", None)
-    parts = await screens.render(callback_data.kind, callback_data.ref, chat_id=chat, state=state, db=db, **data)
+    parts = await screens.render(callback_data.kind, callback_data.ref, data, chat_id=chat, state=state, db=db)
     if parts is None:
-        parts = await screens.render("main", chat_id=chat, db=db, **data)
+        parts = await screens.render("main", 0, data, chat_id=chat, db=db)
     await cb.answer()
     if parts is None:
         return
