@@ -59,7 +59,7 @@ def base_link_put(ctx: Ctx, link: str) -> None:
         ctx.conf.put(GW_INTERFACE, link)
     except OSError as e:
         raise ApiError("failed", {"why": CONF, "os": str(e.strerror or e)[:64]}) from None
-    log.info("slots: линк обвязки маршрутизации — %s (действует после перезапуска)", link)
+    log.info("slots: линк обвязки маршрутизации — %s", link)
 
 
 def link_name(base: str, n: int) -> str:

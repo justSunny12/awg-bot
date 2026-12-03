@@ -1,6 +1,6 @@
-"""Значения старта: ключ без `hot`, которого при старте в файле не было, держит умолчание до перезапуска; первая
-сверка без замечаний снимает событие о непринятом, оставшееся от прежнего процесса; откат копии настроек
-возвращает ключ, лежавший пустым, пустым.
+"""Значения старта: ключ без `hot`, которого при старте в файле не было, держит умолчание против правки руками до
+перезапуска, а запись операцией действует сразу (и у ключа, лежавшего в файле при старте — П-202); первая сверка без замечаний снимает событие о непринятом,
+оставшееся от прежнего процесса; откат копии настроек возвращает ключ, лежавший пустым, пустым.
 
 Цена ошибки: пояс расписаний, раскомментированный без перезапуска, действует у экранов и писем, а исполнитель
 расписания идёт по прежнему поясу; администратору висит событие о непринятом, которого в файлах уже нет; откат
@@ -29,6 +29,27 @@ def test_a_cold_setting_absent_at_start_and_added_by_hand_keeps_the_default_unti
 def test_a_cold_setting_present_at_start_still_keeps_its_start_value(tmp_path):
     st = _make.stand(tmp_path, values={_make.COLD: 6})
     assert st.files.get(_make.COLD) == 6
+
+
+def test_a_cold_setting_absent_at_start_and_set_by_the_operation_is_in_force_at_once(tmp_path):
+    st = _make.stand(tmp_path, values={_make.STEP: 30})
+    st.api.set(_make.COLD.key, "6")
+    assert st.files.get(_make.COLD) == 6, "запись операцией ключа без hot, которого при старте не было, ждёт перезапуска"
+
+
+def test_a_cold_setting_added_by_hand_and_then_set_by_the_operation_is_in_force_at_once(tmp_path):
+    st = _make.stand(tmp_path, values={_make.STEP: 30})
+    st.watch()
+    _make.write(st.root, {_make.COLD: 6, _make.STEP: 40})
+    assert st.wait_changed(_make.STEP.key)
+    st.api.set(_make.COLD.key, "8")
+    assert st.files.get(_make.COLD) == 8, "правка руками до записи операцией заперла умолчание старта"
+
+
+def test_a_cold_setting_present_at_start_and_set_by_the_operation_takes_effect_at_once(tmp_path):
+    st = _make.stand(tmp_path, values={_make.COLD: 6})
+    st.api.set(_make.COLD.key, "8")
+    assert st.files.get(_make.COLD) == 8, "запись операцией ключа без `hot`, лежавшего в файле при старте, ждёт перезапуска"
 
 
 def test_the_first_clean_load_takes_off_what_a_previous_process_said_was_not_accepted(tmp_path):

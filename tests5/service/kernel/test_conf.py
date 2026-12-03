@@ -76,6 +76,29 @@ def test_a_cold_setting_keeps_its_start_value_until_restart(root):
     assert c.get(HOUR) == 5, "значение без `hot` сменилось без перезапуска"
 
 
+def test_the_owners_write_of_a_cold_setting_absent_at_start_is_in_force_at_once(root):
+    """Ключ без `hot`, которого при старте в файле не было: правку руками держит умолчание старта, а своя запись
+    действует сразу — её делает тот, кто значение тут же и читает."""
+    c = conf(root)
+    c.accept({"app.health.step": 30}, absent=("app.health.hour",))
+    c.accept({"app.health.hour": 7})
+    assert c.get(HOUR) == 4, "правка руками ключа без `hot`, которого при старте не было, вступила в силу"
+    c.put(HOUR, 9)
+    assert c.get(HOUR) == 9, "своя запись ключа без `hot`, которого при старте не было, ждёт перезапуска"
+    c.accept({"app.health.hour": 11})
+    assert c.get(HOUR) == 9, "правка руками после своей записи сменила значение без перезапуска"
+
+
+def test_the_owners_write_of_a_cold_setting_present_at_start_takes_effect_at_once(root):
+    c = conf(root)
+    c.accept({"app.health.hour": 5}, absent=("app.health.hour",))
+    assert c.get(HOUR) == 5, "значение файла при старте уступило умолчанию"
+    c.accept({"app.health.hour": 7})
+    assert c.get(HOUR) == 5, "правка руками ключа без `hot` вступила в силу до перезапуска"
+    c.put(HOUR, 9)
+    assert c.get(HOUR) == 9, "своя запись ключа без `hot`, лежавшего в файле при старте, ждёт перезапуска (П-202)"
+
+
 def test_a_broken_file_is_named_and_not_read_and_nothing_is_raised(root):
     (root / "agent" / "health.yaml").write_text("health: [step: 30\n", encoding="utf-8")
     c = conf(root)

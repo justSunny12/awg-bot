@@ -27,7 +27,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Callable, Final, Mapping, Protocol, Sequence, TypeVar, cast
+from typing import Any, Callable, Collection, Final, Mapping, Protocol, Sequence, TypeVar, cast
 
 from awgbot.common import conflayout
 from awgbot.proto.types import sys_text
@@ -71,12 +71,15 @@ class Conf(Protocol):
     def get(self, decl: Declared[V]) -> V:
         """Действующее значение по объявлению: принятое модулем `settings` (не принято ни разу —
         умолчание объявления). `hot` — действует последнее принятое (правка руками видна, как
-        только её подхватил и принял наблюдатель каталога), иначе — принятое при старте процесса."""
+        только её подхватил и принял наблюдатель каталога), иначе — принятое при старте процесса, а
+        своя запись `put` меняет его сразу: правка руками ключа без `hot` ждёт перезапуска."""
         ...
 
     def put(self, decl: Declared[V], value: V) -> None:
         """Записать своё значение (атомарно, комментарии и порядок файла сохраняются); записанное —
-        сразу принятое. Файл не разбирается на запись — `OSError` с местом; прежние значения целы."""
+        сразу принятое и действующее, в том числе у ключа без `hot` (запись программы — операция,
+        развёртывание — до перезапуска не ждёт). Файл не разбирается на запись — `OSError` с местом;
+        прежние значения целы."""
 
     def tz(self) -> str:
         """Пояс показа установки (IANA или «UTC+N») — планировщику и письмам; правило выбора —
@@ -101,9 +104,11 @@ class Table(Protocol):
         ошибки разбора (`SysText` — строка журнала и поле события)."""
         ...
 
-    def accept(self, values: Mapping[str, object]) -> None:
+    def accept(self, values: Mapping[str, object], *, absent: Collection[str] = ()) -> None:
         """Принять значения ключей (ключ → значение вида объявления); ключ, которого нет в
-        `values`, держит прежнее принятое (не было — умолчание)."""
+        `values`, держит прежнее принятое (не было — умолчание). `absent` — ключи без `hot`, которых в
+        файлах при старте нет (первая сверка): до перезапуска действует умолчание, позднее принятое
+        правкой руками его не меняет, а своя запись `Conf.put` меняет сразу."""
 
 
 # ── исполнение: файлы каталога части ─────────────────────────────────────────
@@ -163,7 +168,9 @@ class Files:
         self._lock: Final = threading.RLock()
         self._decls: dict[str, Declared[object]] = {}
         self._accepted: dict[str, object] = {}
-        self._frozen: dict[str, object] = {}       # `hot = False`: принятое первым — до перезапуска
+        # `hot = False`: принятое первым — до перезапуска; `_MISS` — при старте в файле ключа не было (умолчание
+        # старта): его, в отличие от значения файла, заменяет своя запись `put` — запись программы действует сразу
+        self._frozen: dict[str, object] = {}
         self._broken: dict[str, str] = {}
         self._zone: Callable[[], str] = lambda: ""
         self._puts: list[Callable[[str], None]] = []
@@ -206,7 +213,7 @@ class Files:
         self._write(name, inner, value)
         with self._lock:
             self._accepted[decl.key] = value
-            self._frozen.setdefault(decl.key, value)
+            self._frozen[decl.key] = value
         self._heard(decl.key)
 
     def drop(self, decl: Declared[V]) -> bool:
@@ -360,8 +367,11 @@ class Files:
         with self._lock:
             return dict(self._broken)
 
-    def accept(self, values: Mapping[str, object]) -> None:
+    def accept(self, values: Mapping[str, object], *, absent: Collection[str] = ()) -> None:
         with self._lock:
+            for key in absent:
+                if key not in values:
+                    self._frozen.setdefault(key, _MISS)
             for key, value in values.items():
                 self._accepted[key] = value
                 self._frozen.setdefault(key, value)
