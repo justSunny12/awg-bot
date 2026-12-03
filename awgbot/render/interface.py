@@ -7,8 +7,6 @@
 """
 from __future__ import annotations
 
-import re
-
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.words import esc, items, link, name_of, num, text
@@ -29,11 +27,10 @@ TXT_REMOVED_PEER = ("🚨 Чужой пир в конфиге сервера: <c
                     "это ручная правка конфига или чужое вмешательство")
 
 # Адресов снятого пира в тексте — не больше `REMOVED_SHOWN`, каждый не длиннее `VALUE_CHARS`: значений у пира
-# бывают сотни, и тревога длиннее сообщения Telegram не дошла бы вовсе. Выпуск уже обрезает поле и пометкой
-# `…+K` (последнее значение) называет, сколько не вошло (`agent/peers/sweep.py`); здесь — и для поля без неё.
+# бывают сотни, и тревога длиннее сообщения Telegram не дошла бы вовсе. Выпуск уже обрезает поле, а сколько не
+# вошло, называет числом `more` (`agent/peers/sweep.py`); здесь — предел показа и для поля длиннее.
 REMOVED_SHOWN = 8
 VALUE_CHARS = 48
-_MORE = re.compile(r"…\+(\d+)")
 
 HB_SERVER_DOWN = "🔴 Сервис AWG недоступен — <code>awg</code> не отвечает"
 HB_SERVER_UP = "🟢 Сервис AWG снова в строю"
@@ -84,22 +81,18 @@ def _foreign_taken(s: Shown) -> str:
     return TXT_TAKEN_PEER.format(ip=text(s, "address"), device=link("device", holder, esc(name_of(holder))))
 
 
-def removed_addresses(field: str) -> tuple[str, int]:
+def removed_addresses(field: str, more: int) -> tuple[str, int]:
     """Адреса снятого пира для текста и сколько не показано: первые `REMOVED_SHOWN` значений поля, каждое в
-    пределе `VALUE_CHARS`; прочие значения и число из пометки выпуска `…+K` — в счёт «и ещё»."""
+    пределе `VALUE_CHARS`; прочие значения и `more` выпуска (сколько не вошло в поле) — в счёт «и ещё». Значения
+    показываются как записаны, похожее на пометку числом не считается."""
     vals = [v for v in field.split(", ") if v]
-    more = 0
-    hit = _MORE.fullmatch(vals[-1]) if len(vals) > 1 else None
-    if hit is not None:
-        vals.pop()
-        more = int(hit.group(1))
     shown = [v if len(v) <= VALUE_CHARS else v[:VALUE_CHARS - 1] + "…" for v in vals[:REMOVED_SHOWN]]
     return ", ".join(shown), more + max(0, len(vals) - REMOVED_SHOWN)
 
 
 @template(ev.evt_interface_foreign_peer_found, variants=["removed"])
 def _foreign_removed(s: Shown) -> str:
-    ips, more = removed_addresses(text(s, "addresses"))
+    ips, more = removed_addresses(text(s, "addresses"), num(s, "more"))
     return TXT_REMOVED_PEER.format(ips=esc(ips), more=f" и ещё {more}" if more else "", iface=esc(text(s, "iface")))
 
 

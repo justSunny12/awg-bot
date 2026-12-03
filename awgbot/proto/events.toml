@@ -406,8 +406,10 @@ fields = { address = "address" }
 [evt_interface_foreign_peer_found.variant.taken]
 fields = { address = "address", device = "device" }
 actions = []
+# addresses — первые значения `AllowedIPs` пира как записаны, каждое в пределе; more — сколько значений не вошло
+# (0 — вошли все): числом, а не пометкой в значениях — значение пира может выглядеть как пометка
 [evt_interface_foreign_peer_found.variant.removed]
-fields = { addresses = "str", iface = "ifname" }
+fields = { addresses = "str", iface = "ifname", more = "int" }
 actions = []
 
 [evt_interface_service_down]

@@ -40,7 +40,8 @@ def test_a_removed_stranger_raises_its_own_alarm_with_the_addresses_as_written(t
     st.api.sweep()
     assert [c["pub"] for c in ports.scene.calls("iface.peer_del")] == [pub]
     assert st.events.kinds() == [(FOREIGN, "removed")], "чужой пир снят молча"
-    assert st.events.of(FOREIGN)[0].fields == {"addresses": "192.168.50.7/32, 0.0.0.0/0", "iface": MAIN}
+    assert st.events.of(FOREIGN)[0].fields == {"addresses": "192.168.50.7/32, 0.0.0.0/0", "iface": MAIN,
+                                                 "more": 0}
 
 
 def test_a_refused_removal_says_nothing_and_is_said_once_it_is_done(tmp_path):
