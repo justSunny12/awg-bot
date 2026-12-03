@@ -4,15 +4,20 @@
 Устройство по номеру читается двумя способами, оба здесь: `device` — отказ «устройства нет» наружу, его ловит
 обработчик своей таблицей; `device_of` — `None`, для вида реестра и развилки «нет — другой экран». Таблица
 «устройства нет» одна на раздел (`GONE`): таблица модуля — только она и свои коды поверх, иначе одно и то же
-пропавшее устройство на одном экране говорит одно, на соседнем — другое. Профиля нет у старой «Выдать конфиг» —
-та же всплывашка, что у нажатия на профиль в списке (`PROFILE_GONE`).
+пропавшее устройство на одном экране говорит одно, на соседнем — другое. Профиля нет у экранов профиля и у старой
+«Выдать конфиг» — та же всплывашка, что у нажатия на профиль в списке (`PROFILE_GONE`, поверх `GONE`: чтения этих
+экранов отказа «устройства нет» не дают, а таблица у них одна).
 
 «⬅️ Назад» карточки устройства и экран после его удаления ведут туда, откуда устройство видно: без профиля (служебный
 владелец) — список устройств без профиля, своё — «📱 Мои устройства», иначе — карточка профиля-владельца.
+
+Списки устройств профиля идут порядком заведения (`by_creation`), как прежняя версия: договор отдаёт страницы по
+номеру, а номер и время заведения расходятся, когда часы переводили назад. Шлюзы поднимает вверх клавиатура.
 """
 from __future__ import annotations
 
-from typing import Final, get_args
+from datetime import datetime
+from typing import Final, Sequence, get_args
 
 from awgbot.agent.blocks.model import ManualDevice
 from awgbot.agent.devices import api as devices_api
@@ -24,7 +29,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render.textfmt.atoms import Toast
 
 GONE: Final = {NO_DEVICE: Toast.no_device}         # устройства нет — нажатию всплывашка
-PROFILE_GONE: Final = {NO_PROFILE: Toast.no_profile}   # профиля нет — нажатию всплывашка (старая «Выдать конфиг»)
+PROFILE_GONE: Final = {**GONE, NO_PROFILE: Toast.no_profile}   # экраны профиля и старая «Выдать конфиг»
 MANUAL: Final[tuple[str, ...]] = get_args(ManualDevice)      # ручные причины блокировки устройства, по порядку договора
 DEVICE: Final = "dev"                               # цель кнопок блокировки — устройство
 
@@ -61,5 +66,10 @@ def back_of(owner: int | None, admin: int | None, service: int | None) -> tuple[
     return PROFILE, int(owner)
 
 
-__all__ = ["DEVICE", "GONE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "UNASSIGNED", "back_of", "device",
-           "device_of"]
+def by_creation(devices: Sequence[Device]) -> list[Device]:
+    """Устройства порядком заведения; заведённые в одну секунду — по номеру."""
+    return sorted(devices, key=lambda d: (datetime.fromisoformat(d.created_at), int(d.id)))
+
+
+__all__ = ["DEVICE", "GONE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "UNASSIGNED", "back_of", "by_creation",
+           "device", "device_of"]

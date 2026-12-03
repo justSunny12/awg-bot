@@ -1,0 +1,159 @@
+"""Списки устройств администратора над подставным агентом: свои устройства больше двух сотен читаются всеми
+страницами по курсору ответа и листаются до последней; «➕ Устройство» — только пока у профиля есть место;
+порядок — заведения, шлюзы вверху; «📦 Без профиля» — порядком агента, «✳️» у пира без ключа; профиля нет у
+устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает.
+
+Цена ошибки: устройства после двухсотого пропадают; кнопка добавления ведёт в отказ «мест нет»; после перевода
+часов порядок устройств расходится с прежней версией; пропавший профиль роняет экран вместо всплывашки; «✖️ Отмена»
+пользователя собирает экран администратора.
+"""
+from __future__ import annotations
+
+import dataclasses
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from aiogram.types import InlineKeyboardMarkup
+
+from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device, Seat
+from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import NO_PROFILE
+from awgbot.bot import paging, routers, screens
+from awgbot.bot.callbacks import AdminSelfCB, ClientCB, Menu
+from awgbot.bot.handlers.admin.devices import common, mine, unassigned  # noqa: F401 — виды реестра
+from awgbot.proto.types import Moment, Page
+from awgbot.render.devices import unassigned as unassigned_words
+from awgbot.render.textfmt.atoms import toast_cap
+from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
+from tests5.bot._entry import admin, entry
+from tests5.bot.screens.test_devices_lists import wired
+from tests5.kit.tg import ok
+
+UID, MID, ADM, KS = 7, 500, 2, 3
+T0 = datetime.fromisoformat("2026-09-01T12:00:00+05:00")
+
+
+def _device(n: int, *, at: int | None = None, gateway: bool = False, keyed: bool = True, name: str | None = None,
+            owner: int = ADM) -> Device:
+    """Устройство `n`, заведённое через `at` минут после начала (по умолчанию — через `n`)."""
+    return Device(id=n, profile=owner, holder=None, name=f"D{n:03}" if name is None else name,
+                  address=f"192.0.2.{n % 250 + 1}", iface="awg0", keyed=keyed, gateway=gateway, foreign=False,
+                  handover=False, pair=None, twin_of=None, visible=True,
+                  created_at=Moment((T0 + timedelta(minutes=n if at is None else at)).isoformat()))
+
+
+def _narrow(api: type, *names: str) -> type:
+    return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
+
+
+async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
+                 alien: list[Device] = ()) -> list[int]:
+    """Подставной агент: страницы `devices.list` по очереди, курсоры чтений — в ответе."""
+    asked: list[int] = []
+
+    def listed(profile: int, after: int, limit: int) -> Page[Device]:
+        asked.append(after)
+        return next(p for p, start in zip(pages, [0] + [int(p.next or 0) for p in pages]) if start == after)
+    s.agent.module("devices", _narrow(devices_api.Api, "seats", "list", "lent", "unassigned")).answer(
+        "seats", seat or Seat(profile=ADM, used=0, limit=0, free=True)).answer_with("list", listed).answer(
+        "lent", []).answer("unassigned", list(alien))
+    s.agent.module("traffic", _narrow(traffic_api.Api, "of_devices")).answer("of_devices", [])
+    s.agent.module("blocks", _narrow(blocks_api.Api, "devices")).answer("devices", [])
+    s.tg.on("editMessageText", ok(True))
+    old = s.link.held()
+    await s.agent.stop()
+    await s.agent.start()
+    await until(lambda: s.link.held() not in (None, old))
+    return asked
+
+
+def _dp(s, monkeypatch) -> Any:
+    wired(monkeypatch)
+    return routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db, show_main=s._show_main, gate=s.gate)
+
+
+def _shown(s) -> tuple[str, list[tuple[str, str]]]:
+    edit = [m for m in s.tg.sent if m.__api_method__ in ("editMessageText", "sendMessage")][-1]
+    assert isinstance(edit.reply_markup, InlineKeyboardMarkup)
+    return edit.text, [(b.text, str(b.callback_data)) for row in edit.reply_markup.inline_keyboard for b in row]
+
+
+def _opened(s) -> list[int]:
+    return [int(d.split(":")[2]) for _t, d in _shown(s)[1] if d.startswith("d:open:")]
+
+
+def _me() -> Any:
+    return dataclasses.replace(admin(UID), profile=ADM)
+
+
+async def test_a_list_over_two_hundred_reads_every_page_by_the_cursor_and_turns_to_the_last(sockdir, monkeypatch):
+    monkeypatch.setattr(paging, "_pages", {})
+    pages = [Page(items=tuple(_device(n) for n in range(1, 201)), next=200),
+             Page(items=tuple(_device(n) for n in range(201, 251)), next=None)]
+    async with entry(sockdir, _me()) as s:
+        asked = await _agent(s, pages)
+        dp = _dp(s, monkeypatch)
+        await dp.feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
+        assert asked == [0, 200]
+        first = _opened(s)
+        await dp.feed_update(s.bot, s.presses(UID, "pg|devices|0|31|m:devices", mid=MID))
+        assert asked == [0, 200, 0, 200]
+        assert first == list(range(1, 9)) and _opened(s) == [249, 250]
+
+
+@pytest.mark.parametrize("free", [True, False])
+async def test_the_add_button_is_there_only_while_a_seat_is_free(sockdir, monkeypatch, free):
+    async with entry(sockdir, _me()) as s:
+        await _agent(s, [Page(items=(_device(1),), next=None)],
+                     seat=Seat(profile=ADM, used=1, limit=0 if free else 1, free=free))
+        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, AdminSelfCB(action="devices").pack(), mid=MID))
+        assert (AdminSelfCB(action="add").pack() in [d for _t, d in _shown(s)[1]]) is free
+
+
+async def test_the_lists_go_in_creation_order_with_gateways_first(sockdir, monkeypatch):
+    # номера — по возрастанию, как отдаёт договор; заведены — в обратном порядке (часы переводили назад)
+    listed = (_device(1, at=30), _device(2, at=20), _device(3, at=25, gateway=True), _device(4, at=10),
+              _device(5, at=10))
+    async with entry(sockdir, _me()) as s:
+        await _agent(s, [Page(items=listed, next=None)])
+        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, Menu(action="devices").pack(), mid=MID))
+        assert _opened(s) == [3, 4, 5, 2, 1]
+
+
+async def test_unassigned_keeps_the_agent_order_and_marks_a_peer_without_a_key(sockdir, monkeypatch):
+    alien = [_device(9, owner=1, keyed=True), _device(4, owner=1, keyed=False, name="")]
+    async with entry(sockdir) as s:
+        await _agent(s, [], alien=alien)
+        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, Menu(action="unassigned").pack(), mid=MID))
+        got = [(t, d) for t, d in _shown(s)[1] if d.startswith("d:open:")]
+        assert got == [(unassigned_words.entry(d.name, d.address, keyed=d.keyed), f"d:open:{d.id}") for d in alien]
+        assert unassigned_words.entry("", "192.0.2.5", keyed=False) != unassigned_words.entry("", "192.0.2.5",
+                                                                                               keyed=True)
+
+
+async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        for module, api, ops in (("users", users_api.Api, ("get",)),
+                                 ("devices", devices_api.Api, ("seats", "list", "lent")),
+                                 ("traffic", traffic_api.Api, ("of_devices",)), ("blocks", blocks_api.Api, ("devices",))):
+            fake = s.agent.module(module, _narrow(api, *ops))
+            for op in ops:
+                fake.refuse(op, "failed", {"why": NO_PROFILE})
+        old = s.link.held()
+        await s.agent.stop()
+        await s.agent.start()
+        await until(lambda: s.link.held() not in (None, old))
+        await _dp(s, monkeypatch).feed_update(s.bot, s.presses(UID, ClientCB(action="devices", client_id=KS).pack(),
+                                                               mid=MID))
+        assert [(m.__api_method__, m.text, m.show_alert) for m in s.tg.sent] == [
+            ("answerCallbackQuery", toast_cap(common.PROFILE_GONE[NO_PROFILE]), True)]
+        assert s.agent.keys == []
+
+
+@pytest.mark.parametrize("kind", [common.MINE, common.UNASSIGNED])
+async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
+    assert await screens.render(kind, 0, {"role": "client"}) is None
