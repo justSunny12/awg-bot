@@ -20,6 +20,7 @@ from awgbot.core.link._res import GW_UNIT, UNIT_DIR
 from awgbot.core.link.model import GwEnv, GwEnvKey, GwEnvPut
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.os.host import Host, read_failed, tail, write_failed
+from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4, Port, WgKey
 
@@ -129,6 +130,10 @@ class GwEnvFile:
         for name in drop:
             if name in named:
                 raise invalid(f"drop.{name}", "twice")
+        if named.get("uplink_table") in KERNEL_TABLES:
+            # таблицу аплинка из юнита берут начало транзакции аплинка и полная обвязка (на загрузке,
+            # при перезапуске юнита): маршрут по умолчанию в аплинк в таблице 254 — весь трафик хоста
+            raise invalid("uplink_table", "range")
         with self._lock.brief(self._wait):
             return self._put(named, drop)
 

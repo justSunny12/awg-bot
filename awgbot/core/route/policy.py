@@ -91,10 +91,14 @@ class PolicyOps:
         self._told = ""                          # о чём такт уже написал в журнал: лежащий линк — не каждую минуту
 
     # ── команды ──────────────────────────────────────────────────────────────
+    # Номер таблицы сверяется первой строкой, до замка: правка с негодной таблицей во время такта
+    # иначе ждала бы замок и могла получить `busy` вместо `invalid` — и агент повторил бы её.
     def rule_put(self, table: int, mark: int) -> PolicyResult:
+        _span_clear(table)
         return self._edit(lambda before: replace(self._based(before, table), mark=mark))
 
     def active_put(self, table: int, link: IfName) -> PolicyResult:
+        _span_clear(table)
         return self._edit(lambda before: replace(self._based(before, table), active=str(link)))
 
     def slot_put(self, table: int, slot: int, link: IfName, via: str | None) -> PolicyResult:
@@ -103,6 +107,8 @@ class PolicyOps:
         маршрута, адреса в туннеле — с ним для запасного слота в зоне), и без
         этого образ качался бы между ними каждую сверку. Другой линк — `via`
         тот, что назван."""
+        _span_clear(table)
+
         def change(before: Image) -> Image:
             image = self._based(before, table)
             held = next((s for s in image.slots if s[0] == slot), None)
@@ -186,7 +192,6 @@ class PolicyOps:
     def _based(self, before: Image, table: int) -> Image:
         """Образ, в котором правится часть: есть — он (таблица обязана совпасть),
         нет — образ, принятый из ядра (`_adopt`)."""
-        _span_clear(table)
         if before.table == 0:
             return self._adopt(table)
         if before.table != table:

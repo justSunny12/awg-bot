@@ -108,11 +108,15 @@ class GwLink:
         self._guard: Final = threading.Lock()
         self._phase = "none"
         self._seq: Final = itertools.count(1)
+        # Пути временных конфигов идущих вызовов: уборка на старте идёт после открытия сокета и
+        # пропускает ровно их. Номер процесса в имени для этого не годится — после перезагрузки
+        # он повторяется, и файл прежнего процесса с закрытым ключом остался бы.
+        self._live: set[str] = set()
+        self._live_guard: Final = threading.Lock()
 
     # ── линк ────────────────────────────────────────────────────────────────
     def link_apply(self, conf: Conf, iface_nets: tuple[Net4, ...], extra: GwEnv | None) -> Ran[GwLinkHow]:
         text = render(conf, "link")
-        _table_clear(extra)
         env = self._script_env(extra)
         env["IFACE_NETS"] = " ".join(str(n) for n in iface_nets)
         if not self._host.exists(UNIT_PATH) and _token_only(conf):
@@ -131,6 +135,8 @@ class GwLink:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})   # до замка и до ключей в юните
         text = render(conf, "uplink")                 # форма — до замка: отказ формы ничего не трогает
+        # строку юнита правит только `gw_env_put` под замком обвязки — окно до замка ничтожно
+        _not_link(uplink_if, self._env.get().link_if)
         deadline = self._clock() + BEGIN_S * self._scale
         with self._guard:
             if self._phase in ("beginning", "ending") or (self._phase == "begun" and self._lock.held):
@@ -184,10 +190,14 @@ class GwLink:
         здесь же, под тем же замком, что и прежний конфиг, — иначе ждущий прогон юнита успел бы
         поднять обвязку с новыми ключами поверх старого конфига. Начатой транзакции нет (агент
         или служба хоста перезапускались посреди неё) — шаг идёт под коротким замком: откат по
-        журналу агента возвращает прежнее и без начала. Начало ещё идёт — `busy{why: ours}`."""
-        env = self._script_env(None)
-        env["UPLINK_IF"] = uplink_if
-        env["AWG_GW_LOCK_HELD"] = "1"
+        журналу агента возвращает прежнее и без начала. Начало ещё идёт — `busy{why: ours}`.
+
+        Юнит обвязки здесь не читается: режимам итога нужны только имя аплинка и каталог
+        конфигов, а отказ чтения при начатой транзакции вышел бы, не отпустив замок, — до
+        предельного срока удержания прочие прогоны обвязки получали бы `busy`, а откат не
+        возвращал бы прежний конфиг."""
+        _not_link(uplink_if, None)
+        env = {"UPLINK_IF": uplink_if, "HOST_CONF_DIR": self._conf_dir, "AWG_GW_LOCK_HELD": "1"}
         args = ["--uplink-commit" if commit else "--uplink-revert"]
         back = None if commit else restore
         with self._guard:
@@ -304,10 +314,8 @@ class GwLink:
         прогона — в них закрытые ключи) — прочь; копии конфигов, которые скрипт обвязки берёт
         из аргумента (`.conf-in.*`, с ключами), остаются после снятого по сроку прогона —
         прочь, если чужой прогон (юнит) сейчас не идёт. Уборка идёт после открытия сокета:
-        файлы с номером этого процесса в имени — конфиги вызовов, которые уже идут, их не трогаем
-        (иначе скрипт получил бы путь без файла)."""
-        mine = str(os.getpid())
-        self._sweep_dir(self._tmp, lambda name: name.endswith(".conf") and name.split("-")[1:2] != [mine])
+        конфиги вызовов, которые уже идут, не трогаем (иначе скрипт получил бы путь без файла)."""
+        self._sweep_tmp()
         try:
             left = any(name.startswith(CONF_IN) for name in self._host.names(GW_ETC))
         except (ApiError, OSError):
@@ -319,6 +327,23 @@ class GwLink:
                 self._sweep_dir(GW_ETC, lambda name: name.startswith(CONF_IN))
         except ApiError:
             pass
+
+    def _sweep_tmp(self) -> None:
+        """Сверка с учётом и снятие — под замком учёта: вызов, начавшийся посреди уборки, либо уже
+        учтён (файл не трогаем), либо пишет свой файл после снятия."""
+        try:
+            names = self._host.names(self._tmp)
+        except (ApiError, OSError):
+            return                                     # каталог не прочитан: уборка — не повод не подняться
+        for name in names:
+            path = f"{self._tmp}/{name}"
+            with self._live_guard:
+                if not name.endswith(".conf") or path in self._live:
+                    continue
+                try:
+                    self._host.remove(path)
+                except OSError:
+                    pass
 
     def _sweep_dir(self, folder: str, match: Callable[[str], bool]) -> None:
         try:
@@ -368,24 +393,37 @@ class GwLink:
         удалят файл друг друга), путь — скрипту."""
         self._host.mkdir(self._tmp, mode=0o700)
         path = f"{self._tmp}/{kind}-{os.getpid()}-{next(self._seq)}.conf"
-        self._host.write(path, text.encode("utf-8"), mode=0o600)
+        with self._live_guard:
+            self._live.add(path)                      # до записи: уборка не снимет уже лёгший файл
         try:
+            self._host.write(path, text.encode("utf-8"), mode=0o600)
             return self._run([*mode, path], {**env, "AWG_GW_LOCK_HELD": "1"}, timeout)
         finally:
             try:
                 self._host.remove(path)
             except OSError:
                 pass
+            with self._live_guard:
+                self._live.discard(path)
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
         return S.run(self._host, self._scripts, GW_SCRIPT, args, env, timeout=timeout)
 
 
-def _table_clear(extra: GwEnv | None) -> None:
-    """Таблица аплинка, которую называет агент, — не служебная таблица ядра: скрипт поставил бы
-    в неё маршрут по умолчанию в аплинк и правило по метке, а в таблице 254 это весь трафик хоста."""
-    if extra is not None and extra.uplink_table in KERNEL_TABLES:
+def _table_clear(extra: GwEnv) -> None:
+    """Таблица аплинка, которую агент называет полной обвязке сопряжения, — не служебная таблица
+    ядра: обвязка запишет её в юнит и поставит в неё маршрут по умолчанию в аплинк и правило по
+    метке, а в таблице 254 это весь трафик хоста. Конфиг линка (`--link-apply`) таблицы не
+    берёт — там проверки нет; правка строк юнита сверяет её сама (`gw_env.py`)."""
+    if extra.uplink_table in KERNEL_TABLES:
         raise invalid("uplink_table", "range")
+
+
+def _not_link(uplink_if: str, unit_link: str | None) -> None:
+    """Аплинк — не линк: конфиг аплинка ложится в `<каталог>/<аплинк>.conf`, и при имени линка
+    транзакция переписала бы (или откатом вернула бы) конфиг линка."""
+    if uplink_if == LINK_IF or (unit_link is not None and uplink_if == unit_link):
+        raise invalid("uplink_if", "link")
 
 
 def _token_only(conf: Conf) -> bool:

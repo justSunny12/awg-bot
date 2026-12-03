@@ -7,11 +7,15 @@ table 254`, основная таблица пуста, хост без сети
 """
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 
 from tests5.core.route import _make
 from tests5.core.route._make import MARK
 from tests5.kit.core import outcome
+from tests5.kit.core.client import CoreCaller
 
 
 @pytest.fixture()
@@ -37,6 +41,39 @@ def test_a_feature_table_whose_slot_tables_reach_the_kernel_tables_is_invalid_an
     assert err.data.get("path") == "table", err
     assert ip.calls()[calls:] == [], "отказанная правка дошла до ядра"
     assert agent.call("route.policy_state").route is None
+
+
+def _wait_rule_show(system, within=30.0):
+    """Ждать по журналу программ запуска чтения правил — того, что встало за воротами."""
+    deadline = time.monotonic() + within
+    while not any(c.args[:3] == ("-j", "rule", "show") for c in system.calls("ip")):
+        assert time.monotonic() < deadline, "чтение правил не запустилось"
+        time.sleep(0.01)
+
+
+EDIT_OPS = [("route.rule_put", {"mark": MARK}), ("route.active_put", {"link": "awggw1"}),
+            ("route.slot_put", {"slot": 1, "link": "awggw1", "via": None})]
+
+
+@pytest.mark.parametrize("op, kw", EDIT_OPS, ids=[op for op, _ in EDIT_OPS])
+def test_a_kernel_table_is_invalid_while_another_edit_holds_the_policy_lock(core_system, core_as, core_dispatcher,
+                                                                             ip, op, kw):
+    """Негодная таблица — отказ сразу, а не после ожидания замка: `busy` агент повторил бы."""
+    agent = core_as("agent")
+    agent.call("route.policy_state")
+    core_system.program("ip", args=["-j", "rule", "show"], out="[]\n", gate="policy", install=False)
+    box = {}
+    t = threading.Thread(target=lambda: box.setdefault("got", agent.call("route.rule_put", table=100, mark=MARK)))
+    t.start()
+    try:
+        _wait_rule_show(core_system)                      # правка держит замок политики
+        err = CoreCaller(core_dispatcher, "agent").refused(op, table=254, **kw)
+        outcome.assert_refusal(err, "invalid", "range")
+        assert "got" not in box, "правка, державшая замок, кончилась до проверки"
+    finally:
+        core_system.open_gate("policy")
+        t.join(60)
+    assert box["got"].changed is True
 
 
 @pytest.mark.parametrize("table", [222, 256])

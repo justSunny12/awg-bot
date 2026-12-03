@@ -121,7 +121,7 @@ class GwRoute:
         которая начинается этим чтением): маршрут в аплинк в таблице 254 увёл бы весь трафик хоста."""
         if table in KERNEL_TABLES:
             raise invalid("table", "range")
-        rules =self._json(["rule", "show"], READ_S)
+        rules = self._json(["rule", "show"], READ_S)
         routes = self._json(["route", "show", "table", str(table)], READ_S, ok=(0, 2))
         return GwPolicy(any(isinstance(r, dict) and fwmark_of(r) == mark and str(r.get("table")) == str(table) for r in rules),
                         any(isinstance(r, dict) and r.get("dst") == "default" and r.get("dev") == uplink for r in routes))
