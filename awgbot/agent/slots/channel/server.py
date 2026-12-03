@@ -151,11 +151,14 @@ class Server:
         return {(a, p) for a in (addrs | self._joins) - {""} for p in nums}
 
     def _reconcile(self) -> None:
-        want = self._wanted()
-        with self._lock:
-            gone = [k for k in self._listeners if k not in want]
-            lost = [self._listeners.pop(k) for k in gone]
-            fresh = sorted(want - set(self._listeners))
+        # состав читается и снимаемые слушатели выбираются под замком переходов слотов: иначе заявка, выданная между
+        # чтением и снятием на тот же номер, теряла бы слушатель своего линка и сессию, пришедшую через него
+        with self._ctx.live.lock:
+            want = self._wanted()
+            with self._lock:
+                gone = [k for k in self._listeners if k not in want]
+                lost = [self._listeners.pop(k) for k in gone]
+                fresh = sorted(want - set(self._listeners))
         for k, lis in zip(gone, lost):
             lis.close()
             for sess in self._reg.all():
