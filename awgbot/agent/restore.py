@@ -4,8 +4,8 @@
 `python -m awgbot agent restore --copy-fd N --plan-fd M` — приготовленная копия и план с одноразовым ключом
 открытыми дескрипторами (их открывает сценарий в каталоге копий службы хоста; ключ второй раз на диск не
 ложится). Из каталога копий агента вход не читает: служба хоста убирает оттуда подлинники, поставив юнит.
-Окружение — юнита агента (`agent/main.py`). Живая база — только чтением; агент работает (сокет отвечает на
-привет) — отказ `stop`: слияние судило бы по базе, которую агент пишет.
+Окружение — юнита агента (`agent/main.py`). Живая база — только чтением; агент работает (его сокет принимает
+соединение) — отказ `stop`: слияние судило бы по базе, которую агент пишет.
 
 Порядок: копия ключом плана, правило приёма, копия′ и сверка плана (`backups.merging.open`); результат —
 файловая копия основы (та же линия — живая база, другая — копия′) рядом с живой; роль сервера над ним — без
@@ -27,6 +27,7 @@ import logging
 import os
 import shutil
 import signal
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -54,10 +55,8 @@ from awgbot.agent.slots.model import GW_INTERFACE
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
-from awgbot.common import version
+from awgbot.common import timeouts, version
 from awgbot.proto import release
-from awgbot.proto.errors import RemoteError
-from awgbot.proto.transport.sync import SyncClient
 
 log = logging.getLogger("awgbot.agent.restore")
 
@@ -65,7 +64,6 @@ BATCH: Final = 1000                        # профилей за вызов п
 PAGE: Final = 200
 _SIDES: Final = ("-journal", "-wal", "-shm")
 WORK: Final = ".restore-work-"             # временный каталог входа (копия′) в каталоге данных: убирается на входе
-PART: Final = "cli"                        # кем вход здоровается с агентом, проверяя, что тот стоит
 
 
 class _Idle:
@@ -106,17 +104,25 @@ def _clean(conf: Settings) -> None:
 
 
 def _running(path: str) -> bool:
-    """Агент работает: его сокет есть и отвечает на привет (отказ привета — тоже ответ живого агента)."""
+    """Агент работает: его сокет принимает соединение. Привета не ждём: вход идёт от пользователя агента, а ему
+    слушатель класса не даёт и закрывает соединение без привета — по привету живой агент не отличить от
+    остановленного. Сокета нет или на нём никто не слушает (файл остался от остановленного агента) — не работает.
+    Иной отказ соединения — «не узнать», и это судится как «работает»: отказ `stop` повторяется, а слияние по
+    базе, которую агент пишет, теряет его записи после снимка."""
     if not os.path.exists(path):
         return False
-    client = SyncClient(path, part=PART, via="agent")
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeouts.LOCAL_CONNECT)
     try:
-        client.greet()
+        sock.connect(path)
         return True
-    except RemoteError as e:
-        return e.name not in ("unavailable", "timeout")
+    except (FileNotFoundError, ConnectionRefusedError):
+        return False
+    except OSError as e:
+        log.warning("сокет агента %s: соединение не прошло (%s) — агент считается работающим", path, e)
+        return True
     finally:
-        client.close()
+        sock.close()
 
 
 def _delete_journal(con: Any) -> None:
@@ -319,5 +325,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return run(conf, raw, plan, sys.stdout.buffer, sys.stderr, Clock())
 
 
-__all__ = ["BATCH", "PART", "WORK", "assemble", "fds", "main", "merge", "provision_due", "run", "signals",
+__all__ = ["BATCH", "WORK", "assemble", "fds", "main", "merge", "provision_due", "run", "signals",
            "windows_of"]

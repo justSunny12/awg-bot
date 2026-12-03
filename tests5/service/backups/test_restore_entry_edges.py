@@ -9,21 +9,25 @@
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import os
 import signal
+import socket
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from awgbot.agent import restore as entry
+from awgbot.agent import restore as entry, serve as agent_serve
 from awgbot.agent.backups import merging as bk
 from awgbot.agent.kernel.conf import Files
 from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.kernel.merging import Merging
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.subscription.model import THRESHOLDS
-from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport.fds import Cred
 from tests5.service.backups._entry import refusal, rig, steps
 
 assert rig                                          # фикстура обвязки — в пространстве имён модуля
@@ -31,37 +35,63 @@ assert rig                                          # фикстура обвя�
 SECRET = "GW_BOT_TOKEN_1"
 
 
-class _Agent:
-    """Клиент сокета агента: привет — ответ `reply` (исключение — отказ)."""
-    reply: Exception | None = None
-
-    def __init__(self, path: str, **_kw: Any) -> None:
-        self.closed = False
-
-    def greet(self) -> None:
-        if self.reply is not None:
-            raise self.reply
-
-    def close(self) -> None:
-        self.closed = True
+def _agent_at(rig: Any, monkeypatch: Any) -> str:
+    """Сокет агента — коротким путём от рабочего каталога: длина пути сокета ограничена ядром."""
+    monkeypatch.chdir(rig.tmp)
+    rig.conf = dataclasses.replace(rig.conf, sock="a.sock")
+    return "a.sock"
 
 
-@pytest.mark.parametrize("reply", [None, RemoteError("denied", {"why": "hello"})])
-def test_a_running_agent_refuses_stop_before_any_work(rig, monkeypatch, reply):
-    Path(rig.conf.sock).write_bytes(b"")
-    monkeypatch.setattr(_Agent, "reply", reply)
-    monkeypatch.setattr(entry, "SyncClient", _Agent)
-    rc, out, err = rig.run(rig.prepare())
+def _listening(path: str) -> socket.socket:
+    """Слушатель, который закрывает каждое соединение без привета — как слушатель агента для клиента без класса."""
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(4)
+
+    def drop() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                conn, _ = srv.accept()
+                conn.close()
+    threading.Thread(target=drop, daemon=True).start()
+    return srv
+
+
+def test_the_agent_user_has_no_class_on_the_agent_socket():
+    """Вход идёт от пользователя агента: ни root, ни пользователь бота — класса нет, привета не будет."""
+    assert agent_serve.classify(4243)(Cred(uid=4242, gid=4242)) is None
+
+
+def test_a_running_agent_refuses_stop_before_any_work_though_it_never_greets(rig, monkeypatch):
+    srv = _listening(_agent_at(rig, monkeypatch))
+    try:
+        rc, out, err = rig.run(rig.prepare())
+    finally:
+        srv.close()
     assert (rc, out, refusal(err)["code"]) == (1, b"", "stop")
     assert rig.news() == []
 
 
 def test_a_socket_left_by_a_stopped_agent_does_not_stop_the_merge(rig, monkeypatch):
-    Path(rig.conf.sock).write_bytes(b"")
-    monkeypatch.setattr(_Agent, "reply", RemoteError("unavailable", {"why": "connect"}))
-    monkeypatch.setattr(entry, "SyncClient", _Agent)
+    path = _agent_at(rig, monkeypatch)
+    left = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    left.bind(path)
+    left.close()                                    # файл сокета остался, слушателя нет
+    assert os.path.exists(path)
     rc, _out, err = rig.run(rig.prepare())
     assert rc == 0, err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root проходит права файла сокета")
+def test_a_socket_that_cannot_be_reached_is_judged_running(rig, monkeypatch):
+    path = _agent_at(rig, monkeypatch)
+    srv = _listening(path)
+    os.chmod(path, 0)
+    try:
+        rc, _out, err = rig.run(rig.prepare())
+    finally:
+        srv.close()
+    assert (rc, refusal(err)["code"]) == (1, "stop")
 
 
 def _live_files(rig: Any) -> tuple[Path, Path]:

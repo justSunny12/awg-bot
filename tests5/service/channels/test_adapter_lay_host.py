@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.store import LINK, Store
+from awgbot.core.unit.model import UnitState
 from awgbot.proto.errors import ApiError
 
 from . import _make
@@ -93,6 +94,7 @@ def test_a_stop_between_the_host_answer_and_the_record_repeats_the_refusal_witho
         hello(st, bot(info(BOT_ID, ok=False, why="refused")))
     host.reset("unit.adapter_settle")
     host.answer("unit.adapter_settle", "idle")              # итог уже исполнен: повтор ничего не трогает
+    host.answer("unit.state", UnitState("active", "enabled", "success"))   # прежний вернулся: юнит включён
     ui = bot(info(OLD_ID))
     again = _rebuilt(st, host, ui)
     assert again.adapter().waiting, "итог, не подтверждённый службой хоста, потерян с перезапуском агента"

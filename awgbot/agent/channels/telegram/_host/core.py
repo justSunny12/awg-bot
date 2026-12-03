@@ -13,9 +13,14 @@ from typing import Callable, Final, ParamSpec, TypeVar
 from awgbot.agent.channels.telegram._host import Refused, Settle
 from awgbot.agent.kernel.host import HostClient, HostRefused, api_error
 from awgbot.core.unit import api as unit_api
+from awgbot.core.unit.model import FileState, UnitName
 from awgbot.proto.types import Fd
 
 ADAPTER: Final = "telegram"
+UNIT: Final[UnitName] = "awg-bot.service"          # юнит части бота — тот, что служба хоста включает адаптером
+# состояния файла юнита, при которых `systemctl is-enabled` отвечает нулём (так юнит судит и служба хоста)
+ENABLED: Final[frozenset[FileState]] = frozenset({"enabled", "enabled-runtime", "static", "indirect", "generated",
+                                                  "transient", "alias"})
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -56,6 +61,11 @@ class Core:
     @_refused
     def adapter_off(self) -> bool:
         return bool(self._unit.adapter_off(ADAPTER))
+
+    @_refused
+    def adapter_enabled(self) -> bool | None:
+        got = self._unit.state(UNIT).file_state
+        return None if got == "" else got in ENABLED
 
 
 __all__ = ["Core"]

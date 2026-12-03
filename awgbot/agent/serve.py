@@ -86,7 +86,8 @@ class _Halting:
     """Диспетчер на время остановки (обёртка над `Dispatcher`): после `Halt` новый вызов любого класса —
     `unavailable{why: closing}`, а не исполнение, которое оборвали бы на полпути; начатые доводятся. Каждый
     вызов — работа клиента службы хоста (`Flight.work`): побывавший у службы хоста остановка ждёт до конца, с
-    ответом клиенту. Прочее — как у обёрнутого."""
+    ответом клиенту. Признак остановки сверяется уже внутри работы: вызов, прошедший сверку, остановка видит
+    начатым и ждёт; сверка до входа оставляла окно, где вызов не ждался никем. Прочее — как у обёрнутого."""
 
     def __init__(self, inner: Dispatcher, halt: Halt, flight: Flight) -> None:
         self._inner: Final = inner
@@ -97,16 +98,16 @@ class _Halting:
         return getattr(self._inner, name)
 
     def handle(self, session: Session, req: Request, fds: Sequence[int] = ()) -> tuple[Response | None, list[int]]:
-        if req.method != "hello" and self._halt.is_set():
-            close_all(fds)
-            return (None if req.id is None else Response(req.id, error=_closing())), []
         with self._flight.work():
+            if req.method != "hello" and self._halt.is_set():
+                close_all(fds)
+                return (None if req.id is None else Response(req.id, error=_closing())), []
             return self._inner.handle(session, req, fds)
 
     def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
-        if self._halt.is_set():
-            return [Response(r.id, error=_closing()) for r in reqs if r.id is not None]
         with self._flight.work():
+            if self._halt.is_set():
+                return [Response(r.id, error=_closing()) for r in reqs if r.id is not None]
             return self._inner.handle_batch(session, reqs)
 
 

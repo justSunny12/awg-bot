@@ -22,7 +22,8 @@
 выносит только соединение бота, открытое после постановки: прежний бот в окне перезапуска о новом токене не судит.
 «Не принят» помнится до вызова службы хоста (`{wait, refused: true}`): агент, остановленный между её ответом и
 записью итога, на следующем привете повторяет `adapter_settle(False)` без вопроса боту — повтор уже вынесенного
-итога служба хоста отвечает `idle`. Её отказ `failed{why: restart | stop}` — итог всё же вынесен (прежний файл уже
+итога служба хоста отвечает `idle`, не говоря, вернулся ли прежний или адаптер выключен: это говорит юнит части
+бота (включён ли он, `Host.adapter_enabled`); не узнать — отметка стоит, итог повторит следующий привет. Её отказ `failed{why: restart | stop}` — итог всё же вынесен (прежний файл уже
 на месте или юнит не остановился): ожидание прочь, отметка стоит; прочие отказы — ждать следующего привета.
 Вторая постановка до итога, которой служба хоста отказала после того, как файл лёг (`failed{why: enable |
 restart}`: в ожидании отложенное на место не возвращается), ждёт итога своего номера; отказ до файла — прежнее
@@ -35,7 +36,8 @@ restart}`: в ожидании отложенное на место не воз�
 открытое после постановки: ответ прежнего соединения и «бота нет» (заглушка порта — один и тот же объект) — «не
 узнать». Положенный токен не принят и прежний вернулся — слова нет: о положенном токене говорит `refused`, о связи —
 следующий ответ прежнего бота. Бот отключился вне ожидания (или агент перезапущен) — слово отстаёт до ближайшего
-вопроса «кто ты» (такт монитора шлюза).
+вопроса «кто ты» (такт монитора шлюза). Ответ бота, начатый до выключения адаптера (`adapter_off` или итог
+`off`), записи «выключен» не перекрывает: ни «включён», ни слово о Telegram после неё не пишутся.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -86,6 +88,10 @@ class Adapters:
         # соединение бота, бывшее на месте порта при постановке без ожидания: его ответ — не итог нового токена
         # (память процесса — после перезапуска агента прежнего соединения нет, итог выносит первый привет)
         self._laid_ui: object | None = None
+        # запись «выключен» и запись по ответу бота — под одним замком: ответ, начатый до выключения, сверяет счёт
+        # выключений и поверх не пишет (замок постановки ответ бота брать не может — его держит ждущий ответа)
+        self._rec: Final = threading.Lock()
+        self._offs = 0
 
     # ── кто бот ──────────────────────────────────────────────────────────────
 
@@ -128,22 +134,40 @@ class Adapters:
                 if self._link()[0]:
                     self._laid_outcome()
                     return
+        with self._rec:
+            offs = self._offs
         try:
             info = self._ui.get().identity()
         except ApiError as e:
             log.info("адаптер Telegram: бот не назвал себя (%s) — прежняя запись", e.name)
-            self._hear(None)
+            self._hear_since(offs, None)
             return
-        self._hear(_heard_of(info))
-        if info.ok and info.bot_id is not None:
-            self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
-                                  "name": info.name[:128]})
-        else:
-            log.info("адаптер Telegram: бот не назвал себя (%s) — прежняя запись", info.why or "unreachable")
+        with self._rec:
+            if self._offs != offs:
+                log.info("адаптер Telegram: адаптер выключен, пока бот отвечал, — ответ не записан")
+            else:
+                self._hear(_heard_of(info))
+                if info.ok and info.bot_id is not None:
+                    self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
+                                          "name": info.name[:128]})
+                else:
+                    log.info("адаптер Telegram: бот не назвал себя (%s) — прежняя запись", info.why or "unreachable")
         with self._cond:
             self._gen += 1
             self._named = info
             self._cond.notify_all()
+
+    def _hear_since(self, offs: int, heard: Heard | None) -> None:
+        """Слово бота — если с начала вопроса адаптер не выключали (выключение слово уже сняло)."""
+        with self._rec:
+            if self._offs == offs:
+                self._hear(heard)
+
+    def _put_off(self) -> None:
+        """Запись «выключен»: под замком записи и со счётом — ответ бота, начатый раньше, её не перекроет."""
+        with self._rec:
+            self._offs += 1
+            self._store.put(BOT, {"on": False})
 
     # ── чей токен ────────────────────────────────────────────────────────────
 
@@ -213,13 +237,33 @@ class Adapters:
                 return
             log.warning("адаптер Telegram: Telegram не принял положенный токен, служба хоста не довела итог (%s)", e)
             how = "restored"
+        off = how == "off"
+        if how == "idle":
+            # итог вынесен раньше, а запись о нём не легла: повтор не говорит, вернулся прежний или адаптер
+            # выключен, — это говорит юнит части бота; не узнать — отметка стоит до следующего привета
+            enabled = self._enabled()
+            if enabled is None:
+                log.warning("адаптер Telegram: итог положенного токена уже вынесен, включён ли юнит части бота — "
+                            "не узнать; итог ждёт")
+                return
+            off = not enabled
         # прежний бот вернулся: «не принял» — о положенном токене (`refused`), о связи скажет его ответ
         self._store.put(LINK, {"refused": True} if how == "restored" else {"refused": True, "heard": "refused"})
-        # прежний бот на месте (или итог уже вынесен раньше — `idle`): кто он — скажет его привет
-        self._store.put(BOT, {"on": False} if how == "off" else {"on": True, "number": 0})
+        # прежний бот на месте: кто он — скажет его привет
+        if off:
+            self._put_off()
+        else:
+            self._store.put(BOT, {"on": True, "number": 0})
         self._laid_ui = None
         log.info("адаптер Telegram: Telegram не принял положенный токен — %s",
-                 "адаптер выключен" if how == "off" else "прежний вернулся")
+                 "адаптер выключен" if off else "прежний вернулся")
+
+    def _enabled(self) -> bool | None:
+        try:
+            return self._host.adapter_enabled()
+        except Refused as e:
+            log.warning("адаптер Telegram: состояние юнита части бота не прочитано (%s)", e)
+            return None
 
     # ── включить, сменить, выключить ─────────────────────────────────────────
 
@@ -346,7 +390,7 @@ class Adapters:
             log.error("адаптер Telegram: итог (%s) не принят службой хоста (%s)", what, e)
             raise e.error from None
         if how == "off":
-            self._store.put(BOT, {"on": False})
+            self._put_off()
         log.info("адаптер Telegram: %s — итог: %s (%s)", what, "принят" if accepted else "не принят", how)
 
     def adapter_off(self) -> bool:
@@ -355,7 +399,7 @@ class Adapters:
                 was = self._host.adapter_off()
             except Refused as e:
                 raise e.error from None
-            self._store.put(BOT, {"on": False})
+            self._put_off()
             self._unlink()
             return was
 
