@@ -3,10 +3,11 @@
 Подтверждение называет, сколько устройств уйдёт вместе с профилем и кто из держателей потеряет переданное. Можно
 ли удалить — решает агент (профиль администратора и служебный — `failed{service}`), бот лишь переводит отказ в
 слова. Удаление не одной транзакцией: устройство, которое AWG не снял, остаётся, и с ним — профиль (`done` нет);
-тогда экран называет оставшиеся устройства и предлагает повторить. Их имена — из чтения до действия, одной пачкой с
-профилем: после действия обработчик агента не читает — отказ такого чтения сказал бы «не выполнено» о частично
-выполненном. Удалён — нажатое становится следом без кнопок, список профилей — новым сообщением. Держателям снятых
-устройств говорит агент — и при частичном удалении.
+тогда экран называет оставшиеся устройства и предлагает повторить. Их имена — из ответа агента: до действия читается
+только профиль (его имя — в словах), устройства не читаются ни до, ни после — чтение до было бы лишним на каждом
+удачном удалении, а отказ чтения после сказал бы «не выполнено» о частично выполненном. Удалён — нажатое становится
+следом без кнопок, список профилей — новым сообщением. Держателям снятых устройств говорит агент — и при частичном
+удалении.
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
-from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import SERVICE, Profile
 from awgbot.bot import reads, show
 from awgbot.bot.agent import Link
@@ -59,18 +59,13 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
 async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **data: Any) -> None:
     n = callback_data.client_id
     try:
-        got = common.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(n),
-                                               link.of(devices_api.Api, "devices").list.call(n, 0, common.PAGE)))
-        p: Profile = got[0]
-        devices = await common.devices_all(link, n, got[1])
+        p: Profile = await common.profile(link, n)
         removed: Removed = await link.of(people_api.Api, "people").remove(n)
     except RemoteError as e:
         await common.refused(cb, e, WORDS)
         return
     if not removed.done:
-        kept = {int(d) for d in removed.kept}
-        left = [d.name for d in devices if int(d.id) in kept]
-        await show.edit(cb, db, words.delete_partial(p.name, left), kb.client_delete_retry(n))
+        await show.edit(cb, db, words.delete_partial(p.name, [k.name for k in removed.kept]), kb.client_delete_retry(n))
         await cb.answer(toast_cap(words.DELETE_PARTIAL_TOAST), show_alert=True)
         return
     chat = show.origin(cb)[1]

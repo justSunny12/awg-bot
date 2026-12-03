@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.access.model import ProfileId
 from awgbot.agent.devices.model import Removed as DeviceRemoved
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.people._ctx import Ctx
-from awgbot.agent.people.model import Removed
+from awgbot.agent.people.model import Kept, Removed
 from awgbot.agent.subscription.model import Kind
 from awgbot.agent.users.model import SERVICE, DeviceLimit, Name, Profile
 from awgbot.proto.errors import ApiError
@@ -35,7 +35,7 @@ def remove(ctx: Ctx, profile: ProfileId) -> Removed:
     prof = ctx.users.get(profile)                        # нет профиля — его отказ `no_profile`
     if prof.service or prof.admin:
         raise ApiError("failed", {"why": SERVICE})
-    kept: list[DeviceId] = []
+    kept: list[Kept] = []
     gone: list[DeviceRemoved] = []
     for device in ctx.devices.of_profile(profile):
         try:
@@ -43,7 +43,8 @@ def remove(ctx: Ctx, profile: ProfileId) -> Removed:
         except (ApiError, HostRefused) as e:
             # пир остался в ядре — запись о нём нужна; остальные снимаются дальше
             log.warning("удаление профиля %s: устройство %s не снято: %s", profile, device.id, e)
-            kept.append(device.id)
+            # имя — из той же записи, по которой шёл цикл: назвать оставшееся клиенту без своего чтения
+            kept.append(Kept(device=device.id, name=device.name))
             continue
         if got is not None:
             gone.append(got)

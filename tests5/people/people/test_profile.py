@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.people.model import Kept
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
@@ -107,7 +108,8 @@ def test_a_device_whose_peer_stays_keeps_the_profile_and_the_rest_go(w):
     b = w.dev(p, "B")
     w.dev(p, "C")
     holder_b = w.hand(b, 700, 800)
-    order = [x.id for x in w.devices.of_profile(p)]
+    listed = w.devices.of_profile(p)
+    order = [x.id for x in listed]
     stuck = w.pub(order[0])
     drop = w.wires._drop
 
@@ -121,7 +123,8 @@ def test_a_device_whose_peer_stays_keeps_the_profile_and_the_rest_go(w):
     w.wires.port.reset("drop").answer_with("drop", refuse_one)
     with w.as_(1):
         got = w.people.remove(p)
-    assert (got.done, got.kept) == (False, [order[0]])
+    # неснятое названо номером и именем, каким было перед попыткой: клиенту не нужно своё чтение
+    assert listed[0].name and (got.done, got.kept) == (False, [Kept(device=order[0], name=listed[0].name)])
     assert sorted(x.device for x in got.gone) == sorted(order[1:]), "отказ одного устройства сорвал снятие остальных"
     assert w.users.get(p).id == p, "профиль снят, хотя пир его устройства остался"
     assert [x.id for x in w.devices.of_profile(p)] == [order[0]]

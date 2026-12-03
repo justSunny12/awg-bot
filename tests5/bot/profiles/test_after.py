@@ -2,8 +2,8 @@
 «на месте»; продление (из карточки и из «Истекают»), снятие паузы, удаление — «след и новым». Цель не собралась
 (профиль пропал в ту же секунду, отказ чтения) — главная, исход сказан; не собралась и главная — остаётся только
 исход, кнопок исполненного действия нет; у исхода только всплывашкой след на месте нажатого — её слова. Итог пресета
-на главной называет профиль, на экране правки — прежний. Занятые места для итога пресета и имена устройств для
-частичного удаления читаются до действия, после действия агент не читается.
+на главной называет профиль, на экране правки — прежний. Занятые места для итога пресета читаются до действия, после
+действия агент не читается; удаление устройств не читает вовсе — имена оставшихся называет ответ агента.
 
 Цена ошибки: действие выполнено, а человек видит «Профиль не найден» или внутреннюю ошибку и повторяет его; кнопка
 исполненного действия остаётся под следом.
@@ -20,7 +20,7 @@ from awgbot.agent.blocks.model import Blocked
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Seat
 from awgbot.agent.people import api as people_api
-from awgbot.agent.people.model import Removed
+from awgbot.agent.people.model import Kept, Removed
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Extended, Resumed
 from awgbot.agent.traffic import api as traffic_api
@@ -269,20 +269,32 @@ async def test_a_preset_outcome_names_the_profile_only_away_from_the_edit_screen
         assert first == (plain if built == "target" else named)
 
 
-async def test_a_partial_delete_reads_the_device_names_before_the_action(sockdir, screens):
-    """Имена оставшихся — из чтения до `people.remove`: после действия агент не читается, и отказ чтения после него
-    (здесь — второе `devices.list`) экрана не трогает."""
+async def test_a_partial_delete_names_the_kept_devices_from_the_answer(sockdir, screens):
+    """Имена оставшихся — из ответа `people.remove`: устройства не читаются ни до действия, ни после. Список
+    устройств здесь подложен с другими именами — прочти его бот, на экране было бы не то."""
     async with entry(sockdir) as s:
         await _section(s)
         fakes = {name: found for name, _, found in s.agent._modules}
-        fakes["devices"].reset("list").answer("list", Page(items=(_device(1, "keep-one"), _device(2, "gone-two")))) \
-            .refuse("list", "unavailable", {})
-        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=[1], gone=[]))
+        fakes["devices"].reset("list").answer("list", Page(items=(_device(1, "listed-one"), _device(2, "gone-two"))))
+        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=[Kept(device=1, name="keep-one")],
+                                                                 gone=[]))
         await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
                                                 show_main=s._show_main, gate=s.gate), ANEW["delete"])
         ops = [op for op, _ in s.agent.actors]
+        assert "people.remove" in ops and "devices.list" not in ops
         assert ops[ops.index("people.remove") + 1:] == []
-        assert "devices.list" in ops[:ops.index("people.remove")]
         edits = _calls(s, "editMessageText")
-        assert len(edits) == 1 and "keep-one" in edits[0].text and "gone-two" not in edits[0].text
+        assert len(edits) == 1 and "keep-one" in edits[0].text
+        assert "listed-one" not in edits[0].text and "gone-two" not in edits[0].text
         assert edits[0].reply_markup is not None and _calls(s, "answerCallbackQuery")[0].show_alert
+
+
+async def test_a_whole_delete_reads_no_devices(sockdir, screens):
+    """Удачное удаление называет только профиль и число снятых: устройства не читаются вовсе."""
+    async with entry(sockdir) as s:
+        await _section(s)
+        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
+                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
+        ops = [op for op, _ in s.agent.actors]
+        assert "devices.list" not in ops and ops[-2:] == ["users.get", "people.remove"]
+        assert [m.text for m in _calls(s, "sendMessage")] == ["list"]
