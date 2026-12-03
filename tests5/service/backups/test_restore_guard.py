@@ -37,7 +37,7 @@ from awgbot.proto.types import SECRETS, Fd, Hidden
 from tests5.kit.arch import ROOT
 from awgbot.render import restore as words
 
-from ._make import PHRASE, why
+from ._make import PHRASE, UNIT, why
 
 
 class _Inspect(backups_api.Api):
@@ -239,6 +239,14 @@ def test_two_presses_at_once_launch_once(b):
     b.phrase(PHRASE)
     made = b.api.make()
     fp = b.api.inspect(b.blob(b.copy_bytes(made.names[0])), "x.tgz.enc").fp
+
+    def launched(**_kw: object) -> str:
+        # служба хоста отвечает на запуск, когда установщик уже взял замок установки: без этого второе
+        # нажатие, пришедшее после ответа первому (так бывает под нагрузкой), сочло бы сценарий не дошедшим
+        # до остановки частей и честно ответило бы «нет файла»
+        b.w.install_busy = True
+        return UNIT
+    b.w.host.reset("update.restore").answer_with("update.restore", launched)
     got: list[str] = []
     start = threading.Barrier(2)
 
@@ -252,6 +260,7 @@ def test_two_presses_at_once_launch_once(b):
     [t.start() for t in ts]
     [t.join(30) for t in ts]
     assert sorted(got)[0] != model.RUNNING and got.count(model.RUNNING) == 1, got
+    assert len(b.w.host.calls_of("update.restore")) == 1
 
 
 # коды отказа фразы и снятия копии — не пути осмотра и запуска: их слова у экранов копий
