@@ -81,7 +81,7 @@ def party(name: str, label: str = "") -> Any:
 
 
 def test_rows_follow_the_answer_and_take_names_icons_and_holders_from_one_place():
-    devs = [device(5, "Ноутбук"), device(6, foreign=True, keyed=False), device(7, "Шлюз", gateway=True),
+    devs = [device(5, "Ноутбук"), device(6, keyed=False), device(7, "Шлюз", gateway=True),
             device(8, "Планшет")]
     usage = [SimpleNamespace(device=5, online=True), SimpleNamespace(device=8, online=False)]
     closures = [SimpleNamespace(device=8, reasons=["admin_silent"])]
@@ -93,7 +93,7 @@ def test_rows_follow_the_answer_and_take_names_icons_and_holders_from_one_place(
         device_row.Row(5, device_label.label("Ноутбук", icon(gateway=False, reasons=frozenset(), handover=False,
                                                               online=True), gateway=False, keyless=False,
                                              holder="@anya"), False),
-        device_row.Row(6, device_label.label(device_label.title("", foreign=True, address="192.0.2.6"),
+        device_row.Row(6, device_label.label(device_label.title("", keyed=False, address="192.0.2.6"),
                                              icon(gateway=False, reasons=frozenset(), handover=False, online=False),
                                              gateway=False, keyless=True), False),
         device_row.Row(7, device_label.label("Шлюз", "", gateway=True, keyless=False), True),
@@ -101,3 +101,13 @@ def test_rows_follow_the_answer_and_take_names_icons_and_holders_from_one_place(
                                                               handover=False, online=False), gateway=False,
                                              keyless=False, holder="Боря"), False)]
     assert [r.device for r in device_row.ordered(got)] == [7, 5, 6, 8]
+
+
+def test_a_keyless_nameless_peer_moved_to_a_user_profile_keeps_the_unknown_peer_name():
+    """Пир из карантина, перенесённый в профиль пользователя: `foreign` снят, ключа нет — подпись та же, что в
+    карантине, а не имя первого устройства администратора."""
+    [row] = device_row.rows([device(6, keyed=False)], [], [], [])
+    unknown = device_label.title("", keyed=False, address="192.0.2.6")
+    assert unknown != device_label.title("", keyed=True, address="192.0.2.6")
+    assert row.label == device_label.label(unknown, device_label.icon(gateway=False, reasons=frozenset(), handover=False,
+                                                                      online=False), gateway=False, keyless=True)

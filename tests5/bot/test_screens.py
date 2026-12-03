@@ -14,7 +14,7 @@ import logging
 import pytest
 from aiogram.types import InlineKeyboardMarkup
 
-from awgbot.bot import screens
+from awgbot.bot import middleware, screens
 
 PARTS = ("text", InlineKeyboardMarkup(inline_keyboard=[]))
 
@@ -36,7 +36,7 @@ def test_builder_gets_ref_and_context():
         return PARTS
 
     screens.register("dev", build)
-    assert asyncio.run(screens.render("dev", "5", role="admin", chat_id=1)) == PARTS
+    assert asyncio.run(screens.render("dev", "5", role=middleware.ADMIN, chat_id=1)) == PARTS
     assert seen == [(5, {"role": "admin", "chat_id": 1})]
 
 
@@ -88,15 +88,15 @@ def _named(name):
 
 def test_the_builder_of_the_role_goes_before_the_common_one():
     screens.register("devices", _named("common"))
-    screens.register("devices", _named("admin"), role="admin")
-    assert asyncio.run(screens.render("devices", 0, {"role": "admin"}))[0] == "admin"
-    assert asyncio.run(screens.render("devices", 0, role="admin"))[0] == "admin"
+    screens.register("devices", _named("admin"), role=middleware.ADMIN)
+    assert asyncio.run(screens.render("devices", 0, {"role": middleware.ADMIN}))[0] == "admin"
+    assert asyncio.run(screens.render("devices", 0, role=middleware.ADMIN))[0] == "admin"
 
 
 def test_a_role_without_its_own_builder_gets_the_common_one():
     screens.register("devices", _named("common"))
-    screens.register("devices", _named("admin"), role="admin")
-    assert asyncio.run(screens.render("devices", 0, {"role": "user"}))[0] == "common"
+    screens.register("devices", _named("admin"), role=middleware.ADMIN)
+    assert asyncio.run(screens.render("devices", 0, {"role": middleware.CLIENT}))[0] == "common"
     assert asyncio.run(screens.render("devices", 0))[0] == "common"
 
 
@@ -108,18 +108,18 @@ def test_a_role_never_gets_the_builder_of_another_role():
         called.append(ref)
         return PARTS
 
-    screens.register("dev", admin, role="admin")
-    assert asyncio.run(screens.render("dev", 4, {"role": "user"})) is None
+    screens.register("dev", admin, role=middleware.ADMIN)
+    assert asyncio.run(screens.render("dev", 4, {"role": middleware.CLIENT})) is None
     assert asyncio.run(screens.render("dev", 4)) is None
     assert called == []
 
 
 def test_a_second_builder_of_the_same_kind_and_role_is_refused():
-    screens.register("dev", _named("admin"), role="admin")
-    screens.register("dev", _named("user"), role="user")
+    screens.register("dev", _named("admin"), role=middleware.ADMIN)
+    screens.register("dev", _named("user"), role=middleware.CLIENT)
     screens.register("dev", _named("common"))
     with pytest.raises(ValueError):
-        screens.register("dev", _named("again"), role="admin")
+        screens.register("dev", _named("again"), role=middleware.ADMIN)
     with pytest.raises(ValueError):
         screens.register("dev", _named("again"))
-    assert asyncio.run(screens.render("dev", 0, {"role": "admin"}))[0] == "admin"
+    assert asyncio.run(screens.render("dev", 0, {"role": middleware.ADMIN}))[0] == "admin"

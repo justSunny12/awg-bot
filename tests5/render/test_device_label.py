@@ -43,9 +43,12 @@ def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():
 
 
 def test_a_named_device_is_shown_by_its_own_name():
-    assert device_label.title("Ноутбук", foreign=True, address="192.0.2.5") == "Ноутбук"
+    assert device_label.title("Ноутбук", keyed=False, address="192.0.2.5") == "Ноутбук"
+    assert device_label.title("Ноутбук", keyed=True, address="192.0.2.5") == "Ноутбук"
 
 
-def test_a_nameless_device_gets_the_name_of_the_released_version():
-    assert device_label.title("", foreign=True, address="192.0.2.5") == "Неизвестный пир 192.0.2.5"
-    assert device_label.title("", foreign=False, address="192.0.2.2") == "Админ"
+def test_a_nameless_device_gets_the_name_of_the_released_version_by_its_origin():
+    """Пир без ключа остаётся «неизвестным» и после переноса из карантина в профиль пользователя (`foreign` снят);
+    «Админ» — только пустое имя с ключом."""
+    assert device_label.title("", keyed=False, address="192.0.2.5") == "Неизвестный пир 192.0.2.5"
+    assert device_label.title("", keyed=True, address="192.0.2.2") == "Админ"

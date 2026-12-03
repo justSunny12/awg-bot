@@ -36,7 +36,7 @@ def rows(devices: Sequence[Device], usage: Sequence[DeviceUsage], closures: Sequ
     reasons_of = {int(c.device): frozenset(c.reasons) for c in closures}
     holders = {int(x.device.id): holder(x) for x in lent}
     return [Row(int(d.id), device_label.label(
-                device_label.title(d.name, foreign=d.foreign, address=d.address),
+                device_label.title(d.name, keyed=d.keyed, address=d.address),
                 device_label.icon(gateway=d.gateway, reasons=reasons_of.get(int(d.id), frozenset()),
                                   handover=d.handover, online=int(d.id) in online),
                 gateway=d.gateway, keyless=not d.keyed, holder=holders.get(int(d.id), "")), d.gateway)
