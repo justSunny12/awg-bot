@@ -103,22 +103,19 @@ class GwLocalFile:
         self._path: Final = path
 
     def get(self) -> GwLocal:
-        try:
-            raw = self._host.read(self._path, limit=READ_MAX)
-        except FileNotFoundError:
+        text = self._text()
+        if text is None:
             return GwLocal()
-        except OSError as e:
-            raise read_failed(self._path, e) from None
-        except ApiError:                                    # длиннее предела — не наш файл
-            raise ApiError("failed", {"why": "read", "path": self._path}) from None
         try:
-            return local_of(parse(raw.decode("utf-8", "replace")))
+            return local_of(parse(text))
         except ValueError:
             raise ApiError("failed", {"why": "read", "path": self._path}) from None
 
     def put(self, patch: GwLocal) -> bool:
-        """Записать названные поля, остальное сохранить. True — файл переписан."""
-        cur = parse(self._text() or "")
+        """Записать названные поля, остальное сохранить. True — файл переписан. Файл не прочитан —
+        отказ, как у чтения: запись «поверх пустого» стёрла бы неназванные ключи."""
+        old = self._text(put=True)
+        cur = parse(old or "")
         for f in fields(GwLocal):
             value = getattr(patch, f.name)
             if value is None:
@@ -129,7 +126,7 @@ class GwLocalFile:
             except ValueError:
                 raise invalid(f"patch.{f.name}", "shape") from None
         text = render(cur)
-        if text == self._text():
+        if text == old:
             return False
         try:
             self._host.mkdir(self._path.rsplit("/", 1)[0], mode=0o755)
@@ -138,8 +135,19 @@ class GwLocalFile:
             raise write_failed(self._path, e) from None
         return True
 
-    def _text(self) -> str | None:
+    def _text(self, *, put: bool = False) -> str | None:
+        """Текст файла; нет — `None`; не прочитан — `failed{why: read, path}`. Для записи на месте
+        каталога файл (`ENOTDIR`) — тоже «нет»: файла там быть не может, и отказ — у самой записи
+        (`failed{why: write}`)."""
         try:
             return self._host.read(self._path, limit=READ_MAX).decode("utf-8", "replace")
-        except (OSError, ApiError):
+        except FileNotFoundError:
             return None
+        except NotADirectoryError as e:
+            if put:
+                return None
+            raise read_failed(self._path, e) from None
+        except OSError as e:
+            raise read_failed(self._path, e) from None
+        except ApiError:                                    # длиннее предела — не наш файл
+            raise ApiError("failed", {"why": "read", "path": self._path}) from None

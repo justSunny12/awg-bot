@@ -36,6 +36,8 @@ import os
 from types import SimpleNamespace
 from typing import Any, Sequence
 
+from awgbot.core.os import fileops
+
 from tests5.core.iface._kernel import (AWG_DIR, CORE_STATE, PSK, SERVER_INIT, SERVER_PRIV, _load, _save, key,
                                        parse_conf, priv, pub_of)
 
@@ -214,13 +216,14 @@ def install_server_init(system: Any, *, fail: str | None = None) -> None:
         _save({"state": str(system.state)}, w)
 
 
-def stop_writes(system: Any, logical: str) -> str:
+def stop_writes(system: Any, logical: str, monkeypatch: Any) -> str:
     """Запись файла `logical` службой хоста не удастся — и от root: на месте её промежуточного
-    файла (`.<имя>.<pid>.tmp` рядом с файлом — так пишет запись подменой основания службы
-    хоста; в тестах служба хоста живёт в процессе теста) лежит каталог. Ответ — его путь
-    хоста (снять — `system.remove`)."""
+    файла (`.<имя>.<pid>.<хвост>.tmp` рядом с файлом — так пишет запись подменой основания службы
+    хоста; в тестах служба хоста живёт в процессе теста, хвост на время теста постоянный) лежит
+    каталог. Ответ — его путь хоста (снять — `system.remove`)."""
+    monkeypatch.setattr(fileops, "secrets", SimpleNamespace(token_hex=lambda n: "0" * (2 * n)))
     folder, name = os.path.split(logical)
-    staged = f"{folder}/.{name}.{os.getpid()}.tmp"
+    staged = f"{folder}/.{name}.{os.getpid()}.{'0' * 8}.tmp"
     system.dir(staged, 0o700)
     return staged
 

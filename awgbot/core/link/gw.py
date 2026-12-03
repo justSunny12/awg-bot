@@ -149,8 +149,8 @@ class GwLink:
             raise
         try:
             self._drop_stale_before(uplink_if)
-            self._keys_put(keys)                      # под замком: прогон юнита не перепишет их старыми
-            env = self._script_env(None)
+            unit = self._keys_put(keys)               # под замком: прогон юнита не перепишет их старыми
+            env = self._script_env(None, unit)
             env["UPLINK_IF"] = uplink_if
             left = deadline - self._clock()
             if left < SCRIPT_MIN_S * self._scale:
@@ -241,16 +241,17 @@ class GwLink:
             return scriptout.refused("unit_restore", text=got.text) if got.end == "ok" else got
         return got
 
-    def _keys_put(self, keys: UplinkKeys) -> None:
-        """Ключи признания — в юнит (`None` — строку снять). Юнита ещё нет и ставить нечего — ничего."""
+    def _keys_put(self, keys: UplinkKeys) -> GwEnv | None:
+        """Ключи признания — в юнит (`None` — строку снять); ответ — параметры записанного юнита.
+        Юнита ещё нет и ставить нечего — ничего (`None`: юнит не читался)."""
         if keys.pub is None and keys.prev_pub is None and not self._host.exists(UNIT_PATH):
-            return
+            return None
         drop: list[GwEnvKey] = []
         if keys.pub is None:
             drop.append("gateway_pubkey")
         if keys.prev_pub is None:
             drop.append("gateway_prev_pubkey")
-        self._env.put(GwEnv(gateway_pubkey=keys.pub, gateway_prev_pubkey=keys.prev_pub), tuple(drop))
+        return self._env.put_env(GwEnv(gateway_pubkey=keys.pub, gateway_prev_pubkey=keys.prev_pub), tuple(drop))[1]
 
     def _set_phase(self, phase: str) -> None:
         with self._guard:
@@ -352,7 +353,13 @@ class GwLink:
         for name in names:
             path = f"{self._tmp}/{name}"
             with self._live_guard:
-                if not name.endswith(".conf") or path in self._live:
+                # и недописанная копия конфига (`.<имя>.<pid>.<хвост>.tmp` записи подменой) от
+                # оборванного прогона: в ней те же закрытые ключи. Копия идущего вызова — по его имени
+                if name.endswith(".conf"):
+                    if path in self._live:
+                        continue
+                elif not name.endswith(".tmp") or any(name.startswith(f".{os.path.basename(p)}.")
+                                                      for p in self._live):
                     continue
                 try:
                     self._host.remove(path)
@@ -372,11 +379,13 @@ class GwLink:
                     pass
 
     # ── окружение, файлы, прогон ────────────────────────────────────────────
-    def _script_env(self, extra: GwEnv | None) -> dict[str, str]:
+    def _script_env(self, extra: GwEnv | None, unit: GwEnv | None = None) -> dict[str, str]:
         """Окружение скрипта: строки юнита, сверх них — `extra`. Юнит не прочитан — отказ
         `failed{why: read}` (как у чтения `gw_env`): с пустыми строками скрипт пошёл бы с
-        умолчаниями и сверял конфиг не с тем, с чем стартует обвязка. Юнита нет — пусто."""
-        unit = self._env.get()
+        умолчаниями и сверял конфиг не с тем, с чем стартует обвязка. Юнита нет — пусто.
+        `unit` — параметры юнита, только что записанного под тем же замком: не перечитываются."""
+        if unit is None:
+            unit = self._env.get()
         env = env_for_script(unit)
         env.setdefault("LINK_IF", LINK_IF)
         env["HOST_CONF_DIR"] = self._conf_dir

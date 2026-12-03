@@ -145,19 +145,11 @@ def head_in(folder: str, name: str, n: int, *, root: str = "/") -> bytes:
 def write(path: str, data: bytes, mode: int = 0o600) -> None:
     absolute(path)
     folder, base = os.path.split(path)
-    staged = os.path.join(folder, f".{base}.{os.getpid()}.tmp")
-    try:
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
-    except FileExistsError:
-        # остаток процесса с тем же номером, убитого посреди записи (после перезагрузки номера
-        # служб повторяются): свой же недописанный файл — убрать и начать заново. Своим он
-        # считается, только если это обычный файл того же владельца; ссылка или чужой файл на
-        # этом месте — отказ, как и прежде: root не убирает и не пишет то, что подложили
-        left = os.lstat(staged)
-        if not stat.S_ISREG(left.st_mode) or left.st_uid != os.geteuid():
-            raise
-        os.unlink(staged)
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    # временное имя — на запись, а не на процесс: две записи одного пути из разных потоков
+    # иначе делили бы одно имя, и вторая убрала бы недописанный файл первой, а первая поставила
+    # бы на место чужой недописанный. Занятое имя (ссылка или файл, подложенные заранее) — отказ
+    staged = os.path.join(folder, f".{base}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         with os.fdopen(fd, "wb") as out:
             os.fchmod(out.fileno(), mode)                    # права — названные, umask не вмешивается

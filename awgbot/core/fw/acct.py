@@ -64,6 +64,21 @@ def is_device_counter(name: str) -> bool:
     return name.startswith("d") and name.endswith("_up")
 
 
+def device_up_of(name: str) -> str | None:
+    """Имя счётчика ↑ устройства по любому из пары: d<ID>_up — он сам, d<ID>_dn — его пара
+    (уборка снимает и счётчик ↓, оставшийся без ↑); не счётчик устройства — `None`."""
+    if is_device_counter(name):
+        return name
+    if name.startswith("d") and name.endswith("_dn"):
+        return name[:-3] + "_up"
+    return None
+
+
+def rules_of(links: Sequence[str], subnets: Sequence[str]) -> int:
+    """Сколько правил ставит статика: без линков или без подсетей пользователей — ни одного."""
+    return ACCT_RULES if any(links) and len(subnets) > 0 else 0
+
+
 def counter_names(device_id: int) -> tuple[str, str]:
     return f"d{int(device_id)}_up", f"d{int(device_id)}_dn"
 
@@ -123,8 +138,8 @@ def render_devices(state: AcctImage | None, devices: Sequence[tuple[int, str]]) 
             lines.append(f"delete element {TABLE} {mapname} {{ {addr} }}")
 
     # ушедшие: по любому следу в ядре (счётчик или элемент карты)
-    stale = {n for n in list(st.counters) + list(have_up) + list(have_dn)
-             if is_device_counter(n) and n not in want}
+    stale = {up for n in list(st.counters) + list(have_up) + list(have_dn)
+             if (up := device_up_of(n)) is not None and up not in want}
     for up_name in sorted(stale):
         dn_name = up_name[:-3] + "_dn"
         if up_name in have_up:
@@ -232,7 +247,9 @@ class Acct:
             static = render_static(links, subnets)
             digest = hashlib.sha256(static.encode()).hexdigest()
             script = ""
-            if state is None or digest != self._static or state.rules != ACCT_RULES:
+            # правил столько, сколько ставит эта статика: при пустых подсетях их нет, и сверка с
+            # полным числом переписывала бы таблицу каждым вызовом
+            if state is None or digest != self._static or state.rules != rules_of(links, subnets):
                 script += static
             script += render_devices(state, [(d.id, d.addr) for d in devices])
             if not script:

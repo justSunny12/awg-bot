@@ -36,10 +36,10 @@ def _model_pubs(system, agent):
 
 
 # ── отказ записи ─────────────────────────────────────────────────────────────
-def test_a_model_that_cannot_be_written_leaves_the_file_and_the_kernel(core_system, core_as):
+def test_a_model_that_cannot_be_written_leaves_the_file_and_the_kernel(core_system, core_as, monkeypatch):
     k, agent = _started(core_system, core_as)
     before, live = core_system.read(CONF), k.peers("awg0")
-    staged = mk.stop_writes(core_system, MODEL)
+    staged = mk.stop_writes(core_system, MODEL, monkeypatch)
     err = agent.refused("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32"))
     outcome.assert_refusal(err, "failed", "write", path=MODEL)
     assert core_system.read(CONF) == before and k.peers("awg0") == live
@@ -47,10 +47,10 @@ def test_a_model_that_cannot_be_written_leaves_the_file_and_the_kernel(core_syst
     assert _model_pubs(core_system, agent) == [mk.key(1)], "модель изменилась при отказе её записи"
 
 
-def test_a_config_that_cannot_be_written_puts_the_model_back(core_system, core_as):
+def test_a_config_that_cannot_be_written_puts_the_model_back(core_system, core_as, monkeypatch):
     k, agent = _started(core_system, core_as)
     before, live = core_system.read(CONF), k.peers("awg0")
-    staged = mk.stop_writes(core_system, CONF)
+    staged = mk.stop_writes(core_system, CONF, monkeypatch)
     err = agent.refused("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32"))
     outcome.assert_refusal(err, "failed", "write", path=CONF)
     assert core_system.read(CONF) == before and k.peers("awg0") == live

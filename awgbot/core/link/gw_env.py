@@ -4,7 +4,9 @@
 единственный источник, из которого скрипт обвязки стартует при каждой загрузке, и он же
 переписывает юнит при каждом применении. Правка строк идёт под замком обвязки (прогон юнита
 иначе мог бы прочитать юнит до правки и записать после неё прежние строки); идущая
-транзакция аплинка его уже держит. Стоящая строка сохраняет свой вид — с кавычками или без
+транзакция аплинка его уже держит — и правки, идущие под ним, друг друга им не исключают:
+между ними — свой замок правки (иначе две правки прочли бы один текст, и вторая запись стёрла бы
+первую). Стоящая строка сохраняет свой вид — с кавычками или без
 (скрипт пишет часть строк без них): откат прежними значениями возвращает текст байт в байт,
 а правка теми же значениями текст не меняет. Новая строка — в кавычках, перед
 `EnvironmentFile=` или `ExecStart=`.
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from dataclasses import fields, replace
 from typing import Any, Final, cast
 
@@ -111,6 +114,7 @@ class GwEnvFile:
         self._host: Final = host
         self._lock: Final = lock
         self._wait: Final = LOCK_WAIT_S * scale
+        self._edit: Final = threading.Lock()     # правки под замком идущей транзакции — по одной
 
     def read(self) -> str | None:
         """Текст юнита; нет — `None`; не прочитан — `failed{why: read, path}`."""
@@ -126,6 +130,11 @@ class GwEnvFile:
         return GwEnv() if text is None else env_of(text)
 
     def put(self, patch: GwEnv, drop: tuple[GwEnvKey, ...]) -> GwEnvPut:
+        return self.put_env(patch, drop)[0]
+
+    def put_env(self, patch: GwEnv, drop: tuple[GwEnvKey, ...]) -> tuple[GwEnvPut, GwEnv]:
+        """Правка, как у `put`, и параметры записанного юнита: тому, кто следом пускает скрипт
+        под тем же замком, юнит второй раз читать незачем."""
         named = {f.name: getattr(patch, f.name) for f in fields(GwEnv) if getattr(patch, f.name) is not None}
         for name in drop:
             if name in named:
@@ -135,9 +144,14 @@ class GwEnvFile:
             # при перезапуске юнита): маршрут по умолчанию в аплинк в таблице 254 — весь трафик хоста
             raise invalid("uplink_table", "range")
         with self._lock.brief(self._wait):
-            return self._put(named, drop)
+            if not self._edit.acquire(timeout=self._wait):
+                raise ApiError("busy", {"why": "script", "seconds": int(self._wait)})
+            try:
+                return self._put(named, drop)
+            finally:
+                self._edit.release()
 
-    def _put(self, named: dict[str, object], drop: tuple[GwEnvKey, ...]) -> GwEnvPut:
+    def _put(self, named: dict[str, object], drop: tuple[GwEnvKey, ...]) -> tuple[GwEnvPut, GwEnv]:
         text = self.read()
         if text is None:
             raise invalid("unit", "absent")
@@ -155,7 +169,7 @@ class GwEnvFile:
         new = rewrite(text, put)
         result = GwEnvPut(new != text, replace(GwEnv(), **prev), tuple(dropped))
         if new == text:
-            return result
+            return result, before
         self._write(new)
         try:
             done = self._host.run(["systemctl", "daemon-reload"], timeout=RELOAD_S, ok=_ANY)
@@ -166,7 +180,7 @@ class GwEnvFile:
             self._write(text)
             raise
         log.info("юнит обвязки: строки окружения переписаны — %s", ", ".join(put))
-        return result
+        return result, env_of(new)
 
     def _write(self, text: str) -> None:
         try:

@@ -351,6 +351,25 @@ def test_a_put_into_no_file_creates_it(core_system, core_as):
     assert agent.call("fw.gw_local").ssh_allow == ("203.0.113.7", "2001:db8::/32")
 
 
+def test_a_put_over_an_unreadable_file_is_failed_read_and_the_file_untouched(core_system, core_as):
+    """Отказ чтения — не «файла нет»: запись только названных полей стёрла бы прочие ключи."""
+    core_system.file(FW_ENV, FULL)
+    real = core_system.unreadable(FW_ENV)
+    before = real.stat()
+    err = core_as("agent").refused("fw.gw_local_put", patch=GwLocal(ssh_port=2200))
+    outcome.assert_refusal(err, "failed", "read")
+    after = real.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns), "файл переписан"
+
+
+def test_a_put_over_a_file_beyond_the_limit_is_failed_read_and_the_file_untouched(core_system, core_as):
+    big = FULL + "#" * (64 << 10) + "\n"
+    core_system.file(FW_ENV, big)
+    err = core_as("agent").refused("fw.gw_local_put", patch=GwLocal(ssh_port=2200))
+    outcome.assert_refusal(err, "failed", "read")
+    assert core_system.read(FW_ENV).decode() == big, "файл длиннее предела переписан"
+
+
 def test_the_same_content_does_not_touch_the_file(core_system, core_as):
     core_system.file(FW_ENV, FULL)
     agent = core_as("agent")

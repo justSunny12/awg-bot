@@ -109,3 +109,25 @@ def test_garbage_from_nft_is_failed_not_none(core_system, core_as):
 
 def test_without_nft_accounting_is_unavailable(core_system, core_as):
     outcome.assert_refusal(core_as("agent").refused("fw.acct_get"), "unavailable", "program", program="nft")
+
+
+# ── пустые подсети и счётчик ↓ без пары ──────────────────────────────────────
+def test_without_subnets_the_same_composition_touches_nothing(core_system, core_as, nft):
+    """Без подсетей пользователей статика ставится без правил — и сверка ждёт ноль правил, а не
+    полный набор: иначе таблица переписывалась бы каждым вызовом."""
+    agent = core_as("agent")
+    assert agent.call("fw.acct_put", links=LINKS, subnets=(), devices=(D1,)) is True
+    assert agent.call("fw.acct_get").rules == 0
+    before = nft.changes()
+    assert agent.call("fw.acct_put", links=LINKS, subnets=(), devices=(D1,)) is False
+    assert nft.changes() == before, "та же таблица без подсетей переписана"
+
+
+def test_a_device_down_counter_without_its_up_pair_is_taken_away(core_system, core_as, nft):
+    _put(core_as, (D1,))
+    nft.load(f"add counter {ACCT} d7_dn\n")
+    assert "d7_dn" in core_as("agent").call("fw.acct_get").counters
+    assert _put(core_as, (D1,)) is True
+    got = core_as("agent").call("fw.acct_get")
+    assert "d7_dn" not in got.counters, got.counters
+    assert {"d1_up", "d1_dn"} <= set(got.counters), got.counters
