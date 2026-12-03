@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import posixpath
+
 from awgbot.core.os.base import Base, Built
 from awgbot.core.route import api
 from awgbot.core.route._res import LEARNED
@@ -37,4 +39,5 @@ def build(base: Base, *, values: HostEnv | None = None) -> Built:
     learned = None if p.state is None else f"{str(p.state).rstrip('/')}/{LEARNED}"
     route = Route(base.host, base.desired, learned=learned, lists=lists, hostenv=env,
                   provision=Provision(base.host, base.jobs, p.scripts, values=env.env, awg_dir=p.awg_dir))
-    return Built("route", api.Api, route, restore=route.restore, check=route.check, stop=route.stop)
+    staged = base.dirs(posixpath.dirname(p.dnsmasq_conf), p.core_conf, p.state)
+    return Built("route", api.Api, route, restore=route.restore, check=route.check, stop=route.stop, staged=staged)

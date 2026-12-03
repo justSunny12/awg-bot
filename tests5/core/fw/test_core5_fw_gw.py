@@ -395,7 +395,7 @@ def test_a_value_out_of_the_field_s_shape_is_invalid_and_the_file_untouched(core
 def test_a_file_that_cannot_be_written_is_failed_write(core_system, core_as):
     core_system.file("/etc/awg-gw", "не каталог\n")
     outcome.assert_refusal(core_as("agent").refused("fw.gw_local_put", patch=GwLocal(ssh_port=2200)), "failed",
-                           "write")
+                           "read")
 
 
 def test_the_gateway_sets_sit_where_the_contract_puts_them(gw):

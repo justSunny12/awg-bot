@@ -22,18 +22,21 @@ actor}`): кто из людей стоит за командой, знает а
 """
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.core.os.base import Built, Step
-from awgbot.core.os.fileops import under
+from awgbot.core.os.fileops import sweep_staged, under
 from awgbot.proto import owners
 from awgbot.proto.dispatch import Dispatcher, Op, Session
 from awgbot.proto.errors import ApiError
 from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import ops_of
 from awgbot.proto.transport.fds import Cred
+
+log = logging.getLogger("awgbot.core")
 
 CLASSES: Final = frozenset({"agent", "cli"})
 PRIMARY: Final = frozenset({"agent"})                 # кому операция открыта без записи в реестре
@@ -51,11 +54,13 @@ class Core:
     settle: Step                         # сразу после открытия сокета: уборка прежнего и долгие шаги
 
 
-def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None) -> Core:
+def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None,
+             staged: Sequence[str] = ()) -> Core:
     """Диспетчер над собранными модулями: операции `модуль.метод`, классы по реестру владения,
     шаги жизни — в порядке модулей (остановка — в обратном). Запись реестра об операции
     модуля службы хоста, которой нет в его договоре, или о классе, которого у службы хоста
-    нет, — ошибка сборки: опечатка в реестре иначе молча закрыла бы операцию."""
+    нет, — ошибка сборки: опечатка в реестре иначе молча закрыла бы операцию. Старт (`restore`)
+    первым убирает остатки оборванных записей в каталогах модулей и `staged` сборки."""
     reg = registry if registry is not None else owners.load()
     granted: dict[str, frozenset[str]] = {}
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None,
@@ -72,7 +77,9 @@ def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None)
         # классу операция — отказ `denied{why: class}`, а не «такой операции нет»
         out.add(one.module, one.api, one.impl, clients={op: CLASSES for op in names})
     _check_registry(reg, present)
-    return Core(out, _each(*(b.restore for b in built)), _each(*(b.check for b in built)),
+    leftovers = _leftovers((*staged, *(d for b in built for d in b.staged)),
+                           tuple(d for b in built for d in b.scratch))
+    return Core(out, _each(leftovers, *(b.restore for b in built)), _each(*(b.check for b in built)),
                 _each(*(b.stop for b in reversed(built))), _each(*(b.settle for b in built)))
 
 
@@ -160,6 +167,17 @@ def classify(agent_uid: int | None, *,
             return "cli"
         return None
     return of
+
+
+def _leftovers(staged: Sequence[str], scratch: Sequence[str]) -> Step:
+    """Остатки записей подменой, оборванных прежним процессом (в них бывают закрытые ключи), — прочь
+    до первой операции: идущих записей ещё нет, сверять «свои» не с чем. В журнал — только число."""
+    def run() -> None:
+        done = sum(sweep_staged(d) for d in dict.fromkeys(staged))
+        done += sum(sweep_staged(d, scratch=True) for d in dict.fromkeys(scratch))
+        if done:
+            log.warning("старт: убраны остатки оборванных записей — %d", done)
+    return run
 
 
 def _each(*steps: Step | None) -> Step:

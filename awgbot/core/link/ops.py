@@ -56,7 +56,7 @@ class Link:
         return self._env.get()
 
     def gw_env_put(self, patch: GwEnv, drop: tuple[GwEnvKey, ...] = ()) -> GwEnvPut:
-        return self._env.put(patch, drop)
+        return self._env.put(patch, drop)[0]
 
     def gw_link_get(self, kind: ConfKind) -> Conf | None:
         return self._state.link_get(kind)

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from awgbot.core.iface import api
+from awgbot.core.iface._res import MODELS
 from awgbot.core.iface.ops import Iface
 from awgbot.core.iface.store import Store
 from awgbot.core.os.base import Base, Built
@@ -24,4 +25,5 @@ def build(base: Base) -> Built:
     models = Store(base.host, str(base.paths.state)) if served else None
     impl = Iface(base.host, base.paths.awg_dir, models=models, jobs=base.jobs, scripts=base.paths.scripts,
                  watch_dir=base.real(base.paths.awg_dir), scale=base.scale)
-    return Built("iface", api.Api, impl, restore=impl.start if models is not None else None)
+    staged = base.dirs(base.paths.awg_dir, f"{str(base.paths.state).rstrip('/')}/{MODELS}" if served else None)
+    return Built("iface", api.Api, impl, restore=impl.start if models is not None else None, staged=staged)

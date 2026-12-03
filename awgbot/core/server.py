@@ -37,4 +37,5 @@ def build(base: Base) -> Core:
     values = route.hostenv(base)
     shared: dict[Build, Build] = {route.build: lambda b: route.build(b, values=values),
                                   dns.build: lambda b: dns.build(b, values=values)}
-    return assemble([shared.get(make, make)(base) for make in ORDER])
+    # принятые образы пишутся подменой в каталог основания — его остатки убирает тот же старт
+    return assemble([shared.get(make, make)(base) for make in ORDER], staged=(str(base.desired.root),))

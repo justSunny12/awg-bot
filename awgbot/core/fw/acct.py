@@ -33,12 +33,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.fw._res import ACCT as TABLE_NAME
 from awgbot.core.fw._res import FAMILY
-from awgbot.core.fw.model import ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_RULES, ACCT_UP, AcctDevice, AcctImage
+from awgbot.core.fw.model import ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_UP, AcctDevice, AcctImage
 from awgbot.core.fw.nftjson import ABSENT, elem_str, listing, output_failed
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, tail
@@ -59,24 +60,19 @@ READ_S: Final = (timeouts.LOCAL_READ - 1.0) / 2
 APPLY_S: Final = timeouts.LOCAL_APPLY / 4
 
 
-def is_device_counter(name: str) -> bool:
-    """d<ID>_up — счётчик устройства (парный d<ID>_dn — по имени)."""
-    return name.startswith("d") and name.endswith("_up")
+_DEVICE: Final = re.compile(r"d([0-9]+)_(?:up|dn)")
 
 
 def device_up_of(name: str) -> str | None:
-    """Имя счётчика ↑ устройства по любому из пары: d<ID>_up — он сам, d<ID>_dn — его пара
-    (уборка снимает и счётчик ↓, оставшийся без ↑); не счётчик устройства — `None`."""
-    if is_device_counter(name):
-        return name
-    if name.startswith("d") and name.endswith("_dn"):
-        return name[:-3] + "_up"
-    return None
+    """Имя счётчика ↑ устройства по любому из пары: d<число>_up — он сам, d<число>_dn — его пара
+    (уборка снимает и счётчик ↓, оставшийся без ↑); иное имя — не счётчик устройства, `None`."""
+    m = _DEVICE.fullmatch(name)
+    return None if m is None else f"d{m.group(1)}_up"
 
 
-def rules_of(links: Sequence[str], subnets: Sequence[str]) -> int:
-    """Сколько правил ставит статика: без линков или без подсетей пользователей — ни одного."""
-    return ACCT_RULES if any(links) and len(subnets) > 0 else 0
+def rules_in(static: str) -> int:
+    """Сколько правил ставит отрисованная статика — по ней самой, а не своим условием рядом."""
+    return sum(1 for line in static.splitlines() if line.startswith("add rule "))
 
 
 def counter_names(device_id: int) -> tuple[str, str]:
@@ -249,7 +245,7 @@ class Acct:
             script = ""
             # правил столько, сколько ставит эта статика: при пустых подсетях их нет, и сверка с
             # полным числом переписывала бы таблицу каждым вызовом
-            if state is None or digest != self._static or state.rules != rules_of(links, subnets):
+            if state is None or digest != self._static or state.rules != rules_in(static):
                 script += static
             script += render_devices(state, [(d.id, d.addr) for d in devices])
             if not script:

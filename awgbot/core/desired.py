@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Final, Iterator
 
+from awgbot.core.os.fileops import staged_name
 from awgbot.core.os.gate import Gate
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import INT_MAX, Applied
@@ -62,11 +63,6 @@ class Desired:
         """Каталог образов: свой, закрытый для остальных."""
         self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self._root, 0o700)
-        for left in self._root.glob(".*.tmp"):                   # недописанное прежним процессом
-            try:
-                left.unlink()
-            except OSError:
-                pass
 
     def _lock(self, resource: str) -> Gate:
         with self._guard:
@@ -151,7 +147,9 @@ class Desired:
     def _write(self, resource: str, path: Path, body: Any, gen: int) -> None:
         text = json.dumps({"gen": gen, "body": body}, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"), allow_nan=False).encode("utf-8")
-        staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        # имя на запись: после перезагрузки номер процесса повторяется, и недописанное прежним процессом
+        # под тем же именем отказало бы каждой записи ресурса (остаток убирает старт службы хоста)
+        staged = path.with_name(staged_name(path.name))
         fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(fd, "wb") as out:

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.core.link import api
+from awgbot.core.link._res import GW_ETC, UNIT_DIR
 from awgbot.core.link.gw import GwLink
 from awgbot.core.link.gw_env import GwEnvFile
 from awgbot.core.link.gw_state import GwStateFiles
@@ -30,4 +31,6 @@ def build(base: Base) -> Built:
                 GwLink(base.host, env, base.lock, base.jobs, scripts=paths.scripts, state=state,
                        conf_dir=paths.awg_dir, scale=base.scale),
                 env, GwStateFiles(base.host, env, conf_dir=paths.awg_dir))
-    return Built("link", api.Api, impl, settle=impl.sweep)
+    # `link/` — копии конфигов на вызов скрипта (с закрытыми ключами): от прежнего процесса — все прочь
+    return Built("link", api.Api, impl, settle=impl.sweep, staged=base.dirs(GW_ETC, UNIT_DIR),
+                 scratch=base.dirs(f"{state.rstrip('/')}/link"))

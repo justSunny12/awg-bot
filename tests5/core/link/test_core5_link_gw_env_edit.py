@@ -107,7 +107,7 @@ def test_two_edits_under_a_running_transaction_both_reach_the_unit(tmp_path):
         a.join(LIMIT_S)
     b.join(LIMIT_S)
     lock.release()
-    assert box["a"].changed and box["b"].changed, box
+    assert box["a"][0].changed and box["b"][0].changed, box
     assert mk.PEER_PUB in unit.text and "LINK_IF=awglink2" in unit.text, f"одна правка потеряна:\n{unit.text}"
 
 
@@ -157,7 +157,7 @@ def test_a_sweep_during_a_call_leaves_the_staged_copy_of_that_call(scripts, core
         scripts.file(stale, TEXT, 0o600)
         core_built.core.settle()
         assert scripts.exists(ours), "уборка сняла копию идущего вызова"
-        assert not scripts.exists(stale), "копия не идущего вызова пережила уборку"
+        assert scripts.exists(stale), "уборка остатков записей идёт после открытия сокета"
     finally:
         scripts.open_gate("sweep")
         t.join(60)

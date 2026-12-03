@@ -71,6 +71,10 @@ class Base:
         """Настоящий путь пути хоста `path` — под корнем хоста."""
         return under(self.root, path)
 
+    def dirs(self, *paths: object) -> tuple[str, ...]:
+        """Каталоги хоста `paths` (`None` — пропуск) — настоящими путями, без повторов."""
+        return tuple(dict.fromkeys(self.real(str(p).rstrip("/") or "/") for p in paths if p is not None))
+
 
 @dataclass(frozen=True)
 class Built:
@@ -80,7 +84,11 @@ class Built:
     - `settle` — сразу после открытия сокета: уборка и долгие шаги, которым клиенты не нужны;
     - `check` — такт сверки: хост разошёлся с принятым — вернуть;
     - `stop` — при остановке, в обратном порядке модулей: что модуль сохраняет напоследок.
-    Отказ шага одного модуля шагов остальных не отменяет."""
+    Отказ шага одного модуля шагов остальных не отменяет.
+
+    `staged` — каталоги (настоящие пути), куда модуль пишет файлы подменой, `scratch` — каталоги
+    одних копий на вызов: остатки оборванных записей в них убирает старт службы хоста раньше
+    `restore` (`fileops.sweep_staged`)."""
     module: str
     api: type
     impl: object
@@ -88,6 +96,8 @@ class Built:
     settle: Step | None = None
     check: Step | None = None
     stop: Step | None = None
+    staged: tuple[str, ...] = ()
+    scratch: tuple[str, ...] = ()
 
 
 __all__ = ["Step", "Role", "ROLES", "Paths", "Base", "Built"]

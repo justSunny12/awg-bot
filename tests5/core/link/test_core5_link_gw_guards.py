@@ -74,16 +74,36 @@ def test_a_sweep_during_a_call_leaves_the_config_of_that_call(scripts, core_as, 
         [call] = scripts.wait_started(mk.GW)
         live = next(a for a in call.args if a.startswith(TMP))
         assert scripts.exists(live), call
-        stale = f"{TMP}/link-{os.getpid()}-999999.conf"
-        scripts.file(stale, TEXT, 0o600)
-        core_built.core.settle()                          # уборка после открытия сокета, пока вызов идёт
+        core_built.core.settle()                          # шаги после открытия сокета, пока вызов идёт
         assert scripts.exists(live), "уборка сняла конфиг идущего вызова"
-        assert not scripts.exists(stale), "файл не идущего вызова пережил уборку"
     finally:
         scripts.open_gate("sweep")
         t.join(60)
     outcome.assert_ran(box["ran"], "ok", how="unchanged")
     assert not scripts.exists(live), "конфиг вызова остался после него"
+
+
+def test_a_busy_edit_lock_at_the_end_of_a_revert_is_busy_not_unit_restore(scripts, core_as, monkeypatch):
+    """Замок правки юнита занят соседней правкой — итог отвечает `busy` (агент повторит итог и журнал не
+    уберёт), а не «прежние ключи не вернулись»."""
+    from awgbot.core.link import gw_env
+    from awgbot.proto.errors import ApiError
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    agent = core_as("agent")
+    mk.answer(scripts, mk.GW, out="uplink: installed\n")
+    outcome.assert_ran(agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS,
+                                  wait=5), "ok", how="installed")
+
+    def busy(self, patch, drop):
+        raise ApiError("busy", {"why": "script", "seconds": 5})
+    monkeypatch.setattr(gw_env.GwEnvFile, "put", busy)
+    mk.answer(scripts, mk.GW, out="uplink: reverted\n")
+    err = agent.refused("link.gw_uplink_end", uplink_if="awg0", commit=False, restore=KEYS)
+    assert err.name == "busy", err
+    monkeypatch.undo()
+    mk.answer(scripts, mk.GW, out="uplink: unchanged\n")
+    outcome.assert_ran(agent.call("link.gw_uplink_end", uplink_if="awg0", commit=False, restore=KEYS), "ok",
+                       how="unchanged")
 
 
 # ── юнит обвязки не прочитан ─────────────────────────────────────────────────

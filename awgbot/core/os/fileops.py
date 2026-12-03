@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 import secrets
 import stat
 import tempfile
@@ -29,6 +30,9 @@ from awgbot.proto.errors import ApiError, invalid
 
 READ_MAX: Final = 1 << 20               # байт файла хоста, читаемого целиком
 COPY_CHUNK: Final = 1 << 20             # байт за одно чтение дескриптора
+# временное имя записи подменой — `.<имя>.<pid>.<хвост>.tmp`: по нему и только по нему старт службы хоста
+# узнаёт остаток записи, оборванной SIGKILL или питанием (`sweep_staged`)
+_STAGED: Final = re.compile(r"\..+\.[0-9]+\.[0-9a-f]{8}\.tmp")
 
 
 @dataclass(frozen=True)
@@ -148,7 +152,7 @@ def write(path: str, data: bytes, mode: int = 0o600) -> None:
     # временное имя — на запись, а не на процесс: две записи одного пути из разных потоков
     # иначе делили бы одно имя, и вторая убрала бы недописанный файл первой, а первая поставила
     # бы на место чужой недописанный. Занятое имя (ссылка или файл, подложенные заранее) — отказ
-    staged = os.path.join(folder, f".{base}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    staged = os.path.join(folder, staged_name(base))
     fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         with os.fdopen(fd, "wb") as out:
@@ -164,6 +168,42 @@ def write(path: str, data: bytes, mode: int = 0o600) -> None:
             pass
         raise
     sync_dir(folder)
+
+
+def staged_name(name: str) -> str:
+    """Временное имя записи подменой файла `name` — на запись, а не на процесс (см. `write`)."""
+    return f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+
+
+def sweep_staged(folder: str, *, scratch: bool = False) -> int:
+    """Остатки оборванных записей в каталоге `folder` (настоящий путь) — прочь; ответ — сколько
+    убрано. Зовётся только на старте службы хоста, до открытия сокета: идущих записей ещё нет, и
+    номер процесса в имени не сверяется — после перезагрузки он повторяется. Убираются только
+    файлы и ссылки с именем временной записи (`scratch` — каталог одних копий на вызов: всё, кроме
+    каталогов); рабочие и чужие файлы каталога не трогаются. Каталога нет или он не читается — 0:
+    уборка — не повод не подняться."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    done = 0
+    for name in names:
+        if not scratch and _STAGED.fullmatch(name) is None:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if stat.S_ISDIR(os.lstat(path).st_mode):
+                continue
+            os.unlink(path)
+        except OSError:
+            continue
+        done += 1
+    if done:
+        try:
+            sync_dir(folder)
+        except OSError:
+            pass
+    return done
 
 
 def sync_dir(folder: str) -> None:
@@ -238,7 +278,7 @@ def place(folder: str, name: str, source: bytes | int, *, mode: int, owner: tupl
         regular_size(source, limit)
     dfd = open_dir_nofollow(folder, root=root)
     try:
-        tmp = f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        tmp = staged_name(name)
         out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
         try:
             try:

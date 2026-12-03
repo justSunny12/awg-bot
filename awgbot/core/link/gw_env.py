@@ -129,12 +129,9 @@ class GwEnvFile:
         text = self.read()
         return GwEnv() if text is None else env_of(text)
 
-    def put(self, patch: GwEnv, drop: tuple[GwEnvKey, ...]) -> GwEnvPut:
-        return self.put_env(patch, drop)[0]
-
-    def put_env(self, patch: GwEnv, drop: tuple[GwEnvKey, ...]) -> tuple[GwEnvPut, GwEnv]:
-        """Правка, как у `put`, и параметры записанного юнита: тому, кто следом пускает скрипт
-        под тем же замком, юнит второй раз читать незачем."""
+    def put(self, patch: GwEnv, drop: tuple[GwEnvKey, ...]) -> tuple[GwEnvPut, GwEnv]:
+        """Правка строк и параметры записанного юнита: тому, кто следом пускает скрипт под тем же
+        замком, юнит второй раз читать незачем."""
         named = {f.name: getattr(patch, f.name) for f in fields(GwEnv) if getattr(patch, f.name) is not None}
         for name in drop:
             if name in named:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import threading
 from dataclasses import fields
 from typing import Final
 
@@ -101,6 +102,7 @@ class GwLocalFile:
     def __init__(self, host: Host, *, path: str = GW_LOCAL) -> None:
         self._host: Final = host
         self._path: Final = path
+        self._edit: Final = threading.Lock()
 
     def get(self) -> GwLocal:
         text = self._text()
@@ -113,8 +115,13 @@ class GwLocalFile:
 
     def put(self, patch: GwLocal) -> bool:
         """Записать названные поля, остальное сохранить. True — файл переписан. Файл не прочитан —
-        отказ, как у чтения: запись «поверх пустого» стёрла бы неназванные ключи."""
-        old = self._text(put=True)
+        отказ, как у чтения: запись «поверх пустого» стёрла бы неназванные ключи. Правки — по одной:
+        две правки разных полей иначе прочли бы один текст, и вторая запись стёрла бы первую."""
+        with self._edit:
+            return self._put(patch)
+
+    def _put(self, patch: GwLocal) -> bool:
+        old = self._text()
         cur = parse(old or "")
         for f in fields(GwLocal):
             value = getattr(patch, f.name)
@@ -135,18 +142,13 @@ class GwLocalFile:
             raise write_failed(self._path, e) from None
         return True
 
-    def _text(self, *, put: bool = False) -> str | None:
-        """Текст файла; нет — `None`; не прочитан — `failed{why: read, path}`. Для записи на месте
-        каталога файл (`ENOTDIR`) — тоже «нет»: файла там быть не может, и отказ — у самой записи
-        (`failed{why: write}`)."""
+    def _text(self) -> str | None:
+        """Текст файла; нет — `None`; не прочитан (и файл на месте каталога — `ENOTDIR`) —
+        `failed{why: read, path}`, одинаково для чтения и записи."""
         try:
             return self._host.read(self._path, limit=READ_MAX).decode("utf-8", "replace")
         except FileNotFoundError:
             return None
-        except NotADirectoryError as e:
-            if put:
-                return None
-            raise read_failed(self._path, e) from None
         except OSError as e:
             raise read_failed(self._path, e) from None
         except ApiError:                                    # длиннее предела — не наш файл

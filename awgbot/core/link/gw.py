@@ -108,11 +108,6 @@ class GwLink:
         self._guard: Final = threading.Lock()
         self._phase = "none"
         self._seq: Final = itertools.count(1)
-        # Пути временных конфигов идущих вызовов: уборка на старте идёт после открытия сокета и
-        # пропускает ровно их. Номер процесса в имени для этого не годится — после перезагрузки
-        # он повторяется, и файл прежнего процесса с закрытым ключом остался бы.
-        self._live: set[str] = set()
-        self._live_guard: Final = threading.Lock()
 
     # ── линк ────────────────────────────────────────────────────────────────
     def link_apply(self, conf: Conf, iface_nets: tuple[Net4, ...], extra: GwEnv | None) -> Ran[GwLinkHow]:
@@ -237,21 +232,25 @@ class GwLink:
         try:
             self._keys_put(restore)                   # вложенный brief этого потока замок второй раз не берёт
         except ApiError as e:
+            if e.name == "busy":
+                # замок правки занят соседней правкой: строки не тронуты, итог повторяем целиком
+                # (агент на `busy` журнал не убирает), а не «откат не удался»
+                raise
             log.warning("строки юнита обвязки после отката аплинка не возвращены: %s", e.name)
             return scriptout.refused("unit_restore", text=got.text) if got.end == "ok" else got
         return got
 
-    def _keys_put(self, keys: UplinkKeys) -> GwEnv | None:
+    def _keys_put(self, keys: UplinkKeys) -> GwEnv:
         """Ключи признания — в юнит (`None` — строку снять); ответ — параметры записанного юнита.
-        Юнита ещё нет и ставить нечего — ничего (`None`: юнит не читался)."""
+        Юнита ещё нет и ставить нечего — пустые параметры, как у чтения юнита, которого нет."""
         if keys.pub is None and keys.prev_pub is None and not self._host.exists(UNIT_PATH):
-            return None
+            return GwEnv()
         drop: list[GwEnvKey] = []
         if keys.pub is None:
             drop.append("gateway_pubkey")
         if keys.prev_pub is None:
             drop.append("gateway_prev_pubkey")
-        return self._env.put_env(GwEnv(gateway_pubkey=keys.pub, gateway_prev_pubkey=keys.prev_pub), tuple(drop))[1]
+        return self._env.put(GwEnv(gateway_pubkey=keys.pub, gateway_prev_pubkey=keys.prev_pub), tuple(drop))[1]
 
     def _set_phase(self, phase: str) -> None:
         with self._guard:
@@ -325,12 +324,10 @@ class GwLink:
 
     # ── уборка ──────────────────────────────────────────────────────────────
     def sweep(self) -> None:
-        """Старт службы хоста: временные файлы конфигов прежнего процесса (обрыв посреди
-        прогона — в них закрытые ключи) — прочь; копии конфигов, которые скрипт обвязки берёт
-        из аргумента (`.conf-in.*`, с ключами), остаются после снятого по сроку прогона —
-        прочь, если чужой прогон (юнит) сейчас не идёт. Уборка идёт после открытия сокета:
-        конфиги вызовов, которые уже идут, не трогаем (иначе скрипт получил бы путь без файла)."""
-        self._sweep_tmp()
+        """После открытия сокета: копии конфигов, которые скрипт обвязки берёт из аргумента
+        (`.conf-in.*`, с ключами), остаются после снятого по сроку прогона — прочь, если чужой
+        прогон (юнит) сейчас не идёт. Свои временные конфиги прежнего процесса убирает старт
+        службы хоста до открытия сокета (`link/` — каталог одних копий на вызов)."""
         try:
             left = any(name.startswith(CONF_IN) for name in self._host.names(GW_ETC))
         except (ApiError, OSError):
@@ -342,29 +339,6 @@ class GwLink:
                 self._sweep_dir(GW_ETC, lambda name: name.startswith(CONF_IN))
         except ApiError:
             pass
-
-    def _sweep_tmp(self) -> None:
-        """Сверка с учётом и снятие — под замком учёта: вызов, начавшийся посреди уборки, либо уже
-        учтён (файл не трогаем), либо пишет свой файл после снятия."""
-        try:
-            names = self._host.names(self._tmp)
-        except (ApiError, OSError):
-            return                                     # каталог не прочитан: уборка — не повод не подняться
-        for name in names:
-            path = f"{self._tmp}/{name}"
-            with self._live_guard:
-                # и недописанная копия конфига (`.<имя>.<pid>.<хвост>.tmp` записи подменой) от
-                # оборванного прогона: в ней те же закрытые ключи. Копия идущего вызова — по его имени
-                if name.endswith(".conf"):
-                    if path in self._live:
-                        continue
-                elif not name.endswith(".tmp") or any(name.startswith(f".{os.path.basename(p)}.")
-                                                      for p in self._live):
-                    continue
-                try:
-                    self._host.remove(path)
-                except OSError:
-                    pass
 
     def _sweep_dir(self, folder: str, match: Callable[[str], bool]) -> None:
         try:
@@ -416,8 +390,6 @@ class GwLink:
         удалят файл друг друга), путь — скрипту."""
         self._host.mkdir(self._tmp, mode=0o700)
         path = f"{self._tmp}/{kind}-{os.getpid()}-{next(self._seq)}.conf"
-        with self._live_guard:
-            self._live.add(path)                      # до записи: уборка не снимет уже лёгший файл
         try:
             self._host.write(path, text.encode("utf-8"), mode=0o600)
             return self._run([*mode, path], {**env, "AWG_GW_LOCK_HELD": "1"}, timeout)
@@ -426,8 +398,6 @@ class GwLink:
                 self._host.remove(path)
             except OSError:
                 pass
-            with self._live_guard:
-                self._live.discard(path)
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
         return S.run(self._host, self._scripts, GW_SCRIPT, args, env, timeout=timeout)

@@ -132,5 +132,6 @@ class Api(Protocol):
     def gw_local_put(self, patch: GwLocal) -> bool:
         """Записать названные поля, остальное сохранить; то же содержимое — файл не
         трогается (`false`). Значение не по форме поля — `invalid` (файл исполняется sh);
-        не записан — `failed{why: write}`."""
+        не прочитан или длиннее предела — `failed{why: read}`, файл не тронут; не записан —
+        `failed{why: write}`."""
 
