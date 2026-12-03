@@ -107,13 +107,14 @@ def test_a_probe_block_peer_inside_an_overlapping_user_subnet_is_quarantined(tmp
     assert st.events.kinds() == [(FOREIGN, "quarantined")]
 
 
-def test_a_probe_block_peer_outside_the_first_subnet_is_removed_when_another_overlaps(tmp_path):
+def test_a_probe_block_peer_inside_the_second_subnet_is_quarantined_when_it_overlaps(tmp_path):
     box = Box(name=MAIN, addrs=("10.8.1.1/24", "169.254.0.1/16"))
     pub = _stranger(box, 0x74, "169.254.88.5/32")
     st, ports = _make.peers_stand(tmp_path, box, devices=[])
     got = st.api.sweep()
-    assert got.removed == [Removed(pub=pub, iface=MAIN)], "пир блока пропущен, хотя подсеть пользователей его пересекает"
-    assert pub not in box.file and st.events.kinds() == [(FOREIGN, "removed")]
+    assert got.unknown == [Unknown(device=901, address="169.254.88.5", iface=MAIN)], \
+        "пир блока во второй подсети пользователей не встал в карантин"
+    assert got.removed == [] and st.events.kinds() == [(FOREIGN, "quarantined")]
 
 
 def test_a_probe_block_peer_is_still_left_alone_when_the_rule_holds(tmp_path):
