@@ -193,8 +193,9 @@ def test_the_last_contact_moves_on_with_the_liveness_ticks_of_a_live_session(w):
 
 # ── счёт байт канала ─────────────────────────────────────────────────────────
 
-def test_the_link_state_leaves_out_the_bytes_of_the_channel(w):
-    """`link_state` — уликам о трафике пользователей: счётчики линка за вычетом канала (с накладными)."""
+def test_the_link_state_gives_the_bytes_of_the_channel_beside_the_raw_counters(w):
+    """`link_state` — уликам о трафике пользователей: сырые счётчики ядра и порознь байты канала (с накладными) —
+    вычесть их из прироста может только тот, кто судит о перезапуске по сырым."""
     gw = w.usable_slot(1)
     total = 1_000_000
     w.live(1, rx=total, tx=total)
@@ -203,5 +204,6 @@ def test_the_link_state_leaves_out_the_bytes_of_the_channel(w):
     conn.send(gw.snap())
     assert until(lambda: w.slots.snapshot(1) is not None)
     state = w.slots.link_state(1)
-    assert 0 <= state.rx <= total - conn.sent, f"байты канала от шлюза засчитаны трафику: {state.rx}"
-    assert 0 <= state.tx <= total - conn.received, f"байты канала к шлюзу засчитаны трафику: {state.tx}"
+    assert (state.rx, state.tx) == (total, total), "счётчики ядра отданы не сырыми"
+    assert state.channel_rx >= conn.sent, f"байты канала от шлюза не учтены: {state.channel_rx}"
+    assert state.channel_tx >= conn.received, f"байты канала к шлюзу не учтены: {state.channel_tx}"

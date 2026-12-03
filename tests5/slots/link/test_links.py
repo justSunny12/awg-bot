@@ -162,7 +162,7 @@ def test_the_link_state_is_the_kernel_handshake_and_counters(w):
     at = w.clock.now() - dt.timedelta(seconds=5)
     live(w, 2, handshake=at, rx=1_000_000, tx=2_000_000)
     got = w.slots.link_state(2)
-    assert got == m.LinkState(handshake=moment(at), rx=1_000_000, tx=2_000_000)
+    assert got == m.LinkState(handshake=moment(at), rx=1_000_000, tx=2_000_000, channel_rx=0, channel_tx=0)
 
 
 def test_the_link_state_of_a_link_without_handshake(w):
@@ -181,7 +181,8 @@ def test_the_link_state_is_refused_when_it_cannot_be_read(w):
 
 
 def test_the_link_state_leaves_out_each_message_of_the_channel_with_its_overhead(w):
-    """Каждое сообщение канала (в любую сторону) — его строка и 200 байт накладных к обоим счётчикам."""
+    """Каждое сообщение канала (в любую сторону) — его строка и 200 байт накладных к обоим счётам канала; счётчики
+    ядра — как есть."""
     gw = w.usable_slot(1)
     total = 1_000_000
     w.live(1, rx=total, tx=total)
@@ -190,16 +191,19 @@ def test_the_link_state_leaves_out_each_message_of_the_channel_with_its_overhead
     rest = conn.end.read()                       # сервер разобрал приветствие и стоит в чтении
     msgs = 1 + len(conn.got) + len(rest)         # приветствие шлюза и все строки сервера
     state = w.slots.link_state(1)
-    assert state.rx == total - conn.sent - 200 * msgs, "байты канала от шлюза засчитаны не по правилу"
-    assert state.tx == total - conn.received - 200 * msgs, "байты канала к шлюзу засчитаны не по правилу"
+    assert (state.rx, state.tx) == (total, total)
+    assert state.channel_rx == conn.sent + 200 * msgs, "байты канала от шлюза засчитаны не по правилу"
+    assert state.channel_tx == conn.received + 200 * msgs, "байты канала к шлюзу засчитаны не по правилу"
 
 
-def test_the_link_state_never_goes_below_zero(w):
+def test_the_link_state_does_not_clip_the_kernel_by_the_channel(w):
+    """Канал больше ядра (после переподъёма линка) — счётчики ядра всё равно как есть, канал — рядом."""
     gw = w.usable_slot(1)
     w.live(1, rx=10, tx=10)
     w.session(1, gw)
     state = w.slots.link_state(1)
-    assert (state.rx, state.tx) == (0, 0)
+    assert (state.rx, state.tx) == (10, 10)
+    assert state.channel_rx > 10 and state.channel_tx > 10
 
 
 def test_the_link_state_of_a_missing_slot(w):

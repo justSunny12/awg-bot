@@ -108,12 +108,18 @@ def standby(c: Core, cand: Cand) -> Verdict:
 
 
 def carrying(c: Core, cand: Cand) -> Verdict:
-    """Несущий трафик слот: улики по счётчикам линка (за вычетом канала конфигурации), затем зонд."""
+    """Несущий трафик слот: улики по счётчикам линка (перезапуск — по сырым, прирост — за вычетом канала
+    конфигурации), затем зонд; пира нет — сразу зонд."""
     m = window.rec(c, cand)
     try:
         st = c.slots.link_state(cand.slot)
     except (HostRefused, ApiError) as e:                               # без счётчиков — зонд
         log.info("routing: счётчики линка слота %s не узнаны: %s", cand.slot, e)
+        if m is not None:
+            m.evidence = None
+        return slot_probe(c, cand, active=True)
+    if st.rx is None or st.tx is None:
+        # пира у линка нет: следующий начнёт счётчики с нуля, и прирост от прежнего замера сошёл бы за трафик
         if m is not None:
             m.evidence = None
         return slot_probe(c, cand, active=True)
@@ -124,7 +130,15 @@ def carrying(c: Core, cand: Cand) -> Verdict:
             m.evidence = ep
     age = _age(c, st.handshake)
     fresh = age is not None and age <= HANDSHAKE_MAX_S
-    result, src = ep.verdict(c.monotonic(), int(st.rx), int(st.tx), minus=lambda rx, tx: (rx, tx),
+    own_rx, own_tx = int(st.channel_rx), int(st.channel_tx)
+
+    def minus(rx: int, tx: int) -> tuple[int, int]:
+        # канал вычитается только здесь, для прироста: разность падает с каждым его словом в простое, и как
+        # «сырые» счётчики она звала бы зонд перезапуском каждый такт; ниже нуля не обрезается — после
+        # переподъёма линка счёт канала больше ядра, а прирост от трафика пользователей должен быть виден сразу
+        return rx - own_rx, tx - own_tx
+
+    result, src = ep.verdict(c.monotonic(), int(st.rx), int(st.tx), minus=minus,
                              probe=lambda: slot_probe(c, cand, active=True), every=c.idle_seconds(),
                              on_traffic=lambda _prev: "ok", back_is_rx=True, fresh=fresh)
     if src == "cache" and not fresh:

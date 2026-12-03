@@ -50,6 +50,7 @@ from awgbot.core.model import Ran
 from awgbot.core.route.model import Facts, Members, PolicyResult, PolicyState, Probe, Provisioned, SetState, \
     SlotState, State, SubnetRoute
 from awgbot.proto.errors import HostRefusal
+from awgbot.proto.types import Bytes, Moment
 from tests5.kit import FakeHost, fake, kernel_db, module_def
 from tests5.kit.clock import T0
 from tests5.people.devices._make import MAIN, PREFIX, Window, Wires
@@ -369,7 +370,8 @@ class World(People):
         """Линк слота, через который зонд проходит (или чей линк жив — `route.shaking`), — рукопожатие сейчас;
         молчащий — рукопожатия нет (модуль судит свежестью рукопожатия между зондами)."""
         alive = int(slot) in self.route.alive | self.route.shaking
-        return LinkState(handshake=self.clock.now().isoformat() if alive else None, rx=0, tx=0)
+        return LinkState(handshake=Moment(self.clock.now().isoformat()) if alive else None, rx=Bytes(0), tx=Bytes(0),
+                         channel_rx=Bytes(0), channel_tx=Bytes(0))
 
     def _link_live(self, iface: str) -> LinkLive:
         """Линк с одним пиром (линк обвязки): рукопожатие `link_shake` секунд назад (`None` — его

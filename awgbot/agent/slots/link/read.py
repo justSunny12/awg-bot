@@ -131,16 +131,18 @@ def link(ctx: Ctx, slot: int) -> Link:
 
 
 def link_state(ctx: Ctx, slot: int) -> LinkState:
-    """Счётчики линка за вычетом байт канала конфигурации (`Live.traffic`: не ниже нуля, прирост между замерами —
-    как у разности, и после обнуления счётчиков ядра переподъёмом линка); `peers.show` отказал (служба хоста молчит
-    или интерфейса нет в ядре) — отказ как есть: «не узнать» — не нули и не «линк лежит»."""
+    """Сырые счётчики ядра пира линка и порознь счёт байт канала конфигурации (`Live.channel_bytes`): вычитать
+    канал — делу улик, перезапуск видно только по сырым. Пира нет — счётчики `None`: следующий пир начнёт с нуля, и
+    прирост от нулей сошёл бы за трафик. `peers.show` отказал (служба хоста молчит или интерфейса нет в ядре) —
+    отказ как есть: «не узнать» — не нули и не «линк лежит»."""
     row = _slot.row_of(ctx, slot)
     peers = list(ctx.peers.show(IfName(row.link_if)))
+    ch_rx, ch_tx = ctx.live.channel_bytes(row.id)
     if not peers:
-        return LinkState(handshake=None, rx=Bytes(0), tx=Bytes(0))
+        return LinkState(handshake=None, rx=None, tx=None, channel_rx=Bytes(ch_rx), channel_tx=Bytes(ch_tx))
     p = peers[0]
-    rx, tx = ctx.live.traffic(row.id, int(p.rx), int(p.tx))
-    return LinkState(handshake=p.handshake, rx=Bytes(rx), tx=Bytes(tx))
+    return LinkState(handshake=p.handshake, rx=Bytes(int(p.rx)), tx=Bytes(int(p.tx)), channel_rx=Bytes(ch_rx),
+                     channel_tx=Bytes(ch_tx))
 
 
 def _fact(link_if: str, head: Head | None, quarantined: bool, transit: bool) -> LinkFact:

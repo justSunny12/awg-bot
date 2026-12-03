@@ -167,10 +167,10 @@ def linked(ctx: Ctx, slot: int) -> None:
             return
         row = ctx.store.rows.get(int(slot))
         if row is not None and rec.get("kind") != "new":
-            link = _keylink.slot_link(ctx, slot, row.link_if, row.link_port, row.link_cidr)
             try:
+                link = _keylink.slot_link(ctx, slot, row.link_if, row.link_port, row.link_cidr)
                 _keylink.ran_ok("link.slot_join", ctx.host.slot_join(link, "drop"))
-            except HostRefused as e:
+            except (HostRefused, ApiError) as e:
                 log.warning("slots: сопряжение слота %s — отложенные конфиги не убраны: %s", slot, e)
         rec.update(state="linked", linked_at=str(ctx.clock.moment()))
         with ctx.store.tx():

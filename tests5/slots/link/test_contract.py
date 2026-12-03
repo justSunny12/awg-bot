@@ -41,7 +41,7 @@ def test_the_live_part_of_the_link_may_be_unknown():
 
 
 def test_the_link_state_is_handshake_and_counters():
-    assert list(_fields(m.LinkState)) == ["handshake", "rx", "tx"]
+    assert list(_fields(m.LinkState)) == ["handshake", "rx", "tx", "channel_rx", "channel_tx"]
     assert list(_fields(m.Ping)) == ["ms", "at"]
 
 

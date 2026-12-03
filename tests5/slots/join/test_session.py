@@ -221,7 +221,7 @@ def test_the_accepted_join_that_never_links_is_rolled_back_with_nothing_left(w):
     assert [e.variant for e in failed] == ["stuck"] and failed[0].fields.get("removed") is True
 
 
-def _finished(w, **kw):
+def _finished(w, before_hello=None, **kw):
     """Подтверждение: шлюз согласился на новые ключи (`link_ack ready`), сервер ответил `link_go` и через срок
     переключился (такт по просьбе планировщику), шлюз пришёл обычной сессией новым ключом."""
     j, gw, s, eph = _connected(w, **kw)
@@ -234,6 +234,8 @@ def _finished(w, **kw):
     assert ("link.slot_rekey", "commit") in link_steps(w, link_name(1))
     assert s.conn.closed, "сессия сопряжения на ключах токена пережила переключение"
     live = Session(w, gw, 1)                            # ключ канала — шлюзовая сторона линка после фиксации
+    if before_hello is not None:
+        before_hello()
     live.send(gw.hello())
     return j, gw, live
 
@@ -260,6 +262,18 @@ def test_a_slot_under_a_replace_join_is_out_of_the_transit_until_its_keys_are_fi
     _connected(w, kind="replace", slot=1)
     assert w.slots.get(1).replacing is True, "слот под заявкой замены не назван заменой"
     assert 1 not in _neighbours(w, 2), "слот в замене до фиксации ключей — сосед по связи подсетей"
+
+
+def test_a_bad_slot_row_at_the_fix_does_not_keep_the_join_accepted(w, monkeypatch):
+    """Строка слота не по форме при фиксации ключей замены: убрать отложенные конфиги не вышло — это строка журнала,
+    а не сорванное открытие сессии (иначе сопряжение висит в `accepted` и откатывается сроком)."""
+    from awgbot.agent.slots import _keylink
+
+    def bad(ctx, slot, *a, **k):
+        raise _keylink._bad(slot)
+    _transit(w)
+    _finished(w, before_hello=lambda: monkeypatch.setattr(_keylink, "slot_link", bad), kind="replace", slot=1)
+    assert w.slots.join(1).state == "linked"
 
 
 def test_a_replace_join_that_is_linked_brings_the_slot_back_to_the_transit(w):

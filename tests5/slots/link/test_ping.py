@@ -136,3 +136,37 @@ def test_the_ping_emits_no_event(w):
     with w.admin_acts():
         w.slots.ping(1)
     assert w.events("slots").kinds() == []
+
+
+def _meanwhile(w, change, answer):
+    """Пинг идёт, а тем временем `change(ctx)` в своей транзакции меняет строку слота 2."""
+    ctx = w.built.api._ctx
+
+    def run(**a):
+        with ctx.store.tx():
+            change(ctx)
+        return answer
+    w.host_answer("link.slot_ping", run)
+    return ctx
+
+
+@pytest.mark.parametrize("answer", [SlotPing(ms=33), SlotPing(ms=None)], ids=["ok", "silent"])
+def test_a_ping_ending_after_the_slot_went_to_another_gateway_is_not_remembered(w, answer):
+    _two(w)
+    other = w.admin_device("Other")
+    ctx = _meanwhile(w, lambda c: c.store.rows.device_put(2, int(other)), answer)
+    with w.admin_acts():
+        w.slots.ping(2)
+    got = w.slots.link(2)
+    assert got.ping is None and got.ping_failed is False, "итог пинга прежнего шлюза записан под номером нового"
+    assert ctx.store.state.text("routing_gw_ping", 2) is None
+
+
+@pytest.mark.parametrize("answer", [SlotPing(ms=33), SlotPing(ms=None)], ids=["ok", "silent"])
+def test_a_ping_ending_after_the_slot_was_removed_leaves_no_trace(w, answer):
+    _two(w)
+    ctx = _meanwhile(w, lambda c: c.store.rows.delete(2), answer)
+    with w.admin_acts():
+        w.slots.ping(2)
+    assert ctx.store.state.text("routing_gw_ping", 2) is None, "пинг снятого слота записан"
+    assert ctx.live.ping_failed_at(2) is None, "неудача пинга снятого слота осталась в памяти"
