@@ -1,6 +1,6 @@
 """Выданный QR или файл не остаётся в чате, когда с него уходят любым путём (`bot/show.py`): ссылка `/start` на экран
 (на месте живого меню и с меткой «-n»), устаревшая кнопка, выдача с другого сообщения — сообщение с ключом удаляется,
-а не гаснет; ссылка-текст, которую экран правит на месте, — как прежде.
+а не гаснет; ссылка-текст, которую экран правит на месте, и приглашение к вводу (гаснет) — как прежде.
 
 Цена ошибки: погашенный QR остаётся в истории чата без «⬅️ В меню», а через 48 ч — навсегда.
 """
@@ -76,6 +76,20 @@ async def test_a_stale_button_deletes_the_issued_qr(sockdir, mains):
         await dp.feed_update(s.bot, s.presses(UID, "zz:old", mid=OTHER))
         assert [m.text for m in sent(s, "sendMessage")] == ["main admin"]
         await _gone(s, QR)
+
+
+async def test_a_stale_button_dims_an_open_prompt_as_before(sockdir, mains):
+    async with entry(sockdir, me()) as s:
+        await section(s, [device(PHONE)])
+        dp = _real(s)
+        prompt = 700                                   # приглашение к вводу на месте живого меню (`show.ask_here`)
+        await s.db.run(nav.set_live, UID, prompt)
+        await s.db.run(content.add, UID, prompt)
+        s.tg.sent.clear()
+        await dp.feed_update(s.bot, s.presses(UID, "zz:old", mid=OTHER))
+        assert [m.text for m in sent(s, "sendMessage")] == ["main admin"]
+        assert prompt in _dimmed(s) and prompt not in _deleted(s)
+        assert await s.db.run(content.pop, UID) == [prompt]
 
 
 async def test_an_issue_from_another_message_deletes_the_earlier_qr(sockdir):

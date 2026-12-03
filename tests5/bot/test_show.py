@@ -232,6 +232,36 @@ async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat
     assert nav.live(db, CH) is None and content.pop(db, CH) == []
 
 
+async def test_a_new_menu_dims_an_open_prompt_and_leaves_it_for_cleanup(chat, db):
+    bot, tg = chat
+    mid = await live_menu(bot, tg, db)
+    await show.ask_here(tg.press(CH, mid), db, state(), "prompt", "dev", 5)
+    new = await show.send_menu_to(bot, db, CH, "main", menu("m"))
+    assert tg.has(CH, mid) and tg.chats[CH][mid]["kb"] is None
+    assert nav.live(db, CH) == new and content.pop(db, CH) == [mid]
+    one_live(tg, db)
+
+
+async def test_a_new_menu_deletes_a_live_issued_key(chat, db):
+    bot, tg = chat
+    await live_menu(bot, tg, db)
+    msg = tg.says(CH)
+    key = await show.content_out(msg, db, lambda: msg.answer("DUMMY-key", reply_markup=menu("k")), issued=True)
+    await show.send_menu_to(bot, db, CH, "main", menu("m"))
+    assert not tg.has(CH, key.message_id) and content.pop(db, CH) == []
+    one_live(tg, db)
+
+
+async def test_a_new_menu_dims_a_live_finisher_without_a_key(chat, db):
+    bot, tg = chat
+    await live_menu(bot, tg, db)
+    msg = tg.says(CH)
+    fin = await show.content_out(msg, db, lambda: msg.answer("fin", reply_markup=menu("f")))
+    await show.send_menu_to(bot, db, CH, "main", menu("m"))
+    assert tg.has(CH, fin.message_id) and tg.chats[CH][fin.message_id]["kb"] is None
+    assert content.pop(db, CH) == [fin.message_id]
+
+
 async def test_prompt_that_became_a_screen_survives_cleanup(chat, db):
     bot, tg = chat
     mid = await live_menu(bot, tg, db)

@@ -66,17 +66,17 @@ async def send(target: Message, db: Db, cfg: Config, name: str, kind: str, *,
     if kind == "link":
         text = f"<code>{cfg.vpn}</code>" + (f"\n\n{words.finish_link(name)}" if live else "")
         return await show.content_out(target, db, lambda: target.answer(
-            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, dim_after=True)
+            text, reply_markup=finisher, link_preview_options=show.NO_PREVIEW), live=live, dim_after=True, issued=True)
     if kind == "file":
         doc = BufferedInputFile(str(cfg.conf).encode("utf-8"), filename=conf_name(name))
         caption = words.finish_file(name) if live else words.FILE_CAPTION
         return await show.content_out(target, db, lambda: target.answer_document(
-            doc, caption=caption, reply_markup=finisher), live=live, dim_after=True)
+            doc, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
     gif = await asyncio.to_thread(qr.vpn_link_to_qr_gif, str(cfg.vpn))
     media = BufferedInputFile(gif, filename=QR_FILE)
     caption = words.finish_qr(name) if live else words.QR_CAPTION
     return await show.content_out(target, db, lambda: target.answer_animation(
-        media, caption=caption, reply_markup=finisher), live=live, dim_after=True)
+        media, caption=caption, reply_markup=finisher), live=live, dim_after=True, issued=True)
 
 
 __all__ = ["GONE", "KINDS", "QR_FILE", "conf_name", "send", "vacate"]

@@ -109,9 +109,10 @@ async def retire(bot: Bot, db: Db, chat: int, mid: int) -> None:
 
 async def dim_previous(bot: Bot, db: Db, chat: int, keep: int | None = None) -> None:
     """Погасить живое меню чата перед показом нового; keep — сообщение, которое вызывающий уже
-    превратил в след: гасить его повторно — гарантированный «без изменений». Живое меню на учёте служебных (QR,
-    файл, ссылка с выходом) удаляется, а гаснет, только если удалить нельзя: погашенное, оно висело бы с ключом
-    без кнопок до следующей уборки, а через 48 ч Telegram его уже не удалит."""
+    превратил в след: гасить его повторно — гарантированный «без изменений». Живое меню — выданный ключ (QR,
+    файл, ссылка с выходом) — удаляется, а гаснет, только если удалить нельзя: погашенное, оно висело бы с ключом
+    без кнопок до следующей уборки, а через 48 ч Telegram его уже не удалит. Прочее служебное (приглашение к вводу)
+    гаснет, как всякое меню, и ждёт уборки на учёте."""
     prev = await db.run(nav.live, chat)
     if prev is None or prev == keep:
         return
@@ -236,9 +237,9 @@ async def purge_menus(bot: Bot, db: Db, chat: int) -> None:
     await db.run(msgs.drop_notes, chat, ids, now=tracked.utc_now())
 
 
-async def _track(db: Db, sent: Message | None) -> None:
+async def _track(db: Db, sent: Message | None, issued: bool = False) -> None:
     if sent is not None:
-        await db.run(content.add, sent.chat.id, sent.message_id)
+        await db.run(content.add, sent.chat.id, sent.message_id, issued=issued)
 
 
 async def ask_here(cb: CallbackQuery, db: Db, state: FSMContext, prompt: str, kind: str,
@@ -451,11 +452,12 @@ async def content_finisher(message: Message, db: Db, text: str, role: str,
 
 
 async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Message]], *,
-                      live: bool = True, dim_after: bool = False) -> Message:
+                      live: bool = True, dim_after: bool = False, issued: bool = False) -> Message:
     """Присланное содержимое (ссылка, файл, QR, завершитель) в чат `message` — служебное: уходит уборкой при
     возврате в меню. С выходом (`live`) оно ещё и живое меню: прежнее живое гаснет, присланное становится живым.
     Прежнее гаснет до отправки, а с `dim_after` — после неё: выдача конфига может сорваться на отправке, и тогда
-    человек остаётся с кнопками прежнего меню, а не с погашенным. Ответ — присланное сообщение."""
+    человек остаётся с кнопками прежнего меню, а не с погашенным. `issued` — присланное несёт ключ (ссылка, QR, файл
+    конфигурации): уходя из живого меню, оно удаляется, а не гаснет (`dim_previous`). Ответ — присланное сообщение."""
     bot, chat = _bot(message), message.chat.id
     if live and not dim_after:
         await dim_previous(bot, db, chat)
@@ -465,7 +467,7 @@ async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Mes
             await dim_previous(bot, db, chat)
         # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
         await db.run(nav.set_live, chat, sent.message_id)
-    await _track(db, sent)
+    await _track(db, sent, issued)
     return sent
 
 
