@@ -20,6 +20,21 @@ def user_subnet(iface_addrs: Sequence[IfAddr4]) -> Net4 | None:
     return Net4(net) if net is not None else None
 
 
+def probes_apart(iface_addrs: Sequence[IfAddr4]) -> bool:
+    """Правило зондов действует на интерфейсе: ни одна подсеть пользователей (адреса вне блока; все в блоке — они
+    сами) блок не пересекает. Пересекает — адрес блока может быть адресом пользователя, и пир с одними адресами
+    блока сверяется как любой чужой: пропустить его значило бы оставить чужой доступ без тревоги."""
+    addrs = [_value(str(a)) for a in iface_addrs]
+    for a in [a for a in addrs if not _is_probe(a)] or addrs:
+        try:
+            net = ipaddress.ip_interface(a).network
+        except ValueError:
+            continue
+        if isinstance(net, ipaddress.IPv4Network) and net.overlaps(PROBE_NET):
+            return False
+    return True
+
+
 def probe_route(value: str) -> bool:
     """Значение `AllowedIPs` — маршрут IPv4 внутри блока зондов; IPv6 и мусор — нет."""
     try:
@@ -55,4 +70,4 @@ def _value(v: str) -> str:
     return str(v or "").split("#", 1)[0].strip()
 
 
-__all__ = ["PROBE_NET", "probe_route", "user_subnet"]
+__all__ = ["PROBE_NET", "probe_route", "probes_apart", "user_subnet"]

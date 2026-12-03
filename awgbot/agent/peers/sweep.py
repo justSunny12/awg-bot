@@ -14,13 +14,17 @@
 адреса пира служба хоста и не приняла бы). Нет такого `/32` или их несколько (адреса шире, вне подсети,
 только IPv6) — пир снимается (`iface.peer_del`: файл пересобирается из модели, из ядра пир уходит) с
 тревогой `removed`: запись карантина без пира в модели вернулась бы возвратом и отравила бы общую пачку
-`rebuild` — стёртые пиры настоящих устройств не возвращались бы никогда. Пир без `AllowedIPs` и пир,
-чьи значения все в блоке зондов, не трогаются, как прежде: первый трафика не берёт, второй — остаток
-прежней установки (о нём строка журнала, одна на ключ). По той же причине возврат не берёт в пачку
-записи с адресом вне подсети, а пачку, отвергнутую за адрес пира (`invalid{path: back, why: ips}`),
-повторяет по одному пиру: один негодный пир не держит остальных; иной отказ в этом повторе его
-обрывает — служба хоста, отказавшая одному, откажет и прочим. Подсеть читается раз на интерфейс за
-сверку. Не прочитана — «не знаю»: интерфейс ждёт следующей сверки целиком. У интерфейса нет подсети
+`rebuild` — стёртые пиры настоящих устройств не возвращались бы никогда. В событии снятия адреса пира —
+первые `ADDRESSES_KEPT` значений, каждое не длиннее `ADDRESS_CHARS`, не вошедшие — пометкой `…+K`: пир с
+сотнями значений иначе дал бы тревогу длиннее одного сообщения, и она не дошла бы. Пир без
+`AllowedIPs` не трогается, как прежде: трафика он не берёт. Пир, чьи значения все в блоке зондов, —
+остаток прежней установки (о нём строка журнала, одна на ключ) и не трогается, пока подсеть
+пользователей интерфейса блок не пересекает; пересекает — адрес блока может быть адресом пользователя,
+и такой пир сверяется как любой чужой. По той же причине, что и снятие, возврат не берёт в пачку
+записи с адресом вне подсети, а пачку, отвергнутую за адрес пира (`invalid{why: ips}` — у пересборки
+такая причина бывает только за пиры возврата), повторяет по одному пиру: один негодный пир не держит
+остальных; иной отказ в этом повторе его обрывает — служба хоста, отказавшая одному, откажет и
+прочим. Подсеть читается раз на интерфейс за сверку. Не прочитана — «не знаю»: интерфейс ждёт следующей сверки целиком. У интерфейса нет подсети
 пользователей — строка журнала, по нему сверка ничего не решает и повтора не ждёт: его даст только правка.
 
 Порядок по интерфейсу: сначала возврат стёртых, затем чужие — пир устройства забирает свой адрес в
@@ -44,7 +48,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Sequence
 
 from awgbot.agent.devices import api as devices_api
@@ -53,9 +57,9 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lane, Lanes, if_addrs, values
-from awgbot.agent.peers.model import Back, Swept, Taken, Unknown
+from awgbot.agent.peers.model import Back, Removed, Swept, Taken, Unknown
 from awgbot.agent.peers.store import Store
-from awgbot.agent.peers.subnet import probe_route, user_subnet
+from awgbot.agent.peers.subnet import probe_route, probes_apart, user_subnet
 
 from awgbot.core.iface.model import ConfPeer, Peer
 from awgbot.proto import events as ev
@@ -65,6 +69,8 @@ from awgbot.proto.types import Addr4, IfName, Net4, WgKey, WgPriv
 log = logging.getLogger("awgbot.agent.peers")
 
 DEVICES_SHOWN: Final = 16                        # устройств в событии возврата; всего — `count`
+ADDRESSES_KEPT: Final = 16                       # значений `AllowedIPs` в событии снятия; прочие — пометкой `…+K`
+ADDRESS_CHARS: Final = 48                        # значение длиннее (мусор строки, не адрес) — обрезается с «…»
 
 _Net = ipaddress.IPv4Network
 _Say = Callable[[], object]                      # выпуск события: поля собраны у самого выпуска
@@ -75,7 +81,7 @@ _Why = tuple[object, ...]                        # причина отказа �
 class _Stranger:
     pub: WgKey
     nets: list[_Net]                             # адреса IPv4
-    shown: str                                   # значения `AllowedIPs` как записаны
+    shown: str                                   # значения `AllowedIPs` как записаны, в пределах события снятия
 
 
 @dataclass(frozen=True)
@@ -83,6 +89,7 @@ class _Plan:
     lane: Lane
     back: list[Wire]                             # устройства интерфейса, чьих пиров нет в файле
     foreign: list[_Stranger]                     # пиры файла, которых сервер не заводил
+    probes: list[_Stranger]                      # из них — с одними адресами блока зондов: решает правило зондов
 
 
 def _nets(p: ConfPeer) -> list[_Net]:
@@ -107,6 +114,15 @@ def _raw(p: ConfPeer) -> list[str]:
     return out
 
 
+def _kept(raw: list[str]) -> str:
+    """Поле `addresses` события снятия: первые значения как записаны, каждое в пределе; не вошедшие — пометкой
+    `…+K` последним значением (её разбирает шаблон тревоги, `render/interface.py`)."""
+    kept = [v if len(v) <= ADDRESS_CHARS else v[:ADDRESS_CHARS - 1] + "…" for v in raw[:ADDRESSES_KEPT]]
+    if len(raw) > ADDRESSES_KEPT:
+        kept.append(f"…+{len(raw) - ADDRESSES_KEPT}")
+    return ", ".join(kept)
+
+
 def _single(nets: Sequence[_Net], subnet: _Net) -> Addr4 | None:
     """Адрес карантина: единственный `/32` пира из подсети; нет такого или их несколько — `None`."""
     hits = [n for n in nets if n.prefixlen == 32 and n.network_address in subnet]
@@ -114,8 +130,10 @@ def _single(nets: Sequence[_Net], subnet: _Net) -> Addr4 | None:
 
 
 def _bad_ips(e: HostRefused) -> bool:
-    """Пачку возврата отвергли за адрес пира — повтор по одному найдёт негодный; иное по одному не лечится."""
-    return e.refusal.code == "invalid" and e.refusal.path == "back" and e.refusal.why == "ips"
+    """Пачку возврата отвергли за адрес пира — повтор по одному найдёт негодный; иное по одному не лечится.
+    По `path` не судить: перевод отказа службы хоста хранит его только у `failed`, а у пересборки причина `ips`
+    и так бывает только за пиры возврата."""
+    return e.refusal.code == "invalid" and e.refusal.why == "ips"
 
 
 def _inside(address: str, subnet: _Net) -> bool:
@@ -202,50 +220,52 @@ class Sweeper:
                 continue
             in_file: set[WgKey] = set()
             foreign: dict[WgKey, _Stranger] = {}
+            probes: dict[WgKey, _Stranger] = {}
             for p in peers:
                 nets = _nets(p)
                 if nets:
                     in_file.add(p.pub)
                 raw = _raw(p)
-                if p.pub in known or p.pub in foreign or not raw:
+                if p.pub in known or p.pub in foreign or p.pub in probes or not raw:
                     continue                     # без `AllowedIPs` пир трафика не берёт — не трогаем
-                if all(probe_route(v) for v in raw):
-                    self._probe(p.pub, raw)
-                    continue
-                foreign[p.pub] = _Stranger(pub=p.pub, nets=nets, shown=", ".join(raw))
+                stranger = _Stranger(pub=p.pub, nets=nets, shown=_kept(raw))
+                (probes if all(probe_route(v) for v in raw) else foreign)[p.pub] = stranger
             back = [w for w in wires if w.iface == lane.name and w.public_key not in in_file]
-            plans.append(_Plan(lane=lane, back=back, foreign=list(foreign.values())))
+            plans.append(_Plan(lane=lane, back=back, foreign=list(foreign.values()), probes=list(probes.values())))
         return plans, unread
 
-    def _probe(self, pub: WgKey, raw: list[str]) -> None:
-        """Пир блока зондов — остаток прежней установки, не устройство: строка одна на ключ."""
+    def _probe(self, s: _Stranger) -> None:
+        """Пир блока зондов при действующем правиле — остаток прежней установки, не устройство: строка одна
+        на ключ."""
         with self._lock:
-            first = pub not in self._probes
-            self._probes.add(pub)
+            first = s.pub not in self._probes
+            self._probes.add(s.pub)
         if first:
-            log.info("сверка: пир %s… (%s) в блоке зондов кворума — не устройство, пропущен", pub[:8],
-                     ", ".join(raw))
+            log.info("сверка: пир %s… (%s) в блоке зондов кворума — не устройство, пропущен", s.pub[:8], s.shown)
 
-    def _subnet(self, lane: Lane, hit: set[_Why]) -> tuple[_Net | None, bool]:
-        """Подсеть пользователей интерфейса по его строкам `Address` и «прочитаны ли адреса»: отказ службы
-        хоста — `(None, False)`, повтор; подсети нет — `(None, True)`, строка журнала, повтор не нужен.
-        Читается только при расхождении: сверка без дела к службе хоста сверх конфига не ходит."""
+    def _subnet(self, lane: Lane, hit: set[_Why]) -> tuple[_Net | None, bool, bool]:
+        """Подсеть пользователей интерфейса по его строкам `Address`, «прочитаны ли адреса» и «действует ли
+        правило зондов»: отказ службы хоста — `(None, False, …)`, повтор; подсети нет — `(None, True, …)`,
+        строка журнала, повтор не нужен. Читается только при расхождении или пире блока зондов: сверка без
+        дела к службе хоста сверх конфига не ходит."""
         try:
-            got = user_subnet(if_addrs(self._host.addrs(lane.name)))
+            addrs = if_addrs(self._host.addrs(lane.name))
         except HostRefused as e:
             self._warn(hit, ("addrs", lane.name), "сверка: адреса %s не прочитаны: %s", lane.name, e)
-            return None, False
+            return None, False, True
+        got = user_subnet(addrs)
         if got is None:
             self._warn(hit, ("subnet", lane.name), "сверка: у %s нет подсети пользователей — пиры не сверяю",
                        lane.name)
-            return None, True
-        return _Net(str(got), strict=False), True
+            return None, True, True
+        return _Net(str(got), strict=False), True, probes_apart(addrs)
 
     # ── возврат стёртых ──────────────────────────────────────────────────────
 
     def _restore(self, plan: _Plan, subnet: _Net, hit: set[_Why]) -> tuple[list[Back], bool]:
-        """Вернуть стёртые пиры интерфейса: возвращённые и «довела ли» (отказ службы хоста, кроме
-        `invalid`, — нет: повтор; `invalid` повтором не лечится)."""
+        """Вернуть стёртые пиры интерфейса: возвращённые и «довела ли». Пачку отвергли за адрес пира — по
+        одному пиру: негодный остаётся без повтора, иной отказ в этом обходе — «не довела». Пачку отвергли
+        иначе: `invalid` повтором не лечится — «довела»; прочий отказ — «не довела», повтор."""
         iface = plan.lane.name
         todo: list[tuple[Peer, Back]] = []
         for w in plan.back:
@@ -289,17 +309,24 @@ class Sweeper:
     def _sweep(self, noted: IfName | None) -> Swept:
         hit: set[_Why] = set()
         wires = self._devices.wire()
-        plans, unread = self._plans(wires, hit)
+        found, unread = self._plans(wires, hit)
         done = True
         subnets: dict[IfName, _Net] = {}         # раз на интерфейс за сверку: и возврату, и чужим
-        for plan in plans:
-            if not (plan.back or plan.foreign):
+        plans: list[_Plan] = []
+        for plan in found:
+            if not (plan.back or plan.foreign or plan.probes):
                 continue
-            subnet, read = self._subnet(plan.lane, hit)
+            subnet, read, apart = self._subnet(plan.lane, hit)
             if subnet is not None:
                 subnets[plan.lane.name] = subnet
             elif not read:
                 done = False                     # не узнать, чей адрес годен: интерфейс ждёт следующей сверки
+            if subnet is not None and apart:
+                for s in plan.probes:
+                    self._probe(s)
+            elif subnet is not None:
+                plan = replace(plan, foreign=plan.foreign + plan.probes)
+            plans.append(replace(plan, probes=[]))
         restored: dict[IfName, list[Back]] = {}
         for plan in plans:
             if not plan.back or plan.lane.name not in subnets:
@@ -312,7 +339,8 @@ class Sweeper:
         self._say([self._restored(iface, backs) for iface, backs in restored.items()])
         unknown: list[Unknown] = []
         taken: list[Taken] = []
-        done = self._strangers(plans, subnets, wires, unknown, taken, hit) and done
+        removed: list[Removed] = []
+        done = self._strangers(plans, subnets, wires, unknown, taken, removed, hit) and done
         say_noted = noted is not None and noted not in restored and noted not in unread
         self._say([lambda: self._events.emit(ev.evt_interface_config_edited, "noted", {"iface": str(noted)})]
                   if say_noted else [])
@@ -320,7 +348,7 @@ class Sweeper:
             self._said &= hit                    # причина ушла — следующий её отказ снова строкой
         self._pending_put(not done)
         return Swept(back=[b for backs in restored.values() for b in backs], unknown=unknown, taken=taken,
-                     unread=unread)
+                     removed=removed, unread=unread)
 
     def _restored(self, iface: IfName, backs: list[Back]) -> _Say:
         return lambda: self._events.emit(ev.evt_interface_config_edited, "restored", {
@@ -328,7 +356,7 @@ class Sweeper:
             "devices": [{"id": int(b.device), "name": str(b.name)} for b in backs[:DEVICES_SHOWN]]})
 
     def _strangers(self, plans: list[_Plan], subnets: dict[IfName, _Net], wires: list[Wire],
-                   unknown: list[Unknown], taken: list[Taken], hit: set[_Why]) -> bool:
+                   unknown: list[Unknown], taken: list[Taken], removed: list[Removed], hit: set[_Why]) -> bool:
         """Чужие пиры интерфейсов с известной подсетью; `False` — что-то не доведено, повторить."""
         done = True
         psk: WgPriv | None = None
@@ -342,7 +370,10 @@ class Sweeper:
                 pub = s.pub
                 ip = _single(s.nets, subnet)
                 if ip is None:
-                    done = self._outside(iface, s, hit) and done
+                    gone = self._outside(iface, s, hit)
+                    if gone:
+                        removed.append(Removed(pub=pub, iface=iface))
+                    done = gone and done
                     continue
                 if not psk_read:
                     psk_read = True

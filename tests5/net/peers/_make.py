@@ -14,6 +14,7 @@
   тело пользуется;
 - подставная служба хоста держит правило модели: адрес пира — ровно один `/32` из сетей адресов интерфейса,
   иначе `invalid{path: peer|back, why: ips}` на всю пачку (`iface.peer_put`, `iface.rebuild`), как у самой службы;
+  отказы — через общий перевод ядра (`kernel.host.refusal`), как их видит модуль в работе;
 - долгая задача — `Built.tasks` с именем `peers.watch`; её `run(stop)` исполняется в потоке теста и кончается,
   когда сценарий `conf_wait` ставит `stop`;
 - «перезапуск процесса» — повторная сборка над той же базой.
@@ -29,11 +30,11 @@ from typing import Any, Callable, Sequence
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret, Wire
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, refusal
 from awgbot.agent.peers import needs as peers_needs
 from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Handshake, Opt, Params, Peer, PeerState
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import HostRefusal, RemoteError
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
 
 MAIN = "awg0"
@@ -61,6 +62,15 @@ class Box:
     up: bool = True
     unreadable: bool = False
     enabled: bool = True
+
+
+def refused(op: str, code: str, why: str = "", *, detail: str = "", path: str = "") -> HostRefused:
+    """Отказ службы хоста в той форме, что видит модуль в работе: отказ провода через общий перевод ядра (он,
+    например, хранит `path` только у `failed`) — не рукописный `HostRefusal`, который прятал бы расхождение."""
+    data = {"why": why, "detail": detail}
+    if path:
+        data["path"] = path
+    return HostRefused(refusal(op, RemoteError(code, dict(data))))
 
 
 def peer_line(address: str) -> tuple[str, ...]:
@@ -104,15 +114,14 @@ class Scene:
     def _box(self, iface: str) -> Box:
         found = self.boxes.get(iface)
         if found is None:
-            raise HostRefused(HostRefusal(op="iface", code="invalid", why="unknown", detail="", path="iface"))
+            raise refused("iface", "invalid", "unknown", path="iface")
         return found
 
     def _read(self, iface: str) -> Box:
         """Интерфейс, чей конфиг (и модель из него) читается; нечитаемый — отказ `failed{why: read, path}`."""
         box = self._box(iface)
         if box.unreadable:
-            raise HostRefused(HostRefusal(op="iface", code="failed", why="read", detail="EACCES",
-                                          path=f"/etc/amnezia/amneziawg/{iface}.conf"))
+            raise refused("iface", "failed", "read", detail="EACCES", path=f"/etc/amnezia/amneziawg/{iface}.conf")
         return box
 
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -125,7 +134,7 @@ class Scene:
         return run
 
     def refuse(self, op: str, code: str = "failed", why: str = "read") -> None:
-        self.fail[op] = HostRefusal(op=op, code=code, why=why, detail="DUMMY", path="")      # type: ignore[arg-type]
+        self.fail[op] = refused(op, code, why, detail="DUMMY").refusal
 
     def allow(self, op: str) -> None:
         self.fail.pop(op, None)
@@ -154,7 +163,7 @@ class Scene:
     def _show(self, iface: str) -> tuple[PeerState, ...]:
         box = self._box(iface)
         if not box.up:
-            raise HostRefused(HostRefusal(op="iface.show", code="failed", why="exit", detail="", path=""))
+            raise refused("iface.show", "failed", "exit")
         return tuple(PeerState(pub=pub, endpoint=None, allowed=tuple(box.file.get(pub, ())), handshake=None, rx=0,
                                tx=0, keepalive=None) for pub in sorted(box.kernel))
 
@@ -168,8 +177,7 @@ class Scene:
             fits = (len(ips) == 1 and ips[0].prefixlen == 32 and any(ips[0].network_address in n for n in nets)
                     and p.pub not in self.bad)
             if not fits:
-                path = "back" if op == "iface.rebuild" else "peer"
-                raise HostRefused(HostRefusal(op=op, code="invalid", why="ips", detail="", path=path))
+                raise refused(op, "invalid", "ips", path="back" if op == "iface.rebuild" else "peer")
 
     def _rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
         box = self._box(iface)
@@ -331,4 +339,4 @@ def watch(st: Stand, ports: Ports, *answers: Answer, built: Any = None) -> threa
 
 
 __all__ = ["Box", "Dev", "MAIN", "MOVING", "PROBE_ADDR", "Ports", "SERVER_PSK", "SERVER_PUB", "Scene", "key",
-           "main_box", "moving_box", "peer_line", "peers_stand", "placed", "rebuild", "task", "watch"]
+           "main_box", "moving_box", "peer_line", "peers_stand", "placed", "rebuild", "refused", "task", "watch"]
