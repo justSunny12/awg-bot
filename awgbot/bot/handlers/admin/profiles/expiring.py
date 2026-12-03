@@ -19,11 +19,10 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Expiring, Sub
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import Profile
-from awgbot.bot import paging, reads, screens, show
+from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.bot import links, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
-from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards.profiles import expiring as kb
 from awgbot.bot.lists import page as pages
 from awgbot.bot.store import Db
@@ -39,7 +38,7 @@ async def _names(link: Link, wanted: set[int], first: Any) -> dict[int, Profile]
     пришедшая пачкой."""
     users = link.of(users_api.Api, "users")
     found: dict[int, Profile] = {}
-    async for page in reads.pages(lambda after: users.list("name", after, common.PAGE), first):
+    async for page in reads.pages(lambda after: users.list("name", after, reads.PAGE), first):
         found.update({int(p.id): p for p in page.items if int(p.id) in wanted})
         if len(found) == len(wanted):
             break
@@ -66,11 +65,12 @@ async def _rows(link: Link, clock: Clock, port: Any, soon: list[Expiring]) -> li
     без строки."""
     sub_api = link.of(subscription_api.Api, "subscription")
     numbers = [int(e.profile) for e in soon]
-    got = common.batch_ok(await link.batch(sub_api.list.call(numbers),
-                                           link.of(users_api.Api, "users").list.call("name", 0, common.PAGE)))
+    got = reads.batch_ok(await link.batch(sub_api.list.call(numbers),
+                                          link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE)),
+                         NO_PROFILE)
     subs: dict[int, Sub] = {int(s.profile): s for s in got[0]}
     people = await _names(link, set(numbers), got[1])
-    bot = common.bot_name(port)
+    bot = links.bot_name(port)
     shown: list[tuple[int, str, str]] = []           # профиль, имя, строка
     for e in soon:
         n = int(e.profile)

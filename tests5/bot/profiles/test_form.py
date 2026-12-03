@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks import api as blocks_api
@@ -24,17 +23,14 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import common
-from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Page
-from awgbot.render.textfmt.atoms import Toast, fail
+from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.kit.tg import ok
 
 UID, MID = 7, 500
 READS = {"users.list", "traffic.online", "blocks.profiles", "subscription.list"}
-WORDS = {"active": "already", "kind": "unknown"}
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -85,34 +81,6 @@ async def test_the_list_reads_as_the_admin_pages_one_by_one_and_acts_nothing(soc
         pressed = [b.callback_data for row in edit.reply_markup.inline_keyboard for b in row]
         opened = [ClientCB(action="open", client_id=n).pack() for n in (2, 3, 4, 5)]
         assert [d for d in pressed if d in opened] == opened[1::2]
-
-
-def test_why_is_the_code_of_a_subject_refusal_only():
-    assert common.why(RemoteError("failed", {"why": "active"})) == "active"
-    assert common.why(RemoteError("failed", {})) is None
-    assert common.why(RemoteError("denied", {"why": "owner"})) is None
-    assert common.why(ValueError("x")) is None
-
-
-async def test_a_refusal_with_a_code_of_the_table_is_words_and_others_go_to_the_entry(sockdir):
-    async with entry(sockdir) as s:
-        cb: Any = s.presses(UID, "x", mid=MID).callback_query
-        msg: Any = s.says(UID, "x").message
-        assert await common.refused(msg, RemoteError("failed", {"why": "kind"}), WORDS) == fail(WORDS["kind"])
-        assert await common.refused(cb, RemoteError("failed", {"why": "active"}), WORDS) == WORDS["active"]
-        answer = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"][-1]
-        assert answer.show_alert is True
-        for e in (RemoteError("failed", {"why": "other"}), RemoteError("denied", {}), RemoteError("busy", {})):
-            with pytest.raises(RemoteError) as got:
-                await common.refused(cb, e, WORDS)
-            assert got.value is e
-
-
-def test_the_bot_name_is_the_one_the_port_knows():
-    class Port:
-        def identity(self) -> Any:
-            return type("I", (), {"username": None})()
-    assert common.bot_name(Port()) == ""
 
 
 # чтения карточки после профиля — одной пачкой (модуль → операции)

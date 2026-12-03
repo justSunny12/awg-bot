@@ -1,4 +1,4 @@
-"""links.py — какой экран открывает параметр `/start`.
+"""links.py — какой экран открывает параметр `/start` и имя своего бота для ссылок `t.me/…?start=`.
 
 Грамматика параметра (построение и разбор) — одна, в `awgbot/render/links.py`: по ней тексты строят ссылки,
 и по ней же бот их разбирает. Здесь — только «разобранный параметр → экран роли»: разборщики ссылок
@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from awgbot.render import links as grammar
 
@@ -39,6 +40,12 @@ _ADMIN_HEADS = {
     grammar.MIGRATION: "migration_cl",
 }
 _CLIENT_WORDS = {grammar.SUB: "sub", grammar.RF: "rf"}
+
+
+def bot_name(port: Any) -> str:
+    """Имя своего бота для ссылок `t.me/…?start=` — тем же путём, что у главной администратора; пусто — ссылки
+    текстом."""
+    return str(port.identity().username or "")
 
 
 def parse_admin(payload: str) -> tuple[str, int] | None:
@@ -98,4 +105,4 @@ def mark_new(text: str) -> str:
     return _HREF.sub(_mark, text)
 
 
-__all__ = ["NEW", "is_screen", "mark_new", "parse_admin", "parse_client", "strip_new"]
+__all__ = ["NEW", "bot_name", "is_screen", "mark_new", "parse_admin", "parse_client", "strip_new"]

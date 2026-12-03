@@ -225,3 +225,11 @@ def _guest_upgraded(s: Shown) -> str:
     names = [name_of(d) for d in items(s, "moved")]
     return guest_upgraded_donor_notice(names, account_link("profile_tg", s.fields["profile"]),
                                        num(s, "used"), num(s, "limit"))
+
+
+# ── имя профиля по умолчанию ─────────────────────────────────────────────────
+
+def title(name: str, *, admin: bool) -> str:
+    """Имя профиля для показа: своё; пусто у профиля администратора (его заводит бот сам) — «Администратор», слово
+    прежней версии."""
+    return name or ("Администратор" if admin else "")

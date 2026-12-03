@@ -1,15 +1,27 @@
-"""reads.py — чтения агента, общие для разделов бота: обход страниц списка курсором и привязка Telegram участника.
+"""reads.py — чтения агента, общие для разделов бота: обход страниц списка курсором, ответы пачки чтений, все
+устройства профиля и привязка Telegram участника.
 
 Общие по природе, а не по первому разделу: страница списка — тип провода (`proto.types.Page`), привязка — поле
 договора участника; их берут и главная пользователя, и разделы администратора.
+
+Пачка чтений. Отказ любого чтения — отказ всей пачки, и код пропавшего объекта экрана (`first`: «профиля нет» у
+профилей, «устройства нет» у устройств) — прежде прочих: объект пропал между чтениями, и остальные отказы пачки — его
+следствие. Одно правило у всех экранов, иначе один и тот же пропавший объект на одном экране — всплывашка, а на
+соседнем — внутренняя ошибка.
 """
 from __future__ import annotations
 
 from typing import Any, AsyncIterator, Awaitable, Callable, Final, Sequence, TypeVar
 
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Device
+from awgbot.bot.agent import Link
+from awgbot.bot.errors import why
+from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Page
 
 TELEGRAM: Final = "telegram"          # поставщик привязки Telegram в договоре участника
+PAGE: Final = 200                     # страница списков агента (`users.list`, `devices.list`): наибольшая по договору
 
 T = TypeVar("T")
 
@@ -26,9 +38,26 @@ async def pages(fetch: Callable[[int], Awaitable[Page[T]]], first: Page[T] | Non
         page = await fetch(int(page.next))
 
 
+def batch_ok(got: Sequence[Any], first: str) -> list[Any]:
+    """Ответы пачки чтений как есть; отказ — наружу, отказ с кодом `first` прежде прочих."""
+    failed = [one for one in got if isinstance(one, RemoteError)]
+    if failed:
+        raise next((e for e in failed if why(e) == first), failed[0])
+    return list(got)
+
+
+async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
+    """Все устройства владельца `n`; `first` — первая страница, если она уже пришла пачкой."""
+    devices = link.of(devices_api.Api, "devices")
+    out: list[Device] = []
+    async for page in pages(lambda after: devices.list(n, after, PAGE), first):
+        out += page.items
+    return out
+
+
 def telegram_of(bindings: Sequence[Any]) -> Any | None:
     """Привязка Telegram среди привязок участника — первая; нет её — `None`."""
     return next((b for b in bindings if b.provider == TELEGRAM), None)
 
 
-__all__ = ["TELEGRAM", "pages", "telegram_of"]
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "devices_all", "pages", "telegram_of"]

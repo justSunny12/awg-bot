@@ -40,3 +40,12 @@ def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():
     assert admin == blocks.profile_reasons(list(reversed(got)), for_admin=True) and len(admin) == 3
     assert len(blocks.profile_reasons(got, for_admin=False)) == 2
     assert len(blocks.device_reasons(["paused", "user", "nope"], for_admin=False)) == 2
+
+
+def test_a_named_device_is_shown_by_its_own_name():
+    assert device_label.title("Ноутбук", foreign=True, address="192.0.2.5") == "Ноутбук"
+
+
+def test_a_nameless_device_gets_the_name_of_the_released_version():
+    assert device_label.title("", foreign=True, address="192.0.2.5") == "Неизвестный пир 192.0.2.5"
+    assert device_label.title("", foreign=False, address="192.0.2.2") == "Админ"

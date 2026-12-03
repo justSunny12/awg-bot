@@ -6,7 +6,7 @@
 только ASCII-цифры не длиннее девяти знаков и потолок по месту.
 
 Потолки чисел и длины, которые уходят в договор агента, — из его аннотаций (`DEVICES_MAX` —
-`users.model.DeviceLimit`, `NAME_MAX` — `users.model.Name`): ввод не по форме агенту не уходит (провод отверг бы
+`users.model.DeviceLimit`, `NAME_MAX` — `users.model.Name`, `DEVICE_NAME_MAX` — `devices.model.Name`): ввод не по форме агенту не уходит (провод отверг бы
 его до операции, и вместо переспроса человек увидел бы внутреннюю ошибку). Прочие потолки — защита от опечатки,
 а не граница договора.
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Final, get_args
 
+from awgbot.agent.devices import model as devices_model
 from awgbot.agent.users.model import DeviceLimit, Name
 from awgbot.proto.types import Max
 
@@ -25,6 +26,7 @@ GB: Final = 2 ** 30                   # ГБ ввода → байты дого�
 DAYS_MAX: Final = 3650                # дни паузы и продления: десять лет
 DEVICES_MAX: Final[int] = next(a.n for a in get_args(DeviceLimit) if isinstance(a, Max))
 NAME_MAX: Final[int] = next(a.n for a in get_args(Name) if isinstance(a, Max))     # имя профиля, знаков
+DEVICE_NAME_MAX: Final[int] = next(a.n for a in get_args(devices_model.Name) if isinstance(a, Max))   # имя устройства
 
 
 def parse_uint(raw: object, lo: int = 0, hi: int | None = None) -> int | None:
@@ -39,4 +41,4 @@ def parse_uint(raw: object, lo: int = 0, hi: int | None = None) -> int | None:
     return value
 
 
-__all__ = ["DAYS_MAX", "DEVICES_MAX", "GB", "NAME_MAX", "TRAFFIC_GB_MAX", "parse_uint"]
+__all__ = ["DAYS_MAX", "DEVICES_MAX", "DEVICE_NAME_MAX", "GB", "NAME_MAX", "TRAFFIC_GB_MAX", "parse_uint"]

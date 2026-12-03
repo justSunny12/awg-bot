@@ -9,6 +9,11 @@
 (профиль, устройство, слот), `ctx` — то, что вызывающий знает об обновлении (роль, чат, диалог).
 `None` — экрана нет (чужой `ref`, у роли такого экрана нет); вызывающий подставит главную.
 
+Один вид бывает у нескольких ролей (раздел общий, экран — свой у роли): сборщик регистрируется с ролью
+(`register(kind, builder, role=…)`), и реестр берёт сборщик роли из данных обновления (`role`, его кладёт вход) прежде
+сборщика без роли. Роль без своего сборщика получает общий, а не чужой: «✖️ Отмена» пользователя не соберёт экран
+администратора.
+
 Данные обновления обработчика вызывающий отдаёт как есть (`data`): служебные имена (`SERVICE` — бот и номер чата,
 которые вызывающий называет сам или которые у сборщика своим параметром) снимает реестр, а не каждое место вызова.
 Тем же правилом (`context`) пользуются те, кто зовёт сборщик главной мимо реестра: им важен отказ агента, который
@@ -26,7 +31,7 @@ log = logging.getLogger(__name__)
 Parts = tuple[str, InlineKeyboardMarkup]
 Builder = Callable[..., Awaitable[Parts | None]]
 
-_BUILDERS: dict[str, Builder] = {}
+_BUILDERS: dict[tuple[str, str | None], Builder] = {}
 
 # имена данных обновления, которые сборщику не передаются как есть: бота сборщик не берёт (aiogram кладёт его в
 # данные обработчика), номер чата вызывающий называет сам — иначе одно имя пришло бы дважды
@@ -40,23 +45,25 @@ def context(data: Mapping[str, Any] | None = None, /, **extra: Any) -> dict[str,
     return out
 
 
-def register(kind: str, builder: Builder) -> None:
-    """Сборщик вида. Второй сборщик того же вида — ошибка сборки: молча заменённый экран
-    показывал бы не тот раздел, который его зарегистрировал первым."""
-    if kind in _BUILDERS:
-        raise ValueError(kind)
-    _BUILDERS[kind] = builder
+def register(kind: str, builder: Builder, role: str | None = None) -> None:
+    """Сборщик вида (`role` — только для этой роли; `None` — для всех, у кого своего нет). Второй сборщик той же
+    пары — ошибка сборки: молча заменённый экран показывал бы не тот раздел, который его зарегистрировал первым."""
+    if (kind, role) in _BUILDERS:
+        raise ValueError(kind if role is None else f"{kind}/{role}")
+    _BUILDERS[(kind, role)] = builder
 
 
 async def render(kind: str, ref: int = 0, data: Mapping[str, Any] | None = None, /, **extra: Any) -> Parts | None:
     """(текст, клавиатура) экрана или None, если экрана нет. `data` — данные обновления как есть, `extra` — что
     вызывающий называет сам (`context`). Ошибок наружу не бросает — вызывающий подставит главную; упавший
     сборщик — строка журнала."""
-    builder = _BUILDERS.get(kind)
+    ctx = context(data, **extra)
+    role = ctx.get("role")
+    builder = (_BUILDERS.get((kind, str(role))) if role is not None else None) or _BUILDERS.get((kind, None))
     if builder is None:
         return None
     try:
-        return await builder(int(ref or 0), **context(data, **extra))
+        return await builder(int(ref or 0), **ctx)
     except Exception as e:                             # noqa: BLE001 — отмена задачи проходит мимо
         log.warning("screens: экран %s/%s не собрался: %s", kind, ref, e)
         return None

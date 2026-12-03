@@ -203,3 +203,10 @@ def test_the_mark_never_pushes_a_payload_past_64_characters():
 @pytest.mark.parametrize("text", ["", "без ссылок", "start=cl-5"])
 def test_texts_without_links_pass_as_they_are(text):
     assert links.mark_new(text) == text
+
+
+def test_the_bot_name_is_the_one_the_port_knows():
+    def port(username):
+        return type("P", (), {"identity": lambda self: type("I", (), {"username": username})()})()
+    assert links.bot_name(port(None)) == ""
+    assert links.bot_name(port(BOT)) == BOT

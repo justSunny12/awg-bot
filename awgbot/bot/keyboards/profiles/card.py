@@ -9,14 +9,15 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import BlockCB, ClientCB, Menu, RoutingCB
-from awgbot.bot.keyboards import devices as dev_kb
+from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.common import MAX_ROWS
 from awgbot.render import blocks as block_words
+from awgbot.render.devices import terms as device_terms
 from awgbot.render.profiles import card as words
 from awgbot.render.profiles import terms
 
 
-def admin_client_actions(profile: int, devices: Sequence[dev_kb.Row], *, resume: bool, reinvite: bool,
+def admin_client_actions(profile: int, devices: Sequence[device_row.Row], *, resume: bool, reinvite: bool,
                          rf: bool, blocked: bool) -> InlineKeyboardMarkup:
     """`resume` — идёт приостановка, которую можно снять (не блокировкой «до снятия»); `reinvite` — приглашение
     не принято; `rf` — доступ через шлюзы профилю виден; `blocked` — есть ручные причины на профиле."""
@@ -30,12 +31,12 @@ def admin_client_actions(profile: int, devices: Sequence[dev_kb.Row], *, resume:
     block = ((block_words.UNBLOCK, BlockCB(target="cli", action="menu_unblock", ref=profile)) if blocked
              else (block_words.BLOCK, BlockCB(target="cli", action="menu_block", ref=profile)))
     head.append([(words.RF, RoutingCB(action="panel", ref=profile)) if rf else None, block])
-    rows = dev_kb.ordered(devices)
+    rows = device_row.ordered(devices)
     room = MAX_ROWS - (len(head) + 1)          # ряды: уже собранные плюс «➕ Устройство / ⬅️ Назад»
-    body: list[Any] = ([dev_kb.button(r) for r in rows] if len(rows) <= room
+    body: list[Any] = ([device_row.button(r) for r in rows] if len(rows) <= room
                        else [(words.devices_button(len(rows)), ClientCB(action="devices", client_id=profile))])
     return ui.rows(*head, *body,
-                   [(words.ADD_DEVICE, ClientCB(action="add_device", client_id=profile)), ui.back(Menu(action="clients"))])
+                   [(device_terms.ADD, ClientCB(action="add_device", client_id=profile)), ui.back(Menu(action="clients"))])
 
 
 __all__ = ["admin_client_actions"]

@@ -29,7 +29,7 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import KIND, KindLabel
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import dialog, screens, show
+from awgbot.bot import dialog, errors, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite
@@ -39,6 +39,7 @@ from awgbot.bot.states import CreateClient
 from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes
+from awgbot.render import chat as chat_words
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import create as words
 from awgbot.render.profiles import kinds as kinds_words
@@ -75,12 +76,12 @@ async def on_start(cb: CallbackQuery, state: FSMContext, db: Db, **_: Any) -> No
 
 async def on_name(message: Message, state: FSMContext, db: Db, **_: Any) -> None:
     name = (message.text or "").strip()
-    await common.keep_input(db, message)
+    await show.keep_input(db, message)
     if not name:
-        await show.ask_tracked(message, db, terms.NAME_EMPTY)
+        await show.ask_tracked(message, db, chat_words.NAME_EMPTY)
         return
     if len(name) > NAME_MAX:
-        await show.ask_tracked(message, db, terms.name_long(NAME_MAX))
+        await show.ask_tracked(message, db, chat_words.name_long(NAME_MAX))
         return
     await state.update_data(name=name)
     await state.set_state(CreateClient.limit)
@@ -103,7 +104,7 @@ async def on_devs_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMC
 
 async def on_limit_input(message: Message, state: FSMContext, db: Db, **_: Any) -> None:
     limit = parse_uint((message.text or "").strip(), 0, DEVICES_MAX)
-    await common.keep_input(db, message)
+    await show.keep_input(db, message)
     if limit is None:
         await show.ask_tracked(message, db, terms.NUMBER_BAD_LIMIT)
         return
@@ -129,7 +130,7 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
 
 async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
     gb = parse_uint((message.text or "").strip(), 0, TRAFFIC_GB_MAX)
-    await common.keep_input(db, message)
+    await show.keep_input(db, message)
     if gb is None:
         await show.ask_tracked(message, db, terms.NUMBER_BAD_TRAFFIC)
         return
@@ -172,11 +173,11 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
             p = await link.of(people_api.Api, "people").create(
                 str(name), int(limit), callback_data.kind, Bytes(int(traffic) * GB))
     except RemoteError as e:
-        if made is not None and common.why(e) == NO_PROFILE:
+        if made is not None and errors.why(e) == NO_PROFILE:
             await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
             return
         await dialog.reopen(state, data, kb.CREATE)
-        await common.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
+        await errors.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
         return
     except BaseException:
         await dialog.reopen(state, data, kb.CREATE)       # срыв иного рода — диалог тоже жив, слова — входа

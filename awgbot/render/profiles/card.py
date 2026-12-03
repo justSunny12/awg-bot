@@ -29,7 +29,6 @@ _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
 REINVITE: Final = "🔁 Новое приглашение"
 EXTEND: Final = "⏱ Продлить"
 RF: Final = f"🇷🇺 {RF_NAME}"
-ADD_DEVICE: Final = "➕ Устройство"
 
 
 def devices_button(n: int) -> str:
@@ -153,6 +152,6 @@ def card(*, head: str, reasons: AbstractSet[str], admin_pause: bool, sub: str, p
     return "\n".join(lines)
 
 
-__all__ = ["ADD_DEVICE", "EXTEND", "REINVITE", "RF", "SubFacts", "access_line", "card",
+__all__ = ["EXTEND", "REINVITE", "RF", "SubFacts", "access_line", "card",
            "devices_button", "head_line", "manual_line", "migration_line", "pause_line", "rf_line", "seats_line",
            "sub_text", "traffic_line"]

@@ -71,7 +71,7 @@ async def test_cancel_to_a_kind_without_a_screen_shows_the_main(sockdir, monkeyp
     async def main(ref: int, **ctx: Any) -> screens.Parts:
         shown.append(ctx)
         return "main", MARKUP
-    monkeypatch.setitem(screens._BUILDERS, "main", main)
+    monkeypatch.setitem(screens._BUILDERS, ("main", None), main)
     async with entry(sockdir) as s:
         dp = _dp(s)
         await dp.feed_update(s.bot, s.presses(UID, CancelCB(kind="test.none", ref=9).pack(), mid=MID))

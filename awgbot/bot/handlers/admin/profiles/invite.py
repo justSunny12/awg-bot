@@ -21,8 +21,8 @@ from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import ACTIVE, Profile
-from awgbot.bot import show
+from awgbot.agent.users.model import ACTIVE, NO_PROFILE, Profile
+from awgbot.bot import errors, links, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common
@@ -37,7 +37,7 @@ WORDS: Final = {**common.GONE, ACTIVE: words.ACTIVE}
 
 async def _name(port: Any, bot: Bot) -> str:
     """Имя своего бота для ссылки с кодом: у порта, пусто — у самого бота; не узнать — отказ до выпуска."""
-    name = common.bot_name(port) or str((await bot.me()).username or "")
+    name = links.bot_name(port) or str((await bot.me()).username or "")
     if not name:
         raise RuntimeError("bot without a username: the invite link cannot be built")
     return name
@@ -47,8 +47,8 @@ async def issue(link: Link, clock: Clock, port: Any, bot: Bot, p: Profile, *,
                 new: bool) -> tuple[str, InlineKeyboardMarkup]:
     """Сводка профиля `p` и имя бота, затем выпуск кода — (текст, клавиатура) экрана приглашения. Отказы — наружу."""
     n = int(p.id)
-    got = common.batch_ok(await link.batch(link.of(subscription_api.Api, "subscription").get.call(n),
-                                           link.of(traffic_api.Api, "traffic").month.call(n)))
+    got = reads.batch_ok(await link.batch(link.of(subscription_api.Api, "subscription").get.call(n),
+                                          link.of(traffic_api.Api, "traffic").month.call(n)), NO_PROFILE)
     sub: Sub = got[0]
     usage: Usage = got[1]
     name = await _name(port, bot)
@@ -67,7 +67,7 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Lin
         p = await common.profile(link, callback_data.client_id)
         shown = await issue(link, clock, port, bot, p, new=False)
     except RemoteError as e:
-        await common.refused(cb, e, WORDS)
+        await errors.refused(cb, e, WORDS)
         return
     await cb.answer(words.REISSUED)
     await show.drop_message(cb, db)

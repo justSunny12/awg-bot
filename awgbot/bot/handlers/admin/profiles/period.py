@@ -26,7 +26,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DatesSet, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, show
+from awgbot.bot import dialog, errors, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -55,8 +55,9 @@ def _kind(step: str) -> str:
 
 async def _read(link: Link, profile: int) -> tuple[Profile, Sub]:
     """Профиль и его подписка одной пачкой; нет профиля — отказ `no_profile` наружу."""
-    p, sub = common.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(profile),
-                                              link.of(subscription_api.Api, "subscription").get.call(profile)))
+    p, sub = reads.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(profile),
+                                             link.of(subscription_api.Api, "subscription").get.call(profile)),
+                            NO_PROFILE)
     return p, sub
 
 
@@ -68,9 +69,9 @@ async def _opened(message: Message, state: FSMContext, db: Db, link: Link,
         if ref is not None:
             return await _read(link, int(ref))
     except RemoteError as e:
-        if common.why(e) != NO_PROFILE:
+        if errors.why(e) != NO_PROFILE:
             raise
-    await common.gone(message, db, state, ctx)
+    await show.gone(message, db, state, ctx)
     return None
 
 
@@ -81,7 +82,7 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, common.GONE)
+        await errors.refused(cb, e, common.GONE)
         return
     await state.clear()
     await state.set_state(EditPeriod.start)
@@ -114,21 +115,23 @@ async def _end_chosen(message: Message, db: Db, state: FSMContext, link: Link, c
     await state.clear()
     start = data.get(NEW_START)
     if start is None:
-        await common.back(message, db, state, data, ctx, note=words.PERIOD_NO_START)
+        await show.back_to_context(message, db, data, state=state, **ctx, note=words.PERIOD_NO_START)
         return
     try:
         got: DatesSet = await link.of(subscription_api.Api, "subscription").dates_put(
             int(p.id), Moment(str(start)), end, bool(data.get(notify.KEY, True)))
     except RemoteError as e:
-        await common.back(message, db, state, data, ctx, note=await common.refused(message, e, common.GONE))
+        await show.back_to_context(message, db, data, state=state, **ctx,
+                                   note=await errors.refused(message, e, common.GONE))
         return
-    await common.back(message, db, state, data, ctx, note=words.changed_note(clock, got.start, got.end))
+    await show.back_to_context(message, db, data, state=state, **ctx,
+                               note=words.changed_note(clock, got.start, got.end))
 
 
 async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock,
                          **ctx: Any) -> None:
     raw = (message.text or "").strip()
-    await common.keep_input(db, message)
+    await show.keep_input(db, message)
     read = await _opened(message, state, db, link, dict(ctx, link=link, clock=clock))
     if read is None:
         return
@@ -149,7 +152,7 @@ async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link
 
 async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
     raw = (message.text or "").strip()
-    await common.keep_input(db, message)
+    await show.keep_input(db, message)
     full = dict(ctx, link=link, clock=clock)
     read = await _opened(message, state, db, link, full)
     if read is None:
@@ -179,7 +182,7 @@ async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, common.GONE)
+        await errors.refused(cb, e, common.GONE)
         await state.clear()
         return
     message = cb.message
@@ -206,7 +209,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p, sub = await _read(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, common.GONE)
+        await errors.refused(cb, e, common.GONE)
         return
     end = await state.get_state() == EditPeriod.end.state
     on = not bool((await dialog.alive(state, _kind(kb.END if end else kb.START), n)).get(notify.KEY, True))

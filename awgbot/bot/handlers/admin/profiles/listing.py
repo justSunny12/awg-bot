@@ -25,7 +25,6 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import paging, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
-from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards.profiles import listing as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -36,7 +35,7 @@ async def _owners(link: Link) -> list[Profile]:
     """Владельцы без профиля администратора, в порядке списка агента."""
     users = link.of(users_api.Api, "users")
     out: list[Profile] = []
-    async for page in reads.pages(lambda after: users.list("name", after, common.PAGE)):
+    async for page in reads.pages(lambda after: users.list("name", after, reads.PAGE)):
         out += [p for p in page.items if p.kind == "owner" and not p.admin]
     return out
 

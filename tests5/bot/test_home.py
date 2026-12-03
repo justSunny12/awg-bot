@@ -316,7 +316,7 @@ def card(monkeypatch) -> list[int]:
     async def build(ref: int, **ctx: Any) -> tuple[str, Any] | None:
         asked.append(ref)
         return ("card", _menu("card")) if ref == 5 else None
-    monkeypatch.setitem(screens._BUILDERS, "cl", build)
+    monkeypatch.setitem(screens._BUILDERS, ("cl", None), build)
     return asked
 
 

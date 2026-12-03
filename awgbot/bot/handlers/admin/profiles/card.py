@@ -34,16 +34,15 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, RfShown, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile, Recipient
-from awgbot.bot import reads, screens, show
+from awgbot.bot import errors, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.profiles import common
-from awgbot.bot.keyboards import devices as dev_kb
+from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards.profiles import card as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.render import device_label
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import card as words
 from awgbot.render.textfmt.base import tg_link
@@ -58,12 +57,6 @@ def _name(p: Profile, people: list[Recipient]) -> str:
     return tg_link(p.name, 0)
 
 
-def _holder(lent: Lent) -> str:
-    """Как звать держателя на кнопке: подпись его учётки Telegram, пока её нет — имя профиля."""
-    label = next((b.label for b in lent.holder.bindings if b.provider == reads.TELEGRAM and b.label), "")
-    return label or lent.holder.name
-
-
 async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) карточки профиля `p` — не администратора."""
     n = int(p.id)
@@ -71,13 +64,14 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     traffic = link.of(traffic_api.Api, "traffic")
     blocks = link.of(blocks_api.Api, "blocks")
     routing = link.of(routing_api.Api, "routing")
-    got = common.batch_ok(await link.batch(
-        link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, common.PAGE),
+    got = reads.batch_ok(await link.batch(
+        link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
         link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
         traffic.of_devices.call(n), traffic.rf_shown.call(), blocks.profile.call(n), blocks.devices.call(n),
-        routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()))
+        routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()),
+        NO_PROFILE)
     people: list[Recipient] = got[0]
-    devices = await common.devices_all(link, n, got[1])
+    devices = await reads.devices_all(link, n, got[1])
     lent: list[Lent] = got[2]
     sub: Sub = got[3]
     usage: Usage = got[4]
@@ -93,18 +87,12 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
         more.append(sub_api.credit_for.call(n, sub.kind))
     if mig.stage == "running":
         more.append(link.of(migration_api.Api, "migration").profile_progress.call(n))
-    tail = common.batch_ok(await link.batch(*more)) if more else []
+    tail = reads.batch_ok(await link.batch(*more), NO_PROFILE) if more else []
     credit: Credit | None = tail.pop(0) if sub.kind is not None else None
     progress: ProfileProgress | None = tail.pop(0) if tail else None
 
     online = {int(u.device) for u in per_device if u.online}
-    reasons_of = {int(c.device): frozenset(c.reasons) for c in closed}
-    holders = {int(x.device.id): _holder(x) for x in lent}
-    rows = [dev_kb.Row(int(d.id), device_label.label(
-                d.name, device_label.icon(gateway=d.gateway, reasons=reasons_of.get(int(d.id), frozenset()),
-                                          handover=d.handover, online=int(d.id) in online),
-                gateway=d.gateway, keyless=not d.keyed, holder=holders.get(int(d.id), "")), d.gateway)
-            for d in devices]
+    rows = device_row.rows(devices, per_device, closed, lent)
     reasons = frozenset(closure.reasons)
     pause = sub.pause
     facts = words.SubFacts(kind=sub.kind, start=sub.start, end=sub.end, end_shown=sub.end_shown,
@@ -142,7 +130,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     try:
         return await parts(link, ctx["clock"], p)
     except RemoteError as e:
-        if common.why(e) != NO_PROFILE:
+        if errors.why(e) != NO_PROFILE:
             raise
         return None
 
@@ -159,7 +147,7 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
         # профиль удалили между первым чтением и пачкой — как если бы его не было с начала
         shown = None if p.admin else await parts(link, clock, p)
     except RemoteError as e:
-        await common.refused(cb, e, common.GONE)
+        await errors.refused(cb, e, common.GONE)
         return
     if shown is None:
         chat = show.origin(cb)[1]

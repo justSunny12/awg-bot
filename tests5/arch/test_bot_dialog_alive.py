@@ -1,4 +1,4 @@
-"""Кнопка экрана-диалога раздела «Профили» берёт данные диалога только через «диалог жив?» (`awgbot/bot/dialog.py`):
+"""Кнопка экрана-диалога любого раздела бота берёт данные диалога только через «диалог жив?» (`awgbot/bot/dialog.py`):
 обработчик нажатия (первый параметр — `cb`) не читает данные диалога сам — ни `state.get_data()`, ни
 `notify.notify_on(...)`. Обработчики ввода текста и помощники без нажатия правилу не подлежат: ввод приходит только в
 своём шаге диалога.
@@ -12,8 +12,7 @@ import ast
 from pathlib import Path
 
 from tests5.kit.arch import ROOT
-
-SECTION = "awgbot/bot/handlers/admin/profiles"
+from tests5.kit.arch.sections import sections
 
 
 def _reads(fn: ast.AsyncFunctionDef | ast.FunctionDef) -> list[int]:
@@ -30,7 +29,8 @@ def _reads(fn: ast.AsyncFunctionDef | ast.FunctionDef) -> list[int]:
 
 def bare_reads(root: Path) -> list[str]:
     out = []
-    for f in sorted((root / SECTION).glob("*.py")):
+    files = sorted(f for s in sections(root) for f in s.packs["h"].glob("*.py"))
+    for f in files:
         for fn in ast.walk(ast.parse(f.read_text())):
             if not isinstance(fn, (ast.AsyncFunctionDef, ast.FunctionDef)):
                 continue
@@ -41,12 +41,18 @@ def bare_reads(root: Path) -> list[str]:
     return out
 
 
-def test_a_button_of_the_profiles_section_reads_the_dialog_only_through_the_alive_check():
+def test_a_button_of_any_section_reads_the_dialog_only_through_the_alive_check():
     assert bare_reads(ROOT) == []
 
 
+def test_the_guard_sees_the_sections_of_every_role():
+    seen = {(s.role, s.name) for s in sections(ROOT)}
+    assert {("admin", "profiles"), ("admin", "devices")} <= seen
+
+
 def test_the_guard_sees_a_bare_read(tmp_path):
-    sec = tmp_path / SECTION
+    (tmp_path / "awgbot/bot/handlers/admin/profiles").mkdir(parents=True)
+    sec = tmp_path / "awgbot/bot/handlers/client/devices"
     sec.mkdir(parents=True)
     (sec / "x.py").write_text("async def on_x(cb, state):\n    return (await state.get_data()).get('notify')\n\n"
                               "async def on_y(cb, state):\n    return await notify.notify_on(state)\n\n"

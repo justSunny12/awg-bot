@@ -27,10 +27,10 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, LimitSet, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, routers
+from awgbot.bot import dialog, links, routers
 from awgbot.bot.callbacks import BlockCB, ClientCB, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, common, edit, expiring, extend, listing, resume
+from awgbot.bot.handlers.admin.profiles import card, edit, expiring, extend, listing, resume
 from awgbot.bot.keyboards.profiles import extend as extend_kb
 from awgbot.proto.types import Bytes, Moment, Page
 from awgbot.render.profiles import edit as edit_words
@@ -259,7 +259,7 @@ async def test_a_preset_outcome_names_the_profile_only_away_from_the_edit_screen
         screens.main = built != "nothing"
         await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
                                                 show_main=s._show_main, gate=s.gate), HERE[place])
-        who = profile_link(PROFILE.name, P, common.bot_name(s.port), admin=False)
+        who = profile_link(PROFILE.name, P, links.bot_name(s.port), admin=False)
         plain = (edit_words.devs_limit_note(3, 3, 1) if place == "devs"
                  else edit_words.traffic_limit_note(0, 50 * 1024 ** 3))
         named = (edit_words.devs_limit_note(3, 3, 1, who) if place == "devs"

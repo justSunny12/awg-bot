@@ -246,3 +246,29 @@ async def test_an_ordinary_press_still_reaches_the_handler(sockdir):
     async with entry(sockdir) as s:
         await s.feed(s.presses(UID, mid=555))
         assert len(s.got) == 1 and s.got[0]["role"] == "admin" and s.main == []
+
+
+# ── предметный отказ словами раздела ────────────────────────────────────────
+
+WORDS = {"active": "already", "kind": "unknown"}
+
+
+def test_why_is_the_code_of_a_subject_refusal_only():
+    assert errors.why(RemoteError("failed", {"why": "active"})) == "active"
+    assert errors.why(RemoteError("failed", {})) is None
+    assert errors.why(RemoteError("denied", {"why": "owner"})) is None
+    assert errors.why(ValueError("x")) is None
+
+
+async def test_a_refusal_with_a_code_of_the_table_is_words_and_others_go_to_the_entry(sockdir):
+    async with entry(sockdir) as s:
+        cb = s.presses(UID, "x", mid=500).callback_query
+        msg = s.says(UID, "x").message
+        assert await errors.refused(msg, RemoteError("failed", {"why": "kind"}), WORDS) == fail(WORDS["kind"])
+        assert await errors.refused(cb, RemoteError("failed", {"why": "active"}), WORDS) == WORDS["active"]
+        answer = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"][-1]
+        assert answer.show_alert is True and answer.text == toast_cap(WORDS["active"])
+        for e in (RemoteError("failed", {"why": "other"}), RemoteError("denied", {}), RemoteError("busy", {})):
+            with pytest.raises(RemoteError) as got:
+                await errors.refused(cb, e, WORDS)
+            assert got.value is e

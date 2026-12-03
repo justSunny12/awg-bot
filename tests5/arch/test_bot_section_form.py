@@ -2,7 +2,7 @@
 одноимённые `bot/keyboards/<раздел>/`, `render/<раздел>/`):
 
 - тройка: модуль экрана берёт из клавиатур и слов раздела только одноимённый модуль и модули предмета (модуль
-  предмета — тот, у которого нет одноимённого обработчика); из соседних обработчиков — `common`, `notify` и
+  предмета — тот, у которого нет одноимённого обработчика ни у одной роли раздела); из соседних обработчиков — `common`, `notify` и
   сборщики целей (`parts`, `issue`); чужой `<раздел>/common.py` не импортирует никто вне раздела;
 - клавиатура экрана без параметра «контекст» (`ctx`, `context`, `mode`); ни одна функция клавиатур раздела не
   сравнивает свой параметр со строкой;
@@ -16,50 +16,19 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
 
 from tests5.kit.arch import ROOT
+from tests5.kit.arch.sections import SHARED, Section, mods, screens_by_name, sections
 
 GONE = frozenset({"no_profile", "no_device", "no_slot_device"})
 CONTEXT = frozenset({"ctx", "context", "mode"})
-SHARED = frozenset({"common", "notify"})            # помощники раздела: не экраны
 TARGETS = frozenset({"parts", "issue"})               # сборщики экранов-целей
-
-
-@dataclass(frozen=True)
-class Section:
-    role: str
-    name: str
-    packs: dict[str, Path]                            # h — обработчики, k — клавиатуры, r — слова
-    prefix: dict[str, str]
-
-    @property
-    def handlers(self) -> set[str]:
-        return {f.stem for f in _mods(self.packs["h"])}
-
-    @property
-    def screens(self) -> set[str]:
-        return self.handlers - SHARED
-
-
-def _mods(d: Path) -> list[Path]:
-    return sorted(f for f in d.glob("*.py") if f.stem != "__init__") if d.is_dir() else []
-
-
-def sections(root: Path) -> Iterator[Section]:
-    top = root / "awgbot/bot/handlers"
-    for role in sorted(p for p in top.iterdir() if p.is_dir() and p.name != "__pycache__"):
-        for sec in sorted(p for p in role.iterdir() if p.is_dir() and p.name != "__pycache__"):
-            yield Section(role.name, sec.name,
-                          {"h": sec, "k": root / "awgbot/bot/keyboards" / sec.name, "r": root / "awgbot/render" / sec.name},
-                          {"h": f"awgbot.bot.handlers.{role.name}.{sec.name}", "k": f"awgbot.bot.keyboards.{sec.name}",
-                           "r": f"awgbot.render.{sec.name}"})
 
 
 def _files(s: Section) -> Iterator[tuple[str, Path, ast.Module]]:
     for kind, d in s.packs.items():
-        for f in _mods(d):
+        for f in mods(d):
             yield kind, f, ast.parse(f.read_text())
 
 
@@ -75,8 +44,9 @@ def _imports(tree: ast.Module) -> Iterator[tuple[str, str]]:
 
 def triad(root: Path) -> list[str]:
     out = []
+    named = screens_by_name(root)
     for s in sections(root):
-        screens = s.screens
+        screens = named[s.name]
         for kind, f, tree in _files(s):
             where, x = f.relative_to(root), f.stem
             for mod, name in _imports(tree):
@@ -118,7 +88,7 @@ def foreign_common(root: Path) -> list[str]:
 def keyboards(root: Path) -> list[str]:
     out = []
     for s in sections(root):
-        for f in _mods(s.packs["k"]):
+        for f in mods(s.packs["k"]):
             tree = ast.parse(f.read_text())
             for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
                 params = {a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs}
@@ -134,7 +104,7 @@ def keyboards(root: Path) -> list[str]:
 def gone_toasts(root: Path) -> list[str]:
     out = []
     for s in sections(root):
-        for f in _mods(s.packs["h"]):
+        for f in mods(s.packs["h"]):
             if f.stem == "common":
                 continue
             for n in ast.walk(ast.parse(f.read_text())):
@@ -162,8 +132,8 @@ def copies(root: Path) -> list[str]:
 
 
 def test_the_profiles_section_is_seen():
-    assert any((s.role, s.name) == ("admin", "profiles") and s.screens and _mods(s.packs["k"])
-               and _mods(s.packs["r"]) for s in sections(ROOT))
+    assert any((s.role, s.name) == ("admin", "profiles") and s.screens and mods(s.packs["k"])
+               and mods(s.packs["r"]) for s in sections(ROOT))
 
 
 def test_a_screen_takes_its_own_words_and_keyboards_and_the_subject_s_only():
@@ -184,3 +154,18 @@ def test_the_toast_of_a_gone_object_is_only_in_common():
 
 def test_one_name_has_one_place_in_a_section():
     assert copies(ROOT) == []
+
+
+def test_a_module_with_a_screen_of_another_role_is_not_a_subject_module(tmp_path):
+    """Раздел общий у ролей: модуль, у которого обработчик есть только у второй роли, — экран, а не предмет."""
+    for role in ("admin", "client"):
+        (tmp_path / "awgbot/bot/handlers" / role / "devices").mkdir(parents=True)
+    (tmp_path / "awgbot/bot/handlers/client/devices/mine.py").write_text("")
+    (tmp_path / "awgbot/bot/handlers/admin/devices/card.py").write_text(
+        "from awgbot.bot.keyboards.devices import mine\nfrom awgbot.render.devices import terms\n")
+    for pack in ("awgbot/bot/keyboards/devices", "awgbot/render/devices"):
+        (tmp_path / pack).mkdir(parents=True)
+        for m in ("mine", "terms", "card"):
+            (tmp_path / pack / f"{m}.py").write_text("")
+    assert triad(tmp_path) == ["awgbot/bot/handlers/admin/devices/card.py: берёт awgbot.bot.keyboards.devices.mine — "
+                               "модуль чужого экрана"]

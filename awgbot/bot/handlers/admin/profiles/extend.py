@@ -26,7 +26,7 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED, Extended, KindLabel, Sub
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import dialog, screens, show
+from awgbot.bot import dialog, errors, links, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.handlers.admin.profiles import common, expiring, notify
@@ -65,9 +65,9 @@ async def parts(link: Link, clock: Clock, port: Any, profile: int, *, keep: bool
 async def _fetch(link: Link, profile: int) -> list[Any]:
     """Профиль, подписка, доступные сроки и подписи видов — одной пачкой; профиля нет — отказ `no_profile` наружу."""
     sub_api = _sub(link)
-    got: list[Any] = common.batch_ok(await link.batch(
+    got: list[Any] = reads.batch_ok(await link.batch(
         link.of(users_api.Api, "users").get.call(profile), sub_api.get.call(profile),
-        sub_api.extend_kinds.call(profile), sub_api.kinds.call()))
+        sub_api.extend_kinds.call(profile), sub_api.kinds.call()), NO_PROFILE)
     return got
 
 
@@ -77,7 +77,7 @@ def _compose(clock: Clock, port: Any, profile: int, got: list[Any], *, keep: boo
     sub: Sub = got[1]
     offered: list[str] = got[2]
     kinds: list[KindLabel] = got[3]
-    who = profile_link(p.name, profile, common.bot_name(port), admin=p.admin)
+    who = profile_link(p.name, profile, links.bot_name(port), admin=p.admin)
     back = back_to or ClientCB(action="open", client_id=profile)
     if sub.end_shown is None:
         return (words.extend_text(clock, who, end=None, expired=False, left_s=0, debt_days=0, keep=keep),
@@ -107,7 +107,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     try:
         shown = await parts(ctx["link"], ctx["clock"], ctx.get("port"), ref, back_to=Menu(action=EXPIRING))
     except RemoteError as e:
-        if common.why(e) != NO_PROFILE:
+        if errors.why(e) != NO_PROFILE:
             raise
         return None
     state: FSMContext | None = ctx.get("state")
@@ -128,7 +128,7 @@ async def on_extend(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
         shown = await parts(link, clock, port, callback_data.client_id,
                             back_to=Menu(action=EXPIRING) if listed else None)
     except RemoteError as e:
-        await common.refused(cb, e, FAILS)
+        await errors.refused(cb, e, FAILS)
         return
     await _defaults(state, callback_data.client_id, return_to=EXPIRING if listed else None)
     await show.edit(cb, db, *shown)
@@ -142,7 +142,7 @@ async def _redraw(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, cloc
     try:
         got = await _fetch(link, profile)
     except RemoteError as e:
-        await common.refused(cb, e, FAILS)
+        await errors.refused(cb, e, FAILS)
         return
     data = await dialog.alive(state, kb.EXTEND, profile)
     keep, on = flip(data)
@@ -176,10 +176,10 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
             done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
                                                      bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
-        await common.refused(cb, e, {**FAILS, KIND: kinds_words.unknown(callback_data.kind)})
+        await errors.refused(cb, e, {**FAILS, KIND: kinds_words.unknown(callback_data.kind)})
         return
     await state.clear()
-    who = profile_link(p.name, n, common.bot_name(port), admin=p.admin)
+    who = profile_link(p.name, n, links.bot_name(port), admin=p.admin)
     credit = done.credit
     chat = show.origin(cb)[1]
     ctx = dict(state=state, link=link, clock=clock, port=port)

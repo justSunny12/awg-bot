@@ -21,7 +21,7 @@ from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.users.model import SERVICE, Profile
-from awgbot.bot import reads, show
+from awgbot.bot import errors, reads, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
@@ -46,10 +46,10 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
     n = callback_data.client_id
     try:
         p = await common.profile(link, n)
-        devices = await common.devices_all(link, n)
+        devices = await reads.devices_all(link, n)
         lent: list[Lent] = await link.of(devices_api.Api, "devices").lent(n)
     except RemoteError as e:
-        await common.refused(cb, e, common.GONE)
+        await errors.refused(cb, e, common.GONE)
         return
     await show.edit(cb, db, words.delete_ask(p.name, len(devices), [_lent(x) for x in lent]),
                     kb.client_delete_confirm(n))
@@ -62,7 +62,7 @@ async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link
         p: Profile = await common.profile(link, n)
         removed: Removed = await link.of(people_api.Api, "people").remove(n)
     except RemoteError as e:
-        await common.refused(cb, e, WORDS)
+        await errors.refused(cb, e, WORDS)
         return
     if not removed.done:
         await show.edit(cb, db, words.delete_partial(p.name, [k.name for k in removed.kept]), kb.client_delete_retry(n))

@@ -25,7 +25,7 @@ from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, Usage
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
-from awgbot.bot import routers
+from awgbot.bot import links, routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.profiles import card, common, create, listing
@@ -294,7 +294,7 @@ async def test_a_repeated_press_with_the_wizard_message_gone_shows_one_live_card
 async def test_the_bot_name_is_taken_from_the_bot_before_the_issue(sockdir, monkeypatch):
     async with entry(sockdir) as s:
         _, users = await _section(s, monkeypatch)
-        monkeypatch.setattr(common, "bot_name", lambda port: "")
+        monkeypatch.setattr(links, "bot_name", lambda port: "")
         s.tg.on("getMe", ok(BOT_ME))
         dp = _dp(s)
         await _wizard(s, dp)
@@ -306,7 +306,7 @@ async def test_the_bot_name_is_taken_from_the_bot_before_the_issue(sockdir, monk
 async def test_no_bot_name_means_no_issue(sockdir, monkeypatch):
     async with entry(sockdir) as s:
         _, users = await _section(s, monkeypatch)
-        monkeypatch.setattr(common, "bot_name", lambda port: "")
+        monkeypatch.setattr(links, "bot_name", lambda port: "")
         s.tg.on("getMe", bad("Bad Request: no name"))
         monkeypatch.setattr(s.bot, "_me", None, raising=False)
         dp = _dp(s)

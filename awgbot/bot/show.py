@@ -264,6 +264,17 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
     await send_menu(message, db, *parts, note=note)
 
 
+async def keep_input(db: Db, message: Message) -> None:
+    """Ввод человека — служебный: уходит вместе с приглашением, когда приходит следующий шаг или возврат."""
+    await db.run(content.add, message.chat.id, message.message_id)
+
+
+async def gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any]) -> None:
+    """Объект диалога пропал, пока шёл ввод: диалог закрыт, экрана-контекста нет — главная."""
+    await state.clear()
+    await back_to_context(message, db, {}, state=state, **ctx)
+
+
 # ── экран после действия ─────────────────────────────────────────────────────
 #
 # Действие удалось — дальше одно правило у всех разделов: исход говорится всегда, кнопок исполненного действия на
@@ -451,5 +462,5 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 __all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
            "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
-           "forget_nav_if", "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to",
+           "forget_nav_if", "forget_secret", "gone", "keep_input", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to",
            "show_parts", "show_screen"]

@@ -23,7 +23,6 @@ ISSUE_LINK: Final = "🔗 Ссылка"
 ISSUE_QR: Final = "🔳 QR"
 ISSUE_FILE: Final = "📄 Файл"
 DEVICES: Final = "📱 Устройства"
-ADD_DEVICE: Final = "➕ Устройство"
 SUBSCRIPTION: Final = "💳 Подписка"
 HELP: Final = "❓ Как подключить"
 RF_BUTTON: Final = f"🇷🇺 {RF_NAME}"
@@ -117,7 +116,7 @@ def main_text(name: str, server: str, access: str, subscription: str, traffic: s
     return "\n".join(lines)
 
 
-__all__ = ["ADD_DEVICE", "ADMIN_PAUSE_STATUS", "DEVICES", "EXPIRED", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC",
+__all__ = ["ADMIN_PAUSE_STATUS", "DEVICES", "EXPIRED", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC",
            "HELP_SKIP", "HELP_WINDOWS", "ISSUE_FILE", "ISSUE_LINK",
            "ISSUE_QR", "Owner", "PAUSED", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
            "TRAFFIC_EXHAUSTED", "devices_short", "held_tail", "main_text", "server_line", "subscription_short",

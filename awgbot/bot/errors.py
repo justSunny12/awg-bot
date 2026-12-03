@@ -22,13 +22,18 @@
   бота): «внутренняя ошибка», трасса — в журнал.
 Путь файла хоста (`path`) и сырой текст исключения человеку не показываются никогда.
 
+Предметный отказ операции (`failed{why}`) раздел переводит сам по своей таблице «код → слова» (`refused`): нажатию —
+всплывашкой, вводу — строкой «⚠️ …», которую вызывающий ставит итогом первой строкой экрана-контекста. Код, которого
+в таблице нет, и прочие отказы (`denied`, `unavailable`, `timeout`, `busy`) уходят входу как есть — его слова общие
+для всех разделов.
+
 Нажатие — всплывашка, сообщение — строка «⚠️ …». Отказы обработчиков разбирает вход (`middleware.py`): он
 знает актора и держит кэш; `on_error` — страховка диспетчера на то, что упало мимо входа, и агента не зовёт.
 """
 from __future__ import annotations
 
 import logging
-from typing import Final, Literal
+from typing import Final, Literal, Mapping
 
 from aiogram.types import CallbackQuery, ErrorEvent, Message
 
@@ -120,6 +125,27 @@ async def say(event: Message | CallbackQuery, kind: Kind) -> None:
         log.info("ответ об отказе не ушёл: %s", type(e).__name__)
 
 
+def why(e: BaseException) -> str | None:
+    """Код предметного отказа операции (`failed{why}`); иной отказ — `None`."""
+    if isinstance(e, RemoteError) and e.name == "failed":
+        code = e.data.get("why")
+        return str(code) if code else None
+    return None
+
+
+async def refused(event: CallbackQuery | Message, e: BaseException, words: Mapping[str, str]) -> str:
+    """Слова отказа `e` по таблице кода `words`. Нажатию — всплывашка (ответ на нажатие дан); вводу — ответ —
+    строка «⚠️ …» для итога первой строкой. Кода в таблице нет — отказ поднимается дальше, ко входу."""
+    code = why(e)
+    said = words.get(code) if code is not None else None
+    if said is None:
+        raise e
+    if isinstance(event, CallbackQuery):
+        await event.answer(toast_cap(said), show_alert=True)
+        return said
+    return fail(said)
+
+
 async def on_error(event: ErrorEvent) -> bool:
     """Обработчик ошибок диспетчера: то, что упало мимо входа, не оставляет человека без ответа."""
     e = event.exception
@@ -131,4 +157,4 @@ async def on_error(event: ErrorEvent) -> bool:
     return True
 
 
-__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "say", "toast"]
+__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "say", "toast", "why"]

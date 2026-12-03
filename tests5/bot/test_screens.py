@@ -76,3 +76,50 @@ def test_second_builder_of_a_kind_is_refused():
     with pytest.raises(ValueError):
         screens.register("main", build)
     assert asyncio.run(screens.render("main")) == PARTS
+
+
+# ── сборщик роли ────────────────────────────────────────────────────────────
+
+def _named(name):
+    async def build(ref, **ctx):
+        return name, InlineKeyboardMarkup(inline_keyboard=[])
+    return build
+
+
+def test_the_builder_of_the_role_goes_before_the_common_one():
+    screens.register("devices", _named("common"))
+    screens.register("devices", _named("admin"), role="admin")
+    assert asyncio.run(screens.render("devices", 0, {"role": "admin"}))[0] == "admin"
+    assert asyncio.run(screens.render("devices", 0, role="admin"))[0] == "admin"
+
+
+def test_a_role_without_its_own_builder_gets_the_common_one():
+    screens.register("devices", _named("common"))
+    screens.register("devices", _named("admin"), role="admin")
+    assert asyncio.run(screens.render("devices", 0, {"role": "user"}))[0] == "common"
+    assert asyncio.run(screens.render("devices", 0))[0] == "common"
+
+
+def test_a_role_never_gets_the_builder_of_another_role():
+    """«✖️ Отмена» у пользователя не собирает экран администратора: общего нет — экрана нет."""
+    called = []
+
+    async def admin(ref, **ctx):
+        called.append(ref)
+        return PARTS
+
+    screens.register("dev", admin, role="admin")
+    assert asyncio.run(screens.render("dev", 4, {"role": "user"})) is None
+    assert asyncio.run(screens.render("dev", 4)) is None
+    assert called == []
+
+
+def test_a_second_builder_of_the_same_kind_and_role_is_refused():
+    screens.register("dev", _named("admin"), role="admin")
+    screens.register("dev", _named("user"), role="user")
+    screens.register("dev", _named("common"))
+    with pytest.raises(ValueError):
+        screens.register("dev", _named("again"), role="admin")
+    with pytest.raises(ValueError):
+        screens.register("dev", _named("again"))
+    assert asyncio.run(screens.render("dev", 0, {"role": "admin"}))[0] == "admin"

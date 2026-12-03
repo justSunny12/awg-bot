@@ -22,8 +22,8 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import NOT_PAUSED, Resumed, Sub
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import Profile
-from awgbot.bot import dialog, screens, show
+from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.bot import dialog, errors, links, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
@@ -41,7 +41,7 @@ LIFT: Final = "resume"                 # вид диалога подтверж�
 
 
 def _who(p: Profile, port: Any) -> str:
-    return profile_link(p.name, int(p.id), common.bot_name(port), admin=p.admin)
+    return profile_link(p.name, int(p.id), links.bot_name(port), admin=p.admin)
 
 
 async def _not_paused(cb: CallbackQuery, db: Db, n: int, data: dict[str, Any], **ctx: Any) -> None:
@@ -58,10 +58,10 @@ async def on_resume(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     """«▶️ Снять паузу» карточки: подтверждение, «уведомить» — включён; паузы нет — всплывашка и карточка."""
     n = callback_data.client_id
     try:
-        got = common.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(n),
-                                               link.of(subscription_api.Api, "subscription").get.call(n)))
+        got = reads.batch_ok(await link.batch(link.of(users_api.Api, "users").get.call(n),
+                                              link.of(subscription_api.Api, "subscription").get.call(n)), NO_PROFILE)
     except RemoteError as e:
-        await common.refused(cb, e, FAILS)
+        await errors.refused(cb, e, FAILS)
         return
     p: Profile = got[0]
     sub: Sub = got[1]
@@ -81,7 +81,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     try:
         p = await common.profile(link, n)
     except RemoteError as e:
-        await common.refused(cb, e, FAILS)
+        await errors.refused(cb, e, FAILS)
         return
     on = not bool((await dialog.alive(state, LIFT, n)).get(notify.KEY, True))
     await state.update_data({notify.KEY: on})
@@ -100,11 +100,11 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
             done: Resumed = await link.of(subscription_api.Api, "subscription").resume(
                 n, bool(opened.get(notify.KEY, True)))
     except RemoteError as e:
-        if common.why(e) == NOT_PAUSED:
+        if errors.why(e) == NOT_PAUSED:
             await state.clear()
             await _not_paused(cb, db, n, data, **ctx)
             return
-        await common.refused(cb, e, FAILS)
+        await errors.refused(cb, e, FAILS)
         return
     await state.clear()
     # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — главная помощником показа
