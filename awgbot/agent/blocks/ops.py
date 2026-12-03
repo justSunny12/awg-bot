@@ -85,13 +85,12 @@ class Blocks:
             return frozenset()
         return frozenset(p for p in (who.profile, who.holder) if p is not None)
 
-    def _reasons(self, device: DeviceId) -> list[Reason]:
-        return reasons_of(self._core.store.device(device))
-
-    def _seen_device(self, look: Device, full: bool) -> list[Reason]:
+    def _seen_device(self, look: Device, full: bool, mask: int | None = None) -> list[Reason]:
         """Причины записи после действия, видимые действующему: решения «говорить ли» идут по полному
-        списку, а в ответ — то, что он увидел бы чтением. Видящему всё порт приостановок не нужен."""
-        mask = self._core.store.device(look.id)
+        списку, а в ответ — то, что он увидел бы чтением. Видящему всё порт приостановок не нужен.
+        `mask` — маска записи после действия, если вызывающий её уже прочитал."""
+        if mask is None:
+            mask = self._core.store.device(look.id)
         return reasons_of(mask) if full else self._core.closure(mask, look.profile, False).reasons
 
     def _seen_profile(self, profile: ProfileId, mask: int, full: bool) -> list[Reason]:
@@ -173,11 +172,11 @@ class Blocks:
         scene = self._scene(look)
         with core.store.tx(immediate=True):
             lifted = [r for r in wanted if core.device_put(device, r, False)]
-            after = self._reasons(device)
+            mask = core.store.device(device)
             # говорят, только если причин не осталось вовсе и среди снятых была видимая
-            if not after and any(r not in HIDDEN for r in lifted):
+            if not reasons_of(mask) and any(r not in HIDDEN for r in lifted):
                 core.say.device(scene, by, blocked=False, by_admin=core.actor() is not None, skip=self._skip(who))
-            return Blocked(reasons=self._seen_device(look, core.sees_all(who)), changed=bool(lifted))
+            return Blocked(reasons=self._seen_device(look, core.sees_all(who), mask), changed=bool(lifted))
 
     def _lent(self, profile: ProfileId) -> list[Lent]:
         """Переданные устройства профиля с держателями — до действия."""

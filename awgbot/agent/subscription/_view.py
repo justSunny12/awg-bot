@@ -79,24 +79,28 @@ def sub(ctx: Ctx, profile: ProfileId, st: State | None,
                can_resume=pause is not None and pause.mode == "user")
 
 
-def _hidden(ctx: Ctx, profile: ProfileId, mode: PauseMode | None, admin: bool) -> bool:
+def _hidden(ctx: Ctx, profile: ProfileId, mode: PauseMode | None, admin: Callable[[], bool]) -> bool:
     """Приостановку администратора, поставленную вместе с тихой блокировкой, владелец и держатель не видят —
-    иначе она выдала бы молчащую блокировку. Решает показ причин модуля блокировок (`shown` не зависит от
-    того, кто спрашивает); своя пауза владельца не скрывается, и её показ причины не спрашивает."""
-    if admin or mode is None or mode == "user":
+    иначе она выдала бы молчащую блокировку. Правило показа — у модуля блокировок (`Closure.shown`): при
+    приостановке администратора `paused` скрыта, когда из ручных причин профиля стоит только `admin_silent`;
+    оно не зависит от того, кто спрашивает, — потому причины читаются без среза, а не публичным показом,
+    который спросил бы модуль прав второй раз. Своя пауза владельца не скрывается, и её показ причины не
+    спрашивает; «администратор ли» — только тут, когда без этого не решить."""
+    if mode is None or mode == "user" or admin():
         return False
-    return "paused" not in ctx.blocks.profile(profile).shown
+    reasons = ctx.blocks.profile_reasons(profile)
+    return "paused" not in reasons or ("admin_silent" in reasons and "admin_notified" not in reasons)
 
 
-def get(ctx: Ctx, profile: ProfileId, admin: bool) -> Sub:
+def get(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> Sub:
     with ctx.store.snapshot():
         got = sub(ctx, profile, must(ctx, profile))
-    if not _hidden(ctx, profile, None if got.pause is None else got.pause.mode, admin):
-        return got
+        if not _hidden(ctx, profile, None if got.pause is None else got.pause.mode, admin):
+            return got
     return replace(got, pause=None, end=got.end_shown)
 
 
-def owner_terms(ctx: Ctx, profile: ProfileId, admin: bool) -> OwnerTerms:
+def owner_terms(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> OwnerTerms:
     with ctx.store.snapshot():
         st = must(ctx, profile)
         if st is None:
@@ -104,8 +108,8 @@ def owner_terms(ctx: Ctx, profile: ProfileId, admin: bool) -> OwnerTerms:
         terms = OwnerTerms(profile=profile, status=_status(ctx, st), end=Moment(st.end) if st.end else None,
                            pause=_mode(st.pause_mode) if st.paused else None)
         end = Moment(st.effective_end) if st.effective_end else None
-    if not _hidden(ctx, profile, terms.pause, admin):
-        return terms
+        if not _hidden(ctx, profile, terms.pause, admin):
+            return terms
     return replace(terms, pause=None, end=end)
 
 

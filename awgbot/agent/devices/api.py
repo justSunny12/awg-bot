@@ -227,7 +227,8 @@ class Api(Protocol):
     @act
     @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
     def handover(self, device: DeviceId) -> Issued:
-        """Код передачи; прежний гаснет. `failed{held}`, `failed{no_key}`, `failed{gateway}`."""
+        """Код передачи; прежний гаснет. `failed{held}`, `failed{no_key}`, `failed{gateway}`; устройство перевели после
+        проверки права (владелец уже другой) — `stale`."""
 
     @act
     @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")

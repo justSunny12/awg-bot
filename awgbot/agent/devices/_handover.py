@@ -7,10 +7,15 @@
 
 Правило одного владельца: держать можно устройства только одного владельца — иначе после перевода
 «чьё это» у держателя не было бы ответа. Администратору не передают; своё не передают.
+
+Право «устройство твоё» проверяется до вызова, снимком; перевод, вставший между проверкой и выпуском,
+гасит коды в своей транзакции, а код, выпущенный после неё, уже никто не гасит — друг прежнего владельца
+стал бы держателем устройства нового. Поэтому владелец записи сверяется с действующим ещё раз — в
+транзакции выпуска.
 """
 from __future__ import annotations
 
-from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.access.model import ADAPTERS, ADMINS, DeviceId, ProfileId
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._say import ref
 from awgbot.agent.devices.model import ADMIN, GATEWAY, HELD, NO_HANDOVER, NO_KEY, OTHER_DONOR, OWN_DEVICE, TARGET_GONE
@@ -22,8 +27,15 @@ NAME_MAX = 64                                            # как `users.model.T
 
 
 def handover(core: Core, device: DeviceId) -> Issued:
+    who = core.who()
+    # администратору и циклу интерфейса право открыто ролью, а не владением: сверять нечего; свой
+    # процесс (вызов без актора) — тоже
+    owning = who is not None and not set(who.roles) & (ADMINS | ADAPTERS)
+    mine = None if who is None else who.profile
     with core.store.tx(immediate=True):
         row = core.must(device)
+        if owning and (mine is None or int(row["client_id"]) != int(mine)):
+            raise ApiError("stale")                      # устройство перевели после проверки права
         if row["is_gateway"]:
             raise failed(GATEWAY)
         if not row["private_key"]:

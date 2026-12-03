@@ -7,28 +7,12 @@
 """
 from __future__ import annotations
 
-import threading
-
 import pytest
 
 from awgbot.proto.errors import ApiError
 
 from ..users._make import why
-
-
-def _run(fn) -> tuple[dict, threading.Event]:
-    out: dict = {}
-    done = threading.Event()
-
-    def body() -> None:
-        try:
-            out["ok"] = fn()
-        except BaseException as e:                       # noqa: BLE001 — отказ сверяет тест
-            out["err"] = e
-        finally:
-            done.set()
-    threading.Thread(target=body, daemon=True).start()
-    return out, done
+from ._race import StateGate, run as _run, spy_lock
 
 
 def _outcome(out):
@@ -57,10 +41,18 @@ def test_add_to_a_holder_profile_is_refused_before_anything_is_made(w):
     assert w.devices.of_profile(holder) == [] and w.wires.peers == peers
 
 
+def _waits(spy, done):
+    """Второй вызов дошёл до замка, который держит первый, — или вернулся, не встав к нему."""
+    assert spy.settled.wait(10)
+    assert spy.waiting.is_set() and not done.is_set(), "второй вызов не ждал замка"
+
+
 def test_two_adds_at_once_on_the_last_seat_take_it_once(w):
     p = w.user(700, limit=1)
+    spy = spy_lock(w)
     gate, first, done1 = _first_held_in_issue(w, lambda: w.devices.add(p, "a"))
-    second, done2 = _run(lambda: w.devices.add(p, "b"))
+    second, done2 = _run(lambda: w.devices.add(p, "b"), also=spy.settled)
+    _waits(spy, done2)                                   # счёт мест вне замка второй уже прошёл
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
     assert sorted([_outcome(first), _outcome(second)]) == ["no_seat", "ok"]
@@ -71,8 +63,10 @@ def test_two_adds_at_once_on_the_last_seat_take_it_once(w):
 def test_two_admin_adds_with_a_seat_at_once_raise_the_limit_to_the_used(w):
     p = w.user(700, limit=1)
     w.dev(p)
+    spy = spy_lock(w)
     gate, first, done1 = _first_held_in_issue(w, lambda: w.devices.add(p, "a", add_slot=True))
-    second, done2 = _run(lambda: w.devices.add(p, "b", add_slot=True))
+    second, done2 = _run(lambda: w.devices.add(p, "b", add_slot=True), also=spy.settled)
+    _waits(spy, done2)
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
     assert (_outcome(first), _outcome(second)) == ("ok", "ok")
@@ -80,15 +74,19 @@ def test_two_admin_adds_with_a_seat_at_once_raise_the_limit_to_the_used(w):
     assert (s.used, s.limit) == (3, 3)
 
 
-def test_an_add_and_a_move_at_once_on_the_last_seat_take_it_once(w):
+def test_a_move_and_an_add_at_once_on_the_last_seat_take_it_once(w):
     p, q = w.user(700, limit=1), w.user(701, "B")
     d = w.dev(q)
-    gate, first, done1 = _first_held_in_issue(w, lambda: w.devices.add(p, "a"))
-    second, done2 = _run(lambda: w.devices.move(d, p))
+    spy = spy_lock(w)
+    gate = StateGate(w)
+    first, done1 = _run(lambda: w.devices.move(d, p))
+    assert gate.entered.wait(10)                         # перевод держит замок и ещё не записан
+    second, done2 = _run(lambda: w.devices.add(p, "a"), also=spy.settled)
+    _waits(spy, done2)                                   # добавление прошло счёт мест вне замка
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
     assert (_outcome(first), _outcome(second)) == ("ok", "no_seat")
-    assert w.devices.seats(p).used == 1 and w.devices.get(d).profile == q
+    assert w.devices.seats(p).used == 1 and w.devices.get(d).profile == p
 
 
 @pytest.mark.parametrize("window", [False, True])

@@ -39,6 +39,14 @@ def _sides(row: Row) -> tuple[int, int | None, bool]:
     return int(row["client_id"]), None if holder is None else int(holder), bool(row["is_gateway"])
 
 
+def _same(now: Row, was: Row, profile: ProfileId) -> None:
+    """Строка не сменилась с первого чтения; иначе — «уже его» или `stale`."""
+    if int(now["client_id"]) == int(profile):
+        raise failed(OWN_DEVICE)
+    if _sides(now) != _sides(was):
+        raise ApiError("stale")                          # код предъявлен или держатель стал владельцем
+
+
 def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Moved:
     with core.lock:
         return _move(core, device, profile, add_slot)
@@ -65,6 +73,10 @@ def _move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> M
     holder_person = None if gone is None else core.say.person(gone)
     backup: list[Keys] = []
     if gone is not None:
+        # строка прочитана до имён сторон, а предъявление кода и переход к держателю идут без замка: решать
+        # о местах и перевыпуске ключей по устаревшей строке — отказать «нет мест» тому, чей ответ «уже
+        # его» или «устарело», а без предела — перевыпустить ключи, чтобы тут же вернуть их
+        _same(core.must(device), row, profile)
         limit = 0 if recipient.service else int(recipient.device_limit)
         if limit != 0 and not add_slot and core.store.count(profile, show_new) >= limit:
             raise failed(NO_SEAT)
@@ -74,10 +86,7 @@ def _move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> M
     try:
         with core.store.tx(immediate=True):
             rows = core.pair(core.must(device))
-            if int(rows[0]["client_id"]) == int(profile):
-                raise failed(OWN_DEVICE)
-            if _sides(rows[0]) != _sides(row):
-                raise ApiError("stale")                  # код предъявлен или держатель стал владельцем
+            _same(rows[0], row, profile)
             # предел — под замком: правка предела между показом кнопки и переводом иначе затиралась
             # бы прочитанным раньше значением
             fresh = _profile(core, profile)

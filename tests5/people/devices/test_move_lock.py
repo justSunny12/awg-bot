@@ -8,31 +8,20 @@
 """
 from __future__ import annotations
 
-import threading
-
 import pytest
 
+from awgbot.agent.devices import _core as devices_core
 from awgbot.proto.errors import ApiError
 
 from ..users._make import why
 from ._make import MAIN, NEXT
+from ._race import run as _run, spy_lock
 
-_GRACE = 0.3                 # окно, в которое вызов без замка успел бы пройти; верный путь от него не зависит
 
-
-def _run(fn) -> tuple[dict, threading.Event]:
-    out: dict = {}
-    done = threading.Event()
-
-    def body() -> None:
-        try:
-            out["ok"] = fn()
-        except BaseException as e:                       # noqa: BLE001 — отказ сверяет тест
-            out["err"] = e
-        finally:
-            done.set()
-    threading.Thread(target=body, daemon=True).start()
-    return out, done
+def _waits(spy, done):
+    """Второй вызов дошёл до замка, который держит первый, — или вернулся, не встав к нему."""
+    assert spy.settled.wait(10)
+    assert spy.waiting.is_set() and not done.is_set(), "второй вызов не ждал замка"
 
 
 def _pub(w, d):
@@ -98,11 +87,12 @@ def test_two_moves_of_a_held_device_to_one_profile_at_once_move_it_once(w):
     a, d, _ = _held(w)
     b = w.user(701, "B")
     old = _pub(w, d)
+    spy = spy_lock(w)
     gate = w.wires.hold("put")
     first, done1 = _run(lambda: w.devices.move(d, b))
     assert gate.entered.wait(10)
-    second, done2 = _run(lambda: w.devices.move(d, b))
-    assert not done2.wait(_GRACE), "второй перевод не ждал первого"
+    second, done2 = _run(lambda: w.devices.move(d, b), also=spy.settled)
+    _waits(spy, done2)
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
     assert first["ok"].rekeyed is True
@@ -116,30 +106,42 @@ def why_of(out):
     return e.name, e.data.get("why")
 
 
-def test_a_second_move_without_a_seat_keeps_the_key_of_the_first(w):
+@pytest.mark.parametrize("seat", [True, False])
+def test_a_second_move_to_another_profile_keeps_the_key_of_the_first(w, seat):
+    """Второй перевод решает по строке после первого: держателя уже нет — ключей он не трогает; есть место —
+    переводит, нет — отказ в транзакции, и возвращать ему нечего."""
     a, d, _ = _held(w)
     b, c = w.user(701, "B"), w.user(702, "C", limit=1)
-    w.dev(c)
+    if not seat:
+        w.dev(c)
+    old = _pub(w, d)
+    spy = spy_lock(w)
     gate = w.wires.hold("put")
     first, done1 = _run(lambda: w.devices.move(d, b))
     assert gate.entered.wait(10)
-    second, done2 = _run(lambda: w.devices.move(d, c))
+    second, done2 = _run(lambda: w.devices.move(d, c), also=spy.settled)
+    _waits(spy, done2)
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
-    assert "ok" in first and why_of(second) == ("failed", "no_seat")
+    assert first["ok"].rekeyed is True
+    if seat:
+        assert second["ok"].rekeyed is False and second["ok"].holder is None
+    else:
+        assert why_of(second) == ("failed", "no_seat")
     now = _pub(w, d)
-    assert w.devices.get(d).profile == b
-    assert _peers_at(w, w.devices.get(d).address) == [now], "отказ второго вернул ключ прежнего держателя"
+    assert now != old and w.devices.get(d).profile == (c if seat else b)
+    assert _peers_at(w, w.devices.get(d).address) == [now], "второй вернул ключ прежнего держателя"
 
 
 def test_a_rekey_during_a_move_waits_for_it(w):
     a, d, _ = _held(w)
     b = w.user(701, "B")
+    spy = spy_lock(w)
     gate = w.wires.hold("put")
     first, done1 = _run(lambda: w.devices.move(d, b))
     assert gate.entered.wait(10)
-    second, done2 = _run(lambda: w.devices.rekey(d))
-    assert not done2.wait(_GRACE), "перевыпуск не ждал перевода"
+    second, done2 = _run(lambda: w.devices.rekey(d), also=spy.settled)
+    _waits(spy, done2)
     gate.go.set()
     assert done1.wait(10) and done2.wait(10)
     assert "ok" in first and "ok" in second
@@ -168,17 +170,25 @@ def test_a_code_claimed_in_the_middle_of_a_move_makes_it_stale(w):
     assert _pub(w, d) == old and _moved_events(w) == []
 
 
+@pytest.mark.parametrize("full", [False, True])
 @pytest.mark.parametrize("to_heir", [False, True])
-def test_a_holder_made_owner_in_the_middle_of_a_move(w, to_heir):
+def test_a_holder_made_owner_in_the_middle_of_a_move(w, to_heir, full):
+    """Решает сверка строки до счёта мест и перевыпуска: у полной цели — не «нет мест», у цели без предела —
+    без перевыпуска ключей и их возврата."""
     a, d, _ = _held(w)
-    c = w.user(702, "C")
-    heir = w.users.create("Heir", 0).id                  # без предела: решает сверка, а не счёт мест
+    c = w.user(702, "C", limit=1 if full else 0)
+    heir = w.users.create("Heir", 1 if full else 0).id
+    if full:
+        w.devices.add(c, "x")
+        w.devices.add(heir, "x")
     old = _pub(w, d)
+    puts = len(w.wires.port.calls_of("put"))
     _on_state(w, lambda: w.devices.rehome(d, heir))
     with pytest.raises(ApiError) as e:
         w.devices.move(d, heir if to_heir else c)
     assert (e.value.name, e.value.data.get("why")) == (("failed", "own_device") if to_heir else ("stale", None))
     assert w.devices.get(d).profile == heir and _pub(w, d) == old
+    assert len(w.wires.port.calls_of("put")) == puts, "ключи перевыпущены по устаревшей строке"
     assert all(args[2] == "rehomed" for _, args in w.life.of("device_moved")), "перевод позвал device_moved"
 
 
@@ -201,3 +211,34 @@ def test_a_live_handover_code_dies_with_the_move(w, window):
     assert w.devices.get(d).holder is None and w.devices.get(d).profile == b
     if window:
         assert len(w.devices.pair(d)) == 2 and NEXT in {str(x.iface) for x in w.devices.pair(d)}
+
+
+# ── код передачи после перевода ──────────────────────────────────────────────
+
+def test_a_code_asked_for_while_the_device_is_moved_away_is_not_issued(w, monkeypatch):
+    """Право «устройство твоё» проверено до вызова; перевод встал между проверкой и выпуском кода."""
+    a, b = w.user(700, "A"), w.user(701, "B")
+    d = w.dev(a)
+    real = devices_core.Core.who
+    fired: list[int] = []
+
+    def who(self):
+        if not fired:
+            fired.append(1)
+            with w.as_(None):
+                w.devices.move(d, b)
+        return real(self)
+    monkeypatch.setattr(devices_core.Core, "who", who)
+    with w.as_(700), pytest.raises(ApiError) as e:
+        w.devices.handover(d)
+    assert fired and e.value.name == "stale"
+    assert not w.identity.code_live("holder", d) and w.devices.get(d).profile == b
+
+
+def test_the_admin_issues_a_code_for_a_device_of_another_profile(w):
+    w.admin(1)
+    a = w.user(700, "A")
+    d = w.dev(a)
+    with w.as_(1):
+        assert w.devices.handover(d).code
+    assert w.identity.code_live("holder", d)

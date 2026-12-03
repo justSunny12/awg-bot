@@ -41,11 +41,13 @@ class Subscription:
         return "admin" in self._ctx.access.whoami().roles
 
     # ── чтение ───────────────────────────────────────────────────────────────
+    # «администратор ли» — только когда ответ от него зависит (идёт приостановка администратора): спрашивать
+    # модуль прав на каждое чтение подписки — лишний ход за каждым экраном
     def get(self, profile: ProfileId) -> Sub:
-        return _view.get(self._ctx, profile, self._admin_acts())
+        return _view.get(self._ctx, profile, self._admin_acts)
 
     def owner_terms(self, profile: ProfileId) -> OwnerTerms:
-        return _view.owner_terms(self._ctx, profile, self._admin_acts())
+        return _view.owner_terms(self._ctx, profile, self._admin_acts)
 
     def list(self, profiles: ProfileSet | None = None) -> _Subs:
         return _view.many(self._ctx, profiles)

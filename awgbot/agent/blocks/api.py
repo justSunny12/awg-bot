@@ -46,7 +46,9 @@ class Api(Protocol):
     @read
     @rule(USERS, owning="profile", arg="profile")
     def devices(self, profile: ProfileId) -> list[DeviceClosure]:
-        """Причины на устройствах владельца — только у закрытых, по записи на устройство."""
+        """Причины на устройствах владельца — по записи на закрытое устройство. Не-администратору — только
+        устройства, закрытые видимыми ему причинами (`reasons` — как у `device`): запись с одними скрытыми
+        выдала бы скрытую причину."""
 
     @read
     @rule(HANDS, owning="donor", arg="profile")

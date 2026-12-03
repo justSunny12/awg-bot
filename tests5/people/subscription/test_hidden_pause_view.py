@@ -77,4 +77,29 @@ def test_public_reads_of_reasons_inside_the_agent_are_only_the_view_of_the_subsc
     pattern = re.compile(r"blocks\.(profile|device|devices|profiles)\(")
     found = [str(f.relative_to(root)) for part in ("subscription", "people") for f in sorted((root / part).rglob("*.py"))
              if pattern.search(f.read_text(encoding="utf-8"))]
-    assert found == ["subscription/_view.py"], "решение по причинам — по срезанному показу"
+    assert found == [], "решение по причинам — по срезанному показу"
+
+
+def test_both_manual_reasons_show_the_admin_pause(w):
+    p, _ = _closed(w)
+    w.blocks.profile_block(p, "admin_notified")
+    with w.as_(700):
+        assert w.subscription.get(p).pause.mode == "admin_fixed"
+    with w.as_(800):
+        assert w.subscription.owner_terms(p).pause == "admin_fixed"
+
+
+def test_the_rights_are_asked_only_under_an_admin_pause_and_once(w, monkeypatch):
+    p, _ = _closed(w)
+    q = subscribed(w, 701, "year")
+    asked: list[int] = []
+    real = type(w.access).whoami
+    monkeypatch.setattr(type(w.access), "whoami", lambda self: asked.append(1) or real(self))
+    with w.as_(701):
+        w.subscription.get(q)
+        w.subscription.owner_terms(q)
+    assert asked == [], "модуль прав спрошен без приостановки администратора"
+    with w.as_(700):
+        assert w.subscription.get(p).pause is None
+        assert w.subscription.owner_terms(p).pause is None
+    assert len(asked) == 2, "модуль прав спрошен дважды за чтение"
