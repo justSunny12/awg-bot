@@ -20,7 +20,8 @@ from typing import Any, Callable, Final, Mapping, Sequence
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DeviceCB, GraceCB, GwCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import GraceCB, GwCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.keyboards import issue
 from awgbot.render import chat, notice
 from awgbot.render.panel import client as panel
 
@@ -44,11 +45,7 @@ def ident(fields: Mapping[str, Any], name: str) -> int:
 
 
 def _device(f: Mapping[str, Any]) -> list[Row]:
-    dev = ident(f, "device")
-    return [[(panel.ISSUE_LINK, DeviceCB(action="gen_link", device_id=dev)),
-             (panel.ISSUE_QR, DeviceCB(action="gen_qr", device_id=dev)),
-             (panel.ISSUE_FILE, DeviceCB(action="gen_file", device_id=dev))],
-            [(panel.HELP, HelpCB(platform="root"))]]
+    return [issue.device_row(ident(f, "device")), [(panel.HELP, HelpCB(platform="root"))]]
 
 
 def _private_dns(_f: Mapping[str, Any]) -> list[Row]:

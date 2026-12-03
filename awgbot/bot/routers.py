@@ -10,7 +10,7 @@
 вводу (`CancelCB`) — у обеих ролей и до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
 экран-контекст — по реестру экранов, не по разделу.
 `/start`, `/code` и главная (`home`) — до разделов: команда начала разговора у любой роли одна. Разделы
-администратора («👥 Профили») — только у роли сервера: у шлюза профилей нет.
+администратора («👥 Профили», затем «📱 Устройства и выдача») — только у роли сервера: у шлюза профилей и устройств нет.
 Устаревшая кнопка — последней: туда падает
 любое нажатие, которое не разобрал никто раньше. Маршруты — фабрики: в одном процессе (тесты) строятся оба
 диспетчера, а один `Router` в два диспетчера не включить.
@@ -26,7 +26,7 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers import cancel, hide, home, stale
-from awgbot.bot.handlers.admin import profiles
+from awgbot.bot.handlers.admin import devices, profiles
 from awgbot.bot.lists import router as lists_router
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db
@@ -37,6 +37,7 @@ def _sections(word: str) -> list[Router]:
     out = [home.make_router(word)]
     if roles.of(word) is roles.MAIN:
         out.append(profiles.make_router())
+        out.append(devices.make_router())
     return out
 
 

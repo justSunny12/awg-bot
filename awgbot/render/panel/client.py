@@ -18,10 +18,7 @@ from awgbot.render.units import amount, unit_for, volume
 RF_NAME: Final = "РФ-доступ"
 SUB_PAYLOAD: Final = "sub"               # ссылка строки подписки — экран «💳 Подписка»
 
-# ── подписи кнопок главной ──────────────────────────────────────────────────
-ISSUE_LINK: Final = "🔗 Ссылка"
-ISSUE_QR: Final = "🔳 QR"
-ISSUE_FILE: Final = "📄 Файл"
+# ── подписи кнопок главной (ряд выдачи — `render/issue`) ─────────────────────
 DEVICES: Final = "📱 Устройства"
 SUBSCRIPTION: Final = "💳 Подписка"
 HELP: Final = "❓ Как подключить"
@@ -117,7 +114,6 @@ def main_text(name: str, server: str, access: str, subscription: str, traffic: s
 
 
 __all__ = ["ADMIN_PAUSE_STATUS", "DEVICES", "EXPIRED", "HELP", "HELP_ANDROID", "HELP_APPLE", "HELP_MAC",
-           "HELP_SKIP", "HELP_WINDOWS", "ISSUE_FILE", "ISSUE_LINK",
-           "ISSUE_QR", "Owner", "PAUSED", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
+           "HELP_SKIP", "HELP_WINDOWS", "Owner", "PAUSED", "RF_BUTTON", "RF_NAME", "Rf", "SUBSCRIPTION", "SUB_PAYLOAD",
            "TRAFFIC_EXHAUSTED", "devices_short", "held_tail", "main_text", "server_line", "subscription_short",
            "traffic_short"]

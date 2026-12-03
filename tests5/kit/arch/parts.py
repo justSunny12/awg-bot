@@ -27,8 +27,11 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
 }
 # сторонний пакет одному модулю части сверх её правила: `bot.display` читает файл показа `bot/display.yaml`,
 # который правят руками (YAML, как прочие настройки установки, — тем же ruamel.yaml, что агент), а читателя
-# YAML в `common` нет; прочему боту YAML не нужен — его настройки приходят API агента
-THIRD_PARTY_AT: dict[str, frozenset[str]] = {"awgbot.bot.display": frozenset({"ruamel"})}
+# YAML в `common` нет; прочему боту YAML не нужен — его настройки приходят API агента. `bot.qr` рисует QR выдачи
+# конфига из ссылки `vpn://` (кадры серии AmneziaVPN — `qrcode`, анимация из кадров — Pillow): картинку человеку
+# собирает тот, кто её показывает, агенту она не нужна
+THIRD_PARTY_AT: dict[str, frozenset[str]] = {"awgbot.bot.display": frozenset({"ruamel"}),
+                                             "awgbot.bot.qr": frozenset({"qrcode", "PIL"})}
 STDLIB = frozenset(sys.stdlib_module_names)
 # модули common, которые при импорте читают окружение установки:
 # частям без состояния (proto, core, render) и договорам агента — нельзя

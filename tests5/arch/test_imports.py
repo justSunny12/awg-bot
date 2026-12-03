@@ -295,6 +295,8 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.zzshow", "aiohttp", False),
     ("awgbot.bot.zzshow", "yaml", True),
     ("awgbot.bot.zzshow", "qrcode", True),
+    ("awgbot.bot.qr", "qrcode", False),                                   # QR выдачи — только этому модулю
+    ("awgbot.bot.qr", "PIL", False),
     ("awgbot.bot.display", "ruamel.yaml", False),                         # свой файл показа — только этому модулю
     ("awgbot.bot.display", "yaml", True),                                 # PyYAML — не боту
     ("awgbot.bot.show", "ruamel.yaml", True),

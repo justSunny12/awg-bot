@@ -6,10 +6,9 @@ admin bc:pick
 admin c:add_device
 admin c:devices
 admin d:open
+# dd:<устройство> — «🗑 Удалить» в диалоге выдачи устройству, добавленному не ботом: удаление устройства
+admin dd:7
 admin m:devices
-admin m:gen_file
-admin m:gen_link
-admin m:gen_qr
 admin rt:panel
 admin set:root
 admin set:rt

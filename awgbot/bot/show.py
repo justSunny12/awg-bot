@@ -430,12 +430,23 @@ async def content_finisher(message: Message, db: Db, text: str, role: str,
         if role == INVITED:
             raise ValueError("invited: finisher markup is required")
         markup = kb.to_menu()
+    await content_out(message, db, lambda: message.answer(text, reply_markup=markup))
+
+
+async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Message]], *,
+                      live: bool = True) -> Message:
+    """Присланное содержимое (ссылка, файл, QR, завершитель) в чат `message` — служебное: уходит уборкой при
+    возврате в меню. С выходом (`live`) оно ещё и живое меню: прежнее живое гаснет до отправки, присланное становится
+    живым. Ответ — присланное сообщение."""
     bot, chat = _bot(message), message.chat.id
-    await dim_previous(bot, db, chat)
-    sent = await message.answer(text, reply_markup=markup)
-    # живым — без истории меню: завершитель уходит уборкой служебных, а не повторным /start
-    await db.run(nav.set_live, chat, sent.message_id)
+    if live:
+        await dim_previous(bot, db, chat)
+    sent = await send()
+    if live:
+        # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
+        await db.run(nav.set_live, chat, sent.message_id)
     await _track(db, sent)
+    return sent
 
 
 async def forget_secret(message: Message) -> None:
@@ -461,6 +472,6 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 
 __all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
-           "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
+           "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
            "forget_nav_if", "forget_secret", "gone", "keep_input", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to",
            "show_parts", "show_screen"]

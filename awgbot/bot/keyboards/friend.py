@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import FriendCB, RoutingCB
+from awgbot.render import issue
 from awgbot.render.panel import client as words
 
 
@@ -17,8 +18,8 @@ def holder_main(*, has_devices: bool, rf_visible: bool, profile: int) -> InlineK
         return ui.rows(help_)
     rf: ui.Button | None = (words.RF_BUTTON, RoutingCB(action="panel", ref=profile)) if rf_visible else None
     return ui.rows(
-        [(words.ISSUE_LINK, FriendCB(action="gen_link")), (words.ISSUE_QR, FriendCB(action="gen_qr")),
-         (words.ISSUE_FILE, FriendCB(action="gen_file"))],
+        [(issue.LINK, FriendCB(action="gen_link")), (issue.QR, FriendCB(action="gen_qr")),
+         (issue.FILE, FriendCB(action="gen_file"))],
         [(words.DEVICES, FriendCB(action="list")), rf],
         help_)
 
