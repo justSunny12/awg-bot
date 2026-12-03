@@ -102,7 +102,7 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     slots = server.agent.api("slots")
     # `going` — `link_go` ушёл шлюзу, сторона сервера ещё на прежних ключах: здесь сервер просит такт переключения
     await until("сервер отдал шлюзу команду переключения ключей", lambda: slots.rekey_state(slot).stage == "going")
-    await _tick(server, "slots.rekey_commit")
+    await commit_keys(p)
     term = gw.agent.terminal()
     await until("шлюз закрепил новые ключи", lambda: _phase(term) in ("keyed", "linked"))
     await _tick(gw, "gw.mon.tick")
@@ -166,6 +166,14 @@ async def fall(p: Pair, gateways: Sequence[int], ticks: int) -> None:
 
 def _applied(got: Any) -> bool:
     return got.gen_gateway == got.gen and not got.due and not got.failed
+
+
+async def commit_keys(p: Pair) -> Any:
+    """Такт переключения стороны сервера в свой срок: часы пары — на `COMMIT_DELAY_S` вперёд (такт сверяет момент
+    `link_go` сам и раньше срока не переключает)."""
+    from awgbot.agent.slots.rekey._rec import COMMIT_DELAY_S
+    p.clock.shift(seconds=COMMIT_DELAY_S)
+    return await _tick(p.server, "slots.rekey_commit")
 
 
 async def tick(stand: Any, job: str) -> Any:

@@ -127,7 +127,7 @@ def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
 
 def in_tx(st: Stand) -> bool:
     """Идёт ли сейчас транзакция ядра в этом потоке (глубина внешней транзакции)."""
-    return getattr(st.kernel._txl, "depth", 0) > 0                                  # noqa: SLF001
+    return st.kernel.in_tx()
 
 
 class Net:

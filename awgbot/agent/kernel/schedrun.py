@@ -366,15 +366,17 @@ class Scheduler:
 
     def _loop(self) -> None:
         """Поток планировщика: исполняет запуски вне расписания, каждый — своим потоком."""
-        while not self._stop.is_set():
+        while True:
             with self._cond:
                 now = self._mono()
-                ready: list[str] = []
+                ready: dict[str, None] = {}                      # по порядку, без повторов
                 for cell in (self._due, self._later):
                     for n in [n for n, at in cell.items() if at <= now]:
                         del cell[n]
-                        if n not in ready:
-                            ready.append(n)
+                        ready[n] = None
+                # под замком, которым `stop` будит: сверка вне него пропускала остановку до ожидания на весь срок
+                if self._stop.is_set():
+                    return
                 if not ready:
                     wait = min((*self._due.values(), *self._later.values()), default=now + 60) - now
                     self._cond.wait(timeout=max(0.05, min(wait, 60)))
@@ -405,11 +407,9 @@ class Scheduler:
         self._threads.append(loop)
         self._threads += self._tasks.start()
         for slot in self._listed():
-            when = self._when(slot.job)
-            if isinstance(when, OnStart):
-                self._defer(slot.job.name, when.delay, slot.job.jitter if slot.job.network else 0)
-            elif slot.job.at_start and isinstance(when, (Every, Period)):
-                self._defer(slot.job.name, 0.0, slot.job.jitter if slot.job.network else 0)
+            when, jitter = self._when(slot.job), slot.job.jitter if slot.job.network else 0
+            if isinstance(when, OnStart) or (slot.job.at_start and isinstance(when, (Every, Period))):
+                self._defer(slot.job.name, when.delay if isinstance(when, OnStart) else 0.0, jitter)
         begin = getattr(self._engine, "start", None)
         if callable(begin) and not getattr(self._engine, "running", False):
             begin()

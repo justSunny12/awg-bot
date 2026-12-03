@@ -27,6 +27,8 @@ log = logging.getLogger("awgbot.agent.settings")
 
 _MISS: Final = object()
 
+Memo = tuple[tuple[object, object], frozenset[str]]   # память о ключе: (принятое, файл принятого), где не принято
+
 
 @dataclass(frozen=True)
 class Flaw:
@@ -73,6 +75,26 @@ class Sweeper:
                 keys.discard(key)
             self._accepted[key] = value
             self._from[key] = file
+
+    def memo(self, key: str) -> Memo:
+        """Снимок памяти о ключе — для `revert` (откат записи операцией)."""
+        with self._lock:
+            refused = frozenset(name for name, keys in self._refused.items() if key in keys)
+            return (self._accepted.get(key, _MISS), self._from.get(key, _MISS)), refused
+
+    def revert(self, key: str, memo: Memo) -> None:
+        """Память о ключе — как в снимке `memo`: записанное операцией откатилось."""
+        (accepted, origin), refused = memo
+        with self._lock:
+            if accepted is _MISS or not isinstance(origin, str):
+                self._accepted.pop(key, None)
+                self._from.pop(key, None)
+            else:
+                self._accepted[key], self._from[key] = accepted, origin
+            for name, keys in self._refused.items():
+                keys.discard(key)
+            for name in refused:
+                self._refused.setdefault(name, set()).add(key)
 
     # ── проверка одного значения ─────────────────────────────────────────────
 
@@ -173,4 +195,4 @@ def hot_only(decls: Mapping[str, Setting[object]], keys: Sequence[str]) -> tuple
     return tuple(k for k in keys if k in decls and decls[k].hot)
 
 
-__all__ = ["Flaw", "Sweeper", "Swept", "hot_only"]
+__all__ = ["Flaw", "Memo", "Sweeper", "Swept", "hot_only"]

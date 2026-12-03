@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -294,10 +295,18 @@ def go(ctx: Ctx, slot: int, rid: str) -> bool:
 def commit_due(ctx: Ctx) -> None:
     """Такт `slots.rekey_commit`: сторона сервера — на новые ключи у каждой смены, где `link_go` ушёл, а
     переключения ещё не было (такт просят через `COMMIT_DELAY_S` после последнего `link_go` — все прежние успели
-    уйти по линку). Сбой одной смены — строка журнала, прочие идут."""
+    уйти по линку). Ход приходит и раньше срока — ждущий повод (повтор после сбоя) будит такт независимо от
+    просьбы: смена переключается не раньше `COMMIT_DELAY_S` от своего `link_go`, остальным — следующий ход в
+    оставшийся срок. Сбой одной смены — строка журнала, прочие идут."""
+    now, wait = ctx.clock.now(), 0.0
     for row in ctx.store.rows.all():
         rec = _rec.get(ctx, row.id)
         if rec.get("state") != "switched" or rec.get("committed"):
+            continue
+        # часы, ушедшие назад (или момент не прочесть), переключение не держат: срок — от `link_go`, а не от часов
+        left = _rec.COMMIT_DELAY_S - age(ctx, now, rec.get("go_at"), _rec.COMMIT_DELAY_S)
+        if 0 < left <= _rec.COMMIT_DELAY_S:
+            wait = min(wait, left) if wait else left
             continue
         try:
             try:
@@ -310,6 +319,8 @@ def commit_due(ctx: Ctx) -> None:
                 ctx.parts.channel.drop(SlotId(row.id), old)
         except Exception as e:                            # noqa: BLE001 — переключение одной смены не держит прочие
             log.warning("slots: переключение ключей слота %s: %s", row.id, e)
+    if wait:
+        _slot.later("переключение ключей", lambda: ctx.timer.after(slot_jobs.REKEY_COMMIT, math.ceil(wait)))
 
 
 def commit(ctx: Ctx, slot: int, rid: str) -> bool:

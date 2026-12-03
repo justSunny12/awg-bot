@@ -140,7 +140,7 @@ class Ifaces(Protocol):
     def iface_promote(self, iface: IfName) -> None:
         """Финал переезда: интерфейс окна становится основным. Пишет свои настройки `app.awg.interface`,
         `app.network.subnet_prefix`, `app.network.subnet_cidr`, `app.network.server_port` (порт — из его конфига)
-        и меняет роли строк `peer_iface`; действует после перезапуска службы (его назначает `migration`). Не
+        и меняет роли строк `peer_iface`; записанное действует сразу, перезапуск службы назначает `migration`. Не
         интерфейс окна — `failed{why: no_iface}`; порт не прочитан — отказ службы хоста, ничего не записано."""
 
     @act

@@ -174,7 +174,7 @@ SCRIPT: Final = "script"                               # заведение ин
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # имя интерфейса,
-# подсеть и порт читаются на старте (`hot=False`): меняет их финал переезда (`iface_promote`) с перезапуском службы
+# подсеть и порт без `hot`: правка руками ждёт перезапуска, запись финала переезда (`iface_promote`) действует сразу
 _NET: Final = "agent/network.yaml"
 _MON: Final = "agent/monitoring.yaml"
 AWG_INTERFACE: Final = Setting("app.awg.interface", "awg0", Limits("str", max=15), _NET, hot=False, restore="current")

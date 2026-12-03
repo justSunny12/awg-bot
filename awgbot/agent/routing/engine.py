@@ -131,7 +131,7 @@ def engine(c: Core) -> Engine:
     elif not enabled:
         why = "disabled"
     elif not awake:
-        why = "not_provisioned"                    # развёрнута, а линк процесс узнает после перезапуска
+        why = "not_provisioned"                    # развёрнута, а линк обвязки ещё не записан
     elif not act_mod.cands(c):
         why = "no_slots"
     else:

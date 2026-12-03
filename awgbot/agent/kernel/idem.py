@@ -70,6 +70,9 @@ class DbIdem:
         self._boot: Final = secrets.token_hex(8)
         self._lock: Final = threading.Lock()
         self._since: dict[tuple[str, str], int] = {}  # (область, актор; "" — вся) → занято с последней сверки
+        # ключи, которые `drop` не снял из базы (замок записи занят): действие не исполнено, ключ свободен — запись
+        # «исполняется» снимает следующий `begin`, а не правило «прерванное» после перезапуска
+        self._freed: set[tuple[str, str]] = set()
 
     # ── договор диспетчера ───────────────────────────────────────────────────
 
@@ -78,13 +81,22 @@ class DbIdem:
         # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
         # ключом иначе занял бы ключ дважды. Запись служебная (рамка счётчиков): не повод считать данные
         # пользователей изменившимися. Замок не взят — действие не начато, повтор безопасен: «занято», а не сбой.
+        with self._lock:
+            freed = tuple(self._freed)
         try:
-            return self._begin(scope, key, print_, now)
+            got = self._begin(scope, key, print_, now, freed)
         except WriteBusy:
             raise ApiError("busy", {"retry": True, "why": "db"}) from None
+        with self._lock:
+            self._freed.difference_update(freed)            # сняты той же транзакцией, что ответила
+        return got
 
-    def _begin(self, scope: str, key: str, print_: str, now: int) -> Outcome | None:
+    def _begin(self, scope: str, key: str, print_: str, now: int,
+               freed: tuple[tuple[str, str], ...]) -> Outcome | None:
         with self._kernel.tx(immediate=True, owner=KERNEL, counters=True) as cur:
+            for f_scope, f_key in freed:
+                cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
+                            (f_scope, f_key, RUN, self._boot))
             row = cur.execute("SELECT print, state, boot, outcome, expires FROM kernel_idem "
                               "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
             mine = row is not None and row["state"] == RUN and row["boot"] == self._boot
@@ -119,10 +131,19 @@ class DbIdem:
 
     def drop(self, scope: str, key: str) -> None:
         """Действие не исполнено — ключ свободен. Снимается только своя
-        исполняющаяся запись: завершённый исход отказ повтора не стирает."""
-        with self._kernel.tx(owner=KERNEL, counters=True) as cur:
-            cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
-                        (scope, key, RUN, self._boot))
+        исполняющаяся запись: завершённый исход отказ повтора не стирает. Замок записи занят — ключ
+        свободен всё равно (запись снимет следующий `begin`): иначе диспетчер счёл бы неисполненное действие
+        исполненным без записанного исхода, и повтор получил бы `failed{interrupted}`."""
+        try:
+            with self._kernel.tx(owner=KERNEL, counters=True) as cur:
+                cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
+                            (scope, key, RUN, self._boot))
+        except WriteBusy:
+            with self._lock:
+                self._freed.add((scope, key))
+            return
+        with self._lock:
+            self._freed.discard((scope, key))
 
     # ── потолок области ──────────────────────────────────────────────────────
 

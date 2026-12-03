@@ -315,7 +315,7 @@ async def _keyed(p: Pair) -> tuple[int, object]:
     slot = await WP.code(p)
     slots = p.server.agent.api("slots")
     await WP.until("сервер отдал шлюзу команду переключения ключей", lambda: slots.rekey_state(slot).stage == "going")
-    await WP.tick(p.server, "slots.rekey_commit")
+    await WP.commit_keys(p)
     term = p.gateway.agent.terminal()
     await WP.until("шлюз закрепил постоянные ключи", lambda: _phase(term) == "keyed")
     return slot, term

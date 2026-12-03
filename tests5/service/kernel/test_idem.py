@@ -185,3 +185,23 @@ def test_writes_of_the_store_are_named_by_the_kernel_and_wake_no_job_of_a_module
     store.drop("cli", "K2")
     assert owners and set(owners) == {frozenset({KERNEL})}, "запись исходов действий — без имени владельца"
     assert sched.due() == {}, "запись исходов действий разбудила такт модуля"
+
+
+def test_a_drop_under_a_busy_write_lock_still_frees_the_key(k, monkeypatch):
+    from awgbot.agent.kernel.errors import WriteBusy
+
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    store.begin("cli", "K2", "p")
+
+    def busy(*a, **kw):
+        raise WriteBusy()
+
+    monkeypatch.setattr(k, "tx", busy)
+    store.drop("cli", "K1")
+    store.drop("cli", "K2")
+    monkeypatch.undo()
+    assert store.begin("cli", "K1", "p") is None, "неисполненное действие не исполняется повтором"
+    store.begin("cli", "K3", "p")                       # снимает и запись K2, а не только свой ключ
+    again = DbIdem(k)                                    # перезапуск: прерванным K2 не читается
+    assert again.begin("cli", "K2", "p") is None, "ключ несостоявшегося действия стал прерванным"

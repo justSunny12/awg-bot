@@ -23,7 +23,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf, place
 from awgbot.agent.settings import _parse
 from awgbot.agent.settings._files import Files, unwritable_line
-from awgbot.agent.settings._sweep import Sweeper
+from awgbot.agent.settings._sweep import Memo, Swept, Sweeper
 from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import (TIMEZONE, UNWRITABLE, Kept, KeptPut, Key, RuleInfo, Setting, Text, TzName,
                                          Value, Zone, ZoneSource)
@@ -66,8 +66,11 @@ class Settings:
     """Настройки установки (см. шапку)."""
 
     def __init__(self, *, conf: Conf, decls: Mapping[str, Setting[object]], files: Files, sweeper: Sweeper,
-                 owners: Callable[[], Owners], clock: Clock) -> None:
+                 owners: Callable[[], Owners], clock: Clock, swept: Callable[[Swept], None]) -> None:
+        """`swept` — путь итога сверки, как у правки руками (`starts.Steps.took`): событие о непринятом, реакция
+        владельцев и повод планировщику об изменившихся ключах."""
         self._conf: Final = conf
+        self._swept: Final = swept
         self._clock: Final = clock
         self._decls: Final = decls
         self._files: Final = files
@@ -187,7 +190,7 @@ class Settings:
 
     def kept_put(self, items: list[Kept]) -> KeptPut:
         contents = self._files.files()
-        done: list[tuple[Setting[object], bool, object]] = []
+        done: list[tuple[Setting[object], bool, object, tuple[object, Memo]]] = []
         failed = ""
         for item in items:
             decl = self._decls.get(item.key)
@@ -196,18 +199,19 @@ class Settings:
                 failed = item.key
                 break
             found, held = self._held(contents, decl.key)
+            memo = (self._files.memo(decl), self._sweeper.memo(decl.key))
             try:
                 self._write(decl, stored)
             except ApiError:
                 failed = item.key
                 break
-            done.append((decl, found, held))
+            done.append((decl, found, held, memo))
         if failed:
             self._undo(done)
             return KeptPut(written=(), failed=failed[:128])
-        for decl, _, _ in done:
+        for decl, _, _, _ in done:
             self._react(decl.key)
-        return KeptPut(written=tuple(Key(d.key) for d, _, _ in done))
+        return KeptPut(written=tuple(Key(d.key) for d, _, _, _ in done))
 
     def _kept_value(self, decl: Setting[object] | None, text: str) -> object:
         if decl is None or not decl.keep or decl.secret:
@@ -219,20 +223,21 @@ class Settings:
         value, why = self._sweeper.accept_one(decl, held)
         return _BAD if why is not None else value
 
-    def _undo(self, done: list[tuple[Setting[object], bool, object]]) -> None:
-        """Записанное до отказа — к прежним значениям; ключа прежде в файле не было — снимается (не
-        умолчанием: записанное умолчание `kept()` повезло бы серверу как заданное значение, и смена
-        умолчания в следующем выпуске до шлюза не дошла бы). Ключ, лежавший пустым, остаётся пустым, а не
-        умолчанием — по той же причине; что принято, решает сверка ниже."""
-        for decl, found, held in reversed(done):
+    def _undo(self, done: list[tuple[Setting[object], bool, object, tuple[object, Memo]]]) -> None:
+        """Записанное до отказа — к прежнему. Файл — как лежал: ключа прежде в файле не было — снимается (не
+        умолчанием: записанное умолчание `kept()` повезло бы серверу как заданное значение, и смена умолчания в
+        следующем выпуске до шлюза не дошла бы); ключ, лежавший пустым, остаётся пустым — по той же причине.
+        Действующее — как было до пачки, а не «из файла»: лежавшее могло быть не принято (вне пределов, пустое),
+        и тогда действовало прежнее принятое или умолчание. Слушатели своей записи слышат возврат; итог сверки —
+        тем же путём, что итог правки руками."""
+        for decl, found, held, (files_memo, sweep_memo) in reversed(done):
             try:
-                if found:
-                    self._files.put(decl, held)
-                else:
-                    self._files.drop(decl)
+                self._files.revert(decl, found, held, files_memo)
             except OSError as e:
                 log.error("копия настроек: %s не возвращён к прежнему значению: %s", decl.key, e)
-        self._sweeper.sweep()
+                continue
+            self._sweeper.revert(decl.key, sweep_memo)
+        self._swept(self._sweeper.sweep())
 
     # ── файл ─────────────────────────────────────────────────────────────────
 

@@ -116,6 +116,7 @@ class Table(Protocol):
 log = logging.getLogger("awgbot.kernel.conf")
 
 _MISS: Final = object()
+_ABSENT: Final = object()                                # снимка `memo`: записи о ключе в памяти не было
 
 
 def place(decl: Declared[object]) -> tuple[str, str]:
@@ -158,7 +159,8 @@ class Files:
     `Conf`, модуль `settings` — ещё и как `Table`. Сверх протоколов (зовут до шагов старта):
     `declare` — объявления роли (вход процесса), `zone_by` — пояс показа (модуль `settings`),
     `on_put` — слушатели своей записи владельца (планировщик будит такты, `settings` называет
-    сигнал интерфейсам), `drop` — снять ключ из файла (модуль `settings`: откат копии настроек)."""
+    сигнал интерфейсам), `drop` — снять ключ из файла, `memo` и `revert` — откат своей записи (модуль
+    `settings`: откат копии настроек)."""
 
     def __init__(self, root: str | Path, *, read_only: bool = False) -> None:
         """`read_only` — каталог частей только читается (вход восстановления: настройки результата кладёт
@@ -168,8 +170,9 @@ class Files:
         self._lock: Final = threading.RLock()
         self._decls: dict[str, Declared[object]] = {}
         self._accepted: dict[str, object] = {}
-        # `hot = False`: принятое первым — до перезапуска; `_MISS` — при старте в файле ключа не было (умолчание
-        # старта): его, в отличие от значения файла, заменяет своя запись `put` — запись программы действует сразу
+        # `hot = False`: действующее против правки руками — принятое первым, до перезапуска; `_MISS` — умолчание
+        # (ключа при старте в файле не было или его сняла своя запись). Своя запись `put`/`drop` меняет его сразу: запись
+        # программы — операция, развёртывание — до перезапуска не ждёт
         self._frozen: dict[str, object] = {}
         self._broken: dict[str, str] = {}
         self._zone: Callable[[], str] = lambda: ""
@@ -210,8 +213,9 @@ class Files:
         if decl.secret:
             raise KeyError(f"{decl.key}: секрет через настройки не пишется")
         name, inner = place(decl)
-        self._write(name, inner, value)
+        # файл и память — одним захватом: две записи одного ключа иначе разошлись бы (файл — вторая, память — первая)
         with self._lock:
+            self._write(name, inner, value)
             self._accepted[decl.key] = value
             self._frozen[decl.key] = value
         self._heard(decl.key)
@@ -220,10 +224,60 @@ class Files:
         """Снять ключ из его файла (атомарно, комментарии и порядок прочего целы; разделы, ставшие
         пустыми, остаются): после снятия действует умолчание объявления. Ответ — был ли ключ в файле;
         файла или ключа нет — ничего и `False`. Файл не разбирается — `OSError` с местом; прежнее
-        содержимое цело. Снятие — своя запись владельца: слушатели `on_put` получают ключ."""
+        содержимое цело. Снятие — своя запись владельца: слушатели `on_put` получают ключ; у ключа без `hot`
+        умолчание действует сразу, как записанное `put`."""
         if decl.secret:
             raise KeyError(f"{decl.key}: секрет через настройки не снимается")
         name, inner = place(decl)
+        with self._lock:
+            if not self._cut(name, inner):
+                return False
+            self._accepted.pop(decl.key, None)
+            # ключ без `hot`: снятое своей записью не действует и до перезапуска — как своя запись `put`
+            self._frozen[decl.key] = _MISS
+        self._heard(decl.key)
+        return True
+
+    def memo(self, decl: Declared[V]) -> object:
+        """Снимок действующего значения ключа — для `revert` (до своей записи, которую, может быть, придётся
+        откатить)."""
+        with self._lock:
+            return (self._accepted.get(decl.key, _ABSENT), self._frozen.get(decl.key, _ABSENT))
+
+    def revert(self, decl: Declared[V], found: bool, held: object, memo: object) -> None:
+        """Откат своей записи: файл — как лежал (`found` — ключ в нём был, `held` — значение как лежало; не был —
+        снимается), действующее — снимок `memo`, а не значение файла: лежавшее в файле могло не быть принятым
+        (вне пределов, пустое) — тогда действовало прежнее принятое или умолчание, оно и возвращается. Файл и
+        память — одним захватом; слушатели `on_put` получают ключ, когда действует уже возвращённое. Файл не
+        разбирается — `OSError` с местом, ни файл, ни действующее не тронуты."""
+        if decl.secret:
+            raise KeyError(f"{decl.key}: секрет через настройки не пишется")
+        name, inner = place(decl)
+        accepted, frozen = cast("tuple[object, object]", memo)
+        with self._lock:
+            if found:
+                self._write(name, inner, held)
+            else:
+                self._cut(name, inner)
+            for cell, value in ((self._accepted, accepted), (self._frozen, frozen)):
+                if value is _ABSENT:
+                    cell.pop(decl.key, None)
+                else:
+                    cell[decl.key] = value
+        self._heard(decl.key)
+
+    def tz(self) -> str:
+        return self._zone()
+
+    def _heard(self, key: str) -> None:
+        for fn in tuple(self._puts):
+            try:
+                fn(key)
+            except Exception:                            # noqa: BLE001 — слушатель запись не отменяет
+                log.exception("слушатель записи настройки %s", key)
+
+    def _cut(self, name: str, inner: str) -> bool:
+        """Снять путь из файла части; ответ — был ли он там."""
         *head, last = inner.split(".")
 
         def cut(doc: Any) -> bool:
@@ -235,22 +289,7 @@ class Files:
             del cur[last]
             return True
 
-        if not self._rewrite(name, cut, create=False):
-            return False
-        with self._lock:
-            self._accepted.pop(decl.key, None)
-        self._heard(decl.key)
-        return True
-
-    def tz(self) -> str:
-        return self._zone()
-
-    def _heard(self, key: str) -> None:
-        for fn in tuple(self._puts):
-            try:
-                fn(key)
-            except Exception:                            # noqa: BLE001 — слушатель запись не отменяет
-                log.exception("слушатель записи настройки %s", key)
+        return self._rewrite(name, cut, create=False)
 
     def _write(self, name: str, inner: str, value: object) -> None:
         """Записать значение под путём в файле части: комментарии и порядок целы (ruamel), атомарно.

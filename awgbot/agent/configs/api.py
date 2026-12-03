@@ -67,8 +67,8 @@ class Api(Protocol):
     @internal
     def protocol_put(self, value: ProtocolId) -> bool:
         """Идентификатор протокола установки (`app.awg.protocol_id`) — на финале переезда сменой поколения:
-        такими рождаются все следующие устройства. `False` — тот же. Действует после перезапуска службы (ключ
-        читается на старте)."""
+        такими рождаются все следующие устройства. `False` — тот же. Записанное действует сразу (запись программы
+        меняет и ключ, читаемый на старте)."""
 
 
 _ALL: Final = frozenset({"of_device", "of_gateway", "server_host", "own_host", "server_name", "keepalive",

@@ -79,12 +79,16 @@ class Steps:
 
     def edit(self) -> None:
         """Правка руками подхвачена наблюдателем: сверка и путь принятых изменений."""
-        swept = self._sweeper.sweep()
+        self.took(self._sweeper.sweep(), "правка руками")
+
+    def took(self, swept: Swept, what: str = "откат копии настроек") -> None:
+        """Итог сверки вне шага старта (правка руками, откат копии настроек): непринятое — событие `edit`,
+        изменившиеся ключи с `hot` — реакция владельца, повод планировщику и сигнал интерфейсам."""
         self._tell("edit", swept)
         keys = hot_only(self._decls, swept.changed)
         if not keys:
             return
-        log.info("настройки: правка руками принята, ключей: %d", len(keys))
+        log.info("настройки: %s принята, ключей: %d", what, len(keys))
         for key in keys:
             try:
                 self._owners().changed(Key(key))

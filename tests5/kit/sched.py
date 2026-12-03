@@ -41,8 +41,7 @@ class _Timer:
 
     def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
         self._sched._own_job(name)
-        if seconds < 0 or jitter < 0:
-            raise JobError(f"{name}: срок и сдвиг — от нуля")
+        seconds, jitter = max(0, seconds), max(0, jitter)            # как у ядра: отрицательное — ноль
         self._sched.requests.append(("after", name, seconds, jitter))
         self._sched.pending[name] = (seconds, jitter)
 
