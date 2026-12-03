@@ -434,15 +434,18 @@ async def content_finisher(message: Message, db: Db, text: str, role: str,
 
 
 async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Message]], *,
-                      live: bool = True) -> Message:
+                      live: bool = True, dim_after: bool = False) -> Message:
     """Присланное содержимое (ссылка, файл, QR, завершитель) в чат `message` — служебное: уходит уборкой при
-    возврате в меню. С выходом (`live`) оно ещё и живое меню: прежнее живое гаснет до отправки, присланное становится
-    живым. Ответ — присланное сообщение."""
+    возврате в меню. С выходом (`live`) оно ещё и живое меню: прежнее живое гаснет, присланное становится живым.
+    Прежнее гаснет до отправки, а с `dim_after` — после неё: выдача конфига может сорваться на отправке, и тогда
+    человек остаётся с кнопками прежнего меню, а не с погашенным. Ответ — присланное сообщение."""
     bot, chat = _bot(message), message.chat.id
-    if live:
+    if live and not dim_after:
         await dim_previous(bot, db, chat)
     sent = await send()
     if live:
+        if dim_after:
+            await dim_previous(bot, db, chat)
         # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
         await db.run(nav.set_live, chat, sent.message_id)
     await _track(db, sent)
@@ -471,7 +474,7 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
         await forget_nav_if(db, chat, mid)
 
 
-__all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
-           "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
-           "forget_nav_if", "forget_secret", "gone", "keep_input", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to",
-           "show_parts", "show_screen"]
+__all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content",
+           "content_finisher", "content_out", "delete_many", "dim", "dim_previous", "done_anew", "done_here",
+           "drop_message", "edit", "edit_nav", "forget_nav_if", "forget_secret", "gone", "keep_input", "noted",
+           "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts", "show_screen"]

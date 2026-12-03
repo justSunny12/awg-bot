@@ -1,5 +1,5 @@
 """Обвязка тестов выдачи: подставной агент с устройствами администратора и конфигом, диспетчер роли сервера над
-стендом входа (`tests5/bot/_entry.py`), администратор со своим профилем."""
+стендом входа (`tests5/bot/_entry.py`), администратор со своим профилем; профили — для старой «Выдать конфиг»."""
 from __future__ import annotations
 
 import base64
@@ -9,11 +9,14 @@ from aiogram import Dispatcher
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import Config
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE, Device
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import routers
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Page
@@ -38,6 +41,12 @@ def device(n: int, name: str = "Phone", *, keyed: bool = True, gateway: bool = F
                   created_at="2026-01-01T00:00:00+00:00")
 
 
+def profile(n: int, *, admin: bool = False, service: bool = False) -> Profile:
+    return Profile(id=n, name=f"P{n}", kind="owner", service=service, admin=admin, state="active",
+                   participant=None if service else n, device_limit=3,
+                   created_at="2026-01-01T00:00:00+00:00")  # type: ignore[arg-type]
+
+
 def narrow(api: type, *names: str) -> type:
     """Договор, суженный до нужных операций: подставной агент не обязан передавать прочие."""
     return type(api.__name__, (), {"__module__": api.__module__, **{n: api.__dict__[n] for n in names}})
@@ -51,8 +60,15 @@ def message(mid: int) -> dict[str, Any]:
 class Section:
     """Подставные модули раздела; `configs` — модуль конфига (его вызовы видит тест)."""
 
-    def __init__(self, s: Any, devices: Sequence[Device], refuse: tuple[str, dict[str, Any]] | None) -> None:
+    def __init__(self, s: Any, devices: Sequence[Device], refuse: tuple[str, dict[str, Any]] | None,
+                 closures: Sequence[DeviceClosure], profiles: Sequence[Profile]) -> None:
         by_id = {int(d.id): d for d in devices}
+        by_n = {int(p.id): p for p in profiles}
+
+        def get_profile(profile: int) -> Profile:
+            if profile not in by_n:
+                raise ApiError("failed", {"why": NO_PROFILE})
+            return by_n[profile]
 
         def get(device: int) -> Device:
             if device not in by_id:
@@ -68,13 +84,15 @@ class Section:
         else:
             self.configs.answer_with("of_device", lambda device: Config(device=device, conf=CONF, vpn=VPN))  # type: ignore[arg-type]
         s.agent.module("traffic", narrow(traffic_api.Api, "of_devices")).answer("of_devices", [])
-        s.agent.module("blocks", narrow(blocks_api.Api, "devices")).answer("devices", [])
+        s.agent.module("blocks", narrow(blocks_api.Api, "devices")).answer("devices", list(closures))
+        self.users = s.agent.module("users", narrow(users_api.Api, "get")).answer_with("get", get_profile)
 
 
-async def section(s: Any, devices: Sequence[Device], *,
-                  refuse: tuple[str, dict[str, Any]] | None = None) -> tuple[Dispatcher, Section]:
+async def section(s: Any, devices: Sequence[Device], *, refuse: tuple[str, dict[str, Any]] | None = None,
+                  closures: Sequence[DeviceClosure] = (),
+                  profiles: Sequence[Profile] = ()) -> tuple[Dispatcher, Section]:
     """Подставной агент раздела с нового подъёма и диспетчер роли сервера."""
-    got = Section(s, devices, refuse)
+    got = Section(s, devices, refuse, closures, profiles)
     s.tg.on("editMessageText", ok(True)).on("sendDocument", ok(message(901))).on("sendAnimation", ok(message(902)))
     old = s.link.held()
     await s.agent.stop()                              # модули подставного агента — с нового подъёма
@@ -92,5 +110,5 @@ def sent(s: Any, method: str) -> list[Any]:
     return [m for m in s.tg.sent if m.__api_method__ == method]
 
 
-__all__ = ["ADM", "CONF", "MID", "UID", "VPN", "Section", "device", "me", "message", "narrow", "press", "section",
-           "sent"]
+__all__ = ["ADM", "CONF", "MID", "UID", "VPN", "Section", "device", "me", "message", "narrow", "press", "profile",
+           "section", "sent"]

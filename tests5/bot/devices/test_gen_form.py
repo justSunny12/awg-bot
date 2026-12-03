@@ -1,11 +1,13 @@
 """Форма выдачи администратора над подставным агентом: каждое чтение — от `telegram:<администратор>`, действий нет;
-одно устройство под выдачу — сразу выдача без чтения подписей, несколько — подписи одной пачкой и выбор без шлюзов;
-выдавать нечего — всплывашка; кнопка старого образца — выбор всегда, с «⬅️ Назад» в свои устройства; пропавшее
-устройство — одна всплывашка; старая «Выдать конфиг» профиля — экран вида `cl` реестра на месте, профиль пропал
-между чтениями — главная.
+одно устройство под выдачу — сразу выдача без чтения подписей, несколько — подписи одной пачкой (без держателей) и
+выбор без шлюзов, значок — по причинам, видимым владельцу; выдавать нечего — всплывашка; кнопка старого образца —
+выбор всегда, с «⬅️ Назад» в свои устройства; пропавшее устройство — одна всплывашка; старая «Выдать конфиг»
+профиля — карточка профиля на месте, у профиля администратора и служебного — главная, профиля нет (и пропал между
+чтениями) — всплывашка, сообщение на месте.
 
-Цена ошибки: раздел ходит к агенту лишними запросами или от чужого имени, предлагает выдать шлюзу, молчит, когда
-выдавать нечего, или роняет нажатие на пропавшем устройстве.
+Цена ошибки: раздел ходит к агенту лишними запросами или от чужого имени, предлагает выдать шлюзу, выдаёт тихую
+блокировку значком, молчит, когда выдавать нечего, роняет нажатие на пропавшем устройстве или уводит с экрана
+пропавшего профиля на главную вместо всплывашки.
 """
 from __future__ import annotations
 
@@ -13,14 +15,18 @@ from typing import Any
 
 from aiogram.types import InlineKeyboardMarkup
 
-from awgbot.bot import screens
+from awgbot.agent.blocks.model import DeviceClosure
+from awgbot.agent.users import api as users_api
 from awgbot.bot.callbacks import DeviceCB
+from awgbot.bot.handlers import home
+from awgbot.bot.handlers.admin.profiles import card as profile_card
+from awgbot.render import device_label
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
-from tests5.bot.devices._gen import UID, device, me, press, section, sent
+from tests5.bot.devices._gen import ADM, UID, device, me, press, profile, section, sent
 
-LABELS = {"traffic.of_devices", "blocks.devices", "devices.lent"}
+LABELS = {"traffic.of_devices", "blocks.devices"}
 
 
 def _pressed(s: Any) -> list[str]:
@@ -44,7 +50,8 @@ async def test_several_devices_read_their_labels_in_one_batch_and_the_gateway_is
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(1, "NAS", gateway=True), device(3), device(4, "Laptop")])
         await press(s, dp, "m:gen_link")
-        assert {op for op, _ in s.agent.actors} >= LABELS and 3 in s.agent.batches
+        assert {op for op, _ in s.agent.actors} >= LABELS and 2 in s.agent.batches
+        assert "devices.lent" not in {op for op, _ in s.agent.actors}
         assert {a for op, a in s.agent.actors if op in LABELS} == {f"telegram:{UID}"}
         assert s.agent.keys == [] and "configs.of_device" not in {op for op, _ in s.agent.actors}
         assert _pressed(s) == [DeviceCB(action="gen_link", device_id=n).pack() for n in (3, 4)] + ["m:main"]
@@ -75,20 +82,64 @@ async def test_a_gone_device_is_one_toast(sockdir):
         assert s.tg.names() == ["answerCallbackQuery"] and fakes.configs.calls_of("of_device") == []
 
 
-async def test_the_old_issue_button_of_a_profile_is_its_screen_in_place_or_the_main_when_it_is_gone(sockdir, monkeypatch):
-    asked: list[tuple[str, int]] = []
-    shown: dict[tuple[str, int], Any] = {("cl", 3): ("card", InlineKeyboardMarkup(inline_keyboard=[])),
-                                         ("cl", 4): None, ("main", 0): ("main", InlineKeyboardMarkup(inline_keyboard=[]))}
+def _labels(s: Any) -> list[str]:
+    markup = sent(s, "editMessageText")[-1].reply_markup
+    return [b.text for row in markup.inline_keyboard[:-1] for b in row]
 
-    async def render(kind: str, ref: int = 0, data: Any = None, /, **extra: Any) -> Any:
-        asked.append((kind, ref))
-        return shown[(kind, ref)]
-    monkeypatch.setattr(screens, "render", render)
+
+async def test_the_pick_shows_the_reasons_the_owner_sees_and_no_holder(sockdir):
+    closures = [DeviceClosure(device=3, reasons=["admin_silent"], shown=[]),
+                DeviceClosure(device=4, reasons=["admin_notified"], shown=["admin_notified"])]
     async with entry(sockdir, me()) as s:
-        dp, _ = await section(s, [])
-        await press(s, dp, "c:gen_for:3")
-        await press(s, dp, "c:gen_for:4")
-        assert asked == [("cl", 3), ("cl", 4), ("main", 0)]
-        assert [m.text for m in sent(s, "editMessageText")] == ["card", "main"]
-        assert [a.text for a in sent(s, "answerCallbackQuery")] == [None, None]
+        dp, _ = await section(s, [device(3), device(4, "Laptop"), device(5, "Old", keyed=False)], closures=closures)
+        await press(s, dp, "m:gen_link")
+        quiet = device_label.icon(gateway=False, reasons=frozenset(), handover=False, online=False)
+        shut = device_label.icon(gateway=False, reasons=frozenset({"admin_notified"}), handover=False, online=False)
+        assert quiet != shut
+        assert _labels(s) == [device_label.label("Phone", quiet, gateway=False, keyless=False),
+                              device_label.label("Laptop", shut, gateway=False, keyless=False),
+                              device_label.label("Old", quiet, gateway=False, keyless=True)]
+        assert "devices.lent" not in {op for op, _ in s.agent.actors}
+
+
+def _cards(monkeypatch: Any) -> list[str]:
+    """Карточка и главная — подставные сборщики: здесь проверяется развилка, не их экраны. Карточка профиля 6 —
+    профиль пропал между первым чтением и пачкой: сборщик получает «профиля нет» от агента."""
+    seen: list[str] = []
+
+    async def parts(link: Any, clock: Any, p: Any) -> Any:
+        seen.append(f"cl{int(p.id)}")
+        if int(p.id) == 6:
+            await link.of(users_api.Api, "users").get(99)
+        return "card", InlineKeyboardMarkup(inline_keyboard=[])
+
+    async def render_main(**ctx: Any) -> Any:
+        seen.append("main")
+        return "main", InlineKeyboardMarkup(inline_keyboard=[])
+    monkeypatch.setattr(profile_card, "parts", parts)
+    monkeypatch.setattr(home, "render_main", render_main)
+    return seen
+
+
+async def test_the_old_issue_button_of_a_profile_is_its_card_or_the_main_for_the_admin_and_the_service(sockdir,
+                                                                                                      monkeypatch):
+    seen = _cards(monkeypatch)
+    async with entry(sockdir, me()) as s:
+        dp, _ = await section(s, [], profiles=[profile(3), profile(ADM, admin=True), profile(1, service=True)])
+        for n in (3, ADM, 1):
+            await press(s, dp, f"c:gen_for:{n}")
+        assert seen == ["cl3", "main", "main"]
+        assert [m.text for m in sent(s, "editMessageText")] == ["card", "main", "main"]
+        assert [a.text for a in sent(s, "answerCallbackQuery")] == [None] * 3
         assert s.agent.keys == []
+
+
+async def test_the_old_issue_button_of_a_gone_profile_is_a_toast_and_the_message_stays(sockdir, monkeypatch):
+    seen = _cards(monkeypatch)
+    async with entry(sockdir, me()) as s:
+        dp, _ = await section(s, [], profiles=[profile(6)])
+        await press(s, dp, "c:gen_for:4")
+        await press(s, dp, "c:gen_for:6")
+        assert seen == ["cl6"]
+        assert [(a.text, a.show_alert) for a in sent(s, "answerCallbackQuery")] == [(Toast.no_profile, True)] * 2
+        assert s.tg.names() == ["answerCallbackQuery"] * 2

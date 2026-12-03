@@ -6,12 +6,19 @@
 бы лишнее); нет ни одного — всплывашка; одно — сразу выдача, подписи не читаются; несколько — выбор, подписи второй
 пачкой. Кнопка старого образца показывает выбор всегда, с «⬅️ Назад» в «📱 Мои устройства».
 
+Подписи выбора — как в прежней версии: значок по причинам закрытия, видимым владельцу (`DeviceClosure.shown`: тихая
+блокировка администратором значка «⛔» не даёт), без держателя у переданного; порядок — общий порядок списков.
+
 Выдача одного устройства: устройство без закрытого ключа на сервере — диалог «удали и добавь заново» на месте; иначе
 конфиг читается до того, как нажатое уходит: любой отказ — всплывашка с причиной, меню на месте, ничего не удалено.
 Удалось — нажатое прочь, содержимое с «⬅️ В меню» — живое меню. Действий раздел здесь не зовёт.
+
+Старая «Выдать конфиг» профиля — как нажатие на профиль в списке: профиля нет (и тогда, когда он пропал между
+чтениями) — всплывашка, сообщение на месте; профиль администратора или служебный — главная; иначе — карточка профиля.
 """
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from aiogram import F, Router
@@ -20,16 +27,19 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs.model import GATEWAY, NO_KEY
-from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import errors, issue, paging, reads, screens, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import AdminSelfCB, ClientCB, DeviceCB, Menu
+from awgbot.bot.handlers import home
 from awgbot.bot.handlers.admin.devices import common
+from awgbot.bot.handlers.admin.profiles import card as profile_card
 from awgbot.bot.keyboards import device_row
 from awgbot.bot.keyboards import issue as issue_kb
 from awgbot.bot.keyboards.devices import gen as kb
@@ -37,6 +47,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import device_label
 from awgbot.render import issue as words
+from awgbot.render.clock import Clock
 from awgbot.render.devices import terms
 from awgbot.render.textfmt.atoms import Toast
 
@@ -55,14 +66,20 @@ async def _issuable(link: Link, who: Who) -> list[Device]:
     return [d for d in await reads.devices_all(link, int(who.profile)) if not d.gateway]
 
 
+def _shown(closures: list[DeviceClosure]) -> list[DeviceClosure]:
+    """Причины закрытия глазами владельца: выбор — экран выдачи своего устройства, и значок на нём тот же, что видел
+    бы владелец, а не администратор в списках."""
+    return [dataclasses.replace(c, reasons=list(c.shown)) for c in closures]
+
+
 async def _pick(cb: CallbackQuery, db: Db, link: Link, who: Who, devices: list[Device], action: str,
                 exit_: ui.Button) -> None:
-    """Выбор устройства под выдачу: значки и держатели — второй пачкой."""
+    """Выбор устройства под выдачу: значки — второй пачкой; держатель на кнопке выбора не пишется, его не читаем."""
     n = int(who.profile or 0)
     got = reads.batch_ok(await link.batch(
-        link.of(traffic_api.Api, "traffic").of_devices.call(n), link.of(blocks_api.Api, "blocks").devices.call(n),
-        link.of(devices_api.Api, "devices").lent.call(n)), NO_PROFILE)
-    rows = device_row.rows(devices, got[0], got[1], got[2])
+        link.of(traffic_api.Api, "traffic").of_devices.call(n), link.of(blocks_api.Api, "blocks").devices.call(n)),
+        NO_PROFILE)
+    rows = device_row.ordered(device_row.rows(devices, got[0], _shown(got[1]), []))
     chat = show.origin(cb)[1]
     await show.edit(cb, db, words.pick_header(issue_kb.kind(action)),
                     kb.pick_device(rows, action, render=str(cb.data or ""), page=paging.page_of(chat, kb.SCREEN),
@@ -121,16 +138,23 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, db: Db, link: Li
         await errors.refused(cb, e, REFUSED)
 
 
-async def on_gen_for(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, **data: Any) -> None:
-    """Старая «Выдать конфиг» профиля — карточка профиля на месте (у профиля администратора — главная); профиль пропал
-    между чтениями — главная, как у любого экрана реестра, которого нет."""
+async def on_gen_for(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link,
+                     clock: Clock, **data: Any) -> None:
+    """Старая «Выдать конфиг» профиля — как нажатие на профиль в списке (шапка модуля)."""
     await state.clear()
-    chat = show.origin(cb)[1]
-    parts = await screens.render(common.PROFILE, callback_data.client_id, data, chat_id=chat, state=state, db=db)
-    if parts is None:
-        parts = await screens.render("main", 0, data, chat_id=chat, state=state, db=db)
-    if parts is not None:
-        await show.edit(cb, db, *parts)
+    try:
+        p = await link.of(users_api.Api, "users").get(callback_data.client_id)
+        # профиль удалили между первым чтением и пачкой карточки — как если бы его не было с начала
+        shown = None if p.admin or p.service else await profile_card.parts(link, clock, p)
+    except RemoteError as e:
+        await errors.refused(cb, e, common.PROFILE_GONE)
+        return
+    if shown is None:
+        chat = show.origin(cb)[1]
+        shown = await home.render_main(**screens.context(data, chat_id=chat, state=state, db=db, link=link,
+                                                         clock=clock))
+    if shown is not None:
+        await show.edit(cb, db, *shown)
     await cb.answer()
 
 

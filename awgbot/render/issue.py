@@ -7,10 +7,10 @@
 """
 from __future__ import annotations
 
+import html
 from typing import Final
 
 from awgbot.render.screen import head
-from awgbot.render.textfmt.base import _e
 
 # ── подписи ряда выдачи ─────────────────────────────────────────────────────
 LINK: Final = "🔗 Ссылка"
@@ -36,20 +36,21 @@ def pick_header(kind: str) -> str:
 
 
 def finish_link(name: str) -> str:
-    return f"☝️ Ссылка для устройства «{_e(name)}» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN"
+    return f"☝️ Ссылка для устройства «{html.escape(name)}» — нажми на неё, чтобы скопировать, и вставь в AmneziaVPN"
 
 
 def finish_qr(name: str) -> str:
-    return f"🔳 QR для устройства «{_e(name)}» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код"
+    return (f"🔳 QR для устройства «{html.escape(name)}» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру "
+            "на этот код")
 
 
 def finish_file(name: str) -> str:
-    return f"📄 Файл для устройства «{_e(name)}» — открой его в AmneziaVPN"
+    return f"📄 Файл для устройства «{html.escape(name)}» — открой его в AmneziaVPN"
 
 
 def unmanaged(name: str) -> str:
     """Выдача устройству без закрытого ключа — с именем: карточки на экране нет, без имени непонятно, о чём речь."""
-    return f"✳️ Устройство «{_e(name)}» добавлено не ботом — ссылки нет: удали и добавь заново"
+    return f"✳️ Устройство «{html.escape(name)}» добавлено не ботом — ссылки нет: удали и добавь заново"
 
 
 __all__ = ["FILE", "FILE_CAPTION", "LINK", "NO_KEY", "QR", "QR_CAPTION", "UNMANAGED_LINE", "finish_file",
