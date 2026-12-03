@@ -7,13 +7,13 @@
 """
 from __future__ import annotations
 
+from awgbot.agent.slots import _keylink
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._host import ran_refused
-from awgbot.agent.slots.link.slotlink import slot_link
 
 
 def drop(ctx: Ctx, slot: int, link_if: str, port: int, cidr: str, first: bool) -> None:
-    link = slot_link(ctx, slot, link_if, port, cidr)
+    link = _keylink.slot_link(ctx, slot, link_if, port, cidr)
     if first:
         ran = ctx.host.slot_reset(link)
         if ran.end != "ok":

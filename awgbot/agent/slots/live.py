@@ -6,9 +6,16 @@
 сессия сопряжения и прочее, что видно только одной части, — память самой части.
 
 `lock` — замок переходов слота: снятие, переезд на другую запись, смена ключей, сопряжение одного слота не идут
-двумя потоками сразу (слушатель, такты и операции — разные потоки). Счёт байт канала и отметки «сказано» — под
-своим малым замком: замок переходов держится через шаги службы хоста, а счёт идёт на каждом слове каждой сессии —
-под общим замком на время шага встали бы сессии всех слотов.
+двумя потоками сразу (слушатель, такты и операции — разные потоки). Счёт байт канала, отказ пинга и отметки
+«сказано» — под своим малым замком: замок переходов держится через шаги службы хоста (скрипт линка — до 110 с), а
+счёт идёт на каждом слове каждой сессии и отказ пинга читает каждое чтение линка — под общим замком на время шага
+встали бы сессии всех слотов и карточки шлюзов.
+
+Счётчики для улик (`traffic`) — счётчики ядра за вычетом байт канала, сдвинутые вверх ровно настолько, чтобы не
+уйти ниже нуля. Счётчики ядра обнуляются при переподъёме линка (смена ключей, приём линка, сброс), счёт канала
+процесса — нет: простое «не ниже нуля» держало бы улики нулевыми, пока трафик после переподъёма не перекроет весь
+канал за жизнь процесса. Улики судят по приросту между замерами, а сдвиг меняется только в замер, где разность
+ушла бы ниже нуля, — прирост от трафика пользователей виден сразу.
 """
 from __future__ import annotations
 
@@ -27,9 +34,10 @@ MSG_OVERHEAD: Final = 200
 class Live:
     lock: threading.RLock = field(default_factory=threading.RLock)
     _mem: threading.Lock = field(default_factory=threading.Lock)       # счётчики и отметки: без шагов под ним
-    ping_failed: dict[int, float] = field(default_factory=dict)        # слот → когда пинг отказал (монотонные часы)
+    _ping_failed: dict[int, float] = field(default_factory=dict)       # слот → когда пинг отказал (монотонные часы)
     channel_rx: dict[int, int] = field(default_factory=dict)           # слот → байт канала от шлюза с накладными
     channel_tx: dict[int, int] = field(default_factory=dict)           # слот → байт канала шлюзу с накладными
+    _lift: dict[int, tuple[int, int]] = field(default_factory=dict)    # слот → сдвиг счётчиков улик (rx, tx), ≥ 0
     told: set[str] = field(default_factory=set)                        # «уже сказано в журнале»: имя отметки
     # записи устройств, по которым уже прошёл уход (`devices.Lifecycle.device_leaving`): снятие устройства уводит
     # обе записи пары в одной транзакции — слот, переведённый на вторую, не должен вернуться на первую. Отметка
@@ -65,6 +73,32 @@ class Live:
         with self._mem:
             return self.channel_rx.get(int(slot), 0), self.channel_tx.get(int(slot), 0)
 
+    def traffic(self, slot: int, rx: int, tx: int) -> tuple[int, int]:
+        """Счётчики ядра `rx`/`tx` линка слота → счётчики для улик: за вычетом байт канала, не ниже нуля, с
+        приростом между замерами как у разности (шапка модуля)."""
+        with self._mem:
+            n = int(slot)
+            raw_rx = int(rx) - self.channel_rx.get(n, 0)
+            raw_tx = int(tx) - self.channel_tx.get(n, 0)
+            up_rx, up_tx = self._lift.get(n, (0, 0))
+            up_rx, up_tx = max(up_rx, -raw_rx), max(up_tx, -raw_tx)
+            self._lift[n] = (up_rx, up_tx)
+            return raw_rx + up_rx, raw_tx + up_tx
+
+    def ping_fail(self, slot: int, at: float) -> None:
+        """Пинг слота не ответил в момент `at` (монотонные часы)."""
+        with self._mem:
+            self._ping_failed[int(slot)] = float(at)
+
+    def ping_ok(self, slot: int) -> None:
+        with self._mem:
+            self._ping_failed.pop(int(slot), None)
+
+    def ping_failed_at(self, slot: int) -> float | None:
+        """Когда пинг слота не ответил последний раз; не было — `None`."""
+        with self._mem:
+            return self._ping_failed.get(int(slot))
+
     def tell_once(self, mark: str) -> bool:
         """Отметка «сказано»: `True` — впервые за процесс."""
         with self._mem:
@@ -76,9 +110,10 @@ class Live:
     def forget(self, slot: int) -> None:
         """Слот снят: его память прочь (отметки — те, что начинаются «<номер>:»)."""
         with self._mem:
-            self.ping_failed.pop(int(slot), None)
+            self._ping_failed.pop(int(slot), None)
             self.channel_rx.pop(int(slot), None)
             self.channel_tx.pop(int(slot), None)
+            self._lift.pop(int(slot), None)
             self.told = {m for m in self.told if not m.startswith(f"{int(slot)}:")}
 
 

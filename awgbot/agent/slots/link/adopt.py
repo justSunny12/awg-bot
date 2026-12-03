@@ -16,11 +16,10 @@ from __future__ import annotations
 import logging
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _slot
+from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._host import ran_refused
 from awgbot.agent.slots.link.read import heads
-from awgbot.agent.slots.link.slotlink import slot_link
 from awgbot.agent.slots.model import GW_INTERFACE, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.proto.errors import ApiError
@@ -46,8 +45,8 @@ def _adopt(ctx: Ctx, row: SlotRow) -> None:
             return                                       # слот сняли или сменили, пока шёл такт
         try:
             peers = ctx.parts.lan.peer_lan_nets(SlotId(row.id))
-            ran = ctx.host.slot_put(slot_link(ctx, row.id, row.link_if, row.link_port, row.link_cidr, peers),
-                                    "adopt")
+            ran = ctx.host.slot_put(_keylink.slot_link(ctx, row.id, row.link_if, row.link_port, row.link_cidr,
+                                                       nets=peers), "adopt")
         except (HostRefused, ApiError) as e:
             log.warning("slots: линк %s не принят: %s", row.link_if, e)
             return

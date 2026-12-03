@@ -3,7 +3,9 @@
 Удачный замер помнится сутки (`routing_gw_ping_N` = «мс момент»), неудачный — пять минут в памяти процесса: при
 лежащем шлюзе каждое открытие карточки иначе стоило бы трёх пингов по две секунды. Шлюз не ответил — удачный замер
 снимается. Служба хоста не ответила (отказ, занята, молчит) — это не «шлюз не отвечает»: память не трогается,
-отказ отпускается общей формой. Память — у каждого слота своя.
+отказ отпускается общей формой. Память — у каждого слота своя; неудача — в памяти процесса под малым замком
+(`Live.ping_fail`), не под замком переходов: её читает каждое чтение линка, а замок переходов держится через шаги
+службы хоста.
 """
 from __future__ import annotations
 
@@ -35,8 +37,7 @@ def cached(ctx: Ctx, slot: int) -> Ping | None:
 
 
 def failed_recently(ctx: Ctx, slot: int) -> bool:
-    with ctx.live.lock:
-        at = ctx.live.ping_failed.get(int(slot))
+    at = ctx.live.ping_failed_at(int(slot))
     return at is not None and ctx.monotonic() - at < FAIL_TTL_S
 
 
@@ -45,14 +46,12 @@ def ping(ctx: Ctx, slot: int) -> int | None:
     ms = ctx.host.slot_ping(row.link_if)               # отказ службы хоста — как есть, память не тронута
     st = ctx.store.state
     if ms is None:
-        with ctx.live.lock:
-            ctx.live.ping_failed[row.id] = ctx.monotonic()
+        ctx.live.ping_fail(row.id, ctx.monotonic())
         if st.text("routing_gw_ping", row.id):
             with ctx.store.tx():
                 st.drop("routing_gw_ping", row.id)
         return None
-    with ctx.live.lock:
-        ctx.live.ping_failed.pop(row.id, None)
+    ctx.live.ping_ok(row.id)
     with ctx.store.tx():
         st.put("routing_gw_ping", f"{int(ms)} {ctx.clock.moment()}", row.id)
     return int(ms)

@@ -1,19 +1,29 @@
-"""_keylink.py — линк слота глазами смены ключей и сопряжения: каким его назвать службе хоста, что прочесть в его
-шлюзовой стороне. Без состояния — основа модуля: обе части ведут ключи одного линка (сопряжение ставит ключи токена
-и возвращает линк, смена ключей меняет их каналом) и читают его одинаково.
+"""_keylink.py — линк слота, каким его назвать службе хоста, и что прочесть в его шлюзовой стороне. Без состояния —
+основа модуля: линк ведут три части (линк — приём и снятие, сопряжение — ключи токена и возврат линка, смена
+ключей — новые ключи каналом), и называют его службе хоста одним сборщиком с одними правилами.
 
-`SlotLink` собирается из строки слота (или линка заявки без строки) при каждом шаге: адрес сервера в `Endpoint`
-шлюзовой стороны и период поддержания связи — живые значения на момент вызова (`configs.own_host`,
-`configs.keepalive`); подсети соседей по связи подсетей — только смене ключей (новая шлюзовая сторона несёт их в
-`AllowedIPs`; линк заявки сопряжения их не знает, как и в 4.2.0).
+`SlotLink` собирается из строки слота (или линка заявки без строки) при каждом шаге. Значения слота — из базы, а
+служба хоста пишет их в конфиги AWG обеих сторон: строка не по форме (перевод строки в подсети дал бы конфигу
+лишнюю строку) до службы хоста не доходит — `invalid{why: slot_row}`. База — не только свои записи: её приносит и
+восстановление копии.
+
+`endpoint_host` — собственный адрес сервера (`configs.own_host`: `network.self_host`, иначе адрес для
+пользователей) живым значением на момент вызова: после правки адреса конфиг шлюзовой стороны не несёт прежний до
+перезапуска агента; не задан или длиннее имени хоста — служба хоста возьмёт первый глобальный адрес интерфейса.
+`keepalive` — тем же значением, что у пиров устройств (`configs.keepalive`); не по форме — умолчание службы хоста.
+Подсети соседей по связи подсетей (префиксы, как в документе шлюзу) — приёму линка (`nets`, прочитанные им) и
+смене ключей (`peers`: новая шлюзовая сторона несёт их в `AllowedIPs`); линк заявки сопряжения их не знает, как и
+в 4.2.0.
 
 Шлюзовая сторона (`link.slot_side`) — секрет: из неё выводится ключ канала и в ней закрытый ключ шлюза; значения не
 пишутся ни в журнал, ни в события, ни в отказы.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
-from typing import Any
+import re
+from typing import Any, Final, Sequence
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots._ctx import Ctx, main_subnet
@@ -28,22 +38,48 @@ from awgbot.proto.types import IfName, Net4, Port
 
 log = logging.getLogger("awgbot.agent.slots")
 
+_LINK_IF: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")     # имя интерфейса линка — как его принимает скрипт
+_HOST_MAX: Final = 253
+_KEEPALIVE: Final = re.compile(r"\d{1,5}(-\d{1,5})?")
 
-def slot_link(ctx: Ctx, slot: int, iface: str, port: int, cidr: str, *, peers: bool = False) -> SlotLink:
-    """Линк слота для шага службы хоста; `peers` — с подсетями соседей по связи подсетей (не узнать — без них,
-    строкой журнала: смена ключей важнее)."""
-    host = str(ctx.configs.own_host() or "").strip() or None
-    keepalive = str(ctx.configs.keepalive() or "").strip() or None
+
+def _bad(slot: int) -> ApiError:
+    return ApiError("invalid", {"why": "slot_row", "slot": int(slot)})
+
+
+def _neighbours(ctx: Ctx, slot: int) -> tuple[Net4, ...]:
+    """Подсети соседей для смены ключей; не узнать — без них, строкой журнала: смена ключей важнее."""
+    try:
+        got = ctx.parts.lan.peer_lan_nets(SlotId(int(slot)))     # префиксы соседей, как в документе шлюзу
+        return tuple(dict.fromkeys(Net4(str(n)) for n in got))[:NEIGHBOURS]
+    except Exception as e:                                # noqa: BLE001 — соседей не узнать: линк без них
+        log.warning("slots: подсети соседей слота %s для смены ключей не прочитаны: %s", slot, e)
+        return ()
+
+
+def slot_link(ctx: Ctx, slot: int, iface: str, port: int, cidr: str, *, peers: bool = False,
+              nets: Sequence[str] | None = None) -> SlotLink:
+    """Линк слота для шага службы хоста; строка не по форме (имя, подсеть, порт) — `invalid{why: slot_row}`.
+    Подсети соседей: `nets` — уже прочитанные зовущим, как есть; `peers` — прочитать здесь (смена ключей); ни того,
+    ни другого — без них."""
+    try:
+        net = ipaddress.IPv4Network(str(cidr))
+    except ValueError:
+        raise _bad(slot) from None
+    if str(net) != str(cidr) or net.prefixlen > 30 or not 1 <= int(port) <= 65535 \
+            or not _LINK_IF.fullmatch(str(iface)):
+        raise _bad(slot)
+    host = str(ctx.configs.own_host() or "").strip()
+    keepalive = str(ctx.configs.keepalive() or "").strip()
     subnet = main_subnet(ctx)
-    nets: tuple[Net4, ...] = ()
-    if peers:
-        try:
-            got = ctx.parts.lan.peer_lan_nets(SlotId(int(slot)))     # префиксы соседей, как в документе шлюзу
-            nets = tuple(dict.fromkeys(Net4(str(n)) for n in got))[:NEIGHBOURS]
-        except Exception as e:                            # noqa: BLE001 — соседей не узнать: линк без них
-            log.warning("slots: подсети соседей слота %s для смены ключей не прочитаны: %s", slot, e)
-    return SlotLink(iface=IfName(iface), port=Port(int(port)), net=Net4(cidr), endpoint_host=host, keepalive=keepalive,
-                    peer_lan_nets=nets, client_subnet=None if subnet is None else Net4(subnet))
+    if nets is not None:
+        got = tuple(Net4(str(n)) for n in nets)
+    else:
+        got = _neighbours(ctx, slot) if peers else ()
+    return SlotLink(iface=IfName(iface), port=Port(int(port)), net=Net4(str(net)),
+                    endpoint_host=host if host and len(host) <= _HOST_MAX else None,
+                    keepalive=keepalive if _KEEPALIVE.fullmatch(keepalive) else None,
+                    peer_lan_nets=got, client_subnet=None if subnet is None else Net4(subnet))
 
 
 def ran_ok(op: str, ran: Ran[Any]) -> None:
