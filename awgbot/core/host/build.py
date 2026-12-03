@@ -12,5 +12,7 @@ from awgbot.core.os.base import Base, Built
 def build(base: Base) -> Built:
     return Built("host", api.Api, HostOps(base.host, base.jobs, scripts=base.paths.scripts,
                                           data_dir=base.paths.agent_data, scale=base.scale),
-                 staged=base.dirs(posixpath.dirname(SSHD_CONFIG), SSHD_DROPIN_DIR, posixpath.dirname(SOCKET_DROPIN),
-                                  posixpath.dirname(AWG_STATE)))
+                 staged=base.dirs(posixpath.dirname(AWG_STATE)),
+                 # каталоги sshd и systemd — общие: уборке там — только свои имена; в `sshd_config.d`
+                 # порт правится в любом `*.conf`, который там лежит
+                 owned=base.own(SSHD_CONFIG, f"{SSHD_DROPIN_DIR}/*.conf", SOCKET_DROPIN))

@@ -1,11 +1,14 @@
 """Остатки записей подменой, оборванных прежним процессом (SIGKILL, питание), — прочь на старте службы
 хоста, до открытия сокета (шаг `restore`), во всех каталогах, куда она пишет файлы подменой; принятый образ
-пишется после «перезагрузки» с тем же номером процесса.
+пишется после «перезагрузки» с тем же номером процесса. В общих каталогах системы (`/etc`, каталоги sshd,
+systemd, резолвера, nftables) — только остатки имён, которые там пишет служба хоста.
 
 Цена ошибки: остаток `.<имя>.<pid>.<хвост>.tmp` с закрытым ключом остаётся в каталоге конфигов AWG навсегда
 и уходит в снимок данных; уборка после открытия сокета снимает файл идущего вызова; уборка, сверяющая номер
 процесса, пропускает файл прежнего процесса с тем же номером (после перезагрузки он повторяется); временное
-имя принятого образа без хвоста отказывает каждой записи ресурса после перезагрузки.
+имя принятого образа без хвоста отказывает каждой записи ресурса после перезагрузки; общий шаблон в `/etc`
+снимает временный файл другой программы, которая пишет его в этот момент; модуль, переставший называть
+каталог, оставляет там остатки с ключами или секретом окружения.
 """
 from __future__ import annotations
 
@@ -13,14 +16,23 @@ import logging
 import os
 from pathlib import Path
 
+import pytest
+
+from awgbot.core import main, server
 from awgbot.core.desired import Desired
 
 from tests5.kit.core import assembly
 from tests5.kit.core.system import AWG_DIR, CORE_STATE
 
 PID = os.getpid()
-DIRS = (AWG_DIR, f"{CORE_STATE}/iface", f"{CORE_STATE}/desired", "/var/lib/awg-gw", "/etc/awg-gw",
-        "/etc/systemd/system", "/etc/nftables.d")
+RECORDS = "/etc/awgbot-admin-dns/records.d"
+# свои каталоги службы хоста — общий шаблон временной записи
+DIRS = (AWG_DIR, CORE_STATE, f"{CORE_STATE}/iface", f"{CORE_STATE}/desired", "/var/lib/awg-gw", "/var/lib/awg-gw/feed",
+        "/etc/awg-gw", "/etc/awg-bot", "/etc/awg-bot/core", RECORDS)
+# общие каталоги системы → имена, которые там пишет служба хоста
+SHARED = {"/etc": ("nftables.conf",), "/etc/nftables.d": ("awg-bot-guard.nft",), "/etc/ssh": ("sshd_config",),
+          "/etc/ssh/sshd_config.d": ("*.conf",), "/etc/systemd/system": ("awg-link-gw.service",),
+          "/etc/systemd/system/ssh.socket.d": ("awg-bot.conf",), "/etc/dnsmasq.d": ("awgbot-routing.conf",)}
 
 
 def _plant(system):
@@ -76,3 +88,49 @@ def test_an_image_is_written_after_a_restart_with_the_same_process_number(tmp_pa
     store.open()
     applied = store.put("fw.json", {"a": 1}, 1, lambda _prev: None)
     assert applied.changed and store.get("fw.json") is not None
+
+
+def test_in_shared_system_folders_the_start_takes_only_its_own_names(core_system, core_env):
+    core = assembly.assemble(core_env)
+    try:
+        left, kept = [], []
+        for folder, names in SHARED.items():
+            own = names[0].replace("*", "50-cloud-init")
+            left.append(f"{folder}/.{own}.123.deadbeef.tmp")
+            kept += [f"{folder}/.other.123.deadbeef.tmp", f"{folder}/.wg0.json.{PID}.0a1b2c3d.tmp"]
+        for path in (*left, *kept):
+            core_system.file(path, "DUMMY\n", 0o600)
+        core.restore()
+        assert [p for p in left if core_system.exists(p)] == [], "остаток своей записи пережил старт"
+        assert [p for p in kept if not core_system.exists(p)] == [], "уборка сняла чужой временный файл"
+    finally:
+        assembly.close(core)
+
+
+@pytest.mark.parametrize("role", ["server", "gateway"])
+def test_every_module_names_the_folders_it_writes_to(core_system, role):
+    base = main.base_of(main.configured(core_system.env(role=role)))
+    built = [make(base) for make in server.ORDER]
+    general = {d for b in built for d in b.staged}
+    owned = {(d, n) for b in built for d, names in b.owned for n in names}
+    mine = set(DIRS) - {f"{CORE_STATE}/desired"} - ({f"{CORE_STATE}/iface"} if role == "gateway" else set())
+    assert general == {base.real(d) for d in mine}
+    assert {d for b in built for d in b.scratch} == {base.real(f"{CORE_STATE}/link")}
+    assert owned == {(base.real(d), n) for d, names in SHARED.items() for n in names}
+    assert not general & {base.real(d) for d in SHARED}, "общий каталог системы — под общим шаблоном"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root снимает файл и из закрытого каталога")
+def test_a_leftover_that_stays_is_counted_in_the_log(core_system, core_env, caplog):
+    core = assembly.assemble(core_env)
+    core_system.file(f"{RECORDS}/.awg-smb.conf.{PID}.0a1b2c3d.tmp", "PrivateKey = DUMMY\n", 0o600)
+    folder = core_system.path(RECORDS)                 # туда на старте не пишет ни один модуль
+    try:
+        caplog.set_level(logging.WARNING, logger="awgbot.core")
+        folder.chmod(0o500)
+        core.restore()
+        assert [r.args for r in caplog.records if r.args and r.args[-1] == 1], "строки о неснятом остатке нет"
+        assert not any("PrivateKey" in r.getMessage() or AWG_DIR in r.getMessage() for r in caplog.records)
+    finally:
+        folder.chmod(0o700)
+        assembly.close(core)

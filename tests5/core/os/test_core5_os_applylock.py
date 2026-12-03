@@ -139,3 +139,64 @@ def test_a_script_run_does_not_go_under_the_transaction_and_waits_for_its_end(pa
     assert ran.is_set(), "прогон не пошёл после конца транзакции"
     lock.hold(1.0)                                    # прогон кончился — его flock отпущен
     assert lock.release() is True
+
+
+def test_a_brief_after_release_waits_for_the_one_inside_and_then_goes_under_the_next_hold(path, monkeypatch):
+    """Замок, отпущенный транзакцией, доживает у короткой правки A: правка B его не занимает, пока A
+    не вышла (иначе новые правки держали бы его без конца), а ждущий `hold` берёт его после A — B
+    flock не перехватывает и идёт уже под новой транзакцией."""
+    from awgbot.core.os import applylock
+
+    lock = ApplyLock(path)
+    real_sleep = time.sleep
+    order: list[str] = []
+    moved, a_in, a_go, b_go, h_done = (threading.Event() for _ in range(5))
+    box: dict[str, object] = {}
+
+    def sleep(seconds: float) -> None:            # круг ожидания flock у B — событием, а не временем
+        if threading.current_thread() is box.get("b"):
+            order.append("waits")
+            moved.set()
+            assert b_go.wait(LIMIT_S)
+            return
+        real_sleep(seconds)
+    monkeypatch.setattr(applylock.time, "sleep", sleep)
+
+    def brief_a() -> None:
+        with lock.brief(LIMIT_S):
+            a_in.set()
+            assert a_go.wait(LIMIT_S)
+
+    def brief_b() -> None:
+        with lock.brief(LIMIT_S):
+            box["under_txn"] = lock.held
+            order.append("in")
+            moved.set()
+
+    def hold() -> None:
+        try:
+            lock.hold(LIMIT_S)
+        except ApiError as e:
+            box["err"] = e
+        h_done.set()
+
+    lock.hold(LIMIT_S)
+    a = threading.Thread(target=brief_a, daemon=True)
+    a.start()
+    assert a_in.wait(LIMIT_S)
+    assert lock.release() is True                 # A ещё внутри: замок доживает у неё
+    b = threading.Thread(target=brief_b, daemon=True)
+    box["b"] = b
+    b.start()
+    assert moved.wait(LIMIT_S)
+    assert order[0] == "waits", "правка заняла замок, отпущенный транзакцией"
+    h = threading.Thread(target=hold, daemon=True)
+    h.start()
+    a_go.set()
+    a.join(LIMIT_S)
+    assert h_done.wait(LIMIT_S) and "err" not in box, "ждущая транзакция не взяла замок после A"
+    assert lock.held and order == ["waits"]
+    b_go.set()
+    b.join(LIMIT_S)
+    assert order == ["waits", "in"] and box["under_txn"] is True, "правка B перехватила flock"
+    assert lock.release() is True

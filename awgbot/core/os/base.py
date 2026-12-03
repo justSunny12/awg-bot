@@ -12,6 +12,7 @@ Built`: исполнитель своего договора (`api.Api`) над 
 """
 from __future__ import annotations
 
+import posixpath
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Final, Literal
@@ -75,6 +76,15 @@ class Base:
         """Каталоги хоста `paths` (`None` — пропуск) — настоящими путями, без повторов."""
         return tuple(dict.fromkeys(self.real(str(p).rstrip("/") or "/") for p in paths if p is not None))
 
+    def own(self, *files: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        """Свои файлы хоста `files` в общих каталогах системы — парами «каталог (настоящий путь) →
+        шаблоны своих имён» (`*` в имени — любые имена, которые модуль там пишет), без повторов."""
+        out: dict[str, dict[str, None]] = {}
+        for path in files:
+            folder, name = posixpath.split(path)
+            out.setdefault(self.real(folder or "/"), {})[name] = None
+        return tuple((folder, tuple(names)) for folder, names in out.items())
+
 
 @dataclass(frozen=True)
 class Built:
@@ -86,9 +96,11 @@ class Built:
     - `stop` — при остановке, в обратном порядке модулей: что модуль сохраняет напоследок.
     Отказ шага одного модуля шагов остальных не отменяет.
 
-    `staged` — каталоги (настоящие пути), куда модуль пишет файлы подменой, `scratch` — каталоги
-    одних копий на вызов: остатки оборванных записей в них убирает старт службы хоста раньше
-    `restore` (`fileops.sweep_staged`)."""
+    `staged` — свои каталоги (настоящие пути), куда модуль пишет файлы подменой, `scratch` — каталоги
+    одних копий на вызов, `owned` — общие каталоги системы (`/etc`, `/etc/ssh`, `/etc/systemd/system`…)
+    с шаблонами имён, которые модуль там пишет (`Base.own`): остатки оборванных записей в них убирает
+    старт службы хоста раньше `restore` (`fileops.sweep_staged`), в общих — только остатки своих
+    имён: временный файл другой программы по тому же соглашению об именах там не трогается."""
     module: str
     api: type
     impl: object
@@ -98,6 +110,7 @@ class Built:
     stop: Step | None = None
     staged: tuple[str, ...] = ()
     scratch: tuple[str, ...] = ()
+    owned: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 __all__ = ["Step", "Role", "ROLES", "Paths", "Base", "Built"]

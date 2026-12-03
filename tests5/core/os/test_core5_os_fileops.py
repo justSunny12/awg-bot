@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import threading
 
+import pytest
+
 from awgbot.core.os import fileops
 
 LIMIT_S = 20.0                       # потолок ожидания события в тесте
@@ -59,3 +61,22 @@ def test_a_failed_write_leaves_no_staged_file(tmp_path):
     else:
         raise AssertionError("запись на место каталога прошла")
     assert sorted(os.listdir(tmp_path)) == ["link.conf"], "временный файл остался после отказа"
+
+
+def test_the_sweep_in_a_shared_folder_takes_only_its_own_names(tmp_path):
+    for name in (".other.123.deadbeef.tmp", ".nftables.conf.123.deadbeef.tmp", ".x.conf.9.0a1b2c3d.tmp",
+                 ".x.conf.d.9.0a1b2c3d.tmp", "nftables.conf"):
+        (tmp_path / name).write_text("DUMMY")
+    assert fileops.sweep_staged(str(tmp_path), names=("nftables.conf", "*.conf")) == (2, 0)
+    assert sorted(os.listdir(tmp_path)) == [".other.123.deadbeef.tmp", ".x.conf.d.9.0a1b2c3d.tmp", "nftables.conf"]
+    assert fileops.sweep_staged(str(tmp_path)) == (2, 0)              # свой каталог — общий шаблон
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root снимает файл и из закрытого каталога")
+def test_a_leftover_that_does_not_go_is_counted(tmp_path):
+    (tmp_path / ".wg0.conf.1.0a1b2c3d.tmp").write_text("DUMMY")
+    tmp_path.chmod(0o500)
+    try:
+        assert fileops.sweep_staged(str(tmp_path)) == (0, 1)
+    finally:
+        tmp_path.chmod(0o700)

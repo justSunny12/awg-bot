@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import errno
+import fnmatch
 import os
 import re
 import secrets
@@ -31,8 +32,8 @@ from awgbot.proto.errors import ApiError, invalid
 READ_MAX: Final = 1 << 20               # байт файла хоста, читаемого целиком
 COPY_CHUNK: Final = 1 << 20             # байт за одно чтение дескриптора
 # временное имя записи подменой — `.<имя>.<pid>.<хвост>.tmp`: по нему и только по нему старт службы хоста
-# узнаёт остаток записи, оборванной SIGKILL или питанием (`sweep_staged`)
-_STAGED: Final = re.compile(r"\..+\.[0-9]+\.[0-9a-f]{8}\.tmp")
+# узнаёт остаток записи, оборванной SIGKILL или питанием (`sweep_staged`); группа — имя записываемого файла
+_STAGED: Final = re.compile(r"\.(.+)\.[0-9]+\.[0-9a-f]{8}\.tmp")
 
 
 @dataclass(frozen=True)
@@ -175,27 +176,39 @@ def staged_name(name: str) -> str:
     return f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
 
 
-def sweep_staged(folder: str, *, scratch: bool = False) -> int:
+def sweep_staged(folder: str, *, scratch: bool = False,
+                 names: tuple[str, ...] | None = None) -> tuple[int, int]:
     """Остатки оборванных записей в каталоге `folder` (настоящий путь) — прочь; ответ — сколько
-    убрано. Зовётся только на старте службы хоста, до открытия сокета: идущих записей ещё нет, и
-    номер процесса в имени не сверяется — после перезагрузки он повторяется. Убираются только
-    файлы и ссылки с именем временной записи (`scratch` — каталог одних копий на вызов: всё, кроме
-    каталогов); рабочие и чужие файлы каталога не трогаются. Каталога нет или он не читается — 0:
-    уборка — не повод не подняться."""
+    убрано и сколько осталось неснятыми (отказ `unlink`). Зовётся только на старте службы хоста,
+    до открытия сокета: идущих записей ещё нет, и номер процесса в имени не сверяется — после
+    перезагрузки он повторяется. Убираются только файлы и ссылки с именем временной записи
+    (`scratch` — каталог одних копий на вызов: всё, кроме каталогов); `names` — общий каталог
+    системы: только временные записи файлов с этими именами (шаблоны `fnmatch`), временный файл
+    другой программы по тому же соглашению там не трогается. Рабочие и чужие файлы каталога не
+    трогаются. Каталога нет или он не читается — (0, 0): уборка — не повод не подняться."""
     try:
-        names = os.listdir(folder)
+        entries = os.listdir(folder)
     except OSError:
-        return 0
-    done = 0
-    for name in names:
-        if not scratch and _STAGED.fullmatch(name) is None:
-            continue
+        return 0, 0
+    done = left = 0
+    for name in entries:
+        if not scratch:
+            found = _STAGED.fullmatch(name)
+            if found is None or (names is not None
+                                 and not any(fnmatch.fnmatchcase(found.group(1), own) for own in names)):
+                continue
         path = os.path.join(folder, name)
         try:
             if stat.S_ISDIR(os.lstat(path).st_mode):
                 continue
-            os.unlink(path)
         except OSError:
+            continue                                 # пропал между чтением каталога и проверкой — снимать нечего
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            left += 1
             continue
         done += 1
     if done:
@@ -203,7 +216,7 @@ def sweep_staged(folder: str, *, scratch: bool = False) -> int:
             sync_dir(folder)
         except OSError:
             pass
-    return done
+    return done, left
 
 
 def sync_dir(folder: str) -> None:

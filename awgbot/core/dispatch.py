@@ -78,7 +78,8 @@ def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None,
         out.add(one.module, one.api, one.impl, clients={op: CLASSES for op in names})
     _check_registry(reg, present)
     leftovers = _leftovers((*staged, *(d for b in built for d in b.staged)),
-                           tuple(d for b in built for d in b.scratch))
+                           tuple(d for b in built for d in b.scratch),
+                           tuple(pair for b in built for pair in b.owned))
     return Core(out, _each(leftovers, *(b.restore for b in built)), _each(*(b.check for b in built)),
                 _each(*(b.stop for b in reversed(built))), _each(*(b.settle for b in built)))
 
@@ -169,14 +170,27 @@ def classify(agent_uid: int | None, *,
     return of
 
 
-def _leftovers(staged: Sequence[str], scratch: Sequence[str]) -> Step:
+def _leftovers(staged: Sequence[str], scratch: Sequence[str],
+               owned: Sequence[tuple[str, tuple[str, ...]]]) -> Step:
     """Остатки записей подменой, оборванных прежним процессом (в них бывают закрытые ключи), — прочь
-    до первой операции: идущих записей ещё нет, сверять «свои» не с чем. В журнал — только число."""
+    до первой операции: идущих записей ещё нет, сверять «свои» не с чем. Общий каталог системы
+    (`owned`) — только остатки имён, которые там пишут модули; каталог, который другой модуль назвал
+    своим, убирается целиком по общему правилу. В журнал — только числа: пути и имена остатков
+    назвали бы файлы с ключами."""
+    names: dict[str, dict[str, None]] = {}
+    for folder, own in owned:
+        names.setdefault(folder, {}).update(dict.fromkeys(own))
+    plain = dict.fromkeys(staged)
+
     def run() -> None:
-        done = sum(sweep_staged(d) for d in dict.fromkeys(staged))
-        done += sum(sweep_staged(d, scratch=True) for d in dict.fromkeys(scratch))
+        counts = [sweep_staged(d) for d in plain]
+        counts += [sweep_staged(d, scratch=True) for d in dict.fromkeys(scratch)]
+        counts += [sweep_staged(d, names=tuple(own)) for d, own in names.items() if d not in plain]
+        done, left = sum(c[0] for c in counts), sum(c[1] for c in counts)
         if done:
             log.warning("старт: убраны остатки оборванных записей — %d", done)
+        if left:
+            log.warning("старт: не сняты остатки оборванных записей — %d", left)
     return run
 
 
