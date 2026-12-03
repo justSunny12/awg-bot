@@ -103,6 +103,13 @@ class Ifaces(Protocol):
         таблицы и настроек. Мгновенная: служба хоста не спрашивается (чтениям устройств нужны только имена, а
         зависшая служба хоста стоила бы им срок чтения на каждый интерфейс)."""
 
+    @read
+    @internal
+    def iface(self, iface: IfName) -> Iface:
+        """Один интерфейс сервера по имени — та же строка, что у него в `ifaces`, без чтения остальных: выдаче
+        адреса нужна подсеть одного интерфейса, а каждый лишний стоит срок чтения службы хоста. Не интерфейс
+        сервера — `failed{why: no_iface}`."""
+
     @read(secret=True)
     @internal
     def params(self, iface: IfName) -> Params:
@@ -205,7 +212,7 @@ class Api(Service, Ifaces, Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
-_IFACES: Final = frozenset({"ifaces", "iface_names", "params", "occupied", "iface_define",
+_IFACES: Final = frozenset({"ifaces", "iface_names", "iface", "params", "occupied", "iface_define",
                             "iface_promote", "iface_retire", "put", "drop", "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})

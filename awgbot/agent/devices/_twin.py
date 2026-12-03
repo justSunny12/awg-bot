@@ -15,11 +15,12 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.devices._add import birth
-from awgbot.agent.devices._core import Core
+from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices.store import Row
 from awgbot.proto.types import IfName, WgKey
 
 MIGRATION: Final = "migration"                           # причина архива записи, снятой переездом
+NO_IFACE: Final = "no_iface"                             # как отказ `peers`: интерфейса окна уже нет
 
 
 def twin_add(core: Core, device: DeviceId, iface: IfName) -> DeviceId:
@@ -34,6 +35,9 @@ def twin_add(core: Core, device: DeviceId, iface: IfName) -> DeviceId:
                 return int(have["id"])
             lanes = list(peering.lanes())
             lane = next((x for x in lanes if x.name == iface), None)
+            if lane is None and prefix is not None:
+                # окно сняли, пока читалась его подсеть: тот же отказ, что дало бы само чтение после снятия
+                raise failed(NO_IFACE, iface=iface)
             if lane is None:
                 raise RuntimeError(f"интерфейса {iface} нет среди интерфейсов устройств")
             if prefix is not None:

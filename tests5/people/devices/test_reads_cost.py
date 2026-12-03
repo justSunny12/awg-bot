@@ -8,10 +8,7 @@
 """
 from __future__ import annotations
 
-import pytest
-
 from awgbot.agent.devices.store import Store
-from awgbot.agent.kernel.host import HostRefused
 
 from ..sqlcount import traced
 from ._make import MAIN, NEXT
@@ -96,18 +93,20 @@ def test_wire_and_all_say_what_the_card_says(w):
 
 
 def test_reads_of_devices_do_not_ask_the_subnet(w):
+    """Подставная `prefix` отвечает, как настоящая: отказ службы хоста `Peering.prefix` не поднимает — берёт
+    подсеть из настроек; поэтому сверяется число вопросов, а не отказ."""
     p = w.user(700)
     d = w.dev(p)
-    w.wires.refuse("prefix")
     asked = len(w.wires.port.calls_of("prefix"))
     w.devices.list(p)
     w.devices.get(d)
     w.devices.wire()
     w.devices.all()
     w.devices.of_profile(p)
+    w.devices.pair(d)
     assert len(w.wires.port.calls_of("prefix")) == asked, "чтение устройств спросило подсеть у службы хоста"
-    with pytest.raises(HostRefused):
-        w.dev(p, "second")                               # выдаче адреса подсеть нужна
+    w.dev(p, "second")
+    assert len(w.wires.port.calls_of("prefix")) == asked + 1, "выдача адреса не спросила подсеть"
 
 
 def test_a_new_address_comes_from_the_subnet_the_port_names(w):

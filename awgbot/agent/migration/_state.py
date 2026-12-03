@@ -24,7 +24,7 @@ from typing import Final, cast
 
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window
+from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, PREPARING, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE,
                                           Blocked, Generation, MigrationState, Prepared, PreparePreview, Stage)
 from awgbot.agent.peers.model import DOWN, Defined, Head
@@ -59,7 +59,8 @@ def driven_target(g: AwgGen) -> int | None:
 
 
 def running(c: Ctx) -> bool:
-    return c.store.running() and window(c) is not None
+    """Окно — по имени, без службы хоста: этим читают переезд чтения устройств и проверки прав."""
+    return c.store.running() and window_name(c) is not None
 
 
 def driven(c: Ctx) -> int | None:
@@ -78,7 +79,7 @@ def blocked(c: Ctx) -> tuple[Blocked | None, int | None]:
         return "generation", target
     if running(c):
         return "running", None
-    if window(c) is not None:
+    if window_name(c) is not None:
         return "prepared", None
     return None, None
 
@@ -86,7 +87,7 @@ def blocked(c: Ctx) -> tuple[Blocked | None, int | None]:
 def state(c: Ctx) -> MigrationState:
     """`preparing` — только пока этот процесс держит замок подготовки: занятое имя само ничего не блокирует, а
     чтение службы хоста на каждый показ экрана отказывало бы при её молчании."""
-    win = window(c)
+    win = window_name(c)
     on = c.store.running() and win is not None
     busy = c.prep.busy()
     stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if busy else "off"
@@ -94,7 +95,7 @@ def state(c: Ctx) -> MigrationState:
     if why is None and busy:
         why = PREPARING
     at = c.store.restart_at()
-    return MigrationState(stage=stage, blocked=why, interface=str(win.name) if win is not None else "",
+    return MigrationState(stage=stage, blocked=why, interface=win or "",
                           generation=target, restart=c.store.restart(), restart_at=Moment(at) if at else None)
 
 

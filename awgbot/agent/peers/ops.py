@@ -44,6 +44,9 @@ class Peers:
     def iface_names(self) -> list[IfName]:
         return [x.name for x in self._lanes.lanes()]
 
+    def iface(self, iface: IfName) -> Iface:
+        return self._lanes.iface(self._lanes.lane(iface))
+
     def params(self, iface: IfName) -> Params:
         return self._lanes.params(iface)
 

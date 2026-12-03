@@ -1,0 +1,57 @@
+"""Пока переезд идёт, чтения устройств и проверка прав человека узнают окно без службы хоста: подсеть и порт окна
+(`peers.ifaces`) им не нужны.
+
+Цена ошибки: зависшая служба хоста в окне переезда стоит каждому чтению устройств, сверке ядра и каждому запросу
+человека с профилем срок чтения на каждый интерфейс.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from awgbot.agent.access import build as access_build
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.dispatch import Session
+from awgbot.proto.errors import HostRefusal
+
+from ._make import Mig
+
+
+@dataclass(frozen=True)
+class _Op:
+    name: str
+
+
+def test_reads_and_rights_do_not_ask_the_host_while_moving(tmp_path):
+    w = Mig(tmp_path)
+    p = w.user(700)
+    d = w.dev(p)
+    w.started()
+    assert w.reloc.state().open, "переезд не идёт"
+    # служба хоста молчит: чтение параметров интерфейсов отказывает сроком
+    w.peers.api.reset("ifaces").raises("ifaces", HostRefused(HostRefusal(op="iface.params", code="timeout")))
+    asked, host = len(w.peers.api.calls_of("ifaces")), len(w.host.calls)
+    w.devices.list(p)
+    w.devices.get(d)
+    w.devices.all()
+    w.devices.of_profile(p)
+    w.devices.held(p)
+    w.devices.lent(p)
+    w.devices.unassigned()
+    w.devices.pair(d)
+    g = access_build.guard(w.layers["access"].built)
+    session = Session("bot")
+    g.authorize(session, "telegram:700", _Op("devices.list"))
+    g.authorize_args(session, "telegram:700", _Op("devices.list"), {"profile": p})
+    assert len(w.peers.api.calls_of("ifaces")) == asked, "окно переезда узнано через параметры интерфейсов"
+    assert len(w.host.calls) == host, "чтение устройств или прав спросило службу хоста"
+
+
+def test_the_state_names_the_window_as_the_full_read_does(tmp_path):
+    w = Mig(tmp_path)
+    assert w.migration.state().interface == ""
+    w.prepared()
+    win = next(i.name for i in w.peers.api.ifaces() if i.role == "moving")
+    assert (w.migration.state().stage, w.migration.state().interface) == ("prepared", win)
+    with w.admin_as():
+        w.migration.start()
+    assert (w.migration.state().stage, w.migration.state().interface) == ("running", win)

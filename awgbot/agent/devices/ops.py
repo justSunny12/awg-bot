@@ -52,6 +52,13 @@ class Devices:
                         for b in found]
         return Party(profile=profile, name=prof.name, bindings=bindings)
 
+    def _side(self, seen: dict[int, Party], profile: int) -> Party:
+        """Сторона ответа из многих записей — раз на разный профиль, а не на запись: у держателя все переданные
+        устройства часто одного владельца, и профиль с привязками читался бы на каждое."""
+        if profile not in seen:
+            seen[profile] = self._party(profile)
+        return seen[profile]
+
     # ── чтение ───────────────────────────────────────────────────────────────
     def get(self, device: DeviceId) -> Device:
         return self._core.get(device)
@@ -84,7 +91,8 @@ class Devices:
             rows = core.store.held(holder, view.relocating.show_new)
             handovers = core.handovers() if rows else frozenset()
             pairs = core.pairs(rows)
-            return [Held(device=core.device(r, view, pairs, handovers), owner=self._party(int(r["client_id"])))
+            seen: dict[int, Party] = {}
+            return [Held(device=core.device(r, view, pairs, handovers), owner=self._side(seen, int(r["client_id"])))
                     for r in rows]
 
     def lent(self, profile: ProfileId) -> builtins.list[Lent]:
@@ -94,8 +102,9 @@ class Devices:
             rows = core.store.lent(profile, view.relocating.show_new)
             handovers = core.handovers() if rows else frozenset()
             pairs = core.pairs(rows)
+            seen: dict[int, Party] = {}
             return [Lent(device=core.device(r, view, pairs, handovers),
-                         holder=self._party(int(r["holder_client_id"]))) for r in rows]
+                         holder=self._side(seen, int(r["holder_client_id"]))) for r in rows]
 
     def seats(self, profile: ProfileId) -> Seat:
         with self._core.store.snapshot():
@@ -170,7 +179,8 @@ class Devices:
             row = core.store.get(device)
             if row is None:
                 return []
-            return [core.device(r, core.view()) for r in core.pair(row)]
+            view = core.view()
+            return [core.device(r, view) for r in core.pair(row)]
 
     def secret(self, device: DeviceId) -> Secret:
         core = self._core

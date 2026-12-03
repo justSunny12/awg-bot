@@ -61,6 +61,12 @@ class Api(Protocol):
 
     @read
     @internal
+    def profiles_with(self, reason: Reason) -> list[ProfileId]:
+        """Профили, на которых стоит причина `reason`, — одним чтением масок, без показа: `shown` спрашивает вид
+        приостановки по профилю, а списку подписок нужна только сама причина. Мгновенная."""
+
+    @read
+    @internal
     def closed(self) -> list[Addr4]:
         """Адреса записей устройств, у которых есть хоть одна причина (обе записи пары; устройства
         в слотах шлюзов — нет), по возрастанию: отчёту восстановления копии (`backups` — какие
@@ -129,7 +135,7 @@ class Api(Protocol):
         целиком. Ответ — число исправлений. Зовёт такт `blocks.sync`. Ходит к службе хоста."""
 
 
-_ALL: Final = frozenset({"device", "devices", "profile", "profiles", "closed", "device_block", "device_unblock",
+_ALL: Final = frozenset({"device", "devices", "profile", "profiles", "profiles_with", "closed", "device_block", "device_unblock",
                          "profile_block", "profile_unblock", "device_put", "profile_put", "sync"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 

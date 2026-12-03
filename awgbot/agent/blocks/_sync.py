@@ -31,11 +31,13 @@ def _boot(core: Core) -> str | None:
 
 
 def sync(core: Core, prune: bool) -> int:
-    records = core.devices.all()
+    # строки записей одним запросом: такту нужны номер, адрес и признак слота, а не карточки с кодами передачи
+    # и окном переезда
+    records = core.devices.wire()
     masks = core.store.devices()
     known = {str(d.address) for d in records}
     skip = {str(d.address) for d in records if d.gateway}
-    wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.id), 0)}
+    wanted = {str(d.address) for d in records if not d.gateway and masks.get(int(d.device), 0)}
     wanted -= skip
     if prune:
         try:

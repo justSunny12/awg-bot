@@ -96,6 +96,7 @@ class Peers:
         self.confs: dict[str, Head] = {}              # конфиги каталога AWG без строки интерфейса (остаются и погашенными)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
+        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces()])
         self.api.answer_with("iface_define", self._define)
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)

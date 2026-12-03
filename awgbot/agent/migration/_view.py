@@ -39,8 +39,18 @@ def main(c: Ctx) -> Iface:
 
 
 def window(c: Ctx) -> Iface | None:
-    """Интерфейс окна переезда (второй), пока он заведён."""
+    """Интерфейс окна переезда (второй), пока он заведён, — с подсетью и портом со слов службы хоста: только тем,
+    кому они нужны (экран и обзор переезда, двойник). Есть ли окно и как его зовут — `window_name`."""
     return next((i for i in c.peers.ifaces() if i.role == "moving"), None)
+
+
+def window_name(c: Ctx) -> str | None:
+    """Имя интерфейса окна переезда, пока он заведён, — без службы хоста. `iface_names` отдаёт интерфейсы в порядке
+    `ifaces`: основной первым, за ним — только окно, так что имя то же, что у `window`. Окно читают каждое чтение
+    устройств и каждая проверка прав человека с профилем: подсеть и порт им не нужны, а зависшая служба хоста стоила
+    бы каждому из них срок чтения на каждый интерфейс."""
+    names = c.peers.iface_names()
+    return str(names[1]) if len(names) > 1 else None
 
 
 def prefix_of(net: str) -> str:
@@ -143,4 +153,5 @@ class Names:
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "live", "main",
-           "migratable", "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "seen_ts", "window"]
+           "migratable", "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "seen_ts", "window",
+           "window_name"]

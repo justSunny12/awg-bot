@@ -113,6 +113,11 @@ class Blocks:
                 out.append(ProfileClosure(profile=profile, reasons=found.reasons, shown=found.shown))
             return out
 
+    def profiles_with(self, reason: Reason) -> list[ProfileId]:
+        bit = BITS[reason]
+        with self._core.store.snapshot():
+            return [profile for profile, mask in self._core.store.profiles() if mask & bit]
+
     def closed(self) -> list[Addr4]:
         core = self._core
         with core.store.snapshot():

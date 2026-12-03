@@ -13,7 +13,7 @@ from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
 class Peering(Protocol):
     """Пир на хосте — порт; исполнение — `peers/serves.py::Peering` над операциями модуля
-    `peers` (`iface_names`, `ifaces`, `params(iface).psk`, `occupied`, `put`, `drop`). Отказ службы хоста —
+    `peers` (`iface_names`, `iface`, `params(iface).psk`, `occupied`, `put`, `drop`). Отказ службы хоста —
     `kernel.host.HostRefused` (клиенту — `unavailable{via: "core", op, code, why, detail}`)."""
 
     def lanes(self) -> list[Lane]:

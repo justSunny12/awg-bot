@@ -11,7 +11,7 @@ from awgbot.agent.devices.model import Relocating
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _auto, _exits, _promote, _report, _start, _state, _watch
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import failed, window
+from awgbot.agent.migration._view import failed, window, window_name
 from awgbot.agent.migration.jobs import PREPARE_JOB
 from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, DeviceName, DeviceRow, Finished, FinishPreview,
                                           Generation, MigrationState, Orphan, Overview, Prepared, PreparePreview,
@@ -107,9 +107,9 @@ class Migration:
     def _protocol_id(self, iface: IfName) -> str | None:
         """Пиры интерфейса окна — на идентификаторе протокола поставки (старые ссылки остаются со старым: он
         вморожен в каждую выданную); интерфейс, ставший основным, до перезапуска — тоже."""
-        win = window(self._c)
+        win = window_name(self._c)                      # сборке конфига нужно только имя окна
         promoted = self._c.store.restart()
-        if (win is not None and str(iface) == str(win.name)) or (promoted and str(iface) == promoted):
+        if (win is not None and str(iface) == win) or (promoted and str(iface) == promoted):
             return _state.supply(self._c).protocol_id or None
         return None
 

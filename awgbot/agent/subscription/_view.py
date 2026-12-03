@@ -113,8 +113,10 @@ def many(ctx: Ctx, profiles: Sequence[ProfileId] | None) -> list[Sub]:
 
 
 class _PausedReasons:
-    """Причина `paused` профилей списка — одним чтением закрытых профилей, и только если хоть одному профилю
-    без неё не решить, можно ли приостановить: на профиль по чтению причин список был бы дороже на порядок."""
+    """Причина `paused` профилей списка — одним чтением масок закрытых профилей, и только если хоть одному профилю
+    без неё не решить, можно ли приостановить: на профиль по чтению причин список был бы дороже на порядок. Без
+    показа причин (`blocks.profiles`): ради него перечень спрашивал бы вид приостановки у каждого профиля с тихой
+    блокировкой администратора, а списку нужна только сама причина."""
 
     def __init__(self, ctx: Ctx) -> None:
         self._ctx = ctx
@@ -122,7 +124,7 @@ class _PausedReasons:
 
     def __call__(self, profile: ProfileId) -> bool:
         if self._paused is None:
-            self._paused = frozenset(int(c.profile) for c in self._ctx.blocks.profiles() if "paused" in c.reasons)
+            self._paused = frozenset(int(p) for p in self._ctx.blocks.profiles_with("paused"))
         return int(profile) in self._paused
 
 

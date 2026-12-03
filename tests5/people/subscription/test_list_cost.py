@@ -32,6 +32,29 @@ def test_the_list_costs_the_same_on_4_and_40_profiles(w, monkeypatch):
     assert q.selects() == few, "список читает срок, профиль или причины на каждый профиль"
 
 
+def _silent(w, tg: int) -> Any:
+    """Профиль, который администратор тихо закрыл и приостановил."""
+    p = subscribed(w, tg, "year", f"S{tg}")
+    w.blocks.profile_block(p, "admin_silent")
+    w.subscription.pause_admin(p, 5)
+    return p
+
+
+def test_the_list_costs_the_same_on_1_and_10_silently_paused_by_the_admin(w, monkeypatch):
+    free = subscribed(w, 699, "year", "free")            # ему без причин блокировок не решить, можно ли приостановить
+    silent = [_silent(w, 700)]
+    q = traced(monkeypatch)
+    w.subscription.list()
+    one = q.selects()
+    for k in range(1, 10):
+        silent.append(_silent(w, 700 + k))
+    q.reset()
+    got = {s.profile: s.can_pause for s in w.subscription.list()}
+    assert q.selects() == one, "список спрашивает вид приостановки на каждый тихо закрытый профиль"
+    assert [got[p] for p in silent] == [False] * 10 and got[free]
+    assert all(w.subscription.get(p).can_pause is False for p in silent)
+
+
 def test_the_list_says_what_the_card_says(w):
     ps = _four(w)
     got = {s.profile: s.can_pause for s in w.subscription.list()}
