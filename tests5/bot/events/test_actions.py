@@ -133,3 +133,10 @@ def test_the_grace_offer_keeps_grace_subscription_hide_like_the_released_bot():
 def test_each_migration_variant_carries_only_its_own_button(variant, label):
     row = event("evt_migration_needed", variant)
     assert _layout(actions.markup(row.actions, {})) == [[label], [chat.HIDE]]
+
+
+def test_the_gateway_not_back_word_has_the_retry_of_the_fleet_above_hide():
+    row = event("evt_gateway_revert_failed", "")
+    m = actions.markup(row.actions, {"slot": {"id": 4, "name": "G"}, "version": "5.0.2"})
+    assert _layout(m) == [[notice.RETRY], [chat.HIDE]]
+    assert _data(m)[0] == [UpdateCB(action="retry").pack()]

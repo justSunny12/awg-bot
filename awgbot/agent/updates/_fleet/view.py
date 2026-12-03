@@ -105,11 +105,21 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     gw_want = plan.gw_target(c, tgt.tag) if tgt is not None else None
     mt = plan.main_target(c, tgt)
     r = run(c)
-    expect = order.expect_view(c, r, plan.once(c)) if r.get("state") == "running" else None
+    state = r.get("state")
+    # откат ждёт переподключения тех же шлюзов тем же правилом, что ход вперёд (`rollback.backward`)
+    expect = order.expect_view(c, r, plan.once(c)) if state in ("running", "rolling_back") else None
+    settled = server.settled(c)
+    wait: Wait | None = None
+    if state == "running":
+        wait = _wait(c.mem.waits.get(str(r.get("id") or "")))
+    elif state == "rolling_back" and expect is not None and settled:
+        # память причин пишет только ход вперёд; в откате ход стоит за сервером (это говорит `settled`) или за
+        # переподключением — его называют факты, а не прежняя причина хода вперёд
+        wait = Wait(why="reconnect")
     return Plan(release=rel, tag=tgt.tag if tgt is not None else "", body=tgt.body if tgt is not None else "",
                 server=tag_of(own_release.VERSION), server_want=mt.tag if mt is not None else "",
                 gw_changes=gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),
-                settled=server.settled(c), wait=_wait(c.mem.waits.get(str(r.get("id") or ""))),
+                settled=settled, wait=wait,
                 expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None)
 
 

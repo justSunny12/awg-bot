@@ -107,3 +107,39 @@ def test_the_activation_notice_names_who_claimed_as_the_previous_release_did():
                       {"profile": profile, "account": {**base, "name": "", "handle": "ks"},
                        "donor": {"id": 5, "name": "Боря"}, "moved": [], "limit": 2})
     assert "доступ активирован (@ks)" in upgraded
+
+
+# ── шлюз не вернулся на прежнюю версию после хода ────────────────────────────
+
+def _not_back(**extra) -> str:
+    return _shown(ev.evt_gateway_revert_failed, "", {"slot": SLOT, "version": "5.0.2", **extra})
+
+
+def test_the_gateway_not_back_names_both_versions_and_the_reason():
+    term = _not_back(prev="5.0.1", reason="gw_revert_no_answer")
+    head, last = term.split("\n")
+    assert head.startswith("⚠️ " + GW) and "v5.0.1" in head and "v5.0.2" in head
+    assert not head.endswith(".") and not last.endswith(".") and "." in last
+    revert = _not_back(prev="5.0.1", reason="gateway", code="revert").split("\n")[0]
+    assert "<code>" not in revert and revert != term.split("\n")[0], "у кода «revert» нет слов"
+
+
+def test_the_gateway_not_back_with_the_system_text_has_it_on_its_own_line():
+    got = _not_back(prev="5.0.1", reason="gateway", code="host", os="DUMMY <said> no")
+    lines = got.split("\n")
+    assert len(lines) == 3 and lines[1] == "<code>DUMMY &lt;said&gt; no</code>"
+    assert "<code>host</code>" not in lines[0], "у кода «host» нет слов"
+
+
+def test_the_gateway_not_back_without_prev_has_no_bare_v():
+    got = _not_back(reason="gw_revert_no_answer")
+    assert "v5.0.2" in got and "vNone" not in got and " v " not in got
+    assert got != _not_back(prev="5.0.1", reason="gw_revert_no_answer")
+
+
+def test_the_gateway_not_back_plain_form_has_no_tags():
+    tmpl = events.find(ev.evt_gateway_revert_failed, "", "admin")
+    assert tmpl is not None
+    got = tmpl.plain({"slot": SLOT, "version": "5.0.2", "prev": "5.0.1", "reason": "gateway", "code": "host",
+                      "os": "DUMMY"}, TZ)
+    assert "<" not in got and "Дача" in got

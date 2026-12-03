@@ -17,7 +17,12 @@
 отказы — откат набора с кодом отказа. Ступень, признанную невставшей по факту, ход рассудил сам: отметку ожидания
 итога снимает он (`_self.apply.judged`), второго слова на старте нет. Ступень, признанная невставшей в уже идущем
 откате, его не держит и причины не меняет: откат идёт дальше тем же тактом, «на ком упало» и причина — те, с которых
-он начался (в них настоящая причина; сервер и так на прежнем), о ступени — строка журнала службы.
+он начался (в них настоящая причина; сервер и так на прежнем), о ступени — строка журнала службы. Так же — отказ
+`apply` (любой, кроме «исход не узнан»), пришедший, когда откат уже начат слушателем: ступень не начата при любом
+состоянии хода, отметка и шаг снимаются, откат идёт тем же тактом, а не ждёт срока отметки. Ступень (или откат
+сервера), не состоявшаяся в том же процессе, перезапуска не было: запись ожидания переподключений снимается — откат
+не ждёт шлюз, ушедший со связи за время ступени (он получит откат по приветствию, вне хода); новый процесс запись
+не трогает.
 
 Откат сервера в ходе: отказ `revert_ready` любого класса — не ответ («не узнал» — не «откатывать некуда»): шаг не
 отмечается, повтор — следующим тактом; «некуда» (`server_no_prev`) — только ответ `False`. Отказ `revert` «не начато»
@@ -56,6 +61,35 @@ def mark(c: Ctx, r: Rec, kind: str, want: str) -> None:
     r["server"] = {"kind": kind, "want": str(want or ""), "proc": c.mem.proc, "at": now_iso(c)}
 
 
+def _no_restart(r: Rec) -> None:
+    """Шаг сервера прошёл без перезапуска процесса: шлюзы, бывшие на связи, никуда не переподключаются — ждать
+    некого (установщик до остановки служб работающих частей и интерфейсов не трогает)."""
+    r["expect"], r["expect_at"] = [], ""
+
+
+def _unstep(r: Rec) -> None:
+    """Ступень сервера не встала: отметка шага и сам шаг прочь — на сервере откатывать нечего."""
+    r.pop("server", None)
+    steps = r.get("steps") or []
+    if steps and steps[-1][0] == "main":
+        steps.pop()
+    r["undo"] = len(steps)
+
+
+def _apply_marked(r: Rec) -> bool:
+    return isinstance(r.get("server"), dict) and r["server"].get("kind") == "apply"
+
+
+def _late_refusal(c: Ctx, r: Rec, rows: Rows) -> Out:
+    """Отказ `apply` пришёл, когда откат уже начат (слушатель, пока такт звал службу хоста): ступень не начата —
+    отметка и шаг прочь, откат идёт тем же тактом; «на ком упало» и причина — те, с которых он начался."""
+    _unstep(r)
+    _no_restart(r)
+    run_set(c, r)
+    log.warning("набор: ступень сервера не применилась — откат хода уже идёт, причина прежняя")
+    return rollback.backward(c, r, Out(), rows)
+
+
 def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
     """`True` — сервер посреди шага (ждём факта) или шаг только что признан неудавшимся (`out` несёт откат); в уже
     идущем откате невставшая ступень — `False`: откат идёт дальше тем же тактом."""
@@ -71,15 +105,14 @@ def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
     want = parse_version(str(got.get("want") or ""))
     ok = want is not None and cache.installed() == want
     r.pop("server", None)
+    if same:
+        _no_restart(r)                                    # тот же процесс — перезапуска не было
     run_set(c, r)
     if ok:
         return False
     if got.get("kind") == "apply":
         own.judged(c)                                     # итог ступени — откат хода, а не слово старта
-        steps = r.get("steps") or []
-        if steps and steps[-1][0] == "main":
-            steps.pop()
-        r["undo"] = len(steps)
+        _unstep(r)
         if r.get("state") == ROLLING_BACK:                # откат уже шёл: сервер на прежнем — шаги шлюзов дальше
             run_set(c, r)
             log.warning("набор: ступень сервера не применилась — откат хода уже идёт, причина прежняя")
@@ -111,19 +144,17 @@ def held(c: Ctx, r: Rec, out: Out, why: str | None) -> bool:
     return True
 
 
-def _again(c: Ctx) -> Out:
+def _again(c: Ctx, rows: Rows) -> Out:
     """`apply` отказал «не начато, временно»: шаг не начат — отметка и шаг прочь, ход снова ждёт свободы с
-    прежнего первого «занято» (повторные гонки срок не продлевают)."""
+    прежнего первого «занято» (повторные гонки срок не продлевают); откат, уже начатый, идёт тем же тактом."""
     with c.mem.lock:
         r = run(c)
+        if r.get("state") == ROLLING_BACK and _apply_marked(r):
+            return _late_refusal(c, r, rows)
         if r.get("state") != RUNNING:
             return Out()
-        r.pop("server", None)
-        steps = r.get("steps") or []
-        if steps and steps[-1][0] == "main":
-            steps.pop()
-        r["undo"] = len(steps)
-        r["expect"], r["expect_at"] = [], ""              # перезапуска не было — переподключений не ждём
+        _unstep(r)
+        _no_restart(r)
         if not r.get("busy_at"):
             r["busy_at"] = now_iso(c)
             log.info("набор: ступень сервера ждёт — служба хоста занята (гонка с проверкой)")
@@ -153,7 +184,7 @@ def act(c: Ctx, out: Out, rows: Rows) -> Out:
         except HostRefused as e:
             if later(e.refusal):
                 log.info("набор: ступень сервера %s не начата — служба хоста занята, жду: %s", step.tag, e)
-                return _again(c)
+                return _again(c, rows)
             if unsure(e.refusal):
                 log.warning("набор: исход ступени сервера %s не узнан — сужу по факту: %s", step.tag, e)
                 _taken(c)
@@ -207,7 +238,7 @@ def _revert_again(c: Ctx, rows: Rows) -> Out:
             return _revert_failed_run(c, r, Reason(why="server_not_back"), rows)
         r["main_undone"] = False
         r["undo"] = int(r.get("undo") or 0) + 1
-        r["expect"], r["expect_at"] = [], ""              # перезапуска не было — переподключений не ждём
+        _no_restart(r)
         run_set(c, r)
     return Out()
 
@@ -256,16 +287,16 @@ def _refusal(e: Exception) -> tuple[str, Rec]:
 
 
 def failed(c: Ctx, reason: Reason, rows: Rows, data: Rec | None = None) -> Out:
-    """Ступень сервера не запустилась — сервер на прежнем: шаг снимается, откат того, что успели."""
+    """Ступень сервера не запустилась — сервер на прежнем: шаг снимается, откат того, что успели; откат, уже
+    начатый, идёт тем же тактом без нового."""
     with c.mem.lock:
         r = run(c)
+        if r.get("state") == ROLLING_BACK and _apply_marked(r):
+            return _late_refusal(c, r, rows)
         if r.get("state") != RUNNING:
             return Out()
-        r.pop("server", None)
-        steps = r.get("steps") or []
-        if steps and steps[-1][0] == "main":
-            steps.pop()
-        r["undo"] = len(steps)
+        _unstep(r)
+        _no_restart(r)
         return rollback.backward(c, r, rollback.begin(c, r, Out(), "main", reason, data), rows)   # тем же тактом
 
 

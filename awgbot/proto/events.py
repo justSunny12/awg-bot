@@ -113,6 +113,7 @@ evt_gateway_rekey_declined: Final = "evt_gateway_rekey_declined"
 evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
 evt_gateway_rekey_expired: Final = "evt_gateway_rekey_expired"
 evt_gateway_rekey_failed: Final = "evt_gateway_rekey_failed"
+evt_gateway_revert_failed: Final = "evt_gateway_revert_failed"
 evt_gateway_reverted: Final = "evt_gateway_reverted"
 evt_gateway_ssh_port_followed: Final = "evt_gateway_ssh_port_followed"
 evt_gateway_tg_route_healed: Final = "evt_gateway_tg_route_healed"
@@ -264,6 +265,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_rekey_done: (),
     evt_gateway_rekey_expired: (),
     evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),
+    evt_gateway_revert_failed: (),
     evt_gateway_reverted: (),
     evt_gateway_ssh_port_followed: ("followed", "reassert_failed"),
     evt_gateway_tg_route_healed: (),

@@ -12,11 +12,15 @@
 приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером. Шлюз на связи, молчащий
 на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после хода, — «откат не
 удался»: удержание снято, дальше — обычное ведение вне хода (удержание хода, сменившегося другим, этим не судится:
-сначала `upd_commit`, как в 4.2.0, запись закроет такт после его сдачи). Наставший срок повтора у шлюза на выпуске
+сначала `upd_commit`, как в 4.2.0, запись закроет такт после его сдачи). «Откат не удался» вне хода — по сроку или
+ответом шлюза — администратору говорится одним словом на команду: на переходе записи в `revert_failed` и только о
+последнем ходе (новый ход к тому же выпуску мог пройти — «не вернулся» было бы ложной тревогой); поздний ответ
+после суждения по сроку уточняет причину в записи, второго слова нет (4.2.0 молчал в обоих случаях). Наставший срок повтора у шлюза на выпуске
 набора или новее его снимается: повторять нечего, а несданный срок держал бы такт.
 """
 from __future__ import annotations
 
+import logging
 from typing import Final
 
 from awgbot.agent.updates import _aim as aim
@@ -30,6 +34,8 @@ from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.store import ACTIVE_RUN, DONE, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.common.backoff import jitter
 from awgbot.proto import events as ev
+
+log = logging.getLogger("awgbot.agent.updates")
 
 RETRY_S: Final = (30 * 60, 2 * 3600, 6 * 3600)
 RETRY_JITTER: Final = 0.4
@@ -104,7 +110,7 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
         moved = bool(st.get("hold") and st.get("run") and st["run"] != r.get("id"))
         if st.get("state") == "reverting" and not st.get("pending") and not moved and silent(c, st, g):
             st["error"] = why_rec(REVERT_NO_ANSWER)       # откат сдан в сессию, ответа нет — «откат не удался»
-            out.merge(outside_ack(c, g["slot"], st, "revert_failed"))
+            out.merge(outside_ack(c, g["slot"], st, "revert_failed", was="reverting"))
             continue
         if st.get("state") in IN_FLIGHT:
             if silent(c, st, g):
@@ -186,9 +192,10 @@ def ref(c: Ctx, slot: int) -> tuple[dict[str, object], str] | None:
     return {"id": int(slot), "name": str(s.name)}, str(s.label or "")
 
 
-def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None) -> Out:
+def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None, was: str = "") -> Out:
     """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
-    больше нет»; откат доведён — удержание снято."""
+    больше нет»; откат доведён — удержание снято; откат не удался — удержание снято и слово администратору
+    (`was` — состояние записи до суждения: слово — только на переходе в `revert_failed`)."""
     out = Out()
     got = ref(c, slot)
     if got is None:
@@ -225,7 +232,28 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
     elif state in ("reverted", "revert_failed"):
         st["state"], st["hold"] = state, False
         gw_set(c, slot, st)
+        r = run(c)
+        if state == "revert_failed" and was != "revert_failed" and st.get("run") and st["run"] == r.get("id"):
+            out.emits.append(_not_back(slot, place, st, r))
     return out
+
+
+def _not_back(slot: int, place: dict[str, object], st: Rec, r: Rec) -> Emit:
+    """Шлюз не вернулся на прежнюю версию после хода: слово администратору и строка журнала службы (журнал
+    читает и эксплуатант без чата). Ответ без причины — «шлюз ответил неудачей» без кода: код `revert_failed`
+    повторял бы само состояние."""
+    why = rec_reason(st.get("error")) or Reason(why="gateway")
+    fields: dict[str, object] = {"slot": place, "version": plain(str(r.get("tag") or "")), "reason": why.why}
+    prev = plain(str(st.get("prev") or ""))
+    if prev:
+        fields["prev"] = prev
+    if why.code:
+        fields["code"] = why.code
+    if why.detail:
+        fields["os"] = why.detail
+    log.warning("набор: шлюз слота %s не вернулся на v%s после отмены хода до v%s — %s", slot, prev or "?",
+                fields["version"], why.why + (f":{why.code}" if why.code else ""))
+    return Emit(ev.evt_gateway_revert_failed, "", fields)
 
 
 __all__ = ["delivered", "hello", "needs_tick", "outside", "outside_ack", "ref"]

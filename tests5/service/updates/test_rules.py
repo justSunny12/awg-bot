@@ -171,7 +171,7 @@ def test_the_repository_and_asset_names_need_a_restart():
 EVENTS = {"evt_softwareUpdate_available", "evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied",
           "evt_softwareUpdate_rolled_back", "evt_softwareUpdate_prev_data_dropped",
           "evt_softwareUpdate_install_aborted", "evt_softwareUpdate_fleet_progress", "evt_gateway_catchup_failed",
-          "evt_gateway_caught_up", "evt_gateway_followed", "evt_gateway_updated"}
+          "evt_gateway_caught_up", "evt_gateway_followed", "evt_gateway_revert_failed", "evt_gateway_updated"}
 
 
 def test_the_events_of_this_module():

@@ -262,6 +262,7 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
         state = str(body.get("state") or "")
         if state not in ("accepted", "done", "reverted", "revert_failed") + FAILURES:
             return out
+        was = str(st.get("state") or "")                  # до суждения: слово «не вернулся» — только на переходе
         st["state"] = state
         st["step"] = str(body.get("step") or st.get("step") or "")[:32]
         why = body.get("why")
@@ -287,7 +288,7 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out:
             if state in ("reverted", "revert_failed"):
                 rollback.revert_answered(c, r, int(slot), state)
         elif not st.get("run") or state in ("reverted", "revert_failed"):
-            out.merge(outside.outside_ack(c, slot, st, state))
+            out.merge(outside.outside_ack(c, slot, st, state, was=was))
         return out
 
 

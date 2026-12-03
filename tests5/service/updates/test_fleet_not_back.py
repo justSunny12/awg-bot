@@ -1,0 +1,227 @@
+"""Шлюз не вернулся на прежнюю версию после хода: откат удержания, сданный вне хода, — по сроку или ответом
+«откат не удался» — одно событие администратору на команду, только на переходе записи и только о последнем ходе;
+строка журнала службы на том же переходе; «🔁 Повторить» под событием — новый ход тем же действием, что у итога хода.
+
+Цена ошибки: шлюз остаётся на новой версии, остальные на прежней, а администратор об этом не знает (так молчал
+4.2.0); или слово повторяется на каждый поздний ответ, или тревога «не вернулся» приходит о ходе, который сменился
+другим и мог пройти; кнопка под старым сообщением заводит второй ход или ведёт обновление к цели, которой
+администратор не видел.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+
+import pytest
+
+from awgbot.agent.serve import ACTORS, CLASSES
+from awgbot.agent.updates import api as updates_api
+from awgbot.agent.updates.model import CHANGED
+from awgbot.agent.updates.store import RUN, Store
+from awgbot.proto import events as ev
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.errors import ApiError
+from awgbot.proto.events_load import catalog
+from awgbot.proto.idem import MemoryIdem
+from awgbot.proto.transport.inproc import InProc
+from tests5.kit import T0
+
+from ._make import NEWER, NEWEST, OLDER, VERSION, Gw, code, moment, rider, upd_ack
+
+JOB = "updates.fleet"
+KIND = ev.evt_gateway_revert_failed
+FAIL = {"c": "install", "d": "DUMMY installer said no"}
+LONG_AGO = T0 - timedelta(hours=1)
+
+
+def _fleet(make, *gws: Gw):
+    u = make(*gws)
+    for v in (OLDER, VERSION, NEWER):
+        u.p.gh.add(v)
+    return u
+
+
+def _after_run(make, *, minutes: int = 31, run_id: str = "r1"):
+    """Ход r1 до NEWER откачен; шлюз 1 (давно на связи) на NEWER, ему сдан откат удержания `minutes` минут назад.
+    `run_id` — номер последнего хода (другой — ход r1 сменился другим)."""
+    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO))
+    u.api.check()
+    store = Store(u.st.kernel)
+    store.put_dict(RUN, {"id": run_id, "tag": "v" + NEWER, "prev": "v" + VERSION, "state": "rolled_back",
+                         "steps": [["gw", 1, "v" + NEWER]], "undo": 0, "revert_failed": [], "failed_on": 1,
+                         "reason": ""})
+    store.gw_put(1, {"id": "c1", "run": "r1", "why": "fleet", "target": "v" + NEWER, "prev": "v" + VERSION,
+                     "state": "reverting", "hold": True, "pending": "",
+                     "at": moment(T0 - timedelta(minutes=minutes))})
+    return u, store
+
+
+def _told(u) -> list:
+    return u.st.events.of(KIND)
+
+
+def _answer(u, state: str, why=None) -> None:
+    upd_ack(u.st, 1, {"id": "c1"}, state, version=NEWER, why=why)
+
+
+# ── одно слово на команду отката ─────────────────────────────────────────────
+
+def test_a_revert_after_the_run_silent_past_the_term_is_told_once(make):
+    u, _store = _after_run(make)
+    u.st.tick(JOB)
+    told = _told(u)
+    assert len(told) == 1, "шлюз не вернулся после хода — администратору ни слова"
+    f = told[0].fields
+    assert f["slot"]["id"] == 1 and f["version"] == NEWER and f["prev"] == VERSION
+    assert f["reason"] == "gw_revert_no_answer" and "code" not in f
+    for _ in range(40):
+        u.st.clock.shift(minutes=1)
+        u.st.tick(JOB)
+    assert len(_told(u)) == 1, "слово «не вернулся» повторено тактами"
+
+
+@pytest.mark.parametrize("why, want", [({"c": "revert"}, ("revert", None)),
+                                       ({"c": "host", "d": "DUMMY system said no"}, ("host", "DUMMY system said no"))])
+def test_an_answer_revert_failed_after_the_run_is_told_with_the_code_of_the_gateway(make, why, want):
+    u, _store = _after_run(make, minutes=1)
+    _answer(u, "revert_failed", why)
+    told = _told(u)
+    assert len(told) == 1, "ответ «откат не удался» после хода — администратору ни слова"
+    f = told[0].fields
+    assert (f["reason"], f.get("code"), f.get("os")) == ("gateway", *want)
+
+
+def test_the_term_then_a_late_answer_is_one_word_and_the_record_takes_the_answer(make):
+    u, store = _after_run(make)
+    u.st.tick(JOB)
+    _answer(u, "revert_failed", {"c": "revert"})
+    assert len(_told(u)) == 1, "поздний ответ после суждения по сроку сказан вторым словом"
+    err = store.gw(1)["error"]
+    assert (err["why"], err.get("code")) == ("gateway", "revert"), "причина в записи шлюза не из его ответа"
+
+
+def test_an_answer_without_a_reason_is_the_gateway_without_a_code(make):
+    u, _store = _after_run(make, minutes=1)
+    _answer(u, "revert_failed")
+    [e] = _told(u)
+    assert e.fields["reason"] == "gateway" and "code" not in e.fields
+
+
+def test_a_revert_failed_inside_the_run_is_told_by_the_result_alone(make):
+    """Откат в ходе: о неудаче говорит итог хода; повтор того же ответа после итога — тоже без отдельного слова."""
+    u = _fleet(make, Gw(1), Gw(2))
+    assert u.api.fleet_start("v" + NEWER)
+    u.st.tick(JOB)
+    s1, c1 = u.p.fleet.words("upd")[-1]
+    upd_ack(u.st, s1, c1, "done", version=NEWER)
+    u.st.tick(JOB)
+    s2, c2 = u.p.fleet.words("upd")[-1]
+    upd_ack(u.st, s2, c2, "failed", version=VERSION, why=FAIL)
+    u.st.tick(JOB)
+    (_s, rev), = u.p.fleet.words("upd_revert")
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    u.st.tick(JOB)
+    assert u.api.run().state == "rollback_failed"
+    assert _told(u) == [], "неудача отката в ходе сказана отдельным словом сверх итога"
+    upd_ack(u.st, s1, rev, "revert_failed", version=NEWER, why={"c": "revert"})
+    assert _told(u) == [], "повтор ответа после итога сказан словом"
+
+
+def test_an_answer_to_the_revert_of_a_run_changed_by_another_is_silent(make):
+    u, store = _after_run(make, minutes=1, run_id="r2")
+    _answer(u, "revert_failed", {"c": "revert"})
+    assert _told(u) == [], "«не вернулся» о ходе, сменившемся другим"
+    assert store.gw(1)["hold"] is False, "удержание не снято"
+
+
+def test_an_answer_reverted_after_the_run_is_silent(make):
+    u, store = _after_run(make, minutes=1)
+    _answer(u, "reverted")
+    assert _told(u) == []
+    assert store.gw(1)["state"] == "reverted" and store.gw(1)["hold"] is False
+
+
+def test_a_gateway_lost_mid_revert_and_back_with_a_failure_is_told_alone(make):
+    """Шлюз 1 пропал посреди своего отката, ход кончился «откат не удался» из-за шлюза 2; шлюз 1 вернулся с ответом
+    «откат не удался» — слово о нём одном (итог хода его не называл)."""
+    u = _fleet(make, Gw(1), Gw(2), Gw(3))
+    assert u.api.fleet_start("v" + NEWER)
+    done = []
+    for _ in range(2):
+        u.st.tick(JOB)
+        s, cmd = u.p.fleet.words("upd")[-1]
+        upd_ack(u.st, s, cmd, "done", version=NEWER)
+        u.p.fleet.gws[s].version = NEWER
+        done.append(s)
+    u.st.tick(JOB)
+    s3, c3 = u.p.fleet.words("upd")[-1]
+    assert s3 not in done
+    upd_ack(u.st, s3, c3, "failed", version=VERSION, why=FAIL)
+    u.st.tick(JOB)
+    (last, rev_last), = u.p.fleet.words("upd_revert")
+    assert last == done[1], "откат начался не с последнего шага"
+    upd_ack(u.st, last, rev_last, "revert_failed", version=NEWER, why={"c": "revert"})
+    u.st.tick(JOB)
+    first, rev_first = u.p.fleet.words("upd_revert")[-1]
+    assert first == done[0]
+    u.p.fleet.gws[first].online = False                   # пропал посреди своего отката
+    u.st.tick(JOB)
+    u.st.clock.shift(minutes=16)
+    u.st.tick(JOB)
+    run = u.api.run()
+    assert run.state == "rollback_failed" and run.revert_failed == [last]
+    assert _told(u) == []
+    u.p.fleet.gws[first].online = True
+    rider(u.st).opened(first, NEWER)
+    upd_ack(u.st, first, rev_first, "revert_failed", version=NEWER, why={"c": "revert"})
+    told = _told(u)
+    assert [e.fields["slot"]["id"] for e in told] == [first], "вернувшийся с неудачей шлюз не назван"
+
+
+def test_the_service_journal_has_one_line_on_the_transition(make, caplog):
+    u, _store = _after_run(make)
+    caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
+    u.st.tick(JOB)
+    _answer(u, "revert_failed", {"c": "revert"})
+    lines = [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"]
+    assert len(lines) == 1, f"строк журнала о шлюзе, не вернувшемся после хода: {len(lines)}"
+
+
+# ── «🔁 Повторить» под словом ────────────────────────────────────────────────
+
+def test_the_word_carries_the_retry_of_the_fleet_and_is_heard():
+    rec = catalog()[KIND].resolved("")
+    assert rec.actions == ("do:fleet_retry",)
+    assert rec.urgency == "normal"
+
+
+def _retry(disp: Dispatcher, key: str):
+    got, _fds = InProc(disp, client="bot", part="bot", via="agent").call("updates.fleet_retry", {},
+                                                                        actor="telegram:1", idem=key)
+    return got
+
+
+def test_retry_under_the_word_starts_a_new_run_once_per_press(make):
+    u, _store = _after_run(make)
+    u.st.tick(JOB)
+    assert len(_told(u)) == 1
+    disp = Dispatcher(classes=CLASSES, primary=frozenset({"bot"}), actor_rules=ACTORS, idem=MemoryIdem())
+    disp.add("updates", updates_api.Api, u.api, only=frozenset({"fleet_retry"}))
+    first = _retry(disp, "bot-DUMMY.1")
+    assert first and first != "r1", "«🔁 Повторить» не завёл ход с новым номером"
+    run = u.api.run()
+    assert run.state == "running" and run.id == first
+    assert _retry(disp, "bot-DUMMY.1") == first, "повтор того же нажатия завёл второй ход"
+    started = [e for e in u.st.events.of("evt_softwareUpdate_fleet_progress") if e.variant == "started"]
+    assert len(started) == 1
+
+
+def test_retry_under_the_word_is_refused_when_the_target_changed(make):
+    u, _store = _after_run(make)
+    u.st.tick(JOB)
+    u.p.gh.add(NEWEST)
+    u.api.check()
+    with pytest.raises(ApiError) as e:
+        u.api.fleet_retry()
+    assert code(e.value) == ("failed", CHANGED)
+    assert u.api.run().state == "rolled_back"
