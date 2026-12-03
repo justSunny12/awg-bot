@@ -1,59 +1,98 @@
 """Кнопка без обработчика: данные каждой кнопки эталонов под сценарием разбирает фильтр данных кнопок одного из
-маршрутов роли (кроме ответа на устаревшую кнопку); фильтры роли и шага диалога считаются пройденными. Кроме
+маршрутов роли (кроме ответа на устаревшую кнопку), и фильтр роли этого маршрута — по цепочке маршрутизаторов —
+пропускает роль чата, который кнопку видит: чат снимка — роль файла эталонов; чужой чат «админ» — администратор;
+прочий чужой — пользователь или держатель (достаточно одного). Фильтры шага диалога считаются пройденными. Кроме
 закрытого перечня `unhandled.txt` — кнопок, ведущих в ещё не написанные разделы: перечень закрыт в обе стороны,
 и строка, чья кнопка уже обрабатывается, — тоже провал (перечень только убывает).
 
-Цена ошибки: на экране, который показан человеку, кнопка, которая отвечает «кнопка устарела» и не делает ничего.
+Цена ошибки: на экране, который показан человеку, кнопка, которая отвечает «кнопка устарела» и не делает ничего, —
+в том числе кнопка, чей обработчик есть, но у другой роли (уведомление владельцу с кнопкой, которую разбирает только
+маршрут администратора).
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters.callback_data import CallbackQueryFilter
 from aiogram.types import CallbackQuery, User
 
 from awgbot.bot import routers
+from awgbot.bot.callbacks import Menu
+from awgbot.bot.filters import RoleFilter
+from awgbot.bot.middleware import ADMIN, CLIENT, INVITED
 from tests5.bot.screens import test_catalog
 from tests5.bot.screens.kit import catalog
+from tests5.bot.screens.kit.shots import PEERS
+from tests5.bot.screens.kit.world import ADMIN as ADMIN_TG
 
 LISTED = Path(__file__).with_name("unhandled.txt")
-ROLE = {"admin": "server", "client": "server", "guest": "server", "gateway": "gateway"}
+WORD = {"admin": "server", "client": "server", "guest": "server", "gateway": "gateway"}
+FILE_ROLES = {"admin": (ADMIN,), "client": (CLIENT,), "guest": (INVITED,), "gateway": (ADMIN,)}
+ADMIN_CHAT = PEERS[ADMIN_TG]                 # подпись чужого чата администратора в ленте
 _BUTTON = re.compile(r"\[[^\[\]|]* \| ([^\]\s]+)\]")
 _NOT_PRESSES = ("http", "tg:", "copy")
 
+Chain = tuple[Any, ...]                      # фильтры маршрутизаторов сверху вниз и фильтры обработчика
 
-def _handlers(r: Router) -> Iterator[Any]:
-    yield from r.callback_query.handlers
+
+def chains(r: Router, above: Chain = ()) -> Iterator[Chain]:
+    """Цепочки фильтров нажатий: фильтр роли может стоять на любом маршрутизаторе выше обработчика."""
+    own = above + tuple(f.callback for f in (r.callback_query._handler.filters or []))
+    for h in r.callback_query.handlers:
+        yield own + tuple(f.callback for f in (h.filters or []))
     for sub in r.sub_routers:
-        yield from _handlers(sub)
+        yield from chains(sub, own)
 
 
-async def _taken(data: str, handlers: list[Any]) -> bool:
+async def taken(data: str, handlers: Sequence[Chain], role: str) -> bool:
+    """Нажатие с данными `data` в чате роли `role` разбирает хоть одна цепочка."""
     cb = CallbackQuery(id="1", from_user=User(id=1, is_bot=False, first_name="a"), chat_instance="x", data=data)
-    for h in handlers:
-        own = [f.callback for f in (h.filters or []) if isinstance(f.callback, CallbackQueryFilter)]
-        if own and all([await f(cb) for f in own]):
+    for chain in handlers:
+        datas = [f for f in chain if isinstance(f, CallbackQueryFilter)]
+        if not datas:
+            continue
+        if any(isinstance(f, RoleFilter) and role not in f.roles for f in chain):
+            continue
+        if all([await f(cb) for f in datas]):
             return True
     return False
 
 
+def chat_role(name: str, to: str) -> tuple[str, tuple[str, ...]]:
+    """(подпись строки перечня, роли) чата, который видит кнопку: `to` — адресат вызова ленты, пусто — чат снимка."""
+    if to == "":
+        return name, FILE_ROLES[name]
+    if to == ADMIN_CHAT:
+        return "admin", (ADMIN,)
+    return "client", (CLIENT, INVITED)
+
+
+async def pressable(name: str, to: str, data: str, handlers: Sequence[Chain]) -> bool:
+    return any([await taken(data, handlers, role) for role in chat_role(name, to)[1]])
+
+
 async def unhandled() -> set[str]:
-    """«<файл эталонов> <префикс:действие>» кнопок эталонов под сценарием, которых не разбирает ни один маршрут."""
+    """«<роль чата> <префикс:действие>» кнопок эталонов под сценарием, которых не разбирает ни один маршрут роли
+    чата, который их видит."""
     covered = {s.id for m in test_catalog.SCENARIOS for s in m.SHOTS}
     out: set[str] = set()
     for name in catalog.FILES:
-        handlers = [h for top in routers.routers_for(ROLE[name]) if top.name != "stale" for h in _handlers(top)]
-        datas = {m.group(1) for sid, (_, block) in catalog.load(name).items() if sid in covered
-                 for m in _BUTTON.finditer(block)}
-        for data in sorted(datas):
-            if data == "hd" or data.startswith(_NOT_PRESSES):
+        handlers = [c for top in routers.routers_for(WORD[name]) if top.name != "stale" for c in chains(top)]
+        seen: set[tuple[str, str]] = set()
+        for sid, (_, block) in catalog.load(name).items():
+            if sid not in covered:
                 continue
-            if not await _taken(data, handlers):
-                out.add(f"{name} {':'.join(data.split(':')[:2])}")
+            for to, calls in catalog.streams(block)[1].items():
+                for data in (m.group(1) for call in calls for line in call for m in _BUTTON.finditer(line)):
+                    if data == "hd" or data.startswith(_NOT_PRESSES) or (to, data) in seen:
+                        continue
+                    seen.add((to, data))
+                    if not await pressable(name, to, data, handlers):
+                        out.add(f"{chat_role(name, to)[0]} {':'.join(data.split(':')[:2])}")
     return out
 
 
@@ -61,5 +100,44 @@ def _listed() -> set[str]:
     return {line.strip() for line in LISTED.read_text().splitlines() if line.strip() and not line.startswith("#")}
 
 
-async def test_every_button_under_a_scenario_is_handled_but_the_listed_ones():
+async def test_every_button_under_a_scenario_is_handled_but_the_listed_ones() -> None:
     assert await unhandled() == _listed()
+
+
+# ── сторож по роли чата ─────────────────────────────────────────────────────
+
+async def _noop(*_: Any) -> None:
+    return None
+
+
+def _section(role: str, action: str) -> Router:
+    """Раздел роли: фильтр роли — на верхнем маршрутизаторе, обработчик — во вложенном (как у разделов бота)."""
+    top, inner = Router(name=f"{role}.top"), Router(name=f"{role}.inner")
+    top.callback_query.filter(RoleFilter(role))
+    inner.callback_query.register(_noop, Menu.filter(F.action == action))
+    top.include_router(inner)
+    return top
+
+
+async def test_a_button_of_the_snapshot_chat_counts_only_with_a_route_of_the_file_role() -> None:
+    admin_only = list(chains(_section(ADMIN, "gen_link")))
+    data = Menu(action="gen_link").pack()
+    assert not await pressable("client", "", data, admin_only)
+    assert not await pressable("guest", "", data, admin_only)
+    assert await pressable("admin", "", data, admin_only)
+    assert await pressable("client", "", data, list(chains(_section(CLIENT, "gen_link"))))
+
+
+async def test_a_button_sent_to_the_admin_chat_counts_only_with_an_admin_route() -> None:
+    data = Menu(action="unassigned").pack()
+    assert await pressable("client", ADMIN_CHAT, data, list(chains(_section(ADMIN, "unassigned"))))
+    for role in (CLIENT, INVITED):
+        assert not await pressable("client", ADMIN_CHAT, data, list(chains(_section(role, "unassigned"))))
+
+
+async def test_a_button_sent_to_another_person_counts_with_a_user_or_a_holder_route() -> None:
+    data = Menu(action="devices").pack()
+    for role in (CLIENT, INVITED):
+        assert await pressable("admin", "пользователь", data, list(chains(_section(role, "devices"))))
+    assert not await pressable("admin", "пользователь", data, list(chains(_section(ADMIN, "devices"))))
+    assert chat_role("admin", "пользователь")[0] == chat_role("gateway", "tg 77")[0] == "client"

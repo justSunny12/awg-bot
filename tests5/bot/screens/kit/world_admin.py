@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
 
 from awgbot.agent.devices import api as devices_api
@@ -63,12 +64,14 @@ async def people(w: World, *, online: bool = True) -> None:
     await crowd(w, online=online)
 
 
-async def crowd(w: World, *, online: bool = True, rf: bool = False) -> None:
-    """Люди типичной установки (4.2.0: `_people`) поверх администратора: у него два устройства; Ксюша — год, два
+async def crowd(w: World, *, online: bool = True, rf: bool = False,
+                admin_devices: Sequence[str] = ("iPhone", "MacBook")) -> None:
+    """Люди типичной установки (4.2.0: `_people`) поверх администратора: у него два устройства (`admin_devices` —
+    имена по порядку заведения, первое — тот, кто «на связи» и с трафиком); Ксюша — год, два
     устройства; Боря — месяц, предел одно устройство, истекает через два дня; Петя приглашение не принял; пир без
     профиля; трафик месяца — двумя опросами, «на связи» (`online`) — телефон Ксюши и iPhone администратора; `rf` —
     телефон Ксюши ходил через шлюзы (`RF_UP` + `RF_DN`; таблица учёта на хосте уже стоит). Часы — до `NOW`."""
-    iphone, _mac = [await P.device(w, w.admin, ADM, n) for n in ("iPhone", "MacBook")]
+    iphone = [await P.device(w, w.admin, ADM, n) for n in admin_devices][0]
     ks = await P.owner(w, "Ксюша", 2001)
     phone, laptop = [await P.device(w, 2001, ks, n) for n in ("Телефон", "Ноутбук")]
     br = await P.owner(w, "Боря", 2002, limit=1, kind="month")

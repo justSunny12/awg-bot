@@ -3,7 +3,8 @@
 Источник — журнал подставного чата `tests5.bot._chat.Tg.calls` (имя метода и объект метода aiogram со всеми
 полями). Ответов чата журнал не хранит, поэтому лента восстанавливает их сама и детерминированно:
 - номер нового сообщения: чат раздаёт номера одним счётчиком на все чаты и только при успешной отправке, —
-  значит новые номера шага, взятые по возрастанию, ложатся на успешные `sendMessage` шага по порядку журнала;
+  значит новые номера шага, взятые по возрастанию, ложатся на успешные отправки шага (текст и файлы — анимация,
+  документ, фото — один счётчик) по порядку журнала;
   сообщения человека и нажатое меню стенд называет сам (`step(person=…, pressed=…)`), их отправкой не считают;
 - провал по заказу: очередь `Tg.fail` снимается в начале шага и расходуется по журналу тем же порядком, что
   в чате (очередь, поставленная внутри шага, — ошибка стенда, а не тихая путаница номеров);
@@ -26,7 +27,10 @@ from tests5.bot._chat import NOT_FOUND_EDIT, Tg
 # методы, которые бот зовёт без следа для человека (имя бота на старте, меню команд): в ленту не пишутся
 SILENT = frozenset({"getMe", "setMyCommands", "deleteMyCommands", "setChatMenuButton"})
 _EDITS = frozenset({"editMessageText", "editMessageCaption", "editMessageReplyMarkup"})
-_KNOWN = _EDITS | {"sendMessage", "deleteMessage", "deleteMessages"}
+# отправки файлов: строка `+ <вид> #N` с подписью и кнопками, как у текста (QR, файл конфигурации, резервная копия)
+_FILES = {"sendAnimation": "animation", "sendDocument": "document", "sendPhoto": "photo"}
+_SENDS = frozenset({"sendMessage", *_FILES})
+_KNOWN = _EDITS | _SENDS | {"deleteMessage", "deleteMessages"}
 
 
 @dataclass
@@ -142,7 +146,7 @@ class Tape:
             same = self.tg.fail.get(name) is self._queues.get(name)
             assert same and len(self.tg.fail.get(name, [])) == len(self._fails.get(name, [])), \
                 f"очередь отказов {name} менялась внутри шага — ставь её до начала шага"
-        sends = [i for i, (name, _) in enumerate(batch) if name == "sendMessage" and outcomes[i] is None]
+        sends = [i for i, (name, _) in enumerate(batch) if name in _SENDS and outcomes[i] is None]
         fresh = self._fresh(batch)
         assert len(fresh) == len(sends), (
             f"лента не сводит номера: отправок {len(sends)}, новых сообщений {len(fresh)} — сообщение "
@@ -202,13 +206,17 @@ class Tape:
             return [Call(f"? {name}")]
         chat = int(m.chat_id)
         to = self._to(chat)
-        if name == "sendMessage":
+        if name in _SENDS:
             if failed is not None:
-                return [Call(f"! sendMessage{to} — отказ: {failed}")]
+                return [Call(f"! {name}{to} — отказ: {failed}")]
             assert mid is not None
+            # файл с кнопками меню — тоже живое меню: под ним нажимают дальше
             if chat == self.chat and is_menu(m.reply_markup):
                 self.nav = mid
-            return [Call(f"+ send #{self._numbered(chat, mid)}{to}", m.text, markup=m.reply_markup)]
+            n = self._numbered(chat, mid)
+            if name == "sendMessage":
+                return [Call(f"+ send #{n}{to}", m.text, markup=m.reply_markup)]
+            return [Call(f"+ {_FILES[name]} #{n}{to}", m.caption, caption=True, markup=m.reply_markup)]
         if name in ("deleteMessage", "deleteMessages"):
             mids = [int(x) for x in m.message_ids] if name == "deleteMessages" else [int(m.message_id)]
             out = []
