@@ -38,13 +38,13 @@ def check(ctx: Ctx, slot: int, token: str, me: BotIdentity | None) -> bool:
         if row.id == int(slot):
             continue
         other = tok.get(ctx, row.id)
-        who = ident.identity(ctx, row.id)
+        who = ident.of_token(ctx, row.id, other)
         if (other and tok.head(other) == bot) or (name and who is not None and who.handle.lower() == name):
             raise tok.bad("taken")
     old = tok.get(ctx, slot)
     if old:
         return tok.head(old) != bot
-    was = ident.identity(ctx, slot)
+    was = ident.of_token(ctx, slot, old)
     return was is not None and bool(name) and was.handle.lower() != name
 
 
@@ -56,8 +56,9 @@ class Bot:
         c = self._ctx
         if not tok.in_range(slot):
             raise _slot.no_slot()
+        # секрет — один раз: чтение карточки зовут на каждый слот такты копий и каналов
         token = tok.get(c, slot)
-        return BotView(slot=slot, token=bool(token), identity=ident.identity(c, slot),
+        return BotView(slot=slot, token=bool(token), identity=ident.of_token(c, slot, token),
                        token_print=tok.push_print(token) if token else "")
 
     def token_slots(self) -> list[SlotId]:
@@ -97,8 +98,10 @@ class Bot:
         c = self._ctx
         try:
             token = tok.get(c, slot)
-        except (OSError, KeyError) as e:
-            # единственное чтение секрета на сборку документа: его отказ не должен стать немым
+        except (OSError, KeyError, ValueError) as e:
+            # единственное чтение секрета на сборку документа: его отказ не должен стать немым. Файл не в UTF-8
+            # (`UnicodeDecodeError` — это `ValueError`) — тоже отказ чтения: без раздела `bot` документ едет, а
+            # иначе он не ушёл бы ни одному шлюзу. Прочие исключения — ошибка кода, их не глотаем
             if c.live.tell_once(f"{slot}:bot_pushed:{e}"):
                 log.warning("slots: токен бота шлюза слота %s не прочитан: %s", slot, e)
             return None

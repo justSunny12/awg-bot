@@ -69,7 +69,7 @@ async def test_a_slot_comes_only_from_pairing_through_both_agents(tmp_path, monk
         assert [s.id for s in slots] == [slot]
         acts = [(actor.split(":")[0], op) for actor, op, outcome in p.gateway.agent.acts() if outcome == "ok"]
         assert ("cli", "gw.join.begin") in acts                       # команда пришла с терминала шлюза
-        # бот шлюза — свой, с токеном: записан на номер слота до команды, команда несёт уже записанный
+        # бот шлюза — свой, с токеном: записан на номер слота до команды, шлюзу его везёт документ после верного кода
         bot = await w.wire(w.admin, slots_api.Api, "slots", "bot", slot)
         assert bot.token
         server_ok = [op for _actor, op, outcome in p.server.agent.acts() if outcome == "ok"]

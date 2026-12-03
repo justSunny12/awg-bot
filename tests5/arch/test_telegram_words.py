@@ -65,7 +65,7 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 WORD_CEILINGS = {
     "access": 7, "backups": 26, "devices": 2, "gw": 69, "kernel": 4, "migration": 1,
     "notify": 21, "people": 1, "roles": 5, "routing": 1, "serve.py": 5, "slots": 22,
-    "updates": 19, "users": 1, "wire": 7,
+    "updates": 19, "users": 1, "wire": 4,
 }
 
 

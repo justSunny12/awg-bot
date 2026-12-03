@@ -359,9 +359,9 @@ class Api(Protocol):
         завести новое. Прежняя заявка слота закрывается (`replaced`). Линк встаёт на ключи токена, файервол
         получает карантин строго (порт `Filter.refresh`): не обновился — линк назад, `failed{why: filter}`.
         Токен бота шлюзу повезёт документ после верного кода, если он к этому времени записан номеру
-        (`join_bot_put`) или стоит у слота; токена нет — шлюз подключается и ждёт токен (`bot_put`). Отказы: `no_admin`, `limit`, `device` (`data.device`),
-        `fleet`, `installing` (служба хоста отвечает «идёт установка»), `release`, `filter`; служба хоста —
-        `unavailable`. Событие `evt_gateway_join_progress{issued}`."""
+        (`join_bot_put`) или стоит у слота; токена нет — шлюз подключается и ждёт токен (`bot_put`). Отказы:
+        `no_admin`, `limit`, `device` (`data.device`), `fleet`, `installing` (служба хоста отвечает «идёт
+        установка»), `release`, `filter`; служба хоста — `unavailable`. Событие `evt_gateway_join_progress{issued}`."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)

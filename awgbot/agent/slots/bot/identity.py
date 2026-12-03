@@ -41,9 +41,15 @@ def of_snapshot(ctx: Ctx, slot: int) -> BotIdent | None:
     return None if a is None else BotIdent(provider="telegram", handle=a.handle[:32], name=a.name[:64])
 
 
+def of_token(ctx: Ctx, slot: int, token: str) -> BotIdent | None:
+    """Кто бот шлюза слота при уже прочитанном токене слота (`token` — нынешний секрет, пусто — нет); не известно —
+    `None`."""
+    return cached(ctx, slot, token) or of_snapshot(ctx, slot)
+
+
 def identity(ctx: Ctx, slot: int) -> BotIdent | None:
     """Кто бот шлюза слота; не известно — `None`."""
-    return cached(ctx, slot, tok.get(ctx, slot)) or of_snapshot(ctx, slot)
+    return of_token(ctx, slot, tok.get(ctx, slot))
 
 
-__all__ = ["cached", "identity", "of_snapshot", "remember", "token_id"]
+__all__ = ["cached", "identity", "of_snapshot", "of_token", "remember", "token_id"]

@@ -97,7 +97,7 @@ def test_the_same_bot_document_twice_puts_the_token_once(rig):
 def test_a_bot_section_without_a_provider_refuses_the_document(rig):
     """Раздела «выключить бота» на проводе нет: пустой поставщик — отказ документа целиком, на шлюзе ничего не
     тронуто."""
-    ack = rig.send(document(bot=doc.BotSec(p="")))  # type: ignore[arg-type]
+    ack = rig.send(document(bot=doc.BotSec(p="")))
     assert ack is not None and set(ack.failed) == {"*"} and ack.failed["*"].c == "bot_provider", ack
     assert rig.scene.telegram.calls == [], "адаптер тронут отвергнутым документом"
     assert rig.scene.writes() == [], rig.scene.journal

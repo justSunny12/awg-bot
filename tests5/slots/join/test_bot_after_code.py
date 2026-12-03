@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.slots.cfg import desired
 from awgbot.agent.wire.gwchan import doc
 
@@ -45,3 +47,16 @@ def test_a_token_put_to_the_number_before_the_command_goes_after_the_code(w):
     assert w.secrets().get(f"GW_BOT_TOKEN_{n}") == TOKEN, "токен, введённый до команды, снят кодом"
     assert _ctx(w).store.state.text("gw_token_push", int(n)), "отметки «введён» нет"
     assert _bot_section(w, n) == doc.BotSec(p="telegram", token=TOKEN)
+
+
+@pytest.mark.parametrize("kind", ["replace", "same"])
+def test_a_token_standing_at_the_slot_goes_after_the_code_of_a_rejoin(w, kind):
+    """Токен лежит у слота без отметки «введён» (так его раскладывает перенос) — повторное подключение в тот же
+    слот ставит отметку: шлюзу его везёт документ."""
+    w.slot(1)
+    w.token_put(1)
+    assert not _ctx(w).store.state.text("gw_token_push", 1), "отметка до кода (тест не про то)"
+    assert _bot_section(w, 1) is None
+    accepted(w, kind=kind, slot=1)
+    assert _ctx(w).store.state.text("gw_token_push", 1), "отметки «введён» нет"
+    assert _bot_section(w, 1) == doc.BotSec(p="telegram", token=TOKEN)

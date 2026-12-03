@@ -72,8 +72,9 @@ class MailSec:
 
 @dataclass(frozen=True)
 class BotSec:
-    """Раздел `bot`: `p` — поставщик («telegram») и токен."""
-    p: Literal["telegram"]
+    """Раздел `bot`: `p` — поставщик и токен. Разобранный документ несёт поставщика как пришёл (строкой: годен
+    только `BOT_PROVIDER`), его судит `check.check_bot` — после неё `p` всегда `BOT_PROVIDER`."""
+    p: str
     token: Annotated[str, Max(128)] = ""
 
 
@@ -203,8 +204,7 @@ def _typed(name: str, f: Json) -> object:
         src = f if isinstance(f, dict) else {}
         p, token = src.get("p"), src.get("token")
         # поставщик — как пришёл: чужой или пустой отвергнет проверка (`check.check_bot`)
-        return BotSec(p=cast(Literal["telegram"], p if isinstance(p, str) else ""),
-                      token=token if isinstance(token, str) else "")
+        return BotSec(p=p if isinstance(p, str) else "", token=token if isinstance(token, str) else "")
     assert isinstance(f, dict)
     if name == "server":
         return ServerSec(name=str(f["name"]))
