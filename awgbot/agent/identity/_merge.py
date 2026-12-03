@@ -15,7 +15,9 @@
 остаётся у администратора копии, к нему переходит только терминал; нет и его — заводится участник с
 привязками без Telegram. Коды назначения администратора — живые: копия моложе суток несла бы
 действующий код чужого сервера. Прочие коды (приглашения, передачи) — копии, их цели — строки копии.
-Живого администратора нет (новый сервер до первого входа) — остаётся администратор копии.
+Живого администратора нет (новый сервер до первого входа) — остаётся администратор копии, а коды
+назначения администратора всё равно живые, есть на живой администратор или нет: код «первый» новой
+установки остаётся в силе, код чужого сервера гаснет. Переносить некого — журнал перенумерации не пишется.
 
 Другая линия, живая не читается: администратор — копии, терминал — к нему; коды назначения
 администратора копии — прочь (живых не узнать, а код копии мог выдать чужой сервер).
@@ -28,6 +30,7 @@ from __future__ import annotations
 from awgbot.agent.identity.store import Row, Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.merging import Merging
+from awgbot.agent.kernel.wholedb import Ro
 
 TELEGRAM = "telegram"
 ROOT = ("cli", "root")
@@ -55,6 +58,14 @@ def _takes(store: Store, b: Row) -> bool:
     return owner is None or "admin" in store.roles(owner)
 
 
+def _live_codes(store: Store, live: Ro) -> None:
+    """Коды назначения администратора копии — прочь, живые — на место; в транзакции вызывающего."""
+    store.claim_drop_admin()
+    for c in Store.other_admin_claims(live):
+        store.claim_put(str(c["code_sha256"]), "admin", None, str(c["mode"]), c["expires_at"],
+                        str(c["created_by"]), str(c["created_at"]))
+
+
 def step(store: Store, m: Merging, clock: Clock) -> None:
     if m.same:
         return
@@ -63,6 +74,8 @@ def step(store: Store, m: Merging, clock: Clock) -> None:
         return
     live = Store.other_admin(m.other)
     if live is None:
+        with store.tx():
+            _live_codes(store, m.other)
         return
     old = int(live["id"])
     binds = Store.other_bindings(m.other, old)
@@ -83,10 +96,7 @@ def step(store: Store, m: Merging, clock: Clock) -> None:
         for b in chats + rest:
             store.binding_put(target, b)
         store.admin_only(target)
-        store.claim_drop_admin()
-        for c in Store.other_admin_claims(m.other):
-            store.claim_put(str(c["code_sha256"]), "admin", None, str(c["mode"]), c["expires_at"],
-                            str(c["created_by"]), str(c["created_at"]))
+        _live_codes(store, m.other)
     m.ids.put("participant", "live", old, target, born=born)
 
 

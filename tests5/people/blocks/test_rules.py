@@ -36,16 +36,19 @@ def test_rules_open_to_people(rules, op, want):
     assert rules[op] == want, f"blocks.{op}: правило не по договору"
 
 
-@pytest.mark.parametrize("op", ["closed", "profile_block", "profile_unblock", "device_put", "profile_put", "sync"])
+@pytest.mark.parametrize("op", ["closed", "profile_block", "profile_unblock", "device_put", "profile_put", "sync",
+                                "profile_reasons", "device_reasons"])
 def test_operations_for_modules_are_internal(rules, op):
     """Блокировка профиля — вход `people.block` (с приостановкой); следствия подписки — у владельцев."""
     assert rules[op] == Rule(), f"blocks.{op} открыта с провода"
 
 
-def test_the_contract_has_the_thirteen_operations_and_serves_the_server():
-    """Причин на переданных устройствах отдельным чтением нет: держателю их показывает профиль владельца."""
-    assert set(OPS) == {"device", "devices", "profile", "profiles", "profiles_with", "closed", "device_block",
-                        "device_unblock", "profile_block", "profile_unblock", "device_put", "profile_put", "sync"}
+def test_the_contract_has_the_fifteen_operations_and_serves_the_server():
+    """Причин на переданных устройствах отдельным чтением нет: держателю их показывает профиль владельца.
+    Все причины без среза по актору — только внутренними чтениями модулям агента."""
+    assert set(OPS) == {"device", "devices", "profile", "profiles", "profile_reasons", "device_reasons",
+                        "profiles_with", "closed", "device_block", "device_unblock", "profile_block",
+                        "profile_unblock", "device_put", "profile_put", "sync"}
     assert set(blocks_api.SERVED["server"]) == set(OPS)
     assert blocks_api.SERVED["gateway"] == frozenset()
 

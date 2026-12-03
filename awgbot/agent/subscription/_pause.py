@@ -36,7 +36,7 @@ def code(ctx: Ctx) -> str:
 
 
 def _paused_reason(ctx: Ctx, profile: ProfileId) -> bool:
-    return "paused" in ctx.blocks.profile(profile).reasons
+    return "paused" in ctx.blocks.profile_reasons(profile)
 
 
 def can_pause(ctx: Ctx, profile: ProfileId, st: State | None, expired: bool,

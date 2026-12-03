@@ -83,13 +83,15 @@ def rekey_pair(core: Core, row: Row) -> list[Keys]:
 
 
 def rekey(core: Core, device: DeviceId) -> Device:
-    row = core.must(device)
-    if row["is_gateway"]:
-        raise failed(GATEWAY)
-    if not row["private_key"]:
-        raise failed(NO_KEY)
-    rekey_pair(core, row)
-    return core.get(device)
+    # под замком модуля, как перевод: снимок ключей для возврата не устаревает чужим перевыпуском
+    with core.lock:
+        row = core.must(device)
+        if row["is_gateway"]:
+            raise failed(GATEWAY)
+        if not row["private_key"]:
+            raise failed(NO_KEY)
+        rekey_pair(core, row)
+        return core.get(device)
 
 
 __all__ = ["Keys", "rekey", "rekey_pair", "restore"]

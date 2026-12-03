@@ -5,6 +5,13 @@
 перевыпускаются до перевода (вне его транзакции: хост ею не откатывается), не вышел перевод —
 возвращаются прежние. Перевод, место и строки соседей по новому владельцу (`Lifecycle.device_moved`:
 причины от прежнего уходят, нового — ложатся) — одна транзакция.
+
+Перевод целиком — под замком модуля: два перевода одного устройства разом иначе оба решали бы по строке,
+прочитанной до чужого, и отказ второго возвращал бы ключи по снимку, снятому до первого, — устройству
+достался бы ключ прежнего держателя. Под замок не идут предъявление кода передачи и переход к держателю
+(`_handover.claimed`, `rehome`): они идут в транзакции `identity.claim`, и замок там встал бы навстречу
+замку базы. Их ловит сверка строки в транзакции перевода: сменились владелец, держатель или признак
+шлюза — `stale`, ничего не тронуто.
 """
 from __future__ import annotations
 
@@ -12,7 +19,8 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._rekey import Keys, rekey_pair, restore
 from awgbot.agent.devices._say import ref
-from awgbot.agent.devices.model import GATEWAY, HOLDER, NO_KEY, NO_SEAT, Moved
+from awgbot.agent.devices.model import GATEWAY, HOLDER, NO_KEY, NO_SEAT, OWN_DEVICE, Moved
+from awgbot.agent.devices.store import Row
 from awgbot.agent.users.model import Profile
 from awgbot.proto.errors import ApiError
 
@@ -26,7 +34,17 @@ def _profile(core: Core, owner: ProfileId) -> Profile | None:
         return None
 
 
+def _sides(row: Row) -> tuple[int, int | None, bool]:
+    holder = row["holder_client_id"]
+    return int(row["client_id"]), None if holder is None else int(holder), bool(row["is_gateway"])
+
+
 def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Moved:
+    with core.lock:
+        return _move(core, device, profile, add_slot)
+
+
+def _move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Moved:
     row = core.must(device)
     if row["is_gateway"]:
         raise failed(GATEWAY)
@@ -34,6 +52,9 @@ def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Mo
     if recipient.kind == "guest":
         raise failed(HOLDER)
     owner = int(row["client_id"])
+    if owner == int(profile):
+        # устройство и так его — и когда оно у держателя: забрать у держателя переводом нельзя
+        raise failed(OWN_DEVICE)
     donor = _profile(core, owner)
     holder = None if row["holder_client_id"] is None else int(row["holder_client_id"])
     show_new = core.relocation.get().state().show_new
@@ -52,6 +73,11 @@ def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Mo
         backup = rekey_pair(core, row)
     try:
         with core.store.tx(immediate=True):
+            rows = core.pair(core.must(device))
+            if int(rows[0]["client_id"]) == int(profile):
+                raise failed(OWN_DEVICE)
+            if _sides(rows[0]) != _sides(row):
+                raise ApiError("stale")                  # код предъявлен или держатель стал владельцем
             # предел — под замком: правка предела между показом кнопки и переводом иначе затиралась
             # бы прочитанным раньше значением
             fresh = _profile(core, profile)
@@ -63,14 +89,10 @@ def move(core: Core, device: DeviceId, profile: ProfileId, add_slot: bool) -> Mo
                 limit = int(core.users.limit_raise(profile, limit + 1, notify=False))
             elif limit != 0 and core.store.count(profile, show_new) >= limit:
                 raise failed(NO_SEAT)                    # иначе «3 из 2»
-            rows = core.pair(core.must(device))
             for rec in rows:
-                cols: dict[str, object] = {"client_id": profile}
-                if holder is not None:
-                    cols["holder_client_id"] = None
-                core.store.put(int(rec["id"]), cols)
-                if holder is not None:
-                    core.identity.code_drop("holder", int(rec["id"]))
+                core.store.put(int(rec["id"]), {"client_id": profile, "holder_client_id": None})
+                # невостребованный код передачи выдал прежний владелец: новому он не нужен
+                core.identity.code_drop("holder", int(rec["id"]))
             for rec in rows:
                 for one in core.lifecycle.get():
                     one.device_moved(int(rec["id"]), owner, "moved")

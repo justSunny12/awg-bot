@@ -55,7 +55,7 @@ def holders(ctx: Ctx, profile: ProfileId) -> list[tuple[Device, To]]:
 def open_completely(ctx: Ctx, device: Device) -> bool:
     """На устройстве не осталось ни одной причины: только тогда держателю «доступ вернулся» — об иных
     причинах (администратор, трафик) скажет их поток."""
-    return not ctx.blocks.device(device.id).reasons
+    return not ctx.blocks.device_reasons(device.id)
 
 
 def reason(ctx: Ctx, profile: ProfileId, what: Reason, on: bool) -> None:

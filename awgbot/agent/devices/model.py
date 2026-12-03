@@ -130,7 +130,8 @@ class Wire:
 
 @dataclass(frozen=True)
 class Secret:
-    """Ключи записи — сборке конфига (ответ-секрет)."""
+    """Ключи записи — сборке конфига (ответ-секрет). `holder` — держатель переданного устройства: такое
+    устройство профиля администратора уже не его устройство."""
     device: DeviceId
     private_key: WgPriv | None
     public_key: WgKey
@@ -139,6 +140,7 @@ class Secret:
     iface: IfName
     profile: ProfileId
     gateway: bool
+    holder: ProfileId | None
 
 
 @dataclass(frozen=True)
@@ -178,7 +180,7 @@ RESTART_PENDING: Final = "restart_pending"
 ADDRESS_BUSY: Final = "address_busy"
 POOL_FULL: Final = "pool_full"                           # свободных адресов нет
 HOLDER: Final = "holder"                                 # цель перевода — профиль-держатель
-OWN_DEVICE: Final = "own_device"
+OWN_DEVICE: Final = "own_device"                         # устройство и так его: код на своё же, перевод нынешнему владельцу
 OTHER_DONOR: Final = "other_donor"                       # данные — `Donor`
 ADMIN: Final = "admin"
 TARGET_GONE: Final = "target_gone"                       # код `identity` (достройка кода передачи: устройства нет)

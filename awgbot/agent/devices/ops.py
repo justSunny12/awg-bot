@@ -191,7 +191,8 @@ class Devices:
         return Secret(device=int(row["id"]), private_key=WgPriv(str(private)) if private else None,
                       public_key=WgKey(str(row["public_key"])), preshared_key=WgPriv(str(row["preshared_key"])),
                       address=Addr4(str(row["address"])), iface=core.iface(row["iface"], lanes),
-                      profile=int(row["client_id"]), gateway=bool(row["is_gateway"]))
+                      profile=int(row["client_id"]), gateway=bool(row["is_gateway"]),
+                      holder=None if row["holder_client_id"] is None else int(row["holder_client_id"]))
 
     def by_pubkey(self, public_key: WgKey) -> Device | None:
         core = self._core
@@ -205,7 +206,9 @@ class Devices:
             admin = core.users.admin()
             if admin is None:
                 return []
-            return [Addr4(str(r["address"])) for r in core.store.owner_records(admin.id)]
+            # переданное держателю — уже не устройство администратора
+            return [Addr4(str(r["address"])) for r in core.store.owner_records(admin.id)
+                    if r["holder_client_id"] is None]
 
     def names(self, addresses: Addresses) -> builtins.list[Named]:
         core = self._core

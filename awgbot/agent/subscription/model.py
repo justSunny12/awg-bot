@@ -53,7 +53,7 @@ class Sub:
     left_s: Annotated[int, Min(0)]                       # секунд до `end_shown`; без срока и истёкшей — 0
     warned: bool                                         # о скором конце этого периода владельцу уже говорили
     grace: GraceState
-    pause: Pause | None
+    pause: Pause | None                                  # не администратору скрытой приостановки нет
     pause_balance: Annotated[int, Min(0)]                # дней на счёте приостановки
     pause_used: Annotated[int, Min(0)]
     can_pause: bool                                      # владелец может приостановить сейчас
@@ -67,8 +67,9 @@ class OwnerTerms:
     приостановки, отсрочки и вида периода держатель не видит."""
     profile: ProfileId
     status: Status
-    end: Moment | None                                   # конец периода; `None` — без срока или открытая приостановка
-    pause: PauseMode | None                              # вид идущей приостановки; `None` — её нет
+    # конец периода; `None` — без срока или открытая приостановка; скрытой приостановки — настоящий конец
+    end: Moment | None
+    pause: PauseMode | None                              # вид идущей приостановки; `None` — её нет или скрыта
 
 
 @dataclass(frozen=True)

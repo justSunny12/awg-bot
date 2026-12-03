@@ -45,10 +45,10 @@ class Blocks:
         self._core: Final = core
 
     # ── общее ────────────────────────────────────────────────────────────────
-    def _closed(self, devices: list[Device]) -> list[DeviceClosure]:
+    def _closed(self, devices: list[Device], full: bool) -> list[DeviceClosure]:
         out: list[DeviceClosure] = []
         for d in devices:
-            found = self._core.closure(self._core.store.device(d.id), d.profile)
+            found = self._core.closure(self._core.store.device(d.id), d.profile, full)
             if found.reasons:
                 out.append(DeviceClosure(device=d.id, reasons=found.reasons, shown=found.shown))
         return out
@@ -88,30 +88,54 @@ class Blocks:
     def _reasons(self, device: DeviceId) -> list[Reason]:
         return reasons_of(self._core.store.device(device))
 
+    def _seen_device(self, look: Device, full: bool) -> list[Reason]:
+        """Причины записи после действия, видимые действующему: решения «говорить ли» идут по полному
+        списку, а в ответ — то, что он увидел бы чтением. Видящему всё порт приостановок не нужен."""
+        mask = self._core.store.device(look.id)
+        return reasons_of(mask) if full else self._core.closure(mask, look.profile, False).reasons
+
+    def _seen_profile(self, profile: ProfileId, mask: int, full: bool) -> list[Reason]:
+        return reasons_of(mask) if full else self._core.closure(mask, profile, False, mask).reasons
+
     # ── чтение ───────────────────────────────────────────────────────────────
     def device(self, device: DeviceId) -> Closure:
         core = self._core
+        full = core.sees_all(core.who())
         with core.store.snapshot():
             look = core.must_device(device)
-            return core.closure(core.store.device(look.id), look.profile)
+            return core.closure(core.store.device(look.id), look.profile, full)
 
     def devices(self, profile: ProfileId) -> list[DeviceClosure]:
+        full = self._core.sees_all(self._core.who())
         with self._core.store.snapshot():
-            return self._closed(list(self._core.devices.of_profile(profile)))
+            return self._closed(list(self._core.devices.of_profile(profile)), full)
 
     def profile(self, profile: ProfileId) -> Closure:
         core = self._core
+        full = core.sees_all(core.who())
         with core.store.snapshot():
             core.users.get(profile)                      # профиля нет — его отказ `no_profile`
-            return core.closure(core.store.profile(profile), profile)
+            return core.closure(core.store.profile(profile), profile, full)
 
     def profiles(self) -> list[ProfileClosure]:
+        full = self._core.sees_all(self._core.who())
         with self._core.store.snapshot():
             out: list[ProfileClosure] = []
             for profile, mask in self._core.store.profiles():
-                found = self._core.closure(mask, profile, mask)    # маска владельца — эта же строка
+                found = self._core.closure(mask, profile, full, mask)    # маска владельца — эта же строка
                 out.append(ProfileClosure(profile=profile, reasons=found.reasons, shown=found.shown))
             return out
+
+    def profile_reasons(self, profile: ProfileId) -> list[Reason]:
+        core = self._core
+        with core.store.snapshot():
+            core.users.get(profile)                      # профиля нет — его отказ `no_profile`
+            return reasons_of(core.store.profile(profile))
+
+    def device_reasons(self, device: DeviceId) -> list[Reason]:
+        core = self._core
+        with core.store.snapshot():
+            return reasons_of(core.store.device(core.must_device(device).id))
 
     def profiles_with(self, reason: Reason) -> list[ProfileId]:
         bit = BITS[reason]
@@ -138,7 +162,7 @@ class Blocks:
             changed = core.device_put(device, reason, True)
             if reason not in HIDDEN:                     # тихая причина — молча
                 core.say.device(scene, by, blocked=True, by_admin=core.actor() is not None, skip=self._skip(who))
-            return Blocked(reasons=self._reasons(device), changed=changed)
+            return Blocked(reasons=self._seen_device(look, core.sees_all(who)), changed=changed)
 
     def device_unblock(self, device: DeviceId, reasons: ManualDevices) -> Blocked:
         core = self._core
@@ -153,7 +177,7 @@ class Blocks:
             # говорят, только если причин не осталось вовсе и среди снятых была видимая
             if not after and any(r not in HIDDEN for r in lifted):
                 core.say.device(scene, by, blocked=False, by_admin=core.actor() is not None, skip=self._skip(who))
-            return Blocked(reasons=after, changed=bool(lifted))
+            return Blocked(reasons=self._seen_device(look, core.sees_all(who)), changed=bool(lifted))
 
     def _lent(self, profile: ProfileId) -> list[Lent]:
         """Переданные устройства профиля с держателями — до действия."""
@@ -178,7 +202,7 @@ class Blocks:
                 # профиль закрывает только администратор: держателям — «администратором» и у вызова без актора
                 core.say.profile_blocked(owner, lent, skip=self._skip(who))
             after = core.store.profile(profile)
-            return Blocked(reasons=reasons_of(after), changed=after != was)
+            return Blocked(reasons=self._seen_profile(profile, after, core.sees_all(who)), changed=after != was)
 
     def profile_unblock(self, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
         core = self._core
@@ -190,7 +214,7 @@ class Blocks:
             # тем, кого не блокировали
             todo = [r for r in _PROFILE_MANUAL if r in reasons and was & BITS[r]]
             if not todo:
-                return Blocked(reasons=reasons_of(was), changed=False)
+                return Blocked(reasons=self._seen_profile(profile, was, core.sees_all(who)), changed=False)
             owner = core.say.person(profile)
             lent = self._lent(profile)
             for reason in todo:
@@ -203,7 +227,7 @@ class Blocks:
                 if reason not in HIDDEN:                 # о скрытой причине не знали — о её снятии не говорят
                     core.say.profile_unblocked(owner, not core.store.profile(profile), freed, skip=self._skip(who))
             after = core.store.profile(profile)
-            return Blocked(reasons=reasons_of(after), changed=after != was)
+            return Blocked(reasons=self._seen_profile(profile, after, core.sees_all(who)), changed=after != was)
 
     # ── следствия подписки и трафика ─────────────────────────────────────────
     def device_put(self, device: DeviceId, reason: Reason, on: bool) -> bool:

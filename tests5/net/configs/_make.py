@@ -44,10 +44,11 @@ OPTS = (Opt("Jc", "4"), Opt("Jmin", "10"), Opt("Jmax", "50"), Opt("H1", "11"), O
 
 
 def secret(device: int = 5, *, address: str = "10.8.1.5", iface: str = MAIN, profile: int = 2,
-           gateway: bool = False, keyed: bool = True) -> Secret:
+           gateway: bool = False, keyed: bool = True, holder: int | None = None) -> Secret:
     # общий ключ записи устройства нарочно не тот, что у интерфейса: в конфиг идёт ключ интерфейса пира
     return Secret(device=device, private_key=key(0xC0 + device) if keyed else None, public_key=key(0x40 + device),
-                  preshared_key=key(0x99), address=address, iface=iface, profile=profile, gateway=gateway)
+                  preshared_key=key(0x99), address=address, iface=iface, profile=profile, gateway=gateway,
+                  holder=holder)
 
 
 def a_profile(pid: int = 2, *, admin: bool = False) -> Profile:

@@ -2,8 +2,9 @@
 
 Что считается решением о предмете, бот не повторяет: «виден ли доступ через шлюзы» — переключатели
 `routing.subject` (разрешено ли владельцу), работает ли он — `Subject.state`; почему доступа нет и какие причины
-пользователю не показывать — `blocks.Closure.shown`; истекла ли подписка и предупреждали ли о скором конце —
-`subscription.get`. Бот считает только показ: счётчики, порядок строк, видимость кнопок.
+пользователю не показывать — `blocks.Closure.reasons` (агент отдаёт то, что видит смотрящий; скрытую
+приостановку администратора не отдаёт и `subscription.get`); истекла ли подписка и предупреждали ли о скором
+конце — `subscription.get`. Бот считает только показ: счётчики, порядок строк, видимость кнопок.
 """
 from __future__ import annotations
 
@@ -58,13 +59,13 @@ def rf_state(subject: Subject) -> words.Rf:
 
 def _access(closure: Closure, sub: Sub) -> tuple[str, str | None]:
     """(строка «почему доступа нет», вид видимой паузы)."""
-    pause = sub.pause.mode if sub.pause is not None and "paused" in closure.shown else None
-    if "traffic_profile" in closure.shown:
+    pause = sub.pause.mode if sub.pause is not None else None
+    if "traffic_profile" in closure.reasons:
         return words.TRAFFIC_EXHAUSTED, pause
     if pause is not None:
         return words.PAUSED, pause
     # причину ставит такт сроков; конец, прошедший до такта, — ещё не закрытый доступ
-    if "expiry" in closure.shown:
+    if "expiry" in closure.reasons:
         return words.EXPIRED, pause
     return "", pause
 

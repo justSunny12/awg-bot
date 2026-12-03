@@ -13,6 +13,10 @@
 один адрес. Пир не встал — запись и строки соседей убираются второй транзакцией, без архива:
 устройства не было; отказ службы хоста уходит как есть.
 
+Места считаются под замком модуля, по профилю, прочитанному под ним (предел — как у перевода): два
+добавления разом на последнее место, или добавление вместе с переводом, иначе заняли бы его оба. Первая
+проверка — до замка: отказ `no_seat` не ждёт подсети у службы хоста.
+
 Место вместе с устройством — после того, как пир встал: предел считается после записи (два
 добавления разом не запишут один предел на двоих), слово о месте уходит раньше слова об
 устройстве. Одной транзакцией это не сделать — пир ею не откатывается; место не записалось —
@@ -27,8 +31,8 @@ from awgbot.agent.access.model import ROLE, DeviceId, ProfileId
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._remove import discard
 from awgbot.agent.devices._say import ref
-from awgbot.agent.devices.model import (ADDRESS_BUSY, IP_HOST_END, IP_HOST_START, ISSUED, NO_PROFILE, NO_SEAT,
-                                        POOL_FULL, RESTART_PENDING, Device, Lane)
+from awgbot.agent.devices.model import (ADDRESS_BUSY, HOLDER, IP_HOST_END, IP_HOST_START, ISSUED, NO_PROFILE,
+                                        NO_SEAT, POOL_FULL, RESTART_PENDING, Device, Lane)
 from awgbot.agent.kernel import wgkeys
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
@@ -112,6 +116,8 @@ def _shown(core: Core, device: DeviceId, open_: bool) -> DeviceId:
 
 def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
     prof = core.users.get(profile)                       # профиля нет — его отказ `no_profile`
+    if prof.kind == "guest":
+        raise failed(HOLDER)                             # профиль-держатель: своих устройств у него нет
     if add_slot and not core.by_admin():
         # число мест — условие профиля, его правит администратор: владелец себе места не добавляет
         raise ApiError("denied", {"why": ROLE})
@@ -121,18 +127,25 @@ def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
         # работало бы ни секунды
         raise failed(RESTART_PENDING)
     limit = 0 if prof.service else int(prof.device_limit)
-    full = limit != 0 and core.store.count(profile, state.show_new) >= limit
-    if full and not add_slot:
+    if not add_slot and limit != 0 and core.store.count(profile, state.show_new) >= limit:
         raise failed(NO_SEAT)
     peering = core.peering.get()
     lane = peering.lanes()[0]
-    device = birth(core, profile=profile, name=name, lane=lane, prefix=peering.prefix(lane.name), stored="")
-    if full:
-        try:
-            limit = int(core.users.limit_raise(profile, core.store.count(profile, state.show_new), notify=True))
-        except BaseException:
-            discard(core, device)
-            raise
+    prefix = peering.prefix(lane.name)
+    with core.lock:
+        fresh = core.users.get(profile)
+        limit = 0 if fresh.service else int(fresh.device_limit)
+        full = limit != 0 and core.store.count(profile, state.show_new) >= limit
+        if full and not add_slot:
+            raise failed(NO_SEAT)
+        device = birth(core, profile=profile, name=name, lane=lane, prefix=prefix, stored="")
+        if full:
+            try:
+                limit = int(core.users.limit_raise(profile, core.store.count(profile, state.show_new),
+                                                   notify=True))
+            except BaseException:
+                discard(core, device)
+                raise
     got = core.get(_shown(core, device, state.open))
     if not prof.service and core.by_admin():
         core.say.added(core.say.person(profile), ref(got.id, got.name), core.store.count(profile, state.show_new),

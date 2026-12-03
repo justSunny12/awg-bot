@@ -1,0 +1,80 @@
+"""Приостановка администратора под тихой блокировкой не уходит владельцу и держателю чтениями подписки;
+внутри модуля причины читаются без среза.
+
+Цена ошибки: вид приостановки выдаёт тихую блокировку на главной пользователя или держателя; своя пауза
+владельца или приостановка при блокировке с уведомлением пропадает с их экранов; администратор теряет вид
+приостановки; держателю уходит «доступ вернулся», когда устройство закрыто тихой блокировкой.
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+
+import awgbot.agent
+from ._make import subscribed
+
+RESUMED = "evt_subscription_resumed"
+
+
+def _closed(w, reason="admin_silent", days=5):
+    p = subscribed(w, 700, "year")
+    d = w.dev(p)
+    w.hand(d, 700, 800)
+    w.blocks.profile_block(p, reason)
+    w.subscription.pause_admin(p, days)
+    return p, d
+
+
+def test_the_owner_does_not_get_the_admin_pause_under_a_silent_block(w):
+    p, _ = _closed(w)
+    with w.as_(700):
+        got = w.subscription.get(p)
+    assert got.pause is None and got.end == got.end_shown
+    with w.as_(1):
+        assert w.subscription.get(p).pause.mode == "admin_fixed"
+
+
+def test_the_holder_does_not_get_it_and_sees_the_real_end(w):
+    p, _ = _closed(w, days=0)
+    with w.as_(1):
+        real_end = w.subscription.get(p).end_shown
+        assert w.subscription.owner_terms(p).pause == "admin_open"
+    with w.as_(800):
+        terms = w.subscription.owner_terms(p)
+    assert terms.pause is None and terms.end == real_end and real_end is not None
+
+
+def test_with_a_notified_block_the_pause_is_seen(w):
+    p, _ = _closed(w, "admin_notified")
+    with w.as_(700):
+        assert w.subscription.get(p).pause.mode == "admin_fixed"
+    with w.as_(800):
+        assert w.subscription.owner_terms(p).pause == "admin_fixed"
+
+
+def test_the_own_pause_under_a_silent_block_is_seen(w):
+    p = subscribed(w, 700, "year")
+    with w.as_(700):
+        w.subscription.pause(p, 3)
+    w.blocks.profile_block(p, "admin_silent")
+    with w.as_(700):
+        assert w.subscription.get(p).pause.mode == "user"
+
+
+def test_the_holder_is_not_told_the_access_is_back_under_a_silent_block_of_the_device(w):
+    p = subscribed(w, 700, "year")
+    d = w.dev(p)
+    w.hand(d, 700, 800)
+    w.blocks.device_block(d, "admin_silent")
+    with w.as_(700):
+        w.subscription.pause(p, 3)
+        w.subscription.resume(p)
+    assert w.events("subscription").of(RESUMED) == []
+
+
+def test_public_reads_of_reasons_inside_the_agent_are_only_the_view_of_the_subscription():
+    root = pathlib.Path(awgbot.agent.__file__).parent
+    pattern = re.compile(r"blocks\.(profile|device|devices|profiles)\(")
+    found = [str(f.relative_to(root)) for part in ("subscription", "people") for f in sorted((root / part).rglob("*.py"))
+             if pattern.search(f.read_text(encoding="utf-8"))]
+    assert found == ["subscription/_view.py"], "решение по причинам — по срезанному показу"

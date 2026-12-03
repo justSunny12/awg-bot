@@ -40,7 +40,8 @@ class Api(Protocol):
     @read
     @rule(HANDS, owning="device", arg="device")
     def device(self, device: DeviceId) -> Closure:
-        """Причины на устройстве; нет его — `failed{no_device}`. Мгновенная."""
+        """Причины на устройстве; нет его — `failed{no_device}`. Мгновенная. `reasons` — видимые тому,
+        кто спрашивает, `shown` — видимые владельцу и держателю (`Closure`)."""
 
     @read
     @rule(USERS, owning="profile", arg="profile")
@@ -51,13 +52,26 @@ class Api(Protocol):
     @rule(HANDS, owning="donor", arg="profile")
     def profile(self, profile: ProfileId) -> Closure:
         """Причины на профиле; нет его — `failed{no_profile}`. Держателю открыт и профиль
-        владельца переданного ему устройства: почему закрыт доступ на переданном (все причины
-        профиля владельца)."""
+        владельца переданного ему устройства: почему закрыт доступ на переданном (причины
+        профиля владельца, видимые ему)."""
 
     @read
     @rule(ADMINS)
     def profiles(self) -> list[ProfileClosure]:
         """Закрытые профили — перечню администратора."""
+
+    @read
+    @internal
+    def profile_reasons(self, profile: ProfileId) -> list[Reason]:
+        """Все причины на профиле, кто бы ни действовал, — модулям агента, которым нужно решение по
+        причинам, а не показ (стоит ли `paused`, открыт ли доступ). Нет профиля — `failed{no_profile}`.
+        Мгновенная."""
+
+    @read
+    @internal
+    def device_reasons(self, device: DeviceId) -> list[Reason]:
+        """Все причины на устройстве, кто бы ни действовал (как `profile_reasons`). Нет его —
+        `failed{no_device}`. Мгновенная."""
 
     @read
     @internal
@@ -76,7 +90,8 @@ class Api(Protocol):
     @act
     @rule(HANDS, owning="device", arg="device", via=CHAT, target="device")
     def device_block(self, device: DeviceId, reason: ManualDevice) -> Blocked:
-        """Закрыть устройство вручную. `failed{no_device}`; в слоте — `failed{gateway}`; не
+        """Закрыть устройство вручную; `Blocked.reasons` — причины после, видимые действующему.
+        `failed{no_device}`; в слоте — `failed{gateway}`; не
         администратор и причина не `user` — `denied{reason}`. Событие второй стороне (владельцу,
         держателю; не действующему): `evt_profile_blocked.device_by_admin | device_by_owner |
         device_by_holder`; причина `admin_silent` — молча. «Администратором» говорится, только
@@ -135,8 +150,9 @@ class Api(Protocol):
         целиком. Ответ — число исправлений. Зовёт такт `blocks.sync`. Ходит к службе хоста."""
 
 
-_ALL: Final = frozenset({"device", "devices", "profile", "profiles", "profiles_with", "closed", "device_block", "device_unblock",
-                         "profile_block", "profile_unblock", "device_put", "profile_put", "sync"})
+_ALL: Final = frozenset({"device", "devices", "profile", "profiles", "profile_reasons", "device_reasons",
+                         "profiles_with", "closed", "device_block", "device_unblock", "profile_block",
+                         "profile_unblock", "device_put", "profile_put", "sync"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

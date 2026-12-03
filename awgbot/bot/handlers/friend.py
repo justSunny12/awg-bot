@@ -8,7 +8,8 @@
 и подписку владельца одним статусом, расход по устройствам. Срок владельца, его счёт паузы и отсрочки — не его
 дело (`subscription.owner_terms` их и не отдаёт). Почему доступа нет — по причинам на профиле владельца
 (`blocks.profile` держателю открыт): исчерпанный предел профиля, видимая пауза, истёкшая подписка, блокировка
-с уведомлением; скрытые от держателя причины агент не показывает (`Closure.shown`).
+с уведомлением; скрытые от держателя причины агент не отдаёт (`Closure.reasons` — видимые ему, скрытую
+приостановку администратора не отдаёт и `owner_terms`).
 """
 from __future__ import annotations
 
@@ -46,15 +47,15 @@ def _batch(got: list[Any]) -> list[Any]:
 
 def _closed(closure: Closure, terms: OwnerTerms) -> tuple[words.Closed, str | None]:
     """(почему доступа нет, вид видимой паузы) — в порядке, в каком причина режет доступ держателю."""
-    pause = terms.pause if terms.pause is not None and "paused" in closure.shown else None
-    if "traffic_profile" in closure.shown:
+    pause = terms.pause
+    if "traffic_profile" in closure.reasons:
         return "traffic", pause
     if pause is not None:
         return "paused", pause
     # причину ставит такт сроков; конец периода, прошедший до такта, доступ ещё не закрыл
-    if "expiry" in closure.shown:
+    if "expiry" in closure.reasons:
         return "expired", pause
-    if "admin_notified" in closure.shown:
+    if "admin_notified" in closure.reasons:
         return "blocked", pause
     return "", pause
 

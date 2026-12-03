@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Callable, Sequence
 
@@ -78,18 +79,34 @@ def sub(ctx: Ctx, profile: ProfileId, st: State | None,
                can_resume=pause is not None and pause.mode == "user")
 
 
-def get(ctx: Ctx, profile: ProfileId) -> Sub:
+def _hidden(ctx: Ctx, profile: ProfileId, mode: PauseMode | None, admin: bool) -> bool:
+    """Приостановку администратора, поставленную вместе с тихой блокировкой, владелец и держатель не видят —
+    иначе она выдала бы молчащую блокировку. Решает показ причин модуля блокировок (`shown` не зависит от
+    того, кто спрашивает); своя пауза владельца не скрывается, и её показ причины не спрашивает."""
+    if admin or mode is None or mode == "user":
+        return False
+    return "paused" not in ctx.blocks.profile(profile).shown
+
+
+def get(ctx: Ctx, profile: ProfileId, admin: bool) -> Sub:
     with ctx.store.snapshot():
-        return sub(ctx, profile, must(ctx, profile))
+        got = sub(ctx, profile, must(ctx, profile))
+    if not _hidden(ctx, profile, None if got.pause is None else got.pause.mode, admin):
+        return got
+    return replace(got, pause=None, end=got.end_shown)
 
 
-def owner_terms(ctx: Ctx, profile: ProfileId) -> OwnerTerms:
+def owner_terms(ctx: Ctx, profile: ProfileId, admin: bool) -> OwnerTerms:
     with ctx.store.snapshot():
         st = must(ctx, profile)
         if st is None:
             return OwnerTerms(profile=profile, status="active", end=None, pause=None)
-        return OwnerTerms(profile=profile, status=_status(ctx, st), end=Moment(st.end) if st.end else None,
-                          pause=_mode(st.pause_mode) if st.paused else None)
+        terms = OwnerTerms(profile=profile, status=_status(ctx, st), end=Moment(st.end) if st.end else None,
+                           pause=_mode(st.pause_mode) if st.paused else None)
+        end = Moment(st.effective_end) if st.effective_end else None
+    if not _hidden(ctx, profile, terms.pause, admin):
+        return terms
+    return replace(terms, pause=None, end=end)
 
 
 def many(ctx: Ctx, profiles: Sequence[ProfileId] | None) -> list[Sub]:

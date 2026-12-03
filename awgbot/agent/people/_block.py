@@ -21,17 +21,17 @@ _MANUAL: Final[tuple[ManualProfile, ...]] = ("admin_silent", "admin_notified")
 
 def block(ctx: Ctx, profile: ProfileId, reason: ManualProfile, pause: int | None) -> Blocked:
     with ctx.tx():
-        before = ctx.blocks.profile(profile).reasons    # нет профиля — его отказ `no_profile`
+        before = ctx.blocks.profile_reasons(profile)    # нет профиля — его отказ `no_profile`
         ctx.blocks.profile_block(profile, reason)       # администратор и служебный — его отказ `admin_profile`
         if pause is not None:
             ctx.subscription.pause_admin(profile, pause)
-        after = ctx.blocks.profile(profile).reasons
+        after = ctx.blocks.profile_reasons(profile)
     return Blocked(reasons=list(after), changed=set(after) != set(before))
 
 
 def unblock(ctx: Ctx, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
     with ctx.tx():
-        before = ctx.blocks.profile(profile).reasons
+        before = ctx.blocks.profile_reasons(profile)
         # только то, что на профиле стоит: снятие причины, которой нет, не закрывает приостановку и не
         # говорит «разблокировано» тем, кого не блокировали
         todo = [r for r in _MANUAL if r in reasons and r in before]
@@ -39,7 +39,7 @@ def unblock(ctx: Ctx, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
             return Blocked(reasons=list(before), changed=False)
         ctx.subscription.resume_admin(profile)
         ctx.blocks.profile_unblock(profile, todo)
-        after = ctx.blocks.profile(profile).reasons
+        after = ctx.blocks.profile_reasons(profile)
     return Blocked(reasons=list(after), changed=set(after) != set(before))
 
 

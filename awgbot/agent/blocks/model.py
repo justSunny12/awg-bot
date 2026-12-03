@@ -23,8 +23,10 @@ FROM_OWNER: Final[frozenset[Reason]] = frozenset({"expiry", "traffic_profile", "
 
 @dataclass(frozen=True)
 class Closure:
-    """Причины на цели. `reasons` — все; `shown` — без скрытых от пользователя и держателя: `admin_silent`
-    всегда; `paused` — когда идёт приостановка администратора, а из ручных причин на профиле-владельце
+    """Причины на цели. `reasons` — причины, видимые тому, кто спрашивает: администратору и вызову без
+    актора — все, пользователю и держателю — без скрытых от них. `shown` — причины, видимые владельцу и
+    держателю цели, кто бы ни спрашивал (не-администратору совпадает с `reasons`): без `admin_silent`
+    всегда; без `paused` — когда идёт приостановка администратора, а из ручных причин на профиле-владельце
     стоит только `admin_silent`."""
     reasons: list[Reason]
     shown: list[Reason]
@@ -32,6 +34,7 @@ class Closure:
 
 @dataclass(frozen=True)
 class DeviceClosure:
+    """Причины на устройстве владельца — поля как у `Closure`."""
     device: DeviceId
     reasons: list[Reason]
     shown: list[Reason]
@@ -39,6 +42,7 @@ class DeviceClosure:
 
 @dataclass(frozen=True)
 class ProfileClosure:
+    """Причины на профиле — поля как у `Closure`."""
     profile: ProfileId
     reasons: list[Reason]
     shown: list[Reason]
@@ -46,7 +50,8 @@ class ProfileClosure:
 
 @dataclass(frozen=True)
 class Blocked:
-    """Исход ручной блокировки или её снятия: причины после операции и менялись ли они."""
+    """Исход ручной блокировки или её снятия: причины после операции, видимые действующему, и менялись ли
+    они."""
     reasons: list[Reason]
     changed: bool
 

@@ -81,8 +81,15 @@ class Core:
         """Кто действует; вызов без актора (свой процесс) — `None`."""
         return None if self.actor() is None else self.access.whoami()
 
-    def closure(self, mask: int, owner: ProfileId, owner_mask: int | None = None) -> Closure:
-        """Причины цели `mask`; `owner` — профиль-владелец (у профиля — он сам); `owner_mask` — его маска, если
+    @staticmethod
+    def sees_all(who: Who | None) -> bool:
+        """Видит все причины: администратор и вызов без актора. Решается раз на операцию, а не на строку
+        перечня: «кто смотрит» — чтение модуля прав."""
+        return who is None or "admin" in who.roles
+
+    def closure(self, mask: int, owner: ProfileId, full: bool, owner_mask: int | None = None) -> Closure:
+        """Причины цели `mask`; `owner` — профиль-владелец (у профиля — он сам); `full` — смотрящий видит всё
+        (`sees_all`), иначе `reasons` — те же, что `shown`; `owner_mask` — маска владельца, если
         вызывающий её уже прочитал (у профиля — та же `mask`): тогда она не перечитывается. Приостановку, которую
         администратор поставил вместе с тихой блокировкой, пользователь и держатель не видят: иначе она
         выдала бы молчащую блокировку. Решает маска ручных причин владельца и для устройства:
@@ -94,8 +101,8 @@ class Core:
                 and (self.store.profile(owner) if owner_mask is None else owner_mask) & MANUAL_PROFILE
                 == BITS["admin_silent"]
                 and self.pauses.get().by_admin(owner))
-        return Closure(reasons=reasons,
-                       shown=[r for r in reasons if r not in HIDDEN and not (hide and r == "paused")])
+        shown = [r for r in reasons if r not in HIDDEN and not (hide and r == "paused")]
+        return Closure(reasons=reasons if full else list(shown), shown=shown)
 
     def owed(self, profile: ProfileId) -> int:
         """Причины, которые профиль раздаёт своим устройствам; служебный — никаких, профиля нет — тоже."""

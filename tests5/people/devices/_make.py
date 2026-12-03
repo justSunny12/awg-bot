@@ -21,7 +21,8 @@
 """
 from __future__ import annotations
 
-from typing import Any
+import threading
+from typing import Any, Callable
 
 from awgbot.agent.devices import needs as devices_needs
 from awgbot.agent.devices.model import Lane, Relocating
@@ -38,6 +39,23 @@ NEXT = IfName("awg1")
 PREFIX = {MAIN: "192.0.2", NEXT: "198.51.100"}
 
 
+class Hold:
+    """Придержанный вызов хоста: первый вызов входит (`entered`) и ждёт `go`; дальнейшие идут сразу."""
+
+    def __init__(self) -> None:
+        self.entered, self.go = threading.Event(), threading.Event()
+        self.used = False
+
+    def wrap(self, real: Callable[..., Any]) -> Callable[..., Any]:
+        def held(*a: Any, **kw: Any) -> Any:
+            if not self.used:
+                self.used = True
+                self.entered.set()
+                assert self.go.wait(10), "придержанный вызов не отпущен"
+            return real(*a, **kw)
+        return held
+
+
 class Wires:
     """Пиры конфигов интерфейсов, как их видит порт `Peering`: `iface → {открытый ключ: адрес}`."""
 
@@ -49,9 +67,19 @@ class Wires:
         self.port.answer_with("lanes", lambda: list(self.lanes))
         self.port.answer_with("prefix", lambda iface: self.prefixes[iface])
         self.port.answer_with("psk", lambda iface: PSK)
-        self.port.answer_with("occupied", lambda iface: sorted(self.peers[iface].values()))
+        self.port.answer_with("occupied", self._occupied)
         self.port.answer_with("put", self._put)
         self.port.answer_with("drop", self._drop)
+
+    def _occupied(self, iface: str) -> list[str]:
+        return sorted(self.peers[iface].values())
+
+    def hold(self, op: str) -> Hold:
+        """Придержать вызов `op` (`put`, `drop`, `occupied`): первый ждёт, пока тест не отпустит."""
+        gate = Hold()
+        real: dict[str, Callable[..., Any]] = {"put": self._put, "drop": self._drop, "occupied": self._occupied}
+        self.port.reset(op).answer_with(op, gate.wrap(real[op]))
+        return gate
 
     def _put(self, iface: str, pub: str, psk: str, address: str) -> bool:
         if pub in self.peers[iface]:
@@ -157,5 +185,5 @@ def lifecycle_journal(names: tuple[str, ...] = ("blocks", "traffic", "slots", "r
     return j, [j.port(devices_needs.Lifecycle, f"{n}.Lifecycle", methods) for n in names]
 
 
-__all__ = ["MAIN", "NEXT", "PREFIX", "Window", "Wires", "build_devices", "lifecycle_journal", "ports", "seal_devices",
+__all__ = ["Hold", "MAIN", "NEXT", "PREFIX", "Window", "Wires", "build_devices", "lifecycle_journal", "ports", "seal_devices",
            "seal_lifecycle"]

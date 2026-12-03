@@ -231,7 +231,7 @@ class Dev:
 
     def secret(self) -> Secret:
         return Secret(device=self.id, private_key=key(0xC0 + self.id), public_key=self.pub, preshared_key=self.psk,
-                      address=self.address, iface=self.iface, profile=self.profile, gateway=False)
+                      address=self.address, iface=self.iface, profile=self.profile, gateway=False, holder=None)
 
 
 class Ports:
