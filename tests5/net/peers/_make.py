@@ -12,6 +12,8 @@
   `iface.params`, общий ключ — `iface.psk`, ядро — `iface.show` / `iface.names`; подставная служба хоста
   (`Scene`) отвечает на всё это из одного состояния, поэтому тесты не зависят от того, каким из чтений
   тело пользуется;
+- подставная служба хоста держит правило модели: адрес пира — ровно один `/32` из сетей адресов интерфейса,
+  иначе `invalid` на всю пачку (`iface.peer_put`, `iface.rebuild`);
 - долгая задача — `Built.tasks` с именем `peers.watch`; её `run(stop)` исполняется в потоке теста и кончается,
   когда сценарий `conf_wait` ставит `stop`;
 - «перезапуск процесса» — повторная сборка над той же базой.
@@ -19,10 +21,11 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret, Wire
@@ -73,6 +76,7 @@ class Scene:
         self.journal: list[tuple[str, dict[str, Any]]] = []         # (операция, аргументы) хоста и соседей
         self.fail: dict[str, HostRefusal] = {}                      # операция хоста → отказ
         self.waits: list[Callable[..., ConfChange]] = []           # сценарий `conf_wait` по вызовам
+        self.bad: set[str] = set()                                  # ключи, чей пир служба хоста отвергает
         for op, fn in {
             "iface.names": lambda: tuple(n for n, b in self.boxes.items() if b.up),
             "iface.params": lambda iface, stage="live": Params(pub=SERVER_PUB, port=self._read(iface).port,
@@ -155,8 +159,20 @@ class Scene:
                                tx=0, keepalive=None) for pub in sorted(box.kernel))
 
     # ── записи ───────────────────────────────────────────────────────────────
+    def _check(self, box: Box, op: str, peers: Sequence[Peer]) -> None:
+        """Правило модели службы хоста: адрес пира — ровно один `/32` из сетей адресов интерфейса, иначе
+        `invalid` и ничего не меняется (на всю пачку); `bad` — ключи, которые служба хоста отвергает так же."""
+        nets = [ipaddress.IPv4Interface(a).network for a in box.addrs]
+        for p in peers:
+            ips = [ipaddress.ip_network(str(n), strict=False) for n in p.ips]
+            fits = (len(ips) == 1 and ips[0].prefixlen == 32 and any(ips[0].network_address in n for n in nets)
+                    and p.pub not in self.bad)
+            if not fits:
+                raise HostRefused(HostRefusal(op=op, code="invalid", why="address", detail="", path=""))
+
     def _rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
         box = self._box(iface)
+        self._check(box, "iface.rebuild", back)
         for p in back:
             box.file[p.pub] = tuple(p.ips)
             box.kernel.add(p.pub)
@@ -164,6 +180,7 @@ class Scene:
 
     def _peer_put(self, iface: str, peer: Peer) -> bool:
         box = self._box(iface)
+        self._check(box, "iface.peer_put", (peer,))
         had = peer.pub in box.file and peer.pub in box.kernel
         box.file[peer.pub] = tuple(peer.ips)
         box.kernel.add(peer.pub)

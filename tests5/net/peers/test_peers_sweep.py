@@ -170,7 +170,8 @@ def test_a_block_peer_that_routes_something_else_too_is_a_stranger(tmp_path):
     box.kernel.add(odd)
     st, ports = _make.peers_stand(tmp_path, box, devices=[])
     st.api.sweep()
-    assert st.events.kinds() == [(FOREIGN, "quarantined")], "пир с адресом блока и ещё чем-то — не чужой"
+    assert [c["pub"] for c in ports.scene.calls("iface.peer_del")] == [odd], "пир с адресом блока и ещё чем-то — не чужой"
+    assert ports.scene.calls("devices.quarantine") == [], "пир с двумя адресами — в карантине: модель его не примет"
 
 
 # ── «не знаю» и следование ───────────────────────────────────────────────────

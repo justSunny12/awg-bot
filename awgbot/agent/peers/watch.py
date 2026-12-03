@@ -9,7 +9,8 @@
 Ответ `foreign` с `known` — правка руками: сверка, событие `noted` (если сверка пиров не вернула —
 тогда `restored`) и сброс памяти параметров. `foreign` без `known` (первый вызов процесса, служба
 хоста перезапускалась) — правкой не считается: сверка и сброс, событие — только `restored`. Прошлая
-сверка не довела дело — сверка на следующем ответе и без правки. Ответы разных интерфейсов
+сверка не довела дело — сверка и без правки: первый повтор на следующем ответе, дальше с растущей паузой
+в ответах (`RETRY_ANSWERS_MAX`); правка руками сверяется сразу, пауза ей не мешает. Ответы разных интерфейсов
 разбираются по одному: сверка охватывает все интерфейсы сразу. Отметки ответов — память задачи:
 после перезапуска агента первый вызов идёт без отметки и даёт одну сверку. Служба хоста пропала (отказ
 транспорта: перезапуск, падение) — поток интерфейса пережидает её сам, с паузой до `stop`, как прочие долгие
@@ -35,6 +36,7 @@ from awgbot.proto.types import IfName
 log = logging.getLogger("awgbot.peers")
 
 WATCH_S: Final = WATCH_MAX
+RETRY_ANSWERS_MAX: Final = 64            # наибольшая пауза повтора сверки в ответах: при тишине ≈ 10 мин
 
 
 class Watcher:
@@ -48,6 +50,8 @@ class Watcher:
         self._threads: dict[str, threading.Thread] = {}
         self._failed: list[BaseException] = []
         self._away = False                                 # служба хоста не ответила
+        self._gap = 0                                      # пауза повтора недоведённой сверки, в ответах
+        self._skip = 0                                     # сколько ответов ещё пропустить до повтора
 
     def run(self, stop: threading.Event) -> None:
         """Цикл до `stop`: поток на интерфейс, интерфейсы перечитываются по ходу. Поток интерфейса
@@ -126,8 +130,24 @@ class Watcher:
             if got.foreign:
                 self._lanes.forget(name)
                 self._sweeper.sweep(noted=name if got.known else None)
+                self._after_sweep()
             elif self._sweeper.pending():
+                if self._skip > 0:
+                    self._skip -= 1
+                    return
                 self._sweeper.sweep()
+                self._after_sweep()
+
+    def _after_sweep(self) -> None:
+        """Пауза повтора недоведённой сверки — в ответах длинного чтения (тишина — ответ раз в `WATCH_S`):
+        первый повтор — на следующем ответе, дальше пропусков вдвое больше, до `RETRY_ANSWERS_MAX`. Стойкий
+        отказ службы хоста без паузы — сверка с полным чтением устройств каждые `WATCH_S` круглые сутки.
+        Доведённая сверка паузу сбрасывает. Зовётся под `_lock`."""
+        if not self._sweeper.pending():
+            self._gap = self._skip = 0
+            return
+        self._gap = min(RETRY_ANSWERS_MAX, self._gap * 2) if self._gap else 1
+        self._skip = self._gap - 1
 
 
-__all__ = ["WATCH_S", "Watcher"]
+__all__ = ["RETRY_ANSWERS_MAX", "WATCH_S", "Watcher"]
