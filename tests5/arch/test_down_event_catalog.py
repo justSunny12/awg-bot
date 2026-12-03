@@ -23,7 +23,10 @@ from tests5.kit.arch import evcatalog
 from tests5.kit.arch.evcatalog import (CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, base_type, catalog_fields, catalog_of,
                                        names_a_reason, product_catalog)
 
-FREE_STRING_FIELDS = 38                                  # полей `str` и `list<str>` в каталоге — только вниз
+# полей `str` и `list<str>` в каталоге — только вниз; 38 → 40: `addresses` и `iface` у
+# `evt_interface_foreign_peer_found · removed` — значения `AllowedIPs` как записаны (бывают IPv6, их несколько) и имя
+# интерфейса: вида по смыслу для них в каталоге нет (`iface` у `evt_interface_config_edited` — тоже `str`)
+FREE_STRING_FIELDS = 40
 
 
 def reason_text_fields(catalog: Catalog) -> list[str]:

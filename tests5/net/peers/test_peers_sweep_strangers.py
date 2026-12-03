@@ -32,7 +32,7 @@ def _stranger(box, n: int, *lines: str) -> str:
 
 # ── чужой пир не с одним адресом подсети ─────────────────────────────────────
 
-@pytest.mark.parametrize("line", ["192.168.50.7/32", "0.0.0.0/0", "169.254.88.7/32", "10.8.1.0/28"])
+@pytest.mark.parametrize("line", ["192.168.50.7/32", "0.0.0.0/0", "10.8.1.0/28"])
 def test_a_foreign_peer_outside_the_subnet_is_removed_and_never_quarantined(tmp_path, line):
     a, b = Dev(1, "10.8.1.2"), Dev(2, "10.8.1.3")
     box = _make.placed(_make.main_box(), a)
@@ -43,7 +43,7 @@ def test_a_foreign_peer_outside_the_subnet_is_removed_and_never_quarantined(tmp_
     assert [(c["iface"], c["pub"]) for c in ports.scene.calls("iface.peer_del")] == [(MAIN, pub)], "чужой не снят"
     assert pub not in box.file and pub not in box.kernel
     assert got.back == [Back(device=2, name="dev2", iface=MAIN)], "стёртый пир устройства не вернулся рядом с чужим"
-    assert got.unknown == [] and st.events.kinds() == [(EDITED, "restored")]
+    assert got.unknown == [] and st.events.kinds() == [(EDITED, "restored"), (FOREIGN, "removed")]
 
 
 def test_a_quarantine_record_outside_the_subnet_does_not_hold_back_the_erased_peers(tmp_path):

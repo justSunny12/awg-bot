@@ -13,7 +13,7 @@
   (`Scene`) отвечает на всё это из одного состояния, поэтому тесты не зависят от того, каким из чтений
   тело пользуется;
 - подставная служба хоста держит правило модели: адрес пира — ровно один `/32` из сетей адресов интерфейса,
-  иначе `invalid` на всю пачку (`iface.peer_put`, `iface.rebuild`);
+  иначе `invalid{path: peer|back, why: ips}` на всю пачку (`iface.peer_put`, `iface.rebuild`), как у самой службы;
 - долгая задача — `Built.tasks` с именем `peers.watch`; её `run(stop)` исполняется в потоке теста и кончается,
   когда сценарий `conf_wait` ставит `stop`;
 - «перезапуск процесса» — повторная сборка над той же базой.
@@ -168,7 +168,8 @@ class Scene:
             fits = (len(ips) == 1 and ips[0].prefixlen == 32 and any(ips[0].network_address in n for n in nets)
                     and p.pub not in self.bad)
             if not fits:
-                raise HostRefused(HostRefusal(op=op, code="invalid", why="address", detail="", path=""))
+                path = "back" if op == "iface.rebuild" else "peer"
+                raise HostRefused(HostRefusal(op=op, code="invalid", why="ips", detail="", path=path))
 
     def _rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
         box = self._box(iface)

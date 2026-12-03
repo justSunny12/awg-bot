@@ -169,9 +169,11 @@ def test_a_block_peer_that_routes_something_else_too_is_a_stranger(tmp_path):
     box.file[odd] = ("169.254.88.11/32", "10.8.1.90/32")
     box.kernel.add(odd)
     st, ports = _make.peers_stand(tmp_path, box, devices=[])
-    st.api.sweep()
-    assert [c["pub"] for c in ports.scene.calls("iface.peer_del")] == [odd], "пир с адресом блока и ещё чем-то — не чужой"
-    assert ports.scene.calls("devices.quarantine") == [], "пир с двумя адресами — в карантине: модель его не примет"
+    got = st.api.sweep()
+    assert got.unknown == [Unknown(device=901, address="10.8.1.90", iface=MAIN)], \
+        "пир с адресом блока и ещё чем-то — не чужой"
+    assert [(c["peer"].pub, c["peer"].ips) for c in ports.scene.calls("iface.peer_put")] == [(odd, ("10.8.1.90/32",))]
+    assert ports.scene.calls("iface.peer_del") == [] and st.events.kinds() == [(FOREIGN, "quarantined")]
 
 
 # ── «не знаю» и следование ───────────────────────────────────────────────────

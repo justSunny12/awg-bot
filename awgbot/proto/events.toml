@@ -369,7 +369,7 @@ fields = { owner = "profile" }
 
 # ручная правка конфига интерфейса сервера (конфиг — производное). Одно событие на правку файла (на одну
 # сверку интерфейса), не на пир. `noted` — правка замечена, пиры устройств на месте: правка живёт в файле до ближайшей
-# пересборки и не сохранится; выпускает `peers.watch` (`foreign` и `known`) одной транзакцией со сверкой. `restored` —
+# пересборки и не сохранится; выпускает `peers.watch` (`foreign` и `known`) после сверки, своей транзакцией. `restored` —
 # сверка нашла стёртые пиры устройств и вернула их (файл пересобран из модели — правка снята целиком); выпускает любая
 # сверка, вернувшая пиры (в том числе шаг старта и сверка после перезапуска службы хоста). Нить одна: повторная правка
 # заменяет прежнее сообщение. `devices` — до 16 возвращённых, `count` — сколько всего
@@ -390,19 +390,24 @@ count = 1
 
 # `quarantined` — пир записан на профиль «Устройства без
 # пользователя» (карантин; из карточки — передать в профиль или удалить); `taken` — его адрес занят
-# устройством базы (`device`): в карантин не встаёт, снят из конфига и ядра
+# устройством базы (`device`): в карантин не встаёт, снят из конфига и ядра; `removed` — среди адресов IPv4 пира нет
+# ровно одного `/32` из подсети пользователей интерфейса (шире, вне подсети, несколько, только IPv6): модель службы
+# хоста его не примет — снят из конфига и ядра; `addresses` — значения `AllowedIPs` как записаны, `iface` — интерфейс
 [evt_interface_foreign_peer_found]
 owner = "agent.peers"
-variants = ["quarantined", "taken"]
+variants = ["quarantined", "taken", "removed"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 escalate = "mail:15m"
 actions = ["open:unassigned"]
-[evt_interface_foreign_peer_found.fields]
-address = "address"
+[evt_interface_foreign_peer_found.variant.quarantined]
+fields = { address = "address" }
 [evt_interface_foreign_peer_found.variant.taken]
-fields = { device = "device" }
+fields = { address = "address", device = "device" }
+actions = []
+[evt_interface_foreign_peer_found.variant.removed]
+fields = { addresses = "str", iface = "str" }
 actions = []
 
 [evt_interface_service_down]

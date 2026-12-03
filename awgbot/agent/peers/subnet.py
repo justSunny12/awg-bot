@@ -20,6 +20,15 @@ def user_subnet(iface_addrs: Sequence[IfAddr4]) -> Net4 | None:
     return Net4(net) if net is not None else None
 
 
+def probe_route(value: str) -> bool:
+    """Значение `AllowedIPs` — маршрут IPv4 внутри блока зондов; IPv6 и мусор — нет."""
+    try:
+        net = ipaddress.ip_network(_value(value), strict=False)
+    except ValueError:
+        return False
+    return isinstance(net, ipaddress.IPv4Network) and net.subnet_of(PROBE_NET)
+
+
 def _first_user_net(addrs: Sequence[str]) -> str | None:
     """Сеть первого адреса вне блока строкой CIDR; такого нет или не разобрать — `None`."""
     for a in addrs:
@@ -46,4 +55,4 @@ def _value(v: str) -> str:
     return str(v or "").split("#", 1)[0].strip()
 
 
-__all__ = ["PROBE_NET", "user_subnet"]
+__all__ = ["PROBE_NET", "probe_route", "user_subnet"]

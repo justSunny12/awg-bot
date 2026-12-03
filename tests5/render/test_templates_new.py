@@ -149,3 +149,9 @@ def test_the_gateway_not_back_plain_form_has_no_tags():
     got = tmpl.plain({"slot": SLOT, "version": "5.0.2", "prev": "5.0.1", "reason": "gateway", "code": "host",
                       "os": "DUMMY"}, TZ)
     assert "<" not in got and "Дача" in got
+
+
+def test_a_removed_stranger_names_its_addresses_and_interface_escaped():
+    got = _shown(ev.evt_interface_foreign_peer_found, "removed", {"addresses": "fd00::5/128, <x>", "iface": "awg<0>"})
+    assert got.startswith("🚨") and not got.endswith(".")
+    assert "<code>fd00::5/128, &lt;x&gt;</code>" in got and "<code>awg&lt;0&gt;</code>" in got

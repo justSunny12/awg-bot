@@ -227,7 +227,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_device_reassigned: ("to", "to_with_slot", "from", "holder"),
     evt_device_removed: ("by_holder", "by_admin", "profile_deleted", "by_owner"),
     evt_interface_config_edited: ("noted", "restored"),
-    evt_interface_foreign_peer_found: ("quarantined", "taken"),
+    evt_interface_foreign_peer_found: ("quarantined", "taken", "removed"),
     evt_interface_service_down: (),
     evt_interface_service_stayed_down: ("loud", "calm"),
     evt_interface_service_up: (),

@@ -16,6 +16,12 @@ from awgbot.render.words import esc, items, link, name_of, num, text
 TXT_UNKNOWN_PEER = ("🚨 Чужой пир в конфиге сервера: <code>{ip}</code> — в карантине. Пиры создаёт "
                     "только бот: это ручная правка конфига или чужое вмешательство")
 
+# Чужой пир, которого модель службы хоста не примет (адреса шире, вне подсети, только IPv6), — снят;
+# тревога та же: пир чужой, как бы он ни был записан.
+TXT_REMOVED_PEER = ("🚨 Чужой пир в конфиге сервера: <code>{ips}</code> — снят с интерфейса <code>{iface}</code>: "
+                    "в карантин встаёт только пир с одним адресом из подсети интерфейса. Пиры создаёт только бот: "
+                    "это ручная правка конфига или чужое вмешательство")
+
 HB_SERVER_DOWN = "🔴 Сервис AWG недоступен — <code>awg</code> не отвечает"
 HB_SERVER_UP = "🟢 Сервис AWG снова в строю"
 
@@ -54,9 +60,14 @@ def _restored(s: Shown) -> str:
     return config_restored(text(s, "iface"), shown, num(s, "count"))
 
 
-@template(ev.evt_interface_foreign_peer_found)
+@template(ev.evt_interface_foreign_peer_found, variants=["quarantined", "taken"])
 def _foreign(s: Shown) -> str:
     return TXT_UNKNOWN_PEER.format(ip=text(s, "address"))
+
+
+@template(ev.evt_interface_foreign_peer_found, variants=["removed"])
+def _foreign_removed(s: Shown) -> str:
+    return TXT_REMOVED_PEER.format(ips=esc(text(s, "addresses")), iface=esc(text(s, "iface")))
 
 
 @template(ev.evt_interface_service_down)
