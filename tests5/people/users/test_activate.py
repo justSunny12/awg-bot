@@ -11,13 +11,18 @@ import pytest
 
 from awgbot.proto.errors import ApiError
 
-from ._make import why
+from awgbot.agent.identity.serves import NoAdminProfile
+
+from ._make import People, why
 
 
 def _bare(w) -> int:
-    """Участник без профиля — участник установки (у него ещё нет ни своего профиля, ни держателя)."""
-    with w.as_("cli:root"):
-        return int(w.identity.admin_ensure().id)
+    """Участник без профиля: его профиль снят с `upgraded` — участник остался, ни своего профиля, ни
+    держателя у него нет (участник установки получает профиль администратора вместе с ролью)."""
+    first = w.user(690)
+    part = int(w.participant_of(first))
+    w.users.remove(first, "upgraded")
+    return part
 
 
 def test_activate_gives_the_pending_profile_its_participant(w):
@@ -110,12 +115,15 @@ def test_admin_ensure_makes_an_unlimited_active_unnamed_profile_once(w):
 
 def test_admin_ensure_works_for_the_installer_participant(w):
     """Ветка установщика «конфигурация в терминале»: администратор ещё не назначен кодом."""
-    part = _bare(w)
+    with w.as_("cli:root"):
+        part = w.identity.admin_ensure().id
     p = w.users.admin_ensure()
     assert p.participant == part and p.admin is True
 
 
-def test_the_start_step_makes_the_missing_admin_profile_and_is_not_fatal(w):
+def test_the_start_step_makes_the_missing_admin_profile_and_is_not_fatal(tmp_path):
+    """База прошлой версии: роль администратора без профиля (порт профиля в этой сборке ничего не делает)."""
+    w = People(tmp_path, upto="users", admin_profile=NoAdminProfile())
     steps = {s.name: s for s in w.layers["users"].built.starts}
     assert "users.admin_profile" in steps, "нет шага старта профиля администратора"
     assert steps["users.admin_profile"].fatal is False

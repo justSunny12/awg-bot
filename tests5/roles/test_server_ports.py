@@ -29,6 +29,7 @@ from awgbot.agent.sshaccess import serves as sshaccess_serves
 from awgbot.agent.subscription import serves as subscription_serves
 from awgbot.agent.traffic import serves as traffic_serves
 from awgbot.agent.updates import serves as updates_serves
+from awgbot.agent.users import serves as users_serves
 
 from ._make import Rig, assemble, bind_calls, executors, handed, rank
 
@@ -39,6 +40,7 @@ TABLE: dict[str, tuple[type, ...]] = {
     "access.owners": (devices_serves.Owners,),
     "identity.completes.profile": (people_serves.Invites,),
     "identity.completes.holder": (devices_serves.Handovers,),
+    "identity.admin_profile": (users_serves.AdminProfile,),
     "settings.owners": (settings_serves.Owners,),
     "notify.eventq.mailer": (mail_serves.Mailer,),
     "notify.eventq.presence": (eventq_serves.Always,),

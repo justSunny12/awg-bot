@@ -50,7 +50,7 @@ from awgbot.agent.traffic._host import core as traffic_core
 from awgbot.agent.updates import build as updates_build, serves as updates_serves
 from awgbot.agent.updates._host import core as updates_core
 from awgbot.agent.updates._net import GitHub
-from awgbot.agent.users import build as users_build, needs as users_needs
+from awgbot.agent.users import build as users_build, needs as users_needs, serves as users_serves
 from awgbot.render.mail import WORDS as mail_words
 
 
@@ -79,7 +79,9 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     access = access_build.build(of("access"), rules=rules, actors=actors, owners=access_owners)
     invites: Bind[identity_needs.Completes] = Bind("identity.completes.profile")
     handovers: Bind[identity_needs.Completes] = Bind("identity.completes.holder")
-    identity = identity_build.build(of("identity"), access=access.api, completes={"profile": invites, "holder": handovers})
+    admin_profile: Bind[identity_needs.AdminProfile] = Bind("identity.admin_profile")
+    identity = identity_build.build(of("identity"), access=access.api, completes={"profile": invites, "holder": handovers},
+                                    admin_profile=admin_profile)
     owners: Bind[settings_needs.Owners] = Bind("settings.owners")
     settings = settings_build.build(of("settings"), declared=settings_model.collect(_models(found)), owners=owners,
                                     table=site.files, root=conf, changed=site.setting_changed)
@@ -157,6 +159,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     access_owners.put(devices_serves.Owners(devices.api))
     invites.put(people_serves.Invites(people.api))
     handovers.put(devices_serves.Handovers(devices.api))
+    admin_profile.put(users_serves.AdminProfile(users.api))
     mailer.put(mail_serves.Mailer(mail.api, egress, mail_words))
     presence.put(eventq_serves.Always())
     dialog.put(telegram_serves.Dialog(telegram.api))

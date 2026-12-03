@@ -7,6 +7,9 @@
 
 Код уходит только в ответ выпуска: ни в журнал, ни в отказ, ни в текст исключения.
 
+Участник, у которого появилась роль `admin`, получает профиль администратора в той же транзакции
+(порт `AdminProfile`): откат снимает и его.
+
 Тот, чьи права изменились, узнаёт об этом сигналом (`access.changed`), выпущенным в транзакции
 записи: при откате сигнала нет.
 """
@@ -20,7 +23,7 @@ from awgbot.agent.identity import admin as admins
 from awgbot.agent.identity import claim as claims
 from awgbot.agent.identity import codes, rows, seen as marks
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.needs import Completes
+from awgbot.agent.identity.needs import AdminProfile, Completes
 from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, ADMIN_FIRST_CODE_S, NO_ADMIN, NO_PARTICIPANT,
                                          Adapter, AdminMode, BindingRef, Bindings, Claimed, Code, Handle, Issued,
                                          Label, Participant, Provider, Purpose, StaleLimit, Subject, TargetId,
@@ -35,14 +38,16 @@ log = logging.getLogger("awgbot.agent")
 
 class Identity:
     def __init__(self, store: Store, *, clock: Clock, actor: Callable[[], str | None], say: Say,
-                 completes: Mapping[TargetPurpose, Bind[Completes]],
+                 completes: Mapping[TargetPurpose, Bind[Completes]], admin_profile: Bind[AdminProfile],
                  new_code: Callable[[Purpose], str] = codes.new_code) -> None:
         self._store: Final = store
         self._clock: Final = clock
         self._actor: Final = actor
         self._say: Final = say
         self._issue: Final = new_code
-        self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes), say=say)
+        self._admin_profile: Final = admin_profile
+        self._claiming: Final = claims.Claiming(store=store, clock=clock, completes=dict(completes), say=say,
+                                                admin_profile=admin_profile)
 
     # ── кто это ──────────────────────────────────────────────────────────────
     def of_binding(self, provider: Provider, subject: Subject) -> Participant | None:
@@ -123,12 +128,16 @@ class Identity:
         with self._store.tx(immediate=True):
             found, made = admins.ensure(self._store, self._clock)
             if made:
+                self._admin_profile.get()()             # роль появилась — профиль в той же транзакции
                 self._say.changed()
             return found
 
     def admin_put(self, bindings: Bindings) -> Participant:
         with self._store.tx(immediate=True):
+            fresh = self._store.admin() is None
             done = admins.put(self._store, self._clock, list(bindings))
+            if fresh:
+                self._admin_profile.get()()             # роль появилась — профиль в той же транзакции
             self._say.changed()
             return done
 

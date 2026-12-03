@@ -13,6 +13,9 @@
 считалась бы «боту не писал», и всё, что ему адресовано, ждало бы следующего его сообщения.
 Отметка — в той же транзакции: отказ достройщика снимает и её.
 
+Код «первый» заводит и профиль администратора (порт `AdminProfile`) — в той же транзакции: его
+отказ откатывает роль, привязку и гашение, код остаётся живым.
+
 Неверные коды администратора считаются (`misses`) своими транзакциями, до и после этой: отказ
 кода откатывает предъявление, а счёт остаётся. Отказ записи, пока решения базы пишет второй
 сервер пары (`WriteHeld` ядра), — не отказ кода и в счёт не идёт: код жив, и неверным его не
@@ -25,7 +28,7 @@ from typing import Final, Mapping
 
 from awgbot.agent.identity import admin, misses, rows
 from awgbot.agent.identity._say import Say
-from awgbot.agent.identity.needs import Completes
+from awgbot.agent.identity.needs import AdminProfile, Completes
 from awgbot.agent.identity.codes import digest
 from awgbot.agent.identity.model import (CODE_EXPIRED, CODE_UNKNOWN, NOT_TELEGRAM, TARGET_GONE, AdminMode, Claimed,
                                          Purpose, TargetPurpose, purpose_of)
@@ -42,12 +45,13 @@ _TARGETS: Final[Mapping[str, TargetPurpose]] = {"profile": "profile", "holder": 
 
 @dataclass(frozen=True)
 class Claiming:
-    """Что предъявлению нужно от исполнителя: хранилище, часы, достройщики по назначению и
-    говорящий о смене доступа."""
+    """Что предъявлению нужно от исполнителя: хранилище, часы, достройщики по назначению,
+    говорящий о смене доступа и профиль администратора."""
     store: Store
     clock: Clock
     completes: Mapping[TargetPurpose, Bind[Completes]]
     say: Say
+    admin_profile: Bind[AdminProfile]
 
 
 def telegram_subject(actor: str | None) -> str:
@@ -108,6 +112,10 @@ def _admin(c: Claiming, subject: str, row: Row, label: str, handle: str) -> Clai
     if mode is None:
         raise rows.failed(CODE_UNKNOWN)                   # вид не записан — код не выпускался этим модулем
     done = admin.claim(c.store, c.clock, subject, mode, label=label, handle=handle)
+    if mode == "first":
+        # роль только что появилась или её несёт участник установки: профиль администратора — в этой
+        # же транзакции, иначе до следующего старта агента у назначенного нет «своих устройств»
+        c.admin_profile.get()()
     if done.change != "same":
         # поле события — привязка, как она теперь лежит (у прежней — её имя, у новой — названное)
         bound = c.store.binding("telegram", subject)

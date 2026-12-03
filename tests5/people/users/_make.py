@@ -186,7 +186,8 @@ class People:
         self._put("access", _own(access))
         identity = identity_build.build(self.base("identity"), access=self.access,
                                         completes={"profile": self.bind("identity.completes.profile"),
-                                                   "holder": self.bind("identity.completes.holder")})
+                                                   "holder": self.bind("identity.completes.holder")},
+                                        admin_profile=self.bind("identity.admin_profile"))
         self._put("identity", _own(identity))
         self._put("users", _own(build_users(self)))
         if "devices" in self.names:
@@ -203,9 +204,12 @@ class People:
 
     def _seal(self) -> None:
         from awgbot.agent.identity import serves as identity_serves
+        from awgbot.agent.users import serves as users_serves
         b = self.binds
         b["access.actors"].put(identity_serves.Actors(self.identity))
         b["identity.completes.profile"].put(InvitesStandIn(self.users))
+        # `admin_profile=` стенда — своё исполнение порта (база прошлой версии: роль без профиля)
+        b["identity.admin_profile"].put(self.ports.get("admin_profile") or users_serves.AdminProfile(self.users))
         dependents: list[Any] = []
         if "devices" in self.names:
             from tests5.people.devices import _make as devices_make

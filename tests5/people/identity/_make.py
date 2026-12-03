@@ -36,6 +36,8 @@ class Ports:
         self.access.answer("changed", None)
         self.profile = fake_call(identity_needs.Completes, "identity.Completes[profile]")
         self.holder = fake_call(identity_needs.Completes, "identity.Completes[holder]")
+        # профиль администратора у владельца профилей; по умолчанию он есть — тест отказа задаёт исход сам
+        self.admin_profile = fake_call(identity_needs.AdminProfile, "identity.AdminProfile").answer(None)
 
     def changed(self) -> list[Mapping[str, Any]]:
         """Вызовы `access.changed` по порядку."""
@@ -47,10 +49,12 @@ def _deps(ports: Ports, role: str) -> dict[str, Any]:
     if role == "gateway":
         return {"access": ports.access,
                 "completes": {"profile": bound(identity_serves.NoCompletes(), "identity.completes.profile"),
-                              "holder": bound(identity_serves.NoCompletes(), "identity.completes.holder")}}
+                              "holder": bound(identity_serves.NoCompletes(), "identity.completes.holder")},
+                "admin_profile": bound(identity_serves.NoAdminProfile(), "identity.admin_profile")}
     return {"access": ports.access,
             "completes": {"profile": bound(ports.profile, "identity.completes.profile"),
-                          "holder": bound(ports.holder, "identity.completes.holder")}}
+                          "holder": bound(ports.holder, "identity.completes.holder")},
+            "admin_profile": bound(ports.admin_profile, "identity.admin_profile")}
 
 
 def identity_stand(tmp_path: str | Path, *, ports: Ports | None = None, role: str = "server") -> tuple[Stand, Ports]:

@@ -205,6 +205,8 @@ class Area(People):
             b["identity.completes.profile"].put(people_make.invites(self.people))
         else:
             b["identity.completes.profile"].put(InvitesStandIn(self.users))
+        from awgbot.agent.users import serves as users_serves
+        b["identity.admin_profile"].put(users_serves.AdminProfile(self.users))
         dependents: list[Any] = []
         devices_make.seal_devices(self, dependents)
         blocks_make.seal_blocks(self, dependents)

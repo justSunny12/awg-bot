@@ -23,7 +23,8 @@
 
 Шаги старта — `starts.py`, в этом порядке, оба до подъёма сокета: `users.service_profile`
 (обязательный: служебный профиль есть всегда — `users.service()` до него отказывает) и
-`users.admin_profile` (страховка профиля администратора). Тактов и стороны хоста нет.
+`users.admin_profile` (страховка профиля администратора). Исполнение порта `identity.AdminProfile` —
+`serves.AdminProfile(users.api)`. Тактов и стороны хоста нет.
 """
 from __future__ import annotations
 

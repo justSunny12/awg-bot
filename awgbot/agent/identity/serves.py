@@ -4,7 +4,8 @@
 - `Actors` — участник актора для проверок прав: над своими чтениями привязок и ролей (`of_binding`,
   `admin`); зовётся под снимком проверки — чтения идут в нём же;
 - `NoCompletes` — шлюз: кодов с целью там не выпускают, предъявленный такой код достраивать некому
-  (`failed{target_gone}`, предъявление откатывается).
+  (`failed{target_gone}`, предъявление откатывается);
+- `NoAdminProfile` — шлюз: профилей у него нет, администратору шлюза заводить нечего.
 """
 from __future__ import annotations
 
@@ -34,4 +35,9 @@ class NoCompletes:
         raise rows.failed(TARGET_GONE)
 
 
-__all__ = ["Actors", "NoCompletes"]
+class NoAdminProfile:
+    def __call__(self) -> None:
+        return None
+
+
+__all__ = ["Actors", "NoAdminProfile", "NoCompletes"]

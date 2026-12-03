@@ -101,7 +101,8 @@ def test_each_place_holds_the_executor_of_its_row_and_each_place_is_handed_to_on
     want = {
         "kernel.writes": (Solo,), "access.actors": (identity_serves.Actors,),
         "access.owners": (access_serves.NoOwners,), "identity.completes.profile": (identity_serves.NoCompletes,),
-        "identity.completes.holder": (identity_serves.NoCompletes,), "settings.owners": (settings_serves.Owners,),
+        "identity.completes.holder": (identity_serves.NoCompletes,),
+        "identity.admin_profile": (identity_serves.NoAdminProfile,), "settings.owners": (settings_serves.Owners,),
         "notify.eventq.mailer": (mail_serves.Mailer,), "notify.eventq.presence": (mon_serves.Presence,),
         "notify.eventq.dialog": (telegram_serves.Dialog,), "notify.mail.egress": (mon_serves.Egress,),
         "gw.ask.askers": (rekey_serves.Asker, cfg_serves.Asker, keep_serves.Asker),

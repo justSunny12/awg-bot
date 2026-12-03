@@ -268,7 +268,7 @@
   [🪟 Windows | h:windows] [🍏 Mac | h:mac]
   [✅ Настрою сам | h:skip]
 + send #1 → чат админ
-🎉 <a href="https://t.me/test_bot?start=cl-2-n">Гена</a>: доступ активирован (Гена)
+🎉 <a href="https://t.me/test_bot?start=cl-3-n">Гена</a>: доступ активирован (Гена)
   [Скрыть | hd]
 
 ### cl.code.no_arg — незнакомец: /code без кода
@@ -284,7 +284,7 @@
   [🪟 Windows | h:windows] [🍏 Mac | h:mac]
   [✅ Настрою сам | h:skip]
 + send #1 → чат админ
-🎉 <a href="https://t.me/test_bot?start=cl-2-n">Гена</a>: доступ активирован (Гена)
+🎉 <a href="https://t.me/test_bot?start=cl-3-n">Гена</a>: доступ активирован (Гена)
   [Скрыть | hd]
 
 ### cl.help.skip — после активации: «✅ Настрою сам»
