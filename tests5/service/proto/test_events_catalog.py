@@ -142,7 +142,8 @@ def test_every_sample_fits_its_kind():
 @pytest.mark.parametrize("kind, value", [
     ("int", True), ("int", "3"), ("str", 3), ("bool", 1), ("bytes_count", -1), ("duration", -5),
     ("moment", "2026-01-15 12:00"), ("moment", "2026-01-15T12:00:00"), ("address", "10.0.0.300"),
-    ("net", "192.0.2.1/24"),
+    ("net", "192.0.2.1/24"), ("ifname", ""), ("ifname", "-awg0"), ("ifname", "awg 0"), ("ifname", "awg0;id"),
+    ("ifname", "a" * 16), ("ifname", 0),
     ("op_name", "route"), ("op_name", "Route.put"), ("reason_code", "route.domains_put"), ("reason_code", "Bad Code"),
     ("os_text", "line\nnext"), ("os_text", "x" * 501),
     ("version", "v5"), ("actor", "root"), ("profile", {"id": 0, "name": "x"}), ("profile", {"id": 3}),
@@ -159,6 +160,12 @@ def test_a_value_not_of_its_kind_does_not_fit(kind, value):
 ])
 def test_an_operation_name_fits_its_kind(kind, value):
     assert events_types.fits(kind, value) is True
+
+
+@pytest.mark.parametrize("value", ["awg0", "awg-gw1", "wg_1.2", "a" * 15])
+def test_an_interface_name_fits_its_kind(value):
+    assert events_types.fits("ifname", value) is True
+    assert events_types.fits("ifname?", value) is True
 
 
 def test_the_shipped_records_named_in_the_header_use_these_kinds():

@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from typing import Final, Mapping
 
-from awgbot.proto.types import OS_TEXT_MAX, SHAPES, Actor, Addr4, Moment, Net4
+from awgbot.proto.types import OS_TEXT_MAX, SHAPES, Actor, Addr4, IfName, Moment, Net4
 
 _REASON: Final = re.compile(r"[a-z0-9_]+")
 _OP_NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
@@ -36,6 +36,8 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   duration         секунды
 #   address          IPv4-адрес
 #   net              IPv4-сеть в записи CIDR
+#   ifname           имя сетевого интерфейса — то же правило, что у `proto.types.IfName` договоров: имя уходит
+#                    аргументом команды, и событие не несёт того, что команда не примет
 #   reason_code      код причины: `[a-z0-9_]+`, перечень — в договоре модуля-владельца
 #   op_name          имя операции провода «<модуль>.<операция>» (на какой операции встало действие): код,
 #                    а не слова; точка в нём есть, поэтому не `reason_code`
@@ -44,7 +46,7 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   server           имя сервера
 #   actor            актор провода (`proto.types.Actor`) — только в сигналах
 SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net",
-                  "reason_code", "op_name", "os_text", "version", "server", "actor")
+                  "ifname", "reason_code", "op_name", "os_text", "version", "server", "actor")
 
 # ── ссылки на сущности: номер и имя на момент события ────────────────────────
 REFS: Final = ("participant", "profile", "device", "slot")
@@ -86,6 +88,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "duration": 5400,
     "address": "192.0.2.10",
     "net": "192.0.2.0/24",
+    "ifname": "awg0",
     "reason_code": "unknown",
     "op_name": "route.domains_put",
     "os_text": "connect: Connection refused",
@@ -146,7 +149,7 @@ def sample_of(kind: str) -> object:
 def fits(kind: str, value: object) -> bool:
     """Значение по виду: скаляр — своей проверкой (`os_text` — строка без переводов строк не
     длиннее `proto.types.OS_TEXT_MAX`; `reason_code` — `[a-z0-9_]+`; `address` — IPv4-адрес;
-    `net` — IPv4-сеть; `op_name` — «модуль.операция»; `actor` —
+    `net` — IPv4-сеть; `ifname` — имя интерфейса (`proto.types.IfName`); `op_name` — «модуль.операция»; `actor` —
     актор провода), ссылка — `{id: int ≥ 1, name: str}`,
     составной — все обязательные части по своим видам и ни одной лишней, перечень — каждый
     элемент."""
@@ -173,6 +176,8 @@ def fits(kind: str, value: object) -> bool:
         return SHAPES[Addr4](value)
     if kind == "net":
         return SHAPES[Net4](value)
+    if kind == "ifname":
+        return SHAPES[IfName](value)
     if kind == "actor":
         return SHAPES[Actor](value)
     if not isinstance(value, str):

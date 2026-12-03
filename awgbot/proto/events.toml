@@ -54,7 +54,7 @@
 #   run = "a1b2c3d4"
 #
 # Виды полей — `proto/events_types.py`: скаляры (`int`, `str`, `bool`, `bytes_count`, `moment`, `duration`, `address`,
-# `net`, `reason_code`, `op_name`, `os_text`, `version`, `server`), ссылки (`participant`, `profile`,
+# `net`, `ifname`, `reason_code`, `op_name`, `os_text`, `version`, `server`), ссылки (`participant`, `profile`,
 # `device`, `slot`), составные (`remark`, `binding` и виды отдельных записей), перечень `list<вид>`. Поля вида `os_text`
 # и составные в шаблонах ключей (`thread`, `dedup`, `live`) не участвуют. Запись без `audience` — отказ загрузки (поля
 # `stage` нет: имя либо выпускается, либо снято).
@@ -380,7 +380,7 @@ audience = ["admin"]
 ttl = "24h"
 thread = "interface_config:{iface}"
 [evt_interface_config_edited.fields]
-iface = "str"                           # имя интерфейса — значение настройки `app.awg.interface` либо окна переезда
+iface = "ifname"                        # имя интерфейса — значение настройки `app.awg.interface` либо окна переезда
 [evt_interface_config_edited.variant.restored]
 fields = { devices = "list<device>", count = "int" }
 [evt_interface_config_edited.sample]
@@ -407,7 +407,7 @@ fields = { address = "address" }
 fields = { address = "address", device = "device" }
 actions = []
 [evt_interface_foreign_peer_found.variant.removed]
-fields = { addresses = "str", iface = "str" }
+fields = { addresses = "str", iface = "ifname" }
 actions = []
 
 [evt_interface_service_down]
@@ -754,7 +754,7 @@ ttl = "none"
 slot = "slot"
 port = "int"
 agreed = "int"
-iface = "str"
+iface = "ifname"
 [evt_gateway_link_port_changed_outside.sample]
 port = 51821
 agreed = 51820
@@ -1427,7 +1427,7 @@ urgency = "silent"
 ttl = "none"
 [evt_backup_gateway_not_back.fields]
 slot = "slot"
-iface = "str?"
+iface = "ifname?"
 label = "str?"
 removed = "bool?"
 [evt_backup_gateway_not_back.variant.same_link]

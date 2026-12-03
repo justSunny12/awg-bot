@@ -23,10 +23,9 @@ from tests5.kit.arch import evcatalog
 from tests5.kit.arch.evcatalog import (CODE_TYPE, SYSTEM_TEXT_TYPE, Catalog, base_type, catalog_fields, catalog_of,
                                        names_a_reason, product_catalog)
 
-# полей `str` и `list<str>` в каталоге — только вниз; 38 → 40: `addresses` и `iface` у
-# `evt_interface_foreign_peer_found · removed` — значения `AllowedIPs` как записаны (бывают IPv6, их несколько) и имя
-# интерфейса: вида по смыслу для них в каталоге нет (`iface` у `evt_interface_config_edited` — тоже `str`)
-FREE_STRING_FIELDS = 40
+# полей `str` и `list<str>` в каталоге — только вниз; `addresses` у `evt_interface_foreign_peer_found · removed` —
+# значения `AllowedIPs` как записаны (бывают IPv6, их несколько): вида по смыслу для них в каталоге нет
+FREE_STRING_FIELDS = 36
 
 
 def reason_text_fields(catalog: Catalog) -> list[str]:
@@ -56,6 +55,14 @@ def test_the_catalog_has_no_marked_fields_and_free_string_fields_only_go_down():
                                    "новому полю дай тип по смыслу (ссылка, адрес, версия, код причины):\n  "
                                    + "\n  ".join(found))
     assert len(found) == ceiling, f"полей свободной строки стало меньше — опусти потолок до {len(found)} (записано {ceiling})"
+
+
+def test_an_interface_name_field_of_the_catalog_goes_as_ifname():
+    """Имя интерфейса — вид `ifname`, а не свободная строка: проверка значения та же, что у `IfName` договоров."""
+    fields = [(f"{where} {name} {typ}", base_type(typ)) for where, name, typ in catalog_fields(product_catalog())
+              if name == "iface"]
+    assert len(fields) >= 4, "полей iface в каталоге меньше прежнего — сторож читает не тот файл"
+    assert [f for f, typ in fields if typ != "ifname"] == [], "поле iface — дай ему вид ifname"
 
 
 def test_the_walk_sees_the_events_and_their_fields():

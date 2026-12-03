@@ -69,5 +69,5 @@ def test_the_port_changed_outside_event_names_slot_port_agreed_and_iface():
     cat = tomllib.loads((Path(proto.__file__).with_name("events.toml")).read_text(encoding="utf-8"))
     rec = cat["evt_gateway_link_port_changed_outside"]
     assert rec["owner"] == "agent.slots"
-    assert rec["fields"] == {"slot": "slot", "port": "int", "agreed": "int", "iface": "str"}
+    assert rec["fields"] == {"slot": "slot", "port": "int", "agreed": "int", "iface": "ifname"}
     assert "variants" not in rec and "once" not in rec, "одно событие на ручной порт — правило тела, не отметки"
