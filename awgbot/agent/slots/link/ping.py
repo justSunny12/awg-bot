@@ -61,8 +61,10 @@ def ping(ctx: Ctx, slot: int) -> int | None:
                 if _same(ctx, row):
                     ctx.live.ping_fail(row.id, ctx.monotonic())
                     st.drop("routing_gw_ping", row.id)
-        elif _same(ctx, row):
-            ctx.live.ping_fail(row.id, ctx.monotonic())
+        else:
+            with ctx.store.tx():
+                if _same(ctx, row):
+                    ctx.live.ping_fail(row.id, ctx.monotonic())
         return None
     with ctx.store.tx():
         if _same(ctx, row):

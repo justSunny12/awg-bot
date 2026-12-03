@@ -33,11 +33,11 @@ class Link:
         return LinkState(handshake=self.w.clock.now().isoformat(), rx=self.rx, tx=self.tx, channel_rx=self.ch_rx,
                          channel_tx=self.ch_tx)
 
-    def word(self) -> None:
+    def word(self, size: int = 300) -> None:
         """Одно слово канала от шлюза: счёт канала берёт накладные с запасом, ядро — настоящие."""
-        self.ch_rx += 300 + 200
+        self.ch_rx += size + 200
         self.ch_tx += 200
-        self.rx += 300 + 110
+        self.rx += size + 110
         self.tx += 90
 
 
@@ -67,6 +67,20 @@ def test_channel_words_in_the_quiet_do_not_call_a_probe_every_tick(make):
         _tick(w)
     assert _probes(w) == before, f"простой со словами канала звал зонд {_probes(w) - before} раз из 8 тактов"
     assert w.rt.active().slot == 1
+
+
+def test_a_large_channel_word_on_a_failing_link_is_not_users_traffic(make):
+    # слово канала крупнее порога улики: не вычти его — рост приёма сошёл бы за ответы пользователям, и лежащий
+    # наружу шлюз получил бы «в порядке» без зонда
+    w = two(make, alive=(), settings=QUIET)
+    link = Link(w)
+    _tick(w)
+    assert w.rt.active().slot == 1 and w.rt.slot(1).verdict != "ok"
+    before = _probes(w)
+    link.word(12_000)
+    _tick(w)
+    assert w.rt.slot(1).verdict != "ok", "слово канала засчитано трафиком пользователей"
+    assert _probes(w) == before, "простой без улик звал зонд раньше срока"
 
 
 def test_a_restart_of_the_link_is_probed_and_the_users_traffic_after_it_counts_at_once(make):
