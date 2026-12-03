@@ -29,7 +29,7 @@ After = Callable[[World, int, list], Awaitable[None]]
 def vasya(devices: Sequence[str] = (), *, limit: int = 3, kind: str = "year", traffic: int = 0, rf: bool = False,
           rf_on: bool = True, lend: Sequence[int] = (), pending: Sequence[int] = (), holds: bool = False,
           usage: Usage = (), down: bool = False, after: After | None = None) -> Callable[[World], Awaitable[None]]:
-    """Владелец «Вася» (профиль 2, чат `PERSON`) — как `vasya` 4.2.0: устройства по порядку, переданные
+    """Владелец «Вася» (профиль 3, чат `PERSON`) — как `vasya` 4.2.0: устройства по порядку, переданные
     держателю «Артём», выписанные приглашения, «Телефон Пети» в держании, трафик месяца, доступ через шлюзы."""
     async def build(w: World) -> None:
         W.at(w, P.NOW - P.LEAD)
@@ -91,9 +91,9 @@ async def _traffic_blocked(w: World, cid: int, devs: list) -> None:
 
 
 async def stranger(w: World) -> None:
-    """Приглашение «Гене» (профиль 2) выписано и не принято; код — первый выпущенный стендом (как в эталоне)."""
+    """Приглашение «Гене» (профиль 3) выписано и не принято; код — первый выпущенный стендом (как в эталоне)."""
     W.at(w, P.NOW)
-    # администратор без своего профиля, как у эталона 4.2.0: номер «Гены» — 2
+    # профиль администратора заводится вместе с ролью и занимает №2, «Гена» — №3, как у эталона
     w.inner("identity").admin_put([BindingRef(provider="telegram", subject=str(w.admin), label="Admin", handle="")])
     made = await W.profile(w, "Гена")
     assert made.invite.code == "CTEST0000001", made.invite

@@ -128,8 +128,8 @@ class Api(Protocol):
     def admin_ensure(self) -> Profile:
         """Профиль администратора есть: без предела мест, активный, у участника с ролью `admin`,
         имя пустое (слово «Администратор» подставляет показ). Зовут `people.admin_bootstrap`, исполнение
-        порта `identity.AdminProfile` (участник получил роль) и шаг старта `users.admin_profile`; повтор ничего не меняет. Нет такого участника —
-        `failed{no_admin}`. Заведён — `access.changed()`."""
+        порта `identity.AdminProfile` (участник получил роль) и шаг старта `users.admin_profile`; повтор
+        ничего не меняет. Нет такого участника — `failed{no_admin}`. Заведён — `access.changed()`."""
 
     @act
     @internal

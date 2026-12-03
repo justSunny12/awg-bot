@@ -31,7 +31,7 @@ After = Callable[[World, int, Device], Awaitable[None]]
 def artyom(*, holder: int = P.GUEST, label: str = "Артём", traffic: int = 0, device_limit: int = 0,
            usage: tuple[int, int] = (0, 0), gone: bool = False, after: After | None = None,
            offered: dict[str, str] | None = None) -> Callable[[World], Awaitable[None]]:
-    """Владелец «Вася» (профиль 2) передал «Телефон Артёма» держателю (профиль 3) — как `_guest` 4.2.0: предел
+    """Владелец «Вася» (профиль 3) передал «Телефон Артёма» держателю (профиль 4) — как `_guest` 4.2.0: предел
     профиля владельца, предел устройства, расход месяца (байт от устройства, к устройству), снятое владельцем.
     `offered` — код передачи только выписан и кладётся сюда (`code`): предъявит его сам держатель."""
     async def build(w: World) -> None:
