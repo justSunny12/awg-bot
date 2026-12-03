@@ -50,6 +50,9 @@ def remove(ctx: Ctx, profile: ProfileId) -> Removed:
             gone.append(got)
     # снятые сняты в любом случае: их держателям говорит модуль устройств, и при частичном отказе
     if kept:
+        # цикл идёт порядком списка профиля (шлюзовые первыми, дальше по времени заведения), а называть
+        # оставшиеся принято по номерам: время заведения после перевода часов назад с номерами расходится
+        kept.sort(key=lambda k: k.device)
         return Removed(done=False, kept=kept, gone=gone)
     ctx.users.remove(profile)
     return Removed(done=True, kept=[], gone=gone)

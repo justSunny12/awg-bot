@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from awgbot.agent.people.model import Kept
@@ -132,6 +134,27 @@ def test_a_device_whose_peer_stays_keeps_the_profile_and_the_rest_go(w):
     told = [e.to for e in w.events("devices").of("evt_device_removed") if e.variant == "profile_deleted"]
     assert (To("holder", w.users.get(holder_b).participant),) in told, \
         "держателю снятого устройства не сказано при частичном отказе"
+
+
+def test_the_kept_devices_are_named_by_number_not_by_the_order_of_creation(w):
+    """Часы хоста переведены назад между заведениями: время заведения обратно номерам, список профиля идёт
+    по времени — а оставшиеся названы по номерам."""
+    p = w.user(700)
+    first = w.dev(p, "A")
+    w.clock._now = w.clock._now - timedelta(hours=2)          # перевод часов назад на хосте
+    second = w.dev(p, "B")
+    assert first < second and [x.id for x in w.devices.of_profile(p)] == [second, first], \
+        "список профиля идёт номерами: тест не про то"
+
+    def refuse_all(iface, pub):
+        from awgbot.agent.kernel.host import HostRefused
+        from awgbot.proto.errors import HostRefusal
+        raise HostRefused(HostRefusal(op="peers.drop", code="failed", why="exit", detail="DUMMY"))
+
+    w.wires.port.reset("drop").answer_with("drop", refuse_all)
+    with w.as_(1):
+        got = w.people.remove(p)
+    assert (got.done, got.kept) == (False, [Kept(device=first, name="A"), Kept(device=second, name="B")])
 
 
 @pytest.mark.parametrize("which", ["service", "admin"])

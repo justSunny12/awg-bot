@@ -289,6 +289,19 @@ async def test_a_partial_delete_names_the_kept_devices_from_the_answer(sockdir, 
         assert edits[0].reply_markup is not None and _calls(s, "answerCallbackQuery")[0].show_alert
 
 
+async def test_a_partial_delete_keeps_the_order_of_the_answer(sockdir, screens):
+    """Порядок оставшихся — свойство ответа (по номерам): бот выводит имена как пришли, сам не сортирует."""
+    async with entry(sockdir) as s:
+        await _section(s)
+        fakes = {name: found for name, _, found in s.agent._modules}
+        kept = [Kept(device=1, name="zeta-one"), Kept(device=2, name="alpha-two")]
+        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=kept, gone=[]))
+        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
+                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
+        text = _calls(s, "editMessageText")[0].text
+        assert 0 <= text.index("zeta-one") < text.index("alpha-two")
+
+
 async def test_a_whole_delete_reads_no_devices(sockdir, screens):
     """Удачное удаление называет только профиль и число снятых: устройства не читаются вовсе."""
     async with entry(sockdir) as s:
