@@ -2,11 +2,16 @@
 
 Новый токен (`bot_put`) сверяется: форма; номер в токене и номер, который назвал мессенджер (`me`, его спрашивает
 вызывающий; без него бот сверяется по номеру в токене); не бот сервера AWG; не бот другого шлюза — по номеру в его
-токене и по имени. Записан — отметка «введён на сервере», документ слота пересчитан и уходит
-сейчас (шлюзу чужой линии — когда он придёт с линией сервера). Токен при подключении командой (`join_bot_put`)
-пишется номеру ещё до строки слота и проверяется так же; шлюзу его повезёт документ после верного кода
-(сопряжение ставит отметку «введён»), поэтому ни этой отметки, ни доставки здесь нет; номер держит отметка части
-сопряжения (`JoinPart.bot_hold`) — до выдачи команды, не дольше срока заявки, иначе токен без строки — хвост.
+токене и по имени, и не бот, введённый к заявке другого номера. Записан — отметка «введён на сервере», документ слота
+пересчитан и уходит сейчас (шлюзу чужой линии — когда он придёт с линией сервера).
+
+Токен при подключении командой (`join_bot_put`) проверяется так же и пишется вторым именем — секретом заявки номера;
+секрет слота, отметка «введён» и память о боте слота не трогаются: до верного кода слот остаётся на прежнем боте, и
+отмена или срок заявки ничего возвращать не должны. Номер держит отметка части сопряжения (`JoinPart.bot_hold`,
+в ней же память о боте токена) — не дольше срока заявки от ввода, иначе секрет заявки — хвост. Верный код ставит
+отметку «введён» по токену заявки (`after_code`, в транзакции принятия), после коммита токен заявки переносится в
+секрет слота (`carry`); обрыв между ними доводит шаг старта и такт хвостов (`_tails.sweep`), а до переноса раздел
+`bot` не уходит: `pushed` сверяет отметку с секретом слота.
 """
 from __future__ import annotations
 
@@ -18,14 +23,18 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.bot import identity as ident
 from awgbot.agent.slots.bot import token as tok
-from awgbot.agent.slots.model import Bot as BotView, BotPut, BotToken, SlotId
+from awgbot.agent.slots.model import SLOTS_MAX, Bot as BotView, BotPut, BotToken, SlotId
+from awgbot.agent.wire.gwchan.kinds import Json
+from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
 
+_OPEN: Final = ("waiting", "connected")                  # заявка до кода: её токен ещё не токен слота
+
 
 def check(ctx: Ctx, slot: int, token: str, me: BotIdentity | None) -> bool:
-    """Годится ли токен слоту; нет — `failed{why: bot}`. Ответ — бот сменился (прежний токен другого бота либо
-    прежнее имя другое)."""
+    """Годится ли токен слоту; нет — `failed{why: bot}` (файл секретов не читается — `bot: refused`). Ответ — бот
+    сменился (прежний токен другого бота либо прежнее имя другое)."""
     if not tok.form_ok(token):
         raise tok.bad("form")
     bot = tok.head(token)
@@ -37,11 +46,16 @@ def check(ctx: Ctx, slot: int, token: str, me: BotIdentity | None) -> bool:
     for row in ctx.store.rows.all():
         if row.id == int(slot):
             continue
-        other = tok.get(ctx, row.id)
+        other = tok.read(ctx, row.id)
         who = ident.of_token(ctx, row.id, other)
         if (other and tok.head(other) == bot) or (name and who is not None and who.handle.lower() == name):
             raise tok.bad("taken")
-    old = tok.get(ctx, slot)
+    for n in range(1, SLOTS_MAX + 1):
+        # токен заявки другого номера — тот же бот: после её кода два агента делили бы один бот
+        other = tok.read(ctx, n, join=True) if n != int(slot) else ""
+        if other and tok.head(other) == bot:
+            raise tok.bad("taken")
+    old = tok.read(ctx, slot)
     if old:
         return tok.head(old) != bot
     was = ident.of_token(ctx, slot, old)
@@ -87,12 +101,12 @@ class Bot:
         text = str(token).strip()
         with c.live.lock:
             check(c, slot, text, me)
-            tok.put(c, slot, text)
-            if me is not None:
-                ident.remember(c, slot, text, me)
-        # строки слота и заявки ещё может не быть: без отметки сопряжения токен номера — хвост, и номер ушёл бы
-        # мимо выдаваемой команды
-        c.parts.join.bot_hold(slot)
+            # секрет — до отметки: такт хвостов под тем же замком не застанет отметку без секрета, а секрет без
+            # отметки — только если запись отметки откатилась (тогда он и есть хвост)
+            tok.put(c, slot, text, join=True)
+            with c.store.tx():
+                c.parts.join.bot_hold(slot, ident.memo(text, me) if me is not None else None)
+        log.info("slots: токен бота к заявке слота %s записан", slot)
 
     def pushed(self, slot: SlotId) -> str | None:
         c = self._ctx
@@ -107,8 +121,17 @@ class Bot:
             return None
         return token if tok.pushed(c, slot, token) else None
 
-    def after_code(self, slot: SlotId) -> None:
-        after_code(self._ctx, slot)
+    def code_token(self, slot: SlotId) -> str:
+        return code_token(self._ctx, slot)
+
+    def after_code(self, slot: SlotId, token: str, me: Json) -> None:
+        after_code(self._ctx, slot, token, me)
+
+    def carry_due(self, slot: SlotId) -> bool:
+        return carry_due(self._ctx, slot)
+
+    def carry(self, slot: SlotId) -> bool:
+        return carry(self._ctx, slot)
 
     def _document(self, slot: SlotId) -> None:
         """Документ с новым токеном — шлюзу сейчас, без ожидания такта."""
@@ -121,12 +144,48 @@ def _touch(ctx: Ctx, slot: SlotId) -> None:
     ctx.parts.cfg.deliver(slot)
 
 
-def after_code(ctx: Ctx, slot: int) -> None:
-    """Токен слота при верном коде сопряжения (в транзакции вызывающего): есть (введён при подключении или стоял) —
-    отметка «введён», шлюзу его повезёт документ; нет — ничего: шлюз ждёт токен."""
-    token = tok.get(ctx, slot)
+def code_token(ctx: Ctx, slot: int) -> str:
+    """Токен, который поедет шлюзу после верного кода: введённый к заявке, нет — стоящий у слота, нет — пусто (шлюз
+    ждёт токен). Файл секретов не читается — `failed{bot: refused}`: код ещё не принят, ничего не заведено."""
+    return tok.read(ctx, slot, join=True) or tok.read(ctx, slot)
+
+
+def after_code(ctx: Ctx, slot: int, token: str, me: Json) -> None:
+    """Верный код (в транзакции принятия, `token` — из `code_token`): токен есть — отметка «введён» по нему, память
+    о боте токена заявки (`me` записи) — памятью слота; нет — ничего."""
     if token:
         tok.mark(ctx, slot, token)
+        ident.keep(ctx, slot, token, me)
 
 
-__all__ = ["Bot", "after_code", "check"]
+def carry_due(ctx: Ctx, slot: int) -> bool:
+    """Токен заявки ждёт переноса в секрет слота: он есть, отметка «введён» — его отпечаток, заявки до кода нет.
+    Файл секретов не читается — `False` (строка журнала у вызывающего такта): «не узнать» — не «пора»."""
+    try:
+        token = tok.join_get(ctx, slot)
+    except (OSError, ValueError):
+        return False
+    if not token or not tok.pushed(ctx, slot, token):
+        return False
+    view = ctx.parts.join.join(SlotId(int(slot)))
+    return view is None or view.state not in _OPEN
+
+
+def carry(ctx: Ctx, slot: int) -> bool:
+    """Перенос, если он положен (`carry_due`): секрет слота := секрет заявки, затем секрет заявки прочь — повтор
+    безопасен. Ответ — перенесено. Отказ файла секретов — строка журнала: повторят шаг старта и такт хвостов."""
+    if not carry_due(ctx, slot):
+        return False
+    try:
+        tok.put(ctx, slot, tok.join_get(ctx, slot))
+        tok.join_drop(ctx, slot)
+    except (OSError, ValueError, ApiError) as e:
+        if ctx.live.tell_once(f"{slot}:bot_carry:{type(e).__name__}"):
+            log.warning("slots: токен бота заявки слота %s не перенесён в секрет слота: %s", slot,
+                        e.data.get("bot") if isinstance(e, ApiError) else type(e).__name__)
+        return False
+    log.info("slots: токен бота заявки слота %s стал токеном слота", slot)
+    return True
+
+
+__all__ = ["Bot", "after_code", "carry", "carry_due", "check", "code_token"]

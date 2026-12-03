@@ -223,14 +223,14 @@ def test_after_a_restart_the_hour_still_ends_the_join(w):
 # ── бот шлюза при сопряжении ─────────────────────────────────────────────────
 
 def test_the_join_token_goes_to_a_number_without_a_row(w):
+    """До кода токен — секрет заявки номера, а не слота: слот (здесь — ещё не заведённый) на прежнем боте."""
     w.issue()
     with w.acts():
         w.slots.join_bot_put(1, TOKEN, GW_ME)
     bot = w.slots.bot(1)
-    assert (bot.slot, bot.token) == (1, True)
-    assert bot.identity == m.BotIdent(provider="telegram", handle=GW_ME.username, name=GW_ME.name), \
-        "имя бота из ответа мессенджера потеряно"
-    assert w.secrets().get("GW_BOT_TOKEN_1") == TOKEN, "токен не в секретах агента под номером слота"
+    assert (bot.slot, bot.token, bot.identity) == (1, False, None), "токен заявки виден как токен слота до кода"
+    assert w.secrets().get("GW_JOIN_BOT_TOKEN_1") == TOKEN, "токен не в секретах агента под номером заявки"
+    assert w.secrets().get("GW_BOT_TOKEN_1") is None
 
 
 def test_the_join_token_without_me_has_no_identity_yet(w):

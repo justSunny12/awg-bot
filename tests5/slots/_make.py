@@ -249,7 +249,7 @@ class Slots(LinkFacts, People):
 
     def secrets(self) -> Any:
         from awgbot.agent.kernel.secretfile import EnvFile
-        return EnvFile(self.secrets_path, [d.key for d in m.BOT_TOKENS])
+        return EnvFile(self.secrets_path, [d.key for d in (*m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)])
 
     def feeds_path(self) -> Path:
         """Файл фидов стенда (во временном каталоге стенда; имя — как у порции состояния шлюза)."""

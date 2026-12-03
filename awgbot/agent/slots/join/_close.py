@@ -185,7 +185,7 @@ def revert(ctx: Ctx, mem: _rec.Mem, slot: int, why: str) -> Back | None:
         if back is None:
             with ctx.store.tx():
                 if _rec.get(ctx, slot).get("id") == rec.get("id"):
-                    _rec.put(ctx, slot, _rec.bot_mark(rec))   # токен, введённый до команды, номер держит и дальше
+                    _rec.put(ctx, slot, _rec.bot_mark(rec))   # токен к заявке держит отметка до своего срока
                 _said(ctx, rec, str(rec.get("why") or why))
     if back is None:
         # линк заявки ушёл — слушатель на его адресе снимается сейчас, а не тактом живости

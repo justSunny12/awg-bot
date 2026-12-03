@@ -14,15 +14,27 @@ from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.bot import token as tok
 from awgbot.agent.slots.model import BotIdent
+from awgbot.agent.wire.gwchan.kinds import Json
 
 
 def token_id(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()[:12] if token else ""
 
 
+def memo(token: str, me: BotIdentity) -> dict[str, Json]:
+    """Память ответа мессенджера о боте токена — вид `gw_bot_me_N` (её же держит запись заявки до кода)."""
+    return {"token_id": token_id(token), "handle": str(me.username)[:32], "name": str(me.name)[:64]}
+
+
 def remember(ctx: Ctx, slot: int, token: str, me: BotIdentity) -> None:
-    ctx.store.state.put_json("gw_bot_me", {"token_id": token_id(token), "handle": str(me.username)[:32],
-                                           "name": str(me.name)[:64]}, int(slot))
+    ctx.store.state.put_json("gw_bot_me", memo(token, me), int(slot))
+
+
+def keep(ctx: Ctx, slot: int, token: str, got: Json) -> None:
+    """Память о боте токена заявки (`memo`) — памятью слота, если она о том же токене; иначе прежняя остаётся: она
+    сверяется с токеном слота при чтении (`cached`) и о чужом токене не скажет."""
+    if isinstance(got, dict) and token and got.get("token_id") == token_id(token):
+        ctx.store.state.put_json("gw_bot_me", dict(got), int(slot))
 
 
 def cached(ctx: Ctx, slot: int, token: str) -> BotIdent | None:
@@ -52,4 +64,4 @@ def identity(ctx: Ctx, slot: int) -> BotIdent | None:
     return of_token(ctx, slot, tok.get(ctx, slot))
 
 
-__all__ = ["cached", "identity", "of_snapshot", "of_token", "remember", "token_id"]
+__all__ = ["cached", "identity", "keep", "memo", "of_snapshot", "of_token", "remember", "token_id"]

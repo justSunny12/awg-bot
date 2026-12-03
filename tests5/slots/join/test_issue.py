@@ -202,7 +202,7 @@ def test_a_token_put_before_the_command_keeps_its_number(make):
         w.slots.join_bot_put(n, TOKEN)
     assert w.slots.join_peek() == n, "номер с токеном, введённым до команды, ушёл в хвосты"
     w.tick("slots.links")
-    assert w.secrets().get(f"GW_BOT_TOKEN_{n}") == TOKEN, "такт хвостов снял токен будущего слота"
+    assert w.secrets().get(f"GW_JOIN_BOT_TOKEN_{n}") == TOKEN, "такт хвостов снял токен будущего слота"
     assert w.issue(slot=None).join.slot == n
 
 
@@ -214,7 +214,7 @@ def test_the_token_put_before_the_command_is_a_tail_after_the_join_term(make):
     w.clock.shift(seconds=JOIN_TTL_S + 60)
     assert w.slots.join_peek() == 3, "отметка токена старше срока заявки держит номер"
     w.tick("slots.links")
-    assert w.secrets().get("GW_BOT_TOKEN_2") is None
+    assert w.secrets().get("GW_JOIN_BOT_TOKEN_2") is None
 
 
 def test_a_cancelled_command_leaves_the_token_its_number_until_the_term(make):

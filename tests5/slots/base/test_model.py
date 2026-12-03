@@ -254,5 +254,7 @@ def test_the_bot_tokens_are_15_secrets_of_the_agent():
     """Токены ботов шлюзов — секреты агента (`GW_BOT_TOKEN_1…15`), через настройки не читаются."""
     assert [d.key for d in m.BOT_TOKENS] == [f"GW_BOT_TOKEN_{n}" for n in range(1, 16)]
     assert all(d.secret and d.file == "agent/secrets.env" for d in m.BOT_TOKENS)
+    assert [d.key for d in m.JOIN_BOT_TOKENS] == [f"GW_JOIN_BOT_TOKEN_{n}" for n in range(1, 16)]
+    assert all(d.secret and d.file == "agent/secrets.env" for d in m.JOIN_BOT_TOKENS)
     assert m.SETTINGS == (m.GW_INTERFACE, m.GATEWAYS_MAX, m.LINK_PORTS, m.LINK_CIDRS, m.LAN_SPACE, m.CHANNEL_PORT,
-                          m.SMB_TUNNEL, *m.BOT_TOKENS)
+                          m.SMB_TUNNEL, *m.BOT_TOKENS, *m.JOIN_BOT_TOKENS)

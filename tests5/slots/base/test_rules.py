@@ -29,7 +29,7 @@ INTERNAL = ("base_link", "base_link_put", "device_put", "link_state", "snapshot"
             "trusted_addresses")
 SCRIPT = ("remove", "rekey", "rekey_cancel", "lan_nets", "lan_mode", "smb_tunnel_put", "smb_sync", "join_issue",
           "join_code", "join_cancel")
-SECRET = ("join_command", "join_issue", "join_bot_put", "bot_put")
+SECRET = ("join_command", "join_issue")   # секрет — в ответе; токен на входе — `Hidden()` типа
 
 
 @pytest.fixture(scope="module")

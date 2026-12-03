@@ -15,14 +15,14 @@ from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
 from awgbot.agent.wire.gwchan.snapshot import Heard
-from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
+from awgbot.proto.types import Addr4, Bytes, Hidden, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
 
 # ── идентификаторы и слова ───────────────────────────────────────────────────
 SlotId = Annotated[int, Min(1), Max(64)]
 Label = Annotated[str, Max(32)]                          # подпись места; пусто — нет
 Name = Annotated[str, Max(64)]                           # имя устройства слота, как его назвал администратор
 JoinId = Annotated[str, Min(16), Max(16)]                # номер заявки сопряжения: 8 случайных байт, hex
-BotToken = Annotated[str, Min(20), Max(128)]
+BotToken = Annotated[str, Min(20), Max(128), Hidden()]   # секрет на входе: не в журнал, отказы и идемпотентность
 Version = Annotated[str, Max(24)]                        # «5.0.0» или «5.0.0.1»
 Print = Annotated[str, Max(16)]                          # отпечаток раздела: 16 hex; пусто — заглушка
 KeyPrint = Annotated[str, Max(9)]                        # отпечаток пары ключей для сверки глазами: «ab12 cd34»
@@ -70,8 +70,12 @@ SMB_TUNNEL: Final = Setting("app.routing.smb_tunnel", False, Limits("bool"), fil
 SLOTS_MAX: Final = 15
 BOT_TOKENS: Final = tuple(Setting(f"GW_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
                                   secret=True) for n in range(1, SLOTS_MAX + 1))   # токены ботов шлюзов (kernel.secretfile)
+# токен, введённый к заявке сопряжения номера: секретом слота становится только после верного кода — отмена или
+# срок заявки оставляют слот на прежнем боте
+JOIN_BOT_TOKENS: Final = tuple(Setting(f"GW_JOIN_BOT_TOKEN_{n}", "", Limits("str", max=128), file="agent/secrets.env",
+                                       secret=True) for n in range(1, SLOTS_MAX + 1))
 SETTINGS: Final = (GW_INTERFACE, GATEWAYS_MAX, LINK_PORTS, LINK_CIDRS, LAN_SPACE, CHANNEL_PORT, SMB_TUNNEL,
-                   *BOT_TOKENS)
+                   *BOT_TOKENS, *JOIN_BOT_TOKENS)
 
 
 # ── слот ─────────────────────────────────────────────────────────────────────

@@ -3,7 +3,8 @@
 Верный код: строка слота на новом устройстве «Шлюз N» или своём (новый слот; история номера у маршрутизации —
 прочь той же транзакцией: новый шлюз начинает с чистого листа), другое устройство в слоте (замена),
 то же устройство заново; признак «устройство — шлюз» — той же транзакцией, что строка; снимок, сессия и документ
-прежней установки — прочь (ключи слота «о стоящем на шлюзе»); решение о боте шлюза; затем смена ключей без вопроса
+прежней установки — прочь (ключи слота «о стоящем на шлюзе»); решение о боте шлюза (отметка «введён» по токену
+заявки, после коммита — перенос его в секрет слота); затем смена ключей без вопроса
 (`auto = join`). Живой сессии сопряжения — `join_ok` (секреты под ключом сопряжения) и `link_next` (конфиг новых
 ключей тоже под ним: ключ канала этой сессии выводится из закрытого ключа токена, и держатель токена, перетянувший
 адрес пира на себя, иначе прочёл бы постоянный ключ слота). После кода — только тот шлюз, чей код ввели (его
@@ -41,6 +42,8 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     row = ctx.store.rows.get(int(slot))
     dev_id = rec.get("device")
     made = 0
+    # секреты — до устройства: файл не читается — отказ, а заведённого устройства и потраченной попытки нет
+    token = ctx.parts.bot.code_token(SlotId(int(slot)))
     if kind in ("new", "replace") and dev_id in ("new", None):
         name = str(rec.get("name") or "") if kind == "new" else ""
         dev_id = made = int(ctx.devices.add(admin.id, name or _rec.new_name(slot)).id)
@@ -68,9 +71,12 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
                    accepted_at=str(ctx.clock.moment()))
         if made:
             rec["made"] = made                            # заведено кодом — возврат его снимет
-        ctx.parts.bot.after_code(SlotId(int(slot)))
+        ctx.parts.bot.after_code(SlotId(int(slot)), token, rec.get("bot_me"))
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
+    # токен заявки — секретом слота только после коммита кода; не вышло — доведут шаг старта и такт хвостов, а до
+    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний)
+    ctx.parts.bot.carry(SlotId(int(slot)))
     try:
         ctx.parts.rekey.join_stage(SlotId(int(slot)))
     except (HostRefused, ApiError) as e:

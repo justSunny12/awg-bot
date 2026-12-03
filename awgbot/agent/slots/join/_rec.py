@@ -4,10 +4,11 @@
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
 prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
 state (waiting | connected | accepted | linked | closing), made, eph, accepted_at, linked_at, why, err_told,
-foreign_told, bot_at}`; `bot_at` — момент, когда токен бота записали номеру до
-выдачи команды (`join_bot_put`). Без заявки на месте записи может лежать только отметка `{slot, bot_at}` (заявки
-нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код) и не удался или ещё не
-сделан: такт его повторяет. Эфемерные ключи, код и ключ сопряжения в базу не пишутся — только в памяти процесса:
+foreign_told, bot_at, bot_me}`; `bot_at` — момент, когда токен бота записали к заявке номера (`join_bot_put`,
+секрет заявки `GW_JOIN_BOT_TOKEN_<N>`), `bot_me` — память о боте этого токена по ответу мессенджера (вид
+`gw_bot_me_N`, не секрет; верный код делает её памятью слота). Без заявки на месте записи может лежать только
+отметка `{slot, bot_at, bot_me}` (заявки нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код)
+и не удался или ещё не сделан: такт его повторяет. Эфемерные ключи, код и ключ сопряжения в базу не пишутся — только в памяти процесса:
 перезапуск сервера рвёт сессию, шлюз переподключается, новая сессия даёт новый код (заявка и команда живы).
 """
 from __future__ import annotations
@@ -71,12 +72,16 @@ def all_recs(ctx: Ctx) -> list[Rec]:
 
 
 def bot_mark(rec: Mapping[str, Json]) -> Rec | None:
-    """Что остаётся от закрытой заявки нового слота: отметка «токен бота введён до команды» (`bot_at`), если она
-    была, — номер и момент прежние, срок отметки — тот же срок заявки от ввода токена; иначе ничего."""
+    """Что остаётся от закрытой заявки любого вида: отметка «токен бота введён к заявке» (`bot_at`, с памятью о боте
+    `bot_me`), если она была, — номер и момент прежние, срок отметки — тот же срок заявки от ввода токена (дальше
+    секрет заявки — хвост); иначе ничего."""
     at = rec.get("bot_at")
-    if rec.get("kind") != "new" or not isinstance(at, str) or not at:
+    if not isinstance(at, str) or not at:
         return None
-    return {"slot": num(rec, "slot"), "bot_at": at}
+    out: Rec = {"slot": num(rec, "slot"), "bot_at": at}
+    if isinstance(rec.get("bot_me"), dict):
+        out["bot_me"] = rec["bot_me"]
+    return out
 
 
 def num(rec: Mapping[str, Json], key: str) -> int:

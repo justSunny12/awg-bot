@@ -23,7 +23,7 @@ from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADM
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
                                       JoinResult, JoinVerdict, JoinWait, SlotId)
 from awgbot.agent.wire import sas
-from awgbot.agent.wire.gwchan.kinds import Message
+from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.core.link.model import SlotLink
 from awgbot.proto.errors import ApiError
 
@@ -125,7 +125,8 @@ class Join:
                 "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
                 "hosts": {}, "state": "waiting"}
             if not old.get("id") and old.get("bot_at"):
-                rec["bot_at"] = old["bot_at"]             # токен, введённый до команды: отметка живёт с заявкой
+                # токен, введённый до команды: отметка и память о его боте живут с заявкой
+                rec.update({k: old[k] for k in ("bot_at", "bot_me") if k in old})
             try:
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
             except HostRefused:
@@ -233,21 +234,26 @@ class Join:
         _close.told(c, slot, join, back, event=False)
         return JoinClosed(join=view, revert=_close.revert_view(back))
 
-    # ── токен бота, записанный до выдачи команды ─────────────────────────────
-    def bot_hold(self, slot: SlotId) -> None:
-        """`join_bot_put` записал токен номеру: отметка сопряжения (номер и момент) — на месте записи заявки номера,
-        пока заявки нет (выданная команда возьмёт отметку в свою запись), либо в записи выданной заявки (закрытая
-        заявка нового слота оставит отметку до её срока)."""
+    # ── токен бота, введённый к заявке номера ────────────────────────────────
+    def bot_hold(self, slot: SlotId, me: Json) -> None:
+        """`join_bot_put` записал секрет заявки номера (в транзакции и под замком вызывающего): отметка (номер и
+        момент) и память о боте токена (`me`; `None` — мессенджер не ответил, прежняя память прочь) — в записи
+        выданной заявки либо на месте записи, пока заявки нет (выданная команда возьмёт их в свою запись)."""
         c = self._ctx
-        with c.live.lock:
-            rec = _rec.get(c, slot)
-            at = str(c.clock.moment())
-            _rec.put(c, slot, {**rec, "bot_at": at} if rec.get("id") else {"slot": int(slot), "bot_at": at})
+        rec = _rec.get(c, slot)
+        cur: _rec.Rec = dict(rec) if rec.get("id") else {"slot": int(slot)}
+        cur["bot_at"] = str(c.clock.moment())
+        cur.pop("bot_me", None)
+        if isinstance(me, dict):
+            cur["bot_me"] = me
+        _rec.put(c, slot, cur)
 
     def bot_held(self, slot: SlotId) -> bool:
         rec = _rec.get(self._ctx, slot)
+        if rec.get("id") and rec.get("state") in _rec.OPEN:
+            return True
         at = rec.get("bot_at")
-        return not rec.get("id") and bool(at) and not _rec.older(self._ctx, at, _rec.JOIN_TTL)
+        return bool(at) and not _rec.older(self._ctx, at, _rec.JOIN_TTL)
 
     # ── шаги основы, канала и тактов ─────────────────────────────────────────
     def forget(self, slot: SlotId) -> None:

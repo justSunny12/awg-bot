@@ -7,6 +7,10 @@
 новым — шлюз продолжит со всей прежней настройкой под другим ботом; не годятся бот сервера AWG и бот, уже занятый
 другим шлюзом (два агента на одном боте перехватывали бы обновления друг у друга).
 
+Токен, введённый к заявке сопряжения (`join_bot_put`), лежит вторым именем — `GW_JOIN_BOT_TOKEN_<N>` — и секретом
+слота становится только после верного кода (`part.carry`): отмена или срок заявки оставляют слоту прежний токен,
+прежнюю отметку и память о боте.
+
 Значение токена — секрет: не в событиях, не в отказах, не в журнале.
 """
 from __future__ import annotations
@@ -49,14 +53,36 @@ def get(ctx: Ctx, slot: int) -> str:
     return str(ctx.secrets.get(_tails.token_name(slot)) or "")
 
 
-def put(ctx: Ctx, slot: int, token: str) -> None:
-    """Записать токен слота. Не по форме файла — `failed{bot: form}`; не записан — `failed{bot: refused}`."""
+def join_get(ctx: Ctx, slot: int) -> str:
+    """Токен заявки номера из секретов; нет — пусто. Файл секретов не читается — `OSError` как есть."""
+    if not in_range(slot):
+        return ""
+    return str(ctx.secrets.get(_tails.join_token_name(slot)) or "")
+
+
+def read(ctx: Ctx, slot: int, *, join: bool = False) -> str:
+    """То же, что `get`/`join_get`, для действий: файл секретов не читается (или не в UTF-8 —
+    `UnicodeDecodeError`) — `failed{bot: refused}`, а не сырое исключение мимо договора."""
     try:
-        ctx.secrets.put(_tails.token_name(slot), token)
+        return join_get(ctx, slot) if join else get(ctx, slot)
+    except (OSError, ValueError):
+        raise bad("refused") from None
+
+
+def put(ctx: Ctx, slot: int, token: str, *, join: bool = False) -> None:
+    """Записать токен слота (`join` — заявки номера). Не по форме файла — `failed{bot: form}`; не записан —
+    `failed{bot: refused}`."""
+    try:
+        ctx.secrets.put(_tails.join_token_name(slot) if join else _tails.token_name(slot), token)
     except ValueError:
         raise bad("form") from None
     except OSError:
         raise bad("refused") from None
+
+
+def join_drop(ctx: Ctx, slot: int) -> None:
+    """Убрать токен заявки номера. Файл не записан — `OSError` как есть."""
+    ctx.secrets.drop(_tails.join_token_name(slot))
 
 
 def push_print(token: str) -> str:
@@ -78,4 +104,5 @@ def server_bot(ctx: Ctx) -> str:
     return str(number) if number > 0 else ""
 
 
-__all__ = ["bad", "form_ok", "get", "head", "in_range", "mark", "push_print", "pushed", "put", "server_bot"]
+__all__ = ["bad", "form_ok", "get", "head", "in_range", "join_drop", "join_get", "mark", "push_print", "pushed",
+           "put", "read", "server_bot"]

@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 from awgbot.agent.slots.model._base import (BOT, BOT_TOKENS, FEED_NETS_MAX, CHANNEL_PORT, DEVICE, FILTER, FLEET,
-                                            GATEWAYS_MAX, GW_INTERFACE, JOIN_TRIES, JOINED, JOINING, LAN_NEEDED,
+                                            GATEWAYS_MAX, GW_INTERFACE, JOIN_BOT_TOKENS, JOIN_TRIES, JOINED,
+                                            JOINING, LAN_NEEDED,
                                             LAN_REFUSED, LAN_SPACE, LAN_SUBNETS_MAX, LIMIT, LINK_CIDRS, LINK_PORTS,
                                             INSTALLING, LINE, NO_ADMIN, NO_DEVICE, NO_SLOT,
                                             REKEY_ACTIVE, RELEASE,
@@ -30,6 +31,7 @@ __all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotIdent", "BotPut", "BotToken
            "CanAdd", "Candidate", "Cfg", "CfgFailed", "Channel", "ChannelFault", "ChannelPorts", "Code", "DEVICE",
            "Delivery", "DeliveryState", "DeviceBad", "Drift", "DriftItem", "DriftKey", "DriftKind", "FEED_NETS_MAX",
            "FILTER", "FLEET", "Fault", "FeedText", "FeedsHeld", "GATEWAYS_MAX", "GW_INTERFACE", "GwReason", "I1",
+           "JOIN_BOT_TOKENS",
            "INSTALLING", "Issued", "JOINED", "JOINING", "JOIN_TRIES", "Join", "JoinClose", "JoinClosed", "JoinHost",
            "JoinId", "JoinKind", "JoinRelease", "JoinResult", "JoinState", "JoinStep", "JoinVerdict", "JoinWait",
            "Keep", "KeepBlock", "KeyPrint", "LAN_NEEDED", "LAN_REFUSED", "LAN_SPACE", "LAN_SUBNETS_MAX", "LIMIT",
