@@ -21,6 +21,7 @@ from awgbot.proto.types import Max
 _UINT: Final = re.compile(r"[0-9]{1,9}")
 
 TRAFFIC_GB_MAX: Final = 1_000_000     # лимит трафика, ГБ: больше — опечатка, не намерение
+GB: Final = 2 ** 30                   # ГБ ввода → байты договора
 DAYS_MAX: Final = 3650                # дни паузы и продления: десять лет
 DEVICES_MAX: Final[int] = next(a.n for a in get_args(DeviceLimit) if isinstance(a, Max))
 NAME_MAX: Final[int] = next(a.n for a in get_args(Name) if isinstance(a, Max))     # имя профиля, знаков
@@ -38,4 +39,4 @@ def parse_uint(raw: object, lo: int = 0, hi: int | None = None) -> int | None:
     return value
 
 
-__all__ = ["DAYS_MAX", "DEVICES_MAX", "NAME_MAX", "TRAFFIC_GB_MAX", "parse_uint"]
+__all__ = ["DAYS_MAX", "DEVICES_MAX", "GB", "NAME_MAX", "TRAFFIC_GB_MAX", "parse_uint"]

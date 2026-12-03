@@ -74,6 +74,8 @@ def delete_partial(name: str, kept: Sequence[str], *, limit: int = TEXT_MAX) -> 
     rest = len(kept) - k
     if rest:
         names = f"{names} {_more(rest)}" if names else _more(rest)
+    if not names:                       # имён не узнать (устройства пропали после удаления) — без пустого места
+        return head.rstrip() + tail
     return head + names + tail
 
 

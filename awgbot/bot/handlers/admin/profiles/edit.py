@@ -34,8 +34,7 @@ from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import common, notify
-from awgbot.bot.handlers.admin.profiles.card import profile_of
-from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
 from awgbot.bot.store import Db
@@ -45,7 +44,6 @@ from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
 from awgbot.render.profiles import terms
 
-GB: Final = 2 ** 30
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
 
@@ -60,12 +58,6 @@ def _seats(link: Link) -> Any:
 
 def _month(link: Link) -> Any:
     return link.of(traffic_api.Api, "traffic").month
-
-
-async def _get(link: Link, profile: int) -> Profile:
-    """Профиль по номеру; нет — отказ `no_profile` наружу."""
-    got: Profile = await _users(link).get(profile)
-    return got
 
 
 async def _terms(link: Link, profile: int, *more: Any) -> list[Any]:
@@ -89,7 +81,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     """Вид `edit`: профиля нет, и тогда, когда он пропал между чтениями, — экрана нет (вызывающий покажет главную),
     а не упавший сборщик."""
     link: Link = ctx["link"]
-    p = await profile_of(link, ref)
+    p = await common.profile_of(link, ref)
     if p is None:
         return None
     try:
@@ -109,7 +101,7 @@ async def on_edit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
                   **_: Any) -> None:
     await state.clear()
     try:
-        shown = await parts(link, clock, await _get(link, callback_data.client_id))
+        shown = await parts(link, clock, await common.profile(link, callback_data.client_id))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
@@ -121,7 +113,7 @@ async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
                   **_: Any) -> None:
     """Приглашение к имени; у профиля администратора экран-контекст — карточка (она ведёт на главную)."""
     try:
-        p = await _get(link, callback_data.client_id)
+        p = await common.profile(link, callback_data.client_id)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
@@ -147,7 +139,7 @@ async def on_name_input(message: Message, state: FSMContext, db: Db, link: Link,
         await common.gone(message, db, state, dict(ctx, link=link))
         return
     try:
-        old = await _get(link, int(ref))
+        old = await common.profile(link, int(ref))
         await _users(link).name_put(int(ref), name)
     except RemoteError as e:
         if common.why(e) != NO_PROFILE:
@@ -163,7 +155,7 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
                    **_: Any) -> None:
     n = callback_data.client_id
     try:
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         seat: Seat = await _seats(link)(n)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
@@ -181,7 +173,7 @@ async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSM
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         if callback_data.val < 0:
             await state.set_state(EditLimit.value)
             await show.ask_here(cb, db, state, words.devs_limit_other_prompt(p.name, int(p.device_limit)), "edit", n,
@@ -211,7 +203,7 @@ async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link
         return
     try:
         n = int(ref)
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         new: Profile = await _users(link).limit_put(n, limit, bool(data.get(notify.KEY, True)))
         await state.clear()          # диалог закрыт записью, а не до неё: отказ записи — повтор ввода
         seat: Seat = await _seats(link)(n)
@@ -230,7 +222,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
                      **_: Any) -> None:
     n = callback_data.client_id
     try:
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         usage: Usage = await _month(link)(n)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
@@ -246,7 +238,7 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         before: Usage = await _month(link)(n)
         if callback_data.val < 0:
             await state.set_state(EditTrafficLimit.value)
@@ -304,7 +296,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     n = callback_data.client_id
     on = not await notify.notify_on(state)
     try:
-        p = await _get(link, n)
+        p = await common.profile(link, n)
         if callback_data.action == "ntf_cli_devs":
             seat: Seat = await _seats(link)(n)
             text = words.devs_limit_prompt(p.name, int(p.device_limit), int(seat.used))

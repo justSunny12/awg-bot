@@ -17,8 +17,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lent
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, SERVICE, Profile
+from awgbot.agent.users.model import SERVICE
 from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
@@ -27,9 +26,9 @@ from awgbot.bot.keyboards.profiles import delete as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.profiles import delete as words
-from awgbot.render.textfmt.atoms import Toast, toast_cap
+from awgbot.render.textfmt.atoms import toast_cap
 
-WORDS: Final = {NO_PROFILE: Toast.no_profile, SERVICE: words.ADMIN_UNDELETABLE}
+WORDS: Final = {**common.GONE, SERVICE: words.ADMIN_UNDELETABLE}
 
 
 def _lent(x: Lent) -> words.Lent:
@@ -43,7 +42,7 @@ def _lent(x: Lent) -> words.Lent:
 async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:
     n = callback_data.client_id
     try:
-        p: Profile = await link.of(users_api.Api, "users").get(n)
+        p = await common.profile(link, n)
         devices = await common.devices_all(link, n)
         lent: list[Lent] = await link.of(devices_api.Api, "devices").lent(n)
     except RemoteError as e:
@@ -57,7 +56,7 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Li
 async def on_delete_yes(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Link, **_: Any) -> None:
     n = callback_data.client_id
     try:
-        p: Profile = await link.of(users_api.Api, "users").get(n)
+        p = await common.profile(link, n)
         removed: Removed = await link.of(people_api.Api, "people").remove(n)
         kept = set() if removed.done else {int(d) for d in removed.kept}
         left = [d.name for d in await common.devices_all(link, n) if int(d.id) in kept] if kept else []

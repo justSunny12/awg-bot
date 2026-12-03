@@ -11,8 +11,7 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.profiles import kinds
-from awgbot.render.profiles.terms import left_brief
+from awgbot.render.profiles import kinds, terms
 from awgbot.render.screen import head
 
 KEEP_ON: Final = "✅ Остаток: сохранить"
@@ -20,7 +19,7 @@ KEEP_OFF: Final = "☑️ Остаток: сжечь"
 _CREDITED: Final = frozenset({"year", "month"})      # счёт приостановки бывает только у них
 _NOT_CREDITED: Final = frozenset({"expired", "grace", "cap"})
 
-EXTEND_FOREVER_TOAST: Final = "Подписка бессрочная — срок задаётся в «✏️ Изменить»"
+EXTEND_FOREVER_TOAST: Final = f"Подписка бессрочная — срок задаётся в «{terms.EDIT}»"
 
 
 def extend_text(clock: Clock, who: str, *, end: Moment | None, expired: bool, left_s: int, debt_days: int,
@@ -28,13 +27,13 @@ def extend_text(clock: Clock, who: str, *, end: Moment | None, expired: bool, le
     """«⏱ Продление: [Ксюша]» и точка отсчёта; долг отсрочки — предупреждением."""
     top = head("⏱ Продление", value=who)
     if end is None:
-        return top + "\nПодписка бессрочная — срок задаётся в «✏️ Изменить» → «✏️ Период»"
+        return top + f"\nПодписка бессрочная — срок задаётся в «{terms.EDIT}» → «{terms.EDIT_PERIOD}»"
     if expired:
         now = f"Продлю от сегодня — подписка истекла {clock.date(end)}"
     elif keep:
-        now = f"Продлю от {clock.end(end)} — остаток {left_brief(left_s)} сохранится"
+        now = f"Продлю от {clock.end(end)} — остаток {terms.left_brief(left_s)} сохранится"
     else:
-        now = f"Продлю от сегодня — остаток {left_brief(left_s)} сгорит"
+        now = f"Продлю от сегодня — остаток {terms.left_brief(left_s)} сгорит"
     lines = [top, now]
     if debt_days > 0:
         lines.append(f"⚠️ Брал отсрочку на {debt_days} дн. — она вычтется из продления, поэтому сроки короче "

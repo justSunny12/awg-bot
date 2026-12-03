@@ -31,21 +31,19 @@ from awgbot.render.clock import Clock
 from awgbot.render.profiles import expiring as words
 from awgbot.render.textfmt.base import profile_link
 
-PAGE: Final = 200                    # страница `users.list`: наибольшая, что принимает договор
 _NONE: Final = pages.Page(text="", cur=0, total=1, start=0, stop=0)     # пустой список: ни кнопок, ни листания
 
 
 async def _names(link: Link, wanted: set[int], first: Any) -> dict[int, Profile]:
-    """Профили набора по номеру — страницами `users.list` по очереди, пока не нашлись все; `first` — первая
-    страница, пришедшая пачкой."""
+    """Профили набора по номеру — страницами `users.list`, пока не нашлись все; `first` — первая страница,
+    пришедшая пачкой."""
     users = link.of(users_api.Api, "users")
     found: dict[int, Profile] = {}
-    page = first
-    while True:
+    async for page in common.pages(lambda after: users.list("name", after, common.PAGE), first):
         found.update({int(p.id): p for p in page.items if int(p.id) in wanted})
-        if page.next is None or len(found) == len(wanted):
-            return found
-        page = await users.list("name", int(page.next), PAGE)
+        if len(found) == len(wanted):
+            break
+    return found
 
 
 async def parts(link: Link, clock: Clock, port: Any, chat: int, *,
@@ -69,7 +67,7 @@ async def _rows(link: Link, clock: Clock, port: Any, soon: list[Expiring]) -> li
     sub_api = link.of(subscription_api.Api, "subscription")
     numbers = [int(e.profile) for e in soon]
     got = common.batch_ok(await link.batch(sub_api.list.call(numbers),
-                                           link.of(users_api.Api, "users").list.call("name", 0, PAGE)))
+                                           link.of(users_api.Api, "users").list.call("name", 0, common.PAGE)))
     subs: dict[int, Sub] = {int(s.profile): s for s in got[0]}
     people = await _names(link, set(numbers), got[1])
     bot = common.bot_name(port)

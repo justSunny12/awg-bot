@@ -8,11 +8,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import get_args
+
+from awgbot.agent.blocks.model import ManualProfile
 
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import card as words
 from awgbot.render.profiles import terms
 
+MANUAL = get_args(ManualProfile)
 TZ = timezone(timedelta(hours=5))
 CLOCK = Clock(TZ, datetime(2026, 9, 15, 12, 0, tzinfo=TZ))
 NEAR = "2026-09-17T12:00:00+05:00"
@@ -58,7 +62,7 @@ def test_the_access_line_names_one_cause_by_priority():
 
 def _card(reasons: set[str], admin_pause: bool) -> list[str]:
     return words.card(head="h", reasons=frozenset(reasons), admin_pause=admin_pause, sub="s", pause="", seats="d",
-                      traffic="t", rf="", migration="").split("\n")
+                      traffic="t", rf="", migration="", manual=MANUAL).split("\n")
 
 
 def test_a_pause_under_a_manual_block_is_said_once():
@@ -76,7 +80,7 @@ def test_seats_and_the_access_through_gateways():
 
 def test_the_migration_is_a_paragraph_of_its_own_at_the_end():
     lines = words.card(head="h", reasons=frozenset(), admin_pause=False, sub="s", pause="", seats="d", traffic="t",
-                       rf="r", migration="m").split("\n")
+                       rf="r", migration="m", manual=MANUAL).split("\n")
     assert lines[-2:] == ["", "m"]
 
 
@@ -91,9 +95,9 @@ def test_why_there_is_no_access_has_one_source_with_the_main_of_the_user():
         client.TRAFFIC_EXHAUSTED, client.PAUSED, client.EXPIRED]
 
 
-def test_the_pause_count_is_of_a_year_or_a_month_only_and_an_empty_one_without_a_cap_is_not_shown():
+def test_the_pause_count_is_of_a_year_or_a_month_only_and_an_empty_one_without_a_cap_is_shown():
     assert [words.pause_line(3, 5, k) for k in ("day", "week", None)] == ["", "", ""]
-    assert words.pause_line(0, 0, "month") == "" and words.pause_line(0, 0, "year") == ""
+    assert words.pause_line(0, 0, "month") != "" and words.pause_line(0, 0, "year") != ""
     left = words.pause_line(2, 0, "month")           # потолок выключен настройкой, счёт остался
     assert left and left == words.pause_line(2, 1, "month").replace("— 1", "— 0")
     assert words.pause_line(0, 24, "month") != ""    # потолок есть — пустой счёт виден

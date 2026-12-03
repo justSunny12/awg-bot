@@ -1,0 +1,38 @@
+# Кнопки эталонов под сценарием, которых пока не разбирает ни один маршрут роли: ведут в ещё не написанные
+# разделы. Строка — «<файл эталонов> <префикс:действие>». Перечень закрыт в обе стороны и только убывает: порция
+# раздела снимает свои строки; новая — только кнопка в ещё не написанный раздел (test_buttons_handled.py).
+admin bc:pick
+admin c:add_device
+admin c:devices
+admin d:open
+admin m:devices
+admin m:gen_file
+admin m:gen_link
+admin m:gen_qr
+admin nt:sub
+admin rt:panel
+admin set:root
+admin set:rt
+client d:add
+client h:android
+client h:apple
+client h:mac
+client h:root
+client h:skip
+client h:windows
+client m:devices
+client m:gen_file
+client m:gen_link
+client m:gen_qr
+client m:info
+client rt:panel
+gateway gw:health
+gateway gw:lan
+gateway gw:reassert
+gateway gw:settings
+guest fr:gen_file
+guest fr:gen_link
+guest fr:gen_qr
+guest fr:help
+guest fr:list
+guest rt:panel

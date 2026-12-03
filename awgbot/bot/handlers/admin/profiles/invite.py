@@ -21,7 +21,7 @@ from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import ACTIVE, NO_PROFILE, Profile
+from awgbot.agent.users.model import ACTIVE, Profile
 from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
@@ -31,9 +31,8 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import invite as words
-from awgbot.render.textfmt.atoms import Toast
 
-WORDS: Final = {NO_PROFILE: Toast.no_profile, ACTIVE: words.ACTIVE}
+WORDS: Final = {**common.GONE, ACTIVE: words.ACTIVE}
 
 
 async def _name(port: Any, bot: Bot) -> str:
@@ -65,7 +64,7 @@ async def on_regen(cb: CallbackQuery, callback_data: ClientCB, db: Db, link: Lin
     """«🔁 Новое приглашение»: всплывашка, нажатое прочь, приглашение новым сообщением внизу."""
     bot, chat_id, _pressed = show.origin(cb)
     try:
-        p: Profile = await link.of(users_api.Api, "users").get(callback_data.client_id)
+        p = await common.profile(link, callback_data.client_id)
         shown = await issue(link, clock, port, bot, p, new=False)
     except RemoteError as e:
         await common.refused(cb, e, WORDS)

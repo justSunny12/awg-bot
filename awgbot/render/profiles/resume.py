@@ -1,18 +1,15 @@
-"""resume.py — слова снятия паузы профиля администратором: подтверждение, след итога, подпись кнопки (она же —
-вход с карточки).
+"""resume.py — слова снятия паузы профиля администратором: подтверждение, след итога (подпись кнопки — у карточки
+и у подтверждения одна, `terms.RESUME`).
 
 Снятие — запасной выход для человека, который запер себя паузой (Telegram у него — только через этот VPN).
 Сколько дней пауза шла по факту и новый конец — ответ агента (`Resumed.days`, `Resumed.end`).
 """
 from __future__ import annotations
 
-from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.textfmt.atoms import confirm
-
-RESUME: Final = "▶️ Снять паузу"
 
 
 def resume_ask(who: str) -> str:
@@ -29,4 +26,4 @@ def resumed_note(clock: Clock, who: str, days: int, end: Moment | None) -> str:
     return f"▶️ {who}: пауза снята{spent} · {sub}"
 
 
-__all__ = ["RESUME", "resume_ask", "resumed_note"]
+__all__ = ["resume_ask", "resumed_note"]

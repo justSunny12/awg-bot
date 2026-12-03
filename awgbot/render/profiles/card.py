@@ -13,19 +13,17 @@ Telegram и «онлайн / офлайн / ждёт активации»), ру
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import AbstractSet, Final
+from typing import AbstractSet, Collection, Final
 
 from awgbot.render.blocks import profile_reasons
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import kinds
-from awgbot.render.profiles.resume import RESUME  # вход с карточки — подпись кнопки самого снятия
 from awgbot.render.profiles.terms import left_brief
 from awgbot.render.panel.client import EXPIRED, PAUSED, RF_NAME, TRAFFIC_EXHAUSTED
 from awgbot.render.textfmt.base import gb, rf_value, sub_line, updown_brief
 from awgbot.render.units import volume
 
-MANUAL: Final = frozenset({"admin_silent", "admin_notified"})
 _KIND_OF_CAP: Final = {"year": "годовой", "month": "месячной"}
 
 REINVITE: Final = "🔁 Новое приглашение"
@@ -59,9 +57,10 @@ def head_line(name_html: str, *, pending: bool, online: bool) -> str:
     return f"👤 {name_html} {state}"
 
 
-def manual_line(reasons: AbstractSet[str]) -> str:
-    """«⛔ Заблокирован администратором · без уведомления»; ручных причин нет — пусто."""
-    words = profile_reasons(reasons & MANUAL, for_admin=True)
+def manual_line(reasons: AbstractSet[str], manual: Collection[str]) -> str:
+    """«⛔ Заблокирован администратором · без уведомления»; ручных причин (`manual` — их перечень по договору) нет —
+    пусто."""
+    words = profile_reasons(reasons & frozenset(manual), for_admin=True)
     return "⛔ Заблокирован " + ", ".join(words) if words else ""
 
 
@@ -97,8 +96,8 @@ def sub_text(clock: Clock, s: SubFacts) -> str:
 def pause_line(balance: int, cap: int, kind: str | None) -> str:
     """«⏸️ Дней паузы: 4 из 24»; счёт, доставшийся от прежнего вида подписки, больше потолка — «(максимум …)».
     Счёт паузы бывает только у годовой и месячной подписки — у прочих видов строки нет; у них же потолок может
-    быть выключен настройкой, и тогда пустой счёт не выводится (нули не выводим), а оставшийся — с «(максимум …)»."""
-    if kind not in _KIND_OF_CAP or (not cap and not balance):
+    быть выключен настройкой — строка та же, что в 4.2.0: пустой счёт — «0 из 0», оставшийся — с «(максимум …)»."""
+    if kind not in _KIND_OF_CAP:
         return ""
     if balance > cap:
         return f"⏸️ Дней паузы: {balance} (максимум {_KIND_OF_CAP.get(kind or '', '')} подписки — {cap})"
@@ -137,12 +136,13 @@ def migration_line(moved: int, live: int) -> str:
 
 
 def card(*, head: str, reasons: AbstractSet[str], admin_pause: bool, sub: str, pause: str, seats: str,
-         traffic: str, rf: str, migration: str) -> str:
-    """Карточка целиком: пустые строки частей пропускаются, переезд — отдельным абзацем."""
-    manual = manual_line(reasons)
-    lines = [head, ""] + ([manual] if manual else [])
+         traffic: str, rf: str, migration: str, manual: Collection[str]) -> str:
+    """Карточка целиком: пустые строки частей пропускаются, переезд — отдельным абзацем; `manual` — ручные
+    причины блокировки по договору."""
+    blocked = manual_line(reasons, manual)
+    lines = [head, ""] + ([blocked] if blocked else [])
     access = access_line(reasons)
-    if access and not (manual and admin_pause and "paused" in reasons and "traffic_profile" not in reasons):
+    if access and not (blocked and admin_pause and "paused" in reasons and "traffic_profile" not in reasons):
         lines.append(access)
     lines += [sub] + ([pause] if pause else []) + [seats, traffic] + ([rf] if rf else [])
     if migration:
@@ -150,6 +150,6 @@ def card(*, head: str, reasons: AbstractSet[str], admin_pause: bool, sub: str, p
     return "\n".join(lines)
 
 
-__all__ = ["ADD_DEVICE", "EXTEND", "MANUAL", "REINVITE", "RESUME", "RF", "SubFacts", "access_line", "card",
+__all__ = ["ADD_DEVICE", "EXTEND", "REINVITE", "RF", "SubFacts", "access_line", "card",
            "devices_button", "head_line", "manual_line", "migration_line", "pause_line", "rf_line", "seats_line",
            "sub_text", "traffic_line"]

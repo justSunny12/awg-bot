@@ -8,12 +8,13 @@ from awgbot.bot import ui
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.keyboards.presets import DEVS_PRESETS, TRAFFIC_PRESETS, presets_kb
 from awgbot.render.profiles import edit as words
+from awgbot.render.profiles import terms
 
 
 def client_edit_kb(profile: int) -> InlineKeyboardMarkup:
     return ui.rows(
         [(words.EDIT_NAME, ClientCB(action="edit_name", client_id=profile)),
-         (words.EDIT_PERIOD, ClientCB(action="edit_period", client_id=profile))],
+         (terms.EDIT_PERIOD, ClientCB(action="edit_period", client_id=profile))],
         [(words.EDIT_DEVICES, ClientCB(action="edit_limit", client_id=profile)),
          (words.EDIT_TRAFFIC, ClientCB(action="edit_traffic", client_id=profile))],
         (words.DELETE, ClientCB(action="delete", client_id=profile)),

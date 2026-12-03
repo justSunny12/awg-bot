@@ -13,13 +13,13 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.blocks import api as blocks_api
-from awgbot.agent.blocks.model import Closure, ManualProfile
+from awgbot.agent.blocks.model import Closure
 from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Sub
@@ -33,18 +33,13 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import blocks as words
 from awgbot.render.clock import Clock
-from awgbot.render.textfmt.atoms import Toast, toast
+from awgbot.render.textfmt.atoms import toast
 
 PROFILE: Final = "cli"
-MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)        # по порядку договора
 
 
 def _people(link: Link) -> Any:
     return link.of(people_api.Api, "people")
-
-
-async def _gone(cb: CallbackQuery) -> None:
-    await cb.answer(Toast.no_profile, show_alert=True)
 
 
 async def _card(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profile, said: str = "") -> None:
@@ -58,11 +53,8 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link:
     состояние в данных кнопки."""
     first = not callback_data.kind
     notify = True if first else callback_data.kind == "notified"
-    p = await card.profile_of(link, callback_data.ref)
-    if p is None:
-        await _gone(cb)
-        return
     try:
+        p = await common.profile(link, callback_data.ref)
         sub: Sub = await link.of(subscription_api.Api, "subscription").get(int(p.id))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
@@ -77,11 +69,8 @@ async def on_block(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link
     """«🔒 Заблокировать»: `days` `-1` — без приостановки, `0` — до снятия."""
     notify = callback_data.kind == "notified"
     days = callback_data.days
-    p = await card.profile_of(link, callback_data.ref)
-    if p is None:
-        await _gone(cb)
-        return
     try:
+        p = await common.profile(link, callback_data.ref)
         await _people(link).block(int(p.id), "admin_notified" if notify else "admin_silent",
                                   None if days < 0 else days)
         await _card(cb, db, link, clock, p, words.profile_blocked(p.name, silent=not notify))
@@ -103,19 +92,16 @@ async def _unblock(cb: CallbackQuery, db: Db, link: Link, clock: Clock, p: Profi
 async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock,
                           **_: Any) -> None:
     """«🔓 Разблокировать»: одна ручная причина или ни одной — снять сразу; несколько — выбор."""
-    p = await card.profile_of(link, callback_data.ref)
-    if p is None:
-        await _gone(cb)
-        return
     try:
+        p = await common.profile(link, callback_data.ref)
         closure: Closure = await link.of(blocks_api.Api, "blocks").profile(int(p.id))
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    manual: list[str] = [r for r in MANUAL if r in closure.reasons]
+    manual: list[str] = [r for r in common.MANUAL if r in closure.reasons]
     if len(manual) <= 1:
         # ни одной — «все»: агент снимает только стоящие, а ручная могла встать между чтением и нажатием
-        await _unblock(cb, db, link, clock, p, manual or list(MANUAL))
+        await _unblock(cb, db, link, clock, p, manual or list(common.MANUAL))
         return
     await show.edit(cb, db, words.unblock_profile_ask(p.name), kb.block_unblock_reasons(PROFILE, int(p.id), manual))
     await cb.answer()
@@ -124,21 +110,19 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, lin
 async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
     """Выбранная причина или «🔓 Снять все» — одним действием."""
     kind = callback_data.kind
-    reasons = list(MANUAL) if kind == "all" else [r for r in MANUAL if kb.kind_of(r) == kind]
-    p = await card.profile_of(link, callback_data.ref)
-    if p is None:
-        await _gone(cb)
+    reasons = list(common.MANUAL) if kind == "all" else [r for r in common.MANUAL if kb.kind_of(r) == kind]
+    try:
+        p = await common.profile(link, callback_data.ref)
+    except RemoteError as e:
+        await common.refused(cb, e, common.GONE)
         return
     await _unblock(cb, db, link, clock, p, reasons)
 
 
 async def on_cancel(cb: CallbackQuery, callback_data: BlockCB, db: Db, link: Link, clock: Clock, **_: Any) -> None:
     """«✖️ Отмена» экрана блокировки и «⬅️ Отмена» выбора причины — карточка."""
-    p = await card.profile_of(link, callback_data.ref)
-    if p is None:
-        await _gone(cb)
-        return
     try:
+        p = await common.profile(link, callback_data.ref)
         await _card(cb, db, link, clock, p)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)

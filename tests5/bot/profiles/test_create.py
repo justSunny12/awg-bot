@@ -23,15 +23,17 @@ from awgbot.agent.subscription.model import GraceState, KindLabel, Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Flow, Usage
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import Profile
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, common, listing
+from awgbot.bot.handlers.admin.profiles import card, common, create, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.bot.store import nav
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Bytes, Moment
+from awgbot.render.profiles import create as create_words
+from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._chat import NOT_FOUND_EDIT
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -308,4 +310,37 @@ async def test_no_bot_name_means_no_issue(sockdir, monkeypatch):
         dp = _dp(s)
         await _wizard(s, dp)
         await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert users.calls_of("invite") == []
+
+
+async def test_a_created_profile_gone_before_the_issue_makes_the_wizard_stale(sockdir, monkeypatch, mains):
+    """Заведённый пропал, пока мастер ждал выпуска: слова устаревшего диалога, главная, диалог пуст, второго
+    заведения нет — а не всплывашка «профиля нет» на каждом следующем нажатии."""
+    async with entry(sockdir) as s:
+        people, users = await _section(s, monkeypatch)
+        users.reset("invite").refuse("invite", "timeout", {})
+
+        async def broken(*_: Any, **__: Any) -> tuple[str, InlineKeyboardMarkup]:
+            raise RemoteError("unavailable")
+        monkeypatch.setattr(card, "parts", broken)
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert (await _dialog(s, dp))[1].get(create.MADE) == P
+        users.reset("get").refuse("get", "failed", {"why": NO_PROFILE})
+        s.tg.sent.clear()
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert [m.text for m in _alerts(s)] == [toast_cap(create_words.STALE_DIALOG)]
+        assert mains == [UID] and await _dialog(s, dp) == (None, {})
+        assert len(people.calls_of("create")) == 1 and len(users.calls_of("invite")) == 1
+
+
+async def test_a_creation_refused_with_no_profile_is_the_toast_of_the_section(sockdir, monkeypatch):
+    async with entry(sockdir) as s:
+        people, users = await _section(s, monkeypatch)
+        people.reset("create").refuse("create", "failed", {"why": NO_PROFILE})
+        dp = _dp(s)
+        await _wizard(s, dp)
+        await _press(s, dp, PeriodCB(kind="year", ctx="create", ref=0, keep=1))
+        assert [m.text for m in _alerts(s)] == [toast_cap(common.GONE[NO_PROFILE])]
         assert users.calls_of("invite") == []

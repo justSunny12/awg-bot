@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from awgbot.render.textfmt.atoms import Toast
+
 # ── подписи общих кнопок ────────────────────────────────────────────────────
 BACK: Final = "⬅️ Назад"                 # хвост экрана: на экран выше
 TO_MENU: Final = "⬅️ В меню"             # хвост экрана: на главную роли
@@ -59,7 +61,7 @@ DENIED: Final = "Нельзя"
 HOST_SILENT: Final = "Служба хоста не ответила"
 HOST_BUSY: Final = "Служба хоста занята — повтори позже"
 # состояние ушло вперёд (`stale`): слова 4.2.0 для снятого действия раздела
-STALE: Final = "Кнопка устарела — открой раздел заново"
+STALE: Final = Toast.stale
 TIMED_OUT: Final = "Ответа нет в срок — исход неизвестен, проверь результат"
 INTERRUPTED: Final = "Служба перезапустилась посреди действия — исполнено или нет, неизвестно"
 AGENT_SILENT: Final = "Агент не отвечает — попробуй через минуту"

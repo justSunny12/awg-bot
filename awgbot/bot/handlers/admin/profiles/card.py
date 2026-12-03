@@ -46,19 +46,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render import device_label
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import card as words
-from awgbot.render.textfmt.atoms import Toast
 from awgbot.render.textfmt.base import tg_link
-
-
-async def profile_of(link: Link, profile: int) -> Profile | None:
-    """Профиль по номеру; нет его — `None`."""
-    try:
-        got: Profile = await link.of(users_api.Api, "users").get(profile)
-    except RemoteError as e:
-        if common.why(e) == NO_PROFILE:
-            return None
-        raise
-    return got
 
 
 def _name(p: Profile, people: list[Recipient]) -> str:
@@ -136,10 +124,10 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
         traffic=words.traffic_line(int(usage.month.rx), int(usage.month.tx), int(usage.limit), int(usage.bonus)),
         rf=words.rf_line(int(rf.rx), int(rf.tx)) if rf_shown else "",
         migration=words.migration_line(int(progress.moved), int(progress.live)) if progress and progress.live
-        else "")
+        else "", manual=common.MANUAL)
     markup = kb.admin_client_actions(n, rows, resume=pause is not None and pause.mode != "admin_open",
                                      reinvite=p.state == "pending", rf=visible,
-                                     blocked=bool(reasons & words.MANUAL))
+                                     blocked=bool(reasons & frozenset(common.MANUAL)))
     return text, markup
 
 
@@ -148,7 +136,7 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
     месте, с меткой «-n» — новое внизу, как у любого экрана; история меню не стирается. Профиль пропал между
     чтениями — экрана нет (вызывающий покажет главную), а не упавший сборщик."""
     link: Link = ctx["link"]
-    p = await profile_of(link, ref)
+    p = await common.profile_of(link, ref)
     if p is None or p.admin:
         return await home.render_main(**ctx)
     try:
@@ -166,25 +154,20 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
                   **data: Any) -> None:
     """Профиль в списке: диалог сброшен, карточка на месте сообщения под кнопкой."""
     await state.clear()
-    p = await profile_of(link, callback_data.client_id)
-    if p is None:
-        await cb.answer(Toast.no_profile, show_alert=True)
+    try:
+        p = await common.profile(link, callback_data.client_id)
+        # профиль удалили между первым чтением и пачкой — как если бы его не было с начала
+        shown = None if p.admin else await parts(link, clock, p)
+    except RemoteError as e:
+        await common.refused(cb, e, common.GONE)
         return
-    if p.admin:
+    if shown is None:
         chat = show.origin(cb)[1]
         data.pop("bot", None)
         main = await home.render_main(chat_id=chat, state=state, db=db, link=link, clock=clock, **data)
         if main is not None:
             await show.edit(cb, db, *main)
         await cb.answer()
-        return
-    try:
-        shown = await parts(link, clock, p)
-    except RemoteError as e:
-        if common.why(e) != NO_PROFILE:
-            raise
-        # профиль удалили между первым чтением и пачкой — как если бы его не было с начала
-        await cb.answer(Toast.no_profile, show_alert=True)
         return
     await show.edit(cb, db, *shown)
     await cb.answer()
@@ -196,4 +179,4 @@ def make_router() -> Router:
     return router
 
 
-__all__ = ["make_router", "on_open", "parts", "profile_of"]
+__all__ = ["make_router", "on_open", "parts"]

@@ -1,5 +1,11 @@
-"""common.py — помощники раздела профилей: ответы пачки чтений, предметный отказ агента словами раздела, имя бота
-для ссылок, помощники диалогов ввода, все устройства профиля, привязка Telegram.
+"""common.py — помощники раздела профилей: профиль по номеру, ответы пачки чтений, предметный отказ агента словами
+раздела, имя бота для ссылок, помощники диалогов ввода, обход страниц списков агента, все устройства профиля,
+привязка Telegram, ручные причины блокировки.
+
+Профиль по номеру читается двумя способами, оба здесь: `profile` — отказ «профиля нет» наружу, его ловит обработчик
+своей таблицей; `profile_of` — `None`, для вида реестра и развилки «нет — другой экран». Таблица «профиля нет» одна
+на раздел (`GONE`): таблица модуля — только она и свои коды поверх, иначе один и тот же пропавший профиль на одном
+экране говорит одно, на соседнем — другое.
 
 Пачка чтений профиля. Отказ любого чтения — отказ всей пачки, и «профиля нет» прежде прочих: профиль пропал между
 чтениями, и остальные отказы пачки — его следствие. Одно правило у всех экранов раздела, иначе один и тот же
@@ -15,23 +21,45 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, Mapping, Sequence
+from typing import Any, AsyncIterator, Awaitable, Callable, Final, Mapping, Sequence, TypeVar, get_args
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from awgbot.agent.blocks.model import ManualProfile
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
-from awgbot.agent.users.model import NO_PROFILE
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import show
 from awgbot.bot.agent import Link
 from awgbot.bot.store import Db, content
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.types import Page
 from awgbot.render.textfmt.atoms import Toast, fail, toast_cap
 
-PAGE: Final = 200                     # страница `devices.list`: наибольшая, что принимает договор
+PAGE: Final = 200                     # страница списков агента (`users.list`, `devices.list`): наибольшая по договору
 TELEGRAM: Final = "telegram"
 GONE: Final = {NO_PROFILE: Toast.no_profile}       # профиля нет — нажатию всплывашка
+MANUAL: Final[tuple[str, ...]] = get_args(ManualProfile)     # ручные причины блокировки профиля, по порядку договора
+
+T = TypeVar("T")
+
+
+async def profile(link: Link, n: int) -> Profile:
+    """Профиль по номеру; нет его — отказ `no_profile` наружу."""
+    got: Profile = await link.of(users_api.Api, "users").get(n)
+    return got
+
+
+async def profile_of(link: Link, n: int) -> Profile | None:
+    """Профиль по номеру; нет его — `None`."""
+    try:
+        return await profile(link, n)
+    except RemoteError as e:
+        if why(e) == NO_PROFILE:
+            return None
+        raise
 
 
 def why(e: BaseException) -> str | None:
@@ -92,14 +120,23 @@ async def gone(message: Message, db: Db, state: FSMContext, ctx: dict[str, Any])
 
 # ── чтения ───────────────────────────────────────────────────────────────────
 
-async def devices_all(link: Link, profile: int, first: Any = None) -> list[Device]:
-    """Все устройства владельца — страницами по очереди, курсором ответа; `first` — первая страница, если она уже
-    пришла пачкой."""
+async def pages(fetch: Callable[[int], Awaitable[Page[T]]], first: Page[T] | None = None) -> AsyncIterator[Page[T]]:
+    """Страницы списка агента по очереди, курсором ответа: `fetch(after)` читает страницу с курсора, `first` —
+    первая, если она уже пришла пачкой. Следующая читается, только когда её просят: вызывающий, который нашёл всё
+    нужное, выходит раньше и лишних чтений не делает."""
+    page = first if first is not None else await fetch(0)
+    while True:
+        yield page
+        if page.next is None:
+            return
+        page = await fetch(int(page.next))
+
+
+async def devices_all(link: Link, n: int, first: Page[Device] | None = None) -> list[Device]:
+    """Все устройства владельца; `first` — первая страница, если она уже пришла пачкой."""
     devices = link.of(devices_api.Api, "devices")
-    page = first if first is not None else await devices.list(profile, 0, PAGE)
-    out: list[Device] = list(page.items)
-    while page.next is not None:
-        page = await devices.list(profile, int(page.next), PAGE)
+    out: list[Device] = []
+    async for page in pages(lambda after: devices.list(n, after, PAGE), first):
         out += page.items
     return out
 
@@ -109,5 +146,5 @@ def telegram_of(bindings: Sequence[Any]) -> Any | None:
     return next((b for b in bindings if b.provider == TELEGRAM), None)
 
 
-__all__ = ["GONE", "PAGE", "TELEGRAM", "back", "batch_ok", "bot_name", "devices_all", "gone", "keep_input",
-           "refused", "telegram_of", "why"]
+__all__ = ["GONE", "MANUAL", "PAGE", "TELEGRAM", "back", "batch_ok", "bot_name", "devices_all", "gone", "keep_input",
+           "pages", "profile", "profile_of", "refused", "telegram_of", "why"]

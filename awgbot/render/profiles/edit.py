@@ -17,7 +17,6 @@ from awgbot.render.textfmt.base import _e, _limit_devices_str, gb
 from awgbot.render.units import volume
 
 EDIT_NAME: Final = "✏️ Имя"
-EDIT_PERIOD: Final = "✏️ Период"
 EDIT_DEVICES: Final = "✏️ Устройства"
 EDIT_TRAFFIC: Final = "✏️ Трафик"
 DELETE: Final = "🗑 Удалить профиль"
@@ -86,6 +85,6 @@ def traffic_limit_note(old: int, new: int) -> str:
     return f"✅ Лимит трафика: {_f(old)} → {_f(new)}{tail}"
 
 
-__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_PERIOD", "EDIT_TRAFFIC", "devs_limit_note",
+__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_TRAFFIC", "devs_limit_note",
            "devs_limit_other_prompt", "devs_limit_prompt", "edit_text", "name_note", "name_prompt", "traffic_limit_note", "traffic_limit_other_prompt",
            "traffic_limit_prompt"]

@@ -3,7 +3,9 @@
 
 Запасной выход для человека, который запер себя паузой (Telegram у него — только через этот VPN). Паузы уже нет
 (сняли из другого места, кнопка из старого сообщения) — всплывашка и карточка на месте экрана: и до подтверждения
-(по `Sub.pause`), и после — отказом `not_paused` самого снятия.
+(по `Sub.pause`), и после — отказом `not_paused` самого снятия. Диалог с тумблером «уведомить» закрывают удача и
+ветка «паузы нет»; иной отказ снятия оставляет экран на месте — и тумблер в диалоге тем, что на экране, иначе
+повтор нажатия ушёл бы с умолчанием, а не с тем, что видит человек.
 
 Чего бот не решает: можно ли снять (отказ `subscription.resume` с кодом), сколько дней пауза шла и каким стал
 конец — ответ агента; кому сказать о снятии — агент по аргументу `notify`.
@@ -48,7 +50,8 @@ def _ctx(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock,
 
 
 async def _not_paused(cb: CallbackQuery, n: int, ctx: dict[str, Any]) -> None:
-    """Паузы нет: всплывашка, затем карточка на месте экрана (профиль пропал — только всплывашка)."""
+    """Паузы нет: всплывашка, затем карточка на месте экрана. Профиль пропал — вид `cl` отдаёт главную; пропал
+    между чтениями карточки — экрана нет, остаётся одна всплывашка."""
     await cb.answer(Toast.not_paused, show_alert=True)
     shown = await screens.render("cl", n, **ctx)
     if shown is not None:
@@ -57,7 +60,7 @@ async def _not_paused(cb: CallbackQuery, n: int, ctx: dict[str, Any]) -> None:
 
 async def _ask(link: Link, port: Any, n: int, on: bool) -> tuple[str, InlineKeyboardMarkup]:
     """Подтверждение снятия с тумблером; профиля нет — отказ `no_profile` наружу."""
-    p: Profile = await link.of(users_api.Api, "users").get(n)
+    p = await common.profile(link, n)
     return words.resume_ask(_who(p, port)), kb.resume_pause_kb(n, notify=on)
 
 
@@ -100,23 +103,24 @@ async def on_yes(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, 
     """Подтверждено — снятие с «уведомить» из данных диалога; всплывашка, след итога, карточка новым."""
     n = callback_data.client_id
     on = await notify.notify_on(state)
-    await state.clear()
     ctx = _ctx(cb, state, db, link, clock, port, data)
     try:
-        p: Profile = await link.of(users_api.Api, "users").get(n)
+        p = await common.profile(link, n)
         done: Resumed = await link.of(subscription_api.Api, "subscription").resume(n, on)
     except RemoteError as e:
         if common.why(e) == NOT_PAUSED:
+            await state.clear()
             await _not_paused(cb, n, ctx)
             return
         await common.refused(cb, e, FAILS)
         return
+    await state.clear()
     await cb.answer(Toast.pause_lifted)
     await show.edit(cb, db, words.resumed_note(clock, _who(p, port), int(done.days), done.end))
     message = cb.message
     if not isinstance(message, Message):
         return
-    # карточки нет (профиль пропал) — остаётся след: как в прежней версии, главную сюда не подставляем
+    # профиль пропал — вид `cl` отдаёт главную; пропал между чтениями карточки — экрана нет, остаётся след
     shown = await screens.render("cl", n, **ctx)
     if shown is not None:
         await show.send_menu(message, db, *shown, keep=show.origin(cb)[2])

@@ -22,7 +22,7 @@ def admin_client_actions(profile: int, devices: Sequence[dev_kb.Row], *, resume:
     не принято; `rf` — доступ через шлюзы профилю виден; `blocked` — есть ручные причины на профиле."""
     head: list[Any] = []
     if resume:
-        head.append((words.RESUME, ClientCB(action="resume_pause", client_id=profile)))
+        head.append((terms.RESUME, ClientCB(action="resume_pause", client_id=profile)))
     if reinvite:
         head.append((words.REINVITE, ClientCB(action="regen_invite", client_id=profile)))
     head.append([(words.EXTEND, ClientCB(action="extend", client_id=profile)),

@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -25,26 +25,20 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import paging, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu
+from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards.profiles import listing as kb
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.profiles import listing as words
 
-SCREEN: Final = "clients"            # имя списка у `paging` и кнопок листания
-PAGE: Final = 200                    # страница `users.list`: наибольшая, что принимает договор
-
 
 async def _owners(link: Link) -> list[Profile]:
-    """Владельцы без профиля администратора, в порядке списка агента; страницы — по очереди, курсором ответа."""
+    """Владельцы без профиля администратора, в порядке списка агента."""
     users = link.of(users_api.Api, "users")
     out: list[Profile] = []
-    after = 0
-    while True:
-        page = await users.list("name", after, PAGE)
+    async for page in common.pages(lambda after: users.list("name", after, common.PAGE)):
         out += [p for p in page.items if p.kind == "owner" and not p.admin]
-        if page.next is None:
-            return out
-        after = int(page.next)
+    return out
 
 
 async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
@@ -67,7 +61,7 @@ async def parts(link: Link, chat: int) -> tuple[str, InlineKeyboardMarkup]:
                                                      online=int(p.id) in online), p.name))
             for p in owners]
     text = words.header(len(owners), sum(1 for p in owners if int(p.id) in online))
-    return text, kb.admin_clients(rows, paging.page_of(chat, SCREEN))
+    return text, kb.admin_clients(rows, paging.page_of(chat, kb.SCREEN))
 
 
 async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
@@ -80,8 +74,8 @@ async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_:
 
 def make_router() -> Router:
     router = Router(name="admin.profiles.listing")
-    router.callback_query(Menu.filter(F.action == "clients"))(on_list)
+    router.callback_query(Menu.filter(F.action == kb.SCREEN))(on_list)
     return router
 
 
-__all__ = ["PAGE", "SCREEN", "make_router", "on_list", "parts"]
+__all__ = ["make_router", "on_list", "parts"]

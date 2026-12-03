@@ -15,7 +15,6 @@ from typing import Awaitable, Callable
 
 import pytest
 
-from awgbot.bot import paging
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -29,13 +28,6 @@ from tests5.bot.screens.kit.world_updates import Releases
 KS, BR = WP.KS, WP.BR
 READY = (start(""),)
 LIST = READY + (press("m:expiring"),)
-
-
-@pytest.fixture(autouse=True)
-def fresh_pages(monkeypatch) -> None:
-    """Память страниц — процесса бота, а процесс тестов у снимков один: каждому снимку — своя, как у нового
-    процесса, иначе листание прежнего снимка открыло бы этот не с той страницы."""
-    monkeypatch.setattr(paging, "_pages", {})
 
 
 def turn(page: int) -> tuple:

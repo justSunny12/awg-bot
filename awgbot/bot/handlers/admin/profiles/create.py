@@ -7,7 +7,8 @@
 Любой отказ выпуска («код уже выдан» на повторе, нет ответа в срок, замок другого писателя) — на месте мастера
 карточка заведённого профиля живым меню (останься мастер, следующее нажатие срока завело бы второй профиль), диалог
 закрыт, слова отказа — входа. Не собралась и карточка — мастер остаётся с `MADE`: следующее нажатие срока выпускает
-код тому же профилю.
+код тому же профилю. Заведённый тем временем пропал — мастер устарел: слова устаревшего диалога и главная, а не
+всплывашка «профиля нет» на каждом следующем нажатии.
 
 Числа и имя вне границ договора агенту не уходят — переспрос (провод отверг бы их до операции, и вместо
 переспроса человек увидел бы внутреннюю ошибку). Виды периода и их подписи — `subscription.kinds`; вида нет в
@@ -24,14 +25,13 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.people import api as people_api
 from awgbot.agent.subscription import api as subscription_api
-from awgbot.agent.subscription.model import KindLabel
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import Profile
+from awgbot.agent.subscription.model import KIND, KindLabel
+from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.handlers.admin.profiles import card, common, invite
-from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
 from awgbot.bot.states import CreateClient
 from awgbot.bot.store import Db, nav
@@ -43,8 +43,6 @@ from awgbot.render.profiles import kinds as kinds_words
 from awgbot.render.profiles import terms
 from awgbot.render.textfmt.atoms import toast_cap
 
-GB: Final = 2 ** 30
-KIND: Final = "kind"                  # `people.create`: вида периода нет в настройках
 MADE: Final = "made"                  # номер заведённого профиля: мастер кончился, осталось выпустить код
 
 
@@ -140,7 +138,7 @@ async def on_traffic_input(message: Message, state: FSMContext, db: Db, link: Li
 
 
 async def _stale(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any]) -> None:
-    """Мастера нет: всплывашка, кнопки нажатого прочь, главная новым сообщением (прежнее живое меню гаснет)."""
+    """Мастера нет (или заведённый им пропал): всплывашка, кнопки нажатого прочь, главная новым сообщением (прежнее живое меню гаснет)."""
     await state.clear()
     await cb.answer(toast_cap(words.STALE_DIALOG), show_alert=True)
     bot, chat, mid = show.origin(cb)
@@ -159,7 +157,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     made = data.get(MADE)
     try:
         if made is not None:
-            p: Profile = await link.of(users_api.Api, "users").get(int(made))
+            p = await common.profile(link, int(made))
         else:
             name, limit, traffic = data.get("name"), data.get("limit"), data.get("traffic_gb")
             if not name or limit is None or traffic is None:      # ноль мест и трафика — «без лимита», а не пусто
@@ -168,7 +166,10 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
             p = await link.of(people_api.Api, "people").create(
                 str(name), int(limit), callback_data.kind, Bytes(int(traffic) * GB))
     except RemoteError as e:
-        await common.refused(cb, e, {KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
+        if made is not None and common.why(e) == NO_PROFILE:
+            await _stale(cb, state, db, dict(ctx, link=link, clock=clock, port=port))
+            return
+        await common.refused(cb, e, {**common.GONE, KIND: kinds_words.unknown(callback_data.kind)})     # диалог жив
         return
     await state.clear()
     await state.update_data({MADE: int(p.id)})

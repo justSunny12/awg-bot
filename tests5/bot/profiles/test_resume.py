@@ -21,6 +21,7 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
+from awgbot.bot.handlers.admin.profiles import notify
 from awgbot.proto.types import Moment
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
@@ -121,6 +122,23 @@ async def test_a_refused_lift_not_paused_is_the_toast_and_the_dialog_is_closed(s
         await _press(s, dp, "resume_pause_yes")
         assert _alerts(s) == [toast_cap(Toast.not_paused)]
         ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+        assert await ctx.get_data() == {}
+
+
+@pytest.mark.parametrize("refusal", ["busy", "timeout"])
+async def test_a_refused_lift_keeps_the_toggle_and_the_repeat_goes_with_it(sockdir, refusal):
+    """Отказ снятия оставляет подтверждение на месте — и тумблер в диалоге тем, что на экране."""
+    async with entry(sockdir) as s:
+        sub = await _section(s)
+        sub.reset("resume").refuse("resume", refusal, {}).answer("resume", Resumed(profile=P_ID, days=0, end=END))
+        dp = _dp(s)
+        await _press(s, dp, "resume_pause")
+        await _press(s, dp, "ntf_resume")
+        await _press(s, dp, "resume_pause_yes")
+        ctx = dp.fsm.get_context(bot=s.bot, chat_id=UID, user_id=UID)
+        assert (await ctx.get_data()).get(notify.KEY) is False
+        await _press(s, dp, "resume_pause_yes")
+        assert [c["notify"] for c in sub.calls_of("resume")] == [False, False]
         assert await ctx.get_data() == {}
 
 

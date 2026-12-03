@@ -42,8 +42,7 @@ KEEP: Final = "keep"
 RETURN_TO: Final = "return_to"
 EXPIRING: Final = "expiring"
 # «∞» и срок короче долга — кнопки прежнего сообщения: сейчас таких на экране нет
-FAILS: Final = {NO_PROFILE: Toast.no_profile, FOREVER: Toast.stale, DEBT: Toast.stale,
-                UNLIMITED: words.EXTEND_FOREVER_TOAST}
+FAILS: Final = {**common.GONE, FOREVER: Toast.stale, DEBT: Toast.stale, UNLIMITED: words.EXTEND_FOREVER_TOAST}
 
 
 def _sub(link: Link) -> Any:
@@ -160,7 +159,7 @@ async def on_chosen(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
     dialog = await state.get_data()
     listed = dialog.get(RETURN_TO) == EXPIRING
     try:
-        p: Profile = await link.of(users_api.Api, "users").get(n)
+        p = await common.profile(link, n)
         done: Extended = await _sub(link).extend(n, callback_data.kind, bool(callback_data.keep),
                                                  bool(dialog.get(notify.KEY, True)))
     except RemoteError as e:
