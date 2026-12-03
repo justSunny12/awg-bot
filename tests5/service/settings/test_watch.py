@@ -142,3 +142,22 @@ def test_reading_a_settings_file_is_not_an_edit():
                   wd.FileDeletedEvent("/x/a.yaml"), wd.FileMovedEvent("/x/b.tmp", "/x/a.yaml")):
         handler.dispatch(event)
     assert seen.paths.count("/x/a.yaml") == 5, "правка файла настроек не дошла до сверки"
+
+
+def test_a_hand_edit_during_an_own_write_is_swept_after_it(monkeypatch):
+    """Событие посреди своей записи — сверка не теряется, а идёт после её конца (прежде повод бросался)."""
+    import threading
+
+    from awgbot.agent.settings import _watch
+    monkeypatch.setattr(_watch, "DEBOUNCE_S", 0.01)
+    writing = threading.Event()
+    writing.set()
+    swept = threading.Event()
+    w = _watch.Watch((), lambda: swept.set(), writing.is_set)
+    try:
+        w.poke("/etc/awg-bot/agent/health.yaml")
+        assert not swept.wait(0.1), "сверка пошла посреди своей записи"
+        writing.clear()
+        assert swept.wait(5), "правка руками во время своей записи потеряна"
+    finally:
+        w.stop()
