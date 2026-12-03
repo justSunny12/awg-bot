@@ -1,11 +1,14 @@
 """Списки устройств администратора над подставным агентом: свои устройства больше двух сотен читаются всеми
 страницами по курсору ответа и листаются до последней; «➕ Устройство» — только пока у профиля есть место;
 порядок — заведения, шлюзы вверху; «📦 Без профиля» — порядком агента, «✳️» у пира без ключа; профиля нет у
-устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает.
+устройств профиля — одна всплывашка и ни одного экрана; экраны администратора чужой роли реестр не собирает;
+«📱 Мои устройства» (главная и кнопка прежнего образца) сбрасывают открытый диалог, устройства профиля и «📦 Без
+профиля» — нет, как прежняя версия.
 
 Цена ошибки: устройства после двухсотого пропадают; кнопка добавления ведёт в отказ «мест нет»; после перевода
 часов порядок устройств расходится с прежней версией; пропавший профиль роняет экран вместо всплывашки; «✖️ Отмена»
-пользователя собирает экран администратора.
+пользователя собирает экран администратора; брошенный ввод перехватывает следующее сообщение после ухода в свои
+устройства.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks import api as blocks_api
@@ -21,7 +26,7 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Seat
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import paging, routers, screens
 from awgbot.bot.callbacks import AdminSelfCB, ClientCB, Menu
 from awgbot.bot.handlers.admin.devices import common, mine, unassigned  # noqa: F401 — виды реестра
@@ -61,6 +66,9 @@ async def _agent(s, pages: list[Page[Device]], *, seat: Seat | None = None,
     s.agent.module("devices", _narrow(devices_api.Api, "seats", "list", "lent", "unassigned")).answer(
         "seats", seat or Seat(profile=ADM, used=0, limit=0, free=True)).answer_with("list", listed).answer(
         "lent", []).answer("unassigned", list(alien))
+    s.agent.module("users", _narrow(users_api.Api, "get")).answer("get", Profile(
+        id=KS, name="P03", kind="owner", service=False, admin=False, state="active", participant=KS, device_limit=3,
+        created_at=Moment(T0.isoformat())))
     s.agent.module("traffic", _narrow(traffic_api.Api, "of_devices")).answer("of_devices", [])
     s.agent.module("blocks", _narrow(blocks_api.Api, "devices")).answer("devices", [])
     s.tg.on("editMessageText", ok(True))
@@ -157,3 +165,17 @@ async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir, monkeypatch):
 @pytest.mark.parametrize("kind", [common.MINE, common.UNASSIGNED])
 async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
     assert await screens.render(kind, 0, {"role": "client"}) is None
+
+
+@pytest.mark.parametrize(("data", "drops"), [
+    (Menu(action="devices").pack(), True), (AdminSelfCB(action="devices").pack(), True),
+    (ClientCB(action="devices", client_id=KS).pack(), False), (Menu(action="unassigned").pack(), False)])
+async def test_my_devices_drop_an_open_dialog_and_the_other_lists_keep_it(sockdir, monkeypatch, data, drops):
+    async with entry(sockdir, _me()) as s:
+        await _agent(s, [Page(items=(_device(1),), next=None)])
+        dp = _dp(s, monkeypatch)
+        state = FSMContext(dp.storage, StorageKey(bot_id=s.bot.id, chat_id=UID, user_id=UID))
+        await state.set_state("EditName:value")
+        await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
+        _shown(s)
+        assert (await state.get_state() is None) is drops

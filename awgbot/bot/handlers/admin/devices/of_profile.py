@@ -38,7 +38,7 @@ async def parts(link: Link, n: int, chat: int) -> tuple[str, InlineKeyboardMarku
         link.of(blocks_api.Api, "blocks").devices.call(n)), NO_PROFILE)
     p: Profile = got[0]
     seat: Seat = got[1]
-    listed = common.by_creation(await reads.devices_all(link, n, got[2]))
+    listed = await reads.devices_all(link, n, got[2])
     rows = device_row.rows(listed, got[4], got[5], got[3])
     return (words.header(profile_words.title(p.name, admin=p.admin), int(seat.used), int(seat.limit)),
             kb.of_profile(n, rows, paging.page_of(chat, kb.SCREEN, n)))

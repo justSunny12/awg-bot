@@ -39,7 +39,7 @@ async def parts(link: Link, profile: int, chat: int) -> tuple[str, InlineKeyboar
         link.of(traffic_api.Api, "traffic").of_devices.call(profile),
         link.of(blocks_api.Api, "blocks").devices.call(profile)), NO_PROFILE)
     seat: Seat = got[0]
-    listed = common.by_creation(await reads.devices_all(link, profile, got[1]))
+    listed = await reads.devices_all(link, profile, got[1])
     rows = device_row.rows(listed, got[3], got[4], got[2])
     return (words.header_admin(len(listed), int(seat.limit)),
             kb.mine_admin(rows, paging.page_of(chat, kb.SCREEN), can_add=seat.free))

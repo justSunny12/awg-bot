@@ -10,14 +10,10 @@
 
 «⬅️ Назад» карточки устройства и экран после его удаления ведут туда, откуда устройство видно: без профиля (служебный
 владелец) — список устройств без профиля, своё — «📱 Мои устройства», иначе — карточка профиля-владельца.
-
-Списки устройств профиля идут порядком заведения (`by_creation`), как прежняя версия: договор отдаёт страницы по
-номеру, а номер и время заведения расходятся, когда часы переводили назад. Шлюзы поднимает вверх клавиатура.
 """
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Final, Sequence, get_args
+from typing import Final, get_args
 
 from awgbot.agent.blocks.model import ManualDevice
 from awgbot.agent.devices import api as devices_api
@@ -66,10 +62,5 @@ def back_of(owner: int | None, admin: int | None, service: int | None) -> tuple[
     return PROFILE, int(owner)
 
 
-def by_creation(devices: Sequence[Device]) -> list[Device]:
-    """Устройства порядком заведения; заведённые в одну секунду — по номеру."""
-    return sorted(devices, key=lambda d: (datetime.fromisoformat(d.created_at), int(d.id)))
-
-
-__all__ = ["DEVICE", "GONE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "UNASSIGNED", "back_of", "by_creation",
-           "device", "device_of"]
+__all__ = ["DEVICE", "GONE", "MANUAL", "MINE", "PROFILE", "PROFILE_GONE", "UNASSIGNED", "back_of", "device",
+           "device_of"]
