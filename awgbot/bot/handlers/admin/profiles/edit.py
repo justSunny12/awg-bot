@@ -2,7 +2,8 @@
 и «✖️ Отмена» под приглашением), имя, лимит устройств и лимит трафика профиля, тумблер «уведомить» на экранах
 лимитов.
 
-Пресет применяется сразу, без подтверждения: экран правки на месте нажатого с итогом первой строкой. «✏️ Другое» —
+Пресет применяется сразу, без подтверждения: экран правки на месте нажатого с итогом первой строкой; экран правки
+не собрался — главная, и итог на ней называет профиль ссылкой (на главной не видно, чей лимит). «✏️ Другое» —
 приглашение к вводу; после записи приглашение и ввод убираются, экран правки — новым сообщением с итогом. Диалог
 ввода лимита закрывается записью, а не до неё: отказ записи оставляет его открытым — человек повторяет ввод. Диалог
 имени закрывается до записи, как в 4.2.0: отказ записи имени — ответ входа, новое имя — снова через «✏️ Имя». Число
@@ -12,8 +13,8 @@
 Чего бот не решает: кому и что сказать о правке — агент по аргументу `notify` (тумблер — данные диалога, на
 каждом новом экране лимита снова «уведомить»); можно ли добавить устройство при пределе ниже занятого — места
 (`devices.seats`) лишь показываются в итоге. Прежнее значение для итога «3 → 5» — чтением до действия: ответ
-действия его не несёт; занятые места — тоже до действия: между действием и экраном после него обработчик агента
-не читает (экран собирает помощник показа).
+действия его не несёт; занятые места — тоже до действия, одной пачкой с профилем: между действием и экраном после
+него обработчик агента не читает (экран собирает помощник показа).
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ from awgbot.proto.types import Bytes
 from awgbot.render.clock import Clock
 from awgbot.render.profiles import edit as words
 from awgbot.render.profiles import terms
+from awgbot.render.textfmt.base import profile_link
 
 PROFILE: Final = "client"                          # цель ввода лимита трафика: профиль (у устройства — свой путь)
 TOGGLES: Final = frozenset({"ntf_cli_devs", "ntf_cli_traffic"})
@@ -167,27 +169,34 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
     await cb.answer()
 
 
+def _who(p: Profile, port: Any) -> str:
+    return profile_link(p.name, int(p.id), common.bot_name(port), admin=p.admin)
+
+
 async def on_limit_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                          clock: Clock, **data: Any) -> None:
-    """Пресет — сразу запись и экран правки с итогом (профиль пропал в ту же секунду — главная с итогом); «✏️
-    Другое» — приглашение к вводу, тумблер — в данные диалога."""
+                          clock: Clock, port: Any = None, **data: Any) -> None:
+    """Пресет — сразу запись и экран правки с итогом (профиль пропал в ту же секунду — главная с итогом, который
+    называет профиль); «✏️ Другое» — приглашение к вводу, тумблер — в данные диалога."""
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
-        p = await common.profile(link, n)
         if callback_data.val < 0:
+            p = await common.profile(link, n)
             await state.set_state(EditLimit.value)
             await show.ask_here(cb, db, state, words.devs_limit_other_prompt(p.name, int(p.device_limit)), "edit", n,
                                 client_id=n, notify=on)
             await cb.answer()
             return
-        seat: Seat = await _seats(link)(n)
+        got = common.batch_ok(await link.batch(_users(link).get.call(n), _seats(link).call(n)))
+        p, seat = got[0], got[1]
         new: Profile = await _users(link).limit_put(n, int(callback_data.val), on)
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    note = words.devs_limit_note(int(p.device_limit), int(new.device_limit), int(seat.used))
-    await show.done_here(cb, db, lambda: parts(link, clock, new), data, note=note, state=state, link=link, clock=clock)
+    old, limit, used = int(p.device_limit), int(new.device_limit), int(seat.used)
+    await show.done_here(cb, db, lambda: parts(link, clock, new), data, note=words.devs_limit_note(old, limit, used),
+                         away=words.devs_limit_note(old, limit, used, _who(p, port)), state=state, link=link,
+                         clock=clock, port=port)
 
 
 async def on_limit_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
@@ -234,7 +243,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
 
 
 async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContext, db: Db, link: Link,
-                            clock: Clock, **data: Any) -> None:
+                            clock: Clock, port: Any = None, **data: Any) -> None:
     n = callback_data.ref
     on = await notify.notify_on(state)
     try:
@@ -251,8 +260,10 @@ async def on_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, state: F
     except RemoteError as e:
         await common.refused(cb, e, common.GONE)
         return
-    note = words.traffic_limit_note(int(before.limit), new)
-    await show.done_here(cb, db, lambda: parts(link, clock, p), data, note=note, state=state, link=link, clock=clock)
+    was = int(before.limit)
+    await show.done_here(cb, db, lambda: parts(link, clock, p), data, note=words.traffic_limit_note(was, new),
+                         away=words.traffic_limit_note(was, new, _who(p, port)), state=state, link=link, clock=clock,
+                         port=port)
 
 
 async def _for_profile(message: Message, state: FSMContext) -> bool:

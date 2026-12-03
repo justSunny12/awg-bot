@@ -3,7 +3,8 @@
 
 Строки собираются из простых значений ответов агента: имя профиля, начало периода как записано и конец, каким его
 показывает карточка (у бессрочной подписки конца нет), предел мест, предел трафика профиля в байтах, занятые
-места. Переспросы имени и чисел — `terms`, общие с мастером нового профиля. Год в датах — только не текущий (часы показа).
+места. Переспросы имени и чисел — `terms`, общие с мастером нового профиля. Год в датах — только не текущий (часы
+показа). Итог лимита с `who` (готовая ссылка на профиль) — для главной: там не видно, о каком профиле речь.
 """
 from __future__ import annotations
 
@@ -55,9 +56,14 @@ def devs_limit_other_prompt(name: str, limit: int) -> str:
             + "\n\nПришли число; 0 — без лимита")
 
 
-def devs_limit_note(old: int, new: int, used: int) -> str:
+def _what(label: str, who: str) -> str:
+    """«✅ Лимит устройств:» на экране правки; с `who` — «✅ <профиль>: лимит устройств»."""
+    return f"✅ {who}: {label.lower()}" if who else f"✅ {label}:"
+
+
+def devs_limit_note(old: int, new: int, used: int, who: str = "") -> str:
     """Итог первой строкой; занято больше нового предела — сразу сказать, что новое устройство не добавить."""
-    note = f"✅ Лимит устройств: {_limit_devices_str(old)} → {_limit_devices_str(new)}"
+    note = f"{_what('Лимит устройств', who)} {_limit_devices_str(old)} → {_limit_devices_str(new)}"
     if new and used > new:
         note += f" · ⚠️ занято {used} — на {used - new} больше лимита, новое не добавить"
     return note
@@ -77,14 +83,14 @@ def traffic_limit_other_prompt(name: str, limit: int) -> str:
             + "\n\nПришли число ГБ; 0 — без лимита")
 
 
-def traffic_limit_note(old: int, new: int) -> str:
+def traffic_limit_note(old: int, new: int, who: str = "") -> str:
     """«✅ Лимит трафика: 50 → 70 ГБ в месяц» — единица одна, у «∞» её нет."""
     def _f(b: int) -> str:
         return gb(b) if b else "∞"
     tail = " ГБ в месяц" if new else " в месяц"
-    return f"✅ Лимит трафика: {_f(old)} → {_f(new)}{tail}"
+    return f"{_what('Лимит трафика', who)} {_f(old)} → {_f(new)}{tail}"
 
 
-__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_TRAFFIC", "devs_limit_note",
-           "devs_limit_other_prompt", "devs_limit_prompt", "edit_text", "name_note", "name_prompt", "traffic_limit_note", "traffic_limit_other_prompt",
-           "traffic_limit_prompt"]
+__all__ = ["DELETE", "EDIT_DEVICES", "EDIT_NAME", "EDIT_TRAFFIC", "devs_limit_note", "devs_limit_other_prompt",
+           "devs_limit_prompt", "edit_text", "name_note", "name_prompt", "traffic_limit_note",
+           "traffic_limit_other_prompt", "traffic_limit_prompt"]

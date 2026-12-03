@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.identity.model import Issued
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
@@ -31,7 +32,7 @@ from awgbot.bot.handlers.admin.profiles import card, common, create, listing
 from awgbot.bot.inputs import DEVICES_MAX, NAME_MAX, TRAFFIC_GB_MAX
 from awgbot.bot.store import nav
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Bytes, Moment
+from awgbot.proto.types import Bytes, Moment, Page
 from awgbot.render.profiles import create as create_words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._chat import NOT_FOUND_EDIT
@@ -75,6 +76,7 @@ async def _section(s, monkeypatch) -> tuple[Any, Any]:
     s.agent.module("subscription", _narrow(subscription_api.Api, "get", "kinds")).answer("get", SUB).answer(
         "kinds", KINDS)
     s.agent.module("traffic", _narrow(traffic_api.Api, "month")).answer("month", USAGE)
+    s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=()))
     s.tg.on("editMessageText", ok(True))
     for module in (card, listing):
         monkeypatch.setattr(module, "parts", _screen)

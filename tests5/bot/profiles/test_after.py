@@ -1,7 +1,9 @@
 """Экран после удавшегося действия в разделе профилей — над подставным агентом: блокировка и снятие, оба пресета —
 «на месте»; продление (из карточки и из «Истекают»), снятие паузы, удаление — «след и новым». Цель не собралась
 (профиль пропал в ту же секунду, отказ чтения) — главная, исход сказан; не собралась и главная — остаётся только
-исход, кнопок исполненного действия нет. Занятые места для итога пресета читаются до действия.
+исход, кнопок исполненного действия нет; у исхода только всплывашкой след на месте нажатого — её слова. Итог пресета
+на главной называет профиль, на экране правки — прежний. Занятые места для итога пресета и имена устройств для
+частичного удаления читаются до действия, после действия агент не читается.
 
 Цена ошибки: действие выполнено, а человек видит «Профиль не найден» или внутреннюю ошибку и повторяет его; кнопка
 исполненного действия остаётся под следом.
@@ -16,7 +18,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Seat
+from awgbot.agent.devices.model import Device, Seat
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Removed
 from awgbot.agent.subscription import api as subscription_api
@@ -28,9 +30,11 @@ from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import BlockCB, ClientCB, PeriodCB, PresetCB
 from awgbot.bot.handlers import home
-from awgbot.bot.handlers.admin.profiles import card, edit, expiring, extend, listing
+from awgbot.bot.handlers.admin.profiles import card, common, edit, expiring, extend, listing
 from awgbot.bot.keyboards.profiles import extend as extend_kb
-from awgbot.proto.types import Bytes, Moment
+from awgbot.proto.types import Bytes, Moment, Page
+from awgbot.render.profiles import edit as edit_words
+from awgbot.render.textfmt.base import profile_link
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
 from tests5.kit.tg import ok
@@ -95,8 +99,8 @@ async def _section(s) -> Any:
     s.agent.module("subscription", _narrow(subscription_api.Api, "resume", "extend")).answer(
         "resume", Resumed(profile=P, days=0, end=END)).answer(
         "extend", Extended(end=END, credit=Credit(kind="month", before=0, after=0, cap=0, reason="none")))
-    s.agent.module("devices", _narrow(devices_api.Api, "seats")).answer(
-        "seats", Seat(profile=P, used=1, limit=3, free=True))
+    s.agent.module("devices", _narrow(devices_api.Api, "seats", "list")).answer(
+        "seats", Seat(profile=P, used=1, limit=3, free=True)).answer("list", Page(items=()))
     s.agent.module("traffic", _narrow(traffic_api.Api, "month", "limit_profile_put")).answer(
         "month", USAGE).answer("limit_profile_put", LimitSet(limit=Bytes(0), opened=False))
     s.tg.on("editMessageText", ok(True))
@@ -145,7 +149,7 @@ async def test_in_place_the_target_then_the_main_then_only_the_outcome(sockdir, 
             # кнопок исполненного действия нет: нажатое гаснет, итог строкой — следом без кнопок
             gone = edits + _calls(s, "editMessageReplyMarkup")
             assert len(gone) == 1 and gone[0].reply_markup is None
-            assert bool(edits) is (place in ("devs", "traffic"))
+            assert len(edits) == 1
         else:
             assert screens.built == [TARGET[place] if built == "target" else "main"]
             assert len(edits) == 1 and edits[0].text.endswith(screens.built[0])
@@ -214,3 +218,66 @@ async def test_the_seats_of_the_outcome_are_read_before_the_action(sockdir, scre
                                                 show_main=s._show_main, gate=s.gate), HERE["devs"])
         ops = [op for op, _ in s.agent.actors if op in ("devices.seats", "users.limit_put")]
         assert ops == ["devices.seats", "users.limit_put"]
+
+
+def _device(n: int, name: str) -> Device:
+    return Device(id=n, profile=P, holder=None, name=name, address=f"192.0.2.{n}", iface="awg0", keyed=True,
+                  gateway=False, foreign=False, handover=False, pair=None, twin_of=None, visible=True,
+                  created_at=Moment("2026-09-01T12:00:00+05:00"))
+
+
+@pytest.mark.parametrize("place", ["block", "unblock"])
+async def test_a_lock_with_nothing_built_leaves_the_toast_words_as_a_trace(sockdir, screens, place):
+    """Не собрались ни карточка, ни главная: на месте нажатого — след словами всплывашки без кнопок, а не погасшее
+    сообщение со старым состоянием."""
+    async with entry(sockdir) as s:
+        await _section(s)
+        screens.fail.add("card")
+        screens.main = False
+        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
+                                                show_main=s._show_main, gate=s.gate), HERE[place])
+        said = _calls(s, "answerCallbackQuery")[0].text
+        edits = _calls(s, "editMessageText")
+        assert said and [(m.text, m.reply_markup) for m in edits] == [(said, None)]
+        assert _calls(s, "editMessageReplyMarkup") == []
+
+
+@pytest.mark.parametrize("place", ["devs", "traffic"])
+@pytest.mark.parametrize("built", ["target", "main", "nothing"])
+async def test_a_preset_outcome_names_the_profile_only_away_from_the_edit_screen(sockdir, screens, place, built):
+    """Экран правки называет профиль шапкой — итог на нём прежний; на главной и в следе итог сам называет профиль
+    ссылкой на его карточку."""
+    async with entry(sockdir) as s:
+        await _section(s)
+        if built != "target":
+            screens.fail.add("edit")
+        screens.main = built != "nothing"
+        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
+                                                show_main=s._show_main, gate=s.gate), HERE[place])
+        who = profile_link(PROFILE.name, P, common.bot_name(s.port), admin=False)
+        plain = (edit_words.devs_limit_note(3, 3, 1) if place == "devs"
+                 else edit_words.traffic_limit_note(0, 50 * 1024 ** 3))
+        named = (edit_words.devs_limit_note(3, 3, 1, who) if place == "devs"
+                 else edit_words.traffic_limit_note(0, 50 * 1024 ** 3, who))
+        assert "cl-" in who and who in named and who not in plain
+        first = _calls(s, "editMessageText")[0].text.split("\n")[0]
+        assert first == (plain if built == "target" else named)
+
+
+async def test_a_partial_delete_reads_the_device_names_before_the_action(sockdir, screens):
+    """Имена оставшихся — из чтения до `people.remove`: после действия агент не читается, и отказ чтения после него
+    (здесь — второе `devices.list`) экрана не трогает."""
+    async with entry(sockdir) as s:
+        await _section(s)
+        fakes = {name: found for name, _, found in s.agent._modules}
+        fakes["devices"].reset("list").answer("list", Page(items=(_device(1, "keep-one"), _device(2, "gone-two")))) \
+            .refuse("list", "unavailable", {})
+        fakes["people"].reset("remove").answer("remove", Removed(done=False, kept=[1], gone=[]))
+        await _press(s, routers.make_dispatcher("server", link=s.link, port=s.port, db=s.db,
+                                                show_main=s._show_main, gate=s.gate), ANEW["delete"])
+        ops = [op for op, _ in s.agent.actors]
+        assert ops[ops.index("people.remove") + 1:] == []
+        assert "devices.list" in ops[:ops.index("people.remove")]
+        edits = _calls(s, "editMessageText")
+        assert len(edits) == 1 and "keep-one" in edits[0].text and "gone-two" not in edits[0].text
+        assert edits[0].reply_markup is not None and _calls(s, "answerCallbackQuery")[0].show_alert

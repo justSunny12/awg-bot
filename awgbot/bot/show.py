@@ -272,39 +272,54 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *, 
 # поднимается — исход человеку уже сказан, а слова входа «не выполнено» были бы неправдой. Между действием и показом
 # обработчик сам агента не читает: слова исхода — из ответа действия и прочитанного до него, экран собирает цель.
 # Формы — по экрану, как в 4.2.0: «на месте» (`done_here`) — цель на месте нажатого, затем всплывашка исхода; при
-# полном отказе нажатое гаснет (итог строкой — остаётся следом); «след и новым» (`done_anew`) — всплывашка исхода,
-# нажатое — след итога без кнопок, цель новым сообщением ниже. После ввода — `back_to_context` (та же цепочка).
+# полном отказе на месте нажатого остаётся след без кнопок — итог строкой, а у исхода только всплывашкой — её же
+# слова: всплывашка гаснет за секунды, и в чате осталось бы прежнее состояние; «след и новым» (`done_anew`) —
+# всплывашка исхода, нажатое — след итога без кнопок, цель новым сообщением ниже. После ввода — `back_to_context`
+# (та же цепочка). Итог, который на экране-цели понятен по нему самому (имя объекта в шапке), на главной и в следе
+# называет объект сам (`away`): там его не видно.
 
 # цель: сборщик (`None` — экрана нет) или вид реестра с параметром
 Target = Callable[[], Awaitable[screens.Parts | None]] | tuple[str, int]
 
 
+async def _target(target: Target, data: Mapping[str, Any], chat: int, extra: dict[str, Any]) -> screens.Parts | None:
+    """Экран-цель; не собрался — `None`."""
+    if isinstance(target, tuple):
+        return await screens.render(target[0], target[1], data, chat_id=chat, **extra)
+    try:
+        return await target()
+    except Exception as e:                                 # noqa: BLE001 — отмена задачи проходит мимо
+        log.warning("экран после действия в чате %d не собрался: %s", chat, type(e).__name__)
+        return None
+
+
+async def _main(data: Mapping[str, Any], chat: int, extra: dict[str, Any]) -> screens.Parts | None:
+    return await screens.render("main", 0, data, chat_id=chat, **extra)
+
+
 async def _settle(target: Target, data: Mapping[str, Any], chat: int, extra: dict[str, Any]) -> screens.Parts | None:
     """Экран-цель, не собрался — главная роли, не собралась и она — `None`."""
-    if isinstance(target, tuple):
-        parts = await screens.render(target[0], target[1], data, chat_id=chat, **extra)
-    else:
-        try:
-            parts = await target()
-        except Exception as e:                             # noqa: BLE001 — отмена задачи проходит мимо
-            log.warning("экран после действия в чате %d не собрался: %s", chat, type(e).__name__)
-            parts = None
-    if parts is None:
-        parts = await screens.render("main", 0, data, chat_id=chat, **extra)
-    return parts
+    parts = await _target(target, data, chat, extra)
+    return parts if parts is not None else await _main(data, chat, extra)
 
 
 async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
-                    alert: bool = False, note: str = "", **extra: Any) -> None:
-    """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого с итогом `note` первой строкой,
-    затем всплывашка `toast` (пусто — пустой ответ). Не собралось ничего — итог строкой остаётся следом без кнопок,
-    без строки нажатое гаснет. `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
+                    alert: bool = False, note: str = "", away: str = "", trace: str = "", **extra: Any) -> None:
+    """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого с итогом первой строкой, затем
+    всплывашка `toast` (пусто — пустой ответ). Итог на цели — `note`; цель не собралась — `away` (пусто — `note`).
+    Не собралось ничего — итог строкой остаётся следом без кнопок; без итога строкой — след `trace` (слова
+    всплывашки, HTML), без него нажатое гаснет. `data` — данные обновления как есть, `extra` — что вызывающий
+    называет сам."""
     bot, chat, mid = origin(cb)
-    parts = await _settle(target, data, chat, dict(extra, db=db))
+    extra = dict(extra, db=db)
+    parts = await _target(target, data, chat, extra)
+    if parts is None:
+        note = away or note
+        parts = await _main(data, chat, extra)
     if parts is not None:
         await edit(cb, db, *parts, note=note)
-    elif note:
-        await edit(cb, db, note, None)
+    elif note or trace:
+        await edit(cb, db, note or trace, None)
     else:
         await dim(bot, chat, mid)
     await cb.answer(toast or None, show_alert=alert)
@@ -436,5 +451,5 @@ async def drop_message(cb: CallbackQuery, db: Db | None = None) -> None:
 
 __all__ = ["NO_PREVIEW", "Target", "ask_here", "ask_tracked", "back_to_context", "cleanup_content", "content_finisher",
            "delete_many", "dim", "dim_previous", "done_anew", "done_here", "drop_message", "edit", "edit_nav",
-           "forget_nav_if", "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to", "show_parts",
-           "show_screen"]
+           "forget_nav_if", "forget_secret", "noted", "origin", "purge_menus", "retire", "send_menu", "send_menu_to",
+           "show_parts", "show_screen"]
