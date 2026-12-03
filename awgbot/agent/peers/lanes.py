@@ -9,11 +9,6 @@
 нормально, а не подключается никто. Память сбрасывают правки интерфейса этим модулем (адреса,
 заведение, финал, снятие) и правка конфига руками.
 
-Отказ службы хоста чтению интерфейсов (`ifaces`) помнится на `REFUSED_S`: эти чтения зовут список и карточка
-устройств, опрос трафика и сверка — без памяти зависшая служба хоста стоила бы каждому из них срок чтения на
-каждый интерфейс. Пока отказ помнится, интерфейс назван по настройкам, как при самом отказе. Параметры для
-конфига и нового пира (`params`) спрашивают службу хоста всегда: им запасного ответа нет.
-
 Подсеть пользователей интерфейса — первый адрес вне блока зондов (`subnet.user_subnet`)
 по строкам `Address`; адресов не узнать — по настройке подсети (у окна — по префиксу его строки).
 """
@@ -41,7 +36,6 @@ from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPri
 log = logging.getLogger("awgbot.agent.peers")
 
 MEMO_S: Final = 600
-REFUSED_S: Final = 60
 
 
 @dataclass(frozen=True)
@@ -85,7 +79,6 @@ class Lanes:
         # интерфейсы, о которых «параметры не прочитаны» уже сказано: строка — одна до первого удачного
         # чтения, а не на каждое обращение (без службы хоста их десятки за шаг)
         self._unread: set[str] = set()
-        self._refused: dict[str, datetime] = {}          # интерфейс → когда служба хоста отказала его чтению
 
     # ── какие интерфейсы ─────────────────────────────────────────────────────
 
@@ -119,10 +112,8 @@ class Lanes:
         with self._lock:
             if iface is None:
                 self._memo.clear()
-                self._refused.clear()
             else:
                 self._memo.pop(iface, None)
-                self._refused.pop(iface, None)
 
     def _remembered(self, iface: str) -> _Memo:
         now = self._clock.now()
@@ -137,7 +128,6 @@ class Lanes:
         fresh = _Memo(params=params, psk=psk, addrs=addrs, at=now)
         with self._lock:
             self._memo[iface] = fresh
-            self._refused.pop(iface, None)
         return fresh
 
     def params(self, iface: str) -> Params:
@@ -161,32 +151,23 @@ class Lanes:
     def iface(self, lane: Lane) -> Iface:
         port: Port | None = None
         subnet: Net4 | None = None
-        if not self._still_refused(lane.name):
-            try:
-                m = self._remembered(lane.name)
-                port = m.params.port
-                subnet = user_subnet(m.addrs)
-                with self._lock:
-                    self._unread.discard(lane.name)
-            except HostRefused as e:
-                with self._lock:
-                    self._refused[lane.name] = self._clock.now()
-                    first = lane.name not in self._unread
-                    self._unread.add(lane.name)
-                if first:
-                    log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
+        try:
+            m = self._remembered(lane.name)
+            port = m.params.port
+            subnet = user_subnet(m.addrs)
+            with self._lock:
+                self._unread.discard(lane.name)
+        except HostRefused as e:
+            with self._lock:
+                first = lane.name not in self._unread
+                self._unread.add(lane.name)
+            if first:
+                log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
         return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,
                      declared=self.declared() if lane.role == "main" else None)
-
-    def _still_refused(self, iface: str) -> bool:
-        """Отказ чтению интерфейса ещё помнится. Часы, ушедшие назад, память отказа гасят, как и память
-        параметров."""
-        with self._lock:
-            since = self._refused.get(iface)
-        return since is not None and timedelta(0) <= self._clock.now() - since < timedelta(seconds=REFUSED_S)
 
     def ifaces(self) -> list[Iface]:
         return [self.iface(x) for x in self.lanes()]
 
 
-__all__ = ["Lane", "Lanes", "MEMO_S", "REFUSED_S", "if_addrs", "no_iface", "values"]
+__all__ = ["Lane", "Lanes", "MEMO_S", "if_addrs", "no_iface", "values"]

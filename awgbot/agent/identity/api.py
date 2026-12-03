@@ -142,6 +142,13 @@ class Api(Protocol):
     def code_live(self, purpose: TargetPurpose, target: TargetId) -> bool:
         """Есть ли у цели живой код."""
 
+    @read
+    @internal
+    def codes_live(self, purpose: TargetPurpose) -> list[TargetId]:
+        """Цели назначения `purpose`, у которых есть живой код, — одним чтением: списку записей вместо
+        `code_live` на каждую. Срок, который не разобрать, — наступил (как у `code_live`). Своей транзакции
+        нет: читает в снимке вызывающего."""
+
     @act
     @rule(ADMINS, via=TERMINAL, unclaimed=True)
     def admin_code(self, mode: AdminMode) -> Issued:
@@ -201,7 +208,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"of_binding", "get", "admin", "stale", "label_refresh", "claim", "code_issue",
-                         "code_drop", "code_retarget", "code_live", "admin_code", "admin_ensure", "admin_put",
+                         "code_drop", "code_retarget", "code_live", "codes_live", "admin_code", "admin_ensure", "admin_put",
                          "seen", "participant_drop"})
 SERVED: Final = {"server": _ALL, "gateway": _ALL}
 

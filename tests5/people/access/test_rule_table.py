@@ -134,7 +134,7 @@ def test_the_label_refresh_is_for_the_adapter_from_the_chat(server):
     assert server["identity.label_refresh"] == Rule(roles=ADAPTERS, via=CHAT)
 
 
-@pytest.mark.parametrize("op", ["of_binding", "code_issue", "code_drop", "code_retarget", "code_live",
+@pytest.mark.parametrize("op", ["of_binding", "code_issue", "code_drop", "code_retarget", "code_live", "codes_live",
                                 "admin_ensure", "admin_put", "participant_drop"])
 def test_identity_operations_for_modules_only_are_internal(server, gateway, op):
     """`admin_put` с провода — назначение администратора без кода: на сервере его назначает только код."""

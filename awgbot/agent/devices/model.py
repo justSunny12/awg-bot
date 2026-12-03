@@ -150,10 +150,9 @@ class Named:
 
 @dataclass(frozen=True)
 class Lane:
-    """Интерфейс AWG глазами устройств: имя и первые три октета его подсети пользователей
-    («10.8.1»; форма — `peers.model.SubnetPrefix`)."""
+    """Интерфейс AWG глазами устройств — имя. Подсеть нужна только выдаче адреса: её спрашивают отдельно
+    (`Peering.prefix`), чтения устройств службу хоста не ждут."""
     name: IfName
-    prefix: Annotated[str, Max(11)]
 
 
 @dataclass(frozen=True)

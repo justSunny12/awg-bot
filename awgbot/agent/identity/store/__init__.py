@@ -147,6 +147,11 @@ class Store:
         row: Row | None = self._q(f"SELECT {_CLAIM} FROM claims WHERE code_sha256 = ?", (sha,)).fetchone()
         return row
 
+    def claims_of(self, purpose: str) -> list[Row]:
+        """Цели и сроки кодов назначения — срок судит вызывающий по своим часам."""
+        return list(self._q("SELECT target_id, expires_at FROM claims WHERE purpose = ? AND target_id IS NOT NULL",
+                            (purpose,)))
+
     def claim_of(self, purpose: str, target: int) -> Row | None:
         row: Row | None = self._q(f"SELECT {_CLAIM} FROM claims WHERE purpose = ? AND target_id = ?",
                                   (purpose, target)).fetchone()

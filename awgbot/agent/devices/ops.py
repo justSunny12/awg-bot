@@ -29,7 +29,9 @@ class Devices:
 
     # ── общее чтений ─────────────────────────────────────────────────────────
     def _devices(self, rows: builtins.list[Row], view: View, pairs: Pairs | None = None) -> builtins.list[Device]:
-        return [self._core.device(r, view, pairs) for r in rows]
+        # коды передачи — одним чтением на ответ, а не запросом на запись
+        handovers = self._core.handovers() if rows else frozenset()
+        return [self._core.device(r, view, pairs, handovers) for r in rows]
 
     def _party(self, profile: ProfileId) -> Party:
         """Сторона — профилем и привязками его участника; участника нет (приглашение не предъявлено,
@@ -76,15 +78,19 @@ class Devices:
         core = self._core
         with core.store.snapshot():
             view = core.view()
-            return [Held(device=core.device(r, view), owner=self._party(int(r["client_id"])))
-                    for r in core.store.held(holder, view.relocating.show_new)]
+            rows = core.store.held(holder, view.relocating.show_new)
+            handovers = core.handovers() if rows else frozenset()
+            return [Held(device=core.device(r, view, None, handovers), owner=self._party(int(r["client_id"])))
+                    for r in rows]
 
     def lent(self, profile: ProfileId) -> builtins.list[Lent]:
         core = self._core
         with core.store.snapshot():
             view = core.view()
-            return [Lent(device=core.device(r, view), holder=self._party(int(r["holder_client_id"])))
-                    for r in core.store.lent(profile, view.relocating.show_new)]
+            rows = core.store.lent(profile, view.relocating.show_new)
+            handovers = core.handovers() if rows else frozenset()
+            return [Lent(device=core.device(r, view, None, handovers),
+                         holder=self._party(int(r["holder_client_id"]))) for r in rows]
 
     def seats(self, profile: ProfileId) -> Seat:
         with self._core.store.snapshot():
@@ -159,7 +165,7 @@ class Devices:
             row = core.store.get(device)
             if row is None:
                 return []
-            return self._devices(core.pair(row), core.view())
+            return [core.device(r, core.view()) for r in core.pair(row)]
 
     def secret(self, device: DeviceId) -> Secret:
         core = self._core

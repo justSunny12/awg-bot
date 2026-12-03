@@ -7,44 +7,29 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
-from awgbot.agent.blocks.ops import Blocks
-from awgbot.agent.subscription.store import Store
-from awgbot.agent.users.ops import Users
-
+from ..sqlcount import traced
 from ._make import subscribed
 
 
-@pytest.fixture
-def counted(monkeypatch) -> dict[str, int]:
-    calls = {"state": 0, "person": 0, "profile": 0, "profiles": 0}
-    for cls, name in ((Store, "state"), (Users, "person"), (Blocks, "profile"), (Blocks, "profiles")):
-        real = getattr(cls, name)
-
-        def wrap(self: Any, *a: Any, _real: Any = real, _name: str = name) -> Any:
-            calls[_name] += 1
-            return _real(self, *a)
-        monkeypatch.setattr(cls, name, wrap)
-    return calls
-
-
-def _four(w) -> dict[str, Any]:
-    ps = {n: subscribed(w, 700 + i, "year", n) for i, n in enumerate(("free", "also", "reason", "paused"))}
+def _four(w, base: int = 700) -> dict[str, Any]:
+    ps = {n: subscribed(w, base + i, "year", n) for i, n in enumerate(("free", "also", "reason", "paused"))}
     w.blocks.profile_put(ps["reason"], "paused", True)
-    with w.as_(703):
+    with w.as_(base + 3):
         w.subscription.pause(ps["paused"], 3)
     return ps
 
 
-def test_the_list_reads_no_term_nor_reasons_per_profile(w, counted):
+def test_the_list_costs_the_same_on_4_and_40_profiles(w, monkeypatch):
     _four(w)
-    for k in counted:
-        counted[k] = 0
-    w.subscription.list()
-    assert (counted["state"], counted["person"], counted["profile"]) == (0, 0, 0), \
-        "список перечитывает срок, профиль или причины на каждый профиль"
-    assert counted["profiles"] <= 1
+    q = traced(monkeypatch)
+    size = len(w.subscription.list())
+    few = q.selects()
+    for k in range(1, 10):
+        _four(w, 700 + 10 * k)
+    q.reset()
+    got = w.subscription.list()
+    assert len(got) == size + 36
+    assert q.selects() == few, "список читает срок, профиль или причины на каждый профиль"
 
 
 def test_the_list_says_what_the_card_says(w):

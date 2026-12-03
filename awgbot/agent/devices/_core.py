@@ -94,7 +94,14 @@ class Core:
             self.store.twin(int(row["id"]))
         return [row] if other is None else [row, other]
 
-    def device(self, row: Row, view: View, pairs: Pairs | None = None) -> Device:
+    def handovers(self) -> frozenset[int]:
+        """Записи с живым кодом передачи — одним чтением, для ответа из многих записей."""
+        return frozenset(self.identity.codes_live("holder"))
+
+    def device(self, row: Row, view: View, pairs: Pairs | None = None,
+               handovers: frozenset[int] | None = None) -> Device:
+        """`handovers` — записи с живым кодом передачи, уже прочитанные вызывающим (`Core.handovers`);
+        не передан — код этой записи читается отдельно."""
         did, holder = int(row["id"]), row["holder_client_id"]
         pair = self.pair(row) if pairs is None else pairs.pair(row)
         other = pair[1] if len(pair) > 1 else None
@@ -109,7 +116,7 @@ class Core:
         return Device(id=did, profile=profile, holder=None if holder is None else int(holder), name=str(row["name"]),
                       address=Addr4(str(row["address"])), iface=self.iface(row["iface"], view.lanes), keyed=keyed,
                       gateway=bool(row["is_gateway"]), foreign=profile == view.service and not keyed,
-                      handover=self.identity.code_live("holder", did),
+                      handover=self.identity.code_live("holder", did) if handovers is None else did in handovers,
                       pair=None if other is None else int(other["id"]), twin_of=twin_of, visible=visible,
                       created_at=Moment(str(row["created_at"])))
 

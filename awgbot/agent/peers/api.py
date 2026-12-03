@@ -96,6 +96,13 @@ class Ifaces(Protocol):
         """Интерфейсы сервера: основной первым, затем интерфейс окна переезда, пока он заведён. Порт — из памяти
         параметров. Мгновенная."""
 
+    @read
+    @internal
+    def iface_names(self) -> list[IfName]:
+        """Имена интерфейсов сервера в порядке `ifaces` (основной первым, затем интерфейс окна переезда) — из своей
+        таблицы и настроек. Мгновенная: служба хоста не спрашивается (чтениям устройств нужны только имена, а
+        зависшая служба хоста стоила бы им срок чтения на каждый интерфейс)."""
+
     @read(secret=True)
     @internal
     def params(self, iface: IfName) -> Params:
@@ -198,7 +205,7 @@ class Api(Service, Ifaces, Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
-_IFACES: Final = frozenset({"ifaces", "params", "occupied", "iface_define",
+_IFACES: Final = frozenset({"ifaces", "iface_names", "params", "occupied", "iface_define",
                             "iface_promote", "iface_retire", "put", "drop", "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})

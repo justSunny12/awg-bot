@@ -109,7 +109,7 @@ class Blocks:
         with self._core.store.snapshot():
             out: list[ProfileClosure] = []
             for profile, mask in self._core.store.profiles():
-                found = self._core.closure(mask, profile)
+                found = self._core.closure(mask, profile, mask)    # маска владельца — эта же строка
                 out.append(ProfileClosure(profile=profile, reasons=found.reasons, shown=found.shown))
             return out
 

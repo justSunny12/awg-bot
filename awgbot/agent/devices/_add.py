@@ -37,10 +37,12 @@ def free(core: Core, lane: Lane) -> Addr4:
     те, кого в базе нет) и адреса, которым ещё доверяют шлюзы."""
     start = max(int(core.conf.get(IP_HOST_START)), _FIRST)
     end = int(core.conf.get(IP_HOST_END))
-    busy = core.store.addresses() | {str(a) for a in core.peering.get().occupied(lane.name)} | \
+    peering = core.peering.get()
+    prefix = peering.prefix(lane.name)
+    busy = core.store.addresses() | {str(a) for a in peering.occupied(lane.name)} | \
         {str(a) for a in core.reserved.get()()}
     for n in range(start, end + 1):
-        candidate = f"{lane.prefix}.{n}"
+        candidate = f"{prefix}.{n}"
         if candidate not in busy:
             return Addr4(candidate)
     raise failed(POOL_FULL)

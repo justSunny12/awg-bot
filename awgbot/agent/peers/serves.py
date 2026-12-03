@@ -1,7 +1,8 @@
 """serves.py — исполнения портов, которые модуль peers ставит нижним.
 
-- `Peering` — порт `devices.Peering` над операциями `peers`: интерфейсы устройств (`lanes` из
-  `ifaces()`), общий ключ интерфейса новому пиру, занятые адреса, поставить и снять пир.
+- `Peering` — порт `devices.Peering` над операциями `peers`: имена интерфейсов устройств (`lanes` из
+  `iface_names` — служба хоста не спрашивается), префикс подсети выдаче адреса (`prefix` из `ifaces()`),
+  общий ключ интерфейса новому пиру, занятые адреса, поставить и снять пир.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from typing import Final
 
 from awgbot.agent.devices.model import Lane
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers.lanes import no_iface
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
 
@@ -24,7 +26,13 @@ class Peering:
         self._peers: Final = peers
 
     def lanes(self) -> list[Lane]:
-        return [Lane(name=i.name, prefix=_prefix(str(i.subnet))) for i in self._peers.ifaces()]
+        return [Lane(name=n) for n in self._peers.iface_names()]
+
+    def prefix(self, iface: IfName) -> str:
+        found = next((i for i in self._peers.ifaces() if i.name == iface), None)
+        if found is None:
+            raise no_iface(iface)                        # окно сняли между выбором интерфейса и выдачей адреса
+        return _prefix(str(found.subnet))
 
     def psk(self, iface: IfName) -> WgPriv:
         return self._peers.params(iface).psk

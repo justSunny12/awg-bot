@@ -99,7 +99,7 @@ def enter_admin(ctx: Ctx, profile: ProfileId, days: int) -> int:
     t = time(ctx)
     with ctx.store.tx(immediate=True):
         st = ctx.store.state(profile)
-        if st is None or st.paused or ctx.users.person(profile).service:
+        if st is None or st.paused or profile == ctx.users.service():
             return 0
         now = t.moment()
         if days > 0:

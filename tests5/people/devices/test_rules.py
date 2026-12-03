@@ -97,7 +97,7 @@ def test_the_lifecycle_port_has_born_moved_and_leaving():
 
 
 def test_the_peering_port_puts_and_drops_peers_and_knows_lanes():
-    assert _methods(devices_needs.Peering) == {"lanes": [], "psk": ["iface"], "occupied": ["iface"],
+    assert _methods(devices_needs.Peering) == {"lanes": [], "prefix": ["iface"], "psk": ["iface"], "occupied": ["iface"],
                                              "put": ["iface", "pub", "psk", "address"], "drop": ["iface", "pub"]}
 
 

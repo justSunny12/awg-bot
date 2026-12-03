@@ -108,6 +108,10 @@ class Identity:
         row = self._store.claim_of(purpose, target)
         return row is not None and (row["expires_at"] is None or not self._clock.passed(str(row["expires_at"])))
 
+    def codes_live(self, purpose: TargetPurpose) -> list[TargetId]:
+        return sorted(int(r["target_id"]) for r in self._store.claims_of(purpose)
+                      if r["expires_at"] is None or not self._clock.passed(str(r["expires_at"])))
+
     def admin_code(self, mode: AdminMode) -> Issued:
         with self._store.tx(immediate=True):
             named = admins.appointed(self._store, self._store.admin())

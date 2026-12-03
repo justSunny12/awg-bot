@@ -8,8 +8,10 @@
     #   users.Dependents — subscription_serves.Dependents(subscription.api)
 
 Аргументы (договор сборки сверх общего вида):
-- `users` — `get`, `owners`, `person`; `devices` — `of_profile`; `blocks` — `profile_put`, `device_put`,
-  `profile` (причина `paused` — условию «можно приостановить»), `device` («устройство открыто совсем»);
+- `users` — `get`, `owners`, `person`, `service` (служебный профиль — по номеру); `devices` — `of_profile`;
+  `blocks` — `profile_put`, `device_put`, `profile` (причина `paused` — условию «можно приостановить»),
+  `profiles` (та же причина списку подписок — одним чтением на все профили), `device` («устройство открыто
+  совсем»);
   `traffic` — `period_reset`; `mail` — `resume_where`, `unread_take`, `reply`; `access` — `whoami`
   (кто действует: владелец снимает только свою приостановку; администратору о взятой им самим
   отсрочке не говорится; вызов без актора — свой процесс, как администратор);

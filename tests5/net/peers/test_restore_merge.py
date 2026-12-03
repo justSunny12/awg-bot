@@ -144,17 +144,16 @@ def test_a_copy_config_not_in_utf8_fails_the_merge(tmp_path):
 
 
 def test_the_unread_parameters_are_logged_once_per_interface(tmp_path, caplog):
-    """Без службы хоста шаги слияния спрашивают параметры интерфейсов много раз — строка журнала одна."""
+    """Без службы хоста шаги слияния, если спрашивают параметры интерфейсов, спрашивают их много раз — строка
+    журнала одна. Имена интерфейсов чтениям устройств берутся без службы хоста, поэтому корпус может и не спросить
+    ни разу: что строка одна и при многих отказах подряд — `test_peers_iface_names`."""
     caplog.set_level(logging.INFO, logger="awgbot.agent.peers")
-    seen = 0
     for sc in S.SCENARIOS:
         caplog.clear()
         C.merge(tmp_path / sc.name, sc, files=FILES)
         said = Counter(str(r.args[0]) for r in caplog.records
                        if r.name == "awgbot.agent.peers" and r.funcName == "iface" and isinstance(r.args, tuple))
         assert all(n == 1 for n in said.values()), (sc.name, said)
-        seen += len(said)
-    assert seen, "в корпусе шаги слияния ни разу не спросили параметры интерфейса"
 
 
 def test_the_peers_are_the_devices_of_the_result_without_the_records_the_slots_step_drops(tmp_path):

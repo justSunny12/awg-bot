@@ -81,15 +81,18 @@ class Core:
         """Кто действует; вызов без актора (свой процесс) — `None`."""
         return None if self.actor() is None else self.access.whoami()
 
-    def closure(self, mask: int, owner: ProfileId) -> Closure:
-        """Причины цели `mask`; `owner` — профиль-владелец (у профиля — он сам). Приостановку, которую
+    def closure(self, mask: int, owner: ProfileId, owner_mask: int | None = None) -> Closure:
+        """Причины цели `mask`; `owner` — профиль-владелец (у профиля — он сам); `owner_mask` — его маска, если
+        вызывающий её уже прочитал (у профиля — та же `mask`): тогда она не перечитывается. Приостановку, которую
         администратор поставил вместе с тихой блокировкой, пользователь и держатель не видят: иначе она
         выдала бы молчащую блокировку. Решает маска ручных причин владельца и для устройства:
         приостановка администратора ставится только с ручной блокировкой профиля, и ручная причина
         одного устройства не должна раскрывать её на одной карточке при молчащей главной. Порт
         спрашивается последним — только когда без него не решить."""
         reasons = reasons_of(mask)
-        hide = (bool(mask & PAUSED) and self.store.profile(owner) & MANUAL_PROFILE == BITS["admin_silent"]
+        hide = (bool(mask & PAUSED)
+                and (self.store.profile(owner) if owner_mask is None else owner_mask) & MANUAL_PROFILE
+                == BITS["admin_silent"]
                 and self.pauses.get().by_admin(owner))
         return Closure(reasons=reasons,
                        shown=[r for r in reasons if r not in HIDDEN and not (hide and r == "paused")])

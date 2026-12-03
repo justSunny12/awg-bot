@@ -4,7 +4,7 @@
 - `users` — договор профилей: профиль и его места (`get`, `admin`, `service`, `list(order="name")`),
   кому сказать (`person`), участник профиля (`of_participant`), держатель (`holder_ensure`), место
   под устройство (`limit_raise`);
-- `identity` — коды передачи (`code_issue`, `code_drop`, `code_live`, `code_retarget`), кто
+- `identity` — коды передачи (`code_issue`, `code_drop`, `code_live`, `codes_live`, `code_retarget`), кто
   администратор (`admin`), участник и его привязки (`get`);
 - `access` — кто действует (`whoami`: по нему — кто снял устройство, добавляет ли место
   администратор) и «ответ `whoami` устарел» (`changed`) в транзакции записи. Вызов без актора (свой

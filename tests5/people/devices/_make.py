@@ -43,9 +43,11 @@ class Wires:
 
     def __init__(self) -> None:
         self.peers: dict[str, dict[str, str]] = {MAIN: {}, NEXT: {}}
-        self.lanes: list[Lane] = [Lane(name=MAIN, prefix=PREFIX[MAIN])]
+        self.lanes: list[Lane] = [Lane(name=MAIN)]
+        self.prefixes: dict[str, str] = dict(PREFIX)          # подсеть интерфейса со слов службы хоста
         self.port = fake(devices_needs.Peering, "Peering")
         self.port.answer_with("lanes", lambda: list(self.lanes))
+        self.port.answer_with("prefix", lambda iface: self.prefixes[iface])
         self.port.answer_with("psk", lambda iface: PSK)
         self.port.answer_with("occupied", lambda iface: sorted(self.peers[iface].values()))
         self.port.answer_with("put", self._put)
@@ -66,7 +68,7 @@ class Wires:
 
     def window(self) -> None:
         """Окно переезда: второй интерфейс среди `lanes`."""
-        self.lanes = [Lane(name=MAIN, prefix=PREFIX[MAIN]), Lane(name=NEXT, prefix=PREFIX[NEXT])]
+        self.lanes = [Lane(name=MAIN), Lane(name=NEXT)]
 
     def addresses(self, iface: str = MAIN) -> set[str]:
         return set(self.peers[iface].values())

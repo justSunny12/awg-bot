@@ -13,11 +13,16 @@ from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
 class Peering(Protocol):
     """Пир на хосте — порт; исполнение — `peers/serves.py::Peering` над операциями модуля
-    `peers` (`ifaces`, `params(iface).psk`, `occupied`, `put`, `drop`). Отказ службы хоста —
+    `peers` (`iface_names`, `ifaces`, `params(iface).psk`, `occupied`, `put`, `drop`). Отказ службы хоста —
     `kernel.host.HostRefused` (клиенту — `unavailable{via: "core", op, code, why, detail}`)."""
 
     def lanes(self) -> list[Lane]:
-        """Интерфейсы устройств: основной первым, затем интерфейс окна переезда, пока он есть."""
+        """Интерфейсы устройств: основной первым, затем интерфейс окна переезда, пока он есть. Мгновенно:
+        служба хоста не спрашивается."""
+
+    def prefix(self, iface: IfName) -> str:
+        """Первые три октета подсети пользователей интерфейса («10.8.1») — выдаче адреса: со слов службы
+        хоста, её отказ — по настройкам. Интерфейса уже нет — `failed{why: no_iface}`."""
 
     def psk(self, iface: IfName) -> WgPriv:
         """Общий ключ интерфейса — новому пиру."""

@@ -1,33 +1,20 @@
-"""Чтения всех устройств (`wire`, `all`) — из строк одного запроса, без запроса на запись.
+"""Чтения всех записей (`wire`, `all`) — запросами, число которых от числа записей не зависит; код передачи
+многим записям — одним чтением; чтения устройств службу хоста не ждут.
 
-Цена ошибки: `wire()` зовут опрос трафика каждый такт, сверка пиров и слоты — при 300 записях это ~600
-точечных запросов сверх одного (пара и код передачи на каждую запись); висячая ссылка пары, прочитанная как
-пара, отдаёт сверке двойника без первой записи.
+Цена ошибки: `wire()` и `all()` зовут опрос трафика, сверка пиров, маршрутизация и экраны каждый такт — при 300
+записях это сотни точечных запросов сверх одного (пара и код передачи на каждую запись); висячая ссылка пары,
+прочитанная как пара, отдаёт сверке двойника без первой записи; зависшая служба хоста стоит списку и карточке
+срок чтения на каждый интерфейс.
 """
 from __future__ import annotations
-
-from typing import Any
 
 import pytest
 
 from awgbot.agent.devices.store import Store
-from awgbot.agent.identity.store import Store as IdentityStore
+from awgbot.agent.kernel.host import HostRefused
 
-from ._make import NEXT
-
-
-@pytest.fixture
-def counted(monkeypatch) -> dict[str, int]:
-    """Точечные чтения: вторая запись пары (`get`, `twin`) и живой код передачи (`claim_of`)."""
-    calls = {"get": 0, "twin": 0, "claim_of": 0}
-    for cls, name in ((Store, "get"), (Store, "twin"), (IdentityStore, "claim_of")):
-        real = getattr(cls, name)
-
-        def wrap(self: Any, *a: Any, _real: Any = real, _name: str = name) -> Any:
-            calls[_name] += 1
-            return _real(self, *a)
-        monkeypatch.setattr(cls, name, wrap)
-    return calls
+from ..sqlcount import traced
+from ._make import MAIN, NEXT
 
 
 def _world(w) -> tuple[int, int]:
@@ -46,24 +33,50 @@ def _world(w) -> tuple[int, int]:
     return paired, lone
 
 
-def _zero(counted: dict[str, int]) -> None:
-    for k in counted:
-        counted[k] = 0
+def _coded(w, p, n: int, start: int) -> list[int]:
+    """`n` устройств профиля `p`, у каждого живой код передачи."""
+    out = []
+    for i in range(start, start + n):
+        d = w.dev(p, f"D{i}")
+        w.identity.code_issue("holder", d)
+        out.append(d)
+    return out
 
 
-def test_wire_reads_one_query_and_nothing_per_record(w, counted):
-    _world(w)
-    _zero(counted)
-    got = w.devices.wire()
-    assert len(got) == 6
-    assert counted == {"get": 0, "twin": 0, "claim_of": 0}, "wire() читает пару или код передачи на каждую запись"
+def _cost(q, read) -> int:
+    q.reset()
+    read()
+    return q.selects()
 
 
-def test_all_finds_the_pair_among_its_own_rows(w, counted):
-    _world(w)
-    _zero(counted)
-    w.devices.all()
-    assert (counted["get"], counted["twin"]) == (0, 0), "all() ищет вторую запись пары запросом на каждую запись"
+def test_reads_of_many_records_cost_the_same_on_3_and_30(w, monkeypatch):
+    p = w.user(700, limit=0)
+    _coded(w, p, 3, 0)
+    q = traced(monkeypatch)
+    reads = {"all": w.devices.all, "wire": w.devices.wire}
+    few = {k: _cost(q, r) for k, r in reads.items()}
+    _coded(w, p, 27, 3)
+    many = {k: _cost(q, r) for k, r in reads.items()}
+    assert len(w.devices.all()) == 30
+    assert many == few, "число запросов растёт с числом записей"
+
+
+def _expire(w, device: int, at: str) -> None:
+    con = w.kernel.conn()
+    con.execute("UPDATE claims SET expires_at = ? WHERE purpose = 'holder' AND target_id = ?", (at, device))
+    con.commit()
+
+
+def test_handover_of_many_records_is_what_the_card_says(w):
+    p = w.user(700, limit=0)
+    live, gone, garbled, plain = _coded(w, p, 3, 0) + [w.dev(p, "plain")]
+    _expire(w, gone, "2000-01-01T00:00:00+00:00")
+    _expire(w, garbled, "DUMMY-not-a-moment")
+    every = w.devices.all()
+    assert every == [w.devices.get(d.id) for d in every], "all() расходится с карточкой устройства"
+    assert {d.id: d.handover for d in every} == {live: True, gone: False, garbled: False, plain: False}
+    assert [d.handover for d in w.devices.list(p).items] == [d.handover for d in every]
+    assert [d.handover for d in w.devices.of_profile(p)] == [d.handover for d in every]
 
 
 def test_wire_and_all_say_what_the_card_says(w):
@@ -80,3 +93,24 @@ def test_wire_and_all_say_what_the_card_says(w):
     twins = {x.device: x.twin_of for x in wire}
     assert twins[lone] is None, "висячая ссылка пары прочитана как пара"
     assert twins[paired] is not None and by_id[paired].iface == NEXT
+
+
+def test_reads_of_devices_do_not_ask_the_subnet(w):
+    p = w.user(700)
+    d = w.dev(p)
+    w.wires.refuse("prefix")
+    asked = len(w.wires.port.calls_of("prefix"))
+    w.devices.list(p)
+    w.devices.get(d)
+    w.devices.wire()
+    w.devices.all()
+    w.devices.of_profile(p)
+    assert len(w.wires.port.calls_of("prefix")) == asked, "чтение устройств спросило подсеть у службы хоста"
+    with pytest.raises(HostRefused):
+        w.dev(p, "second")                               # выдаче адреса подсеть нужна
+
+
+def test_a_new_address_comes_from_the_subnet_the_port_names(w):
+    w.wires.prefixes[MAIN] = "203.0.113"
+    d = w.devices.get(w.dev(w.user(700)))
+    assert str(d.address).startswith("203.0.113."), "адрес выдан не из подсети, названной службой хоста"
