@@ -79,7 +79,7 @@ def test_no_change_during_a_join(w):
     w.trail.clear()
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.rekey(1)
-    assert why(e) == ("failed", m.JOINING)
+    assert why(e) == ("busy", m.JOINING)
     assert "link.slot_rekey" not in w.trail.names("core")
 
 
@@ -88,7 +88,7 @@ def test_no_change_during_the_fleet(w):
     w.up.set("releases.running", True)
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.rekey(1)
-    assert why(e) == ("failed", m.FLEET)
+    assert why(e) == ("busy", m.FLEET)
     assert "link.slot_rekey" not in w.trail.names("core")
 
 
@@ -97,7 +97,7 @@ def test_no_change_during_an_install(w):
     w.host_answer("update.state", UpdateState(busy=True))
     with w.acts(), pytest.raises(ApiError) as e:
         w.slots.rekey(1)
-    assert why(e) == ("failed", m.INSTALLING)
+    assert why(e) == ("busy", m.INSTALLING)
     assert "link.slot_rekey" not in w.trail.names("core")
 
 

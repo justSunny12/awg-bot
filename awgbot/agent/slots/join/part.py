@@ -61,9 +61,11 @@ class Join:
         return "ask" if (self._mem.live.get(int(slot)) or {}).get("code") else "wait"
 
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
+        """Команда — только до кода и до срока: после переключения стороны сервера «живая» шлюзовая сторона линка —
+        уже постоянные ключи слота, и токен из неё нёс бы их, а не выданные."""
         rec = _rec.get(self._ctx, slot)
         repo = str(rec.get("repo") or "")
-        if rec.get("id") != join or not repo:
+        if rec.get("id") != join or not repo or rec.get("state") not in _rec.OPEN or _rec.expired(self._ctx, rec):
             return None
         try:
             return _issue.command(_issue.token(self._ctx, rec), repo)
@@ -109,30 +111,37 @@ class Join:
                 c.parts.rekey.abort(SlotId(n))            # смена ключей каналом, если шла, — снята
             mem.live.pop(n, None)                         # сессия прежней команды больше ничего не значит
             link = _keylink.slot_link(c, n, iface, port, cidr)
-            ran = c.host.slot_join(link, "stage", jid, real != "new")
+            try:
+                ran = c.host.slot_join(link, "stage", jid, real != "new")
+            except HostRefused:
+                raise                                     # шаг не исполнялся — возвращать нечего
+            except BaseException:
+                self._unstage(real, n, link)              # исход шага не узнан — линк назад, как при отмене
+                raise
             if ran.end != "ok":
                 self._unstage(real, n, link)              # отказ на полпути — линк назад, как при отмене
                 _keylink.ran_ok("link.slot_join", ran)
-            now = c.clock.now()
-            rec: _rec.Rec = {
-                "id": jid, "kind": real, "slot": n, "link_if": iface, "port": int(port), "cidr": cidr,
-                "device": int(device) if device is not None else "new",
-                "prev_device": row.device if row is not None else 0,
-                "name": _issue.name_of(c, n, row.device if row is not None else None,
-                                       int(device) if device is not None else None),
-                "version": str(release.version), "kit": bool(release.kit), "repo": str(release.repo),
-                "issued": str(c.clock.moment(now)),
-                "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
-                "hosts": {}, "state": "waiting"}
-            if not old.get("id") and old.get("bot_at"):
-                # токен, введённый до команды: отметка и память о его боте живут с заявкой
-                rec.update({k: old[k] for k in ("bot_at", "bot_me") if k in old})
             try:
+                now = c.clock.now()
+                rec: _rec.Rec = {
+                    "id": jid, "kind": real, "slot": n, "link_if": iface, "port": int(port), "cidr": cidr,
+                    "device": int(device) if device is not None else "new",
+                    "prev_device": row.device if row is not None else 0,
+                    "name": _issue.name_of(c, n, row.device if row is not None else None,
+                                           int(device) if device is not None else None),
+                    "version": str(release.version), "kit": bool(release.kit), "repo": str(release.repo),
+                    "issued": str(c.clock.moment(now)),
+                    "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
+                    "hosts": {}, "state": "waiting"}
+                if not old.get("id") and old.get("bot_at"):
+                    # токен, введённый до команды: отметка и память о его боте живут с заявкой
+                    rec.update({k: old[k] for k in ("bot_at", "bot_me") if k in old})
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
-            except HostRefused:
+                _rec.put(c, n, rec)
+            except BaseException:
+                # линк на ключах токена без записи заявки такт сроков не видит — назад сейчас, что бы ни прервало
                 self._unstage(real, n, link)
                 raise
-            _rec.put(c, n, rec)
         # слушатель на адресе линка заявки — сейчас: шлюз, выполнивший команду сразу, не должен получить отказ
         _slot.later("слушатель канала", c.parts.channel.relisten)
         try:
@@ -303,7 +312,7 @@ class _Words:
     def word(self, slot: SlotId, msg: Message) -> Sequence[Out]:
         if msg.kind == "join_done":
             join = str(msg.body.get("id") or "")
-            _accept.finish(self._ctx, self._mem, slot, join)
+            _accept.done(self._ctx, self._mem, slot, join)
             return [("join_done_ok", {"id": join})]
         if msg.kind == "installed":
             _accept.installed(self._ctx, self._mem, slot)

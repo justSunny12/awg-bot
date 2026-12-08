@@ -16,12 +16,20 @@
   (`BotPart.carry_due`: код по нему принят, перенос не удался).
 Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`).
 
+Штамп сопряжения на линке без заявки (`Head.joining`, заявки номера нет) — выдача команды прервана между шагом
+службы хоста `stage` и записью заявки (агент упал или остановлен посреди скрипта): обычная сессия запрещена штампом,
+такт сроков записи не видит. Возврат: есть строка слота — `slot_join(revert)` (прежние конфиги на место; отложенных
+нет — шаг ничего не делает); строки нет, линк обвязки — `slot_reset`; прочие линки без строки — уже хвост по конфигу.
+
 Уборка (`sweep`): сначала токены — по номеру под замком переходов, с файлом секретов, перечитанным под ним:
 перенос токена заявки, чей код принят (`BotPart.carry` ровно того значения, что сверено; перенесённый — документ
 слота сейчас), затем секреты-хвосты номера прочь; затем линк — как в `remove` (линк обвязки — на новые ключи,
 прочие — прочь), пометка снимается после удачного шага. Секрет слота без строки снимается токенной частью
 независимо от того, убран ли линк (он хвост всегда). Файл секретов читается один раз на проход (и ещё раз под
-замком — только у номеров, где есть что решать); `numbers` — один раз. Отказ службы хоста — строка
+замком — только у номеров, где есть что решать); `numbers` — один раз. Линк хвоста и штамп без заявки решаются и
+снимаются по номеру тоже под замком переходов, с «номер свободен» и самим фактом (пометка, конфиг), перечитанными
+под ним: выдача команды держит замок от шага `stage` до записи заявки, и её линк без замка выглядел бы хвостом.
+Отказ службы хоста — строка
 журнала, следующий такт повторит. Каталог AWG не прочитан (`peers.heads` отказал) — «не узнать», а не «конфигов
 нет»: хвосты по конфигам не считаются и не убираются, по пометкам журнала — как обычно.
 """
@@ -34,8 +42,9 @@ from functools import partial
 from typing import Mapping
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.peers.model import Head
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots import _slot
+from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._slot import base_link, link_name
 from awgbot.agent.slots.model import BOT_TOKENS, JOIN_BOT_TOKENS, LINK_CIDRS, LINK_PORTS, SLOTS_MAX, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -98,16 +107,21 @@ def configured(ctx: Ctx) -> dict[int, Tail]:
         head = heads.get(link_name(base, n))
         if head is None or head.name == base or not _free(ctx, n):
             continue
-        port, cidr = _agreed(ctx, n)
-        if head.addrs:
-            try:
-                cidr = str(ipaddress.ip_interface(str(head.addrs[0])).network.supernet(new_prefix=30))
-            except ValueError:
-                pass
-        if head.port is not None and 1 <= int(head.port) <= 65535:
-            port = int(head.port)
-        out[n] = Tail(slot=n, link_if=str(head.name), port=port, cidr=cidr)
+        out[n] = _tail_of(ctx, n, head)
     return out
+
+
+def _tail_of(ctx: Ctx, n: int, head: Head) -> Tail:
+    """Линк по конфигу: порт и /30 — из конфига, не по форме — согласованные для номера."""
+    port, cidr = _agreed(ctx, n)
+    if head.addrs:
+        try:
+            cidr = str(ipaddress.ip_interface(str(head.addrs[0])).network.supernet(new_prefix=30))
+        except ValueError:
+            pass
+    if head.port is not None and 1 <= int(head.port) <= 65535:
+        port = int(head.port)
+    return Tail(slot=n, link_if=str(head.name), port=port, cidr=cidr)
 
 
 def _read(ctx: Ctx) -> dict[str, str] | None:
@@ -174,25 +188,90 @@ def numbers(ctx: Ctx) -> set[int]:
 
 
 def sweep(ctx: Ctx) -> None:
-    """Ход такта `slots.links` (и шага старта) по хвостам."""
+    """Ход такта `slots.links` (и шага старта) по хвостам и штампам сопряжения без заявки."""
     first = _read(ctx)
     # кандидаты — по одному чтению без замка; решает только перечитанное под замком (`_tokens`)
     for n in sorted(n for n in range(1, SLOTS_MAX + 1) if first is not None and (
             first.get(join_token_name(n)) or (first.get(token_name(n)) and ctx.store.rows.get(n) is None))):
         _tokens(ctx, n)
-    base = base_link(ctx)
-    tails = marked(ctx)
+    # кандидаты — по чтению без замка; решает только перечитанное под замком (`_link`, `_unstamp`)
+    tails = set(marked(ctx))
+    stamps: list[int] = []
     try:
-        tails = {**configured(ctx), **tails}
+        tails |= set(configured(ctx))
+        stamps = stamped(ctx)
     except (ApiError, HostRefused) as e:
         log.warning("slots: хвосты линков без каталога AWG: %s", e)
-    for n, tail in sorted(tails.items()):
+    for n in sorted(tails):
+        _link(ctx, n)
+    for n in stamps:
+        _unstamp(ctx, n)
+
+
+def _link(ctx: Ctx, n: int) -> None:
+    """Линк хвоста номера `n` — прочь; пометка снимается после удачного шага. Под замком переходов: свободен ли номер
+    и есть ли хвост — перечитано под ним."""
+    base = base_link(ctx)
+    with ctx.live.lock:
+        tail = marked(ctx).get(n)
+        if tail is None:
+            try:
+                tail = configured(ctx).get(n)
+            except (ApiError, HostRefused) as e:
+                log.warning("slots: хвост линка слота %s без каталога AWG: %s", n, e)
+                return
+        if tail is None:
+            return                                        # номер занят выдачей или хвоста уже нет
         try:
-            ctx.parts.link.drop(SlotId(n), tail.link_if, tail.port, tail.cidr, base is not None and tail.link_if == base)
+            ctx.parts.link.drop(SlotId(n), tail.link_if, tail.port, tail.cidr,
+                                base is not None and tail.link_if == base)
         except (HostRefused, ApiError) as e:
             log.warning("slots: линк хвоста слота %s не убран: %s", n, e)
-            continue
+            return
         _unmark(ctx, n)
+
+
+def _stamp(ctx: Ctx, n: int, heads: Mapping[str, Head]) -> Tail | None:
+    """Линк номера `n` со штампом сопряжения без заявки, который возвращает этот модуль: строки слота — её линк;
+    без строки — только линк обвязки (прочие без строки — хвост по конфигу)."""
+    if ctx.store.state.join_head(n) is not None:
+        return None
+    base = base_link(ctx)
+    row = ctx.store.rows.get(n)
+    if row is not None:
+        head = heads.get(str(row.link_if))
+        return Tail(slot=n, link_if=str(row.link_if), port=int(row.link_port), cidr=str(row.link_cidr)) \
+            if head is not None and head.joining else None
+    if base is None or link_name(base, n) != base:
+        return None
+    head = heads.get(base)
+    return _tail_of(ctx, n, head) if head is not None and head.joining else None
+
+
+def stamped(ctx: Ctx) -> list[int]:
+    """Номера, чей линк несёт штамп сопряжения без заявки. Каталог не прочитан — отказ чтения как есть."""
+    if base_link(ctx) is None:
+        return []
+    heads = {str(h.name): h for h in ctx.peers.heads()}
+    return [n for n in range(1, SLOTS_MAX + 1) if _stamp(ctx, n, heads) is not None]
+
+
+def _unstamp(ctx: Ctx, n: int) -> None:
+    """Штамп без заявки — линк назад. Под замком переходов, с заявкой, строкой и каталогом, перечитанными под ним."""
+    with ctx.live.lock:
+        try:
+            tail = _stamp(ctx, n, {str(h.name): h for h in ctx.peers.heads()})
+            if tail is None:
+                return
+            link = _keylink.slot_link(ctx, n, tail.link_if, tail.port, tail.cidr)
+            if ctx.store.rows.get(n) is not None:
+                _keylink.ran_ok("link.slot_join", ctx.host.slot_join(link, "revert"))
+            else:
+                _keylink.ran_ok("link.slot_reset", ctx.host.slot_reset(link))
+        except (HostRefused, ApiError) as e:
+            log.warning("slots: штамп сопряжения без заявки на линке слота %s не снят: %s", n, e)
+            return
+    log.info("slots: линк слота %s со штампом сопряжения без заявки возвращён", n)
 
 
 def _document(ctx: Ctx, slot: SlotId) -> None:
@@ -217,4 +296,4 @@ def _unmark(ctx: Ctx, n: int) -> None:
         ctx.store.state.removed_put(items)
 
 
-__all__ = ["Tail", "configured", "join_token_name", "marked", "numbers", "sweep", "token_name", "tokened"]
+__all__ = ["Tail", "configured", "join_token_name", "marked", "numbers", "stamped", "sweep", "token_name", "tokened"]

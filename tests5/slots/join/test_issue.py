@@ -264,10 +264,10 @@ def test_during_the_fleet_no_command_and_no_number(w):
     w.admin_device("Pi1")
     w.up.set("releases.running", True)
     e = _issue_refused(w)
-    assert (e.name, e.data.get("why")) == ("failed", m.FLEET)
+    assert (e.name, e.data.get("why")) == ("busy", m.FLEET)
     with pytest.raises(ApiError) as p:
         w.slots.join_peek()
-    assert why(p) == ("failed", m.FLEET)
+    assert why(p) == ("busy", m.FLEET)
     assert "link.slot_join" not in w.trail.names("core")
 
 
@@ -276,10 +276,10 @@ def test_during_an_install_no_command_and_no_number(w):
     w.admin_device("Pi1")
     w.host_answer("update.state", UpdateState(busy=True))
     e = _issue_refused(w)
-    assert (e.name, e.data.get("why")) == ("failed", m.INSTALLING)
+    assert (e.name, e.data.get("why")) == ("busy", m.INSTALLING)
     with pytest.raises(ApiError) as p:
         w.slots.join_peek()
-    assert why(p) == ("failed", m.INSTALLING)
+    assert why(p) == ("busy", m.INSTALLING)
     assert "link.slot_join" not in w.trail.names("core")
 
 

@@ -54,6 +54,14 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
+def busy(why: str, slot: int | None = None) -> ApiError:
+    """Временное условие (`fleet`, `joining`, `installing`): повтор через секунды имеет смысл — не `failed`,
+    который диспетчер хранит под ключом вызова."""
+    if slot is None:
+        return ApiError("busy", {"why": why})
+    return ApiError("busy", {"why": why, "slot": slot})
+
+
 def step(ctx: Ctx, row: SlotRow, what: SlotRekeyStep, i1: str | None = None) -> None:
     """Шаг смены ключей службы хоста; не `ok` — `HostRefused`."""
     link = _keylink.slot_link(ctx, row.id, row.link_if, row.link_port, row.link_cidr, peers=True)
@@ -139,16 +147,16 @@ def stage(ctx: Ctx, mem: Mem, slot: int, auto: str = "") -> dict[str, Json]:
             raise failed(REKEY_ACTIVE, slot=int(slot))
         if auto != "join":
             if ctx.releases.get().running():
-                raise failed(FLEET)
+                raise busy(FLEET)
             head = ctx.store.state.join_head(int(slot))
             if head is not None and head.state in _JOIN_LIVE:
-                raise failed(JOINING, slot=int(slot))
+                raise busy(JOINING, slot=int(slot))
             for other in ctx.store.rows.all():
                 # сопряжение — новый линк, трафика ещё не несёт: чужая смена ему не помеха
                 if other.id != row.id and _rec.active(ctx, other.id):
                     raise failed(REKEY_ACTIVE, slot=int(other.id))
         if not auto and ctx.host.installing():
-            raise failed(INSTALLING)
+            raise busy(INSTALLING)
         i1 = i1_for(ctx, mem, row, auto)
         step(ctx, row, "stage", i1)
         try:
@@ -397,5 +405,5 @@ def opened(ctx: Ctx, mem: Mem, slot: int) -> Sequence[Out]:
     return out + offers(ctx, mem, slot)
 
 
-__all__ = ["Mem", "NoI1", "ack", "commit", "commit_due", "deliver", "failed", "fix", "go", "i1_for", "link_i1", "next_body",
+__all__ = ["Mem", "NoI1", "ack", "busy", "commit", "commit_due", "deliver", "failed", "fix", "go", "i1_for", "link_i1", "next_body",
            "next_conf", "offers", "opened", "server_i1", "stage", "step", "step_quiet"]

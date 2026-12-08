@@ -9,20 +9,25 @@
 ключей тоже под ним: ключ канала этой сессии выводится из закрытого ключа токена, и держатель токена, перетянувший
 адрес пира на себя, иначе прочёл бы постоянный ключ слота). После кода — только тот шлюз, чей код ввели (его
 эфемерный ключ). Фиксация — `hello` новым ключом в обычной сессии: карантин снят, отложенное прочь. Итог —
-`join_done` или `installed` шлюза.
+`join_done` или `installed` шлюза; `join_done` после снятой сроком записи — тоже «шлюз настроен», как `installed`.
+
+Отказ после заведения устройства «Шлюз N» (транзакция принятия не прошла, устройство уже в строке другого слота)
+снимает это устройство: иначе каждый повтор кода заводил бы ещё одно, а возврат заявки о нём не знает. Отказ
+заведения (`no_seat`, `pool_full`, `restart_pending`) — `failed{device}` с этим кодом.
 """
 from __future__ import annotations
 
 import logging
 from functools import partial
 
-from awgbot.agent.access.model import DeviceId
+from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.join import _close, _rec
 from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
+from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident, sas
 from awgbot.agent.wire.gwchan import check
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -46,11 +51,63 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     token, joined = ctx.parts.bot.code_token(SlotId(int(slot)))
     if kind in ("new", "replace") and dev_id in ("new", None):
         name = str(rec.get("name") or "") if kind == "new" else ""
-        dev_id = made = int(ctx.devices.add(admin.id, name or _rec.new_name(slot)).id)
+        made = _add(ctx, admin.id, name or _rec.new_name(slot))
+        dev_id = made
+    try:
+        _accept(ctx, mem, slot, rec, row, dev_id, made, token)
+    except BaseException:
+        if made:
+            _discard(ctx, made)
+        raise
+    # токен заявки — секретом слота только после коммита кода; не вышло — доведут шаг старта и такт хвостов, а до
+    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний). Переносится ровно прочитанное
+    # до кода: под тем же замком его никто не сменил, а перечитывать файл незачем
+    if joined:
+        ctx.parts.bot.carry(SlotId(int(slot)), token)
+    try:
+        ctx.parts.rekey.join_stage(SlotId(int(slot)))
+    except (HostRefused, ApiError) as e:
+        log.warning("slots: сопряжение слота %s — смена ключей после кода не начата: %s", slot, e)
+    log.info("slots: сопряжение слота %s — код верный (%s)", slot, kind)
+
+
+_ADD_REFUSED = frozenset({"no_seat", "pool_full", "restart_pending"})
+
+
+def _add(ctx: Ctx, profile: ProfileId, name: str) -> int:
+    """Новое устройство администратора; отказ заведения по договору нижнего — `failed{device: <его код>}`."""
+    try:
+        return int(ctx.devices.add(profile, name).id)
+    except ApiError as e:
+        got = e.data.get("why")
+        if e.name == "failed" and got in _ADD_REFUSED:
+            raise ApiError("failed", {"why": DEVICE, "device": got}) from None
+        raise
+
+
+def _discard(ctx: Ctx, made: int) -> None:
+    """Устройство, заведённое этим кодом, — прочь после отказа принятия. Не снялось — строка журнала, отказ —
+    прежний."""
+    try:
+        if not ctx.devices.discard(DeviceId(made)):
+            log.warning("slots: устройство %s, заведённое кодом, после отказа не снято", made)
+    except (ApiError, HostRefused) as e:
+        log.warning("slots: устройство %s, заведённое кодом, после отказа не снято: %s", made, e)
+
+
+def _accept(ctx: Ctx, mem: _rec.Mem, slot: int, rec: _rec.Rec, row: SlotRow | None, dev_id: Json, made: int,
+            token: str) -> None:
+    """Строка слота и запись заявки одной транзакцией."""
+    kind = rec.get("kind")
     try:
         dev = ctx.devices.get(DeviceId(int(str(dev_id))))
     except (ApiError, ValueError):
         raise ApiError("failed", {"why": DEVICE, "device": "foreign"}) from None
+    pair = [int(d.id) for d in ctx.devices.pair(dev.id)] or [int(dev.id)]
+    other = ctx.store.rows.of_devices(pair)
+    if other is not None and other.id != int(slot):
+        # устройство уже в строке другого слота (её завёл код другой заявки): строка вторая не встанет
+        raise ApiError("failed", {"why": DEVICE, "device": "busy"})
     live = mem.live.get(int(slot)) or {}
     with ctx.store.tx():
         if kind == "new":
@@ -74,16 +131,6 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
         ctx.parts.bot.after_code(SlotId(int(slot)), token, rec.get("bot_me"))
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
-    # токен заявки — секретом слота только после коммита кода; не вышло — доведут шаг старта и такт хвостов, а до
-    # тех пор раздел `bot` не уходит (отметка о токене заявки, секрет слота — прежний). Переносится ровно прочитанное
-    # до кода: под тем же замком его никто не сменил, а перечитывать файл незачем
-    if joined:
-        ctx.parts.bot.carry(SlotId(int(slot)), token)
-    try:
-        ctx.parts.rekey.join_stage(SlotId(int(slot)))
-    except (HostRefused, ApiError) as e:
-        log.warning("slots: сопряжение слота %s — смена ключей после кода не начата: %s", slot, e)
-    log.info("slots: сопряжение слота %s — код верный (%s)", slot, kind)
 
 
 def _descriptor(ctx: Ctx) -> list[Json]:
@@ -212,6 +259,18 @@ def installed(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     до этого слова), если этим процессом сопряжение слота ещё не доводилось."""
     if finish(ctx, mem, slot) or int(slot) in mem.done:
         return
+    _told(ctx, mem, slot)
+
+
+def done(ctx: Ctx, mem: _rec.Mem, slot: int, join: str) -> None:
+    """`join_done` шлюза: его заявка — её конец; записи нет вовсе (снята сроком «нет итога» сутки) — шлюз всё же
+    дошёл: «шлюз настроен» тем же путём, что `installed`. Запись другой заявки — не его итог: ничего."""
+    if finish(ctx, mem, slot, join) or int(slot) in mem.done or _rec.get(ctx, slot).get("id"):
+        return
+    _told(ctx, mem, slot)
+
+
+def _told(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     if ctx.store.rows.get(int(slot)) is None:
         return
     who = ctx.parts.bot.bot(SlotId(int(slot))).identity
@@ -225,4 +284,4 @@ def installed(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     mem.done.add(int(slot))
 
 
-__all__ = ["accept", "finish", "installed", "linked", "next_body", "ok_body", "secrets_out"]
+__all__ = ["accept", "done", "finish", "installed", "linked", "next_body", "ok_body", "secrets_out"]

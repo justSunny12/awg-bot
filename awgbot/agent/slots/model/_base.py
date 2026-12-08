@@ -46,7 +46,9 @@ RekeyStage = Literal["", "staged", "asked", "going", "switched", "declined"]
 RekeyAuto = Literal["", "i1", "join"]                    # смена без вопроса: довоз I1 / после кода сопряжения
 RekeyFail = Literal["not_raised", "commit_failed", "timeout", "restart", "refused"]
 BotBad = Literal["form", "server", "taken", "refused"]   # чем токен не годится
-DeviceBad = Literal["foreign", "busy", "twin", "no_key"]
+# устройство не годится слоту: чужое, занято слотом или открытой заявкой другого номера, двойник, без ключа;
+# последние три — отказ заведения нового устройства верным кодом (`devices.add`)
+DeviceBad = Literal["foreign", "busy", "twin", "no_key", "no_seat", "pool_full", "restart_pending"]
 # envelope.Broken + сессия: нет hello за срок, ключ не того слота, вытеснена второй сессией, ввод-вывод
 ChannelFault = Literal["too_long", "not_message", "damaged", "signature", "no_kind", "replay", "nonce",
                        "hello_timeout", "wrong_slot", "displaced", "io"]
@@ -388,17 +390,19 @@ class FeedsHeld:
 
 
 # ── отказы `failed{why}` (общая форма отказа службы хоста — `proto.errors.HostRefusal`) ──
+# временные условия (`fleet`, `joining`, `installing`) — `busy{why}`: повтор через секунды имеет смысл, а `failed`
+# диспетчер хранит под ключом вызова — повтор тем же ключом получил бы сохранённый отказ
 NO_SLOT: Final = "no_slot"                 # такого слота нет
 NO_ADMIN: Final = "no_admin"               # профиля администратора ещё нет
 LIMIT: Final = "limit"                     # слот не завести; data: {limit: <CanAdd.why>, max: int}
 DEVICE: Final = "device"                   # устройство не годится слоту; data: {device: DeviceBad}
 NO_DEVICE: Final = "no_device"             # у слота нет годного устройства: VPN-транзиту без аплинка не работать
-FLEET: Final = "fleet"                     # идёт набор обновлений
-JOINING: Final = "joining"                 # идёт подключение шлюза командой; data: {slot: SlotId}
+FLEET: Final = "fleet"                     # `busy`: идёт набор обновлений
+JOINING: Final = "joining"                 # `busy`: идёт подключение шлюза командой; data: {slot: SlotId}
 JOINED: Final = "joined"                   # код уже принят: сопряжение не отменить
 REKEY_ACTIVE: Final = "rekey_active"       # смена ключей уже идёт; data: {slot: SlotId}
 LINE: Final = "line"                       # шлюз на другой линии выпусков — сначала обновить; data: {need: Version}
-INSTALLING: Final = "installing"           # служба хоста отвечает «идёт установка» (`update.state().busy`)
+INSTALLING: Final = "installing"           # `busy`: служба хоста отвечает «идёт установка» (`update.state().busy`)
 LAN_NEEDED: Final = "lan_needed"           # «за шлюзом — без VPN» требует локальной подсети
 LAN_REFUSED: Final = "lan_refused"         # ни одной годной подсети: список прежний; data: {refused: list[LanRefused]}
 BOT: Final = "bot"                         # токен не годится; data: {bot: BotBad}

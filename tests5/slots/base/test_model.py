@@ -119,7 +119,7 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("RekeyStage", {"", "staged", "asked", "going", "switched", "declined"}),
     ("RekeyAuto", {"", "i1", "join"}),
     ("BotBad", {"form", "server", "taken", "refused"}),
-    ("DeviceBad", {"foreign", "busy", "twin", "no_key"}),
+    ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full", "restart_pending"}),
     ("DeliveryState", {"none", "sent", "ok", "failed"}),
     ("Unbuilt", {"no_device", "conf", "wide_net", "admin", "host"}),
     ("DriftKind", {"env", "contract", "admin_missing", "admin_alien", "admin_gone"}),

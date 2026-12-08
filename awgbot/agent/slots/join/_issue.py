@@ -1,6 +1,8 @@
 """_issue.py — команда подключения шлюза: номер следующего слота, устройство, линк на ключах токена, токен.
 
-Слот — новый (номер, которого нет ни у строки, ни у другой живой заявки, ни у хвоста) или слот замены. Линк слота
+Слот — новый (номер, которого нет ни у строки, ни у другой живой заявки, ни у хвоста) или слот замены; устройство —
+не занятое ни строкой слота, ни открытой заявкой другого номера (иначе второй верный код упёрся бы в строку первого).
+Линк слота
 сразу встаёт на ключи токена шагом службы хоста `link.slot_join(stage)` со штампом сопряжения (по нему файервол
 держит карантин); при замене прежние конфиги откладываются рядом до `drop` / `revert`. Устройство слота и строка
 слота — только после верного кода (`_accept`). Карантин в файерволе ставится строго (`Filter.refresh`): без него
@@ -36,6 +38,12 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
+def busy(why: str) -> ApiError:
+    """Временное условие (`fleet`, `installing`): повтор через секунды имеет смысл — не `failed`, который диспетчер
+    хранит под ключом вызова."""
+    return ApiError("busy", {"why": why})
+
+
 def not_built() -> HostRefused:
     """Токен из шлюзовой стороны не собрался (нет ключа, обфускации или адреса): шлюзовая сторона не прочитана
     как нужно — отказ чтения службы хоста, а не «команды нет»."""
@@ -47,13 +55,14 @@ def check_fleet(ctx: Ctx) -> None:
     """Набор обновлений идёт (или откатывается): устройство слота в это время не меняется — иначе новое
     устройство унаследовало бы шаг хода прежнего, а откат ждал бы ответа, которого не будет."""
     if ctx.releases.get().running():
-        raise failed(FLEET)
+        raise busy(FLEET)
 
 
 def check_installing(ctx: Ctx) -> None:
-    """Идёт установка, фиксация, откат или восстановление — `installing`; не узнать — отказ службы хоста как есть."""
+    """Идёт установка, фиксация, откат или восстановление — `busy{installing}`; не узнать — отказ службы хоста как
+    есть."""
     if ctx.host.installing():
-        raise failed(INSTALLING)
+        raise busy(INSTALLING)
 
 
 def pending_new(ctx: Ctx) -> list[_rec.Rec]:
@@ -83,8 +92,20 @@ def peek(ctx: Ctx) -> SlotId:
     return SlotId(next_spot(ctx).slot)
 
 
+def joined_devices(ctx: Ctx, but: int | None = None) -> set[int]:
+    """Устройства, названные открытыми заявками (до кода) — кроме заявки номера `but`: новая команда того же номера
+    закрывает прежнюю, и её устройство освобождается."""
+    out: set[int] = set()
+    for r in _rec.all_recs(ctx):
+        dev = r.get("device")
+        if r.get("state") in _rec.OPEN and _rec.num(r, "slot") != but and isinstance(dev, int) \
+                and not isinstance(dev, bool):
+            out.add(dev)
+    return out
+
+
 def device_bad(ctx: Ctx, device: int, slot: int | None) -> DeviceBad | None:
-    """Чем своё устройство не годится слоту; годится — `None`."""
+    """Чем своё устройство не годится слоту `slot` (`None` — новому); годится — `None`."""
     admin = ctx.users.admin()
     if admin is None:
         return "foreign"
@@ -98,9 +119,12 @@ def device_bad(ctx: Ctx, device: int, slot: int | None) -> DeviceBad | None:
         return "no_key"                                   # устройство заводил не бот — конфига шлюзу не выдать
     if dev.twin_of is not None:
         return "twin"                                     # двойник окна переезда — не отдельное устройство
-    other = ctx.store.rows.of_devices([int(d.id) for d in ctx.devices.pair(dev.id)] or [int(dev.id)])
+    ids = [int(d.id) for d in ctx.devices.pair(dev.id)] or [int(dev.id)]
+    other = ctx.store.rows.of_devices(ids)
     if other is not None and other.id != slot:
         return "busy"
+    if joined_devices(ctx, slot).intersection(ids):
+        return "busy"                                     # его уже назвала открытая заявка другого номера
     return None
 
 
@@ -108,8 +132,9 @@ def candidates(ctx: Ctx) -> list[Candidate]:
     admin = ctx.users.admin()
     if admin is None:
         return []
+    joined = joined_devices(ctx)
     return [Candidate(id=d.id, name=str(d.name)[:64], address=d.address) for d in ctx.devices.of_profile(admin.id)
-            if d.keyed and not d.gateway and d.twin_of is None]
+            if d.keyed and not d.gateway and d.twin_of is None and int(d.id) not in joined]
 
 
 def name_of(ctx: Ctx, slot: int, row_device: int | None, device: int | None) -> str:
@@ -169,5 +194,5 @@ def new_id() -> str:
     return secrets.token_hex(8)
 
 
-__all__ = ["candidates", "check_fleet", "check_installing", "command", "device_bad", "failed", "name_of",
-           "new_id", "next_spot", "not_built", "peek", "pending_new", "token"]
+__all__ = ["busy", "candidates", "check_fleet", "check_installing", "command", "device_bad", "failed",
+           "joined_devices", "name_of", "new_id", "next_spot", "not_built", "peek", "pending_new", "token"]

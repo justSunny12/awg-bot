@@ -13,8 +13,9 @@
 документа свой (маршрутизация — активный слот, файервол — фильтр входа), зовут
 `channel_touch`.
 
-Общее: слота нет — `failed{why: no_slot}`; шаг службы хоста не сделан (занята, недоступна, отказ или срок
-исполнителя) — `unavailable{via: "core", op, code, why, detail}`
+Общее: слота нет — `failed{why: no_slot}`; временное условие (`fleet`, `joining`, `installing`) — `busy{why}`:
+повтор через секунды имеет смысл (`failed` диспетчер хранит под ключом вызова); шаг службы хоста не сделан
+(занята, недоступна, отказ или срок исполнителя) — `unavailable{via: "core", op, code, why, detail}`
 (`proto.errors.HostRefusal`). Правила операций — пометки `@rule` / `@internal` (`access.model`): операции
 администратора — роль `admin`, действия — только из чата бота (`CHAT`, как прежний перечень `BOT_ACTS`);
 операции модулей — `@internal`. Класс времени: без пометки — мгновенно (база и память) либо чтение службы
@@ -156,8 +157,8 @@ class Api(Protocol):
     def rekey(self, slot: SlotId) -> RekeyStarted:
         """Выпустить новые ключи линка и предложить их шлюзу; живые не тронуты, пока шлюз не согласится. Шлюз не
         на связи — предложение уйдёт при подключении. Отказы: `rekey_active` (`data.slot`), `line` (шлюз на другой
-        линии выпусков, `data.need`), `joining`, `fleet`, `installing` (служба хоста отвечает «идёт установка»:
-        `update.state().busy`); ключи не выпущены — `unavailable`."""
+        линии выпусков, `data.need`); `busy`: `joining` (`data.slot`), `fleet`, `installing` (служба хоста отвечает
+        «идёт установка»: `update.state().busy`); ключи не выпущены — `unavailable`."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
@@ -337,19 +338,21 @@ class Api(Protocol):
     @read(secret=True)
     @rule(ADMINS)
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
-        """Команда подключения заявки заново — та же, что выдана (`None` — заявки нет или команда не собралась).
-        Ответ — секрет (в команде закрытый ключ шлюзовой стороны). Ходит к службе хоста."""
+        """Команда подключения заявки заново — та же, что выдана, пока код не введён и срок не вышел (`waiting`,
+        `connected`); `None` — заявки нет, код принят (`accepted`, `linked`: шлюзовая сторона линка уже на постоянных
+        ключах), срок вышел или команда не собралась. Ответ — секрет (в команде закрытый ключ шлюзовой стороны).
+        Ходит к службе хоста."""
 
     @read
     @rule(ADMINS)
     def join_peek(self) -> SlotId:
-        """Номер слота, который получит следующая команда нового подключения. Отказы: `fleet`, `installing`,
-        `limit` (`data.limit`, `data.max`)."""
+        """Номер слота, который получит следующая команда нового подключения. Отказы: `limit` (`data.limit`,
+        `data.max`); `busy`: `fleet`, `installing`."""
 
     @read
     @rule(ADMINS)
     def candidates(self) -> builtins.list[Candidate]:
-        """Устройства администратора, выпущенные ботом и не занятые слотами."""
+        """Устройства администратора, выпущенные ботом и не занятые ни слотами, ни открытыми заявками (до кода)."""
 
     @act(time="script", secret=True)
     @rule(ADMINS, via=CHAT)
@@ -360,8 +363,10 @@ class Api(Protocol):
         получает карантин строго (порт `Filter.refresh`): не обновился — линк назад, `failed{why: filter}`.
         Токен бота шлюзу повезёт документ после верного кода, если он к этому времени записан к заявке номера
         (`join_bot_put`) или стоит у слота; токена нет — шлюз подключается и ждёт токен (`bot_put`). Отказы:
-        `no_admin`, `limit`, `device` (`data.device`), `fleet`, `installing` (служба хоста отвечает «идёт
-        установка»), `release`, `filter`; служба хоста — `unavailable`. Событие `evt_gateway_join_progress{issued}`."""
+        `no_admin`, `limit`, `device` (`data.device`; `busy` — устройство в строке слота или в открытой заявке
+        другого номера), `release`, `filter`; `busy`: `fleet`, `installing` (служба хоста отвечает «идёт
+        установка»); служба хоста — `unavailable`. Прерванная выдача (линк на ключах токена, записи заявки нет)
+        возвращается сразу либо шагом старта и тактом `slots.links`. Событие `evt_gateway_join_progress{issued}`."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
@@ -369,8 +374,11 @@ class Api(Protocol):
         """Код с экрана шлюза. Не совпал — шлюзу «код не совпал»; верный — живой сессии сопряжения секреты и
         новые ключи, строка слота записана, устройство стало шлюзом; три неверных кода и вышедший срок
         закрывают заявку (шлюзу — отказ, линк — назад; не вернулся — `revert.ok = False`, такт повторит). Отказ
-        после кода — `failed{why: device}` либо `unavailable`; файл секретов не читается — `failed{why: bot}`
-        (`data.bot = refused`): код не принят, попытка не потрачена. События `evt_gateway_join_progress`."""
+        после кода — `failed{why: device}` (`data.device`: `foreign` — устройства заявки нет, `busy` — оно уже в
+        строке другого слота; отказ заведения нового устройства — `no_seat`, `pool_full`, `restart_pending`) либо
+        `unavailable`; файл секретов не читается — `failed{why: bot}` (`data.bot = refused`). При любом отказе код
+        не принят, попытка не потрачена, устройство, заведённое этим кодом, снято. События
+        `evt_gateway_join_progress`."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
