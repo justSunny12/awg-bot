@@ -255,7 +255,7 @@ cmd_update() {
     core_stop
     parts_down
     trap update_rescue EXIT
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
+    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code ! -name .drop-code \
         ! -name .prev-data ! -name .release \
         -exec mv -t "$UPDATE_PREV" {} + \
         || die "прежний код не отодвинулся — обновление отменено"
@@ -438,23 +438,45 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     # ним — последним шагом, когда прежний код и обвязка уже на месте: юнит бота
     # прежней версии после daemon-reload может запуститься сразу; nounits — их
     # вернёт снимок данных, второй раз не нужно.
-    local prev="$1" _rc=0 _kernel=0
-    # текущий код удаляется только под полный прежний: иначе хост остался бы без кода
-    if [[ ! -f "$prev/awg-bot.sh" || ! -f "$prev/awgbot/__main__.py" ]]; then
-        warn "прежний код в $prev неполон — текущий оставлен на месте"
-        return 1
+    # Подмена — переименованиями, двумя шагами журнала возврата (prevreturn.sh): нынешнее —
+    # в .drop-code (шаг out), прежнее — на место (шаг code); шаг, уже записанный в журнал,
+    # доводка не повторяет. awg-bot.sh и install уходят последними и приходят первыми:
+    # окно «скрипта доводки нет на диске» — четыре переименования, а не удаление дерева.
+    # Без журнала (ловушка первой половины, восстановление) .drop-code уходит здесь же.
+    local prev="$1" _rc=0 _kernel=0 drop="$PREV_RETURN_DROP" f n
+    if ! prev_return_has step out; then
+        prev_code_whole "$prev" || return 1
+        # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
+        # кода, и откат их не трогает — об этом строкой, а не молча (пока подмена не начиналась)
+        if [[ ! -e "$drop" && -f "$prev/install/awg.lock" && -f "$INSTALL_DIR/install/awg.lock" ]] \
+           && ! cmp -s "$prev/install/awg.lock" "$INSTALL_DIR/install/awg.lock"; then
+            _kernel=1
+        fi
+        mkdir -p "$drop"
+        while IFS= read -r -d '' f; do
+            n="${f##*/}"
+            case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code|install|awg-bot.sh) continue ;; esac
+            rm -rf "${drop:?}/$n"; mv -f "$f" "$drop/" 2>/dev/null || true
+        done < <(find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+        for n in install awg-bot.sh; do
+            if [[ -e "$INSTALL_DIR/$n" || -L "$INSTALL_DIR/$n" ]]; then
+                rm -rf "${drop:?}/$n"; mv -f "$INSTALL_DIR/$n" "$drop/" 2>/dev/null || true
+            fi
+        done
+        prev_return_step step out
     fi
-    # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
-    # кода, и откат их не трогает — об этом строкой, а не молча
-    if [[ -f "$prev/install/awg.lock" && -f "$INSTALL_DIR/install/awg.lock" ]] \
-       && ! cmp -s "$prev/install/awg.lock" "$INSTALL_DIR/install/awg.lock"; then
-        _kernel=1
+    if ! prev_return_has step code; then
+        for n in awg-bot.sh install; do
+            if [[ -e "$prev/$n" || -L "$prev/$n" ]]; then mv -f "$prev/$n" "$INSTALL_DIR/" 2>/dev/null || true; fi
+        done
+        while IFS= read -r -d '' f; do
+            n="${f##*/}"
+            case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code) continue ;; esac
+            mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
+        done < <(find "$prev" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+        prev_return_step step code
     fi
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
-        ! -name .prev-data ! -name .release \
-        -exec rm -rf {} + 2>/dev/null || true
-    ( shopt -s dotglob; mv "$prev"/* "$INSTALL_DIR"/ 2>/dev/null ) || true
-    rm -rf "$prev"
+    if [[ "$PR_ON" != "1" ]]; then rm -rf "$drop" "$prev"; fi
     # сохранённый архив выпуска — версии, которую только что сняли: набору шлюза он не годится
     local back_ver
     back_ver="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$INSTALL_DIR/awgbot/__version__.py" 2>/dev/null)" || back_ver=""
@@ -462,7 +484,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
           && "$(head -n1 "$INSTALL_DIR/.release/version" 2>/dev/null)" != "${back_ver%%$'\n'*}" ]]; then
         rm -rf "$INSTALL_DIR/.release"
     fi
-    [[ "$_kernel" -eq 1 ]] && warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"
+    if [[ "$_kernel" -eq 1 ]]; then warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"; fi
     # Копии скриптов в /usr/local/sbin — тоже код: ensure_host_autostart уже
     # могла положить скрипты новой версии, и прежний бот остался бы при чужой
     # обвязке (её выполняют юниты при загрузке)
@@ -535,23 +557,21 @@ post_update_rescue() {  # ловушка второй половины обно�
         fi
     fi
     if [[ "$keep" -eq 0 ]]; then
-        venv_rollback
         if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
             warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
-            local units=""                 # снимок этого прогона вернёт юниты сам (ниже)
-            if [[ "$data_back" -eq 1 ]]; then
-                units="nounits"
+            if prev_code_whole "$AWG_UPDATE_PREV"; then
+                # снимок этого прогона вернёт юниты сам; итог, отметки и метку для агента — исполнитель
+                prev_return_begin rescue "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
+                    "$AWG_UPDATE_PREV" "$(prev_return_env)" "$data_back" ""
+                prev_return_run || true
+                parts_start || true
+                return 0
             fi
-            if restore_prev_code "$AWG_UPDATE_PREV" "$units"; then back=1; else prev_data_unstage; fi
+            venv_rollback
+            prev_data_unstage
         else
+            venv_rollback
             warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
-        fi
-    fi
-    if [[ "$back" -eq 1 && "$data_back" -eq 1 ]]; then
-        if prev_data_put; then
-            data=1; prev_data_gone
-        else
-            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
     fi
     update_guard_disarm                    # сторож этого прогона, если успел встать: откат уже здесь
@@ -634,7 +654,7 @@ update_post_mark() {  # первой строкой второй половин�
 }
 
 update_post_return() {  # старт службы с отметкой второй половины и без сторожа: прежняя версия — на место (из ExecStartPre)
-    local ver prev cur was with_data=0 units=""
+    local ver prev cur was with_data=0
     ver="$(post_get VERSION)"; prev="$(post_get PREV)"; cur="$(tree_version "$INSTALL_DIR")"
     AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
     was="$(tree_version "$AWG_UPDATE_PREV")"
@@ -646,7 +666,7 @@ update_post_return() {  # старт службы с отметкой второ
     # снимок без meta — недоснятый: снимком не считается, а секреты в нём лежат
     if [[ -d "$PREV_DATA" && ! -f "$PREV_DATA/meta" ]]; then prev_data_gone; fi
     if prev_data_for "$prev" && ! prev_data_sealed; then
-        with_data=1; units="nounits"
+        with_data=1
         if ! prev_data_verify; then
             warn "снимок данных v$prev повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
             rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
@@ -661,22 +681,15 @@ update_post_return() {  # старт службы с отметкой второ
     # из ExecStartPre: юнит, которого у прежней версии не было, — только с автозагрузки (как у сторожа)
     IN_CORE_START=1
     parts_pause
-    venv_rollback
-    if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
+    if ! prev_code_whole "$AWG_UPDATE_PREV"; then
+        venv_rollback
         prev_data_unstage
         rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
         parts_resume
         return 0
     fi
-    if [[ "$with_data" -eq 1 ]]; then
-        if prev_data_put; then
-            log "данные и юниты v$prev возвращены из снимка"
-            prev_data_gone
-        else
-            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
-        fi
-    fi
-    rm -f "$UPDATE_POST" "$UPDATE_RUNNING"
+    prev_return_begin post "$ver" "$was" "$AWG_UPDATE_PREV" "$(prev_return_env)" "$with_data" ""
+    prev_return_run || true
     parts_resume
     return 0
 }
@@ -931,34 +944,17 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         core_stop
         parts_down
     fi
-    local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
-    if [[ "$with_data" -eq 1 ]]; then units="nounits"; fi
-    if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
+    if ! prev_code_whole "$AWG_UPDATE_PREV"; then
         prev_data_unstage
         rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
         if [[ "$how" == "nostart" ]]; then parts_resume; else parts_start || true; fi
         return 1
     fi
-    venv_rollback
-    # Метка отката — сразу за кодом: из ExecStartPre до удаления окружения дело может
-    # не дойти (обрыв питания, kill -9), а прежнему процессу она нужна. Окно, за
-    # которое новая версия не вышла на связь, — в метке: уведомление пишет вернувшийся
-    # код, и своё умолчание он назвал бы вместо настроенного окна
-    agent_mark_put "$UPDATE_ROLLED" "$(printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}' "$(json_str "$ver")" \
-        "$(json_str "$prev")" "$(json_str "$(date -Iseconds)")" "$UPDATE_GUARD_MIN")"$'\n' || true
-    if [[ "$with_data" -eq 1 ]]; then
-        # исход называет метка отката: отметка ожидания итога в возвращённой базе — прочь
-        if prev_data_put pending; then
-            log "данные и юниты v$was возвращены из снимка"
-            prev_data_gone
-        else
-            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
-        fi
-    fi
-    rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
-    # окружение новой версии — прочь; из ExecStartPre — потом (следующая уборка)
+    # Метка отката (с окном сторожа) — сразу за кодом, исход называет она: отметка ожидания итога
+    # в возвращённой базе — прочь (pending); окружение новой версии из ExecStartPre — потом (следующая уборка)
+    prev_return_begin guard "$ver" "$was" "$AWG_UPDATE_PREV" "$(prev_return_env)" "$with_data" pending "$UPDATE_GUARD_MIN"
+    prev_return_run || true
     if [[ "$how" == "nostart" ]]; then parts_resume; return 0; fi
-    venv_prune
     parts_start || true
     return 0
 }
@@ -1194,30 +1190,15 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     # ход набора нынешней базы — нынешним кодом, пока он на месте: возвращённая база доведёт его до итога
     if [[ "$data" -eq 1 ]]; then prev_data_carry_take; fi
     warn "откат набора — возвращаю v${prev:-?}"
-    local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
-    if [[ "$data" -eq 1 ]]; then
-        units="nounits"
-    fi
-    if ! restore_prev_code "$src" "$units"; then
+    if ! prev_code_whole "$src"; then
         prev_data_unstage
         update_guard_rearm "$timed"
         parts_start || true
         return 1
     fi
-    rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — второй (если был) прочь
-    [[ -n "$env" ]] && printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
-    venv_rollback
-    if [[ "$data" -eq 1 ]]; then
-        if prev_data_put carry; then
-            log "данные и юниты v${prev:-?} возвращены из снимка"
-            prev_data_gone
-        else
-            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
-        fi
-    fi
-    rm -f "$UPDATE_HOLD_FILE"
-    venv_prune
-    rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK"
+    # источник и второй (если был), удержание, сторож, окружение и ход набора в возвращённой базе — исполнитель
+    prev_return_begin revert "$(tree_version "$INSTALL_DIR")" "$(tree_version "$src")" "$src" "$env" "$data" carry
+    prev_return_run || true
     parts_start || true
     return 0
 }

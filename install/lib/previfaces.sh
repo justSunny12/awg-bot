@@ -166,6 +166,21 @@ iface_fixed_halt() {  # iface_fixed_halt НЫНЕШНИЙ_КАТАЛОГ «ИЗ�
     return 0
 }
 
+iface_halted_add() {  # iface_halted_add «ЮНИТ:КАК …» — после iface_fixed_halt: остановленные прерванным проходом возврата (журнал) — к своим
+    # Доводка застаёт такой юнит стоящим, а интерфейс снятым: своя остановка назвала бы его «не поднят» или
+    # «не работал» — запустит его и скажет о нём записанное первым проходом. Строка журнала не по форме — мимо
+    local e u
+    for e in $1; do
+        u="${e%:*}"
+        [[ "$u" =~ ^awg-[A-Za-z0-9@_.-]+\.service$ ]] || continue
+        case "${e##*:}" in down|none|kept) ;; *) continue ;; esac
+        IFACE_HALTED="${IFACE_HALTED// $u:down / }"; IFACE_HALTED="${IFACE_HALTED// $u:none / }"
+        IFACE_HALTED="${IFACE_HALTED// $u:kept / }"; IFACE_HALTED="$IFACE_HALTED$e "
+        IFACE_IDLE="${IFACE_IDLE// $u / }"
+    done
+    return 0
+}
+
 iface_unit_run() {  # iface_unit_run start|restart ЮНИТ — 0: исполнено; 2: поставлено в очередь (строка — здесь); 1: отказ
     # Из запуска службы хоста прогон обвязки не ждётся никогда: срок её юнита — 15 минут, и столько же — срок
     # запуска службы хоста; ожидание съело бы его целиком

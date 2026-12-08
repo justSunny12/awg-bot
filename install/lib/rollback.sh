@@ -399,15 +399,20 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
     local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
-    local stage_gw="$PD_STAGE_GW" changed="" name dst list
+    local stage_gw="$PD_STAGE_GW" changed="" name dst list e
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
-    # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
+    # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё.
+    # Оба знания — и в журнал возврата: после замены файлов «что вернулось другим» уже не
+    # вычислить, а остановленное первым проходом доводка должна запустить сама
     if [[ -n "$stage_awg" ]]; then
         changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
+        changed="$(prev_data_changed_join "$changed")"
         iface_units_drop_extra "$awg" "$stage_awg"
         iface_kernel_drop_extra "$awg"
         iface_fixed_halt "$awg" "$changed"           # обвязка шлюза: вернувшийся конфиг сама не возьмёт
+        iface_halted_add "$(prev_return_lines halted)"
+        for e in $IFACE_HALTED; do prev_return_note halted "$e"; done
     fi
     # База — поверх, без мига «базы нет»: прежний код над пустым каталогом завёл бы её заново. Сначала
     # хвосты нынешней (-wal, -shm, -journal новой версии поверх прежней базы её испортили бы), затем
@@ -480,6 +485,22 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     prev_units_put "$PREV_DATA/units" || rc=1           # юнита, которого в снимке нет, у прежней версии не было
     systemctl daemon-reload 2>/dev/null || true
     return "$rc"
+}
+
+prev_data_changed_join() {  # prev_data_changed_join ВЫЧИСЛЕННЫЕ → «имя peers|full» по строке: записанные в журнал и вычисленные; новые — в журнал
+    # перечень идёт в имена файлов и юнитов: строка журнала не по форме пропускается
+    local out="" n how
+    while read -r n how; do
+        [[ "$n" =~ ^[A-Za-z0-9_.-]{1,15}$ && ( "$how" == "peers" || "$how" == "full" ) ]] || continue
+        [[ $'\n'"$out" != *$'\n'"$n "* ]] || continue
+        out="$out"$'\n'"$n $how"
+    done <<< "$(prev_return_lines changed)"
+    while read -r n how; do
+        [[ -n "$n" && $'\n'"$out" != *$'\n'"$n "* ]] || continue
+        out="$out"$'\n'"$n $how"
+        prev_return_step changed "$n" "$how"
+    done <<< "$1"
+    printf '%s' "${out#$'\n'}"
 }
 
 prev_data_seal() {  # prev_data_seal КАТАЛОГ_КОДА [ОКРУЖЕНИЕ] — обновление зафиксировано: прежний код — в снимок, срок пошёл
@@ -560,25 +581,16 @@ cmd_rollback() {  # rollback | rollback --forget
     core_stop
     parts_down
     trap rollback_rescue EXIT              # отказ любой команды ниже — части снова вверх
-    if ! restore_prev_code "$code" nounits; then        # юниты вернёт снимок (prev_data_put ниже)
+    if ! prev_code_whole "$code"; then
         prev_data_unstage
         trap 'rm -f "$UPDATE_RUNNING"' EXIT
         parts_start || true
         die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
     fi
-    rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — прочие копии прежнего прочь
-    rm -f "$UPDATE_HOLD_FILE" "$UPDATE_OK"
-    if [[ -n "$env" ]]; then
-        printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
-        venv_rollback
-    fi
-    prev_data_put none || rc=1                       # намеренный возврат: в возвращённой базе обновления нет
-    if [[ "$rc" -eq 0 ]]; then
-        prev_data_gone
-    else
-        warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
-    fi
-    venv_prune
+    # намеренный возврат: в возвращённой базе обновления нет (none); юниты вернёт снимок; прочие копии
+    # прежнего, окружение и снимок — исполнитель
+    prev_return_begin rollback "$(tree_version "$INSTALL_DIR")" "$(tree_version "$code")" "$code" "$env" 1 none
+    prev_return_run || rc=1
     # о каждой части — одна строка (parts_check), итог — одна строка после
     local up=0
     parts_start --quiet || true

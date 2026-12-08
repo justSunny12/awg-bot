@@ -1392,6 +1392,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/restoreswap.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/prevupd.sh"
+. "$SELF_DIR/install/lib/prevreturn.sh"
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────
 ensure_host_autostart() {
@@ -2155,7 +2156,7 @@ case "$VERB" in
     # (снимает его только взявший замок: update_mark_clear — проверка --check и сторож без дела чужой pid не трогают)
     # ExecStartPre (--start): части, остановленные прерванным откатом, поднимаются в конце любого исхода
     # и восстановление из копии, оборванное вместе с хостом, — по его журналу, пока служба хоста не поднялась
-    __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; fi
+    __update_guard)   if [[ "${1:-}" == "--start" ]]; then restore_settle_start; prev_return_settle_start; fi
                       cmd_update_guard "$@" && _rc=0 || _rc=$?
                       if [[ "${1:-}" == "--start" ]]; then parts_paused_left; fi
                       update_mark_clear; exit "$_rc" ;;
