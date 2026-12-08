@@ -36,8 +36,7 @@ def _after(ctx: Ctx, table: Table) -> None:
 
 
 def _documents(ctx: Ctx) -> None:
-    ctx.parts.cfg.settle(None)
-    ctx.parts.cfg.deliver(None)
+    ctx.parts.cfg.settle_deliver(None)
 
 
 def lan_nets(ctx: Ctx, table: Table, slot: int, text: LanText) -> LanPut:

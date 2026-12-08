@@ -89,7 +89,7 @@ class Part:
         return record.seen_at(self._ctx, slot)
 
     def session_key(self, slot: SlotId) -> bytes | None:
-        sess = self._reg.live(slot)
+        sess = self._reg.held(slot)                       # фиксация смены ключей сверяет ключ до первого слова
         return None if sess is None else sess.key
 
     # ── слова сервера ────────────────────────────────────────────────────────
@@ -154,17 +154,14 @@ class Part:
 
     # ── такт живости ─────────────────────────────────────────────────────────
     def liveness(self) -> Moment | None:
-        """Порядок прежнего такта: состав слушателей → сессии → роли → сроки смены ключей → сроки заявок → I1 →
-        каждый четвёртый такт сверка доставки (документ, затем фиды, службы соседей, свои списки) и «последний раз
-        на связи». Сбой шага — строка журнала, следующие шаги идут."""
+        """Порядок прежнего такта: состав слушателей → сессии → роли → каждый четвёртый такт сверка доставки
+        (документ, затем фиды, службы соседей, свои списки) и «последний раз на связи». Сроки смены ключей и заявок
+        и I1 — шаги над хостом, свой такт (`jobs.TERMS`). Сбой шага — строка журнала, следующие шаги идут."""
         p = self._ctx.parts
         self._ticks += 1
         self._server.poke()
         self._step("сессии", self._sweep)
         self._step("роли", lambda: self.role(None))
-        self._step("сроки смены ключей", p.rekey.tick)
-        self._step("сроки заявок", p.join.tick)
-        self._step("I1", p.rekey.i1_tick)
         if self._ticks % DELIVER_EVERY == 0:
             self._step("сверка доставки документа", lambda: p.cfg.deliver(None))
             self._step("сверка доставок шлюзу", lambda: p.gw.deliver(None))

@@ -131,7 +131,10 @@ def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Ses
             # открылась (отказ базы, сбой частей), закрывает за вытесненную — иначе запись о сессии и память частей
             # и верхних жили бы до следующего подключения шлюза
             if reg.off(sess) and (sess.opened or took):
-                record.closed(ctx, slot)
+                try:
+                    record.closed(ctx, slot)
+                except Exception as e:                    # noqa: BLE001 — память частей и верхних — всё равно прочь
+                    log.warning("slots: закрытие сессии слота %s не записано: %s", slot, e)
                 _closed(ctx, slot, parts if sess.opened else providers(ctx), ups if sess.opened else riders(ctx))
         log.info("slots: сессия слота %s закрыта", slot)
 

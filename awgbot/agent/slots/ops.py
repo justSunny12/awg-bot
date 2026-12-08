@@ -88,8 +88,7 @@ class Slots:
         _slot.later("документ", lambda: self._document(slot))
 
     def _document(self, slot: SlotId) -> None:
-        self._ctx.parts.cfg.settle(slot)
-        self._ctx.parts.cfg.deliver(slot)
+        self._ctx.parts.cfg.settle_deliver(slot)
 
     def snapshot(self, slot: SlotId) -> Snapshot | None:
         _slot.row_of(self._ctx, slot)
@@ -116,8 +115,7 @@ class Slots:
         c = self._ctx
         if slot is not None:
             _slot.row_of(c, slot)
-        c.parts.cfg.settle(slot)
-        c.parts.cfg.deliver(slot)
+        c.parts.cfg.settle_deliver(slot)
         c.parts.channel.role(slot)
 
     # ── линк ─────────────────────────────────────────────────────────────────

@@ -152,8 +152,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
 
 def touch(ctx: Ctx, slot: SlotId | None, *, role: bool = True) -> None:
     """Вход документа слота (`None` — всех) изменился: пересчитать, доставить шлюзам на связи, слово `role`."""
-    ctx.parts.cfg.settle(slot)
-    ctx.parts.cfg.deliver(slot)
+    ctx.parts.cfg.settle_deliver(slot)
     if role:
         ctx.parts.channel.role(slot)
 
@@ -245,7 +244,7 @@ def closing(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
 
 
 def tick(ctx: Ctx, mem: _rec.Mem) -> None:
-    """Шаг такта `slots.liveness`: вышел срок — закрыть; `closing` — повторить возврат; код верный, а ключи за час
+    """Шаг такта `slots.terms`: вышел срок — закрыть; `closing` — повторить возврат; код верный, а ключи за час
     не встали — откат; линк на постоянных ключах, а итога агента нет сутки — запись снять."""
     for rec in _rec.all_recs(ctx):
         slot, state = _rec.num(rec, "slot"), rec.get("state")

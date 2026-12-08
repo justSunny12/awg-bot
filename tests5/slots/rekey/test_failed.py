@@ -84,12 +84,12 @@ def test_no_hello_on_the_new_keys_in_time_brings_the_old_ones_back_once(w):
     gw, s, nxt = _switched(w)
     w.due()
     w.clock.shift(seconds=SWITCH_S - 10)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert _failed(w) == [], "срок переключения вышел раньше"
     w.trail.clear()
     w.clock.shift(seconds=20)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert _failed(w) == [("timeout", {"slot": 1})], "о сроке переключения — не один раз"
     assert ("link.slot_rekey", "revert") in link_steps(w, link_name(1))
     assert w.slots.rekey_state(1).busy is False
@@ -114,7 +114,7 @@ def test_a_change_without_asking_fails_silently(make):
     for _ in range(12):
         w.clock.shift(hours=6)
         w.live(1)
-        w.tick("slots.liveness")
+        w.tick("slots.terms")
         got = [m for m in s.read() if m.kind == "link_next"]
         if got:
             break

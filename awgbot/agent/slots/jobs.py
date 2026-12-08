@@ -3,7 +3,8 @@
 | имя | вид, расписание | что делает |
 |---|---|---|
 | `slots.channel` | долгая задача (весь срок процесса) | слушатель канала: адреса линков, сессии, первое слово |
-| `slots.liveness` | `Every(30)`, сдвиг 30 % (своя постоянная: настройку периода зонда маршрутизации нижний модуль не читает) | мёртвые сессии и сессии снятых слотов прочь; `role` при смене; сроки смены ключей; сроки заявок и повтор возврата линка; I1 по плану; каждые четыре такта — сверка доставки документа и «последний раз на связи» |
+| `slots.liveness` | `Every(30)`, сдвиг 30 % (своя постоянная: настройку периода зонда маршрутизации нижний модуль не читает) | мёртвые сессии и сессии снятых слотов прочь; `role` при смене; каждые четыре такта — сверка доставки документа и «последний раз на связи» |
+| `slots.terms` | период `monitor` | сроки смены ключей и довоз её слов; сроки заявок и повтор возврата линка; I1 по плану |
 | `slots.rekey_commit` | по просьбе (`OnDemand`): смена ключей просит его через `COMMIT_DELAY_S` после `link_go` (`Timer.after`) | сторона сервера — на новые ключи (`commit`) у всех смен, где `link_go` ушёл, а переключения ещё не было; сессии на прежних ключах закрываются |
 | `slots.deliver` | период `monitor`; будится коммитом и настройками нижних (адреса и аккаунты администратора, ящик, адаптер, резолвер, собственный адрес, имя сервера) | пересчёт и полная сверка доставки документов, снятие подстановок адреса сервера, доказанных при прежнем собственном адресе |
 | `slots.drift` | период `monitor` | расхождение настроек обвязки: событие раз на расхождение, снятие — при возврате |
@@ -13,15 +14,16 @@
 Первые ходы `slots.lanmap` и `slots.smb` — на старте: образы хоста производны от базы, а её могли сменить без
 агента (возврат копии) или образ потерять.
 
-Действуют над хостом (`acts = "host"`): `slots.lanmap`, `slots.smb`, `slots.rekey_commit`, `slots.links`. Такт
-живости делает шаги над хостом (сроки смены ключей и заявок, повтор возврата линка, I1) рядом со снятием сессий —
-пометить его целиком нельзя.
+Действуют над хостом (`acts = "host"`): `slots.terms`, `slots.lanmap`, `slots.smb`, `slots.rekey_commit`,
+`slots.links`. Шаги над хостом (сроки смены ключей и заявок, повтор возврата линка, I1) — свой такт `slots.terms`, а
+не такт живости: тот снимает сессии и шлёт `role`, запрет действий над хостом не должен его глушить.
 
 Сетевых запросов наружу у тактов нет (канал ходит внутри своих линков) — сдвиг ставится только против одновременного
 хода тактов. Слот чужой линии такты доставки пропускают сами части (сессии у него нет).
 """
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Callable, Final
 
@@ -29,8 +31,11 @@ from awgbot.agent.kernel.sched import Every, Job, OnDemand, Period, Task
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.proto.types import Moment
 
+log = logging.getLogger("awgbot.agent.slots")
+
 CHANNEL: Final = "slots.channel"
 LIVENESS: Final = "slots.liveness"
+TERMS: Final = "slots.terms"
 REKEY_COMMIT: Final = "slots.rekey_commit"
 DELIVER: Final = "slots.deliver"
 DRIFT: Final = "slots.drift"
@@ -59,11 +64,20 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
         p.gw.smb_tick()
         return None
 
+    def terms() -> Moment | None:
+        for what, fn in (("сроки смены ключей", p.rekey.tick), ("сроки заявок", p.join.tick), ("I1", p.rekey.i1_tick)):
+            try:
+                fn()
+            except Exception as e:                        # noqa: BLE001 — шаг такта не роняет прочие
+                log.warning("slots: такт сроков — %s: %s", what, e)
+        return None
+
     def rekey_commit() -> Moment | None:
         p.rekey.commit_due()
         return None
 
     return (Job(LIVENESS, Every(LIVENESS_EVERY_S), liveness, jitter=LIVENESS_JITTER_S),
+            Job(TERMS, Period("monitor"), terms, acts="host"),
             Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
             Job(DRIFT, Period("monitor"), drift),
             Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host", at_start=True),
@@ -76,4 +90,4 @@ def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
 
 
 __all__ = ["CHANNEL", "DELIVER", "DELIVER_WAKE", "DRIFT", "LANMAP", "LIVENESS", "LIVENESS_EVERY_S",
-           "LIVENESS_JITTER_S", "REKEY_COMMIT", "SMB", "jobs", "tasks"]
+           "LIVENESS_JITTER_S", "REKEY_COMMIT", "SMB", "TERMS", "jobs", "tasks"]

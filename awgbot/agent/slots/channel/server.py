@@ -296,7 +296,7 @@ class Server:
             log.warning("slots: ключ канала слота %s не прочитан: %s", row.id, e)
             return None
 
-    def _join_key(self, slot: int) -> bytes | None:
+    def _join_key(self, slot: int) -> tuple[IfName, bytes] | None:
         try:
             return self._ctx.parts.join.pairing().key(SlotId(slot))
         except Exception as e:                            # noqa: BLE001 — заявки не узнать: только ключ слота
@@ -344,9 +344,11 @@ class Server:
             return
         ctx.live.channel_add(slot, rx=len(raw_line))
         tried: list[tuple[str, bytes]] = []
-        if joined is not None and (k := self._join_key(joined)) is not None:
-            tried.append(("join", k))
-        if row is not None and (k := self._slot_key(row)) is not None:
+        jk = self._join_key(joined) if joined is not None else None
+        if jk is not None:
+            tried.append(("join", jk[1]))
+        # заявка на линке того же слота (замена): ключ слота — та же шлюзовая сторона, уже прочитанная и испробованная
+        if row is not None and (jk is None or jk[0] != row.link_if) and (k := self._slot_key(row)) is not None:
             tried.append(("slot", k))
         got: dict[str, Json] | None = None
         by, key = "", b""

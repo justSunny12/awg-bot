@@ -51,7 +51,16 @@ class Registry:
             return self._table(sess).get(sess.slot) is sess
 
     def live(self, slot: int) -> Sess | None:
-        """Обычная сессия слота, принявшая приветствие и живая; соединение чужой формы — не она."""
+        """Обычная сессия слота, принявшая приветствие, отправившая первое слово открытия (`role`) и живая;
+        соединение чужой формы — не она. До первого слова сессии нет для слов частей и верхних: иначе их слово
+        стало бы первым — раньше шага смены ключей, и шлюз закрепил бы выбор не тех ключей."""
+        with self._lock:
+            got = self._live.get(int(slot))
+        return got if got is not None and _ready(got) else None
+
+    def held(self, slot: int) -> Sess | None:
+        """Обычная сессия слота, принявшая приветствие и живая, — и до первого слова открытия: её ключ сверяет шаг
+        смены ключей, который идёт раньше первого слова."""
         with self._lock:
             got = self._live.get(int(slot))
         return got if got is not None and got.kind == "slot" and got.opened and got.alive else None
@@ -60,7 +69,7 @@ class Registry:
         """Все сессии, которые `live` назвал бы живыми, — по слотам, одним чтением."""
         with self._lock:
             got = list(self._live.values())
-        return {s.slot: s for s in got if s.kind == "slot" and s.opened and s.alive}
+        return {s.slot: s for s in got if _ready(s)}
 
     def join(self, slot: int) -> Sess | None:
         with self._lock:
@@ -74,6 +83,10 @@ class Registry:
     def of_slot(self, slot: int) -> list[Sess]:
         with self._lock:
             return [s for s in (self._live.get(int(slot)), self._join.get(int(slot))) if s is not None]
+
+
+def _ready(sess: Sess) -> bool:
+    return sess.kind == "slot" and sess.opened and sess.role_sent is not None and sess.alive
 
 
 __all__ = ["Registry"]

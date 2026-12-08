@@ -128,12 +128,14 @@ def _link_i1(ctx: Ctx, mem: _flow.Mem, row: SlotRow) -> tuple[bool, str]:
 
 
 def tick(ctx: Ctx, mem: _flow.Mem) -> None:
-    """Шаг такта `slots.liveness`: только план и стадия; `link_next` — живой сессии сразу."""
+    """Шаг такта `slots.terms`: только план и стадия; `link_next` — живой сессии сразу."""
     ok, want = _flow.server_i1(ctx, mem, cached=True, backoff_s=READ_FAIL_BACKOFF_S)
     if not ok:
         return
     active = _active(ctx)
     rows = sorted(ctx.store.rows.all(), key=lambda r: (r.id == active, r.id))   # резервные, активный последним
+    for gone in set(mem.link_i1) - {r.id for r in rows}:
+        del mem.link_i1[gone]                             # слот снят — его прочитанный I1 больше никому не нужен
     busy = any(_rec.active(ctx, r.id) for r in rows)      # смена ключей идёт (своя или ручная) — ждём итога
     bare = False                                          # у какого-то линка I1 фактически нет
     queued = False                                        # слот раньше по порядку ждёт своей попытки
@@ -200,4 +202,5 @@ def _none_note(ctx: Ctx, want: str, bare: bool) -> None:
         ctx.events.emit(ev.evt_gateway_link_i1_missing, "", {})
 
 
-__all__ = ["READ_FAIL_BACKOFF_S", "RECHECK_S", "RETRY_JITTER", "RETRY_S", "TRIES_WARN", "WINDOW_S", "plan", "state", "tick"]
+__all__ = ["READ_FAIL_BACKOFF_S", "RECHECK_S", "RETRY_JITTER", "RETRY_S", "TRIES_WARN", "WINDOW_S", "plan", "state",
+           "tick"]

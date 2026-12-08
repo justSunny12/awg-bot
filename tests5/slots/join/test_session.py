@@ -212,8 +212,8 @@ def test_the_accepted_join_that_never_links_is_rolled_back_with_nothing_left(w):
     made = w.slots.get(1).device
     w.trail.clear()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert w.slots.list() == [] and w.slots.joins() == []
     assert made not in {d.id for d in w.devices.all()}, "устройство, заведённое кодом, осталось без слота"
     assert UNDO_NEW_FIRST in link_steps(w, link_name(1))
@@ -316,8 +316,8 @@ def test_join_done_of_its_join_finishes_and_is_answered(w):
 def test_a_linked_join_without_an_end_for_a_day_is_dropped_once(w):
     _finished(w)
     w.clock.shift(hours=24, seconds=60)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     failed = w.events("slots").of("evt_gateway_join_failed")
     assert [e.variant for e in failed] == ["stale"] and w.slots.joins() == []
     assert w.slots.get(1).usable is True, "запись без итога сняла и слот"

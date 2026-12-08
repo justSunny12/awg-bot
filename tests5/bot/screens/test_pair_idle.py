@@ -1,5 +1,5 @@
 """Расход пары в покое: сервер и шлюз подключены, серия живости набрана, в мире ничего не меняется — такты
-планировщика (живость маршрутизации и слотов у сервера, замер и отправка снимка у шлюза) за `TICKS` шагов часов
+планировщика (живость маршрутизации и слотов и сроки слотов у сервера, замер и отправка снимка у шлюза) за `TICKS` шагов часов
 зовут службу хоста и пишут в базу роли не больше порога. Порог — замер с запасом: рост сверх него — лишняя работа
 в покое (чтение хоста или запись базы на каждый такт там, где менять нечего).
 
@@ -28,7 +28,7 @@ async def _quiet(p: Pair, ticks: int) -> None:
         p.clock.shift(seconds=WP.BEAT_S)
         for wires in p.wires.values():
             wires.beat(p.now())
-        for job in ("routing.liveness", "slots.liveness"):
+        for job in ("routing.liveness", "slots.liveness", "slots.terms"):
             await asyncio.to_thread(p.server.agent.tick, job)
         for job in ("gw.mon.tick", "gw.mon.push"):
             await asyncio.to_thread(p.gateway.agent.tick, job)

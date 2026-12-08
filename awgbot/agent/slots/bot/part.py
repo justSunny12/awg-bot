@@ -165,8 +165,7 @@ class Bot:
 
 
 def _touch(ctx: Ctx, slot: SlotId) -> None:
-    ctx.parts.cfg.settle(slot)
-    ctx.parts.cfg.deliver(slot)
+    ctx.parts.cfg.settle_deliver(slot)
 
 
 def _restore(ctx: Ctx, slot: int, old: str) -> None:

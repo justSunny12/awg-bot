@@ -1,6 +1,6 @@
 """Заявка сопряжения без шлюза на связи: ввод кода до прихода шлюза, отмена, вышедший срок, неудачный возврат
 линка, перезапуск агента посреди сопряжения, бот шлюза до кода (`join_wait`, `join_code`, `join_cancel`,
-`join_bot_put`, `bot`, такт `slots.liveness`).
+`join_bot_put`, `bot`, такт `slots.terms`).
 
 Цена ошибки: код, введённый раньше прихода шлюза, сжигает попытку или «принимается»; отменённая заявка
 оставляет линк на ключах токена (шлюз с той командой придёт снова), а номер слота — занятым; час прошёл, а
@@ -121,8 +121,8 @@ def test_a_failed_revert_is_in_the_answer_and_the_tick_repeats_it(w):
     # отказ самой операции службы хоста: `Revert.end` пуст, `why` — её код (`HostRefusal.code`, договор `Revert`)
     assert (got.revert.ok, got.revert.end, got.revert.why) == (False, "", "failed"), "неудачный возврат назван удачным"
     w.trail.clear()
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert link_steps(w, link_name(1)).count(UNDO_NEW_FIRST) >= 2, "такт не повторяет возврат линка"
     failed = [e for e in w.events("slots").of(FAILED) if e.variant == "revert_failed"]
     assert len(failed) <= 1, "о неудачном возврате сказано на каждом такте"
@@ -133,8 +133,8 @@ def test_a_failed_revert_by_the_term_is_told_once_with_the_host_refusal(w):
     w.issue()
     _undo_refused(w)
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     failed = [e for e in w.events("slots").of(FAILED) if e.variant == "revert_failed"]
     assert len(failed) == 1, "о неудачном возврате сказано не один раз"
     f = failed[0].fields
@@ -148,9 +148,9 @@ def test_after_the_host_heals_the_tick_finishes_and_stops(w):
         w.slots.join_cancel(1, j.id)
     for op in ("link.slot_join", "link.slot_reset", "link.slot_rollback"):
         w.host_heal(op)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     w.trail.clear()
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert UNDO_NEW_FIRST not in link_steps(w, link_name(1)), "вернувшийся линк возвращают снова"
     assert w.slots.join_peek() == 1
 
@@ -160,7 +160,7 @@ def test_after_the_host_heals_the_tick_finishes_and_stops(w):
 def test_within_the_hour_the_tick_keeps_the_join(w):
     j = w.issue().join
     w.clock.shift(seconds=JOIN_TTL_S - 60)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert [x.id for x in w.slots.joins()] == [j.id]
     assert w.slots.join_wait(1, j.id) == "wait"
 
@@ -169,7 +169,7 @@ def test_after_the_hour_the_tick_closes_the_join_and_takes_the_link_back(w):
     j = w.issue().join
     w.trail.clear()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert w.slots.joins() == [] and w.slots.join_wait(1, j.id) == "gone"
     assert UNDO_NEW_FIRST in link_steps(w, link_name(1)), "линк просроченной заявки остался на ключах токена"
     closed = _progress(w, "closed")
@@ -179,8 +179,8 @@ def test_after_the_hour_the_tick_closes_the_join_and_takes_the_link_back(w):
 def test_the_expiry_is_told_once(w):
     w.issue()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert [e.variant for e in w.events("slots").of(FAILED)] == ["expired"], "о вышедшем сроке — не один раз"
 
 
@@ -216,7 +216,7 @@ def test_after_a_restart_the_hour_still_ends_the_join(w):
     j = w.issue().join
     w2 = w.restart()
     w2.clock.shift(seconds=JOIN_TTL_S + 60)
-    w2.tick("slots.liveness")
+    w2.tick("slots.terms")
     assert w2.slots.join_wait(1, j.id) == "gone"
 
 
@@ -264,7 +264,7 @@ def test_a_rolled_back_new_slot_clears_the_routing_history_of_its_number_with_th
     seen: list[tuple[int, list[int], bool]] = []
     w.up.set("traffic.forget", lambda slot: seen.append((int(slot), [s.id for s in w.slots.list()], tx_open(w))))
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert seen == [(1, [1], True)], "история номера не стёрта вместе с уходом строки в его транзакции"
     assert w.slots.list() == []
 
@@ -275,7 +275,7 @@ def test_a_cancel_or_an_expiry_before_the_code_forgets_nothing(w):
         w.slots.join_cancel(1, j.id)
     w.issue()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert w.trail.of("traffic.forget") == []
 
 
@@ -284,6 +284,6 @@ def test_the_revert_of_a_replacement_forgets_nothing(w):
     accepted(w, kind="replace", slot=1)
     w.trail.clear()
     w.clock.shift(seconds=JOIN_TTL_S + 60)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert w.slots.get(1).replacing is False
     assert w.trail.of("traffic.forget") == []

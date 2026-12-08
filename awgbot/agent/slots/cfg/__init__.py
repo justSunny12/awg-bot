@@ -95,19 +95,25 @@ class Part:
                 if self._sent.get(row.id) == digest:
                     self._sent.pop(row.id, None)
 
+    def settle_deliver(self, slot: SlotId | None) -> None:
+        if slot is None:
+            self._step("порт канала", lambda: chport.tick(self._ctx))
+        self._settle_deliver(slot)
+
     def deliver_tick(self) -> Moment | None:
         c = self._ctx
         self._step("порт канала", lambda: chport.tick(c))
         self._step("подстановки адреса сервера", lambda: c.parts.gw.srv_ep_reset())
-        self._settle_deliver()
+        self._settle_deliver(None)
         return None
 
-    def _settle_deliver(self) -> None:
-        """Пересчёт всех пригодных слотов и доставка живым одним ходом: желаемое слота собирается раз (шлюзовая
-        сторона линка — секрет у службы хоста — читается раз на слот за ход), доставка берёт уже пересчитанное."""
+    def _settle_deliver(self, slot: SlotId | None) -> None:
+        """Пересчёт пригодных слотов (`None` — всех) и доставка живым одним ходом: желаемое слота собирается раз
+        (шлюзовая сторона линка — секрет у службы хоста — читается раз на слот за ход), доставка берёт уже
+        пересчитанное."""
         with self._lock:
             live = set(self._live)
-        for row in self._rows(None):
+        for row in self._rows(slot):
             self._step(f"документ слота {row.id}", functools.partial(self._settle_one, row, row.id in live))
 
     def _settle_one(self, row: SlotRow, live: bool) -> None:
@@ -132,7 +138,7 @@ class Part:
     def _port_moved(self) -> None:
         """Порт канала сменили: прежний остаётся в слушателях, новый уходит шлюзам в разделе `env`."""
         chport.tick(self._ctx)
-        self._settle_deliver()
+        self._settle_deliver(None)
 
     def _step(self, what: str, fn: Callable[[], object]) -> None:
         try:

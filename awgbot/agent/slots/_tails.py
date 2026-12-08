@@ -311,8 +311,7 @@ def _unstamp(ctx: Ctx, n: int) -> None:
 
 
 def _document(ctx: Ctx, slot: SlotId) -> None:
-    ctx.parts.cfg.settle(slot)
-    ctx.parts.cfg.deliver(slot)
+    ctx.parts.cfg.settle_deliver(slot)
 
 
 def _drop_token(ctx: Ctx, n: int, name: str) -> None:
@@ -335,4 +334,5 @@ def _unmark(ctx: Ctx, n: int, pub: str = "") -> None:
         ctx.store.state.removed_put(items)
 
 
-__all__ = ["Tail", "configured", "join_token_name", "link_gw_pub", "marked", "numbers", "stamped", "sweep", "token_name", "tokened"]
+__all__ = ["Tail", "configured", "join_token_name", "link_gw_pub", "marked", "numbers", "stamped", "sweep", "token_name",
+           "tokened"]

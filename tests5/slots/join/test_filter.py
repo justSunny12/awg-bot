@@ -79,6 +79,6 @@ def test_a_refused_revert_leaves_the_firewall_to_its_tick(w):
         got = w.slots.join_cancel(1, j.id)
     assert got.revert.ok is False
     assert data_after(w, last_link(w)), "после отказавшего возврата линка нет коммита «данные» слотов"
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert refreshes(w) == 0, "при неудавшемся возврате файервол сверяется прямым вызовом на каждом такте"

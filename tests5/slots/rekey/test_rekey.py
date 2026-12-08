@@ -1,5 +1,5 @@
 """Смена ключей линка слота без шлюза на связи (`rekey`, `rekey_cancel`, `rekey_state`, `rekey_slots`, такт
-`slots.liveness`, перезапуск агента): старт, отказы, отзыв, срок без решения.
+`slots.terms`, перезапуск агента): старт, отказы, отзыв, срок без решения.
 
 Цена ошибки: сервер переключает линк на новые ключи, пока шлюз о них не знает, — шлюз теряет связь до приезда
 человека; две смены сразу путают ключи двух линков; смена начинается посреди подключения шлюза или обновления и
@@ -181,12 +181,12 @@ def test_a_change_without_a_decision_expires_once(w):
     w.slot(1)
     _rekey(w)
     w.clock.shift(hours=REKEY_TTL_H - 1)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert w.slots.rekey_state(1).busy is True, "смена снята раньше срока"
     w.trail.clear()
     w.clock.shift(hours=2)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     assert w.slots.rekey_state(1).busy is False
     steps = link_steps(w, link_name(1))
     assert ("link.slot_rekey", "commit") not in steps and any(s[0] == "link.slot_rekey" for s in steps)

@@ -41,8 +41,8 @@ def test_without_a_server_i1_the_change_goes_without_one(w):
 def test_no_i1_anywhere_is_told_once(w):
     w.slot(1)
     w.slot(2)
-    w.tick("slots.liveness")
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
+    w.tick("slots.terms")
     got = _missing(w)
     assert len(got) == 1 and got[0].fields == {}, "«у пользователей нет I1» — не один раз на сервер"
     assert w.slots.link(1).i1.state == "server_none"
@@ -51,7 +51,7 @@ def test_no_i1_anywhere_is_told_once(w):
 def test_no_server_i1_while_the_link_holds_one_is_silent(w):
     """Пока у линка стоит прежний I1, молчим: его снимет смена ключей."""
     w.slot(1, i1=I1_LINE)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert _missing(w) == []
 
 
@@ -60,14 +60,14 @@ def test_an_unreadable_server_interface_is_not_no_i1(w):
     from awgbot.proto.errors import ApiError
     w.slot(1)
     w.low.peers.reset("params").raises("params", ApiError("failed", {"why": "no_iface"}))
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert _missing(w) == []
 
 
 def test_the_link_i1_is_set_when_the_link_holds_the_server_one(make):
     w = make(server_i1=I1_LINE)
     w.slot(1, i1=I1_LINE)
-    w.tick("slots.liveness")
+    w.tick("slots.terms")
     assert w.slots.link(1).i1.state == "set"
     assert _missing(w) == []
     assert [s for s in link_steps(w, link_name(1)) if s == ("link.slot_rekey", "commit")] == []
@@ -78,7 +78,7 @@ def _days_of_ticks(w, days=3):
     for _ in range(days * 4):
         w.clock.shift(hours=6)
         w.live(1)
-        w.tick("slots.liveness")
+        w.tick("slots.terms")
 
 
 def test_a_link_without_the_server_i1_gets_it_by_a_change_without_asking(make):

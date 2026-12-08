@@ -145,13 +145,15 @@ async def alive(p: Pair, ticks: int = UP_STREAK, *, step_s: int = BEAT_S, uplink
     """Слоты пары живы `ticks` тактов подряд: на каждом часы вперёд на `step_s`, провода всех шлюзов рукопожались
     в этот момент (`uplink` — и аплинки, иначе аплинк молчит со дня подключения), затем такты живости сервера —
     выбора маршрутизации (`routing.liveness`: зонды по политике модели хоста) и сессий слотов
-    (`slots.liveness`: роль, сроки, мёртвые сессии). Серия `UP_STREAK` удачных — доступ «работает»."""
+    (`slots.liveness`: роль, мёртвые сессии; `slots.terms`: сроки заявок и смены ключей). Серия `UP_STREAK` удачных
+    — доступ «работает»."""
     for _ in range(ticks):
         p.clock.shift(seconds=step_s)
         for wires in p.wires.values():
             (wires.beat if uplink else wires.link.beat)(p.now())
         await _tick(p.server, "routing.liveness")
         await _tick(p.server, "slots.liveness")
+        await _tick(p.server, "slots.terms")
 
 
 async def fall(p: Pair, gateways: Sequence[int], ticks: int) -> None:

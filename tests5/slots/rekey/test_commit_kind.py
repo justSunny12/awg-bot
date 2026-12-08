@@ -28,7 +28,7 @@ def test_a_declined_change_without_asking_is_a_data_commit_of_slots(make):
     for _ in range(12):
         w.clock.shift(hours=6)
         w.live(1)
-        w.tick("slots.liveness")
+        w.tick("slots.terms")
         got = [m for m in s.read() if m.kind == "link_next"]
         if got:
             break

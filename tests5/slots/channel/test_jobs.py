@@ -16,7 +16,7 @@ from awgbot.agent.kernel.sched import TASK_STOP_S, Every, OnDemand, Period
 
 from ._make import HOST_ACTS, TASK, again, listening, until
 
-JOBS = {"slots.liveness", "slots.deliver", "slots.drift", "slots.lanmap", "slots.links", "slots.smb",
+JOBS = {"slots.liveness", "slots.terms", "slots.deliver", "slots.drift", "slots.lanmap", "slots.links", "slots.smb",
         "slots.rekey_commit"}
 DELIVER_WAKE = {"identity", "notify.mail", "channels.telegram", "devices", "peers", "resolver", "configs"}
 
@@ -38,6 +38,24 @@ def test_the_liveness_tick_runs_every_30_seconds_with_a_30_percent_shift(w):
     job = _jobs(w)["slots.liveness"]
     assert _when(job) == Every(30)
     assert job.jitter == 9
+
+
+def test_the_terms_tick_follows_the_monitor_period_and_acts_on_the_host(w):
+    job = _jobs(w)["slots.terms"]
+    assert _when(job) == Period("monitor")
+    assert job.acts == "host" and job.wake == () and not job.network
+
+
+def test_the_steps_on_the_host_run_in_the_terms_tick_and_not_in_the_liveness_tick(w, monkeypatch):
+    p = w.built.api._ctx.parts
+    got: list[str] = []
+    for name, part, attr in (("rekey.tick", p.rekey, "tick"), ("join.tick", p.join, "tick"),
+                             ("rekey.i1_tick", p.rekey, "i1_tick")):
+        monkeypatch.setattr(part, attr, lambda name=name: got.append(name))
+    w.tick("slots.liveness")
+    assert got == [], "такт живости делает шаги над хостом"
+    w.tick("slots.terms")
+    assert got == ["rekey.tick", "join.tick", "rekey.i1_tick"]
 
 
 def test_the_delivery_follows_the_monitor_period_and_the_facts_of_the_lower_modules(w):

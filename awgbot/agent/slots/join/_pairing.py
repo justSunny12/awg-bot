@@ -83,7 +83,7 @@ class Pairing:
             return True
         return head is not None and bool(head.joining)
 
-    def key(self, slot: SlotId) -> bytes | None:
+    def key(self, slot: SlotId) -> tuple[IfName, bytes] | None:
         """Ключ канала заявки — пока обычная сессия слота невозможна; иначе `None`."""
         c = self._ctx
         rec = _rec.get(c, slot)
@@ -92,7 +92,8 @@ class Pairing:
             return None
         if state == "accepted" and c.parts.rekey.committed(slot):
             return None                                   # сторона сервера на постоянных ключах
-        return _keylink.channel_key(c, str(rec.get("link_if") or ""))
+        link_if = str(rec.get("link_if") or "")
+        return IfName(link_if), _keylink.channel_key(c, link_if)
 
     def opened(self, slot: SlotId, hello: Message, peer: Addr4) -> Sequence[Out]:
         c, mem = self._ctx, self._mem

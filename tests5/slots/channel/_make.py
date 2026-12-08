@@ -44,7 +44,7 @@ from tests5.slots._pipe import WAIT_S, GwConn
 
 TASK = "slots.channel"
 FAULT_BAD_NONCE = "nonce"
-HOST_ACTS = frozenset({"slots.links", "slots.lanmap", "slots.smb", "slots.rekey_commit"})
+HOST_ACTS = frozenset({"slots.links", "slots.lanmap", "slots.smb", "slots.rekey_commit", "slots.terms"})
 STALE = timedelta(hours=1)          # «давнее» рукопожатие линка
 Listener = _pipe.Runner
 until = _pipe.wait

@@ -139,6 +139,9 @@ class CfgPart(Protocol):
         """Доставить документ шлюзам на связи (по расхождению отпечатков снимка с желаемым) — сейчас."""
         ...
 
+    def settle_deliver(self, slot: SlotId | None) -> None:
+        """`settle`, затем `deliver` одним ходом: желаемое собирается раз (секрет линка — раз на слот)."""
+
     def deliver_tick(self) -> Moment | None:
         """Ход такта `slots.deliver`: пересчёт и полная сверка доставки, снятие подстановок адреса сервера,
         доказанных при прежнем собственном адресе. Ответ — когда разбудить ещё раз."""
@@ -243,8 +246,8 @@ class Pairing(Protocol):
         сервера ещё не на постоянных ключах; записи нет, а на линке штамп сопряжения). Не узнать — запрещена."""
         ...
 
-    def key(self, slot: SlotId) -> bytes | None:
-        """Ключ канала сессии сопряжения заявки слота (из ключей токена); заявки нет — `None`."""
+    def key(self, slot: SlotId) -> tuple[IfName, bytes] | None:
+        """Линк заявки и ключ канала сессии сопряжения (из ключей токена); заявки нет — `None`."""
         ...
 
     def opened(self, slot: SlotId, hello: Message, peer: Addr4) -> Sequence[Out]:
@@ -311,7 +314,7 @@ class JoinPart(Protocol):
         ...
 
     def tick(self) -> None:
-        """Шаг такта `slots.liveness`: сроки заявок, повтор возврата линка."""
+        """Шаг такта `slots.terms`: сроки заявок, повтор возврата линка."""
         ...
 
     def pairing(self) -> Pairing: ...
@@ -341,11 +344,11 @@ class RekeyPart(Protocol):
         ...
 
     def tick(self) -> None:
-        """Шаг такта `slots.liveness`: сроки смены ключей."""
+        """Шаг такта `slots.terms`: сроки смены ключей."""
         ...
 
     def i1_tick(self) -> None:
-        """Шаг такта `slots.liveness`: довоз I1 по плану (ждёт, пока идёт установка)."""
+        """Шаг такта `slots.terms`: довоз I1 по плану (ждёт, пока идёт установка)."""
         ...
 
     def commit_due(self) -> None:

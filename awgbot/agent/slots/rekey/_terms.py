@@ -19,7 +19,7 @@ log = logging.getLogger("awgbot.agent.slots")
 
 
 def tick(ctx: Ctx, mem: _flow.Mem) -> None:
-    """Шаг такта `slots.liveness`: сроки, затем отзывы и `link_next` живым обычным сессиям."""
+    """Шаг такта `slots.terms`: сроки, затем отзывы и `link_next` живым обычным сессиям."""
     cancels: list[tuple[int, str]] = []
     now = ctx.clock.now()
     for row in ctx.store.rows.all():
