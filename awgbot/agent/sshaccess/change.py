@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Mapping
@@ -73,6 +74,9 @@ class Change:
         self._events: Final = events
         self._timer: Final = timer
         self._clock: Final = clock
+        # «запись → таблица → запуск» приёма и «забрать запись → таблица» суда такта не перемежаются: иначе возврат
+        # таблицы тактом и постановка её приёмом легли бы в обратном порядке (таблица на новом, sshd на прежнем)
+        self._lock: Final = threading.Lock()
 
     # ── запись ───────────────────────────────────────────────────────────────
     def _record(self) -> _Rec | None:
@@ -112,6 +116,10 @@ class Change:
     def accept(self, old: Port, port: Port) -> None:
         """Записать намерение, поставить таблицу, запустить задание. Отказ таблицы или незапущенное задание —
         запись снята, таблица на прежнем, отказ наверх; ответ на запуск не пришёл — запись стоит, отказ наверх."""
+        with self._lock:
+            self._accept(old, port)
+
+    def _accept(self, old: Port, port: Port) -> None:
         first = self._dump(int(old), int(port), "", self._clock.moment())
         with self._store.tx(immediate=True):
             self.refuse_if_running()                 # второе нажатие успело между проверкой и записью
@@ -185,9 +193,10 @@ class Change:
         # по факту; порты не прочитаны — отказ наверх, не трогается ничего (ход повторит планировщик)
         ports = {int(p) for p in self._host.listening()}
         if rec.after in ports:
-            log.warning("sshd: задание смены порта кончилось отказом (%s), но sshd слушает %s — таблица остаётся на нём",
-                        how, rec.after)
-            self._failed(rec, how, os_, stay=True)
+            # факт: порт сменён — исход тот же, что у потерянного итога на новом порту; отказ задания — строкой журнала
+            log.warning("sshd: задание смены порта кончилось отказом (%s %s), но sshd слушает новый порт %s — смена "
+                        "состоялась, таблица на нём", how, os_, rec.after)
+            self._done(rec)
         else:
             self._failed(rec, how, os_)
         return None
@@ -207,28 +216,35 @@ class Change:
         if self._host.changing():
             return self._later(RUNNING_RECHECK_S)
         ports = {int(p) for p in self._host.listening()}
-        if not rec.job:
-            # запись без номера забирается до таблицы: приём, обновив её, задание уже не запустит
+        if rec.job:
+            self._judge(rec, ports)
+            return None
+        # запись без номера: приём, может быть, ещё идёт — суд не ждёт его, а приходит следующим ходом
+        if not self._lock.acquire(blocking=False):
+            return self._later(RUNNING_RECHECK_S)
+        try:
+            # запись забирается до таблицы: приём, обновив её, задание уже не запустит
             claimed = json.dumps({**json.loads(rec.raw), "judged": self._clock.moment()}, sort_keys=True)
             if not self._swap(rec.raw, claimed):
                 return None
-            rec = _Rec(claimed, rec.before, rec.after, rec.job, rec.at)
+            self._judge(_Rec(claimed, rec.before, rec.after, rec.job, rec.at), ports)
+        finally:
+            self._lock.release()
+        return None
+
+    def _judge(self, rec: _Rec, ports: set[int]) -> None:
         if rec.after in ports:
             self._done(rec)
         else:
             self._failed(rec, "interrupted", "")
-        return None
 
     def _done(self, rec: _Rec) -> None:
         self._table(Port(rec.after), "смена удалась")
         if self._settle(rec, "done", {"before": rec.before, "after": rec.after}):
             log.info("sshd: порт %s → %s", rec.before, rec.after)
 
-    def _failed(self, rec: _Rec, how: PutHow, os: str, *, stay: bool = False) -> None:
-        if stay:
-            self._table(Port(rec.after), "sshd остался на новом порту")
-        else:
-            self._table(Port(rec.before), "sshd порт не принял")
+    def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
+        self._table(Port(rec.before), "sshd порт не принял")
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
         if os:
             fields["os"] = sys_text(os, OS_TEXT_MAX)

@@ -174,9 +174,9 @@ def test_an_unknown_reread_after_the_accept_is_a_state_not_a_refusal(tmp_path):
     assert got.sshd == "unknown" and got.change is not None and got.table == 2222
 
 
-def test_a_change_judged_by_the_tick_during_a_long_accept_starts_no_job(tmp_path):
-    """Приём затянулся дольше срока молодой записи, такт признал смену прерванной (таблица назад) — задание после
-    этого не запускается: иначе sshd ушёл бы на порт за закрытой таблицей."""
+def test_the_tick_does_not_judge_in_the_middle_of_a_slow_table_placement(tmp_path):
+    """Приём медлит на постановке таблицы дольше срока молодой записи, такт приходит посреди: он не судит (замок
+    приёма), иначе вернул бы таблицу до того, как приём её поставит, — таблица на новом, sshd на прежнем, записи нет."""
     clock = FakeClock()
     scene = Scene(table=22, listening=(22,))
     st, _ = sshaccess_stand(tmp_path, scene, clock=clock)
@@ -189,6 +189,7 @@ def test_a_change_judged_by_the_tick_during_a_long_accept_starts_no_job(tmp_path
             st.tick(TICK)
     scene.peek = judge_meanwhile
     got = st.api.port_change(2222)
-    assert "host.sshd_port_put" not in scene.ops(), "задание запущено после суда такта"
-    assert st.events.kinds() == [("evt_firewall_ssh_port_change", "failed")] and scene.table == 22
-    assert got.change is None
+    assert st.events.kinds() == [], "такт рассудил смену посреди приёма"
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"] and got.change is not None
+    st.tick(TICK)
+    assert st.events.kinds() == [("evt_firewall_ssh_port_change", "done")] and scene.table == 2222

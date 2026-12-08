@@ -155,15 +155,19 @@ def test_after_the_change_the_port_is_settled_without_drift(tmp_path):
     assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
 
 
-@pytest.mark.parametrize(("listening", "table"), [((22,), 22), ((2222,), 2222), ((), 22)], ids=["old", "new", "stopped"])
-def test_a_refused_job_puts_the_table_where_sshd_listens(tmp_path, listening, table):
-    """Отказ задания — не «sshd на прежнем»: откатный перезапуск мог не встать. Таблица — туда, где sshd по факту."""
+@pytest.mark.parametrize(("listening", "table", "variant"), [((22,), 22, "failed"), ((2222,), 2222, "done"),
+                                                              ((), 22, "failed")], ids=["old", "new", "stopped"])
+def test_a_refused_job_puts_the_table_where_sshd_listens(tmp_path, listening, table, variant):
+    """Отказ задания — не «sshd на прежнем»: откатный перезапуск мог не встать. Таблица — туда, где sshd по факту;
+    sshd на новом — порт сменён, исход `done`."""
     scene = Scene(table=22, listening=(22,))
     scene.job_end = ("refused", "sshd_restart")
     st, _ = _accepted(tmp_path, scene)
     scene.listening = listening
     st.tick(TICK)
-    assert st.events.kinds() == [(EVT, "failed")] and st.events.of(EVT)[0].fields["reason"] == "restart"
+    assert st.events.kinds() == [(EVT, variant)]
+    if variant == "failed":
+        assert st.events.of(EVT)[0].fields["reason"] == "restart"
     assert scene.table == table and scene.settled()[-1] == (table, True)
 
 
