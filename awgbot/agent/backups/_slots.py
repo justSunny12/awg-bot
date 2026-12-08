@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from typing import Any, Final, Mapping, Sequence
 
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import Busy, Caption, EventKind, EventWhy, GatewayRef, Offline, SlotRow
@@ -18,19 +18,30 @@ from awgbot.proto.types import Moment
 _EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chport", "host", "keep"))
 
 
-def busy(ctx: Ctx) -> Busy | None:
-    """Из-за чего копия сейчас ждёт; ничто — `None`. Состояние смены ключей слота не прочитано — как смена
-    ключей этого слота: копия с промежуточными ключами хуже копии на пять минут позже."""
+UNKNOWN: Final = "unknown"                 # состояние смены ключей какого-то слота не прочитано
+
+
+def held(ctx: Ctx) -> Busy | str | None:
+    """Что держит копию: занятость (`Busy`), `UNKNOWN` — занятость не узнать (состояние смены ключей слота не
+    прочитано), ничто — `None`. «Не узнать» — не «свободно» (копия с промежуточными ключами хуже копии на
+    пять минут позже) и не «идёт смена ключей» (её, может, и нет): копия ждёт, а сказать о ней нечего."""
     joins = ctx.slots.joins()
     if joins:
         return Busy(kind="join", slot=joins[0].slot)
+    unknown = False
     for s in ctx.slots.list():
         try:
             if ctx.slots.rekey_state(s.id).busy:
                 return Busy(kind="rekey", slot=s.id)
         except ApiError:
-            return Busy(kind="rekey", slot=s.id)      # не узнать, идёт ли смена ключей, — не снимать: ждать
-    return None
+            unknown = True                         # занятость другого слота — факт, она важнее
+    return UNKNOWN if unknown else None
+
+
+def busy(ctx: Ctx) -> Busy | None:
+    """Из-за чего копия сейчас ждёт — для раздела: только известная занятость; не узнать — `None`."""
+    got = held(ctx)
+    return got if isinstance(got, Busy) else None
 
 
 def _channel(ctx: Ctx, slot: int) -> Channel | None:
@@ -94,4 +105,4 @@ def _kind(kind: str) -> EventKind:
     return cast(EventKind, kind)
 
 
-__all__ = ["busy", "caption", "rows"]
+__all__ = ["UNKNOWN", "busy", "caption", "held", "rows"]

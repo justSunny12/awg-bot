@@ -1,7 +1,7 @@
 """_copy.py — копия кнопкой, месячная копия, копия по отметке «нужна копия» и закрытие по доставке.
 
 Без ключевой фразы копий нет вовсе — ни кнопкой, ни по расписанию, ни по отметке. Пока идёт подключение шлюза
-или смена ключей линка (`_slots.busy`), на диске промежуточные ключи: копия такта ждёт конца, копия кнопкой —
+или смена ключей линка (`_slots.held`), на диске промежуточные ключи: копия такта ждёт конца, копия кнопкой —
 отказ `busy` (временный: повтор той же кнопкой после конца), файл не пишется.
 
 Доставка. При канале «почта» (ящик настроен) письмо шлёт само снятие; ушло — копия доставлена сразу, и в
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Final, Mapping, Sequence
+from typing import Any, Final, Mapping, NoReturn, Sequence
 
 from awgbot.agent.backups import _archive, _files, _mail, _prints, _slots, _time
 from awgbot.agent.backups._ctx import Ctx
@@ -112,9 +112,17 @@ def _host_refused(ctx: Ctx, e: HostRefused, *, once: bool) -> None:
 class Held(Exception):
     """Подключение или смена ключей началась, пока копия писалась: файл убран, копии нет."""
 
-    def __init__(self, held: Busy) -> None:
-        super().__init__(held.kind)
+    def __init__(self, held: Busy | str) -> None:
+        super().__init__(str(held))
         self.held = held
+
+
+def _refuse(held: Busy | str) -> NoReturn:
+    """Отказ копии кнопкой: занятость — `busy{why, slot}`; занятость не узнать — `unavailable{via: slots}`, как
+    у соседа, который не ответил (временное, под ключом вызова не хранится)."""
+    if isinstance(held, Busy):
+        raise ApiError("busy", {"why": held.kind, "slot": held.slot})
+    raise ApiError("unavailable", {"via": "slots"})
 
 
 def _write(ctx: Ctx, why: Sequence[Mapping[str, Any]], made_at: Moment) -> tuple[Made, Path]:
@@ -123,7 +131,7 @@ def _write(ctx: Ctx, why: Sequence[Mapping[str, Any]], made_at: Moment) -> tuple
     Занято — файл прочь до ротации и до записи отпечатков: иначе ротация уже убрала бы прежнюю полную копию,
     а отпечатки назвали бы снятым то, чего в каталоге нет."""
     w = _archive.write(ctx)
-    held = _slots.busy(ctx)
+    held = _slots.held(ctx)
     if held is not None:
         _files.remove(w.path)
         raise Held(held)
@@ -149,17 +157,16 @@ def _deliver(ctx: Ctx, made: Made, path: Path) -> Made:
 def make(ctx: Ctx) -> Made:
     if not ctx.store.get(PHRASE):
         raise ApiError("failed", {"why": NO_PHRASE})
-    held = _slots.busy(ctx)                            # фраза раньше: без неё ждать конца незачем
+    held = _slots.held(ctx)                            # фраза раньше: без неё ждать конца незачем
     if held is not None:
-        raise ApiError("busy", {"why": held.kind, "slot": held.slot})
+        _refuse(held)
     made_at = ctx.clock.moment()
     try:
         made, path = _write(ctx, [], made_at)
     except _archive.NoPhrase:
         raise ApiError("failed", {"why": NO_PHRASE}) from None
     except Held as e:
-        held = e.held
-        raise ApiError("busy", {"why": held.kind, "slot": held.slot}) from None
+        _refuse(e.held)
     except HostRefused as e:
         r = e.refusal                                  # ключ `why` занят кодом отказа: причина службы хоста — `host_why`
         raise ApiError("failed", {"why": HOST, "op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail,
@@ -221,8 +228,8 @@ def missed_told(ctx: Ctx, month: str) -> None:
 
 # ── месячная ─────────────────────────────────────────────────────────────────
 
-def _wait_monthly(ctx: Ctx, held: Busy) -> None:
-    log.info("месячная копия: ждёт конца %s", held.kind)
+def _wait_monthly(ctx: Ctx, held: Busy | str) -> None:
+    log.info("месячная копия: ждёт конца %s", held.kind if isinstance(held, Busy) else "неизвестной занятости")
     ctx.timer.after(MONTHLY, BUSY_S[0], jitter=BUSY_S[1])
 
 
@@ -239,7 +246,7 @@ def monthly(ctx: Ctx, catchup: bool) -> None:
         return
     if _owed(ctx, "month", ym):
         return                                         # копия месяца ждёт доставки событием
-    held = _slots.busy(ctx)
+    held = _slots.held(ctx)
     if held is not None:
         _wait_monthly(ctx, held)
         return
@@ -300,7 +307,7 @@ def _due(ctx: Ctx) -> dict[str, Any] | None:
         age = ctx.clock.now().timestamp() - ctx.clock.parse(str(due["at"])).timestamp()
     except ValueError:
         age = SETTLE_S
-    if age < SETTLE_S or _slots.busy(ctx) is not None:
+    if age < SETTLE_S or _slots.held(ctx) is not None:
         return None
     return due
 

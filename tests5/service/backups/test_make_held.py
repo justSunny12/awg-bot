@@ -90,8 +90,9 @@ def test_an_unknown_rekey_state_is_not_taken_as_free(ready):
     before = ready.files()
     with pytest.raises(ApiError) as e:
         ready.api.make()
-    assert (e.value.name, e.value.data.get("why"), e.value.data.get("slot")) == ("busy", "rekey", 1)
+    assert (e.value.name, e.value.data.get("via")) == ("unavailable", "slots"), "«не узнать» выдано за занятость"
     assert ready.files() == before, "копия снята при неизвестном состоянии смены ключей"
+    assert ready.api.state().busy is None, "раздел показывает смену ключей, которой, может, и нет"
     month_due(ready)
     ready.st.tick("backups.monthly")
     assert done(ready) == [] and asked_retry(ready, "backups.monthly") is not None, "месячная не перенесена"
