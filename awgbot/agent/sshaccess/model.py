@@ -11,18 +11,28 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.proto.errors import HostRefusal
-from awgbot.proto.types import Max, Port
+from awgbot.proto.types import Max, Moment, Port
 
 OwnerKind = Literal["none", "omv", "generator"]          # кто владеет конфигом sshd: никто (правит агент) / OMV / иная
 ProcName = Annotated[str, Max(64)]
 HostPath = Annotated[str, Max(256)]
 # чем кончилось задание смены порта sshd, когда sshd порт не принял (`core.model.Why` задания `sshdport`): прочитать
 # конфиг / узнать слушателя / записать / проверить конфиг / узнать применённый порт / перезапустить / не слушает /
-# не уложился в срок / программа не запустилась
-PutHow = Literal["read", "listen", "write", "check", "effective", "restart", "silent", "slow", "program"]
+# не уложился в срок / программа не запустилась / итог не узнан, а sshd по факту на прежнем порту (служба хоста
+# перезапущена посреди задания, обрыв)
+PutHow = Literal["read", "listen", "write", "check", "effective", "restart", "silent", "slow", "program",
+                 "interrupted"]
 # что известно о sshd: слушает (порты узнаны) / не запущен (служба хоста ответила: слушающих сокетов sshd нет) /
 # узнать не удалось (служба хоста отказала или не ответила) — три разных исхода, «не узнать» не значит «не запущен»
 SshdSeen = Literal["listening", "stopped", "unknown"]
+
+
+@dataclass(frozen=True)
+class PortChange:
+    """Идущая смена порта: с какого на какой и с какого момента."""
+    before: Port
+    after: Port
+    since: Moment
 
 
 @dataclass(frozen=True)
@@ -30,12 +40,15 @@ class PortFact:
     """Порт входа. `table` — который держит таблица. `sshd` — что известно о sshd: `listening` — слушает на портах
     `listening` (непусто); `stopped` — не запущен (`listening` пусто); `unknown` — узнать не удалось: `why` — отказ
     службы хоста (вид, код причины, текст системы), `listening` пусто. `drift` — sshd слушает, но не на `table`
-    (при `stopped` и `unknown` — всегда `False`). Пока порт не узнан, ничего не пишется и не перевыставляется."""
+    (при `stopped` и `unknown` — всегда `False`; при идущей смене — тоже: таблица впереди sshd по построению).
+    `change` — идущая смена порта (`None` — не идёт; исход — событием `evt_firewall_ssh_port_change`). Пока порт не
+    узнан, ничего не пишется и не перевыставляется."""
     table: Port
     sshd: SshdSeen
     listening: list[Port]
     why: HostRefusal | None
     drift: bool
+    change: PortChange | None = None
 
 
 @dataclass(frozen=True)
@@ -60,9 +73,11 @@ PORT_CHANGE_S: Final = 400                               # с — потолок
 FOREIGN_OWNER: Final = "foreign_owner"                   # конфигом владеет другая программа (`data.kind`; `data.listening`
                                                          # — первый слушающий порт, не узнан — `null`)
 SAME: Final = "same"                                     # этот порт уже выбран (`data.port`)
-BUSY: Final = "busy"                                     # порт занят (`data.port`, `data.by`)
-SSHD: Final = "sshd"                                     # sshd порт не принял, таблица возвращена (`data.how` — PutHow,
-                                                         # `data.path`, `data.detail` — SysText)
+PORT_TAKEN: Final = "port_taken"                         # порт занят чужим процессом (`data.port`, `data.by`)
+SSHD: Final = "sshd"                                     # сторона шлюза (смена в вызове): sshd порт не принял, таблица
+                                                         # возвращена (`data.how` — PutHow, `data.path`, `data.detail`);
+                                                         # сервер исход смены говорит событием, а не отказом
+KIND: Final = "sshdport"                                 # вид задания смены порта: `busy{why: job, kind}`, пока идёт
 SSHD_DOWN: Final = "sshd_down"                           # sshd не запущен — менять порт нечему (сторона шлюза)
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; владельца не узнать, слушающий
 # порт не узнать (сторона шлюза) — оно же: порт не меняется, ничего не записано

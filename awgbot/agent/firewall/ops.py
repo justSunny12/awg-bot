@@ -153,7 +153,7 @@ class Firewall:
         self._touch(moved=False)
         return Removed(allow=rest)
 
-    def ssh_port_put(self, port: Port) -> Port:
+    def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
         if not 1 <= int(port) <= 65535:
             raise failed(PORT, port=int(port))
         c = self._core
@@ -164,25 +164,13 @@ class Firewall:
         try:
             self._put()
         except BaseException:
-            if not self._sshd_on(int(port)):
-                c.put(ssh_port=int(old))                 # шаг вперёд не встал — ничего не изменилось
+            # `settled` — sshd на этом порту (прочитано или так сказал итог задания): настройка остаётся им, таблицу
+            # доведёт сверка. Без него шаг вперёд не встал — ничего не изменилось. Догадки по фактам здесь нет:
+            # при лежащей службе хоста она превращала «не узнал» в «sshd там нет»
+            if not settled:
+                c.put(ssh_port=int(old))
             raise
         return old
-
-    def _sshd_on(self, port: int) -> bool:
-        """sshd на этом порту на самом деле: слушает его, а не узнать — его уже держит правило входа из туннеля
-        принятой таблицы (sshd слушал его при постановке). Тогда порт таблицы — его порт, и настройка остаётся им и
-        при отказе постановки: возврат после отказа sshd не может «не встать» (таблицу доведёт сверка)."""
-        c = self._core
-        try:
-            got = c.sshd.get().listening()
-            if got is not None:
-                return port in {int(p) for p in got}
-            accepted = c.host.accepted()
-        except (HostRefused, ApiError) as e:
-            log.info("файервол: порт sshd не узнан: %s", e)
-            return False
-        return accepted is not None and port in {int(p) for p in accepted.tunnel_ssh_ports}
 
     # ── Table: чтение ────────────────────────────────────────────────────────
     def table(self) -> HostTable:

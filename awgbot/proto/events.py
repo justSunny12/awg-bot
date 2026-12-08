@@ -78,6 +78,7 @@ evt_interface_service_up: Final = "evt_interface_service_up"
 
 # ── firewall ──────────────────────────────────────────────────────────────────
 evt_firewall_ssh_open_to_all: Final = "evt_firewall_ssh_open_to_all"
+evt_firewall_ssh_port_change: Final = "evt_firewall_ssh_port_change"
 evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
 evt_firewall_ssh_port_locked: Final = "evt_firewall_ssh_port_locked"
 
@@ -233,6 +234,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_interface_service_stayed_down: ("loud", "calm"),
     evt_interface_service_up: (),
     evt_firewall_ssh_open_to_all: (),
+    evt_firewall_ssh_port_change: ("done", "failed"),
     evt_firewall_ssh_port_followed: ("server",),
     evt_firewall_ssh_port_locked: (),
     evt_gateway_answer_awaited: ("uplink", "mail", "admin", "link", "keep"),

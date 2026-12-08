@@ -460,6 +460,26 @@ once = "firewall.open_told"
 [evt_firewall_ssh_open_to_all.fields]
 names = "list<str>"
 
+# исход принятой смены порта (`sshaccess.port_change` → такт `sshaccess.change`); у шлюза — своя запись
+[evt_firewall_ssh_port_change]
+owner = "agent.sshaccess"
+variants = ["done", "failed"]
+audience = ["admin"]
+ttl = "24h"
+live = "sshport"
+live_end = true
+[evt_firewall_ssh_port_change.fields]
+before = "int"
+after = "int"
+reason = "reason_code?"                 # sshaccess.model.PutHow
+os = "os_text?"
+[evt_firewall_ssh_port_change.variant.done]
+urgency = "silent"
+[evt_firewall_ssh_port_change.sample]
+before = 22
+after = 2222
+reason = "check"
+
 # только сервер: у шлюза своя запись `evt_gateway_ssh_port_followed`
 [evt_firewall_ssh_port_followed]
 owner = "agent.sshaccess"

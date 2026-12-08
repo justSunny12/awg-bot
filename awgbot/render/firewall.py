@@ -11,7 +11,7 @@ import html
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.words import items, num, text
+from awgbot.render.words import items, num, os_line, text
 
 NAMES_SHOWN = 5                    # имён в «фильтр открыт всем»; дальше — «[+N]»
 
@@ -23,6 +23,15 @@ def server_port_followed(conf: object, listening: object, owner: str) -> str:
     return (f"🛡 Порт SSH на сервере изменился: <code>{conf}</code> → <code>{listening}</code> "
             f"(задал {who}). Фильтр переведён на новый порт. Если снаружи стоит "
             "файервол провайдера — открой в нём новый порт")
+
+
+def server_port_changed(old: object, new: object) -> str:
+    return (f"✅ Порт SSH: {old} → {new}. Текущие сеансы не рвутся — проверь вход новым "
+            f"подключением на порт {new}; файервол провайдера, ufw или fail2ban — открой порт и там")
+
+
+def server_port_unchanged(reason: str) -> str:
+    return f"⚠️ Порт не изменён: <code>{html.escape(reason, quote=False)}</code>" if reason else "⚠️ Порт не изменён"
 
 
 def server_port_locked(listening: object, conf: object) -> str:
@@ -62,6 +71,17 @@ def gateway_port_followed(cur: object, port: object, who: str, ok: bool) -> str:
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
+
+@template(ev.evt_firewall_ssh_port_change, variants=["done"])
+def _port_changed(s: Shown) -> str:
+    return server_port_changed(num(s, "before"), num(s, "after"))
+
+
+@template(ev.evt_firewall_ssh_port_change, variants=["failed"])
+def _port_unchanged(s: Shown) -> str:
+    line = os_line(s)
+    return server_port_unchanged(text(s, "reason")) + (f"\n{line}" if line else "")
+
 
 @template(ev.evt_firewall_ssh_port_followed, variants=["server"])
 def _port_followed_server(s: Shown) -> str:

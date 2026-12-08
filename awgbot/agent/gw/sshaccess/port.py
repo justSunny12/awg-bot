@@ -13,8 +13,8 @@ from typing import Final, Mapping
 
 from awgbot.agent.gw.sshaccess.ctx import Ctx, held_port, owner_kind, reassert_refusal, table_port
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.sshaccess.model import (BUSY, FOREIGN_OWNER, SAME, SSHD, SSHD_DOWN, Busy, PortFact, PutHow,
-                                          SshdOwner)
+from awgbot.agent.sshaccess.model import (FOREIGN_OWNER, PORT_TAKEN, SAME, SSHD, SSHD_DOWN, Busy, PortFact,
+                                          PutHow, SshdOwner)
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.model import Why
 from awgbot.proto.errors import ApiError
@@ -60,7 +60,7 @@ class PortOps:
         return Busy(port=Port(int(port)), by=None if got.proc is None else str(got.proc))
 
     # ── смена порта ──────────────────────────────────────────────────────────
-    def port_change(self, port: Port) -> Port:
+    def port_change(self, port: Port) -> PortFact:
         c = self._ctx
         with c.lock:
             local = c.host.local()
@@ -84,7 +84,7 @@ class PortOps:
                 raise ApiError("failed", {"why": SAME, "port": int(port)})
             busy = self.port_busy(port)
             if busy is not None:
-                raise ApiError("failed", {"why": BUSY, "port": int(port), "by": busy.by})
+                raise ApiError("failed", {"why": PORT_TAKEN, "port": int(port), "by": busy.by})
             was = local.ssh_port
             c.host.local_put(GwLocal(ssh_port=Port(int(port))))
             try:
@@ -109,7 +109,7 @@ class PortOps:
             with c.store.tx():
                 c.store.port_seen_put(int(port))   # сменили сами — такт об этом не скажет
             log.info("sshd шлюза: порт %s → %s", was if was is not None else old, int(port))
-            return Port(old)
+        return self.port()
 
     def _file_back(self, old: int) -> None:
         try:

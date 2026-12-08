@@ -30,13 +30,14 @@ def test_server_and_gateway_serve_everything():
     assert sshaccess_api.SERVED == {"server": every, "gateway": every}
 
 
-def test_the_module_owns_exactly_its_two_events_and_the_followed_one_is_for_the_server_only():
+def test_the_module_owns_exactly_its_three_events_and_the_followed_one_is_for_the_server_only():
     """У шлюза своя запись `evt_gateway_ssh_port_followed`: вариант шлюза в записи сервера дал бы два
     сообщения на одно расхождение."""
     cat = shipped()
     own = sorted(n for n in cat.names() if cat.owner(n) == "agent.sshaccess")
-    assert own == ["evt_firewall_ssh_port_followed", "evt_firewall_ssh_port_locked"]
+    assert own == ["evt_firewall_ssh_port_change", "evt_firewall_ssh_port_followed", "evt_firewall_ssh_port_locked"]
     assert cat.variants("evt_firewall_ssh_port_followed") == ("server",)
+    assert cat.variants("evt_firewall_ssh_port_change") == ("done", "failed")
 
 
 def test_the_port_fact_has_three_outcomes_and_unknown_is_not_stopped():

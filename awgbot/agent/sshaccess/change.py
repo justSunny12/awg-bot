@@ -1,0 +1,222 @@
+"""change.py — смена порта входа: приём действием, доведение тактом `sshaccess.change`.
+
+Задание sshd идёт до 400 с, вызов — не дольше класса «скрипт»: действие проверяет вход (`ops.py`), пишет запись
+намерения (ключ `port_change`), ставит таблицу на новый порт, запускает задание и сразу отвечает состоянием. Исход
+доводит один владелец — такт: ждёт задание, судит его, ставит таблицу по исходу, снимает запись и выпускает ровно
+одно событие исхода в той же транзакции. Запись пишется до таблицы и задания: перезапуск агента между запуском и
+записью оставил бы задание без владельца — таблицу на новом порту, sshd, может быть, на прежнем, и исход не
+прозвучал бы никогда.
+
+Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит факт:
+задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
+запущен) — отказ `interrupted`, таблица назад. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
+возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл.
+
+Таблица после исхода ставится с `settled`: sshd на этом порту по факту или по итогу задания, и настройка остаётся
+им, даже если таблица не встала (её доведёт сверка `firewall`).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Final, Mapping
+
+from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.host import HostRefused, unsure
+from awgbot.agent.kernel.sched import Timer
+from awgbot.agent.sshaccess._host import Host
+from awgbot.agent.sshaccess.model import KIND, PortChange, PutHow
+from awgbot.agent.sshaccess.store import Store
+from awgbot.core.model import Why
+from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import OS_TEXT_MAX, Moment, Port, sys_text
+
+log = logging.getLogger("awgbot.agent.sshaccess")
+
+JOB: Final = "sshaccess.change"
+RUNNING_RECHECK_S: Final = 5             # задание вида ещё идёт, а номер его не узнан: следующий взгляд на факт
+# запись без номера моложе этого — вызов приёма, возможно, ещё идёт (класс «скрипт» 120 с с запасом): задание
+# служба хоста могла ещё не завести, и суд по факту назвал бы идущую смену прерванной
+START_GRACE_S: Final = 130
+
+# причина исполнителя задания `sshdport` → чем кончилась смена порта (без приставки `sshd_`)
+HOW: Final[Mapping[Why, PutHow]] = {
+    "sshd_read": "read", "sshd_listen": "listen", "sshd_write": "write", "sshd_check": "check",
+    "sshd_effective": "effective", "sshd_restart": "restart", "sshd_silent": "silent", "sshd_slow": "slow",
+    "sshd_program": "program", "tool_missing": "program", "spawn": "program",
+}
+
+
+@dataclass(frozen=True)
+class _Rec:
+    raw: str
+    before: int
+    after: int
+    job: str
+    at: str
+
+
+def busy() -> ApiError:
+    return ApiError("busy", {"why": "job", "kind": KIND})
+
+
+class Change:
+    def __init__(self, *, host: Host, firewall: firewall_api.Inbound, store: Store, events: Emitter, timer: Timer,
+                 clock: Clock) -> None:
+        self._host: Final = host
+        self._fw: Final = firewall
+        self._store: Final = store
+        self._events: Final = events
+        self._timer: Final = timer
+        self._clock: Final = clock
+
+    # ── запись ───────────────────────────────────────────────────────────────
+    def _record(self) -> _Rec | None:
+        raw = self._store.change()
+        if not raw:
+            return None
+        try:
+            d: Any = json.loads(raw)
+            return _Rec(raw, int(d["from"]), int(d["to"]), str(d.get("job") or ""), str(d.get("at") or ""))
+        except (ValueError, KeyError, TypeError):
+            # пишет её только этот модуль; не по форме — судить нечем, новая смена её заместит
+            log.warning("sshd: запись смены порта не по форме: %r", raw[:120])
+            return None
+
+    def current(self) -> PortChange | None:
+        rec = self._record()
+        if rec is None:
+            return None
+        return PortChange(before=Port(rec.before), after=Port(rec.after), since=Moment(rec.at))
+
+    def _swap(self, was: str, value: str) -> bool:
+        """Запись — в новое значение, только если она всё ещё та, что написана приёмом: иначе исход уже сказан."""
+        with self._store.tx(immediate=True):
+            if self._store.change() != was:
+                return False
+            self._store.change_put(value)
+        return True
+
+    @staticmethod
+    def _dump(before: int, after: int, job: str, at: str) -> str:
+        return json.dumps({"from": before, "to": after, "job": job, "at": at}, sort_keys=True)
+
+    # ── приём ────────────────────────────────────────────────────────────────
+    def refuse_if_running(self) -> None:
+        if self._record() is not None:
+            self._timer.wake(JOB)                    # ход такта мог потеряться — «уже идёт» его и будит
+            raise busy()
+
+    def accept(self, old: Port, port: Port) -> None:
+        """Записать намерение, поставить таблицу, запустить задание. Отказ таблицы или незапущенное задание —
+        запись снята, таблица на прежнем, отказ наверх; ответ на запуск не пришёл — запись стоит, отказ наверх."""
+        first = self._dump(int(old), int(port), "", self._clock.moment())
+        with self._store.tx(immediate=True):
+            self.refuse_if_running()                 # второе нажатие успело между проверкой и записью
+            self._store.change_put(first)
+        try:
+            try:
+                self._fw.ssh_port_put(port)          # таблица открывает новый порт до перезапуска sshd
+            except BaseException:
+                self._drop(first)
+                raise
+            try:
+                job = self._host.port_start(int(port))
+            except HostRefused as e:
+                if not unsure(e.refusal):
+                    # не начато: sshd на прежнем — таблицу назад, запись снять
+                    self._table(old, "задание не начато")
+                    self._drop(first)
+                raise
+            self._swap(first, self._dump(int(old), int(port), job, self._clock.moment()))
+        finally:
+            # будит в любом исходе: своего расписания у такта нет, и запись без хода стояла бы до перезапуска агента
+            self._timer.wake(JOB)
+
+    def _drop(self, was: str) -> None:
+        try:
+            self._swap(was, "")
+        except Exception as gone:                    # noqa: BLE001 — первичен отказ, который несём наверх
+            log.warning("sshd: запись смены порта не снята после отказа: %s", gone)
+
+    def _table(self, port: Port, why: str) -> None:
+        try:
+            self._fw.ssh_port_put(port, settled=True)
+        except (HostRefused, ApiError) as e:
+            log.warning("sshd: таблица на %s не встала (%s; доведёт сверка): %s", int(port), why, e)
+
+    # ── такт ─────────────────────────────────────────────────────────────────
+    def tick(self) -> Moment | None:
+        """Такт `sshaccess.change`: довести принятую смену до одного исхода."""
+        rec = self._record()
+        if rec is None:
+            return None
+        if not rec.job:
+            if self._young(rec):
+                return self._later(RUNNING_RECHECK_S)
+            return self._by_fact(rec)
+        try:
+            ran, result = self._host.port_wait(rec.job)
+        except HostRefused as e:
+            r = e.refusal
+            if r.code == "invalid" and r.why == "unknown":
+                return self._by_fact(rec)
+            raise                                    # временно или исход не узнан — ход повторит планировщик
+        if ran.end == "ok":
+            self._done(rec)
+            return None
+        how: PutHow = "slow" if ran.end == "timeout" else HOW.get(ran.why or "unknown", "program")
+        path = None if result is None or result.path is None else str(result.path)
+        self._failed(rec, how, " ".join(x for x in (path, " ".join((ran.text or "").split())) if x))
+        return None
+
+    def _young(self, rec: _Rec) -> bool:
+        try:
+            at = datetime.fromisoformat(rec.at)
+        except ValueError:
+            return False
+        return (self._clock.now() - at).total_seconds() < START_GRACE_S
+
+    def _later(self, seconds: int) -> Moment:
+        return self._clock.moment(self._clock.now() + timedelta(seconds=seconds))
+
+    def _by_fact(self, rec: _Rec) -> Moment | None:
+        """Итог не узнан: судит, где слушает sshd. Не прочитать — отказ наверх, не трогается ничего."""
+        if self._host.changing():
+            return self._later(RUNNING_RECHECK_S)
+        ports = {int(p) for p in self._host.listening()}
+        if rec.after in ports:
+            self._done(rec)
+        else:
+            self._failed(rec, "interrupted", "")
+        return None
+
+    def _done(self, rec: _Rec) -> None:
+        self._table(Port(rec.after), "смена удалась")
+        if self._settle(rec, "done", {"before": rec.before, "after": rec.after}):
+            log.info("sshd: порт %s → %s", rec.before, rec.after)
+
+    def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
+        self._table(Port(rec.before), "sshd порт не принял")
+        fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
+        if os:
+            fields["os"] = sys_text(os, OS_TEXT_MAX)
+        if self._settle(rec, "failed", fields):
+            log.warning("sshd: порт %s не принят (%s), таблица на %s", rec.after, how, rec.before)
+
+    def _settle(self, rec: _Rec, variant: str, fields: dict[str, object]) -> bool:
+        """Запись снять и событие исхода — одной транзакцией; запись уже не та — ни того, ни другого."""
+        with self._store.tx(immediate=True):
+            if self._store.change() != rec.raw:
+                return False
+            self._store.change_put("")
+            self._events.emit(ev.evt_firewall_ssh_port_change, variant, fields)
+        return True
+
+
+__all__ = ["Change", "HOW", "JOB", "START_GRACE_S", "busy"]

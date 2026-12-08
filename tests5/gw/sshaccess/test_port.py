@@ -54,7 +54,8 @@ def test_port_busy_names_the_process_and_a_free_port_is_none(tmp_path):
 
 def test_the_table_opens_the_new_port_before_sshd_moves(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(22,)))
-    assert ssh(st).port_change(2222) == 22, "ответ — не прежний порт"
+    got = ssh(st).port_change(2222)
+    assert (got.table, got.change) == (2222, None), "ответ — не состояние после смены (шлюз кончает её в вызове)"
     assert scene.port_writes() == [("file", 2222), ("reassert", "ssh_port"), ("sshd", 2222)], \
         "sshd переведён раньше, чем таблица обвязки открыла новый порт"
     got = ssh(st).port()
@@ -110,7 +111,7 @@ def test_a_busy_port_is_refused_with_its_process_and_writes_nothing(tmp_path):
     scene.busy = {8080: "nginx"}
     with pytest.raises(ApiError) as e:
         ssh(st).port_change(8080)
-    assert _why(e) == ("failed", "busy") and (e.value.data.get("port"), e.value.data.get("by")) == (8080, "nginx")
+    assert _why(e) == ("failed", "port_taken") and (e.value.data.get("port"), e.value.data.get("by")) == (8080, "nginx")
     assert scene.port_writes() == []
 
 

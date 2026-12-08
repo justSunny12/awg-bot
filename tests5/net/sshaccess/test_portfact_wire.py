@@ -1,5 +1,5 @@
 """Порт входа на проводе: форма отказа службы хоста в `PortFact.why` даёт те же байты, что и прежде, — бот и
-агент разных сборок одной версии читают факт одинаково."""
+агент разных сборок одной версии читают факт одинаково. `change` (идущая смена) — поле договора с 5.0.0."""
 import json
 
 import pytest
@@ -12,10 +12,10 @@ from awgbot.proto.errors import HostRefusal
 _REFUSED = PortFact(table=22, sshd="unknown", listening=[],
                     why=HostRefusal(op="host.listeners", code="failed", why="exit", detail="DUMMY", path=""),
                     drift=False)
-_REFUSED_WIRE = ('{"drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": {"code": "failed", '
+_REFUSED_WIRE = ('{"change": null, "drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": {"code": "failed", '
                  '"detail": "DUMMY", "op": "host.listeners", "path": "", "why": "exit"}}')
 _SILENT = PortFact(table=22, sshd="unknown", listening=[], why=None, drift=False)
-_SILENT_WIRE = '{"drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": null}'
+_SILENT_WIRE = '{"change": null, "drift": false, "listening": [], "sshd": "unknown", "table": 22, "why": null}'
 
 
 @pytest.mark.parametrize(("fact", "wire"), [(_REFUSED, _REFUSED_WIRE), (_SILENT, _SILENT_WIRE)],

@@ -1,66 +1,66 @@
-"""Смена порта входа: «таблица → sshd → откат», проверки до смены и что при каждом отказе осталось записанным.
+"""Приём смены порта входа: проверки до смены, запись намерения раньше таблицы и задания, ответ состоянием сразу.
 
-Цена ошибки: sshd переведён на порт, который таблица ещё не открыла, — администратор теряет SSH; sshd порт не
-принял, а таблица держит новый — вход закрыт снаружи; порт меняется в конфиге, которым владеет OMV, и OMV
-возвращает его при следующем применении — таблица и sshd расходятся; отказ до смены всё же что-то записал.
+Цена ошибки: sshd переведён на порт, который таблица ещё не открыла, — администратор теряет SSH; вызов висит до
+семи минут и через две говорит «не ответил», хотя смена идёт; второе нажатие ставит второе задание; перезапуск
+агента между запуском задания и записью теряет исход навсегда; порт меняется в конфиге, которым владеет OMV, и OMV
+возвращает его при следующем применении; отказ до смены всё же что-то записал.
 """
 from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.sshaccess import model
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
 from ._make import Scene, sshaccess_stand
+
+TICK = "sshaccess.change"
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
     return e.value.name, e.value.data.get("why")
 
 
-def test_the_table_opens_the_new_port_before_sshd_moves_and_the_answer_is_the_old_port(tmp_path):
-    st, scene = sshaccess_stand(tmp_path, Scene(table=22, listening=(22,)))
-    assert st.api.port_change(2222) == 22, "ответ — не прежний порт"
+def test_the_call_answers_the_state_with_the_change_while_the_job_runs(tmp_path):
+    scene = Scene(table=22, listening=(22,))
+    st, _ = sshaccess_stand(tmp_path, scene)
+    scene.peek = lambda: st.api.port().change
+    got = st.api.port_change(2222)
+    assert got.change is not None and (got.change.before, got.change.after) == (22, 2222)
+    assert (got.table, got.drift) == (2222, False), "идущая смена названа расхождением"
     assert scene.writes() == [("firewall.ssh_port_put", 2222), ("host.sshd_port_put", 2222)], \
         "sshd переведён раньше, чем таблица открыла новый порт"
-    assert "job.wait" in scene.ops(), "исход задания смены порта не дождались"
+    assert scene.peeked and scene.peeked[0] is not None, "запись намерения — после постановки таблицы"
+    assert "job.wait" not in scene.ops(), "вызов ждал исхода задания"
+    assert TICK in st.sched.woken(), "такт смены не разбужен"
+    assert st.events.kinds() == []
 
 
-def test_a_port_refused_by_sshd_returns_the_table_and_names_how(tmp_path):
-    scene = Scene(table=22, listening=(22,))
-    scene.job_end = ("refused", "sshd_check")
-    st, _ = sshaccess_stand(tmp_path, scene)
+def test_a_second_call_while_the_change_runs_is_busy_and_starts_nothing(tmp_path):
+    st, scene = sshaccess_stand(tmp_path, Scene(table=22, listening=(22,)))
+    st.api.port_change(2222)
     with pytest.raises(ApiError) as e:
-        st.api.port_change(2222)
-    assert _why(e) == ("failed", "sshd")
-    assert e.value.data.get("how") == "check", "причина задания не переведена в слово PutHow без приставки"
-    assert "path" in e.value.data and "detail" in e.value.data
-    assert scene.writes() == [("firewall.ssh_port_put", 2222), ("host.sshd_port_put", 2222),
-                              ("firewall.ssh_port_put", 22)], "таблица не возвращена на прежний порт"
-    assert scene.table == 22
+        st.api.port_change(2223)
+    assert (e.value.name, e.value.data) == ("busy", {"why": "job", "kind": "sshdport"})
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"], "второе задание запущено"
 
 
-@pytest.mark.parametrize(("why", "how"), [("sshd_read", "read"), ("sshd_listen", "listen"), ("sshd_write", "write"),
-                                          ("sshd_effective", "effective"), ("sshd_restart", "restart"),
-                                          ("sshd_silent", "silent"), ("sshd_slow", "slow"),
-                                          ("sshd_program", "program")])
-def test_every_refusal_of_the_job_is_named_without_the_prefix(tmp_path, why, how):
-    scene = Scene()
-    scene.job_end = ("refused", why)
-    st, _ = sshaccess_stand(tmp_path, scene)
-    with pytest.raises(ApiError) as e:
-        st.api.port_change(2222)
-    assert (_why(e), e.value.data.get("how")) == (("failed", "sshd"), how)
+def test_sshd_already_on_the_port_moves_only_the_table_and_starts_no_job(tmp_path):
+    """Таблица 2222, sshd на 22: смена на 22 кончается в вызове — таблица за sshd, задания, записи и события нет."""
+    st, scene = sshaccess_stand(tmp_path, Scene(table=2222, listening=(22,)))
+    got = st.api.port_change(22)
+    assert scene.settled() == [(22, True)] and "host.sshd_port_put" not in scene.ops()
+    assert (got.table, got.drift, got.change) == (22, False, None)
+    assert st.events.kinds() == [] and TICK not in st.sched.woken()
 
 
-def test_a_job_out_of_time_returns_the_table_too(tmp_path):
-    """Срока отката нет намеренно, но задание, не уложившееся в свой потолок, — тоже «sshd не принял»."""
-    scene = Scene()
-    scene.job_end = ("timeout", None)
-    st, _ = sshaccess_stand(tmp_path, scene)
-    with pytest.raises(ApiError):
-        st.api.port_change(2222)
-    assert scene.writes()[-1] == ("firewall.ssh_port_put", 22), "таблица осталась на новом порту"
+def test_unknown_ports_of_sshd_change_nothing(tmp_path):
+    st, scene = sshaccess_stand(tmp_path, Scene(table=22, listening=None))
+    e = refused(st.api.port_change, 2222)
+    assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "host.sshd_listening")
+    assert scene.writes() == [] and st.api.port().change is None
 
 
 def test_the_same_port_is_refused_before_the_busy_check_and_writes_nothing(tmp_path):
@@ -72,14 +72,19 @@ def test_the_same_port_is_refused_before_the_busy_check_and_writes_nothing(tmp_p
     assert scene.writes() == []
 
 
-def test_a_busy_port_is_refused_with_its_process_and_writes_nothing(tmp_path):
+def test_a_taken_port_is_refused_with_its_process_and_writes_nothing(tmp_path):
     scene = Scene()
     scene.busy = {8080: "nginx"}
     st, _ = sshaccess_stand(tmp_path, scene)
     with pytest.raises(ApiError) as e:
         st.api.port_change(8080)
-    assert _why(e) == ("failed", "busy") and (e.value.data.get("port"), e.value.data.get("by")) == (8080, "nginx")
-    assert scene.writes() == []
+    assert _why(e) == ("failed", "port_taken") and (e.value.data.get("port"), e.value.data.get("by")) == (8080, "nginx")
+    assert scene.writes() == [] and st.api.port().change is None
+
+
+def test_busy_is_not_a_reason_of_a_failure_any_more():
+    words = {v for k, v in vars(model).items() if k.isupper() and isinstance(v, str)}
+    assert model.PORT_TAKEN == "port_taken" and "busy" not in words
 
 
 def test_an_unknown_busy_answer_changes_nothing(tmp_path):
@@ -117,67 +122,38 @@ def test_an_unknown_owner_changes_nothing(tmp_path):
     assert scene.writes() == [], "владельца не узнали, а порт всё же меняли"
 
 
-def test_a_changed_port_is_a_settled_port_for_the_next_read(tmp_path):
-    st, scene = sshaccess_stand(tmp_path, Scene(table=22, listening=(22,)))
-    st.api.port_change(2222)
-    got = st.api.port()
-    assert (got.table, got.sshd, got.listening, got.drift) == (2222, "listening", [2222], False)
-
-
-def test_a_return_of_the_table_port_that_did_not_stand_keeps_the_refusal_of_sshd(tmp_path):
-    """sshd порт не принял, а возврат таблицы отказал: ответ — по-прежнему отказ sshd; порт таблицы назад
-    (`firewall.ssh_port_put` возвращает настройку всегда — тест `firewall`), таблицу доведёт сверка."""
+def test_a_table_that_did_not_stand_drops_the_change_and_starts_no_job(tmp_path):
     scene = Scene(table=22, listening=(22,))
-    scene.job_end = ("refused", "sshd_check")
-    scene.put_refused, scene.put_kept = {22}, True
+    scene.put_refused = {2222}
     st, _ = sshaccess_stand(tmp_path, scene)
-    with pytest.raises(ApiError) as e:
-        st.api.port_change(2222)
-    assert (_why(e), e.value.data.get("how")) == (("failed", "sshd"), "check")
-    assert scene.writes()[-1] == ("firewall.ssh_port_put", 22) and scene.table == 22
+    e = refused(st.api.port_change, 2222)
+    assert e.name == "unavailable" and "host.sshd_port_put" not in scene.ops()
+    assert st.api.port().change is None and scene.table == 22
+    st.sched.run_woken()
+    assert st.events.kinds() == [], "отказ входа сказан событием"
 
 
-def _wait_lost(scene: Scene, moved: bool):
-    """Ответ о задании смены порта не дошёл (служба хоста перезапущена посреди): sshd перейти успел или нет."""
-    def lost(id: str, seconds: int):
-        if moved:
-            scene.listening = (scene.journal_port(),)
-        raise scene.refusal("job.wait", "timeout")
-    scene.host.reset("job.wait").answer_with("job.wait", scene._logged("job.wait", lost))
-
-
-def test_a_lost_answer_with_sshd_already_on_the_new_port_keeps_the_table_there(tmp_path):
-    """Исход задания не известен, а sshd слушает новый порт — возврат таблицы закрыл бы вход снаружи: таблица
-    остаётся, смена состоялась."""
+def test_a_job_that_did_not_start_returns_the_table_and_drops_the_change(tmp_path):
     scene = Scene(table=22, listening=(22,))
+    scene.start_refusal = "failed"
     st, _ = sshaccess_stand(tmp_path, scene)
-    _wait_lost(scene, moved=True)
-    assert st.api.port_change(2222) == 22
-    assert scene.writes() == [("firewall.ssh_port_put", 2222), ("host.sshd_port_put", 2222)]
-    assert scene.table == 2222
-
-
-@pytest.mark.parametrize("listening", [(22,), None], ids=["old", "unknown"])
-def test_a_lost_answer_with_sshd_not_on_the_new_port_returns_the_table(tmp_path, listening):
-    """sshd на прежнем порту либо узнать не удалось (служба хоста лежит — скорее всего ничего не менялось):
-    таблица к прежнему порту, отказ — как есть."""
-    scene = Scene(table=22, listening=(22,))
-    st, _ = sshaccess_stand(tmp_path, scene)
-    _wait_lost(scene, moved=False)
-    if listening is None:
-        scene.host.reset("host.sshd_listening").answer_with(
-            "host.sshd_listening", scene._logged("host.sshd_listening", _refuse_after(scene, 0)))
     e = refused(st.api.port_change, 2222)
     assert e.name == "unavailable"
-    assert scene.writes()[-1] == ("firewall.ssh_port_put", 22) and scene.table == 22
+    assert scene.settled() == [(2222, False), (22, True)] and scene.table == 22
+    assert st.api.port().change is None
+    st.sched.run_woken()
+    assert st.events.kinds() == []
 
 
-def _refuse_after(scene: Scene, calls: int):
-    seen = [0]
-
-    def run():
-        seen[0] += 1
-        if seen[0] > calls:
-            raise scene.refusal("host.sshd_listening", "timeout")
-        return tuple(scene.listening or ())
-    return run
+def test_a_lost_answer_to_the_start_keeps_the_change_and_the_table(tmp_path):
+    """Ответ на запуск не пришёл — задание могло начаться: таблица остаётся на новом порту, смену доведёт такт."""
+    scene = Scene(table=22, listening=(22,))
+    scene.start_refusal = "timeout"
+    st, _ = sshaccess_stand(tmp_path, scene)
+    with pytest.raises((ApiError, HostRefused)):
+        st.api.port_change(2222)
+    assert scene.table == 2222 and st.api.port().change is not None
+    assert TICK in st.sched.woken()
+    with pytest.raises(ApiError) as e:
+        st.api.port_change(2222)
+    assert e.value.name == "busy", "повтор принят вторым разом"

@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.firewall.model import Filter
@@ -49,6 +49,11 @@ class Scene:
         # при этом уже названный (настройка за sshd, как у `firewall`), иначе — прежний
         self.put_refused: set[int] = set()
         self.put_kept = False
+        self.start_refusal: Literal["failed", "timeout"] | None = None   # код отказа `host.sshd_port_put` (`timeout` — ответ не пришёл)
+        self.wait_unknown = False               # `job.wait` — номер неизвестен (служба хоста перезапущена)
+        self.running = False                    # `job.running` называет задание `sshdport`
+        self.peek: Callable[[], Any] | None = None   # что видит тест в миг постановки таблицы
+        self.peeked: list[Any] = []
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
         h.answer_with("host.sshd_listening", self._logged("host.sshd_listening", self._listening))
@@ -56,7 +61,8 @@ class Scene:
         h.answer_with("host.sshd_owner", self._logged("host.sshd_owner", self._owner))
         h.answer_with("host.omv_firewall_rules", self._logged("host.omv_firewall_rules", lambda: 0))
         h.answer_with("host.port_busy", self._logged("host.port_busy", self._busy))
-        h.answer_with("host.sshd_port_put", self._logged("host.sshd_port_put", lambda port: Started(job=JOB)))
+        h.answer_with("host.sshd_port_put", self._logged("host.sshd_port_put", self._start))
+        h.answer_with("job.running", self._logged("job.running", self._running))
         h.answer_with("job.wait", self._logged("job.wait", self._wait))
         h.answer_with("host.port_put_result", self._logged("host.port_put_result", self._result))
         self.firewall = fake(firewall_api.Inbound)
@@ -98,16 +104,28 @@ class Scene:
     def _filter(self) -> Filter:
         return Filter(enabled=self.filter_on, allow=["192.0.2.10"], ssh_port=self.table, open_tcp=[], open_udp=[])
 
-    def _port_put(self, port: int) -> int:
+    def _start(self, port: int) -> Started:
+        if self.start_refusal is not None:
+            raise HostRefused(HostRefusal(op="host.sshd_port_put", code=self.start_refusal, why="", detail="DUMMY"))
+        return Started(job=JOB)
+
+    def _running(self) -> tuple[Job, ...]:
+        return (Job(id=JOB, kind="sshdport", ran=None),) if self.running else ()
+
+    def _port_put(self, port: int, settled: bool = False) -> int:
+        if self.peek is not None:
+            self.peeked.append(self.peek())
         before = self.table
         if port in self.put_refused:
-            if self.put_kept:
+            if self.put_kept or settled:          # как у `firewall`: при `settled` настройка остаётся названным
                 self.table = port
             raise self.refusal("fw.host_put")
         self.table = port
         return before
 
     def _wait(self, id: str, seconds: int) -> Job:
+        if self.wait_unknown:
+            raise HostRefused(HostRefusal(op="job.wait", code="invalid", why="unknown", detail="DUMMY"))
         end, why = self.job_end
         ran = Ran(end=end, how="done" if end == "ok" else None, why=why)            # type: ignore[arg-type]
         if end == "ok":
@@ -124,6 +142,10 @@ class Scene:
     # ── журнал ───────────────────────────────────────────────────────────────
     def ops(self, prefix: str = "") -> list[str]:
         return [op for op, _ in self.journal if op.startswith(prefix)]
+
+    def settled(self) -> list[tuple[int, bool]]:
+        """Постановки порта таблицы: порт и `settled`."""
+        return [(int(a["port"]), bool(a.get("settled"))) for op, a in self.journal if op == "firewall.ssh_port_put"]
 
     def writes(self) -> list[tuple[str, Any]]:
         """Записи по порядку: порт таблицы и задание sshd."""

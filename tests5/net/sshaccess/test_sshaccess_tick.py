@@ -1,0 +1,148 @@
+"""Доведение смены порта тактом `sshaccess.change`: ровно одно событие исхода, таблица по исходу, потерянный итог
+судит факт — а не узнать и факт — не трогается ничего.
+
+Цена ошибки: sshd перешёл, а таблицу вернули по незнанию — администратор заперт снаружи; исход звучит дважды или ни
+разу; перезапуск агента посреди смены теряет исход; штатная смена звучит тревогой «вход закрыт».
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.sched import OnStart
+from awgbot.agent.sshaccess.change import HOW
+from tests5.kit import FakeClock
+
+from ._make import Scene, sshaccess_stand
+
+TICK, EVT = "sshaccess.change", "evt_firewall_ssh_port_change"
+
+
+def _accepted(tmp_path, scene: Scene | None = None, **kw):
+    st, scene = sshaccess_stand(tmp_path, scene or Scene(table=22, listening=(22,)), **kw)
+    st.api.port_change(2222)
+    return st, scene
+
+
+def _tick(st) -> None:
+    try:
+        st.tick(TICK)
+    except HostRefused:
+        pass                                     # ход повторит планировщик
+
+
+def test_the_change_tick_runs_on_start(tmp_path):
+    st, _ = sshaccess_stand(tmp_path)
+    job = {j.name: j for j in st.built.jobs}[TICK]
+    assert isinstance(job.when, OnStart), "запись, пережившая перезапуск агента, не доводится"
+
+
+def test_a_job_that_ended_ok_says_done_once_and_drops_the_change(tmp_path):
+    st, scene = _accepted(tmp_path)
+    st.tick(TICK)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "done")], "исход сказан не один раз"
+    assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222}
+    assert st.api.port().change is None and scene.table == 2222
+
+
+@pytest.mark.parametrize(("why", "how"), sorted(HOW.items()))
+def test_every_refusal_of_the_job_returns_the_table_and_says_failed_with_its_reason(tmp_path, why, how):
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("refused", why)
+    st, _ = _accepted(tmp_path, scene)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")]
+    f = dict(st.events.of(EVT)[0].fields)
+    assert (f["before"], f["after"], f["reason"]) == (22, 2222, how)
+    assert "/etc/ssh/sshd_config" in str(f.get("os")), "файл остановки не назван"
+    assert scene.settled()[-1] == (22, True) and scene.table == 22, "таблица не возвращена"
+    assert st.api.port().change is None
+
+
+def test_a_job_out_of_time_is_slow(tmp_path):
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("timeout", None)
+    st, _ = _accepted(tmp_path, scene)
+    st.tick(TICK)
+    assert st.events.of(EVT)[0].fields["reason"] == "slow" and scene.table == 22
+
+
+def test_a_return_that_did_not_stand_keeps_the_table_setting_on_the_old_port(tmp_path):
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("refused", "sshd_check")
+    st, _ = _accepted(tmp_path, scene)
+    scene.put_refused = {22}
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and scene.table == 22
+
+
+def test_the_drift_tick_is_silent_while_the_change_runs(tmp_path):
+    st, scene = _accepted(tmp_path)               # таблица 2222, sshd ещё на 22
+    st.tick("sshaccess.drift")
+    assert st.events.kinds() == [], "штатная смена названа расхождением"
+    assert st.api.port().drift is False
+    st.tick(TICK)
+    st.tick("sshaccess.drift")
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_the_drift_tick_keeps_its_mark_while_the_change_runs(tmp_path):
+    """Сказано о 2222; смена на 2223 идёт и срывается — расхождение 2222 то же, второго слова нет: такт смены
+    отметку не снял."""
+    scene = Scene(table=22, listening=(2222,), owner="")
+    scene.job_end = ("refused", "sshd_check")
+    st, _ = sshaccess_stand(tmp_path, scene)
+    st.tick("sshaccess.drift")
+    st.api.port_change(2223)
+    st.tick("sshaccess.drift")
+    st.tick(TICK)
+    st.tick("sshaccess.drift")
+    assert [k for k, _ in st.events.kinds()].count("evt_firewall_ssh_port_locked") == 1, \
+        "идущая смена сняла отметку «уже сказано»"
+
+
+@pytest.mark.parametrize(("listening", "variant", "table"), [((2222,), "done", 2222), ((22,), "failed", 22),
+                                                             ((), "failed", 22)], ids=["new", "old", "stopped"])
+def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, variant, table):
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown = True
+    scene.listening = listening
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, variant)] and scene.table == table
+    if variant == "failed":
+        assert st.events.of(EVT)[0].fields["reason"] == "interrupted"
+
+
+def test_a_lost_result_with_unknown_ports_touches_nothing(tmp_path):
+    """Не узнать — не «не удалось»: таблица остаётся на новом порту, запись стоит, события нет."""
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown = True
+    scene.listening = None
+    _tick(st)
+    assert st.events.kinds() == [] and scene.table == 2222, "таблица возвращена по незнанию"
+    assert scene.settled() == [(2222, False)]
+    scene.listening = (2222,)
+    _tick(st)
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_a_lost_result_while_a_job_of_the_kind_runs_waits(tmp_path):
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown, scene.running = True, True
+    assert st.tick(TICK) is not None, "следующий взгляд не назначен"
+    assert st.events.kinds() == [] and st.api.port().change is not None
+
+
+def test_a_change_without_a_job_number_after_a_restart_is_judged_by_the_fact(tmp_path):
+    clock = FakeClock()
+    scene = Scene(table=22, listening=(22,))
+    scene.start_refusal = "timeout"
+    st, _ = sshaccess_stand(tmp_path, scene, clock=clock)
+    with pytest.raises(Exception):
+        st.api.port_change(2222)
+    assert st.tick(TICK) is not None and st.events.kinds() == [], "молодая запись без номера рассужена"
+    clock.shift(seconds=200)
+    scene.listening = (2222,)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "done")]

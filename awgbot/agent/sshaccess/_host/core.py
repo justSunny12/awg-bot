@@ -6,9 +6,11 @@ import time
 from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, HostRefused, wait
+from awgbot.agent.sshaccess.model import KIND
 from awgbot.core.host import api as host_api
 from awgbot.core.host.model import PORT_PUT_S, PortHolder, PortPut, SshdOwner
-from awgbot.core.job.model import JobHow
+from awgbot.core.job import api as job_api
+from awgbot.core.job.model import JobHow, Started
 from awgbot.core.model import Ran
 from awgbot.proto.types import Port
 
@@ -30,18 +32,23 @@ class Core:
     def port_busy(self, port: int) -> PortHolder | None:
         return self._host.port_busy(Port(int(port)))
 
-    def port_put(self, port: int) -> tuple[Ran[JobHow], PortPut | None]:
-        started = self._host.sshd_port_put(Port(int(port)))
-        job = wait(self._client, started, PORT_PUT_S, monotonic=self._monotonic)
-        ran = job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+    def port_start(self, port: int) -> str:
+        return str(self._host.sshd_port_put(Port(int(port))).job)
+
+    def port_wait(self, job: str) -> tuple[Ran[JobHow], PortPut | None]:
+        got = wait(self._client, Started(job=job), PORT_PUT_S, monotonic=self._monotonic)
+        ran = got.ran if got.ran is not None else Ran[JobHow](end="timeout")
         if ran.end == "ok":
             return ran, None
         try:
-            return ran, self._host.port_put_result(started.job)
+            return ran, self._host.port_put_result(job)
         except HostRefused as e:
             # итог задания уже есть: без его данных отказ всё равно назовёт причину кодом
             log.warning("sshd: данные итога смены порта не прочитаны: %s", e)
             return ran, None
+
+    def changing(self) -> bool:
+        return any(j.kind == KIND for j in self._client.of("job", job_api.Api).running())
 
 
 __all__ = ["Core"]

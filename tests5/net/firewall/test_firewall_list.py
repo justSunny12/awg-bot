@@ -175,20 +175,30 @@ def test_a_refused_placement_of_the_table_port_takes_the_setting_back(tmp_path):
 
 @pytest.mark.parametrize("sshd", [[22], None])
 def test_a_return_to_the_port_of_sshd_keeps_the_setting_even_when_the_table_did_not_stand(tmp_path, sshd):
-    """Возврат после отказа sshd (порт 2222 стоит, sshd остался на 22): настройка обязана вернуться и при отказе
-    службы хоста — таблицу доведёт сверка. Порт sshd не узнать — его порт держит правило принятой таблицы."""
+    """Возврат после отказа sshd (порт 2222 стоит, sshd остался на 22) — `settled`: настройка обязана вернуться и
+    при отказе службы хоста — таблицу доведёт сверка; и при лежащей службе хоста (порт sshd не узнать)."""
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10"), sshd=[22])
     assert st.api.ssh_port_put(2222) == 22
     assert set(last_put(w).tunnel_ssh_ports) == {22, 2222}
     w.sshd_ports = sshd
     w.scene.refuse("fw.host_put")
-    e = refused(st.api.ssh_port_put, 22)
+    e = refused(lambda: st.api.ssh_port_put(22, settled=True))
     assert (e.name, e.data.get("via")) == ("unavailable", "core")
     assert st.api.filter().ssh_port == 22, "возврат порта после отказа sshd «не встал» в настройке"
     w.scene.allow("fw.host_put")
     w.sshd_ports = [22]
     tick(st)
     assert last_put(w).ssh_port == 22, "сверка не довела таблицу до порта sshd"
+
+
+@pytest.mark.parametrize("sshd", [[2222], None])
+def test_a_step_forward_that_did_not_stand_takes_the_setting_back_whatever_sshd_listens(tmp_path, sshd):
+    """Без `settled` (шаг вперёд) отказ постановки возвращает настройку всегда — догадки по фактам sshd нет."""
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10"), sshd=[22])
+    w.sshd_ports = sshd
+    w.scene.refuse("fw.host_put")
+    refused(st.api.ssh_port_put, 2222)
+    assert st.api.filter().ssh_port == 22, "шаг вперёд не встал, а настройка осталась на нём"
 
 
 def test_the_other_ports_go_to_the_table_by_the_same_call(tmp_path):

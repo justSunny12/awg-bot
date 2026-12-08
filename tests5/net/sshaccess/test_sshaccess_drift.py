@@ -18,7 +18,7 @@ FOLLOWED, LOCKED = "evt_firewall_ssh_port_followed", "evt_firewall_ssh_port_lock
 def test_the_drift_tick_is_a_monitor_period_woken_by_the_firewall(tmp_path):
     st, _ = sshaccess_stand(tmp_path)
     jobs = {j.name: j for j in st.built.jobs}
-    assert set(jobs) == {"sshaccess.drift"}, "такты модуля не те"
+    assert set(jobs) == {"sshaccess.drift", "sshaccess.change"}, "такты модуля не те"
     job = jobs["sshaccess.drift"]
     when = job.when() if callable(job.when) else job.when
     assert when == Period("monitor") and set(job.wake) == {"firewall"}
@@ -63,15 +63,14 @@ def test_a_foreign_owner_is_followed_by_the_table_and_said_once(tmp_path):
     assert "host.sshd_port_put" not in scene.ops(), "такт полез менять sshd"
 
 
-def test_a_follow_whose_table_did_not_stand_and_whose_port_stayed_is_retried_unsaid(tmp_path):
+def test_a_follow_puts_the_table_as_settled_on_the_port_of_sshd(tmp_path):
+    """sshd на этом порту по факту: настройка `firewall` остаётся им и при отказе постановки — слово говорится сразу."""
     scene = Scene(table=22, listening=(2222,), owner="omv")
     scene.put_refused = {2222}
     st, _ = sshaccess_stand(tmp_path, scene)
     st.tick("sshaccess.drift")
-    assert st.events.kinds() == [] and scene.table == 22
-    scene.put_refused = set()
-    st.tick("sshaccess.drift")
-    assert st.events.kinds() == [(FOLLOWED, "server")], "повтор следования не сказан"
+    assert scene.settled() == [(2222, True)], "следование за sshd не названо установленным портом"
+    assert st.events.kinds() == [(FOLLOWED, "server")] and scene.table == 2222
 
 
 def test_a_follow_whose_port_moved_while_the_table_did_not_stand_is_said_once(tmp_path):

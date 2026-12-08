@@ -145,7 +145,7 @@ class Entry:
         return Removed(allow=left)
 
     # ── порт таблицы ─────────────────────────────────────────────────────────
-    def ssh_port_put(self, port: Port) -> Port:
+    def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
         c = self._ctx
         with c.lock:
             old = table_port(c.host.local())
@@ -155,10 +155,12 @@ class Entry:
             try:
                 got = c.reassert("ssh_port")
             except (HostRefused, ApiError):
-                c.host.local_put(GwLocal(ssh_port=Port(old)))
+                if not settled:                    # sshd на названном порту — файл остаётся им
+                    c.host.local_put(GwLocal(ssh_port=Port(old)))
                 raise
             if got.state != "done":
-                c.host.local_put(GwLocal(ssh_port=Port(old)))
+                if not settled:
+                    c.host.local_put(GwLocal(ssh_port=Port(old)))
                 raise reassert_refusal(got)
             return Port(old)
 

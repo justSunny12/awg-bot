@@ -549,7 +549,7 @@ data = ["routing_active_gateway", "routing_manual_hold"]
 # расхождение порта SSH и незакрытый вход — увиденное на этом хосте
 [state.st_sshaccess]
 owner = "agent.sshaccess"
-keys = ["ssh_port_drift_seen"]
+keys = ["ssh_port_drift_seen", "port_change"]
 backup = "current"
 data = []
 
