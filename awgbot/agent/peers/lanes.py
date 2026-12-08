@@ -1,7 +1,8 @@
 """lanes.py — интерфейсы сервера и память их параметров.
 
-Основной интерфейс — настройка `app.awg.interface` (с финала переезда до перезапуска службы —
-строка `peer_iface` с ролью `main`), интерфейс окна переезда — строка с ролью `moving`.
+Основной интерфейс — настройка `app.awg.interface` (с финала переезда, пока настройки не догнали, —
+строка `peer_iface` с ролью `main`), интерфейс окна переезда — строка с ролью `moving`, прежний основной
+после финала до его гашения — строка с ролью `old`.
 
 Параметры интерфейса (открытый ключ, порт, параметры протокола), общий ключ и строки `Address`
 помнятся на `MEMO_S` по интерфейсу: на время переезда интерфейсов два, и общая память отдала бы
@@ -83,14 +84,15 @@ class Lanes:
     # ── какие интерфейсы ─────────────────────────────────────────────────────
 
     def lanes(self) -> list[Lane]:
-        """Основной первым, затем интерфейс окна, пока он заведён."""
+        """Основной первым, затем интерфейс окна, пока он заведён, затем прежний основной до его гашения."""
         with self._store.snapshot():
             rows = self._store.rows()
         main = next((r for r in rows if r.role == "main"), None)
         first = (Lane(IfName(main.name), "main", main.prefix) if main is not None
                  else Lane(IfName(str(self._conf.get(AWG_INTERFACE))), "main", str(self._conf.get(SUBNET_PREFIX))))
-        return [first] + [Lane(IfName(r.name), "moving", r.prefix) for r in rows
-                          if r.role == "moving" and r.name != first.name]
+        rest = [r for r in rows if r.name != first.name]
+        return ([first] + [Lane(IfName(r.name), "moving", r.prefix) for r in rest if r.role == "moving"]
+                + [Lane(IfName(r.name), "old", r.prefix) for r in rest if r.role == "old"])
 
     def main(self) -> Lane:
         return self.lanes()[0]
@@ -141,7 +143,8 @@ class Lanes:
 
     def _fallback_subnet(self, lane: Lane) -> Net4:
         cidr = str(self._conf.get(SUBNET_CIDR) or "").strip() if lane.role == "main" else ""
-        if cidr and SHAPES[Net4](cidr):
+        # основной, названный строкой, пока настройки её не догнали, иначе получил бы подсеть прежнего
+        if cidr and SHAPES[Net4](cidr) and cidr.split("/", 1)[0].rsplit(".", 1)[0] == lane.prefix:
             return Net4(cidr)
         try:
             return Net4(str(ipaddress.IPv4Network(f"{lane.prefix}.0/24")))

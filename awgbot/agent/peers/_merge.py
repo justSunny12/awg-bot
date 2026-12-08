@@ -2,14 +2,17 @@
 
 Та же линия: основа — живая, конфиги интерфейсов живые (роздано устройствам) — шагов нет.
 
-Другая линия, фаза `main`: строки `main` (новый основной с финала переезда до перезапуска службы) уходят
-— и копии, и живой базы: основной интерфейс этого хоста называет живая настройка `app.awg.interface`
-(она факт этого хоста), и конфиг, и пиры строятся от этого имени; эти строки снял бы и первый шаг старта.
+Другая линия, фаза `main`: строки `main` (новый основной с финала переезда, пока настройки его не догнали)
+уходят — и копии, и живой базы: основной интерфейс этого хоста называет живая настройка `app.awg.interface`
+(она факт этого хоста), и конфиг, и пиры строятся от этого имени. Строку `main` копии фаза читает до снятия
+и отдаёт фазе `last`: она и есть основной интерфейс копии.
 
-Другая линия, фаза `last`: конфиг основного интерфейса — конфиг основного интерфейса копии (имя — из
-её настроек, `app.awg.interface` файла копии) под живым именем: секция `[Interface]` как есть (ключ,
-адрес и параметры, которые знают устройства копии), пиры — записи результата на основном интерфейсе
-(без интерфейса, под живым именем или под именем основного копии — записи копии несут её имя) ключами из `devices.secret`, ровно по правилу модели службы хоста (ключ, общий ключ, один
+Другая линия, фаза `last`: конфиг основного интерфейса — конфиг основного интерфейса копии под живым
+именем. Основной копии — её строка `main`, а нет строки — настройка `app.awg.interface` файла копии:
+копия, снятая между транзакцией финала переезда и записью настроек, по настройке взяла бы конфиг прежнего.
+Секция `[Interface]` — как есть (ключ, адрес и параметры, которые знают устройства копии), пиры — записи
+результата на основном интерфейсе (без имени интерфейса: пустое имя у записи всегда значит «основной»;
+под живым именем или под именем основного копии) ключами из `devices.secret`, ровно по правилу модели службы хоста (ключ, общий ключ, один
 адрес `/32`). Интерфейс окна переезда (строка `moving` основы — копии) — так же из конфига копии под
 его именем, пиры — записи на нём. Фаза последняя, чтобы таблица устройств была итоговой: не вставшие
 записи копии, записи на местах текущих слотов, которые перенос не занял (их снимает шаг слотов), и
@@ -53,11 +56,14 @@ def conf(text: str, devices: devices_api.Api, on: frozenset[str]) -> str:
     return head + "\n" if not blocks else head + "\n\n" + "\n\n".join(blocks) + "\n"
 
 
-def mains(store: Store, m: Merging) -> None:
+def mains(store: Store, m: Merging) -> str | None:
+    """Строки `main` прочь; ответ — имя из строки `main` копии (`None` — строки нет или та же линия)."""
     if m.same:
-        return
+        return None
     with store.tx():
+        row = next((r.name for r in store.rows() if r.role == "main"), None)
         store.mains_drop()
+    return row
 
 
 def _text(name: str, raw: bytes) -> str:
@@ -67,19 +73,22 @@ def _text(name: str, raw: bytes) -> str:
         raise MergeError(f"конфиг {name} копии не в UTF-8") from None
 
 
-def _copy_main(m: Merging) -> str:
-    """Основной интерфейс копии — по её файлу настроек; файл копии не разбирается — отказ слияния."""
+def _copy_main(m: Merging, row: str | None) -> str:
+    """Основной интерфейс копии — по её строке `main`, а нет её — по файлу настроек копии; файл копии не
+    разбирается — отказ слияния."""
+    if row:
+        return row
     try:
         return str(value_in(m.copy.get(place(AWG_INTERFACE)[0]), AWG_INTERFACE))
     except ValueError as e:
         raise MergeError(str(e)) from None
 
 
-def config(devices: devices_api.Api, settings: Conf, store: Store, m: Merging) -> None:
+def config(devices: devices_api.Api, settings: Conf, store: Store, m: Merging, main_row: str | None = None) -> None:
     if m.same:
         return
     live = str(settings.get(AWG_INTERFACE))
-    copy_main = _copy_main(m)
+    copy_main = _copy_main(m, main_row)
     source = f"awg/{copy_main}.conf"
     raw = m.copy.get(source)
     if raw is not None:
@@ -93,4 +102,20 @@ def config(devices: devices_api.Api, settings: Conf, store: Store, m: Merging) -
         m.put(name, conf(_text(name, m.copy[name]), devices, frozenset({row.name})).encode("utf-8"))
 
 
-__all__ = ["conf", "config", "header", "mains"]
+class Steps:
+    """Шаги слияния модуля: фаза `main` запоминает основной копии по её строке для фазы `last`."""
+
+    def __init__(self, *, devices: devices_api.Api, settings: Conf, store: Store) -> None:
+        self._devices: Final = devices
+        self._settings: Final = settings
+        self._store: Final = store
+        self._row: str | None = None
+
+    def main(self, m: Merging) -> None:
+        self._row = mains(self._store, m)
+
+    def last(self, m: Merging) -> None:
+        config(self._devices, self._settings, self._store, m, self._row)
+
+
+__all__ = ["Steps", "conf", "config", "header", "mains"]

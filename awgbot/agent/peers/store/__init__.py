@@ -28,6 +28,10 @@ def table_of(owner: str) -> str:
     return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
+def _role(raw: object) -> IfaceRole:
+    return "main" if raw == "main" else "old" if raw == "old" else "moving"
+
+
 @dataclass(frozen=True)
 class Row:
     name: str
@@ -53,7 +57,7 @@ class Store:
     def rows(self) -> list[Row]:
         got = self._db.conn().execute(
             "SELECT name, role, subnet_prefix, defined_at FROM peer_iface ORDER BY defined_at, name").fetchall()
-        return [Row(str(r[0]), "main" if r[1] == "main" else "moving", str(r[2]), str(r[3])) for r in got]
+        return [Row(str(r[0]), _role(r[1]), str(r[2]), str(r[3])) for r in got]
 
     def row_put(self, name: str, role: IfaceRole, prefix: str, at: str) -> None:
         self._db.conn().execute(

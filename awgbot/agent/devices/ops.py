@@ -289,5 +289,8 @@ class Devices:
     def twin_keep(self, device: DeviceId) -> bool:
         return _twin.twin_keep(self._core, device)
 
+    def iface_promoted(self, old: IfName, new: IfName) -> int:
+        return _twin.iface_promoted(self._core, old, new)
+
 
 __all__ = ["Devices"]

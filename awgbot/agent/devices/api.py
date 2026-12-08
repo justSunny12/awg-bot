@@ -295,16 +295,25 @@ class Api(Protocol):
     @internal
     def twin_keep(self, device: DeviceId) -> bool:
         """Финал: исходная запись и её пир — прочь, двойник становится единственной записью
-        (перестаёт быть двойником; интерфейс записи остаётся названным — он верен и до повышения
-        интерфейса окна в основные, и после). Живой код передачи остаётся за двойником: выданный в
+        (перестаёт быть двойником; интерфейс записи остаётся названным — до повышения окна в основные
+        пустое имя указало бы на прежний основной; пустым его делает `iface_promoted`). Живой код передачи остаётся за двойником: выданный в
         окне, а нет его — перешедший с исходной записи. `False` — двойника нет."""
+
+
+    @act
+    @internal
+    def iface_promoted(self, old: IfName, new: IfName) -> int:
+        """Интерфейс `new` стал основным вместо `old`: записи с пустым именем интерфейса получают `old`, затем
+        записи с именем `new` — пустое (пустое имя у записи — всегда основной; явное носит только запись не
+        на основном). Зовёт только `peers.iface_promote` в своей транзакции — одним коммитом со сменой ролей.
+        Не идемпотентна. Ответ — сколько записей правлено."""
 
 
 _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "seats", "unassigned", "unassigned_count",
                          "owners", "parties", "move_targets", "wire", "pair", "secret", "by_pubkey", "admin_addresses",
                          "names", "add", "remove", "remove_with_profile", "discard", "forget", "rename", "rekey", "move",
                          "handover", "handover_regenerate", "rehome", "quarantine", "gateway_put",
-                         "admin_device", "twin_add", "twin_drop", "twin_keep"})
+                         "admin_device", "twin_add", "twin_drop", "twin_keep", "iface_promoted"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

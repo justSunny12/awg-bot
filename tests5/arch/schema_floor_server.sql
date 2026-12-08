@@ -59,7 +59,7 @@ CREATE TABLE kernel_idem (scope TEXT NOT NULL, key TEXT NOT NULL, print TEXT NOT
 CREATE TABLE migration_cohort (device_id INTEGER PRIMARY KEY, frozen INTEGER NOT NULL DEFAULT 1, greeted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE);
 CREATE TABLE participant_roles (participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role = 'admin'), PRIMARY KEY (participant_id, role));
 CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
-CREATE TABLE peer_iface (name TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('main', 'moving')), subnet_prefix TEXT NOT NULL, defined_at TEXT NOT NULL);
+CREATE TABLE peer_iface (name TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('main', 'moving', 'old')), subnet_prefix TEXT NOT NULL, defined_at TEXT NOT NULL);
 CREATE TABLE rf_samples (device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, last_up INTEGER NOT NULL, last_dn INTEGER NOT NULL, last_update TEXT NOT NULL);
 CREATE TABLE routing_device (device_id INTEGER PRIMARY KEY REFERENCES devices(id), is_on INTEGER NOT NULL);
 CREATE TABLE routing_domain (profile_id INTEGER NOT NULL REFERENCES clients(id), domain TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (profile_id, domain));

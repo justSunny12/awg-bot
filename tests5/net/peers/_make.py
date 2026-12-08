@@ -1,7 +1,7 @@
 """Как тесты поднимают модуль `peers` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора: `peers/build.py::build(base, …) -> Built[Api]`; нужды — `devices.Api` (`wire`, `secret`,
-`quarantine`); порт у себя — `Window` (переезд); служба хоста —
+`quarantine`, `iface_promoted`); порт у себя — `Window` (переезд); служба хоста —
 операции `iface.*`, `unit.iface_state`, `job.wait`; долгая задача `peers.watch`, такт `peers.alive`, шаг
 старта `peers.sweep`; интерфейс окна — строка `peer_iface`, основной — настройкой `app.awg.interface`.
 
@@ -245,6 +245,7 @@ class Ports:
         self.devices.answer_with("secret", self._secret)
         self.next_quarantine = 900
         self.devices.answer_with("quarantine", self._quarantine)
+        self.devices.answer_with("iface_promoted", self._promoted)
         self.window = fake(peers_needs.Window)
         self.window.answer("restart_pending", False)
 
@@ -254,6 +255,10 @@ class Ports:
             if d.id == device:
                 return d.secret()
         raise AssertionError(f"secret: устройства {device} нет")
+
+    def _promoted(self, old: str, new: str) -> int:
+        self.scene.journal.append(("devices.iface_promoted", {"old": old, "new": new}))
+        return 0
 
     def _quarantine(self, public_key: str, preshared_key: str, address: str, iface: str) -> int | None:
         self.scene.journal.append(("devices.quarantine", {"public_key": public_key, "preshared_key": preshared_key,

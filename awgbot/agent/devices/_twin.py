@@ -101,10 +101,17 @@ def twin_keep(core: Core, device: DeviceId) -> bool:
             core.identity.code_retarget("holder", int(origin["id"]), int(twin["id"]))
         core.store.archive(origin, core.clock.moment(), MIGRATION)
         core.store.delete(int(origin["id"]))
-        # двойник — единственная запись. Интерфейс остаётся названным: имя верно и до повышения интерфейса
-        # окна в основные, и после; пустое поле до повышения указало бы на прежний основной
+        # двойник — единственная запись. Интерфейс остаётся названным: до повышения окна в основные пустое
+        # поле указало бы на прежний основной; пустым его делает `iface_promoted`
         core.store.put(int(twin["id"]), {"twin_of": None})
     return True
 
 
-__all__ = ["MIGRATION", "twin_add", "twin_drop", "twin_keep"]
+def iface_promoted(core: Core, old: IfName, new: IfName) -> int:
+    """Зовёт только `peers.iface_promote` в своей транзакции — эта рамка вложена в его коммит. Не
+    идемпотентна (второй вызов переименовал бы уже основных); второго не бывает: повышение требует окна."""
+    with core.store.tx(immediate=True):
+        return core.store.iface_promoted(str(old), str(new))
+
+
+__all__ = ["MIGRATION", "iface_promoted", "twin_add", "twin_drop", "twin_keep"]

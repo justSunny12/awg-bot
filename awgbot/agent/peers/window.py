@@ -1,11 +1,16 @@
 """window.py — интерфейс окна переезда: заведение, финал (он становится основным), снятие.
 
 Заводит интерфейс служба хоста заданием (до `iface.model.DEFINE_S`): конфиг с ключами и обфускацией,
-юнит включён и поднят; строка `peer_iface` пишется этой же операцией. На финале модуль пишет свои
-настройки основного интерфейса (имя, подсеть, порт — из его конфига; запись программы действует сразу,
-перезапуск службы назначает `migration`), и роли меняются строками: новый — `main`, прежний основной —
-`moving`, чтобы его можно было погасить. На старте процесса строки `main` снимаются: основной снова
-называет настройка.
+юнит включён и поднят; строка `peer_iface` пишется этой же операцией.
+
+Финал — одной транзакцией базы: строка нового — `main`, строка прежнего основного — `old` (окном переезда он
+не считается, гасит его `migration`), и записи устройств меняют имя интерфейса (`devices.iface_promoted`):
+пустое имя у записи всегда значит «основной». Настройки основного интерфейса пишутся после коммита — подсеть,
+порт (из его конфига), имя последним: правда уже в базе, а оборванную запись допишет шаг старта. Имя — последним,
+потому что по нему старт узнаёт, догнали ли настройки строку `main`.
+
+Шаг старта (`settle`): настройка имени равна строке `main` — строка отслужила и снимается; не равна —
+настройки дописываются, строка остаётся (этот процесс живёт по ней, снимет её следующий старт).
 """
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ import logging
 from dataclasses import replace
 from typing import Final
 
+from awgbot.agent.devices import api as devices_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
@@ -26,17 +32,23 @@ from awgbot.proto.types import IfName, Port
 
 log = logging.getLogger("awgbot.agent.peers")
 
+# отказ `iface.retire` «конфига интерфейса в каталоге нет»
+_NO_CONF: Final = "invalid"
+
+
 def _main_refused(iface: str) -> ApiError:
     return ApiError("failed", {"why": MAIN, "iface": iface})
 
 
 class Window:
-    def __init__(self, *, store: Store, lanes: Lanes, host: Host, conf: Conf, clock: Clock) -> None:
+    def __init__(self, *, store: Store, lanes: Lanes, host: Host, conf: Conf, clock: Clock,
+                 devices: devices_api.Api) -> None:
         self._store: Final = store
         self._lanes: Final = lanes
         self._host: Final = host
         self._conf: Final = conf
         self._clock: Final = clock
+        self._devices: Final = devices
 
     def define(self, iface: IfName, subnet_prefix: SubnetPrefix, port: Port | None) -> Defined:
         if iface == self._lanes.main().name:
@@ -75,24 +87,41 @@ class Window:
         got = self._host.params(iface)
         port = int(got.port or self._lanes.declared() or 0)
         old = self._lanes.main()
-        self._conf.put(AWG_INTERFACE, str(iface))
-        self._conf.put(SUBNET_PREFIX, lane.prefix)
-        self._conf.put(SUBNET_CIDR, f"{lane.prefix}.0/24")
-        self._conf.put(SERVER_PORT, port)
         at = self._clock.moment()
         with self._store.tx():
             self._store.row_put(iface, "main", lane.prefix, at)
             if old.name != iface:
-                self._store.row_put(old.name, "moving", old.prefix, at)
+                self._store.row_put(old.name, "old", old.prefix, at)
+                # вложенная рамка того же коммита: роли интерфейсов и имена у записей не расходятся ни при каком
+                # обрыве — запись с пустым именем стоит на том, что строка называет основным
+                self._devices.iface_promoted(old.name, iface)
         self._lanes.forget(iface)
         self._lanes.forget(old.name)
+        self._settings(iface, lane.prefix, port)
         log.info("переезд: основной интерфейс — %s", iface)
+
+    def _settings(self, iface: IfName, prefix: str, port: int) -> None:
+        """Настройки основного: подсеть, порт, затем имя. Отказ записи — строка журнала, а не отказ операции:
+        правда уже в базе, недописанное допишет шаг старта."""
+        try:
+            self._conf.put(SUBNET_PREFIX, prefix)
+            self._conf.put(SUBNET_CIDR, f"{prefix}.0/24")
+            self._conf.put(SERVER_PORT, port)
+            self._conf.put(AWG_INTERFACE, str(iface))
+        except OSError as e:
+            log.warning("переезд: настройки основного интерфейса %s не записаны, допишет старт: %s", iface, e)
 
     def retire(self, iface: IfName) -> bool:
         if iface == self._lanes.main().name:
             raise _main_refused(iface)
         try:
             was = self._host.retire(iface)
+        except HostRefused as e:
+            # конфига интерфейса в каталоге нет (копия легла на другой хост между финалом и гашением) — гасить
+            # нечего: строка снимается, иначе гашение повторялось бы без конца
+            if e.refusal.code != _NO_CONF:
+                raise
+            was = False
         finally:
             self._lanes.forget(iface)
         with self._store.snapshot():
@@ -103,12 +132,22 @@ class Window:
         return was
 
     def settle(self) -> None:
-        """Шаг старта: строки `main` прежнего процесса отслужили — основной называет настройка."""
+        """Шаг старта: строка `main` прежнего процесса снимается, когда настройка имени её догнала; не догнала
+        (запись оборвалась) — настройки дописываются, строка остаётся до следующего старта."""
         with self._store.snapshot():
-            stale = any(r.role == "main" for r in self._store.rows())
-        if stale:
+            row = next((r for r in self._store.rows() if r.role == "main"), None)
+        if row is None:
+            return
+        if str(self._conf.get(AWG_INTERFACE)) == row.name:
             with self._store.tx():
                 self._store.mains_drop()
+            return
+        try:
+            got = self._host.params(IfName(row.name))
+        except HostRefused as e:
+            log.warning("старт: настройки основного интерфейса %s не дописаны, порт не прочитан: %s", row.name, e)
+            return
+        self._settings(IfName(row.name), row.prefix, int(got.port or self._lanes.declared() or 0))
 
 
 __all__ = ["Window"]

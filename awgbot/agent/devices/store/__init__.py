@@ -176,6 +176,13 @@ class Store:
             sets = ", ".join(f"{c} = ?" for c in cols)
             self._q(f"UPDATE devices SET {sets} WHERE id = ?", (*cols.values(), device))
 
+    def iface_promoted(self, old: str, new: str) -> int:
+        """Имена интерфейса у записей при повышении `new` в основные: пустое → `old`, затем `new` → пустое.
+        Порядок — смысл: наоборот, записи нового получили бы имя прежнего. Ответ — сколько записей правлено."""
+        kept = self._q("UPDATE devices SET iface = ? WHERE iface = ''", (old,)).rowcount
+        moved = self._q("UPDATE devices SET iface = '' WHERE iface = ?", (new,)).rowcount
+        return int(kept) + int(moved)
+
     def holder_clear(self, holder: int) -> list[int]:
         """Держатель снимается со всех записей, которые он держал; ответ — номера этих записей."""
         ids = [int(r["id"]) for r in self._q("SELECT id FROM devices WHERE holder_client_id = ?", (holder,))]

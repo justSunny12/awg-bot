@@ -10,7 +10,7 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста; тестам — по протоколу
   `_host.Host`; у `Core` есть `monotonic` — часы срока ожидания задания заведения интерфейса);
-- `devices` — договор `devices` (`wire`, `secret`, `quarantine`);
+- `devices` — договор `devices` (`wire`, `secret`, `quarantine`, `iface_promoted` — в транзакции финала);
 - `window` — место своего порта (берётся в замере, не при сборке).
 
 Модуль объявляет ядру:
@@ -18,12 +18,13 @@
   каждому интерфейсу сервера, интерфейсы — разом, поток на интерфейс; `stop` проверяется перед каждым
   чтением) — ручная правка конфига;
 - такт `peers.alive` (период `monitor`): замер живости, скачок, простой;
-- шаг старта `peers.sweep`: снять строки `main` прежнего процесса (`window.Window.settle`), сверка
+- шаг старта `peers.sweep`: строка `main` прежнего процесса — снять, если настройки её догнали, иначе
+  дописать настройки (`window.Window.settle`), сверка
   (вернула пиры — `restored`), отметка живости без скачка;
 - замечания при запуске `autostart_off`, `silent`, `conf_unreadable` (места — `remarks.*_RANK`);
 - логическое имя «один раз на простой» `peers.down_told`;
 - шаги слияния восстанавливаемой копии (`_merge.py`): строки `main` на другой линии прочь (фаза
-  `main`), конфиги основного интерфейса и окна переезда (фаза `last` — по таблице устройств, какой её
+  `main`; основной копии по её строке запоминается для фазы `last`), конфиги основного интерфейса и окна переезда (фаза `last` — по таблице устройств, какой её
   оставили шаги всех модулей).
 
 Память параметров интерфейсов — на `lanes.MEMO_S` по часам ядра (`base.clock`).
@@ -60,7 +61,8 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Wind
     liveness = Liveness(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock, events=base.events,
                         window=window)
     sweeper = Sweeper(store=store, lanes=lanes, host=host, devices=devices, events=base.events)
-    frame = WindowOps(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock)
+    frame = WindowOps(store=store, lanes=lanes, host=host, conf=base.conf, clock=base.clock, devices=devices)
+    merging = _merge.Steps(devices=devices, settings=base.conf, store=store)
     ops = Peers(liveness=liveness, lanes=lanes, facts=Facts(lanes=lanes, host=host, clock=base.clock), window=frame,
                 sweeper=sweeper)
     watcher = Watcher(lanes=lanes, host=host, sweeper=sweeper)
@@ -82,8 +84,7 @@ def build(base: Base, *, host: Host, devices: devices_api.Api, window: Bind[Wind
                       jobs=(Job(ALIVE_JOB, Period("monitor"), liveness.tick),),
                       tasks=(Task(WATCH_TASK, watch, wake=watcher.poke),),
                       starts=(Start("peers.sweep", start_sweep),),
-                      remarks=remarks, once=ONCE, merge={"main": lambda m: _merge.mains(store, m),
-                                                  "last": lambda m: _merge.config(devices, base.conf, store, m)})
+                      remarks=remarks, once=ONCE, merge={"main": merging.main, "last": merging.last})
 
 
 __all__ = ["ALIVE_JOB", "NAME", "WATCH_TASK", "build"]

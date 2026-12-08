@@ -102,7 +102,8 @@ def drop(core: Core, row: Row, *, archive: str | None, inside: Callable[[], None
 
 def forget(core: Core, device: DeviceId) -> Removed | None:
     """Одна запись — без пира, без архива и без слов: вторая запись пары остаётся без ссылки двойника.
-    Уходит и она — отдельным вызовом."""
+    Уходит и она — отдельным вызовом. Так уходят и записи, оставшиеся на погашенном прежнем основном
+    интерфейсе: пира снимать негде."""
     with core.store.tx(immediate=True):
         row = core.store.get(device)
         if row is None:

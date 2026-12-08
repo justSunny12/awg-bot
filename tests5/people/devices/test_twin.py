@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.devices.model import Lane
+
 from ._make import MAIN, NEXT
 
 
@@ -158,3 +160,16 @@ def test_the_handover_code_stays_with_the_original_record(w):
         w.devices.handover(d)
     t = w.devices.twin_add(d, NEXT)
     assert w.identity.code_live("holder", d) and not w.identity.code_live("holder", t)
+
+
+def test_iface_promoted_empties_the_window_names_and_names_the_rest_by_the_former_main(w):
+    """Пустое имя интерфейса у записи — всегда основной: на повышении окна записи на прежнем получают его имя,
+    записи окна — пустое. Порядок обновлений — смысл: наоборот, записи окна получили бы имя прежнего."""
+    _window(w)
+    d, twin = _original(w, w.dev(w.user(700)))
+    kept, kept_twin = _original(w, w.dev(w.user(701)))
+    assert w.devices.twin_keep(kept) is True
+    assert w.devices.iface_promoted(MAIN, NEXT) == 3
+    w.wires.lanes = [Lane(name=NEXT), Lane(name=MAIN)]          # так полосы видит `peers` после повышения
+    got = {x.device: x.iface for x in w.devices.wire()}
+    assert got == {d: MAIN, twin: NEXT, kept_twin: NEXT}, got

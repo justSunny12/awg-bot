@@ -25,6 +25,8 @@ HEAD = "[Interface]\nPrivateKey = DUMMY\nAddress = 10.8.1.1/24\nListenPort = 518
 STALE = "[Peer]\nPublicKey = " + S.key(99) + "\nAllowedIPs = 10.8.1.99/32\n"
 FILES = {"awg/awg0.conf": (HEAD + "\n\n" + STALE).encode()}
 MAIN = "SELECT public_key, address FROM devices WHERE iface IN ('awg0', '') ORDER BY id"
+# копия со строкой `main` «awg9»: основной копии — она, его конфиг лежит в копии
+AWG9 = {"awg/awg9.conf": FILES["awg/awg0.conf"]}
 
 
 def test_the_main_config_is_the_copy_header_with_the_peers_of_the_result(tmp_path):
@@ -51,7 +53,7 @@ def test_on_the_other_line_the_main_rows_go_and_the_config_is_by_the_live_settin
     def rows(copy, live):
         C.write(copy, "INSERT INTO peer_iface VALUES ('awg9', 'main', '10.8.9', '2026-01-01')")
         C.write(live, "INSERT INTO peer_iface VALUES ('awg7', 'main', '10.8.7', '2026-11-18')")
-    got = C.merge(tmp_path, S.by_name("clean_same"), before=rows, files=FILES)
+    got = C.merge(tmp_path, S.by_name("clean_same"), before=rows, files=AWG9)
     assert C.rows(got.result, ("peer_iface",), "SELECT name FROM peer_iface WHERE role = 'main'") == []
     assert [n for n in got.m.files if n.startswith("awg/")] == ["awg/awg0.conf"]
 
@@ -59,7 +61,7 @@ def test_on_the_other_line_the_main_rows_go_and_the_config_is_by_the_live_settin
 def test_without_the_live_base_a_main_row_of_the_copy_under_another_name_goes(tmp_path):
     def row(copy, live):
         C.write(copy, "INSERT INTO peer_iface VALUES ('awg9', 'main', '10.8.9', '2026-01-01')")
-    got = C.merge(tmp_path, S.by_name("unreadable_same"), before=row, files=FILES)
+    got = C.merge(tmp_path, S.by_name("unreadable_same"), before=row, files=AWG9)
     assert C.rows(got.result, ("peer_iface",), "SELECT name FROM peer_iface WHERE role = 'main'") == []
     assert [n for n in got.m.files if n.startswith("awg/")] == ["awg/awg0.conf"]
     assert core_conf.split(got.m.files["awg/awg0.conf"].decode())[0] == HEAD
@@ -111,6 +113,30 @@ def test_a_record_of_the_copy_on_its_main_awg0_is_a_peer_of_the_live_main_awg1(t
     want = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface IN ('awg0', 'awg1', '') "
                   "ORDER BY id")
     assert peers == [k for (k,) in want]
+
+
+def test_the_main_of_the_copy_is_its_main_row_while_its_settings_lag(tmp_path):
+    """Копия снята между транзакцией финала переезда и записью настроек: настройка копии ещё называет прежний
+    «awg0», строка `main` — «awg5». Основной копии — по строке; записи, оставшиеся на прежнем, пирами
+    основного не становятся."""
+    head5 = "[Interface]\nPrivateKey = DUMMY\nAddress = 10.8.5.1/24\n# promoted"
+
+    def promoted(copy, live):
+        C.write(copy, "INSERT INTO peer_iface VALUES ('awg5', 'main', '10.8.5', '2026-11-01')")
+        C.write(copy, "INSERT INTO peer_iface VALUES ('awg0', 'old', '10.8.1', '2026-11-01')")
+        C.write(copy, "UPDATE devices SET iface = 'awg0' WHERE id = 3")
+    files = dict(FILES, **{"awg/awg5.conf": (head5 + "\n\n" + STALE).encode()})
+    name, live_doc = _settings("awg1")
+
+    def live(etc):
+        (etc / name).parent.mkdir(parents=True, exist_ok=True)
+        (etc / name).write_bytes(live_doc)
+    got = C.merge(tmp_path, S.by_name("clean_same"), before=promoted, files=files, etc=live)
+    head, blocks = core_conf.split(got.m.files["awg/awg1.conf"].decode())
+    assert head == head5, "основной копии взят по её отставшей настройке"
+    left = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface = 'awg0'")
+    want = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface IN ('', 'awg5') ORDER BY id")
+    assert left and want and [p.pub for p in core_conf.peers_of(blocks)] == [k for (k,) in want]
 
 
 def test_the_main_config_is_taken_by_the_name_in_the_settings_of_the_copy(tmp_path):
