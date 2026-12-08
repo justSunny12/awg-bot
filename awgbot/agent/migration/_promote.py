@@ -73,9 +73,14 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
         if _became_main(c, new):
             _restart_later(c, new, str(at))
             raise
-        with c.store.tx():
-            c.store.restart_put("", "")
-            c.store.gen_due_put(None)
+        try:
+            with c.store.tx():
+                c.store.restart_put("", "")
+                c.store.gen_due_put(None)
+        except Exception:
+            # отметки не сняты — без перезапуска выдача держалась бы до перезапуска руками; его разберёт шаг старта
+            _restart_later(c, new, str(at))
+            raise
         if not isinstance(e, (ApiError, HostRefused)):
             raise
         log.warning("переезд: %s не стал основным — основной интерфейс не меняется: %s", new, e)
@@ -150,6 +155,9 @@ def after_restart(c: Ctx) -> None:
     прочь, события нет — окно осталось подготовленным, следующие включение и завершение повысят его. Затем доводки:
     недописанное поколение (`_gen`), прежний основной гаснет и уходит с записями на нём (`retire_old`; не вышло —
     строка `old` у `peers` стоит, повторяют старт и такт наблюдения; окном переезда он не числится и до гашения)."""
+    # доводки — первыми в памяти: сбой посреди шага не должен оставить такт без них на всю жизнь процесса (лишнее —
+    # одно чтение отметки первым тактом, доводка флаг гасит)
+    c.tail.gen = c.tail.old = True
     iface = c.store.restart()
     if iface:
         names = c.peers.iface_names()                   # основной первым — без службы хоста
@@ -170,7 +178,6 @@ def after_restart(c: Ctx) -> None:
                 c.store.gen_due_put(None)
             log.warning("переезд: %s основным не стал (остановка посреди завершения) — окно остаётся, повысят "
                         "следующие включение и завершение", iface)
-    c.tail.old = True                                   # до доводок: сбой одной не отменяет другую
     alone("запись поколения", lambda: _gen.tail(c))
     alone("гашение прежнего основного", lambda: retire_old(c))
 

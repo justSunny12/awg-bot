@@ -320,3 +320,38 @@ def test_a_lasting_generation_refusal_is_warned_once_per_cause(make, caplog):
     warned = [r for r in caplog.records if r.levelno >= logging.WARNING and "поколение" in r.getMessage()]
     assert warned == [], f"стойкий отказ записи поколения — предупреждение на каждый такт: {len(warned)}"
     assert len(w.host.calls_of("host.awg_gen_put")) >= 4, "такт перестал повторять доводку"
+
+
+# ── сбой посреди шага старта и снятия отметок ────────────────────────────────
+
+def test_a_start_step_failing_midway_leaves_the_tick_to_complete_the_generation(make):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    _put_refused(w, once=False)
+    _admin(w, w.migration.finish)
+    w.resolver.reset("users").raises("users", RuntimeError("DUMMY"))
+    w.rebuild()
+    with pytest.raises(RuntimeError):
+        w.start("migration")
+    _put_back(w)
+    w.tick("migration.watch")
+    assert w.host.gen == {"applied": 2, "target": None}, "сбой шага старта оставил такт без доводки поколения"
+    assert migration_serves("Generation", w.migration).protocol_id(NEXT) == PROTO
+
+
+def test_a_failed_drop_of_the_marks_schedules_the_restart(make, monkeypatch):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    w.peers.api.reset("iface_promote").refuse("iface_promote", "failed", {"why": "no_iface"})
+    store = w.migration._c.store
+    real = store.restart_put
+
+    def put(iface: str, at: str) -> None:
+        if not iface:
+            raise RuntimeError("DUMMY")
+        real(iface, at)
+    monkeypatch.setattr(store, "restart_put", put)
+    with pytest.raises(RuntimeError):
+        _admin(w, w.migration.finish)
+    assert w.migration.state().restart == NEXT
+    assert AGAIN in w.sched("migration").requests, "отметки не сняты, а перезапуск не назначен"
