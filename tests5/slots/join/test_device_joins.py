@@ -43,6 +43,16 @@ def test_a_new_command_of_the_same_number_may_name_its_device_again(w):
     assert again.replaced is not None and w.slots.join(1).state == "waiting"
 
 
+def test_the_device_of_an_open_join_stays_a_candidate_for_its_own_number(w):
+    w.slot(1)
+    w.slot(2)
+    d = w.admin_device("Pi1")
+    w.issue("replace", 2, d)
+    assert d in {c.id for c in w.slots.candidates(m.SlotId(2))}, "повторной выдаче номера не из чего выбрать"
+    assert d not in {c.id for c in w.slots.candidates(m.SlotId(3))}
+    assert d not in {c.id for c in w.slots.candidates()}
+
+
 def _connected(w, **kw):
     j = w.issue(**kw).join
     gw = w.gws[j.slot]

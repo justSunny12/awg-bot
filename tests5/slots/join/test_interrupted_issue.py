@@ -8,11 +8,15 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
 
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _tails
+from awgbot.core.model import Ran
+from awgbot.proto.errors import HostRefusal
 
 from .._make import FIRST_LINK, link_name, link_of
 from ._make import UNDO_NEW_FIRST, UNDO_NEW_NEXT, UNDO_REPLACE, link_steps
@@ -76,6 +80,28 @@ def test_a_link_without_a_stamp_is_not_touched(w):
     assert link_steps(w, link_name(1)) == []
 
 
+def test_a_revert_that_had_nothing_to_put_back_is_not_told_as_done(w, caplog):
+    """Отложенных конфигов нет: возврат отвечает «нечего» удачей, штамп на месте — предупреждение, не «возвращён»;
+    строки слота у линка есть — новых ключей ему не ставят."""
+    w.slot(1)
+    link = _stamp(w, 1)
+    w.host_answer("link.slot_join", lambda **a: Ran(end="ok", how="nothing"))
+    w.trail.clear()
+    with caplog.at_level(logging.INFO, logger="awgbot.agent.slots"):
+        w.tick("slots.links")
+    assert link_steps(w, link) == [UNDO_REPLACE], "линку со строкой поставлены новые ключи"
+    told = [r.levelno for r in caplog.records if r.funcName == "_unstamp"]
+    assert told == [logging.WARNING], "штамп, оставшийся на линке, назван снятым"
+
+
+def test_a_sweep_reads_the_awg_catalogue_once(w):
+    w.slot(1)
+    reads: list[int] = []
+    w.low.peers.reset("heads").answer_with("heads", lambda: reads.append(1) or list(w.low.heads))
+    _tails.sweep(_ctx(w))
+    assert len(reads) == 1, "каталог AWG прочитан за ход уборки не один раз"
+
+
 # ── исключение после `stage` ─────────────────────────────────────────────────
 
 def _boom(**_a):
@@ -100,17 +126,58 @@ def test_an_exception_after_the_stage_of_a_replace_reverts_it(w):
     assert link_steps(w, link_name(1)) == [("link.slot_join", "stage"), UNDO_REPLACE]
 
 
+# ── отказ «исход неизвестен» на `stage` ──────────────────────────────────────
+
+def _stage_then_refused(w, code: str, why: str):
+    """Шаг `stage` исполнен (штамп на линке), а ответ — отказ."""
+    stage = w._join_step
+
+    def answer(**a):
+        got = stage(**a)
+        if a["step"] == "stage":
+            raise HostRefused(HostRefusal(op="link.slot_join", code=code, why=why))
+        return got
+    return answer
+
+
+@pytest.mark.parametrize("code, why", [("timeout", ""), ("unavailable", "io"), ("unavailable", "closed")])
+def test_an_unknown_outcome_of_the_stage_takes_the_link_back(w, code, why):
+    w.host_answer("link.slot_join", _stage_then_refused(w, code, why))
+    with pytest.raises(Exception):
+        w.issue()
+    assert link_steps(w, link_name(1)) == [("link.slot_join", "stage"), UNDO_NEW_FIRST], \
+        "линк со штампом без заявки остался до такта"
+    assert w.slots.joins() == []
+
+
+def test_an_unknown_outcome_of_the_stage_of_a_replace_reverts_it(w):
+    w.slot(1)
+    w.trail.clear()
+    w.host_answer("link.slot_join", _stage_then_refused(w, "timeout", ""))
+    with pytest.raises(Exception):
+        w.issue("replace", 1)
+    assert link_steps(w, link_name(1)) == [("link.slot_join", "stage"), UNDO_REPLACE]
+
+
+def test_a_plain_refusal_of_the_stage_takes_nothing_back(w):
+    w.host_refuse("link.slot_join", "failed", why="exit")
+    with pytest.raises(Exception):
+        w.issue()
+    assert link_steps(w, link_name(1)) == [("link.slot_join", "stage")], "отказ без исполнения шага — возврат"
+
+
 # ── уборка хвостов против идущей выдачи ──────────────────────────────────────
 
 class _Spy:
     """Замок переходов, сообщающий, что поток уборки дошёл до него."""
 
-    def __init__(self, inner, sweeper: list[int], hit: threading.Event) -> None:
-        self.inner, self.sweeper, self.hit = inner, sweeper, hit
+    def __init__(self, inner, sweeper: list[int], *hits: threading.Event) -> None:
+        self.inner, self.sweeper, self.hits = inner, sweeper, hits
 
     def acquire(self, *a, **k):
         if self.sweeper and threading.get_ident() == self.sweeper[0]:
-            self.hit.set()
+            for hit in self.hits:
+                hit.set()
         return self.inner.acquire(*a, **k)
 
     def release(self) -> None:
@@ -129,8 +196,9 @@ def test_the_tail_sweep_does_not_take_the_link_of_a_command_being_issued(w, monk
     w.slot(1)
     ctx = _ctx(w)
     sweeper: list[int] = []
-    progressed = threading.Event()
-    monkeypatch.setattr(ctx.live, "lock", _Spy(ctx.live.lock, sweeper, progressed))
+    progressed = threading.Event()                        # дошёл до замка либо кончил ход
+    spied = threading.Event()                             # дошёл именно до замка
+    monkeypatch.setattr(ctx.live, "lock", _Spy(ctx.live.lock, sweeper, progressed, spied))
     stage = w._join_step
     errors: list[BaseException] = []
 
@@ -157,6 +225,7 @@ def test_the_tail_sweep_does_not_take_the_link_of_a_command_being_issued(w, monk
     w.host_answer("link.slot_join", held)
     issued = w.issue()
     assert threads and issued.join.slot == 2
+    assert spied.is_set(), "уборка кончила ход, не дойдя до замка выдачи (тест не про то)"
     threads[0].join(10)
     assert not threads[0].is_alive() and errors == []
     assert UNDO_NEW_NEXT not in link_steps(w, link_name(2)), "уборка сняла линк выдаваемой команды"

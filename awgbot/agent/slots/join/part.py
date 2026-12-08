@@ -13,7 +13,7 @@ import logging
 from typing import Final, Sequence
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, unsure
 from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Pairing, Words
@@ -76,8 +76,8 @@ class Join:
     def join_peek(self) -> SlotId:
         return _issue.peek(self._ctx)
 
-    def candidates(self) -> list[Candidate]:
-        return _issue.candidates(self._ctx)
+    def candidates(self, slot: SlotId | None = None) -> list[Candidate]:
+        return _issue.candidates(self._ctx, slot)
 
     # ── действия ─────────────────────────────────────────────────────────────
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
@@ -113,8 +113,11 @@ class Join:
             link = _keylink.slot_link(c, n, iface, port, cidr)
             try:
                 ran = c.host.slot_join(link, "stage", jid, real != "new")
-            except HostRefused:
-                raise                                     # шаг не исполнялся — возвращать нечего
+            except HostRefused as e:
+                if unsure(e.refusal):
+                    # вызов ушёл, ответа нет: шаг мог исполниться — линк назад, иначе штамп без заявки ждал бы такта
+                    self._unstage(real, n, link)
+                raise                                     # прочие отказы: шаг не исполнялся — возвращать нечего
             except BaseException:
                 self._unstage(real, n, link)              # исход шага не узнан — линк назад, как при отмене
                 raise

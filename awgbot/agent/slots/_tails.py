@@ -17,16 +17,19 @@
 Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`).
 
 Штамп сопряжения на линке без заявки (`Head.joining`, заявки номера нет) — выдача команды прервана между шагом
-службы хоста `stage` и записью заявки (агент упал или остановлен посреди скрипта): обычная сессия запрещена штампом,
-такт сроков записи не видит. Возврат: есть строка слота — `slot_join(revert)` (прежние конфиги на место; отложенных
-нет — шаг ничего не делает); строки нет, линк обвязки — `slot_reset`; прочие линки без строки — уже хвост по конфигу.
+службы хоста `stage` и записью заявки (агент упал или остановлен посреди скрипта; ответ на `stage` не пришёл, а
+возврат на выдаче не прошёл): обычная сессия запрещена штампом, такт сроков записи не видит. Возврат: есть строка
+слота — `slot_join(revert)` (прежние конфиги на место; отложенных нет — шаг ничего не делает, и штамп, оставшийся
+в перечитанном каталоге, — строка-предупреждение, а не «возвращён»); строки нет, линк обвязки — `slot_reset`;
+прочие линки без строки — уже хвост по конфигу.
 
 Уборка (`sweep`): сначала токены — по номеру под замком переходов, с файлом секретов, перечитанным под ним:
 перенос токена заявки, чей код принят (`BotPart.carry` ровно того значения, что сверено; перенесённый — документ
 слота сейчас), затем секреты-хвосты номера прочь; затем линк — как в `remove` (линк обвязки — на новые ключи,
 прочие — прочь), пометка снимается после удачного шага. Секрет слота без строки снимается токенной частью
 независимо от того, убран ли линк (он хвост всегда). Файл секретов читается один раз на проход (и ещё раз под
-замком — только у номеров, где есть что решать); `numbers` — один раз. Линк хвоста и штамп без заявки решаются и
+замком — только у номеров, где есть что решать); `numbers` — один раз; каталог AWG — один раз на кандидатов (и
+ещё раз под замком — у номера, где есть что решать). Линк хвоста и штамп без заявки решаются и
 снимаются по номеру тоже под замком переходов, с «номер свободен» и самим фактом (пометка, конфиг), перечитанными
 под ним: выдача команды держит замок от шага `stage` до записи заявки, и её линк без замка выглядел бы хвостом.
 Отказ службы хоста — строка
@@ -95,13 +98,19 @@ def _agreed(ctx: Ctx, n: int) -> tuple[int, str]:
     return ports[n - 1] if n <= len(ports) else ports[0], cidrs[n - 1] if n <= len(cidrs) else cidrs[0]
 
 
-def configured(ctx: Ctx) -> dict[int, Tail]:
-    """Хвосты по конфигам линков без строки и заявки (не линк обвязки). Каталог не прочитан — отказ чтения
-    (`ApiError` либо `HostRefused`) как есть."""
+def _heads(ctx: Ctx) -> dict[str, Head]:
+    """Каталог AWG по именам конфигов. Не прочитан — отказ чтения (`ApiError` либо `HostRefused`) как есть."""
+    return {str(h.name): h for h in ctx.peers.heads()}
+
+
+def configured(ctx: Ctx, heads: Mapping[str, Head] | None = None) -> dict[int, Tail]:
+    """Хвосты по конфигам линков без строки и заявки (не линк обвязки). `heads` — каталог, уже прочитанный в этом
+    ходе; `None` — прочитать. Каталог не прочитан — отказ чтения (`ApiError` либо `HostRefused`) как есть."""
     base = base_link(ctx)
     if base is None:
         return {}
-    heads = {str(h.name): h for h in ctx.peers.heads()}
+    if heads is None:
+        heads = _heads(ctx)
     out: dict[int, Tail] = {}
     for n in range(2, SLOTS_MAX + 1):
         head = heads.get(link_name(base, n))
@@ -198,8 +207,10 @@ def sweep(ctx: Ctx) -> None:
     tails = set(marked(ctx))
     stamps: list[int] = []
     try:
-        tails |= set(configured(ctx))
-        stamps = stamped(ctx)
+        # каталог — одним чтением на ход: оба списка — лишь кандидаты, решение — по перечитанному под замком
+        heads = _heads(ctx) if base_link(ctx) is not None else {}
+        tails |= set(configured(ctx, heads))
+        stamps = stamped(ctx, heads)
     except (ApiError, HostRefused) as e:
         log.warning("slots: хвосты линков без каталога AWG: %s", e)
     for n in sorted(tails):
@@ -248,11 +259,13 @@ def _stamp(ctx: Ctx, n: int, heads: Mapping[str, Head]) -> Tail | None:
     return _tail_of(ctx, n, head) if head is not None and head.joining else None
 
 
-def stamped(ctx: Ctx) -> list[int]:
-    """Номера, чей линк несёт штамп сопряжения без заявки. Каталог не прочитан — отказ чтения как есть."""
+def stamped(ctx: Ctx, heads: Mapping[str, Head] | None = None) -> list[int]:
+    """Номера, чей линк несёт штамп сопряжения без заявки. `heads` — каталог, уже прочитанный в этом ходе; `None` —
+    прочитать. Каталог не прочитан — отказ чтения как есть."""
     if base_link(ctx) is None:
         return []
-    heads = {str(h.name): h for h in ctx.peers.heads()}
+    if heads is None:
+        heads = _heads(ctx)
     return [n for n in range(1, SLOTS_MAX + 1) if _stamp(ctx, n, heads) is not None]
 
 
@@ -260,12 +273,16 @@ def _unstamp(ctx: Ctx, n: int) -> None:
     """Штамп без заявки — линк назад. Под замком переходов, с заявкой, строкой и каталогом, перечитанными под ним."""
     with ctx.live.lock:
         try:
-            tail = _stamp(ctx, n, {str(h.name): h for h in ctx.peers.heads()})
+            tail = _stamp(ctx, n, _heads(ctx))
             if tail is None:
                 return
             link = _keylink.slot_link(ctx, n, tail.link_if, tail.port, tail.cidr)
             if ctx.store.rows.get(n) is not None:
                 _keylink.ran_ok("link.slot_join", ctx.host.slot_join(link, "revert"))
+                # без отложенных конфигов возврат отвечает «нечего» с удачей, а штамп остаётся: судит каталог
+                if _stamp(ctx, n, _heads(ctx)) is not None:
+                    log.warning("slots: штамп сопряжения без заявки на линке слота %s не снят: возвращать нечего", n)
+                    return
             else:
                 _keylink.ran_ok("link.slot_reset", ctx.host.slot_reset(link))
         except (HostRefused, ApiError) as e:

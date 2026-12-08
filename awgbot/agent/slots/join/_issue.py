@@ -128,11 +128,13 @@ def device_bad(ctx: Ctx, device: int, slot: int | None) -> DeviceBad | None:
     return None
 
 
-def candidates(ctx: Ctx) -> list[Candidate]:
+def candidates(ctx: Ctx, slot: int | None = None) -> list[Candidate]:
+    """Кандидаты в устройство слота `slot` (`None` — любого): устройство открытой заявки того же номера годится,
+    как в `device_bad`, — новая команда номера закрывает прежнюю, и повторная выдача идёт выбором из того же списка."""
     admin = ctx.users.admin()
     if admin is None:
         return []
-    joined = joined_devices(ctx)
+    joined = joined_devices(ctx, slot)
     return [Candidate(id=d.id, name=str(d.name)[:64], address=d.address) for d in ctx.devices.of_profile(admin.id)
             if d.keyed and not d.gateway and d.twin_of is None and int(d.id) not in joined]
 

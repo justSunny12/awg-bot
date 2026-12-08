@@ -245,8 +245,8 @@ class Slots:
     def join_peek(self) -> SlotId:
         return self._ctx.parts.join.join_peek()
 
-    def candidates(self) -> builtins.list[Candidate]:
-        return self._ctx.parts.join.candidates()
+    def candidates(self, slot: SlotId | None = None) -> builtins.list[Candidate]:
+        return self._ctx.parts.join.candidates(slot)
 
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None) -> Issued:
         return self._ctx.parts.join.join_issue(kind, slot, device)
