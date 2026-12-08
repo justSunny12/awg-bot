@@ -170,7 +170,7 @@ def test_a_unit_rising_past_the_term_without_a_job_is_retired_and_said_once(g2):
     assert g2.tick(JOB) is not None
     g2.clock.shift(seconds=DEFINE_S - 1)
     assert g2.tick(JOB) is not None and g2.peers.retired == []
-    assert _press_refused(g2).data["blocked"] == "preparing"
+    assert _press_refused(g2).data["why"] == "preparing"
     g2.clock.shift(seconds=1)
     assert g2.tick(JOB) is None
     assert g2.peers.retired == [NEXT] and _taken(g2) == ("", False)
@@ -244,7 +244,7 @@ def test_a_silent_systemd_is_only_read_again(g2):
     assert g2.tick(JOB) is not None and g2.tick(JOB) is not None
     assert _needed(g2) == [] and g2.peers.retired == [] and _taken(g2) == (NEXT, False)
     e = _press_refused(g2)
-    assert (e.data["why"], e.data["op"], e.data["code"]) == ("script", "unit.iface_state", "unavailable")
+    assert (e.data["why"], e.data["host"]["op"], e.data["host"]["code"]) == ("script", "unit.iface_state", "unavailable")
 
 
 @pytest.mark.parametrize("silent", ["job.running", "host.awg_gen"])

@@ -23,16 +23,17 @@ from datetime import timedelta
 from typing import Final, cast
 
 from awgbot.agent.kernel.host import HostRefused, later
-from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
-from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, PREPARING, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE,
-                                          Blocked, Generation, MigrationState, Prepared, PreparePreview, Stage)
+from awgbot.agent.kernel.host.errors import host_part
+from awgbot.agent.migration._ctx import PREPARING, Ctx, busy
+from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, side, window_name
+from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE, Blocker,
+                                          Generation, MigrationState, Prepared, PreparePlan, Stage)
 from awgbot.agent.peers.model import DOWN, Defined, Head
 from awgbot.common import version
 from awgbot.core.host.model import AwgGen
 from awgbot.core.iface.model import DEFINE_S
 from awgbot.proto.errors import ApiError, HostCode, HostRefusal
-from awgbot.proto.types import IfName, Moment, Port
+from awgbot.proto.types import IfName, Moment, Port, sys_text
 
 log = logging.getLogger("awgbot.agent.migration")
 
@@ -72,7 +73,7 @@ def driven(c: Ctx) -> int | None:
 
 # ── состояние ────────────────────────────────────────────────────────────────
 
-def blocked(c: Ctx) -> tuple[Blocked | None, int | None]:
+def blocked(c: Ctx) -> tuple[Blocker | None, int | None]:
     """Почему переезд по кнопке сейчас не затеять — кодом, и цель переезда сменой ядра."""
     target = driven(c)
     if target is not None:
@@ -86,7 +87,7 @@ def blocked(c: Ctx) -> tuple[Blocked | None, int | None]:
 
 def state(c: Ctx) -> MigrationState:
     """`preparing` — только пока этот процесс держит замок подготовки: занятое имя само ничего не блокирует, а
-    чтение службы хоста на каждый показ экрана отказывало бы при её молчании."""
+    чтение службы хоста на каждый показ экрана отказывало бы при её молчании. Стороны — из памяти `peers`."""
     win = window_name(c)
     on = c.store.running() and win is not None
     busy = c.prep.busy()
@@ -94,9 +95,12 @@ def state(c: Ctx) -> MigrationState:
     why, target = blocked(c)
     if why is None and busy:
         why = PREPARING
-    at = c.store.restart_at()
-    return MigrationState(stage=stage, blocked=why, interface=win or "",
-                          generation=target, restart=c.store.restart(), restart_at=Moment(at) if at else None)
+    at, promoted = c.store.restart_at(), c.store.restart()
+    ifaces = c.peers.ifaces()
+    moving = next((i for i in ifaces if i.role == "moving"), None)
+    return MigrationState(stage=stage, blocked=why, main=side(next((i for i in ifaces if i.role == "main"), ifaces[0])),
+                          window=side(moving) if moving is not None else None, generation=target,
+                          restart=IfName(promoted) if promoted else None, restart_at=Moment(at) if at else None)
 
 
 def refuse_blocked(c: Ctx) -> None:
@@ -162,13 +166,24 @@ def _port_taken(c: Ctx, heads: list[Head], port: int) -> bool:
     return not 1 <= port <= 65535 or port in _ports(heads, c) or _listened(c, port)
 
 
-def prepare_preview(c: Ctx, port: int | None) -> PreparePreview:
-    m = main(c)
+def _subnet(c: Ctx, heads: list[Head], subnet_prefix: str) -> str:
+    """Подсеть подготовки: названная, если годна и свободна (иначе пусто — отказ `subnet`), а не названа — первая
+    свободная."""
+    if subnet_prefix:
+        return subnet_prefix if _prefix_ok(subnet_prefix) and subnet_prefix not in _used(c, heads) else ""
+    return free_subnet(c, heads)
+
+
+def prepare_plan(c: Ctx, port: int | None, subnet_prefix: str) -> PreparePlan:
+    """Тем же выбором, что подготовка (`_fresh`): иначе экран обещал бы одно имя, подсеть или свободный порт, а
+    подготовка взяла бы другое или отказала. Негодная названная подсеть — первая свободная: подготовка её отвергнет,
+    а экрану есть что предложить взамен."""
     heads = c.peers.heads()
     free = port is None or not _port_taken(c, heads, int(port))
-    now = m.port if m.port is not None else m.declared
-    return PreparePreview(interface=str(m.name), port=None if port is None else Port(int(port)), port_free=free,
-                          subnet_prefix=free_subnet(c, heads), now_port=now, now_subnet_prefix=prefix_of(str(m.subnet)))
+    prefix = _subnet(c, heads, subnet_prefix) or free_subnet(c, heads)
+    name = _free_name(c, heads)
+    return PreparePlan(interface=IfName(name) if name else None, port=None if port is None else Port(int(port)),
+                       port_free=free, subnet_prefix=prefix or None)
 
 
 # ── цель поколения ───────────────────────────────────────────────────────────
@@ -196,25 +211,40 @@ def _aim(c: Ctx, g: AwgGen) -> None:
 
 # ── отказы подъёма ───────────────────────────────────────────────────────────
 
-def _host_of(e: Exception) -> HostRefusal | None:
+def _refusal(d: dict[str, object]) -> HostRefusal:
+    return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, str(d.get("code") or "unavailable")),
+                       why=str(d.get("why") or ""))
+
+
+def host_of(e: Exception) -> HostRefusal | None:
     """Отказ службы хоста в любой из двух форм: как есть (вызов внутри процесса) или переведённый на выходе к
     клиенту (`unavailable{via: core}`)."""
     if isinstance(e, HostRefused):
         return e.refusal
     if isinstance(e, ApiError) and e.name == "unavailable" and e.data.get("via") == "core":
-        d = e.data
-        return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, str(d.get("code") or "unavailable")),
-                           why=str(d.get("why") or ""))
+        return _refusal(e.data)
+    return None
+
+
+def refused(e: ApiError) -> dict[str, object]:
+    """Отказ соседа частью отказа модуля: имя отказа, его причина и текст системы."""
+    why, detail = e.data.get("why"), e.data.get("detail")
+    return {"name": e.name, "why": why if isinstance(why, str) else "",
+            "detail": sys_text(detail) if isinstance(detail, str) and detail else ""}
+
+
+def _part(e: Exception, key: str) -> dict[str, object] | None:
+    """Вложенная часть отказа подъёма, уже переведённого в `failed{why: script}` (`_as_script`)."""
+    if isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") == SCRIPT:
+        got = e.data.get(key)
+        return got if isinstance(got, dict) else None
     return None
 
 
 def _scripted(e: Exception) -> HostRefusal | None:
-    """Отказ службы хоста, уже переведённый в `failed{why: script}` (`_as_script`), — та же причина."""
-    if isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") == SCRIPT and e.data.get("code"):
-        d = e.data
-        return HostRefusal(op=str(d.get("op") or ""), code=cast(HostCode, str(d.get("code"))),
-                           why=str(d.get("cause") or ""))
-    return None
+    """Отказ службы хоста, уже переведённый в `failed{why: script, host}` (`_as_script`), — та же причина."""
+    got = _part(e, "host")
+    return None if got is None else _refusal(got)
 
 
 def quiet(e: Exception) -> bool:
@@ -222,7 +252,7 @@ def quiet(e: Exception) -> bool:
     посреди вызова или systemd не сказал о юните ни слова. Исход не узнан — повтор имеет смысл, человеку сказать
     нечего. Обрыв (`io`) правило ядра не повторяет: оно про действия, а здесь повторяется сверка — чтения и
     доводка готового конфига, которые повтор не задваивает."""
-    r = _host_of(e) or _scripted(e)
+    r = host_of(e) or _scripted(e)
     if r is None:
         return False
     return (later(r) or r.code == "timeout" or (r.code == "unavailable" and r.why == "io")
@@ -230,12 +260,11 @@ def quiet(e: Exception) -> bool:
 
 
 def preparing(e: Exception) -> bool:
-    return (isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") == BLOCKED
-            and e.data.get("blocked") == PREPARING)
+    return isinstance(e, ApiError) and e.name == "busy" and e.data.get("why") == PREPARING
 
 
 def _job_busy(e: Exception) -> bool:
-    r = _host_of(e)
+    r = host_of(e)
     return r is not None and r.code == "busy" and r.why == "job"
 
 
@@ -253,13 +282,15 @@ def _timed_out(e: Exception) -> bool:
 
 
 def _as_script(e: Exception) -> Exception:
-    """Отказ подъёма кнопке — одной формой, начат ли подъём этим вызовом или досверяется."""
-    r = _host_of(e)
+    """Отказ подъёма кнопке — одной формой, начат ли подъём этим вызовом или досверяется: отказ службы хоста —
+    `host`, исход исполнителя (у `peers` он плоский: `end`, `ran_why`, `detail`) — `ran`."""
+    r = host_of(e)
     if r is not None:
-        return failed(SCRIPT, op=r.op, code=r.code, cause=r.why, detail=r.detail)
-    if isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") == SCRIPT:
-        return failed(SCRIPT, end=e.data.get("end", ""), ran_why=e.data.get("ran_why", ""),
-                      detail=e.data.get("detail", ""))
+        return failed(SCRIPT, host=host_part(r))
+    if (isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") == SCRIPT
+            and "ran" not in e.data and "host" not in e.data):
+        return failed(SCRIPT, ran={"end": e.data.get("end", ""), "why": e.data.get("ran_why", ""),
+                                   "detail": e.data.get("detail", "")})
     return e
 
 
@@ -270,7 +301,8 @@ def reason(e: Exception) -> str:
         why = e.data.get("why")
         if why in (NO_NAME, SUBNET):
             return str(why)
-        if why == SCRIPT and (e.data.get("end") == "timeout" or e.data.get("code") == "timeout"):
+        ran, host = _part(e, "ran") or {}, _part(e, "host") or {}
+        if why == SCRIPT and "timeout" in (e.data.get("end"), ran.get("end"), host.get("code")):
             return TIMEOUT
     return UNAVAILABLE if quiet(e) else SCRIPT
 
@@ -278,7 +310,7 @@ def reason(e: Exception) -> str:
 # ── занятое имя ──────────────────────────────────────────────────────────────
 
 def _preparing() -> ApiError:
-    return failed(BLOCKED, blocked=PREPARING)
+    return busy(PREPARING)
 
 
 def _drop(c: Ctx) -> None:
@@ -401,14 +433,9 @@ def _fresh(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
     name = _free_name(c, heads)
     if not name:
         raise _tried(c, failed(NO_NAME))
-    if subnet_prefix:
-        if not _prefix_ok(subnet_prefix) or subnet_prefix in _used(c, heads):
-            raise failed(SUBNET)
-        prefix = subnet_prefix
-    else:
-        prefix = free_subnet(c, heads)
-        if not prefix:
-            raise _tried(c, failed(SUBNET))
+    prefix = _subnet(c, heads, subnet_prefix)
+    if not prefix:
+        raise failed(SUBNET) if subnet_prefix else _tried(c, failed(SUBNET))
     g = _gen_read(c)
     c.prep.tried = True                         # подъём кнопкой — тоже попытка этой жизни: такт его не повторит
     c.store.prep_put(name)
@@ -435,5 +462,6 @@ def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
         return held(c, port, subnet_prefix)
 
 
-__all__ = ["blocked", "driven", "driven_target", "free_subnet", "generation", "held", "prepare", "prepare_preview",
-           "preparing", "quiet", "reason", "refuse_blocked", "running", "settle", "state", "supply"]
+__all__ = ["blocked", "driven", "driven_target", "free_subnet", "generation", "held", "host_of", "prepare",
+           "prepare_plan", "preparing", "quiet", "reason", "refuse_blocked", "refused", "running", "settle", "state",
+           "supply"]

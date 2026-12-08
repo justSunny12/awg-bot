@@ -149,7 +149,7 @@ async def migration(w: World, *, live: tuple[str, ...] = ()) -> None:
             w.agent.model.peer_of(dev.address).handshake = now - 86400
     if live:
         P.poll(w)
-    await w.wire(w.admin, migration_api.Api, "migration", "prepare", None, "")
+    await w.wire(w.admin, migration_api.Api, "migration", "prepare", None, None)
     await w.wire(w.admin, migration_api.Api, "migration", "start")
     twin = (await own(w, KS))["Телефон"]
     assert twin.twin_of is not None, "в видимых записях — не двойник"

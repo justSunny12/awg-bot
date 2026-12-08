@@ -11,79 +11,31 @@
 хоста: его читают каждое чтение устройств и каждая проверка прав человека с профилем), `peers.Window`
 (`restart_pending`), `configs.Generation` (`protocol_id`).
 
-Отказы — `failed{why}` кодами `model.py`.
+Отказы — кодами `model.py`: `failed{why}` — предметный отказ; `busy{why}` — рычаг или подъём заняты, повтор тем же
+ключом исполнится после освобождения. Отказ службы хоста внутри отказа модуля — вложенным `host: {op, code, why,
+detail}`, исход исполнителя — `ran: {end, why, detail}`, отказ соседа — `refused: {name, why, detail}`. Устройство в
+ответах — номер записи, которую видит человек: двойника, а нет его — прежней записи (`orphans`, `Member.device`,
+`dropped` — двойники; `twinless`, `Started.failed` — прежние записи). Имя, профиль, признак слота — у `devices`.
 """
 from __future__ import annotations
 
-from typing import Annotated, Final, Protocol
+from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, ProfileId, rule
-from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, Generation,
-                                          MigrationState, Orphan, Overview, Prepared, PreparePreview, ProfileProgress,
-                                          Progress, Started, StartPreview)
+from awgbot.agent.migration.model import (Finished, FinishPlan, Generation, Member, MigrationState, Prepared,
+                                          PreparePlan, Progress, Started, StartPlan)
+from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Max, Port
+from awgbot.proto.types import Port
 
 
 class Api(Protocol):
-    # ── состояние и обзор ────────────────────────────────────────────────────
+    # ── состояние и состав ───────────────────────────────────────────────────
     @read
     @rule(ADMINS)
     def state(self) -> MigrationState:
-        """Идёт ли переезд, поднят ли второй интерфейс, почему переезд сейчас не затеять и ждёт
+        """Идёт ли переезд, его стороны (основной и второй интерфейс), почему переезд сейчас не затеять и ждёт
         ли служба перезапуска. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def progress(self) -> Progress:
-        """Готовность по замороженному составу: люди и шлюзы раздельно. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def pending(self) -> list[DeviceName]:
-        """Кто ещё не переехал — профиль и устройство; устройства шлюзов — с пометкой. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def overview(self) -> Overview:
-        """Что меняет переезд, профили состава с числом переехавших и строки устройств шлюзов.
-        Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def profile_devices(self, profile: ProfileId) -> list[DeviceRow]:
-        """Личные устройства одного профиля в переезде (без устройств шлюзов). Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def profile_progress(self, profile: ProfileId) -> ProfileProgress:
-        """Готовность одного профиля по личным устройствам: переехало, живых в составе, всего
-        видимых. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def start_preview(self) -> StartPreview:
-        """Что произойдёт при включении; ничего не меняет. Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def finish_preview(self) -> FinishPreview:
-        """Что произойдёт при завершении: называть тех, чьи устройства перестанут работать,
-        положено до нажатия (люди; шлюз на прежнем аплинке — `slots.old_uplink`). Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def moved_devices(self) -> list[DeviceId]:
-        """Переехавшие устройства людей — номера двойников, на которых уже было рукопожатие, без оглядки
-        на состояние переезда (подтверждению отмены нужно их число); двойники шлюзов не в счёт.
-        Мгновенная."""
-
-    @read
-    @rule(ADMINS)
-    def orphans(self) -> list[Orphan]:
-        """Двойники, пережившие отмену, на которых успели подключиться, — с именами (шлюзы — с
-        пометкой): людям они скрыты, решать по каждому — администратору. Пока переезд идёт — пусто.
-        Мгновенная."""
 
     @read
     @rule(ADMINS)
@@ -91,20 +43,47 @@ class Api(Protocol):
         """Поколение AmneziaWG хоста и поставки; не узнать — отказ службы хоста (чтение
         `health.awg_module`)."""
 
+    @read
+    @rule(ADMINS)
+    def progress(self, profile: ProfileId | None = None) -> Progress:
+        """Готовность по замороженному составу: люди и шлюзы раздельно, и сколько устройств людей уже переехало.
+        С профилем — по его устройствам. Переезд не идёт — нули. Мгновенная."""
+
+    @read
+    @rule(ADMINS)
+    def members(self, profile: ProfileId | None = None) -> list[Member]:
+        """Замороженный состав по порядку прежних записей: переехало ли устройство и когда выходило на связь;
+        устройства шлюзов — с пометкой. С профилем — только его записи. Переезд не идёт — пусто. Мгновенная."""
+
+    @read
+    @rule(ADMINS)
+    def orphans(self) -> list[DeviceId]:
+        """Двойники, пережившие отмену, на которых успели подключиться: людям они скрыты, решать по каждому —
+        администратору. Пока переезд идёт — пусто. Мгновенная."""
+
     @read(time="apply")
     @rule(ADMINS)
-    def prepare_preview(self, port: Port | None = None) -> PreparePreview:
-        """Что покажет экран подготовки со своим портом (`None` — случайный высокий, его выберет
-        служба хоста при подготовке): свободен ли порт, какую подсеть получит второй интерфейс.
-        Занятость порта — порты конфигов AWG (`peers.heads`) и слушатели хоста
-        (`sshaccess.port_busy`)."""
+    def prepare_plan(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> PreparePlan:
+        """Что возьмёт подготовка с теми же аргументами: имя второго интерфейса, подсеть и свободен ли порт.
+        Занятость порта — порты конфигов AWG (`peers.heads`) и слушатели хоста (`sshaccess.port_busy`)."""
+
+    @read
+    @rule(ADMINS)
+    def start_plan(self) -> StartPlan:
+        """Что сделает включение, вызванное сейчас; ничего не меняет. Мгновенная."""
+
+    @read
+    @rule(ADMINS)
+    def finish_plan(self) -> FinishPlan:
+        """Что сделает завершение, вызванное сейчас: называть тех, чьи устройства перестанут работать,
+        положено до нажатия (люди; шлюз на прежнем аплинке — `slots.old_uplink`). Мгновенная."""
 
     # ── действия администратора ──────────────────────────────────────────────
     @act(time="script")
     @rule(ADMINS, via=CHAT)
-    def prepare(self, port: Port | None, subnet_prefix: Annotated[str, Max(15)]) -> Prepared:
+    def prepare(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> Prepared:
         """Поднять второй интерфейс под переезд (`peers.iface_define`: интерфейс записан строкой
-        `peers`, настроек модуль не пишет). Порт и подсеть не названы (`None`, пусто) — случайный
+        `peers`, настроек модуль не пишет). Порт и подсеть не названы — случайный
         высокий порт и первая свободная подсеть. Включить переезд можно сразу, без перезапуска
         службы. Поставка несёт поколение AmneziaWG новее основного интерфейса — цель переезда
         записывается в файл поколения хоста (`host.awg_gen_put`) до подъёма; иначе цель снимается.
@@ -113,20 +92,20 @@ class Api(Protocol):
         процесс): готовый конфиг с поднятым юнитом доводится до окна с его портом и подсетью (аргументы
         вызова не применяются, цель поколения не трогается), полподъёма гасится. Отказ подъёма имя
         начатого оставляет занятым — исход досверит такт; цель поколения отказ не возвращает.
-        Отказы: `blocked` (`data.blocked`; при `generation` — `data.generation`; `preparing` — подъём
-        уже идёт), `port`, `no_name`, `subnet`, `script` (отказ подъёма — одной формой, начат ли он
-        этим вызовом или досверяется: `data` — исход скрипта либо `op`, `code`, `cause` отказа службы
-        хоста); служба хоста не ответила на чтение (интерфейсы, конфиги, задания) или файл поколения
-        не прочитан — `unavailable`, интерфейс не заводится, начатое не меняется."""
+        Отказы: `busy{why: preparing}` — подъём уже идёт; `blocked` (`data.blocked`; при `generation` —
+        `data.generation`), `port`, `no_name`, `subnet`, `script` (отказ подъёма — одной формой, начат ли он
+        этим вызовом или досверяется: `data.ran` — исход исполнителя либо `data.host` — отказ службы хоста);
+        служба хоста не ответила на чтение (интерфейсы, конфиги, задания) или файл поколения не прочитан —
+        `unavailable`, интерфейс не заводится, начатое не меняется."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
     def start(self) -> Started:
         """Включить переезд: заморозить состав и родить двойников живым устройствам
         (`devices.twin_add`, `identity.code_retarget`, `resolver.moving_start`). Повторное
-        включение досоздаёт недостающих и не задваивает. Отказы: `not_prepared`, `busy`
-        (`data.doing`), `resolver`; `supply` — цель окна новее поколения поставки (`data.generation`,
-        `data.supply`; поставка не прочитана — 0); файл поколения не прочитан — `unavailable`."""
+        включение досоздаёт недостающих и не задваивает. Отказы: `busy` (`data.why` — что идёт), `not_prepared`,
+        `resolver` (`data.host` либо `data.refused`); `supply` — цель окна новее поколения поставки
+        (`data.generation`, `data.supply`; поставка не прочитана — 0); файл поколения не прочитан — `unavailable`."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
@@ -135,10 +114,9 @@ class Api(Protocol):
         возвращается к старым записям, невыбранный код передачи — тоже), второй интерфейс остаётся
         поднятым, старый — основным; двойники с рукопожатием — `orphans`, повторное включение берёт
         живых двойников как есть. Ответ — сколько устройств людей уже переехало (двойники с
-        рукопожатием; как `moved_devices`).
+        рукопожатием; как `progress().moved`).
         Отказы: `blocked` (переезд затеян сменой ядра — окно подготовлено под новое поколение, не
-        отменяется; `data.generation`),
-        `busy` (`data.doing`)."""
+        отменяется; `data.generation`), `busy` (`data.why` — что идёт)."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
@@ -151,16 +129,9 @@ class Api(Protocol):
         переезд выключен; второй интерфейс основным не стал (отказ `peers`, `promoted` пусто) — он
         остаётся поднятым, и следующие включение и завершение повысят его. Событие
         `evt_migration_promoted` — после перезапуска, шагом старта. Отказы: `not_running`,
-        `busy` (`data.doing`)."""
-
-    @act
-    @rule(ADMINS, via=CHAT)
-    def dedup_twins(self) -> int:
-        """Убрать лишних двойников одного устройства (след гонки включения). Ответ — сколько
-        убрано. Мгновенная."""
+        `busy` (`data.why` — что идёт)."""
 
 
-_ALL: Final = frozenset({"state", "progress", "pending", "overview", "profile_devices", "profile_progress",
-                         "start_preview", "finish_preview", "moved_devices", "orphans", "generation", "prepare_preview",
-                         "prepare", "start", "cancel", "finish", "dedup_twins"})
+_ALL: Final = frozenset({"state", "generation", "progress", "members", "orphans", "prepare_plan", "start_plan",
+                         "finish_plan", "prepare", "start", "cancel", "finish"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

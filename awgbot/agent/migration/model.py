@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import IfName, Max, Min, Moment, Port
+from awgbot.proto.types import IfName, Min, Moment, Net4, Port
 
-Name = Annotated[str, Max(64)]
 Count = Annotated[int, Min(0)]
 
 # off — второго интерфейса нет; preparing — этот процесс его как раз поднимает (кнопкой или сам, когда ядро ждёт
@@ -29,21 +29,31 @@ Stage = Literal["off", "preparing", "prepared", "running"]
 # почему переезд по кнопке сейчас не затеять: generation — идёт переезд на новое поколение ядра, он
 # начат сменой ядра и завершится первым; running — переезд уже идёт; prepared — второй интерфейс уже
 # поднят (начать или отменить); preparing — второй интерфейс как раз поднимается
-Blocked = Literal["generation", "running", "prepared", "preparing"]
+Blocker = Literal["generation", "running", "prepared", "preparing"]
+
+
+@dataclass(frozen=True)
+class Side:
+    """Сторона переезда — интерфейс: имя, порт приёма (порт конфига, а не прочитан — заявленный установкой; `None` —
+    не узнать) и подсеть пользователей."""
+    interface: IfName
+    port: Port | None
+    subnet: Net4
 
 
 @dataclass(frozen=True)
 class MigrationState:
-    """`interface` — второй интерфейс (пусто — не поднят); `generation` — поколение ядра, на
-    которое идёт переезд, затеянный сменой ядра (`None` — затеян кнопкой или не идёт);
-    `restart` — интерфейс, ставший основным при завершении и ждущий перезапуска службы (пусто —
-    не ждёт); `restart_at` — когда агент перезапустит службу сам. Второй интерфейс читают
-    `peers` и `traffic` (перечень интерфейсов обхода) — портом `peers.Window`, не этим чтением."""
+    """`main` — основной интерфейс, `window` — второй (`None` — не поднят): что меняет переезд — две его стороны;
+    `generation` — поколение ядра, на которое идёт переезд, затеянный сменой ядра (`None` — затеян кнопкой или не
+    идёт); `restart` — интерфейс, ставший основным при завершении и ждущий перезапуска службы (`None` — не ждёт);
+    `restart_at` — когда агент перезапустит службу сам. Второй интерфейс читают `peers` и `traffic` (перечень
+    интерфейсов обхода) — портом `peers.Window`, не этим чтением."""
     stage: Stage
-    blocked: Blocked | None
-    interface: Annotated[str, Max(15)] = ""
+    blocked: Blocker | None
+    main: Side
+    window: Side | None = None
     generation: Count | None = None
-    restart: Annotated[str, Max(15)] = ""
+    restart: IfName | None = None
     restart_at: Moment | None = None
 
 
@@ -53,75 +63,50 @@ class Progress:
     устройство человека, профиль «переехал» по своим личным устройствам; `gateways_*` — устройства шлюзов состава
     (двойник им рождается, слот переходит на него при завершении). `complete` — переехали и те, и другие: иначе
     «можно завершать» прозвучало бы, пока шлюз на прежнем аплинке, и завершение оборвало бы ему связь. Признак
-    шлюза — на момент чтения. Пустой состав — завершённость: живых устройств не было, переезжать некому."""
+    шлюза — на момент чтения. Пустой состав — завершённость: живых устройств не было, переезжать некому.
+    `moved` — двойники устройств людей, на которых уже было рукопожатие, среди всех пар, а не только состава
+    (подтверждение отмены и её ответ — одним правилом). Переезд не идёт — нули. С профилем — те же поля по его
+    устройствам (`profiles_total` — 0 или 1)."""
     profiles_done: Count
     profiles_total: Count
     devices_done: Count
     devices_total: Count
     gateways_done: Count
     gateways_total: Count
+    moved: Count
     complete: bool
 
 
 @dataclass(frozen=True)
-class DeviceName:
-    """Устройство по именам — как его называют человеку: имя профиля-владельца (пусто —
-    профиля нет; слово для человека подставляет показ) и имя устройства. `gateway` — устройство стоит в слоте
-    шлюза (признак на момент чтения): перечень помечает его, а не выдаёт за устройство профиля."""
-    profile: Name
-    device: Name
-    gateway: bool
-
-
-@dataclass(frozen=True)
-class ProfileProgress:
-    """Готовность одного профиля: устройств переехало, живых устройств профиля в
-    составе и всего видимых устройств профиля (непарная строка, чей двойник не
-    родился, тоже видна и в счёт входит)."""
-    moved: Count
-    live: Count
-    visible: Count
-
-
-@dataclass(frozen=True)
-class Change:
-    """Что меняет переезд: значение на старом интерфейсе и на втором, как их показывают."""
-    was: Annotated[str, Max(64)]
-    now: Annotated[str, Max(64)]
-
-
-@dataclass(frozen=True)
-class ProfileRow:
-    profile: ProfileId
-    moved: Count                                         # устройств профиля переехало
-    live: Count                                          # живых устройств профиля в составе
-
-
-@dataclass(frozen=True)
-class DeviceRow:
-    """Устройство в переезде — профиля (`profile_devices`) или шлюза (`Overview.gateways`): переехало ли и
-    когда выходило на связь (двойник, иначе старая строка; 0 — никогда)."""
+class Member:
+    """Запись замороженного состава (удалённые выбыли). `device` — запись, которую видит человек: двойник, а нет
+    его — прежняя; `gateway` — устройство стоит в слоте шлюза (на момент чтения); `seen` — последний выход на связь:
+    двойника, если устройство переехало, иначе прежней записи (`None` — ни разу)."""
     device: DeviceId
+    profile: ProfileId
+    gateway: bool
     moved: bool
-    seen: Count
+    seen: Moment | None
 
 
 @dataclass(frozen=True)
-class Overview:
-    """Обзор переезда: что меняется (`None` — неизвестно или не меняется), профили
-    состава по личным устройствам и устройства шлюзов состава своими строками."""
-    port: Change | None
-    subnet: Change | None
-    generation: Change | None
-    rows: list[ProfileRow]
-    gateways: list[DeviceRow]
+class PreparePlan:
+    """Что возьмёт подготовка, вызванная сейчас с теми же аргументами. `interface` — имя второго интерфейса
+    (`None` — свободного нет); `port` — названный порт (`None` — не назван: случайный высокий выберет служба хоста);
+    `port_free` — названный порт не занят ни конфигом AWG, ни другим слушателем хоста (не назван — истина; занятость
+    слушателями не узнать — судится только по конфигам AWG); `subnet_prefix` — названная подсеть, если она годна и
+    свободна, иначе первая свободная (`None` — свободной нет)."""
+    interface: IfName | None
+    port: Port | None
+    port_free: bool
+    subnet_prefix: SubnetPrefix | None
 
 
 @dataclass(frozen=True)
-class StartPreview:
-    """Что произойдёт при включении; ничего не меняет. Считается ровно так же,
-    как состав заморозит включение. `profiles`, `devices` — люди и их устройства,
-    `gateways` — устройств шлюзов в составе; `create` — записи двойников всем."""
+class StartPlan:
+    """Что сделает включение, вызванное сейчас; ничего не меняет. Считается ровно так же, как состав заморозит
+    включение. `profiles`, `devices` — люди и их устройства, `gateways` — устройств шлюзов в составе; `create` —
+    записи двойников всем."""
     profiles: Count
     devices: Count
     gateways: Count
@@ -129,13 +114,13 @@ class StartPreview:
 
 
 @dataclass(frozen=True)
-class FinishPreview:
-    """Что произойдёт при завершении: пар закроется, чьи устройства перестанут
-    работать (не переехали; только люди — о шлюзе на прежнем аплинке говорит `slots.old_uplink`),
-    кому двойник родится только на завершении (шлюзы — с пометкой)."""
+class FinishPlan:
+    """Что сделает завершение, вызванное сейчас: пар закроется; `dropped` — чьи устройства перестанут работать
+    (не переехали; только люди — о шлюзе на прежнем аплинке говорит `slots.old_uplink`), номерами двойников;
+    `twinless` — кому двойник родится только на завершении (прежние записи)."""
     pairs: Count
-    dropped: list[DeviceName]
-    twinless: list[DeviceName]
+    dropped: list[DeviceId]
+    twinless: list[DeviceId]
 
 
 @dataclass(frozen=True)
@@ -145,7 +130,7 @@ class Prepared:
     нужен."""
     interface: IfName
     port: Port
-    subnet_prefix: Annotated[str, Max(15)]
+    subnet_prefix: SubnetPrefix
 
 
 @dataclass(frozen=True)
@@ -153,27 +138,27 @@ class Started:
     """Итог включения. `started` — `False`: ни одного двойника нет и ни один не
     родился (второй интерфейс не поднят) — переезд не включён. `devices`, `profiles` —
     люди состава, `gateways` — устройства шлюзов в нём; `born`, `already` — записи
-    двойников всем."""
+    двойников всем; `failed` — прежние записи, кому двойник не родился."""
     started: bool
     born: Count
     already: Count
     devices: Count
     profiles: Count
     gateways: Count
-    failed: list[DeviceName]                             # кому двойник не родился
+    failed: list[DeviceId]
 
 
 @dataclass(frozen=True)
 class Finished:
-    """Итог завершения: пар закрыто, чьи устройства перестали работать (не переехали; только
-    люди, как у `FinishPreview`) и `failed` — не закрыты этим вызовом (пара не снялась или двойник не родился;
-    шлюзы — с пометкой) — повтор завершения доберёт. `promoted` — интерфейс, ставший основным (пусто —
-    завершение не дошло до смены); `restart_at` — когда агент перезапустит службу (кнопка «сейчас» — `updates.restart`);
-    `generation_next` — ядро нового поколения ждёт следующего переезда."""
+    """Итог завершения: пар закрыто; `dropped` — чьи устройства перестали работать (не переехали; только люди, как
+    у `FinishPlan`), номерами двойников; `failed` — не закрыты этим вызовом (двойник незакрытой пары либо прежняя
+    запись, чей двойник не родился) — повтор завершения доберёт. `promoted` — интерфейс, ставший основным (`None` —
+    завершение не дошло до смены); `restart_at` — когда агент перезапустит службу (кнопка «сейчас» —
+    `updates.restart`); `generation_next` — ядро нового поколения ждёт следующего переезда."""
     pairs: Count
-    dropped: list[DeviceName]
-    failed: list[DeviceName]
-    promoted: Annotated[str, Max(15)] = ""
+    dropped: list[DeviceId]
+    failed: list[DeviceId]
+    promoted: IfName | None = None
     restart_at: Moment | None = None
     generation_next: bool = False
 
@@ -190,36 +175,11 @@ class Generation:
     pending: bool
 
 
-@dataclass(frozen=True)
-class PreparePreview:
-    """Экран подготовки: как развёрнут основной интерфейс и что получит второй. `port` — названный порт;
-    `None` — порт не назван: случайный высокий выберет служба хоста при подготовке (тогда `port_free` истинно).
-    `port_free` — порт не занят ни конфигом AWG, ни другим слушателем хоста; занятость слушателями не узнать —
-    судится только по конфигам AWG."""
-    interface: Annotated[str, Max(15)]
-    port: Port | None
-    port_free: bool
-    subnet_prefix: Annotated[str, Max(15)]
-    now_port: Port | None
-    now_subnet_prefix: Annotated[str, Max(15)]
-
-
-@dataclass(frozen=True)
-class Orphan:
-    """Двойник, переживший отмену переезда, на котором успели подключиться (вместо пары `orphans` /
-    `orphan_names`): номер и имена (`profile` пусто — профиля нет); `gateway` — двойник устройства шлюза
-    (перечень помечает его)."""
-    device: DeviceId
-    profile: Name
-    name: Name
-    gateway: bool
-
-
 RESTART_AFTER_S: Final = 60                              # перезапуск службы — через столько секунд после завершения
 
-# Причины отказа `failed` (`data.why`)
-BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked` — `Blocked`)
-PREPARING: Final = "preparing"                           # `data.blocked`: второй интерфейс как раз поднимается
+# Причины отказа `failed` (`data.why`). Рычаг или подъём заняты — не `failed`, а `busy{why: starting | finishing |
+# cancelling | preparing}`: подождать и повторить тем же ключом
+BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked` — `Blocker`)
 # цель окна — поколение новее того, что несёт поставка (код откатился после подготовки): `data.generation` — цель
 # окна, `data.supply` — поколение поставки (0 — манифест не прочитан)
 SUPPLY: Final = "supply"
@@ -227,18 +187,16 @@ NOT_PREPARED: Final = "not_prepared"                     # второго инт
 NOT_RUNNING: Final = "not_running"                       # переезд не идёт
 PORT: Final = "port"                                     # порт занят или не число 1…65535
 SUBNET: Final = "subnet"                                 # подсеть не по форме, занята или свободной нет
-# интерфейс не поднялся: `data.op`, `data.code`, `data.cause`, `data.detail` — поля `proto.errors.HostRefusal` (`why`
-# отказа — в `cause`: `data.why` — код этого отказа), либо `data.end`, `data.ran_why`, `data.detail` — исход
-# исполнителя `Ran` (`core.model.Why`)
+# интерфейс не поднялся: `data.host` — отказ службы хоста `{op, code, why, detail}` (`kernel.host.host_part`) либо
+# `data.ran` — исход исполнителя `{end, why, detail}` (`core.model.Ran`)
 SCRIPT: Final = "script"
-NO_DEVICE: Final = "no_device"                           # такого устройства нет
-# рычаг переезда занят: другой процесс переезда уже идёт (`data.doing`)
-BUSY: Final = "busy"
-# резолвер на втором интерфейсе не запустился (`data` — отказ `resolver`)
+# резолвер на втором интерфейсе не запустился: `data.host` — отказ службы хоста либо `data.refused` — отказ
+# `resolver` `{name, why, detail}`
 RESOLVER: Final = "resolver"
 NO_NAME: Final = "no_name"                               # свободного имени второго интерфейса не нашлось
-CONFLICT: Final = "conflict"                             # база не приняла строку двойника
-PEER: Final = "peer"                                     # пир двойника не встал (`data` — отказ `devices.twin_add`)
+# отказ порта `devices.Relocation.twin`: пир двойника не встал (`data.host` либо `data.refused` — отказ
+# `devices.twin_add`)
+PEER: Final = "peer"
 
 # Почему второй интерфейс не поднялся (поле `why` у `evt_migration_needed.interface_pending`): `NO_NAME`, `SUBNET`,
 # `SCRIPT` — как отказ `prepare`, и ещё два

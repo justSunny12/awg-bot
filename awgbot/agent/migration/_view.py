@@ -1,10 +1,13 @@
-"""_view.py — общее частей переезда: интерфейсы, пары «устройство — двойник», рукопожатия, имена, отказы.
+"""_view.py — общее частей переезда: интерфейсы, пары «устройство — двойник», рукопожатия, номера, отказы.
 
 Пара — старая запись и её двойник на интерфейсе окна (`Device.twin_of` двойника — номер старой). Переехало
 устройство ⇔ у двойника было рукопожатие (`traffic.handshakes`: опрос ходит по всем интерфейсам, так что пара
 видна, на каком бы интерфейсе двойник ни оказался). Живым считается устройство, чей последний выход на связь не
 старше `LIVE_DAYS`: неактивированные, бесустройственные и никогда не подключавшиеся отсекаются тем же правилом —
 у них рукопожатия нет вовсе.
+
+Устройство в ответах переезда — номер записи, которую видит человек, пока переезд идёт: двойника, а нет его —
+прежней записи (`shown`). Она переживает завершение: по номеру можно дать ссылку и до, и после.
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ from typing import Final, Iterable, NoReturn
 
 from awgbot.agent.devices.model import Device
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration.model import DeviceName
+from awgbot.agent.migration.model import Side
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -36,6 +39,11 @@ def raise_failed(why: str, **data: object) -> NoReturn:
 def main(c: Ctx) -> Iface:
     ifaces = c.peers.ifaces()
     return next((i for i in ifaces if i.role == "main"), ifaces[0])
+
+
+def side(i: Iface) -> Side:
+    """Интерфейс стороной переезда: порт конфига, а не прочитан — заявленный установкой."""
+    return Side(interface=i.name, port=i.port if i.port is not None else i.declared, subnet=i.subnet)
 
 
 def window(c: Ctx) -> Iface | None:
@@ -90,16 +98,6 @@ def handshakes(c: Ctx, ids: Iterable[int]) -> dict[int, Moment | None]:
     return out
 
 
-def seen_ts(c: Ctx, at: Moment | None) -> int:
-    """Момент — секундами эпохи; не было — 0."""
-    if at is None:
-        return 0
-    try:
-        return int(c.clock.parse(at).timestamp())
-    except ValueError:
-        return 0
-
-
 def live(c: Ctx, at: Moment | None) -> bool:
     if at is None:
         return False
@@ -121,7 +119,7 @@ def migratable(c: Ctx, p: Pairs, win: Iface | None) -> list[Device]:
 
 def moved_people(c: Ctx, p: Pairs) -> list[int]:
     """Переехавшие устройства людей — двойники пар, на которых было рукопожатие; двойник шлюза — не устройство
-    человека. Одно правило для подтверждения отмены (`moved_devices`) и её ответа: при двух двойниках одной записи
+    человека. Одно правило для подтверждения отмены (`Progress.moved`) и её ответа: при двух двойниках одной записи
     (след гонки включения прежних выпусков) счёт по всем записям-двойникам разошёлся бы со счётом по парам.
     Рукопожатия читаются только для двойников людей."""
     people = sorted(t for t in p.twins.values() if t in p.by_id and not p.by_id[t].gateway)
@@ -129,29 +127,17 @@ def moved_people(c: Ctx, p: Pairs) -> list[int]:
     return [t for t in people if hs.get(t) is not None]
 
 
+def shown(p: Pairs, origin: int) -> int:
+    """Номер записи, которую видит человек: двойник прежней записи, а нет его — она сама."""
+    tid = p.twins.get(origin)
+    return origin if tid is None else tid
+
+
 def moved(p: Pairs, hs: dict[int, Moment | None], origin: int) -> bool:
     twin = p.twin(origin)
     return twin is not None and hs.get(int(twin.id)) is not None
 
 
-# ── имена ────────────────────────────────────────────────────────────────────
-
-class Names:
-    """Имена профилей на один проход (один запрос на профиль)."""
-
-    def __init__(self, c: Ctx) -> None:
-        self._c = c
-        self._seen: dict[int, str] = {}
-
-    def profile(self, profile: int) -> str:
-        if profile not in self._seen:
-            self._seen[profile] = str(self._c.users.person(profile).name)
-        return self._seen[profile]
-
-    def of(self, d: Device) -> DeviceName:
-        return DeviceName(profile=self.profile(int(d.profile)), device=str(d.name), gateway=bool(d.gateway))
-
-
-__all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Names", "Pairs", "failed", "handshakes", "live", "main",
-           "migratable", "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "seen_ts", "window",
+__all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Pairs", "failed", "handshakes", "live", "main", "migratable",
+           "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "shown", "side", "window",
            "window_name"]

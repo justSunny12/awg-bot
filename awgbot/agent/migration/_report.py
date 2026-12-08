@@ -1,130 +1,75 @@
-"""_report.py — готовность и обзор переезда по замороженному составу.
+"""_report.py — готовность и состав переезда по замороженному составу.
 
 Переехало устройство ⇔ у его двойника было рукопожатие; профиль переехал ⇔ переехали все его живые устройства
 («хотя бы одно» дало бы число, которое врёт). Реальность выглядит как «11 из 12» в течение недели, и
 администратору нужно видеть не только что кто-то отстал, но и кто именно.
 
-Устройство в слоте шлюза — не устройство человека: в числах и строках профилей его нет, у шлюзов — свои числа и
-строки. Из состава шлюз не выбывает — двойник ему нужен, и готовность ждёт его так же, как людей. Признак шлюза —
-на момент чтения: слот могли занять или освободить, пока идёт переезд.
+Устройство в слоте шлюза — не устройство человека: в числах людей его нет, у шлюзов — свои числа, в составе оно
+помечено. Из состава шлюз не выбывает — двойник ему нужен, и готовность ждёт его так же, как людей. Признак шлюза —
+на момент чтения: слот могли занять или освободить, пока идёт переезд. Счёт и пометка — из одного снимка устройств:
+второе чтение могло бы разойтись с первым.
 """
 from __future__ import annotations
 
 from awgbot.agent.devices.model import Device
-from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import (Names, Pairs, handshakes, main, moved, moved_people, pairs, prefix_of,
-                                          seen_ts, window)
-from awgbot.agent.migration.model import (Change, DeviceName, DeviceRow, Overview, ProfileProgress, ProfileRow,
-                                          Progress)
-from awgbot.proto.types import Moment
+from awgbot.agent.migration._view import handshakes, moved, pairs, shown
+from awgbot.agent.migration.model import Member, Progress
+
+_IDLE = Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_total=0, gateways_done=0, gateways_total=0,
+                 moved=0, complete=True)
 
 
-def _row(c: Ctx, p: Pairs, hs: dict[int, Moment | None], old: int) -> DeviceRow:
-    """Строка устройства: переехало ли и когда выходило на связь — двойник, иначе старая запись."""
-    twin = p.twin(old)
-    went = twin is not None and hs.get(int(twin.id)) is not None
-    at = hs.get(int(twin.id)) if went and twin is not None else hs.get(old)
-    return DeviceRow(device=old, moved=went, seen=seen_ts(c, at))
-
-
-def _cohort(c: Ctx, *, rows: bool) -> tuple[dict[int, list[bool]], list[bool], list[DeviceRow]]:
-    """Замороженный состав (удалённые в окне выбыли): профиль → переехало ли каждое его личное устройство,
-    переехало ли каждое устройство шлюза и (`rows`) строки устройств шлюзов. Рукопожатия — одним чтением: двойники,
-    а старые записи шлюзов — только под строки (строке шлюза нужен его выход на связь и до переезда)."""
+def progress(c: Ctx, profile: int | None = None) -> Progress:
+    """Пустой состав — завершённость, а не «ещё не начали»: живых пиров не было, переезжать некому; переезд не идёт —
+    нули без чтения устройств. Рукопожатия — одним чтением двойников: переехавшие (`moved`) считаются среди всех пар,
+    а не только состава, — подтверждению отмены и её ответу нужно одно правило (`_view.moved_people`)."""
     cohort = c.store.cohort()
     if not cohort:
-        return {}, [], []
+        return _IDLE
     p = pairs(c)
-    members = [p.by_id[old] for old in sorted(cohort) if old in p.by_id]
-    gateways = [int(d.id) for d in members if d.gateway]
-    hs = handshakes(c, [*p.twins.values(), *(gateways if rows else [])])
+
+    def mine(d: Device) -> bool:
+        return profile is None or int(d.profile) == int(profile)
+    twins = [t for t in p.twins.values() if mine(p.by_id[t])]
+    hs = handshakes(c, twins)
     people: dict[int, list[bool]] = {}
-    for dev in members:
-        if not dev.gateway:
-            people.setdefault(int(dev.profile), []).append(moved(p, hs, int(dev.id)))
-    return (people, [moved(p, hs, old) for old in gateways],
-            [_row(c, p, hs, old) for old in gateways] if rows else [])
-
-
-def progress(c: Ctx) -> Progress:
-    people, gateways, _ = _cohort(c, rows=False)
+    gateways: list[bool] = []
+    for old in sorted(cohort):
+        dev = p.by_id.get(old)
+        if dev is None or not mine(dev):
+            continue
+        if dev.gateway:
+            gateways.append(moved(p, hs, old))
+        else:
+            people.setdefault(int(dev.profile), []).append(moved(p, hs, old))
     done = sum(sum(f) for f in people.values())
     total = sum(len(f) for f in people.values())
     gw_done = sum(gateways)
-    # пустой состав — завершённость, а не «ещё не начали»: живых пиров не было, переезжать некому
+    went = sum(1 for t in twins if not p.by_id[t].gateway and hs.get(t) is not None)
     return Progress(profiles_done=sum(1 for f in people.values() if all(f)), profiles_total=len(people),
                     devices_done=done, devices_total=total, gateways_done=gw_done, gateways_total=len(gateways),
-                    complete=done >= total and gw_done >= len(gateways))
+                    moved=went, complete=done >= total and gw_done >= len(gateways))
 
 
-def pending(c: Ctx) -> list[DeviceName]:
+def members(c: Ctx, profile: int | None = None) -> list[Member]:
+    """Состав по порядку прежних записей — порядок строк экрана; удалённые в окне выбыли. Выход на связь — двойника,
+    если устройство переехало, иначе прежней записи: строке нужен его выход на связь и до переезда."""
     cohort = c.store.cohort()
     if not cohort:
         return []
     p = pairs(c)
-    hs = handshakes(c, p.twins.values())
-    names = Names(c)
-    out: list[DeviceName] = []
-    for old in sorted(cohort):
-        dev = p.by_id.get(old)
-        if dev is not None and not moved(p, hs, old):
-            out.append(names.of(dev))
+    rows = [p.by_id[old] for old in sorted(cohort)
+            if old in p.by_id and (profile is None or int(p.by_id[old].profile) == int(profile))]
+    olds = [int(d.id) for d in rows]
+    hs = handshakes(c, [*olds, *(p.twins[o] for o in olds if o in p.twins)])
+    out: list[Member] = []
+    for d in rows:
+        old = int(d.id)
+        went = moved(p, hs, old)
+        out.append(Member(device=shown(p, old), profile=int(d.profile), gateway=bool(d.gateway), moved=went,
+                          seen=hs.get(p.twins[old]) if went else hs.get(old)))
     return out
 
 
-def overview(c: Ctx) -> Overview:
-    """Что меняется (только известное: порт, подсеть — как в «🖥 Сервер AWG», поколение ядра), профили состава и
-    устройства шлюзов."""
-    m, win = main(c), window(c)
-    port = subnet = gen = None
-    if win is not None:
-        was = m.port if m.port is not None else m.declared
-        if win.port is not None and was is not None:
-            port = Change(was=str(was), now=str(win.port))
-        subnet = Change(was=f"{prefix_of(str(m.subnet))}.0/24", now=f"{prefix_of(str(win.subnet))}.0/24")
-        # только цель окна: поколение поставки окну, поднятому прежней, обещало бы смену ядра, которой не будет
-        g = c.host.awg_gen()
-        target = _state.driven_target(g)
-        if target is not None:
-            gen = Change(was=str(g.applied), now=str(target))
-    people, _, gateways = _cohort(c, rows=True)
-    rows = [ProfileRow(profile=profile, moved=sum(f), live=len(f)) for profile, f in people.items()]
-    return Overview(port=port, subnet=subnet, generation=gen, rows=rows, gateways=gateways)
-
-
-def _own(p: Pairs, cohort: set[int], profile: int) -> list[Device]:
-    """Личные устройства профиля в составе — без устройств шлюзов."""
-    return [d for d in p.by_id.values()
-            if int(d.profile) == int(profile) and int(d.id) in cohort and not d.gateway]
-
-
-def profile_devices(c: Ctx, profile: int) -> list[DeviceRow]:
-    cohort = c.store.cohort()
-    p = pairs(c)
-    own = _own(p, cohort, profile)
-    hs = handshakes(c, [int(d.id) for d in own] + [p.twins[int(d.id)] for d in own if int(d.id) in p.twins])
-    return [_row(c, p, hs, int(d.id)) for d in sorted(own, key=lambda d: int(d.id))]
-
-
-def profile_progress(c: Ctx, profile: int) -> ProfileProgress:
-    """«Всего» — по видимым записям, а не по строкам: в окне каждое устройство задвоено, и наивный счёт показал
-    бы «всего 6» на трёхустройственном профиле; непарная старая запись (двойник не родился) видна человеку и
-    обязана попасть в счёт. Видимость — из того же снимка устройств, что и состав (`Device.visible` уже несёт
-    `show_new`): второе чтение могло бы разойтись с первым. Устройства шлюзов — ни в составе, ни во «всего»."""
-    cohort = c.store.cohort()
-    p = pairs(c)
-    own = [int(d.id) for d in _own(p, cohort, profile)]
-    hs = handshakes(c, [p.twins[o] for o in own if o in p.twins])
-    done = sum(1 for o in own if moved(p, hs, o))
-    visible = sum(1 for d in p.by_id.values() if int(d.profile) == int(profile) and d.visible and not d.gateway)
-    return ProfileProgress(moved=done, live=len(own), visible=visible)
-
-
-def moved_devices(c: Ctx) -> list[int]:
-    """Двойники устройств людей, на которых уже было рукопожатие, — без оглядки на состояние переезда:
-    подтверждение отмены обязано знать их число, и ответ отмены считает тем же правилом."""
-    return moved_people(c, pairs(c))
-
-
-__all__ = ["moved_devices", "overview", "pending", "profile_devices", "profile_progress", "progress"]
+__all__ = ["members", "progress"]

@@ -3,7 +3,9 @@
 
 Рычаг — одно действие за раз: включение, завершение и отмена идут из пула потоков вызовов, и двойное нажатие
 или кнопка со старого экрана запускали бы второе включение параллельно первому (каждое устройство получило бы по
-два двойника). Захват неблокирующий: второму — отказ с тем, что идёт, а не ожидание и повтор того же.
+два двойника). Захват неблокирующий: второму — отказ с тем, что идёт, а не ожидание и повтор того же. Отказ —
+`busy`, а не `failed`: `failed` хранится под ключом идемпотентности, и повтор тем же ключом после освобождения
+рычага уже не исполнился бы.
 
 Подготовка второго интерфейса — тоже одна за раз: её зовут и кнопка, и такт `migration.prepare`, а два подъёма разом
 выбрали бы одно имя. Отметка «свежий подъём уже был», причина отказа и первое наблюдение «юнит поднимается» живут в
@@ -16,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator, Literal
+from typing import Final, Iterator, Literal
 
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
@@ -26,7 +28,6 @@ from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.migration._host import Host
-from awgbot.agent.migration.model import BLOCKED, BUSY, PREPARING
 from awgbot.agent.migration.store import Store
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -37,6 +38,11 @@ from awgbot.agent.users import api as users_api
 from awgbot.proto.errors import ApiError
 
 Doing = Literal["starting", "finishing", "cancelling"]
+PREPARING: Final = "preparing"                          # `busy{why}`: второй интерфейс как раз поднимается
+
+
+def busy(why: str) -> ApiError:
+    return ApiError("busy", {"why": why})
 
 
 class Lever:
@@ -47,7 +53,7 @@ class Lever:
     @contextmanager
     def __call__(self, doing: Doing) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
-            raise ApiError("failed", {"why": BUSY, "doing": self._doing or "starting"})
+            raise busy(self._doing or "starting")
         self._doing = doing
         try:
             yield
@@ -71,7 +77,7 @@ class Prep:
     @contextmanager
     def __call__(self) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
-            raise ApiError("failed", {"why": BLOCKED, "blocked": PREPARING})
+            raise busy(PREPARING)
         try:
             yield
         finally:
@@ -100,4 +106,4 @@ class Ctx:
     prep: Prep = field(default_factory=Prep)
 
 
-__all__ = ["Ctx", "Doing", "Lever", "Prep"]
+__all__ = ["PREPARING", "Ctx", "Doing", "Lever", "Prep", "busy"]

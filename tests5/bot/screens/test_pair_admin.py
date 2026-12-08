@@ -363,13 +363,15 @@ async def test_the_move_counts_a_twin_as_moved_only_after_the_poll_saw_its_hands
             await A.carried(p)
             await A.migration(w)
             state = await w.wire(w.admin, migration_api.Api, "migration", "state")
+            adm = await w.wire(w.admin, migration_api.Api, "migration", "progress", A.ADM)
             moved = await _progress(w)
             twin = (await A.own(w, A.ADM))["iPhone"]
             w.agent.model.peer_of(twin.address).handshake = int(w.clock.now().timestamp())
             unseen = await _progress(w)
             P.poll(w)
             seen = await _progress(w)
-    assert (state.stage, state.interface) == ("running", "awg1")
+    assert (state.stage, state.window and state.window.interface) == ("running", "awg1")
+    assert (adm.devices_done, adm.devices_total, adm.gateways_total) == (0, 1, 1), "устройство шлюза — в строке профиля"
     assert moved == unseen == (1, 2, 1, 2, 0, 1, False)
     assert seen == (2, 2, 2, 2, 0, 1, False)
 
@@ -382,8 +384,8 @@ async def test_the_card_counts_recently_active_devices_and_shows_the_twins(tmp_p
             w = p.server.world
             await WPF.carried_late(p)
             await A.migration(w, live=("Ноутбук",))
-            got = await w.wire(w.admin, migration_api.Api, "migration", "profile_progress", A.KS)
+            got = await w.wire(w.admin, migration_api.Api, "migration", "progress", A.KS)
             shown = await A.own(w, A.KS)
-    assert (got.moved, got.live, got.visible) == (1, 2, 2)
+    assert (got.devices_done, got.devices_total, got.gateways_total) == (1, 2, 0)
     assert {name: (int(d.id), int(d.twin_of or 0)) for name, d in shown.items()} == {"Телефон": (10, 3),
                                                                                    "Ноутбук": (11, 4)}

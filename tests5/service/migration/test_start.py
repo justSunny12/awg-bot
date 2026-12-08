@@ -32,7 +32,7 @@ def test_prepare_defines_the_window_interface_through_peers_and_needs_no_restart
         "второй интерфейс получил подсеть основного"
     assert got.interface == calls[0]["iface"]
     st = w.migration.state()
-    assert (st.stage, st.interface, st.restart) == ("prepared", got.interface, "")
+    assert (st.stage, st.window and st.window.interface, st.restart) == ("prepared", got.interface, None)
     assert "unit.restart" not in w.host.ops(), "после подготовки служба перезапущена"
     assert w.layers["migration"].conf.puts == [], "модуль записал настройки второго интерфейса"
 
@@ -55,7 +55,7 @@ def test_a_refused_interface_is_script_with_the_executor_outcome(w):
                                              {"why": "script", "end": "refused", "ran_why": "exit", "detail": "DUMMY"})
     e = refused(_admin, w, w.migration.prepare, None, "")
     assert (e.name, e.data["why"]) == ("failed", "script")
-    assert (e.data["end"], e.data["ran_why"], e.data["detail"]) == ("refused", "exit", "DUMMY"), \
+    assert e.data["ran"] == {"end": "refused", "why": "exit", "detail": "DUMMY"}, \
         "исход исполнителя потерян или затёр код отказа"
     assert w.migration.state().stage == "off"
 
@@ -66,8 +66,8 @@ def test_a_host_refusal_of_the_interface_is_script_with_the_refusal_fields(w):
     err = HostRefused(HostRefusal(op="iface.define", code="failed", why="exit", detail="DUMMY"))
     w.peers.api.reset("iface_define").raises("iface_define", err)
     e = refused(_admin, w, w.migration.prepare, None, "")
-    assert (e.data["why"], e.data["op"], e.data["code"], e.data["cause"]) == ("script", "iface.define", "failed",
-                                                                              "exit")
+    assert (e.data["why"], e.data["host"]) == ("script", {"op": "iface.define", "code": "failed", "why": "exit",
+                                                          "detail": "DUMMY"})
 
 
 def test_a_second_prepare_is_blocked_by_the_prepared_window(w):
@@ -90,7 +90,7 @@ def test_start_freezes_the_composition_and_gives_each_device_a_twin(w):
     a, b = w.user(700, "Ann"), w.user(701, "Bob")
     d1, d2, d3 = w.dev(a, "Phone"), w.dev(a, "Laptop"), w.dev(b, "Phone")
     w.prepared()
-    preview = w.migration.start_preview()
+    preview = w.migration.start_plan()
     assert (preview.profiles, preview.devices, preview.create) == (2, 3, 3)
     got = _admin(w, w.migration.start)
     assert (got.started, got.born, got.already, got.devices, got.profiles, got.failed) == (True, 3, 0, 3, 2, [])
@@ -110,7 +110,7 @@ def test_the_window_resolver_is_up_before_the_twins(w):
                                                                                  "198.51.100.1")[1])
     w.started()
     assert seen == [1], "двойники родились раньше резолвера окна"
-    assert w.resolver.calls_of("moving_start")[0]["iface"] == w.migration.state().interface
+    assert w.resolver.calls_of("moving_start")[0]["iface"] == w.migration.state().window.interface
     assert w.twin(d) is not None
 
 
@@ -153,11 +153,11 @@ def test_a_second_start_creates_the_missing_and_doubles_nothing(w):
 
 def test_a_twin_that_is_not_born_is_named(w):
     a = w.user(700, "Ann")
-    w.dev(a, "Phone")
+    phone = w.dev(a, "Phone")
     w.prepared()
     w.wires.refuse("put")
     got = _admin(w, w.migration.start)
-    assert [(n.profile, n.device) for n in got.failed] == [("Ann", "Phone")], "кому двойник не родился — не назван"
+    assert got.failed == [phone], "кому двойник не родился — не назван"
     assert got.born == 0
 
 
@@ -182,7 +182,7 @@ def test_a_second_start_during_the_first_is_busy(w):
         return "198.51.100.1"
     w.resolver.reset("moving_start").answer_with("moving_start", during)
     _admin(w, w.migration.start)
-    assert inner == [("failed", "busy")], "второе включение посреди первого прошло"
+    assert inner == [("busy", "starting")], "второе включение посреди первого прошло"
     assert len(w.devices.all()) == 2
 
 

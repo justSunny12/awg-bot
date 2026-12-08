@@ -24,12 +24,11 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"migration": migration_api.Api}).items()}
 
 
-READS = {"state", "progress", "pending", "overview", "profile_devices", "profile_progress", "start_preview",
-         "finish_preview", "moved_devices", "orphans", "generation", "prepare_preview"}
-ACTS = {"prepare", "start", "cancel", "finish", "dedup_twins"}
+READS = {"state", "generation", "progress", "members", "orphans", "prepare_plan", "start_plan", "finish_plan"}
+ACTS = {"prepare", "start", "cancel", "finish"}
 
 
-def test_the_contract_has_exactly_the_seventeen_operations():
+def test_the_contract_has_exactly_the_twelve_operations():
     ops = ops_of(migration_api.Api, "migration")
     assert set(ops) == READS | ACTS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -45,7 +44,8 @@ def test_the_ticks_and_ports_are_not_operations():
     `devices.Relocation` и шаги старта, а не операции."""
     gone = {"watch", "greeting", "birth_twin", "restart_done", "promoted_pop", "orphan_names", "available", "running",
             "generation_driven", "blocked_reason", "migratable", "ready", "promote", "retire_interface",
-            "prune_old_kernel_builds", "restart_pending"}
+            "prune_old_kernel_builds", "restart_pending", "pending", "overview", "profile_devices", "profile_progress",
+            "moved_devices", "dedup_twins", "start_preview", "finish_preview", "prepare_preview"}
     assert not set(ops_of(migration_api.Api, "migration")) & gone
 
 
@@ -63,7 +63,8 @@ def test_the_lever_is_for_the_admin_from_the_chat(rules, op):
 def test_prepare_takes_an_optional_port_and_a_subnet_prefix():
     sig = inspect.signature(migration_api.Api.prepare)
     assert list(sig.parameters) == ["self", "port", "subnet_prefix"]
-    assert inspect.signature(migration_api.Api.prepare_preview).parameters["port"].default is None
+    for op in (migration_api.Api.prepare, migration_api.Api.prepare_plan):
+        assert [p.default for p in list(inspect.signature(op).parameters.values())[1:]] == [None, None]
 
 
 def test_no_port_asks_about_a_pair_of_servers():
@@ -79,7 +80,7 @@ def test_the_reasons_of_the_pair_are_gone():
 
 def test_the_state_names_the_window_interface_and_the_restart():
     f = migration_model.MigrationState.__dataclass_fields__
-    assert {"interface", "restart", "restart_at", "generation", "stage", "blocked"} <= set(f)
+    assert {"main", "window", "restart", "restart_at", "generation", "stage", "blocked"} == set(f)
 
 
 def test_finished_carries_what_the_bot_did_itself_before():
@@ -94,7 +95,7 @@ def test_the_restart_comes_a_minute_after_the_finish():
 
 @pytest.mark.parametrize("name, value", [("BLOCKED", "blocked"), ("NOT_PREPARED", "not_prepared"),
                                          ("NOT_RUNNING", "not_running"), ("PORT", "port"), ("SUBNET", "subnet"),
-                                         ("SCRIPT", "script"), ("BUSY", "busy"), ("RESOLVER", "resolver"),
+                                         ("SCRIPT", "script"), ("PEER", "peer"), ("RESOLVER", "resolver"),
                                          ("NO_NAME", "no_name")])
 def test_the_refusal_codes(name, value):
     assert getattr(migration_model, name) == value
@@ -108,8 +109,13 @@ def test_there_is_no_settings_refusal_and_no_guest_code():
                               and isinstance(getattr(migration_model, n), str)}
 
 
-def test_the_device_name_carries_the_profile_the_device_and_the_gateway_mark():
-    assert set(migration_model.DeviceName.__dataclass_fields__) == {"profile", "device", "gateway"}
+def test_names_and_dead_codes_are_gone_from_the_contract():
+    """Устройство в ответах — номером записи; занятость — `busy`, а не код `failed`."""
+    for name in ("DeviceName", "ProfileProgress", "Change", "ProfileRow", "DeviceRow", "Overview", "StartPreview",
+                 "FinishPreview", "PreparePreview", "Orphan", "Name", "Blocked", "BUSY", "PREPARING", "NO_DEVICE",
+                 "CONFLICT"):
+        assert not hasattr(migration_model, name), f"{name} вернулся в договор переезда"
+    assert set(migration_model.Member.__dataclass_fields__) == {"device", "profile", "gateway", "moved", "seen"}
 
 
 # ── настройки ────────────────────────────────────────────────────────────────

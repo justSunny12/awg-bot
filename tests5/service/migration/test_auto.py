@@ -168,7 +168,7 @@ def test_a_press_during_the_tick_is_refused_as_preparing(g2):
         return g2.peers._define(iface, subnet_prefix, port)
     g2.peers.api.reset("iface_define").answer_with("iface_define", define)
     g2.tick(JOB)
-    assert (seen["press"].data["why"], seen["press"].data["blocked"]) == ("blocked", "preparing")
+    assert (seen["press"].name, seen["press"].data["why"]) == ("busy", "preparing")
     assert len(_defines(g2)) == 1
 
 
@@ -184,7 +184,7 @@ def test_row_3_a_running_job_refuses_as_preparing_and_the_name_stays(w):
     w.peers.conf(NEXT)
     _job_runs(w)
     e = _press_refused(w)
-    assert (e.data["why"], e.data["blocked"]) == ("blocked", "preparing")
+    assert (e.name, e.data["why"]) == ("busy", "preparing")
     assert _taken(w) == (NEXT, False) and _defines(w) == [] and w.migration.state().stage == "off"
 
 
@@ -217,7 +217,7 @@ def test_row_6_a_conf_with_a_dead_unit_is_retired_and_the_name_burns(w, active):
     w.peers.api.reset("iface_define").answer_with("iface_define", define)
     got = _press(w)
     assert w.peers.retired == [NEXT] and _taken(w) == ("", False)
-    assert got.interface == AWG2 and w.migration.state().interface == AWG2, "имя не сгорело"
+    assert got.interface == AWG2 and w.migration.state().window.interface == AWG2, "имя не сгорело"
 
 
 def test_an_activating_unit_is_like_a_running_job(w):
@@ -225,7 +225,7 @@ def test_an_activating_unit_is_like_a_running_job(w):
     w.peers.conf(NEXT)
     _exists(w, "activating")
     e = _press_refused(w)
-    assert e.data["blocked"] == "preparing" and w.peers.retired == [] and _taken(w) == (NEXT, False)
+    assert e.data["why"] == "preparing" and w.peers.retired == [] and _taken(w) == (NEXT, False)
 
 
 def test_a_conf_without_a_readable_address_is_retired(w):
@@ -293,7 +293,7 @@ def test_a_cut_preparation_waits_for_the_job_and_then_becomes_the_window(g2):
     _job_runs(g2)
     assert g2.migration.state().stage == "off", "после перезапуска замок держит занятое имя"
     e = _press_refused(g2)
-    assert e.data["blocked"] == "preparing"
+    assert e.data["why"] == "preparing"
     assert g2.tick(JOB) is not None and len(_defines(g2)) == 1
     _job_runs(g2, False)
     g2.peers.conf(name, prefix)

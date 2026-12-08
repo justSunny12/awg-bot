@@ -50,7 +50,10 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import MigrationState
+from awgbot.agent.migration.model import MigrationState, Side
+from awgbot.proto.types import IfName as _IfName, Net4 as _Net4
+
+SIDE = Side(interface=_IfName("awg0"), port=None, subnet=_Net4("10.8.1.0/24"))   # основной интерфейс глазами `migration.state`
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
@@ -257,7 +260,7 @@ def ports(tmp_path: Path) -> Ports:
     host = FakeHost()
     host.answer("update.state", UpdateState(busy=False, jobs=()))
     migration = fake(migration_api.Api, "migration.Api")
-    migration.answer("state", MigrationState(stage="off", blocked=None))
+    migration.answer("state", MigrationState(stage="off", blocked=None, main=SIDE))
     telegram = fake(telegram_api.Api, "channels.telegram.Api")
     telegram.answer("adapter", Adapter(on=True, number=7000000001))
     marks = Marks(Path(tmp_path) / "data")

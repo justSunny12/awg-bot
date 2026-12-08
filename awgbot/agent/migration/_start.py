@@ -21,13 +21,14 @@ import logging
 
 from awgbot.agent.devices.model import Device
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host.errors import host_part
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import Names, failed, handshakes, live, migratable, pairs, window
-from awgbot.agent.migration._state import driven_target, supply
-from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, SUPPLY, DeviceName, Started, StartPreview
+from awgbot.agent.migration._view import failed, handshakes, live, migratable, pairs, window
+from awgbot.agent.migration._state import driven_target, host_of, refused, supply
+from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, SUPPLY, Started, StartPlan
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, sys_text
+from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.migration")
 
@@ -52,7 +53,7 @@ def _counts(chosen: list[Device]) -> tuple[int, int, int]:
     return len({int(d.profile) for d in people}), len(people), len(chosen) - len(people)
 
 
-def start_preview(c: Ctx) -> StartPreview:
+def start_plan(c: Ctx) -> StartPlan:
     """Считается ровно так же, как состав заморозит включение, — иначе подтверждение обещало бы один
     знаменатель, а готовность показывала другой. Уже замороженный (повтор после сбоя) берётся как есть."""
     win = window(c)
@@ -62,15 +63,15 @@ def start_preview(c: Ctx) -> StartPreview:
     chosen = [d for d in origins if int(d.id) in frozen] if frozen else _live_origins(c, origins)
     create = sum(1 for d in origins if int(d.id) not in p.twins)
     profiles, devices, gateways = _counts(chosen)
-    return StartPreview(profiles=profiles, devices=devices, gateways=gateways, create=create)
+    return StartPlan(profiles=profiles, devices=devices, gateways=gateways, create=create)
 
 
 def _resolver_refused(e: Exception) -> ApiError:
-    if isinstance(e, HostRefused):
-        r = e.refusal
-        return failed(RESOLVER, code=r.code, cause=r.why, detail=r.detail)
+    r = host_of(e)
+    if r is not None:
+        return failed(RESOLVER, host=host_part(r))
     assert isinstance(e, ApiError)
-    return failed(RESOLVER, code=e.name, cause=e.data.get("why") or "", detail=sys_text(e.data.get("detail") or ""))
+    return failed(RESOLVER, refused=refused(e))
 
 
 def _supply_ok(c: Ctx) -> None:
@@ -110,9 +111,8 @@ def _births(c: Ctx, win: Iface) -> Started:
         c.store.cohort_put(int(d.id) for d in chosen)
     else:
         chosen = [d for d in origins if int(d.id) in frozen]
-    names = Names(c)
     born = already = 0
-    failed_names: list[DeviceName] = []
+    failed_ids: list[int] = []
     for dev in origins:
         if int(dev.id) in p.twins:
             already += 1
@@ -122,59 +122,19 @@ def _births(c: Ctx, win: Iface) -> Started:
             born += 1
         except (ApiError, HostRefused) as e:
             log.warning("переезд: двойник устройства %s не создан: %s", dev.id, e)
-            failed_names.append(names.of(dev))
+            failed_ids.append(int(dev.id))
     profiles, devices, gateways = _counts(chosen)
-    if born == 0 and already == 0 and failed_names:
+    if born == 0 and already == 0 and failed_ids:
         # не родился ни один, и опереться не на что — переезд не включается; состав размораживается: к
         # следующей попытке состав живых мог измениться
         c.store.cohort_drop()
         return Started(started=False, born=0, already=0, devices=devices, profiles=profiles, gateways=gateways,
-                       failed=failed_names)
+                       failed=failed_ids)
     with c.store.tx():
         c.store.running_put(True)
         c.store.ready_put(False)                             # следующий переезд доложит о себе сам
     return Started(started=True, born=born, already=already, devices=devices, profiles=profiles, gateways=gateways,
-                   failed=failed_names)
+                   failed=failed_ids)
 
 
-def dedup_twins(c: Ctx) -> int:
-    """Лишние двойники одного устройства — след гонки включения: остаётся двойник с самым свежим
-    рукопожатием (при равенстве — старший), лишний без рукопожатия снимается (`devices.twin_drop` его
-    записью: на нём никого не было). Лишний с рукопожатием — на нём кто-то сидит: его не роняем, строка
-    журнала поимённо — человек решает, какой из двух оставить."""
-    groups: dict[int, list[Device]] = {}
-    for d in c.devices.all():
-        if d.twin_of is not None:
-            groups.setdefault(int(d.twin_of), []).append(d)
-    dups = {k: v for k, v in groups.items() if len(v) > 1}
-    if not dups:
-        return 0
-    hs = handshakes(c, [int(t.id) for v in dups.values() for t in v])
-    fixed = 0
-    for origin, twins in dups.items():
-        keep = max(twins, key=lambda t: (_ts(c, hs.get(int(t.id))), -int(t.id)))
-        for extra in twins:
-            if int(extra.id) == int(keep.id):
-                continue
-            if hs.get(int(extra.id)) is not None:
-                log.warning("переезд: лишний двойник %s устройства %s с рукопожатием оставлен; двойник пары — %s",
-                            extra.id, origin, keep.id)
-                continue
-            try:
-                if c.devices.twin_drop(int(extra.id)):
-                    fixed += 1
-            except HostRefused as e:
-                log.warning("переезд: лишний двойник %s не снят — до следующего раза: %s", extra.id, e)
-    return fixed
-
-
-def _ts(c: Ctx, at: str | None) -> float:
-    if at is None:
-        return 0.0
-    try:
-        return c.clock.parse(at).timestamp()
-    except ValueError:
-        return 0.0
-
-
-__all__ = ["birth", "dedup_twins", "start", "start_preview"]
+__all__ = ["birth", "start", "start_plan"]

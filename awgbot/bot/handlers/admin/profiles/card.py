@@ -25,7 +25,7 @@ from awgbot.agent.blocks.model import Closure, DeviceClosure
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lent
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import MigrationState, ProfileProgress
+from awgbot.agent.migration.model import MigrationState, Progress
 from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Recipient
 from awgbot.agent.routing import api as routing_api
@@ -87,10 +87,10 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     if sub.kind is not None:
         more.append(sub_api.credit_for.call(n, sub.kind))
     if mig.stage == "running":
-        more.append(link.of(migration_api.Api, "migration").profile_progress.call(n))
+        more.append(link.of(migration_api.Api, "migration").progress.call(n))
     tail = reads.batch_ok(await link.batch(*more), NO_PROFILE) if more else []
     credit: Credit | None = tail.pop(0) if sub.kind is not None else None
-    progress: ProfileProgress | None = tail.pop(0) if tail else None
+    progress: Progress | None = tail.pop(0) if tail else None
 
     online = {int(u.device) for u in per_device if u.online}
     rows = device_row.rows(devices, per_device, closed, lent)
@@ -112,8 +112,8 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
                                (int(subject.on), int(subject.total)) if visible else None),
         traffic=words.traffic_line(int(usage.month.rx), int(usage.month.tx), int(usage.limit), int(usage.bonus)),
         rf=words.rf_line(int(rf.rx), int(rf.tx)) if rf_line_on else "",
-        migration=words.migration_line(int(progress.moved), int(progress.live)) if progress and progress.live
-        else "", manual=common.MANUAL)
+        migration=words.migration_line(int(progress.devices_done), int(progress.devices_total))
+        if progress and progress.devices_total else "", manual=common.MANUAL)
     markup = kb.admin_client_actions(n, rows, resume=pause is not None and pause.mode != "admin_open",
                                      reinvite=p.state == "pending", rf=visible,
                                      blocked=bool(reasons & frozenset(common.MANUAL)))

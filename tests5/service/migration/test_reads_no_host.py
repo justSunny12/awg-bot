@@ -48,10 +48,12 @@ def test_reads_and_rights_do_not_ask_the_host_while_moving(tmp_path):
 
 def test_the_state_names_the_window_as_the_full_read_does(tmp_path):
     w = Mig(tmp_path)
-    assert w.migration.state().interface == ""
+    assert w.migration.state().window is None
     w.prepared()
     win = next(i.name for i in w.peers.api.ifaces() if i.role == "moving")
-    assert (w.migration.state().stage, w.migration.state().interface) == ("prepared", win)
+    st = w.migration.state()
+    assert (st.stage, st.window and st.window.interface) == ("prepared", win)
     with w.admin_as():
         w.migration.start()
-    assert (w.migration.state().stage, w.migration.state().interface) == ("running", win)
+    st = w.migration.state()
+    assert (st.stage, st.window and st.window.interface) == ("running", win)

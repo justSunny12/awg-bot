@@ -14,6 +14,7 @@ from awgbot.agent.updates.model import ReleaseRef
 from tests5.kit import refused
 
 from ._make import NEWER, OLDER, VERSION, accept_apply, archive_of, bare, host_state, sha_of
+from ._make import SIDE
 
 
 def _target(u, version: str = NEWER, **kw) -> ReleaseRef:
@@ -108,7 +109,7 @@ def test_another_installation_in_progress_is_the_host_refusal_as_is(u):
 
 def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
     """Как в 4.2.0: мешает только поколение дальше цели идущего переезда (ниже или то же — не мешает)."""
-    u.p.migration.reset("state").answer("state", MigrationState(stage="running", blocked="generation", generation=2))
+    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="running", blocked="generation", generation=2))
     t = _target(u, gen=3)
     st = u.api.state()
     assert st.blocked is not None and (st.blocked.why, st.blocked.generation, st.blocked.release_generation) == \
@@ -119,14 +120,14 @@ def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
 
 
 def test_a_kernel_not_beyond_the_migration_target_does_not_wait(u):
-    u.p.migration.reset("state").answer("state", MigrationState(stage="running", blocked="generation", generation=2))
+    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="running", blocked="generation", generation=2))
     _target(u, gen=1)
     assert u.api.state().blocked is None
 
 
 def test_a_second_interface_being_prepared_does_not_hold_the_update(u):
     """Подъём окна переезда — ещё не переезд: обновление его не ждёт (обрыв подъёма досверяется)."""
-    u.p.migration.reset("state").answer("state", MigrationState(stage="preparing", blocked="preparing"))
+    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="preparing", blocked="preparing"))
     _target(u, gen=3)
     assert u.api.state().blocked is None
 

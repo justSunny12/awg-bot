@@ -8,7 +8,7 @@
 передачи возвращается старой записи, второй интерфейс остаётся поднятым, старый — основным. Двойники, на которых
 успели подключиться, — сироты (`orphans`): администратор решает по каждому; повторное включение берёт живых
 двойников как есть и досоздаёт только недостающих. Ответ отмены — переехавшие устройства людей: двойник шлюза —
-не устройство человека (как в `moved_devices`, чьё число показывает подтверждение).
+не устройство человека (как в `Progress.moved`, чьё число показывает подтверждение).
 
 Завершение: не переехавшие теряют связь — это цена завершения, и подтверждение называет их поимённо до нажатия
 (тем же расчётом, что и само завершение: подтверждение не может разойтись с тем, что произойдёт). Шлюз среди них не
@@ -32,12 +32,11 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _promote, _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._start import birth
-from awgbot.agent.migration._view import (Names, Pairs, failed, handshakes, migratable, moved_people,
-                                         pairs, window)
-from awgbot.agent.migration.model import (BLOCKED, NOT_RUNNING, DeviceName, Finished, FinishPreview, Orphan)
+from awgbot.agent.migration._view import Pairs, failed, handshakes, migratable, moved_people, pairs, window
+from awgbot.agent.migration.model import BLOCKED, NOT_RUNNING, Finished, FinishPlan
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import WgKey
+from awgbot.proto.types import IfName, WgKey
 
 log = logging.getLogger("awgbot.agent.migration")
 
@@ -60,28 +59,26 @@ def cancel(c: Ctx) -> int:
         return moved
 
 
-def _plan(c: Ctx, p: Pairs, win: Iface | None,
-          names: Names) -> tuple[list[tuple[Device, Device]], list[DeviceName], list[Device]]:
-    """Пары к закрытию, кто из людей ещё не переехал (поимённо) и старые записи без двойника. Имена — кэшем
-    вызывающего: на один вызов операции имя профиля читается один раз."""
+def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Device]], list[int], list[Device]]:
+    """Пары к закрытию, кто из людей ещё не переехал (номерами двойников — после завершения это единственная
+    запись устройства) и старые записи без двойника."""
     hs = handshakes(c, p.twins.values())
     closing: list[tuple[Device, Device]] = []
-    dropped: list[DeviceName] = []
+    dropped: list[int] = []
     for origin in sorted(p.twins):
         old, twin = p.by_id.get(origin), p.twin(origin)
         if old is None or twin is None:
             continue
         closing.append((old, twin))
         if hs.get(int(twin.id)) is None and not old.gateway:
-            dropped.append(names.of(old))
+            dropped.append(int(twin.id))
     twinless = [d for d in migratable(c, p, win) if int(d.id) not in p.twins]
     return closing, dropped, twinless
 
 
-def finish_preview(c: Ctx) -> FinishPreview:
-    names = Names(c)
-    closing, dropped, twinless = _plan(c, pairs(c), window(c), names)
-    return FinishPreview(pairs=len(closing), dropped=dropped, twinless=[names.of(d) for d in twinless])
+def finish_plan(c: Ctx) -> FinishPlan:
+    closing, dropped, twinless = _plan(c, pairs(c), window(c))
+    return FinishPlan(pairs=len(closing), dropped=dropped, twinless=[int(d.id) for d in twinless])
 
 
 def _keys(c: Ctx) -> dict[int, WgKey]:
@@ -117,17 +114,16 @@ def finish(c: Ctx) -> Finished:
     with c.lever("finishing"):
         win = window(c)
         assert win is not None                                # переезд идёт — окно есть
-        names = Names(c)
-        left: list[DeviceName] = []
-        closing, dropped, twinless = _plan(c, pairs(c), win, names)
+        left: list[int] = []
+        closing, dropped, twinless = _plan(c, pairs(c), win)
         for dev in twinless:
             try:
                 birth(c, int(dev.id), win)
             except (ApiError, HostRefused) as e:
                 log.warning("переезд: двойник устройства %s не создан, завершение без повышения: %s", dev.id, e)
-                left.append(names.of(dev))
+                left.append(int(dev.id))
         if twinless:
-            closing, dropped, _ = _plan(c, pairs(c), win, names)   # рождённые — тоже пары к закрытию
+            closing, dropped, _ = _plan(c, pairs(c), win)   # рождённые — тоже пары к закрытию
         keys = _keys(c)
         closed = 0
         for old, twin in closing:
@@ -136,7 +132,7 @@ def finish(c: Ctx) -> Finished:
                 closed += 1
             except (ApiError, HostRefused) as e:
                 log.warning("переезд: пара устройства %s не закрыта — доберёт повтор: %s", old.id, e)
-                left.append(names.of(old))
+                left.append(int(twin.id))
         if left:
             return Finished(pairs=closed, dropped=dropped, failed=left)
         # все пары закрыты — переезд кончился, что бы ни ответило повышение (как в выпуске 4.2.0: не повышенный
@@ -147,11 +143,11 @@ def finish(c: Ctx) -> Finished:
         done = _promote.promote(c, win)
         if done is None:
             return Finished(pairs=closed, dropped=dropped, failed=left)
-        return Finished(pairs=closed, dropped=dropped, failed=left, promoted=done.iface, restart_at=done.restart_at,
+        return Finished(pairs=closed, dropped=dropped, failed=left, promoted=IfName(str(done.iface)) if done.iface else None, restart_at=done.restart_at,
                         generation_next=done.generation_next)
 
 
-def orphans(c: Ctx) -> list[Orphan]:
+def orphans(c: Ctx) -> list[int]:
     """Двойники, пережившие отмену, на которых успели подключиться: из пользовательских списков они скрыты, и
     администратору иначе негде о них вспомнить, чтобы решать по каждому. Пока переезд идёт, сиротой не считается
     никто."""
@@ -160,10 +156,7 @@ def orphans(c: Ctx) -> list[Orphan]:
     p = pairs(c)
     twins = [d for d in p.by_id.values() if d.twin_of is not None]
     hs = handshakes(c, [int(d.id) for d in twins])
-    names = Names(c)
-    return [Orphan(device=int(d.id), profile=names.profile(int(d.profile)), name=str(d.name),
-                   gateway=bool(d.gateway))
-            for d in sorted(twins, key=lambda d: int(d.id)) if hs.get(int(d.id)) is not None]
+    return sorted(int(d.id) for d in twins if hs.get(int(d.id)) is not None)
 
 
-__all__ = ["cancel", "finish", "finish_preview", "orphans"]
+__all__ = ["cancel", "finish", "finish_plan", "orphans"]

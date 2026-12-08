@@ -39,7 +39,7 @@ def _counts(p) -> tuple[int, int, int, int, int, int]:
 def test_the_start_counts_the_gateway_apart_and_gives_it_a_twin(w):
     p, phone, gw = _person_and_gateway(w)
     w.prepared()
-    pre = w.migration.start_preview()
+    pre = w.migration.start_plan()
     assert (pre.profiles, pre.devices, pre.gateways, pre.create) == (1, 1, 1, 2), \
         "подтверждение начала считает шлюз устройством человека или не рождает ему двойника"
     with w.admin_as():
@@ -67,21 +67,21 @@ def test_the_profile_moves_by_its_own_devices_while_the_composition_waits_for_th
 def test_the_overview_lists_the_gateway_on_its_own_row(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
-    seen_before = w.migration.overview().gateways
+    seen_before = [m for m in w.migration.members() if m.gateway]
     _moved(w, gw)
-    ov = w.migration.overview()
-    assert [(r.profile, r.moved, r.live) for r in ov.rows] == [(p, 0, 1)], "шлюз посчитан в строке профиля"
-    assert [(r.device, r.moved) for r in ov.gateways] == [(gw, True)]
-    assert len(seen_before) == 1 and seen_before[0].moved is False and seen_before[0].seen > 0, \
+    pp = w.migration.progress(p)
+    assert (pp.devices_done, pp.devices_total) == (0, 1), "шлюз посчитан в строке профиля"
+    assert [(m.device, m.moved) for m in w.migration.members() if m.gateway] == [(w.twin(gw), True)]
+    assert len(seen_before) == 1 and seen_before[0].moved is False and seen_before[0].seen is not None, \
         "строка шлюза до переезда без его выхода на связь"
 
 
 def test_the_reads_of_one_profile_skip_the_gateway(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
-    assert [r.device for r in w.migration.profile_devices(p)] == [phone]
-    pp = w.migration.profile_progress(p)
-    assert (pp.moved, pp.live, pp.visible) == (0, 1, 1), "устройство шлюза в готовности профиля"
+    assert [m.device for m in w.migration.members(p) if not m.gateway] == [w.twin(phone)]
+    pp = w.migration.progress(p)
+    assert (pp.devices_done, pp.devices_total, pp.gateways_total) == (0, 1, 1), "устройство шлюза в готовности профиля"
 
 
 def test_a_composition_of_only_a_gateway_is_still_a_move_and_says_its_readiness(w):
@@ -101,13 +101,13 @@ def test_a_composition_without_gateways_answers_as_before(w):
     p = w.user(700, "Ann")
     d = w.dev(p)
     w.prepared()
-    assert w.migration.start_preview().gateways == 0
+    assert w.migration.start_plan().gateways == 0
     with w.admin_as():
         assert w.migration.start().gateways == 0
     _moved(w, d)
     got = w.migration.progress()
     assert _counts(got) == (1, 1, 1, 1, 0, 0) and got.complete is True
-    assert w.migration.overview().gateways == []
+    assert [m for m in w.migration.members() if m.gateway] == []
     assert [e.fields["gateways_total"] for e in w.mig_events.of("evt_migration_ready")] == [0]
 
 
@@ -117,7 +117,7 @@ def test_the_gateway_mark_is_read_at_the_moment_of_the_read(w):
     w.started()
     w.devices.gateway_put(gw, False)
     assert _counts(w.migration.progress()) == (0, 1, 0, 2, 0, 0)
-    assert w.migration.overview().gateways == []
+    assert [m for m in w.migration.members() if m.gateway] == []
 
 
 def test_the_progress_asks_the_handshakes_of_the_twins_only(w):
@@ -140,43 +140,40 @@ def test_the_progress_of_a_profile_reads_the_devices_once(w, monkeypatch):
             reads.append(_op)
             return _was(*a)
         monkeypatch.setattr(w.devices, op, counted)
-    pp = w.migration.profile_progress(p)
+    pp = w.migration.progress(p)
     assert len(reads) == 1, reads
-    assert (pp.moved, pp.live, pp.visible) == (0, 1, 1)
+    assert (pp.devices_done, pp.devices_total) == (0, 1)
 
 
-def _names(got) -> list[tuple[str, str, bool]]:
-    return [(n.profile, n.device, n.gateway) for n in got]
-
-
-def test_the_lists_of_names_mark_the_gateway(w):
+def test_the_members_mark_the_gateway(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
-    assert _names(w.migration.pending()) == [("Ann", "Phone", False), ("Ann", "NAS", True)], \
-        "в перечне не переехавших шлюз не помечен"
+    assert [(m.device, m.gateway) for m in w.migration.members()] == [(w.twin(phone), False), (w.twin(gw), True)], \
+        "в составе шлюз не помечен"
 
 
 def test_who_stops_working_at_the_finish_are_people_only(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
-    fp = w.migration.finish_preview()
-    assert fp.pairs == 2 and _names(fp.dropped) == [("Ann", "Phone", False)], \
+    t_phone = w.twin(phone)
+    fp = w.migration.finish_plan()
+    assert fp.pairs == 2 and fp.dropped == [t_phone], \
         "подтверждение завершения называет шлюз среди тех, кто перестанет работать"
     with w.admin_as():
         got = w.migration.finish()
-    assert got.pairs == 2 and _names(got.dropped) == [("Ann", "Phone", False)] and got.failed == []
+    assert got.pairs == 2 and got.dropped == [t_phone] and got.failed == []
 
 
 def test_the_moved_devices_and_the_cancel_count_people_only(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
     _moved(w, phone, gw)
-    assert w.migration.moved_devices() == [w.twin(phone)], "двойник шлюза посчитан переехавшим устройством"
+    assert w.migration.progress().moved == 1, "двойник шлюза посчитан переехавшим устройством"
     with w.admin_as():
         assert w.migration.cancel() == 1, "ответ отмены считает двойника шлюза"
 
 
-def test_an_orphan_of_a_gateway_is_marked(w):
+def test_an_orphan_of_a_gateway_is_named_by_its_twin(w):
     p, phone, gw = _person_and_gateway(w)
     w.started()
     t_phone, t_gw = w.twin(phone), w.twin(gw)
@@ -184,8 +181,7 @@ def test_an_orphan_of_a_gateway_is_marked(w):
         w.migration.cancel()
     w.traffic.online(t_phone)
     w.traffic.online(t_gw)
-    got = sorted((o.device, o.name, o.gateway) for o in w.migration.orphans())
-    assert got == sorted([(t_phone, "Phone", False), (t_gw, "NAS", True)]), "сирота шлюза не помечен"
+    assert w.migration.orphans() == sorted([t_phone, t_gw]), "сирота — не номером двойника"
 
 
 def test_the_gateway_twin_takes_its_turn_without_a_word(w):
@@ -205,6 +201,7 @@ def test_two_twins_of_one_device_are_one_moved_device_for_the_confirmation_and_t
     глазами модуля подменён): подтверждение отмены и её ответ считают одним правилом — по парам."""
     profile = w.user(700, "Ann")
     ids = [w.dev(profile, n, live=False) for n in ("Phone", "Phone-a", "Phone-b")]
+    w.prepared()
     with w.admin_as():
         by_id = {int(d.id): d for d in w.devices.all()}
     origin, *twins = (by_id[int(i)] for i in ids)
@@ -212,17 +209,18 @@ def test_two_twins_of_one_device_are_one_moved_device_for_the_confirmation_and_t
     for t in twins:
         w.traffic.online(t.id)
     api = over_devices(w, TwinsSeen(w.devices, [origin, *twins]))
-    shown = api.moved_devices()
+    with w.admin_as():
+        api.start()
+    shown = api.progress().moved
     with w.admin_as():
         told = api.cancel()
-    assert len(shown) == told == 1, f"подтверждение показывает {len(shown)}, ответ отмены — {told}"
+    assert shown == told == 1, f"подтверждение показывает {len(shown)}, ответ отмены — {told}"
 
 
-def test_the_name_of_a_profile_is_read_once_per_finish(w, monkeypatch):
-    """Перечни завершения — одним кэшем имён на вызов: и предпросмотр, и само завершение читают имя профиля один
-    раз, сколько бы его устройств ни попало в перечни."""
+def test_the_finish_and_its_plan_read_no_names(w, monkeypatch):
+    """Перечни завершения — номерами записей: ни план, ни само завершение имён профилей не читают."""
     p = w.user(700, "Ann")
-    w.dev(p, "Phone")
+    phone = w.dev(p, "Phone")
     tablet = w.dev(p, "Tablet")
     w.started()
     with w.admin_as():
@@ -234,11 +232,9 @@ def test_the_name_of_a_profile_is_read_once_per_finish(w, monkeypatch):
         reads.append(int(profile))
         return was(profile, *a, **kw)
     monkeypatch.setattr(w.users, "person", counted)
-    fp = w.migration.finish_preview()
-    assert (_names(fp.dropped), _names(fp.twinless)) == ([("Ann", "Phone", False)], [("Ann", "Tablet", False)])
-    assert reads == [int(p)], f"предпросмотр завершения: чтения имени {reads}"
-    reads.clear()
+    fp = w.migration.finish_plan()
+    assert (fp.dropped, fp.twinless) == ([w.twin(phone)], [tablet])
     with w.admin_as():
         got = w.migration.finish()
-    assert got.failed == [] and len(_names(got.dropped)) == 2
-    assert reads == [int(p)], f"завершение: чтения имени {reads}"
+    assert got.failed == [] and len(got.dropped) == 2
+    assert reads == [], f"чтения имени {reads}"

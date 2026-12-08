@@ -53,7 +53,8 @@ def test_a_first_handshake_of_the_twin_moves_the_device_and_tells_its_owner_once
         "«переехало» сказано не тому, у кого конфиг"
     w.tick("migration.watch")
     assert len(w.mig_events.of("evt_migration_device_moved")) == 1
-    assert w.migration.moved_devices() == [w.twin(d)], "переехавшие — номерами двойников (как в 4.2.0)"
+    assert w.migration.progress().moved == 1
+    assert [m.device for m in w.migration.members()] == [w.twin(d)], "переехавшие — номерами двойников (как в 4.2.0)"
 
 
 def test_a_handed_device_is_told_to_its_holder(w):
@@ -75,7 +76,7 @@ def test_a_handshake_of_the_old_record_is_not_a_move(w):
     w.traffic.online(d)
     w.counters()
     w.sched("migration").run_woken()
-    assert w.mig_events.of("evt_migration_device_moved") == [] and w.migration.moved_devices() == []
+    assert w.mig_events.of("evt_migration_device_moved") == [] and w.migration.progress().moved == 0
 
 
 def test_the_ready_composition_is_told_once_per_migration(w):
@@ -93,23 +94,20 @@ def test_the_ready_composition_is_told_once_per_migration(w):
     assert w.migration.progress().complete is True
 
 
-def test_progress_and_pending_by_names(w):
+def test_progress_and_members_by_numbers(w):
     p, (d1, d2) = _moving(w, 2)
     _moved(w, d1)
-    assert [(n.profile, n.device) for n in w.migration.pending()] == [("Ann", "Dev1")]
-    pp = w.migration.profile_progress(p)
-    assert (pp.moved, pp.live, pp.visible) == (1, 2, 2)
-    rows = {r.device: r.moved for r in w.migration.profile_devices(p)}
-    assert rows == {d1: True, d2: False}
-    ov = w.migration.overview()
-    assert [(r.profile, r.moved, r.live) for r in ov.rows] == [(p, 1, 2)]
+    assert [m.device for m in w.migration.members() if not m.moved] == [w.twin(d2)]
+    pp = w.migration.progress(p)
+    assert (pp.devices_done, pp.devices_total, pp.profiles_done, pp.profiles_total) == (1, 2, 0, 1)
+    assert {m.device: m.moved for m in w.migration.members(p)} == {w.twin(d1): True, w.twin(d2): False}
 
 
 def test_a_device_removed_in_the_window_leaves_the_composition(w):
     p, (d1, d2) = _moving(w, 2)
     w.devices.remove(d2)
     assert w.migration.progress().devices_total == 1, "удалённое устройство осталось в составе"
-    assert [n.device for n in w.migration.pending()] == ["Dev0"]
+    assert [m.device for m in w.migration.members() if not m.moved] == [w.twin(d1)]
     _moved(w, d1)
     assert w.migration.progress().complete is True
 

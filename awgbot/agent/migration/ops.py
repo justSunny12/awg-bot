@@ -9,13 +9,14 @@ from __future__ import annotations
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices.model import Relocating
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host.errors import host_part
 from awgbot.agent.migration import _auto, _exits, _promote, _report, _start, _state, _watch
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import failed, window, window_name
 from awgbot.agent.migration.jobs import PREPARE_JOB
-from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, DeviceName, DeviceRow, Finished, FinishPreview,
-                                          Generation, MigrationState, Orphan, Overview, Prepared, PreparePreview,
-                                          ProfileProgress, Progress, Started, StartPreview)
+from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, Finished, FinishPlan, Generation, Member,
+                                          MigrationState, Prepared, PreparePlan, Progress, Started, StartPlan)
+from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment, Port
 
@@ -24,47 +25,35 @@ class Migration:
     def __init__(self, ctx: Ctx) -> None:
         self._c = ctx
 
-    # ── состояние и обзор ────────────────────────────────────────────────────
+    # ── состояние и состав ───────────────────────────────────────────────────
     def state(self) -> MigrationState:
         return _state.state(self._c)
-
-    def progress(self) -> Progress:
-        return _report.progress(self._c)
-
-    def pending(self) -> list[DeviceName]:
-        return _report.pending(self._c)
-
-    def overview(self) -> Overview:
-        return _report.overview(self._c)
-
-    def profile_devices(self, profile: ProfileId) -> list[DeviceRow]:
-        return _report.profile_devices(self._c, int(profile))
-
-    def profile_progress(self, profile: ProfileId) -> ProfileProgress:
-        return _report.profile_progress(self._c, int(profile))
-
-    def start_preview(self) -> StartPreview:
-        return _start.start_preview(self._c)
-
-    def finish_preview(self) -> FinishPreview:
-        return _exits.finish_preview(self._c)
-
-    def moved_devices(self) -> list[DeviceId]:
-        return _report.moved_devices(self._c)
-
-    def orphans(self) -> list[Orphan]:
-        return _exits.orphans(self._c)
 
     def generation(self) -> Generation:
         return _state.generation(self._c)
 
-    def prepare_preview(self, port: Port | None = None) -> PreparePreview:
-        return _state.prepare_preview(self._c, port)
+    def progress(self, profile: ProfileId | None = None) -> Progress:
+        return _report.progress(self._c, None if profile is None else int(profile))
+
+    def members(self, profile: ProfileId | None = None) -> list[Member]:
+        return _report.members(self._c, None if profile is None else int(profile))
+
+    def orphans(self) -> list[DeviceId]:
+        return list(_exits.orphans(self._c))
+
+    def prepare_plan(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> PreparePlan:
+        return _state.prepare_plan(self._c, port, subnet_prefix or "")
+
+    def start_plan(self) -> StartPlan:
+        return _start.start_plan(self._c)
+
+    def finish_plan(self) -> FinishPlan:
+        return _exits.finish_plan(self._c)
 
     # ── действия администратора ──────────────────────────────────────────────
-    def prepare(self, port: Port | None, subnet_prefix: str) -> Prepared:
+    def prepare(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> Prepared:
         try:
-            return _state.prepare(self._c, port, subnet_prefix)
+            return _state.prepare(self._c, port, subnet_prefix or "")
         except (ApiError, HostRefused):
             if self._c.store.prep()[0]:         # начатое досверит такт, а не следующее нажатие
                 self._c.timer.after(PREPARE_JOB, PREPARE_AGAIN_S)
@@ -79,9 +68,6 @@ class Migration:
     def finish(self) -> Finished:
         return _exits.finish(self._c)
 
-    def dedup_twins(self) -> int:
-        return _start.dedup_twins(self._c)
-
     # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
     def _relocating(self) -> Relocating:
         on = _state.running(self._c)
@@ -89,17 +75,18 @@ class Migration:
 
     def _twin(self, device: DeviceId) -> DeviceId:
         """Двойник новому устройству окна (есть — он). Отказ — кодом переезда: окна нет — `not_prepared`,
-        двойник не встал — `peer` с отказом соседа."""
+        двойник не встал — `peer` с отказом службы хоста (`host`) либо соседа (`refused`)."""
         win = window(self._c)
         if win is None:
             raise failed(NOT_PREPARED)
         try:
             return _start.birth(self._c, int(device), win)
-        except HostRefused as e:
-            r = e.refusal
-            raise failed(PEER, op=r.op, code=r.code, cause=r.why, detail=r.detail) from None
-        except ApiError as e:
-            raise failed(PEER, code=e.name, cause=e.data.get("why") or "") from None
+        except (ApiError, HostRefused) as e:
+            r = _state.host_of(e)
+            if r is not None:
+                raise failed(PEER, host=host_part(r)) from None
+            assert isinstance(e, ApiError)
+            raise failed(PEER, refused=_state.refused(e)) from None
 
     def _restart_pending(self) -> bool:
         return bool(self._c.store.restart())

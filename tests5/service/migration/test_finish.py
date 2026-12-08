@@ -52,7 +52,7 @@ def test_cancel_leaves_the_window_interface_up(w):
     _admin(w, w.migration.cancel)
     assert w.peers.api.calls_of("iface_retire") == [], "отмена погасила второй интерфейс"
     st = w.migration.state()
-    assert (st.stage, st.interface, st.blocked) == ("prepared", NEXT, "prepared")
+    assert (st.stage, st.window and st.window.interface, st.blocked) == ("prepared", NEXT, "prepared")
 
 
 def test_a_moved_twin_after_cancel_is_an_orphan_with_its_peer(w):
@@ -62,7 +62,7 @@ def test_a_moved_twin_after_cancel_is_an_orphan_with_its_peer(w):
     _admin(w, w.migration.cancel)
     w.traffic.online(t1)
     got = w.migration.orphans()
-    assert [(o.device, o.profile, o.name) for o in got] == [(t1, "Ann", "Dev0")], "переживший отмену двойник не назван"
+    assert got == [t1], "переживший отмену двойник не назван"
     key = next(x.public_key for x in w.devices.wire() if x.device == t1)
     assert key in w.wires.peers[NEXT], "пир сироты снят"
 
@@ -96,8 +96,8 @@ def test_finish_names_who_stops_working_before_the_press(w):
     w.traffic.online(w.twin(d1))
     w.counters()
     w.sched("migration").run_woken()
-    fp = w.migration.finish_preview()
-    assert fp.pairs == 2 and [(n.profile, n.device) for n in fp.dropped] == [("Ann", "Dev1")]
+    fp = w.migration.finish_plan()
+    assert fp.pairs == 2 and fp.dropped == [w.twin(d2)]
 
 
 def test_finish_before_the_start_is_not_running(w):
@@ -133,7 +133,7 @@ def test_a_pair_not_closed_by_a_host_refusal_is_retried_and_the_closed_are_not_t
     err = w.wires.refuse("drop")                        # первый снимаемый пир не снялся, следующие снимаются
     w.wires.port.reset("drop").raises("drop", err).answer_with("drop", w.wires._drop)
     first = _admin(w, w.migration.finish)
-    assert (first.pairs, len(first.failed), first.promoted) == (1, 1, ""), \
+    assert (first.pairs, len(first.failed), first.promoted) == (1, 1, None), \
         "незакрытая пара потеряна или интерфейс повышен до закрытия всех пар"
     closed = {x.id for x in w.devices.all() if x.pair is None}
     left = w.devices.all()
@@ -160,7 +160,7 @@ def test_a_slot_whose_pair_did_not_close_returns_to_the_old_record(w):
     w.slots.reset("by_device").answer_with("by_device", lambda device: 3 if device == d1 else None)
     w.wires.refuse("drop")
     got = _admin(w, w.migration.finish)
-    assert got.promoted == "" and got.failed, "стенд: отказ снятия пира не оставил пару"
+    assert got.promoted is None and got.failed, "стенд: отказ снятия пира не оставил пару"
     puts = [c["device"] for c in w.slots.calls_of("device_put")]
     assert puts and puts[-1] == d1, f"пара не закрыта, а слот остался на двойнике: {puts}"
     moved = w.slots.calls_of("keep_device_moved")
@@ -201,7 +201,7 @@ def test_after_the_restart_the_promoted_interface_is_told_once(w):
     told = w.mig_events.of("evt_migration_promoted")
     assert [(e.fields["interface"], e.fields.get("dns")) for e in told] == [(NEXT, DNS)]
     assert "host.awg_prune" not in w.host.ops(), "сборки ядра убраны без смены поколения (в 4.2.0 — только при ней)"
-    assert w.migration.state().restart == "", "ожидание перезапуска не снято"
+    assert w.migration.state().restart is None, "ожидание перезапуска не снято"
     w.rebuild()
     w.start("migration")
     assert w.mig_events.of("evt_migration_promoted") == [], "«интерфейс стал основным» сказано второй раз"

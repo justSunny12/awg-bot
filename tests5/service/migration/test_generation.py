@@ -53,8 +53,7 @@ def test_a_window_prepared_under_a_newer_supply_drives_the_migration_and_cannot_
     assert (st.blocked, st.generation) == ("generation", 2)
     e = refused(_admin, w, w.migration.cancel)
     assert (e.data["why"], e.data["blocked"], e.data["generation"]) == ("blocked", "generation", 2)
-    ov = w.migration.overview()
-    assert ov.generation is not None and (ov.generation.was, ov.generation.now) == ("1", "2")
+    assert w.migration.generation().applied == 1
 
 
 def test_a_start_under_the_same_generation_writes_no_target(make):
@@ -186,7 +185,7 @@ def test_a_window_prepared_before_an_update_is_not_retargeted(make):
     w = make(supply=(1, PROTO))
     assert w.prepared().interface == NEXT
     w.lock.write_text(f"AWG_GENERATION=2\nAWG_PROTOCOL_ID={PROTO}\n")
-    assert w.migration.overview().generation is None, "окну без цели обещана смена ядра"
+    assert w.host.gen == {"applied": 1, "target": None}, "окну без цели обещана смена ядра"
     p = w.user(700, "Ann")
     w.dev(p)
     with w.admin_as():
@@ -206,7 +205,9 @@ def test_a_window_prepared_before_an_update_is_not_retargeted(make):
 def test_the_overview_of_a_button_window_under_a_newer_supply_names_no_generation(make):
     w = make(supply=(2, PROTO), host=host_fake(applied=1, target=None))
     w.peers._define(NEXT, "203.0.113", None)            # окно без цели — как поднятое кнопкой прежней поставкой
-    assert w.migration.overview().generation is None
+    with w.admin_as():
+        w.migration.start()
+    assert w.migration.state().generation is None
 
 
 # ── «ядро ждёт переезда» ─────────────────────────────────────────────────────
@@ -244,13 +245,14 @@ def test_nothing_waits_under_the_same_generation(make):
 # ── экран подготовки ─────────────────────────────────────────────────────────
 
 def test_the_prepare_screen_tells_a_busy_port(w):
-    busy = w.migration.prepare_preview(51820)
+    busy = w.migration.prepare_plan(51820)
     assert (busy.port, busy.port_free) == (51820, False), "порт основного интерфейса показан свободным"
-    free = w.migration.prepare_preview(51999)
+    free = w.migration.prepare_plan(51999)
     assert (free.port, free.port_free) == (51999, True)
-    assert (free.interface, free.now_port, free.now_subnet_prefix) == (MAIN, 51820, "192.0.2")
+    main = w.migration.state().main
+    assert (free.interface, main.interface, main.port, main.subnet) == (NEXT, MAIN, 51820, "192.0.2.0/24")
     assert free.subnet_prefix and free.subnet_prefix != "192.0.2"
-    rnd = w.migration.prepare_preview(None)
+    rnd = w.migration.prepare_plan(None)
     assert (rnd.port, rnd.port_free) == (None, True), "порт не назван — его выберет служба хоста, числа на экране нет"
     assert w.peers.api.calls_of("iface_define") == [], "предпросмотр поднял интерфейс"
 
@@ -262,8 +264,8 @@ def test_a_port_another_program_listens_on_is_busy_and_is_not_taken(w):
 
     w.listeners.reset("port_busy").answer_with(
         "port_busy", lambda port: Busy(port=port, by="DUMMY") if port == 51999 else None)
-    assert w.migration.prepare_preview(51999).port_free is False, "порт чужого слушателя показан свободным"
-    assert w.migration.prepare_preview(52000).port_free is True
+    assert w.migration.prepare_plan(51999).port_free is False, "порт чужого слушателя показан свободным"
+    assert w.migration.prepare_plan(52000).port_free is True
     got = refused(lambda: w.migration.prepare(51999, ""))
     assert (got.name, got.data.get("why")) == ("failed", "port")
     assert w.peers.api.calls_of("iface_define") == [], "подготовка пошла на занятый порт"
@@ -274,7 +276,7 @@ def test_an_unknown_listener_state_leaves_the_word_to_the_host(w):
     from awgbot.proto.errors import ApiError
 
     w.listeners.reset("port_busy").raises("port_busy", ApiError("unavailable", {"via": "core", "op": "host.port_busy"}))
-    assert w.migration.prepare_preview(51999).port_free is True
+    assert w.migration.prepare_plan(51999).port_free is True
 
 
 def test_a_busy_port_is_refused_by_prepare(w):
@@ -293,9 +295,9 @@ def test_a_refused_promotion_ends_the_migration_and_a_new_round_promotes(w):
     _moving(w, 2)
     w.peers.api.reset("iface_promote").refuse("iface_promote", "failed", {"why": "no_iface"})
     got = _admin(w, w.migration.finish)
-    assert (got.pairs, got.failed, got.promoted, got.restart_at) == (2, [], "", None)
+    assert (got.pairs, got.failed, got.promoted, got.restart_at) == (2, [], None, None)
     st = w.migration.state()
-    assert (st.stage, st.interface, st.restart) == ("prepared", NEXT, "")
+    assert (st.stage, st.window and st.window.interface, st.restart) == ("prepared", NEXT, None)
     assert ("after", "migration.restart", 60, 0) not in w.sched("migration").requests
     w.peers.api.reset("iface_promote").answer_with("iface_promote", w.peers._promote)
     again = _admin(w, w.migration.start)
