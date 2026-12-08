@@ -187,15 +187,20 @@ prev_return_gone() {  # журнал прочь — последним дейс�
     trap - INT TERM HUP PIPE
 }
 
-prev_return_settle() {  # журнал лежит — довести возврат, затем части вверх (из запуска службы хоста — не дожидаясь); нет — ничего
-    [[ -f "$PREV_RETURN" ]] || return 0
+prev_return_check() {  # журнал лежит и годен → PR_*, 0; не этой установки или не по форме — строка, журнал прочь, 1
+    [[ -f "$PREV_RETURN" ]] || return 1
     trap '' INT TERM HUP PIPE
     PR_ON=1
-    if ! prev_return_load; then
-        prev_return_gone
-        warn "журнал возврата не этой установки или не по форме — убран, ничего не менялось"
-        return 0
-    fi
+    prev_return_load && return 0
+    prev_return_gone
+    warn "журнал возврата не этой установки или не по форме — убран, ничего не менялось"
+    return 1
+}
+
+prev_return_settle() {  # журнал лежит — довести возврат, затем части вверх (из запуска службы хоста — не дожидаясь); нет — ничего
+    # Зовут под замком установки: запуск службы хоста, ловушка `rollback` и первым делом команды, меняющие
+    # код (update, rollback, __update_revert, сторож по таймеру), — иначе они начали бы своё поверх смеси версий
+    prev_return_check || return 0
     warn "возврат на v$PR_PREV прерван — довожу"
     PD_STAGED=0
     prev_return_run || true
@@ -210,6 +215,7 @@ prev_return_settle_start() {  # из запуска службы хоста (__u
         warn "замок установки занят — прерванный возврат доведёт следующий запуск службы хоста"
         return 0
     fi
+    prev_return_check || return 0                  # чужой журнал — ничего не трогая, и частей тоже
     IN_CORE_START=1
     parts_pause
     # прерванный путь части остановил (parts_stop или parts_pause) — после доводки они снова, не дожидаясь

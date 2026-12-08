@@ -210,7 +210,7 @@ def _rollback(tmp: Path, *, jobs_rc: int, expired: bool = False) -> tuple[subpro
         "prev_data_get() { echo 5.0.0; }", f"prev_data_expired() {{ return {0 if expired else 1}; }}",
         "prev_data_source() { :; }", "prev_data_when() { echo DUMMY; }", "update_stdin_tty() { :; }",
         "prev_data_verify() { :; }", "tree_version() { echo 5.0.1; }", "prev_data_stages_gone() { :; }",
-        "prev_data_stage() { J prev_data_stage; exit 7; }",
+        "prev_data_stage() { J prev_data_stage; exit 7; }", "prev_return_settle() { :; }",
         *(sh_func(SRC, n) for n in GATE), "UPDATE_LOCK_MINE=0",
         sh_func(SRC, "cmd_rollback"), "cmd_rollback"])
     r = _bash(prog, lk.env, stdin="rollback\n")

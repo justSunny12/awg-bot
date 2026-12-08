@@ -12,6 +12,8 @@ TERM, HUP и PIPE мимо. Конец: сброс на диск, снимок �
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests5.scripts.update.test_return_settle import _cut, _start
@@ -116,3 +118,87 @@ def test_without_a_journal_the_start_does_nothing_more(tmp_path):
     (host.tmp / "hook.sh").write_text(was, encoding="utf-8")
     _start(host, TIMER_RC="0")
     assert host.calls.read_text(encoding="utf-8") == before
+
+
+# ── журнал не тот, снимок не тот, замок занят ───────────────────────────────
+
+def _journal(host, **over: str) -> None:
+    head = {"WHO": "guard", "VERSION": host.new, "PREV": host.prev, "CODE": str(host.inst / ".prev-code"),
+            "ENV": str(host.env_old), "DATA": "0", "HOW": "pending", "MIN": "10", **over}
+    (host.rootdir / "prev-return").write_text("".join(f"{k}={v}\n" for k, v in head.items()), encoding="utf-8")
+
+
+@pytest.mark.parametrize("over", ["code", "env", "foreign"])
+def test_a_journal_not_of_this_install_goes_and_nothing_is_touched(tmp_path, over):
+    host = _line(tmp_path)
+    outside = tmp_path / "outside"; outside.mkdir()
+    _journal(host, **{"code": {"CODE": str(outside)}, "env": {"ENV": str(outside)},
+                      "foreign": {"VERSION": "9.9.9", "PREV": "9.9.8"}}[over])
+    code = host.state()["code"]
+    _start(host, TIMER_RC="0")
+    assert not (host.rootdir / "prev-return").exists()
+    assert host.whose() == "new" and host.state()["code"] == code and (host.inst / ".prev-code" / "awg-bot.sh").exists()
+    assert not [c for c in host.log() if c.startswith(("systemctl stop", "systemctl start"))], host.log()
+
+
+def test_a_spoiled_snapshot_in_the_settle_leaves_the_data_and_the_snapshot(tmp_path):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _cut(host, "prev_host_put", "__update_guard")
+    (host.snap / "db" / "bot.db").write_bytes(b"DUMMY spoiled")
+    db = host.state()["db"]
+    _start(host)
+    assert host.state()["db"] == db, "данные тронуты по снимку, который не сошёлся"
+    assert host.snap.exists() and not (host.rootdir / "prev-return").exists()
+    started = [c for c in host.log() if c.startswith("systemctl start") and "--no-block" in c]
+    assert any("awg-agent" in c for c in started), host.log()
+
+
+def test_a_busy_install_lock_keeps_the_journal_for_the_next_start(tmp_path):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _cut(host, "prev_host_put", "__update_guard")
+    _exe(host.bin / "flock", '#!/bin/sh\necho "flock $*" >> "$CALLS"\nexit 1\n')
+    _start(host)
+    assert "flock -w 30 9" in host.log(), "доводка не ждала замка"
+    assert (host.rootdir / "prev-return").exists() and host.snap.exists()
+
+
+def test_the_settle_at_start_stops_running_parts_before_touching_anything(tmp_path):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _cut(host, "prev_host_put", "__update_guard")
+    for down in tmp_path.glob("calls.log.down.*"):
+        down.unlink()                                  # агент и бот поднялись сами, пока служба хоста стояла
+    _start(host, AGENT_RC="0")
+    log = host.log()
+    assert log.index("systemctl stop awg-bot") < log.index("systemctl daemon-reload"), log
+
+
+# ── исход «легли не все»; метка отката ──────────────────────────────────────
+
+def test_a_partial_return_leaves_no_journal_and_the_next_start_keeps_new_bytes(tmp_path):
+    host = _Cross(tmp_path)
+    host.post_update()
+    host.live()
+    _hook(host, "prev_host_put() { return 1; }")
+    host.guard()
+    assert not (host.rootdir / "prev-return").exists() and host.snap.exists()
+    (host.data / "bot.db").write_bytes(b"DUMMY written after the return")
+    _start(host)
+    assert (host.data / "bot.db").read_bytes() == b"DUMMY written after the return"
+
+
+@pytest.mark.parametrize("at", ["agent_mark_put", "venv_prune"])
+def test_the_guard_mark_is_there_once_after_the_settle(tmp_path, at):
+    host = _line(tmp_path)
+    _cut(host, at, "__update_guard")
+    mark = host.data / "update-rolled-back"
+    was = mark.read_bytes() if mark.exists() else None
+    _start(host)
+    assert mark.exists() and json.loads(mark.read_text(encoding="utf-8"))["minutes"] > 0
+    if was is not None:
+        assert mark.read_bytes() == was, "метка отката записана второй раз"

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from tests5.scripts.update.test_return_no_gaps import _left
-from tests5.scripts.update.test_rollback_host_state import AWG0, AWG0_MORE, LINK, QUICK
+from tests5.scripts.update.test_rollback_host_state import AWG0, AWG0_MORE, LINK, QUICK, _Net
 from tests5.scripts.update.test_rollback_iface_kernel import _Kernel
 from tests5.scripts.update.test_rollback_update_state import RUNNING, _get, _host, _live_new_database
 from tests5.scripts.update.test_update_prev_data import _Cross
@@ -159,3 +159,59 @@ def test_the_journal_names_only_the_three_code_places(tmp_path):
     assert head["WHO"] == "guard" and head["CODE"] == str(host.inst / ".prev-code") and head["DATA"] == "1"
     assert head["HOW"] == "pending" and head["MIN"].isdigit()
     assert Path(head["ENV"]) == host.env_old
+
+
+# ── кто ещё доводит ─────────────────────────────────────────────────────────
+
+def test_a_simple_command_failing_after_the_journal_lets_the_rollback_trap_settle(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    with (host.tmp / "hook.sh").open("a", encoding="utf-8") as f:
+        f.write("venv_prune() { return 1; }\n")
+    r = host.run("rollback", typed="rollback")
+    assert r.returncode != 0, r.stdout + r.stderr
+    now = host.state()
+    assert (now["db"], now["etc"], now["unit"]) == (host.before["db"], host.before["etc"], host.before["unit"])
+    _settled(host)
+
+
+def _net_cut(tmp_path, how: str):
+    """Сервер с прерванным возвратом пути `how`; ответ — хост и ход набора, который должен лечь."""
+    if how == "revert":
+        host = _host(tmp_path, run=RUNNING)
+        host.post_update(hold=True)
+        host.mark(host.new)
+        host.guard("--alive")
+        live = {**RUNNING, "state": "rolling_back", "reason": {"why": "gw_no_answer"}}
+        _live_new_database(host, live)
+        _cut(host, "prev_host_put", "__update_revert")
+        return host, live
+    host = _Net(tmp_path)
+    if how == "rollback":
+        host.updated()
+        host.live()
+        _cut(host, "venv_rollback", "rollback", typed="rollback")
+    else:
+        host.post_update()
+        host.live()
+        _cut(host, "prev_host_put", "__update_guard")
+    return host, None
+
+
+@pytest.mark.parametrize("how", ["guard", "revert", "rollback", "update"])
+def test_commands_that_change_the_code_settle_a_lying_journal_first(tmp_path, how):
+    host, live = _net_cut(tmp_path, "guard" if how == "update" else how)
+    host.calls.write_text("", encoding="utf-8")
+    if how == "guard":
+        host.run("__update_guard")
+    elif how == "revert":
+        host.run("__update_revert")
+    elif how == "rollback":
+        host.run("rollback", typed="rollback")
+    else:
+        host.run("update")
+    assert not (host.rootdir / "prev-return").exists(), "журнал пережил команду"
+    assert not host.snap.exists() and host.whose() == "old"
+    if live is not None:
+        assert json.loads(_get(host.data / "bot.db", "st_updates", "fleet_target")) == live
+    else:
+        assert host.state()["db"] == host.before["db"] and host.state()["awg"] == host.before["awg"]

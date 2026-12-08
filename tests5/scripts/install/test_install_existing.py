@@ -670,6 +670,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         "die() { echo \"DIE $*\"; exit 1; }\n"
         "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }; jobs_probe() { :; }\n"
         "update_first_exit() { :; }\n"                   # ловушка первой половины — test_update_sig_on_failure.py
+        "prev_return_settle() { :; }\n"                 # прерванного возврата нет — его доводка в test_return_settle.py
         'locate_tgz() { echo "$2"; }\n'
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная
