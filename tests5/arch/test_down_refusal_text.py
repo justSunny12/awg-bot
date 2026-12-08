@@ -47,7 +47,7 @@ SCOPE = (AGENT,)
 DECISIONS_LIST = ROOT / "tests5" / "arch" / "down_text_decisions.txt"
 NOTE = "  # "
 
-EXCUSED_CEILING = 3                                    # строк с пояснением (ложные срабатывания) — только вниз
+EXCUSED_CEILING = 2                                    # строк с пояснением (ложные срабатывания) — только вниз
 # сторож не зелёный по пустоте: подпакетов с `api.py`, операций в них и классов договора — не меньше (0,8 от счёта)
 OPS_PACKAGES = 18
 OPS_NAMES = 400

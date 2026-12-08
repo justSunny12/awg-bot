@@ -1,6 +1,7 @@
 """checks.py — проверки владельца настроек модуля resolver (`Built.setting_checks`).
 
-Адрес резолвера уходит в каждый следующий конфиг: один IP-адрес без зоны IPv6 (в зоне любые знаки).
+Адрес резолвера уходит в каждый следующий конфиг: один адрес IPv4. Договор отдаёт оба поля типом `Addr4`
+(`Users`, `Dns`): принятый адрес IPv6 сделал бы ответ `users()` и `dns_for()` некодируемым, пока его не вернут.
 Первый обязателен; второй может быть пуст — так он и возвращается, если запись первого не прошла, а
 второго до правки не было. Отказ — `invalid{why}` кодами модуля настроек.
 """
@@ -14,9 +15,7 @@ from awgbot.proto.errors import invalid
 
 def _ip(text: str) -> str:
     try:
-        if "%" in text:
-            raise ValueError(text)
-        ipaddress.ip_address(text)
+        ipaddress.IPv4Address(text)
     except ValueError:
         raise invalid("$.value", ADDRESS) from None
     return text

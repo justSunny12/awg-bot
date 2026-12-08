@@ -42,19 +42,26 @@ class AdminDns:
         self._events: Final = events
         self._peers: Final = peers
         self._net: Final = net
+        self._warned: str | None = None                   # о каком негодном значении строка уже есть
 
     def addr(self) -> Addr4:
         raw = str(self._conf.get(ADMIN_DNS) or ADMIN_DEFAULT).strip()
         try:
             ip = ipaddress.IPv4Address(raw)
         except ValueError:
-            log.warning("app.client_config.admin_dns «%s» — не адрес, беру %s", raw, ADMIN_DEFAULT)
-            return Addr4(ADMIN_DEFAULT)
+            return self._fallback(f"«{raw}» — не адрес")
         if not any(ip in n for n in _common.RFC1918) or any(ip in n for n in _common.nets_of(self._peers.ifaces())):
-            log.warning("app.client_config.admin_dns %s — нужен частный адрес вне подсетей пользователей, беру %s",
-                        ip, ADMIN_DEFAULT)
-            return Addr4(ADMIN_DEFAULT)
+            return self._fallback(f"{ip} — нужен частный адрес вне подсетей пользователей")
+        self._warned = None
         return Addr4(str(ip))
+
+    def _fallback(self, why: str) -> Addr4:
+        # адрес спрашивают каждая сборка таблицы файервола, значения обвязки и такт: строка журнала — раз
+        # на негодное значение, а не на каждое обращение
+        if self._warned != why:
+            self._warned = why
+            log.warning("app.client_config.admin_dns %s, беру %s", why, ADMIN_DEFAULT)
+        return Addr4(ADMIN_DEFAULT)
 
     def _installed(self) -> bool | None:
         try:
@@ -74,11 +81,15 @@ class AdminDns:
     def ensure(self) -> bool:
         """Поставить или подтянуть к адресу резолвера пользователей (переезд меняет его), к адресу из
         настройки и к юниту из поставки; служба хоста трогает демон только при изменении конфига или
-        юнита."""
+        юнита. Поставлен впервые — запись своей отметки: до сверки файервола «:53 из туннеля» пускало бы
+        к нему любое устройство."""
         users = self._host.users_state()
         if not users.installed or not users.listen:
             return False
+        before = self._installed()
         _common.ran_ok(self._host.admin_ensure(str(users.listen[0]), self.addr()))
+        if before is False:                              # не узнать — не «впервые»
+            self._store.admin_fresh()
         return True
 
     def records_put(self, records: list[Record], nets: list[Net4], digest: Digest) -> bool:

@@ -6,13 +6,19 @@
 Сеть, лишь содержащая подсеть пользователей (`0.0.0.0/0`, `10.0.0.0/8`), туннельной не считается —
 иначе «открыть всем снаружи» тихо открыло бы и туннель. Туннельные записи считаются по списку до
 схлопывания пересечений: адрес, названный человеком, не теряется оттого, что его покрыла внешняя сеть
-того же списка.
+того же списка. Схлопываются они в пределах своей подсети пользователей: общая сеть двух соседних
+подсетей (окно переезда) легла бы за пределы каждой, а такую запись служба хоста отвергает вместе со всей
+таблицей.
+
+Имена спрашиваются разом, каждое в своём потоке: срок порта — на одно имя, и подряд N молчащих имён стоили
+бы N сроков — чтение списка и такт сверки упирались бы в свой потолок уже на двух.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
@@ -23,6 +29,8 @@ log = logging.getLogger("awgbot.agent.firewall")
 
 Resolve = Callable[[str], Sequence[str]]               # имя → его адреса; пусто — не разрешилось
 Held = Callable[[], Mapping[str, Sequence[str]]]       # имя → адреса, с которыми оно стоит в принятой таблице
+
+_WORKERS = 32                                          # потоков на разрешение имён одного списка
 
 
 def shape(entry: object) -> EntryShape | None:
@@ -80,6 +88,21 @@ def _nets(raw: Iterable[str]) -> list[str]:
     return out
 
 
+def _resolve_all(names: Sequence[str], resolve: Resolve) -> dict[str, list[str]]:
+    """Адреса каждого имени; имена — разом. Отказ `resolve` — наверх, как и при вызове по одному."""
+    if len(names) < 2:
+        return {n: list(resolve(n)) for n in names}
+    with ThreadPoolExecutor(max_workers=min(len(names), _WORKERS), thread_name_prefix="awg-fw-allow") as pool:
+        return {n: list(got) for n, got in zip(names, pool.map(resolve, names))}
+
+
+def _tunnel(v4: Iterable[str], tunnel: Sequence[ipaddress.IPv4Network]) -> list[str]:
+    inner: list[str] = []
+    for t in tunnel:
+        inner.extend(noverlap(sorted({n for n in v4 if _inside(n, (t,))}, key=ipaddress.ip_network)))
+    return sorted(dict.fromkeys(inner), key=ipaddress.ip_network)
+
+
 def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunnel_nets: Sequence[str]) -> Allowed:
     """Наборы списка входа. Имя не разрешается (DNS молчит, а прежнего ответа нет — после перезапуска) —
     держим адреса, с которыми оно стоит в принятой таблице: иначе список из одних имён дал бы пустые
@@ -89,18 +112,20 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
     v6: list[str] = []
     bad: list[str] = []
     hosts: dict[str, list[str]] = {}
+    items: list[tuple[str, str]] = []
     for raw in entries:
         try:
-            kind, val = classify(raw)
+            items.append(classify(raw))
         except ValueError as e:
             log.warning("firewall.ssh_allow: %s — пропущено", e)
-            continue
+    answers = _resolve_all(list(dict.fromkeys(val for kind, val in items if kind not in ("4", "6"))), resolve)
+    for kind, val in items:
         if kind == "4":
             v4.append(val)
         elif kind == "6":
             v6.append(val)
         else:
-            ips = list(resolve(val))
+            ips = answers[val]
             if not ips:
                 bad.append(val)
                 continue
@@ -126,10 +151,9 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
         log.warning("firewall.ssh_allow: не разрешаются %s — держу прежние адреса из принятой таблицы",
                     ", ".join(held))
     tunnel = [ipaddress.IPv4Network(str(t), strict=False) for t in tunnel_nets]
-    inner = sorted({n for n in v4 if _inside(n, tunnel)}, key=ipaddress.ip_network)
     return Allowed(v4=noverlap(sorted(set(v4), key=ipaddress.ip_network)),
                    v6=noverlap(sorted(set(v6), key=ipaddress.ip_network)),
-                   tunnel4=noverlap(inner), bad=bad, hosts=hosts, held=held)
+                   tunnel4=_tunnel(v4, tunnel), bad=bad, hosts=hosts, held=held)
 
 
 __all__ = ["Allowed", "Held", "Resolve", "allowed", "shape"]
