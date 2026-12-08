@@ -4,7 +4,7 @@
 |---|---|---|
 | `slots.channel` | долгая задача (весь срок процесса) | слушатель канала: адреса линков, сессии, первое слово |
 | `slots.liveness` | `Every(30)`, сдвиг 30 % (своя постоянная: настройку периода зонда маршрутизации нижний модуль не читает) | мёртвые сессии и сессии снятых слотов прочь; `role` при смене; каждые четыре такта — сверка доставки документа и «последний раз на связи» |
-| `slots.terms` | период `monitor` | сроки смены ключей и довоз её слов; сроки заявок и повтор возврата линка; I1 по плану |
+| `slots.terms` | `Every(30)`, сдвиг 30 % (своя постоянная, довод как у живости; шаги сроков шли раз в 30 с, период `monitor` растянул бы их до минут) | сроки смены ключей и довоз её слов; сроки заявок и повтор возврата линка; I1 по плану |
 | `slots.rekey_commit` | по просьбе (`OnDemand`): смена ключей просит его через `COMMIT_DELAY_S` после `link_go` (`Timer.after`) | сторона сервера — на новые ключи (`commit`) у всех смен, где `link_go` ушёл, а переключения ещё не было; сессии на прежних ключах закрываются |
 | `slots.deliver` | период `monitor`; будится коммитом и настройками нижних (адреса и аккаунты администратора, ящик, адаптер, резолвер, собственный адрес, имя сервера) | пересчёт и полная сверка доставки документов, снятие подстановок адреса сервера, доказанных при прежнем собственном адресе |
 | `slots.drift` | период `monitor` | расхождение настроек обвязки: событие раз на расхождение, снятие — при возврате |
@@ -43,6 +43,8 @@ LANMAP: Final = "slots.lanmap"
 SMB: Final = "slots.smb"
 LIVENESS_EVERY_S: Final = 30
 LIVENESS_JITTER_S: Final = 9                 # 30 %
+TERMS_EVERY_S: Final = 30
+TERMS_JITTER_S: Final = 9                    # 30 %
 DELIVER_WAKE: Final = ("identity", "notify.mail", "channels.telegram", "devices", "peers", "resolver", "configs")
 
 
@@ -77,7 +79,7 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
         return None
 
     return (Job(LIVENESS, Every(LIVENESS_EVERY_S), liveness, jitter=LIVENESS_JITTER_S),
-            Job(TERMS, Period("monitor"), terms, acts="host"),
+            Job(TERMS, Every(TERMS_EVERY_S), terms, jitter=TERMS_JITTER_S, acts="host"),
             Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
             Job(DRIFT, Period("monitor"), drift),
             Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host", at_start=True),
@@ -90,4 +92,5 @@ def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
 
 
 __all__ = ["CHANNEL", "DELIVER", "DELIVER_WAKE", "DRIFT", "LANMAP", "LIVENESS", "LIVENESS_EVERY_S",
-           "LIVENESS_JITTER_S", "REKEY_COMMIT", "SMB", "TERMS", "jobs", "tasks"]
+           "LIVENESS_JITTER_S", "REKEY_COMMIT", "SMB", "TERMS", "TERMS_EVERY_S", "TERMS_JITTER_S", "jobs",
+           "tasks"]

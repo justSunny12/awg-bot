@@ -40,9 +40,10 @@ def test_the_liveness_tick_runs_every_30_seconds_with_a_30_percent_shift(w):
     assert job.jitter == 9
 
 
-def test_the_terms_tick_follows_the_monitor_period_and_acts_on_the_host(w):
+def test_the_terms_tick_runs_every_30_seconds_with_a_30_percent_shift_and_acts_on_the_host(w):
     job = _jobs(w)["slots.terms"]
-    assert _when(job) == Period("monitor")
+    assert _when(job) == Every(30)
+    assert job.jitter == 9
     assert job.acts == "host" and job.wake == () and not job.network
 
 
