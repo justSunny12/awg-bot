@@ -197,3 +197,14 @@ def test_few_names_read_only_their_sets_and_many_read_the_table(core_system, cor
     reads = _reads(core_system, since)
     assert len(reads) == 1 and "table" in reads[0] and "-t" not in reads[0], reads
     assert [x.name for x in got] == ["u_7", "u_8"] and [x.name for x in few] == ["u_7", "vpn_base"]
+
+
+def test_the_snapshot_is_never_written_from_a_view_without_elements_whoever_asks():
+    """Сам `_save` отказывается писать снимок с вида без элементов — не только такт, что его так не зовёт."""
+    from awgbot.core.route.table import Image, View
+    route = ops.Route.__new__(ops.Route)
+    kept = {"at": 1.0, "sets": {"vpn_base": list(LEARNED)}}
+    route._returned, route._learned, route._kept, route._saved_at = True, None, dict(kept), 0.0
+    route._clock = lambda: 2.0
+    route._save(Image(dst=("vpn_base",)), View({"vpn_base": ()}, 0, (), (), bare=True))
+    assert route._kept == kept and route._saved_at == 0.0, route._kept
