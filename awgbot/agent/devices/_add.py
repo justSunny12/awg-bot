@@ -202,9 +202,9 @@ def quarantine(core: Core, public_key: WgKey, preshared_key: WgPriv, address: Ad
                iface: IfName) -> DeviceId | None:
     service = core.users.service()
     with core.store.tx(immediate=True):
-        stored = stored_name(core, iface)
         if core.store.by_address(str(address)) is not None:
             return None                                  # адрес за записью устройства — решает сверка пиров
+        stored = stored_name(core, iface)
         device = core.store.insert(profile=service, name="", private_key=None, public_key=public_key,
                                    preshared_key=preshared_key, address=address, iface=stored, at=core.clock.moment())
         if device is None:

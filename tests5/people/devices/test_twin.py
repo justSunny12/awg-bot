@@ -7,10 +7,14 @@
 """
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from awgbot.agent.devices.model import Lane
 from awgbot.proto.errors import ApiError
+
+from tests5.people.users._make import PSK
 
 from ._make import MAIN, NEXT, PREFIX
 
@@ -190,3 +194,33 @@ def test_a_promotion_between_the_lane_read_and_the_birth_refuses_the_add(w):
         w.dev(p)
     assert e.value.data.get("why") == "restart_pending", e.value
     assert w.devices.wire() == [] and w.wires.peers[MAIN] == {}, "запись легла на прежний основной"
+
+
+def test_quarantine_names_the_record_by_the_roles_inside_its_transaction(w, monkeypatch):
+    """Повышение встало между началом записи карантина и самой записью: имя интерфейса — по ролям после
+    повышения (запись на прежнем основном — с его именем)."""
+    store = w.devices._core.store
+    real = store.by_address
+
+    def by_address(address):
+        w.wires.lanes = [Lane(name=NEXT)]                # повышение — внутри записи, до выбора имени
+        return real(address)
+    monkeypatch.setattr(store, "by_address", by_address)
+    key = base64.b64encode(b"\xab" * 32).decode()
+    q = w.devices.quarantine(key, key, "192.0.2.77", MAIN)
+    got = {x.device: x for x in w.devices.wire()}[q]
+    assert (got.iface, got.main) == (MAIN, False), "запись карантина названа по чтению до повышения"
+
+
+def test_twin_add_names_the_twin_by_the_roles_inside_the_birth_transaction(w):
+    """Повышение окна встало между чтением полос двойником и рождением: двойник на новом основном — без имени."""
+    w.wires.window()
+    d = w.dev(w.user(700))
+
+    def psk(iface):
+        w.wires.lanes = [Lane(name=NEXT)]                # окно повышено — между чтением полос и записью
+        return PSK
+    w.wires.port.reset("psk").answer_with("psk", psk)
+    t = w.devices.twin_add(d, NEXT)
+    got = {x.device: x for x in w.devices.wire()}[t]
+    assert (got.iface, got.main) == (NEXT, True), "двойник назван по чтению полос до повышения"
