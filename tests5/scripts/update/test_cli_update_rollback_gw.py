@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from tests5.kit.shell import core_globals, etc_globals, flat, put_core_env
-from tests5.scripts.update.test_cli_script import _extract_func
+from tests5.scripts.update.test_cli_script import _extract_func, return_part
 
 
 @pytest.fixture(scope="module")
@@ -56,7 +56,7 @@ def _run(script, tmp_path, inst, prev, sbin, *, trap: str):
              "restore_prev_code", "update_work_drop", trap]
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"; UPDATE_PREV="{prev}"',
-        etc_globals(tmp_path, etc=tmp_path / "etc"), 'DATA_DIR=/x', core_globals(tmp_path),
+        etc_globals(tmp_path, etc=tmp_path / "etc"), 'DATA_DIR=/x', core_globals(tmp_path), return_part(script, tmp_path),
         'warn() { echo "WARN $*"; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         *(_extract_func(script, f).replace("/usr/local/sbin", str(sbin)) for f in funcs

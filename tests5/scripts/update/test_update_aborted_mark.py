@@ -20,7 +20,7 @@ import pytest
 from awgbot.agent.updates._host.marks import ABORTED, Marks
 from awgbot.agent.updates._self.apply import ABORTED_VARIANTS
 from tests5.kit.shell import flat, parts_life
-from tests5.scripts.update.test_cli_script import _extract_func
+from tests5.scripts.update.test_cli_script import _extract_func, return_part
 
 pytestmark = pytest.mark.unit
 
@@ -41,15 +41,16 @@ def _rescue(tmp_path: Path, outcome: str, *, data_file: bool = False) -> tuple[s
     script = flat()
     prog = "\n".join([
         f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/{ABORTED}"; UPDATE_POST=/nonexistent',
-        "UPDATE_RUNNING=/nonexistent", parts_life(script),
+        "UPDATE_RUNNING=/nonexistent", parts_life(script), return_part(script, tmp_path),
         f'AWG_UPDATE_PREV="{prev}"; PREV_DATA="{snap}"; PREV_DATA_NEW=1',
         'warn() { echo "WARN $*" >&2; }',
         # журнал службы — с тем, лежит ли метка в момент вызова
         f'systemctl() {{ echo "systemctl $* mark=$([ -f "$UPDATE_ABORTED" ] && echo yes || echo no)" >> "{log}"; }}',
         "core_stop() { :; }; venv_rollback() { :; }; prev_data_unstage() { :; }",
         "update_guard_disarm() { :; }; update_work_drop() { :; }",
-        "prev_data_stage() { :; }; prev_data_put() { :; }; prev_data_stage_refused() { echo DUMMY; }",
-        "restore_prev_code() { :; }",
+        # раскладка легла (PD_STAGED — как у настоящей), прежний код цел и встал на место
+        "prev_data_stage() { PD_STAGED=1; }; prev_data_put() { :; }; prev_data_stage_refused() { echo DUMMY; }",
+        "restore_prev_code() { :; }; prev_code_whole() { :; }",
         _extract_func(script, "post_update_rescue"), _extract_func(script, "update_aborted_mark"),
         _extract_func(script, "agent_mark_put"),
         # ловушкой выхода, как во второй половине: код прогона остаётся кодом отказа

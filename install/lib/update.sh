@@ -443,7 +443,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     # доводка не повторяет. awg-bot.sh и install уходят последними и приходят первыми:
     # окно «скрипта доводки нет на диске» — четыре переименования, а не удаление дерева.
     # Без журнала (ловушка первой половины, восстановление) .drop-code уходит здесь же.
-    local prev="$1" _rc=0 _kernel=0 drop="$PREV_RETURN_DROP" f n
+    local prev="$1" _rc=0 _kernel=0 drop="$INSTALL_DIR/.drop-code" f n
     if ! prev_return_has step out; then
         prev_code_whole "$prev" || return 1
         # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
@@ -476,7 +476,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
         done < <(find "$prev" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
         prev_return_step step code
     fi
-    if [[ "$PR_ON" != "1" ]]; then rm -rf "$drop" "$prev"; fi
+    if [[ "${PR_ON:-0}" != "1" ]]; then rm -rf "$drop" "$prev"; fi
     # сохранённый архив выпуска — версии, которую только что сняли: набору шлюза он не годится
     local back_ver
     back_ver="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$INSTALL_DIR/awgbot/__version__.py" 2>/dev/null)" || back_ver=""

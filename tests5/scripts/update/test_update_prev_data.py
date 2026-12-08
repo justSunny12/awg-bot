@@ -579,9 +579,14 @@ def test_code_swaps_leave_the_snapshot_and_the_pair_alone(name):
     перечисленного: снимок и пара выпуска — не код."""
     src = flat()
     moves = re.findall(r'find "\$INSTALL_DIR" -mindepth 1 -maxdepth 1 [^\n]*\\\n[^\n]*', src)
-    assert len(moves) == 2, moves                           # update, возврат кода
-    for line in moves:
-        assert f"! -name {name}" in line, line
+    assert len(moves) == 1, moves                           # update
+    assert f"! -name {name}" in moves[0], moves[0]
+    # возврат кода — переименованиями по шагам: перечень хранимых имён у ухода нынешнего и прихода прежнего
+    body = src[src.index("restore_prev_code() {"):src.index("sbin_copies() {")]
+    kept = re.findall(r'case "\$n" in ([^)]*)\) continue', body)
+    assert len(kept) == 2, kept
+    for names in kept:
+        assert name in names.split("|"), names
 
 
 # ── отметка работающего установщика ─────────────────────────────────────────

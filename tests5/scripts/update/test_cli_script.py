@@ -143,6 +143,14 @@ def test_startup_messages_to_admin_are_dismissible():
 
 # ── systemd-юнит ──────────────────────────────────────────────────────────────
 
+def return_part(script: str, tmp_path: Path) -> str:
+    """Журнал возврата (install/lib/prevreturn.sh), на который опираются restore_prev_code и ловушки
+    возврата, — целиком, с каталогом состояния во временном; плюс его опоры из скрипта."""
+    lib = (Path(__file__).resolve().parents[3] / "install" / "lib" / "prevreturn.sh").read_text(encoding="utf-8")
+    return "\n".join([f'UPDATE_ROOT_DIR="{tmp_path}/state"; mkdir -p "$UPDATE_ROOT_DIR"', lib,
+                      _extract_func(script, "tree_version"), _extract_func(script, "restore_sync")])
+
+
 def _extract_func(text: str, name: str) -> str:
     """Тело bash-функции из скрипта: от `name() {` до `}` в первой колонке."""
     m = re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}$", text, re.S | re.M)
@@ -484,7 +492,7 @@ def test_update_rescue_puts_the_previous_code_back_and_starts_the_service(script
         f'INSTALL_DIR="{inst}"; UPDATE_PREV="{prev}"; UPDATE_TMP="{upd_tmp}"\n'
         'warn() { echo "WARN $*"; }\n'
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}\n'
-        + parts_life(script) + "\n"
+        + parts_life(script) + "\n" + return_part(script, tmp_path) + "\n"
         + _extract_func(script, "restore_prev_code") + "\n"
         + _extract_func(script, "update_rescue")
         + "\nfalse; update_rescue; echo RC=$?\n"
@@ -609,7 +617,7 @@ def _rescue(script, tmp_path, before: str):
     log = tmp_path / "log"
     whose = f'[$(cat "{inst}/awg-bot.sh")]'
     prog = "\n".join([
-        f'INSTALL_DIR="{inst}"; AWG_UPDATE_PREV="{prev}"', parts_life(script),
+        f'INSTALL_DIR="{inst}"; AWG_UPDATE_PREV="{prev}"', parts_life(script), return_part(script, tmp_path),
         f'DATA_DIR="{data}"; UPDATE_ABORTED="{data}/update-aborted"',
         'warn() { echo "WARN $*"; }',
         # остановленные части стоят: вопросы о состоянии — «не работает», в журнал не идут

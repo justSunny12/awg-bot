@@ -26,7 +26,7 @@
 
 PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
 PREV_RETURN_DROP="$INSTALL_DIR/.drop-code"       # нынешний код на время подмены — до шага «конец»
-PR_ON=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
+PR_ON=0; PR_RC=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
 
 prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний код цел; нет — строка, 1
     # текущий код снимается только под полный прежний: иначе хост остался бы без кода
@@ -36,10 +36,10 @@ prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний ко
 }
 
 prev_return_has() {  # prev_return_has СТРОКА — 0: строка шага уже в журнале этого возврата
-    [[ "$PR_ON" == "1" ]] && grep -qxF -- "$*" "$PREV_RETURN" 2>/dev/null
+    [[ "${PR_ON:-0}" == "1" ]] && grep -qxF -- "$*" "$PREV_RETURN" 2>/dev/null
 }
 prev_return_step() {  # prev_return_step СЛОВО… — строка шага в журнал и на диск; журнала нет — ничего
-    [[ "$PR_ON" == "1" ]] || return 0
+    [[ "${PR_ON:-0}" == "1" ]] || return 0
     printf '%s\n' "$*" >> "$PREV_RETURN" 2>/dev/null || return 0
     restore_sync -- "$PREV_RETURN"
 }
@@ -107,14 +107,18 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
     [[ "$cur" == "$PR_VERSION" || "$cur" == "$PR_PREV" || "$drop" == "$PR_VERSION" || "$code" == "$PR_PREV" ]]
 }
 
-prev_return_run() {  # по журналу (PR_*): 0 — возвращено целиком; 1 — данные легли не все; 2 — журнал не этой установки
-    local data="" units="" told=0
+prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвращено целиком; 1 — данные легли не все; 2 — журнал не этой установки
+    # Ответ — в PR_RC, сам вызов кончается нулём: `rollback` зовёт исполнитель без `||`, и отказ простой
+    # команды посреди роняет его в ловушку, которая доводит возврат по журналу; исход «легли не все» ронять не должен
+    local data="" units=""
+    PR_RC=0
     # 1. код — шагами out и code в самой restore_prev_code
     if [[ "$PR_DATA" == "1" ]]; then units="nounits"; fi          # юниты вернёт снимок (prev_data_put ниже)
     if ! restore_prev_code "$PR_CODE" "$units" || [[ "$(tree_version "$INSTALL_DIR")" != "$PR_PREV" ]]; then
         prev_return_gone
         warn "журнал возврата не этой установки — убран, данные не тронуты"
-        return 2
+        PR_RC=2
+        return 0
     fi
     # 2. прочие копии прежнего — источник перенесён
     case "$PR_WHO" in
@@ -172,7 +176,7 @@ prev_return_run() {  # по журналу (PR_*): 0 — возвращено ц
     # окружение новой версии — прочь; из запуска службы хоста и в ловушке второй половины — потом (следующая уборка)
     case "$PR_WHO" in rollback|revert|guard) [[ "${IN_CORE_START:-0}" == "1" ]] || venv_prune ;; esac
     prev_return_gone
-    [[ "$data" != "partial" && "$data" != "told" ]] || return 1
+    if [[ "$data" == "partial" || "$data" == "told" ]]; then PR_RC=1; fi
     return 0
 }
 

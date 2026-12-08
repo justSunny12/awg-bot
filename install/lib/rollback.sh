@@ -590,7 +590,8 @@ cmd_rollback() {  # rollback | rollback --forget
     # намеренный возврат: в возвращённой базе обновления нет (none); юниты вернёт снимок; прочие копии
     # прежнего, окружение и снимок — исполнитель
     prev_return_begin rollback "$(tree_version "$INSTALL_DIR")" "$(tree_version "$code")" "$code" "$env" 1 none
-    prev_return_run || rc=1
+    prev_return_run
+    if [[ "$PR_RC" -ne 0 ]]; then rc=1; fi
     # о каждой части — одна строка (parts_check), итог — одна строка после
     local up=0
     parts_start --quiet || true
@@ -602,10 +603,16 @@ cmd_rollback() {  # rollback | rollback --forget
     fi
 }
 
-rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — части снова вверх
+rollback_rescue() {  # ловушка rollback после останова частей: отказ простой команды — возврат по журналу доводится, части снова вверх
     local rc=$?
     rm -f "$UPDATE_RUNNING"
     [[ "$rc" -eq 0 ]] && return 0
+    # журнал лежит — точка невозврата пройдена: «на том, что есть» значило бы запуск на смеси версий
+    if [[ -f "$PREV_RETURN" ]]; then
+        warn "откат прервался (код $rc) — довожу возврат по журналу"
+        prev_return_settle || true
+        return 0
+    fi
     warn "откат прервался (код $rc) — запускаю службы на том, что есть"
     parts_start || true
 }
