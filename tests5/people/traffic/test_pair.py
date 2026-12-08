@@ -106,6 +106,21 @@ def test_the_final_writes_no_limit_history_for_the_leaving_half(w):
     assert _history(w) == [], "уход первой записи пары записан как снятие предела устройства"
 
 
+def test_the_cancel_writes_no_limit_history_for_the_leaving_half(w):
+    _, d, twin = _pair(w, GB)
+    w.devices.twin_drop(d)
+    assert w.traffic.of_device(d).limit == GB
+    assert _history(w) == [], "уход двойника записан как снятие предела устройства"
+
+
+@pytest.mark.parametrize("by", ["first", "twin"])
+def test_a_device_removed_in_the_window_writes_one_limit_history_row(w, by):
+    """Снятие устройства целиком в окне — одна строка «снято» предела на устройство, не ни одной."""
+    _, d, twin = _pair(w, GB)
+    w.devices.remove(d if by == "first" else twin)
+    assert _history(w) == ["deleted"], "снятие устройства в окне переезда не оставило истории предела"
+
+
 def test_a_removed_device_with_a_limit_still_writes_its_history(w):
     p = w.user(700)
     d = w.dev(p)

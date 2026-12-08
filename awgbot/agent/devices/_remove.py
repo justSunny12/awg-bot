@@ -4,7 +4,9 @@
 работал бы без записи, по которой его найти); затем одной транзакцией — по каждой записи пары
 строки соседей (`Lifecycle.device_leaving`: что убрать у соседей, блокировку адреса в том числе,
 решается по каждой записи, а не по той, которой вызвали), коды передачи, снимок и эпизод передачи в
-историю, сами записи. Какой бы записью пары ни вызвали — снимается устройство целиком.
+историю, сами записи. Какой бы записью пары ни вызвали — снимается устройство целиком. Соседям пара
+видна так: двойник уходит половиной пары (вторая запись ещё есть), первая запись — после разрыва пары,
+одна; историю устройства соседи пишут по ней, одной строкой на устройство.
 
 Кто снял — администратор, владелец или держатель — модуль узнаёт по актору вызова: от этого зависит,
 кому сказать. Своё устройство администратор снимает как администратор; вызов без актора (свой
@@ -78,15 +80,20 @@ def drop(core: Core, row: Row, *, archive: str | None, inside: Callable[[], None
         rows = [r for r in (core.store.get(int(p["id"])) for p in pair) if r is not None]
         if not rows:
             return _removed(row)
-        for rec in rows:
+        # двойник уходит первым, пока пара цела: соседи видят уход половины пары (без строки истории, расход —
+        # первой записи); затем пара разрывается, и первая запись уходит как устройство целиком. Иначе обе
+        # половины видели бы вторую, и снятое в окне переезда устройство не оставило бы в истории ни строки
+        order = sorted(rows, key=lambda r: r["twin_of"] is None)
+        for rec in order:
             core.leaving(int(rec["id"]), archive=archive is not None)
+            if rec["twin_of"] is not None:
+                core.store.put(int(rec["id"]), {"twin_of": None})
         if archive is not None:
             _friend(core, rows, archive)
             core.store.archive(rows[0], core.clock.moment(), archive)
         for rec in rows:
             core.identity.code_drop("holder", int(rec["id"]))
-        # двойник — первым: у первой записи пары он — единственная ссылка на неё
-        for rec in sorted(rows, key=lambda r: r["twin_of"] is None):
+        for rec in order:
             core.store.delete(int(rec["id"]))
         if inside is not None:
             inside()

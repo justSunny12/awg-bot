@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 BLOCKED = "evt_profile_blocked"
 
 
@@ -77,6 +79,15 @@ def test_the_cancel_of_a_move_writes_no_removal_history(w):
     assert _history(w) == []
 
 
+@pytest.mark.parametrize("by", ["first", "twin"])
+def test_a_device_removed_in_the_window_writes_one_history_row(w, by):
+    """Снятие устройства целиком в окне — не уход половины пары: одна строка «снято» на устройство,
+    какой бы записью пары его ни сняли."""
+    first, twin = _pair(w)
+    w.devices.remove(first if by == "first" else twin)
+    assert _history(w) == [(int(first), "deleted")], "снятие устройства в окне переезда не оставило истории"
+
+
 def test_a_removed_closed_device_still_writes_its_history(w):
     p = w.user(700)
     d = w.dev(p)
@@ -102,8 +113,6 @@ def test_pause_shown_follows_the_rule_of_shown(w):
 
 
 def test_pause_shown_of_a_missing_profile_refuses(w):
-    import pytest
-
     from awgbot.proto.errors import ApiError
     with pytest.raises(ApiError) as e:
         w.blocks.pause_shown(9999)
