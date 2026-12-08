@@ -101,6 +101,7 @@ def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):
 def test_a_file_erased_by_hand_with_a_model_is_a_foreign_edit(core_system, core_as):
     _server(core_system)
     agent = core_as("agent")
+    agent.call("iface.addrs", iface="awg0")              # модель заводит первая операция агента, не старт
     rev = _first(agent)
     core_system.remove(CONF)
     got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)

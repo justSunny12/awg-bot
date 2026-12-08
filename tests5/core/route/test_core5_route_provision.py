@@ -214,14 +214,14 @@ def test_the_tick_puts_back_a_hand_edited_or_an_older_env_file(core_system, core
 V6 = "2606:4700:4700::1111"
 
 
-def test_an_ipv6_dns_address_of_the_devices_is_accepted_and_carried(core_system, core_as, scripts):
-    """Настройка адресов DNS устройств принимает оба семейства; скрипт такой адрес лишь сравнивает."""
+@pytest.mark.parametrize("field", ["dns1", "dns2"])
+def test_an_ipv6_dns_address_of_the_devices_is_refused_by_the_wire_form(core_system, core_as, scripts, field):
+    """Адреса DNS устройств — только IPv4: IPv6 отвергается формой провода, обвязка не трогается."""
     core_system.file(_make.PINNED, "[Unit]\n")
-    params = HostParams(subnet="10.8.1.0/24", dns1="10.8.1.1", dns2=V6, admin_dns="10.255.53.53", iface="awg0")
-    assert core_as("agent").call("route.host_put", params=params) is True
-    assert f"CLIENT_DNS2_ADDR={V6}\n".encode() in core_system.read(ENV_FILE)
-    (env,) = _env_of(core_system, HOST_SCRIPT, "--dns-table")[-1:]
-    assert env.get("CLIENT_DNS2_ADDR") == V6, env
+    params = HostParams(**{**PARAMS.__dict__, field: V6})
+    outcome.assert_refusal(core_as("agent").refused("route.host_put", params=params), "invalid", "shape")
+    assert not core_system.exists(ENV_FILE)
+    assert core_system.calls(HOST_SCRIPT) == []
 
 
 @pytest.mark.parametrize("field, value", [("dns1", "10.8.1.1;id"), ("dns2", "2606:4700:4700:0:0:0:0:1111"),

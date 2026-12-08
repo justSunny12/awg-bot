@@ -193,9 +193,6 @@ ProvStep = Literal["unit", "apt", "host", "pin", "link"]   # шаги развё
 # поэтому имя называется скрипту явно, а не берётся его умолчанием — иначе две стороны разошлись бы молча
 LINK: Final = "awglink"
 LinkKeepalive = Annotated[str, Max(11)]         # период поддержания связи линка: «25-35» или одно число
-# адрес DNS в конфигах устройств — любого семейства: настройка принимает и IPv6, а скрипт обвязки лишь
-# сравнивает его со своими адресами (в команды он идёт, только когда это фасад 10.* на этом хосте)
-DnsAddr = Annotated[str, Max(39)]
 
 
 @dataclass(frozen=True)
@@ -204,8 +201,8 @@ class HostParams:
     конфигах его устройств (`dns2` пуст — `None`), адрес резолвера администратора (мимо перехвата) и
     имя основного интерфейса AWG."""
     subnet: Net4
-    dns1: DnsAddr
-    dns2: DnsAddr | None
+    dns1: Addr4
+    dns2: Addr4 | None
     admin_dns: Addr4
     iface: IfName
 

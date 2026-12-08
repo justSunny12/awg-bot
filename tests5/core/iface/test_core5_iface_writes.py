@@ -27,7 +27,7 @@ P1 = (mk.key(1), mk.PSK, "192.0.2.2/32")
 def _started(core_system, core_as):
     k = mk.server(core_system, text=mk.conf_text(peers=(P1,)))
     agent = core_as("agent")
-    agent.call("iface.heads")                            # старт: модель принята, файл — из неё
+    agent.call("iface.peer_del", iface="awg0", pub=mk.key(9))    # первая запись: модель принята, файл — из неё
     return k, agent
 
 

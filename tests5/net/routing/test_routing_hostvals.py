@@ -27,12 +27,12 @@ def test_a_keepalive_out_of_shape_deploys_with_the_default_rhythm(make):
     assert args == {"keepalive": "25-35"}, args
 
 
-def test_the_dns_addresses_are_those_of_the_main_interface_of_either_family(make):
+def test_the_dns_addresses_are_those_of_the_main_interface(make):
     w = make()
-    w.dns = Dns(dns1="192.0.2.53", dns2="2001:db8::53")
+    w.dns = Dns(dns1="192.0.2.53", dns2="192.0.2.54")
     w.run_start()
     p = _host_puts(w)[-1]
-    assert (str(p.dns1), str(p.dns2)) == ("192.0.2.53", "2001:db8::53"), p
+    assert (str(p.dns1), str(p.dns2)) == ("192.0.2.53", "192.0.2.54"), p
 
 
 def _warns(caplog) -> int:

@@ -62,7 +62,7 @@ def test_a_peer_without_shared_key_gets_none(core_system, core_as):
 def test_a_peer_already_in_the_model_is_false_and_changes_nothing(core_system, core_as):
     k = _server(core_system)
     agent = core_as("agent")
-    agent.call("iface.params", iface="awg0")
+    agent.call("iface.peer_del", iface="awg0", pub=mk.key(9))     # первая запись: модель принята, файл — из неё
     before, live = core_system.read(CONF), k.peers("awg0")
     assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(1, "192.0.2.2/32")) is False
     assert core_system.read(CONF) == before and k.peers("awg0") == live

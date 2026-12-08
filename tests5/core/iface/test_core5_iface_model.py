@@ -243,7 +243,8 @@ def test_the_start_takes_a_peer_written_while_it_stood_into_the_model(core_syste
 
 def test_the_start_rebuilds_the_file_and_leaves_a_peer_out_of_rule_and_hand_lines_out(core_system, core_env, caplog):
     _start(core_system)
-    first, _agent = mk.start(core_env)
+    first, agent = mk.start(core_env)
+    agent.call("iface.addrs", iface="awg0")              # модель заводит первая операция агента, не старт
     first.close()
     bad = [(mk.key(7), "192.0.2.0/28"), (mk.key(8), "192.0.2.80/32, 192.0.2.81/32"), (mk.key(9), "203.0.113.9/32")]
     text = mk.conf(core_system).replace("[Interface]\n", "[Interface]\nPostUp = touch /pwn\n", 1)

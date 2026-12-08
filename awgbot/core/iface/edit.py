@@ -11,7 +11,8 @@
 Перед перезапуском и на своём старте служба хоста пересобирает файл интерфейса сервера из
 модели; на старте, до пересборки, секция `[Interface]` файла и пиры файла, которых нет в
 модели (дописаны, пока служба хоста стояла), принимаются в модель — пиры по правилу
-`peer_put`, их судьбу решает сверка агента.
+`peer_put`, их судьбу решает сверка агента. Старт обходит модели, а не каталог AWG: конфиг
+без модели (туннель администратора хоста) он не принимает и не переписывает.
 """
 from __future__ import annotations
 
@@ -20,7 +21,6 @@ from typing import Final
 
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, store
-from awgbot.core.iface._res import LINK_NAME
 from awgbot.core.iface.access import Confs
 from awgbot.core.iface.model import Peer
 from awgbot.core.os.host import read_failed
@@ -148,16 +148,17 @@ class Edit:
                 self._write_model(iface, model, model)
 
     def start(self) -> None:
-        """Шаг старта: каждый интерфейс сервера — модель (нет — из файла целиком; есть — с
-        секцией `[Interface]` файла), пиры файла, которых в ней нет, — в модель по правилу
-        `peer_put`, файл — из модели. Ядро не трогается: пир,
-        дописанный руками, в нём остаётся до решения сверки агента. Отказ одного интерфейса
-        других не держит."""
+        """Шаг старта: обходит модели (`Store.names`), а не каталог AWG — конфиг без модели не
+        принимается и не переписывается. У интерфейса с моделью секция `[Interface]` файла — в
+        модель, пиры файла, которых в ней нет, — в модель по правилу `peer_put`, файл — из
+        модели, если разошёлся. Модель есть, а конфига нет (стёрли руками) — ничего: файл вернёт
+        `rebuild` по слову агента. Файл модели не по форме этого выпуска — модель принимается
+        заново из конфига. Ядро не трогается: пир, дописанный руками, в нём остаётся до решения
+        сверки агента. Отказ одного интерфейса других не держит."""
         if self._c.models is None:
             return
-        for entry in self._c.host.names(self._c.dir):
-            name = entry.removesuffix(".conf")
-            if name == entry or LINK_NAME.fullmatch(name) is not None or not self._c.modelled(name):
+        for name in self._c.models.names():
+            if not self._c.modelled(name):
                 continue
             try:
                 with self._c.lock(name):
@@ -167,20 +168,19 @@ class Edit:
 
     def _start_one(self, iface: str) -> None:
         model = self._c.model(iface)
-        if model is None:
-            return
         raw = self._c.raw(iface)
-        if raw is not None:
-            found, _rejected = store.of_text(raw.decode("utf-8", "surrogateescape"))
-            alien = tuple(p for p in (found.peers if found is not None else ())
-                          if not model.has(p.pub) and _fits(model, p))
-            skipped = _alien_count(raw, model) - len(alien)
-            if skipped:
-                log.warning("интерфейс %s: пиров файла не по правилу — %d, в модель не взяты", iface, skipped)
-            if alien:
-                log.info("интерфейс %s: пиры файла вне модели приняты в неё — %d", iface, len(alien))
-                self._write_model(iface, model, model.with_peers((*model.peers, *alien)))
-                return
+        if model is None or raw is None:
+            return                       # конфиг стёрли руками: воскрешать его без слова агента нельзя
+        found, _rejected = store.of_text(raw.decode("utf-8", "surrogateescape"))
+        alien = tuple(p for p in (found.peers if found is not None else ())
+                      if not model.has(p.pub) and _fits(model, p))
+        skipped = _alien_count(raw, model) - len(alien)
+        if skipped:
+            log.warning("интерфейс %s: пиров файла не по правилу — %d, в модель не взяты", iface, skipped)
+        if alien:
+            log.info("интерфейс %s: пиры файла вне модели приняты в неё — %d", iface, len(alien))
+            self._write_model(iface, model, model.with_peers((*model.peers, *alien)))
+            return
         self._write_model(iface, model, model)
 
     # ── запись ──────────────────────────────────────────────────────────────

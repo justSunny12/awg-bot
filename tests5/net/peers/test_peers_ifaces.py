@@ -191,6 +191,17 @@ def test_an_interface_that_is_not_the_servers_is_no_iface(tmp_path, op):
     assert _why(e) == ("failed", peers_model.NO_IFACE), "линк слота принят за интерфейс сервера"
 
 
+def test_drop_on_a_name_that_is_not_a_lane_is_no_iface_and_the_host_service_is_not_called(tmp_path):
+    """Имя не полосы службе хоста не называется: операция над ним сделала бы его интерфейсом сервера."""
+    d = Dev(5, "10.8.1.6")
+    st, ports = _make.peers_stand(tmp_path, _make.placed(_make.main_box(), d), devices=[d])
+    for name in ("awg7", "awglink1"):
+        with pytest.raises(ApiError) as e:
+            st.api.drop(name, d.pub)
+        assert _why(e) == ("failed", peers_model.NO_IFACE), name
+    assert ports.scene.calls("iface.peer_del") == [], "служба хоста позвана с именем не полосы"
+
+
 def test_drop_takes_the_peer_out_and_says_whether_it_was_there(tmp_path):
     d = Dev(5, "10.8.1.6")
     st, ports = _make.peers_stand(tmp_path, _make.placed(_make.main_box(), d), devices=[d])

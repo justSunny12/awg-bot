@@ -8,8 +8,9 @@
 
 Модель лежит файлом на интерфейс в каталоге состояния службы хоста (`<state>/iface/`,
 каталог 0700, файл 0600: в нём те же секреты, что в самом конфиге). Нет модели, а конфиг
-есть — она принимается из файла (`of_text`) целиком, с пирами: первая установка,
-восстановление копии и возврат по снимку кладут конфиг мимо службы хоста и снимают модель.
+есть — она принимается из файла (`of_text`) целиком, с пирами, при первой операции агента,
+назвавшей имя: первая установка, восстановление копии и возврат по снимку кладут конфиг мимо
+службы хоста и снимают модель.
 Файл модели есть, а не по форме этого выпуска (откат между выпусками, оборванная запись) —
 для приёма это то же, что модели нет (`Unformed`; решает `access.Confs.model`).
 Модель есть — секция `[Interface]` файла всё равно истина: разошедшиеся с ней значения
@@ -27,7 +28,7 @@ from typing import Any, Final
 from awgbot.core.iface import conf
 from awgbot.core.iface._res import MODELS
 from awgbot.core.os.host import Host, read_failed, write_failed
-from awgbot.proto.types import SHAPES, WgKey, WgPriv
+from awgbot.proto.types import SHAPES, IfName, WgKey, WgPriv
 
 log = logging.getLogger("awgbot.core")
 
@@ -177,6 +178,12 @@ class Store:
 
     def path(self, iface: str) -> str:
         return f"{self._dir}/{iface}.json"
+
+    def names(self) -> tuple[str, ...]:
+        """Имена интерфейсов, у которых лежит файл модели, — и не по форме этого выпуска тоже: набор
+        этих файлов и есть перечень интерфейсов сервера, которые называл агент. Каталога нет — пусто."""
+        return tuple(name for entry in self._host.names(self._dir)
+                     if (name := entry.removesuffix(".json")) != entry and SHAPES[IfName](name))
 
     def load(self, iface: str) -> Model | None:
         """Модель интерфейса; нет — `None`. Не прочитана или не по форме — `failed{why: read, path}`."""

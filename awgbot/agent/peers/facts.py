@@ -14,7 +14,7 @@ from typing import Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.peers._host import Host
-from awgbot.agent.peers.lanes import Lanes, if_addrs, values
+from awgbot.agent.peers.lanes import Lanes, values
 from awgbot.agent.peers.model import ADDRESS, Head, LinkLive, Live
 
 from awgbot.core.iface.model import Peer, PeerState
@@ -71,6 +71,8 @@ class Facts:
         return self._host.peer_put(iface, Peer(pub=pub, psk=psk, ips=(Net4(f"{address}/32"),)))
 
     def drop(self, iface: IfName, pub: WgKey) -> bool:
+        # имя не полосы службе хоста не называется: операция над ним сделала бы его интерфейсом сервера
+        self._lanes.lane(iface)
         return self._host.peer_del(iface, pub)
 
     # ── факты конфигов и ядра ────────────────────────────────────────────────

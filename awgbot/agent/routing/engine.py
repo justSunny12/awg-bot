@@ -178,8 +178,8 @@ def host_params(c: Core) -> HostParams | None:
     if main is None:
         return None
     dns = c.resolver.dns_for(IfName(str(main.name)))
-    return HostParams(subnet=Net4(str(main.subnet)), dns1=str(dns.dns1),
-                      dns2=None if dns.dns2 is None else str(dns.dns2),
+    return HostParams(subnet=Net4(str(main.subnet)), dns1=Addr4(str(dns.dns1)),
+                      dns2=None if dns.dns2 is None else Addr4(str(dns.dns2)),
                       admin_dns=Addr4(str(c.resolver.admin_addr())), iface=IfName(str(main.name)))
 
 

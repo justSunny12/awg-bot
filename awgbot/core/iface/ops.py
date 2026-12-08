@@ -1,9 +1,10 @@
 """ops.py — исполнение операций модуля iface: чтения здесь, правка — `edit.py`, рождение и уход
 интерфейса сервера — `life.py`, слежение за правкой — `revs.py`; конфиги и модели — `access.py`.
 
-Чтения интерфейса сервера (`params`, `addrs`, `heads`, `image`) отвечают из его модели —
-с секцией `[Interface]` файла (она истина, модель ведёт пиры); `conf_peers` и `allowed`
-читают файл — по ним вызывающий видит ручную правку пиров. Состояние ядра (`names`, `show`,
+Чтения интерфейса сервера (`params`, `addrs`, `heads`) отвечают из его модели — с секцией
+`[Interface]` файла (она истина, модель ведёт пиры); `params` и `addrs` заводят модель из
+файла, если её нет, `heads` — нет: имён он не называет, и конфиг без модели отдаёт по файлу.
+`conf_peers` и `allowed` читают файл — по ним вызывающий видит ручную правку пиров. Состояние ядра (`names`, `show`,
 `handshake`, `live_addrs`) конфига на диске не требует.
 """
 from __future__ import annotations
@@ -130,7 +131,7 @@ class Iface:
             name = entry.removesuffix(".conf")
             if name == entry or not SHAPES[IfName](name):
                 continue                                         # не конфиг интерфейса: имя не по форме
-            model = self._c.model(name)
+            model = self._c.held(name)
             raw = self._c.raw(name) if model is None else None
             if model is None and raw is None:
                 continue                                         # убран между перечнем и чтением; каталог с таким именем

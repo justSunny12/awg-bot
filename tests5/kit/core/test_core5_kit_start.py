@@ -78,11 +78,17 @@ def test_the_tick_fixture_runs_the_check_of_the_same_service(core_system, core_a
 
 
 def test_the_lazy_core_starts_the_service_when_it_is_built(core_system, core_env):
-    """Шаг старта модуля `iface` пересобирает конфиг интерфейса сервера — значит, он прошёл."""
+    """Шаг старта модуля `iface` пересобирает конфиг интерфейса сервера (с моделью) — значит, он прошёл."""
     conf = "/etc/amnezia/amneziawg/awg0.conf"
     priv = base64.b64encode(b"\x11" * 32).decode()
-    core_system.file(conf, f"[Interface]\nPrivateKey = {priv}\nAddress = 192.0.2.1/24\nListenPort = 40000\n"
-                     "PostUp = touch /x\n", 0o600)
+    body = f"[Interface]\nPrivateKey = {priv}\nAddress = 192.0.2.1/24\nListenPort = 40000\n"
+    core_system.file(conf, body, 0o600)
+    first = LazyCore(core_env)
+    try:
+        CoreCaller(first, "agent").call("iface.addrs", iface="awg0")     # модель заводит операция агента
+    finally:
+        first.close()
+    core_system.file(conf, body + "PostUp = touch /x\n", 0o600)
     lazy = LazyCore(core_env)
     try:
         _ = lazy.core
