@@ -292,7 +292,7 @@ def test_a_break_after_the_launch_was_sent_is_code_4(capsys, copy):
 
 
 @pytest.mark.parametrize("err", [ApiError("failed", {"why": "launch", "code": "denied", "host_why": "copy"}),
-                                 ApiError("failed", {"why": "running"})], ids=["launch", "running"])
+                                 ApiError("busy", {"why": "running"})], ids=["launch", "running"])
 def test_a_refused_launch_says_why_and_drops_nothing_more(capsys, copy, err):
     bk = BkFail(err)
     rc, out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
@@ -436,3 +436,12 @@ def test_a_busy_host_on_the_launch_is_a_refusal_in_the_busy_words_not_an_unknown
     bk = BkFail(ApiError("busy", {"why": "job"}))
     rc, out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
     assert rc == agentcli.RC_REFUSED and OCCUPIED in errtext and cli.UNKNOWN_LAUNCH not in errtext, errtext
+
+
+def test_a_running_restore_on_the_launch_is_told_as_running_and_not_as_a_busy_host(capsys, copy):
+    from awgbot.render.restore import inspect_why
+    from awgbot.render.words import OCCUPIED
+    bk = BkFail(ApiError("busy", {"why": "running"}))
+    rc, _out, errtext = _run(capsys, _caller(bk), Tty([PHRASE], [cli.WORD]), copy)
+    assert rc == agentcli.RC_REFUSED and inspect_why("running", terminal=True) in errtext, errtext
+    assert OCCUPIED not in errtext, "своё идущее восстановление названо занятостью хоста"

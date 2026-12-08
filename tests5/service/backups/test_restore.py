@@ -99,7 +99,7 @@ def test_a_second_restore_while_running_is_refused(ready):
     fp2 = deferred(ready)
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp2)
-    assert why(e) == ("failed", "running")
+    assert why(e) == ("busy", "running")
     assert len(ready.w.host.calls_of("update.restore")) == 1, "второе восстановление запущено"
 
 
@@ -240,7 +240,7 @@ def test_the_running_mark_lives_while_the_installer_is_busy(ready):
     assert ready.api.restore_ready(fp).running is True, "признак «идёт» сброшен, пока установщик занят"
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
-    assert why(e) == ("failed", "running")
+    assert why(e) == ("busy", "running")
 
 
 def test_a_damaged_deferred_copy_is_no_file_and_is_removed(ready):

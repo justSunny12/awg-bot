@@ -196,10 +196,10 @@ OWN_EVENTS = {"evt_backup_done", "evt_backup_partial", "evt_backup_missed", "evt
               "evt_backup_gateway_not_back", "evt_backup_copy_relayed"}
 
 
-def test_the_relayed_copy_asks_once_per_copy_with_restore_and_drop():
-    """Копия, присланная через шлюз, — вопрос администратору сервера: восстановить или убрать, один на копию."""
+def test_the_relayed_copy_asks_by_its_thread_with_restore_and_drop():
+    """Копия, присланная через шлюз, — вопрос администратору сервера: восстановить или убрать; ждёт один."""
     raw = _raw()["evt_backup_copy_relayed"]
-    assert raw["owner"] == "agent.backups" and raw["dedup"] == "{fp}"
+    assert raw["owner"] == "agent.backups" and raw["thread"] == "backup_copy_relayed" and "dedup" not in raw
     assert raw["actions"] == ["do:restore", "do:restore_drop"]
     assert shipped().fields("evt_backup_copy_relayed") == {"slot": "slot", "fp": "str"}
 

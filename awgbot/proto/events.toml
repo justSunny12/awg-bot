@@ -1393,7 +1393,8 @@ prev = "5.0.0"
 owner = "agent.backups"
 audience = ["admin"]
 ttl = "1h"
-dedup = "{fp}"                          # одна отложенная копия — один вопрос
+thread = "backup_copy_relayed"          # одна отложенная копия — один ждущий вопрос: свежий (и о том же файле —
+                                        # копия отложена на час заново) замещает ждущий вместе со сроком
 actions = ["do:restore", "do:restore_drop"]
 [evt_backup_copy_relayed.fields]
 slot = "slot"                           # шлюз, через который пришла копия
@@ -1521,7 +1522,7 @@ owner = "agent.backups"
 audience = ["admin"]
 ttl = "24h"
 [evt_backup_refused.fields]
-reason = "reason_code"                  # busy_join | busy_rekey | busy_pair | host | no_phrase
+reason = "reason_code"                  # host | no_phrase
 os = "os_text?"
 
 # восстановление выпуск не меняет. Выпуск — шаг старта `backups.restore_done` по маркеру итога восстановления

@@ -54,7 +54,7 @@ def test_a_second_press_while_the_restore_goes_is_running(ready):
     ready.w.install_busy = True                       # замок установки держит сценарий восстановления
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
-    assert why(e) == ("failed", "running")
+    assert why(e) == ("busy", "running")
     assert len(ready.w.host.calls_of("update.restore")) == 1, "второе восстановление запущено поверх идущего"
     assert _prepared(ready)
 

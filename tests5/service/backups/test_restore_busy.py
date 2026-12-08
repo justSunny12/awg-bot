@@ -66,11 +66,22 @@ def test_a_busy_installer_keeps_the_mark_until_it_is_free(ready):
     ready.st.clock.shift(minutes=1)
     with pytest.raises(ApiError) as e:
         ready.api.restore(deferred(ready))
-    assert why(e) == ("failed", "running")
+    assert why(e) == ("busy", "running")
     assert reasons(ready) == [], "отказ сказан, пока установщик занят"
     ready.w.installer_done()
     assert ready.api.restore_ready("").running is False
     assert reasons(ready) == ["busy"]
+
+
+def test_a_repeat_while_the_restore_goes_is_a_temporary_busy_and_touches_nothing(ready):
+    """Повтор при идущем восстановлении — временный отказ: запуска нет, отложенная копия цела."""
+    ready.api.restore(deferred(ready))
+    fp = deferred(ready)
+    with pytest.raises(ApiError) as e:
+        ready.api.restore(fp)
+    assert why(e) == ("busy", "running"), "повтор при идущем восстановлении — не временный отказ"
+    assert len(ready.w.host.calls_of("update.restore")) == 1
+    assert f"backups/{_restore.STASH_DIR}/pending-{fp}.bin" in ready.files(), "повтор убрал отложенную копию"
 
 
 def test_a_press_while_the_launch_call_goes_is_running_without_asking_the_host(ready):
@@ -88,7 +99,7 @@ def test_a_press_while_the_launch_call_goes_is_running_without_asking_the_host(r
 
     ready.w.host.reset("update.restore").answer_with("update.restore", launch)
     assert ready.api.restore(fp) == UNIT
-    assert seen == [("failed", "running"), 0], "повтор посреди вызова спросил службу хоста или не ответил «идёт»"
+    assert seen == [("busy", "running"), 0], "повтор посреди вызова спросил службу хоста или не ответил «идёт»"
     assert len(ready.w.host.calls_of("update.restore")) == 1
 
 
