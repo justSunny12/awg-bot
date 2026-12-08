@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from awgbot.core.job.model import JOB_ID
@@ -224,8 +226,7 @@ def test_an_ipv6_dns_address_of_the_devices_is_refused_by_the_wire_form(core_sys
     assert core_system.calls(HOST_SCRIPT) == []
 
 
-@pytest.mark.parametrize("field, value", [("dns1", "10.8.1.1;id"), ("dns2", "2606:4700:4700:0:0:0:0:1111"),
-                                          ("subnet", "10.8.1.1/24"), ("iface", "awg 0")])
+@pytest.mark.parametrize("field, value", [("dns1", "10.8.1.1;id"), ("subnet", "10.8.1.1/24"), ("iface", "awg 0")])
 def test_values_out_of_shape_are_invalid_and_change_nothing(core_system, core_as, scripts, field, value):
     params = HostParams(**{**PARAMS.__dict__, field: value})
     assert core_as("agent").refused("route.host_put", params=params).name == "invalid"
@@ -262,6 +263,31 @@ def test_an_image_out_of_shape_on_disk_is_no_values(core_system, core_as, script
     image.write_text(image.read_text(encoding="utf-8").replace("10.8.1.0/24", "10.8.1.0/24;id"), encoding="utf-8")
     outcome.assert_refusal(agent.refused("route.provision", keepalive="25-35"), "unavailable", "params")
     assert _steps(core_system) == []
+
+
+@pytest.mark.parametrize("field, value", [("dns1", "10.8.1.1"), ("dns2", "10.8.1.2")])
+def test_an_ipv6_dns_address_in_the_image_on_disk_is_no_values(core_system, core_as, core_tick, scripts, caplog,
+                                                                field, value):
+    """Образ с диска (откат, правка руками) с IPv6-адресом DNS устройств — значений нет: такт файл окружения не
+    пишет, строка журнала — одна на образ; новые значения агента файл приводят."""
+    agent = core_as("agent")
+    with_dns2 = HostParams(**{**PARAMS.__dict__, "dns2": "10.8.1.2"})
+    agent.call("route.host_put", params=with_dns2)
+    accepted = core_system.read(ENV_FILE)
+    root = core_system.file("/probe-root", "").parent
+    (image,) = [p for p in root.rglob("route.host.json")]
+    text = image.read_text(encoding="utf-8")
+    assert text.count(f'"{value}"') == 1, text
+    image.write_text(text.replace(f'"{value}"', f'"{V6}"'), encoding="utf-8")
+    core_system.remove(ENV_FILE)
+    with caplog.at_level(logging.ERROR, logger="awgbot.core"):
+        for _ in range(3):
+            core_tick()
+    assert not core_system.exists(ENV_FILE), f"такт записал файл по образу с IPv6 в {field}"
+    told = [r for r in caplog.records if r.name == "awgbot.core" and r.levelno >= logging.ERROR]
+    assert len(told) == 1, f"строк журнала об образе не по форме: {len(told)}"
+    assert agent.call("route.host_put", params=with_dns2) is True
+    assert core_system.read(ENV_FILE) == accepted
 
 
 # ── пакет резолвера судится по dpkg, а не по юниту на диске ─────────────────

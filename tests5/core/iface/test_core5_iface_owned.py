@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
@@ -130,6 +131,19 @@ def test_the_start_takes_a_model_of_another_form_again_from_the_config(core_syst
     again.close()
     assert _stored(core_system)["port"] == 41111, "модель не по форме не принята заново на старте"
     assert "PostUp" not in mk.conf(core_system), "старт не пересобрал файл из принятой модели"
+
+
+def test_the_start_passes_quietly_a_model_of_another_form_without_a_config(core_system, core_env, caplog):
+    """Модель не по форме и конфиг стёрт: интерфейса нет — старт его пропускает без строки ошибки."""
+    _first_life(core_system, core_env)
+    core_system.file(MODEL, '{"format": 0}', 0o600)
+    core_system.remove(CONF)
+    with caplog.at_level(logging.WARNING, logger="awgbot.core"):
+        again, _agent = mk.start(core_env)
+        again.close()
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], errors
+    assert not core_system.exists(CONF), "старт воскресил стёртый конфиг"
 
 
 def test_define_takes_the_model_of_the_new_interface(core_system, core_as):

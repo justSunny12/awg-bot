@@ -94,7 +94,7 @@ def _route_domains() -> Any:
 
 
 def _route_host() -> Any:
-    return hostenv.body_of(HostParams(subnet=Net4("192.0.2.0/25"), dns1="192.0.2.1", dns2="2001:db8::53",
+    return hostenv.body_of(HostParams(subnet=Net4("192.0.2.0/25"), dns1="192.0.2.1", dns2="198.51.100.53",
                                       admin_dns=Addr4("192.0.2.53"), iface=IfName("awg0")))
 
 

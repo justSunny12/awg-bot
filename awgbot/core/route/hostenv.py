@@ -49,13 +49,6 @@ def _addr(text: object) -> str:
     return text
 
 
-def _dns(text: object) -> str:
-    # адрес DNS устройств — любого семейства, в канонической записи: в файле окружения он одной строкой
-    if not isinstance(text, str) or str(ipaddress.ip_address(text)) != text:
-        raise ValueError("адрес DNS не в каноническом виде")
-    return text
-
-
 def _iface(text: object) -> str:
     if not isinstance(text, str) or _IFNAME.fullmatch(text) is None:
         raise ValueError("имя интерфейса не по форме")
@@ -63,6 +56,7 @@ def _iface(text: object) -> str:
 
 
 _TOLD: set[str] = set()                                  # лишние ключи образа, о которых журнал уже сказал
+_NOTHING: Final = object()                               # образа не по форме журнал ещё не называл
 
 
 def env_of(body: Any) -> dict[str, str]:
@@ -74,10 +68,12 @@ def env_of(body: Any) -> dict[str, str]:
         if key not in _TOLD:
             _TOLD.add(key)
             log.warning("образ значений обвязки маршрутизации: ключ %s этому коду не известен — пропускаю", key)
-    out = {"CLIENT_SUBNET": _net(body["subnet"]), "CLIENT_DNS_ADDR": _dns(body["dns1"]),
+    # адреса DNS устройств — только IPv4, как у формы провода: образ с диска (откат, правка руками) иначе
+    # пронёс бы в файл root адрес, которого агент дать не может
+    out = {"CLIENT_SUBNET": _net(body["subnet"]), "CLIENT_DNS_ADDR": _addr(body["dns1"]),
            "ADMIN_DNS": _addr(body["admin_dns"]), "AWG_IF": _iface(body["iface"])}
     if body["dns2"] is not None:
-        out["CLIENT_DNS2_ADDR"] = _dns(body["dns2"])
+        out["CLIENT_DNS2_ADDR"] = _addr(body["dns2"])
     return out
 
 
@@ -106,6 +102,7 @@ class HostEnv:
         self._path: Final = path
         self._lock: Final = Gate("route.host")
         self._listeners: list[Callable[[], None]] = []
+        self._told: object = _NOTHING                 # образ не по форме, о котором журнал уже сказал
 
     def listen(self, fn: Callable[[], None]) -> None:
         """`fn` зовётся после принятия нового образа, вне замка: таблица перехвата DNS — у её модуля."""
@@ -117,10 +114,15 @@ class HostEnv:
         if held is None:
             return None
         try:
-            return env_of(held.body)
+            got = env_of(held.body)
         except (ValueError, TypeError):
-            log.error("принятые значения обвязки маршрутизации не по форме — считаю, что их нет")
+            # раз на образ: такт зовёт сюда каждый круг, а образ лежит, пока агент не пришлёт новые значения
+            if held.body != self._told:
+                self._told = held.body
+                log.error("принятые значения обвязки маршрутизации не по форме — считаю, что их нет")
             return None
+        self._told = _NOTHING
+        return got
 
     # ── команда ──────────────────────────────────────────────────────────────
     def put(self, params: HostParams) -> bool:

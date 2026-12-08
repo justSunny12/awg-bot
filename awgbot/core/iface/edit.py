@@ -158,7 +158,8 @@ class Edit:
         if self._c.models is None:
             return
         for name in self._c.models.names():
-            if not self._c.modelled(name):
+            # модель не по форме, а конфиг стёрли: интерфейса нет — сводить нечего, и это не сбой старта
+            if not self._c.modelled(name) or not self._c.known(name):
                 continue
             try:
                 with self._c.lock(name):
