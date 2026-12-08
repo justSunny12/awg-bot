@@ -321,9 +321,10 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
         await stop.wait()
     finally:
         # до закрытия приёма: закрытие ждёт начатые исполнения, а длинное чтение без побудки
-        # держало бы его до своего срока
+        # держало бы его до своего срока; приём заданий — не в цикле событий: замок реестра может
+        # держать вход задания, который ждёт замок установщика до `LOCK_WAIT_S`
         base.halt.set()
-        base.jobs.close()
+        await asyncio.to_thread(base.jobs.close)
         await listener.close(timeouts.LOCAL_CALL_MAX + STOP_GRACE_S)
         await asyncio.gather(ticking, return_exceptions=True)
         await asyncio.to_thread(base.jobs.drain)                 # своего срока нет: предел — у каждого задания

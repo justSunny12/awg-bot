@@ -302,3 +302,49 @@ def test_c_stop_answers_a_job_wait_at_once_but_still_waits_for_the_job(system):
     finally:
         go_file.touch()
         core.close()
+
+
+def test_d_closing_the_job_intake_does_not_stall_the_event_loop(system, monkeypatch):
+    """Замок реестра заданий держит вход задания, а тот ждёт замок установщика до двух секунд;
+    закрытие приёма заданий в цикле событий стопорило бы на это время весь процесс."""
+    import threading
+
+    from awgbot.core import main
+
+    _base_dirs(system)
+    built = {}
+    real = main.base_of
+
+    def base_of(conf):
+        built["base"] = real(conf)
+        return built["base"]
+    monkeypatch.setattr(main, "base_of", base_of)
+    conf = main.configured(system.env())
+    ran, released, taken = threading.Event(), threading.Event(), threading.Event()
+    box = {}
+
+    def hold(lock) -> None:
+        with lock:
+            taken.set()
+            box["ran_while_held"] = ran.wait(WAIT_S / 6)
+        released.set()
+
+    async def go():
+        stop = asyncio.Event()
+        serving = asyncio.ensure_future(main.serve(conf, stop))
+        sock = Path(main.under(conf.root, conf.sock))
+        while not sock.exists():
+            if serving.done():
+                serving.result()
+            await asyncio.sleep(0.02)
+        threading.Thread(target=hold, args=(built["base"].jobs._lock,), daemon=True).start()
+        await asyncio.to_thread(taken.wait, WAIT_S)
+        stop.set()
+
+        async def other() -> None:
+            await asyncio.sleep(0.1)
+            ran.set()
+        await asyncio.gather(other(), serving)
+    asyncio.run(go())
+    assert released.is_set()
+    assert box["ran_while_held"], "цикл событий стоял, пока замок реестра заданий был занят"
