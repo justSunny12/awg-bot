@@ -18,7 +18,7 @@ from awgbot.agent.gw.host.model import Reasserted
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeClock
 
-from ._make import Scene, check, gw_ssh_stand, restart, ssh, table
+from ._make import LAN_ADDR, Scene, check, gw_ssh_stand, restart, ssh, table
 
 TICK, EVT, FOLLOWED = "gw.sshaccess.change", "evt_gateway_ssh_port_change", "evt_gateway_ssh_port_followed"
 
@@ -140,7 +140,7 @@ def test_a_job_that_ended_ok_says_done_once_and_drops_the_change(tmp_path):
     st.tick(TICK)
     st.tick(TICK)
     assert st.events.kinds() == [(EVT, "done")], "исход сказан не один раз"
-    assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222}
+    assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222, "lan_addr": LAN_ADDR}
     got = ssh(st).port()
     assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
     followed, checks = st.api.follow(table(ports=(2222,)))
@@ -310,3 +310,57 @@ def test_a_job_that_did_not_start_returns_file_and_table_and_leaves_no_record(tm
     assert scene.file.get("ssh_port") == 22 and ssh(st).port().change is None
     _tick(st)
     assert st.events.kinds() == []
+
+
+# ── доводка: адрес для проброса, срок записи от запуска, не вставший возврат ──
+
+def test_done_without_a_known_lan_address_carries_no_address(tmp_path):
+    """Обход адрес шлюза в локальной сети не узнал — поля нет: уведомление назовёт цель «шлюз:порт», а не пустоту."""
+    scene = _scene()
+    scene.lan_addr = None
+    st, scene, _ = _accepted(tmp_path, scene)
+    st.tick(TICK)
+    assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222}
+
+
+def test_the_grace_of_a_record_without_a_number_runs_from_the_job_start(tmp_path):
+    """Перевыставление обвязки длилось долго, ответ на запуск задания не пришёл: срок записи без номера идёт от
+    запуска — такт не судит смену прерванной, пока задание ещё заводится."""
+    clock = FakeClock()
+    scene = _scene()
+    scene.start_refusal = "timeout"
+    st, scene, _ = gw_ssh_stand(tmp_path, scene, clock=clock)
+    _hook(scene, "fw.gw_local_put", lambda: clock.shift(seconds=150))
+    with pytest.raises((ApiError, HostRefused)):
+        ssh(st).port_change(2222)
+    clock.shift(seconds=60)                      # от начала приёма 210 с, от запуска — 60
+    assert st.tick(TICK) is not None, "следующий взгляд не назначен"
+    assert st.events.kinds() == [] and scene.file.get("ssh_port") == 2222, "смена рассужена до срока от запуска"
+
+
+@pytest.mark.parametrize("where", ["back", "forward"])
+def test_a_return_to_the_sshd_port_that_did_not_take_is_retried_by_the_next_monitor_step(tmp_path, where, caplog):
+    """Файл уже на порту sshd, таблица — нет (возврат после отказа sshd не встал; шаг вперёд не уложился в срок, и
+    скрипт доставит таблицу нового порта): ближайший шаг монитора перевыставляет сразу, а не через 10 минут."""
+    scene = _scene()
+    if where == "back":
+        scene.job_end = ("refused", "sshd_restart")
+        scene.reasserts = [Reasserted(state="done"), Reasserted(state="failed", why="nft", detail="DUMMY"),
+                           Reasserted(state="done")]
+    else:
+        scene.reasserts = [Reasserted(state="timeout", why="slow", detail="DUMMY"), Reasserted(state="done")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with caplog.at_level("WARNING", logger="awgbot.agent.gw.sshaccess"):
+        if where == "back":
+            ssh(st).port_change(2222)
+            st.tick(TICK)
+            assert st.events.kinds() == [(EVT, "failed")]
+        else:
+            with pytest.raises(ApiError):
+                ssh(st).port_change(2222)
+    assert not any("таблица на 22" in r.getMessage() for r in caplog.records), "журнал назвал невставший возврат"
+    assert scene.file.get("ssh_port") == 22
+    before = len(scene.reasserted())
+    st.clock.shift(minutes=1)
+    st.api.follow(table(ports=(2222,)))
+    assert len(scene.reasserted()) == before + 1, "таблица мимо sshd ждёт срока повтора"

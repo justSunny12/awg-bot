@@ -63,6 +63,7 @@ ADMIN = "10.8.0.2"                     # устройство администр
 LAN4 = "192.168.50.0/24"
 LAN6 = "2001:db8:50::/64"
 LAN_IF = "eth0"
+LAN_ADDR = "192.168.50.2"              # адрес шлюза в локальной сети
 PEER_NET = "192.168.60.0/24"
 LOCAL6 = ("fe80::/10", "fc00::/7")     # локальные диапазоны IPv6 — в `lan6` всегда
 WG_PUB = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="   # base64 от 32 байт 0x02 — заглушка ключа
@@ -122,6 +123,7 @@ class Scene:
         self.env = Env(client_subnet=CLIENT_SUBNET, link_if="awg-gw", admin_ips=(ADMIN,), lan_mode=True,   # type: ignore[arg-type]
                        lan_subnets=(LAN4,), peer_lan_nets=(PEER_NET,), resolver="10.8.0.1",                # type: ignore[arg-type]
                        channel_port=8787)                                                                    # type: ignore[arg-type]
+        self.lan_addr: str | None = LAN_ADDR                  # `Plumbing.lan_addr`: None — обход не узнал
         self.link_host: str | None = SERVER                   # `Plumbing.link_host`: None — обход конфиг не прочитал
         h = self.host
         answers: dict[str, Callable[..., Any]] = {
@@ -233,7 +235,7 @@ class Scene:
         return Job(id=id, kind="sshdport", ran=ran)                                 # type: ignore[arg-type]
 
     def _plumbing(self) -> Plumbing:
-        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",           # type: ignore[arg-type]
+        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=self.lan_addr,             # type: ignore[arg-type]
                         router="192.168.50.1", installed=True,                       # type: ignore[arg-type]
                         lan_if=LAN_IF, lan_fail="", lan_nets=self.lan4, lan_nets6=self.lan6,               # type: ignore[arg-type]
                         link_host=self.link_host)
@@ -365,6 +367,6 @@ def nets(items: Any) -> set[Any]:
     return {ipaddress.ip_network(x, strict=False) for x in items}
 
 
-__all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN6", "LINK_NET", "LOCAL6", "NEW_CHAINS", "Names",
+__all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN_ADDR", "LAN6", "LINK_NET", "LOCAL6", "NEW_CHAINS", "Names",
            "OLD_CHAINS", "PEER_NET", "SERVER", "Scene", "TERMINAL", "check", "extra", "fw", "gw_ssh_stand", "nets",
            "refusal", "restart", "ssh", "table", "walk", "watch_tx"]

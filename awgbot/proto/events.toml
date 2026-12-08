@@ -953,6 +953,7 @@ before = "int"
 after = "int"
 reason = "reason_code?"                 # sshaccess.model.PutHow
 os = "os_text?"
+lan_addr = "address?"                   # адрес шлюза в локальной сети (`done`): цель проброса на роутере
 [evt_gateway_ssh_port_change.variant.done]
 urgency = "silent"
 [evt_gateway_ssh_port_change.sample]

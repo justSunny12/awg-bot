@@ -73,18 +73,19 @@ class Change:
         self._clock: Final = clock
 
     # ── запись ───────────────────────────────────────────────────────────────
-    def _record(self) -> _Rec | None:
+    def _record(self) -> tuple[str, _Rec | None]:
+        """Сырое значение записи и она по форме (`None` — пусто или не по форме) — одним чтением."""
         raw = self._ctx.store.change()
         if not raw:
-            return None
+            return raw, None
         try:
             d: Any = json.loads(raw)
-            return _Rec(raw, int(d["from"]), int(d["to"]), str(d.get("job") or ""), str(d.get("at") or ""))
+            return raw, _Rec(raw, int(d["from"]), int(d["to"]), str(d.get("job") or ""), str(d.get("at") or ""))
         except (ValueError, KeyError, TypeError):
-            return None                              # не по форме — судить нечем; снимает её такт (`tick`)
+            return raw, None                         # не по форме — судить нечем; снимает её такт (`tick`)
 
     def current(self) -> PortChange | None:
-        rec = self._record()
+        _, rec = self._record()
         if rec is None:
             return None
         return PortChange(before=Port(rec.before), after=Port(rec.after), since=Moment(rec.at))
@@ -104,7 +105,7 @@ class Change:
 
     # ── приём (под замком модуля — его держит действие) ──────────────────────
     def refuse_if_running(self) -> None:
-        if self._record() is not None:
+        if self._record()[1] is not None:
             self._timer.wake(JOB)                    # ход такта мог потеряться — «уже идёт» его и будит
             raise busy()
 
@@ -121,15 +122,21 @@ class Change:
             except BaseException:
                 self._drop(first)
                 raise
+            # срок записи без номера отсчитывается от запуска задания, а не от начала приёма: перевыставление
+            # обвязки (класс «скрипт») съело бы его, и такт рассудил бы смену прерванной, пока задание ещё заводится
+            starting = self._dump(old, port, "", self._clock.moment())
+            if not self._swap(first, starting):
+                log.warning("sshd шлюза: смена на %s рассужена до запуска — задание не запускается", port)
+                return
             try:
                 job = self._ctx.host.port_start(port)
             except HostRefused as e:
                 if not unsure(e.refusal):
                     # не начато: sshd на прежнем — файл и таблицу назад, запись снять
                     self._back(old)
-                    self._drop(first)
+                    self._drop(starting)
                 raise
-            self._swap(first, self._dump(old, port, job, self._clock.moment()))
+            self._swap(starting, self._dump(old, port, job, self._clock.moment()))
         finally:
             # будит в любом исходе: своего расписания у такта нет, и запись без хода стояла бы до перезапуска агента
             self._timer.wake(JOB)
@@ -142,9 +149,11 @@ class Change:
             got = c.reassert("ssh_port")
         except (HostRefused, ApiError):
             self._file_back(old)
+            self._retry_soon()
             raise
         if got.state != "done":
             self._file_back(old)
+            self._retry_soon()                       # `timeout`: скрипт доставит таблицу нового порта при файле прежнего
             raise reassert_refusal(got)
 
     def _drop(self, was: str) -> None:
@@ -153,29 +162,38 @@ class Change:
         except Exception as gone:                    # noqa: BLE001 — первичен отказ, который несём наверх
             log.warning("шлюз: запись смены порта не снята после отказа: %s", gone)
 
-    def _file_back(self, old: int) -> None:
+    def _file_back(self, old: int) -> bool:
         try:
             self._ctx.host.local_put(GwLocal(ssh_port=Port(old)))
+            return True
         except HostRefused as e:
             log.warning("шлюз: порт в firewall.env не возвращён на %s: %s", old, e)
+            return False
 
-    def _back(self, old: int) -> None:
-        """sshd порт не принял — таблица к прежнему порту: файл и перевыставление; не встала — строка журнала,
-        её доведёт такт монитора (порт как факт)."""
-        self._file_back(old)
+    def _retry_soon(self) -> None:
+        """Таблица могла остаться не на порту sshd при файле, уже равном ему: ближайший шаг монитора повторяет
+        перевыставление сразу, а не через срок повтора (`follow.RETRY_S`) — иначе новых входов нет до 10 минут."""
+        self._ctx.last_reassert = float("-inf")
+
+    def _back(self, old: int) -> bool:
+        """sshd порт не принял — таблица к прежнему порту: файл и перевыставление. Ответ — встала ли; не встала —
+        строка журнала, её доведёт ближайший шаг монитора (порт как факт, без срока повтора)."""
+        filed = self._file_back(old)
         try:
             got = self._ctx.reassert("ssh_port")
-            if got.state != "done":
-                log.warning("шлюз: таблица после отказа sshd не возвращена: %s %s", got.state, got.why)
+            if got.state == "done":
+                return filed
+            log.warning("шлюз: таблица после отказа sshd не возвращена: %s %s", got.state, got.why)
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: таблица после отказа sshd не возвращена: %s", e)
+        self._retry_soon()
+        return False
 
     # ── такт ─────────────────────────────────────────────────────────────────
     def tick(self) -> Moment | None:
         """Такт `gw.sshaccess.change`: довести принятую смену до одного исхода."""
-        rec = self._record()
+        raw, rec = self._record()
         if rec is None:
-            raw = self._ctx.store.change()
             if raw and self._swap(raw, ""):
                 # пишет её только этот модуль: не по форме — судить нечем; снимается один раз, строкой журнала
                 log.warning("шлюз: запись смены порта не по форме — снята: %r", raw[:120])
@@ -240,16 +258,29 @@ class Change:
 
     def _done(self, rec: _Rec) -> None:
         c = self._ctx
+        fields: dict[str, object] = {"before": rec.before, "after": rec.after}
+        lan = self._lan_addr()
+        if lan:
+            fields["lan_addr"] = lan                 # его человек вписывает в проброс порта на роутере
         with c.store.tx(immediate=True):
             if c.store.change() != rec.raw:
                 return
             c.store.port_seen_put(rec.after)         # сменили сами — такт монитора об этом не скажет
             c.store.change_put("")
-            c.events.emit(ev.evt_gateway_ssh_port_change, "done", {"before": rec.before, "after": rec.after})
+            c.events.emit(ev.evt_gateway_ssh_port_change, "done", fields)
         log.info("sshd шлюза: порт %s → %s", rec.before, rec.after)
 
+    def _lan_addr(self) -> str | None:
+        """Адрес шлюза в локальной сети по последнему обходу (`gw.host.plumbing`); не узнать — `None`."""
+        try:
+            addr = self._ctx.gwhost.plumbing().lan_addr
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: адрес в локальной сети не прочитан: %s", e)
+            return None
+        return str(addr) if addr else None
+
     def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
-        self._back(rec.before)
+        stood = self._back(rec.before)
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
         if os:
             fields["os"] = sys_text(os, OS_TEXT_MAX)
@@ -259,7 +290,11 @@ class Change:
                 return
             c.store.change_put("")
             c.events.emit(ev.evt_gateway_ssh_port_change, "failed", fields)
-        log.warning("sshd шлюза: порт %s не принят (%s), таблица на %s", rec.after, how, rec.before)
+        if stood:
+            log.warning("sshd шлюза: порт %s не принят (%s), таблица на %s", rec.after, how, rec.before)
+        else:
+            log.warning("sshd шлюза: порт %s не принят (%s), таблица к порту %s не вернулась — повторит шаг монитора",
+                        rec.after, how, rec.before)
 
 
 __all__ = ["Change", "HOW", "JOB", "RUNNING_RECHECK_S", "START_GRACE_S", "busy"]

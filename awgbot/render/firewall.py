@@ -57,10 +57,12 @@ GW_WHO: dict[str, str] = {
 }
 
 
-def gateway_port_changed(old: object, new: object) -> str:
-    """Шлюз: смена порта удалась. Адрес шлюза в локальной сети событие не несёт — цель проброса «шлюз:порт»."""
+def gateway_port_changed(old: object, new: object, lan_addr: str = "") -> str:
+    """Шлюз: смена порта удалась. `lan_addr` — адрес шлюза в локальной сети: его человек вписывает в проброс на
+    роутере; неизвестен — «шлюз:порт»."""
+    target = f"<code>{html.escape(lan_addr)}:{new}</code>" if lan_addr else f"шлюз:{new}"
     return (f"✅ Порт SSH: {old} → {new}. Текущие сеансы не рвутся — проверь вход новым подключением "
-            f"на порт {new}; проброс порта на роутере (при наличии) поправь сам: снаружи &lt;любой порт&gt; → шлюз:{new}")
+            f"на порт {new}; проброс порта на роутере (при наличии) поправь сам: снаружи &lt;любой порт&gt; → {target}")
 
 
 def gateway_who(owner: object) -> str:
@@ -96,7 +98,7 @@ def _port_followed_server(s: Shown) -> str:
 
 @template(ev.evt_gateway_ssh_port_change, variants=["done"])
 def _port_changed_gateway(s: Shown) -> str:
-    return gateway_port_changed(num(s, "before"), num(s, "after"))
+    return gateway_port_changed(num(s, "before"), num(s, "after"), text(s, "lan_addr"))
 
 
 @template(ev.evt_gateway_ssh_port_change, variants=["failed"])
