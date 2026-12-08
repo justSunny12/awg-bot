@@ -73,6 +73,27 @@ def test_the_kind_of_the_file_is_judged_before_the_link(ch, tmp_path, data, why)
     assert _why(e) == ("failed", why), e
 
 
+def test_busy_and_offline_refuse_before_the_copy_is_cut_into_parts(ch, tmp_path, monkeypatch):
+    """Занятость и связь — до нарезки: второй файл во время передачи и файл без связи частей не строят."""
+    calls: list[str] = []
+    split = relay.split
+
+    def spy(blob, name):
+        calls.append(name)
+        return split(blob, name)
+    monkeypatch.setattr(relay, "split", spy)
+    ch.run()
+    e = refused(ch.api.backup_relay, _file(tmp_path, "x1.enc", _blob()), NAME)
+    assert _why(e) == ("unavailable", "offline") and calls == [], calls
+    srv = ch.open()
+    _, t = _start(ch, tmp_path, "x2.enc", _blob())
+    _, parts = srv.relay_parts()
+    e = refused(ch.api.backup_relay, _file(tmp_path, "x3.enc", _blob()), NAME)
+    assert _why(e) == ("busy", "relay") and len(calls) == 1, calls
+    srv.say("rst_done", {"id": parts[0]["id"], "ok": True})
+    assert t.done()
+
+
 def test_without_a_session_the_relay_is_unavailable_and_nothing_is_written(ch, tmp_path):
     ch.run()
     e = refused(ch.api.backup_relay, _file(tmp_path, "a.enc", _blob()), NAME)
@@ -175,7 +196,34 @@ def test_a_server_refusal_comes_with_the_server_code(ch, tmp_path):
     srv.say("rst_done", {"id": parts[0]["id"], "ok": False,
                          "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))})
     assert t.done()
-    assert ch.relay_events() == [("failed", {"reason": "refused", "code": "rate"})], ch.relay_events()
+    assert ch.relay_events() == [("failed", {"reason": "refused", "code": "rate", "n": 60})], ch.relay_events()
+
+
+def test_a_refusal_carries_what_it_is_about(ch, tmp_path):
+    """Осмотр копии на сервере не прошёл: причина осмотра едет кодом в `k`; не по форме кода — не едет, а исход
+    всё равно звучит."""
+    srv = ch.open()
+    for name, about, want in (("c1.enc", "wrong_phrase", {"k": "wrong_phrase"}), ("c2.enc", "Not A Code!", {})):
+        _, t = _start(ch, tmp_path, name, _blob())
+        _, parts = srv.relay_parts()
+        srv.say("rst_done", {"id": parts[0]["id"], "ok": False,
+                             "why": reasons.pack_reason("rst", reasons.Reason("unreadable", k=about))})
+        assert t.done()
+        assert ch.relay_events()[-1] == ("failed", {"reason": "refused", "code": "unreadable", **want})
+
+
+def test_an_answer_before_the_last_part_stops_the_parts_in_the_queue(ch, tmp_path):
+    """Сервер отказал, пока части ещё стоят в очереди отправки: после исхода они не идут (ушла разве что та, что
+    уже писалась в сокет)."""
+    srv = ch.open()
+    srv.peer.hold(0)
+    _, t = _start(ch, tmp_path, "w.enc", _blob(4 * relay.PART))
+    tid = _record(ch)[1]["id"]
+    srv.say("rst_done", {"id": tid, "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("superseded"))})
+    assert t.done() and ch.relay_events() == [("failed", {"reason": "refused", "code": "superseded"})]
+    srv.peer.release()
+    went = [m.kind for m in ch.mark()].count("rst_part")
+    assert went <= 1, f"после исхода ушло частей: {went} из 4"
 
 
 def test_after_the_outcome_no_part_goes_further(ch, tmp_path, monkeypatch):

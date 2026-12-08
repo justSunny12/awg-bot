@@ -17,9 +17,12 @@ from typing import Any, Final
 
 from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
+from awgbot.render.restore import inspect_why
 from awgbot.render.events import Shown, TemplateFn, ref, template
 from awgbot.render.units import plural_ru
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, now, text, ver
+
+SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
 
 # повторы догона: через сколько — словами (в тексте)
 RETRY_WORDS: Final = ("30 минут", "2 часа", "6 часов")
@@ -352,12 +355,40 @@ def _notices_unread(s: Shown) -> str:
 
 # ── резервная копия сервера из чата бота шлюза ───────────────────────────────
 
-RELAY_DONE: Final = "✅ Резервная копия передана: продолжи в чате бота сервера AWG"
+# «бот сервера AWG» — меткой: бот разворачивает её ссылкой на чат бота сервера
+RELAY_DONE: Final = f"✅ Резервная копия передана: продолжи в чате {SERVER_CHAT}"
 RELAY_REFUSED: Final = "⚠️ Резервная копия не принята сервером AWG"
 RELAY_CUT: Final = ("⚠️ Передать резервную копию не удалось: связь с сервером AWG оборвалась — пришли файл снова (или "
-                    "напрямую в чат бота сервера AWG)")
-RELAY_NO_ANSWER: Final = ("⚠️ Связь с сервером AWG оборвалась после передачи — проверь чат бота сервера AWG: если "
+                    f"напрямую в чат {SERVER_CHAT})")
+RELAY_NO_ANSWER: Final = (f"⚠️ Связь с сервером AWG оборвалась после передачи — проверь чат {SERVER_CHAT}: если "
                           "диалога о восстановлении нет — пришли файл снова")
+# отказ сервера (`wire.gwchan.reasons.RstWhy`) → слова прежнего сервера; `rate` — с секундами, `unreadable` — словами
+# причины осмотра (`render.restore.inspect_why`)
+RST_WHY: Final = {
+    "big": "резервная копия больше 20 МБ",
+    "empty": "файл пуст",
+    "marks": "передача без опознавательных знаков",
+    "broken": "файл повредился при передаче, попробуй снова",
+    "damaged": "файл резервной копии повреждён",
+    "superseded": "передачу вытеснила новая резервная копия",
+    "small": "файл не похож на резервную копию сервера AWG (слишком мал)",
+    "closed": "восстановление на сервере AWG уже идёт",
+}
+RST_RATE: Final = "файл резервной копии с этого шлюза уже приходил недавно — повтори через {n} с"
+RST_UNREADABLE: Final = "сервер AWG не смог разобрать резервную копию"
+RST_UNNAMED: Final = "отказ без причины"
+_TERMINAL: Final = "sudo awg-bot restore <файл>"
+
+
+def rst_words(code: str, about: str, n: object) -> str:
+    """Отказ сервера словами, размеченными для подстановки; команда терминала — моноширинным."""
+    if code == "rate":
+        words = RST_RATE.format(n=max(n, 1) if isinstance(n, int) and not isinstance(n, bool) else 1)
+    elif code == "unreadable":
+        words = (inspect_why(about) or RST_UNREADABLE) if about else RST_UNREADABLE
+    else:
+        words = RST_WHY.get(code, RST_UNNAMED)
+    return esc(words).replace(esc(_TERMINAL), f"<code>{esc(_TERMINAL)}</code>")
 
 
 @template(ev.evt_gateway_copy_relay, variants=["done"])
@@ -369,7 +400,6 @@ def _relay_done(s: Shown) -> str:
 def _relay_failed(s: Shown) -> str:
     reason = text(s, "reason")
     if reason == "refused":
-        code = text(s, "code")
-        return RELAY_REFUSED + (f": <code>{esc(code)}</code>" if code else "")
+        return f"{RELAY_REFUSED}: {rst_words(text(s, 'code'), text(s, 'k'), s.get('n'))}"
     # ушло всё, ответа нет — сервер мог успеть принять копию: сначала смотреть в чат его бота
     return RELAY_NO_ANSWER if reason == "no_answer" else RELAY_CUT

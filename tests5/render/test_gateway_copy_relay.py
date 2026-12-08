@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
+from typing import get_args
 
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
-from awgbot.render import events
+from awgbot.agent.wire.gwchan import reasons
+from awgbot.render import events, restore
 from awgbot.render.gateway import server
 
 TZ = timezone(timedelta(hours=3))
@@ -24,6 +26,35 @@ def _shown(variant: str, fields: dict) -> str:
     return tmpl.marked(fields, TZ)
 
 
+def test_the_server_bot_is_a_link_label_in_three_outcomes():
+    """«Бот сервера AWG» — меткой ссылки (бот разворачивает её в ссылку на чат бота сервера), а не простым текстом."""
+    for got in (_shown("done", {}), _shown("failed", {"reason": "cut"}), _shown("failed", {"reason": "no_answer"})):
+        assert server.SERVER_CHAT in got, got
+
+
+def test_every_server_refusal_has_words_and_no_bare_code():
+    seen = set()
+    for code in get_args(reasons.RstWhy):
+        got = _shown("failed", {"reason": "refused", "code": code})
+        assert got.startswith(server.RELAY_REFUSED + ": ") and "<code>" + code not in got, (code, got)
+        seen.add(got)
+    assert len(seen) >= len(get_args(reasons.RstWhy)) - 1, "у кодов отказа слова совпадают"
+
+
+def test_a_rate_refusal_names_the_seconds():
+    got = _shown("failed", {"reason": "refused", "code": "rate", "n": 42})
+    assert "42 с" in got, got
+
+
+def test_an_unreadable_copy_says_why_in_the_restore_words():
+    got = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "not_backup"})
+    assert restore.inspect_why("not_backup") in got
+    phrase = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "wrong_phrase"})
+    assert "<code>sudo awg-bot restore &lt;файл&gt;</code>" in phrase, phrase
+    other = _shown("failed", {"reason": "refused", "code": "unreadable", "k": "no_such_reason"})
+    assert other == f"{server.RELAY_REFUSED}: {server.RST_UNREADABLE}"
+
+
 def test_each_outcome_has_its_own_words():
     got = [_shown("done", {}), _shown("failed", {"reason": "refused", "code": "rate"}),
            _shown("failed", {"reason": "cut"}), _shown("failed", {"reason": "no_answer"})]
@@ -33,11 +64,6 @@ def test_each_outcome_has_its_own_words():
     assert not any(g.endswith(".") for g in got)
 
 
-def test_a_refusal_names_the_server_code():
-    got = _shown("failed", {"reason": "refused", "code": "rate"})
-    assert got.startswith(server.RELAY_REFUSED) and "<code>rate</code>" in got
-
-
-def test_a_refusal_without_a_code_has_no_empty_brackets():
+def test_a_refusal_without_a_code_is_without_a_cause():
     got = _shown("failed", {"reason": "refused"})
-    assert got == server.RELAY_REFUSED and "<code>" not in got and "None" not in got
+    assert got == f"{server.RELAY_REFUSED}: {server.RST_UNNAMED}" and "None" not in got

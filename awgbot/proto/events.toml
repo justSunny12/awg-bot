@@ -605,7 +605,8 @@ clears = true
 slot = "slot"
 
 # исход принятой передачи резервной копии серверу — правкой сообщения «передаю» (`live`); reason —
-# gw.channel.model.RelayEnd, code — код сервера wire.gwchan.reasons.RstWhy (при `refused`)
+# gw.channel.model.RelayEnd, code — код сервера wire.gwchan.reasons.RstWhy (при `refused`), k — о чём код (причина
+# осмотра копии у `unreadable`, backups), n — секунды до повтора у `rate`
 [evt_gateway_copy_relay]
 owner = "agent.gw.channel"
 side = "gateway"
@@ -617,11 +618,14 @@ live_end = true
 [evt_gateway_copy_relay.fields]
 reason = "reason_code?"
 code = "reason_code?"
+k = "reason_code?"
+n = "int?"
 [evt_gateway_copy_relay.variant.done]
 urgency = "silent"
 [evt_gateway_copy_relay.sample]
 reason = "refused"
 code = "rate"
+n = 60
 
 # следования вниз нет: обновление только вперёд; сервер, вернувшийся на прежнюю версию откатом по снимку, шлюзы
 # за собой не ведёт

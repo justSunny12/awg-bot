@@ -96,6 +96,6 @@ def test_the_module_has_one_event_the_relay_outcome_and_no_settings():
     rec = own["evt_gateway_copy_relay"]
     assert rec["variants"] == ["done", "failed"] and rec["audience"] == ["admin"]
     assert rec["live"] == "relay" and rec["live_end"] is True and rec["side"] == "gateway"
-    assert set(rec["fields"]) == {"reason", "code"}
+    assert set(rec["fields"]) == {"reason", "code", "k", "n"}
     assert channel_events.EMITS == ("evt_gateway_copy_relay",)
     assert model.SETTINGS == ()

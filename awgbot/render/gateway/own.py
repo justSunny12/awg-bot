@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from typing import Final, Iterable
 
 from awgbot.proto import events as ev
-from awgbot.render.events import Shown, ref, template
-from awgbot.render.gateway.server import RETRY_WORDS
+from awgbot.render.events import Shown, template
+from awgbot.render.gateway.server import RETRY_WORDS, SERVER_CHAT
 from awgbot.render.words import HOST_REFUSED, OCCUPIED, esc, esc_q, items, num, text, ver
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
@@ -94,7 +94,6 @@ KEYS_SWITCHED: Final = "✅ Линк на новых ключах"
 
 # ── обновление шлюза по команде сервера ──────────────────────────────────────
 
-SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
 
 
 def updated(tag: str) -> str:

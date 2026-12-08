@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Final, Mapping
+import re
+from typing import TYPE_CHECKING, Final, Mapping
 
 from awgbot.agent.gw.channel import filekind
 from awgbot.agent.gw.channel._ctx import Ctx, Relayed
@@ -31,14 +32,20 @@ from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Fd, Moment
 
+if TYPE_CHECKING:
+    from awgbot.agent.gw.channel.session import Sess
+
 log = logging.getLogger("awgbot.agent.gw.channel")
 
 JOB: Final = "gw.channel.relay"
 # ожидание отправки своего срока не имеет (его держат срок записи строки сессии и жизнь сессии); взгляд раз в столько
 # — только на случай, если сессия кончилась, не сказав об этом передаче
 LOOK_S: Final = 60
+# «о чём» отказа сервера идёт в событие кодом: не по форме кода событие не выпустилось бы вовсе, и исход не прозвучал бы
+_CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
-Verdict = tuple[str, str, str]                     # вариант, причина, код сервера (пусто — нет)
+# вариант, причина, код сервера, о чём код и число при коде (пусто и ноль — нет)
+Verdict = tuple[str, str, str, str, int]
 
 
 def _failed(why: RelayWhy) -> ApiError:
@@ -65,16 +72,19 @@ class Relay:
 
     # ── приём ────────────────────────────────────────────────────────────────
     def send(self, file: Fd, name: str) -> RelayState:
-        bodies = self._bodies(file, name)
+        data = self._read(file, name)
         ctx, live = self._ctx, self._ctx.live
+        with live.lock:
+            self._free()
+        # нарезка (base64 до 20 МБ) — только после занятости и связи: второй файл во время передачи не строит
+        # частей ради отказа; вне замка, поэтому занятость и связь сверяются снова при захвате
+        try:
+            bodies = wire_relay.split(data, name)
+        except wire_relay.RelayError as e:
+            raise _failed("empty" if e.why == "empty" else "big") from None
         at = ctx.clock.moment()
         with live.lock:
-            if live.relay is not None:
-                raise _busy()
-            sess = live.sess
-            if sess is None or sess.joining:
-                # сессия сопряжения сервер на связь ещё не пустил: для передачи копии это то же, что связи нет
-                raise _offline()
+            sess = self._free()
             w = Relayed(tid=str(bodies[0]["id"]), since=Moment(at), sess=sess)
             live.relay = w
         try:
@@ -99,8 +109,19 @@ class Relay:
             ctx.timer.wake(JOB)
         return RelayState(phase="sending", since=Moment(at))
 
-    def _bodies(self, file: Fd, name: str) -> list[dict[str, Json]]:
-        """Файл из дескриптора (он закрывается здесь) — тела частей; не резервная копия сервера — отказ с видом."""
+    def _free(self) -> Sess:
+        """Под замком `Live`: передачи нет и сессия открыта (не сопряжения) — она; иначе отказ."""
+        live = self._ctx.live
+        if live.relay is not None:
+            raise _busy()
+        sess = live.sess
+        if sess is None or sess.joining:
+            # сессия сопряжения сервер на связь ещё не пустил: для передачи копии это то же, что связи нет
+            raise _offline()
+        return sess
+
+    def _read(self, file: Fd, name: str) -> bytes:
+        """Файл из дескриптора (он закрывается здесь); не резервная копия сервера — отказ с видом."""
         named = filekind.by_name(name)
         with os.fdopen(file, "rb") as f:
             data = f.read(wire_relay.MAX_BYTES + 1)
@@ -108,10 +129,9 @@ class Relay:
             raise _failed("big" if named else "foreign")
         if not filekind.by_content(named, data):
             raise _failed("foreign")
-        try:
-            return wire_relay.split(data, name)
-        except wire_relay.RelayError as e:
-            raise _failed("empty" if e.why == "empty" else "big") from None
+        if not data:
+            raise _failed("empty")
+        return data
 
     # ── слова сессии ─────────────────────────────────────────────────────────
     def answered(self, body: Mapping[str, Json]) -> None:
@@ -140,7 +160,7 @@ class Relay:
             w = live.relay
         if w is None or w.tid != str(rec.get("id") or ""):
             log.info("канал линка: передача резервной копии прервана перезапуском агента")
-            self._settle(raw, ("failed", "cut", ""))
+            self._settle(raw, ("failed", "cut", "", "", 0))
             return
         verdict = self._follow(w)
         if verdict is None:
@@ -171,23 +191,28 @@ class Relay:
         if res is not None:
             if res.get("ok") is True:
                 log.info("канал линка: сервер принял резервную копию")
-                return "done", "", ""
-            # причина сервера кодом семейства `rst`; не названа или вне перечня — `unknown`
-            code = reasons.parse_reason("rst", res.get("why")).c
-            log.info("канал линка: сервер отказал в резервной копии: %s", code)
-            return "failed", "refused", code
+                return "done", "", "", "", 0
+            # причина сервера кодом семейства `rst` (не названа или вне перечня — `unknown`) с её данными: о чём
+            # (`k` — причина осмотра у `unreadable`) и число (`n` — секунды до повтора у `rate`)
+            why = reasons.parse_reason("rst", res.get("why"))
+            log.info("канал линка: сервер отказал в резервной копии: %s %s", why.c, why.k or why.n or "")
+            return "failed", "refused", why.c, why.k, why.n
         end: RelayEnd = "no_answer" if went else "cut"
         log.info("канал линка: передача резервной копии серверу — %s", end)
-        return "failed", end, ""
+        return "failed", end, "", "", 0
 
     def _settle(self, raw: str, verdict: Verdict) -> None:
         """Запись снять и событие исхода — одной транзакцией; запись уже не та — ни того, ни другого."""
-        variant, reason, code = verdict
+        variant, reason, code, about, n = verdict
         fields: dict[str, object] = {}
         if reason:
             fields["reason"] = reason
         if code:
             fields["code"] = code
+        if about and _CODE.fullmatch(about):
+            fields["k"] = about
+        if n > 0:
+            fields["n"] = n
         store = self._ctx.store
         with store.tx():
             if store.relay_drop(raw):

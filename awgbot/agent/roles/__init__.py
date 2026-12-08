@@ -37,7 +37,7 @@ from awgbot.agent.devices.store import schema as devices_schema
 from awgbot.agent.firewall import api as firewall_api, events as firewall_events, model as firewall_model
 from awgbot.agent.gw.ask import api as ask_api, events as ask_events, model as ask_model
 from awgbot.agent.gw.cfg import api as cfg_api, events as cfg_events, model as cfg_model
-from awgbot.agent.gw.channel import api as channel_api, model as channel_model
+from awgbot.agent.gw.channel import api as channel_api, events as channel_events, model as channel_model
 from awgbot.agent.gw.host import api as gwhost_api, model as gwhost_model
 from awgbot.agent.gw.join import api as join_api, events as join_events, model as join_model
 from awgbot.agent.gw.keep import api as keep_api, events as keep_events, model as keep_model
@@ -130,7 +130,7 @@ _GATEWAY: Final[Mapping[str, ModuleDef]] = {d.name: d for d in (
     ModuleDef("gw.host", gwhost_model, gwhost_api),
     ModuleDef("peers", peers_model, peers_api),
     ModuleDef("gw.ask", ask_model, ask_api, None, ask_events),
-    ModuleDef("gw.channel", channel_model, channel_api),
+    ModuleDef("gw.channel", channel_model, channel_api, None, channel_events),
     ModuleDef("gw.sshaccess", gwssh_model, gwssh_api, None, gwssh_events),
     ModuleDef("sshaccess", sshaccess_model, sshaccess_api),
     ModuleDef("firewall", firewall_model, firewall_api),
