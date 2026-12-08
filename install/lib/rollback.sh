@@ -121,6 +121,12 @@ prev_data_stages_gone() {  # всё «рядом» оборванного про
     PD_STAGED=0
 }
 prev_data_gone() {  # снимок прочь — каждое снятие снимка идёт здесь
+    # Снимок при живом журнале возврата не убирает никто, кроме самого возврата (PR_ON): доводке нужен
+    # именно он — без него прежний код остался бы над данными новой версии навсегда
+    if [[ -f "${PREV_RETURN:-}" && "${PR_ON:-0}" != "1" ]]; then
+        warn "снимок данных не убран: лежит журнал прерванного возврата — его доведёт запуск службы хоста"
+        return 0
+    fi
     # Копии базы, токена бота и закрытых ключей, оставленные «рядом» оборванным возвратом, не
     # переживают снимок, из которого их разложили
     prev_data_stages_gone
@@ -508,6 +514,16 @@ prev_data_changed_join() {  # prev_data_changed_join ВЫЧИСЛЕННЫЕ → 
     printf '%s' "${out#$'\n'}"
 }
 
+prev_return_settle_first() {  # rollback и --forget: журнал лежит — замок и доводка; 0 — доведено и снимка больше нет
+    [[ -f "$PREV_RETURN" ]] || return 1
+    update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    prev_return_settle
+    if [[ -f "$PREV_RETURN" ]]; then die "прерванный возврат не доведён — журнал $PREV_RETURN цел, снимок не тронут"; fi
+    [[ ! -d "$PREV_DATA" ]] || return 1
+    rm -f "$UPDATE_RUNNING"
+    return 0
+}
+
 prev_data_seal() {  # prev_data_seal КАТАЛОГ_КОДА [ОКРУЖЕНИЕ] — обновление зафиксировано: прежний код — в снимок, срок пошёл
     local code="$1" env="${2:-}"
     rm -rf "$PREV_DATA/code"
@@ -546,6 +562,11 @@ cmd_rollback() {  # rollback | rollback --forget
         *) die "usage: awg-bot rollback | awg-bot rollback --forget" ;;
     esac
     [[ $# -le 1 ]] || die "usage: awg-bot rollback | awg-bot rollback --forget"
+    # прерванный возврат — до любых проверок снимка и прежнего кода: их состояние меняет как раз он
+    if prev_return_settle_first; then
+        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет"
+        return 0
+    fi
     [[ -f "$PREV_DATA/meta" ]] \
         || die "снимка данных прежней версии нет — возвращаться некуда. Снимок делает обновление через версию совместимости или с переделкой базы данных; хранится он $PREV_DATA_DAYS дней после обновления или до следующего обновления"
     local prev at typed=""
@@ -624,6 +645,11 @@ rollback_rescue() {  # ловушка rollback после останова ча�
 }
 
 cmd_rollback_forget() {  # rollback --forget — снимок прочь: пути назад больше нет
+    # снимок при живом журнале не убирается: сначала довести возврат, которому он нужен
+    if prev_return_settle_first; then
+        ok "прерванный возврат на v$PR_PREV доведён — снимка больше нет"
+        return 0
+    fi
     [[ -d "$PREV_DATA" ]] || die "снимка данных прежней версии нет — убирать нечего"
     local prev; prev="$(prev_data_get PREV)"
     # до фиксации снимок — то, чем сторож и откат набора возвращают данные
@@ -664,6 +690,8 @@ cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; �
         return 0
     fi
     if ! update_lock -n; then echo "busy"; return 0; fi
+    # живой журнал возврата — снимок нужен его доводке: в следующий раз
+    if [[ -f "$PREV_RETURN" ]]; then update_unlock; echo "busy"; return 0; fi
     prev_data_gone
     venv_prune
     rm -f "$UPDATE_RUNNING"

@@ -26,7 +26,7 @@
 
 PREV_RETURN="$UPDATE_ROOT_DIR/prev-return"
 PREV_RETURN_DROP="$INSTALL_DIR/.drop-code"       # нынешний код на время подмены — до шага «конец»
-PR_ON=0; PR_RC=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
+PR_ON=0; PR_RC=0; PR_FIRST=0; PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=0; PR_HOW=""; PR_MIN=""
 
 prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний код цел; нет — строка, 1
     # текущий код снимается только под полный прежний: иначе хост остался бы без кода
@@ -38,13 +38,14 @@ prev_code_whole() {  # prev_code_whole КАТАЛОГ — 0: прежний ко
 prev_return_has() {  # prev_return_has СТРОКА — 0: строка шага уже в журнале этого возврата
     [[ "${PR_ON:-0}" == "1" ]] && grep -qxF -- "$*" "$PREV_RETURN" 2>/dev/null
 }
-prev_return_step() {  # prev_return_step СЛОВО… — строка шага в журнал и на диск; журнала нет — ничего
+prev_return_step() {  # prev_return_step СЛОВО… — строка шага в журнал и на диск; журнала нет — ничего; 1 — строка не легла
     [[ "${PR_ON:-0}" == "1" ]] || return 0
-    printf '%s\n' "$*" >> "$PREV_RETURN" 2>/dev/null || return 0
+    printf '%s\n' "$*" >> "$PREV_RETURN" 2>/dev/null || return 1
     restore_sync -- "$PREV_RETURN"
+    return 0
 }
 prev_return_note() {  # prev_return_note СТРОКА — как prev_return_step, но одна такая строка на журнал
-    prev_return_has "$*" || prev_return_step "$@"
+    prev_return_has "$*" || prev_return_step "$@" || true
 }
 prev_return_lines() {  # prev_return_lines СЛОВО → значения строк «СЛОВО …» журнала, по строке
     [[ "$PR_ON" == "1" && -f "$PREV_RETURN" ]] || return 0
@@ -59,6 +60,7 @@ prev_return_env() {  # прежнее окружение из .venvs/.prev — �
 
 prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [MIN] — до подмены кода: журнал, сигналы — мимо
     PR_WHO="$1"; PR_VERSION="$2"; PR_PREV="$3"; PR_CODE="$4"; PR_ENV="$5"; PR_DATA="$6"; PR_HOW="$7"; PR_MIN="${8:-}"
+    PR_FIRST=1
     local env="$PR_ENV" tmp="$PREV_RETURN.part"
     if [[ -n "$env" ]] && ! venv_path_ok "$env"; then env=""; fi     # путь не по форме доводке не нужен: ссылку venv он не тронет
     # точка невозврата: прервать возврат дальше нечем, кроме kill -9 — его доведёт журнал
@@ -72,7 +74,7 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
            if [[ "$PR_WHO" == "revert" && -n "${PD_CARRY:-}" ]]; then printf 'carry %s\n' "$PD_CARRY"; fi
          } > "$tmp" ) 2>/dev/null && restore_sync -- "$tmp" && mv -f "$tmp" "$PREV_RETURN" 2>/dev/null; then
         restore_sync
-        PR_ON=1
+        PR_ON=1; PR_FIRST=1
     else
         rm -f "$tmp"
         warn "журнал возврата не записан ($PREV_RETURN) — возврат, оборванный посреди, не доведётся сам"
@@ -81,7 +83,7 @@ prev_return_begin() {  # prev_return_begin WHO VERSION PREV CODE ENV DATA HOW [M
 }
 
 prev_return_load() {  # журнал → PR_*; 1 — шапка не по форме или журнал не этой установки
-    local key val seen=" " cur drop code
+    local key val seen=" " cur drop code k
     PR_WHO=""; PR_VERSION=""; PR_PREV=""; PR_CODE=""; PR_ENV=""; PR_DATA=""; PR_HOW=""; PR_MIN=""; PD_CARRY=""
     while IFS= read -r val; do
         case "$val" in [A-Z]*=*) ;; carry\ \{*) PD_CARRY="${val#carry }"; continue ;; *) continue ;; esac
@@ -91,9 +93,14 @@ prev_return_load() {  # журнал → PR_*; 1 — шапка не по фор
         case "$key" in
             WHO) PR_WHO="$val" ;; VERSION) PR_VERSION="$val" ;; PREV) PR_PREV="$val" ;; CODE) PR_CODE="$val" ;;
             ENV) PR_ENV="$val" ;; DATA) PR_DATA="$val" ;; HOW) PR_HOW="$val" ;; MIN) PR_MIN="$val" ;;
-            *) return 1 ;;
+            # Ключ, которого эта версия не знает, — мимо: доводку после подмены кода исполняет уже
+            # прежняя версия, и журнал более новой она доводит по тому, что знает
+            *) ;;
         esac
     done < "$PREV_RETURN"
+    for k in WHO VERSION PREV CODE ENV DATA HOW; do
+        case "$seen" in *" $k "*) ;; *) return 1 ;; esac
+    done
     case "$PR_WHO" in rollback|guard|post|revert|rescue) ;; *) return 1 ;; esac
     [[ "$PR_VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ && "$PR_PREV" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || return 1
     case "$PR_CODE" in "$INSTALL_DIR/.prev-code"|"$INSTALL_DIR/.hold-code"|"$PREV_DATA/code") ;; *) return 1 ;; esac
@@ -115,9 +122,10 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     # 1. код — шагами out и code в самой restore_prev_code
     if [[ "$PR_DATA" == "1" ]]; then units="nounits"; fi          # юниты вернёт снимок (prev_data_put ниже)
     if ! restore_prev_code "$PR_CODE" "$units" || [[ "$(tree_version "$INSTALL_DIR")" != "$PR_PREV" ]]; then
+        PR_RC=2
+        if [[ "$PR_FIRST" == "1" ]]; then prev_return_halt; return 0; fi
         prev_return_gone
         warn "журнал возврата не этой установки — убран, данные не тронуты"
-        PR_RC=2
         return 0
     fi
     # 2. прочие копии прежнего — источник перенесён
@@ -163,11 +171,11 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     esac
     case "$PR_WHO" in
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
-        post) rm -f "$UPDATE_POST" "$UPDATE_RUNNING" ;;
+        post) rm -f "$UPDATE_POST"; prev_return_running_drop ;;
         revert) rm -f "$UPDATE_HOLD_FILE" "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;
         rescue)
             update_guard_disarm                    # сторож прогона, если успел встать: откат уже здесь
-            rm -f "$UPDATE_RUNNING" "$UPDATE_POST"
+            rm -f "$UPDATE_POST"; prev_return_running_drop
             update_work_drop                       # каталог службы хоста — прочь; архив человека остаётся
             # метка — до запуска частей: агент читает и снимает её на старте
             if [[ "$data" == "ok" ]]; then update_aborted_mark reverted_with_data; else update_aborted_mark reverted; fi ;;
@@ -178,6 +186,28 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     prev_return_gone
     if [[ "$data" == "partial" || "$data" == "told" ]]; then PR_RC=1; fi
     return 0
+}
+
+prev_return_running_drop() {  # отметка работающего установщика — прочь, кроме отметки самой идущей команды, доводящей чужой возврат
+    if [[ "$PR_FIRST" == "1" || "$(head -n1 "$UPDATE_RUNNING" 2>/dev/null)" != "$$" ]]; then rm -f "$UPDATE_RUNNING"; fi
+}
+
+prev_return_halt() {  # первый проход: прежний код не встал — конец пути без данных, как у отказа «прежний код неполон»
+    # подмена остановлена до начала (строка — у restore_prev_code) или код на месте не той версии
+    if [[ -e "$INSTALL_DIR/.drop-code" ]]; then
+        warn "прежний код встал не целиком (версия на месте — $(tree_version "$INSTALL_DIR"), ждали $PR_PREV): проверь $INSTALL_DIR, нынешний код — в $INSTALL_DIR/.drop-code"
+    fi
+    prev_data_unstage
+    case "$PR_WHO" in
+        guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" ;;
+        post) rm -f "$UPDATE_POST" "$UPDATE_RUNNING" ;;
+        rescue)
+            update_guard_disarm
+            rm -f "$UPDATE_RUNNING" "$UPDATE_POST"
+            update_work_drop
+            update_aborted_mark partial ;;
+    esac
+    prev_return_gone
 }
 
 prev_return_gone() {  # журнал прочь — последним действием возврата; сигналы — снова по умолчанию
@@ -202,18 +232,19 @@ prev_return_settle() {  # журнал лежит — довести возвр�
     # код (update, rollback, __update_revert, сторож по таймеру), — иначе они начали бы своё поверх смеси версий
     prev_return_check || return 0
     warn "возврат на v$PR_PREV прерван — довожу"
-    PD_STAGED=0
+    PD_STAGED=0; PR_FIRST=0
     prev_return_run || true
     if [[ "${IN_CORE_START:-0}" == "1" ]]; then parts_resume; else parts_start || true; fi
     return 0
 }
 
-prev_return_settle_start() {  # из запуска службы хоста (__update_guard --start): журнал есть — довести под замком установки
+prev_return_settle_start() {  # из запуска службы хоста (__update_guard --start): журнал есть — довести под замком установки; 1 — замок не взят
     [[ -f "$PREV_RETURN" ]] || return 0
     # держатель — сам прерванный путь в своей ловушке или короткая чужая команда
+    # не дождались — запуск службы хоста отказывает: над смесью версий она не стартует
     if ! update_lock -w 30; then
         warn "замок установки занят — прерванный возврат доведёт следующий запуск службы хоста"
-        return 0
+        return 1
     fi
     prev_return_check || return 0                  # чужой журнал — ничего не трогая, и частей тоже
     IN_CORE_START=1

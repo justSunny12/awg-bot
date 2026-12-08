@@ -161,7 +161,8 @@ def test_a_busy_install_lock_keeps_the_journal_for_the_next_start(tmp_path):
     host.live()
     _cut(host, "prev_host_put", "__update_guard")
     _exe(host.bin / "flock", '#!/bin/sh\necho "flock $*" >> "$CALLS"\nexit 1\n')
-    _start(host)
+    host.calls.write_text("", encoding="utf-8")
+    assert host.run("__update_guard", "--start").returncode != 0
     assert "flock -w 30 9" in host.log(), "доводка не ждала замка"
     assert (host.rootdir / "prev-return").exists() and host.snap.exists()
 

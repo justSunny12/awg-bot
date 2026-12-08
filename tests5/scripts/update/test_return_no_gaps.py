@@ -194,9 +194,11 @@ def test_every_way_the_snapshot_goes_takes_the_leftovers_with_it(tmp_path, how):
     assert not host.snap.exists() and _left(host) == [], _left(host)
 
 
-def test_a_directory_cut_off_between_two_renames_comes_back_with_the_snapshot_going(tmp_path):
+@pytest.mark.parametrize("journal", [False, True])
+def test_a_directory_cut_off_between_two_renames_comes_back_with_the_snapshot_going(tmp_path, journal):
     """Обрыв (SIGKILL) между уходом нынешнего каталога в «.prev-data-out» и приходом прежнего:
-    это единственная копия нынешнего — снятие снимка возвращает её на место, а не стирает."""
+    это единственная копия нынешнего — снятие снимка возвращает её на место, а не стирает.
+    Журнал возврата лежит — `--forget` сначала доводит возврат: каталог — по снимку."""
     host = _Host(tmp_path).updated()
     _migrated(host)
     adm = host.d["ADMIN_DNS_DIR"]
@@ -206,9 +208,15 @@ def test_a_directory_cut_off_between_two_renames_comes_back_with_the_snapshot_go
                 f'rm -f "{tmp_path}/kill-once"; command mv "$@"; kill -KILL $$; fi; command mv "$@"; }}')
     host.rollback()
     assert not adm.exists() and (adm.parent / f".{adm.name}.prev-data-out").is_dir(), "обрыв не там, где нужно"
+    if not journal:
+        (host.rootdir / "prev-return").unlink()
     r = host.run("rollback", "--forget", typed="forget")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert adm.is_dir() and _files(adm) == now and _left(host) == [], _left(host)
+    assert adm.is_dir() and _left(host) == [], _left(host)
+    if journal:
+        assert host.host_files() == host.host_before and not host.snap.exists()
+    else:
+        assert _files(adm) == now
 
 
 def test_uninstall_takes_the_snapshot_down_through_the_one_function():

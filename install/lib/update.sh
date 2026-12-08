@@ -464,7 +464,17 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
                 rm -rf "${drop:?}/$n"; mv -f "$INSTALL_DIR/$n" "$drop/" 2>/dev/null || true
             fi
         done
-        prev_return_step step out
+        if ! prev_return_step step out; then
+            # без строки out доводка не узнала бы, что источник уже можно брать по частям: подмена не идёт
+            for n in awg-bot.sh install; do
+                if [[ -e "$drop/$n" || -L "$drop/$n" ]]; then mv -f "$drop/$n" "$INSTALL_DIR/" 2>/dev/null || true; fi
+            done
+            while IFS= read -r -d '' f; do mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
+            done < <(find "$drop" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+            rmdir "$drop" 2>/dev/null || true
+            warn "журнал возврата не пишется ($PREV_RETURN) — подмена кода остановлена, нынешний код на месте: освободи место и повтори"
+            return 1
+        fi
     fi
     if ! prev_return_has step code; then
         for n in awg-bot.sh install; do
@@ -1210,6 +1220,7 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     # источник и второй (если был), удержание, сторож, окружение и ход набора в возвращённой базе — исполнитель
     prev_return_begin revert "$(tree_version "$INSTALL_DIR")" "$(tree_version "$src")" "$src" "$env" "$data" carry
     prev_return_run || true
+    if [[ "$PR_RC" -eq 2 ]]; then update_guard_rearm "$timed"; fi    # прежний код не встал: как при неполном — сторож снова
     parts_start || true
     return 0
 }
