@@ -36,19 +36,25 @@ def settle(c: Ctx) -> None:
     with c.store.tx():
         c.store.gen_due_put(None)
     c.tail.gen = False
-    if protocol:
-        c.tail.protocol = protocol
+    c.tail.gen_why = ""
     log.info("переезд: поколение AmneziaWG %s записано в файл хоста", gen)
     prune(c)
 
 
 def tail(c: Ctx) -> bool:
-    """`settle` шагом хвоста: отказ — строка журнала, повтор — тактом наблюдения, стартом или подготовкой."""
+    """`settle` шагом хвоста: отказ службы хоста, `configs` или файла настроек (`OSError` у `Conf.put`) — строка
+    журнала, повтор — тактом наблюдения, стартом или подготовкой. Предупреждение — один раз на причину до успеха:
+    такт повторяет каждые 20 с, и стойкий отказ иначе заполнил бы журнал одной строкой."""
     try:
         settle(c)
         return True
-    except (ApiError, HostRefused) as e:
-        log.warning("переезд: поколение AmneziaWG в файле хоста не записано — повтор позже: %s", e)
+    except (ApiError, HostRefused, OSError) as e:
+        why = f"{type(e).__name__}: {e}"
+        if why != c.tail.gen_why:
+            c.tail.gen_why = why
+            log.warning("переезд: поколение AmneziaWG в файле хоста не записано — повтор позже: %s", e)
+        else:
+            log.debug("переезд: поколение AmneziaWG снова не записано: %s", e)
         return False
 
 

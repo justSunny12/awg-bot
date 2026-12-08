@@ -12,7 +12,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.host.errors import host_part
 from awgbot.agent.migration import _auto, _exits, _gen, _promote, _report, _start, _state, _watch
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import failed, window, window_name
+from awgbot.agent.migration._view import failed, window
 from awgbot.agent.migration.jobs import PREPARE_JOB
 from awgbot.agent.migration.model import (NOT_PREPARED, PEER, PREPARE_AGAIN_S, Finished, FinishPlan, Generation, Member,
                                           MigrationState, Prepared, PreparePlan, Progress, Started, StartPlan)
@@ -95,28 +95,31 @@ class Migration:
         """Пиры интерфейса окна — на идентификаторе протокола поставки (старые ссылки остаются со старым: он
         вморожен в каждую выданную); интерфейс, ставший основным, до перезапуска — тоже. Основной после
         перезапуска, пока запись поколения не доведена, — идентификатор из её отметки: настройка установки ещё
-        прежняя; доведена этим процессом — записанный (настройка холодная, до следующего перезапуска она прежняя)."""
+        прежняя; доведена — `None` (настройка уже записана и действует)."""
         c = self._c
-        win = window_name(c)                            # сборке конфига нужно только имя окна
+        # имена — одним чтением (основной первым, за ним окно): порт зовут на каждую сборку конфига
+        names = [str(n) for n in c.peers.iface_names()]
         promoted = c.store.restart()
-        if (win is not None and str(iface) == win) or (promoted and str(iface) == promoted):
+        if (len(names) > 1 and str(iface) == names[1]) or (promoted and str(iface) == promoted):
             return _state.supply(c).protocol_id or None
-        names = c.peers.iface_names()                   # основной первым — без службы хоста
-        if not names or str(names[0]) != str(iface):
-            return None
-        due = c.store.gen_due()
-        if due is not None and due[1]:
-            return due[1]
-        return c.tail.protocol or None
+        # отметка недописанного поколения — только пока процесс помнит, что она может стоять (`Tail.gen`, взводят
+        # повышение, старт и доводка): без переезда порт базу ради неё не читает
+        if c.tail.gen and names and str(iface) == names[0]:
+            due = c.store.gen_due()
+            if due is not None and due[1]:
+                return due[1]
+        return None
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────
     def _watch_tick(self) -> None:
-        # хвост завершения — только пока процесс помнит, что он есть: в покое такт базу ради него не читает
-        if self._c.tail.gen:
-            _gen.tail(self._c)
-        if self._c.tail.old:
-            _promote.retire_old(self._c)
-        _watch.tick(self._c)
+        # хвост завершения — только пока процесс помнит, что он есть: в покое такт базу ради него не читает. Шаги
+        # независимы: отказ доводки поколения не держит гашение прежнего основного, а оба — наблюдение переезда
+        c = self._c
+        if c.tail.gen:
+            _promote.alone("запись поколения", lambda: _gen.tail(c))
+        if c.tail.old:
+            _promote.alone("гашение прежнего основного", lambda: _promote.retire_old(c))
+        _watch.tick(c)
 
     def _restart_tick(self) -> None:
         _promote.restart_tick(self._c)

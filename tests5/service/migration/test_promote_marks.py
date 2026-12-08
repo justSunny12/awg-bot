@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from awgbot.agent.kernel import merging
@@ -54,6 +56,10 @@ def _put_back(w) -> None:
     w.host.reset("host.awg_gen_put").answer_with("host.awg_gen_put", w.host._put)
 
 
+class _Stop(BaseException):
+    """Остановка процесса посреди вызова: её не ловит ни один обработчик тела."""
+
+
 def _defines(w) -> int:
     return len(w.peers.api.calls_of("iface_define"))
 
@@ -89,20 +95,43 @@ def test_a_refused_promotion_drops_both_marks(make):
     assert AGAIN not in w.sched("migration").requests
 
 
-def test_a_foreign_failure_in_the_tail_keeps_the_marks_and_the_restart(make):
+def test_a_foreign_failure_in_the_tail_is_a_log_line_and_the_finish_succeeds(make):
     w = make(supply=(2, PROTO))
     _moving(w)
     w.resolver.reset("moving_promote").raises("moving_promote", RuntimeError("DUMMY"))
-    with pytest.raises(RuntimeError):
-        _admin(w, w.migration.finish)
-    assert w.migration.state().restart == NEXT, "сбой хвоста снял ожидание перезапуска"
-    assert w.migration.generation().applied == 2, "сбой хвоста снял отметку поколения"
-    assert AGAIN in w.sched("migration").requests, "сбой хвоста отменил перезапуск"
+    got = _admin(w, w.migration.finish)
+    assert (got.promoted, got.generation_next) == (NEXT, False), "сбой шага хвоста отдал отказ завершения"
+    assert w.host.gen == {"applied": 2, "target": None}, "сбой DNS остановил запись поколения"
+    assert w.migration.state().restart == NEXT and AGAIN in w.sched("migration").requests
     w.resolver.reset("moving_promote").answer("moving_promote", DNS)
     _restarted(w)
     told = w.mig_events.of("evt_migration_promoted")
     assert [e.fields["interface"] for e in told] == [NEXT], "после перезапуска «интерфейс стал основным» не сказано"
-    assert w.host.gen == {"applied": 2, "target": None}, "поколение не дописано шагом старта"
+
+
+def test_a_foreign_failure_before_the_peers_commit_drops_the_marks(make):
+    w = make(supply=(2, PROTO))
+    p, _ = _moving(w)
+    w.peers.api.reset("iface_promote").raises("iface_promote", RuntimeError("DUMMY"))
+    with pytest.raises(RuntimeError):
+        _admin(w, w.migration.finish)
+    assert w.migration.state().restart is None and w.migration.generation().applied == 1, \
+        "основным не стал, а отметки остались — выдача держится до перезапуска руками"
+    assert AGAIN not in w.sched("migration").requests and _add(w, p)
+
+
+def test_a_foreign_failure_after_the_peers_commit_schedules_the_restart(make):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+
+    def promote(iface: str) -> None:
+        w.peers._promote(iface)
+        raise RuntimeError("DUMMY")
+    w.peers.api.reset("iface_promote").answer_with("iface_promote", promote)
+    with pytest.raises(RuntimeError):
+        _admin(w, w.migration.finish)
+    assert w.migration.state().restart == NEXT and w.migration.generation().applied == 2
+    assert AGAIN in w.sched("migration").requests, "основным стал, а перезапуск не назначен"
 
 
 # ── файл поколения не прочитан на завершении ─────────────────────────────────
@@ -167,7 +196,7 @@ def test_until_the_generation_is_written_the_main_interface_counts_as_new(make):
     assert w.host.gen == {"applied": 2, "target": None}, "такт наблюдения не дописал поколение"
     assert w.configs.calls_of("protocol_put") == [{"value": PROTO}]
     assert w.host.ops().count("host.awg_prune") == 1, "уборка сборок — не один раз после успеха"
-    assert port.protocol_id(NEXT) == PROTO, "дописанный идентификатор забыт до перезапуска"
+    assert port.protocol_id(NEXT) is None, "после доводки основной — на настройке установки"
     w.tick("migration.watch")
     assert w.host.ops().count("host.awg_prune") == 1
 
@@ -178,15 +207,23 @@ def test_the_due_generation_is_a_fact_of_this_host():
 
 # ── до перезапуска ───────────────────────────────────────────────────────────
 
-def test_between_the_finish_and_the_restart_prepare_and_start_wait(w):
-    _moving(w)
-    _admin(w, w.migration.finish)
-    assert w.migration.state().restart == NEXT
+def test_between_the_finish_and_the_restart_prepare_and_start_wait(make):
+    w = make(supply=(2, PROTO))
+    w.prepared()
+    _restarted(w)                       # окно поднял прежний процесс: свежий подъём этой жизни такт ещё не делал
+    w.lock.write_text(f"AWG_GENERATION=3\nAWG_PROTOCOL_ID={PROTO}\n")   # поставка новее нового основного
+    w.dev(w.user(700, "Ann"))
+    _admin(w, w.migration.start)
+    assert _admin(w, w.migration.finish).generation_next is True
+    w.mig_events.clear()
+    assert w.migration.state().restart == NEXT and w.migration.generation().pending is True
     defined = _defines(w)
     for fn, args in ((w.migration.prepare, (None, "")), (w.migration.start, ())):
         e = refused(_admin, w, fn, *args)
         assert (e.name, e.data.get("why")) == ("busy", "restart"), f"{fn.__name__} до перезапуска: {e}"
-    assert w.tick("migration.prepare") is None and _defines(w) == defined
+    assert w.tick("migration.prepare") is None
+    assert _defines(w) == defined and w.mig_events.of("evt_migration_needed") == [], \
+        "такт подготовки до перезапуска завёл окно от прежнего основного"
 
 
 # ── остановка посреди завершения ─────────────────────────────────────────────
@@ -194,8 +231,8 @@ def test_between_the_finish_and_the_restart_prepare_and_start_wait(w):
 def test_a_start_with_the_marks_but_no_promotion_drops_them_silently(make):
     w = make(supply=(2, PROTO))
     _moving(w)
-    w.peers.api.reset("iface_promote").raises("iface_promote", RuntimeError("DUMMY"))
-    with pytest.raises(RuntimeError):
+    w.peers.api.reset("iface_promote").raises("iface_promote", _Stop())     # процесс остановлен посреди
+    with pytest.raises(_Stop):
         _admin(w, w.migration.finish)
     assert w.migration.state().restart == NEXT and w.peers.main == MAIN
     w.peers.api.reset("iface_promote").answer_with("iface_promote", w.peers._promote)
@@ -227,3 +264,59 @@ def test_the_idle_watch_tick_reads_nothing_for_the_tail(make, monkeypatch):
     w.tick("migration.watch")
     assert reads == [], f"такт в покое читает базу ради хвоста: {reads}"
     assert len(w.peers.api.calls_of("ifaces")) == asked, "такт в покое спрашивает интерфейсы ради хвоста"
+
+
+# ── шаги доводки независимы ─────────────────────────────────────────────────
+
+def test_a_protocol_write_failing_on_disk_does_not_break_the_finish_or_the_old_retirement(make, monkeypatch):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    w.configs.reset("protocol_put").raises("protocol_put", OSError("DUMMY"))
+    got = _admin(w, w.migration.finish)
+    assert got.promoted == NEXT, "отказ записи настройки отдал отказ завершения при состоявшемся повышении"
+    w.peers.api.reset("iface_retire").refuse("iface_retire", "unavailable", {"via": "core", "code": "busy",
+                                                                             "why": "job"})
+    _restarted(w)
+    assert len(w.peers.api.calls_of("iface_retire")) == 1, "отказ доводки поколения отменил гашение на старте"
+    assert w.migration.generation().applied == 2
+    _watch_independent(w, monkeypatch)
+
+
+def test_a_foreign_failure_of_one_watch_step_does_not_stop_the_others(make, monkeypatch):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    _put_refused(w, once=False)
+    w.peers.api.reset("iface_retire").refuse("iface_retire", "unavailable", {"via": "core", "code": "busy",
+                                                                             "why": "job"})
+    _admin(w, w.migration.finish)
+    _restarted(w)
+    _put_back(w)
+    w.configs.reset("protocol_put").raises("protocol_put", RuntimeError("DUMMY"))   # не отказ, а сбой
+    _watch_independent(w, monkeypatch)
+
+
+def _watch_independent(w, monkeypatch) -> None:
+    """Такт наблюдения: доводка поколения отказывает, а гашение прежнего основного и само наблюдение идут."""
+    store = w.migration._c.store
+    looked: list[int] = []
+    real = store.running
+    monkeypatch.setattr(store, "running", lambda: looked.append(1) or real())
+    retired = len(w.peers.api.calls_of("iface_retire"))
+    w.tick("migration.watch")
+    assert len(w.peers.api.calls_of("iface_retire")) == retired + 1, "отказ доводки поколения отменил гашение"
+    assert looked, "отказ хвоста отменил наблюдение переезда"
+
+
+def test_a_lasting_generation_refusal_is_warned_once_per_cause(make, caplog):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    _put_refused(w, once=False)
+    _admin(w, w.migration.finish)
+    _restarted(w)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="awgbot.agent.migration"):
+        for _ in range(3):
+            w.tick("migration.watch")
+    warned = [r for r in caplog.records if r.levelno >= logging.WARNING and "поколение" in r.getMessage()]
+    assert warned == [], f"стойкий отказ записи поколения — предупреждение на каждый такт: {len(warned)}"
+    assert len(w.host.calls_of("host.awg_gen_put")) >= 4, "такт перестал повторять доводку"

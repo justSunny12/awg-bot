@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Callable
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _gen, _state
@@ -46,7 +47,9 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
     бы на уходящем интерфейсе без двойника, нет) и, при переезде сменой ядра, отметка недописанного поколения; затем
     `iface_promote`, перезапуск, хвост. Файл поколения не прочитан — повышения нет: «не узнать» — не «переезд
     кнопкой», а повышение без поколения оставило бы основным интерфейс, о котором файл хоста врёт. Отказ
-    `iface_promote` снимает обе отметки. Интерфейс окна в обоих случаях остаётся поднятым. `None` — не повышен."""
+    `iface_promote` снимает обе отметки. Интерфейс окна в обоих случаях остаётся поднятым. `None` — не повышен.
+    Постороннее исключение `iface_promote` уходит наружу, но отметки сходятся с фактом `peers`: основным стал новый —
+    перезапуск назначен (без него выдача устройств держалась бы до перезапуска руками), не стал — обе прочь."""
     old = str(main(c).name)
     new = str(win.name)
     s = _state.supply(c)
@@ -66,19 +69,48 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
             c.store.gen_due_put(target, s.protocol_id or "")
     try:
         c.peers.iface_promote(IfName(new))
-    except (ApiError, HostRefused) as e:
+    except Exception as e:
+        if _became_main(c, new):
+            _restart_later(c, new, str(at))
+            raise
         with c.store.tx():
             c.store.restart_put("", "")
             c.store.gen_due_put(None)
+        if not isinstance(e, (ApiError, HostRefused)):
+            raise
         log.warning("переезд: %s не стал основным — основной интерфейс не меняется: %s", new, e)
         return None
-    c.tail.old = True
-    c.timer.after(RESTART_JOB, RESTART_AFTER_S)
-    log.info("переезд: основным интерфейсом станет %s — перезапуск службы в %s", new, at)
+    _restart_later(c, new, str(at))
     _tail(c, old, g, target)
     # следующий переезд ждёт поставка новее поколения, которым основной стал, — а не того, что успело лечь в файл
     applied = target if target is not None else int(g.applied)
     return Promoted(iface=new, restart_at=at, generation_next=bool(s.generation) and int(s.generation) > applied)
+
+
+def _became_main(c: Ctx, new: str) -> bool:
+    """Стал ли интерфейс основным у `peers` (без службы хоста). Не узнать — «может быть»: отметки остаются, а
+    перезапуск разберёт оба исхода шагом старта."""
+    try:
+        names = c.peers.iface_names()
+    except Exception as e:                                  # noqa: BLE001 — решает шаг старта после перезапуска
+        log.warning("переезд: стал ли %s основным, не узнать — решит перезапуск: %s", new, e)
+        return True
+    return bool(names) and str(names[0]) == new
+
+
+def _restart_later(c: Ctx, new: str, at: str) -> None:
+    c.tail.old = True
+    c.timer.after(RESTART_JOB, RESTART_AFTER_S)
+    log.info("переезд: основным интерфейсом станет %s — перезапуск службы в %s", new, at)
+
+
+def alone(what: str, fn: Callable[[], object]) -> None:
+    """Шаг доводки сам по себе: отказ любого рода — строка журнала, следующие шаги идут (повышение уже
+    состоялось, отказ одного шага не должен ни отменять другие, ни отдавать отказ завершения)."""
+    try:
+        fn()
+    except Exception as e:                                  # noqa: BLE001 — шаг повторят старт или такт
+        log.warning("переезд: %s — отказ, повтор позже: %s", what, e)
 
 
 def _off(c: Ctx) -> None:
@@ -87,23 +119,18 @@ def _off(c: Ctx) -> None:
 
 
 def _tail(c: Ctx, old: str, g: AwgGen, target: int | None) -> None:
-    """Хвост повышения — каждый шаг сам по себе, отказ — строка журнала: переезд к этому шагу уже состоялся."""
+    """Хвост повышения — каждый шаг сам по себе, отказ любого рода — строка журнала: переезд к этому шагу уже
+    состоялся, и завершение отвечает успехом."""
     # DNS пользователей: адрес двойников становится адресом всех, адрес подсети прежнего — с резолвера прочь
-    try:
-        c.resolver.moving_promote(IfName(old))
-    except (ApiError, HostRefused) as e:
-        log.warning("переезд: DNS пользователей не переписан: %s", e)
+    alone("DNS пользователей не переписан", lambda: c.resolver.moving_promote(IfName(old)))
     if target is not None:
         # поколение основного — до цели, идентификатор протокола установки — до поколения поставки (он вморожен в
         # ссылки: такими рождаются все следующие устройства); не вышло — доведут старт, такт и подготовка
-        _gen.tail(c)
+        alone("запись поколения", lambda: _gen.tail(c))
         return
     if g.target is not None:
         # залежалая цель у переезда кнопкой — прочь: поколение основного не меняется
-        try:
-            c.host.awg_gen_put(int(g.applied), None)
-        except (ApiError, HostRefused) as e:
-            log.warning("переезд: залежалая цель поколения AmneziaWG не снята: %s", e)
+        alone("залежалая цель поколения AmneziaWG не снята", lambda: c.host.awg_gen_put(int(g.applied), None))
 
 
 def restart_tick(c: Ctx) -> None:
@@ -143,9 +170,9 @@ def after_restart(c: Ctx) -> None:
                 c.store.gen_due_put(None)
             log.warning("переезд: %s основным не стал (остановка посреди завершения) — окно остаётся, повысят "
                         "следующие включение и завершение", iface)
-    _gen.tail(c)
-    c.tail.old = True
-    retire_old(c)
+    c.tail.old = True                                   # до доводок: сбой одной не отменяет другую
+    alone("запись поколения", lambda: _gen.tail(c))
+    alone("гашение прежнего основного", lambda: retire_old(c))
 
 
 def retire_old(c: Ctx) -> None:
@@ -196,4 +223,4 @@ def needed(c: Ctx) -> None:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
 
 
-__all__ = ["Promoted", "after_restart", "needed", "promote", "restart_tick"]
+__all__ = ["Promoted", "after_restart", "alone", "needed", "promote", "restart_tick"]
