@@ -44,6 +44,8 @@ class Mem:
     же сессию не шлётся: шлюз, спросивший человека, второй раз не спросит), когда I1 сервера не прочитался."""
     sent: dict[int, str] = field(default_factory=dict)
     i1_failed_at: float | None = None
+    # I1 шлюзовой стороны по слотам: (отметка, когда прочитан, значение) — такт I1 не читает секрет линка каждые 30 с
+    link_i1: dict[int, tuple[tuple[str, ...], float, str]] = field(default_factory=dict)
 
 
 class NoI1(Exception):

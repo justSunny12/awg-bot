@@ -117,13 +117,17 @@ class Part:
             [s for s in self._reg.all() if s.kind == "slot" and s.opened and s.alive]
         for sess in targets:
             try:
-                self._role_to(sess)
+                self._role_to(sess, again=True)
             except Exception as e:                        # noqa: BLE001 — роль прочим всё равно уходит
                 log.warning("slots: слово role слоту %s: %s", sess.slot, e)
 
-    def _role_to(self, sess: Sess) -> bool:
-        """`role` сессии — если тело сменилось (первое — всегда). `False` — сессия кончилась или слота нет."""
+    def _role_to(self, sess: Sess, again: bool = False) -> bool:
+        """`role` сессии — если тело сменилось (первое — всегда). `False` — сессия кончилась или слота нет. `again`
+        — повтор при смене тела (такт, правки): сессии, чьё первое слово ещё не ушло из открытия, он не шлёт — первым
+        словом стал бы `role` раньше шага смены ключей, и шлюз закрепил бы выбор не тех ключей."""
         with self._role_lock:                             # сверка и запись одним шагом: тела не обгоняют друг друга
+            if again and sess.role_sent is None:
+                return sess.alive
             body = deliver.body(self._ctx, sess.slot)
             if body is None:
                 return False

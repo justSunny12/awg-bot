@@ -71,10 +71,13 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
     speak = bool(n) and not awaited.no_bot(snap)
     ref = _slot.ref(slot, _slot.device_name(ctx, row.device)) if speak else {}
     now = ctx.clock.moment()
+    # момент приёма, время отправки и номер дельты — счётчики (реестр владения): снимок без новостей верхних не
+    # будит; новое в нём несёт сам снимок (`gwlink_snap_N` — данные, тот же не пишется)
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return True                                   # слот сняли при живой сессии: снимок прежнего не нужен
-        ctx.store.state.snap_put(slot, stored)
+        if _news(ctx.store.state.snap_stored(slot), stored):
+            ctx.store.state.snap_put(slot, stored)
         ctx.store.state.put("gwlink_snap_rev", str(rev) if rev else "", slot)
         ctx.store.state.put("gwlink_snap_at", str(now), slot)
         ctx.store.state.put("gwlink_snap_ts", sent_at, slot)
@@ -82,6 +85,12 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
         if seen is not None:
             srvep.put(ctx, slot, seen, str(now))
     return True
+
+
+def _news(before: Mapping[str, Json], after: Mapping[str, Json]) -> bool:
+    """Есть ли в снимке новое помимо времени отправки: `ts` меняется в каждом слове и лежит ещё и отдельным ключом
+    (`gwlink_snap_ts_N`) — снимок, где сменилось только оно, не переписывается и верхних не будит."""
+    return {k: v for k, v in before.items() if k != "ts"} != {k: v for k, v in after.items() if k != "ts"}
 
 
 def _sent_at(ctx: Ctx, ts: Json) -> str:

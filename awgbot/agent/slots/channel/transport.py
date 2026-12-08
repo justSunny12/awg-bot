@@ -7,7 +7,8 @@
 (`channel.Part(ctx, transport=…)`, в сборке модуля — аргумент `transport`): соединение — `SockConn` над любым
 соединённым сокетом (например, одной стороной `socket.socketpair()`), вторая сторона — у теста.
 
-Все ожидания — сроками ввода-вывода (`select`), а не часами: слушатель не спит. Закрытие соединения из другого
+Все ожидания — сроками ввода-вывода (`select`): слушатель не спит; срок чтения строки сверяется с монотонными
+часами соединения (`clock`, по умолчанию `time.monotonic`) на каждом шаге — и при данных, и без них. Закрытие соединения из другого
 потока (`close`) будит читающий поток сразу: сокет сначала `shutdown`, потом `close`; читающий видит конец.
 """
 from __future__ import annotations
@@ -16,7 +17,8 @@ import errno
 import select
 import socket
 import threading
-from typing import Final, Protocol
+import time
+from typing import Callable, Final, Protocol
 
 from awgbot.agent.wire import envelope
 
@@ -66,9 +68,11 @@ class Transport(Protocol):
 class SockConn:
     """`Conn` над соединённым сокетом: неблокирующий сокет, ожидания — `select`."""
 
-    def __init__(self, sock: socket.socket, *, local: str, peer: str) -> None:
+    def __init__(self, sock: socket.socket, *, local: str, peer: str,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.local = local
         self.peer = peer
+        self._clock: Final = clock
         self._sock: Final = sock
         self._buf = bytearray()
         self._closed = threading.Event()
@@ -76,7 +80,9 @@ class SockConn:
         sock.setblocking(False)
 
     def readline(self, limit: int, timeout_s: float | None) -> bytes | None:
-        left = timeout_s
+        # срок — по часам, а не по пустым ожиданиям: соединение, капающее по байту без перевода строки, иначе
+        # жило бы до предела длины строки
+        deadline = None if timeout_s is None else self._clock() + timeout_s
         while True:
             nl = self._buf.find(b"\n")
             if nl >= 0:
@@ -89,16 +95,15 @@ class SockConn:
                 raise TooLong()
             if self._closed.is_set():
                 return b""
-            step = POLL_S if left is None else min(POLL_S, max(left, 0.0))
+            left = None if deadline is None else deadline - self._clock()
+            if left is not None and left <= 0:
+                return None
+            step = POLL_S if left is None else min(POLL_S, left)
             try:
                 ready, _, _ = select.select([self._sock], [], [], step)
             except (OSError, ValueError):
                 return b""
             if not ready:
-                if left is not None:
-                    left -= step
-                    if left <= 0:
-                        return None
                 continue
             try:
                 got = self._sock.recv(_CHUNK)

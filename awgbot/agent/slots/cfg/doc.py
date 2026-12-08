@@ -112,12 +112,13 @@ def followed(was: dict[str, Json], digest: str, gen_now: int) -> dict[str, Json]
     return out
 
 
-def due(ctx: Ctx, row: SlotRow) -> dict[str, Json] | None:
-    """Что отправить слоту сейчас (тело слова `cfg`), или `None`."""
+def due(ctx: Ctx, row: SlotRow, settled: tuple[desired.Want, int] | None = None) -> dict[str, Json] | None:
+    """Что отправить слоту сейчас (тело слова `cfg`), или `None`. `settled` — желаемое и поколение, уже
+    пересчитанные в этом ходе (`settle`): второй раз шлюзовая сторона линка не читается."""
     snap = ctx.store.state.snap(row.id)
     if snap is None or snap.cfg is None:
         return None
-    want, n = settle(ctx, row)
+    want, n = settled if settled is not None else settle(ctx, row)
     have = dict(snap.cfg.prints)
     was = ack(ctx, row.id)
     if not diff(was, want.prints, want.digest, have):

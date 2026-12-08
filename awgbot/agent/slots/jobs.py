@@ -13,6 +13,10 @@
 Первые ходы `slots.lanmap` и `slots.smb` — на старте: образы хоста производны от базы, а её могли сменить без
 агента (возврат копии) или образ потерять.
 
+Действуют над хостом (`acts = "host"`): `slots.lanmap`, `slots.smb`, `slots.rekey_commit`, `slots.links`. Такт
+живости делает шаги над хостом (сроки смены ключей и заявок, повтор возврата линка, I1) рядом со снятием сессий —
+пометить его целиком нельзя.
+
 Сетевых запросов наружу у тактов нет (канал ходит внутри своих линков) — сдвиг ставится только против одновременного
 хода тактов. Слот чужой линии такты доставки пропускают сами части (сессии у него нет).
 """
@@ -63,8 +67,8 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
             Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
             Job(DRIFT, Period("monitor"), drift),
             Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host", at_start=True),
-            Job(SMB, Period("monitor"), smb, wake=("devices",), at_start=True),
-            Job(REKEY_COMMIT, OnDemand(), rekey_commit))
+            Job(SMB, Period("monitor"), smb, wake=("devices",), acts="host", at_start=True),
+            Job(REKEY_COMMIT, OnDemand(), rekey_commit, acts="host"))
 
 
 def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:

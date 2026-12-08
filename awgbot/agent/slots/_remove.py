@@ -15,7 +15,8 @@
 двойника): шлюз тот же, слот переходит на остающуюся запись. Пары нет или уходят обе записи (вторая уже прошла уход
 в этой же транзакции): строка и ключи слота снимаются, как при `remove` (журнал снятых с пометкой хвоста, история
 номера у маршрутизации), трафик со слота уводит такт маршрутизации по коммиту, линк и токен бота убирает такт
-`slots.links` после коммита (`_tails`). Запись — не устройство слота: ничего.
+`slots.links` после коммита (`_tails`); там же — ключ линка в запись журнала (чтение службы хоста) и память
+состояния шлюза с записями резолвера (`GwPart.removed`). Запись — не устройство слота: ничего.
 
 Журнал снятых — для одного различения при восстановлении копии: «слотов нет, потому что сервер новый» против
 «потому что все сняли»; записи — полгода, не больше 32, запись с пометкой хвоста живёт до уборки хвоста.
@@ -35,7 +36,6 @@ from awgbot.agent.slots.store.state import REMOVED_KEEP_DAYS
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -57,21 +57,13 @@ def _withdraw(ctx: Ctx, slot: int) -> None:
             ctx.events.withdraw(t)
 
 
-def _link_gw_pub(ctx: Ctx, row: SlotRow) -> str:
-    """Открытый ключ шлюзовой стороны линка со слов ядра; не узнать — пусто."""
-    try:
-        peers = ctx.peers.show(IfName(row.link_if))
-    except (HostRefused, ApiError):
-        return ""
-    return str(peers[0].pub) if peers else ""
-
-
 def _device_pub(ctx: Ctx, device: int) -> str:
     return next((str(w.public_key) for w in ctx.devices.wire() if int(w.device) == int(device)), "")
 
 
-def _entry(ctx: Ctx, row: SlotRow, *, tail: bool) -> dict[str, Json]:
-    rec: dict[str, Json] = {"slot": row.id, "link_gw_pub": _link_gw_pub(ctx, row),
+def _entry(ctx: Ctx, row: SlotRow, *, tail: bool, pub: str) -> dict[str, Json]:
+    """Запись журнала снятых; у хвоста ключ линка допишет уборка (`_tails.sweep`) до снятия линка."""
+    rec: dict[str, Json] = {"slot": row.id, "link_gw_pub": pub,
                             "device_pub": _device_pub(ctx, row.device), "at": str(ctx.clock.moment())}
     if tail:
         rec["tail"] = {"link_if": row.link_if, "port": row.link_port, "cidr": row.link_cidr}
@@ -114,7 +106,7 @@ def remove(ctx: Ctx, slot: int) -> Removed:
         except (ApiError, HostRefused) as e:
             log.warning("slots: трафик со слота %s не уведён: %s", row.id, e)
             raise ApiError("failed", {"why": SWITCH}) from None
-        rec = _entry(ctx, row, tail=False)               # ключ линка — до смены ключей и снятия линка
+        rec = _entry(ctx, row, tail=False, pub=_tails.link_gw_pub(ctx, row.link_if))  # до смены ключей и снятия линка
         ctx.parts.rekey.abort(SlotId(row.id))
         ctx.parts.link.drop(SlotId(row.id), row.link_if, row.link_port, row.link_cidr, first)
         with ctx.store.tx(immediate=True):
@@ -152,7 +144,7 @@ def leaving(ctx: Ctx, device: DeviceId, archive: bool) -> None:
         if stays:
             ctx.store.rows.device_put(row.id, stays[0])
             return
-        _forget(ctx, row, _entry(ctx, row, tail=True))
+        _forget(ctx, row, _entry(ctx, row, tail=True, pub=""))
     ctx.live.forget(row.id)
 
 

@@ -101,11 +101,13 @@ def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Ses
     slot = SlotId(sess.slot)
     parts: list[tuple[str, Words]] = []
     ups: tuple[Rider, ...] = ()
+    took = False                                          # вытеснила открытую сессию слота
     try:
         # смена сессий слота — по очереди: закрытие прежней (запись, `closed` частей) не идёт поперёк открытия новой
         with reg.turn(slot):
             old = reg.put(sess)
             if old is not None:
+                took = old.opened
                 old.close()
                 log.info("slots: новая сессия слота %s вытеснила прежнюю", slot)
             if not record.opened(ctx, slot, sess.agent, sess.line, lambda: line_state.back(ctx, slot, sess.agent)):
@@ -125,10 +127,12 @@ def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Ses
     finally:
         sess.close()
         with reg.turn(slot):
-            # вытесненная сессия своего закрытия не пишет и частям не сообщает: слот уже у новой
-            if reg.off(sess) and sess.opened:
+            # вытесненная сессия своего закрытия не пишет и частям не сообщает: слот уже у новой; новая, что сама не
+            # открылась (отказ базы, сбой частей), закрывает за вытесненную — иначе запись о сессии и память частей
+            # и верхних жили бы до следующего подключения шлюза
+            if reg.off(sess) and (sess.opened or took):
                 record.closed(ctx, slot)
-                _closed(ctx, slot, parts, ups)
+                _closed(ctx, slot, parts if sess.opened else providers(ctx), ups if sess.opened else riders(ctx))
         log.info("slots: сессия слота %s закрыта", slot)
 
 

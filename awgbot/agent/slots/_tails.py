@@ -26,7 +26,8 @@
 Уборка (`sweep`): сначала токены — по номеру под замком переходов, с файлом секретов, перечитанным под ним:
 перенос токена заявки, чей код принят (`BotPart.carry` ровно того значения, что сверено; перенесённый — документ
 слота сейчас), затем секреты-хвосты номера прочь; затем линк — как в `remove` (линк обвязки — на новые ключи,
-прочие — прочь), пометка снимается после удачного шага. Секрет слота без строки снимается токенной частью
+прочие — прочь), пометка снимается после удачного шага; хвост ухода записи — с ключом линка в записи журнала,
+прочитанным до снятия, и памятью состояния шлюза прочь (`GwPart.removed`), как при `remove`. Секрет слота без строки снимается токенной частью
 независимо от того, убран ли линк (он хвост всегда). Файл секретов читается один раз на проход (и ещё раз под
 замком — только у номеров, где есть что решать); `numbers` — один раз; каталог AWG — один раз на кандидатов (и
 ещё раз под замком — у номера, где есть что решать). Линк хвоста и штамп без заявки решаются и
@@ -52,6 +53,7 @@ from awgbot.agent.slots._slot import base_link, link_name
 from awgbot.agent.slots.model import BOT_TOKENS, JOIN_BOT_TOKENS, LINK_CIDRS, LINK_PORTS, SLOTS_MAX, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -214,32 +216,49 @@ def sweep(ctx: Ctx) -> None:
     except (ApiError, HostRefused) as e:
         log.warning("slots: хвосты линков без каталога AWG: %s", e)
     for n in sorted(tails):
-        _link(ctx, n)
+        if _link(ctx, n):
+            # уход записи устройства этого не делал (без шагов службы хоста в транзакции устройства): память
+            # состояния шлюза и записи резолвера администратора — как при снятии
+            last = not ctx.store.rows.all()
+            _slot.later("записи резолвера администратора", partial(ctx.parts.gw.removed, SlotId(n), last))
     for n in stamps:
         _unstamp(ctx, n)
 
 
-def _link(ctx: Ctx, n: int) -> None:
+def link_gw_pub(ctx: Ctx, link_if: str) -> str:
+    """Открытый ключ шлюзовой стороны линка со слов ядра (чтение службы хоста); не узнать — пусто."""
+    try:
+        peers = ctx.peers.show(IfName(link_if))
+    except (HostRefused, ApiError):
+        return ""
+    return str(peers[0].pub) if peers else ""
+
+
+def _link(ctx: Ctx, n: int) -> bool:
     """Линк хвоста номера `n` — прочь; пометка снимается после удачного шага. Под замком переходов: свободен ли номер
-    и есть ли хвост — перечитано под ним."""
+    и есть ли хвост — перечитано под ним. Ответ — снята ли пометка журнала (хвост ухода записи устройства убран).
+    Ключ линка в запись журнала — здесь, до снятия линка: уход записи службу хоста не зовёт."""
     base = base_link(ctx)
     with ctx.live.lock:
         tail = marked(ctx).get(n)
+        journal = tail is not None
         if tail is None:
             try:
                 tail = configured(ctx).get(n)
             except (ApiError, HostRefused) as e:
                 log.warning("slots: хвост линка слота %s без каталога AWG: %s", n, e)
-                return
+                return False
         if tail is None:
-            return                                        # номер занят выдачей или хвоста уже нет
+            return False                                  # номер занят выдачей или хвоста уже нет
+        pub = link_gw_pub(ctx, tail.link_if) if journal else ""
         try:
             ctx.parts.link.drop(SlotId(n), tail.link_if, tail.port, tail.cidr,
                                 base is not None and tail.link_if == base)
         except (HostRefused, ApiError) as e:
             log.warning("slots: линк хвоста слота %s не убран: %s", n, e)
-            return
-        _unmark(ctx, n)
+            return False
+        _unmark(ctx, n, pub)
+    return journal
 
 
 def _stamp(ctx: Ctx, n: int, heads: Mapping[str, Head]) -> Tail | None:
@@ -303,14 +322,17 @@ def _drop_token(ctx: Ctx, n: int, name: str) -> None:
         log.warning("slots: токен бота хвоста слота %s не убран: %s", n, e)
 
 
-def _unmark(ctx: Ctx, n: int) -> None:
+def _unmark(ctx: Ctx, n: int, pub: str = "") -> None:
+    """Пометка хвоста номера `n` снята; ключ линка, прочитанный до снятия, — в запись, где его нет."""
     with ctx.store.tx(immediate=True):
         items: list[dict[str, Json]] = []
         for rec in ctx.store.state.removed():
             if rec.get("slot") == n and "tail" in rec:
                 rec = {k: v for k, v in rec.items() if k != "tail"}
+                if pub and not rec.get("link_gw_pub"):
+                    rec["link_gw_pub"] = pub
             items.append(rec)
         ctx.store.state.removed_put(items)
 
 
-__all__ = ["Tail", "configured", "join_token_name", "marked", "numbers", "stamped", "sweep", "token_name", "tokened"]
+__all__ = ["Tail", "configured", "join_token_name", "link_gw_pub", "marked", "numbers", "stamped", "sweep", "token_name", "tokened"]

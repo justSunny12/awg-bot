@@ -23,7 +23,7 @@ from typing import Callable, Final, Mapping, Sequence
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.cfg import ack, chport, doc, drift
+from awgbot.agent.slots.cfg import ack, chport, desired, doc, drift
 from awgbot.agent.slots.model import CHANNEL_PORT, Cfg, ChannelPorts, Drift, OldUplink, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire.gwchan.kinds import Message
@@ -80,8 +80,8 @@ class Part:
             if row.id in live:
                 self._step(f"доставка документа слоту {row.id}", functools.partial(self._deliver, row))
 
-    def _deliver(self, row: SlotRow) -> None:
-        body = doc.due(self._ctx, row)
+    def _deliver(self, row: SlotRow, settled: tuple[desired.Want, int] | None = None) -> None:
+        body = doc.due(self._ctx, row, settled)
         if body is None:
             return
         digest = str(body.get("hash") or "")
@@ -99,9 +99,21 @@ class Part:
         c = self._ctx
         self._step("порт канала", lambda: chport.tick(c))
         self._step("подстановки адреса сервера", lambda: c.parts.gw.srv_ep_reset())
-        self.settle(None)
-        self.deliver(None)
+        self._settle_deliver()
         return None
+
+    def _settle_deliver(self) -> None:
+        """Пересчёт всех пригодных слотов и доставка живым одним ходом: желаемое слота собирается раз (шлюзовая
+        сторона линка — секрет у службы хоста — читается раз на слот за ход), доставка берёт уже пересчитанное."""
+        with self._lock:
+            live = set(self._live)
+        for row in self._rows(None):
+            self._step(f"документ слота {row.id}", functools.partial(self._settle_one, row, row.id in live))
+
+    def _settle_one(self, row: SlotRow, live: bool) -> None:
+        settled = doc.settle(self._ctx, row)
+        if live:
+            self._step(f"доставка документа слоту {row.id}", functools.partial(self._deliver, row, settled))
 
     def drift_tick(self) -> None:
         with self._lock:
@@ -120,8 +132,7 @@ class Part:
     def _port_moved(self) -> None:
         """Порт канала сменили: прежний остаётся в слушателях, новый уходит шлюзам в разделе `env`."""
         chport.tick(self._ctx)
-        self.settle(None)
-        self.deliver(None)
+        self._settle_deliver()
 
     def _step(self, what: str, fn: Callable[[], object]) -> None:
         try:

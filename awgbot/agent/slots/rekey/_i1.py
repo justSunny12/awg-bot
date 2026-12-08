@@ -35,6 +35,7 @@ WINDOW_S: Final = (30 * 60, 6 * 3600)      # первая попытка — в 
 RETRY_S: Final = 24 * 3600                 # повтор после неудачи (4.2.0) …
 RETRY_JITTER: Final = 0.4                  # … со сдвигом ±40 %
 TRIES_WARN: Final = 3                      # столько неудач — строка карточки «не встало трижды» (4.2.0)
+RECHECK_S: Final = 3600                    # I1 линка, правленый руками мимо записей слота, такт заметит не позже
 _JOIN_LIVE: Final = frozenset({"waiting", "connected", "accepted", "closing"})
 
 
@@ -104,6 +105,28 @@ def _active(ctx: Ctx) -> int | None:
     return None if got is None else int(got)
 
 
+def _mark(ctx: Ctx, row: SlotRow) -> tuple[str, ...]:
+    """Что меняет шлюзовую сторону линка шагами агента: сам линк и устройство, запись смены ключей (стадия, итог,
+    отзыв), заявка сопряжения слота. Отметка сменилась — прочитанный I1 больше не верен."""
+    return (str(row.link_if), str(row.device), ctx.store.state.text("gwlink_rekey", row.id) or "",
+            ctx.store.state.text("gw_join", row.id) or "")
+
+
+def _link_i1(ctx: Ctx, mem: _flow.Mem, row: SlotRow) -> tuple[bool, str]:
+    """I1 шлюзовой стороны глазами такта: секрет линка читается заново, когда сменилась отметка записи (`_mark`) или
+    прочитанному больше `RECHECK_S`; иначе — прочитанное. Не прочитано — память слота снята."""
+    mark, now = _mark(ctx, row), ctx.monotonic()
+    got = mem.link_i1.get(row.id)
+    if got is not None and got[0] == mark and now - got[1] < RECHECK_S:
+        return True, got[2]
+    ok, cur = _flow.link_i1(ctx, row)
+    if ok:
+        mem.link_i1[row.id] = (mark, now, cur)
+    else:
+        mem.link_i1.pop(row.id, None)
+    return ok, cur
+
+
 def tick(ctx: Ctx, mem: _flow.Mem) -> None:
     """Шаг такта `slots.liveness`: только план и стадия; `link_next` — живой сессии сразу."""
     ok, want = _flow.server_i1(ctx, mem, cached=True, backoff_s=READ_FAIL_BACKOFF_S)
@@ -120,7 +143,7 @@ def tick(ctx: Ctx, mem: _flow.Mem) -> None:
         p = plan(ctx, row.id)
         if p.get("rid") and _rec.active(ctx, row.id):
             continue                                      # смена, начатая планом, ещё идёт: итог решит фиксация
-        got, cur = _flow.link_i1(ctx, row)
+        got, cur = _link_i1(ctx, mem, row)
         if not got or not row.device:
             continue
         if not cur:
@@ -177,4 +200,4 @@ def _none_note(ctx: Ctx, want: str, bare: bool) -> None:
         ctx.events.emit(ev.evt_gateway_link_i1_missing, "", {})
 
 
-__all__ = ["READ_FAIL_BACKOFF_S", "RETRY_JITTER", "RETRY_S", "TRIES_WARN", "WINDOW_S", "plan", "state", "tick"]
+__all__ = ["READ_FAIL_BACKOFF_S", "RECHECK_S", "RETRY_JITTER", "RETRY_S", "TRIES_WARN", "WINDOW_S", "plan", "state", "tick"]
