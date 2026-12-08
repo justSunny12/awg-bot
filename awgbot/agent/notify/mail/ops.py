@@ -69,13 +69,16 @@ class Mail:
                    smtp_host=found.smtp_host, smtp_port=found.smtp_port)
 
     def put(self, draft: Draft) -> Box:
-        # Серверы — файл настроек, учётная запись — база: одной фиксацией их не записать. Пароль снимается
-        # до серверов и встаёт после них: отказ записи настроек посередине оставляет ящик без пароля (не
-        # настроен), а не новый пароль при прежних серверах — следующее письмо понесло бы его прежнему
-        # провайдеру. Записанный ящик ещё не проверялся — отметка проверки сбрасывается.
+        """Записать ящик. Серверы — файл настроек, учётная запись — база: одной фиксацией их не записать.
+        Пароль снимается до серверов и встаёт после них: отказ записи настроек посередине оставляет ящик
+        без пароля (не настроен), а не новый пароль при прежних серверах — следующее письмо понесло бы его
+        прежнему провайдеру. Цена — окно: пока пишутся настройки, ящика нет, и `send`, `send_test`,
+        `reply` отвечают `no_box`, `unread_take` — пусто.
+
+        Адрес для писем с кодом заполняется логином, только если пуст: заданный адрес смена ящика не
+        трогает. Записанный ящик ещё не проверялся — отметка проверки сбрасывается."""
         login = draft.login.strip()
         with self._store.tx():
-            was = self._store.login()
             self._store.creds_put(login, "")
         box = Box(login=login, imap_host=draft.imap_host.strip(), imap_port=Port(int(draft.imap_port)),
                   smtp_host=draft.smtp_host.strip(), smtp_port=Port(int(draft.smtp_port)))
@@ -83,9 +86,7 @@ class Mail:
         self._conf.put(IMAP_PORT, int(box.imap_port))
         self._conf.put(SMTP_HOST, box.smtp_host)
         self._conf.put(SMTP_PORT, int(box.smtp_port))
-        # адрес для кода, который шёл за прежним ящиком, идёт за новым; заданный отдельно — остаётся
-        address = str(self._conf.get(RESUME_ADDRESS) or "").strip()
-        if not address or address == was:
+        if not str(self._conf.get(RESUME_ADDRESS) or "").strip():
             self._conf.put(RESUME_ADDRESS, login)
         with self._store.tx():
             self._store.creds_put(login, draft.password)

@@ -29,6 +29,7 @@ class _Conn:
     folders: dict[str, list[tuple[str, str]]] = {}
     fail_select: dict[str, BaseException] = {}           # папка → сбой её выбора
     fail_fetch: dict[tuple[str, int], BaseException] = {}  # (папка, номер письма) → сбой чтения заголовка
+    fail_store: dict[tuple[str, int], BaseException] = {}  # (папка, номер письма) → отметка применена, ответа нет
 
     def __init__(self, host: str, port: int, **kw: Any) -> None:
         self.log.append((type(self).__name__, port, "context" in kw or "ssl_context" in kw))
@@ -83,6 +84,8 @@ class _Conn:
 
     def store(self, num: bytes, op: str, flag: str) -> tuple[str, list[bytes]]:
         self.log.append(("seen", self.selected, int(num)))
+        if (self.selected, int(num)) in self.fail_store:
+            raise self.fail_store[(self.selected, int(num))]
         return "OK", []
 
 
@@ -109,6 +112,7 @@ def log(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     _Conn.folders = {}
     _Conn.fail_select = {}
     _Conn.fail_fetch = {}
+    _Conn.fail_store = {}
     for cls in (SMTP4, SMTP_SSL4, IMAP44, IMAP4_SSL4):
         monkeypatch.setattr(net4, cls.__name__, cls)
     return _Conn.log
@@ -207,3 +211,17 @@ def test_the_limit_counts_over_all_folders(log):
                      "Junk": [("CODE-DUMMY2", "b@example.org"), ("CODE-DUMMY3", "c@example.org")]}
     assert _net.Smtp().unread(box(), 2) == [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]
     assert ("seen", "Junk", 2) not in log, "письмо сверх предела помечено прочитанным"
+
+
+def test_a_letter_marked_seen_without_an_answer_is_still_given(log):
+    """Сервер отметку применил, ответ не пришёл в срок: письмо уже прочитано, и отказ потерял бы код."""
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")]}
+    _Conn.fail_store = {("INBOX", 1): TimeoutError("timed out")}
+    assert _net.Smtp().unread(box(), 10) == [("CODE-DUMMY1", "a@example.org")]
+    assert ("seen", "INBOX", 1) in log
+
+
+def test_a_failed_mark_on_a_later_letter_keeps_it_and_the_ones_before(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]}
+    _Conn.fail_store = {("INBOX", 2): TimeoutError("timed out")}
+    assert _net.Smtp().unread(box(), 10) == [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]

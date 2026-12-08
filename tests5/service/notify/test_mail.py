@@ -107,13 +107,20 @@ def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st):
     assert st.api.secret() is None, "новый пароль остался при прежних серверах"
 
 
-def test_the_code_address_follows_the_box_unless_set_apart(st):
+def test_a_new_box_keeps_the_code_address_already_set(st):
     st.api.put(draft())
     st.api.put(draft(login="other@example.org"))
-    assert st.api.resume_where().address == "other@example.org", "адрес для кода остался за прежним ящиком"
+    assert st.api.resume_where().address == LOGIN, "смена ящика переписала заданный адрес для кода"
     st.conf.put(mail_model.RESUME_ADDRESS, "codes@example.org")
     st.api.put(draft(login="third@example.org"))
-    assert st.api.resume_where().address == "codes@example.org", "заданный отдельно адрес для кода затёрт"
+    assert st.api.resume_where().address == "codes@example.org", "смена ящика переписала заданный адрес для кода"
+
+
+def test_an_empty_code_address_is_filled_with_the_new_login(st):
+    st.api.put(draft())
+    st.conf.put(mail_model.RESUME_ADDRESS, "")
+    st.api.put(draft(login="other@example.org"))
+    assert st.conf.get(mail_model.RESUME_ADDRESS) == "other@example.org", "пустой адрес для кода не заполнен логином"
 
 
 def test_forget_removes_the_box_and_says_if_there_was_one(st):
