@@ -21,6 +21,7 @@
 #   MIN= (только guard — окно для метки отката)   carry <JSON> (только revert)
 #   step out | step code | step told | step data ok|partial
 #   changed <имя> peers|full     halted <юнит>:<down|none|kept>
+#   host <ключ> (раздел файлов настроек хоста вернётся другим — prevetc.sh, до замены файлов)
 # Файл root, но sha256 снимка его не покрывает: шапка не по форме — строка и журнал
 # прочь, ничего не тронуто; незнакомая или оборванная строка шага пропускается.
 

@@ -215,3 +215,91 @@ def test_a_unit_present_but_idle_at_the_snapshot_is_disabled_as_before(tmp_path)
     assert f"systemctl disable --now {GW}" in log and not [c for c in log if c.startswith("gw-setup")], log
     assert host.unit_file.read_text(encoding="utf-8") == UNIT_TEXT
 
+
+@pytest.mark.parametrize("snapped", [False, True], ids=["no-dir-at-the-snapshot", "same-list-at-the-snapshot"])
+def test_the_firewall_list_is_compared_before_the_plumbing_script_takes_it_away(tmp_path, snapped):
+    """Скрипт обвязки, снимая шлюз, подключённый после снимка, уносит firewall.env: сравнение — до него.
+    Каталога на момент снимка не было — список, заведённый после, потерян (одна строка); был тот же — ни строки."""
+    host = _GwFiles(tmp_path)
+    host.unit_file.unlink()
+    host.unit_set(GW, enabled=False, active=False)
+    if not snapped:
+        shutil.rmtree(host.gwetc)
+    host.updated()
+    host.unit_file.write_text(UNIT_TEXT, encoding="utf-8")
+    host.etc_put()
+    host.unit_set(GW, enabled=True, active=True)
+    r = host.rollback()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert any(c.startswith("gw-setup --rollback") for c in host.log())
+    assert r.stderr.count("список адресов SSH-доступа шлюза вернулся к виду на момент снимка") == (0 if snapped else 1), \
+        r.stderr
+
+
+def test_plumbing_connected_after_the_snapshot_is_removed_even_when_the_awg_dir_of_the_snapshot_is_out_of_shape(tmp_path):
+    host = _connected_later(tmp_path)
+    meta = host.snap / "meta"
+    meta.write_text("".join(("AWGDIR=relative/dir" if ln.startswith("AWGDIR=") else ln) + "\n"
+                            for ln in meta.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+    host.rollback()
+    log = host.log()
+    assert [c for c in log if c.startswith("gw-setup --rollback unit=yes")], log
+    assert log.index(f"systemctl stop {GW}") < next(i for i, c in enumerate(log) if c.startswith("gw-setup"))
+    assert not host.unit_file.exists()
+
+
+def test_a_failed_start_of_the_plumbing_is_not_tried_again_by_the_reapply(tmp_path):
+    """Обвязка по снимку работала, сейчас лежит, её юнит вернулся другим, запуск отказал: второго прогона
+    (перевыставления) и второго предупреждения нет."""
+    host = _GwFiles(tmp_path)
+    host.updated()
+    host.unit_set(GW, enabled=True, active=False)
+    host.unit_file.write_text(UNIT_TEXT + 'Environment="AWG_GW_DUMMY=1"\n', encoding="utf-8")
+    r = host.rollback(env={"GW_START_RC": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.gw_runs() == [f"systemctl start {GW}"], host.did()
+    assert sum(1 for ln in r.stderr.splitlines() if GW in ln) == 1, r.stderr
+
+
+# ── обрыв после замены файлов хоста ─────────────────────────────────────────
+
+_CUT = ('eval "$(declare -f prev_host_put | sed \'1s/^prev_host_put/_cut_host_put/\')"\n'
+        'prev_host_put() { _cut_host_put; kill -9 $$; }\n')
+
+
+def _cut_then_settle(host) -> subprocess.CompletedProcess:
+    """Возврат убит сразу после замены файлов хоста; следующая команда доводит его по журналу."""
+    hook = host.tmp / "hook.sh"
+    was = hook.read_text(encoding="utf-8")
+    hook.write_text(was + _CUT, encoding="utf-8")
+    r = host.rollback()
+    assert r.returncode == -9, r.stdout + r.stderr
+    hook.write_text(was, encoding="utf-8")
+    host.calls.write_text("", encoding="utf-8")
+    r = host.run("rollback")
+    assert r.returncode == 0 and not (host.rootdir / "prev-return").exists(), r.stdout + r.stderr
+    return r
+
+
+def test_a_cut_after_the_plumbing_files_still_reloads_and_reapplies_in_the_settle(tmp_path):
+    host = _GwFiles(tmp_path)
+    was = host.gw_files()
+    host.updated()
+    host.unit_file.write_text(UNIT_TEXT + 'Environment="AWG_GW_DUMMY=1"\n', encoding="utf-8")
+    _cut_then_settle(host)
+    did = host.did()
+    assert host.gw_files() == was
+    assert host.gw_runs() == [f"systemctl restart {GW}"], did
+    assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {GW}"), did
+
+
+def test_a_cut_after_the_resolver_dropin_still_restarts_the_resolver_in_the_settle(tmp_path):
+    from tests5.scripts.update.test_rollback_host_files import DNSMASQ, DROPIN, _Host
+    host = _Host(tmp_path).updated()
+    host.live()
+    host.put(host.d["DNSMASQ_DROPIN_DIR"] / "awgbot-resolver.conf", DROPIN + "RestartSec=1\n")
+    _cut_then_settle(host)
+    did = host.did()
+    assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {DNSMASQ}"), did
+    assert host.host_files() == host.host_before
+

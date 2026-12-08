@@ -248,19 +248,17 @@ prev_host_stage() {  # файлы снимка — рядом с местом; 1
 prev_host_put() {  # нынешние файлы перечня → снимковые (лишнее прочь); PH_CHANGED — ключи, что сменились; 1 — легло не всё
     local key had dir rest stage f rc=0 was old
     local -a pa
-    PH_GW_FW=0
+    ph_changed_journal
     while read -r key had dir rest; do
         read -r -a pa <<< "$rest"
         stage="$(ph_stage_of "$dir" "$rest")"
         if [[ "$rest" == "-" ]]; then
             ph_old_back "$dir"
-            # список SSH-доступа шлюза — до замены каталога: после неё сравнивать уже не с чем
-            if [[ "$key" == "awg-gw" ]] && ! ph_same_file "$dir/firewall.env" "$stage/firewall.env"; then PH_GW_FW=1; fi
             if [[ "$had" != "1" && ! -d "$dir" ]]; then continue; fi       # не было и нет
             if [[ "$had" == "1" && -d "$dir" && "$(ph_sums "$dir")" == "$(ph_sums "$stage")" ]]; then
                 rm -rf "$stage"; continue                                   # тот же
             fi
-            PH_CHANGED="$PH_CHANGED$key "
+            ph_changed_add "$key"
             if [[ "$had" == "1" ]]; then
                 old="$(ph_old_of "$dir")"
                 rm -rf "$old"
@@ -274,7 +272,7 @@ prev_host_put() {  # нынешние файлы перечня → снимко
         fi
         if [[ -d "$stage" ]]; then was="$(ph_sums "$stage" "${pa[@]}")"; else was=""; fi
         if [[ "$(ph_sums "$dir" "${pa[@]}")" == "$was" ]]; then rm -rf "$stage"; continue; fi
-        PH_CHANGED="$PH_CHANGED$key "
+        ph_changed_add "$key"
         while IFS= read -r f; do rm -f "$f"; done < <(ph_files "$dir" "${pa[@]}")
         if [[ -d "$stage" ]]; then
             for f in "$stage"/* "$stage"/.[!.]*; do
@@ -288,6 +286,36 @@ prev_host_put() {  # нынешние файлы перечня → снимко
 }
 
 ph_changed() { [[ "$PH_CHANGED" == *" $1 "* ]]; }
+
+ph_changed_add() {  # ph_changed_add КЛЮЧ — раздел вернётся другим: в PH_CHANGED и в журнал возврата, ДО замены его файлов
+    # После замены «вернулся другим» уже не вычислить: оборванный после неё возврат доводка закончила бы без
+    # перечитывания юнитов, перезапуска служб и перевыставления обвязки — строка журнала держит это знание
+    ph_changed "$1" || PH_CHANGED="$PH_CHANGED$1 "
+    prev_return_note "host $1"
+}
+
+ph_changed_journal() {  # разделы, записанные в журнал оборванным проходом возврата, — в PH_CHANGED
+    # строка журнала не по форме или ключ не из перечня этой роли — мимо: ключ идёт в имена служб и файлов
+    local k
+    for k in $(prev_return_lines host); do
+        [[ "$k" =~ ^[a-z][a-z-]{0,31}$ ]] || continue
+        ph_entry "$k" >/dev/null || continue
+        ph_changed "$k" || PH_CHANGED="$PH_CHANGED$k "
+    done
+    return 0
+}
+
+ph_gw_fw_note() {  # до снятия обвязки и замены файлов: список SSH-доступа шлюза (firewall.env) вернётся другим → PH_GW_FW=1
+    # Скрипт обвязки, снимая обвязку шлюза, подключённого после снимка, уносит файл в .bak: сравнение после
+    # этого сказало бы о потере там, где её нет, и промолчало бы там, где она есть
+    local entry key dir rest
+    PH_GW_FW=0
+    entry="$(ph_entry awg-gw)" || return 0
+    grep -q '^HOST=awg-gw ' "$PREV_DATA/meta" 2>/dev/null || return 0
+    read -r key dir rest <<< "$entry"
+    if ! ph_same_file "$dir/firewall.env" "$PREV_DATA/host/awg-gw/firewall.env"; then PH_GW_FW=1; fi
+    return 0
+}
 
 ph_same_file() {  # ph_same_file A B — 0: обоих нет или оба есть и равны побайтно
     if [[ ! -e "$1" && ! -e "$2" ]]; then return 0; fi
@@ -310,6 +338,11 @@ ph_gw_reapply() {  # обвязка шлюза, чьи каталог или ю�
 }
 
 prev_host_apply() {  # после возврата файлов и интерфейсов: службы, чьи настройки вернулись другими, — к ним
+    if [[ "$PH_GW_FW" == "1" ]]; then
+        # до проверки «ничего не сменилось»: каталог мог уйти со снятием обвязки, а не с заменой файлов;
+        # шлюз следует за портом sshd сам; адреса же, добавленные после обновления, ушли вместе с файлом
+        warn "список адресов SSH-доступа шлюза вернулся к виду на момент снимка — адреса, добавленные после обновления, потеряны"
+    fi
     [[ "$PH_CHANGED" != " " ]] || return 0
     local f
     if ph_changed dnsmasq-unit; then systemctl daemon-reload 2>/dev/null || true; fi
@@ -349,10 +382,6 @@ prev_host_apply() {  # после возврата файлов и интерф�
         warn "список адресов SSH-доступа и таблица файервола вернулись к виду на момент снимка — адреса, добавленные после обновления, потеряны; таблицу применит $who при запуске"
     fi
     if ph_changed awg-gw || ph_changed gw-unit; then ph_gw_reapply; fi
-    if [[ "$PH_GW_FW" == "1" ]]; then
-        # шлюз следует за портом sshd сам; адреса же, добавленные после обновления, ушли вместе с файлом
-        warn "список адресов SSH-доступа шлюза вернулся к виду на момент снимка — адреса, добавленные после обновления, потеряны"
-    fi
     if ph_changed sysctl; then
         # снятый файл значений из ядра не убирает — их прежняя версия ставит сама при надобности
         local entry key dir rest

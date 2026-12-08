@@ -176,8 +176,9 @@ def test_a_wipe_takes_no_snapshot_for_a_store_kind_change(tmp_path):
     assert not host.snap.exists()
 
 
-def test_a_kind_line_missing_from_the_new_code_cancels_the_update(tmp_path):
-    host = _within_line(tmp_path)
+@pytest.mark.parametrize("cross", [False, True], ids=["within-line", "crossing-the-floor"])
+def test_a_kind_line_missing_from_the_new_code_cancels_the_update(tmp_path, cross):
+    host = _Ui(tmp_path) if cross else _within_line(tmp_path)
     host.kinds(new=None, old=UI_KIND)
     r = host.run("__post_update", "0")
     assert r.returncode == 1, r.stdout + r.stderr

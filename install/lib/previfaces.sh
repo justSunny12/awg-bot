@@ -62,7 +62,8 @@ IFACE_LIFE=""             # ответ iface_unit_life
 IFACE_HALTED=" "          # «юнит:исход» остановленных до замены файлов (iface_fixed_halt): после неё — запустить;
                           # исход — down: интерфейс снят, none: его в ядре не было, kept: снять не вышло
 IFACE_IDLE=" "            # юниты обвязки, которые iface_fixed_halt не тронул: не работают и не работали
-IFACE_STARTED=" "         # юниты, которые iface_units_settle запустил (или поставил в очередь): второй раз их не трогают
+IFACE_STARTED=" "         # юниты, которые iface_units_settle запускал (с любым исходом): второй раз их не трогают
+IFACE_GW_GONE=" "         # юниты обвязки шлюза, которую iface_gw_unsnapped_drop снимал скриптом
 
 # ── юниты интерфейсов ────────────────────────────────────────────────────────
 iface_conf_names() {  # iface_conf_names КАТАЛОГ… — имена интерфейсов по файлам *.conf, по строке
@@ -265,19 +266,20 @@ iface_syncconf() {  # iface_syncconf КАТАЛОГ ИМЯ — пиры конф
     return "$rc"
 }
 
-iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛОГ КАТАЛОГ_СНИМКА — юниты, которых на момент снимка не было: стоп и с автозагрузки
-    # До замены файлов: остановке интерфейса (awg-quick down, --down скрипта линка) нужен его конфиг.
-    local u gone=" "
-    # Обвязка шлюза, подключённого после снимка: файл её юнита на месте, а в снимке (раздел gw-unit) его нет.
-    # Остановка юнита сняла бы только прогон, а линк, таблицы, маршруты и каталог обвязки остались бы под
-    # базой, которая о шлюзе не знает: их снимает скрипт обвязки кода на месте (возвращённой версии), как
-    # любой прогон обвязки после возврата. Признак — из файлов снимка, а не из перечня юнитов: у шлюза,
-    # подключённого после снимка, на момент снимка могло не быть ни одного юнита интерфейса
+iface_gw_unsnapped_drop() {  # обвязка шлюза, подключённого после снимка, — снять целиком скриптом обвязки (IFACE_GW_GONE)
+    # Файл её юнита на месте, а в снимке (раздел gw-unit) его нет. Остановка юнита сняла бы только прогон, а
+    # линк, таблицы, маршруты и каталог обвязки остались бы под базой, которая о шлюзе не знает: их снимает
+    # скрипт обвязки кода на месте (возвращённой версии), как любой прогон обвязки после возврата. Признак —
+    # из файлов снимка, а не из перечня юнитов: у шлюза, подключённого после снимка, на момент снимка могло не
+    # быть ни одного юнита интерфейса. До замены файлов и при любом каталоге конфигов AWG в снимке: замена
+    # файлов хоста уберёт файл юнита, и без снятия линк остался бы без юнита
+    local u
+    IFACE_GW_GONE=" "
     for u in $IFACE_FIXED_UNITS; do
         [[ -f "${UNIT_PATH%/*}/$u" ]] || continue
         grep -qx 'HOST=gw-unit 1' "$PREV_DATA/meta" 2>/dev/null || continue
         [[ ! -e "$PREV_DATA/host/gw-unit/$u" ]] || continue
-        gone="$gone$u "
+        IFACE_GW_GONE="$IFACE_GW_GONE$u "
         # идущий прогон отпускает замок обвязки: снятию нужен он; отказ остановки скажет отказ снятия
         systemctl stop "$u" >/dev/null 2>&1 || true
         if sh "$INSTALL_DIR/install/routing-gw-setup.sh" --rollback >/dev/null 2>&1; then
@@ -287,12 +289,19 @@ iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛ
             iface_unit_drop "$u"
         fi
     done
+    return 0
+}
+
+iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛОГ КАТАЛОГ_СНИМКА — юниты, которых на момент снимка не было: стоп и с автозагрузки
+    # До замены файлов: остановке интерфейса (awg-quick down, --down скрипта линка) нужен его конфиг.
+    # Обвязку шлюза, подключённого после снимка, уже сняла iface_gw_unsnapped_drop (IFACE_GW_GONE).
+    local u
     # Перечня в снимке нет вовсе — состояние юнитов на момент снимка неизвестно
     # (systemctl тогда не отвечал): по пустому перечню ничего не останавливаем.
     grep -q '^UNIT=' "$PREV_DATA/meta" 2>/dev/null || return 0
     iface_unit_candidates "$1" "$2" | LC_ALL=C sort -u | while IFS= read -r u; do
         if grep -qF "UNIT=$u " "$PREV_DATA/meta" 2>/dev/null; then continue; fi
-        case "$gone" in *" $u "*) continue ;; esac
+        case "${IFACE_GW_GONE:- }" in *" $u "*) continue ;; esac
         iface_unit_drop "$u"
     done
     return 0
@@ -391,8 +400,8 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
                 case "$IFACE_LIFE" in activating|queued) log "юнит $u уже запускается — возврат его не ждёт"; continue ;; esac
             fi
             r=0; iface_unit_run start "$u" || r=$?
+            started="$started$u "                   # отказ — тоже: второй попытки и второй строки не будет
             if [[ "$r" -eq 1 ]]; then warn "юнит $u не запустился — journalctl -u $u -e -o short-iso"; continue; fi
-            started="$started$u "
             if [[ "$r" -eq 0 ]]; then
                 log "юнит $u запущен: $when он работал"
                 iface_up_check "$u" "$n"
