@@ -28,10 +28,10 @@ import logging
 from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
-from awgbot.agent.backups import _archive, _mail, _prints, _slots, _time
+from awgbot.agent.backups import _archive, _files, _mail, _prints, _slots, _time
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.jobs import MONTHLY
-from awgbot.agent.backups.model import ENABLED, HOST, NO_PHRASE, Made
+from awgbot.agent.backups.model import ENABLED, HOST, NO_PHRASE, Busy, Made
 from awgbot.agent.backups.store import EVENT, MONTH, NOKEY, PHRASE, PRINTS, WAITING
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events as ev
@@ -109,8 +109,25 @@ def _host_refused(ctx: Ctx, e: HostRefused, *, once: bool) -> None:
     ctx.events.emit(ev.evt_backup_refused, "", fields_)
 
 
+class Held(Exception):
+    """Подключение или смена ключей началась, пока копия писалась: файл убран, копии нет."""
+
+    def __init__(self, held: Busy) -> None:
+        super().__init__(held.kind)
+        self.held = held
+
+
 def _write(ctx: Ctx, why: Sequence[Mapping[str, Any]], made_at: Moment) -> tuple[Made, Path]:
+    """Копия в каталог. Проверка занятости до записи — без общего замка с подключением и сменой ключей: они
+    могут начаться, пока служба хоста отдаёт файлы и копия шифруется, — поэтому после записи вторая проверка.
+    Занято — файл прочь до ротации и до записи отпечатков: иначе ротация уже убрала бы прежнюю полную копию,
+    а отпечатки назвали бы снятым то, чего в каталоге нет."""
     w = _archive.write(ctx)
+    held = _slots.busy(ctx)
+    if held is not None:
+        _files.remove(w.path)
+        raise Held(held)
+    _archive.rotate(ctx.paths.copies)
     if not w.partial:
         stored = ctx.store.get_json(PRINTS)
         seen = stored.get("seen") or w.prints
@@ -140,6 +157,9 @@ def make(ctx: Ctx) -> Made:
         made, path = _write(ctx, [], made_at)
     except _archive.NoPhrase:
         raise ApiError("failed", {"why": NO_PHRASE}) from None
+    except Held as e:
+        held = e.held
+        raise ApiError("busy", {"why": held.kind, "slot": held.slot}) from None
     except HostRefused as e:
         r = e.refusal                                  # ключ `why` занят кодом отказа: причина службы хоста — `host_why`
         raise ApiError("failed", {"why": HOST, "op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail,
@@ -201,6 +221,11 @@ def missed_told(ctx: Ctx, month: str) -> None:
 
 # ── месячная ─────────────────────────────────────────────────────────────────
 
+def _wait_monthly(ctx: Ctx, held: Busy) -> None:
+    log.info("месячная копия: ждёт конца %s", held.kind)
+    ctx.timer.after(MONTHLY, BUSY_S[0], jitter=BUSY_S[1])
+
+
 def monthly(ctx: Ctx, catchup: bool) -> None:
     if not ctx.conf.get(ENABLED):
         return
@@ -216,12 +241,14 @@ def monthly(ctx: Ctx, catchup: bool) -> None:
         return                                         # копия месяца ждёт доставки событием
     held = _slots.busy(ctx)
     if held is not None:
-        log.info("месячная копия: ждёт конца %s", held.kind)
-        ctx.timer.after(MONTHLY, BUSY_S[0], jitter=BUSY_S[1])
+        _wait_monthly(ctx, held)
         return
     made_at = ctx.clock.moment()
     try:
         made, path = _write(ctx, [], made_at)
+    except Held as e:
+        _wait_monthly(ctx, e.held)
+        return
     except _archive.NoPhrase:
         log.warning("месячная копия %s не снята — ключевая фраза не задана", ym)
         if ctx.store.get(NOKEY) < ym:
@@ -294,8 +321,8 @@ def event_tick(ctx: Ctx) -> None:
     why = [w for w in (due.get("why") or []) if isinstance(w, dict)]
     try:
         made, path = _write(ctx, why, made_at)
-    except _archive.NoPhrase:
-        return
+    except (_archive.NoPhrase, Held):
+        return                                         # отметка остаётся: следующий такт отметки — после конца
     except HostRefused as e:
         _host_refused(ctx, e, once=True)
         return

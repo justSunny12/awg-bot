@@ -19,7 +19,8 @@ _EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chpo
 
 
 def busy(ctx: Ctx) -> Busy | None:
-    """Из-за чего копия сейчас ждёт; ничто — `None`."""
+    """Из-за чего копия сейчас ждёт; ничто — `None`. Состояние смены ключей слота не прочитано — как смена
+    ключей этого слота: копия с промежуточными ключами хуже копии на пять минут позже."""
     joins = ctx.slots.joins()
     if joins:
         return Busy(kind="join", slot=joins[0].slot)
@@ -28,7 +29,7 @@ def busy(ctx: Ctx) -> Busy | None:
             if ctx.slots.rekey_state(s.id).busy:
                 return Busy(kind="rekey", slot=s.id)
         except ApiError:
-            continue
+            return Busy(kind="rekey", slot=s.id)      # не узнать, идёт ли смена ключей, — не снимать: ждать
     return None
 
 

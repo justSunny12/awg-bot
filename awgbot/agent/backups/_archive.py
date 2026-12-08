@@ -178,7 +178,7 @@ def archive(ctx: Ctx) -> tuple[bytes, bool, _prints.Prints]:
 
 
 def write(ctx: Ctx) -> Written:
-    """Собрать, зашифровать и положить в каталог копий; без фразы — `NoPhrase`, файла нет."""
+    """Собрать, зашифровать и положить в каталог копий (без ротации); без фразы — `NoPhrase`, файла нет."""
     phrase = ctx.store.get(PHRASE)
     if not phrase:
         raise NoPhrase()
@@ -187,8 +187,7 @@ def write(ctx: Ctx) -> Written:
     name = f"{PREFIX}{TAG}{PARTIAL if partial else ''}-{local.strftime('%Y%m%d_%H%M%S')}{SUFFIX}"
     dst = ctx.paths.copies / name
     _files.write_private(dst, _crypto.encrypt(raw, phrase))
-    rotate(ctx.paths.copies)
-    return Written(dst, partial, prints)
+    return Written(dst, partial, prints)                   # ротацию зовёт вызывающий — после сверки занятости
 
 
 def copies(folder: Path) -> list[Path]:
