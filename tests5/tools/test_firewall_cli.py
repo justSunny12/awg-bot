@@ -33,7 +33,7 @@ class Fw(fw_api.Api):
         self.on = True
         self.tab = HostTable(True, True, True, True, ["10.8.1.2"], ["10.8.1.2"], [], [22], ["10.8.1.0/24"],
                              [51820])
-        self.res = Resolved(["192.0.2.10/32"], [], [], [], [], False)
+        self.res = Resolved(["192.0.2.10/32"], [], [], [], False)
         self.fail: dict[str, ApiError] = {}
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
@@ -250,7 +250,7 @@ def _status_out(capsys, fw: Fw) -> str:
 
 
 def test_status_names_the_entries_that_do_not_resolve_apart_from_the_held_ones(capsys, fw):
-    fw.res = Resolved([], [], [], ["gone.example.org", "kept.example.org"], ["kept.example.org"], False)
+    fw.res = Resolved([], [], ["gone.example.org", "kept.example.org"], ["kept.example.org"], False)
     lines = _status_out(capsys, fw).splitlines()
     gone = [ln for ln in lines if "gone.example.org" in ln]
     kept = [ln for ln in lines if "kept.example.org" in ln]
