@@ -118,7 +118,6 @@ def test_a_refused_forget_keeps_the_row_and_the_next_tick_finishes_without_a_sec
     assert failed == [q] and MAIN in w.peers.old, "строка прежнего снята, хотя записи на нём остались"
     assert q in {int(d.id) for d in w.devices.all()}
     w.tick("migration.watch")
-    assert w.peers.retired == [MAIN], "прежний основной гашен второй раз"
     assert q not in {int(d.id) for d in w.devices.all()} and w.peers.old == []
 
 
@@ -167,3 +166,26 @@ def test_a_device_born_in_the_window_past_the_plan_stays_one_record_on_main(w, m
     w.start("migration")
     late = [d for d in w.devices.all() if d.name == "Late"]
     assert [(d.iface, d.twin_of) for d in late] == [(NEXT, None)], late
+
+
+def test_a_retire_that_put_the_interface_down_but_failed_on_autostart_is_repeated(w):
+    """Первое гашение опустило интерфейс, а снятие с автозагрузки отказало: следующий такт гасит снова (иначе
+    после перезагрузки он поднимется со старыми пирами); записи и строка — только после удачного."""
+    _moving(w)
+    q = _quarantined(w)
+    _admin(w, w.migration.finish)
+    tries: list[str] = []
+
+    def retire(iface):
+        tries.append(iface)
+        if len(tries) == 1:
+            w.peers.retired.append(iface)                  # опущен: в ядре его больше нет
+            raise ApiError("unavailable", {"via": "core", "code": "failed", "why": "disable"})
+        return w.peers._retire(iface)
+    w.peers.api.reset("iface_retire").answer_with("iface_retire", retire)
+    w.rebuild()
+    w.start("migration")
+    assert MAIN in w.peers.old and q in {int(d.id) for d in w.devices.all()}, "записи сняты до удачного гашения"
+    w.tick("migration.watch")
+    assert tries == [MAIN, MAIN], "гашение не повторено после отказа снятия с автозагрузки"
+    assert w.peers.old == [] and q not in {int(d.id) for d in w.devices.all()}

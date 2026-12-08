@@ -66,18 +66,23 @@ def stored_name(core: Core, iface: str) -> str:
 
 def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
           holder: ProfileId | None = None, gateway: bool = False, twin_of: DeviceId | None = None,
-          bootstrap: bool = False) -> DeviceId:
+          bootstrap: bool = False, main_only: bool = False) -> DeviceId:
     """Запись и пир на интерфейсе `lane` в подсети `prefix`, прочитанной до замка; имя интерфейса в базе —
     `stored_name` в той же транзакции. `bootstrap` — отметка первого устройства администратора ложится той же
-    транзакцией и уходит с откатом."""
+    транзакцией и уходит с откатом. `main_only` — полоса взята как основная: перестала ею быть (повышение встало
+    между чтением полос и рождением) — `failed{why: restart_pending}`, записи нет."""
     peering = core.peering.get()
     with core.lock:
         address = free(core, lane, prefix)
         private, public = wgkeys.keypair()
         psk = peering.psk(lane.name)
         with core.store.tx(immediate=True):
+            stored = stored_name(core, lane.name)
+            if main_only and stored:
+                # до перезапуска настройки — от уходящего интерфейса: устройство на нём не работало бы
+                raise failed(RESTART_PENDING)
             device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
-                                       preshared_key=psk, address=address, iface=stored_name(core, lane.name),
+                                       preshared_key=psk, address=address, iface=stored,
                                        at=core.clock.moment(),
                                        holder=holder, gateway=gateway, twin_of=twin_of)
             if device is None:
@@ -146,7 +151,7 @@ def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
         full = limit != 0 and core.store.count(profile, state.show_new) >= limit
         if full and not add_slot:
             raise failed(NO_SEAT)
-        device = birth(core, profile=profile, name=name, lane=lane, prefix=prefix)
+        device = birth(core, profile=profile, name=name, lane=lane, prefix=prefix, main_only=True)
         if full:
             try:
                 limit = int(core.users.limit_raise(profile, core.store.count(profile, state.show_new),

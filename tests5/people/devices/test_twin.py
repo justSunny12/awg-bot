@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.devices.model import Lane
+from awgbot.proto.errors import ApiError
 
 from ._make import MAIN, NEXT, PREFIX
 
@@ -175,15 +176,17 @@ def test_iface_promoted_empties_the_window_names_and_names_the_rest_by_the_forme
     assert got == {d: MAIN, twin: NEXT, kept_twin: NEXT}, got
 
 
-def test_a_promotion_between_the_lane_read_and_the_birth_names_the_record_by_the_new_roles(w):
-    """Повышение встало между чтением полос (`add`, до замка) и рождением: имя у записи выбирается в транзакции
-    рождения — запись на прежнем основном носит его имя, а не пустое (пустое указало бы на новый основной)."""
+def test_a_promotion_between_the_lane_read_and_the_birth_refuses_the_add(w):
+    """Повышение встало между чтением полос (`add`, до замка) и рождением: полоса уже не основная — выдача
+    отказывает `restart_pending`, записи нет (на уходящем интерфейсе устройство не работало бы)."""
     real = w.wires.port
 
     def prefix(iface):
         w.wires.lanes = [Lane(name=NEXT)]                # повышение — между чтением и рождением
         return PREFIX[iface]
     real.reset("prefix").answer_with("prefix", prefix)
-    d = w.dev(w.user(700))
-    got = {x.device: x for x in w.devices.wire()}[d]
-    assert (got.iface, got.main) == (MAIN, False), "запись прежнего основного легла с именем по прежнему чтению"
+    p = w.user(700)
+    with pytest.raises(ApiError) as e:
+        w.dev(p)
+    assert e.value.data.get("why") == "restart_pending", e.value
+    assert w.devices.wire() == [] and w.wires.peers[MAIN] == {}, "запись легла на прежний основной"
