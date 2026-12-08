@@ -115,6 +115,8 @@ class Migration:
         # хвост завершения — только пока процесс помнит, что он есть: в покое такт базу ради него не читает. Шаги
         # независимы: отказ доводки поколения не держит гашение прежнего основного, а оба — наблюдение переезда
         c = self._c
+        if c.tail.tell is not None:
+            _promote.alone("слово о повышении", lambda: _promote.tell(c))
         if c.tail.gen:
             _promote.alone("запись поколения", lambda: _gen.tail(c))
         if c.tail.old:

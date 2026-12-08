@@ -162,16 +162,16 @@ def after_restart(c: Ctx) -> None:
     if iface:
         names = c.peers.iface_names()                   # основной первым — без службы хоста
         if names and str(names[0]) == iface:
-            fields: dict[str, object] = {"interface": iface}
-            try:
+            got: list[str] = []
+
+            def dns() -> None:
                 users = c.resolver.users()
                 if users.mode == "private" and users.dns1:
-                    fields["dns"] = str(users.dns1)      # DNS пользователей — свой резолвер
-            except (ApiError, HostRefused) as e:
-                log.info("переезд: резолвер пользователей не прочитан: %s", e)
-            with c.store.tx():
-                c.store.restart_put("", "")
-                c.events.emit(ev.evt_migration_promoted, "", fields)
+                    got.append(str(users.dns1))          # DNS пользователей — свой резолвер
+            # адрес DNS — украшение слова: его отказ не должен держать отметку (выдача устройств ждёт её снятия)
+            alone("резолвер пользователей не прочитан", dns)
+            c.tail.tell = (iface, got[0] if got else "")
+            alone("слово о повышении", lambda: tell(c))
         else:
             with c.store.tx():
                 c.store.restart_put("", "")
@@ -180,6 +180,22 @@ def after_restart(c: Ctx) -> None:
                         "следующие включение и завершение", iface)
     alone("запись поколения", lambda: _gen.tail(c))
     alone("гашение прежнего основного", lambda: retire_old(c))
+
+
+def tell(c: Ctx) -> None:
+    """«Интерфейс стал основным» и снятие ожидания перезапуска — одной транзакцией: слово одно, отметка уходит с ним.
+    Транзакция не прошла — повторяет такт наблюдения по памяти (`Tail.tell`), а не перезапуск: стойкий сбой дал бы
+    петлю перезапусков."""
+    if c.tail.tell is None:
+        return
+    iface, dns = c.tail.tell
+    fields: dict[str, object] = {"interface": iface}
+    if dns:
+        fields["dns"] = dns
+    with c.store.tx():
+        c.store.restart_put("", "")
+        c.events.emit(ev.evt_migration_promoted, "", fields)
+    c.tail.tell = None
 
 
 def retire_old(c: Ctx) -> None:
@@ -230,4 +246,4 @@ def needed(c: Ctx) -> None:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
 
 
-__all__ = ["Promoted", "after_restart", "alone", "needed", "promote", "restart_tick"]
+__all__ = ["Promoted", "after_restart", "alone", "tell", "needed", "promote", "restart_tick"]

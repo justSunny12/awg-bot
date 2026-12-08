@@ -329,8 +329,9 @@ def test_a_start_step_failing_midway_leaves_the_tick_to_complete_the_generation(
     _moving(w)
     _put_refused(w, once=False)
     _admin(w, w.migration.finish)
-    w.resolver.reset("users").raises("users", RuntimeError("DUMMY"))
     w.rebuild()
+    w.peers.api.reset("iface_names").raises("iface_names", RuntimeError("DUMMY")).answer_with(
+        "iface_names", lambda: [i.name for i in w.peers._ifaces() if i.role != "old"])
     with pytest.raises(RuntimeError):
         w.start("migration")
     _put_back(w)
@@ -355,3 +356,37 @@ def test_a_failed_drop_of_the_marks_schedules_the_restart(make, monkeypatch):
         _admin(w, w.migration.finish)
     assert w.migration.state().restart == NEXT
     assert AGAIN in w.sched("migration").requests, "отметки не сняты, а перезапуск не назначен"
+
+
+def test_a_failed_dns_read_on_the_start_does_not_hold_the_promotion_word(make):
+    w = make(supply=(2, PROTO))
+    p, _ = _moving(w)
+    _admin(w, w.migration.finish)
+    w.resolver.reset("users").raises("users", RuntimeError("DUMMY"))
+    _restarted(w)
+    assert [e.fields["interface"] for e in w.mig_events.of("evt_migration_promoted")] == [NEXT]
+    assert w.migration.state().restart is None and _add(w, p), "сбой чтения DNS держит ожидание перезапуска"
+
+
+def test_a_failed_promotion_word_is_repeated_once_by_the_tick(make, monkeypatch):
+    w = make(supply=(2, PROTO))
+    _moving(w)
+    _admin(w, w.migration.finish)
+    w.rebuild()
+    events = w.migration._c.events
+    real, failed = events.emit, []
+
+    def emit(*args, **kw):
+        if not failed:
+            failed.append(1)
+            raise RuntimeError("DUMMY")
+        return real(*args, **kw)
+    monkeypatch.setattr(events, "emit", emit)
+    w.start("migration")
+    assert w.mig_events.of("evt_migration_promoted") == [] and w.migration.state().restart == NEXT
+    assert MAIN in w.peers.old, "прежний основной погашен при стоящем ожидании перезапуска"
+    w.tick("migration.watch")
+    w.tick("migration.watch")
+    assert [e.fields["interface"] for e in w.mig_events.of("evt_migration_promoted")] == [NEXT], \
+        "такт не повторил слово о повышении или сказал его дважды"
+    assert w.migration.state().restart is None and w.peers.old == [], "отметка не снята или прежний не погашен"
