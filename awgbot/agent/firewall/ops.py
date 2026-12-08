@@ -77,8 +77,8 @@ class Firewall:
 
     def resolved(self) -> Resolved:
         a = self._core.allowed()
-        return Resolved(allow4=list(a.v4), allow6=list(a.v6), tunnel4=list(a.tunnel4), unresolved=list(a.bad),
-                        held=list(a.held), open_to_all=self._core.enabled() and not a.v4 and not a.v6)
+        return Resolved(allow4=list(a.v4), tunnel4=list(a.tunnel4), unresolved=list(a.bad),
+                        held=list(a.held), open_to_all=self._core.enabled() and not a.v4)
 
     def rivals(self) -> Rivals:
         try:
@@ -93,16 +93,18 @@ class Firewall:
         c = self._core
         if not c.allow():
             raise failed(NO_ADDRESS)
-        self._sshd_matches()
+        listening = self._sshd_matches()
+        # одна сборка на действие: та же таблица проверена и ставится, порты sshd прочитаны один раз
+        spec = self._core.spec(None, True, listening=listening).host
         c.put(enabled=True)
         try:
-            self._put()
+            self._core.host.put(spec)
         except BaseException:
             c.put(enabled=False)                         # таблица не встала — и настройки этого не говорят
             raise
         self._touch(moved=True)
 
-    def _sshd_matches(self) -> None:
+    def _sshd_matches(self) -> list[Port]:
         """Фильтр пускает снаружи только на порт таблицы: sshd на другом порту — включение заперло бы вход. Порт sshd
         не узнан — не включать: «не узнать» — не «расхождения нет». sshd не запущен — запирать нечего."""
         sshd = self._core.sshd.get()
@@ -115,6 +117,7 @@ class Firewall:
         table = self._core.ssh_port()
         if ports and table not in ports:
             raise failed(PORT_DRIFT, table=table, listening=ports)
+        return [Port(p) for p in ports]
 
     def disable(self) -> Off:
         c = self._core
@@ -154,17 +157,20 @@ class Firewall:
         if not gone:
             raise failed(ABSENT)
         rest = [e for e in cur if e not in gone]
+        spec: HostSpec | None = None
         if c.enabled():
             if not rest:
                 raise failed(LAST_ADDRESS)               # пустой список открыл бы вход всем
             # таблица по оставшемуся списку — до записи: имя без адресов (не разрешалось ни разу) адресом не
-            # считается, и список из одних таких имён открыл бы вход всем. Факты не узнать — отказ, ничего не записано
-            if self._spec(rest).ssh_open:
+            # считается, и список из одних таких имён открыл бы вход всем. Факты не узнать — отказ, ничего не записано.
+            # Проверенная таблица и ставится: одна сборка на действие
+            spec = self._spec(rest)
+            if spec.ssh_open:
                 raise failed(LAST_ADDRESS)
         c.put(allow=rest)
         applied = True
         try:
-            self._put()
+            self._core.host.put(spec if spec is not None else self._spec())
         except (HostRefused, ApiError) as e:
             # не встала — доставит сверка, отказа человеку нет (запись из настроек уже убрана, повтор ответил бы
             # «такой нет»)

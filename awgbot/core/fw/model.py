@@ -19,7 +19,7 @@ SET_ELEMS: Final = 65536                 # элементов набора в о
 NetAny = Annotated[str, Max(49)]         # сеть или адрес IPv4 записью CIDR (списки входа — тоже); форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
 # наборы таблицы хоста, которые читаются по имени
-HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4"]
+HostSet = Literal["ssh_allow4", "tunnel_nets4", "tunnel_admin4", "link_peers4"]
 Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
 Addrs = Annotated[tuple[Addr4, ...], Max(HOST_NETS)]
 Ifs = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
@@ -62,11 +62,11 @@ class HostSpec:
     `ssh_port`) `ip saddr @tunnel_admin4 accept`, `ip saddr @tunnel_ssh4 accept`,
     `ip saddr @tunnel_nets4 drop`. Форма «только NAT» несёт цепочку `input` с политикой
     `accept` всегда (и наборы `tunnel_admin4`, `tunnel_ssh4`); прочих портов хоста правило
-    не трогает. Подсетей туннеля нет — правила нет. Список снаружи (`ssh_allow4/6`,
-    `ssh_open`) — только в форме `filter` и только на `ssh_port`, после правила."""
+    не трогает. Подсетей туннеля нет — правила нет. Список снаружи (`ssh_allow4`,
+    `ssh_open`) — только в форме `filter` и только на `ssh_port`, после правила; по IPv6 к порту SSH снаружи
+    не пускается никто — и при `ssh_open` («открыто всем» — только IPv4)."""
     ssh_port: Port
     ssh_allow4: Nets = ()                              # вайтлист входа снаружи, IPv4
-    ssh_allow6: Nets = ()                              # всегда пусто: по IPv6 к SSH не пускается никто
     ssh_open: bool = False                             # вайтлист пуст — вход открыт всем
     ssh_notes: Annotated[tuple[HostNote, ...], Max(HOST_NOTES)] = ()
     tunnel_nets4: Nets = ()                            # подсети туннеля
@@ -132,7 +132,7 @@ GW_SETS: Final = 64                      # наборов в таблице за
 GW_ELEMS: Final = 4096                   # элементов набора с динамикой
 GwElem = Annotated[str, Max(253)]        # элемент набора в ядре: адрес, сеть, имя интерфейса, порт — как печатает nft
 # наборы таблицы защиты шлюза с динамикой: `*4` — IPv4, `*6` — IPv6
-GwDynSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"]
+GwDynSet = Literal["ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6"]
 GwChain = Annotated[str, Max(31)]
 ForwardPolicy = Literal["ACCEPT", "DROP"]
 

@@ -69,7 +69,7 @@ class Entry:
         res = c.resolve(allow_of(local), local)
         tunnel = c.tunnel_nets() or []
         # все адреса списка, как записаны и разрешены; схлопывает пересечения только запись набора (`sets`)
-        return Resolved(allow4=list(res.v4), allow6=list(res.v6),
+        return Resolved(allow4=list(res.v4),
                         tunnel4=[a for a in res.v4 if nets.inside(a, tunnel)],
                         unresolved=list(res.bad), held=list(res.bad) if res.held else [],
                         open_to_all=False)       # локальная сеть, сервер и соседи открыты всегда — «всем» не бывает

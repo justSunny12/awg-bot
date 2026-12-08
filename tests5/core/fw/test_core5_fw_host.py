@@ -134,7 +134,7 @@ def test_a_kernel_refusal_of_the_first_put_leaves_no_load_file(core_system, core
 
 BAD = [("tunnel_ifs", ('awg"0',)), ("tunnel_ifs", ("awg0\nadd rule",)), ("wan_ifs", ("eth0}",)),
        ("ssh_allow4", ("10.0.0.0/33",)), ("ssh_allow4", ("2001:db8::/32",)), ("ssh_allow4", ("203.0.113.7 ",)),
-       ("ssh_allow6", ("10.0.0.0/8",)), ("ssh_allow6", ("2001:db8::/32",)), ("ssh_allow6", ("fe80::1%eth0/128",)), ("tunnel_nets4", ("10.8.1.0/24; drop",)),
+       ("tunnel_nets4", ("10.8.1.0/24; drop",)),
        ("tunnel_admin4", ("10.8.1.2/32",)), ("admin_dns4", "10.8.1.300"),
        ("ssh_notes", (HostNote("dyn.example.org\n# x", ("203.0.113.9/32",)),))]
 
@@ -289,8 +289,19 @@ def test_an_image_with_a_field_this_code_does_not_know_is_read(core_system, core
         lazy.close()
 
 
-def test_the_ipv6_allow_set_is_empty_and_ipv6_stays_closed(core_system, core_as, nft):
-    """IPv6 к SSH не пускается никто: набор IPv6 списка входа пуст, правило на нём (пустом) стоит — снаружи по IPv6
-    к порту SSH не пройти; адрес IPv6 в наборе служба хоста отвергает (выше, `BAD`)."""
-    text = core_as("agent").call("fw.host_render", spec=SPEC)
-    assert "ip6 saddr @ssh_allow6" in text and "2001:" not in text
+@pytest.mark.parametrize("open_", [False, True], ids=["list", "open-to-all"])
+def test_ipv6_to_the_ssh_port_is_closed_even_when_open_to_all(core_system, core_as, nft, open_):
+    """IPv6 к SSH не пускается никто: набора IPv6 списка входа нет; «открыто всем» — только IPv4; порт SSH снаружи
+    кончается правилом `drop` без семейства (IPv6 туда и падает)."""
+    import dataclasses
+    assert "ssh_allow6" not in {f.name for f in dataclasses.fields(SPEC)}, "поле IPv6 списка входа живо"
+    text = core_as("agent").call("fw.host_render", spec=replace(SPEC, ssh_open=open_))
+    lines = [ln.strip() for ln in text.splitlines()]
+    p = SPEC.ssh_port
+    assert f"tcp dport {p} drop" in lines, "порт SSH снаружи не закрыт для прочих (и IPv6)"
+    assert f"tcp dport {p} accept" not in lines, "порт SSH открыт без семейства — по IPv6 тоже"
+    assert not [ln for ln in lines if "ip6 saddr" in ln and f"dport {p}" in ln], "IPv6 пускается к порту SSH"
+    if open_:
+        assert f"meta nfproto ipv4 tcp dport {p} accept" in lines
+    else:
+        assert "ssh_allow6" not in text

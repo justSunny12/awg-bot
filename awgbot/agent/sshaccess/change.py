@@ -83,9 +83,7 @@ class Change:
             d: Any = json.loads(raw)
             return _Rec(raw, int(d["from"]), int(d["to"]), str(d.get("job") or ""), str(d.get("at") or ""))
         except (ValueError, KeyError, TypeError):
-            # пишет её только этот модуль; не по форме — судить нечем, новая смена её заместит
-            log.warning("sshd: запись смены порта не по форме: %r", raw[:120])
-            return None
+            return None                              # не по форме — судить нечем; снимает её такт (`tick`)
 
     def current(self) -> PortChange | None:
         rec = self._record()
@@ -124,15 +122,22 @@ class Change:
             except BaseException:
                 self._drop(first)
                 raise
+            # задание — только по той же записи, и она молодеет: приём мог затянуться дольше срока молодой записи, и
+            # такт уже признал смену прерванной (таблица назад) — тогда sshd на новом порту был бы за закрытой
+            # таблицей. Обновлённую запись такт не судит до конца вызова запуска (класс «скрипт» короче срока)
+            starting = self._dump(int(old), int(port), "", self._clock.moment())
+            if not self._swap(first, starting):
+                log.warning("sshd: смена на %s рассужена тактом до запуска — задание не запускается", int(port))
+                return
             try:
                 job = self._host.port_start(int(port))
             except HostRefused as e:
                 if not unsure(e.refusal):
                     # не начато: sshd на прежнем — таблицу назад, запись снять
                     self._table(old, "задание не начато")
-                    self._drop(first)
+                    self._drop(starting)
                 raise
-            self._swap(first, self._dump(int(old), int(port), job, self._clock.moment()))
+            self._swap(starting, self._dump(int(old), int(port), job, self._clock.moment()))
         finally:
             # будит в любом исходе: своего расписания у такта нет, и запись без хода стояла бы до перезапуска агента
             self._timer.wake(JOB)
@@ -154,6 +159,10 @@ class Change:
         """Такт `sshaccess.change`: довести принятую смену до одного исхода."""
         rec = self._record()
         if rec is None:
+            raw = self._store.change()
+            if raw and self._swap(raw, ""):
+                # пишет её только этот модуль: не по форме — судить нечем; снимается один раз, строкой журнала
+                log.warning("sshd: запись смены порта не по форме — снята: %r", raw[:120])
             return None
         if not rec.job:
             if self._young(rec):
@@ -171,7 +180,16 @@ class Change:
             return None
         how: PutHow = "slow" if ran.end == "timeout" else HOW.get(ran.why or "unknown", "program")
         path = None if result is None or result.path is None else str(result.path)
-        self._failed(rec, how, " ".join(x for x in (path, " ".join((ran.text or "").split())) if x))
+        os_ = " ".join(x for x in (path, " ".join((ran.text or "").split())) if x)
+        # отказ задания — не «sshd на прежнем»: откатный перезапуск мог не встать. Таблица — туда, где sshd слушает
+        # по факту; порты не прочитаны — отказ наверх, не трогается ничего (ход повторит планировщик)
+        ports = {int(p) for p in self._host.listening()}
+        if rec.after in ports:
+            log.warning("sshd: задание смены порта кончилось отказом (%s), но sshd слушает %s — таблица остаётся на нём",
+                        how, rec.after)
+            self._failed(rec, how, os_, stay=True)
+        else:
+            self._failed(rec, how, os_)
         return None
 
     def _young(self, rec: _Rec) -> bool:
@@ -189,6 +207,12 @@ class Change:
         if self._host.changing():
             return self._later(RUNNING_RECHECK_S)
         ports = {int(p) for p in self._host.listening()}
+        if not rec.job:
+            # запись без номера забирается до таблицы: приём, обновив её, задание уже не запустит
+            claimed = json.dumps({**json.loads(rec.raw), "judged": self._clock.moment()}, sort_keys=True)
+            if not self._swap(rec.raw, claimed):
+                return None
+            rec = _Rec(claimed, rec.before, rec.after, rec.job, rec.at)
         if rec.after in ports:
             self._done(rec)
         else:
@@ -200,8 +224,11 @@ class Change:
         if self._settle(rec, "done", {"before": rec.before, "after": rec.after}):
             log.info("sshd: порт %s → %s", rec.before, rec.after)
 
-    def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
-        self._table(Port(rec.before), "sshd порт не принял")
+    def _failed(self, rec: _Rec, how: PutHow, os: str, *, stay: bool = False) -> None:
+        if stay:
+            self._table(Port(rec.after), "sshd остался на новом порту")
+        else:
+            self._table(Port(rec.before), "sshd порт не принял")
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
         if os:
             fields["os"] = sys_text(os, OS_TEXT_MAX)

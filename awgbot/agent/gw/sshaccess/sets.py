@@ -1,5 +1,5 @@
 """sets.py — наборы с динамикой таблицы обвязки шлюза к желаемому: адреса списка входа (`ssh_allow4`,
-`ssh_allow6`), туннельные записи списка (`tunnel_ssh4`), сервер (`server4`), локальная сеть внешнего интерфейса
+IPv6 к SSH не пускается никто), туннельные записи списка (`tunnel_ssh4`), сервер (`server4`), локальная сеть внешнего интерфейса
 (`lan4`, `lan6`; DHCP, RA и DHCPv6 меняют подсеть и префикс).
 
 Набор, чей состав не узнать (подсеть не определилась, хост сервера не прочитан, подсети туннеля не узнать), не
@@ -23,7 +23,7 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")
 
-_ORDER: Final[tuple[GwDynSet, ...]] = ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6")
+_ORDER: Final[tuple[GwDynSet, ...]] = ("ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6")
 
 
 def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
@@ -36,7 +36,7 @@ def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
                 ctx.host.local_put(GwLocal(ssh_allow_resolved=want))
             except HostRefused as e:
                 log.warning("шлюз: адреса имён списка входа не запомнены: %s", e)
-    out: dict[GwDynSet, list[str]] = {"ssh_allow4": nets.collapse(res.v4), "ssh_allow6": nets.collapse(res.v6)}
+    out: dict[GwDynSet, list[str]] = {"ssh_allow4": nets.collapse(res.v4)}
     tunnel = ctx.tunnel_nets()
     if tunnel is not None:
         out["tunnel_ssh4"] = nets.collapse([a for a in res.v4 if nets.inside(a, tunnel)])

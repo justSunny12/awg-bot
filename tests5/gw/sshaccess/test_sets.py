@@ -61,16 +61,21 @@ def test_tunnel_addresses_of_the_list_open_sshd_from_the_tunnel_even_with_the_fi
     assert nets(["198.51.100.9", "10.8.0.7"]) <= nets(got.allow4)
 
 
-def test_ipv6_entries_and_ipv6_addresses_of_names_go_to_their_set(tmp_path):
+def test_ipv6_entries_and_aaaa_answers_go_nowhere(tmp_path, caplog):
+    """IPv6 к SSH не пускается никто: запись IPv6 из файла (вписана руками) не в списке, ответ AAAA имени не адрес,
+    в запомненные адреса имён IPv6 не попадает; строка журнала — одна на запись."""
     scene = Scene(file={"ssh_port": 22, "ssh_filter": True, "ssh_allow": ("2001:db8:7::/48", "v6.example.org")})
     names = Names()
     names.answers["v6.example.org"] = ["2001:db8:9::5", "198.51.100.20"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
-    assert _last(scene.set_puts("ssh_allow6")) == nets(["2001:db8:7::/48", "2001:db8:9::5"])
+    with caplog.at_level("WARNING", logger="awgbot.agent.gw.sshaccess"):
+        st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
+        assert fw(st).filter().allow == ["v6.example.org"], "запись IPv6 видна в списке"
+    assert sum("2001:db8:7::/48" in r.getMessage() for r in caplog.records) == 1
+    assert scene.set_puts("ssh_allow6") == [], "набор IPv6 списка входа ставится"
     assert _last(scene.set_puts("ssh_allow4")) == nets(["198.51.100.20"])
-    got = fw(st).resolved()
-    assert nets(got.allow6) == nets(["2001:db8:7::/48", "2001:db8:9::5"])
+    assert not [a for a in (scene.file.get("ssh_allow_resolved") or ()) if ":" in str(a)], "AAAA запомнен"
+    assert nets(fw(st).resolved().allow4) == nets(["198.51.100.20"])
 
 
 def test_lan6_follows_the_segment_and_always_carries_the_local_ranges(tmp_path):

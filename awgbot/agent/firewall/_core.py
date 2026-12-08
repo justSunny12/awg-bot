@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Sequence
 
 from awgbot.agent.firewall._host import Host
@@ -25,6 +25,7 @@ from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.slots import api as slots_api
 from awgbot.core.fw.model import HostSpec
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.firewall")
 
@@ -42,14 +43,25 @@ class Core:
     names: Remembered
     sshd: Bind[Sshd]
     slots: slots_api.Api
+    told: set[str] = field(default_factory=set)      # записи IPv6 списка, о которых журнал уже сказал
 
     # ── настройки ────────────────────────────────────────────────────────────
     def enabled(self) -> bool:
         return bool(self.conf.get(ENABLED))
 
     def allow(self) -> list[str]:
+        """Список входа. Записи IPv6 (вписанные в файл руками) в список не входят: по IPv6 к SSH не пускается никто,
+        и ближайшая запись списка их не сохраняет; строка журнала — одна на запись."""
         got: Sequence[object] = self.conf.get(ALLOW) or ()
-        return [str(x) for x in got]
+        out: list[str] = []
+        for x in got:
+            if ":" in str(x):
+                if str(x) not in self.told:
+                    self.told.add(str(x))
+                    log.warning("файервол: запись IPv6 в списке входа не принимается и отброшена: %s", x)
+                continue
+            out.append(str(x))
+        return out
 
     def ssh_port(self) -> int:
         return int(self.conf.get(SSH_PORT))
@@ -81,15 +93,17 @@ class Core:
         held = _held(self.host.accepted())
         return spec_allow.allowed(self.allow(), self.names.resolve_many, lambda: held, self.gather.tunnel_nets())
 
-    def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None) -> spec_build.Spec:
-        """Таблица по фактам и настройкам; `allow`, `filter` — вместо настроек. Факт не узнать —
-        `HostRefused` службы хоста: таблица не собирается."""
+    def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None, *,
+             listening: Sequence[Port] | None = None) -> spec_build.Spec:
+        """Таблица по фактам и настройкам; `allow`, `filter` — вместо настроек; `listening` — порты sshd, уже
+        прочитанные действием (`None` — читаются здесь). Факт не узнать — `HostRefused` службы хоста: таблица
+        не собирается."""
         accepted = self._accepted()
         f = self.gather.facts(accepted)
         held = _held(accepted)
         entries = list(allow) if allow is not None else self.allow()
         a = spec_allow.allowed(entries, self.names.resolve_many, lambda: held, f.tunnel_nets4)
-        sshd = self.sshd.get().listening()
+        sshd = self.sshd.get().listening() if listening is None else list(listening)
         return spec_build.build(f, a, filter=self.enabled() if filter is None else bool(filter),
                                 ssh_port=self.ssh_port(), open_tcp=self.open_tcp(), open_udp=self.open_udp(),
                                 sshd=None if sshd is None else [int(p) for p in sshd], accepted=accepted)

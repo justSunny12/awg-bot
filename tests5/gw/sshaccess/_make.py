@@ -259,7 +259,7 @@ class Scene:
         return out
 
 
-DYN_SETS = ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6")
+DYN_SETS = ("ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6")
 
 
 def ports_of(ports: tuple[int, ...]) -> Any:

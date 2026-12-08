@@ -4,7 +4,7 @@
 
 Таблицу защиты рендерит скрипт обвязки; здесь она стоит в подставном ядре в форме договора
 (шапка раздела шлюза `fw/model.py`): переход на `ssh_in` для обоих семейств, `lan6` и
-`ssh_allow6` в `ssh_in`, `tunnel_ssh4` в `tunnel_in`.
+`tunnel_ssh4` в `tunnel_in`; набора IPv6 списка входа нет — по IPv6 к SSH не пускается никто.
 
 Цена ошибки: разбор таблицы ошибся — проверки монитора шлюза зеленеют на сломанной обвязке
 или перезапускают её без нужды; адрес IPv4 в наборе IPv6 (или наоборот) — nft отвергает
@@ -35,7 +35,6 @@ GW_TABLE = """table inet awg_gw_guard {
     set peer_nets4 { type ipv4_addr; flags interval; }
     set server4 { type ipv4_addr; flags interval; }
     set ssh_allow4 { type ipv4_addr; flags interval; elements = { 203.0.113.7 } }
-    set ssh_allow6 { type ipv6_addr; flags interval; }
     chain input {
         type filter hook input priority 0; policy accept;
         ip saddr @tunnel_nets4 jump tunnel_in
@@ -53,7 +52,6 @@ GW_TABLE = """table inet awg_gw_guard {
         ip saddr @peer_nets4 accept
         ip saddr @server4 accept
         ip saddr @ssh_allow4 accept
-        ip6 saddr @ssh_allow6 accept
         drop
     }
     chain postrouting {
@@ -96,7 +94,7 @@ def test_the_guard_table_is_read_into_sets_chains_masquerade_and_ssh_ports(core_
         sets = {s.name: tuple(sorted(s.elems)) for s in t.sets}
         assert sets["tunnel_nets4"] == ("10.9.1.0/24", "10.99.99.0/30"), sets
         assert sets["lan6"] == ("fc00::/7", "fe80::/10"), sets
-        assert sets["admin4"] == ("10.9.1.2",) and sets["ssh_allow6"] == (), sets
+        assert sets["admin4"] == ("10.9.1.2",) and "ssh_allow6" not in sets, sets
         assert set(t.chains) == {"input", "tunnel_in", "ssh_in", "postrouting"}, t.chains
         assert sorted(t.masq_ifaces) == ["awg0", "end0"], t.masq_ifaces
         assert t.router_masq == ("192.168.68.1",), t.router_masq
@@ -226,7 +224,6 @@ def test_the_kernel_forwarding_switch_is_read_with_the_chain(core_gateway, core_
 # ── gw_set_put ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("name, elems", [
     ("ssh_allow4", ("203.0.113.7", "198.51.100.0/24")),
-    ("ssh_allow6", ("2001:db8::1", "2001:db8:5::/48")),
     ("lan6", ("fe80::/10", "fc00::/7", "2001:db8:68::/64")),
     ("lan4", ("192.168.68.0/24", "192.168.1.0/24")),     # в таблице уже 192.168.68.0/24: состав — другой
     ("server4", ("198.51.100.20",)),
@@ -259,9 +256,9 @@ def test_an_empty_composition_empties_the_set(core_gateway, core_system, core_as
 
 
 @pytest.mark.parametrize("name, bad", [
-    ("ssh_allow4", "2001:db8::1"), ("ssh_allow6", "203.0.113.7"), ("lan6", "192.168.68.0/24"),
+    ("ssh_allow4", "2001:db8::1"), ("lan6", "192.168.68.0/24"),
     ("lan4", "fe80::/10"), ("server4", "2001:db8::2"), ("ssh_allow4", "home.example.org"),
-    ("ssh_allow4", "203.0.113.7; flush ruleset"), ("ssh_allow6", "fe80::1%eth0"),
+    ("ssh_allow4", "203.0.113.7; flush ruleset"),
     ("tunnel_ssh4", "10.9.2.7"), ("tunnel_ssh4", "10.9.0.0/16"), ("tunnel_ssh4", "2001:db8::1"),
 ])
 def test_an_element_of_another_family_or_outside_the_tunnel_is_invalid(core_gateway, core_system, core_as, gw, name, bad):
@@ -271,7 +268,7 @@ def test_an_element_of_another_family_or_outside_the_tunnel_is_invalid(core_gate
     assert gw.changes() == before
 
 
-@pytest.mark.parametrize("name", ["ssh_allow6", "lan6", "tunnel_ssh4"])
+@pytest.mark.parametrize("name", ["lan6", "tunnel_ssh4"])
 def test_a_set_of_the_old_binding_is_invalid_absent(core_gateway, core_system, core_as, nft, name):
     """Обвязка прежнего вида (без новых наборов) — `invalid{why: absent}`: правило встаёт
     перевыставлением обвязки, а не правкой набора."""

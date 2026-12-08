@@ -109,7 +109,12 @@ class PortOps:
             with c.store.tx():
                 c.store.port_seen_put(int(port))   # сменили сами — такт об этом не скажет
             log.info("sshd шлюза: порт %s → %s", was if was is not None else old, int(port))
-        return self.port()
+        try:
+            return self.port()
+        except HostRefused as e:
+            # порт сменён и sshd на нём (задание кончилось удачей): отказ чтения после — не отказ смены
+            log.warning("шлюз: порт после смены не перечитан: %s", e)
+            return PortFact(table=Port(int(port)), sshd="listening", listening=[Port(int(port))], why=None, drift=False)
 
     def _file_back(self, old: int) -> None:
         try:

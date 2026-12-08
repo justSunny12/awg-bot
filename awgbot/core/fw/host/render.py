@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from awgbot.core.fw.host.parts import (
-    FAMILY, NAME, PRIVATE4, SET_ALLOW4, SET_ALLOW6, SET_LINK_PEERS, SET_TUNNEL_ADMIN, SET_TUNNEL_NETS, SET_TUNNEL_SSH,
+    FAMILY, NAME, PRIVATE4, SET_ALLOW4, SET_LINK_PEERS, SET_TUNNEL_ADMIN, SET_TUNNEL_NETS, SET_TUNNEL_SSH,
     SETS, TABLE, check, ifs, note_lines, ports, set_block, tunnel_ports,
 )
 from awgbot.core.fw.model import HostSpec
@@ -88,7 +88,6 @@ def render(spec: HostSpec) -> str:
         f"delete table {TABLE}",
         f"table {TABLE} {{",
         set_block(SET_ALLOW4, "ipv4_addr", spec.ssh_allow4, True),
-        set_block(SET_ALLOW6, "ipv6_addr", spec.ssh_allow6, True),
         set_block(SET_TUNNEL_NETS, "ipv4_addr", spec.tunnel_nets4, True),
         set_block(SET_TUNNEL_ADMIN, "ipv4_addr", spec.tunnel_admin4, False),
         set_block(SET_TUNNEL_SSH, "ipv4_addr", spec.tunnel_ssh4, True),
@@ -128,12 +127,12 @@ def render(spec: HostSpec) -> str:
         out.append(f"        udp dport {ports(spec.open_udp)} accept")
     out.append("")
     out += _tunnel_ssh(spec)
+    # по IPv6 к порту SSH снаружи не пускается никто: «открыто всем» — только IPv4, остальное — drop
     if spec.ssh_open:
-        out.append(f"        tcp dport {p} accept")
+        out.append(f"        meta nfproto ipv4 tcp dport {p} accept")
     else:
         out.append(f"        tcp dport {p} ip saddr @{SET_ALLOW4} accept")
-        out.append(f"        tcp dport {p} ip6 saddr @{SET_ALLOW6} accept")
-        out.append(f"        tcp dport {p} drop")
+    out.append(f"        tcp dport {p} drop")
     out.append("    }")
     if spec.own_forward:
         out += [

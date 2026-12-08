@@ -102,7 +102,7 @@ def test_the_fw_contract_has_its_sixteen_operations():
 
 
 def test_the_gateway_dynamic_sets_carry_both_families_and_the_tunnel_list():
-    assert set(typing.get_args(FW.GwDynSet)) == {"ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4",
+    assert set(typing.get_args(FW.GwDynSet)) == {"ssh_allow4", "tunnel_ssh4", "server4", "lan4",
                                                   "lan6"}
 
 

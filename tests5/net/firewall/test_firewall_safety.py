@@ -109,10 +109,10 @@ def test_a_name_takes_only_its_ipv4_answers(tmp_path):
     names = Names({"vpn.example.org": ["198.51.100.4", "2001:db8::4"], "six.example.org": ["2001:db8::6"]})
     st, w = fw_stand(tmp_path, settings=on("vpn.example.org", "six.example.org"), names=names)
     got = st.api.resolved()
-    assert (got.allow4, got.allow6) == (["198.51.100.4/32"], []), "ответ AAAA встал адресом"
+    assert got.allow4 == ["198.51.100.4/32"], "ответ AAAA встал адресом"
     assert got.unresolved == ["six.example.org"], "имя с одним AAAA сочтено разрешённым"
     tick(st)
-    assert last_put(w).ssh_allow6 == ()
+    assert [str(n) for n in last_put(w).ssh_allow4] == ["198.51.100.4/32"]
 
 
 def test_open_ports_above_the_limit_are_invalid_before_the_body():
@@ -121,3 +121,48 @@ def test_open_ports_above_the_limit_are_invalid_before_the_body():
     with pytest.raises(ApiError) as e:
         codec.decode_params({"tcp": list(range(1, OPEN_PORTS + 2)), "udp": []})
     assert e.value.name == "invalid"
+
+
+def test_enable_builds_one_table_and_reads_the_sshd_ports_once(tmp_path):
+    st, w = fw_stand(tmp_path, settings=off("192.0.2.10"))
+    before = len(w.sshd.calls_of("listening"))
+    _enable(st)
+    assert len(w.sshd.calls_of("listening")) - before == 1, "порты sshd прочитаны не один раз за включение"
+    assert len(w.scene.puts()) == 1
+
+
+def test_removing_builds_one_table_that_is_checked_and_placed(tmp_path):
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "198.51.100.7"))
+    before = len(w.sshd.calls_of("listening"))
+    st.act_as(CHAT)
+    st.api.allow_remove(["198.51.100.7"])
+    assert len(w.sshd.calls_of("listening")) - before == 1, "таблица собрана дважды за снятие"
+
+
+def test_removing_an_address_beside_a_name_held_by_the_accepted_table_passes(tmp_path):
+    """Имя сейчас не разрешается, но стоит прежними адресами принятой таблицы — оно адрес, вход не открыт всем."""
+    from awgbot.core.fw.model import HostNote
+    names = Names()
+    names.silent.add("home.example.org")
+
+    def before(w) -> None:
+        w.scene.accept(filter=True, ssh_allow4=("192.0.2.10", "198.51.100.7"),
+                       ssh_notes=(HostNote(name="home.example.org", nets=("198.51.100.7",)),))
+    st, _ = fw_stand(tmp_path, settings=on("192.0.2.10", "home.example.org"), names=names, prepare=before)
+    st.act_as(CHAT)
+    got = st.api.allow_remove(["192.0.2.10"])
+    assert got.allow == ["home.example.org"]
+
+
+def test_an_ipv6_entry_written_by_hand_is_not_in_the_list_and_is_said_once(tmp_path, caplog):
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "2001:db8::77"))
+    with caplog.at_level("WARNING", logger="awgbot.agent.firewall"):
+        assert st.api.filter().allow == ["192.0.2.10"], "запись IPv6 видна в списке"
+        tick(st)
+        tick(st)
+    assert sum("2001:db8::77" in r.getMessage() for r in caplog.records) == 1, "строка журнала не одна"
+    assert "2001" not in " ".join(str(n) for n in last_put(w).ssh_allow4)
+    st.act_as(CHAT)
+    st.api.allow_add(["198.51.100.1"])
+    assert "2001:db8::77" not in (st.base.conf.get_raw("app.firewall.ssh_allow") if hasattr(st.base.conf, "get_raw")
+                                  else st.api.filter().allow)

@@ -130,3 +130,24 @@ def test_an_unknown_owner_changes_nothing(tmp_path):
     e = refused(ssh(st).port_change, 2222)
     assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "host.sshd_owner")
     assert scene.port_writes() == []
+
+
+def test_a_changed_port_whose_reread_is_refused_is_still_the_changed_port(tmp_path):
+    """Порт сменён (задание кончилось удачей); отказ чтения после — не отказ смены."""
+    st, scene = _stand_for_reread(tmp_path)
+    got = ssh(st).port_change(2222)
+    assert (got.table, got.change, got.listening) == (2222, None, [2222])
+
+
+def _stand_for_reread(tmp_path):
+    """Шлюз, у которого после удачного задания смены порта отказывает чтение `firewall.env`."""
+    scene = Scene(file={"ssh_port": 22}, listening=(22,))
+    wait = scene._wait
+
+    def then_refuse(id: str, seconds: int):
+        got = wait(id, seconds)
+        scene.refuse("fw.gw_local")
+        return got
+    scene.host.reset("job.wait").answer_with("job.wait", scene._logged("job.wait", then_refuse))
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    return st, scene

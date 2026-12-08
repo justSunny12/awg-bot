@@ -75,8 +75,7 @@ def build(f: Facts, a: Allowed, *, filter: bool, ssh_port: int, open_tcp: Sequen
     host = HostSpec(
         ssh_port=Port(int(ssh_port)),
         ssh_allow4=tuple(a.v4),
-        ssh_allow6=tuple(a.v6),
-        ssh_open=not a.v4 and not a.v6,
+        ssh_open=not a.v4,
         ssh_notes=tuple(HostNote(name, tuple(nets)) for name, nets in sorted(a.hosts.items())),
         tunnel_nets4=tuple(f.tunnel_nets4),
         tunnel_admin4=admin4(f.admin4),

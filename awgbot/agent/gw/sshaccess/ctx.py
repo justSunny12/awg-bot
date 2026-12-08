@@ -42,8 +42,21 @@ def table_port(local: GwLocal) -> int:
     return int(local.ssh_port) if local.ssh_port else DEFAULT_PORT
 
 
+_TOLD: set[str] = set()                 # записи IPv6 списка, о которых журнал уже сказал (за процесс)
+
+
 def allow_of(local: GwLocal) -> list[str]:
-    return [str(e) for e in (local.ssh_allow or ())]
+    """Список входа из `firewall.env`. Записи IPv6 (вписанные руками) в список не входят: по IPv6 к SSH не пускается
+    никто, и ближайшая запись списка их не сохраняет; строка журнала — одна на запись."""
+    out: list[str] = []
+    for e in local.ssh_allow or ():
+        if nets.is_literal(str(e)) and not nets.v4([str(e)]):
+            if str(e) not in _TOLD:
+                _TOLD.add(str(e))
+                log.warning("шлюз: запись IPv6 в списке входа не принимается и отброшена: %s", e)
+            continue
+        out.append(str(e))
+    return out
 
 
 def held_port(listening: Sequence[int], local: GwLocal) -> int:
@@ -57,11 +70,10 @@ def held_port(listening: Sequence[int], local: GwLocal) -> int:
 
 @dataclass(frozen=True)
 class Resolution:
-    """Список входа адресами: `v4`, `v6` — записи и адреса имён (с удержанными); `bad` — имена, что не
+    """Список входа адресами: `v4` — записи и адреса IPv4 имён (с удержанными); `bad` — имена, что не
     разрешились; `held` — прежние адреса, которыми они стоят (из `firewall.env`); `fresh` — адреса имён, если
     разрешились все (иначе `None`: запомнить в файле нечего)."""
     v4: list[str]
-    v6: list[str]
     bad: list[str]
     held: list[str]
     fresh: list[str] | None
@@ -126,21 +138,24 @@ class Ctx:
         resolved: list[str] = []
         bad: list[str] = []
         for e in allow:
+            if nets.is_literal(e) and not nets.v4([e]):
+                continue                             # IPv6 к SSH не пускается никто
             if nets.is_literal(e):
                 literal.append(nets.bare(e))
                 continue
-            got = [nets.bare(a) for a in self.names.resolve(e) if nets.is_literal(a)]
+            # только A: ответ AAAA не адрес входа
+            got = nets.v4(a for a in self.names.resolve(e) if nets.is_literal(a))
             if got:
                 resolved += [a for a in got if a not in resolved]
             else:
                 bad.append(e)
         held: list[str] = []
         if bad:
-            prev = [str(x) for x in (local.ssh_allow_resolved or ())]
+            prev = nets.v4(str(x) for x in (local.ssh_allow_resolved or ()))
             held = [p for p in prev if p not in resolved and not nets.overlaps(p, literal)]
         addrs = literal + [a for a in resolved + held if a not in literal]
         fresh = None if bad else [a for a in resolved if a not in literal and not nets.overlaps(a, literal)]
-        return Resolution(v4=nets.v4(addrs), v6=nets.v6(addrs), bad=bad, held=held, fresh=fresh)
+        return Resolution(v4=nets.v4(addrs), bad=bad, held=held, fresh=fresh)
 
     # ── туннель и сервер ─────────────────────────────────────────────────────
     def tunnel_nets(self) -> list[str] | None:

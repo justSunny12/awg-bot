@@ -146,3 +146,45 @@ def test_a_change_without_a_job_number_after_a_restart_is_judged_by_the_fact(tmp
     scene.listening = (2222,)
     st.tick(TICK)
     assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_after_the_change_the_port_is_settled_without_drift(tmp_path):
+    st, _ = _accepted(tmp_path)
+    st.tick(TICK)
+    got = st.api.port()
+    assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
+
+
+@pytest.mark.parametrize(("listening", "table"), [((22,), 22), ((2222,), 2222), ((), 22)], ids=["old", "new", "stopped"])
+def test_a_refused_job_puts_the_table_where_sshd_listens(tmp_path, listening, table):
+    """Отказ задания — не «sshd на прежнем»: откатный перезапуск мог не встать. Таблица — туда, где sshd по факту."""
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("refused", "sshd_restart")
+    st, _ = _accepted(tmp_path, scene)
+    scene.listening = listening
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and st.events.of(EVT)[0].fields["reason"] == "restart"
+    assert scene.table == table and scene.settled()[-1] == (table, True)
+
+
+def test_a_refused_job_with_unknown_ports_touches_nothing(tmp_path):
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("refused", "sshd_restart")
+    st, _ = _accepted(tmp_path, scene)
+    scene.listening = None
+    _tick(st)
+    assert st.events.kinds() == [] and scene.table == 2222 and st.api.port().change is not None
+    assert scene.settled() == [(2222, False)], "таблица тронута без чтения портов"
+
+
+def test_a_malformed_record_is_dropped_once_with_a_journal_line(tmp_path, caplog):
+    from awgbot.agent.sshaccess.store import Store
+    st, scene = sshaccess_stand(tmp_path)
+    store = Store(st.kernel)
+    with store.tx():
+        store.change_put("{not json")
+    with caplog.at_level("WARNING", logger="awgbot.agent.sshaccess"):
+        st.tick(TICK)
+        st.tick(TICK)
+    assert store.change() == "" and st.events.kinds() == []
+    assert sum("не по форме" in r.getMessage() for r in caplog.records) == 1

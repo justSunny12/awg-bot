@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.sshaccess import model
 from awgbot.proto.errors import ApiError
-from tests5.kit import refused
+from tests5.kit import FakeClock, refused
 
 from ._make import Scene, sshaccess_stand
 
@@ -150,10 +149,46 @@ def test_a_lost_answer_to_the_start_keeps_the_change_and_the_table(tmp_path):
     scene = Scene(table=22, listening=(22,))
     scene.start_refusal = "timeout"
     st, _ = sshaccess_stand(tmp_path, scene)
-    with pytest.raises((ApiError, HostRefused)):
-        st.api.port_change(2222)
+    e = refused(st.api.port_change, 2222)
+    assert (e.name, e.data.get("via"), e.data.get("code")) == ("unavailable", "core", "timeout")
     assert scene.table == 2222 and st.api.port().change is not None
     assert TICK in st.sched.woken()
     with pytest.raises(ApiError) as e:
         st.api.port_change(2222)
     assert e.value.name == "busy", "повтор принят вторым разом"
+
+
+def test_an_unknown_reread_after_the_accept_is_a_state_not_a_refusal(tmp_path):
+    scene = Scene(table=22, listening=(22,))
+    st, _ = sshaccess_stand(tmp_path, scene)
+    reads = [0]
+    real = scene._listening
+
+    def second_refuses():
+        reads[0] += 1
+        if reads[0] > 1:
+            raise scene.refusal("host.sshd_listening", "timeout")
+        return real()
+    scene.host.reset("host.sshd_listening").answer_with("host.sshd_listening", second_refuses)
+    got = st.api.port_change(2222)
+    assert got.sshd == "unknown" and got.change is not None and got.table == 2222
+
+
+def test_a_change_judged_by_the_tick_during_a_long_accept_starts_no_job(tmp_path):
+    """Приём затянулся дольше срока молодой записи, такт признал смену прерванной (таблица назад) — задание после
+    этого не запускается: иначе sshd ушёл бы на порт за закрытой таблицей."""
+    clock = FakeClock()
+    scene = Scene(table=22, listening=(22,))
+    st, _ = sshaccess_stand(tmp_path, scene, clock=clock)
+    once = [True]
+
+    def judge_meanwhile():
+        if once[0]:
+            once[0] = False
+            clock.shift(seconds=200)
+            st.tick(TICK)
+    scene.peek = judge_meanwhile
+    got = st.api.port_change(2222)
+    assert "host.sshd_port_put" not in scene.ops(), "задание запущено после суда такта"
+    assert st.events.kinds() == [("evt_firewall_ssh_port_change", "failed")] and scene.table == 22
+    assert got.change is None

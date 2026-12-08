@@ -19,13 +19,12 @@ NAME: Final = GUARD
 TABLE: Final = f"{FAMILY} {NAME}"
 
 SET_ALLOW4: Final = "ssh_allow4"
-SET_ALLOW6: Final = "ssh_allow6"
 SET_TUNNEL_NETS: Final = "tunnel_nets4"
 SET_TUNNEL_ADMIN: Final = "tunnel_admin4"
 SET_LINK_PEERS: Final = "link_peers4"          # адреса шлюзов в линках: им и только им открыт порт канала
 SET_TUNNEL_SSH: Final = "tunnel_ssh4"          # туннельные адреса списка входа: к sshd из туннеля
 # наборы, которые читаются по имени (`HostSet`)
-SETS: Final = (SET_ALLOW4, SET_ALLOW6, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS)
+SETS: Final = (SET_ALLOW4, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS)
 # Частные адреса (RFC 1918): из туннеля к провайдеру они не уходят.
 PRIVATE4: Final = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 NOTE_MARK: Final = "# ssh_allow: "             # строка-комментарий файла: имя вайтлиста и его адреса
@@ -81,7 +80,6 @@ def check(spec: HostSpec) -> None:
         need(all(isinstance(i, str) and _IF.fullmatch(i) for i in getattr(spec, field)), field)
     for field in ("ssh_allow4", "tunnel_nets4", "tunnel_ssh4"):
         need(all(_net(n, 4) for n in getattr(spec, field)), field)
-    need(not spec.ssh_allow6, "ssh_allow6")       # IPv6 к SSH не пускается никто: набор есть и всегда пуст
     for field in ("tunnel_admin4", "link_peers4"):
         need(all(_addr4(a) for a in getattr(spec, field)), field)
     need(spec.admin_dns4 is None or _addr4(spec.admin_dns4), "admin_dns4")

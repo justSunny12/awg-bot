@@ -52,7 +52,7 @@ class Scene:
         self.start_refusal: Literal["failed", "timeout"] | None = None   # код отказа `host.sshd_port_put` (`timeout` — ответ не пришёл)
         self.wait_unknown = False               # `job.wait` — номер неизвестен (служба хоста перезапущена)
         self.running = False                    # `job.running` называет задание `sshdport`
-        self.peek: Callable[[], Any] | None = None   # что видит тест в миг постановки таблицы
+        self.peek: Callable[[], Any] | None = None   # что видит тест сразу после постановки таблицы
         self.peeked: list[Any] = []
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
@@ -113,14 +113,14 @@ class Scene:
         return (Job(id=JOB, kind="sshdport", ran=None),) if self.running else ()
 
     def _port_put(self, port: int, settled: bool = False) -> int:
-        if self.peek is not None:
-            self.peeked.append(self.peek())
         before = self.table
         if port in self.put_refused:
             if self.put_kept or settled:          # как у `firewall`: при `settled` настройка остаётся названным
                 self.table = port
             raise self.refusal("fw.host_put")
         self.table = port
+        if self.peek is not None:                 # после постановки: что видно, пока приём ещё идёт
+            self.peeked.append(self.peek())
         return before
 
     def _wait(self, id: str, seconds: int) -> Job:

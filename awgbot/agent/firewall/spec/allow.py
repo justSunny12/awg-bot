@@ -11,7 +11,7 @@
 таблицей.
 
 IPv6 к SSH не пускается никто: запись IPv6 в списке (правленом руками) пропускается, у имён берутся только
-адреса IPv4 (ответы AAAA отбрасываются), набор `v6` всегда пуст.
+адреса IPv4 (ответы AAAA отбрасываются).
 
 Имена спрашиваются одним вызовом за весь список (`Remembered.resolve_many`): порядок ответов — порядок
 списка, отказ — наверх.
@@ -56,7 +56,6 @@ class Allowed:
     """Наборы для таблицы. `tunnel4` — туннельные записи; `hosts` — имя → его адреса (пометки в файле
     таблицы); `bad` — имена, что не разрешились; `held` — из них стоят прежними адресами."""
     v4: list[str]
-    v6: list[str]
     tunnel4: list[str]
     bad: list[str]
     hosts: dict[str, list[str]]
@@ -100,7 +99,6 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
     наборы, и фильтр открыл бы вход всем. Удержанные адреса спрашиваются, только если неразрешившиеся
     имена есть. Запись не по форме — мимо, строкой журнала."""
     v4: list[str] = []
-    v6: list[str] = []
     bad: list[str] = []
     hosts: dict[str, list[str]] = {}
     items: list[tuple[str, str]] = []
@@ -114,7 +112,7 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
         if kind == "4":
             v4.append(val)
         elif kind == "6":
-            log.warning("firewall.ssh_allow: %s — IPv6 не принимается, пропущено", val)
+            continue                                   # IPv6 к SSH не пускается никто (список отсеял её раньше)
         else:
             ips = list(answers[val])
             if not ips:
@@ -141,7 +139,6 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
                     ", ".join(held))
     tunnel = [ipaddress.IPv4Network(str(t), strict=False) for t in tunnel_nets]
     return Allowed(v4=noverlap(sorted(set(v4), key=ipaddress.ip_network)),
-                   v6=noverlap(sorted(set(v6), key=ipaddress.ip_network)),
                    tunnel4=_tunnel(v4, tunnel), bad=bad, hosts=hosts, held=held)
 
 

@@ -17,7 +17,7 @@ log = logging.getLogger("awgbot.agent.firewall")
 
 def told(c: Core, a: Allowed) -> None:
     bad: list[str] = []
-    if c.enabled() and c.allow() and not a.v4 and not a.v6:
+    if c.enabled() and c.allow() and not a.v4:
         bad = list(a.bad)
     with c.store.snapshot():
         seen = c.store.open_seen()

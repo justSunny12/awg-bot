@@ -238,9 +238,8 @@ def test_the_list_sets_have_no_overlaps_and_v6_records_edited_by_hand_are_droppe
     st, w = fw_stand(tmp_path, settings=on("198.51.100.0/24", "198.51.100.7", "2001:db8::10", "2001:db8::/32"))
     got = st.api.resolved()
     assert nets(got.allow4) == nets(["198.51.100.0/24"]), "набор IPv4 с пересечением"
-    assert got.allow6 == [], "IPv6 списка входа встал адресом"
     tick(st)
-    assert last_put(w).ssh_allow6 == (), "в поставленной таблице есть IPv6 списка входа"
+    assert not [n for n in last_put(w).ssh_allow4 if ":" in str(n)], "в поставленной таблице есть IPv6 списка входа"
 
 
 def test_an_empty_list_with_the_filter_on_is_open_to_all(tmp_path):

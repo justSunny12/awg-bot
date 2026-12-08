@@ -118,7 +118,7 @@ class GatewayHost:
     sshd_kind: str = ""                         # владелец конфига sshd: пусто — никто (правит бот), `omv`
     # наборы с динамикой таблицы: состав ставит агент (`fw.gw_set_put`), скрипт обвязки создаёт их пустыми
     dyn: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict.fromkeys(
-        ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"), ()))
+        ("ssh_allow4", "tunnel_ssh4", "server4", "lan4", "lan6"), ()))
     # настройки фильтра входа в `firewall.env` (пишет агент: `fw.gw_local_put`); порт sshd в файле не записан —
     # чтение отдаёт порт, который sshd слушает: файл и sshd согласны, следовать не за чем
     local: GwLocal = field(default_factory=lambda: GwLocal(ssh_filter=False, ssh_allow=()))
