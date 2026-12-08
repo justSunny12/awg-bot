@@ -98,9 +98,9 @@ class RfFault:
 
 
 @dataclass(frozen=True)
-class RfShown:
-    """Состояние учёта трафика через шлюзы: `enabled` — доступ развёрнут и включён; `fault` — почему учёт не
-    идёт. Был ли такой трафик в месяце — `Total.rf_server`; показывать ли его строку, решает клиент."""
+class RfState:
+    """Факты учёта РФ-доступа: `enabled` — доступ развёрнут и включён; `fault` — почему учёт не идёт. Был ли такой
+    трафик в месяце — `Total.rf_server`; показывать ли — решает клиент."""
     enabled: bool
     fault: RfFault | None
 
@@ -175,5 +175,5 @@ SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AF
 __all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind",
            "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
            "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
-           "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfShown", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
+           "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfState", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

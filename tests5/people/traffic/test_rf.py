@@ -38,7 +38,7 @@ def test_without_links_there_is_no_accounting_and_nothing_to_show(w):
     p = w.user(700)
     w.dev(p)
     w.poll()
-    shown = w.traffic.rf_shown()
+    shown = w.traffic.rf_state()
     assert (shown.enabled, shown.fault) == (False, None)
     assert w.traffic.rf_by_profile() == []
 
@@ -63,7 +63,7 @@ def test_an_unread_table_is_a_fault_not_zero_and_is_not_set_blindly(w):
     w.acct.reset("fw.acct_get").refuse("fw.acct_get", "failed", why="exit", detail="DUMMY")
     puts = len(w.acct.calls_of("fw.acct_put"))
     w.poll()                                              # такт не срывается
-    fault = w.traffic.rf_shown().fault
+    fault = w.traffic.rf_state().fault
     assert fault is not None and fault.code == "read", "отказ чтения таблицы не назван"
     assert len(w.acct.calls_of("fw.acct_put")) == puts, "таблица поставлена вслепую после отказа чтения"
 
@@ -89,6 +89,7 @@ def test_rf_counters_go_into_the_device_month_by_generation(w):
     assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
     total = w.traffic.month_total()
     assert (total.rf_devices.rx, total.rf_devices.tx) == (80, 20), "трафик через шлюзы не дошёл до итога месяца"
+    assert w.traffic.rf_state().enabled is True
 
 
 def test_an_unread_boot_skips_the_accounting_tick_and_adds_nothing(w):

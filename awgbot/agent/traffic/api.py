@@ -24,7 +24,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
 from awgbot.agent.traffic.model import (Bonus, DeviceUsage, Handshake,
-                                        LimitSet, Online, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
+                                        LimitSet, Online, ProfileMonth, RfOf, RfState, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
@@ -89,7 +89,7 @@ class Api(Protocol):
 
     @read
     @rule(ADMINS)
-    def rf_shown(self) -> RfShown:
+    def rf_state(self) -> RfState:
         """Развёрнут и включён ли доступ через шлюзы и почему учёт его трафика не идёт."""
 
     @read
@@ -174,7 +174,7 @@ class Api(Protocol):
         переналожение после восстановления."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
-                         "handshakes", "rf_by_profile", "rf_shown", "bonus", "limit_device_put",
+                         "handshakes", "rf_by_profile", "rf_state", "bonus", "limit_device_put",
                          "limit_profile_put", "limit_device_check", "period_reset", "merge", "poll", "limits_tick",
                          "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

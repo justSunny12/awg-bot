@@ -33,7 +33,7 @@ from awgbot.agent.routing.model import Grant, Subject
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Sub
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import DeviceUsage, RfShown, Usage
+from awgbot.agent.traffic.model import DeviceUsage, RfState, Usage
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import errors, reads, screens, show
 from awgbot.bot.agent import Link
@@ -68,7 +68,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     got = reads.batch_ok(await link.batch(
         link.of(people_api.Api, "people").recipients.call([n], True), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
         link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
-        traffic.of_devices.call(n), traffic.rf_shown.call(), blocks.profile.call(n), blocks.devices.call(n),
+        traffic.of_devices.call(n), traffic.rf_state.call(), blocks.profile.call(n), blocks.devices.call(n),
         routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()),
         NO_PROFILE)
     people: list[Recipient] = got[0]
@@ -77,7 +77,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     sub: Sub = got[3]
     usage: Usage = got[4]
     per_device: list[DeviceUsage] = got[5]
-    shown: RfShown = got[6]
+    shown: RfState = got[6]
     closure: Closure = got[7]
     closed: list[DeviceClosure] = got[8]
     subject: Subject = got[9]
@@ -102,7 +102,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
                            pause_until=None if pause is None else pause.until)
     visible = subject.state != "off"
     rf = usage.rf_month
-    rf_shown = rf.rx + rf.tx > 0 or (shown.enabled and (grant.allowed or grant.implied))
+    rf_line_on = rf.rx + rf.tx > 0 or (shown.enabled and (grant.allowed or grant.implied))
     text = words.card(
         head=words.head_line(_name(p, people), pending=p.state == "pending", online=bool(online)),
         reasons=reasons, admin_pause=pause is not None and pause.mode != "user",
@@ -111,7 +111,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
         seats=words.seats_line(len(devices), int(p.device_limit),
                                (int(subject.on), int(subject.total)) if visible else None),
         traffic=words.traffic_line(int(usage.month.rx), int(usage.month.tx), int(usage.limit), int(usage.bonus)),
-        rf=words.rf_line(int(rf.rx), int(rf.tx)) if rf_shown else "",
+        rf=words.rf_line(int(rf.rx), int(rf.tx)) if rf_line_on else "",
         migration=words.migration_line(int(progress.moved), int(progress.live)) if progress and progress.live
         else "", manual=common.MANUAL)
     markup = kb.admin_client_actions(n, rows, resume=pause is not None and pause.mode != "admin_open",

@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.traffic.model import BONUS_SETTING
-
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 

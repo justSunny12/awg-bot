@@ -86,20 +86,29 @@ async def test_the_list_reads_as_the_admin_pages_one_by_one_and_acts_nothing(soc
 
 # чтения карточки после профиля — одной пачкой (модуль → операции)
 CARD = {"users": (), "people": ("recipients",), "devices": ("list", "lent"), "subscription": ("get",),
-        "traffic": ("month", "of_devices", "rf_shown"), "blocks": ("profile", "devices"),
+        "traffic": ("month", "of_devices", "rf_state"), "blocks": ("profile", "devices"),
         "routing": ("subject", "grant"), "migration": ("state",)}
 _APIS = {"users": users_api.Api, "people": people_api.Api, "devices": devices_api.Api, "subscription": subscription_api.Api,
          "traffic": traffic_api.Api, "blocks": blocks_api.Api, "routing": routing_api.Api, "migration": migration_api.Api}
 CARD_OPS = {f"{m}.{op}" for m, ops in CARD.items() for op in ops}
 
 
-async def _card(s, profile: Profile, refuse: dict[str, tuple[str, dict]] | None = None) -> None:
+async def _card(s, profile: Profile, refuse: dict[str, tuple[str, dict]] | None = None,
+                asked: list[tuple[list[int], bool]] | None = None) -> None:
     """Подставной агент карточки: профиль отдаётся, прочие чтения отказывают (`refuse` — свой отказ операции,
-    иначе «недоступен»): тест смотрит на состав вызовов, а не на экран."""
+    иначе «недоступен»): тест смотрит на состав вызовов, а не на экран. `asked` — копит аргументы
+    `people.recipients` (набор, только ли владельцы) вместо отказа."""
+    def recipients(profiles: list[int], owners_only: bool = False) -> list:
+        assert asked is not None
+        asked.append((list(profiles), owners_only))
+        return []
     for module, ops in CARD.items():
         names = ops + (("get",) if module == "users" else ())
         fake = s.agent.module(module, _narrow(_APIS[module], *names))
         for op in ops:
+            if module == "people" and asked is not None:
+                fake.answer_with(op, recipients)
+                continue
             name, data = (refuse or {}).get(f"{module}.{op}", ("unavailable", {}))
             fake.refuse(op, name, data)
         if module == "users":
@@ -117,9 +126,12 @@ async def _press_open(s) -> None:
 
 
 async def test_the_card_reads_in_one_batch_as_the_admin_and_acts_nothing(sockdir):
+    asked: list[tuple[list[int], bool]] = []
     async with entry(sockdir) as s:
-        await _card(s, _profile(3, "A"))
+        await _card(s, _profile(3, "A"), asked=asked)
         await _press_open(s)
+        # имя карточки — ссылкой на владельца: держатели устройств профиля в ответ не входят
+        assert asked == [([3], True)]
         mine = [(op, actor) for op, actor in s.agent.actors if op in CARD_OPS | {"users.get"}]
         assert {op for op, _ in mine} == CARD_OPS | {"users.get"} and {a for _, a in mine} == {f"telegram:{UID}"}
         assert [n for n in s.agent.batches if n > 1] == [len(CARD_OPS)] and len(CARD_OPS) <= 64

@@ -6,7 +6,7 @@
 профиль), кому подписка «истекает» — `subscription.expiring`, кто в переезде человек, а кто шлюз —
 `migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора,
 кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots` по замерам такта, включён ли доступ через
-шлюзы и почему учёт его трафика не идёт — `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
+шлюзы и почему учёт его трафика не идёт — `traffic.rf_state`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Slot
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
-from awgbot.agent.traffic.model import Online, RfShown, Total
+from awgbot.agent.traffic.model import Online, RfState, Total
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Run, UpdatesState
 from awgbot.bot import screens, show
@@ -94,7 +94,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     calls = [link.of(peers_api.Service, "peers").alive.call(), link.of(health_api.Api, "health").resources.call(),
              traffic.online.call(), link.of(subscription_api.Api, "subscription").expiring.call(),
              link.of(devices_api.Api, "devices").unassigned_count.call(), traffic.month_total.call(),
-             traffic.rf_shown.call(), updates.state.call(), updates.run.call(), migration.state.call(),
+             traffic.rf_state.call(), updates.state.call(), updates.run.call(), migration.state.call(),
              migration.progress.call(), routing.active.call(), routing.slots.call(),
              link.of(slots_api.Api, "slots").list.call()]
     profile = who.profile
@@ -108,7 +108,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     res: Resources | None = got[1]
     online: list[Online] = got[2]
     total: Total = got[5]
-    shown: RfShown = got[6]
+    shown: RfState = got[6]
     subject: Subject | None = got[14] if profile is not None else None
     # профилей — без устройств без профиля: у них `profile` — `None`
     people = len({o.profile for o in online if o.profile is not None})

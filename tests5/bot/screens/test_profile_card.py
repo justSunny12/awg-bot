@@ -24,6 +24,8 @@ from awgbot.proto.types import WgKey, WgPriv
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit.world_updates import Releases
+from tests5.bot.screens.kit import world as W
+from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
 from tests5.bot.screens.kit.host import IFACE, SUBNET, _key
 from tests5.bot.screens.kit.pair import Pair, pair
@@ -229,3 +231,23 @@ async def test_a_device_without_a_key_on_the_server_is_marked_on_its_button(tmp_
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(Shot("adm.cl.x", "admin", _open(WP.KS), _keyless, me=ADMIN, ready=READY), s)
     assert "[🔴 Роутер ✳️ | d:open:" in block and "[🟢 Телефон | d:open:3]" in block
+
+
+LENDER, HOLDER = 5000, 4000                       # держатель стал участником раньше владельца — номер меньше
+
+
+async def _lent_to_an_earlier_one(w) -> None:
+    """Аня — владелец №3; Борис — владелец №4, его «Телефон» держит Аня."""
+    await A.base(w)
+    assert await P.owner(w, "Аня", HOLDER) == 3
+    borya = await P.owner(w, "Борис", LENDER)
+    assert borya == 4
+    await P.lend(w, LENDER, await P.device(w, LENDER, borya, "Телефон"), HOLDER)
+    W.at(w, P.NOW)
+
+
+async def test_the_name_on_the_card_links_to_the_owner_not_to_an_earlier_holder(tmp_path, monkeypatch, sockdir):
+    async with stand(tmp_path, monkeypatch, sockdir) as s:
+        block = await take(Shot("adm.cl.x", "admin", _open(4), _lent_to_an_earlier_one, me=ADMIN, ready=READY), s)
+    assert f'<a href="tg://user?id={LENDER}">Борис</a>' in block, block
+    assert f"tg://user?id={HOLDER}" not in block, block

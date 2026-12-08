@@ -27,10 +27,10 @@ def rules() -> dict[str, Rule]:
 
 
 OPS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-       "rf_by_profile", "rf_shown", "bonus", "limit_device_put", "limit_profile_put",
+       "rf_by_profile", "rf_state", "bonus", "limit_device_put", "limit_profile_put",
        "limit_device_check", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck"}
 READS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-         "rf_by_profile", "rf_shown", "bonus", "limit_device_check"}
+         "rf_by_profile", "rf_state", "bonus", "limit_device_check"}
 
 
 def test_the_contract_has_exactly_the_twenty_one_operations():
@@ -62,7 +62,7 @@ def test_the_usage_of_held_devices_is_for_the_holder_himself(rules):
     assert rules["of_held"] == Rule(roles=HANDS, owning="self", arg="holder")
 
 
-@pytest.mark.parametrize("op", ["of_gateways", "month_total", "months", "online", "rf_by_profile", "rf_shown", "bonus"])
+@pytest.mark.parametrize("op", ["of_gateways", "month_total", "months", "online", "rf_by_profile", "rf_state", "bonus"])
 def test_server_wide_reads_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"traffic.{op}: чтение открыто не только администратору"
 
@@ -120,7 +120,7 @@ def test_a_device_without_counters_has_no_missing_count():
 
 
 def test_the_rf_fault_is_a_code_with_the_host_text_not_a_phrase():
-    assert set(traffic_model.RfShown.__dataclass_fields__) == {"enabled", "fault"}
+    assert set(traffic_model.RfState.__dataclass_fields__) == {"enabled", "fault"}
     assert set(traffic_model.RfFaultCode.__args__) == {"read", "apply"}   # type: ignore[attr-defined]
 
 
@@ -143,7 +143,6 @@ def test_the_bonus_is_not_parsed_by_the_agent_on_request():
 def test_the_bonus_percent_is_bounded_by_100():
     with pytest.raises(ApiError):
         MethodCodec(traffic_api.Api.bonus, owner="traffic").encode_result(traffic_model.Bonus("pct", pct=101))
-
 
 
 # ── настройки ────────────────────────────────────────────────────────────────

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Annotated, Final, Generic, Literal, Sequence, TypeVar
 
-from awgbot.proto.types import Max, Min
+from awgbot.proto.types import Max
 
 T = TypeVar("T")
 

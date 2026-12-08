@@ -13,7 +13,7 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.traffic import _limits, _poll, _rf, _time
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (NO_DEVICE, ONLINE_AFTER, DeviceUsage, Flow, Handshake, Online, ProfileMonth,
-                                        RfOf, RfShown, Total, Usage)
+                                        RfOf, RfState, Total, Usage)
 from awgbot.agent.traffic.store import NO_QUOTA, Counters
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
@@ -161,11 +161,11 @@ def rf_by_profile(ctx: Ctx) -> list[RfOf]:
     return [RfOf(profile=p, rf_month=_flow(rx, tx)) for p, (rx, tx) in sorted(acc.items()) if rx or tx]
 
 
-def rf_shown(ctx: Ctx) -> RfShown:
+def rf_state(ctx: Ctx) -> RfState:
     with ctx.store.snapshot():
         fault = _rf.fault(ctx.store)
-    return RfShown(enabled=bool(ctx.links.get().rf_on()), fault=fault)
+    return RfState(enabled=bool(ctx.links.get().rf_on()), fault=fault)
 
 
 __all__ = ["handshakes", "month", "month_total", "months", "of_device", "of_devices", "of_gateways", "of_held",
-           "online", "rf_by_profile", "rf_shown"]
+           "online", "rf_by_profile", "rf_state"]
