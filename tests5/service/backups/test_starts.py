@@ -30,8 +30,7 @@ def test_without_markers_the_step_says_nothing(b):
 
 
 def test_a_failed_restore_of_a_newer_copy_is_told_by_its_code_once(b):
-    b.marker("restore-failed", RestoreFailed(code="newer", detail="DUMMY: copy 5.0.3 > 5.0.1", version="5.0.3",
-                                             installed="5.0.1"))
+    b.marker("restore-failed", RestoreFailed(code="newer", detail="DUMMY: copy 5.0.3 > 5.0.1"))
     run_step(b)
     ev = b.events.of("evt_backup_restore_failed")
     assert len(ev) == 1 and ev[0].fields["reason"] == "newer", "отказ восстановления не сказан кодом"
@@ -41,7 +40,7 @@ def test_a_failed_restore_of_a_newer_copy_is_told_by_its_code_once(b):
 
 
 def test_a_failed_restore_carries_the_system_text_apart(b):
-    b.marker("restore-failed", RestoreFailed(code="swap", detail="DUMMY: mv failed", version="5.0.0", installed="5.0.0"))
+    b.marker("restore-failed", RestoreFailed(code="swap", detail="DUMMY: mv failed"))
     run_step(b)
     f = b.events.of("evt_backup_restore_failed")[0].fields
     assert f["reason"] == "swap" and "DUMMY: mv failed" in str(f.get("os", "")), "текст системы не отдельной строкой"

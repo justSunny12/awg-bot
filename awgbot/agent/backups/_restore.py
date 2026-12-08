@@ -15,7 +15,8 @@
 восстановления установленным кодом (`update.restore`) вне процесса агента и называет его юнит. Не
 принят — подготовленное и отложенная копия убираются этим же вызовом: файл с ключами на диске не
 задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском) убирает такт
-`backups.sweep`.
+`backups.sweep`; он же убирает сироты старше часа с открытым содержимым — снимок базы копии (`.snap-*.db`),
+недописанный файл (`.tmp-*`) и каталог плана осмотра (`plan-*` в `restore/`, там открытая база копии).
 
 Занятость хоста — не отказ копии и не отказ службы хоста: перед запуском агент спрашивает службу хоста
 (`update.state` через `updates.install`), и идёт установка или задание — отказ `busy{why: update | job}` до
@@ -41,6 +42,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +55,7 @@ from awgbot.agent.backups import _crypto, _files, starts
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import LAUNCH, NO_FILE, RUNNING, RestoreReady
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host.errors import host_part
 from awgbot.proto.errors import ApiError
 
 STASH_DIR: Final = "restore"
@@ -65,17 +69,14 @@ ORPHAN_S: Final = 3600
 UNSURE: Final = frozenset({"timeout", "unavailable"})   # коды отказа службы хоста, после которых юнит мог встать
 UPDATE: Final = "update"                   # хост занят: идёт установка (замок установки)
 JOB: Final = "job"                         # хост занят: идёт задание службы хоста
+PLAN_DIR: Final = "plan-"                  # временный каталог плана осмотра в `restore/` (открытая база копии)
+# сироты с открытым содержимым в каталоге копий и в `restore/`: снимок базы для копии, недописанный файл
+_ORPHANS: Final = (".snap-*.db", ".tmp-*")
+_FP: Final = re.compile(r"[0-9a-f]{12}")   # отпечаток — имя файла отложенной копии: иное в путь не подставляется
 
 
 def failed(why: str, **data: Any) -> NoReturn:
     raise ApiError("failed", {"why": why, **data})
-
-
-def host_data(e: HostRefused) -> dict[str, Any]:
-    """Поля `HostRefusal` в данных отказа операции: причина службы хоста — `host_why` (ключ `why` занят
-    кодом самого отказа)."""
-    r = e.refusal
-    return {"op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail, "path": r.path}
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,17 @@ def _unb64(raw: object) -> bytes | None:
 
 def _dir(ctx: Ctx) -> Path:
     return ctx.paths.copies / STASH_DIR
+
+
+def plan_dir(ctx: Ctx) -> Path:
+    """Каталог отложенных копий (0700) — в нём и временный каталог плана осмотра."""
+    d = _dir(ctx)
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return d
+
+
+def fp_ok(fp: str) -> bool:
+    return _FP.fullmatch(fp) is not None
 
 
 def _paths(ctx: Ctx, fp: str) -> tuple[Path, Path]:
@@ -174,12 +186,12 @@ def _meta(ctx: Ctx, fp: str) -> dict[str, Any] | None:
 
 def present(ctx: Ctx, fp: str) -> bool:
     """Отложена ли копия под отпечатком — без чтения самой копии (кнопке хватает факта)."""
-    return bool(fp) and _meta(ctx, fp) is not None and _paths(ctx, fp)[0].is_file()
+    return fp_ok(fp) and _meta(ctx, fp) is not None and _paths(ctx, fp)[0].is_file()
 
 
 def stashed(ctx: Ctx, fp: str) -> Stashed | None:
-    """Отложенная копия по отпечатку; нет или срок вышел (тогда она убирается) — `None`."""
-    if not fp:
+    """Отложенная копия по отпечатку; нет, срок вышел (тогда она убирается) или отпечаток не по форме — `None`."""
+    if not fp_ok(fp):
         return None
     meta = _meta(ctx, fp)
     if meta is None:
@@ -196,6 +208,8 @@ def stashed(ctx: Ctx, fp: str) -> Stashed | None:
 
 
 def drop(ctx: Ctx, fp: str) -> None:
+    if not fp_ok(fp):
+        return
     for p in _paths(ctx, fp):
         _files.remove(p)
 
@@ -282,7 +296,7 @@ def restore(ctx: Ctx, fp: str) -> str:
             else:
                 _unprepare(ctx)
                 drop(ctx, fp)
-            failed(LAUNCH, **host_data(e))
+            failed(LAUNCH, host=host_part(e.refusal))
     except BaseException:
         if not ctx.live.launched:
             ctx.live.running = False
@@ -296,7 +310,9 @@ def restore(ctx: Ctx, fp: str) -> str:
 
 def sweep(ctx: Ctx) -> None:
     """Отложенные копии, чей срок вышел, и подготовленное без запуска старше часа — прочь; запуск, чей вызов
-    вернулся, — сверка с установщиком; маркер отказа — событием (отказ с терминала агента не перезапускает)."""
+    вернулся, — сверка с установщиком; маркер отказа — событием (отказ с терминала агента не перезапускает);
+    сироты с открытым содержимым старше часа — прочь."""
+    _orphans(ctx)
     d = _dir(ctx)
     for meta_p in d.glob("pending-*.json") if d.exists() else ():
         fp = meta_p.stem[len("pending-"):]
@@ -322,6 +338,23 @@ def sweep(ctx: Ctx) -> None:
             _unprepare(ctx)
 
 
+def _orphans(ctx: Ctx) -> None:
+    """Сироты процесса, убитого посреди копии или осмотра, — по времени изменения на диске старше `ORPHAN_S`:
+    моложе — может быть, их пишет идущая копия или осмотр."""
+    now = time.time()                                  # время изменения файла — часы диска, не часы процесса
+    found: list[Path] = []
+    for folder, globs in ((ctx.paths.copies, _ORPHANS), (_dir(ctx), _ORPHANS + (PLAN_DIR + "*",))):
+        if folder.is_dir():
+            found += [p for g in globs for p in folder.glob(g)]
+    for p in found:
+        if (_files.age(p, now) or 0.0) <= ORPHAN_S:
+            continue
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            _files.remove(p)
+
+
 def _prepared_old(ctx: Ctx) -> bool:
     """Подготовленное лежит дольше `ORPHAN_S`."""
     pending = ctx.paths.copies / PENDING
@@ -334,5 +367,5 @@ def _prepared_old(ctx: Ctx) -> bool:
         return (_files.age(pending, time.time()) or 0.0) > ORPHAN_S
 
 
-__all__ = ["PENDING", "PLAN", "PLAN_KEY", "STASH_TTL", "UNSURE", "Stashed", "begun", "drop", "failed", "host_data", "present",
-           "ready", "restore", "revoke", "stash", "stashed", "sweep"]
+__all__ = ["PENDING", "PLAN", "PLAN_DIR", "PLAN_KEY", "STASH_TTL", "UNSURE", "Stashed", "begun", "drop", "failed", "fp_ok",
+           "plan_dir", "present", "ready", "restore", "revoke", "stash", "stashed", "sweep"]

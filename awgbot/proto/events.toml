@@ -1451,6 +1451,7 @@ owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
 thread = "backup_copy"   # ждёт одна полная копия: свежая вытесняет ждущую
+dedup = "{at}"           # та же копия, отданная ещё раз (перезапуск до доставки), второй строкой не ложится
 after_ack = "backups.delivered"
 after_fail = "backups.refused"
 [evt_backup_done.fields]
@@ -1536,6 +1537,7 @@ owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
 thread = "backup_copy_partial"   # своя нить: частичная (без базы) не вытесняет ждущую полную
+dedup = "{at}"
 after_ack = "backups.delivered"
 after_fail = "backups.refused"
 [evt_backup_partial.fields]

@@ -291,7 +291,7 @@ def test_a_break_after_the_launch_was_sent_is_code_4(capsys, copy):
     assert rc == 4 and not out and err
 
 
-@pytest.mark.parametrize("err", [ApiError("failed", {"why": "launch", "code": "denied", "host_why": "copy"}),
+@pytest.mark.parametrize("err", [ApiError("failed", {"why": "launch", "host": {"code": "denied", "why": "copy"}}),
                                  ApiError("busy", {"why": "running"})], ids=["launch", "running"])
 def test_a_refused_launch_says_why_and_drops_nothing_more(capsys, copy, err):
     bk = BkFail(err)
@@ -378,7 +378,7 @@ def test_control_characters_from_the_copy_do_not_reach_the_terminal(capsys, copy
 
 @pytest.mark.parametrize("err", [ApiError("denied", {"why": "actor"}), ApiError("invalid", {"why": "fp"}),
                                  ApiError("failed", {"why": "no_file"}), ApiError("busy", {"why": "job"}),
-                                 ApiError("failed", {"why": "launch", "code": "failed", "host_why": "spawn"})],
+                                 ApiError("failed", {"why": "launch", "host": {"code": "failed", "why": "spawn"}})],
                          ids=["denied", "invalid", "no_file", "busy", "launch_spawn"])
 def test_an_explicit_refusal_of_the_launch_is_code_1_and_drops_the_copy(capsys, copy, err):
     bk = BkFail(err)

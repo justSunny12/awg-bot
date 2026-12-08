@@ -148,7 +148,7 @@ def test_the_plan_names_the_release_of_the_copy_and_the_report_has_no_switch():
     assert "version" in m.RestorePlan.__dataclass_fields__
     assert "release" not in m.RestorePlan.__dataclass_fields__
     assert "version" not in m.RestoreReport.__dataclass_fields__
-    assert [f.name for f in dataclasses.fields(m.RestoreFailed)] == ["code", "detail", "version", "installed"]
+    assert [f.name for f in dataclasses.fields(m.RestoreFailed)] == ["code", "detail"]
     assert "blocked" in m.RestoreMerge.__dataclass_fields__
 
 

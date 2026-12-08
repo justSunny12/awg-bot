@@ -114,8 +114,8 @@ def test_an_unread_config_refuses_the_copy_and_names_the_file(ready):
     with pytest.raises(ApiError) as e:
         ready.api.make()
     assert e.value.name == "failed" and e.value.data["why"] == "host", "отказ выгрузки — не код host"
-    assert e.value.data["op"] == "files.export" and e.value.data["host_why"] == "read", \
-        "отказ не несёт причины службы хоста полем host_why"
+    assert e.value.data["host"]["op"] == "files.export" and e.value.data["host"]["why"] == "read", \
+        "отказ не несёт причины службы хоста вложенным host"
     assert e.value.data["path"] == "/etc/amnezia/amneziawg/awg0.conf", "отказ не называет непрочитанный файл"
     assert ready.files() == before, "после отказа выгрузки на диске остался новый файл"
     assert ready.copy_bytes(first.names[0]), "прежняя копия пропала после отказа"

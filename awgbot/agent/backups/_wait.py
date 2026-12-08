@@ -36,8 +36,11 @@ def _online(ctx: Ctx, slot: int) -> bool:
         return False
 
 
-def start(ctx: Ctx, merge: RestoreMerge) -> None:
-    """Итог восстановления сказан: по каждому слоту, к которому копия применена, ждём шлюз."""
+Ahead = tuple[dict[str, dict[str, str]], list[tuple[int, dict[str, str]]]]
+
+
+def ahead(ctx: Ctx, merge: RestoreMerge) -> Ahead:
+    """Чтения до записи ожидания: слоты, которых ждать, и слоты уже на связи."""
     slots: dict[str, dict[str, str]] = {}
     back: list[tuple[int, dict[str, str]]] = []
     for s in merge.slots:
@@ -48,13 +51,19 @@ def start(ctx: Ctx, merge: RestoreMerge) -> None:
             back.append((s.slot, rec))
         else:
             slots[str(s.slot)] = rec
+    return slots, back
+
+
+def put(ctx: Ctx, merge: RestoreMerge, got: Ahead) -> None:
+    """Итог восстановления сказан: по каждому слоту, к которому копия применена, ждём шлюз. Пишет в транзакции
+    вызывающего — с событием итога и снятием маркера."""
+    slots, back = got
     if not slots and not back and not ctx.store.get(WAIT):
         return
-    with ctx.store.tx(immediate=True):
-        ctx.store.put_json(WAIT, {"at": ctx.clock.moment(), "empty": bool(merge.empty), "slots": slots}
-                           if slots else None)
-        for n, rec in back:
-            ctx.events.emit(ev.evt_backup_gateway_back, "", _gw(ctx, n, rec))
+    ctx.store.put_json(WAIT, {"at": ctx.clock.moment(), "empty": bool(merge.empty), "slots": slots}
+                       if slots else None)
+    for n, rec in back:
+        ctx.events.emit(ev.evt_backup_gateway_back, "", _gw(ctx, n, rec))
 
 
 def tick(ctx: Ctx) -> None:
@@ -96,4 +105,4 @@ def _not_back(ctx: Ctx, slot: int, rec: Mapping[str, Any], empty: bool) -> None:
     ctx.events.emit(ev.evt_backup_gateway_not_back, "same_link", fields)
 
 
-__all__ = ["LIMIT_S", "start", "tick"]
+__all__ = ["Ahead", "LIMIT_S", "ahead", "put", "tick"]

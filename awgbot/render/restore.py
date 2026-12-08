@@ -38,6 +38,7 @@ DONE_CASE: Final = {
 
 PLAN_CASE: Final = {
     "same": "без изменений",
+    "unread": "ключи линка не прочитаны — останутся текущие",
     "rekeyed": "ключи линка сменились после создания резервной копии — останутся текущие",
     "device": "в резервной копии другое устройство — связь останется текущей",
     "twin": "устройство в переезде — останется текущим",
@@ -138,7 +139,7 @@ _BY_INPUT: Final = {          # (из чата, с терминала)
 }
 # юнит сценария ставится с `--collect` и после выхода из перечня юнитов уходит, а журнал его остаётся
 UNKNOWN_LAUNCH: Final = "исход запуска неизвестен — проверь: journalctl -u 'awg-bot-restore-*' -o cat"
-# причина отказа службы хоста при запуске (`data.host_why`) → слова
+# причина отказа службы хоста при запуске (`data.host.why`) → слова
 _LAUNCH_WHY: Final = {
     "copy": "файл восстановления не принят",
     "store": "копия не легла во временный каталог — места на диске нет или файл больше предела",
@@ -161,9 +162,10 @@ def inspect_why(why: str, data: Mapping[str, Any] | None = None, *, terminal: bo
         return (f"резервная копия снята версией {version or 'новее установленной'}{here} — сначала обнови "
                 "сервер AWG, затем восстанови резервную копию")
     if why == "launch":
-        if d.get("code") in ("timeout", "unavailable"):
+        host = d.get("host") if isinstance(d.get("host"), Mapping) else {}
+        if host.get("code") in ("timeout", "unavailable"):
             return UNKNOWN_LAUNCH
-        cause = _LAUNCH_WHY.get(str(d.get("host_why") or ""), quote(str(d.get("host_why") or d.get("code") or WHY_UNNAMED)))
+        cause = _LAUNCH_WHY.get(str(host.get("why") or ""), quote(str(host.get("why") or host.get("code") or WHY_UNNAMED)))
         return f"служба хоста не запустила восстановление: {cause} — ничего не изменилось"
     if why in _BY_INPUT:
         return _BY_INPUT[why][1 if terminal else 0]

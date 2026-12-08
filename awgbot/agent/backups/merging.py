@@ -90,8 +90,8 @@ def _members(plain: bytes) -> dict[str, bytes]:
         raise Refused("unpack", type(e).__name__) from None
 
 
-def _copy_db(db: bytes, folder: Path, schema: Sequence[str]) -> Path:
-    """База копии во временном каталоге, доведённая шагами схемы кода."""
+def stepped_db(db: bytes, folder: Path, schema: Sequence[str]) -> Path:
+    """База копии во временном каталоге, доведённая шагами схемы кода (её же читает план осмотра)."""
     path = folder / COPY_DB
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
@@ -131,15 +131,15 @@ def open(raw: bytes, doc: Mapping[str, Any], *, folder: Path, live_db: Path, ins
                       verdict.why)
     if db is None:
         raise Refused("unpack", "no database")
-    copy_db = _copy_db(db, folder, schema)
+    copy_db = stepped_db(db, folder, schema)
     asked = Plan.from_dict(dict(doc))
     try:
-        again = _plan.plan(label, str(copy_db), str(live_db), pubs=asked.pubs, now=now)
+        again = _plan.plan(label, str(copy_db), str(live_db), prints=asked.prints, now=now)
     except Exception as e:                             # noqa: BLE001 — план не строится
         raise Refused("plan", type(e).__name__) from None
     if again.signature() != asked.signature():
         raise Refused("merge", "plan changed")
-    again.pubs = asked.pubs
+    again.prints = asked.prints
     return Opened(plan=again, copy_db=copy_db, files=files)
 
 
@@ -196,5 +196,4 @@ def layout(m: Merging, merge: Mapping[str, Any]) -> tuple[dict[str, bytes], byte
     return agent, buf.getvalue()
 
 
-__all__ = ["COPY_DB", "DISPLAY", "MEMBER_MAX", "MERGE", "Opened", "PLAN_MAX", "PLAN", "Refused", "SUFFIX", "UI", "context", "fates", "layout", "open",
-           "outcome", "own_files", "plan_doc"]
+__all__ = ["COPY_DB", "DISPLAY", "MEMBER_MAX", "MERGE", "Opened", "PLAN", "PLAN_MAX", "Refused", "SUFFIX", "UI", "context", "fates", "layout", "open", "outcome", "own_files", "plan_doc", "stepped_db"]

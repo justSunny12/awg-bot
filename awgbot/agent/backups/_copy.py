@@ -34,6 +34,7 @@ from awgbot.agent.backups.jobs import MONTHLY
 from awgbot.agent.backups.model import ENABLED, HOST, NO_PHRASE, Busy, Made
 from awgbot.agent.backups.store import EVENT, MONTH, NOKEY, PHRASE, PRINTS, WAITING
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host.errors import host_part
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, sys_text
@@ -168,9 +169,7 @@ def make(ctx: Ctx) -> Made:
     except Held as e:
         _refuse(e.held)
     except HostRefused as e:
-        r = e.refusal                                  # ключ `why` занят кодом отказа: причина службы хоста — `host_why`
-        raise ApiError("failed", {"why": HOST, "op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail,
-                                  "path": r.path}) from None
+        raise ApiError("failed", {"why": HOST, "host": host_part(e.refusal)}) from None
     made = _deliver(ctx, made, path)
     if made.mailed_to is not None:
         covered(ctx, made_at)

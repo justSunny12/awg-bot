@@ -37,8 +37,7 @@ def deferred(b) -> str:
 
 def busy_marker(b):
     """Маркер отказа «хост занят», как его оставляет сценарий, не тронувший частей."""
-    return b.marker("restore-failed", RestoreFailed(code="busy", detail="DUMMY: lock busy", version="",
-                                                    installed="5.0.0"))
+    return b.marker("restore-failed", RestoreFailed(code="busy", detail="DUMMY: lock busy"))
 
 
 def reasons(b) -> list[str]:

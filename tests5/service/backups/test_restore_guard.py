@@ -281,7 +281,7 @@ def test_words_by_input_and_versions():
     assert "5.1.0" in got and "5.0.0" in got
     assert words.inspect_why("launch", {"code": "timeout"}) == words.UNKNOWN_LAUNCH
     assert words.inspect_why("launch", {"code": "unavailable"}) == words.UNKNOWN_LAUNCH
-    assert "ничего не изменилось" in words.inspect_why("launch", {"code": "denied", "host_why": "copy"})
+    assert "ничего не изменилось" in words.inspect_why("launch", {"host": {"code": "denied", "why": "copy"}})
 
 
 class _S:

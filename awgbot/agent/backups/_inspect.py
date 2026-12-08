@@ -5,8 +5,9 @@
 фразу, а база — нет; фраза базы при этом не трогается), не названа — фразой базы. Из чата или с
 терминала — решает актор вызова: у терминала (`cli:`) правило приёма не сверяет администратора копии.
 Годная копия откладывается под отпечатком на час (`_restore.stash`); ответ несёт план — тот же, что
-исполнит слияние после остановки службы, с выпуском, на котором снята копия. Сети не ходит; к службе
-хоста — за ключами текущих линков (сопоставить их с описью копии).
+исполнит слияние после остановки службы, с выпуском, на котором снята копия, — по базе копии, доведённой шагами
+схемы, как у слияния. Ни в сеть, ни к службе хоста не ходит: ключи текущих линков — отпечатками пар из чтения
+слотов (набор файлов с закрытыми ключами ради открытых не выгружается).
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Final, Mapping, cast
 
-from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, plan as _plan
+from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, merging, plan as _plan
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._plantypes import Plan
 from awgbot.agent.backups.model import (COPY_IN_MAX, DB_UNREADABLE, NO_PHRASE, OPEN, PREPARED, TOO_BIG, TOO_OLD,
@@ -27,7 +28,6 @@ from awgbot.agent.backups.model import (COPY_IN_MAX, DB_UNREADABLE, NO_PHRASE, O
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Fd
 
@@ -66,17 +66,17 @@ def conf_host(raw: bytes | None) -> str:
     return "" if doc is None or isinstance(doc, dict) else str(doc)
 
 
-def current_pubs(ctx: Ctx) -> dict[str, tuple[str, str]]:
-    """Ключи текущих линков по конфигам, которые отдала служба хоста; не отдала — пусто (сопоставление
-    по ключам тогда скажет «ключи сменились», как у непрочитанного файла)."""
-    slots = ctx.slots.list()
-    links = [str(s.link) for s in slots]
-    try:
-        files = dict(_archive.host_files(ctx, links))
-    except HostRefused as e:
-        log.warning("осмотр копии: конфиги линков не прочитаны: %s", e)
-        return {}
-    return {link: _label.link_pubs(files, link) for link in links}
+def current_prints(ctx: Ctx) -> dict[str, str]:
+    """Отпечатки нынешних пар ключей текущих линков — чтением слотов (`Link.keys_print`); линк не прочитан — пусто:
+    план скажет «ключи не прочитаны», а не «сменились»."""
+    out: dict[str, str] = {}
+    for s in ctx.slots.list():
+        try:
+            out[str(s.link)] = str(ctx.slots.link(s.id).keys_print)
+        except ApiError as e:
+            log.info("осмотр копии: линк слота %s не прочитан: %s", s.id, e.data.get("why") or e.name)
+            out[str(s.link)] = ""
+    return out
 
 
 def contract_plan(p: Plan) -> RestorePlan:
@@ -90,17 +90,18 @@ def contract_plan(p: Plan) -> RestorePlan:
 
 
 def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> Plan:
-    with tempfile.TemporaryDirectory(prefix="awg-restore-plan-") as d:
-        copy_db = Path(d) / "bot.db"
-        fd = os.open(copy_db, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(db)
+    # открытая база копии — в каталоге отложенных копий (0700) под уборкой такта `backups.sweep`, а не в общем
+    # `/tmp`: процесс, убитый посреди осмотра, не оставит её там до чистки `/tmp`
+    with tempfile.TemporaryDirectory(prefix=_restore.PLAN_DIR, dir=_restore.plan_dir(ctx)) as d:
+        # шаги схемы — те же, что у слияния; операторы свежей схемы (шагу, перестраивающему таблицы) знает только
+        # сборка ролей — без них такой шаг не пройдёт, и копия честно получит `db_unreadable`
+        copy_db = merging.stepped_db(db, Path(d), schema=())
         host_cur = ctx.configs.server_host() if ctx.configs is not None else ""
         host_copy = conf_host(member(plain, place(SERVER_HOST)[0])) or str(host_cur)
-        pubs = current_pubs(ctx)
-        p = _plan.plan(label, str(copy_db), ctx.kernel.path, pubs=pubs, now=ctx.clock.now(),
+        prints = current_prints(ctx)
+        p = _plan.plan(label, str(copy_db), ctx.kernel.path, prints=prints, now=ctx.clock.now(),
                        host_copy=host_copy, host_cur=str(host_cur))
-        p.pubs = dict(pubs)                            # слияние вне процесса агента построит план по ним же
+        p.prints = dict(prints)                        # слияние вне процесса агента построит план по ним же
         return p
 
 
@@ -197,5 +198,5 @@ def inspect_locked(ctx: Ctx, raw: bytes, filename: str, *, phrase: str | None = 
     return Inspection(fp=fp, created_at=created_at[:40], plan=contract_plan(p))
 
 
-__all__ = ["TERMINAL", "conf_host", "contract_plan", "current_pubs", "fingerprint", "from_chat", "inspect",
+__all__ = ["TERMINAL", "conf_host", "contract_plan", "current_prints", "fingerprint", "from_chat", "inspect",
            "inspect_locked", "inspect_raw", "member"]

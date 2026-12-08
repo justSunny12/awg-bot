@@ -23,7 +23,7 @@ STEP = "backups.restore_done"
 
 
 def failed_marker(b, code: str = "merge"):
-    return b.marker("restore-failed", RestoreFailed(code=code, detail="DUMMY", version="", installed="5.0.0"))
+    return b.marker("restore-failed", RestoreFailed(code=code, detail="DUMMY"))
 
 
 def done_marker(b) -> pathlib.Path:

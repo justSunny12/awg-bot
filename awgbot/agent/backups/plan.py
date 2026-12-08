@@ -6,8 +6,8 @@
 Линия базы: та же — тот же сервер или его продолжение; другая — чистый сервер (профилей нет, кроме
 служебного и администратора), текущая база не читается или копия чужого сервера на сервер со своими
 данными. Ключ сопоставления шлюзов — номер слота; внутри слота ключи говорят, что изменилось: ключи
-линка (копии — из её описи, текущие — из конфигов, которые отдала служба хоста), устройство, двойник
-переезда. Слот снят после копии и назначен заново — в копии он снятый, сейчас — добавленный.
+линка (копии — из её описи, текущие — отпечатком нынешней пары из чтения слотов; не прочитан — «не узнать», а не
+«сменились»), устройство, двойник переезда. Слот снят после копии и назначен заново — в копии он снятый, сейчас — добавленный.
 """
 from __future__ import annotations
 
@@ -16,15 +16,16 @@ from datetime import datetime
 from typing import Any, Final, Iterable, Mapping
 
 from awgbot.agent.backups._plantypes import (C_ADDED, C_DEVICE, C_REKEYED, C_REMOVED, C_RESTORED, C_SAME, C_TWIN,
-                                             CLEAN, FOREIGN, SAME, UNREADABLE, Plan, SlotPlan)
+                                             C_UNREAD, CLEAN, FOREIGN, SAME, UNREADABLE, Plan, SlotPlan)
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.errors import DbFileError
 from awgbot.agent.kernel.wholedb import Ro, open_ro
+from awgbot.agent.wire.gwchan.prints import key_fp
 
 DB_LINE: Final = "db_line"                 # линия базы (ключ ядра): та же — тот же сервер или его продолжение
 REMOVED: Final = "gw_removed"              # журнал снятых слотов (ключ слотов): слот снят после копии
 
-LinkPubs = Mapping[str, tuple[str, str]]       # линк → (ключ шлюзовой стороны, ключ стороны сервера)
+LinkPrints = Mapping[str, str]                 # линк → отпечаток нынешней пары ключей (`Link.keys_print`); пусто — не прочитан
 ADMIN_ROLE = "admin"
 
 
@@ -48,8 +49,8 @@ def profiles_besides_admin(con: Ro) -> int:
     return int(row[0]) if row is not None else 0
 
 
-def _slots(con: Ro, pubs: LinkPubs) -> dict[int, dict[str, Any]]:
-    """Слоты базы: {номер: {link_if, label, name, device_pub, twin_pub, link_gw_pub, link_vps_pub}}."""
+def _slots(con: Ro, prints: LinkPrints) -> dict[int, dict[str, Any]]:
+    """Слоты базы: {номер: {link_if, label, name, device_pub, twin_pub, link_print}}."""
     out = {}
     for g in con.rows(("gateways",), "SELECT id, device_id, link_if, label FROM gateways ORDER BY id"):
         dev = con.one(("devices",), "SELECT id, name, public_key, twin_of FROM devices WHERE id = ?", (g["device_id"],))
@@ -57,12 +58,11 @@ def _slots(con: Ro, pubs: LinkPubs) -> dict[int, dict[str, Any]]:
         if dev is not None:
             twin = con.one(("devices",), "SELECT public_key FROM devices WHERE twin_of = ? OR id = ?",
                         (dev["id"], dev["twin_of"] or -1))
-        gw_pub, vps_pub = pubs.get(str(g["link_if"]), ("", ""))
         out[int(g["id"])] = {"link_if": g["link_if"], "label": g["label"] or "",
                              "name": dev["name"] if dev is not None else "",
                              "device_pub": dev["public_key"] if dev is not None else "",
                              "twin_pub": twin["public_key"] if twin is not None else "",
-                             "link_gw_pub": gw_pub, "link_vps_pub": vps_pub}
+                             "link_print": prints.get(str(g["link_if"]), "")}
     return out
 
 
@@ -82,11 +82,14 @@ def _expired_now(con: Ro, now: datetime) -> int:
 def _case(copy: Mapping[str, Any], cur: Mapping[str, Any], *, by_files: bool) -> str:
     if not by_files and copy.get("device_pub") != cur.get("device_pub"):
         return C_DEVICE
-    if (copy.get("link_gw_pub"), copy.get("link_vps_pub")) != (cur.get("link_gw_pub"), cur.get("link_vps_pub")):
+    # ключи копии — из её описи открытыми, текущие — отпечатком пары: сверка — отпечатком той же формы
+    was = key_fp(str(copy.get("link_gw_pub") or ""), str(copy.get("link_vps_pub") or ""))
+    now = str(cur.get("link_print") or "")
+    if now and was != now:
         return C_REKEYED
     if not by_files and copy.get("twin_pub", "") != cur.get("twin_pub", ""):
         return C_TWIN
-    return C_SAME
+    return C_SAME if now else C_UNREAD
 
 
 def _slot_plan(n: int, src: Mapping[str, Any], case: str) -> SlotPlan:
@@ -140,10 +143,10 @@ def slot_devices(con: Ro, slots: Iterable[int]) -> frozenset[int]:
     return frozenset(out)
 
 
-def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: LinkPubs, now: datetime,
+def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, prints: LinkPrints, now: datetime,
          host_copy: str = "", host_cur: str = "") -> Plan:
     """План по метке и базе копии и по текущей базе (`None` или не читается — по файлам линков: на них
-    живут шлюзы). `pubs` — ключи текущих линков по конфигам хоста."""
+    живут шлюзы). `prints` — отпечатки пар ключей текущих линков чтением слотов."""
     copy_gws = {int(g["slot"]): g for g in meta.get("gateways") or [] if isinstance(g, dict) and g.get("slot")}
     p = Plan(line=FOREIGN, created_at=str(meta.get("created_at") or ""), host_copy=host_copy, host_cur=host_cur,
              version=str(meta.get("version") or ""))
@@ -171,12 +174,12 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: Lin
         if cur is None:
             cur_slots: dict[int, dict[str, Any]] = {}
             for n, g in copy_gws.items():
-                gw_pub, vps_pub = pubs.get(str(g.get("link_if") or ""), ("", ""))
-                if gw_pub and vps_pub:
-                    cur_slots[n] = {**g, "link_gw_pub": gw_pub, "link_vps_pub": vps_pub}
+                kp = prints.get(str(g.get("link_if") or ""), "")
+                if kp:
+                    cur_slots[n] = {**g, "link_print": kp}
             journal: list[dict[str, Any]] = []
         else:
-            cur_slots = _slots(cur, pubs)
+            cur_slots = _slots(cur, prints)
             journal = removed_journal(cur)
         # пустой сервер — только на другой линии: на той же журнал снятых чистится по сроку, и «слотов нет»
         # значит «все сняли», а не «новый»
@@ -206,5 +209,5 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: Lin
     return p
 
 
-__all__ = ["CLEAN", "FOREIGN", "LinkPubs", "SAME", "UNREADABLE", "plan", "profiles_besides_admin", "removed_journal",
+__all__ = ["CLEAN", "FOREIGN", "LinkPrints", "SAME", "UNREADABLE", "plan", "profiles_besides_admin", "removed_journal",
            "slot_devices"]

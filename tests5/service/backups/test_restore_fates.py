@@ -24,14 +24,14 @@ def test_each_case_of_a_slot_has_its_fate():
 
 def test_the_link_keys_ride_the_plan_file_outside_the_signature():
     p = _plan((1, "same"))
-    p.pubs = {"awg-gw1": ("DUMMY-gw", "DUMMY-srv")}
+    p.prints = {"awg-gw1": "ab12 cd34"}
     back = Plan.from_dict(json.loads(json.dumps(p.to_dict())))
-    assert back.pubs == {"awg-gw1": ("DUMMY-gw", "DUMMY-srv")}
-    other = Plan.from_dict({**p.to_dict(), "pubs": {"awg-gw1": ["x", "y"]}})
+    assert back.prints == {"awg-gw1": "ab12 cd34"}
+    other = Plan.from_dict({**p.to_dict(), "prints": {"awg-gw1": "ef56 7890"}})
     assert other.signature() == p.signature(), "ключи линков вошли в сверку плана"
 
 
 def test_a_plan_file_without_or_with_broken_link_keys_reads_as_none():
-    assert Plan.from_dict({"line": "same"}).pubs == {}
-    assert Plan.from_dict({"line": "same", "pubs": ["x"]}).pubs == {}
-    assert Plan.from_dict({"line": "same", "pubs": {"a": ["only-one"]}}).pubs == {}
+    assert Plan.from_dict({"line": "same"}).prints == {}
+    assert Plan.from_dict({"line": "same", "prints": ["x"]}).prints == {}
+    assert Plan.from_dict({"line": "same", "prints": {"a": ["not-a-print"]}}).prints == {}

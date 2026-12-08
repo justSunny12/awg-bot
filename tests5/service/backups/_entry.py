@@ -76,7 +76,7 @@ class Rig:
             line = db.state("db_line")
         label = {"schema": SCHEMA, "version": "5.0.0", "db_line": line, "created_at": CREATED, "gateways": []}
         plain = tar({LABEL: json.dumps(label).encode(), DB_NAME: db_path.read_bytes(), **(extra or {})})
-        doc = _plan.plan(label, str(db_path), str(self.live), pubs={}, now=self.clock.now()).to_dict()
+        doc = _plan.plan(label, str(db_path), str(self.live), prints={}, now=self.clock.now()).to_dict()
         doc[PLAN_KEY] = base64.b64encode(self.key).decode()
         if tweak is not None:
             tweak(doc)

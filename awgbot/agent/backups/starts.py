@@ -8,9 +8,10 @@
   `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы. Его же
   читают такт уборки и сверка запуска (`tell_failed`): при отказе «хост занят» (`busy`) сценарий агента не
   перезапускает — тот жив и узнаёт сам;
-- `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния, затем
-  ожидание шлюзов (`_wait.start`); файл следов интерфейса восстановленной копии (`restore-ui.json`,
-  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put`), тот отдаст его боту; итог просит
+- `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния и ожидание
+  шлюзов (`_wait`); файл следов интерфейса восстановленной копии (`restore-ui.json`, его оставляет сценарий) —
+  модулю канала (`channels.telegram.ui_put`), тот отдаст его боту; не отдан (обрыв, отказ канала) — отдаётся на
+  следующем старте; итог просит
   развернуть обвязку доступа через шлюзы (`RestoreMerge.provision`) — просьба ложится ключом `restore_provision`,
   её разворачивает такт `backups.restore_provision` после старта (`routing.provision`; выключатель доступа
   остаётся каким был в копии) и снимает ключ по итогу; перезапуск агента до такта просьбу не теряет.
@@ -18,7 +19,8 @@
 Оба маркера сразу бывают, когда прежнее восстановление доведено по его журналу перед новым: они говорятся в
 порядке записи (время изменения файла), иначе отказ нового запуска встал бы перед итогом прежнего.
 
-Маркер убирается в той же транзакции, в которой событие о нём легло в очередь: отказ записи события оставляет
+Маркер убирается в той же транзакции, в которой легли событие о нём, просьба развернуть обвязку и ожидание шлюзов
+(чтения каналов слотов — до транзакции): обрыв процесса не теряет ни одно из них. Отказ записи события оставляет
 маркер следующему чтению, а не теряет итог; маркер, который не убрался, откатывает событие — иначе каждое
 следующее чтение сказало бы его ещё раз.
 """
@@ -47,7 +49,7 @@ FAILED: Final = "restore-failed.json"
 UI: Final = "restore-ui.json"
 ABORTED: Final = "aborted"
 _CODES: Final = frozenset(get_args(RestoreCode))
-_CASES: Final = frozenset(("same", "rekeyed", "device", "twin", "removed", "restored", "added"))
+_CASES: Final = frozenset(("same", "rekeyed", "device", "twin", "removed", "restored", "added", "unread"))
 _LINES: Final = frozenset(("same", "clean", "unreadable", "foreign"))
 
 
@@ -63,13 +65,15 @@ def _parsed(raw: bytes) -> dict[str, Any] | None:
     return got if isinstance(got, dict) else None
 
 
-def _take(ctx: Ctx, path: Path, say: Callable[[dict[str, Any] | None], None]) -> bool:
-    """Маркер — прочитать, сказать (`say`, его записи — в транзакции) и убрать одной фиксацией; не JSON-объект
-    — `say(None)` и тоже прочь. Ответ — маркер убран и сказан; нет маркера или он не убрался — `False`."""
-    try:
-        raw = _files.read(path)
-    except OSError:
-        return False
+def _take(ctx: Ctx, path: Path, say: Callable[[dict[str, Any] | None], None], raw: bytes | None = None) -> bool:
+    """Маркер — прочитать (`raw` — уже прочитан вызывающим), сказать (`say`, его записи — в транзакции) и убрать
+    одной фиксацией; не JSON-объект — `say(None)` и тоже прочь. Ответ — маркер убран и сказан; нет маркера или он
+    не убрался — `False`."""
+    if raw is None:
+        try:
+            raw = _files.read(path)
+        except OSError:
+            return False
     try:
         with ctx.store.tx(immediate=True):
             say(_parsed(raw))
@@ -112,19 +116,23 @@ def _written(path: Path) -> int | None:
 
 
 def provision(ctx: Ctx) -> None:
-    """Такт после старта: итог восстановления просил развернуть обвязку доступа через шлюзы — разворачивает
-    операция модуля маршрутов. Итог — отказ операции или окончательный отказ службы хоста: строка журнала (обвязку
-    развернёт администратор из чата), просьба снимается. Отказ службы хоста, который не итог (`unsettled`: её нет,
-    занята, связь оборвалась посреди развёртывания, она перезапущена и задания не помнит), и отказ базы — сбой
-    хода: просьба стоит, ход повторит планировщик. Повтор безопасен: идущему развёртыванию служба хоста второе не
-    начнёт, а законченное повтор проверит и доведёт. Пока просьба стоит, доступ говорит «обвязка разворачивается»."""
+    """Такт после старта: итог восстановления просил развернуть обвязку доступа через шлюзы — развёртывание
+    принимает операция модуля маршрутов (`routing.provision`). Принято — просьба снимается: дальше «разворачивается»
+    говорит запись модуля маршрутов, а исход развёртывания — его событие. Развёртывание уже идёт (`busy`) — строка
+    журнала, просьба снимается. Отказ операции или окончательный отказ входа службы хоста — строка журнала (обвязку
+    развернёт администратор из чата), просьба снимается. Исход не узнан (`unsettled`: службы хоста нет, она занята,
+    ответ на запуск не пришёл) и отказ базы — сбой хода: просьба стоит, ход повторит планировщик, и повтор ответит
+    `busy`, если запуск всё же принят."""
     if ctx.routing is None or ctx.store.get(PROVISION) != "1":
         return
     try:
         ctx.routing.provision()
     except ApiError as e:
-        log.warning("обвязка доступа через шлюзы после восстановления не развёрнута: %s %s", e.name,
-                    e.data.get("why") or "")
+        if e.name == "busy":                           # принятое развёртывание идёт: исход скажет модуль маршрутов
+            log.info("обвязка доступа через шлюзы после восстановления уже разворачивается: %s", e.data.get("why") or "")
+        else:
+            log.warning("обвязка доступа через шлюзы после восстановления не развёрнута: %s %s", e.name,
+                        e.data.get("why") or "")
     except HostRefused as e:
         if unsettled(e.refusal):    # не итог: просьба стоит, ход повторит планировщик
             raise
@@ -174,30 +182,33 @@ class Steps:
                 _take(self._ctx, path, lambda got: _say_failed(self._ctx, got))
             else:
                 self._done(path)
+        self._ui()                                     # и следы, не отданные прежним процессом
 
     def _done(self, path: Path) -> None:
         ctx = self._ctx
-        said: list[RestoreMerge | None] = []
-
-        def say(done: dict[str, Any] | None) -> None:     # событие итога и просьба развернуть — с маркером
-            if done is None:
-                return
-            merge = merge_of(done.get("merge"))
-            self._report(done, merge)
-            if merge is not None and merge.provision:
-                with ctx.store.tx(immediate=True):
-                    ctx.store.put(PROVISION, "1")
-            said.append(merge)
-
-        if not _take(ctx, path, say) or not said:
+        try:
+            raw = _files.read(path)
+        except OSError:
             return
-        merge = said[0]
+        done = _parsed(raw)
+        merge = merge_of(done.get("merge")) if done is not None else None
+        ahead: _wait.Ahead | None = None
         if merge is not None:
             try:
-                _wait.start(ctx, merge)
+                ahead = _wait.ahead(ctx, merge)
             except ApiError as e:
                 log.warning("ожидание шлюзов после восстановления не начато: %s", e.data.get("why") or e.name)
-        self._ui()
+
+        def say(_got: dict[str, Any] | None) -> None:  # событие, просьба развернуть и ожидание — с маркером
+            if done is None:
+                return
+            self._report(done, merge)
+            if merge is not None and merge.provision:
+                ctx.store.put(PROVISION, "1")
+            if merge is not None and ahead is not None:
+                _wait.put(ctx, merge, ahead)
+
+        _take(ctx, path, say, raw)
 
     def _report(self, done: Mapping[str, Any], merge: RestoreMerge | None) -> None:
         ctx = self._ctx

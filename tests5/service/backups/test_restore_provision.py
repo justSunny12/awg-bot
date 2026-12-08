@@ -119,7 +119,7 @@ def test_without_the_ask_nothing_is_provisioned_and_a_refusal_does_not_fail_the_
 @pytest.mark.parametrize("first", ["restore-failed", "restore-done"])
 def test_both_markers_are_told_in_the_order_they_were_written(rig, first):
     b, _ = rig()
-    failed = b.marker("restore-failed", RestoreFailed(code="aborted", detail="DUMMY", version="", installed="5.0.0"))
+    failed = b.marker("restore-failed", RestoreFailed(code="aborted", detail="DUMMY"))
     done = b.marker("restore-done", RestoreReport(created_at="2026-01-10 09:00", merge=_merge()))
     older, newer = (failed, done) if first == "restore-failed" else (done, failed)
     os.utime(older, ns=(1_000_000_000, 1_000_000_000))

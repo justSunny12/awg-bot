@@ -10,6 +10,7 @@ SAME, CLEAN, UNREADABLE, FOREIGN = "same", "clean", "unreadable", "foreign"
 
 # случаи слота при сопоставлении копии с установкой
 C_SAME, C_REKEYED, C_DEVICE, C_TWIN = "same", "rekeyed", "device", "twin"
+C_UNREAD = "unread"                 # ключи текущего линка не прочитаны: сменились ли — не узнать
 C_REMOVED, C_RESTORED, C_ADDED = "removed", "restored", "added"
 
 
@@ -40,11 +41,11 @@ class Plan:
     first_slot_back: bool = False       # база не читается: слот 1 по файлам — мог быть снят
     created_at: str = ""
     version: str = ""                   # выпуск, на котором снята копия
-    # ключи текущих линков (линк → ключ шлюзовой стороны, ключ стороны сервера), по которым план строился в
-    # вопросе: слияние вне процесса агента строит план заново по ним — конфигов линков у него нет. В `signature`
-    # не входят: смена ключей линка между вопросом и запуском на слияние не влияет («same» и «rekeyed» сливаются
-    # одинаково)
-    pubs: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # отпечатки нынешних пар ключей текущих линков (линк → `Link.keys_print` слотов; пусто — не прочитан), по
+    # которым план строился в вопросе: слияние вне процесса агента строит план заново по ним — слотов у него нет. В
+    # `signature` не входят: смена ключей линка между вопросом и запуском на слияние не влияет («same», «rekeyed» и
+    # «unread» сливаются одинаково)
+    prints: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -57,14 +58,16 @@ class Plan:
         got = _known(cls, d)
         got["slots"] = [SlotPlan(**_known(SlotPlan, s)) for s in got.get("slots") or [] if isinstance(s, dict)]
         got["replaced"] = tuple(got.get("replaced") or (0, 0))
-        pubs = got.get("pubs")
-        got["pubs"] = {str(k): (str(v[0]), str(v[1])) for k, v in pubs.items()
-                       if isinstance(v, (list, tuple)) and len(v) == 2} if isinstance(pubs, dict) else {}
+        prints = got.get("prints")
+        got["prints"] = ({str(k): v for k, v in prints.items() if isinstance(v, str)}
+                         if isinstance(prints, dict) else {})
         return cls(**got)
 
     def signature(self) -> tuple[Any, ...]:
-        """Что человек видел в вопросе: вид линии и случай каждого слота."""
-        return (self.line, bool(self.empty), tuple(sorted((s.slot, s.case) for s in self.slots)))
+        """Что человек видел в вопросе: вид линии и случай каждого слота; «ключи не прочитаны» — как «тот же»
+        (сливаются одинаково, а прочтутся ли ключи к слиянию — дело случая, не плана)."""
+        return (self.line, bool(self.empty),
+                tuple(sorted((s.slot, C_SAME if s.case == C_UNREAD else s.case) for s in self.slots)))
 
     @property
     def same_line(self) -> bool:
@@ -72,7 +75,7 @@ class Plan:
 
     def current_slots(self) -> list[int]:
         """Слоты, которые остаются текущими (копия к ним применяется с их связностью)."""
-        return [s.slot for s in self.slots if s.case in (C_SAME, C_REKEYED, C_DEVICE, C_TWIN, C_ADDED)]
+        return [s.slot for s in self.slots if s.case in (C_SAME, C_REKEYED, C_DEVICE, C_TWIN, C_ADDED, C_UNREAD)]
 
     def removed_slots(self) -> list[int]:
         """Слоты копии, к которым она не применяется и которых нет сейчас."""

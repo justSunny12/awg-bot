@@ -18,7 +18,8 @@
   восстановления — событием: отказ «хост занят» сценарий агенту перезапуском не сообщает.
 
 Месячная копия, догон и копия по отметке действуют над хостом (`acts="host"`): пока действия над хостом
-запрещены или решения пишет другой процесс — пропуск.
+запрещены или решения пишет другой процесс — пропуск. Они же ходят в сеть (письмо с копией) — `network=True`:
+сдвиг и у такта, разбуженного коммитом.
 """
 from __future__ import annotations
 
@@ -60,10 +61,11 @@ def jobs(conf: Conf, *, monthly: Callable[[], None], catchup: Callable[[], None]
         return Monthly(int(conf.get(DAY)), int(conf.get(HOUR)))
 
     return (Job(MONTHLY, month_when, _run(monthly), jitter=MONTHLY_JITTER_S, late="run", rethink=(DAY, HOUR),
+                network=True, acts="host", roles=SERVER),
+            Job(CATCHUP, OnStart(), _run(catchup), jitter=CATCHUP_JITTER_S, late="run", network=True,
                 acts="host", roles=SERVER),
-            Job(CATCHUP, OnStart(), _run(catchup), jitter=CATCHUP_JITTER_S, late="run", acts="host", roles=SERVER),
             Job(EVENT, Every(EVENT_EVERY_S), _run(event), jitter=EVENT_JITTER_S, wake=("slots", "peers", "configs"),
-                acts="host", roles=SERVER),
+                network=True, acts="host", roles=SERVER),
             Job(WAIT, Every(WAIT_EVERY_S), _run(wait), jitter=WAIT_JITTER_S, wake=("slots",), wake_counters=True,
                 roles=SERVER),
             Job(SWEEP, Every(SWEEP_EVERY_S), _run(sweep), jitter=SWEEP_JITTER_S, roles=SERVER),

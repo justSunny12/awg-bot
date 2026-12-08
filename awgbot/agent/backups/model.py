@@ -33,7 +33,9 @@ Name = Annotated[str, Max(64)]                           # имя шлюза, п
 Version = Annotated[str, Max(24)]                        # выпуск, как его показывают; пусто — неизвестен
 Host = Annotated[str, Max(253)]                          # адрес сервера из настроек; пусто — не задан
 Text = Annotated[str, Max(40)]                           # момент из метки копии — как записан: файл чужой, формы не обещает
-Fingerprint = Annotated[str, Min(12), Max(12)]           # отпечаток присланного файла: начало sha256, hex
+# отпечаток присланного файла: начало sha256, 12 знаков hex в нижнем регистре; иная форма — «копии нет» (`no_file`):
+# из отпечатка строится имя файла отложенной копии
+Fingerprint = Annotated[str, Min(12), Max(12)]
 CopyName = Annotated[str, Min(1), Max(128)]              # имя файла копии в каталоге копий
 FileName = Annotated[str, Max(255)]                      # имя присланного файла, как его назвал человек
 Phrase = Annotated[str, Min(1), Hidden()]                # ключевая фраза — только на вход, ни в одном ответе её нет
@@ -152,8 +154,9 @@ class Made:
 # unreadable — текущая база не читается; foreign — копия чужого сервера на сервер со своими данными
 PlanLine = Literal["same", "clean", "unreadable", "foreign"]
 # слот копии против текущего: тот же; ключи линка сменились; другое устройство; устройство в переезде
-# профилей; снят после копии; встаёт из копии целиком (пустой сервер); добавлен после копии
-SlotCase = Literal["same", "rekeyed", "device", "twin", "removed", "restored", "added"]
+# профилей; снят после копии; встаёт из копии целиком (пустой сервер); добавлен после копии; ключи текущего линка
+# не прочитаны — сменились ли, не узнать (сливается как «тот же»)
+SlotCase = Literal["same", "rekeyed", "device", "twin", "removed", "restored", "added", "unread"]
 
 
 @dataclass(frozen=True)
@@ -282,22 +285,18 @@ RestoreCode = Literal["", "busy", "open", "decrypt", "unpack", "not_backup", "la
 class RestoreFailed:
     """Восстановление, запущенное из чата, не прошло: `code` — причина по месту отказа
     (`RestoreCode`), `detail` — текст системы сценария восстановления (показывается отдельной
-    обрезанной строкой; решений по нему нет); `version` — выпуск, на котором снята копия (у `newer` — новее
-    установленного; пусто — не прочитан); `installed` — что работает (пусто — неизвестно)."""
+    обрезанной строкой; решений по нему нет)."""
     code: RestoreCode
     detail: SysText
-    version: Version
-    installed: Version
 
 
 # ── причины отказа `failed` (`data.why`) ─────────────────────────────────────
 NO_PHRASE: Final = "no_phrase"                           # ключевая фраза не задана: копий нет
 SHORT: Final = "short"                                   # фраза короче PHRASE_MIN
 NO_FILE: Final = "no_file"                               # файла нет, срок отложенного вышел или имя не копии
-# служба хоста не отдала файлы копии / не приняла запуск восстановления: `data.op`, `data.code`, `data.host_why`,
-# `data.detail`, `data.path` — поля `proto.errors.HostRefusal` (его `why` — под именем `host_why`: ключ `why` занят
-# кодом самого отказа; конфиг не прочитан при выгрузке — `host_why: read`, `path` — какой: копия не снимается без
-# него)
+# служба хоста не отдала файлы копии / не приняла запуск восстановления: `data.host` — отказ службы хоста
+# `{op, code, why, detail}` и `path`, когда она его назвала (`kernel.host.errors.host_part`, одна форма у всех модулей);
+# конфиг не прочитан при выгрузке — `host.why: read`, `host.path` — какой: копия не снимается без него
 HOST: Final = "host"
 LAUNCH: Final = "launch"
 # осмотр копии
