@@ -353,16 +353,13 @@ class Loop:
         return 0.0 if moved and not failed else None
 
     async def _ack(self, item: _Item, outcome: str) -> bool:
-        """Исход строки агенту; принят всеми строками или ни одной (0 — строки уже не ждали) — записи журнала
-        сняты. Ответ — круг сдвинулся: агент ответил, и повторять исход нечего."""
+        """Исход строки агенту; на любой ответ записи журнала элемента сняты. Ответ — круг сдвинулся: агент
+        ответил, и повторять исход нечего."""
         with acting(SELF):
-            took = int(await self._queue.ack(CHANNEL, list(item.seqs), outcome))
-        if took in (0, len(item.seqs)):
-            # сводка, принятая не целиком: непринятая строка придёт снова одна, и запись журнала держит её от
-            # второй отправки; записи принятых снимет сверка журнала — очередь их больше не отдаёт
-            await self._db.run(journal.drop, item.seqs)
-        if took:
-            self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
+            await self._queue.ack(CHANNEL, list(item.seqs), outcome)
+        # непринятая строка уже не ждёт (отказ действия — долг агента); повторно её не отдадут
+        await self._db.run(journal.drop, item.seqs)
+        self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
         return True
 
     async def _chat(self, chat: int, items: list[_Item]) -> None:

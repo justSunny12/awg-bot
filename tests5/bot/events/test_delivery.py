@@ -58,19 +58,19 @@ async def test_a_digest_whose_ack_was_refused_once_is_one_message(sockdir, tmp_p
         await until(lambda: not any(journaled(r.db, e) for e in rows))
 
 
-async def test_a_digest_accepted_in_part_keeps_its_journal_and_the_refused_row_is_not_sent_again(sockdir, tmp_path):
+async def test_a_digest_accepted_in_part_drops_its_journal_and_a_row_that_no_longer_waits_is_not_sent_again(
+        sockdir, tmp_path):
     async with Rig(sockdir, tmp_path) as r:
-        r.queue.zero = {6}
+        r.queue.gone = {6}
         d, rows = _digest()
         r.queue.digest(d, *rows)
         r.start()
-        await until(lambda: ((6,), "delivered") in r.queue.acks)
-        assert len(r.sends()) == 1, "непринятая строка сводки ушла в чат второй раз"
-        assert journaled(r.db, rows[1]), "запись непринятой строки снята"
-        with r.queue.cond:
-            r.queue.zero = set()
-        await until(lambda: 6 not in r.queue.rows)
-        assert len(r.sends()) == 1
+        await until(lambda: r.queue.acks)
+        await until(lambda: not any(journaled(r.db, e) for e in rows))
+        seen = len(r.queue.waits)
+        await until(lambda: len(r.queue.waits) >= seen + 2)
+        assert r.queue.acks == [((5, 6, 7), "delivered")], "исход сводки назван не один раз или строкой отдельно"
+        assert len(r.sends()) == 1 and 6 not in r.queue.rows
 
 
 async def test_a_digest_under_a_steadily_refused_ack_is_not_repeated_and_rounds_back_off(sockdir, tmp_path):

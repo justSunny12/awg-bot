@@ -45,6 +45,7 @@ from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
 from .items import (ADMIN, CRITICAL, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
                     FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, Urgency, fold_key)
 from .letters import LATE, Letters, event_name as _name
+from .debts import ActionFailed, Debts, run
 from .outbox import Outbox
 from .signals import Ring
 
@@ -89,7 +90,7 @@ class Queue:
         self._catalog: Final = catalog
         self._ring: Final = Ring()
         self._acks: dict[str, Ack] = {}
-        self._told: set[int] = set()      # строки, об отказе чьего действия журнал уже сказал этой жизнью процесса
+        self._debts: Final = Debts()
         self._own: Callable[[], bool] = lambda: True
         self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
@@ -193,7 +194,7 @@ class Queue:
             # значения полей в журнал не идут: среди них бывают имена и адреса
             log.error("событие %s не по каталогу (%s) — уйдёт администратору запасным шаблоном",
                       _name(kind, variant), flaw)
-            with self._kernel.tx():
+            with self._kernel.tx(immediate=True):
                 seqs = self._outbox.put(at=self._clock.moment(), kind=kind, variant=variant, urgency="normal",
                                         fields="{}", thread="", dedup="", until="", flaw=flaw, to=(To(ADMIN),))
                 if self._absent():
@@ -372,16 +373,6 @@ class Queue:
             raise RuntimeError("исход доставки внутри открытой транзакции: строки принимаются каждая своей")
         return sum(1 for seq in seqs if self._settle_one(channel, seq, outcome))
 
-    def _run(self, ack: Ack | None, row: Row) -> None:
-        if ack is None:
-            return
-        try:
-            ack.run(row)
-        except KernelError:
-            raise                                         # отказ ядра (сторож записи) — хуку диспетчера, не строке
-        except Exception as e:                            # noqa: BLE001 — отказ действия становится долгом строки
-            raise _ActionFailed() from e
-
     def _settle_one(self, channel: str, seq: int, outcome: str) -> bool:
         now = str(self._clock.moment())
         if outcome == FAILED_NETWORK:
@@ -398,11 +389,11 @@ class Queue:
                 row = self._take(seq, channel, now, failed=failed)
                 if row is None:
                     return False
-                self._run(self._ack_for(row, "fail" if failed else "ack"), row)
-        except _ActionFailed as e:
+                run(self._ack_for(row, "fail" if failed else "ack"), row)
+        except ActionFailed as e:
             # доставка — факт, и строка его принимает: ждущей её отказ действия не держит (непрочитанное, письмо
             # «не подтверждено» о прочитанном) — исход второй транзакцией, действие — долгом (`owed`)
-            self._told.add(seq)
+            self._debts.tell(seq)
             log.error("строка %d: действие после исхода %s отказало — исход принят, действие повторит такт писем",
                       seq, outcome, exc_info=e.__cause__)
             row = self._take(seq, channel, now, failed=failed, owed=True)
@@ -435,10 +426,9 @@ class Queue:
     # ── такты ядра: письмо и уборка ──────────────────────────────────────────
 
     def escalate(self) -> int:
-        """Закрыть долги действий; снять вышедшие по сроку строки; письма по ждущим событиям администратору,
-        чей срок без подтверждения вышел (у установки без интерфейса — по записям с письмом «сразу», не
-        ушедшим при выпуске). Ответ — сколько писем ушло."""
-        self._pay()
+        """Снять вышедшие по сроку строки; письма по ждущим событиям администратору, чей срок без подтверждения
+        вышел (у установки без интерфейса — по записям с письмом «сразу», не ушедшим при выпуске); затем долги
+        действий. Ответ — сколько писем ушло."""
         now = self._clock.now()
         self._letters.unclaim_once()
         self._letters.flush()
@@ -455,32 +445,40 @@ class Queue:
                 due = resolved.escalate is not None and now - self._clock.parse(row.at) >= resolved.escalate
             if due and self._mail(row.seq, escalated=not absent):
                 sent += 1
+        # долги — последними: действие долга ждёт службу хоста под замком записи, письма и снятие его не ждут
+        self._pay(now)
         return sent
 
     def _mail_after(self, seq: int) -> None:
         self._mail(seq)
 
-    def _pay(self) -> None:
-        """Долги действий — по строке своей транзакцией «действие + долг закрыт»; отказ — строка журнала раз на
-        строку за жизнь процесса. Записи, варианта или действия больше нет — долг закрыт строкой журнала."""
+    def _pay(self, now: datetime) -> None:
+        """Долги действий — по строке своей транзакцией «действие + долг закрыт», после отказа — с отступом
+        (`debts.py`). Отказ действия или ядра (замок записи занят) — строка журнала раз на строку за жизнь процесса,
+        такт идёт к следующей. Записи, варианта или действия больше нет — долг закрыт строкой журнала."""
         for row in self._outbox.owed():
-            ack = self._ack_for(row, "fail" if row.state == FAILED else "ack")
-            if ack is None:
-                log.warning("строка %d (%s): действия по исходу больше нет — долг закрыт без него", row.seq,
-                            _name(row.kind, row.variant))
-                self._outbox.paid(row.seq)
+            if not self._debts.due(row.seq, now):
                 continue
             try:
-                with self._kernel.tx(immediate=True):
-                    self._run(ack, row)
-                    self._outbox.paid(row.seq)
-            except _ActionFailed as e:
-                if row.seq not in self._told:
-                    self._told.add(row.seq)
-                    log.error("строка %d: долг действия не закрыт — повтор следующим тактом", row.seq,
-                              exc_info=e.__cause__)
+                self._pay_one(row)
+            except (ActionFailed, KernelError) as e:
+                if self._debts.failed(row.seq, now):
+                    log.error("строка %d: долг действия не закрыт — повтор с отступом", row.seq,
+                              exc_info=e.__cause__ if isinstance(e, ActionFailed) else e)
                 continue
-            log.info("строка %d: долг действия закрыт", row.seq)
+            self._debts.closed(row.seq)
+
+    def _pay_one(self, row: Row) -> None:
+        ack = self._ack_for(row, "fail" if row.state == FAILED else "ack")
+        if ack is None:
+            log.warning("строка %d (%s): действия по исходу больше нет — долг закрыт без него", row.seq,
+                        _name(row.kind, row.variant))
+            self._outbox.paid(row.seq)
+            return
+        with self._kernel.tx(immediate=True):
+            run(ack, row)
+            self._outbox.paid(row.seq)
+        log.info("строка %d: долг действия закрыт", row.seq)
 
     def _mail(self, seq: int, *, escalated: bool = False) -> bool:
         return self._letters.send(seq, escalated=escalated, nobot=self._absent)
@@ -490,10 +488,6 @@ class Queue:
         действия остаётся, пока долг не закрыт."""
         before = str(self._clock.moment(self._clock.now() - timedelta(days=KEEP_DAYS)))
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
-
-
-class _ActionFailed(Exception):
-    """Действие «после исхода» отказало; причина — `__cause__`. Исход строки остаётся, действие — долгом."""
 
 
 __all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",

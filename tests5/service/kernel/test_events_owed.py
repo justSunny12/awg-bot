@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import logging
+from typing import Callable
 
 import pytest
 
+from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.events import Ack
 from awgbot.agent.kernel.events import queue as queue_mod
 from awgbot.proto import events_load
@@ -35,6 +37,18 @@ ttl = "none"
 after_fail = "health.lost"
 [evt_health_lost.fields]
 n = "int"
+
+[evt_health_alarm]
+owner = "agent.health"
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+escalate = "mail:15m"
+
+[evt_health_brief]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "2h"
 '''
 
 OTHER = '''
@@ -46,16 +60,21 @@ ttl = "none"
 
 
 class Action:
-    """Действие владельца: строки из `bad` отказывают, пока их там держит тест."""
+    """Действие владельца: строки из `bad` отказывают ошибкой `err`, пока их там держит тест; `peek` видит
+    очередь в момент действия."""
 
     def __init__(self) -> None:
         self.ran: list[int] = []
         self.bad: set[int] = set()
+        self.err: Exception = RuntimeError("DUMMY")
+        self.peek: Callable[[], None] | None = None
 
     def __call__(self, row) -> None:
         self.ran.append(row.seq)
+        if self.peek is not None:
+            self.peek()
         if row.seq in self.bad:
-            raise RuntimeError("DUMMY")
+            raise self.err
 
 
 class Stand:
@@ -162,3 +181,49 @@ def test_a_debt_of_a_row_whose_record_is_gone_is_closed_with_a_log_line(o, caplo
         later.escalate()
     assert o.owed() == [] and act.ran == [seq], "долг без записи не закрыт или действие позвано"
     assert any(str(seq) in r.getMessage() for r in caplog.records), "долг закрыт молча"
+
+
+def test_a_debt_whose_action_finds_the_lock_busy_does_not_cut_the_tick_and_goes_after_the_letters(o):
+    letters: list[str] = []
+
+    class Mailer:
+        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+            letters.append(queued_at)
+            return True
+    o.q.mail_by(Mailer())
+    act = o.on("health.told")
+    seq = _owe(o, act)
+    alarm, = o.ev.emit("evt_health_alarm")
+    brief, = o.ev.emit("evt_health_brief")
+    o.clock.shift(hours=3)
+    seen: list[tuple[int, str]] = []
+    act.peek = lambda: seen.append((len(letters), o.rows()[brief]))
+    act.err = WriteBusy()
+    assert o.q.escalate() == 1, "письмо по сроку не ушло: отказ долга оборвал такт"
+    assert letters and o.rows()[brief] == "expired" and o.rows()[alarm] == "new"
+    assert seen == [(1, "expired")], "долг исполнен раньше писем и снятия вышедших"
+    assert o.owed() == [seq], "долг закрыт, хотя действие не исполнилось"
+
+
+def _tries(o: Stand, act: Action, ticks: int) -> list[int]:
+    tried = []
+    for tick in range(1, ticks + 1):
+        before = len(act.ran)
+        o.q.escalate()
+        if len(act.ran) > before:
+            tried.append(tick)
+    return tried
+
+
+def test_a_failing_debt_is_retried_after_1_2_4_ticks_at_most_15_minutes_apart_and_anew_after_a_restart(o):
+    act = o.on("health.told")
+    seq = _owe(o, act)
+    assert _tries(o, act, 8) == [1, 2, 4, 8], "повтор отказывающего долга — без отступа"
+    assert _tries(o, act, 3) == [], "отступ после четвёртого отказа короче восьми тактов"
+    o.clock.shift(minutes=15)
+    assert _tries(o, act, 1) == [1], "отступ дольше 15 минут"
+    again = _make.queue(o.kernel, o.clock.clock, catalog=events_load.parse_all(CATALOG))
+    ran: list[int] = []
+    again.on_ack("health.told", Ack(lambda row: ran.append(row.seq)))
+    again.escalate()
+    assert ran == [seq] and o.owed() == [], "новая жизнь процесса унаследовала отступ"

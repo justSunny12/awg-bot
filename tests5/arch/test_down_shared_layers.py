@@ -43,7 +43,9 @@ KERNEL_LIST = ROOT / "tests5" / "arch" / "down_kernel_files.txt"
 COMMON_LIST = ROOT / "tests5" / "arch" / "down_common_one_part.txt"
 READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 
-KERNEL_CEILING = 32                                     # файлов ядра вне шагов схемы — новых не появляется
+KERNEL_CEILING = 33                                     # файлов ядра вне шагов схемы — новых не появляется
+# (33-й — events/debts.py: долги действий очереди — исполнение действия по исходу и отступ повторов — вынесены,
+# чтобы events/queue.py не перерос 500 строк)
 # (31-й и 32-й — schedlog.py и schedtask.py: планировщик ядра поделён по смыслу — договор тактов, исполнение,
 # долгие задачи, строки журнала; прежде договор и исполнение импортировали друг друга по кругу)
 # (30-й — events/letters.py: письма очереди вынесены, чтобы events/queue.py не перерос 500 строк)

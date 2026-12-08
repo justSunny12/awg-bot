@@ -133,8 +133,8 @@ class Outbox:
     def fail(self, seq: int, channel: str, now: str, *, owed: bool = False) -> bool:
         """Адресату в канале не доставить: ждущая строка снята; `owed` — с долгом действия."""
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? WHERE seq = ? AND state = ?",
-                        (FAILED, channel, now, int(owed), int(seq), NEW))
+            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? "
+                        "WHERE seq = ? AND state = ?", (FAILED, channel, now, int(owed), int(seq), NEW))
             return int(cur.rowcount) > 0
 
     def owed(self) -> list[Row]:
