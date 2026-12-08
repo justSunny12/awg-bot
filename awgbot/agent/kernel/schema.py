@@ -82,7 +82,8 @@ CREATE INDEX kernel_idem_expires ON kernel_idem(expires)"""))
 
 # Очередь событий: строка на адресата, ждёт подтверждения подписчика или срока жизни. Моменты — в
 # поясе хранения, сравниваются строками. Подтверждённые и снятые строки живут срок хранения: по ним
-# команда терминала показывает последние события и работает правило «один раз» (dedup).
+# команда терминала показывает последние события. Строка с долгом действия (owed) срок хранения переживает,
+# пока такт писем действие не исполнит.
 _EV_OUTBOX: Final = Table("ev_outbox", ("""
 CREATE TABLE ev_outbox (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,10 +105,12 @@ CREATE TABLE ev_outbox (
     acked_by   TEXT    NOT NULL DEFAULT '',      -- подписчик, чей исход записан
     acked_at   TEXT    NOT NULL DEFAULT '',
     mailed     TEXT    NOT NULL DEFAULT '',      -- момент письма по событию
-    flaw       TEXT    NOT NULL DEFAULT ''       -- чем событие не сошлось с каталогом
+    flaw       TEXT    NOT NULL DEFAULT '',      -- чем событие не сошлось с каталогом
+    owed       INTEGER NOT NULL DEFAULT 0 CHECK (owed IN (0, 1))   -- действие владельца по исходу не исполнено
 )""", """
 CREATE INDEX ev_outbox_state ON ev_outbox(state, seq)""", """
-CREATE INDEX ev_outbox_dedup ON ev_outbox(kind, dedup) WHERE dedup != ''"""))
+CREATE INDEX ev_outbox_dedup ON ev_outbox(kind, dedup) WHERE dedup != ''""", """
+CREATE INDEX ev_outbox_owed ON ev_outbox(seq) WHERE owed = 1"""))
 
 SERVICES: Final[tuple[Table, ...]] = (_ACTION_LOG, _KERNEL_IDEM, _EV_OUTBOX)
 

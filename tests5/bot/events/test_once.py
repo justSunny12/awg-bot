@@ -41,18 +41,15 @@ async def test_a_process_killed_between_send_and_ack_does_not_send_again(sockdir
         await until(lambda: not _known(r.db, 1))         # запись снимается после ответа `ack`
 
 
-async def test_an_ack_answered_0_is_repeated_without_a_send(sockdir, tmp_path):
+async def test_an_ack_answered_0_drops_the_journal_and_is_not_repeated(sockdir, tmp_path):
+    """Ответ 0 — строка уже не ждала: повторять нечего, круг сдвинулся (без отступа)."""
     async with Rig(sockdir, tmp_path) as r:
-        r.queue.zero.add(1)
+        r.queue.gone.add(1)
         r.queue.put(line(1))
-        r.start()
-        await until(lambda: len(r.queue.acks) >= 3)
-        assert len(r.sends()) == 1
-        assert _known(r.db, 1), "запись ждёт принятого исхода"
-        r.queue.zero.clear()
-        n = len(r.queue.acks)
-        await until(lambda: not _known(r.db, 1))
-        assert len(r.sends()) == 1 and len(r.queue.acks) > n
+        rest = await r.loop.once()
+        assert rest == 0.0, "круг с ответом 0 ушёл в отступ"
+        assert r.queue.acks == [((1,), "delivered")] and len(r.sends()) == 1
+        assert not _known(r.db, 1), "запись журнала осталась после ответа 0"
 
 
 async def test_a_row_out_of_its_time_is_dropped_from_the_journal_by_the_check(sockdir, tmp_path):

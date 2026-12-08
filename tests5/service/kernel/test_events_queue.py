@@ -51,6 +51,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_link:{n}"
+dedup = "alarm:{n}"
 escalate = "mail:15m"
 mail_now = true
 [evt_health_alarm.fields]
@@ -252,15 +253,13 @@ def test_an_urgent_event_is_replaced_only_by_the_all_clear_of_its_thread(w):
     assert w.state(alarm) == "replaced" and w.seqs() == [up]
 
 
-def test_a_repeated_alarm_replaces_the_waiting_one_and_keeps_its_letter(w):
-    """Тревогу такт повторяет, пока она не дошла: ждёт одна последняя; письмо о ней ушло — второго нет."""
+def test_a_repeated_alarm_is_not_issued_while_the_first_waits_and_keeps_its_letter(w):
+    """Тревогу такт повторяет, пока она не дошла: ждёт первая, со своим письмом; второго письма нет."""
     w.mail()
     first, = w.ev.emit("evt_health_alarm", "", {"n": 1})
     assert w.q.settle(TG, [first], "failed_network") == 1 and len(w.letters) == 1, "письмо «сразу» не ушло"
-    second, = w.ev.emit("evt_health_alarm", "", {"n": 1})
-    third, = w.ev.emit("evt_health_alarm", "", {"n": 1})
-    assert (w.state(first), w.state(second), w.state(third)) == ("replaced", "replaced", "new")
-    assert [r.seq for r in w.q.pending()] == [third] and w.q.pending()[0].mailed, "отметка письма потеряна"
+    assert w.ev.emit("evt_health_alarm", "", {"n": 1}) == () == w.ev.emit("evt_health_alarm", "", {"n": 1})
+    assert [r.seq for r in w.q.pending()] == [first] and w.q.pending()[0].mailed, "отметка письма потеряна"
     w.clock.shift(minutes=20)
     assert w.q.escalate() == 0 and len(w.letters) == 1, "второе письмо о той же тревоге"
 
@@ -379,16 +378,6 @@ def test_the_action_after_delivery_runs_once_in_the_transaction_of_the_ack(w):
     seq, = w.ev.emit("evt_health_told", "", {})
     assert w.q.settle(TG, [seq], "delivered") == 1 and ran == [seq]
     assert w.q.settle(TG, [seq], "delivered") == 0 and ran == [seq], "действие после доставки — дважды"
-
-
-def test_a_failed_action_after_delivery_leaves_the_event_waiting(w):
-    def bad(row) -> None:
-        raise RuntimeError("DUMMY")
-
-    w.q.on_ack("health.told", Ack(bad))
-    seq, = w.ev.emit("evt_health_told", "", {})
-    assert w.q.settle(TG, [seq], "delivered") == 0, "отказ действия — строка не принята"
-    assert w.state(seq) == "new", "строка принята, хотя действие отказало"
 
 
 def test_an_undeliverable_event_is_taken_off_and_a_network_failure_keeps_it(w):

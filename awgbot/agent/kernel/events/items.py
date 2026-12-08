@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Final, cast
 
 from awgbot.proto.eventq import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWORK, FAILED_OTHER, NEW, OUTCOMES,
@@ -13,6 +14,17 @@ from awgbot.proto.eventq import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWO
 
 ADMIN: Final = "admin"
 CRITICAL: Final = "critical"
+# Ключ нити и обновляемого сообщения подписчик получает не длиннее `KEY_MAX` (договор `notify.eventq.Event`).
+# Длинный ключ (шаблон с адресом источника) сворачивается при вычислении — началом и хэшем целого: обрезка при
+# выдаче склеила бы разные нити с общим началом, и снять нить полученным ключом было бы нечем.
+KEY_MAX: Final = 128
+_KEY_HASH: Final = 16
+# чем строка не сошлась с каталогом (`Row.flaw`; коды — `notify.eventq.FlawCode`)
+FLAW_KIND: Final = "kind"
+FLAW_VARIANT: Final = "variant"
+FLAW_TO: Final = "to"
+FLAW_ACTIONS: Final = "actions"
+FLAW_FIELDS: Final = "fields"
 
 
 def pid_of(to: To) -> int:
@@ -25,6 +37,13 @@ def to_of(role: str, pid: int) -> To:
     return To(cast(Role, role), int(pid) if pid > 0 else None)
 
 
+def fold_key(key: str) -> str:
+    """Ключ не длиннее `KEY_MAX`: длинный — началом и хэшем целого. Свёрнутый ключ остаётся собой."""
+    if len(key) <= KEY_MAX:
+        return key
+    return f"{key[:KEY_MAX - _KEY_HASH - 1]}~{hashlib.sha256(key.encode()).hexdigest()[:_KEY_HASH]}"
+
+
 __all__ = ["ACKED", "ADMIN", "CRITICAL", "Channel", "DELIVERED", "EXPIRED", "FAILED", "FAILED_NETWORK", "FAILED_OTHER",
-           "NEW", "OUTCOMES", "Outcome", "REPLACED", "Role", "STATES", "State", "To", "Urgency", "pid_of",
-           "to_of"]
+           "FLAW_ACTIONS", "FLAW_FIELDS", "FLAW_KIND", "FLAW_TO", "FLAW_VARIANT", "KEY_MAX", "NEW", "OUTCOMES", "Outcome", "REPLACED", "Role", "STATES", "State", "To", "Urgency", "fold_key",
+           "pid_of", "to_of"]

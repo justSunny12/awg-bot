@@ -17,7 +17,8 @@
 - `identity` — договор `identity` (привязки адресата и их отметки для правила «диалог открыт»);
 - `monotonic` — часы срока ожидания `wait` (тестам — свои).
 
-Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа — `base.conf.tz()`.
+Тихие часы — свои объявления `QUIET_*` через `base.conf`, пояс показа (письмо и строки терминала) —
+`base.conf.tz()`.
 
 Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди положение интерфейса
 установки — `own_channel_by(presence.own, absent=presence.absent)`; почтальона — `mail_by(mailer,
@@ -28,6 +29,7 @@ text=…)` с простой формой события в поясе пока�
 from __future__ import annotations
 
 import time
+from datetime import tzinfo
 from typing import Callable
 
 from awgbot.agent.identity import api as identity_api
@@ -46,11 +48,14 @@ IDENTITY = "identity"                 # чей коммит может откр�
 
 def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
           identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
+    def zone() -> tzinfo:
+        return _text.zone(base.conf.tz())
+
     ops = EventQ(queue=queue, held=Held(identity, dialog), hours=Hours(base.conf, base.clock), clock=base.clock,
-                 actor=base.actor, monotonic=monotonic, halt=base.halt)
+                 actor=base.actor, zone=zone, monotonic=monotonic, halt=base.halt)
 
     def text(row: Row) -> str:
-        return _text.plain(row, _text.zone(base.conf.tz()))
+        return _text.plain(row, zone())
 
     def channel() -> None:
         place = presence.get()

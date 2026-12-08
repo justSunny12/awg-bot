@@ -225,7 +225,7 @@ class Sched(Protocol):
 
 
 # Свои такты ядра: `kernel.actions_purge`, `kernel.idem_purge`, `kernel.history_purge` (суточные, 03:00 +
-# до 3 600 с), `kernel.events_escalate` (60 с + до 10 с; письма по сроку, снятие вышедших по сроку строк),
+# до 3 600 с), `kernel.events_escalate` (60 с + до 10 с; письма по сроку, снятие вышедших по сроку строк, долги действий),
 # `kernel.events_purge` (суточный). Их настройки объявляет `settings` (ядро договоров не импортирует).
 
 

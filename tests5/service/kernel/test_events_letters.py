@@ -100,19 +100,21 @@ def test_a_claim_left_by_the_previous_life_of_the_process_is_dropped_and_the_let
     assert again.escalate() == 0, "письмо ушло дважды"
 
 
-def test_a_repeat_of_the_alarm_does_not_inherit_a_letter_that_has_not_gone_yet(w):
-    """Повтор тревоги, пришедший, пока письмо о прежней уходит, наследует только ушедшее письмо."""
+def test_a_repeat_of_the_alarm_while_its_letter_goes_is_not_issued(w):
+    """Повтор тревоги, пришедший, пока письмо о ней уходит, не выпускается: ждёт она же, с итогом письма."""
+    repeats: list[tuple[int, ...]] = []
+
     class Mailer:
         def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
-            w.ev.emit("evt_health_alarm", "", {"n": 1})
+            repeats.append(w.ev.emit("evt_health_alarm", "", {"n": 1}))
             return True
 
     w.q.mail_by(Mailer())
-    w.ev.emit("evt_health_alarm", "", {"n": 1})
+    first, = w.ev.emit("evt_health_alarm", "", {"n": 1})
     w.clock.shift(minutes=20)
-    assert w.q.escalate() == 1
+    assert w.q.escalate() == 1 and repeats == [()]
     row, = w.q.pending()
-    assert row.mailed == "", "повтор унаследовал занятие письма, которое ещё не ушло"
+    assert row.seq == first and row.mailed, "письмо ушло, а ждущая строка без его отметки"
 
 
 def test_the_daily_purge_goes_on_by_batches_while_rows_are_there(w, monkeypatch):

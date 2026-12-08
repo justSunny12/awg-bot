@@ -22,10 +22,15 @@
 #   variants  = ["started", "done"] # закрытый перечень вариантов; нет поля — вариант один, пустой
 #   audience  = ["admin"]           # роли адресатов: admin | user | holder; место выпуска сузит, не расширит
 #   urgency   = "normal"            # critical | normal | silent
-#   ttl       = "24h"               # ОБЯЗАТЕЛЬНО: "<N>m|h|d" | "until:<обязательное поле moment>" | "none"
-#   thread    = "fleet:{run}"       # нить замещения: шаблон ключа из полей; ключ считает очередь (не место выпуска)
-#   clears    = false               # событие — отбой своей нити
-#   dedup     = "{slot}:{version}"  # «один раз на расхождение»: шаблон ключа из полей
+#   ttl       = "24h"               # ОБЯЗАТЕЛЬНО: "<N>m|h|d" | "until:<обязательное поле moment>" | "none". У записи
+#                                   # с действием владельца (after_ack / after_fail) — только "none": обязательство
+#                                   # доставить не истекает
+#   thread    = "fleet:{run}"       # нить: свежее событие замещает ждущие НЕсрочные события нити у своего адресата;
+#                                   # шаблон ключа из полей, ключ считает очередь (не место выпуска)
+#   clears    = false               # отбой: снимает ждущие события нити у ВСЕХ адресатов; слова — названным
+#   dedup     = "{slot}:{version}"  # такое же событие (имя + ключ), пока оно ждёт у адресата или за ним долг
+#                                   # действия, не выпускается: остаётся прежнее. Запись, которую владелец повторяет
+#                                   # тактом «пока не доставлено», обязана его иметь; долгой памяти здесь нет
 #   once      = "updates.notified"  # «уже сказано» держит владелец: логическое имя «<модуль>.<имя>» из `ONCE` модуля
 #   escalate  = "mail:15m"          # письмо администратору, если никто не подтвердил за срок
 #   mail_now  = false               # письмо сразу при сетевом отказе канала
@@ -37,6 +42,10 @@
 #   after_ack = "updates.rolled_told"   # действие владельца после доставки: «<модуль>.<действие>» из `ACKS` модуля
 #   after_fail = "updates.rolled_told"  # действие владельца, когда адресату не доставить (канал отказал не по сети)
 #   digest    = "gateway"           # группа сводки после простоя; пусто — область
+#
+# Срочное событие с нитью (не отбой) — с dedup или once: иначе повтор копится (срочное вытесняет только отбой).
+# Условие кончилось без слов — владелец снимает нить (`Emitter.withdraw`).
+# Запись со ждущими строками убирают и переименовывают шагом схемы, который переводит или снимает её строки.
 #
 #   [evt_softwareUpdate_fleet_progress.fields]      # закрытая схема: имя = вид; "вид?" — поле необязательное
 #   run    = "str"
@@ -699,6 +708,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "gateway_link"
+dedup = "episode"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.mon.streak_armed"
@@ -767,8 +777,9 @@ iface = "awg-gw1"
 owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "gateway_link"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
@@ -792,6 +803,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "gateway_plumbing"
+dedup = "episode"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.mon.streak_armed"
@@ -802,8 +814,9 @@ checks = "list<gw_check>"               # до трёх
 owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "gateway_plumbing"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
@@ -950,6 +963,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "gateway_transit"
+dedup = "episode"
 escalate = "mail:15m"
 after_ack = "gw.mon.streak_armed"
 [evt_gateway_transit_broken.fields]
@@ -968,8 +982,9 @@ os = "os_text?"
 owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "gateway_transit"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 [evt_gateway_transit_restored.fields]
@@ -1040,6 +1055,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "gateway_uplink"
+dedup = "episode"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.mon.streak_armed"
@@ -1072,8 +1088,9 @@ ttl = "24h"
 owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "gateway_uplink"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 [evt_gateway_uplink_up.fields]
@@ -1213,6 +1230,7 @@ owner = "agent.resolver"
 audience = ["admin"]
 ttl = "none"
 thread = "dns_admin_resolver"
+dedup = "episode"
 once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_armed"
 [evt_dns_admin_resolver_down.fields]
@@ -1221,8 +1239,9 @@ address = "address"
 [evt_dns_admin_resolver_restored]
 owner = "agent.resolver"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "dns_admin_resolver"
+dedup = "episode"
 clears = true
 once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_disarmed"
@@ -1544,6 +1563,7 @@ owner = "agent.migration"
 variants = ["interface_pending", "ready"]
 audience = ["admin"]
 ttl = "none"
+thread = "migration_needed"
 [evt_migration_needed.fields]
 generation = "int?"
 applied = "int?"
@@ -1597,6 +1617,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_gateway_load:{variant}"
+dedup = "{variant}"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "health.resource_armed"
@@ -1609,8 +1630,9 @@ value = 92
 owner = "agent.health"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "health_gateway_load:{variant}"
+dedup = "{variant}"
 clears = true
 after_ack = "health.resource_disarmed"
 
@@ -1628,6 +1650,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_kernels"
+dedup = "episode"
 escalate = "mail:15m"
 after_ack = "gw.mon.streak_armed"
 [evt_health_kernel_module_missing.fields]
@@ -1636,8 +1659,9 @@ kernels = "list<str>"                   # имена ядер без модул�
 [evt_health_kernel_module_restored]
 owner = "agent.gw.mon"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "health_kernels"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
@@ -1647,6 +1671,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_temp"
+dedup = "episode"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.mon.streak_armed"
@@ -1658,8 +1683,9 @@ temperature = 82
 [evt_health_overheat_cleared]
 owner = "agent.gw.mon"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "health_temp"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
@@ -1669,6 +1695,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_power"
+dedup = "episode"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.mon.streak_armed"
@@ -1678,8 +1705,9 @@ flags = "list<reason_code>"             # gw.mon.model.ThrottleCode
 [evt_health_power_restored]
 owner = "agent.gw.mon"
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "health_power"
+dedup = "episode"
 clears = true
 after_ack = "gw.mon.streak_disarmed"
 
@@ -1693,6 +1721,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_resource:{variant}"
+dedup = "{variant}"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "health.resource_armed"
@@ -1709,8 +1738,9 @@ streak = 5
 owner = "agent.health"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
-ttl = "24h"
+ttl = "none"
 thread = "health_resource:{variant}"
+dedup = "{variant}"
 clears = true
 after_ack = "health.resource_disarmed"
 [evt_health_resource_recovered.fields]

@@ -2,8 +2,12 @@
 
 Таблица — местная: в резервную копию она не идёт. Событие ждёт
 подтверждения подписчика или срока; подтверждённые и снятые строки остаются на срок хранения — по
-ним команда терминала показывает последние события и по ним же работает правило «один раз»
-(`dedup`).
+ним команда терминала показывает последние события. Правило «один раз» (`dedup`) держит только
+ждущая строка (не снята, срок не вышел) и строка с долгом действия: долгой памяти «уже сказано» у
+очереди нет — её держит владелец.
+
+Долг (`owed`): исход строки принят, а действие владельца по нему отказало — строка помечена, такт писем
+повторяет действие, пока оно не исполнится. Уборка строку с долгом не трогает.
 
 Транзакции — ядра: запись события ложится в транзакцию действия, которое его выпустило (откат
 действия — события нет). Чтения только читают: вышедшие по сроку строки отбрасывает читатель, снимает
@@ -77,37 +81,21 @@ class Outbox:
                 seqs.append(seq)
         return tuple(seqs)
 
-    def said(self, kind: str, dedup: str, to: To) -> bool:
-        """Событие с этим ключом «один раз» этому адресату в очереди уже есть (в любом состоянии)."""
+    def said(self, kind: str, dedup: str, to: To, now: str) -> bool:
+        """Событие с этим ключом «один раз» этому адресату ждёт (не снято, срок к `now` не вышел) или за ним
+        долг действия. Строка, чей срок вышел, но такт её ещё не снял, ключ не держит — так её судят и чтения."""
         return self._kernel.conn().execute(
-            "SELECT 1 FROM ev_outbox WHERE kind = ? AND dedup = ? AND role = ? AND pid = ? LIMIT 1",
-            (kind, dedup, to.role, pid_of(to))).fetchone() is not None
+            "SELECT 1 FROM ev_outbox WHERE kind = ? AND dedup = ? AND role = ? AND pid = ? "
+            "AND ((state = ? AND (until = '' OR until > ?)) OR owed = 1) LIMIT 1",
+            (kind, dedup, to.role, pid_of(to), NEW, now)).fetchone() is not None
 
-    def replace(self, thread: str, to: To, *, critical_too: bool) -> int:
-        """Ждущие события нити у адресата — вытеснены; срочные — только когда пришёл отбой нити."""
+    def replace(self, thread: str, to: To) -> int:
+        """Ждущие несрочные события нити у адресата — вытеснены свежим словом; срочное снимает только отбой
+        нити (`withdraw`)."""
         with self._kernel.tx(owner=self._owner) as cur:
-            if critical_too:
-                cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND role = ? AND pid = ?",
-                            (REPLACED, NEW, thread, to.role, pid_of(to)))
-            else:
-                cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND role = ? AND pid = ? "
-                            "AND urgency != ?", (REPLACED, NEW, thread, to.role, pid_of(to), CRITICAL))
+            cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND role = ? AND pid = ? "
+                        "AND urgency != ?", (REPLACED, NEW, thread, to.role, pid_of(to), CRITICAL))
             return int(cur.rowcount)
-
-    def supersede(self, thread: str, kind: str, variant: str, to: To) -> str:
-        """Ждущие события нити с тем же именем и вариантом у адресата — вытеснены, и срочные тоже:
-        новое говорит то же самое свежее. Ответ — отметка письма вытесненного (пусто — письма не
-        было): её получает новое событие, и второе письмо о том же не уходит. Занятие письма — не
-        отметка: письмо ещё не ушло и может не уйти, новое событие его не наследует."""
-        with self._kernel.tx(owner=self._owner) as cur:
-            rows = cur.execute("SELECT seq, mailed FROM ev_outbox WHERE state = ? AND thread = ? AND kind = ? "
-                               "AND variant = ? AND role = ? AND pid = ? ORDER BY seq",
-                               (NEW, thread, kind, variant, to.role, pid_of(to))).fetchall()
-            if not rows:
-                return ""
-            cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND kind = ? AND variant = ? "
-                        "AND role = ? AND pid = ?", (REPLACED, NEW, thread, kind, variant, to.role, pid_of(to)))
-            return next((str(r[1]) for r in reversed(rows) if r[1] and not str(r[1]).startswith(CLAIM)), "")
 
     def withdraw(self, thread: str, to: To | None = None) -> int:
         """Ждущие события нити — сняты (вытеснены): говорить стало не о чем. `to` — только у этого
@@ -121,11 +109,6 @@ class Outbox:
             cur.execute(sql, args)
             return int(cur.rowcount)
 
-    def mailed_put(self, seq: int, mailed: str) -> None:
-        """Отметка письма — строке, сменившей вытесненную."""
-        with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (mailed, int(seq)))
-
     def expire(self, now: str) -> int:
         """Ждущие события, чей срок вышел, — сняты (такт ядра). Сначала чтение: такт, которому снимать
         нечего, не берёт замок записи."""
@@ -136,22 +119,33 @@ class Outbox:
             cur.execute(f"UPDATE ev_outbox SET state = ? WHERE {where}", (EXPIRED, NEW, now))
             return int(cur.rowcount)
 
-    def ack(self, seq: int, channel: str, now: str) -> Row | None:
-        """Подтвердить ждущую строку; ответ — она же до подтверждения, `None` — не ждала."""
+    def ack(self, seq: int, channel: str, now: str, *, owed: bool = False) -> Row | None:
+        """Подтвердить ждущую строку; `owed` — с долгом действия. Ответ — она же до подтверждения, `None` — не
+        ждала."""
         with self._kernel.tx(immediate=True, owner=self._owner) as cur:
             row = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE seq = ? AND state = ?", (int(seq), NEW)).fetchone()
             if row is None:
                 return None
-            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ? WHERE seq = ?",
-                        (ACKED, channel, now, int(seq)))
+            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? WHERE seq = ?",
+                        (ACKED, channel, now, int(owed), int(seq)))
             return _row(row)
 
-    def fail(self, seq: int, channel: str, now: str) -> bool:
-        """Адресату в канале не доставить: ждущая строка снята."""
+    def fail(self, seq: int, channel: str, now: str, *, owed: bool = False) -> bool:
+        """Адресату в канале не доставить: ждущая строка снята; `owed` — с долгом действия."""
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ? WHERE seq = ? AND state = ?",
-                        (FAILED, channel, now, int(seq), NEW))
+            cur.execute("UPDATE ev_outbox SET state = ?, acked_by = ?, acked_at = ?, owed = ? WHERE seq = ? AND state = ?",
+                        (FAILED, channel, now, int(owed), int(seq), NEW))
             return int(cur.rowcount) > 0
+
+    def owed(self) -> list[Row]:
+        """Строки с долгом действия по порядку; только чтение — такт без долгов замок записи не берёт."""
+        rows = self._kernel.conn().execute(f"SELECT {_COLS} FROM ev_outbox WHERE owed = 1 ORDER BY seq").fetchall()
+        return [_row(r) for r in rows]
+
+    def paid(self, seq: int) -> None:
+        """Долг строки закрыт: действие исполнено или исполнять его больше нечем."""
+        with self._kernel.tx(owner=self._owner) as cur:
+            cur.execute("UPDATE ev_outbox SET owed = 0 WHERE seq = ?", (int(seq),))
 
     def mail_claim(self, seq: int, claim: str) -> Row | None:
         """Занять письмо по ждущему событию: занятие `claim` (`CLAIM` + метка жизни процесса) ставится
@@ -230,7 +224,8 @@ class Outbox:
 
     def purge(self, before: str, keep: int, batch: int) -> int:
         """Строки, которые уже не ждут: старше `before` — прочь; сверх `keep` последних — тоже.
-        Ждущие не трогаются: их снимает срок жизни или подтверждение. Не трогается и доставленная
+        Ждущие не трогаются: их снимает срок жизни или подтверждение; строка с долгом действия — тоже: долг
+        переживает срок хранения, пока действие не исполнится. Не трогается и доставленная
         строка открытого обновляемого сообщения — последняя по своему ключу `live` у своего адресата
         и не закрывающая (`live_end`): сообщение ещё висит у человека, и следующему событию того же
         ключа (закрытию, обновлению) и владельцу, который по очереди узнаёт «о чём уже сказано»,
@@ -242,10 +237,10 @@ class Outbox:
         while True:
             with self._kernel.tx(owner=self._owner) as cur:
                 cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
-                            f"AND o.at < ? AND NOT {_LIVE_OPEN} LIMIT ?)", (NEW, before, ACKED, size))
+                            f"AND o.owed = 0 AND o.at < ? AND NOT {_LIVE_OPEN} LIMIT ?)", (NEW, before, ACKED, size))
                 aged = int(cur.rowcount)
                 cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
-                            f"AND NOT {_LIVE_OPEN} ORDER BY o.seq DESC LIMIT ? OFFSET ?)",
+                            f"AND o.owed = 0 AND NOT {_LIVE_OPEN} ORDER BY o.seq DESC LIMIT ? OFFSET ?)",
                             (NEW, ACKED, size, max(0, int(keep))))
                 over = int(cur.rowcount)
             gone += aged + over

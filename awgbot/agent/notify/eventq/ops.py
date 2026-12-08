@@ -13,9 +13,10 @@
 from __future__ import annotations
 
 import time
+from datetime import tzinfo
 from typing import Callable, Final
 
-from awgbot.agent.kernel.clock import STORE_TZ, Clock
+from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.events import Events, Row
 from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
@@ -41,8 +42,10 @@ def _prefix(area: str) -> str:
 
 class EventQ:
     def __init__(self, *, queue: Events, held: Held, hours: Hours, clock: Clock, actor: Callable[[], str | None],
-                 monotonic: Callable[[], float] = time.monotonic, halt: Halt | None = None) -> None:
+                 zone: Callable[[], tzinfo], monotonic: Callable[[], float] = time.monotonic,
+                 halt: Halt | None = None) -> None:
         self._queue: Final = queue
+        self._zone: Final = zone
         self._held: Final = held
         self._hours: Final = hours
         self._clock: Final = clock
@@ -129,12 +132,11 @@ class EventQ:
     # ── строка терминалу ─────────────────────────────────────────────────────
 
     def _entry(self, row: Row, now: str) -> Entry:
-        """Пояс показа терминала — пояс «сейчас» часов сборки (как у сроков подписки)."""
-        tz = self._clock.now().tzinfo or STORE_TZ
+        """Моменты строки терминала — в поясе показа установки, как у письма."""
         state: State = "expired" if _lapsed(row, now) else row.state
         return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
                      urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
-                     text=_text.plain(row, tz))
+                     text=_text.plain(row, self._zone()))
 
 
 def _lapsed(row: Row, now: str) -> bool:

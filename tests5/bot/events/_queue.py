@@ -53,6 +53,7 @@ class Queue:
         self.waits: list[int] = []
         self.waitings = 0
         self.zero: set[int] = set()
+        self.gone: set[int] = set()
         self.refuse_ack = 0
         self.block: threading.Event | None = None
         self.hold_waiting: threading.Event | None = None
@@ -111,6 +112,9 @@ class Queue:
             took = 0
             for s in seqs:
                 held = s in self.rows or any(s in d.seqs for d in self.digests)
+                if s in self.gone:
+                    self.rows.pop(s, None)                  # строка уже не ждала: ответ 0, её больше не отдают
+                    continue
                 if not held or (outcome == "delivered" and s in self.zero):
                     continue
                 took += 1

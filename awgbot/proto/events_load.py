@@ -12,8 +12,10 @@
 «после доставки» или «уже сказано» не модуля-владельца, сигнал с полями события, событие без
 владельца, без адресатов или без срока жизни (`ttl`; срок до поля — только до обязательного поля вида
 `moment`), письмо «всегда» (`mail_always`) у записи или варианта, чьи адресаты —
-не только администратор (письмо уходит только администратору: прочим оно молча не ушло бы), —
-`EventsError` с местом (имя записи и поле). Имена и перечни
+не только администратор (письмо уходит только администратору: прочим оно молча не ушло бы),
+действие владельца (`after_ack`/`after_fail`) у записи или варианта со сроком не `none`
+(обязательство доставить не истекает), срочное событие с нитью — не отбой — без `dedup` и `once`
+(повтор копился бы: срочное вытесняет только отбой), — `EventsError` с местом (имя записи и поле). Имена и перечни
 вариантов здесь те же, что в `events.py`: тот файл — производное от каталога для импортёров,
 которым нужны только константы; этот модуль читает файл сам и берёт из `events.py` только
 перечень областей.
@@ -266,9 +268,15 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     if stray:
         raise _bad(kind, f"variant.{sorted(stray)[0]}", "уточнение варианта, которого нет в перечне")
     for variant, one in resolved.items():
+        at = f"variant.{variant}." if variant else ""
         if one.mail_always and set(one.audience) != {ADMIN}:
-            raise _bad(kind, f"variant.{variant}.mail_always" if variant else "mail_always",
-                       "письмо «всегда» уходит только администратору — адресаты не только admin")
+            raise _bad(kind, f"{at}mail_always", "письмо «всегда» уходит только администратору — адресаты не только admin")
+        if (one.after_ack or one.after_fail) and one.ttl.kind != "none":
+            raise _bad(kind, f"{at}ttl", "у записи с действием владельца срок только none: обязательство доставить "
+                                         "не истекает")
+        if one.urgency == "critical" and one.thread is not None and not one.clears and one.dedup is None \
+                and not one.once:
+            raise _bad(kind, f"{at}urgency", "срочное событие с нитью — с dedup или once: иначе повтор копится")
 
     sample = raw.get("sample", {})
     if not isinstance(sample, Mapping):
@@ -386,6 +394,17 @@ def signals() -> Mapping[str, Signal]:
     return _load(str(PATH)).signals
 
 
+def thread_key(kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> str:
+    """Ключ нити события каталога поставки по его полям — тот же, что считает очередь при выпуске: владелец
+    снимает нить (`Emitter.withdraw`) ключом записи, а не своей копией шаблона. Записи нет или у неё нет
+    нити — `EventsError`: снять «пустую нить» значило бы снять все события без нити."""
+    record = catalog().get(kind)
+    thread = None if record is None else record.resolved(variant).thread
+    if thread is None:
+        raise EventsError(f"{kind}: записи с нитью нет в каталоге")
+    return thread.key(fields or {}, variant)
+
+
 __all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
            "catalog", "check_fields", "field_problem", "load", "load_all", "module_of", "parse", "parse_all",
-           "sample_problems", "signals"]
+           "sample_problems", "signals", "thread_key"]

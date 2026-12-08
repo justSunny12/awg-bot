@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.notify.eventq import _text
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
@@ -77,3 +79,19 @@ def test_the_waiting_count_is_the_administrator_events_within_their_term(st):
     assert st.api.waiting_count() == 2
     st.clock.shift(days=2)
     assert st.api.waiting_count() == 0, "в счёте непрочитанного — вышедшее по сроку"
+
+
+def test_a_terminal_line_is_in_the_display_zone_like_the_letter(tmp_path):
+    stand = _make.queue_stand(tmp_path, tz="Asia/Yekaterinburg")
+    try:
+        stand.people.add(_make.participant(1, _make.ADAPTER, roles=("admin",)), admin=True)
+        stand.act_as(_make.CLI)
+        stand.emit("evt_backup_restore_done", "", {"at": "2026-01-15T12:00:00+03:00", "gateways": [], "labels": [],
+                                                    "cases": ["restored"], "lost_devices": [], "lost_profiles": [],
+                                                    "lost_addresses": []})
+        entry, = stand.api.pending().items
+        row, = stand.queue.pending()
+        assert entry.text == _text.plain(row, _text.zone("Asia/Yekaterinburg")), "строка терминала не в поясе показа"
+        assert entry.text != _text.plain(row, STORE_TZ), "момент строки не зависит от пояса — проверка пустая"
+    finally:
+        stand.kernel.close()

@@ -47,6 +47,7 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_link:{n}"
+dedup = "alarm:{n}"
 escalate = "mail:15m"
 mail_now = true
 [evt_health_alarm.fields]
@@ -113,8 +114,8 @@ def test_a_failing_action_of_one_row_does_not_stop_the_batch(w):
         ran.append(row.seq)
 
     w.q.on_ack("health.told", Ack(told))
-    assert w.q.settle(TG, seqs, "delivered") == 2, "ответ не счёт принятых строк"
-    assert [w.state(s) for s in seqs] == ["acked", "new", "acked"], "хвост пачки после упавшей строки не обработан"
+    assert w.q.settle(TG, seqs, "delivered") == 3, "ответ не счёт принятых строк"
+    assert [w.state(s) for s in seqs] == ["acked", "acked", "acked"], "хвост пачки после упавшей строки не обработан"
     assert ran == [seqs[0], seqs[2]]
 
 
@@ -126,27 +127,21 @@ def test_a_failing_action_after_an_undeliverable_outcome_does_not_stop_the_batch
             raise RuntimeError("DUMMY")
 
     w.q.on_ack("health.gone", Ack(gone))
-    assert w.q.settle(TG, seqs, "failed_other") == 1
-    assert [w.state(s) for s in seqs] == ["new", "failed"]
+    assert w.q.settle(TG, seqs, "failed_other") == 2
+    assert [w.state(s) for s in seqs] == ["failed", "failed"]
 
 
-def test_a_row_whose_action_keeps_failing_is_never_accepted_without_it(w):
-    fail = {"on": True}
+def test_a_row_whose_action_fails_is_accepted_at_once_and_a_repeat_of_the_subscriber_changes_nothing(w):
     calls: list[int] = []
 
     def flaky(row) -> None:
         calls.append(row.seq)
-        if fail["on"]:
-            raise RuntimeError("DUMMY")
+        raise RuntimeError("DUMMY")
 
     w.q.on_ack("health.told", Ack(flaky))
     seq, = w.ev.emit("evt_health_told", "", {"n": 1})
-    for _ in range(6):
-        assert w.q.settle(TG, [seq], "delivered") == 0, "строка принята, хотя действие отказало"
-        assert w.state(seq) == "new", "строка принята без действия"
-    fail["on"] = False
-    assert w.q.settle(TG, [seq], "delivered") == 1 and w.state(seq) == "acked"
-    assert len(calls) == 7, "повтор подписчика не дошёл до действия"
+    assert w.q.settle(TG, [seq], "delivered") == 1 and w.state(seq) == "acked", "исход не принят из-за действия"
+    assert w.q.settle(TG, [seq], "delivered") == 0 and len(calls) == 1, "повтор подписчика снова позвал действие"
 
 
 def test_settle_inside_an_open_transaction_is_refused_and_accepts_nothing(w):

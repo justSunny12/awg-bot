@@ -188,11 +188,11 @@ def test_a_record_by_the_header_is_accepted():
 
 @pytest.mark.parametrize("text", [
     record('live = "probe:{n}"\nlive_end = true'),
-    record('after_ack = "health.probe_told"\nafter_fail = "health.probe_told"'),
+    record('after_ack = "health.probe_told"\nafter_fail = "health.probe_told"').replace('ttl = "24h"', 'ttl = "none"'),
     record('once = "health.probe_said"'),
     record('variants = ["a", "b"]\n[evt_health_probe_failed.variant.b]\nurgency = "silent"\nlive_end = false'),
     record('actions = ["open:menu", "do:repair"]\ndedup = "{n}:{reason}"\nescalate = "mail:15m"\nmail_now = true'),
-    record('mail_always = true\ndigest = "health"\nclears = false\nurgency = "critical"'),
+    record('mail_always = true\ndigest = "health"\nclears = false\nurgency = "critical"\ndedup = "{n}"'),
     record('', 'at = "moment"').replace('ttl = "24h"', 'ttl = "until:at"'),
     record('', 'why = "list<reason_code>"'),
     '[sig_health_changed]\nowner = "agent.health"\n[sig_health_changed.fields]\nby = "actor"\nkeys = "list<str>"\n',
@@ -205,11 +205,30 @@ def test_records_using_the_fields_of_the_header_are_accepted(text):
 
 
 def test_a_variant_without_its_own_term_lives_as_its_record_whatever_its_urgency():
-    text = record('variants = ["a", "b"]\n[evt_health_probe_failed.variant.a]\nurgency = "silent"\n'
+    text = record('dedup = "{n}"\nvariants = ["a", "b"]\n[evt_health_probe_failed.variant.a]\nurgency = "silent"\n'
                   '[evt_health_probe_failed.variant.b]\nurgency = "critical"\nttl = "none"')
     got = events_load.parse(text)["evt_health_probe_failed"]
     assert got.resolved("a").ttl == got.resolved("").ttl and got.resolved("a").ttl.kind == "span"
     assert got.resolved("b").ttl.kind == "none"
+
+
+def test_an_owner_action_with_a_term_and_an_urgent_thread_without_a_limit_are_refused_by_name():
+    with pytest.raises(events_load.EventsError, match="evt_health_probe_failed: ttl"):
+        events_load.parse(record('after_ack = "health.probe_told"'))
+    with pytest.raises(events_load.EventsError, match="evt_health_probe_failed: variant.a.ttl"):
+        events_load.parse(record('after_fail = "health.probe_told"\nvariants = ["a"]\n'
+                                 '[evt_health_probe_failed.variant.a]\nttl = "1h"').replace('ttl = "24h"', 'ttl = "none"'))
+    with pytest.raises(events_load.EventsError, match="evt_health_probe_failed: urgency"):
+        events_load.parse(record('urgency = "critical"'))
+    assert events_load.parse(record('urgency = "critical"\nonce = "health.probe_said"'))
+    assert events_load.parse(record('urgency = "critical"\nclears = true'))
+
+
+def test_every_shipped_record_with_an_owner_action_has_no_term():
+    loaded = events_load.load()
+    acting = [(k, v) for k, r in loaded.items() for v in ("", *r.variants)
+              if r.resolved(v).after_ack or r.resolved(v).after_fail]
+    assert acting and all(loaded[k].resolved(v).ttl.kind == "none" for k, v in acting)
 
 
 def test_every_shipped_record_names_its_term():

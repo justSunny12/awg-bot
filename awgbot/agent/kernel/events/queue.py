@@ -4,19 +4,21 @@
 нить, «один раз», обновляемое сообщение — читается из каталога (`proto/events.toml`). Событие
 сверяется с каталогом: имя, вариант, роли адресатов, кнопки, поля по схеме. Несоответствие в тестах
 (`strict`) — отказ на месте выпуска; в работе — строка ошибки в журнале и событие с пометкой `flaw`
-администратору: его покажут запасным шаблоном, молча ничто не пропадёт. Запись ложится в транзакцию
-действия, которое событие выпустило.
+администратору: его покажут запасным шаблоном, молча ничто не пропадёт (без интерфейса — строкой журнала).
+Запись ложится в транзакцию действия, которое событие выпустило.
 
-Очередь. Строка на адресата ждёт подтверждения подписчика или срока жизни. Событие нити вытесняет
-более ранние ждущие события той же нити у того же адресата; срочное вытесняется только отбоем своей
-нити — и тем же событием (имя и вариант) посвежее: его отметка письма переходит новому. Событие с
-ключом «один раз», которое этому адресату уже выпускалось, не выпускается.
+Очередь. Строка на адресата ждёт подтверждения подписчика или срока жизни. Свежее событие нити вытесняет
+ждущие несрочные события той же нити у того же адресата; отбой нити (`clears`) снимает её ждущие события
+у всех адресатов, и срочные тоже. Событие с ключом «один раз» (`dedup`) не выпускается, пока такое же
+(имя и ключ) ждёт у адресата или за ним долг действия, — остаётся прежнее, с его номером, моментом и
+письмом: тревогу, которую такт владельца повторяет, пока она не доставлена, повтор не перевыпускает.
 
 Доставка. Подписчик берёт ждущие строки по порядку (`waiting`) и называет исход (`settle`):
 доставлено — строка подтверждена и тем же шагом исполняется действие «после доставки» события (одна
-транзакция: либо оба, либо ни одного); канал не ответил — событие ждёт дальше, а событию с письмом
-«сразу» пишется письмо; адресату не доставить — строка снята. После простоя интерфейса несрочные
-события одному адресату сводятся в одно, срочные идут по одному.
+транзакция); канал не ответил — событие ждёт дальше, а событию с письмом «сразу» пишется письмо;
+адресату не доставить — строка снята, исполняется действие «не доставить». Действие отказало — исход
+принят, действие — долгом строки (`owed`), его повторяет такт писем до удачи. Строка не по каталогу
+очереди отдаётся с пометкой `flaw`. После простоя несрочные события одному адресату сводятся в одно.
 
 Письмо. Событие с эскалацией, не подтверждённое за её срок, отдаётся почтальону (`escalate`); событие
 с письмом «всегда» — при выпуске; занятие письма и его отметка — `letters.py`. Письмо по сроку
@@ -27,7 +29,6 @@
 from __future__ import annotations
 
 import functools
-import hashlib
 import json
 import logging
 from dataclasses import replace
@@ -41,7 +42,8 @@ from ..clock import Clock
 from ..db import Commit, Kernel
 from ..errors import KernelError
 from . import PAGE, Ack, EmitError, Mailer, Owned, Row, Signal
-from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, Channel, Outcome, To, Urgency
+from .items import (ADMIN, CRITICAL, FAILED, FAILED_NETWORK, FAILED_OTHER, FLAW_ACTIONS, FLAW_FIELDS, FLAW_KIND,
+                    FLAW_TO, FLAW_VARIANT, KEY_MAX, OUTCOMES, Channel, Outcome, To, Urgency, fold_key)
 from .letters import LATE, Letters, event_name as _name
 from .outbox import Outbox
 from .signals import Ring
@@ -56,16 +58,6 @@ DIGEST_AFTER: Final = timedelta(hours=1)
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
-# Ключ нити и обновляемого сообщения подписчик получает не длиннее `KEY_MAX` (договор `notify.eventq.Event`).
-# Длинный ключ (шаблон с адресом источника) сворачивается при вычислении — началом и хэшем целого: обрезка при
-# выдаче склеила бы разные нити с общим началом, и снять нить полученным ключом было бы нечем.
-KEY_MAX: Final = 128
-_KEY_HASH: Final = 16
-FLAW_KIND: Final = "kind"
-FLAW_VARIANT: Final = "variant"
-FLAW_TO: Final = "to"
-FLAW_ACTIONS: Final = "actions"
-FLAW_FIELDS: Final = "fields"
 
 Digest = tuple[To, Mapping[str, int], tuple[int, ...], int, Urgency]
 # порядок срочностей: сводка несёт старшую из свёрнутых строк — по ней подписчик решает о звуке тем же
@@ -97,6 +89,7 @@ class Queue:
         self._catalog: Final = catalog
         self._ring: Final = Ring()
         self._acks: dict[str, Ack] = {}
+        self._told: set[int] = set()      # строки, об отказе чьего действия журнал уже сказал этой жизнью процесса
         self._own: Callable[[], bool] = lambda: True
         self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
@@ -125,16 +118,15 @@ class Queue:
         """Подписать действие «после доставки»; имя не из каталога или чужого модуля —
         `AssemblyError` сборки."""
         from ..wiring import AssemblyError
-        named = {r.resolved(v).after_ack for r in self._records().values() for v in ("", *r.variants)} | \
-                {r.resolved(v).after_fail for r in self._records().values() for v in ("", *r.variants)}
+        named = {getattr(r.resolved(v), a) for r in self._records().values() for v in ("", *r.variants)
+                 for a in ("after_ack", "after_fail")}
         if name not in named - {""}:
             raise AssemblyError(f"действия после доставки {name!r} нет в каталоге")
         if name in self._acks:
             raise AssemblyError(f"действие после доставки {name!r} названо дважды")
         self._acks[name] = ack
 
-    def records(self) -> Mapping[str, Record]:
-        """События каталога очереди (`catalog` создающего либо каталог поставки)."""
+    def records(self) -> Mapping[str, Record]:            # каталог создающего либо каталог поставки
         return self._records()
 
     def mail_by(self, mailer: Mailer, *, text: Callable[[Row], str] | None = None) -> None:
@@ -201,8 +193,13 @@ class Queue:
             # значения полей в журнал не идут: среди них бывают имена и адреса
             log.error("событие %s не по каталогу (%s) — уйдёт администратору запасным шаблоном",
                       _name(kind, variant), flaw)
-            seqs = self._outbox.put(at=self._clock.moment(), kind=kind, variant=variant, urgency="normal",
-                                    fields="{}", thread="", dedup="", until="", flaw=flaw, to=(To(ADMIN),))
+            with self._kernel.tx():
+                seqs = self._outbox.put(at=self._clock.moment(), kind=kind, variant=variant, urgency="normal",
+                                        fields="{}", thread="", dedup="", until="", flaw=flaw, to=(To(ADMIN),))
+                if self._absent():
+                    # интерфейса нет — ждать некому, как любое событие без письма «сразу»: строка журнала выше
+                    for seq in seqs:
+                        self._outbox.fail(seq, "", str(self._clock.moment()))
             self._kernel.after_commit(self._ring.poke)
             return seqs
         rcpt = tuple(to) if to is not None else (To(ADMIN),)
@@ -216,26 +213,21 @@ class Queue:
         # не читают одно и то же до записи друг друга; в транзакции модуля замок — его решение
         with self._kernel.tx(immediate=True):
             if dedup:
-                rcpt = tuple(one for one in rcpt if not self._outbox.said(kind, dedup, one))
+                moment = str(self._clock.moment(now))
+                rcpt = tuple(one for one in rcpt if not self._outbox.said(kind, dedup, one, moment))
                 if not rcpt:
                     return ()
-            mailed: dict[To, str] = {}
-            if thread:
+            if thread and resolved.clears:
+                # отбой — факт о нити: условие кончилось для всех, слова отбоя получают названные
+                self._outbox.withdraw(thread)
+            elif thread:
                 for one in rcpt:
-                    # то же событие в своей нити — свежим вместо ждущего (и срочного): тревога, которую
-                    # такт повторяет, пока она не дошла, не копится десятками за время простоя канала
-                    mark = self._outbox.supersede(thread, kind, variant, one)
-                    if mark:
-                        mailed[one] = mark
-                    self._outbox.replace(thread, one, critical_too=resolved.clears)
+                    self._outbox.replace(thread, one)
             seqs = self._outbox.put(at=self._clock.moment(now), kind=kind, variant=variant, urgency=urgency,
                                     fields=json.dumps(data, ensure_ascii=False, sort_keys=True),
                                     thread=thread, dedup=dedup, until=self._until(resolved, data, now), flaw="",
                                     to=rcpt, actions=tuple(actions) if actions is not None else resolved.actions,
                                     live=live, live_end=resolved.live_end)
-            for one, seq in zip(rcpt, seqs):
-                if one in mailed:
-                    self._outbox.mailed_put(seq, mailed[one])   # письмо о том же уже ушло — второго не будет
             ack = self._acks.get(resolved.after_ack)
             if ack is not None and ack.eager and not self._own():
                 for seq in seqs:
@@ -249,7 +241,7 @@ class Queue:
                 log.info("событие %s: интерфейса нет — строкой журнала", resolved.name)
         mail_at_once = resolved.mail_always or (absent and resolved.mail_now)
         for one, seq in zip(rcpt, seqs):
-            if mail_at_once and one.role == ADMIN and one not in mailed:
+            if mail_at_once and one.role == ADMIN:
                 self._kernel.after_commit(functools.partial(self._mail_after, seq))
         self._kernel.after_commit(self._ring.poke)
         log.info("событие %s → %s (поля: %s)", resolved.name, ", ".join(sorted({o.role for o in rcpt})),
@@ -341,10 +333,21 @@ class Queue:
         return resolved.digest
 
     def _mark(self, row: Row) -> Row:
-        """Строка с признаком «вправе уйти письмом» по каталогу и адресату."""
-        resolved = self._known(row)
+        """Строка с признаком «вправе уйти письмом» по каталогу и адресату; строка, чьей записи или варианта в
+        каталоге очереди уже нет, — с пометкой `flaw`: подписчик рисует её запасным шаблоном, как событие с
+        изъяном."""
+        flaw = row.flaw or self._missing(row)
+        resolved = None if flaw else self._known(row)
         by_mail = resolved is not None and resolved.by_mail and row.to.role == ADMIN
-        return row if row.by_mail == by_mail else replace(row, by_mail=by_mail)
+        return row if (row.by_mail, row.flaw) == (by_mail, flaw) else replace(row, by_mail=by_mail, flaw=flaw)
+
+    def _missing(self, row: Row) -> str:
+        record = self._records().get(row.kind)
+        if record is None:
+            return FLAW_KIND
+        if row.variant not in record.variants and (row.variant or record.variants):
+            return FLAW_VARIANT
+        return ""
 
     def recent(self, last: int, area: str = "", before: int = 0) -> tuple[Row, ...]:
         return tuple(self._mark(r) for r in self._outbox.recent(last, f"evt_{area}_" if area else "", before))
@@ -367,17 +370,7 @@ class Queue:
             # каждая строка — своей транзакцией, чтобы отказ одной не откатывал принятые; внутри чужой транзакции
             # принятое ушло бы в её коммит или откат вместе с отказавшей строкой — ответ счётом солгал бы
             raise RuntimeError("исход доставки внутри открытой транзакции: строки принимаются каждая своей")
-        return sum(1 for seq in seqs if self._settle_safe(channel, seq, outcome))
-
-    def _settle_safe(self, channel: str, seq: int, outcome: str) -> bool:
-        # отказ действия одной строки не стопорит пачку: эта строка не принята, остальные идут своим чередом;
-        # повторит исход подписчик — сколько бы раз действие ни отказало, строка без него не принимается
-        try:
-            return self._settle_one(channel, seq, outcome)
-        except _ActionFailed as e:
-            log.error("строка %d: действие после исхода %s отказало — исход не принят", seq, outcome,
-                      exc_info=e.__cause__)
-            return False
+        return sum(1 for seq in seqs if self._settle_one(channel, seq, outcome))
 
     def _run(self, ack: Ack | None, row: Row) -> None:
         if ack is None:
@@ -386,20 +379,11 @@ class Queue:
             ack.run(row)
         except KernelError:
             raise                                         # отказ ядра (сторож записи) — хуку диспетчера, не строке
-        except Exception as e:                            # noqa: BLE001 — отказ действия судит `_settle_safe`
+        except Exception as e:                            # noqa: BLE001 — отказ действия становится долгом строки
             raise _ActionFailed() from e
 
     def _settle_one(self, channel: str, seq: int, outcome: str) -> bool:
         now = str(self._clock.moment())
-        if outcome == FAILED_OTHER:
-            with self._kernel.tx(immediate=True):
-                row = self._outbox.get(seq)
-                if row is None or not self._outbox.fail(seq, channel, now):
-                    return False
-                self._run(self._ack_for(row, "fail"), row)   # отказ — исход не записан: событие возьмут снова
-            log.warning("%s → %s: адресату не доставить (%s) — повтора не будет", _name(row.kind, row.variant),
-                        row.to.role, channel)
-            return True
         if outcome == FAILED_NETWORK:
             row = self._outbox.get(seq)
             if row is None or row.state != "new":
@@ -408,13 +392,34 @@ class Queue:
             if resolved is not None and resolved.mail_now and row.to.role == ADMIN:
                 self._mail(seq)
             return True
-        with self._kernel.tx(immediate=True):
-            acked = self._outbox.ack(seq, channel, now)
-            if acked is None:
+        failed = outcome == FAILED_OTHER
+        try:
+            with self._kernel.tx(immediate=True):
+                row = self._take(seq, channel, now, failed=failed)
+                if row is None:
+                    return False
+                self._run(self._ack_for(row, "fail" if failed else "ack"), row)
+        except _ActionFailed as e:
+            # доставка — факт, и строка его принимает: ждущей её отказ действия не держит (непрочитанное, письмо
+            # «не подтверждено» о прочитанном) — исход второй транзакцией, действие — долгом (`owed`)
+            self._told.add(seq)
+            log.error("строка %d: действие после исхода %s отказало — исход принят, действие повторит такт писем",
+                      seq, outcome, exc_info=e.__cause__)
+            row = self._take(seq, channel, now, failed=failed, owed=True)
+            if row is None:
                 return False
-            self._run(self._ack_for(acked, "ack"), acked)    # отказ — откат подтверждения: доставят снова
-        log.info("%s → %s: доставлено (%s)", _name(acked.kind, acked.variant), acked.to.role, channel)
+        if failed:
+            log.warning("%s → %s: адресату не доставить (%s) — повтора не будет", _name(row.kind, row.variant),
+                        row.to.role, channel)
+        else:
+            log.info("%s → %s: доставлено (%s)", _name(row.kind, row.variant), row.to.role, channel)
         return True
+
+    def _take(self, seq: int, channel: str, now: str, *, failed: bool, owed: bool = False) -> Row | None:
+        if not failed:
+            return self._outbox.ack(seq, channel, now, owed=owed)
+        row = self._outbox.get(seq)
+        return row if row is not None and self._outbox.fail(seq, channel, now, owed=owed) else None
 
     def _ack_for(self, row: Row, which: str) -> Ack | None:
         resolved = self._known(row)
@@ -423,17 +428,17 @@ class Queue:
         return self._acks.get(resolved.after_ack if which == "ack" else resolved.after_fail)
 
     def _known(self, row: Row) -> Resolved | None:
-        record = self._records().get(row.kind)
-        if record is None or row.flaw or (row.variant not in record.variants and (row.variant or record.variants)):
+        if row.flaw or self._missing(row):
             return None
-        return record.resolved(row.variant)
+        return self._records()[row.kind].resolved(row.variant)
 
     # ── такты ядра: письмо и уборка ──────────────────────────────────────────
 
     def escalate(self) -> int:
-        """Снять вышедшие по сроку строки; письма по ждущим событиям администратору, чей срок без
-        подтверждения вышел (у установки без интерфейса — по записям с письмом «сразу», не ушедшим при
-        выпуске). Ответ — сколько писем ушло."""
+        """Закрыть долги действий; снять вышедшие по сроку строки; письма по ждущим событиям администратору,
+        чей срок без подтверждения вышел (у установки без интерфейса — по записям с письмом «сразу», не
+        ушедшим при выпуске). Ответ — сколько писем ушло."""
+        self._pay()
         now = self._clock.now()
         self._letters.unclaim_once()
         self._letters.flush()
@@ -455,24 +460,40 @@ class Queue:
     def _mail_after(self, seq: int) -> None:
         self._mail(seq)
 
+    def _pay(self) -> None:
+        """Долги действий — по строке своей транзакцией «действие + долг закрыт»; отказ — строка журнала раз на
+        строку за жизнь процесса. Записи, варианта или действия больше нет — долг закрыт строкой журнала."""
+        for row in self._outbox.owed():
+            ack = self._ack_for(row, "fail" if row.state == FAILED else "ack")
+            if ack is None:
+                log.warning("строка %d (%s): действия по исходу больше нет — долг закрыт без него", row.seq,
+                            _name(row.kind, row.variant))
+                self._outbox.paid(row.seq)
+                continue
+            try:
+                with self._kernel.tx(immediate=True):
+                    self._run(ack, row)
+                    self._outbox.paid(row.seq)
+            except _ActionFailed as e:
+                if row.seq not in self._told:
+                    self._told.add(row.seq)
+                    log.error("строка %d: долг действия не закрыт — повтор следующим тактом", row.seq,
+                              exc_info=e.__cause__)
+                continue
+            log.info("строка %d: долг действия закрыт", row.seq)
+
     def _mail(self, seq: int, *, escalated: bool = False) -> bool:
         return self._letters.send(seq, escalated=escalated, nobot=self._absent)
 
     def purge(self) -> int:
-        """Суточная уборка: события, которые уже не ждут, — по сроку хранения и потолку."""
+        """Суточная уборка: события, которые уже не ждут, — по сроку хранения и потолку; строка с долгом
+        действия остаётся, пока долг не закрыт."""
         before = str(self._clock.moment(self._clock.now() - timedelta(days=KEEP_DAYS)))
         return self._outbox.purge(before, KEEP_ROWS, PURGE_BATCH)
 
 
 class _ActionFailed(Exception):
-    """Действие «после исхода» отказало; причина — `__cause__`."""
-
-
-def fold_key(key: str) -> str:
-    """Ключ не длиннее `KEY_MAX`: длинный — началом и хэшем целого. Свёрнутый ключ остаётся собой."""
-    if len(key) <= KEY_MAX:
-        return key
-    return f"{key[:KEY_MAX - _KEY_HASH - 1]}~{hashlib.sha256(key.encode()).hexdigest()[:_KEY_HASH]}"
+    """Действие «после исхода» отказало; причина — `__cause__`. Исход строки остаётся, действие — долгом."""
 
 
 __all__ = ["DIGEST_AFTER", "DIGEST_IDLE", "DIGEST_OVER", "KEEP_DAYS", "KEY_MAX", "LATE", "Queue",
