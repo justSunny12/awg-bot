@@ -35,7 +35,7 @@ DeclKind = Literal["bool", "int", "str", "list", "map", "custom"]
 # или пусто; net4 — IPv4-сеть CIDR; mail_or_empty — адрес почты или пусто; name —
 # непустое имя
 Form = Literal["", "host", "ip", "ip_or_empty", "net4", "mail_or_empty", "name"]
-# единица ввода значения человеком (для приглашения к вводу): файл хранит `ввод × scale`
+# единица значения — факт объявления (для приглашения к вводу); пересчёт ввода, если он нужен, — у клиента
 Unit = Literal["", "s", "min", "h", "d", "pct", "gb", "c"]
 Restore = Literal["copy", "line", "current"]  # правило значения после восстановления копии (`Setting.restore`)
 
@@ -44,8 +44,7 @@ Restore = Literal["copy", "line", "current"]  # правило значения 
 class Limits:
     """Что допустимо под ключом: вид
     значения в файле; пределы числа — в единицах файла; ряд значений; форма и предел длины
-    слова; `scale`, `unit` — во сколько раз значение файла больше вводимого и единица ввода
-    (молчание линка: ввод в минутах, файл — в секундах: `scale=60`, `unit="min"`).
+    слова; `unit` — единица значения (период замера: `unit="min"`).
     Позиционно: `Limits("int", 1, 65535)` — вид, нижний и верхний пределы."""
     kind: DeclKind
     lo: int | None = None
@@ -53,7 +52,6 @@ class Limits:
     choices: tuple[int | str, ...] = ()
     form: Form = ""
     max: int | None = None
-    scale: int = 1
     unit: Unit = ""
 
 
@@ -136,7 +134,7 @@ class RuleInfo:
     """Что допустимо под ключом — для приглашения к вводу и кнопок-циклов (имя `Rule` занято
     правилом операции `access.model.Rule`): вид, пределы в единицах
     файла, ряд, форма, предел длины, умолчание словом (то, что действует, когда ключа в файле
-    нет), `scale` и `unit` — пересчёт ввода и его единица. `kind` = `none` — ключ не объявлен:
+    нет), `unit` — единица значения. `kind` = `none` — ключ не объявлен:
     не действует и не пишется."""
     key: Key
     kind: RuleKind
@@ -146,7 +144,6 @@ class RuleInfo:
     form: Form
     max: int | None
     default: Annotated[str, Max(16_384)]
-    scale: Annotated[int, Min(1)]
     unit: Unit
     writable: bool                           # пишется операцией `set`
     restart: bool                            # правка действует после перезапуска службы (`hot=False`)

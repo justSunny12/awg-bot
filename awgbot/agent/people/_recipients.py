@@ -13,7 +13,7 @@ from awgbot.agent.people.model import Recipient
 def recipients(ctx: Ctx, profiles: Sequence[ProfileId], owners_only: bool) -> list[Recipient]:
     wanted = sorted({int(p) for p in profiles})
     out: dict[int, Recipient] = {}
-    for r in ctx.users.recipients(wanted):
+    for r in ctx.users.members(wanted):
         out[int(r.participant)] = Recipient(participant=r.participant, owns=list(r.profiles), holds=False,
                                             bindings=list(r.bindings))
     if not owners_only:
@@ -23,7 +23,7 @@ def recipients(ctx: Ctx, profiles: Sequence[ProfileId], owners_only: bool) -> li
                 if int(lent.holder.profile) not in holders:
                     holders.append(int(lent.holder.profile))
         if holders:
-            for r in ctx.users.recipients(sorted(holders)):
+            for r in ctx.users.members(sorted(holders)):
                 had = out.get(int(r.participant))
                 if had is None:
                     out[int(r.participant)] = Recipient(participant=r.participant, owns=[], holds=True,

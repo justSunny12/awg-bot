@@ -103,12 +103,12 @@ class Settings:
         decl = self._decls.get(key)
         if decl is None:
             return RuleInfo(key=key, kind="none", lo=None, hi=None, choices=(), form="", max=None, default="",
-                            scale=1, unit="", writable=False, restart=False)
+                            unit="", writable=False, restart=False)
         lim = decl.limits
         default = _parse.word_of(decl.default)
         return RuleInfo(key=key, kind=lim.kind, lo=lim.lo, hi=lim.hi,
                         choices=tuple(str(c)[:64] for c in lim.choices[:CHOICES_MAX]), form=lim.form, max=lim.max,
-                        default="" if decl.secret else default[:DEFAULT_MAX], scale=max(1, lim.scale),
+                        default="" if decl.secret else default[:DEFAULT_MAX],
                         unit=lim.unit, writable=decl.settable and not decl.secret, restart=not decl.hot)
 
     def zone(self) -> Zone:

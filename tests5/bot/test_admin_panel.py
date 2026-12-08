@@ -76,7 +76,7 @@ class Stand:
         self.agent.module("health", health_api.Api).answer("resources", None)
         self.traffic = self.agent.module("traffic", traffic_api.Api).answer("online", []) \
             .answer("month_total", Total(month=zero, rf_devices=zero, rf_server=zero, rf_outside=0)) \
-            .answer("rf_shown", RfShown(enabled=True, visible=False, fault=None))
+            .answer("rf_shown", RfShown(enabled=False, fault=None))
         self.agent.module("subscription", subscription_api.Api).answer("expiring", [])
         self.agent.module("devices", devices_api.Api).answer("unassigned_count", 0)
         self.agent.module("updates", updates_api.Api).answer("state", UpdatesState(

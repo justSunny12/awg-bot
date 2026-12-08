@@ -117,11 +117,11 @@ def test_person_of_a_pending_profile_has_nobody_to_tell(w):
     assert who.participant is None and who.reachable is False
 
 
-def test_recipients_give_each_participant_once_by_number_and_skip_the_rest(w):
+def test_members_give_each_participant_once_by_number_and_skip_the_rest(w):
     a = w.user(701, "A")
     b = w.user(702, "B")
     pending = w.users.create("C", 0).id
-    got = w.users.recipients([b, a, pending, w.users.service(), 4242, a])
+    got = w.users.members([b, a, pending, w.users.service(), 4242, a])
     assert [r.participant for r in got] == sorted([w.participant_of(a), w.participant_of(b)])
     for r in got:
         assert len(r.profiles) == 1 and r.bindings, "у получателя нет профиля набора или привязки"

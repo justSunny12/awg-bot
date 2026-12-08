@@ -15,6 +15,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.migration import api as migration_api
+from awgbot.agent.people import api as people_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
@@ -84,10 +85,10 @@ async def test_the_list_reads_as_the_admin_pages_one_by_one_and_acts_nothing(soc
 
 
 # чтения карточки после профиля — одной пачкой (модуль → операции)
-CARD = {"users": ("recipients",), "devices": ("list", "lent"), "subscription": ("get",),
+CARD = {"users": (), "people": ("recipients",), "devices": ("list", "lent"), "subscription": ("get",),
         "traffic": ("month", "of_devices", "rf_shown"), "blocks": ("profile", "devices"),
         "routing": ("subject", "grant"), "migration": ("state",)}
-_APIS = {"users": users_api.Api, "devices": devices_api.Api, "subscription": subscription_api.Api,
+_APIS = {"users": users_api.Api, "people": people_api.Api, "devices": devices_api.Api, "subscription": subscription_api.Api,
          "traffic": traffic_api.Api, "blocks": blocks_api.Api, "routing": routing_api.Api, "migration": migration_api.Api}
 CARD_OPS = {f"{m}.{op}" for m, ops in CARD.items() for op in ops}
 

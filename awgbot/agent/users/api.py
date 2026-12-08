@@ -13,8 +13,8 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS, ParticipantId, ProfileId, internal, rule
 from awgbot.agent.identity.model import Issued
-from awgbot.agent.users.model import (DeviceLimit, Leaving, Name, Order, Owned, PageLimit, Person, Profile,
-                                      ProfileSet, Recipients, Title)
+from awgbot.agent.users.model import (DeviceLimit, Leaving, Member, Name, Order, Owned, PageLimit, Person,
+                                      Profile, ProfileSet, Title)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Page
 
@@ -35,12 +35,12 @@ class Api(Protocol):
         (клиенту — непрозрачный курсор)."""
 
     @read
-    @rule(ADMINS)
-    def recipients(self, profiles: ProfileSet) -> Recipients:
+    @internal
+    def members(self, profiles: ProfileSet) -> builtins.list[Member]:
         """Участники набора профилей с привязками — каждый один раз, по возрастанию номера.
         Служебный профиль, профиль без участника и несуществующий номер пропускаются. Профили
-        набора — и обычные (владельцы), и держатели: кто из них кто, знает вызывающий
-        (`people.recipients` собирает владельцев и держателей их устройств)."""
+        набора — и обычные (владельцы), и держатели: кто из них кто, знает вызывающий. Читает
+        `people.recipients` (владельцы и держатели их устройств) — клиентам это чтение одно."""
 
     @read
     @rule(ADMINS)
@@ -139,7 +139,7 @@ class Api(Protocol):
         активный. `access.changed()`."""
 
 
-_ALL: Final = frozenset({"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners",
+_ALL: Final = frozenset({"get", "list", "members", "admin", "of_participant", "service", "person", "owners",
                          "invite", "name_put", "limit_put", "create", "limit_raise", "activate", "remove",
                          "admin_ensure", "holder_ensure"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

@@ -39,7 +39,7 @@ def test_without_links_there_is_no_accounting_and_nothing_to_show(w):
     w.dev(p)
     w.poll()
     shown = w.traffic.rf_shown()
-    assert (shown.enabled, shown.visible, shown.fault) == (False, False, None)
+    assert (shown.enabled, shown.fault) == (False, None)
     assert w.traffic.rf_by_profile() == []
 
 
@@ -87,7 +87,8 @@ def test_rf_counters_go_into_the_device_month_by_generation(w):
     rf = w.traffic.of_device(d).rf_month
     assert (rf.rx, rf.tx) == (80, 20), "пересозданная таблица посчитана разницей с прежним поколением"
     assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
-    assert w.traffic.rf_shown().visible is True
+    total = w.traffic.month_total()
+    assert (total.rf_devices.rx, total.rf_devices.tx) == (80, 20), "трафик через шлюзы не дошёл до итога месяца"
 
 
 def test_an_unread_boot_skips_the_accounting_tick_and_adds_nothing(w):

@@ -30,7 +30,7 @@ def test_get_is_for_the_owner_of_the_profile_or_of_his_holder_profile(rules):
     assert rules["get"] == Rule(roles=HANDS, owning="self", arg="profile"), "правило users.get не «свой профиль»"
 
 
-@pytest.mark.parametrize("op", ["list", "recipients", "admin", "service"])
+@pytest.mark.parametrize("op", ["list", "admin", "service"])
 def test_lists_of_profiles_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"users.{op}: чтение открыто не только администратору"
 
@@ -46,7 +46,7 @@ def test_person_is_for_the_admin_through_any_entry_and_for_the_adapter(rules):
     assert rules["person"] == Rule(roles=ADMINS | ADAPTERS), "users.person открыта не администратору и адаптеру"
 
 
-@pytest.mark.parametrize("op", ["of_participant", "owners", "create", "limit_raise", "activate", "remove",
+@pytest.mark.parametrize("op", ["members", "of_participant", "owners", "create", "limit_raise", "activate", "remove",
                                 "admin_ensure", "holder_ensure"])
 def test_operations_for_modules_are_internal(rules, op):
     """Заведение и снятие профиля с провода — мимо сценариев `people` (срок, устройства, код)."""
@@ -55,11 +55,11 @@ def test_operations_for_modules_are_internal(rules, op):
 
 def test_the_contract_has_exactly_the_seventeen_operations():
     names = set(ops_of(users_api.Api, "users"))
-    assert names == {"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners", "invite",
+    assert names == {"get", "list", "members", "admin", "of_participant", "service", "person", "owners", "invite",
                      "name_put", "limit_put", "create", "limit_raise", "activate", "remove", "admin_ensure",
                      "holder_ensure"}
     reads = {n for n in names if kind_of(ops_of(users_api.Api, "users")[n]) == "read"}
-    assert reads == {"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners"}
+    assert reads == {"get", "list", "members", "admin", "of_participant", "service", "person", "owners"}
 
 
 def test_users_serve_the_server_but_not_the_gateway():

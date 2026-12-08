@@ -61,12 +61,13 @@ def test_get_writes_nothing(tmp_path):
 
 # ── rules ────────────────────────────────────────────────────────────────────
 
-def test_rules_give_the_declaration_with_default_scale_and_unit(tmp_path):
+def test_rules_give_the_declaration_with_default_and_unit(tmp_path):
     st = _make.stand(tmp_path)
     mon, ratio, mode, cold = st.api.rules([MON.key, _make.RATIO.key, _make.MODE.key, _make.COLD.key])
     assert (mon.kind, mon.lo, mon.hi, mon.unit, mon.default, mon.writable, mon.restart) == \
         ("int", 1, 1440, "min", "3", True, False), f"правило ключа не по объявлению: {mon}"
-    assert (ratio.scale, ratio.unit, ratio.default) == (10, "pct", "5")
+    assert (ratio.unit, ratio.default) == ("pct", "5")
+    assert not hasattr(ratio, "scale"), "пересчёт ввода — дело клиента, не договора настроек"
     assert set(mode.choices) == {"fast", "slow"} and mode.default == "fast"
     assert cold.restart is True, "ключ без hot не помечен «после перезапуска»"
 

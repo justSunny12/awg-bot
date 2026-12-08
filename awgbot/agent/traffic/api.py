@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
-from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, Handshake,
+from awgbot.agent.traffic.model import (Bonus, DeviceUsage, Handshake,
                                         LimitSet, Online, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
@@ -90,17 +90,12 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def rf_shown(self) -> RfShown:
-        """Показывать ли трафик через шлюзы и почему учёт не идёт."""
+        """Развёрнут и включён ли доступ через шлюзы и почему учёт его трафика не идёт."""
 
     @read
     @rule(ADMINS)
     def bonus(self) -> Bonus:
         """Добавка из настроек; испорченная запись — умолчание."""
-
-    @read
-    @rule(ADMINS)
-    def bonus_parse(self, text: BonusText) -> Bonus:
-        """Разобрать ввод добавки: «50», «10%», «10% 50», «0»; не разобрано — `failed{bonus}`."""
 
     # ── пределы ──────────────────────────────────────────────────────────────
     @act
@@ -179,7 +174,7 @@ class Api(Protocol):
         переналожение после восстановления."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
-                         "handshakes", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
+                         "handshakes", "rf_by_profile", "rf_shown", "bonus", "limit_device_put",
                          "limit_profile_put", "limit_device_check", "period_reset", "merge", "poll", "limits_tick",
                          "month_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

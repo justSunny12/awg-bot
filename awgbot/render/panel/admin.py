@@ -69,11 +69,11 @@ class Gateways:
 
 @dataclass(frozen=True)
 class Traffic:
-    """Трафик месяца по серверу и через шлюзы; `rf_shown` — строку через шлюзы показывать; `rf_fault` — учёт не
-    идёт."""
+    """Трафик месяца по серверу и через шлюзы; `rf_on` — доступ через шлюзы развёрнут и включён; `rf_fault` — учёт
+    не идёт."""
     month: int
     rf: int
-    rf_shown: bool
+    rf_on: bool
     rf_fault: bool
 
 
@@ -232,7 +232,8 @@ def main_text(clock: Clock, username: str, *, host: str | None, alive: bool | No
     lines.append(" · ".join(counters))
     lines.append(_counter(username, links.TRAFFIC, f"📊 Трафик за {month_label(clock)}", volume(traffic.month),
                           traffic.month))
-    if traffic.rf_shown:
+    # строка через шлюзы — при включённом доступе и при трафике месяца, хотя бы доступ уже выключили
+    if traffic.rf or traffic.rf_on:
         lines.append(rf_traffic_line(traffic))
     more = _tail(tail, username)
     if more:

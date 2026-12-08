@@ -13,11 +13,10 @@ from typing import Final
 from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
 from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
 from awgbot.agent.traffic._ctx import Ctx
-from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, DeviceUsage,
+from awgbot.agent.traffic.model import (BONUS_SETTING, Bonus, DeviceUsage,
                                         Handshake, LimitSet, Online, ProfileMonth, RfOf, RfShown, Total,
                                         Usage, Ym)
 from awgbot.agent.users.model import Leaving, ProfileSet
-from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
 
 
@@ -61,12 +60,6 @@ class Traffic:
 
     def bonus(self) -> Bonus:
         return _bonus.current(self._ctx.conf.get(BONUS_SETTING))
-
-    def bonus_parse(self, text: BonusText) -> Bonus:
-        try:
-            return _bonus.parse(text)
-        except ValueError:
-            raise ApiError("failed", {"why": BONUS}) from None
 
     # ── пределы ──────────────────────────────────────────────────────────────
     def limit_device_put(self, device: DeviceId, limit: Bytes) -> LimitSet:

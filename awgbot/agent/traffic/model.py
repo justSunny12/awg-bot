@@ -17,7 +17,6 @@ from awgbot.agent.settings.model import Limits, Setting
 from awgbot.proto.types import Bytes, Max, Min, Moment, SysText
 
 Ym = Annotated[str, Min(7), Max(7)]                      # месяц: «2026-11»
-BonusText = Annotated[str, Max(32)]
 
 
 @dataclass(frozen=True)
@@ -100,10 +99,9 @@ class RfFault:
 
 @dataclass(frozen=True)
 class RfShown:
-    """Показывать ли трафик через шлюзы: `enabled` — доступ развёрнут и включён; `visible` —
-    включён либо в месяце такой трафик был; `fault` — почему учёт не идёт."""
+    """Состояние учёта трафика через шлюзы: `enabled` — доступ развёрнут и включён; `fault` — почему учёт не
+    идёт. Был ли такой трафик в месяце — `Total.rf_server`; показывать ли его строку, решает клиент."""
     enabled: bool
-    visible: bool
     fault: RfFault | None
 
 
@@ -157,8 +155,8 @@ class Over:
 # ── настройки ────────────────────────────────────────────────────────────────
 _LIMITS: Final = "agent/limits.yaml"
 _SCH: Final = "agent/schedule.yaml"
-# добавка при исчерпании: «N» ГБ, «N%», «N% M», 0 — без добавки; разбор и проверка — свои (`bonus_parse`,
-# `Built.setting_checks`); испорченная запись читается умолчанием
+# добавка при исчерпании: «N» ГБ, «N%», «N% M», 0 — без добавки; разбор и проверка — свои
+# (`Built.setting_checks`); испорченная запись читается умолчанием
 BONUS_SETTING: Final = Setting("limits.traffic_bonus_gb", 100, Limits("custom", unit="gb"), _LIMITS, settable=True)
 WARN_PERCENT: Final = Setting("limits.traffic_warn_percent", 80, Limits("int", 1, 100, unit="pct"), _LIMITS)
 # говорить ли администратору об исчерпании и о добавке (раздел «👥 События» экрана настроек). Ключи читает агент
@@ -174,7 +172,7 @@ RESET_HOUR: Final = Setting("app.scheduler.monthly_reset_hour", 0, Limits("int",
 SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AFTER, POLL_MINUTES, RESET_DAY,
                    RESET_HOUR)
 
-__all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind", "BonusText",
+__all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind",
            "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
            "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
            "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfShown", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",

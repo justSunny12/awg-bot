@@ -6,7 +6,7 @@
     invites.put(people_serves.Invites(people.api))               # порт `identity.Completes` назначения `profile`
 
 Аргументы (договор сборки сверх общего вида):
-- `users` — `create`, `get`, `remove`, `activate`, `of_participant`, `person`, `recipients`, `admin_ensure`;
+- `users` — `create`, `get`, `remove`, `activate`, `of_participant`, `person`, `members`, `admin_ensure`;
 - `devices` — `add`, `remove_with_profile`, `discard`, `of_profile`, `held`, `lent`, `rehome`, `seats`,
   `admin_device`;
 - `blocks` — `profile_reasons`, `profile_block`, `profile_unblock`; `traffic` — `limit_profile_put`,

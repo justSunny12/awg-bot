@@ -26,14 +26,15 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Lent
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import MigrationState, ProfileProgress
+from awgbot.agent.people import api as people_api
+from awgbot.agent.people.model import Recipient
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Grant, Subject
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Sub
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, RfShown, Usage
-from awgbot.agent.users import api as users_api
-from awgbot.agent.users.model import NO_PROFILE, Profile, Recipient
+from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import errors, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
@@ -65,7 +66,7 @@ async def parts(link: Link, clock: Clock, p: Profile) -> tuple[str, InlineKeyboa
     blocks = link.of(blocks_api.Api, "blocks")
     routing = link.of(routing_api.Api, "routing")
     got = reads.batch_ok(await link.batch(
-        link.of(users_api.Api, "users").recipients.call([n]), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
+        link.of(people_api.Api, "people").recipients.call([n], True), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
         link.of(devices_api.Api, "devices").lent.call(n), sub_api.get.call(n), traffic.month.call(n),
         traffic.of_devices.call(n), traffic.rf_shown.call(), blocks.profile.call(n), blocks.devices.call(n),
         routing.subject.call(n), routing.grant.call(n), link.of(migration_api.Api, "migration").state.call()),

@@ -24,8 +24,8 @@ from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.users._say import Say
 from awgbot.agent.users.needs import Dependents
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_ADMIN, NO_PROFILE, NOT_EMPTY, SERVICE, TARGET_GONE,
-                                      DeviceLimit, Kind, Leaving, Name, Order, Owned, PageLimit, Person,
-                                      Profile, ProfileSet, Recipient, Recipients, State, Title)
+                                      DeviceLimit, Kind, Leaving, Member, Name, Order, Owned, PageLimit,
+                                      Person, Profile, ProfileSet, State, Title)
 from awgbot.agent.users.store import Row, Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
@@ -116,7 +116,7 @@ class Users:
             return Page(items=items, next=None)
         return Page(items=items, next=items[-1].id if order == "created" else start + len(items))
 
-    def recipients(self, profiles: ProfileSet) -> Recipients:
+    def members(self, profiles: ProfileSet) -> builtins.list[Member]:
         ids = sorted({int(p) for p in profiles})
         owns: dict[int, builtins.list[int]] = {}
         with self._store.snapshot():
@@ -124,13 +124,13 @@ class Users:
                 if row["is_service"] or row["participant_id"] is None:
                     continue
                 owns.setdefault(int(row["participant_id"]), []).append(int(row["id"]))
-            out: Recipients = []
+            out: builtins.list[Member] = []
             for pid in sorted(owns):
                 found = _participant(self._identity, pid)
                 bindings = [] if found is None else [
                     BindingRef(provider=b.provider, subject=b.subject, label=b.label, handle=b.handle)
                     for b in found.bindings]
-                out.append(Recipient(participant=pid, profiles=sorted(owns[pid]), bindings=bindings))
+                out.append(Member(participant=pid, profiles=sorted(owns[pid]), bindings=bindings))
         return out
 
     def admin(self) -> Profile | None:

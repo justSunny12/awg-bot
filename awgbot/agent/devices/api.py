@@ -83,7 +83,7 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def unassigned_count(self) -> int:
-        """Сколько устройств у служебного профиля — счётчику главной администратора."""
+        """Сколько устройств у служебного профиля (без профиля)."""
 
     @read
     @internal

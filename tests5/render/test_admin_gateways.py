@@ -71,7 +71,7 @@ def test_the_whole_main_carries_the_line_of_gateways_between_metrics_and_counter
     gws = words.Gateways(NASPI, [(PI4, "alive")])
     text = words.main_text(Clock(tz=timezone.utc, now=datetime(2026, 9, 15, 7, tzinfo=timezone.utc)), USER,
                            host="pi", alive=True, uptime=None, metrics=None, rf="up", online=(0, 0), expiring=0,
-                           unassigned=0, traffic=words.Traffic(month=0, rf=0, rf_shown=False, rf_fault=False),
+                           unassigned=0, traffic=words.Traffic(month=0, rf=0, rf_on=False, rf_fault=False),
                            tail=words.Tail(), at=None, gateways=gws)
     lines = text.splitlines()
     status = words.rf_status_line("up", gws, USER).splitlines()

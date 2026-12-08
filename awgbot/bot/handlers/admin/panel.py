@@ -5,8 +5,8 @@
 только люди и пара переезда одним устройством (`traffic.online`; устройство без профиля — устройство, но не
 профиль), кому подписка «истекает» — `subscription.expiring`, кто в переезде человек, а кто шлюз —
 `migration.progress`, виден ли доступ через шлюзы и работает ли он — `routing.subject` профиля администратора,
-кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots` по замерам такта, показывать ли строку
-трафика через шлюзы и почему учёт не идёт — `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
+кто несёт трафик и жив ли резерв — `routing.active` и `routing.slots` по замерам такта, включён ли доступ через
+шлюзы и почему учёт его трафика не идёт — `traffic.rf_shown`. Бот считает только показ: счётчики, порядок строк, ссылки. Уведомления по итогам замера идут
 очередью агента — здесь их не шлют.
 """
 from __future__ import annotations
@@ -114,7 +114,7 @@ async def render(*, who: Who, link: Link, clock: Clock, port: Any, **_: Any) -> 
     people = len({o.profile for o in online if o.profile is not None})
     rf = _rf(subject)
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
-                      rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_shown=shown.visible,
+                      rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_on=shown.enabled,
                       rf_fault=shown.fault is not None)
     text = words.main_text(clock, port.identity().username or "",
                            host=None if res is None else res.hostname,

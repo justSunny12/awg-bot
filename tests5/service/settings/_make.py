@@ -40,7 +40,7 @@ WATCH = "settings.watch"
 # тумблер без `settable`, слово с формой, секрет.
 _H = "agent/health.yaml"
 STEP = Setting("app.health.step", 60, Limits("int", 10, 600, unit="s"), _H, settable=True)
-RATIO = Setting("app.health.ratio", 5, Limits("int", 0, 100, scale=10, unit="pct"), _H, settable=True)
+RATIO = Setting("app.health.ratio", 5, Limits("int", 0, 100, unit="pct"), _H, settable=True)
 FLAG = Setting("app.health.flag", False, Limits("bool"), _H)                       # без `settable`: только тумблер
 COUNT = Setting("app.health.count", 3, Limits("int", 1), _H)                       # без `settable`, не тумблер
 MODE = Setting("app.health.mode", "fast", Limits("str", choices=("fast", "slow")), _H, settable=True)

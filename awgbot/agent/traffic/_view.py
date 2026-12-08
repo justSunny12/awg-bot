@@ -163,10 +163,8 @@ def rf_by_profile(ctx: Ctx) -> list[RfOf]:
 
 def rf_shown(ctx: Ctx) -> RfShown:
     with ctx.store.snapshot():
-        rx, tx = _rf.month_total(ctx.store)
         fault = _rf.fault(ctx.store)
-    enabled = bool(ctx.links.get().rf_on())
-    return RfShown(enabled=enabled, visible=rx + tx > 0 or enabled, fault=fault)
+    return RfShown(enabled=bool(ctx.links.get().rf_on()), fault=fault)
 
 
 __all__ = ["handshakes", "month", "month_total", "months", "of_device", "of_devices", "of_gateways", "of_held",

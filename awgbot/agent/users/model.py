@@ -69,14 +69,12 @@ class Person:
 
 
 @dataclass(frozen=True)
-class Recipient:
-    """Участник профилей набора и его привязки (по порядку появления)."""
+class Member:
+    """Участник профилей набора и его привязки (по порядку появления). Кому слово по профилям — тип
+    `people.Recipient`: этот — шаг его сборки."""
     participant: ParticipantId
     profiles: list[ProfileId]                            # какие профили набора — его
     bindings: list[BindingRef]
-
-
-Recipients = list[Recipient]
 
 Failed = Literal["no_profile", "active", "has_access", "service", "not_empty", "no_admin", "target_gone"]
 NO_PROFILE: Final = "no_profile"
@@ -88,5 +86,5 @@ NO_ADMIN: Final = "no_admin"                             # участника с
 TARGET_GONE: Final = "target_gone"                       # код `identity` (`activate`: профиль-цель не ждёт приглашения)
 
 __all__ = ["ACTIVE", "DeviceLimit", "Failed", "HAS_ACCESS", "Kind", "Leaving", "NOT_EMPTY", "NO_ADMIN",
-           "NO_PROFILE", "Name", "Order", "Owned", "PageLimit", "Person", "Profile", "ProfileSet", "Recipient",
-           "Recipients", "SERVICE", "State", "TARGET_GONE", "Title"]
+           "NO_PROFILE", "Name", "Order", "Member", "Owned", "PageLimit", "Person", "Profile", "ProfileSet",
+           "SERVICE", "State", "TARGET_GONE", "Title"]

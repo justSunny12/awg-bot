@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.traffic.model import BONUS_SETTING
+
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
@@ -438,17 +440,23 @@ def test_gateway_slot_devices_are_not_part_of_the_profile_use(make):
 
 # ── добавка: разбор ──────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("text, kind, gb, pct, cap", [("50", "gb", 50, 0, 0), ("10%", "pct", 0, 10, 0),
-                                                      ("10% 50", "pct_cap", 0, 10, 50), ("0", "off", 0, 0, 0)])
-def test_the_bonus_text_is_parsed(w, text, kind, gb, pct, cap):
-    b = w.traffic.bonus_parse(text)
+@pytest.mark.parametrize("text, stored", [("50", 50), ("10%", "10%"), ("10% 50", "10% 50"), ("0", 0),
+                                          (" 10%  50 ", "10% 50")])
+def test_the_bonus_word_is_checked_into_the_value_of_the_file(w, text, stored):
+    assert w.layers["traffic"].built.setting_checks[BONUS_SETTING.key](text) == stored
+
+
+@pytest.mark.parametrize("stored, kind, gb, pct, cap", [(50, "gb", 50, 0, 0), ("10%", "pct", 0, 10, 0),
+                                                        ("10% 50", "pct_cap", 0, 10, 50), (0, "off", 0, 0, 0)])
+def test_the_bonus_value_of_the_file_reads_back(make, stored, kind, gb, pct, cap):
+    b = make(settings={BONUS_SETTING.key: stored}).traffic.bonus()
     assert (b.kind, b.gb, b.pct, b.cap) == (kind, gb, pct, cap)
 
 
 @pytest.mark.parametrize("text", ["", "abc", "-5", "150%", "10 %% 5"])
-def test_garbage_bonus_text_refuses(w, text):
+def test_a_garbage_bonus_word_is_refused_on_write(w, text):
     with pytest.raises(ApiError) as e:
-        w.traffic.bonus_parse(text)
+        w.layers["traffic"].built.setting_checks[BONUS_SETTING.key](text)
     assert _why(e) == ("failed", "bonus")
 
 
