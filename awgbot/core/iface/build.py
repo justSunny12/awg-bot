@@ -9,8 +9,8 @@
 модель, файл — из модели; модель без конфига файла не воскрешает, конфиг без модели не
 трогается; у сборки без моделей шагов нет. `define` берёт `base.jobs` и каталог скриптов
 `base.paths.scripts`. Наблюдение за каталогом конфигов (`conf_wait`) идёт по настоящему пути
-(`base.real`). Свои ожидания (замки интерфейса, тишина после правки, шаг сверки отпечатка)
-умножаются на `base.scale`.
+(`base.real`); начало остановки (`base.halt`) обрывает его ответом как по сроку. Свои ожидания
+(замки интерфейса, тишина после правки) умножаются на `base.scale`.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def build(base: Base) -> Built:
     served = base.role == "server" and base.paths.state is not None
     models = Store(base.host, str(base.paths.state)) if served else None
     impl = Iface(base.host, base.paths.awg_dir, models=models, jobs=base.jobs, scripts=base.paths.scripts,
-                 watch_dir=base.real(base.paths.awg_dir), scale=base.scale)
+                 watch_dir=base.real(base.paths.awg_dir), scale=base.scale, halt=base.halt)
     staged = base.dirs(base.paths.awg_dir, f"{str(base.paths.state).rstrip('/')}/{MODELS}" if served else None)
     return Built("iface", api.Api, impl, restore=impl.start if models is not None else None,
                  staged=staged, served=api.SERVED)

@@ -26,6 +26,7 @@ from awgbot.core.iface.model import (CONFS, LINE_VALUE, LINKS, OPT_VALUE, ConfCh
                                      Opt, Params, Peer, PeerState)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.os import awgdump as dump
+from awgbot.core.os.halt import Halt
 from awgbot.core.os.host import Host, read_failed, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
@@ -41,11 +42,12 @@ _EINVAL: Final = OSError(22, "shape")
 class Iface:
     def __init__(self, host: Host, awg_dir: str, *, models: store.Store | None, jobs: Jobs, scripts: str | None,
                  watch_dir: str | None = None, clock: Callable[[], float] = time.monotonic,
-                 scale: float = 1.0) -> None:
+                 scale: float = 1.0, halt: Halt | None = None) -> None:
         """`models` — модели интерфейсов сервера (`None` — шлюз); `jobs` и
         `scripts` (каталог скриптов поставки) нужны одной операции — `define`; `watch_dir` —
-        настоящий путь каталога конфигов для наблюдения; `scale` — множитель своих ожиданий."""
-        self._c: Final = Confs(host, awg_dir, models, watch_dir=watch_dir, clock=clock, scale=scale)
+        настоящий путь каталога конфигов для наблюдения; `scale` — множитель своих ожиданий;
+        `halt` — начало остановки службы хоста."""
+        self._c: Final = Confs(host, awg_dir, models, watch_dir=watch_dir, clock=clock, scale=scale, halt=halt)
         self._edit: Final = Edit(self._c)
         self._life: Final = life.Life(host, awg_dir, jobs=jobs, scripts=scripts, accept=self._edit.adopt,
                                       models=models, scale=scale)

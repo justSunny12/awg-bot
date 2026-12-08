@@ -10,9 +10,14 @@
 
 Своя запись помечается до записи файла (`own`): ожидающий, увидевший новую отметку в это
 время, ждёт конца записи и не принимает её за чужую. Ожидание правки — событие каталога
-конфигов (`core/os/watch.py`) и страховочная сверка отпечатка с шагом `CHECK_S`: событие
-только будит, решает отпечаток; после правки — тишина `QUIET_S` (правка идёт не одним
-`write`).
+конфигов (`core/os/watch.py`) на весь срок: событие только будит, решает отпечаток; после
+правки — тишина `QUIET_S` (правка идёт не одним `write`). Отпечаток считается на входе, после
+побудки и на исходе срока — не по шагу: шаг читал бы конфиг раз в секунду на интерфейс
+круглосуточно. Правку, о которой наблюдение промолчало, вызывающий увидит на исходе срока.
+
+Начало остановки службы хоста (`halt`) обрывает ожидание ответом с последней виденной
+отметкой — как по истечении срока: остановленный агент ответа уже не ждёт, а остановка не ждёт
+его чтения.
 """
 from __future__ import annotations
 
@@ -24,11 +29,11 @@ from contextlib import contextmanager
 from typing import Callable, Final, Iterator
 
 from awgbot.core.iface.model import QUIET_S, ConfChange, ConfRev
+from awgbot.core.os.halt import Halt
 from awgbot.core.os.watch import Watch
 
 ABSENT: Final = "absent"                 # отметка «файла нет»: отпечатком она не бывает
 HISTORY: Final = 64                      # отметок хода на интерфейс; старше — забыты (вызывающий — «не знаю»)
-CHECK_S: Final = 1.0                     # шаг страховочной сверки отпечатка
 OWN_WAIT_S: Final = 2.0                  # ожидающий ждёт конца своей записи не дольше
 
 
@@ -54,10 +59,12 @@ class _Track:
 
 class Revs:
     def __init__(self, read: Callable[[str], bytes | None], folder: str, *,
-                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
+                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0, halt: Halt | None = None) -> None:
         """`read(iface)` — файл конфига интерфейса байтами (нет — `None`); `folder` — каталог
-        конфигов, за которым ставится наблюдение; `scale` — множитель своих ожиданий."""
+        конфигов, за которым ставится наблюдение; `scale` — множитель своих ожиданий; `halt` —
+        начало остановки службы хоста."""
         self._read: Final = read
+        self._halt: Final = halt
         self._folder: Final = folder
         self._clock: Final = clock
         self._scale: Final = scale
@@ -84,7 +91,7 @@ class Revs:
 
     # ── длинное чтение ──────────────────────────────────────────────────────
     def wait(self, iface: str, seen: str | None, seconds: float) -> ConfChange:
-        with Watch(self._folder, {f"{iface}.conf"}, clock=self._clock) as watch:
+        with Watch(self._folder, {f"{iface}.conf"}, clock=self._clock, wake=self._halt) as watch:
             now = self._settled(iface)
             if seen is None or now != seen or not self._known(iface, seen):
                 return self._answer(iface, seen, now)
@@ -93,8 +100,11 @@ class Revs:
                 left = deadline - self._clock()
                 if left <= 0:
                     return self._answer(iface, seen, now)
-                watch.wait(min(left, CHECK_S * self._scale))
-                now = self._settled(iface)
+                # остановку проверяет только побудка наблюдения: оно с ней и возвращается сразу
+                watch.wait(left)
+                if self._halted():
+                    return self._answer(iface, seen, now)
+                now = self._settled(iface)                    # после побудки и на исходе срока
                 if now == seen:
                     continue
                 # правка: тишина — новые отметки продлевают её, но не дальше срока
@@ -103,11 +113,16 @@ class Revs:
                     if quiet <= 0:
                         break
                     watch.wait(quiet)
+                    if self._halted():
+                        break
                     again = self._settled(iface)
                     if again == now:
                         break
                     now = again
                 return self._answer(iface, seen, now)
+
+    def _halted(self) -> bool:
+        return self._halt is not None and self._halt.is_set()
 
     def _settled(self, iface: str) -> str:
         """Нынешняя отметка, когда своей записи нет (идёт — дождаться её конца, не дольше
@@ -160,4 +175,4 @@ def _issued(track: _Track, rev: str) -> int | None:
     return None
 
 
-__all__ = ["ABSENT", "HISTORY", "CHECK_S", "rev_of", "Revs"]
+__all__ = ["ABSENT", "HISTORY", "rev_of", "Revs"]

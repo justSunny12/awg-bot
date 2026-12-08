@@ -7,6 +7,9 @@
 до срока. Отметку самого содержимого (отпечаток файла) вызывающий сверяет сам —
 наблюдение только будит его.
 
+Начало остановки службы хоста (`wake`) тоже будит ожидание — ответом «правки не было»:
+длинное чтение остановленного агента иначе держало бы остановку до своего срока.
+
 Наблюдение ставится до того, как вызывающий читает нынешнее состояние (`with Watch(…)`):
 правка между чтением и ожиданием иначе прошла бы мимо.
 """
@@ -22,6 +25,8 @@ import sys
 import threading
 import time
 from typing import Callable, Collection, Final
+
+from awgbot.core.os.halt import Halt
 
 log = logging.getLogger("awgbot.core")
 
@@ -63,8 +68,10 @@ class Watch:
     """Наблюдение за каталогом `folder` (только за именами `names`, если названы)."""
 
     def __init__(self, folder: str, names: Collection[str] | None = None, *,
-                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+                 wake: Halt | None = None) -> None:
         self._folder: Final = folder
+        self._wake: Final = wake
         self._names: Final = frozenset(names) if names is not None else None
         self._clock: Final = clock
         self._sleep: Final = sleep
@@ -107,11 +114,17 @@ class Watch:
             if left <= 0:
                 return False
             if self._fd is not None:
-                ready, _, _ = select.select([self._fd], [], [], left)
-                if ready and self._drain():
+                fds = [self._fd] if self._wake is None else [self._fd, self._wake.fileno()]
+                ready, _, _ = select.select(fds, [], [], left)
+                if self._wake is not None and self._wake.is_set():
+                    return False
+                if self._fd in ready and self._drain():
                     return True
                 continue
-            self._sleep(min(POLL_S, left))
+            if self._wake is None:
+                self._sleep(min(POLL_S, left))
+            elif self._wake.wait(min(POLL_S, left)):
+                return False
             now = self._scan()
             if now != self._stamps:
                 self._stamps = now

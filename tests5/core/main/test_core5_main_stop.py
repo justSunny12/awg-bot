@@ -204,3 +204,101 @@ def test_a_stop_in_the_middle_of_the_package_step_waits_for_it_and_the_next_star
         assert second.stop() == 0
     finally:
         second.close()
+
+
+# ── остановка не ждёт длинных чтений остановленного агента ─────────────────────
+# Обновление останавливает агента, затем службу хоста; у неё в этот момент висят его длинные
+# чтения — ожидание правки конфига (всегда) и ожидание итога задания. Цена ошибки: каждое
+# обновление ждёт их срок (до 10 и до 50 с) без всякой пользы.
+STOP_FAST_S = 3.0
+
+
+def _codec(op: str) -> codec.MethodCodec:
+    return codec.MethodCodec(contract.op_fn(op), owner=op.split(".", 1)[0])
+
+
+async def _hang(sock: str, op: str, **kwargs):
+    """Длинное чтение `op` на своём соединении. Отдаётся, когда служба хоста ответила на вызов,
+    посланный тем же соединением следом: значит, приняла и чтение. Ответ — задача чтения,
+    соединение и его читатель."""
+    peer, reading = await connect_unix(sock, part="agent", via="core")
+    await peer.hello()
+    task = asyncio.ensure_future(peer.call(op, _codec(op).encode_params(kwargs)))
+    await peer.call("job.running", _codec("job.running").encode_params({}))
+    return task, peer, reading
+
+
+async def _drop(task, peer, reading) -> None:
+    peer.shut()
+    await asyncio.gather(task, reading, return_exceptions=True)
+
+
+def _base_dirs(system: FakeSystem) -> None:
+    system.dir("/etc/awg-bot/core")
+    system.dir("/run/awg-core", 0o750)
+
+
+def test_b_stop_does_not_wait_for_config_waits_of_a_gone_client_and_of_a_connected_one(system):
+    from awgbot.core.iface.model import WATCH_MAX
+    from tests5.core.iface import _make as iface_mk
+
+    _base_dirs(system)
+    system.file(f"{iface_mk.AWG_DIR}/awg0.conf", iface_mk.conf_text(), 0o600)
+    core = _Core(system, "w")
+    try:
+        _until(core.answers, "служба хоста поднялась")
+        rev = core.call("iface.conf_wait", iface="awg0", seen=None, seconds=1).rev
+
+        async def go():
+            gone = await _hang(core.sock, "iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+            await _drop(*gone)                              # клиент ушёл, чтение осталось у службы хоста
+            held = await _hang(core.sock, "iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+            started = time.monotonic()
+            core.proc.send_signal(signal.SIGTERM)
+            code = await asyncio.to_thread(core.proc.wait, WAIT_S)
+            took = time.monotonic() - started
+            await _drop(*held)
+            return code, took
+        code, took = asyncio.run(go())
+        assert code == 0, core.journal()[-2000:]
+        assert took < STOP_FAST_S, f"остановка ждала ожидание правки конфига: {took:.1f} с"
+    finally:
+        core.close()
+
+
+def test_c_stop_answers_a_job_wait_at_once_but_still_waits_for_the_job(system):
+    marks, go_file = system.base / "apt.marks", system.base / "apt.go"
+    _base_dirs(system)
+    system.script(HOST_SCRIPT)
+    system.script(LINK_SCRIPT)
+    system.program("systemctl", out=UNITS_WITHOUT, has=["list-unit-files"])
+    apt = system.path("/usr/sbin/apt-get")
+    apt.write_text(APT.format(marks=marks, go=go_file), encoding="utf-8")
+    apt.chmod(0o755)
+    core = _Core(system, "j")
+    try:
+        _until(core.answers, "служба хоста поднялась")
+        core.call("route.host_put", params=PARAMS)
+        job = core.call("route.provision", keepalive="20-40").job
+        _until(lambda: marks.exists() and "start" in marks.read_text(), "шаг пакета начался")
+
+        async def go():
+            held = await _hang(core.sock, "job.wait", id=job, seconds=50)
+            started = time.monotonic()
+            core.proc.send_signal(signal.SIGTERM)
+            # строка «ждёт задания» пишется после закрытия приёма — а оно ждёт начатые чтения
+            await asyncio.to_thread(_until, lambda: re.search(r"routeprov \(\d+ ", core.journal()) is not None,
+                                    "остановка ждёт задание")
+            took = time.monotonic() - started
+            await asyncio.wait_for(asyncio.gather(held[0], return_exceptions=True), STOP_FAST_S)
+            await _drop(*held)
+            return took
+        took = asyncio.run(go())
+        assert took < STOP_FAST_S, f"остановка ждала ожидание итога задания: {took:.1f} с"
+        assert core.proc.poll() is None, "процесс вышел, не дождавшись задания"
+        go_file.touch()
+        assert core.proc.wait(WAIT_S) == 0
+        assert marks.read_text().split() == ["start", "end"], "шаг пакета оборван остановкой"
+    finally:
+        go_file.touch()
+        core.close()

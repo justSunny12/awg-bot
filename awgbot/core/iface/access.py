@@ -35,6 +35,7 @@ from awgbot.core.iface._res import LINK_NAME
 from awgbot.core.iface.revs import Revs
 from awgbot.core.iface.strip import strip_quick
 from awgbot.core.os.gate import Gate
+from awgbot.core.os.halt import Halt
 from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
 from awgbot.proto.errors import ApiError, invalid
 
@@ -52,15 +53,17 @@ _ANY: Final = frozenset(range(256))      # код возврата разбир�
 
 class Confs:
     def __init__(self, host: Host, awg_dir: str, models: store.Store | None, *, watch_dir: str | None = None,
-                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
+                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0, halt: Halt | None = None) -> None:
         """`models` — модели интерфейсов сервера; `None` — шлюз: всё файлом.
         `watch_dir` — настоящий путь каталога конфигов для наблюдения (под корнем хоста; не
-        назван — путь хоста). `scale` — множитель своих ожиданий."""
+        назван — путь хоста). `scale` — множитель своих ожиданий; `halt` — начало остановки
+        службы хоста (обрывает `conf_wait`)."""
         self.host: Final = host
         self.dir: Final = awg_dir.rstrip("/")
         self.models: Final = models
         self.scale: Final = scale
-        self.revs: Final = Revs(self.raw, (watch_dir or self.dir).rstrip("/") or "/", clock=clock, scale=scale)
+        self.revs: Final = Revs(self.raw, (watch_dir or self.dir).rstrip("/") or "/", clock=clock, scale=scale,
+                                halt=halt)
         self._locks: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
         self._accept: Final = threading.Lock()   # приём модели из файла — один за раз: два приёма не перепишут друг друга
