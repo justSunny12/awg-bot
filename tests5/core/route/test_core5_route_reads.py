@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import importlib
+
 import socket
 
 import pytest
@@ -22,6 +24,13 @@ from tests5.core.route._make import DNSMASQ_NFTSET, MARK, T
 from tests5.kit.core import outcome
 
 
+def name_role(op: str) -> str:
+    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
+    module, _, name = op.partition(".")
+    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
+
+
+
 @pytest.fixture()
 def ip(core_system):
     _nft, ip = _make.host(core_system, links=("eth0", "end0", "awg0", "awggw1", "awglink"))
@@ -29,22 +38,24 @@ def ip(core_system):
 
 
 # ── маршрут по умолчанию ─────────────────────────────────────────────────────
-def test_the_default_route_with_its_ipv4_gateway(core_system, core_as, ip):
+def test_the_default_route_with_its_ipv4_gateway(core_gateway, core_system, core_as, ip):
     ip.route("default", "eth0", via="192.0.2.1", protocol="dhcp")
     assert core_as("agent").call("route.default_route") == DefaultRoute(True, "eth0", "192.0.2.1")
 
 
-def test_a_default_route_without_an_ipv4_gateway_has_no_via(core_system, core_as, ip):
+def test_a_default_route_without_an_ipv4_gateway_has_no_via(core_gateway, core_system, core_as, ip):
     ip.route("default", "awg0", scope="link")
     assert core_as("agent").call("route.default_route") == DefaultRoute(True, "awg0", None)
 
 
-def test_no_default_route_is_absent(core_system, core_as, ip):
+def test_no_default_route_is_absent(core_gateway, core_system, core_as, ip):
     assert core_as("agent").call("route.default_route") == DefaultRoute(False, None, None)
 
 
 @pytest.mark.parametrize("op", ["route.default_route", "route.default_devs", "route.link_routes6"])
-def test_a_kernel_that_does_not_answer_is_failed_not_empty(core_system, core_as, ip, op):
+def test_a_kernel_that_does_not_answer_is_failed_not_empty(request, core_system, core_as, ip, op):
+    if name_role(op) == "gateway":
+        request.getfixturevalue("core_gateway")
     ip.fail("route", code=2, err="RTNETLINK answers: Permission denied\n")
     args = {"dev": "end0"} if op == "route.link_routes6" else {}
     assert core_as("agent").refused(op, **args).name == "failed"
@@ -68,7 +79,7 @@ def test_without_default_routes_the_devices_are_empty(core_system, core_as, ip):
 
 
 # ── локальные сети интерфейса ────────────────────────────────────────────────
-def test_link_routes_are_the_ipv4_scope_link_subnets_without_repeats(core_system, core_as, ip):
+def test_link_routes_are_the_ipv4_scope_link_subnets_without_repeats(core_gateway, core_system, core_as, ip):
     ip.route("192.168.68.0/24", "end0", scope="link", protocol="kernel")
     ip.route("192.168.68.0/24", "end0", scope="link", protocol="dhcp")
     ip.route("10.20.0.0/16", "end0", scope="link")
@@ -78,11 +89,11 @@ def test_link_routes_are_the_ipv4_scope_link_subnets_without_repeats(core_system
     assert sorted(got) == ["10.20.0.0/16", "192.168.68.0/24"], got
 
 
-def test_link_routes_of_a_missing_interface_are_empty(core_system, core_as, ip):
+def test_link_routes_of_a_missing_interface_are_empty(core_gateway, core_system, core_as, ip):
     assert core_as("agent").call("route.link_routes", dev="wlan9") == ()
 
 
-def test_link_routes6_are_the_segment_prefixes_without_via_default_or_multicast(core_system, core_as, ip):
+def test_link_routes6_are_the_segment_prefixes_without_via_default_or_multicast(core_gateway, core_system, core_as, ip):
     ip.route("2001:db8:68::/64", "end0", six=True, protocol="ra")
     ip.route("2001:db8:68::/64", "end0", six=True, protocol="kernel")
     ip.route("fd00:68::/64", "end0", six=True, protocol="ra")
@@ -97,20 +108,20 @@ def test_link_routes6_are_the_segment_prefixes_without_via_default_or_multicast(
 
 
 @pytest.mark.parametrize("dev", ["wlan9", "awg0"], ids=["no-interface", "no-ipv6"])
-def test_link_routes6_without_the_interface_or_its_ipv6_are_empty(core_system, core_as, ip, dev):
+def test_link_routes6_without_the_interface_or_its_ipv6_are_empty(core_gateway, core_system, core_as, ip, dev):
     ip.route("10.8.1.0/24", "awg0", scope="link")
     assert core_as("agent").call("route.link_routes6", dev=dev) == ()
 
 
 # ── политика шлюза ───────────────────────────────────────────────────────────
-def test_the_gateway_policy_of_the_generator_is_seen_with_any_mark_mask(core_system, core_as, ip):
+def test_the_gateway_policy_of_the_generator_is_seen_with_any_mark_mask(core_gateway, core_system, core_as, ip):
     ip.rule(priority=100, src="all", fwmark="0x1", table=str(T))
     ip.route("default", "end0", table=str(T))
     assert core_as("agent").call("route.gw_policy", table=T, mark=MARK, uplink="end0") == GwPolicy(True, True)
     assert core_as("agent").call("route.gw_policy", table=T, mark=MARK, uplink="awg0") == GwPolicy(True, False)
 
 
-def test_a_missing_gateway_policy_is_put_and_says_what_it_put(core_system, core_as, ip):
+def test_a_missing_gateway_policy_is_put_and_says_what_it_put(core_gateway, core_system, core_as, ip):
     agent = core_as("agent")
     assert agent.call("route.gw_policy", table=T, mark=MARK, uplink="end0") == GwPolicy(False, False)
     assert agent.call("route.gw_policy_put", table=T, mark=MARK, uplink="end0") == GwPolicy(True, True)
@@ -119,7 +130,7 @@ def test_a_missing_gateway_policy_is_put_and_says_what_it_put(core_system, core_
     assert len([r for r in ip.rules() if r.get("table") == str(T)]) == 1, "правило поставлено поверх стоящего"
 
 
-def test_what_did_not_get_put_is_not_a_refusal(core_system, core_as, ip):
+def test_what_did_not_get_put_is_not_a_refusal(core_gateway, core_system, core_as, ip):
     ip.fail("rule add", err="RTNETLINK answers: Operation not permitted\n")
     got = core_as("agent").call("route.gw_policy_put", table=T, mark=MARK, uplink="end0")
     assert got == GwPolicy(False, True), got
@@ -202,5 +213,5 @@ def test_facts_of_a_missing_link_say_it_is_not_there(core_system, core_as, ip):
     assert got.link is False, got
 
 
-def test_gateway_and_host_route_reads_are_not_the_terminal_s(core_system, core_as, ip):
+def test_gateway_and_host_route_reads_are_not_the_terminal_s(core_gateway, core_system, core_as, ip):
     outcome.assert_refusal(core_as("cli").refused("route.link_routes6", dev="end0"), "denied", "class")

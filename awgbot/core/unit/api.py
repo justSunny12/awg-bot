@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol
 
 from awgbot.core.unit.model import Adapter, AdapterPut, Restartable, Settle, UnitName, UnitState
 from awgbot.proto.ops import act, read
@@ -83,3 +83,13 @@ class Api(Protocol):
         адаптера и отложенное. Файла нет — то же самое, ответ `False`; был — `True`. Отказ
         `systemctl` — `failed{why: stop | disable}`, файлы как есть; остановка не уложилась
         в срок — `timeout`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+_BOTH: Final = frozenset({"adapter_off", "adapter_on", "adapter_put", "adapter_settle", "iface_state", "restart",
+                          "state"})
+SERVED: Final = {"server": _BOTH,
+                 "gateway": _BOTH}

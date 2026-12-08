@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol
 
 from awgbot.core.net.model import Purpose
 from awgbot.proto.ops import read
@@ -30,3 +30,11 @@ class Api(Protocol):
         интерфейс AWG, поднятый в ядре: иначе `failed{why: no_iface}`. Отказы
         исполнения — `failed{why}`: `device` (привязка к интерфейсу), `bind` (адрес и
         порт); ошибка ОС — словом errno в `detail`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset(),
+                 "gateway": frozenset({"socket"})}

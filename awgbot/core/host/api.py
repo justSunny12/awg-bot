@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.host.model import (DEV, PORTS, AwgGen, AwgModule, Boot, Gen, Kernels, Metrics, PortHolder, PortPut,
                                     PruneHow, Rivals, Smart, SshdOwner)
@@ -142,3 +142,14 @@ class Api(Protocol):
         """Записать поколение основного интерфейса и цель переезда (`None` — переезда нет)
         целиком; прочие строки файла (их пишет установщик) сохраняются. Запись атомарна;
         то же содержимое — файл не трогается (`false`); не записан — `failed{why: write}`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+_BOTH: Final = frozenset({"awg_gen", "awg_module", "boot", "fw_rivals", "kernels", "metrics", "port_busy",
+                          "port_put_result", "smart", "sshd_effective", "sshd_listening", "sshd_owner",
+                          "sshd_port_put", "throttled"})
+SERVED: Final = {"server": _BOTH | frozenset({"awg_gen_put", "awg_prune"}),
+                 "gateway": _BOTH | frozenset({"omv_firewall_rules"})}

@@ -52,7 +52,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.iface.model import (CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, WATCH_MAX, ConfChange,
                                      ConfHead, ConfPeer, ConfRev, ConfStage, Defined, Endpoint, Handshake, LinkAddrs, Params, Peer,
@@ -161,7 +161,7 @@ class Api(Protocol):
         меняется (`false`; файл, разошедшийся с моделью, пересобирается). Ядро не
         приняло новый конфиг — прежние модель и файл возвращены, отказ `failed`.
         Адрес пира — ровно один (`/32`) и из сетей адресов самого интерфейса, иначе
-        `invalid`."""
+        `invalid`. Имя линка — `invalid{why: link}`: пиры линка правят его скрипты."""
 
     @act
     def rebuild(self, iface: IfName, back: Annotated[tuple[Peer, ...], Max(IMAGE_PEERS)]) -> bool:
@@ -171,9 +171,8 @@ class Api(Protocol):
         которых нет в ядре, — в ядро, без перезапуска интерфейса. `true` — вернулся хоть один
         пир `back` (его не было в модели, в файле или в ядре). Интерфейса нет — `invalid{why:
         unknown}`; адрес пира — не ровно один `/32` из сетей адресов интерфейса — `invalid`,
-        ничего не меняется; ядро не приняло — модель и файл прежние, `failed`. Моделей нет
-        (шлюз): пиры `back`, которых нет в файле, дописываются в файл, которых
-        нет в ядре, — ставятся в ядро."""
+        ничего не меняется; ядро не приняло — модель и файл прежние, `failed`. Имя линка —
+        `invalid{why: link}`: пиры линка правят его скрипты."""
 
     @act
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: Endpoint) -> None:
@@ -187,7 +186,7 @@ class Api(Protocol):
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         """Пир — из модели интерфейса сервера (файл — пересборкой) и из ядра. Не было в
         модели — `false` (файл, разошедшийся с моделью, пересобирается: пир, дописанный
-        руками, из него уходит)."""
+        руками, из него уходит). Имя линка — `invalid{why: link}`."""
 
     @act(time="script")
     def restart(self, iface: IfName) -> None:
@@ -222,3 +221,13 @@ class Api(Protocol):
         Интерфейса без конфига в каталоге AWG — `invalid`; имя линка (слота или прежних
         выпусков) — `invalid`: их снимают свои операции. Основной ли это интерфейс
         сервера, служба хоста не знает — это решает агент."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+_BOTH: Final = frozenset({"live_addrs", "params", "restart", "show"})
+SERVED: Final = {"server": _BOTH | frozenset({"addrs", "allowed", "conf_peers", "conf_wait", "define", "define_result",
+                                              "heads", "peer_del", "peer_put", "psk", "rebuild", "retire"}),
+                 "gateway": _BOTH | frozenset({"addrs_all", "handshake", "names", "peer_endpoint_live"})}

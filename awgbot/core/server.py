@@ -5,6 +5,9 @@
 Порядок — порядок шагов жизни процесса: принятое состояние файервола встаёт раньше транзита,
 транзит — раньше резолверов; остановка идёт в обратном порядке.
 
+Сборщики зовутся все, а в службу хоста входят только операции роли хоста (`Base.role`):
+модуль без операций роли — без операций и без шагов жизни (`dispatch.assemble`).
+
 Значения обвязки маршрутизации хоста держит `route`, а таблицу перехвата DNS по ним ставит `dns`:
 сборка заводит их одни и отдаёт обоим — тела модулей друг друга не импортируют.
 """
@@ -38,4 +41,5 @@ def build(base: Base) -> Core:
     shared: dict[Build, Build] = {route.build: lambda b: route.build(b, values=values),
                                   dns.build: lambda b: dns.build(b, values=values)}
     # принятые образы пишутся подменой в каталог основания — его остатки убирает тот же старт
-    return assemble([shared.get(make, make)(base) for make in ORDER], staged=(str(base.desired.root),))
+    return assemble([shared.get(make, make)(base) for make in ORDER], role=base.role,
+                    staged=(str(base.desired.root),))

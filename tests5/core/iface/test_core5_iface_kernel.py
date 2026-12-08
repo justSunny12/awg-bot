@@ -24,7 +24,7 @@ def _secrets_absent(value):
 
 
 # ── names ────────────────────────────────────────────────────────────────────
-def test_names_are_the_interfaces_in_the_kernel_not_the_configs_on_disk(core_system, core_as):
+def test_names_are_the_interfaces_in_the_kernel_not_the_configs_on_disk(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.up("awg0")
     k.up("awglink1")
@@ -32,24 +32,24 @@ def test_names_are_the_interfaces_in_the_kernel_not_the_configs_on_disk(core_sys
     assert sorted(core_as("agent").call("iface.names")) == ["awg0", "awglink1"]
 
 
-def test_no_interfaces_is_an_empty_answer(core_system, core_as):
+def test_no_interfaces_is_an_empty_answer(core_gateway, core_system, core_as):
     mk.Kernel(core_system)
     assert core_as("agent").call("iface.names") == ()
 
 
-def test_names_without_the_program_is_unavailable_not_empty(core_system, core_as):
+def test_names_without_the_program_is_unavailable_not_empty(core_gateway, core_system, core_as):
     mk.Kernel(core_system)
     core_system.uninstall("awg")
     outcome.assert_refusal(core_as("agent").refused("iface.names"), "unavailable", "program", program="awg")
 
 
-def test_names_refused_by_the_program_is_failed_exit(core_system, core_as):
+def test_names_refused_by_the_program_is_failed_exit(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.fail("show", code=1, err="Unable to access interface: Operation not permitted\n")
     outcome.assert_refusal(core_as("agent").refused("iface.names"), "failed", "exit", program="awg", code=1)
 
 
-def test_names_of_a_program_that_does_not_start_is_failed_spawn(core_system, core_as):
+def test_names_of_a_program_that_does_not_start_is_failed_spawn(core_gateway, core_system, core_as):
     mk.Kernel(core_system)
     core_system.unstartable("awg")
     outcome.assert_refusal(core_as("agent").refused("iface.names"), "failed", "spawn", program="awg")
@@ -118,26 +118,26 @@ def test_show_of_one_interface_does_not_see_the_peers_of_another(core_system, co
 
 
 # ── handshake ────────────────────────────────────────────────────────────────
-def test_handshake_is_the_latest_of_all_peers(core_system, core_as):
+def test_handshake_is_the_latest_of_all_peers(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.up("awglink1", peers={mk.key(1): {"hs": 1700000100}, mk.key(2): {"hs": 1700000500}, mk.key(3): {"hs": 0}})
     got = core_as("agent").call("iface.handshake", iface="awglink1")
     assert (got.present, got.at) == (True, 1700000500), got
 
 
-def test_a_present_interface_whose_peers_never_answered_is_present_without_a_time(core_system, core_as):
+def test_a_present_interface_whose_peers_never_answered_is_present_without_a_time(core_gateway, core_system, core_as):
     mk.Kernel(core_system).up("awglink1", peers={mk.key(1): {"hs": 0}})
     got = core_as("agent").call("iface.handshake", iface="awglink1")
     assert (got.present, got.at) == (True, None), got
 
 
-def test_a_missing_interface_is_absent_not_a_refusal(core_system, core_as):
+def test_a_missing_interface_is_absent_not_a_refusal(core_gateway, core_system, core_as):
     mk.Kernel(core_system)
     got = core_as("agent").call("iface.handshake", iface="awglink1")
     assert (got.present, got.at) == (False, None), got
 
 
-def test_a_present_interface_whose_handshakes_are_not_told_is_failed_not_dead(core_system, core_as):
+def test_a_present_interface_whose_handshakes_are_not_told_is_failed_not_dead(core_gateway, core_system, core_as):
     """Разовый сбой ядра на живом интерфейсе — отказ, а не «линк мёртв»: иначе монитор
     переключал бы слоты на сбое одной команды."""
     k = mk.Kernel(core_system)
@@ -149,7 +149,7 @@ def test_a_present_interface_whose_handshakes_are_not_told_is_failed_not_dead(co
 
 
 @pytest.mark.parametrize("word", ["all", "interfaces"])
-def test_handshake_of_the_words_all_and_interfaces_is_invalid(core_system, core_as, word):
+def test_handshake_of_the_words_all_and_interfaces_is_invalid(core_gateway, core_system, core_as, word):
     mk.Kernel(core_system)
     assert core_as("agent").refused("iface.handshake", iface=word).name == "invalid"
     assert core_system.calls("awg") == []
@@ -166,7 +166,7 @@ def test_live_addrs_of_a_missing_interface_are_empty(core_system, core_as):
     assert core_as("agent").call("iface.live_addrs", iface="awg9") == ()
 
 
-def test_addrs_all_gives_every_interface_with_its_v4_addresses_even_without_any(core_system, core_as):
+def test_addrs_all_gives_every_interface_with_its_v4_addresses_even_without_any(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.up("awg0")
     k.edit(links={"lo": ["127.0.0.1/8"], "eth0": ["198.51.100.10/24"], "eth1": []})
@@ -174,7 +174,7 @@ def test_addrs_all_gives_every_interface_with_its_v4_addresses_even_without_any(
     assert got == {"lo": ("127.0.0.1/8",), "eth0": ("198.51.100.10/24",), "eth1": (), "awg0": ("192.0.2.1/24",)}
 
 
-def test_addrs_all_that_cannot_be_read_is_a_refusal_not_no_interfaces(core_system, core_as):
+def test_addrs_all_that_cannot_be_read_is_a_refusal_not_no_interfaces(core_gateway, core_system, core_as):
     k = mk.Kernel(core_system)
     k.fail("ip", code=1, err="Cannot open netlink socket\n")
     err = core_as("agent").refused("iface.addrs_all")
@@ -183,7 +183,7 @@ def test_addrs_all_that_cannot_be_read_is_a_refusal_not_no_interfaces(core_syste
 
 # ── peer_endpoint_live ────────────────────────────────────────────────────
 @pytest.mark.parametrize("endpoint", ["203.0.113.7:51820", "[2001:db8::7]:51820"])
-def test_endpoint_goes_to_the_kernel_and_not_to_the_config(core_system, core_as, endpoint):
+def test_endpoint_goes_to_the_kernel_and_not_to_the_config(core_gateway, core_system, core_as, endpoint):
     k = mk.server(core_system, "awglink1", peers=[(mk.key(6), None, "198.51.100.2/32")])
     before = mk.conf(core_system, "awglink1")
     core_as("agent").call("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6), endpoint=endpoint)
@@ -193,21 +193,21 @@ def test_endpoint_goes_to_the_kernel_and_not_to_the_config(core_system, core_as,
 
 @pytest.mark.parametrize("endpoint", ["203.0.113.7", "host.example.org:51820", "203.0.113.7:99999", "-x:1",
                                       "203.0.113.7:51820 extra"])
-def test_an_endpoint_out_of_shape_is_invalid_before_any_program(core_system, core_as, endpoint):
+def test_an_endpoint_out_of_shape_is_invalid_before_any_program(core_gateway, core_system, core_as, endpoint):
     mk.server(core_system, "awglink1", peers=[(mk.key(6), None, "198.51.100.2/32")])
     err = core_as("agent").refused("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6), endpoint=endpoint)
     assert err.name == "invalid", err
     assert core_system.calls("awg") == []
 
 
-def test_endpoint_of_an_interface_without_its_config_is_invalid(core_system, core_as):
+def test_endpoint_of_an_interface_without_its_config_is_invalid(core_gateway, core_system, core_as):
     mk.Kernel(core_system).up("awglink1")
     err = core_as("agent").refused("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6),
                                    endpoint="203.0.113.7:51820")
     assert err.name == "invalid", err
 
 
-def test_endpoint_refused_by_the_program_is_failed(core_system, core_as):
+def test_endpoint_refused_by_the_program_is_failed(core_gateway, core_system, core_as):
     k = mk.server(core_system, "awglink1", peers=[(mk.key(6), None, "198.51.100.2/32")])
     k.fail("set")
     err = core_as("agent").refused("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6),
@@ -215,7 +215,7 @@ def test_endpoint_refused_by_the_program_is_failed(core_system, core_as):
     assert err.name == "failed", err
 
 
-def test_the_same_endpoint_twice_is_harmless(core_system, core_as):
+def test_the_same_endpoint_twice_is_harmless(core_gateway, core_system, core_as):
     k = mk.server(core_system, "awglink1", peers=[(mk.key(6), None, "198.51.100.2/32")])
     for _ in range(2):
         core_as("agent").call("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6),

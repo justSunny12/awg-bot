@@ -7,4 +7,4 @@ from awgbot.core.os.base import Base, Built
 
 
 def build(base: Base) -> Built:
-    return Built("net", api.Api, Net(base.host))
+    return Built("net", api.Api, Net(base.host), served=api.SERVED)

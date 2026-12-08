@@ -50,7 +50,7 @@ def test_kind_and_time_class_are_those_of_the_table_and_only_the_agent_calls(nam
 
 
 @pytest.mark.parametrize("op, cls", [(f"lan.{n}", c) for n in OPS for c in ("cli",)])
-def test_a_closed_class_is_denied_and_nothing_runs(core_system, core_as, op, cls):
+def test_a_closed_class_is_denied_and_nothing_runs(core_gateway, core_system, core_as, op, cls):
     opened: list[int] = []
 
     def fd():
@@ -131,7 +131,7 @@ def test_a_refusal_of_the_lists_helper_is_the_code_of_its_first_failing_part(hel
     outcome.assert_ran(mk.wait_job(agent, job, "lanlists", LISTS_S), "refused", why=why)
 
 
-def test_a_missing_helper_is_unavailable_before_any_job(core_system, core_as):
+def test_a_missing_helper_is_unavailable_before_any_job(core_gateway, core_system, core_as):
     err = core_as("agent").refused("lan.lists_refresh", from_feed=False)
     outcome.assert_refusal(err, "unavailable", "script")
     assert core_as("agent").call("job.running") == ()

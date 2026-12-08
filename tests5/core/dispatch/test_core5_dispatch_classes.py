@@ -10,12 +10,19 @@
 """
 from __future__ import annotations
 
+import importlib
 import os
 
 import pytest
 
 from tests5.kit.core import contract, outcome
 from tests5.kit.core.client import CoreCaller
+
+def _role(op: str) -> str:
+    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
+    module, _, name = op.partition(".")
+    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
+
 
 CLOSED = [(op, cls) for op in contract.all_ops() for cls in contract.closed_to(op)]
 
@@ -33,7 +40,9 @@ def _untouched(system):
 
 
 @pytest.mark.parametrize("op, cls", CLOSED, ids=[f"{op}-{cls}" for op, cls in CLOSED])
-def test_an_operation_closed_to_the_class_is_denied_and_touches_nothing(core_system, core_as, op, cls):
+def test_an_operation_closed_to_the_class_is_denied_and_touches_nothing(core_system, core_as, request, op, cls):
+    if _role(op) == "gateway":
+        request.getfixturevalue("core_gateway")
     opened: list[int] = []
     try:
         args = contract.sample_args(op, fd=_fd_factory(opened))

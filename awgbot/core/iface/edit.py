@@ -5,8 +5,9 @@
 приняло — прежние модель и файл на месте и в ядре, отказ. Файл, разошедшийся с моделью
 (дописали руками), пересобирается той же записью; значения секции `[Interface]` файла к
 этому времени уже в модели (её чтение переносит их, `access.py`), так что пересборка
-снимает только строки вне модели. Прочие интерфейсы (линки, аплинк шлюза, клоны зоны)
-правятся файлом, как прежде: новый текст — подменой, прежний — рядом.
+снимает только строки вне модели. Пиры правятся только у интерфейса сервера: конфиг линка
+ведут скрипты `link`, а у службы хоста шлюза операций правки пиров нет вовсе (роли операций —
+`SERVED` договора). Имя линка — `invalid{why: link}`, интерфейса нет — `invalid{why: unknown}`.
 
 Перед перезапуском и на своём старте служба хоста пересобирает файл интерфейса сервера из
 модели; на старте, до пересборки, секция `[Interface]` файла и пиры файла, которых нет в
@@ -21,6 +22,7 @@ from typing import Final
 
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, store
+from awgbot.core.iface._res import LINK_NAME
 from awgbot.core.iface.access import Confs
 from awgbot.core.iface.model import Peer
 from awgbot.core.os.host import read_failed
@@ -50,18 +52,7 @@ class Edit:
                     return False
                 self._swap(iface, model, model.with_peers((*model.peers, store.ModelPeer(peer.pub, peer.psk, ip))))
                 return True
-            text = self._c.text(iface)
-            # Пиру — ровно один адрес из сетей самого интерфейса. Шире (подсеть, весь интернет)
-            # или чужое — и пир забрал бы на себя трафик других устройств; решает это служба
-            # хоста, а не тот, кто просит: просящий может ошибиться или быть не тем, за кого себя выдаёт.
-            if store.peer_ip(conf.nets_of(conf.addr_lines(text)), tuple(peer.ips)) is None:
-                raise invalid("peer", "ips")
-            header, blocks = conf.split(text)
-            if any(b.pub == peer.pub for b in blocks):
-                self._c.settle(iface, peer.pub, want=True)
-                return False
-            self._swap_file(iface, text, conf.build(header, [*blocks, conf.block_of(peer)]))
-            return True
+            raise _unmodelled(iface)
 
     def peer_del(self, iface: str, pub: str) -> bool:
         with self._c.lock(iface):
@@ -73,14 +64,7 @@ class Edit:
                     return False
                 self._swap(iface, model, model.with_peers(kept))
                 return True
-            text = self._c.text(iface)
-            header, blocks = conf.split(text)
-            kept_blocks = [b for b in blocks if b.pub != pub]
-            if len(kept_blocks) == len(blocks):
-                self._c.settle(iface, pub, want=False)
-                return False
-            self._swap_file(iface, text, conf.build(header, kept_blocks))
-            return True
+            raise _unmodelled(iface)
 
     def rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
         """Вернуть стёртые пиры `back`; ответ — вернулся ли хоть один (его не было в модели, в
@@ -106,20 +90,7 @@ class Edit:
                 elif gone:
                     self._c.sync(iface)
                 return returned
-            text = self._c.text(iface)
-            nets = conf.nets_of(conf.addr_lines(text))
-            if any(store.peer_ip(nets, tuple(p.ips)) is None for p in back):
-                raise invalid("back", "ips")
-            header, blocks = conf.split(text)
-            have = {b.pub for b in blocks}
-            extra = [conf.block_of(p) for p in _unique_peers(back) if p.pub not in have]
-            if extra:
-                self._swap_file(iface, text, conf.build(header, [*blocks, *extra]))
-                return True
-            if _gone(back, self._c.kernel_peers(iface)):
-                self._c.sync(iface)
-                return True
-            return False
+            raise _unmodelled(iface)
 
     # ── перезапуск и старт ──────────────────────────────────────────────────
     def restart(self, iface: str) -> None:
@@ -231,17 +202,6 @@ class Edit:
             self._resync(iface)
             raise
 
-    def _swap_file(self, iface: str, old: str, new: str) -> None:
-        """Новый текст — в файл и в ядро; ядро отказало — прежний на месте."""
-        before = old.encode("utf-8", "surrogateescape")
-        self._c.write(iface, before, new)
-        try:
-            self._c.sync(iface)
-        except ApiError:
-            self._c.put_back(iface, before)
-            self._resync(iface)
-            raise
-
     def _resync(self, iface: str) -> None:
         try:
             self._c.sync(iface)                               # ядро — к прежнему конфигу
@@ -265,14 +225,11 @@ def _gone(back: tuple[Peer, ...], live: frozenset[str] | None) -> bool:
     return live is not None and any(p.pub not in live for p in back)
 
 
-def _unique_peers(peers: tuple[Peer, ...]) -> tuple[Peer, ...]:
-    seen: set[str] = set()
-    out: list[Peer] = []
-    for p in peers:
-        if p.pub not in seen:
-            seen.add(p.pub)
-            out.append(p)
-    return tuple(out)
+def _unmodelled(iface: str) -> ApiError:
+    """Отказ правки пиров интерфейса без модели: модель заводится из конфига при первой правке
+    (`Confs.model`), так что её нет у имени линка (его конфиг ведут скрипты `link`) или у имени
+    без конфига."""
+    return invalid("iface", "link" if LINK_NAME.fullmatch(iface) is not None else "unknown")
 
 
 def _unique(peers: tuple[store.ModelPeer, ...]) -> tuple[store.ModelPeer, ...]:

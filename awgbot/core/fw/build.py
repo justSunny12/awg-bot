@@ -24,4 +24,4 @@ def build(base: Base) -> Built:
     fw = Fw(base.host, base.desired, image_path=f"{images}/{RESOURCE}.json" if images is not None else RESOURCE)
     # `/etc` и `/etc/nftables.d` — общие каталоги системы: уборке там — только свои имена
     return Built("fw", api.Api, fw, restore=fw.restore, check=fw.check, staged=base.dirs(posixpath.dirname(GW_LOCAL)),
-                 owned=base.own(RULES_FILE, MAIN_CONF))
+                 owned=base.own(RULES_FILE, MAIN_CONF), served=api.SERVED)

@@ -2,10 +2,10 @@
 
 Роль в своём процессе ходит к службе хоста настоящим клиентом (`HostClient.connect(<сокет>)`), а модель хоста
 остаётся у мира — в процессе тестов. Здесь — сторона сокета: настоящий диспетчер службы хоста (классы клиентов,
-правила реестра владения, привет), чьи исполнители — подставная служба хоста модели (`FakeHost`), собранная по
+правила реестра владения, привет, перечень операций роли), чьи исполнители — подставная служба хоста модели (`FakeHost`), собранная по
 договорам `awgbot/core/*/api.py`.
 
-    server = serve(model.fake(), path)
+    server = serve(model.fake(), path, "server")
     await server.start()
     …                                          # роль: HostClient.connect(path)
     await server.close()
@@ -23,18 +23,18 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib
 import os
 from pathlib import Path
-from typing import Any, Callable, Final
+from typing import Any, Callable, Final, Mapping
 
 import awgbot.core
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core import dispatch as core_dispatch
-from awgbot.proto import owners
+from awgbot.core.os.base import Built, Role
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError
-from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import ops_of
 from awgbot.proto.transport.local import UnixServer
 from tests5.kit.host import FakeHost, core_api
@@ -81,30 +81,27 @@ def refuse(e: BaseException) -> ApiError | None:
     return None
 
 
-def dispatcher(fake: FakeHost) -> Dispatcher:
-    """Диспетчер службы хоста над моделью: классы, привет и права — как у сборки службы хоста
-    (`core.dispatch.assemble`), исполнители — сценарий `fake`, отказы — хуком `refuse`."""
-    reg = owners.load()
-    granted: dict[str, frozenset[str]] = {}
-    out = Dispatcher(classes=core_dispatch.CLASSES, primary=core_dispatch.PRIMARY,
-                     greeter=Greeter("core", parts=core_dispatch.PARTS), actor_rules=None,
-                     authorize=core_dispatch.by_class(granted), refuse=refuse)
-    for module in MODULES:
-        api = core_api(module)
-        clients = reg.op_clients(module)
-        names = [f"{module}.{name}" for name in ops_of(api, module)]
-        granted.update({op: clients.get(op, core_dispatch.PRIMARY) for op in names})
-        # операцию видит каждый класс, пускает её класс `by_class` — как у службы хоста
-        out.add(module, api, _executor(fake, module, api), clients={op: core_dispatch.CLASSES for op in names})
-    return out
+def served_of(module: str) -> Mapping[str, frozenset[str]]:
+    """Операции модуля по ролям хоста — перечень `SERVED` его договора."""
+    found: Mapping[str, frozenset[str]] = importlib.import_module(f"awgbot.core.{module}.api").SERVED
+    return found
 
 
-def serve(fake: FakeHost, path: str) -> UnixServer:
-    """Слушатель службы хоста стенда на `path` (каталог — процесса, путь короче предела AF_UNIX). Класс `agent` —
-    по uid процесса тестов: роль стенда — его же пользователь. Юнит процесса не читается: стенд не под systemd."""
-    return UnixServer(path, dispatcher(fake), part="core",
+def dispatcher(fake: FakeHost, role: Role) -> Dispatcher:
+    """Диспетчер службы хоста роли `role` над моделью — сборкой самой службы хоста (`core.dispatch.assemble`):
+    классы, привет, права и перечень операций роли — её, исполнители — сценарий `fake`, отказы — хуком `refuse`."""
+    built = [Built(module, core_api(module), _executor(fake, module, core_api(module)), served_of(module))
+             for module in MODULES]
+    return core_dispatch.assemble(built, role=role, refuse=refuse).dispatcher
+
+
+def serve(fake: FakeHost, path: str, role: Role) -> UnixServer:
+    """Слушатель службы хоста роли `role` стенда на `path` (каталог — процесса, путь короче предела AF_UNIX). Класс
+    `agent` — по uid процесса тестов: роль стенда — его же пользователь. Юнит процесса не читается: стенд не под
+    systemd."""
+    return UnixServer(path, dispatcher(fake, role), part="core",
                       classify=core_dispatch.classify(os.getuid(), unit=lambda pid: None),
                       shares=core_dispatch.SHARES, mode=0o660)
 
 
-__all__ = ["MODULES", "UNPROGRAMMED", "dispatcher", "refuse", "serve"]
+__all__ = ["MODULES", "UNPROGRAMMED", "dispatcher", "refuse", "serve", "served_of"]

@@ -27,7 +27,7 @@ def _uplink(core_system):
 
 def test_the_start_of_a_gateway_leaves_its_uplink_config_as_it_is(core_system, core_gateway, core_as):
     _k, text = _uplink(core_system)
-    core_as("agent").call("iface.heads")
+    core_as("agent").call("job.running")
     assert mk.conf(core_system) == text, "старт службы хоста шлюза пересобрал аплинк"
     assert not os.path.exists(core_system.path(f"{mk.CORE_STATE}/iface")), "у шлюза появилась модель интерфейса"
 
@@ -35,17 +35,16 @@ def test_the_start_of_a_gateway_leaves_its_uplink_config_as_it_is(core_system, c
 def test_a_gateway_reads_its_uplink_from_the_file(core_system, core_gateway, core_as):
     _uplink(core_system)
     agent = core_as("agent")
-    [head] = agent.call("iface.heads")
-    assert (head.name, head.table_off) == ("awg0", True), head
-    assert agent.call("iface.addrs", iface="awg0") == ("198.51.100.6/30",)
-    assert [p.pub for p in agent.call("iface.conf_peers", iface="awg0")] == [mk.key(1)]
+    # чтения конфига интерфейса сервера у службы хоста шлюза нет вовсе: аплинк ведут скрипты `link`
+    for op, args in (("iface.heads", {}), ("iface.addrs", {"iface": "awg0"}), ("iface.conf_peers", {"iface": "awg0"})):
+        assert agent.refused(op, **args).name == "unknown_op", op
 
 
 def test_a_gateway_without_table_off_is_still_not_a_model(core_system, core_gateway, core_as):
     """Роль, а не строка конфига: аплинк, у которого `Table = off` стёрли руками, моделью не становится."""
     text = UPLINK.format(priv=mk.SERVER_PRIV, pub=mk.key(1)).replace("Table = off\n", "")
     mk.server(core_system, text=text)
-    core_as("agent").call("iface.heads")
+    core_as("agent").call("job.running")
     assert mk.conf(core_system) == text
     assert not os.path.exists(core_system.path(f"{mk.CORE_STATE}/iface"))
 

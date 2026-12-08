@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.job.model import Started
@@ -181,3 +181,13 @@ class Api(Protocol):
         `no_bundle`, `iface_down`, `subnet_unknown`, `lan_*`, `pkg_install`,
         `nft_rejected`, `dnsmasq_down`); предупреждения — `slot_foreign`, `uplink_unseen`."""
 
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset({"slot_join", "slot_ping", "slot_put", "slot_rekey", "slot_reset",
+                                      "slot_rollback", "slot_side"}),
+                 "gateway": frozenset({"gw_env", "gw_env_put", "gw_issued", "gw_issued_put", "gw_join",
+                                        "gw_join_finish", "gw_link_apply", "gw_link_get", "gw_reassert", "gw_state",
+                                        "gw_uplink_begin", "gw_uplink_end"})}

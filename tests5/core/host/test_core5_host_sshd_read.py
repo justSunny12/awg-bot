@@ -169,11 +169,11 @@ def test_an_unreadable_config_is_read_by_what_could_be_read_not_refused(core_sys
     assert got.kind == "", got
 
 
-def test_omv_firewall_rules_off_omv_are_zero(core_system, core_as):
+def test_omv_firewall_rules_off_omv_are_zero(core_gateway, core_system, core_as):
     core_system.uninstall("omv-confdbadm")
     assert core_as("agent").call("host.omv_firewall_rules") == 0
 
 
-def test_omv_firewall_rules_whose_database_does_not_answer_are_zero(core_system, core_as):
+def test_omv_firewall_rules_whose_database_does_not_answer_are_zero(core_gateway, core_system, core_as):
     core_system.program("omv-confdbadm", code=1, err="No such data model\n")
     assert core_as("agent").call("host.omv_firewall_rules") == 0

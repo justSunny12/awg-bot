@@ -72,7 +72,6 @@ def test_a_first_write_that_names_the_interface_takes_the_model_and_builds_the_f
     ("iface.conf_peers", {}),
     ("iface.allowed", {}),
     ("iface.conf_wait", {"seen": None, "seconds": 1}),
-    ("iface.peer_endpoint_live", {"pub": mk.key(1), "endpoint": "203.0.113.5:51820"}),
     ("iface.retire", {}),
 ])
 def test_reads_and_acts_that_do_not_take_a_model(core_system, core_as, op, args):

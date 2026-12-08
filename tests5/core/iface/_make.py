@@ -20,7 +20,7 @@
   окружение `AWG_IF`, `SUBNET_PREFIX`, `LISTEN_PORT`, вывод строками `КЛЮЧ=значение`
   (`LISTEN_PORT`, `CREATED`), отказ — `[awg-server:ОШИБКА[код]] …` в stderr;
 - старт службы хоста — сборка (`LazyCore.core`: с шагами старта, как у процесса) и первое
-  чтение (`heads`);
+  чтение (`job.running`: оно есть у обеих ролей);
 - модель интерфейса сервера — файлы каталога состояния службы хоста; «снять модель» (как
   восстановление копии при остановленной службе хоста) — стереть каталог состояния целиком;
 - роль хоста — настройка службы хоста (`AWG_CORE_ROLE`, обвязка ставит `server`): у сервера
@@ -166,7 +166,7 @@ def peer(n: int, ip4: str, *, psk: str | None = PSK) -> Any:
 def boot(core: Any, caller: Any) -> None:
     """Старт службы хоста: сборка и первое чтение (см. догадки в шапке)."""
     _ = core.core
-    caller.call("iface.heads")
+    caller.call("job.running")
 
 
 def start(env: dict[str, str]) -> tuple[Any, Any]:

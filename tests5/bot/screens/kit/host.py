@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, cast
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
-from awgbot.core.iface.model import ConfHead, Handshake, Params, Peer, PeerState
+from awgbot.core.iface.model import ConfHead, Params, Peer, PeerState
 from awgbot.core.dns.model import UsersDns
 from awgbot.core.fw.model import DropImage, HostSpec
 from awgbot.core.job.model import Job, JobHow, JobId, JobKind, Started
@@ -45,8 +45,7 @@ ANSWERS: dict[str, str] = {
     "route.facts": "route_facts", "route.state": "route_state", "route.hooks_put": "route_hooks_put",
     "route.rules_put": "route_rules_put", "route.domains_put": "route_domains_put",
     "route.dst_ensure": "route_dst_ensure", "route.src_put": "route_src_put", "route.set_del": "route_set_del",
-     "fw.host_accepted": "fw_accepted", "iface.names": "names", "iface.handshake": "handshake",
-    "iface.live_addrs": "live_addrs",
+     "fw.host_accepted": "fw_accepted", "iface.live_addrs": "live_addrs",
 }
 
 
@@ -180,18 +179,6 @@ class ServerHost:
 
     def allowed(self, iface: str) -> tuple[str, ...]:
         return tuple(f"{p.address}/32" for p in self._peers(iface).values())
-
-    def names(self) -> tuple[IfName, ...]:
-        """`iface.names`: интерфейс сервера (если поднят), интерфейсы под переезд и поднятые линки слотов."""
-        return ((IfName(IFACE),) if self.up else ()) + self.ifaces.names() + self.links.link_names()
-
-    def handshake(self, iface: str) -> Handshake:
-        if iface in self.ifaces:
-            return self.ifaces.handshake(iface)
-        if iface != IFACE:
-            return self.links.link_handshake(iface)
-        seen = [p.handshake for p in self.peers.values() if p.handshake is not None]
-        return Handshake(present=self.up, at=max(seen) if seen else None)
 
     def live_addrs(self, iface: str) -> tuple[IfAddr4, ...]:
         if iface in self.ifaces:

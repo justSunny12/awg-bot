@@ -15,7 +15,7 @@ from __future__ import annotations
 import posixpath
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Final, Literal
+from typing import Callable, Final, Literal, Mapping
 
 from awgbot.core.desired import Desired
 from awgbot.core.os.applylock import ApplyLock
@@ -96,6 +96,10 @@ class Built:
     - `stop` — при остановке, в обратном порядке модулей: что модуль сохраняет напоследок.
     Отказ шага одного модуля шагов остальных не отменяет.
 
+    `served` — операции модуля по ролям хоста (`SERVED` его договора): роль → имена методов.
+    Умолчания нет: модуль, не назвавший ролей своих операций, не собирается, а не открывает
+    их обеим ролям.
+
     `staged` — свои каталоги (настоящие пути), куда модуль пишет файлы подменой, `scratch` — каталоги
     одних копий на вызов, `owned` — общие каталоги системы (`/etc`, `/etc/ssh`, `/etc/systemd/system`…)
     с шаблонами имён, которые модуль там пишет (`Base.own`): остатки оборванных записей в них убирает
@@ -104,6 +108,7 @@ class Built:
     module: str
     api: type
     impl: object
+    served: Mapping[str, frozenset[str]]
     restore: Step | None = None
     settle: Step | None = None
     check: Step | None = None

@@ -30,4 +30,5 @@ def build(base: Base, *, values: Values | None = None) -> Built:
     dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts, admin_lock=admin, scale=base.scale),
               records=Records(base.host, base.desired, mark=mark, lock=admin, scale=base.scale),
               resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit), values=values)
-    return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check, staged=base.dirs(RECORDS_DIR, p.state))
+    return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check, staged=base.dirs(RECORDS_DIR, p.state),
+                 served=api.SERVED)

@@ -89,7 +89,7 @@ def _elems(nft, name):
 
 
 # ── gw_table ─────────────────────────────────────────────────────────────────
-def test_the_guard_table_is_read_into_sets_chains_masquerade_and_ssh_ports(core_system, core_as, gw):
+def test_the_guard_table_is_read_into_sets_chains_masquerade_and_ssh_ports(core_gateway, core_system, core_as, gw):
     for cls in ("agent", "cli"):
         t = core_as(cls).call("fw.gw_table")
         assert t.present is True
@@ -103,19 +103,19 @@ def test_the_guard_table_is_read_into_sets_chains_masquerade_and_ssh_ports(core_
         assert GwPort("input", 2222) in t.ssh_ports and GwPort("tunnel_in", 2222) in t.ssh_ports, t.ssh_ports
 
 
-def test_an_absent_guard_table_is_a_fact_not_a_failure(core_system, core_as, nft):
+def test_an_absent_guard_table_is_a_fact_not_a_failure(core_gateway, core_system, core_as, nft):
     t = core_as("agent").call("fw.gw_table")
     assert (t.present, t.sets, t.chains, t.masq_ifaces, t.router_masq, t.ssh_ports) == (False, (), (), (), (), ())
 
 
 @pytest.mark.parametrize("answer", [dict(out="Error: not json\n"), dict(code=2, err="Error: Operation not permitted\n")],
                          ids=["not-json", "code-2"])
-def test_an_unreadable_guard_table_is_failed_not_absent(core_system, core_as, answer):
+def test_an_unreadable_guard_table_is_failed_not_absent(core_gateway, core_system, core_as, answer):
     core_system.program("nft", **answer)
     assert core_as("agent").refused("fw.gw_table").name == "failed"
 
 
-def test_without_nft_the_guard_table_is_unavailable(core_system, core_as):
+def test_without_nft_the_guard_table_is_unavailable(core_gateway, core_system, core_as):
     outcome.assert_refusal(core_as("agent").refused("fw.gw_table"), "unavailable", "program", program="nft")
 
 
@@ -137,7 +137,7 @@ LAN = """table inet awg_lan {
 """
 
 
-def test_the_lan_table_is_read_tersely_with_the_first_counter_of_each_chain(core_system, core_as, nft):
+def test_the_lan_table_is_read_tersely_with_the_first_counter_of_each_chain(core_gateway, core_system, core_as, nft):
     nft.load(LAN)
     t = core_as("agent").call("fw.gw_lan_table")
     assert t.present is True
@@ -146,12 +146,12 @@ def test_the_lan_table_is_read_tersely_with_the_first_counter_of_each_chain(core
     assert (t.lan_pkts, t.dns_pkts) == (777, 42), (t.lan_pkts, t.dns_pkts)
 
 
-def test_an_absent_lan_table_is_not_present(core_system, core_as, nft):
+def test_an_absent_lan_table_is_not_present(core_gateway, core_system, core_as, nft):
     t = core_as("agent").call("fw.gw_lan_table")
     assert (t.present, t.sets, t.chains, t.lan_pkts, t.dns_pkts) == (False, (), (), 0, 0)
 
 
-def test_a_lan_table_without_counters_counts_zero(core_system, core_as, nft):
+def test_a_lan_table_without_counters_counts_zero(core_gateway, core_system, core_as, nft):
     nft.load("table inet awg_lan {\n chain prerouting {\n type filter hook prerouting priority -150; policy accept;\n"
              " }\n}\n")
     t = core_as("agent").call("fw.gw_lan_table")
@@ -173,7 +173,7 @@ def _forward_chain(nft, policy):
     nft.load(f"table ip filter {{\n chain FORWARD {{\n type filter hook forward priority 0; policy {policy};\n }}\n}}\n")
 
 
-def test_forward_reads_the_foreign_policy_and_only_our_accepts(core_system, core_as, nft):
+def test_forward_reads_the_foreign_policy_and_only_our_accepts(core_gateway, core_system, core_as, nft):
     _forward_chain(nft, "drop")
     core_system.program("iptables", out=IPT_OURS)
     for cls in ("agent", "cli"):
@@ -183,18 +183,18 @@ def test_forward_reads_the_foreign_policy_and_only_our_accepts(core_system, core
             ForwardAccept("in", "awg0"), ForwardAccept("in", "awglink"), ForwardAccept("out", "awglink")], f
 
 
-def test_no_foreign_forward_chain_is_no_policy(core_system, core_as, nft):
+def test_no_foreign_forward_chain_is_no_policy(core_gateway, core_system, core_as, nft):
     core_system.program("iptables", out="-P FORWARD ACCEPT\n")
     assert core_as("agent").call("fw.gw_forward") == Forward(None, ())
 
 
-def test_an_accepting_foreign_chain_reads_as_accept(core_system, core_as, nft):
+def test_an_accepting_foreign_chain_reads_as_accept(core_gateway, core_system, core_as, nft):
     _forward_chain(nft, "accept")
     core_system.program("iptables", out="-P FORWARD ACCEPT\n")
     assert core_as("agent").call("fw.gw_forward").policy == "ACCEPT"
 
 
-def test_a_held_xtables_lock_is_busy_not_an_empty_chain(core_system, core_as, nft):
+def test_a_held_xtables_lock_is_busy_not_an_empty_chain(core_gateway, core_system, core_as, nft):
     """Замок xtables занят — цепочка не прочиталась: это «занято», а не «наших разрешений нет»
     (иначе при чужом DROP — ложная тревога «транзит перекрыт»)."""
     _forward_chain(nft, "drop")
@@ -203,7 +203,7 @@ def test_a_held_xtables_lock_is_busy_not_an_empty_chain(core_system, core_as, nf
     outcome.assert_refusal(core_as("agent").refused("fw.gw_forward"), "busy", "xtables")
 
 
-def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_system, core_as, core_fast, nft):
+def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_gateway, core_system, core_as, core_fast, nft):
     _forward_chain(nft, "drop")
     core_system.program("iptables", hang=True)
     err = core_as("agent").refused("fw.gw_forward")
@@ -212,7 +212,7 @@ def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_system, core_as, core
 
 @pytest.mark.parametrize("text, want", [("1\n", True), ("0\n", False), (None, None), ("x\n", None)],
                          ids=["on", "off", "no-file", "garbage"])
-def test_the_kernel_forwarding_switch_is_read_with_the_chain(core_system, core_as, nft, text, want):
+def test_the_kernel_forwarding_switch_is_read_with_the_chain(core_gateway, core_system, core_as, nft, text, want):
     """Пересылка IPv4 выключена — транзита пользователей нет при любой цепочке; файл не прочитан — «не узнать»,
     а не «выключена» (иначе ложная красная проверка на шлюзе)."""
     _forward_chain(nft, "accept")
@@ -232,20 +232,20 @@ def test_the_kernel_forwarding_switch_is_read_with_the_chain(core_system, core_a
     ("server4", ("198.51.100.20",)),
     ("tunnel_ssh4", ("10.9.1.7", "10.9.1.16/28")),
 ])
-def test_a_set_takes_its_whole_composition_in_one_transaction(core_system, core_as, gw, name, elems):
+def test_a_set_takes_its_whole_composition_in_one_transaction(core_gateway, core_system, core_as, gw, name, elems):
     before = gw.changes()
     assert core_as("agent").call("fw.gw_set_put", name=name, elems=elems) is True
     assert gw.changes() == before + 1, "состав ушёл в ядро не одной транзакцией"
     assert _elems(gw, name) == sorted(str(ipaddress.ip_network(e, strict=False)) for e in elems)
 
 
-def test_the_service_adds_nothing_to_a_composition(core_system, core_as, gw):
+def test_the_service_adds_nothing_to_a_composition(core_gateway, core_system, core_as, gw):
     """Состав `lan6` целиком даёт вызывающий: локальные диапазоны служба хоста сама не дописывает."""
     assert core_as("agent").call("fw.gw_set_put", name="lan6", elems=("2001:db8:68::/64",)) is True
     assert _elems(gw, "lan6") == ["2001:db8:68::/64"]
 
 
-def test_the_same_composition_in_another_spelling_touches_nothing(core_system, core_as, gw):
+def test_the_same_composition_in_another_spelling_touches_nothing(core_gateway, core_system, core_as, gw):
     agent = core_as("agent")
     agent.call("fw.gw_set_put", name="ssh_allow4", elems=("203.0.113.7", "198.51.100.0/24"))
     before = gw.changes()
@@ -253,7 +253,7 @@ def test_the_same_composition_in_another_spelling_touches_nothing(core_system, c
     assert gw.changes() == before
 
 
-def test_an_empty_composition_empties_the_set(core_system, core_as, gw):
+def test_an_empty_composition_empties_the_set(core_gateway, core_system, core_as, gw):
     assert core_as("agent").call("fw.gw_set_put", name="ssh_allow4", elems=()) is True
     assert gw.set_elems(GW_GUARD, "ssh_allow4") == []
 
@@ -264,7 +264,7 @@ def test_an_empty_composition_empties_the_set(core_system, core_as, gw):
     ("ssh_allow4", "203.0.113.7; flush ruleset"), ("ssh_allow6", "fe80::1%eth0"),
     ("tunnel_ssh4", "10.9.2.7"), ("tunnel_ssh4", "10.9.0.0/16"), ("tunnel_ssh4", "2001:db8::1"),
 ])
-def test_an_element_of_another_family_or_outside_the_tunnel_is_invalid(core_system, core_as, gw, name, bad):
+def test_an_element_of_another_family_or_outside_the_tunnel_is_invalid(core_gateway, core_system, core_as, gw, name, bad):
     before = gw.changes()
     err = core_as("agent").refused("fw.gw_set_put", name=name, elems=(bad,))
     assert err.name == "invalid", err
@@ -272,26 +272,26 @@ def test_an_element_of_another_family_or_outside_the_tunnel_is_invalid(core_syst
 
 
 @pytest.mark.parametrize("name", ["ssh_allow6", "lan6", "tunnel_ssh4"])
-def test_a_set_of_the_old_binding_is_invalid_absent(core_system, core_as, nft, name):
+def test_a_set_of_the_old_binding_is_invalid_absent(core_gateway, core_system, core_as, nft, name):
     """Обвязка прежнего вида (без новых наборов) — `invalid{why: absent}`: правило встаёт
     перевыставлением обвязки, а не правкой набора."""
     nft.load(OLD_GW_TABLE)
     outcome.assert_refusal(core_as("agent").refused("fw.gw_set_put", name=name, elems=()), "invalid", "absent")
 
 
-def test_without_the_table_a_set_is_invalid_absent(core_system, core_as, nft):
+def test_without_the_table_a_set_is_invalid_absent(core_gateway, core_system, core_as, nft):
     outcome.assert_refusal(core_as("agent").refused("fw.gw_set_put", name="ssh_allow4", elems=("203.0.113.7",)),
                            "invalid", "absent")
 
 
-def test_the_generator_s_sets_are_not_dynamic(core_system, core_as, gw):
+def test_the_generator_s_sets_are_not_dynamic(core_gateway, core_system, core_as, gw):
     with pytest.raises(Exception) as e:
         core_as("agent").raw("fw.gw_set_put", {"name": "tunnel_nets4", "elems": []})
     assert getattr(e.value, "name", None) == "invalid", e.value
     assert _elems(gw, "tunnel_nets4") == ["10.9.1.0/24", "10.99.99.0/30"]
 
 
-def test_a_kernel_refusal_of_a_set_is_failed(core_system, core_as, gw):
+def test_a_kernel_refusal_of_a_set_is_failed(core_gateway, core_system, core_as, gw):
     gw.fail("load")
     assert core_as("agent").refused("fw.gw_set_put", name="ssh_allow4", elems=("198.51.100.1",)).name == "failed"
 
@@ -302,12 +302,12 @@ FULL = ('# руками\nADMIN_IPS_EXTRA="10.9.1.7 10.9.1.8"\nSSH_PORT="2222"\nS
         'FOO="bar"\n')
 
 
-def test_without_the_file_nothing_is_set(core_system, core_as):
+def test_without_the_file_nothing_is_set(core_gateway, core_system, core_as):
     for cls in ("agent", "cli"):
         assert core_as(cls).call("fw.gw_local") == GwLocal()
 
 
-def test_the_file_reads_into_its_fields(core_system, core_as):
+def test_the_file_reads_into_its_fields(core_gateway, core_system, core_as):
     core_system.file(FW_ENV, FULL)
     got = core_as("agent").call("fw.gw_local")
     assert got == GwLocal(admin_ips_extra=("10.9.1.7", "10.9.1.8"), ssh_port=2222, ssh_filter=True,
@@ -315,23 +315,23 @@ def test_the_file_reads_into_its_fields(core_system, core_as):
                           ssh_allow_resolved=("198.51.100.4", "2001:db8::4")), got
 
 
-def test_a_key_missing_from_the_file_reads_as_not_set(core_system, core_as):
+def test_a_key_missing_from_the_file_reads_as_not_set(core_gateway, core_system, core_as):
     core_system.file(FW_ENV, 'SSH_FILTER="0"\n')
     assert core_as("agent").call("fw.gw_local") == GwLocal(ssh_filter=False)
 
 
 @pytest.mark.parametrize("line", ['SSH_PORT="abc"\n', 'SSH_PORT="70000"\n', 'ADMIN_IPS_EXTRA="fe80::1%$(id)"\n'])
-def test_a_line_out_of_its_key_s_shape_is_failed_read(core_system, core_as, line):
+def test_a_line_out_of_its_key_s_shape_is_failed_read(core_gateway, core_system, core_as, line):
     core_system.file(FW_ENV, line)
     outcome.assert_refusal(core_as("agent").refused("fw.gw_local"), "failed", "read")
 
 
-def test_an_unreadable_file_is_failed_read(core_system, core_as):
+def test_an_unreadable_file_is_failed_read(core_gateway, core_system, core_as):
     core_system.unreadable(FW_ENV)
     outcome.assert_refusal(core_as("agent").refused("fw.gw_local"), "failed", "read")
 
 
-def test_a_put_writes_the_named_fields_and_keeps_the_rest(core_system, core_as):
+def test_a_put_writes_the_named_fields_and_keeps_the_rest(core_gateway, core_system, core_as):
     core_system.file(FW_ENV, FULL)
     agent = core_as("agent")
     assert agent.call("fw.gw_local_put", patch=GwLocal(ssh_port=2200, ssh_filter=False)) is True
@@ -344,14 +344,14 @@ def test_a_put_writes_the_named_fields_and_keeps_the_rest(core_system, core_as):
     assert core_system.mode(FW_ENV) == 0o644, "файл читают юнит и скрипт"
 
 
-def test_a_put_into_no_file_creates_it(core_system, core_as):
+def test_a_put_into_no_file_creates_it(core_gateway, core_system, core_as):
     core_system.dir("/etc/awg-gw")
     agent = core_as("agent")
     assert agent.call("fw.gw_local_put", patch=GwLocal(ssh_allow=("203.0.113.7", "2001:db8::/32"))) is True
     assert agent.call("fw.gw_local").ssh_allow == ("203.0.113.7", "2001:db8::/32")
 
 
-def test_a_put_over_an_unreadable_file_is_failed_read_and_the_file_untouched(core_system, core_as):
+def test_a_put_over_an_unreadable_file_is_failed_read_and_the_file_untouched(core_gateway, core_system, core_as):
     """Отказ чтения — не «файла нет»: запись только названных полей стёрла бы прочие ключи."""
     core_system.file(FW_ENV, FULL)
     real = core_system.unreadable(FW_ENV)
@@ -362,7 +362,7 @@ def test_a_put_over_an_unreadable_file_is_failed_read_and_the_file_untouched(cor
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns), "файл переписан"
 
 
-def test_a_put_over_a_file_beyond_the_limit_is_failed_read_and_the_file_untouched(core_system, core_as):
+def test_a_put_over_a_file_beyond_the_limit_is_failed_read_and_the_file_untouched(core_gateway, core_system, core_as):
     big = FULL + "#" * (64 << 10) + "\n"
     core_system.file(FW_ENV, big)
     err = core_as("agent").refused("fw.gw_local_put", patch=GwLocal(ssh_port=2200))
@@ -370,7 +370,7 @@ def test_a_put_over_a_file_beyond_the_limit_is_failed_read_and_the_file_untouche
     assert core_system.read(FW_ENV).decode() == big, "файл длиннее предела переписан"
 
 
-def test_the_same_content_does_not_touch_the_file(core_system, core_as):
+def test_the_same_content_does_not_touch_the_file(core_gateway, core_system, core_as):
     core_system.file(FW_ENV, FULL)
     agent = core_as("agent")
     agent.call("fw.gw_local_put", patch=GwLocal(ssh_port=2200))
@@ -385,14 +385,14 @@ def test_the_same_content_does_not_touch_the_file(core_system, core_as):
     GwLocal(admin_ips_extra=("fe80::1%$(id)",)), GwLocal(admin_ips_extra=("not-an-ip",)),
     GwLocal(ssh_allow_resolved=("home.example.org",)),
 ], ids=["semicolon", "backtick", "quote", "zone-subst", "not-ip", "name-resolved"])
-def test_a_value_out_of_the_field_s_shape_is_invalid_and_the_file_untouched(core_system, core_as, patch):
+def test_a_value_out_of_the_field_s_shape_is_invalid_and_the_file_untouched(core_gateway, core_system, core_as, patch):
     core_system.file(FW_ENV, FULL)
     before = core_system.read(FW_ENV)
     assert core_as("agent").refused("fw.gw_local_put", patch=patch).name == "invalid"
     assert core_system.read(FW_ENV) == before
 
 
-def test_a_file_that_cannot_be_written_is_failed_write(core_system, core_as):
+def test_a_file_that_cannot_be_written_is_failed_write(core_gateway, core_system, core_as):
     core_system.file("/etc/awg-gw", "не каталог\n")
     outcome.assert_refusal(core_as("agent").refused("fw.gw_local_put", patch=GwLocal(ssh_port=2200)), "failed",
                            "read")

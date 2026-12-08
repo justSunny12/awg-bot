@@ -15,4 +15,4 @@ def build(base: Base) -> Built:
                  staged=base.dirs(posixpath.dirname(AWG_STATE)),
                  # каталоги sshd и systemd — общие: уборке там — только свои имена; в `sshd_config.d`
                  # порт правится в любом `*.conf`, который там лежит
-                 owned=base.own(SSHD_CONFIG, f"{SSHD_DROPIN_DIR}/*.conf", SOCKET_DROPIN))
+                 owned=base.own(SSHD_CONFIG, f"{SSHD_DROPIN_DIR}/*.conf", SOCKET_DROPIN), served=api.SERVED)

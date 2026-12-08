@@ -11,7 +11,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.dns.model import (ANSWER, MDNS_FOUND, NETS, QNAME, SERVICES, UPSTREAMS, AdminDns, AdminHow, Digest,
                                    MdnsFound, MdnsService, Qclass, Qtype, SmbService, Upstream, UsersDns)
@@ -117,3 +117,13 @@ class Api(Protocol):
         `addr` — адрес самого экземпляра. Отказы исполнителя: `locked` (идёт другой прогон
         скрипта), `no_dnsmasq`, `dnsmasq_test`, `dnsmasq_down`. Идёт другой такой же вызов
         — `busy{why: lock}`; каталога скриптов поставки нет — `unavailable{why: scripts}`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset({"admin_ensure", "admin_state", "intercept_apply", "intercept_present",
+                                      "records_put", "users_dropin", "users_install", "users_listen_add",
+                                      "users_listen_drop", "users_state"}),
+                 "gateway": frozenset({"mdns_browse", "mdns_ready", "query_local", "upstreams"})}

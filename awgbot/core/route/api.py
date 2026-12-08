@@ -11,7 +11,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
@@ -206,3 +206,14 @@ class Api(Protocol):
         """Исход законченного задания развёртывания: шаг, на котором остановилось, и его
         `Ran` (`refused` с причиной скрипта шага, `pkg_install` у пакета резолвера, `read`
         у шага `unit` — ответ dpkg о пакете не прочитан, `timeout`). Задания нет, оно чужое или ещё идёт — `invalid{why: unknown, path: job}`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset({"active_put", "clamp_add", "default_devs", "domains_put", "dst_ensure",
+                                      "facts", "hooks_put", "host_put", "lanmap_present", "lanmap_put", "members",
+                                      "ping", "policy_state", "probe", "provision", "provision_result", "rule_put",
+                                      "rules_put", "set_del", "slot_drop", "slot_put", "src_put", "state"}),
+                 "gateway": frozenset({"default_route", "gw_policy", "gw_policy_put", "link_routes", "link_routes6"})}

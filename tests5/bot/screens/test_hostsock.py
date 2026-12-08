@@ -14,7 +14,8 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from awgbot.agent.kernel.host import HostClient, HostRefused
-from awgbot.core.fw.model import GwLocal
+from awgbot.core.os.base import Role
+from awgbot.core.fw.model import GwLocal, HostSpec
 from awgbot.core.iface.model import Peer
 from awgbot.core.route.model import HostParams
 from awgbot.proto.codec import MethodCodec
@@ -25,7 +26,7 @@ from tests5.bot.screens.kit import host_acct, host_gw, host_gw_join, host_gw_upd
 from tests5.bot.screens.kit import host_route
 from tests5.bot.screens.kit.agent import _missing
 from tests5.bot.screens.kit.host_gw_update import Installer, archive
-from tests5.bot.screens.kit.hostsock import serve
+from tests5.bot.screens.kit.hostsock import serve, served_of
 from tests5.bot.screens.test_host_models import (ACCESS, GW_OPS, JOIN, SERVER_OPS, SLOT, SLOT_LINK, TABLE, TOKEN,
                                                  UP_PUB)
 from tests5.kit.clock import FakeClock
@@ -71,7 +72,6 @@ SERVER: list[Case] = [*UPDATE, *((op, args, tuple(STAGE if p[0] == "stage" else 
                       ("iface.peer_put", (IFACE, PEER), (("iface.peer_put", (IFACE, PEER)),)),
                       ("iface.peer_del", (IFACE, WgKey(UP_PUB)), (("iface.peer_put", (IFACE, PEER)),)),
                       ("iface.addrs", (IFACE,), ()), ("iface.allowed", (IFACE,), (("iface.peer_put", (IFACE, PEER)),)),
-                      ("iface.names", (), (STAGE,)), ("iface.handshake", (IFACE,), ()),
                       ("iface.live_addrs", (IFACE,), ()),
                       ("fw.drop_put", ((Addr4("198.51.100.7"),), 3), ()),
                       ("fw.drop_get", (), (("fw.drop_put", ((Addr4("198.51.100.7"),), 3)),)),
@@ -184,20 +184,20 @@ def _journal(fake: FakeHost) -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
-async def _served(fake: FakeHost, sockdir: str) -> tuple[Any, HostClient]:
+async def _served(fake: FakeHost, sockdir: str, role: Role) -> tuple[Any, HostClient]:
     path = os.path.join(sockdir, "core.sock")
-    server = serve(fake, path)
+    server = serve(fake, path, role)
     await server.start()
     return server, HostClient.connect(path)
 
 
-async def _same_over_socket(build: Callable[[FakeClock, Path], tuple[Any, FakeHost]], op: str,
+async def _same_over_socket(build: Callable[[FakeClock, Path], tuple[Any, FakeHost]], role: Role, op: str,
                             args: tuple[Any, ...], pre: tuple[Step, ...], sockdir: str, tmp_path: Path,
                             keep: list[Any]) -> None:
     clock = FakeClock()
     near_model, near = build(clock, tmp_path / "near")
     far_model, far = build(clock, tmp_path / "far")
-    server, client = await _served(far, sockdir)
+    server, client = await _served(far, sockdir, role)
     try:
         for step in pre:
             if callable(step):
@@ -225,20 +225,20 @@ def test_cases_cover_every_answered_op() -> None:
 @pytest.mark.parametrize("op,args,pre", SERVER, ids=[f"{o}-{i}" for i, (o, _a, _p) in enumerate(SERVER)])
 async def test_server_op_over_socket_answers_as_in_process(op: str, args: tuple[Any, ...], pre: tuple[Step, ...],
                                                             sockdir: str, tmp_path: Path, opened: list[Any]) -> None:
-    await _same_over_socket(_server, op, args, pre, sockdir, tmp_path, opened)
+    await _same_over_socket(_server, "server", op, args, pre, sockdir, tmp_path, opened)
 
 
 @pytest.mark.parametrize("op,args,pre", GATEWAY, ids=[f"{o}-{i}" for i, (o, _a, _p) in enumerate(GATEWAY)])
 async def test_gateway_op_over_socket_answers_as_in_process(op: str, args: tuple[Any, ...], pre: tuple[Step, ...],
                                                              sockdir: str, tmp_path: Path, opened: list[Any]) -> None:
-    await _same_over_socket(_gateway, op, args, pre, sockdir, tmp_path, opened)
+    await _same_over_socket(_gateway, "gateway", op, args, pre, sockdir, tmp_path, opened)
 
 
 async def test_model_refusal_arrives_as_the_same_host_refusal(sockdir: str) -> None:
     fake = FakeHost()
     fake.refuse("host.sshd_listening", "failed", why="exit", detail="DUMMY", path="/etc/ssh/sshd_config")
     fake.refuse("update.state", "busy", why="update")
-    server, client = await _served(fake, sockdir)
+    server, client = await _served(fake, sockdir, "server")
     try:
         for op, want in (("host.sshd_listening", HostRefusal(op="host.sshd_listening", code="failed", why="exit",
                                                              detail="DUMMY", path="/etc/ssh/sshd_config")),
@@ -256,7 +256,7 @@ async def test_unanswered_op_is_refused_and_journalled_before_the_refusal(sockdi
     with pytest.raises(Unprogrammed):
         _op(fake, "host.boot", ())                        # в процессе — провал с именем операции
     assert missed == ["host.boot"]
-    server, client = await _served(fake, sockdir)
+    server, client = await _served(fake, sockdir, "gateway")
     try:
         code, refusal = await asyncio.to_thread(_outcome, lambda: _op(client, "host.boot", ()))
         assert (code, refusal.op, refusal.code, refusal.why) == ("refused", "host.boot", "unavailable", "internal")
@@ -273,7 +273,7 @@ async def test_update_archive_reaches_the_installer_by_descriptor(sockdir: str, 
     fake = FakeHost()
     installer = Installer(data=tmp_path / "data")
     installer.attach(fake)
-    server, client = await _served(fake, sockdir)
+    server, client = await _served(fake, sockdir, "server")
     try:
         fd = _file(archive("1.3.0"), opened)
         got = await asyncio.to_thread(_op, client, "update.apply", (fd, "", "s1", SHA))
@@ -293,10 +293,40 @@ async def test_answer_off_contract_is_a_refusal_not_a_value(op: str, answer: Cal
                                                             sockdir: str) -> None:
     fake = FakeHost().answer_with(op, answer)
     assert _op(fake, op, ()) == answer()                  # в процессе ответ модели не сверяется
-    server, client = await _served(fake, sockdir)
+    server, client = await _served(fake, sockdir, "server")
     try:
         code, refusal = await asyncio.to_thread(_outcome, lambda: _op(client, op, ()))
     finally:
         client.close()
         await server.close()
     assert (code, refusal.code, refusal.why) == ("refused", "unavailable", "internal")
+
+
+def _role_ops(role: Role) -> set[str]:
+    return {f"{m}.{name}" for m in {op.partition(".")[0] for op in SERVER_ANSWERS | GATEWAY_ANSWERS}
+            for name in served_of(m)[role]}
+
+
+def test_host_models_answer_only_the_operations_of_their_role() -> None:
+    """Модель хоста отвечает только операциям своей роли: ответ на операцию другой роли через сокет недостижим, и
+    сценарий, который на него опирается, проверял бы то, чего у службы хоста этой роли нет."""
+    assert SERVER_ANSWERS - _role_ops("server") == set()
+    assert GATEWAY_ANSWERS - _role_ops("gateway") == set()
+
+
+@pytest.mark.parametrize("role,op,args", [("server", "link.gw_state", ()), ("gateway", "fw.host_put", (HostSpec(ssh_port=22),))],
+                         ids=["server-gw_state", "gateway-host_put"])
+async def test_op_of_the_other_role_is_unknown_to_the_host_service(role: Role, op: str, args: tuple[Any, ...],
+                                                                   sockdir: str) -> None:
+    """Операции другой роли у службы хоста стенда нет: роль получает `unavailable{why: unknown_op}`, модель не
+    зовётся, хотя ответ на неё задан."""
+    fake = FakeHost().answer_with(op, lambda **_kw: None)
+    server, client = await _served(fake, sockdir, role)
+    try:
+        code, refusal = await asyncio.to_thread(_outcome, lambda: _op(client, op, args))
+    finally:
+        client.close()
+        await server.close()
+    assert (code, refusal.op, refusal.code, refusal.why) == ("refused", op, "unavailable", "unknown_op")
+    assert fake.calls == []
+

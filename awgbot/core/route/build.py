@@ -39,4 +39,4 @@ def build(base: Base, *, values: HostEnv | None = None) -> Built:
                   provision=Provision(base.host, base.jobs, p.scripts, values=env.env, awg_dir=p.awg_dir))
     # каталог настроек резолвера — общий (там же файлы других программ): уборке — только свой файл списков
     return Built("route", api.Api, route, restore=route.restore, check=route.check, stop=route.stop,
-                 staged=base.dirs(p.core_conf, p.state), owned=base.own(p.dnsmasq_conf))
+                 staged=base.dirs(p.core_conf, p.state), owned=base.own(p.dnsmasq_conf), served=api.SERVED)

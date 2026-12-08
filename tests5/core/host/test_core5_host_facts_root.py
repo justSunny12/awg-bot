@@ -187,7 +187,7 @@ def test_without_the_omv_config_its_database_does_not_make_an_owner(core_system,
     assert core_as("agent").call("host.sshd_owner").kind == ""
 
 
-def test_the_rules_of_the_omv_firewall_are_counted_from_its_database(core_system, core_as):
+def test_the_rules_of_the_omv_firewall_are_counted_from_its_database(core_gateway, core_system, core_as):
     core_system.program("omv-confdbadm", out='[{"uuid": "a"}, {"uuid": "b"}, {"uuid": "c"}]\n',
                         args=["read", "conf.system.network.iptables.rule"])
     assert core_as("agent").call("host.omv_firewall_rules") == 3

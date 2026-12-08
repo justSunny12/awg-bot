@@ -34,4 +34,4 @@ def build(base: Base) -> Built:
     update = Update(base.host, base.jobs, awg_bot=p.awg_bot, agent_data=p.agent_data, state=state,
                     installed=own_release.VERSION, keys_dir=keys, scale=base.scale)
     base.jobs.guard(update.admit, lock=None if state is None else base.real(f"{state.rstrip('/')}/{JOBS_LOCK}"))
-    return Built("update", api.Api, update)
+    return Built("update", api.Api, update, served=api.SERVED)

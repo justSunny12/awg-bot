@@ -7,4 +7,4 @@ from awgbot.core.os.base import Base, Built
 
 
 def build(base: Base) -> Built:
-    return Built("job", api.Api, JobReads(base.jobs))
+    return Built("job", api.Api, JobReads(base.jobs), served=api.SERVED)

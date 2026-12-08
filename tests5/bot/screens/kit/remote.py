@@ -54,13 +54,13 @@ class HostSide:
     """Служба хоста роли у мира: модель, её подставная служба с журналом пробелов и слушатель службы хоста — в своём
     цикле событий (`loop.Loop`), а не в цикле процесса тестов."""
 
-    def __init__(self, model: Any, path: str) -> None:
+    def __init__(self, model: Any, path: str, role: Role) -> None:
         self.model = model
         self.fake = model.fake()
         self.missed = _missing(self.fake)
         self.path = path
         self._loop = Loop(f"core-{os.path.basename(os.path.dirname(path))}")
-        self._server = hostsock.serve(self.fake, path)
+        self._server = hostsock.serve(self.fake, path, role)
         try:
             self._loop.run(self._server.start())
         except BaseException:
@@ -227,7 +227,7 @@ async def launch(tmp_path: str | Path, sockdir: str, *, role: Role, name: str, c
     if found.moment is None:
         found.moment = clock.moment
     skipped = unmodeled if unmodeled is not None else (SERVER_STARTS if role == "server" else frozenset())
-    side = HostSide(found, os.path.join(sockdir, "core.sock"))
+    side = HostSide(found, os.path.join(sockdir, "core.sock"), role)
     ports = ("code", "listened") + (("dial",) if role == "gateway" else ()) + (("net",) if nets else ())
     job = Job(version=version, line=line, name=name, role=role, tmp=str(tmp_path), sockdir=sockdir,
               host_sock=side.path, link_dir=str(links), clock_file=str(clock.path), zone=zone, unmodeled=skipped,

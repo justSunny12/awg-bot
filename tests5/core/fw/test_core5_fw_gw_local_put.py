@@ -15,7 +15,7 @@ from tests5.kit.core import outcome
 FW_ENV = "/etc/awg-gw/firewall.env"
 
 
-def test_a_file_in_place_of_the_directory_is_failed_read_for_both(core_system, core_as):
+def test_a_file_in_place_of_the_directory_is_failed_read_for_both(core_gateway, core_system, core_as):
     core_system.file("/etc/awg-gw", "not a directory\n")
     agent = core_as("agent")
     outcome.assert_refusal(agent.refused("fw.gw_local"), "failed", "read")
@@ -23,7 +23,7 @@ def test_a_file_in_place_of_the_directory_is_failed_read_for_both(core_system, c
     assert core_system.read("/etc/awg-gw") == b"not a directory\n", "файл на месте каталога тронут"
 
 
-def test_two_puts_of_different_fields_at_once_both_land(core_system, core_as):
+def test_two_puts_of_different_fields_at_once_both_land(core_gateway, core_system, core_as):
     core_system.dir("/etc/awg-gw")
     agent = core_as("agent")
     agent.call("fw.gw_local")                                      # сборка и старт — до потоков

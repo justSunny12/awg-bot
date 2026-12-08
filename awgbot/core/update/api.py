@@ -38,7 +38,7 @@
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol
 
 from awgbot.core.update.model import Accepted, Hold, HostPath, PrevData, Sha256, SigText, UnitId, UpdateState
 from awgbot.proto.ops import act, read
@@ -145,3 +145,12 @@ class Api(Protocol):
         или установщика нет на хосте — `failed`. Принятое восстановление служба хоста доводит
         своим потоком, срок вызова его не отменяет; не дошедший ответ — исход не узнан (судит
         факт: `state().busy`, затем данные на хосте)."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+_BOTH: Final = frozenset({"alive", "apply", "commit", "prev_sweep", "revert", "revert_ready", "state"})
+SERVED: Final = {"server": _BOTH | frozenset({"restore"}),
+                 "gateway": _BOTH}

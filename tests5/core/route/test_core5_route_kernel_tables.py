@@ -95,7 +95,7 @@ def test_a_slot_drop_without_an_image_never_flushes_the_main_table(core_system, 
 
 @pytest.mark.parametrize("table", [253, 254, 255])
 @pytest.mark.parametrize("op", ["route.gw_policy", "route.gw_policy_put"])
-def test_a_gateway_policy_in_a_kernel_table_is_invalid_and_touches_nothing(core_system, core_as, ip, op, table):
+def test_a_gateway_policy_in_a_kernel_table_is_invalid_and_touches_nothing(core_gateway, core_system, core_as, ip, op, table):
     agent = core_as("agent")
     agent.call("route.default_route")
     calls = len(ip.calls())
@@ -106,7 +106,7 @@ def test_a_gateway_policy_in_a_kernel_table_is_invalid_and_touches_nothing(core_
 
 
 @pytest.mark.parametrize("table", [252, 256])
-def test_a_gateway_policy_next_to_the_kernel_tables_is_put(core_system, core_as, ip, table):
+def test_a_gateway_policy_next_to_the_kernel_tables_is_put(core_gateway, core_system, core_as, ip, table):
     agent = core_as("agent")
     got = agent.call("route.gw_policy_put", table=table, mark=MARK, uplink="end0")
     assert (got.rule, got.route) == (True, True), got

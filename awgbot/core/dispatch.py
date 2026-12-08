@@ -17,8 +17,13 @@
 actor}`): кто из людей стоит за командой, знает агент. Привет — только своей частью класса
 (`denied{why: part}`).
 
-Модули приходят собранными (`os/base.py::Built`): договор, исполнитель и шаги жизни
-процесса; тела модулей и их конструкторы диспетчеру не нужны.
+Модули приходят собранными (`os/base.py::Built`): договор, исполнитель, перечень операций
+по ролям хоста и шаги жизни процесса; тела модулей и их конструкторы диспетчеру не нужны.
+
+Роль хоста решает, какие операции у службы хоста есть вообще: регистрируются только операции
+её роли (`SERVED` договора модуля), операция другой роли — `unknown_op`, как операция, которой
+нет. Служба хоста — единственная часть с правами root, и агент шлюза (ошибка разводки или
+чужой код под его пользователем) не должен дотягиваться до таблиц и интерфейсов сервера.
 """
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ import os
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Sequence
 
-from awgbot.core.os.base import Built, Step
+from awgbot.core.os.base import ROLES, Built, Role, Step
 from awgbot.core.os.fileops import sweep_staged, under
 from awgbot.proto import owners
 from awgbot.proto.dispatch import Dispatcher, Op, Session
@@ -54,34 +59,62 @@ class Core:
     settle: Step                         # сразу после открытия сокета: уборка прежнего и долгие шаги
 
 
-def assemble(built: Sequence[Built], *, registry: owners.Registry | None = None,
+def assemble(built: Sequence[Built], *, role: Role, registry: owners.Registry | None = None,
+             refuse: Callable[[BaseException], ApiError | None] | None = None,
              staged: Sequence[str] = ()) -> Core:
-    """Диспетчер над собранными модулями: операции `модуль.метод`, классы по реестру владения,
-    шаги жизни — в порядке модулей (остановка — в обратном). Запись реестра об операции
-    модуля службы хоста, которой нет в его договоре, или о классе, которого у службы хоста
-    нет, — ошибка сборки: опечатка в реестре иначе молча закрыла бы операцию. Старт (`restore`)
-    первым убирает остатки оборванных записей в каталогах модулей и `staged` сборки."""
+    """Диспетчер роли `role` над собранными модулями: операции `модуль.метод` из перечня роли
+    модуля (`Built.served`), классы по реестру владения, шаги жизни — в порядке модулей
+    (остановка — в обратном). Операция договора, не отданная ни одной роли, перечень роли вне
+    договора или роли, которых у хоста нет, — ошибка сборки: забытая в перечне операция иначе
+    молча пропала бы у обеих ролей. Модуль, у которого роли не досталось ни одной операции, в
+    сборку не входит — ни операций, ни шагов жизни; остатки оборванных записей в его каталогах
+    старт убирает, как у всех: каталог мог остаться от прежней роли хоста. Запись
+    реестра об операции модуля службы хоста, которой нет в его договоре, или о классе, которого
+    у службы хоста нет, — ошибка сборки: опечатка в реестре иначе молча закрыла бы операцию;
+    запись об операции другой роли законна. Старт (`restore`) первым убирает остатки оборванных
+    записей в каталогах модулей и `staged` сборки. `refuse` — хук отказов исполнителя
+    диспетчера (стенды)."""
     reg = registry if registry is not None else owners.load()
     granted: dict[str, frozenset[str]] = {}
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None,
-                     authorize=by_class(granted))
+                     authorize=by_class(granted), refuse=refuse)
     present: dict[str, frozenset[str]] = {}
+    kept: list[Built] = []
     for one in built:
         if one.module in present:
             raise ValueError(f"модуль {one.module} собран дважды")
         present[one.module] = frozenset(ops_of(one.api, one.module))
+        mine = _served(one, present[one.module], role)
+        if not mine:
+            continue
+        kept.append(one)
         clients = reg.op_clients(one.module)
-        names = [f"{one.module}.{name}" for name in present[one.module]]
+        names = [f"{one.module}.{name}" for name in mine]
         granted.update({op: clients.get(op, PRIMARY) for op in names})
         # операцию видит каждый класс службы хоста, а пускает её класс `by_class`: закрытая
         # классу операция — отказ `denied{why: class}`, а не «такой операции нет»
-        out.add(one.module, one.api, one.impl, clients={op: CLASSES for op in names})
+        out.add(one.module, one.api, one.impl, clients={op: CLASSES for op in names}, only=mine)
     _check_registry(reg, present)
     leftovers = _leftovers((*staged, *(d for b in built for d in b.staged)),
                            tuple(d for b in built for d in b.scratch),
                            tuple(pair for b in built for pair in b.owned))
-    return Core(out, _each(leftovers, *(b.restore for b in built)), _each(*(b.check for b in built)),
-                _each(*(b.stop for b in reversed(built))), _each(*(b.settle for b in built)))
+    return Core(out, _each(leftovers, *(b.restore for b in kept)), _each(*(b.check for b in kept)),
+                _each(*(b.stop for b in reversed(kept))), _each(*(b.settle for b in kept)))
+
+
+def _served(one: Built, ops: frozenset[str], role: Role) -> frozenset[str]:
+    """Операции модуля `one`, открытые роли `role`, — после сверки перечня ролей с договором."""
+    if set(one.served) != set(ROLES):
+        raise ValueError(f"модуль {one.module}: перечень операций назван ролям {sorted(one.served)}, "
+                         f"а ролей хоста {sorted(ROLES)}")
+    given = frozenset().union(*one.served.values())
+    lost = ops - given
+    if lost:
+        raise ValueError(f"операция {one.module}.{sorted(lost)[0]} не отдана ни одной роли")
+    alien = given - ops
+    if alien:
+        raise ValueError(f"роли отдана операция {one.module}.{sorted(alien)[0]}, которой нет в договоре модуля")
+    return frozenset(one.served[role])
 
 
 def _check_registry(reg: owners.Registry, present: Mapping[str, frozenset[str]]) -> None:

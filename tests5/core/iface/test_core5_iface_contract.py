@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import importlib
+
 import os
 
 import pytest
@@ -31,6 +33,13 @@ TABLE = {
 }
 
 
+def name_role(op: str) -> str:
+    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
+    module, _, name = op.partition(".")
+    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
+
+
+
 def test_the_module_has_exactly_the_operations_of_the_table():
     """`open_text` и `postup_drop` сняты: текста конфига агент не получает, строки вне модели
     снимает пересборка."""
@@ -50,7 +59,9 @@ def test_every_operation_is_open_to_the_agent_only(name):
 
 
 @pytest.mark.parametrize("op, cls", [(f"iface.{n}", c) for n in OPS for c in ("cli",)])
-def test_a_closed_class_is_denied_before_anything_runs(core_system, core_as, op, cls):
+def test_a_closed_class_is_denied_before_anything_runs(request, core_system, core_as, op, cls):
+    if name_role(op) == "gateway":
+        request.getfixturevalue("core_gateway")
     opened: list[int] = []
 
     def fd():

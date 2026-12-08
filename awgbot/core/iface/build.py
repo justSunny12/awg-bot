@@ -27,4 +27,5 @@ def build(base: Base) -> Built:
     impl = Iface(base.host, base.paths.awg_dir, models=models, jobs=base.jobs, scripts=base.paths.scripts,
                  watch_dir=base.real(base.paths.awg_dir), scale=base.scale)
     staged = base.dirs(base.paths.awg_dir, f"{str(base.paths.state).rstrip('/')}/{MODELS}" if served else None)
-    return Built("iface", api.Api, impl, restore=impl.start if models is not None else None, staged=staged)
+    return Built("iface", api.Api, impl, restore=impl.start if models is not None else None,
+                 staged=staged, served=api.SERVED)

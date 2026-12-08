@@ -14,7 +14,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.lan.model import (DOMAINS, Domain, DomainCmd, DomainEdit, FeedName, ListsState, OwnFiles, OwnLists,
@@ -91,3 +91,13 @@ class Api(Protocol):
         порт — `invalid`. Исход — `Ran[DomainHow]`; отказы исполнителя: `lists_busy`,
         `untouched`, `svc_empty`, `svc_whitelist`, `write_reverted`, `dnsmasq_test`,
         `dnsmasq_down`."""
+
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset(),
+                 "gateway": frozenset({"domain_edit", "domain_fill", "domain_list", "domain_print",
+                                        "domain_result", "domain_sync", "feed_put", "lists_refresh", "lists_state",
+                                        "services_put"})}

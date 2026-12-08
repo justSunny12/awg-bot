@@ -334,7 +334,6 @@ def test_the_second_interface_rises_by_a_job_and_keeps_its_own_peers():
     assert (made.created, made.port) == (True, FREE_PORT)
     assert _core(host, "job", "running") == () and _core(host, "unit", "iface_state", IfName("awg1")).active == "active"
     assert _core(host, "host", "awg_gen").target is None
-    assert _core(host, "iface", "names") == (IfName("awg0"), IfName("awg1"))
     assert [(str(h.name), h.port) for h in _core(host, "iface", "heads")] == [("awg0", 51820), ("awg1", FREE_PORT)]
     peer = Peer(pub=WgKey(_dummy(40)), psk=WgPriv(_dummy(41)), ips=(Net4("10.8.2.2/32"),))
     assert _core(host, "iface", "peer_put", IfName("awg1"), peer) is True

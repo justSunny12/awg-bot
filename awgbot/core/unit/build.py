@@ -12,4 +12,4 @@ from awgbot.core.unit.ops import Units
 
 def build(base: Base) -> Built:
     return Built("unit", api.Api, Units(base.host, core_conf=base.paths.core_conf, scale=base.scale),
-                 staged=base.dirs(base.paths.core_conf))
+                 staged=base.dirs(base.paths.core_conf), served=api.SERVED)

@@ -34,4 +34,5 @@ def build(base: Base) -> Built:
     # `link/` — копии конфигов на вызов скрипта (с закрытыми ключами): от прежнего процесса — все прочь
     # каталог юнитов systemd — общий: уборке там — только юнит обвязки
     return Built("link", api.Api, impl, settle=impl.sweep, staged=base.dirs(GW_ETC),
-                 scratch=base.dirs(f"{state.rstrip('/')}/link"), owned=base.own(f"{UNIT_DIR}/{GW_UNIT}"))
+                 scratch=base.dirs(f"{state.rstrip('/')}/link"), owned=base.own(f"{UNIT_DIR}/{GW_UNIT}"),
+                 served=api.SERVED)

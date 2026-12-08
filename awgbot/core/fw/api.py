@@ -19,7 +19,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, TABLE_TEXT, AcctDevices, AcctImage, AcctLinks,
                                   AcctSubnets, DropImage, Forward, GwDynSet, GwLanTable, GwLocal, GwTable, HostPut,
@@ -135,3 +135,12 @@ class Api(Protocol):
         не прочитан или длиннее предела — `failed{why: read}`, файл не тронут; не записан —
         `failed{why: write}`."""
 
+
+# Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения
+# терминала и операции без вызывающего — у роли, чей это ресурс. Служба хоста другой роли операции
+# не регистрирует (`unknown_op`): агент шлюза не поставит таблицу файервола сервера и не заведёт
+# интерфейс сервера, даже если его код или разводка ошиблись.
+SERVED: Final = {"server": frozenset({"acct_get", "acct_put", "drop_get", "drop_live", "drop_put", "host_accepted",
+                                      "host_put", "host_render", "host_set", "host_state"}),
+                 "gateway": frozenset({"gw_forward", "gw_lan_table", "gw_local", "gw_local_put", "gw_set_put",
+                                        "gw_table"})}

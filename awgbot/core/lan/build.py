@@ -9,4 +9,4 @@ from awgbot.core.os.base import Base, Built
 
 
 def build(base: Base) -> Built:
-    return Built("lan", api.Api, Lan(base.host, base.jobs), staged=base.dirs(VAR_DIR, FEED_DIR))
+    return Built("lan", api.Api, Lan(base.host, base.jobs), staged=base.dirs(VAR_DIR, FEED_DIR), served=api.SERVED)
