@@ -11,6 +11,8 @@
 #                   интерфейсы каталога стояли в ядре. Возврат:
 #                   юнит, которого в перечне нет, — остановить и снять с
 #                   автозагрузки (до замены файлов: остановке нужен его конфиг);
+#                   обвязку шлюза, чьего юнита в снимке нет (раздел gw-unit),
+#                   снимает целиком её скрипт возвращённой версии (--rollback);
 #                   бывший включённым — включить, бывший активным — запустить.
 #                   Состояние юнита по systemd бывает ложью: интерфейс, опущенный
 #                   `awg-quick down` мимо юнита (так гасил отслуживший интерфейс
@@ -60,6 +62,7 @@ IFACE_LIFE=""             # ответ iface_unit_life
 IFACE_HALTED=" "          # «юнит:исход» остановленных до замены файлов (iface_fixed_halt): после неё — запустить;
                           # исход — down: интерфейс снят, none: его в ядре не было, kept: снять не вышло
 IFACE_IDLE=" "            # юниты обвязки, которые iface_fixed_halt не тронул: не работают и не работали
+IFACE_STARTED=" "         # юниты, которые iface_units_settle запустил (или поставил в очередь): второй раз их не трогают
 
 # ── юниты интерфейсов ────────────────────────────────────────────────────────
 iface_conf_names() {  # iface_conf_names КАТАЛОГ… — имена интерфейсов по файлам *.conf, по строке
@@ -264,20 +267,45 @@ iface_syncconf() {  # iface_syncconf КАТАЛОГ ИМЯ — пиры конф
 
 iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛОГ КАТАЛОГ_СНИМКА — юниты, которых на момент снимка не было: стоп и с автозагрузки
     # До замены файлов: остановке интерфейса (awg-quick down, --down скрипта линка) нужен его конфиг.
+    local u gone=" "
+    # Обвязка шлюза, подключённого после снимка: файл её юнита на месте, а в снимке (раздел gw-unit) его нет.
+    # Остановка юнита сняла бы только прогон, а линк, таблицы, маршруты и каталог обвязки остались бы под
+    # базой, которая о шлюзе не знает: их снимает скрипт обвязки кода на месте (возвращённой версии), как
+    # любой прогон обвязки после возврата. Признак — из файлов снимка, а не из перечня юнитов: у шлюза,
+    # подключённого после снимка, на момент снимка могло не быть ни одного юнита интерфейса
+    for u in $IFACE_FIXED_UNITS; do
+        [[ -f "${UNIT_PATH%/*}/$u" ]] || continue
+        grep -qx 'HOST=gw-unit 1' "$PREV_DATA/meta" 2>/dev/null || continue
+        [[ ! -e "$PREV_DATA/host/gw-unit/$u" ]] || continue
+        gone="$gone$u "
+        # идущий прогон отпускает замок обвязки: снятию нужен он; отказ остановки скажет отказ снятия
+        systemctl stop "$u" >/dev/null 2>&1 || true
+        if sh "$INSTALL_DIR/install/routing-gw-setup.sh" --rollback >/dev/null 2>&1; then
+            log "шлюз подключён после снимка: обвязка снята целиком — после возврата шлюз не подключён, подключи его заново командой из бота сервера AWG"
+        else
+            warn "шлюз подключён после снимка, а обвязка не снята: sh $INSTALL_DIR/install/routing-gw-setup.sh --rollback"
+            iface_unit_drop "$u"
+        fi
+    done
     # Перечня в снимке нет вовсе — состояние юнитов на момент снимка неизвестно
     # (systemctl тогда не отвечал): по пустому перечню ничего не останавливаем.
     grep -q '^UNIT=' "$PREV_DATA/meta" 2>/dev/null || return 0
-    local u
     iface_unit_candidates "$1" "$2" | LC_ALL=C sort -u | while IFS= read -r u; do
         if grep -qF "UNIT=$u " "$PREV_DATA/meta" 2>/dev/null; then continue; fi
-        if systemctl is-enabled --quiet "$u" 2>/dev/null || systemctl is-active --quiet "$u" 2>/dev/null; then
-            if systemctl disable --now "$u" >/dev/null 2>&1; then
-                log "юнит $u остановлен и снят с автозагрузки: на момент снимка его не было"
-            else
-                warn "юнит $u не остановлен — на момент снимка его не было: systemctl disable --now $u"
-            fi
-        fi
+        case "$gone" in *" $u "*) continue ;; esac
+        iface_unit_drop "$u"
     done
+    return 0
+}
+
+iface_unit_drop() {  # iface_unit_drop ЮНИТ — юнит, которого на момент снимка не было: работает или включён — стоп и с автозагрузки
+    if systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null; then
+        if systemctl disable --now "$1" >/dev/null 2>&1; then
+            log "юнит $1 остановлен и снят с автозагрузки: на момент снимка его не было"
+        else
+            warn "юнит $1 не остановлен — на момент снимка его не было: systemctl disable --now $1"
+        fi
+    fi
     return 0
 }
 
@@ -383,6 +411,7 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
             fi
         fi
     done < "$PREV_DATA/meta"
+    IFACE_STARTED="$started"                       # перевыставлению обвязки после (prev_host_apply): уже запущенные
     if [[ -z "$changed" ]]; then return 0; fi
     printf '%s\n' "$changed" | while read -r n how; do
         if [[ -z "$n" ]]; then continue; fi

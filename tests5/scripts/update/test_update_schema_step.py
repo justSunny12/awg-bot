@@ -32,7 +32,7 @@ import pytest
 from tests5.kit.shell import flat
 from tests5.kit.shell import tmp_env
 from tests5.scripts.update.test_cli_script import _extract_func
-from tests5.scripts.update.test_update_guard import _tree
+from tests5.scripts.update.test_update_guard import UI_KIND, _tree
 from tests5.scripts.update.test_update_prev_data import _Cross
 
 pytestmark = pytest.mark.unit
@@ -64,7 +64,7 @@ class _Step(_Cross):
         super().__init__(tmp, new=NEW, prev=OLD, floor=FLOOR)
         self.step = step
         (self.inst / "awgbot" / "core" / "compat.py").write_text(
-            f'COMPAT_FLOOR = "{FLOOR}"\n' + (f"SCHEMA_STEP = {step}\n" if step is not None else ""), encoding="utf-8")
+            f'COMPAT_FLOOR = "{FLOOR}"\nUI_KIND = "{UI_KIND}"\n' + (f"SCHEMA_STEP = {step}\n" if step is not None else ""), encoding="utf-8")
         py = self.env_new / "bin" / "python"
         py.unlink(); py.symlink_to(sys.executable)                 # номер схемы отдаёт Python окружения
         for name in ("bot.db", "bot.db-wal", "bot.db-shm"):

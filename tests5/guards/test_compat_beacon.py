@@ -22,7 +22,7 @@ from tests5.kit.arch import ROOT
 pytestmark = pytest.mark.unit
 
 BEACON = ROOT / "awgbot" / "core" / "compat.py"
-NAMES = ("COMPAT_FLOOR", "UPDATE_FROM", "SCHEMA_STEP")
+NAMES = ("COMPAT_FLOOR", "UPDATE_FROM", "SCHEMA_STEP", "UI_KIND")
 
 
 def problems(src: str) -> list[str]:
@@ -61,7 +61,23 @@ def test_a_planted_import_or_expression_is_caught():
 
 
 def test_a_clean_beacon_passes():
-    assert problems('"""маяк"""\nCOMPAT_FLOOR = "5.0.0"\nUPDATE_FROM = "4.2.0"\nSCHEMA_STEP = 1\n') == []
+    assert problems('"""маяк"""\nCOMPAT_FLOOR = "5.0.0"\nUPDATE_FROM = "4.2.0"\nSCHEMA_STEP = 1\n'
+                    'UI_KIND = "awg-bot-ui/2"\n') == []
+
+
+# ── вид хранилища бота ───────────────────────────────────────────────────────
+
+_UI_SED = re.compile(r'^UI_KIND *= *"([A-Za-z0-9._/-]*)" *$')     # выражение sed ui_kind (install/lib/update.sh)
+
+
+def test_the_store_kind_line_parses_as_the_update_reads_it_and_equals_the_kind_of_the_bot_store():
+    """Обновление решает по строке маяка, нужен ли снимок данных и убрать ли хранилище бота с места:
+    разойдись она с видом, который пишет и открывает бот, — новый бот не откроет хранилище, которое
+    обновление оставило, или обновление снимет хранилище, которое бот открыл бы."""
+    from awgbot.bot.store import schema
+    text = BEACON.read_text(encoding="utf-8")
+    got = [m.group(1) for ln in text.splitlines() if (m := _UI_SED.match(ln))]
+    assert got == [schema.KIND], (got, schema.KIND)
 
 
 # ── строка-замок для установщика выпуска 4.2.0 ───────────────────────────────

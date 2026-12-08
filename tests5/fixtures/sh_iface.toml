@@ -561,6 +561,12 @@ modes = ["--rollback"]
 dynamic = []
 env = []
 
+[shell."install/lib/previfaces.sh"."routing-gw-setup.sh"]
+who = "возврат на прежнюю версию: обвязка шлюза, подключённого после снимка данных"
+modes = ["--rollback"]
+dynamic = []
+env = []
+
 [shell."awg-bot.sh"."routing-host-setup.sh"]
 who = "снятие установки сервера"
 modes = ["--rollback"]

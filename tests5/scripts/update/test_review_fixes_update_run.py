@@ -98,7 +98,8 @@ class _Box:
     def _files(self, version: str, tag: str) -> dict[str, tuple[bytes, int]]:
         return {
             "awgbot/__version__.py": (f'__version__ = "{version}"\n'.encode(), 0o644),
-            "awgbot/core/compat.py": (f'COMPAT_FLOOR = "{self.floor}"\nSCHEMA_STEP = 0\n'.encode(), 0o644),
+            "awgbot/core/compat.py": (f'COMPAT_FLOOR = "{self.floor}"\nSCHEMA_STEP = 0\nUI_KIND = "awg-bot-ui/2"\n'.encode(),
+                                      0o644),
             "awgbot/__main__.py": (b"# main\n", 0o644),
             "whose": (tag.encode(), 0o644),
             "awg-bot.sh": (self.script.encode(), 0o755),

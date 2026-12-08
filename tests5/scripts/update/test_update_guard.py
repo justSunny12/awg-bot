@@ -29,6 +29,9 @@ from tests5.kit.shell import core_paths_into, flat, put_core_env
 
 pytestmark = pytest.mark.unit
 
+# вид хранилища бота поставки: у нового и прежнего кода один — повода для снимка нет
+UI_KIND = "awg-bot-ui/2"
+
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "awg-bot.sh"
 
@@ -46,7 +49,7 @@ def _tree(root: Path, version: str, floor: str, tag: str) -> None:
     подставная сборка ядра (уборку только отмечает)."""
     (root / "awgbot" / "core").mkdir(parents=True, exist_ok=True)
     (root / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (root / "awgbot" / "core" / "compat.py").write_text(f'COMPAT_FLOOR = "{floor}"\nSCHEMA_STEP = 0\n', encoding="utf-8")
+    (root / "awgbot" / "core" / "compat.py").write_text(f'COMPAT_FLOOR = "{floor}"\nSCHEMA_STEP = 0\nUI_KIND = "{UI_KIND}"\n', encoding="utf-8")
     (root / "whose").write_text(tag, encoding="utf-8")
     (root / "awgbot" / "__main__.py").write_text("# main\n", encoding="utf-8")   # полная поставка: откат её примет
     (root / "awg-bot.sh").write_text("# script\n", encoding="utf-8")

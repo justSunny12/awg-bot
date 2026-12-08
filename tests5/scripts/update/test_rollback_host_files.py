@@ -129,11 +129,14 @@ def test_the_host_files_count_towards_the_space_the_snapshot_needs(tmp_path):
     assert r.returncode == 1 and f"для снимка данных не хватает места в {host.inst}: нужно" in r.stderr, r.stdout + r.stderr
 
 
-def test_a_gateway_takes_no_host_files_in_this_pass(tmp_path):
+def test_a_gateway_takes_only_its_plumbing_and_none_of_the_server_files(tmp_path):
+    """Шлюз: каталог обвязки и юнит обвязки (test_rollback_gw_files.py), файлов настроек хоста сервера — нет."""
     host = _Host(tmp_path)
     put_core_env(host.etc, "gateway", AWG_CORE_AWG_DIR=str(host.awg))
     host.post_update()
-    assert not [ln for ln in host.meta_lines() if ln.startswith("HOST=")] and not any((host.snap / "host").iterdir())
+    assert [ln for ln in host.meta_lines() if ln.startswith("HOST=")] == ["HOST=awg-gw 0", "HOST=gw-unit 1"]
+    assert sorted(p.name for p in (host.snap / "host").iterdir()) == ["gw-unit"]
+    assert not any((host.snap / "host" / "gw-unit").iterdir())
 
 
 # ── возврат ──────────────────────────────────────────────────────────────────

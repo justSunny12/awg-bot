@@ -7,7 +7,7 @@
 # Не запускается сам: awg-bot.sh читает его при разборе вслед за update.sh —
 # пути, утилиты, замок установки, сторож и удержание набора — оттуда.
 #
-# Снимок. Два обновления данные назад не отдают (prev_data_why):
+# Снимок. Три обновления данные назад не отдают (prev_data_why):
 #   - с версии ниже COMPAT_FLOOR нового кода — новый код переписывает базу,
 #     настройки и юниты так, что прежний их не прочтёт;
 #   - с номером схемы базы у нового кода (SCHEMA_STEP маяка awgbot/core/compat.py)
@@ -16,18 +16,26 @@
 #     остановленных службах, только на чтение; файла базы нет (или в нём ни
 #     одной таблицы) — снимок всё равно снимается: базу создаст новая версия её схемой, и
 #     возврат её уберёт; база не читается — обновление отменяется (ловушка
-#     второй половины возвращает прежнюю версию), а не идёт без снимка.
+#     второй половины возвращает прежнюю версию), а не идёт без снимка;
+#   - с другим видом хранилища бота (UI_KIND маяка у нового кода и у прежнего; у
+#     прежнего строки нет — вид другой): хранилище чужого вида бот не открывает, а
+#     шагов схемы у него нет — вторая половина после снимка убирает его с места
+#     (ui_store_drop в update.sh). Базу для этого не читают: вид хранилища на
+#     диске — вид кода, который его писал. У новой поставки строки нет — отказ.
 # Вторая половина обновления (она исполняется новым скриптом, службы стоят)
 # первым делом — до сборки окружения, юнитов и запуска — кладёт в
 # $INSTALL_DIR/.prev-data:
 #   db/     файлы базы из $DATA_DIR (*.db и *.db-*)
+#   ui/     файлы хранилища бота из $BOT_DATA_DIR (*.db и *.db-*; отложенные
+#           ui.db.broken-* не берутся); пуст — хранилища на момент снимка не было
 #   etc/    $ETC_DIR целиком (core, agent, bot, awg.state)
 #   units/  юниты, которые новая версия перепишет (prev_data_units)
 #   awg/    каталог конфигов AWG целиком (prev_data_awg_dir: интерфейсы с
 #           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк)
 #   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-*.conf*)
 #   host/   файлы настроек хоста, которыми владеет продукт (prev_host_files в
-#           prevetc.sh: резолверы, пересылка пакетов, таблица файервола)
+#           prevetc.sh: на сервере — резолверы, пересылка пакетов, таблица
+#           файервола; на шлюзе — каталог обвязки и файл её юнита)
 #   meta    PREV= (прежняя версия), VERSION= (новая), AT= (секунды эпохи),
 #           AWGDIR= (каталог конфигов AWG), GWSIDES=1 (стороны шлюзов сняты),
 #           по строке «UNIT=<юнит> <включён> <активен>» на каждый включённый
@@ -98,9 +106,9 @@ prev_data_for() {  # prev_data_for ВЕРСИЯ — 0: целый снимок (
 }
 prev_data_sealed() { [[ -f "${PREV_DATA:-}/meta" && -d "$PREV_DATA/code" ]]; }   # обновление зафиксировано
 prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH" "$AGENT_UNIT_PATH" "$TARGET_PATH"; }   # юниты, которые пишет install_unit
-prev_data_db_files() {  # файлы базы в $DATA_DIR, по строке (тот же набор, что снимает wipe)
-    local f
-    for f in "$DATA_DIR"/*.db "$DATA_DIR"/*.db-*; do
+prev_data_db_files() {  # prev_data_db_files [КАТАЛОГ] — файлы базы в каталоге ($DATA_DIR), по строке (тот же набор, что снимает wipe)
+    local f d="${1:-$DATA_DIR}"
+    for f in "$d"/*.db "$d"/*.db-*; do
         if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
     done
 }
@@ -144,7 +152,7 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
     # явная: функция зовётся под «if !», где set -e не действует.
     (
         umask 077
-        mkdir -p "$PREV_DATA/db" "$PREV_DATA/units" || exit 1
+        mkdir -p "$PREV_DATA/db" "$PREV_DATA/ui" "$PREV_DATA/units" || exit 1
         chmod 700 "$PREV_DATA" || exit 1
         # списки — целиком до разбора: цикл выходит на первом отказе, а писатель в
         # закрытый канал под systemd печатает «Broken pipe» (prevetc.sh, ph_entry)
@@ -152,6 +160,12 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         if [[ -n "$dbf" ]]; then
             while IFS= read -r f; do
                 cp -a "$f" "$PREV_DATA/db/" || exit 1
+            done <<< "$dbf"
+        fi
+        dbf="$(prev_data_db_files "$BOT_DATA_DIR")" || exit 1
+        if [[ -n "$dbf" ]]; then
+            while IFS= read -r f; do
+                cp -a "$f" "$PREV_DATA/ui/" || exit 1
             done <<< "$dbf"
         fi
         # каталог настроек — копией самого каталога: его режим и владелец вернутся вместе с содержимым
@@ -177,7 +191,7 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         ifaces="$(iface_unit_candidates "$awg" | iface_units_state)" || exit 1
         kernel="$(iface_kernel_state "$awg")" || exit 1
         hostm="$(prev_host_copy)" || exit 1
-        snapf="$(cd "$PREV_DATA" && find db etc units awg gw host -type f | LC_ALL=C sort)" || exit 1
+        snapf="$(cd "$PREV_DATA" && find db ui etc units awg gw host -type f | LC_ALL=C sort)" || exit 1
         sums="$(cd "$PREV_DATA" && while IFS= read -r f; do
                     [[ -n "$f" ]] || continue
                     s="$(sha256sum "$f" | awk '{print $1}')"
@@ -195,41 +209,66 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
     )
 }
 
-UPDATE_DATA_WHY=""                               # почему этот прогон снимает снимок: floor | schema; пусто — не снимает
+UPDATE_DATA_WHY=""                               # почему этот прогон снимает снимок: floor | schema | ui; пусто — не снимает
 UPDATE_DATA_NODB=0                               # 1 — при шаге схемы базы нет (или в файле ни одной таблицы)
-prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY, UPDATE_DATA_NODB; схема базы не прочитана — die (ловушка вернёт прежнюю версию)
+UPDATE_DATA_UI=0                                 # 1 — вид хранилища бота у нового кода другой: после снимка хранилище с места прочь
+prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY, UPDATE_DATA_NODB, UPDATE_DATA_UI; схема базы или вид хранилища не прочитаны — die (ловушка вернёт прежнюю версию)
     # floor — прежняя версия ниже версии совместимости нового кода; schema —
     # номер схемы базы у нового кода больше, чем у базы: первый старт переделает
-    # её одним шагом без пути назад, и прежний код её уже не прочтёт. Службы
-    # стоят — номер схемы до старта никто не сдвинет.
+    # её одним шагом без пути назад, и прежний код её уже не прочтёт; ui — вид
+    # хранилища бота у нового кода другой. Службы стоят — номер схемы до старта
+    # никто не сдвинет.
     local step
-    UPDATE_DATA_WHY=""; UPDATE_DATA_NODB=0
-    if update_crosses_floor; then UPDATE_DATA_WHY=floor; return 0; fi
-    # wipe: данных после обновления не будет — шаг схемы не повод их снимать
+    UPDATE_DATA_WHY=""; UPDATE_DATA_NODB=0; UPDATE_DATA_UI=0
+    if update_crosses_floor; then
+        UPDATE_DATA_WHY=floor
+        # снимок снимается и так; хранилище другого вида новый бот всё равно не откроет — его тоже с места прочь
+        if [[ "${1:-0}" -ne 1 && -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then prev_data_ui_why; fi
+        return 0
+    fi
+    # wipe: данных после обновления не будет — ни шаг схемы, ни вид хранилища не повод их снимать
     [[ "${1:-0}" -ne 1 ]] || return 0
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
     step="$(schema_step)" \
         || die "схема базы $DATA_DIR/bot.db не прочитана ($(schema_step_why)) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
-    (( step > 0 )) || return 0
-    # Базы нет — первый старт создаст её сразу новой схемы, и прежний код её уже
-    # не прочтёт: снимок нужен и тут (раздел базы в нём пуст) — возврат уберёт
-    # созданную базу, и прежний код стартует с чистого листа, как без обновления
-    if [[ ! -f "$DATA_DIR/bot.db" ]]; then UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1; return 0; fi
-    db_schema_read \
-        || die "схема базы $DATA_DIR/bot.db не прочитана ($DB_SCHEMA_WHY) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
-    # файл без единой таблицы — та же «базы нет»: его оставило открытие, а не прежний код
-    if (( DB_TABLES == 0 )); then UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1; return 0; fi
-    if (( step > DB_SCHEMA )); then UPDATE_DATA_WHY=schema; fi
+    if (( step > 0 )); then
+        # Базы нет — первый старт создаст её сразу новой схемы, и прежний код её уже
+        # не прочтёт: снимок нужен и тут (раздел базы в нём пуст) — возврат уберёт
+        # созданную базу, и прежний код стартует с чистого листа, как без обновления
+        if [[ ! -f "$DATA_DIR/bot.db" ]]; then
+            UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1
+        else
+            db_schema_read \
+                || die "схема базы $DATA_DIR/bot.db не прочитана ($DB_SCHEMA_WHY) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
+            # файл без единой таблицы — та же «базы нет»: его оставило открытие, а не прежний код
+            if (( DB_TABLES == 0 )); then UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1
+            elif (( step > DB_SCHEMA )); then UPDATE_DATA_WHY=schema; fi
+        fi
+    fi
+    prev_data_ui_why
     return 0
 }
+prev_data_ui_why() {  # вид хранилища бота нового кода против прежнего → UPDATE_DATA_UI (и UPDATE_DATA_WHY=ui, если повода ещё нет); у поставки строки нет — die
+    # Строку несёт каждая поставка 5.x: её нет — вид не прочитан, а по догадке «тот же» новый бот
+    # не открыл бы хранилище прежнего вида. У прежнего кода строки нет — вид другой: лишний снимок не вредит
+    local new old
+    new="$(ui_kind)" \
+        || die "вид хранилища бота поставки не прочитан ($INSTALL_DIR/awgbot/core/compat.py) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
+    old="$(ui_kind "$AWG_UPDATE_PREV")" || old=""
+    [[ "$new" != "$old" ]] || return 0
+    UPDATE_DATA_UI=1
+    if [[ -z "$UPDATE_DATA_WHY" ]]; then UPDATE_DATA_WHY=ui; fi
+}
 
-prev_data_take() {  # снимок перед переходом через версию совместимости или шагом схемы базы; отказ — die (ловушка вернёт прежнюю версию)
+prev_data_take() {  # снимок перед переходом через версию совместимости, шагом схемы базы или сменой вида хранилища бота; отказ — die (ловушка вернёт прежнюю версию)
     local prev new need avail awg f
     prev="$(tree_version "$AWG_UPDATE_PREV")"; new="$(tree_version "$INSTALL_DIR")"
     if [[ "$UPDATE_DATA_WHY" == "schema" && "$UPDATE_DATA_NODB" == "1" ]]; then
         warn "базы данных ещё нет, а v$new создаст её такой, что v$prev её не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, база, созданная после обновления, при откате убирается"
     elif [[ "$UPDATE_DATA_WHY" == "schema" ]]; then
         warn "v$new переделает базу данных так, что v$prev её больше не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
+    elif [[ "$UPDATE_DATA_WHY" == "ui" ]]; then
+        warn "v$new хранит данные бота в другом виде, чем v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
     else
         warn "v$new несовместима назад с v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
     fi
@@ -248,6 +287,7 @@ prev_data_take() {  # снимок перед переходом через ве
                    done
                fi
                prev_data_db_files | while IFS= read -r f; do du -sk "$f" 2>/dev/null || true; done
+               prev_data_db_files "$BOT_DATA_DIR" | while IFS= read -r f; do du -sk "$f" 2>/dev/null || true; done
                prev_host_du
              } | awk '{ s += $1 } END { print s + 0 }')"
     avail="$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')" || avail=""
@@ -300,12 +340,14 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
     # Возврат убирает из каталога конфигов AWG всё, чего нет в снимке: снимок,
     # назвавший каталог и потерявший свою копию, оставил бы хост без конфигов
     if [[ ! -d "$PREV_DATA/awg" ]]; then PD_BAD="awg"; return 1; fi
+    # пустой раздел хранилища бота — «хранилища не было», и возврат уберёт нынешнее: раздела нет — снимок не тот
+    if [[ ! -d "$PREV_DATA/ui" ]]; then PD_BAD="ui"; return 1; fi
     if [[ "$(prev_data_get GWSIDES)" == "1" && ! -d "$PREV_DATA/gw" ]]; then PD_BAD="gw"; return 1; fi
     prev_host_verify
 }
 
 PD_STAGED=0; PD_STAGE_RC=0; PD_AWG=""
-PD_STAGE_DB=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
+PD_STAGE_DB=""; PD_STAGE_UI=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
 prev_data_stage() {  # всё из снимка — РЯДОМ с местом, до подмены кода; 1 — не легло (нынешнее не тронуто, «рядом» убрано)
     # Возврат со снимком начинается здесь, а не с подмены кода: отказ раскладки
     # (кончилось место — снимку нужен ещё один полный экземпляр базы и настроек,
@@ -315,7 +357,7 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     # над базой новой версии не стартует никогда.
     local awg sides
     PD_STAGED=0; PD_STAGE_RC=0; PD_AWG=""
-    PD_STAGE_DB=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
+    PD_STAGE_DB=""; PD_STAGE_UI=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
     awg="$(prev_data_get AWGDIR)"; sides="$(prev_data_get GWSIDES)"
     # Каталог назван в meta, а sha256 её не покрывает: не по форме — конфиги AWG не трогаем вовсе
     if ! prev_data_dir_ok "$awg"; then
@@ -324,14 +366,15 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     fi
     # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
     # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
-    ( umask 077; mkdir -p "$DATA_DIR" "$ETC_DIR" )
-    # стадия базы — рядом с каталогом данных, а не в нём: каталог данных — агента, и подменить в нём
-    # каталог стадии между созданием и копированием root он мог бы; рядом — каталог root, та же ФС
+    ( umask 077; mkdir -p "$DATA_DIR" "$BOT_DATA_DIR" "$ETC_DIR" )
+    # стадии базы и хранилища бота — рядом с их каталогами, а не в них: каталоги данных — агента и бота, и
+    # подменить в них каталог стадии между созданием и копированием root они могли бы; рядом — каталог root, та же ФС
     prev_data_stage_names "$awg" "$sides"
     PD_AWG="$awg"
     prev_data_unstage_dirs
-    if ! { mkdir -m 700 "$PD_STAGE_DB" && mkdir -m 700 "$PD_STAGE_ETC" \
+    if ! { mkdir -m 700 "$PD_STAGE_DB" && mkdir -m 700 "$PD_STAGE_UI" && mkdir -m 700 "$PD_STAGE_ETC" \
            && { [[ ! -d "$PREV_DATA/db" ]] || cp -a "$PREV_DATA/db"/. "$PD_STAGE_DB"/; } \
+           && cp -a "$PREV_DATA/ui"/. "$PD_STAGE_UI"/ \
            && cp -a "$PREV_DATA/etc"/. "$PD_STAGE_ETC"/ \
            && { [[ -z "$PD_STAGE_AWG" ]] || { mkdir -p "$awg" && mkdir -m 700 "$PD_STAGE_AWG" && cp -a "$PREV_DATA/awg"/. "$PD_STAGE_AWG"/; }; } \
            && { [[ -z "$PD_STAGE_GW" ]] || { mkdir -p "$GW_SIDES_DIR" && mkdir -m 700 "$PD_STAGE_GW" && cp -a "$PREV_DATA/gw"/. "$PD_STAGE_GW"/; }; }; }; then
@@ -350,13 +393,14 @@ prev_data_stage_names() {  # prev_data_stage_names КАТАЛОГ_AWG СТОРО
     # Имена без номера процесса: под замком установки проход один, и остаток оборванного прохода
     # убирают по тем же именам следующая раскладка, ловушка `rollback` и снятие снимка
     PD_STAGE_DB="$(dirname "$DATA_DIR")/.$(basename "$DATA_DIR").prev-data-in"
+    PD_STAGE_UI="$(dirname "$BOT_DATA_DIR")/.$(basename "$BOT_DATA_DIR").prev-data-in"
     PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in"
     PD_STAGE_AWG=""; PD_STAGE_GW=""
     if [[ -n "$1" ]]; then PD_STAGE_AWG="$(dirname "$1")/.$(basename "$1").prev-data-in"; fi
     if [[ "$2" == "1" ]]; then PD_STAGE_GW="$GW_SIDES_DIR/.gw-prev-data-in"; fi
 }
-prev_data_unstage_dirs() {  # каталоги «рядом» базы, настроек, конфигов AWG и сторон шлюзов — прочь
-    rm -rf ${PD_STAGE_DB:+"$PD_STAGE_DB"} ${PD_STAGE_ETC:+"$PD_STAGE_ETC"} ${PD_STAGE_AWG:+"$PD_STAGE_AWG"} \
+prev_data_unstage_dirs() {  # каталоги «рядом» базы, хранилища бота, настроек, конфигов AWG и сторон шлюзов — прочь
+    rm -rf ${PD_STAGE_DB:+"$PD_STAGE_DB"} ${PD_STAGE_UI:+"$PD_STAGE_UI"} ${PD_STAGE_ETC:+"$PD_STAGE_ETC"} ${PD_STAGE_AWG:+"$PD_STAGE_AWG"} \
         ${PD_STAGE_GW:+"$PD_STAGE_GW"}
 }
 prev_data_unstage() {  # возврат отменён после раскладки (прежний код неполон): всё «рядом» — прочь, нынешнее не тронуто
@@ -409,7 +453,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # исход называет метка отката), none — обновления нет (`awg-bot rollback`),
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
-    local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
+    local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_ui="$PD_STAGE_UI" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
     local stage_gw="$PD_STAGE_GW" changed="" name dst list e
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
@@ -442,6 +486,24 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         while IFS= read -r f; do
             if [[ ! -e "$PREV_DATA/db/${f##*/}" ]]; then rm -f "$f"; fi
         done <<< "$list"
+    fi
+    # Хранилище бота — по тому же правилу, что база: хвосты нынешнего прочь, файлы снимка поверх, файлы,
+    # которых в снимке нет, прочь (раздел пуст — хранилища на момент снимка не было: появившееся позже уходит).
+    # Отложенные ui.db.broken-* — не файлы набора: их не берёт снимок и не трогает возврат
+    if [[ -n "$stage_ui" ]]; then
+        for f in "$BOT_DATA_DIR"/*.db-*; do
+            if [[ -f "$f" ]]; then rm -f "$f"; fi
+        done
+        for f in "$stage_ui"/* "$stage_ui"/.[!.]*; do
+            if [[ -e "$f" ]]; then mv -f "$f" "$BOT_DATA_DIR/" || rc=1; fi
+        done
+        rm -rf "$stage_ui"
+        list="$(prev_data_db_files "$BOT_DATA_DIR")" || list=""
+        if [[ -n "$list" ]]; then
+            while IFS= read -r f; do
+                if [[ ! -e "$PREV_DATA/ui/${f##*/}" ]]; then rm -f "$f"; fi
+            done <<< "$list"
+        fi
     fi
     # Настройки — поверх, лишнее после: core/core.env не исчезает ни на миг — без него юнит службы
     # хоста (EnvironmentFile=) не исполняет и ExecStartPre, которым возврат доводится
@@ -482,7 +544,9 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # Снимок с хоста, где пользователей частей ещё не было: база и настройки в нём — root. Владельцы — до
     # шагов ниже: порт sshd и отметки обновления в них читает и пишет пользователь агента
     parts_owners || warn "владельцы в каталогах агента и бота не приведены (chown) — часть может не прочесть файлы, которые туда положила установка"
-    prev_host_put || rc=1                               # файлы настроек хоста: резолверы, sysctl, файервол
+    prev_host_put || rc=1                               # файлы настроек хоста: резолверы, sysctl, файервол, обвязка шлюза
+    # вернувшийся юнит обвязки шлюза — systemd до юнитов интерфейсов: запуск ниже идёт уже с его строками
+    if ph_changed gw-unit; then systemctl daemon-reload 2>/dev/null || true; fi
     # хост — к возвращённому: юниты интерфейсов и ядро, службы настроек хоста (после интерфейсов:
     # резолвер слушает их адреса), порт sshd в настройках
     if [[ -n "$awg" ]]; then iface_units_settle "$awg" "$changed"; fi
