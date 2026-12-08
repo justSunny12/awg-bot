@@ -8,13 +8,19 @@
 """
 from __future__ import annotations
 
+import dataclasses
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
 
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.migration import api as migration_api
+from awgbot.agent.migration.model import MigrationState, Progress, Side
 from awgbot.agent.people import api as people_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.subscription import api as subscription_api
@@ -24,7 +30,7 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu
 from awgbot.bot.handlers import home
-from awgbot.proto.types import Page
+from awgbot.proto.types import IfName, Net4, Page
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -160,3 +166,69 @@ async def test_a_profile_gone_between_the_reads_is_the_toast_of_no_profile(sockd
         answers = [m for m in s.tg.sent if m.__api_method__ == "answerCallbackQuery"]
         assert [(a.text, a.show_alert) for a in answers] == [(Toast.no_profile, True)]
         assert not any(m.__api_method__ == "editMessageText" for m in s.tg.sent)
+
+
+# ── строка переезда карточки ─────────────────────────────────────────────────
+
+class _Ops:
+    def __init__(self, module: str) -> None:
+        self.module = module
+
+    def __getattr__(self, op: str) -> Any:
+        return SimpleNamespace(call=lambda *a, _op=f"{self.module}.{op}": (_op, a))
+
+
+class _Link:
+    """Связь карточки глазами теста: вызов — (операция, аргументы); пачка отвечает по таблице и копит вызовы."""
+
+    def __init__(self, answers: dict[str, Any]) -> None:
+        self.answers: dict[str, Any] = answers
+        self.batches: list[list[tuple[str, tuple]]] = []
+
+    def of(self, api: type, module: str) -> _Ops:
+        return _Ops(module)
+
+    async def batch(self, *calls: tuple[str, tuple]) -> list[Any]:
+        self.batches.append(list(calls))
+        return [self.answers[op] for op, _ in calls]
+
+
+_SIDE = Side(interface=IfName("awg0"), port=None, subnet=Net4("10.8.1.0/24"))
+# числа людей отличны от чисел профилей и шлюзов: строка из чужих полей не совпала бы
+_PROG = Progress(profiles_done=5, profiles_total=6, devices_done=1, devices_total=2, gateways_done=3, gateways_total=4,
+                 moved=7, complete=False)
+
+
+@pytest.mark.parametrize("stage, progress, line", [
+    ("running", _PROG, (1, 2)),
+    ("running", dataclasses.replace(_PROG, devices_done=0, devices_total=0), None),
+    ("prepared", _PROG, None),
+], ids=["running", "no-own-devices", "not-running"])
+async def test_the_card_line_of_a_migration_is_the_progress_of_its_profile(monkeypatch, stage, progress, line):
+    """Идёт переезд — карточка читает готовность своего профиля (один вызов, с номером профиля) и строит строку из
+    устройств людей; не идёт — не читает; устройств людей в составе нет — строки нет."""
+    from awgbot.bot.handlers.admin.profiles import card
+    words = MagicMock()
+    monkeypatch.setattr(card, "words", words)
+    monkeypatch.setattr(card, "kb", MagicMock())
+    monkeypatch.setattr(card, "device_row", MagicMock())
+    monkeypatch.setattr(card, "_name", lambda p, people: "A")
+
+    async def no_devices(*a: Any) -> list:
+        return []
+    monkeypatch.setattr(card.reads, "devices_all", no_devices)
+    zero = SimpleNamespace(rx=0, tx=0)
+    link = _Link({
+        "people.recipients": [], "devices.list": None, "devices.lent": [], "traffic.of_devices": [],
+        "subscription.get": SimpleNamespace(kind=None, start=None, end=None, end_shown=None, status="active", left_s=0,
+                                            warned=False, pause=None, pause_balance=0),
+        "traffic.month": SimpleNamespace(rf_month=zero, month=zero, limit=0, bonus=0),
+        "traffic.rf_state": SimpleNamespace(enabled=False), "blocks.profile": SimpleNamespace(reasons=[]),
+        "blocks.devices": [], "routing.subject": SimpleNamespace(state="off", on=0, total=0),
+        "routing.grant": SimpleNamespace(allowed=False, implied=False),
+        "migration.state": MigrationState(stage=stage, blocked=None, main=_SIDE), "migration.progress": progress})
+    await card.parts(link, None, _profile(3, "A"))  # type: ignore[arg-type]
+    asked = [c for b in link.batches for c in b if c[0] == "migration.progress"]
+    assert asked == ([("migration.progress", (3,))] if stage == "running" else []), "готовность не своего профиля"
+    assert [c.args for c in words.migration_line.call_args_list] == ([line] if line else [])
+    assert (words.card.call_args.kwargs["migration"] == "") is (line is None)

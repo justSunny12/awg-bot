@@ -143,7 +143,8 @@ def finish(c: Ctx) -> Finished:
         done = _promote.promote(c, win)
         if done is None:
             return Finished(pairs=closed, dropped=dropped, failed=left)
-        return Finished(pairs=closed, dropped=dropped, failed=left, promoted=IfName(str(done.iface)) if done.iface else None, restart_at=done.restart_at,
+        return Finished(pairs=closed, dropped=dropped, failed=left,
+                        promoted=IfName(str(done.iface)) if done.iface else None, restart_at=done.restart_at,
                         generation_next=done.generation_next)
 
 

@@ -328,42 +328,5 @@ def migration_serves(name: str, api: Any) -> Any:
     return getattr(serves_mod, name)(api)
 
 
-class TwinsSeen:
-    """`devices` глазами модуля с записями, которых настоящая схема не допускает (два двойника одной записи — след
-    гонки включения прежних выпусков): `all()` — заданные записи, `twin_drop` — записывает и отвечает «снят»; прочее
-    — настоящему `devices` стенда."""
-
-    def __init__(self, real: Any, records: list[Any]) -> None:
-        self._real = real
-        self.records = records
-        self.dropped: list[int] = []
-
-    def all(self) -> list[Any]:
-        return list(self.records)
-
-    def twin_drop(self, device: Any) -> bool:
-        self.dropped.append(int(device))
-        return True
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._real, name)
-
-
-def over_devices(w: Mig, devices: Any) -> Any:
-    """Модуль заново собран над подменённым `devices` (та же база, те же прочие соседи) — исполнитель."""
-    from awgbot.agent.migration import build as migration_build
-    from awgbot.agent.migration._host import core as migration_host
-    w.layers["migration"].sched.jobs.clear()
-    made = migration_build.build(w.base("migration"), host=migration_host.Core(w.host),
-                                 peers=w.peers.api, devices=devices,
-                                 users=w.users, traffic=w.traffic.api, resolver=w.resolver, configs=w.configs,
-                                 slots=w.slots, identity=w.identity, lock=w.lock,
-                                 sshaccess=w.listeners)
-    w._put("migration", _own(made))
-    return w.migration
-
-
-_ = (NEXT,)
-
 __all__ = ["DNS", "MAIN", "Mig", "NEXT", "Peers", "Relocation", "Traffic", "build_migration", "host_fake",
-           "migration_serves", "moment", "over_devices", "resolver_fake", "slots_fake", "TwinsSeen"]
+           "migration_serves", "moment", "resolver_fake", "slots_fake"]

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from awgbot.agent.devices.model import Device
+from awgbot.agent.migration import _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import handshakes, moved, pairs, shown
 from awgbot.agent.migration.model import Member, Progress
@@ -21,12 +22,14 @@ _IDLE = Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_tota
 
 
 def progress(c: Ctx, profile: int | None = None) -> Progress:
-    """Пустой состав — завершённость, а не «ещё не начали»: живых пиров не было, переезжать некому; переезд не идёт —
-    нули без чтения устройств. Рукопожатия — одним чтением двойников: переехавшие (`moved`) считаются среди всех пар,
-    а не только состава, — подтверждению отмены и её ответу нужно одно правило (`_view.moved_people`)."""
-    cohort = c.store.cohort()
-    if not cohort:
+    """Переезд не идёт — нули без чтения устройств. Идёт — пустой состав значит завершённость, а не «ещё не начали»:
+    живых пиров не было, переезжать некому; но переехавшие (`moved`) считаются и тогда — среди всех пар, а не только
+    состава: устройство, молчавшее при включении или заведённое в окне, могло подключиться на двойнике, и
+    подтверждение отмены обязано назвать то же число, что её ответ (`_view.moved_people`). Рукопожатия — одним
+    чтением двойников."""
+    if not _state.running(c):
         return _IDLE
+    cohort = c.store.cohort()
     p = pairs(c)
 
     def mine(d: Device) -> bool:

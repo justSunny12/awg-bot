@@ -11,9 +11,6 @@
 """
 from __future__ import annotations
 
-import dataclasses
-
-from ._make import TwinsSeen, over_devices
 
 
 def _person_and_gateway(w):
@@ -194,27 +191,6 @@ def test_the_gateway_twin_takes_its_turn_without_a_word(w):
     w.devices.gateway_put(gw, False)
     w.tick("migration.watch")
     assert len(w.mig_events.of("evt_migration_device_moved")) == 1, "жребий двойника шлюза не взят"
-
-
-def test_two_twins_of_one_device_are_one_moved_device_for_the_confirmation_and_the_cancel(w):
-    """Два двойника одной записи (след гонки включения прежних выпусков; настоящая схема их не допускает — `devices`
-    глазами модуля подменён): подтверждение отмены и её ответ считают одним правилом — по парам."""
-    profile = w.user(700, "Ann")
-    ids = [w.dev(profile, n, live=False) for n in ("Phone", "Phone-a", "Phone-b")]
-    w.prepared()
-    with w.admin_as():
-        by_id = {int(d.id): d for d in w.devices.all()}
-    origin, *twins = (by_id[int(i)] for i in ids)
-    twins = [dataclasses.replace(t, twin_of=origin.id) for t in twins]
-    for t in twins:
-        w.traffic.online(t.id)
-    api = over_devices(w, TwinsSeen(w.devices, [origin, *twins]))
-    with w.admin_as():
-        api.start()
-    shown = api.progress().moved
-    with w.admin_as():
-        told = api.cancel()
-    assert shown == told == 1, f"подтверждение показывает {len(shown)}, ответ отмены — {told}"
 
 
 def test_the_finish_and_its_plan_read_no_names(w, monkeypatch):

@@ -68,6 +68,19 @@ def test_the_moved_count_takes_twins_of_people_outside_the_composition(w):
         assert w.migration.cancel() == got.moved
 
 
+def test_an_empty_composition_still_counts_the_moved_as_the_cancel_does(w):
+    """Ни одно устройство не выходило на связь при включении — состав пуст; молчавшее подключилось на двойнике:
+    подтверждение отмены называет то же число, что её ответ."""
+    p = w.user(700, "Ann")
+    quiet = w.dev(p, "Phone", live=False)
+    w.started()
+    _moved(w, quiet)
+    got = w.migration.progress()
+    assert (got.devices_total, got.complete, got.moved) == (0, True, 1), "переехавший при пустом составе не посчитан"
+    with w.admin_as():
+        assert w.migration.cancel() == got.moved
+
+
 def test_no_migration_is_zeros_without_reading_the_devices(w, monkeypatch):
     p = w.user(700, "Ann")
     w.dev(p)
@@ -157,6 +170,9 @@ def test_the_prepare_plan_names_what_the_prepare_takes(w):
     assert (named.port, named.port_free, named.subnet_prefix) == (51999, True, "203.0.113")
     assert w.migration.prepare_plan(None, "192.0.2").subnet_prefix == plan.subnet_prefix, \
         "занятая подсеть названа как та, что возьмёт подготовка"
+    with w.admin_as():
+        e = _refused(w.migration.prepare, None, "192.0.2")
+    assert (e.name, e.data["why"]) == ("failed", "subnet"), "подготовка взяла негодную подсеть, которую план заменил"
     with w.admin_as():
         got = w.migration.prepare()
     assert (got.interface, got.subnet_prefix) == (plan.interface, plan.subnet_prefix)

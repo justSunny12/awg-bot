@@ -58,6 +58,18 @@ _WORD = re.compile(r"[a-z][a-z0-9_]*")
 _TEXT_CALLS = frozenset({"str", "repr", "format", "join", "format_exc", "format_exception", "strerror"})
 _SYSTEM_KEYS = frozenset({"os", "tail", "detail"})        # ключи текста ошибки системы
 _TRIMMERS = frozenset({"clip", "tail", "errno_word", "sys_text"})
+# вложенный отказ службы хоста `{op, code, why, detail}` — одна форма у всех модулей; тело сборщика судится в своём
+# файле, его аргумент дальше не прослеживается
+_NESTED = ("awgbot.agent.kernel.host.errors", "host_part")
+
+
+def _nested(tree: ast.Module, value: ast.expr) -> bool:
+    """Значение — вызов `host_part(…)`, взятого импортом из ядра (не одноимённой функции модуля)."""
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)):
+        return False
+    return any(isinstance(n, ast.ImportFrom) and n.module == _NESTED[0]
+               and any(a.name == _NESTED[1] and (a.asname or a.name) == value.func.id for a in n.names)
+               for n in tree.body)
 _SAME = re.compile(r"в том же порядке(?= условий|,? (?:что|в каком|как у|и (?:по )?те))|тот же порядок|те же условия"
                    r"|теми же (?:шагами|проверками|чтениями)|тем же чтениям", re.IGNORECASE)
 
@@ -247,6 +259,8 @@ def refusal_data(trees: Mapping[str, ast.Module]) -> list[Place]:
                 marks = set() if _is_code(b, rel, flow, value) else {NOT_CODE}
             elif isinstance(value, ast.Name) and typed_code(b, rel, flow, value, lambda v: False):
                 marks = set()                                # имя объявлено `Literal` кодовых слов — не текст
+            elif _nested(trees[rel], value):
+                marks = set()                                # вложенный отказ службы хоста — форма ядра
             else:
                 marks = _text_marks(flow, key, value)
             if marks:
@@ -317,6 +331,20 @@ def test_no_words_about_repeating_the_body_in_the_same_order():
 
 
 # ── сторож видит подложенное ────────────────────────────────────────────────
+
+_REFUSE = "from awgbot.proto.errors import ApiError\ndef failed(why, **data):\n    return ApiError('failed', {'why': why, **data})\n"
+_HOST = ("from awgbot.agent.x._refuse import failed\n{imp}"
+         "def f(e):\n    r = str(e)\n    raise failed('script', host=host_part(r))\n")
+
+
+def test_the_nested_host_refusal_is_recognised_only_from_the_kernel():
+    """`host_part` ядра — признанная вложенная форма; одноимённая функция модуля с текстом в аргументе — нет."""
+    kernel = _HOST.format(imp="from awgbot.agent.kernel.host.errors import host_part\n")
+    local = _HOST.format(imp="def host_part(r):\n    return {'op': r}\n")
+    assert refusal_data(planted(awgbot__agent__x__ops=kernel, awgbot__agent__x___refuse=_REFUSE)) == []
+    found = refusal_data(planted(awgbot__agent__x__ops=local, awgbot__agent__x___refuse=_REFUSE))
+    assert [p.what.split(":")[0] for p in found] == ["host"], found
+
 
 def _lines(places: list[Place]) -> list[str]:
     return sorted(f"{p.file.rpartition('/')[2]}:{p.line} {p.what}" for p in places)

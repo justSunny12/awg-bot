@@ -90,10 +90,10 @@ def state(c: Ctx) -> MigrationState:
     чтение службы хоста на каждый показ экрана отказывало бы при её молчании. Стороны — из памяти `peers`."""
     win = window_name(c)
     on = c.store.running() and win is not None
-    busy = c.prep.busy()
-    stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if busy else "off"
+    rising = c.prep.busy()
+    stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if rising else "off"
     why, target = blocked(c)
-    if why is None and busy:
+    if why is None and rising:
         why = PREPARING
     at, promoted = c.store.restart_at(), c.store.restart()
     ifaces = c.peers.ifaces()
