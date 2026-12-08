@@ -174,4 +174,30 @@ def test_retire_takes_the_former_main_after_the_promotion(tmp_path):
     _restart(st, ports)
     ports.scene.host.answer("iface.retire", True)
     assert st.api.iface_retire(MAIN) is True
+    assert st.api.iface_drop(MAIN) is True
     assert _rows(st) == [] and _roles(st.api) == [(MOVING, "main")]
+
+
+def test_retire_of_the_former_main_keeps_its_row_until_drop(tmp_path):
+    st, ports = _window(tmp_path)
+    st.api.iface_promote(MOVING)
+    _restart(st, ports)
+    ports.scene.host.answer("iface.retire", True)
+    assert st.api.iface_retire(MAIN) is True
+    assert _rows(st) == [(MAIN, "old")], "строка прежнего снята до снятия записей на нём"
+    assert st.api.iface_drop(MAIN) is True and _rows(st) == [] and st.api.iface_drop(MAIN) is False
+
+
+def test_retire_refused_invalid_for_another_reason_keeps_the_row(tmp_path):
+    st, ports = _window(tmp_path)
+    ports.scene.host.refuse("iface.retire", "invalid", why="name")
+    with pytest.raises(Exception):
+        st.api.iface_retire(MOVING)
+    assert _rows(st) == [(MOVING, "moving")]
+
+
+def test_the_settings_network_covering_the_prefix_is_kept_as_the_main_subnet(tmp_path):
+    st, ports = _make.peers_stand(tmp_path, settings={peers_model.SUBNET_CIDR.key: "10.8.0.0/16",
+                                                      peers_model.SUBNET_PREFIX.key: "10.8.1"})
+    ports.scene.refuse("iface.addrs", "failed", "read")
+    assert [str(i.subnet) for i in st.api.ifaces()] == ["10.8.0.0/16"]

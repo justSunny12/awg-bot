@@ -32,8 +32,8 @@ from awgbot.proto.types import IfName, Port
 
 log = logging.getLogger("awgbot.agent.peers")
 
-# отказ `iface.retire` «конфига интерфейса в каталоге нет»
-_NO_CONF: Final = "invalid"
+# отказ `iface.retire` «конфига интерфейса в каталоге нет»; прочие `invalid` (имя линка и т. п.) — отказ
+_NO_CONF: Final = ("invalid", "unknown")
 
 
 def _main_refused(iface: str) -> ApiError:
@@ -97,19 +97,22 @@ class Window:
                 self._devices.iface_promoted(old.name, iface)
         self._lanes.forget(iface)
         self._lanes.forget(old.name)
-        self._settings(iface, lane.prefix, port)
+        if not self._settings(iface, lane.prefix, port):
+            log.warning("переезд: настройки основного интерфейса %s не записаны, допишет старт", iface)
         log.info("переезд: основной интерфейс — %s", iface)
 
-    def _settings(self, iface: IfName, prefix: str, port: int) -> None:
-        """Настройки основного: подсеть, порт, затем имя. Отказ записи — строка журнала, а не отказ операции:
-        правда уже в базе, недописанное допишет шаг старта."""
+    def _settings(self, iface: IfName, prefix: str, port: int) -> bool:
+        """Настройки основного: подсеть, порт, затем имя. Отказ записи — строка журнала (её зовущий говорит, кто
+        допишет), а не отказ операции: правда уже в базе."""
         try:
             self._conf.put(SUBNET_PREFIX, prefix)
             self._conf.put(SUBNET_CIDR, f"{prefix}.0/24")
             self._conf.put(SERVER_PORT, port)
             self._conf.put(AWG_INTERFACE, str(iface))
         except OSError as e:
-            log.warning("переезд: настройки основного интерфейса %s не записаны, допишет старт: %s", iface, e)
+            log.warning("настройки основного интерфейса %s: запись не удалась: %s", iface, e)
+            return False
+        return True
 
     def retire(self, iface: IfName) -> bool:
         if iface == self._lanes.main().name:
@@ -119,17 +122,28 @@ class Window:
         except HostRefused as e:
             # конфига интерфейса в каталоге нет (копия легла на другой хост между финалом и гашением) — гасить
             # нечего: строка снимается, иначе гашение повторялось бы без конца
-            if e.refusal.code != _NO_CONF:
+            if (e.refusal.code, e.refusal.why) != _NO_CONF:
                 raise
             was = False
         finally:
             self._lanes.forget(iface)
         with self._store.snapshot():
-            known = any(r.name == iface for r in self._store.rows())
-        if known:
+            row = next((r for r in self._store.rows() if r.name == iface), None)
+        # строка прежнего основного остаётся до снятия записей на нём (`drop`): по ней повтор их и найдёт
+        if row is not None and row.role != "old":
             with self._store.tx():
                 self._store.row_drop(iface)
         return was
+
+    def drop(self, iface: IfName) -> bool:
+        """Строка прежнего основного — прочь (записи на нём уже сняты). `False` — такой строки нет."""
+        with self._store.snapshot():
+            known = any(r.name == iface and r.role == "old" for r in self._store.rows())
+        if not known:
+            return False
+        with self._store.tx():
+            self._store.row_drop(iface)
+        return True
 
     def settle(self) -> None:
         """Шаг старта: строка `main` прежнего процесса снимается, когда настройка имени её догнала; не догнала
@@ -147,7 +161,8 @@ class Window:
         except HostRefused as e:
             log.warning("старт: настройки основного интерфейса %s не дописаны, порт не прочитан: %s", row.name, e)
             return
-        self._settings(IfName(row.name), row.prefix, int(got.port or self._lanes.declared() or 0))
+        if not self._settings(IfName(row.name), row.prefix, int(got.port or self._lanes.declared() or 0)):
+            log.warning("старт: настройки основного интерфейса %s не дописаны, повтор следующим стартом", row.name)
 
 
 __all__ = ["Window"]

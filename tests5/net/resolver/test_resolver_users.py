@@ -193,3 +193,19 @@ def test_moving_promote_clears_the_address_for_twins(tmp_path):
     st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
     st.api.moving_promote(MAIN)
     assert st.conf.get(resolver_model.MOVING_DNS) == "", "после финала окна адрес двойников всё ещё записан"
+
+
+def test_moving_start_without_need_and_without_the_resolver_installs_nothing(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=False))
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    assert st.api.moving_start(MOVING) is None
+    assert host.calls_of("dns.users_install") == [] and host.calls_of("dns.users_listen_add") == []
+
+
+def test_moving_start_without_need_clears_the_address_of_a_cancelled_window(tmp_path):
+    """Свой DNS → включение → отмена → администратор выбрал публичный → снова включение: адрес двойников прошлого
+    окна не выдаётся двойникам и не переписывает выбор на финале."""
+    st = _make.resolver_stand(tmp_path, moving=True, settings={"app.awg.migration_dns": TWIN})
+    assert st.api.moving_start(MOVING) is None
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "устаревший адрес двойников остался"
+    assert st.api.moving_promote(MAIN) is None and st.conf.get(resolver_model.DNS1) == "1.1.1.1"

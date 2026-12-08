@@ -13,7 +13,7 @@ import pytest
 from awgbot.agent.resolver.api import _ALL as RESOLVER_OPS
 from awgbot.proto.errors import ApiError
 
-from ._make import MAIN
+from ._make import MAIN, NEXT
 from .test_finish import _admin, _moving
 
 
@@ -93,3 +93,77 @@ def test_the_plans_take_the_window_by_name_without_reading_interfaces(w):
     w.migration.start_plan()
     w.migration.finish_plan()
     assert len(w.peers.api.calls_of("ifaces")) == n, "план читает интерфейсы у службы хоста"
+
+
+def _retired_with_forget_failing_once(w, monkeypatch):
+    real = w.devices.forget
+    failed: list[int] = []
+
+    def forget(device):
+        if not failed:
+            failed.append(int(device))
+            raise RuntimeError("DUMMY")
+        return real(device)
+    monkeypatch.setattr(w.devices, "forget", forget)
+    return failed
+
+
+def test_a_refused_forget_keeps_the_row_and_the_next_tick_finishes_without_a_second_retire(w, monkeypatch):
+    _moving(w)
+    q = _quarantined(w)
+    _admin(w, w.migration.finish)
+    failed = _retired_with_forget_failing_once(w, monkeypatch)
+    w.rebuild()
+    w.start("migration")
+    assert failed == [q] and MAIN in w.peers.old, "строка прежнего снята, хотя записи на нём остались"
+    assert q in {int(d.id) for d in w.devices.all()}
+    w.tick("migration.watch")
+    assert w.peers.retired == [MAIN], "прежний основной гашен второй раз"
+    assert q not in {int(d.id) for d in w.devices.all()} and w.peers.old == []
+
+
+def test_a_refused_retire_does_not_repeat_the_resolver(w):
+    _moving(w)
+    _admin(w, w.migration.finish)
+    _refuse_retire(w)
+    w.rebuild()
+    w.start("migration")
+    w.tick("migration.watch")
+    assert w.resolver.calls_of("moving_promote") == [{"old": MAIN}] or \
+        len(w.resolver.calls_of("moving_promote")) == 1, "резолвер повторяется, пока гашение отказывает"
+
+
+def test_a_refusal_in_the_middle_of_cancel_leaves_nothing(w, monkeypatch):
+    _moving(w)
+    real = w.identity.code_retarget
+    seen: list[int] = []
+
+    def flaky(*a, **kw):
+        seen.append(1)
+        if len(seen) == 2:
+            raise RuntimeError("DUMMY")
+        return real(*a, **kw)
+    monkeypatch.setattr(w.identity, "code_retarget", flaky)
+    total = w.migration.progress().devices_total
+    with pytest.raises(RuntimeError):
+        _admin(w, w.migration.cancel)
+    assert w.migration.state().stage == "running", "отмена оставила полувыключенный переезд"
+    assert w.migration.progress().devices_total == total, "отмена посреди сняла состав"
+
+
+def test_a_device_born_in_the_window_past_the_plan_stays_one_record_on_main(w, monkeypatch):
+    p, _ = _moving(w)
+    from awgbot.agent.migration import _exits
+    real = _exits._close
+    born: list[int] = []
+
+    def close(c, old, twin, keys):
+        if not born:
+            born.append(int(w.dev(p, "Late")))
+        return real(c, old, twin, keys)
+    monkeypatch.setattr(_exits, "_close", close)
+    _admin(w, w.migration.finish)
+    w.rebuild()
+    w.start("migration")
+    late = [d for d in w.devices.all() if d.name == "Late"]
+    assert [(d.iface, d.twin_of) for d in late] == [(NEXT, None)], late

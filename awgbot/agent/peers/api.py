@@ -168,9 +168,16 @@ class Ifaces(Protocol):
     @internal
     def iface_retire(self, iface: IfName) -> bool:
         """Погасить интерфейс окна или прежний основной (`iface.retire`) и снять его с автозагрузки; конфиг
-        остаётся на диске, строка `peer_iface` убирается. `False` — в ядре его не было, а также конфига его в
-        каталоге AWG нет (отказ `invalid`: гасить нечего — строка снимается, повтора нет). Основной —
+        остаётся на диске. Строка окна убирается; строка прежнего основного (`old`) остаётся — её снимает
+        `iface_drop`, когда записи на нём сняты. `False` — в ядре его не было, а также конфига его в каталоге AWG
+        нет (отказ `invalid{why: unknown}`: гасить нечего); прочие отказы — как есть, строка стоит. Основной —
         `failed{why: main}`."""
+
+    @act
+    @internal
+    def iface_drop(self, iface: IfName) -> bool:
+        """Снять строку прежнего основного (`old`) после его гашения и снятия записей на нём. `False` — такой
+        строки нет."""
 
     # ── пиры устройств ───────────────────────────────────────────────────────
     @act
@@ -236,7 +243,7 @@ class Api(Service, Ifaces, Protocol):
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
 _IFACES: Final = frozenset({"ifaces", "ifaces_strict", "iface_names", "iface", "params", "occupied", "iface_define",
-                            "iface_promote", "iface_retire", "put", "drop", "sweep",
+                            "iface_promote", "iface_retire", "iface_drop", "put", "drop", "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE}

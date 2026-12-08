@@ -11,7 +11,7 @@ import pytest
 
 from awgbot.agent.devices.model import Lane
 
-from ._make import MAIN, NEXT
+from ._make import MAIN, NEXT, PREFIX
 
 
 def _window(w):
@@ -173,3 +173,17 @@ def test_iface_promoted_empties_the_window_names_and_names_the_rest_by_the_forme
     w.wires.lanes = [Lane(name=NEXT), Lane(name=MAIN)]          # так полосы видит `peers` после повышения
     got = {x.device: x.iface for x in w.devices.wire()}
     assert got == {d: MAIN, twin: NEXT, kept_twin: NEXT}, got
+
+
+def test_a_promotion_between_the_lane_read_and_the_birth_names_the_record_by_the_new_roles(w):
+    """Повышение встало между чтением полос (`add`, до замка) и рождением: имя у записи выбирается в транзакции
+    рождения — запись на прежнем основном носит его имя, а не пустое (пустое указало бы на новый основной)."""
+    real = w.wires.port
+
+    def prefix(iface):
+        w.wires.lanes = [Lane(name=NEXT)]                # повышение — между чтением и рождением
+        return PREFIX[iface]
+    real.reset("prefix").answer_with("prefix", prefix)
+    d = w.dev(w.user(700))
+    got = {x.device: x for x in w.devices.wire()}[d]
+    assert (got.iface, got.main) == (MAIN, False), "запись прежнего основного легла с именем по прежнему чтению"

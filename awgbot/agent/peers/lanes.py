@@ -31,8 +31,7 @@ from awgbot.agent.peers.model import (AWG_INTERFACE, NO_IFACE, SERVER_PORT, SUBN
 from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.subnet import user_subnet
 from awgbot.core.iface.model import Params as HostParams
-from awgbot.proto import errors
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
 
 log = logging.getLogger("awgbot.agent.peers")
@@ -64,6 +63,13 @@ def values(lines: Sequence[str]) -> list[str]:
 def if_addrs(lines: Sequence[str]) -> tuple[IfAddr4, ...]:
     """Адреса интерфейса из строк `Address`; не по форме — пропущены."""
     return tuple(IfAddr4(v) for v in values(lines) if SHAPES[IfAddr4](v))
+
+
+def _covers(cidr: str, prefix: str) -> bool:
+    try:
+        return ipaddress.IPv4Network(f"{prefix}.0/24").subnet_of(ipaddress.IPv4Network(cidr, strict=False))
+    except ValueError:
+        return False
 
 
 def no_iface(iface: str) -> ApiError:
@@ -144,26 +150,26 @@ class Lanes:
 
     def _fallback_subnet(self, lane: Lane) -> Net4:
         cidr = str(self._conf.get(SUBNET_CIDR) or "").strip() if lane.role == "main" else ""
-        # основной, названный строкой, пока настройки её не догнали, иначе получил бы подсеть прежнего
-        if cidr and SHAPES[Net4](cidr) and cidr.split("/", 1)[0].rsplit(".", 1)[0] == lane.prefix:
+        # основной, названный строкой, пока настройки её не догнали, иначе получил бы подсеть прежнего: сеть
+        # настройки годится, только если в неё входит подсеть префикса полосы
+        if cidr and SHAPES[Net4](cidr) and _covers(cidr, lane.prefix):
             return Net4(cidr)
         try:
             return Net4(str(ipaddress.IPv4Network(f"{lane.prefix}.0/24")))
         except ValueError:
             return Net4("0.0.0.0/32")
 
-    def _row(self, lane: Lane, port: Port | None, subnet: Net4) -> Iface:
-        return Iface(name=lane.name, role=lane.role, subnet=subnet, port=port,
-                     declared=self.declared() if lane.role == "main" else None)
-
     def iface_strict(self, lane: Lane) -> Iface:
         """Строка интерфейса со слов службы хоста: параметры или адреса не прочитаны — её отказ как есть,
-        подсети пользователей среди адресов нет — отказ `iface.addrs` вида `invalid`; ничего не подставляется."""
+        подсети пользователей среди адресов нет — отказ `iface.addrs` вида `invalid`; ничего не подставляется.
+        Строка собирается здесь же, а не общим с `iface` помощником: сторож данных отказов разбирает поток по
+        именам файла, и общий помощник сводил бы в один поток имя полосы и имя из отказа `no_iface`."""
         m = self._remembered(lane.name)
         subnet = user_subnet(m.addrs)
         if subnet is None:
-            raise HostRefused(errors.HostRefusal(op="iface.addrs", code="invalid", why="subnet"))
-        return self._row(lane, m.params.port, subnet)
+            raise HostRefused(HostRefusal(op="iface.addrs", code="invalid", why="subnet"))
+        return Iface(name=lane.name, role=lane.role, subnet=subnet, port=m.params.port,
+                     declared=self.declared() if lane.role == "main" else None)
 
     def iface(self, lane: Lane) -> Iface:
         port: Port | None = None
@@ -180,7 +186,8 @@ class Lanes:
                 self._unread.add(lane.name)
             if first:
                 log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
-        return self._row(lane, port, subnet or self._fallback_subnet(lane))
+        return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,
+                     declared=self.declared() if lane.role == "main" else None)
 
     def ifaces(self) -> list[Iface]:
         return [self.iface(x) for x in self.lanes()]

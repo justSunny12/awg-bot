@@ -56,7 +56,7 @@ from awgbot.agent.traffic.model import Handshake
 from awgbot.core.host.model import AwgGen
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Moment, Net4
+from awgbot.proto.types import Addr4, IfName, Moment, Net4
 from tests5.kit import FakeClock, FakeHost, T0, fake, kernel_db, module_def
 from tests5.people.devices._make import MAIN, NEXT, PREFIX, Wires
 from tests5.people.users._make import STACK, People, _own
@@ -103,6 +103,9 @@ class Peers:
         self.api.answer_with("iface_define", self._define)
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)
+        self.api.answer_with("iface_drop", self._drop)
+        self.api.answer_with("live_addrs", lambda iface: [] if iface in self.retired else
+                             [f"{PREFIX.get(iface, '203.0.113')}.1/24"])
         self.api.answer_with("heads", self._heads)
         self.api.answer_with("show", lambda iface: [])
         self.api.answer_with("occupied", lambda iface: sorted(self.wires.peers.get(iface, {}).values()))
@@ -145,7 +148,7 @@ class Peers:
             self.devices().iface_promoted(self.main, iface)
         self.old.append(self.main)
         self.main, self.window = iface, None
-        self.wires.lanes = [type(self.wires.lanes[0])(name=iface)]
+        self.wires.lanes = [type(self.wires.lanes[0])(name=IfName(iface))]
 
     def _retire(self, iface: str) -> bool:
         if iface == self.main:
@@ -153,8 +156,12 @@ class Peers:
         self.retired.append(iface)
         if iface == self.window:
             self.window = None
-        if iface in self.old:
-            self.old.remove(iface)
+        return True
+
+    def _drop(self, iface: str) -> bool:
+        if iface not in self.old:
+            return False
+        self.old.remove(iface)
         return True
 
 

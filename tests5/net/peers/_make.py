@@ -227,7 +227,8 @@ class Dev:
 
     def wire(self) -> Wire:
         return Wire(device=self.id, profile=self.profile, holder=None, name=self.name or f"dev{self.id}",
-                    public_key=self.pub, address=self.address, iface=self.iface, gateway=False, twin_of=None)
+                    public_key=self.pub, address=self.address, iface=self.iface, gateway=False, twin_of=None,
+                    main=self.iface == MAIN)
 
     def secret(self) -> Secret:
         return Secret(device=self.id, private_key=key(0xC0 + self.id), public_key=self.pub, preshared_key=self.psk,

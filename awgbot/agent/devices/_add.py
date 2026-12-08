@@ -57,12 +57,19 @@ def free(core: Core, lane: Lane, prefix: str) -> Addr4:
     raise failed(POOL_FULL)
 
 
-def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str, stored: str,
+def stored_name(core: Core, iface: str) -> str:
+    """Как интерфейс записи лежит в базе: пустое — основной, явное — только не основной. Читается внутри
+    транзакции рождения: повышение окна в основные (транзакция `peers`) не встанет между выбором имени и записью."""
+    lanes = core.peering.get().lanes()
+    return "" if lanes and lanes[0].name == iface else str(iface)
+
+
+def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
           holder: ProfileId | None = None, gateway: bool = False, twin_of: DeviceId | None = None,
           bootstrap: bool = False) -> DeviceId:
-    """Запись и пир на интерфейсе `lane` в подсети `prefix`, прочитанной до замка (`stored` — как интерфейс
-    лежит в базе). `bootstrap` — отметка первого устройства администратора ложится той же транзакцией и
-    уходит с откатом."""
+    """Запись и пир на интерфейсе `lane` в подсети `prefix`, прочитанной до замка; имя интерфейса в базе —
+    `stored_name` в той же транзакции. `bootstrap` — отметка первого устройства администратора ложится той же
+    транзакцией и уходит с откатом."""
     peering = core.peering.get()
     with core.lock:
         address = free(core, lane, prefix)
@@ -70,7 +77,8 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
         psk = peering.psk(lane.name)
         with core.store.tx(immediate=True):
             device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
-                                       preshared_key=psk, address=address, iface=stored, at=core.clock.moment(),
+                                       preshared_key=psk, address=address, iface=stored_name(core, lane.name),
+                                       at=core.clock.moment(),
                                        holder=holder, gateway=gateway, twin_of=twin_of)
             if device is None:
                 raise failed(ADDRESS_BUSY)
@@ -138,7 +146,7 @@ def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
         full = limit != 0 and core.store.count(profile, state.show_new) >= limit
         if full and not add_slot:
             raise failed(NO_SEAT)
-        device = birth(core, profile=profile, name=name, lane=lane, prefix=prefix, stored="")
+        device = birth(core, profile=profile, name=name, lane=lane, prefix=prefix)
         if full:
             try:
                 limit = int(core.users.limit_raise(profile, core.store.count(profile, state.show_new),
@@ -178,8 +186,7 @@ def admin_device(core: Core, again: bool) -> Device:
                 raise failed(ISSUED)
             lane = peering.lanes()[0]
             if asked is not None and asked[0] == lane.name:
-                device = birth(core, profile=prof.id, name="", lane=lane, prefix=asked[1], stored="",
-                               bootstrap=True)
+                device = birth(core, profile=prof.id, name="", lane=lane, prefix=asked[1], bootstrap=True)
                 break
         # выдавать нужно, а подсети нет: спросить её вне замка и пройти проверки заново
         asked = (lane.name, peering.prefix(lane.name))
@@ -189,9 +196,8 @@ def admin_device(core: Core, again: bool) -> Device:
 def quarantine(core: Core, public_key: WgKey, preshared_key: WgPriv, address: Addr4,
                iface: IfName) -> DeviceId | None:
     service = core.users.service()
-    lanes = core.peering.get().lanes()
-    stored = "" if lanes and lanes[0].name == iface else str(iface)
     with core.store.tx(immediate=True):
+        stored = stored_name(core, iface)
         if core.store.by_address(str(address)) is not None:
             return None                                  # адрес за записью устройства — решает сверка пиров
         device = core.store.insert(profile=service, name="", private_key=None, public_key=public_key,
@@ -202,4 +208,4 @@ def quarantine(core: Core, public_key: WgKey, preshared_key: WgPriv, address: Ad
         return device
 
 
-__all__ = ["add", "admin_device", "birth", "free", "quarantine"]
+__all__ = ["add", "admin_device", "birth", "free", "quarantine", "stored_name"]

@@ -116,7 +116,9 @@ class Target:
 
 @dataclass(frozen=True)
 class Wire:
-    """Запись, какой её знает ядро, — сверке пиров и опросу трафика."""
+    """Запись, какой её знает ядро, — сверке пиров и опросу трафика. `iface` — живое имя интерфейса (для ядра);
+    `main` — запись хранится на основном (пустое имя в базе): слиянию копии, где имя основного копии может
+    совпасть с именем другого интерфейса живого хоста."""
     device: DeviceId
     profile: ProfileId
     holder: ProfileId | None
@@ -126,6 +128,7 @@ class Wire:
     iface: IfName
     gateway: bool
     twin_of: DeviceId | None
+    main: bool
 
 
 @dataclass(frozen=True)

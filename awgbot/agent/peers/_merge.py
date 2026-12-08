@@ -11,8 +11,8 @@
 именем. Основной копии — её строка `main`, а нет строки — настройка `app.awg.interface` файла копии:
 копия, снятая между транзакцией финала переезда и записью настроек, по настройке взяла бы конфиг прежнего.
 Секция `[Interface]` — как есть (ключ, адрес и параметры, которые знают устройства копии), пиры — записи
-результата на основном интерфейсе (`_main_names`: пустое имя у записи всегда значит «основной»; копия без
-строки `main` — и имя её основного по настройке) ключами из `devices.secret`, ровно по правилу модели службы хоста (ключ, общий ключ, один
+результата на основном интерфейсе (`_on_main`: `Wire.main` — запись хранится на основном; копия без строки
+`main` — и записи с именем её основного по настройке) ключами из `devices.secret`, ровно по правилу модели службы хоста (ключ, общий ключ, один
 адрес `/32`). Интерфейс окна переезда (строка `moving` основы — копии) — так же из конфига копии под
 его именем, пиры — записи на нём. Фаза последняя, чтобы таблица устройств была итоговой: не вставшие
 записи копии, записи на местах текущих слотов, которые перенос не занял (их снимает шаг слотов), и
@@ -21,9 +21,10 @@
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import Wire
 from awgbot.agent.kernel.conf import Conf, place, value_in
 from awgbot.agent.kernel.merging import MergeError, Merging
 from awgbot.agent.peers.model import AWG_INTERFACE
@@ -39,12 +40,11 @@ def header(text: str) -> str:
     return "\n".join(lines[:first]).rstrip()
 
 
-def conf(text: str, devices: devices_api.Api, on: frozenset[str]) -> str:
-    """Конфиг из заголовка `text` и пиров записей на интерфейсах `on` (основному — и записи без
-    интерфейса: они стоят на основном)."""
+def conf(text: str, devices: devices_api.Api, on: Callable[[Wire], bool]) -> str:
+    """Конфиг из заголовка `text` и пиров записей, которые выбирает `on`."""
     blocks: list[str] = []
     for w in sorted(devices.wire(), key=lambda x: int(x.device)):
-        if str(w.iface) not in on:
+        if not on(w):
             continue
         s = devices.secret(w.device)
         lines = [PEER, f"PublicKey = {s.public_key}"]
@@ -84,14 +84,16 @@ def _copy_main(m: Merging, row: str | None) -> str:
         raise MergeError(str(e)) from None
 
 
-def _main_names(m: Merging, live: str, main_row: str | None) -> frozenset[str]:
-    """Имена интерфейса у записей копии, стоящих на её основном. Копия со строкой `main` (снята между транзакцией
-    финала и записью настроек) — только пустое имя (под живым именем — так его называет `devices.wire`): явное
-    носят записи не на основном, имя основного копии по её настройке — это прежний основной. Без строки — пустое и имя основного копии по её настройке (запись с явным
-    именем основного — вид баз 4.2.x) и живое имя (окно копии с именем живого основного — уже его конфиг)."""
+def _on_main(m: Merging, live: str, main_row: str | None) -> Callable[[Wire], bool]:
+    """Записи копии, стоящие на её основном. Копия со строкой `main` (5.0, снята между транзакцией финала и
+    записью настроек) — только записи основного (`Wire.main`): имя прежнего основного копии может совпасть с
+    живым, и по имени записи, оставшиеся на прежнем, стали бы пирами живого основного. Без строки — записи
+    основного и записи с именем основного копии по её настройке или с живым именем (вид баз 4.2.x; окно копии с
+    именем живого основного — уже его конфиг)."""
     if main_row:
-        return frozenset({"", live})
-    return frozenset({"", live, _copy_main(m, None)})
+        return lambda w: w.main
+    names = frozenset({live, _copy_main(m, None)})
+    return lambda w: w.main or str(w.iface) in names
 
 
 def config(devices: devices_api.Api, settings: Conf, store: Store, m: Merging, main_row: str | None = None) -> None:
@@ -102,14 +104,15 @@ def config(devices: devices_api.Api, settings: Conf, store: Store, m: Merging, m
     source = f"awg/{copy_main}.conf"
     raw = m.copy.get(source)
     if raw is not None:
-        on = _main_names(m, live, main_row)
-        m.put(f"awg/{live}.conf", conf(_text(source, raw), devices, on).encode("utf-8"))
+        m.put(f"awg/{live}.conf", conf(_text(source, raw), devices, _on_main(m, live, main_row)).encode("utf-8"))
     for row in store.rows():
         name = f"awg/{row.name}.conf"
         # окно с именем живого основного — уже его конфиг: основной важнее
         if row.role != "moving" or row.name == live or name not in m.copy:
             continue
-        m.put(name, conf(_text(name, m.copy[name]), devices, frozenset({row.name})).encode("utf-8"))
+        window = row.name
+        m.put(name, conf(_text(name, m.copy[name]), devices,
+                         lambda w: not w.main and str(w.iface) == window).encode("utf-8"))
 
 
 class Steps:

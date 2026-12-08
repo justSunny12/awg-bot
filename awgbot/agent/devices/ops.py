@@ -170,7 +170,8 @@ class Devices:
                             public_key=WgKey(str(row["public_key"])), address=Addr4(str(row["address"])),
                             iface=core.iface(row["iface"], lanes), gateway=bool(row["is_gateway"]),
                             # висячая ссылка (первой записи уже нет) — «пары нет», как у `Core.device`
-                            twin_of=int(first) if first is not None and int(first) in ids else None))
+                            twin_of=int(first) if first is not None and int(first) in ids else None,
+                            main=not str(row["iface"] or "")))
         return out
 
     def pair(self, device: DeviceId) -> builtins.list[Device]:

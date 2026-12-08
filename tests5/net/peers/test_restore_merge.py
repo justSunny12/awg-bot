@@ -117,8 +117,8 @@ def test_a_record_of_a_420_style_copy_on_its_main_awg0_is_a_peer_of_the_live_mai
 
 def test_the_main_of_the_copy_is_its_main_row_while_its_settings_lag(tmp_path):
     """Копия 5.0 снята между транзакцией финала переезда и записью настроек: настройка копии ещё называет прежний
-    «awg0», строка `main` — «awg5». Основной копии — по строке; записи, оставшиеся на прежнем «awg0», пирами
-    живого основного «awg1» не становятся — только записи с пустым именем."""
+    «awg0», строка `main` — «awg5». Основной копии — по строке; живой основной зовётся как прежний основной копии
+    «awg0», но записи, оставшиеся на прежнем, пирами живого основного не становятся — только записи основного."""
     head5 = "[Interface]\nPrivateKey = DUMMY\nAddress = 10.8.5.1/24\n# promoted"
 
     def promoted(copy, live):
@@ -127,13 +127,8 @@ def test_the_main_of_the_copy_is_its_main_row_while_its_settings_lag(tmp_path):
         C.write(copy, "UPDATE devices SET iface = 'awg0' WHERE id = 3")
         C.write(copy, "UPDATE devices SET iface = '' WHERE id = 4")
     files = dict(FILES, **{"awg/awg5.conf": (head5 + "\n\n" + STALE).encode()})
-    name, live_doc = _settings("awg1")
-
-    def live(etc):
-        (etc / name).parent.mkdir(parents=True, exist_ok=True)
-        (etc / name).write_bytes(live_doc)
-    got = C.merge(tmp_path, S.by_name("clean_same"), before=promoted, files=files, etc=live)
-    head, blocks = core_conf.split(got.m.files["awg/awg1.conf"].decode())
+    got = C.merge(tmp_path, S.by_name("clean_same"), before=promoted, files=files)
+    head, blocks = core_conf.split(got.m.files["awg/awg0.conf"].decode())
     assert head == head5, "основной копии взят по её отставшей настройке"
     left = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface = 'awg0'")
     want = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface = '' ORDER BY id")

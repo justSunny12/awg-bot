@@ -111,8 +111,8 @@ def restart_tick(c: Ctx) -> None:
 
 def after_restart(c: Ctx) -> None:
     """Шаг старта: перезапуск после завершения состоялся — отметка прочь, администратору — какой интерфейс стал
-    основным; прежний основной гаснет (не погас — отметка повышения остаётся, гашение повторяют старт и такт
-    наблюдения: непогашенный он числился бы окном следующего переезда)."""
+    основным; прежний основной гаснет и уходит с записями на нём (`retire_old`; не вышло — строка `old` у
+    `peers` стоит, повторяют старт и такт наблюдения; окном переезда он не числится и до гашения)."""
     iface = c.store.restart()
     if iface:
         fields: dict[str, object] = {"interface": iface}
@@ -129,28 +129,36 @@ def after_restart(c: Ctx) -> None:
 
 
 def retire_old(c: Ctx) -> None:
-    """Прежний основной после повышения (роль `old` у `peers`): адрес резолвера его подсети — прочь ещё раз
-    (отказ снятия на финале иначе остался бы навсегда), интерфейс — погасить, записи, оставшиеся на нём, — снять
-    (`devices.forget`: пира нет — интерфейса нет). Не погас — записи остаются, повтор тактом. До перезапуска
-    (отметка ожидания стоит) не трогается — процесс ещё считает его основным."""
+    """Прежний основной после повышения (строка `old` у `peers`): погасить (уже не в ядре — гашение не
+    повторяется), затем снять адрес резолвера его подсети ещё раз (отказ снятия на финале иначе остался бы
+    навсегда), записи, оставшиеся на нём, — `devices.forget` (пира нет — интерфейса нет), и последней — строку
+    (`peers.iface_drop`). Гашение отказало — повтор тактом, резолвер не трогается; обрыв или отказ на записях —
+    строка стоит, повтор доснимет записи. До перезапуска (отметка ожидания стоит) не трогается — процесс ещё
+    считает его основным."""
     if c.store.restart():
         return
     for one in c.peers.ifaces():
         if one.role != "old":
             continue
+        name = one.name
         try:
-            c.resolver.moving_promote(one.name)
+            if c.peers.live_addrs(name):
+                c.peers.iface_retire(name)
         except (ApiError, HostRefused) as e:
-            log.warning("переезд: адрес резолвера прежнего интерфейса %s не снят: %s", one.name, e)
-        try:
-            c.peers.iface_retire(one.name)
-        except (ApiError, HostRefused) as e:
-            log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", one.name, e)
+            log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", name, e)
             continue
-        for d in c.devices.all():
-            if str(d.iface) == str(one.name):
-                c.devices.forget(d.id)
-                log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, one.name)
+        try:
+            c.resolver.moving_promote(name)
+        except (ApiError, HostRefused) as e:
+            log.warning("переезд: адрес резолвера прежнего интерфейса %s не снят: %s", name, e)
+        try:
+            for d in c.devices.all():
+                if str(d.iface) == str(name):
+                    c.devices.forget(d.id)
+                    log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, name)
+            c.peers.iface_drop(name)
+        except Exception as e:                              # noqa: BLE001 — такт наблюдения идёт дальше
+            log.warning("переезд: записи прежнего интерфейса %s сняты не все (повтор — тактом): %s", name, e)
 
 
 def needed(c: Ctx) -> None:

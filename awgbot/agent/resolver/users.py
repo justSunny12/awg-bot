@@ -123,6 +123,10 @@ class UsersDns:
 
     def moving_start(self, iface: IfName) -> Addr4 | None:
         if not self.for_moving():
+            # адрес двойников прошлого включения (отмена его не снимает) выдал бы двойникам свой резолвер, а
+            # финал переписал бы выбор администратора «публичный»
+            if str(self._conf.get(MOVING_DNS) or "").strip():
+                self._conf.put(MOVING_DNS, "")
             self._window_listen(iface)
             return None
         found = _common.iface_of(self._peers, iface)

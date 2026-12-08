@@ -43,8 +43,7 @@ def twin_add(core: Core, device: DeviceId, iface: IfName) -> DeviceId:
             if prefix is not None:
                 holder = origin["holder_client_id"]
                 return birth(core, profile=int(origin["client_id"]), name=str(origin["name"]), lane=lane,
-                             prefix=prefix, stored="" if lane == lanes[0] else str(iface),
-                             holder=None if holder is None else int(holder), gateway=bool(origin["is_gateway"]),
+                             prefix=prefix, holder=None if holder is None else int(holder), gateway=bool(origin["is_gateway"]),
                              twin_of=int(origin["id"]))
         # двойник нужен, а подсети нет: срок чтения службы хоста замок выдачи не держит — спросить вне
         # замка и пройти проверки заново

@@ -62,6 +62,9 @@ class Peers:
     def iface_promote(self, iface: IfName) -> None:
         self._window.promote(iface)
 
+    def iface_drop(self, iface: IfName) -> bool:
+        return self._window.drop(iface)
+
     def iface_retire(self, iface: IfName) -> bool:
         return self._window.retire(iface)
 
