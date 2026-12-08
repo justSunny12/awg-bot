@@ -298,7 +298,7 @@ def test_uninstall_takes_the_units_away_and_gives_the_part_folders_to_root_befor
         "systemctl() { _j systemctl $*; }; userdel() { _j userdel $*; }; chown() { _j chown $*; }",
         "rm() { _j rm $*; }; cp() { _j cp; exit 0; }; mkdir() { :; }; mktemp() { echo /nonexistent; }",
         "require_root() { :; }; confirm() { return 0; }; warn() { :; }; log() { :; }; ok() { :; }",
-        "install_role() { echo server; }; update_guard_disarm() { :; }",
+        "install_role() { echo server; }; update_guard_disarm() { :; }; prev_data_gone() { :; }",
         _func(CLI, "cmd_uninstall"), GATE_OFF, "cmd_uninstall"])
     r = _bash(prog)
     assert r.returncode == 0, r.stderr

@@ -57,6 +57,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
         f'SELF_PATH="{inst}/awg-bot.sh"; SELF_DIR="{inst}"',
         f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
+        "prev_data_gone() { :; }",
         "userdel() { :; }",
         'warn() { echo "WARN $*" >&2; }; ok() { :; }; log() { :; }',
         # exec — журнал: настоящий хвост на машине прогона не запускается

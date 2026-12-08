@@ -184,7 +184,7 @@ def _uninstall(tmp: Path, *, yes: bool = False, jobs_rc: int = 0, lock_rc: int =
     prog = "\n".join(["set -uo pipefail", h.stubs(), f'STEPS="{steps}"', AT, GLOBALS,
                       'die() { echo "DIE $*" >&2; exit 1; }', "require_root() { :; }",
                       f'confirm() {{ _at confirm; _j confirm; return {0 if yes else 1}; }}', f'AGENT_CONF="{tmp}/agent"',
-                      *(sh_func(SRC, n) for n in (*GATE, *GUARD)), "UPDATE_LOCK_MINE=0",
+                      *(sh_func(SRC, n) for n in (*GATE, *GUARD)), "UPDATE_LOCK_MINE=0", "prev_data_gone() { :; }",
                       _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
     r = _bash(prog, lk.env)
     # вопрос о таймере сторожа — чтение, не изменение; rm — подставной журнал обвязки

@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import os
 import re
 import shutil
 from pathlib import Path
@@ -101,6 +100,8 @@ def test_every_move_of_the_return_sees_the_database_the_core_env_and_the_gateway
 def test_settings_added_after_the_snapshot_go_and_directories_get_the_snapshot_mode_and_owner(tmp_path):
     host = _Cross(tmp_path)
     (host.etc / "agent").chmod(0o750)
+    # владелец — каталога снимка, а не процесса: группу нового каталога BSD берёт от родителя
+    own = (host.etc / "agent").stat()
     modes = {str(p.relative_to(host.etc)): p.stat().st_mode & 0o777 for p in sorted(host.etc.rglob("*"))}
     files = host.state()["etc"]
     host.sealed()
@@ -113,7 +114,7 @@ def test_settings_added_after_the_snapshot_go_and_directories_get_the_snapshot_m
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.state()["etc"] == files and not (host.etc / "fresh").exists()
     assert {str(p.relative_to(host.etc)): p.stat().st_mode & 0o777 for p in sorted(host.etc.rglob("*"))} == modes
-    assert f"chown {os.getuid()}:{os.getgid()} {host.etc / 'agent'}" in _calls(host), _calls(host)
+    assert f"chown {own.st_uid}:{own.st_gid} {host.etc / 'agent'}" in _calls(host), _calls(host)
 
 
 def test_a_link_to_a_directory_in_place_of_a_settings_file_is_replaced_not_entered(tmp_path):
