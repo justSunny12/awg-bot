@@ -332,12 +332,12 @@ def test_a_start_step_failing_midway_leaves_the_tick_to_complete_the_generation(
     w.rebuild()
     w.peers.api.reset("iface_names").raises("iface_names", RuntimeError("DUMMY")).answer_with(
         "iface_names", lambda: [i.name for i in w.peers._ifaces() if i.role != "old"])
-    with pytest.raises(RuntimeError):
-        w.start("migration")
+    w.start("migration")
     _put_back(w)
     w.tick("migration.watch")
     assert w.host.gen == {"applied": 2, "target": None}, "сбой шага старта оставил такт без доводки поколения"
-    assert migration_serves("Generation", w.migration).protocol_id(NEXT) == PROTO
+    assert w.configs.calls_of("protocol_put") == [{"value": PROTO}]
+    assert w.migration.state().restart is None and w.peers.old == [], "такт не довёл исход и гашение"
 
 
 def test_a_failed_drop_of_the_marks_schedules_the_restart(make, monkeypatch):
@@ -390,3 +390,19 @@ def test_a_failed_promotion_word_is_repeated_once_by_the_tick(make, monkeypatch)
     assert [e.fields["interface"] for e in w.mig_events.of("evt_migration_promoted")] == [NEXT], \
         "такт не повторил слово о повышении или сказал его дважды"
     assert w.migration.state().restart is None and w.peers.old == [], "отметка не снята или прежний не погашен"
+
+
+def test_a_failed_names_read_on_the_start_is_decided_by_the_first_tick(make):
+    w = make(supply=(2, PROTO))
+    p, _ = _moving(w)
+    _admin(w, w.migration.finish)
+    w.rebuild()
+    w.peers.api.reset("iface_names").raises("iface_names", RuntimeError("DUMMY")).answer_with(
+        "iface_names", lambda: [i.name for i in w.peers._ifaces() if i.role != "old"])
+    w.start("migration")
+    assert w.mig_events.of("evt_migration_promoted") == [] and w.migration.state().restart == NEXT
+    w.tick("migration.watch")
+    w.tick("migration.watch")
+    assert [e.fields["interface"] for e in w.mig_events.of("evt_migration_promoted")] == [NEXT], \
+        "такт не разобрал исход завершения или сказал слово дважды"
+    assert w.migration.state().restart is None and _add(w, p), "ожидание перезапуска держит выдачу устройств"

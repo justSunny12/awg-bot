@@ -157,7 +157,18 @@ def after_restart(c: Ctx) -> None:
     строка `old` у `peers` стоит, повторяют старт и такт наблюдения; окном переезда он не числится и до гашения)."""
     # доводки — первыми в памяти: сбой посреди шага не должен оставить такт без них на всю жизнь процесса (лишнее —
     # одно чтение отметки первым тактом, доводка флаг гасит)
-    c.tail.gen = c.tail.old = True
+    c.tail.gen = c.tail.old = c.tail.decide = True
+    alone("исход завершения не разобран", lambda: decide(c))
+    if c.tail.tell is not None:
+        alone("слово о повышении", lambda: tell(c))
+    alone("запись поколения", lambda: _gen.tail(c))
+    alone("гашение прежнего основного", lambda: retire_old(c))
+
+
+def decide(c: Ctx) -> None:
+    """Разбор отметки ожидания перезапуска: основной — тот, что в ней, — слово о повышении (`tell`); не он — обе
+    отметки прочь без слова. Сбой — повторяет такт наблюдения по памяти (`Tail.decide`), а не перезапуск: стойкий
+    сбой дал бы петлю перезапусков, а отметка до разбора держит выдачу устройств."""
     iface = c.store.restart()
     if iface:
         names = c.peers.iface_names()                   # основной первым — без службы хоста
@@ -171,15 +182,13 @@ def after_restart(c: Ctx) -> None:
             # адрес DNS — украшение слова: его отказ не должен держать отметку (выдача устройств ждёт её снятия)
             alone("резолвер пользователей не прочитан", dns)
             c.tail.tell = (iface, got[0] if got else "")
-            alone("слово о повышении", lambda: tell(c))
         else:
             with c.store.tx():
                 c.store.restart_put("", "")
                 c.store.gen_due_put(None)
             log.warning("переезд: %s основным не стал (остановка посреди завершения) — окно остаётся, повысят "
                         "следующие включение и завершение", iface)
-    alone("запись поколения", lambda: _gen.tail(c))
-    alone("гашение прежнего основного", lambda: retire_old(c))
+    c.tail.decide = False
 
 
 def tell(c: Ctx) -> None:
@@ -246,4 +255,4 @@ def needed(c: Ctx) -> None:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
 
 
-__all__ = ["Promoted", "after_restart", "alone", "tell", "needed", "promote", "restart_tick"]
+__all__ = ["Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]
