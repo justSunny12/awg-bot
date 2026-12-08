@@ -9,9 +9,8 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import STORE_TZ
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing import doctor as doctor_mod
-from awgbot.agent.routing import engine, lists, sync
+from awgbot.agent.routing import deploy, engine, lists, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.access import grants, subject
 from awgbot.agent.routing.domains import ops as domains_ops
@@ -76,7 +75,7 @@ class Routing:
 
     # ── доступ целиком ───────────────────────────────────────────────────────
     def engine(self) -> Engine:
-        return engine.engine(self._core)
+        return engine.engine(self._core, deploy.deploy(self._core))
 
     def active(self) -> Active:
         c = self._core
@@ -107,22 +106,14 @@ class Routing:
     def doctor(self) -> Doctor:
         return doctor_mod.doctor(self._core)
 
-    def provision(self) -> None:
-        c = self._core
-        engine.provision(c)
-        # обвязка встала: включённый доступ работает с этого вызова, а не со следующего такта сверки; первое
-        # развёртывание (линк процессу ещё не известен) сверка пропускает сама. Шаги прошли и линк записан —
-        # отказ сверки развёртывание не отменяет, её доведёт такт
-        try:
-            sync.reconcile(c)
-        except (HostRefused, ApiError) as e:
-            log.warning("routing: сверка после развёртывания: %s", e)
+    def provision(self) -> Engine:
+        return deploy.provision(self._core)
 
     def enabled_put(self, on: bool) -> Engine:
         c = self._core
         c.conf.put(ENABLED, bool(on))
         sync.reconcile(c)
-        return engine.engine(c)
+        return engine.engine(c, deploy.deploy(c))
 
     def probe(self) -> Probe | None:
         c = self._core

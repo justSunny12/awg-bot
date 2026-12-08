@@ -1,6 +1,6 @@
 """Восстановление на новый сервер с просьбой развернуть обвязку доступа через шлюзы — на собранной роли сервера:
-такт `backups.restore_provision` разворачивает обвязку, выключатель доступа и файл настроек остаются такими, какими
-пришли из копии; включённый доступ получает наборы и правила тем же тактом.
+такт `backups.restore_provision` принимает развёртывание обвязки, такт `routing.provision` его доводит, выключатель доступа и файл настроек остаются такими, какими
+пришли из копии; включённый доступ получает наборы и правила тем же ходом.
 
 Цена ошибки: копия с выключенным доступом после восстановления включает его сама (в прежнем выпуске — нет);
 включённый доступ после развёртывания не работает до следующего такта сверки.
@@ -40,6 +40,7 @@ async def test_the_restore_provision_keeps_the_switch_of_the_copy(tmp_path, monk
         text = conf.read_text()
         n0 = len(agent.host.calls)
         await asyncio.to_thread(agent.tick, "backups.restore_provision")
+        await asyncio.to_thread(agent.tick, "routing.provision")     # исход принятого развёртывания доводит такт
         ops = [c.op for c in agent.host.calls[n0:]]
         got = rt.engine()
         assert "route.provision_result" in ops, "обвязка не развёрнута"

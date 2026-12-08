@@ -228,6 +228,32 @@ def _err(s: Shown) -> str:
     return line + "\n\n" if line else ""
 
 
+# слова прежнего выпуска: хвост о перезапуске и кнопки после удачи — дело экрана по `Engine.awake`
+PROVISIONED: Final = "✅ РФ-доступ развёрнут на сервере, линк поднят"
+PROVISION_FAILED: Final = "⚠️ РФ-доступ не развёрнут"
+PROVISION_TAIL: Final = ("Ничего наполовину не осталось: следующий запуск начнёт с того же места. "
+                         "Частая причина — нет пакета dnsmasq в репозиториях образа")
+
+
+@template(ev.evt_regionalRouting_provision, variants=["done"])
+def _provisioned(s: Shown) -> str:
+    return PROVISIONED
+
+
+@template(ev.evt_regionalRouting_provision, variants=["failed"])
+def _provision_failed(s: Shown) -> str:
+    codes = " · ".join(f"<code>{_e(v)}</code>" for v in (text(s, "reason"), text(s, "step"), text(s, "cause")) if v)
+    lines = [PROVISION_FAILED, ""]
+    if codes:
+        lines.append(codes)
+    line = os_line(s)
+    if line:
+        lines.append(line)
+    if text(s, "reason") == "script":
+        lines += ["", PROVISION_TAIL]
+    return "\n".join(lines).rstrip("\n")
+
+
 @template(ev.evt_regionalRouting_lists_source_restored)
 def _src_ok(s: Shown) -> str:
     return SRC_OK.format(url=_e(text(s, "url")), n=_count(s))

@@ -6,6 +6,8 @@ from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.fw import api as fw_api
+from awgbot.core.job import api as job_api
+from awgbot.core.job.model import Started
 from awgbot.core.fw.model import AcctImage
 from awgbot.core.route import api as route_api
 from awgbot.core.route.model import (PROVISION_S, DomainList, Facts, HostParams, PolicyResult, PolicyState, Probe,
@@ -76,10 +78,15 @@ class Core:
     def host_put(self, params: HostParams) -> bool:
         return bool(self._route.host_put(params))
 
-    def provision(self, keepalive: str) -> Provisioned:
-        started = self._route.provision(keepalive)
-        wait(self._client, started, PROVISION_S, monotonic=self._monotonic)
-        return self._route.provision_result(started.job)
+    def provision_start(self, keepalive: str) -> str:
+        return str(self._route.provision(keepalive).job)
+
+    def provision_wait(self, job: str) -> Provisioned:
+        wait(self._client, Started(job=job), PROVISION_S, monotonic=self._monotonic)
+        return self._route.provision_result(job)
+
+    def provisioning(self) -> bool:
+        return any(j.kind == "routeprov" for j in self._client.of("job", job_api.Api).running())
 
 
 __all__ = ["Core"]

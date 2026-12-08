@@ -540,9 +540,10 @@ keys = [
     "routing_lists_next", "routing_lists_updated_at", "routing_lists_cache", "routing_host_boot_id",
     "rt_infra_bad", "rt_infra_announced",
     "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",
+    "routing_deploy",
 ]
-# живость линков — замер этого хоста
-backup = { routing_host_boot_id = "current", routing_lists_cache = "out", routing_link_ok = "current" }
+# живость линков — замер этого хоста; развёртывание обвязки — задание этого хоста
+backup = { routing_host_boot_id = "current", routing_lists_cache = "out", routing_link_ok = "current", routing_deploy = "current" }
 data = ["routing_active_gateway", "routing_manual_hold"]
 
 # расхождение порта SSH и незакрытый вход — увиденное на этом хосте

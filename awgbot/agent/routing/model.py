@@ -13,7 +13,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
-from awgbot.proto.types import Max, Min, Moment, Net4, Seconds
+from awgbot.proto.types import Max, Min, Moment, Net4, Seconds, SysText
 
 Domain = Annotated[str, Min(1), Max(253)]
 Entry = Annotated[str, Min(1), Max(253)]                 # запись личного списка, как ввёл человек (до разбора)
@@ -23,9 +23,9 @@ Count = Annotated[int, Min(0)]
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
 Standing = Literal["alive", "unavailable", "dead", "unknown"]
 # почему доступ не работает: обвязка не развёрнута / выключен администратором / слотов нет / самопроверка обвязки
-# не прошла (`Engine.layer`) / обвязка разворачивается — итог восстановления из копии просил её развернуть, а
-# развёртывание после старта агента ещё не кончилось (отказ самопроверки до тех пор — не поломка, а ещё не
-# развёрнутое; кончилось отказом — снова `selfcheck`)
+# не прошла (`Engine.layer`) / обвязка разворачивается — кем бы ни начато: идёт принятое развёртывание
+# (`Engine.deploy`) либо итог восстановления из копии просил её развернуть, а развёртывание после старта агента ещё
+# не принято (не развёрнутое и отказ самопроверки до тех пор — не поломка; кончилось отказом — снова прежняя причина)
 WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck", "provisioning"]
 # слой самопроверки обвязки, на котором она встала:
 # no_ip — нет `ip`; no_table — таблица транзита nftables недоступна (виртуализация уровня ОС); no_dnsmasq — резолвер
@@ -44,6 +44,34 @@ SwitchWhy = Literal["down", "path", "line"]
 SubjectState = Literal["off", "down", "up"]
 SourceBad = Literal["down", "gone", "empty"]
 DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
+# отказ развёртывания: script — шаг отказал; base_link — шаги прошли, линк обвязки не записан; interrupted — задание
+# оборвано, итог не узнан, а обвязка по факту не стоит
+DeployWhy = Literal["script", "base_link", "interrupted"]
+# шаг развёртывания — те же слова, что у службы хоста (`core.route.model.ProvStep`; договор агента её типов не
+# берёт — сверка тестом); исход шага, если не прошёл
+DeployStep = Literal["unit", "apt", "host", "pin", "link"]
+DeployEnd = Literal["refused", "timeout"]
+StepWhy = Annotated[str, Min(1), Max(64)]               # причина отказа шага — код службы хоста (`core.model.Why`)
+# записи личного списка пачкой — с запасом над потолком `app.routing.user_domains_max`
+Entries = Annotated[list[Entry], Max(1000)]
+
+
+@dataclass(frozen=True)
+class Deploy:
+    """Развёртывание обвязки. `running` — принято в момент `since` и идёт. `failed` — последнее кончилось отказом в
+    момент `at`; запись стоит до следующего принятого развёртывания. Отказ: `script` — шаг `step` отказал (`end`,
+    `ran_why` — исход и причина шага, `detail` — хвост вывода); `base_link` — шаги прошли, линк обвязки не записан
+    (`detail` — слово системы); `interrupted` — задание оборвано, итог не узнан, а обвязка по факту не стоит
+    (`layer` — слой самопроверки)."""
+    state: Literal["running", "failed"]
+    since: Moment
+    at: Moment | None
+    why: DeployWhy | None
+    step: DeployStep | None
+    end: DeployEnd | None
+    ran_why: StepWhy | None
+    layer: SelfcheckCode | None
+    detail: SysText
 
 
 @dataclass(frozen=True)
@@ -52,7 +80,8 @@ class Engine:
     сразу: развёрнутая обвязка без линка — развёртывание не дошло до записи); `enabled` — включён администратором; `working` —
     работает (`why` — код, когда нет; `layer`, `net` — слой самопроверки и подсеть, когда `why = selfcheck`; при
     `why = provisioning` их нет: слой ещё разворачивается);
-    `passing` — трафик проходит по последнему замеру такта."""
+    `passing` — трафик проходит по последнему замеру такта; `deploy` — идущее развёртывание либо последний отказ
+    (`None` — ни того, ни другого)."""
     provisioned: bool
     awake: bool
     enabled: bool
@@ -61,6 +90,7 @@ class Engine:
     layer: SelfcheckCode | None
     net: Net4 | None
     passing: bool
+    deploy: Deploy | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +136,10 @@ class Grant:
 class DeviceSwitch:
     device: DeviceId
     on: bool
+
+
+# переключатели пачкой — два интерфейса по /24 в окне переезда
+DeviceSwitches = Annotated[list[DeviceSwitch], Max(512)]
 
 
 @dataclass(frozen=True)
@@ -281,14 +315,10 @@ RemarkCode = Literal["routing_down", "active_down", "standby_down"]
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NO_SLOT: Final = "no_slot"
 NO_DEVICE: Final = "no_device"
-BUSY: Final = "busy"                                     # идёт автоматическое переключение — повторить через секунды
+SWITCHING: Final = "switching"                           # `busy{why}`: идёт автоматическое переключение — повторить
 NOT_ALLOWED: Final = "not_allowed"                       # владельцу устройства (профилю списка) доступ не разрешён
 GATEWAY: Final = "gateway"                               # устройству в слоте шлюза доступ не включается
 LINE: Final = "line"                                     # шлюз слота другой линии выпуска — в выбор не входит (`data.slot`)
-SCRIPT: Final = "script"                                 # развёртывание отказало: `data.step` — `core.route.model.ProvStep`,
-                                                         # `data.end`, `data.ran_why`, `data.detail` (SysText)
-BASE_LINK: Final = "base_link"                           # обвязка развёрнута, а линк обвязки не записан
-                                                         # в настройки (`data.os`): доступ не включён
 # отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
 
 UP_STREAK: Final = 3                                     # хороших замеров подряд: «стабильно жив»

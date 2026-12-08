@@ -1,5 +1,5 @@
 """_host — сторона хоста модуля routing: таблица транзита и политика маршрутизации у службы хоста
-(`route.*`), развёртывание обвязки заданием.
+(`route.*`), развёртывание обвязки заданием: запуск, ожидание итога, «идёт ли».
 
 Служба хоста держит образ таблицы транзита и политики целиком и после каждой правки приводит к нему ядро
 одной операцией; правка, не меняющая образ, хост не трогает. Что из образа политики не встало (линк слота
@@ -16,7 +16,25 @@ from awgbot.core.route.model import (DomainList, Facts, HostParams, PolicyResult
                                      Provisioned, Rule, State)
 
 
-class Host(Protocol):
+class Deploying(Protocol):
+    """Развёртывание обвязки заданием: запуск, ожидание итога, «идёт ли»."""
+
+    def provision_start(self, keepalive: str) -> str:
+        """Запустить развёртывание обвязки заданием (`route.provision`); ответ — номер задания. `keepalive` — период
+        поддержания связи линка."""
+        ...
+
+    def provision_wait(self, job: str) -> Provisioned:
+        """Дождаться итога задания (до `route.model.PROVISION_S` с запасом) и прочитать его
+        (`route.provision_result`). Номер службе хоста неизвестен — `invalid{why: unknown}` как есть."""
+        ...
+
+    def provisioning(self) -> bool:
+        """Идёт ли задание развёртывания (`job.running` называет вид `routeprov`)."""
+        ...
+
+
+class Host(Deploying, Protocol):
     # ── таблица транзита ─────────────────────────────────────────────────────
     def dst_ensure(self, name: str) -> bool: ...
 
@@ -63,15 +81,10 @@ class Host(Protocol):
         таблицы нет — `None`."""
         ...
 
-    # ── развёртывание ────────────────────────────────────────────────────────
+    # ── значения обвязки ─────────────────────────────────────────────────────
     def host_put(self, params: HostParams) -> bool:
         """Значения обвязки хоста целиком (`route.host_put`); `False` — те же."""
         ...
 
-    def provision(self, keepalive: str) -> Provisioned:
-        """Развернуть обвязку заданием и дождаться итога (до `route.model.PROVISION_S` с запасом); `keepalive` —
-        период поддержания связи линка."""
-        ...
 
-
-__all__ = ["Host"]
+__all__ = ["Deploying", "Host"]

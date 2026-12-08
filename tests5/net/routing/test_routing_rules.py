@@ -53,7 +53,8 @@ def test_the_module_owns_exactly_its_events():
         "evt_regionalRouting_access_granted", "evt_regionalRouting_access_revoked",
         "evt_regionalRouting_apply_failed", "evt_regionalRouting_apply_restored",
         "evt_regionalRouting_gateway_switched", "evt_regionalRouting_lists_source_restored",
-        "evt_regionalRouting_lists_update_failed", "evt_regionalRouting_restored",
+        "evt_regionalRouting_lists_update_failed", "evt_regionalRouting_provision",
+            "evt_regionalRouting_restored",
         "evt_regionalRouting_standby_down", "evt_regionalRouting_standby_up", "evt_regionalRouting_unavailable"])
 
 

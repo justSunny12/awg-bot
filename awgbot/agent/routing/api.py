@@ -16,7 +16,12 @@
 Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «не узнать» отрицательным фактом не
 становится.
 
-Модуль объявляет ядру (`routing/build.py` → `Built`): такты `routing.liveness`, `routing.sync`, `routing.lists` (поход
+Развёртывание обвязки — долгая операция: `provision` принимает и отвечает состоянием, исход доводит такт
+`routing.provision` и говорит событием `evt_regionalRouting_provision` (`done` / `failed`, ключ обновляемого
+сообщения `provision`) — ровно одним на принятое развёртывание, и после перезапуска агента тоже.
+
+Модуль объявляет ядру (`routing/build.py` → `Built`): такты `routing.liveness`, `routing.sync`, `routing.provision`,
+`routing.lists` (поход
 за общими списками — по сроку `routing_lists_next`, а при пустом кэше — сразу: кэш списков — память процесса, и первый
 такт после старта качает списки, не дожидаясь срока), `routing.feeds`; шаг старта `routing.cold_start`; замечания
 (`RemarkCode`); логические имена `routing.apply_told`; реакцию на `app.routing.enabled`. Исполняет порты нижних (`routing/serves.py`): `slots.Traffic` (`active`,
@@ -29,21 +34,24 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
-from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Doctor, Domain, DomainsAdded, Engine, Entry,
-                                        Grant, Lists, Monitor, Probe, SlotHealth, Subject, Switch)
+from awgbot.agent.routing.model import (Active, Changed, DeviceSwitches, Doctor, Domain, DomainsAdded, Engine,
+                                        Entries, Grant, Lists, Monitor, Probe, SlotHealth, Subject, Switch)
+from awgbot.agent.users.model import ProfileSet
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.proto.ops import act, read
 
 
 class Api(Protocol):
     # ── доступ целиком ───────────────────────────────────────────────────────
-    @read
+    @read(time="apply")
     @rule(ADMINS)
     def engine(self) -> Engine:
         """Развёрнут ли, записан ли линк обвязки, включён ли, работает ли. Самопроверка обвязки — из памяти: к службе
-        хоста идут первый вызов, вызов после обновления списков и перепроверка отрицательного вердикта по сроку (60 →
-        300 с). Пока идёт развёртывание обвязки после восстановления из копии (порт `Provisioning`), отказ
-        самопроверки — `why = provisioning`."""
+        хоста идут шаг старта, вызов после обновления списков или развёртывания и перепроверка отрицательного
+        вердикта по сроку (60 → 300 с); ответ «не узнать» прежнее «работает» не затирает. Пока обвязка
+        разворачивается — идёт принятое развёртывание (`deploy`) либо развёртывание после восстановления из копии
+        ещё не принято (порт `Provisioning`), — не развёрнутая обвязка и отказ самопроверки — `why = provisioning`.
+        `deploy` — идущее развёртывание либо последний отказ."""
 
     @read
     @rule(ADMINS)
@@ -77,12 +85,17 @@ class Api(Protocol):
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
-    def provision(self) -> None:
-        """Развернуть обвязку доступа через шлюзы (`route.provision` → `job.wait` до 2 400 с →
-        `route.provision_result`). Шаг отказал — `failed{why: script, step, end, ran_why, detail}`; шаги прошли, а линк
-        обвязки не записан (`slots.base_link_put`) — `failed{why: base_link, os}`; идёт такое же развёртывание —
-        `unavailable{via: core, code: busy, why: job}`. Выключатель доступа не трогает (`enabled_put`). После удачи —
-        сверка наборов и правил этим же вызовом; её отказ — строка журнала, не отказ операции."""
+    def provision(self) -> Engine:
+        """Принять развёртывание обвязки доступа через шлюзы: запись «идёт», задание `route.provision` запущено,
+        ответ — состояние (`Engine.deploy` — `running`, прежний отказ замещён). Идёт принятое развёртывание —
+        `busy{why: job, kind: routeprov}`, второго задания нет. Отказ входа службы хоста (нет скриптов, идёт
+        установка, …) — её общей формой сразу, записи нет, события не будет; ответ на запуск не узнан — тот же
+        отказ, но запись стоит: исход доведёт такт, повтор ответит `busy`. Исход — такт `routing.provision` (ждёт
+        задание до `route.model.PROVISION_S`) событием `evt_regionalRouting_provision`: `done` — шаги прошли и линк
+        обвязки записан (`slots.base_link_put`), затем сверка наборов и правил (её отказ — строка журнала);
+        `failed` — `script` (шаг отказал), `base_link` (линк не записан), `interrupted` (итог не узнан, обвязка по
+        факту не стоит); отказ остаётся в `Engine.deploy` до следующего принятого. Выключатель доступа не трогает
+        (`enabled_put`)."""
 
     @act
     @rule(ADMINS, via=CHAT)
@@ -100,7 +113,8 @@ class Api(Protocol):
     @rule(ADMINS, via=CHAT)
     def switch(self, slot: SlotId) -> None:
         """Переложить трафик на слот рукой. Слот уже несёт трафик — ничего. Нет слота — `failed{why: no_slot}`; шлюз
-        слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `failed{why: busy}`. События нет:
+        слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `busy{why: switching}` (под ключом
+        не хранится: повтор тем же вызовом исполнится). События нет:
         о своём действии администратору не говорится."""
 
     @act(time="script")
@@ -137,7 +151,7 @@ class Api(Protocol):
 
     @act
     @rule(ADMINS, via=CHAT)
-    def grants_put(self, profiles: list[ProfileId], allowed: bool) -> Changed:
+    def grants_put(self, profiles: ProfileSet, allowed: bool) -> Changed:
         """Разрешение администратора профилям. Выдача включает доступ на всех устройствах профиля сразу, переданных
         тоже; отзыв гасит действие, не трогая переключателей. Тем, у кого разрешение сменилось, — события
         `evt_regionalRouting_access_granted` / `_revoked` (владельцу и держателям его переданных устройств)."""
@@ -159,7 +173,7 @@ class Api(Protocol):
 
     @act
     @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
-    def subject_put(self, profile: ProfileId, changes: list[DeviceSwitch]) -> int:
+    def subject_put(self, profile: ProfileId, changes: DeviceSwitches) -> int:
         """Переключатели устройств субъекта одной сверкой наборов; в окне переезда — вместе с двойником. Пачка
         проверяется целиком до записи: устройство другого субъекта — `denied{why: owner}`; включение при
         неразрешённом владельце — `failed{why: not_allowed, device}`; устройство в слоте шлюза — `failed{why:
@@ -173,7 +187,7 @@ class Api(Protocol):
 
     @act
     @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
-    def domains_add(self, profile: ProfileId, entries: list[Entry]) -> DomainsAdded:
+    def domains_add(self, profile: ProfileId, entries: Entries) -> DomainsAdded:
         """Добавить адреса пачкой — как ввёл человек (в записи их может быть несколько). Профилю доступ не разрешён —
         `failed{why: not_allowed}`. Запрещённые домены (`app.routing.denylist`, адреса сервера и почты) — отказ
         записью. Досев направляет новые адреса сразу (≤ 10 с на всё: запрос к своему резолверу)."""

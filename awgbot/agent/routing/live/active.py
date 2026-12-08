@@ -20,7 +20,7 @@ from typing import Final
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import window
 from awgbot.agent.routing.live.window import Cand
-from awgbot.agent.routing.model import BUSY, ENABLED, UP_STREAK
+from awgbot.agent.routing.model import SWITCHING, ENABLED, UP_STREAK
 from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot
 from awgbot.core.route.model import PolicyResult
@@ -134,9 +134,10 @@ def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
 
 
 def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
-    """Под замком переключения: ждёт его `SWITCH_WAIT_S`, дальше `failed{why: busy}`."""
+    """Под замком переключения: ждёт его `SWITCH_WAIT_S`, дальше `busy{why: switching}` — ничего не тронуто,
+    пройдёт само."""
     if not c.switch.acquire(timeout=SWITCH_WAIT_S):
-        raise ApiError("failed", {"why": BUSY})
+        raise ApiError("busy", {"why": SWITCHING})
     try:
         switch_now(c, cand, found, manual=manual)
     finally:

@@ -1173,6 +1173,28 @@ tries = "int?"
 count = "int?"
 os = "os_text?"
 
+# исход принятого развёртывания обвязки — правкой сообщения «идёт» (`live`); reason — routing.model.DeployWhy,
+# step — routing.model.DeployStep, cause — причина отказа шага (нет её — исход шага; у `interrupted` — слой
+# самопроверки routing.model.SelfcheckCode)
+[evt_regionalRouting_provision]
+owner = "agent.routing"
+variants = ["done", "failed"]
+audience = ["admin"]
+ttl = "24h"
+live = "provision"
+live_end = true
+[evt_regionalRouting_provision.fields]
+reason = "reason_code?"
+step = "reason_code?"
+cause = "reason_code?"
+os = "os_text?"
+[evt_regionalRouting_provision.variant.done]
+urgency = "silent"
+[evt_regionalRouting_provision.sample]
+reason = "script"
+step = "apt"
+cause = "pkg_install"
+
 [evt_regionalRouting_restored]
 owner = "agent.routing"
 variants = ["gateway_up"]

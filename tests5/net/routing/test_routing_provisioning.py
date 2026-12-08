@@ -12,12 +12,9 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Engine
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.errors import ApiError
 
 from ._make import ON, slot
 
@@ -69,6 +66,8 @@ def test_after_a_good_provision_the_access_works(make):
         assert w.rt.engine().why == "provisioning"
         w.nat.reset("covers").answer("covers", True)       # развёртывание поставило маскарад
         w.rt.provision()
+    w.tick("routing.provision")
+    with w.as_(1):
         _pending(w, False)                                 # такт снял просьбу по итогу
         got = _wire(w.rt.engine())
     assert (got.working, got.why) == (True, None)
@@ -79,8 +78,9 @@ def test_after_a_refused_provision_the_former_reason_returns(make):
     w.route.provision_end = ("failed", "DUMMY", "dnsmasq")
     with w.as_(1):
         assert w.rt.engine().why == "provisioning"
-        with pytest.raises(ApiError):
-            w.rt.provision()
+        w.rt.provision()
+    w.tick("routing.provision")
+    with w.as_(1):
         _pending(w, False)
         got = _wire(w.rt.engine())
     assert (got.why, got.layer) == ("selfcheck", "no_nat")

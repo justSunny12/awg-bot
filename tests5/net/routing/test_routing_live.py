@@ -32,7 +32,8 @@ def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
 def test_the_ticks_of_the_module(make):
     w = make()
     jobs = {j.name: j for j in w.built.jobs}
-    assert set(jobs) == {"routing.liveness", "routing.sync", "routing.lists", "routing.feeds", "routing.host"}
+    assert set(jobs) == {"routing.liveness", "routing.sync", "routing.lists", "routing.feeds", "routing.host",
+                         "routing.provision"}
     assert set(jobs["routing.liveness"].wake) == {"slots"}
     sync = jobs["routing.sync"]
     assert (sync.when() if callable(sync.when) else sync.when) == Period("monitor")
@@ -295,22 +296,26 @@ def test_nothing_is_said_when_the_sync_has_nothing_to_report(make):
     assert _seen(w, APPLY_FAILED) == [] and _seen(w, APPLY_BACK) == []
 
 
-def test_provision_waits_for_the_job_and_answers_none(make):
+def test_provision_starts_the_job_and_the_tick_waits_for_it(make):
     w = make()
     with w.as_(1):
-        assert w.rt.provision() is None
-    assert [op for op in w.route.ops() if op in ("route.provision", "job.wait", "route.provision_result")] == \
-        ["route.provision", "job.wait", "route.provision_result"]
+        assert w.rt.provision().deploy.state == "running"
+    want = ("route.provision", "job.wait", "route.provision_result")
+    assert [op for op in w.route.ops() if op in want] == ["route.provision"]
+    w.tick("routing.provision")
+    assert [op for op in w.route.ops() if op in want] == list(want)
 
 
 def test_a_refused_provision_step_is_named(make):
     w = make()
     w.route.provision_end = ("refused", "no_dnsmasq", "apt")
-    with w.as_(1), pytest.raises(ApiError) as e:
+    with w.as_(1):
         w.rt.provision()
-    assert _why(e) == ("failed", "script")
-    assert (e.value.data.get("step"), e.value.data.get("end"), e.value.data.get("ran_why")) == \
-        ("apt", "refused", "no_dnsmasq")
+    w.tick("routing.provision")
+    with w.as_(1):
+        d = w.rt.engine().deploy
+    assert (d.state, d.why) == ("failed", "script")
+    assert (d.step, d.end, d.ran_why) == ("apt", "refused", "no_dnsmasq")
 
 
 def test_a_running_provision_is_busy_of_the_host(make):

@@ -139,6 +139,7 @@ evt_regionalRouting_apply_restored: Final = "evt_regionalRouting_apply_restored"
 evt_regionalRouting_gateway_switched: Final = "evt_regionalRouting_gateway_switched"
 evt_regionalRouting_lists_source_restored: Final = "evt_regionalRouting_lists_source_restored"
 evt_regionalRouting_lists_update_failed: Final = "evt_regionalRouting_lists_update_failed"
+evt_regionalRouting_provision: Final = "evt_regionalRouting_provision"
 evt_regionalRouting_restored: Final = "evt_regionalRouting_restored"
 evt_regionalRouting_standby_down: Final = "evt_regionalRouting_standby_down"
 evt_regionalRouting_standby_up: Final = "evt_regionalRouting_standby_up"
@@ -289,6 +290,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_regionalRouting_gateway_switched: (),
     evt_regionalRouting_lists_source_restored: (),
     evt_regionalRouting_lists_update_failed: ("down", "gone", "empty"),
+    evt_regionalRouting_provision: ("done", "failed"),
     evt_regionalRouting_restored: ("gateway_up",),
     evt_regionalRouting_standby_down: (),
     evt_regionalRouting_standby_up: (),

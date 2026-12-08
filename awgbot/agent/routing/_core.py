@@ -65,6 +65,8 @@ class Memory:
     last_verdict: str | None = None                                       # вердикт несущего прошлого такта
     unrouted: bool = False                                                # маршрут несущего не встал — долг такту
     selfcheck: tuple[tuple[bool, Any, Any], float, int] | None = None    # вердикт, момент, отказов подряд
+    recheck: bool = False                                                 # окружение правили — перепроверить
+    unknown_told: bool = False                                            # «не узнана при „работает“» сказано
     provisioned: bool = False                                             # развёрнута этим процессом
     no_main: bool = False                                                 # «основного интерфейса нет» сказано
     tables: set[int] | None = None                                        # номера таблиц слотов в образе; `None` — не читан

@@ -2,7 +2,7 @@
 обвязки; развёртывание; выключатель; числа автомата.
 
 Два слоя намеренно разные по природе: самопроверка (есть ли чем маршрутизировать) холодная, выключатель —
-горячий. Самопроверка — из памяти: к службе хоста идут первый вызов, вызов после обновления списков и
+горячий. Самопроверка — из памяти: к службе хоста идут шаг старта, вызов после обновления списков и
 развёртывания и перепроверка отрицательного вердикта по сроку (60 → 120 → 240 → 300 с). Асимметрия
 намеренная: ложное «не работает» молча выключает доступ всем, а ложное «работает» ловит зонд такта.
 
@@ -16,30 +16,27 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import window
-from awgbot.agent.routing.model import BASE_LINK, SCRIPT, Engine, Monitor, SelfcheckCode, WhyOff
+from awgbot.agent.routing.model import Deploy, Engine, Monitor, SelfcheckCode, WhyOff
 from awgbot.agent.routing.store import LINK_OK
-from awgbot.proto.errors import ApiError
-from awgbot.core.route.model import LINK, HostParams
-from awgbot.proto.types import Addr4, IfName, Net4, Seconds, sys_text
+from awgbot.core.route.model import HostParams
+from awgbot.proto.types import Addr4, IfName, Net4, Seconds
 
 log = logging.getLogger("awgbot.agent.routing")
 
 BAD_TTL_S: Final = 60.0                  # первая перепроверка отрицательного вердикта
 BAD_TTL_MAX_S: Final = 300.0             # потолок отступа
-KEEPALIVE_DEFAULT: Final = "25-35"
-_KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 
 Verdict = tuple[bool, SelfcheckCode | None, Net4 | None]
 
 
-def _check(c: Core, link: str) -> Verdict:
+def check(c: Core, link: str) -> Verdict:
+    """Самопроверка обвязки делом, без памяти: каждый слой у службы хоста."""
     ifaces = c.peers.ifaces()
     try:
         facts = c.host.facts(link, [str(i.subnet) for i in ifaces])
@@ -84,12 +81,20 @@ def selfcheck(c: Core, *, force: bool = False) -> Verdict:
         return False, None, None
     memo = c.mem.selfcheck
     now = c.monotonic()
-    if memo is not None and not force:
+    if memo is not None and not force and not c.mem.recheck:
         verdict, at, streak = memo
         ttl = min(BAD_TTL_S * 2 ** max(0, streak - 1), BAD_TTL_MAX_S)
         if verdict[0] or now - at < ttl:
             return verdict
-    got = _check(c, str(link))
+    got = check(c, str(link))
+    if got[1] == "unknown" and memo is not None and memo[0][0]:
+        # «не узнать» — не «сломано»: прежнее «работает» остаётся, перепроверка — следующим вызовом
+        if not c.mem.unknown_told:
+            log.warning("routing: самопроверка обвязки не узнана — остаётся прежний вердикт «работает»")
+            c.mem.unknown_told = True
+        return got if force else memo[0]
+    c.mem.unknown_told = False
+    c.mem.recheck = False
     prev = memo[0] if memo is not None else None
     streak = 0 if got[0] else (memo[2] if memo is not None else 0) + 1
     c.mem.selfcheck = (got, now, streak)
@@ -103,8 +108,10 @@ def selfcheck(c: Core, *, force: bool = False) -> Verdict:
 
 
 def invalidate(c: Core) -> None:
-    """Окружение изменилось нашими руками (списки, развёртывание): прежний вердикт протух."""
-    c.mem.selfcheck = None
+    """Окружение изменилось нашими руками (списки, развёртывание): следующий вызов перепроверяет у службы хоста.
+    Вердикт не стирается: пустая память пошла бы к хосту из чтений, которые обещают обходиться без него, а ответ
+    «не узнать» затёр бы «работает»."""
+    c.mem.recheck = True
 
 
 def available(c: Core) -> bool:
@@ -118,7 +125,8 @@ def passing(c: Core) -> bool:
     return c.store.get(LINK_OK) == "1"
 
 
-def engine(c: Core) -> Engine:
+def engine(c: Core, deploy: Deploy | None = None) -> Engine:
+    """Доступ целиком; `deploy` — запись развёртывания (её читает `deploy.py`: модуль ниже по зависимости)."""
     link = c.slots.base_link()
     awake = link is not None
     provisioned = awake or c.mem.provisioned
@@ -126,12 +134,18 @@ def engine(c: Core) -> Engine:
     layer: SelfcheckCode | None = None
     net: Net4 | None = None
     why: WhyOff | None = None
+    # «разворачивается» — кем бы ни начато: своим развёртыванием либо после восстановления из копии (порт
+    # `Provisioning` закрывает секунды между стартом агента и приёмом развёртывания)
+    def deploying() -> bool:
+        return (deploy is not None and deploy.state == "running") or c.provisioning.get().pending()
+
     if not provisioned:
-        why = "not_provisioned"
+        why = "provisioning" if deploying() else "not_provisioned"
     elif not enabled:
         why = "disabled"
     elif not awake:
-        why = "not_provisioned"                    # развёрнута, а линк обвязки ещё не записан
+        # развёрнута, а линк обвязки ещё не записан
+        why = "provisioning" if deploying() else "not_provisioned"
     elif not act_mod.cands(c):
         why = "no_slots"
     else:
@@ -139,32 +153,10 @@ def engine(c: Core) -> Engine:
         if not ok:
             # после восстановления из копии линк обвязки уже задан, а слой ещё разворачивается: «не прошла» было
             # бы ложной тревогой
-            why = "provisioning" if c.provisioning.get().pending() else "selfcheck"
+            why = "provisioning" if deploying() else "selfcheck"
     return Engine(provisioned=provisioned, awake=awake, enabled=enabled, working=why is None, why=why,
                   layer=layer if why == "selfcheck" else None, net=net if why == "selfcheck" else None,
-                  passing=passing(c))
-
-
-def provision(c: Core) -> None:
-    """Развернуть обвязку заданием службы хоста; удачно — линк обвязки в настройках слотов (без него после
-    перезапуска обвязка снова «не развёрнута»); линк не записан — отказ. Выключатель не трогается: включает доступ
-    тот, кто просил развернуть; развёртывание после восстановления оставляет его таким, каким он пришёл из копии."""
-    host_put(c)
-    # настройка не по форме (правили руками) — ритм по умолчанию, как у линка слота и у 4.2.0: отказ
-    # развёртывания из-за неё был бы непоследователен — смена ключей при той же настройке проходит
-    keepalive = str(c.configs.keepalive() or "").strip()
-    got = c.host.provision(keepalive if _KEEPALIVE.fullmatch(keepalive) else KEEPALIVE_DEFAULT)
-    if got.ran.end != "ok":
-        raise ApiError("failed", {"why": SCRIPT, "step": got.step, "end": got.ran.end, "ran_why": got.ran.why,
-                                  "detail": sys_text(got.ran.text) if got.ran.text else ""})
-    invalidate(c)                                  # окружение уже изменено шагами, что бы ни вышло дальше
-    try:
-        c.slots.base_link_put(IfName(LINK))
-    except ApiError as e:
-        log.warning("routing: обвязка развёрнута, но линк обвязки не записан: %s %s", e.name, e.data.get("why"))
-        raise ApiError("failed", {"why": BASE_LINK, "os": str(e.data.get("os") or e.name)[:64]}) from None
-    c.mem.provisioned = True
-    log.info("routing: обвязка развёрнута")
+                  passing=passing(c), deploy=deploy)
 
 
 def host_params(c: Core) -> HostParams | None:
@@ -202,5 +194,5 @@ def monitor(c: Core) -> Monitor:
                    standby_probe=Seconds(60 * c.standby_minutes()), idle_probe=Seconds(int(c.idle_seconds())))
 
 
-__all__ = ["available", "engine", "host_params", "host_put", "invalidate", "monitor", "passing", "provision",
+__all__ = ["available", "check", "engine", "host_params", "host_put", "invalidate", "monitor", "passing",
            "selfcheck"]

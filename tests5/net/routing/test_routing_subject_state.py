@@ -47,8 +47,8 @@ def _world(make, *, link_ok: str | None, allowed: bool = True) -> tuple[World, i
     w.dev(p, as_=700)
     if allowed:
         w.allow(p)
+    w.run_start()                     # шаг старта набирает память самопроверки: без неё чтение не ходит к хосту
     if link_ok is not None:
-        w.run_start()
         w.tick("routing.liveness")
         w.clock.shift(seconds=31)
         if link_ok == "1":

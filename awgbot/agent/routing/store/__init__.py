@@ -32,6 +32,7 @@ INFRA_BAD: Final = "rt_infra_bad"
 INFRA_TOLD: Final = "rt_infra_announced"
 FEEDS_AT: Final = "gwlink_lan_feeds_at"
 FEEDS_MISS: Final = "gwlink_lan_feeds_miss"
+DEPLOY: Final = "routing_deploy"                       # развёртывание обвязки: идёт (номер задания) / последний отказ
 
 
 def table_of(owner: str) -> str:
@@ -201,5 +202,5 @@ class Store:
                 (row.url, row.count, row.bad, row.err, row.fails, row.said), counters=True)
 
 
-__all__ = ["ACTIVE", "BOOT", "FEEDS_AT", "FEEDS_MISS", "HOLD", "INFRA_BAD", "INFRA_TOLD", "LINK_OK", "LISTS_AT",
+__all__ = ["ACTIVE", "BOOT", "DEPLOY", "FEEDS_AT", "FEEDS_MISS", "HOLD", "INFRA_BAD", "INFRA_TOLD", "LINK_OK", "LISTS_AT",
            "LISTS_NEXT", "MODULE", "OWNER", "SlotRow", "SourceRow", "Store", "SWITCHED", "table_of"]

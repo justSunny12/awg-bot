@@ -122,8 +122,9 @@ def reconcile(c: Core) -> None:
     if not engine.available(c):
         return
     try:
-        r = rows(c, load(c))
         with c.mutation:
+            # состав читается под замком: правка списка между чтением и применением иначе откатилась бы этой сверкой
+            r = rows(c, load(c))
             if not c.on():
                 _stand_down(c)
             else:

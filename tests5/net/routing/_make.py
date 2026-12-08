@@ -99,6 +99,7 @@ class RouteHost:
         self.ms = 20                                    # задержка прошедшего зонда
         self.journal: list[tuple[str, dict[str, Any]]] = []
         self.host_params: Any = None                    # принятые значения обвязки (`route.host_put`)
+        self.running: list[str] = []                    # виды заданий, которые идут (`job.running`)
         for op, fn in {
             "route.dst_ensure": self._dst_ensure, "route.src_put": self._src_put, "route.set_del": self._set_del,
             "route.rules_put": self._rules_put, "route.hooks_put": self._hooks_put,
@@ -110,6 +111,7 @@ class RouteHost:
             "route.state": self._state, "route.members": self._members,
             "route.host_put": self._host_put, "route.provision": lambda keepalive: Started(job=JOB), "route.provision_result": self._provisioned,
             "job.wait": self._wait, "fw.acct_get": lambda: self.acct,
+            "job.running": lambda: tuple(Job(id=JOB, kind=k, ran=None) for k in self.running),  # type: ignore[arg-type]
         }.items():
             self.host.answer_with(op, self._logged(op, fn))
 
