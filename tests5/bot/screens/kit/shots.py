@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -147,6 +148,17 @@ def known_of(content: Sequence[int], live: int | None, seen: int | None) -> tupl
     return (seen,) + tuple(m for m in content if m != seen)
 
 
+async def _prepared_seen(s: Stand) -> None:
+    """Мир подготовки — «было давно»: события администратору, выпущенные им и не доставленные ботом до ленты
+    (адресат ещё не писал боту — правило «диалог открыт»), администратор видел тогда же. Они закрываются
+    подтверждением очереди до ленты, иначе кадр получил бы чужое ему сообщение."""
+    q = s.world.inner("notify.eventq")
+    got = await asyncio.to_thread(q.pending)
+    seqs = [e.seq for e in got.items]
+    if seqs:
+        await asyncio.to_thread(q.ack, "cli", seqs)
+
+
 async def run(shot: Shot, s: Stand) -> Record:
     """Мир, шаги, запись последнего шага; нарушения проверок — провал."""
     for chat, name, handle in shot.signs:
@@ -154,6 +166,7 @@ async def run(shot: Shot, s: Stand) -> Record:
     if shot.world is not None:
         await shot.world(s.world)
     await s.bot.deliver()
+    await _prepared_seen(s)
     seen: int | None = None                       # меню, открытое последним нажатием подготовки, — как видит стенд
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
