@@ -15,7 +15,6 @@ CREATE TABLE kernel_idem (scope TEXT NOT NULL, key TEXT NOT NULL, print TEXT NOT
 CREATE TABLE participant_roles (participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role = 'admin'), PRIMARY KEY (participant_id, role));
 CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
 CREATE TABLE st_backups (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE st_blocks (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_channel_telegram (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_devices (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_firewall (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);

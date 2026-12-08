@@ -1,27 +1,28 @@
 """Догадки о сборке модуля blocks и подставной список блокировок службы хоста — в одном месте.
 
 Что взято из договора: исполнения портов нижних `devices.Lifecycle` и `users.Dependents` —
-`blocks/serves.py`; нужды от нижних — `users`, `devices`, `health.boot`, `access.whoami`;
+`blocks/serves.py`; нужды от нижних — `users`, `devices`, `access.whoami`;
 сторона хоста — `fw.drop_get`, `fw.drop_put(addrs, gen)` (поколение не новее принятого — `stale`: перечитать и
-повторить следующим), `fw.drop_live`; такт `blocks.sync` периода `monitor`.
+повторить следующим); такт `blocks.sync` периода `monitor`.
 
 Догадки (правятся здесь на стыке):
-- `blocks/build.py::build(base, *, access, users, devices, health, host)`;
+- `blocks/build.py::build(base, *, access, users, devices, host, pauses)`;
 - сторона хоста — `blocks/_host/core.py::Core(host_client)` (как у прочих модулей с `_host`);
 - `blocks/serves.py`: `Lifecycle(blocks_api)`, `Dependents(blocks_api)`.
 
 `Drops` — подставное ядро за `fw.drop_*`: принятый список и поколение; `drop_put` с поколением не новее
 принятого при другом списке — `stale`, как у службы хоста; `drop_live` — что стоит в ядре (по умолчанию —
-принятое).
+принятое; модуль blocks его не читает — по нему тесты видят, что закрыто). `Health` — загрузка хоста стендам,
+которым она нужна (traffic); blocks её не спрашивает.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Boot
 from awgbot.core.fw.model import DropImage
-from awgbot.proto.types import Applied, Moment
+from awgbot.proto.types import Addr4, Applied, Moment
 from tests5.kit import FakeHost, fake
 
 BOOT_AT = Moment("2026-11-19T06:00:00+03:00")
@@ -35,7 +36,7 @@ class Drops:
         self.gen = 0
         self.addrs: tuple[str, ...] = ()
         self.live: tuple[str, ...] | None = None          # `None` — в ядре ровно принятое
-        self.host.answer_with("fw.drop_get", lambda: DropImage(gen=self.gen, addrs=self.addrs))
+        self.host.answer_with("fw.drop_get", lambda: DropImage(gen=self.gen, addrs=tuple(Addr4(a) for a in self.addrs)))
         self.host.answer_with("fw.drop_live", lambda: self.live if self.live is not None else self.addrs)
         self.host.answer_with("fw.drop_put", self._put)
 
@@ -70,7 +71,7 @@ class Drops:
         h = self.host
         for op in ("fw.drop_get", "fw.drop_live", "fw.drop_put"):
             h.reset(op)
-        h.answer_with("fw.drop_get", lambda: DropImage(gen=self.gen, addrs=self.addrs))
+        h.answer_with("fw.drop_get", lambda: DropImage(gen=self.gen, addrs=tuple(Addr4(a) for a in self.addrs)))
         h.answer_with("fw.drop_live", lambda: self.live if self.live is not None else self.addrs)
         h.answer_with("fw.drop_put", self._put)
 
@@ -121,9 +122,9 @@ def build_blocks(stack: Any) -> Any:
     """Догадка: подпись сборки `blocks`."""
     from awgbot.agent.blocks import build as blocks_build
     from awgbot.agent.blocks._host import core as blocks_host
-    drops, health = ports(stack)
+    drops, _health = ports(stack)
     return blocks_build.build(stack.base("blocks"), access=stack.access, users=stack.users, devices=stack.devices,
-                              health=health.api, host=blocks_host.Core(drops.host),
+                              host=blocks_host.Core(cast(Any, drops.host)),
                               pauses=stack.bind("blocks.pauses"))
 
 

@@ -1,9 +1,9 @@
 """Сверка ядра с причинами (`blocks.sync`, такт периода `monitor`) и слияние копий (`merge`).
 
-Цена ошибки: после перезапуска службы хоста или перезагрузки заблокированное устройство снова в сети;
-сверка снимает чужие адреса списка (их поставил не этот модуль) или закрывает линк шлюза; при отказе
-чтения ядра сверка «открывает» всё, что не прочла; после восстановления копии устройство теряет причины
-своего профиля.
+Цена ошибки: после перезапуска службы хоста заблокированное устройство снова в сети; сверка снимает чужие
+адреса списка (их поставил не этот модуль) или закрывает линк шлюза; при отказе чтения принятого списка
+сверка «открывает» всё, что не прочла; каждый такт лишний раз ходит к службе хоста за ядром; после
+восстановления копии устройство теряет причины своего профиля.
 """
 from __future__ import annotations
 
@@ -59,29 +59,33 @@ def test_a_gateway_device_address_is_left_alone(w):
     assert w.addr(d) not in w.closed()
 
 
-def test_an_unread_core_only_adds(w):
-    """«Не узнать ≠ нет»: ядро не прочитано — снимать нечего, только наложить."""
+def test_an_unread_accepted_list_touches_nothing(w):
+    """«Не узнать ≠ нет»: принятый список не прочитан — сверка ничего не снимает и не отдаёт."""
     p = w.user(700)
     stale = w.dev(p, "open")
-    closed = w.dev(p, "closed")
-    w.blocks.device_put(closed, "user", True)
     w.drops.accepted_from_outside((w.addr(stale),))
-    w.drops.live = (w.addr(stale),)
-    w.drops.refuse("fw.drop_live")
+    before = len(w.drops.puts())
+    w.drops.refuse("fw.drop_get")
+    assert w.blocks.sync(prune=True) == 0
+    assert len(w.drops.puts()) == before and w.addr(stale) in w.drops.addrs, "при непрочитанном списке снят адрес"
+
+
+def test_the_sync_does_not_read_the_core(w):
+    """Расхождение ядра с принятым списком служба хоста чинит сама: сверке читать ядро незачем."""
+    _closed_device(w)
     w.blocks.sync(prune=True)
-    assert w.addr(stale) in w.drops.addrs, "при непрочитанном ядре снят адрес"
-    assert w.addr(closed) in w.drops.addrs
+    w.sched("blocks").tick("blocks.sync")
+    assert w.drops.host.calls_of("fw.drop_live") == [], "сверка ходит к службе хоста за ядром"
 
 
-def test_after_a_reboot_the_whole_list_is_put_again(w):
-    _, d = _closed_device(w)
+def test_an_unchanged_list_is_not_put_again(w):
+    """Тот же список службе хоста не отдаётся — и после перезагрузки хоста её принятый список на месте."""
+    _closed_device(w)
     w.blocks.sync()
     before = len(w.drops.puts())
-    w.health.reboot()                                     # служба хоста подняла принятый список — он на месте
-    w.blocks.sync()
-    after = w.drops.puts()[before:]
-    assert after and w.addr(d) in after[-1]["addrs"], "после перезагрузки список не поставлен заново целиком"
-    assert w.closed() == {w.addr(d)}
+    w.health.reboot()
+    assert w.blocks.sync(prune=True) == 0
+    assert len(w.drops.puts()) == before
 
 
 def test_the_monitor_tick_syncs_with_prune(w):

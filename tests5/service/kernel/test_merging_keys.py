@@ -31,7 +31,6 @@ TABLE: list[tuple[str, tuple[str | None, str | None, str | None]]] = [
     ("rf_month_rx", (R, R, R)),                    # line (умолчание записи)
     ("private_dns_decision", (O, R, R)),           # copy
     ("host_boot_id", (R, O, R)),                   # current
-    ("blocks_boot", (None, None, None)),           # reset
     ("backup_passphrase", (R, O, R)),              # phrase: живая задана
     ("backup_prints", (R, R, R)),                  # out
     ("gwkeep_1", (R, None, None)),                 # slot: снят (на той же линии — основа, живая)

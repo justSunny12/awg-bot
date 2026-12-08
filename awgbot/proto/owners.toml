@@ -236,13 +236,6 @@ owner = "agent.devices"
 keys = ["admin_bootstrap_device"]
 data = ["admin_bootstrap_device"]
 
-# номер загрузки хоста при последней сверке блокировок ядра (`health.boot().id`) — факт этого хоста
-[state.st_blocks]
-owner = "agent.blocks"
-keys = ["blocks_boot"]
-backup = "reset"
-data = []
-
 # учёт трафика и онлайна пишет опрос трафика; `online_polled_at` — опорный момент «на связи»; `rf_acct_error` —
 # код и обрезанный текст службы хоста (`RfFault`), не фраза. Отметка загрузки, поколение и образец счётчиков
 # учёта через шлюзы и момент опроса — о ядре этого хоста: из копии они дали бы ложную перезагрузку и скачок

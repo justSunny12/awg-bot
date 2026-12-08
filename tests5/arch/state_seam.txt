@@ -1,6 +1,5 @@
 # Файлы, где имя таблицы состояния стоит строкой кода, кроме шва (test_state_seam.py): хранилище модуля
 # называет свою таблицу состояния, создавая шов `State(kernel, "st_…")`; реестр — в тексте отказа.
-awgbot/agent/blocks/store/__init__.py
 awgbot/agent/devices/store/__init__.py
 awgbot/agent/identity/store/__init__.py
 awgbot/agent/slots/store/state.py

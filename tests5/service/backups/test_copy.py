@@ -173,7 +173,7 @@ PUB2 = base64.b64encode(b"\xcd" * 32).decode()
 # владения, вычищено, прочее — на месте.
 SNAPSHOT_TABLES: dict[str, int] = {
     "action_log": 0, "devices": 2, "ev_outbox": 0, "kernel_idem": 0, "sqlite_sequence": 0, "st_backups": 1,
-    "st_blocks": 0, "st_channel_telegram": 0, "st_devices": 0, "st_firewall": 0, "st_gw_cfg": 0, "st_gw_channel": 0,
+    "st_channel_telegram": 0, "st_devices": 0, "st_firewall": 0, "st_gw_cfg": 0, "st_gw_channel": 0,
     "st_gw_host": 0, "st_gw_join": 0, "st_gw_keep": 0, "st_gw_lan": 0, "st_gw_mon": 0, "st_gw_own": 0,
     "st_gw_rekey": 0, "st_gw_sshaccess": 0, "st_gw_svc": 0, "st_gw_upd": 0, "st_health": 0, "st_identity": 0,
     "st_kernel": 1, "st_mail": 0, "st_migration": 0, "st_peers": 0, "st_resolver": 0, "st_routing": 0, "st_slots": 0,

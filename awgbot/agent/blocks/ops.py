@@ -141,11 +141,19 @@ class Blocks:
         with self._core.store.snapshot():
             return [profile for profile, mask in self._core.store.profiles() if mask & bit]
 
+    def pause_shown(self, profile: ProfileId) -> bool:
+        core = self._core
+        with core.store.snapshot():
+            core.users.get(profile)                      # профиля нет — его отказ `no_profile`
+            mask = core.store.profile(profile)
+            return "paused" in core.closure(mask, profile, False, mask).shown
+
     def closed(self) -> list[Addr4]:
         core = self._core
         with core.store.snapshot():
             masks = core.store.devices()
-            found = {str(d.address) for d in core.devices.all() if not d.gateway and masks.get(int(d.id), 0)}
+            # строки записей, а не карточки: нужны номер, адрес и признак слота
+            found = {str(d.address) for d in core.devices.wire() if not d.gateway and masks.get(int(d.device), 0)}
         return [Addr4(a) for a in sorted(found, key=_addr_key)]
 
     # ── вручную ──────────────────────────────────────────────────────────────
@@ -159,7 +167,8 @@ class Blocks:
         scene = self._scene(look)                        # имена — какими они были до действия
         with core.store.tx(immediate=True):
             changed = core.device_put(device, reason, True)
-            if reason not in HIDDEN:                     # тихая причина — молча
+            # тихая причина — молча; уже стоявшая — тоже: о ней сказали, когда она легла
+            if changed and reason not in HIDDEN:
                 core.say.device(scene, by, blocked=True, by_admin=core.actor() is not None, skip=self._skip(who))
             return Blocked(reasons=self._seen_device(look, core.sees_all(who)), changed=changed)
 
@@ -197,10 +206,11 @@ class Blocks:
             core.profile_put(profile, reason, True)
             for d in core.devices.of_profile(profile):
                 core.device_put(d.id, reason, True)
-            if reason not in HIDDEN:
+            after = core.store.profile(profile)
+            # уже стоявшая причина — молча: о ней сказали, когда она легла
+            if after != was and reason not in HIDDEN:
                 # профиль закрывает только администратор: держателям — «администратором» и у вызова без актора
                 core.say.profile_blocked(owner, lent, skip=self._skip(who))
-            after = core.store.profile(profile)
             return Blocked(reasons=self._seen_profile(profile, after, core.sees_all(who)), changed=after != was)
 
     def profile_unblock(self, profile: ProfileId, reasons: ManualProfiles) -> Blocked:

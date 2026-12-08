@@ -1,5 +1,4 @@
-"""core.py — сторона хоста модуля blocks над клиентом службы хоста (`fw.drop_get`, `fw.drop_put`,
-`fw.drop_live`)."""
+"""core.py — сторона хоста модуля blocks над клиентом службы хоста (`fw.drop_get`, `fw.drop_put`)."""
 from __future__ import annotations
 
 from typing import Final
@@ -25,9 +24,6 @@ class Core:
             if e.refusal.code == "stale":
                 raise Stale() from None
             raise
-
-    def live(self) -> frozenset[Addr4]:
-        return frozenset(self._fw.drop_live())
 
 
 __all__ = ["Core"]

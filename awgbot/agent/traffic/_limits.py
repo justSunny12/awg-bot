@@ -54,6 +54,19 @@ def _limit_of(d: Device, rows: dict[int, Counters]) -> int:
     return 0
 
 
+def _said(sent: frozenset[str], mark: str, ids: Sequence[int]) -> bool:
+    """Отметка устройства стоит на любой записи пары: когда списки переходят на двойника (окно переезда,
+    финал), сказанное о первой записи — сказано и о нём."""
+    return any(f"{mark}:{i}" in sent for i in ids)
+
+
+def _mark(ctx: Ctx, pid: int, sent: frozenset[str], mark: str, ids: Sequence[int]) -> None:
+    """Отметка — на все записи пары, которых она ещё не касалась: после финала остаётся одна запись."""
+    for i in ids:
+        if f"{mark}:{i}" not in sent:
+            ctx.store.marks_add(pid, f"{mark}:{i}")
+
+
 # ── такт ─────────────────────────────────────────────────────────────────────
 
 def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> None:
@@ -91,9 +104,10 @@ def _quiet(ctx: Ctx, prof: Profile) -> None:
     rows = store.counters(records(devs))
     for d in devs:
         dlim = _limit_of(d, rows)
-        if dlim and used(records([d]), rows) >= dlim:
+        ids = records([d])
+        if dlim and used(ids, rows) >= dlim:
             ctx.blocks.device_put(d.id, "traffic_device", True)
-            store.marks_add(pid, f"dev_over:{d.id}")
+            _mark(ctx, pid, quota.marks, "dev_over", ids)
     if quota.limit and used(records(devs), rows) >= quota.limit + quota.bonus:
         ctx.blocks.profile_put(pid, "traffic_profile", True)
         for d in devs:
@@ -109,7 +123,7 @@ def _profile(ctx: Ctx, prof: Profile) -> None:
     devs = [d for d in ctx.devices.of_profile(pid) if not d.gateway]
     rows = store.counters(records(devs))
     warn_pct = int(ctx.conf.get(WARN_PERCENT))
-    until, at = _time.month_end(ctx.clock, ctx.conf), ctx.clock.moment()
+    until, at = _time.next_reset(ctx.clock, ctx.conf), ctx.clock.moment()
     profile = _say.ref(users, pid)
     spec = _bonus.current(ctx.conf.get(BONUS_SETTING))
 
@@ -141,28 +155,28 @@ def _profile(ctx: Ctx, prof: Profile) -> None:
         dlim = _limit_of(d, rows)
         if dlim == 0:
             continue
-        spent = used(records([d]), rows)
-        over, warn = f"dev_over:{d.id}", f"dev80:{d.id}"
+        ids = records([d])
+        spent = used(ids, rows)
         if spent >= dlim:
             if prof.admin:                               # устройства администратора не закрываются — только сказать
-                if over not in sent:
+                if not _said(sent, "dev_over", ids):
                     tell(ev.evt_traffic_quota_exceeded, "admin_device", "admin", d)
-                    store.marks_add(pid, over)
+                _mark(ctx, pid, sent, "dev_over", ids)
                 continue
             ctx.blocks.device_put(d.id, "traffic_device", True)
-            if over not in sent:
+            if not _said(sent, "dev_over", ids):
                 # переданное устройство — владельцу с пометкой о держателе (держателю есть кому написать)
                 handed = d.holder is not None and _say.to(users, d.holder, "holder") is not None
                 tell(ev.evt_traffic_quota_exceeded, "handed_device" if handed else "device", "user", d)
                 if d.holder is not None:
                     tell(ev.evt_traffic_quota_exceeded, "device", "holder", d)
-                store.marks_add(pid, over)
+            _mark(ctx, pid, sent, "dev_over", ids)
         elif spent >= dlim * warn_pct // 100:
-            if warn not in sent:
+            if not _said(sent, "dev80", ids):
                 tell(ev.evt_traffic_quota_warning, "device", "user", d, percent=warn_pct)
                 if d.holder is not None:
                     tell(ev.evt_traffic_quota_warning, "device", "holder", d, percent=warn_pct)
-                store.marks_add(pid, warn)
+            _mark(ctx, pid, sent, "dev80", ids)
 
     climit = quota.limit
     if climit == 0:
@@ -243,9 +257,10 @@ def device_put(ctx: Ctx, device: DeviceId, limit: int) -> LimitSet:
         opened = False
         if limit == 0 or used(ids, rows) < limit:
             opened = ctx.blocks.device_put(device, "traffic_device", False)
-        # снятые отметки — о новом исчерпании скажут снова
-        store.marks_drop(owner, f"dev_over:{device}")
-        store.marks_drop(owner, f"dev80:{device}")
+        # снятые отметки (с обеих записей пары) — о новом исчерпании скажут снова
+        for i in ids:
+            store.marks_drop(owner, f"dev_over:{i}")
+            store.marks_drop(owner, f"dev80:{i}")
     return LimitSet(limit=Bytes(limit), opened=opened)
 
 

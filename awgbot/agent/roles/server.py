@@ -112,7 +112,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                                   resolver=resolver.api, lan=lan, generation=generation)
     pauses: Bind[blocks_needs.Pauses] = Bind("blocks.pauses")
     blocks = blocks_build.build(of("blocks"), host=blocks_core.Core(host), users=users.api, devices=devices.api,
-                                health=health.api, access=access.api, pauses=pauses)
+                                access=access.api, pauses=pauses)
     links: Bind[traffic_needs.Links] = Bind("traffic.links")
     traffic = traffic_build.build(of("traffic"), host=traffic_core.Core(host), users=users.api, devices=devices.api,
                                   peers=peers.api, health=health.api, blocks=blocks.api, links=links)

@@ -126,12 +126,14 @@ class Traffic:
         """Запись снимается: предел (не нулевой) — в историю, строки счётчиков и баз — прочь. Без архива —
         устройства не было. Уходит половина пары переезда (финал снимает первую запись, отмена —
         двойника) — её расход сначала переносится второй записи: расход пары — один, и он не пропадает
-        с записью."""
+        с записью; предела в истории нет — у второй записи он тот же, и «снято» было бы ложью."""
         ctx = self._ctx
         if archive:
             pair = ctx.devices.pair(device)
             if len(pair) >= 2:
                 self._merge(device, pair[1].id)
+                ctx.store.device_drop(int(device))
+                return
             got = ctx.store.counters([device]).get(int(device))
             if got is not None and got.limit:
                 owner = ctx.devices.owners(device).owner

@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 
 # таблицы состояния владельцев: класс таблицы — местное, правила — по ключам
 STATE_TABLES: tuple[str, ...] = (
-    "st_identity", "st_devices", "st_blocks", "st_traffic", "st_kernel", "st_mail",
+    "st_identity", "st_devices", "st_traffic", "st_kernel", "st_mail",
     "st_channel_telegram", "st_backups", "st_updates", "st_migration", "st_health", "st_peers", "st_resolver",
     "st_routing", "st_sshaccess", "st_firewall", "st_slots", "st_gw_host", "st_gw_channel", "st_gw_sshaccess",
     "st_gw_lan", "st_gw_own", "st_gw_svc", "st_gw_rekey", "st_gw_join", "st_gw_cfg", "st_gw_keep",

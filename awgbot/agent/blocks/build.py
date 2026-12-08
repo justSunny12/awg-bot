@@ -2,26 +2,26 @@
 
     pauses: Bind[blocks_needs.Pauses] = Bind("blocks.pauses")
     blocks = blocks_build.build(base, host=blocks_host.Core(host), users=users.api, devices=devices.api,
-                                health=health.api, access=access.api, pauses=pauses)
+                                access=access.api, pauses=pauses)
     # в перечне `devices.Lifecycle` — первым: blocks_serves.Lifecycle(blocks.api)
     # в перечне `users.Dependents` — за devices: blocks_serves.Dependents(blocks.api)
     # когда собраны подписки: pauses.put(subscription_serves.Pauses(subscription.api))
 
 Что сборка обязана дать (договор сборки сверх `api.py`):
 - `host` — сторона хоста модуля (`_host.Host`; исполнение — `_host/core.py::Core` над клиентом службы
-  хоста: `fw.drop_get`, `fw.drop_put`, `fw.drop_live`);
+  хоста: `fw.drop_get`, `fw.drop_put`);
 - `users` — профиль (`get`: нет — `no_profile`; служебный и профиль администратора причин не
   раздают и вручную не закрываются) и кому сказать (`person`);
 - `devices` — записи устройств: `pair` (запись и её пара; зовётся и в транзакции записи устройства —
-  из исполнения `Lifecycle`, запись там уже видна), `of_profile`, `all`;
-- `health` — номер загрузки хоста (`boot`) для сверки после перезагрузки;
+  из исполнения `Lifecycle`, запись там уже видна), `of_profile`, `wire` (строки всех записей — сверке и
+  `closed`);
 - `access` — кто действует (`whoami`) в ручных блокировках; вызов без актора — свой процесс, как
   администратор, `whoami` тогда не зовётся;
 - `pauses` — место порта `needs.Pauses` (чья приостановка идёт; исполнение — подписки), привязанное до
-  первого чтения причин;
-- из `base` модуль берёт ядро (таблицы `store/schema.py`, ключ состояния `st_blocks` — отметку
-  загрузки при последней сверке), часы (моменты историй), выпуск событий своих записей каталога и
-  актора вызова;
+  первого показа причин (`device`, `devices`, `profile`, `profiles`, `pause_shown`); `profile_reasons`,
+  `device_reasons` и `profiles_with` отдают причины без показа и порт не спрашивают;
+- из `base` модуль берёт ядро (таблицы `store/schema.py`), часы (моменты историй), выпуск событий своих
+  записей каталога и актора вызова;
 - база роли несёт таблицы профилей и устройств (`clients`, `devices` — внешние ключи строк причин).
 
 Такт — `blocks.sync` периодом монитора, сверка с `prune`; первый — на старте (базу могли сменить без агента).
@@ -41,17 +41,16 @@ from awgbot.agent.blocks.needs import Pauses
 from awgbot.agent.blocks.ops import Blocks
 from awgbot.agent.blocks.store import MODULE, Store
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.sched import Job, Period
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.users import api as users_api
 from awgbot.proto.types import Moment
 
 
-def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, health: health_api.Api,
-          access: access_api.Api, pauses: Bind[Pauses]) -> Built[Api]:
-    store = Store(base.kernel, strict=base.strict)
-    core = Core(store=store, clock=base.clock, users=users, devices=devices, health=health, access=access, host=host,
+def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, access: access_api.Api,
+          pauses: Bind[Pauses]) -> Built[Api]:
+    store = Store(base.kernel)
+    core = Core(store=store, clock=base.clock, users=users, devices=devices, access=access, host=host,
                 gate=Gate(base.kernel, store, host), say=Say(events=base.events, users=users), actor=base.actor,
                 pauses=pauses)
     api = Blocks(core)

@@ -7,6 +7,10 @@
 лечь новая причина — тогда адрес закрыт по праву. Поэтому отметки отката, оставшиеся в памяти потока,
 безвредны: следующий коммит сведёт их адреса к записанному.
 
+Записанное читается под замком процесса, а не до него: иначе поток, прочитавший «причин нет», мог бы
+отдать список после потока, который успел поставить причину и закрыть адрес, — и открыть адрес при
+записанной причине до ближайшей сверки.
+
 Список правится одним шагом «прочитал — поправил — отдал следующим поколением» под замком процесса;
 список сдвинул кто-то ещё — шаг повторяется. Служба хоста отказала — строка журнала: расхождение
 вернёт такт `blocks.sync`.
@@ -52,15 +56,18 @@ class Gate:
         self._local.pending = {}
         if not pending:
             return
-        close: set[str] = set()
-        opened: set[str] = set()
-        for device, address in pending.items():
-            (close if self._store.device(device) else opened).add(address)
-        # адрес, который закрывает запись с причиной, не открывает ушедшая запись с тем же адресом
-        self.edit(lambda image: frozenset((image.addrs - opened) | close))
 
-    def edit(self, change: Edit, *, force: bool = False) -> bool | None:
-        """Принятый список — через `change`; тот же — хост не трогается (`force` — отдать и тот же).
+        def change(image: Image) -> frozenset[str]:
+            close: set[str] = set()
+            opened: set[str] = set()
+            for device, address in pending.items():
+                (close if self._store.device(device) else opened).add(address)
+            # адрес, который закрывает запись с причиной, не открывает ушедшая запись с тем же адресом
+            return frozenset((image.addrs - opened) | close)
+        self.edit(change)
+
+    def edit(self, change: Edit) -> bool | None:
+        """Принятый список — через `change` (зовётся под замком процесса); тот же — хост не трогается.
         Ответ — изменился ли хост; `None` — не вышло (отказ службы хоста или список меняется быстрее,
         чем удаётся его поправить)."""
         with self._lock:
@@ -68,7 +75,7 @@ class Gate:
                 for _ in range(STALE_TRIES):
                     image = self._host.image()
                     want = change(image)
-                    if want == image.addrs and not force:
+                    if want == image.addrs:
                         return False
                     try:
                         return self._host.put(want, image.gen + 1)

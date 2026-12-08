@@ -91,3 +91,45 @@ def test_an_explicit_merge_before_the_final_does_not_count_twice(w):
     w.traffic.merge(d, twin)
     w.devices.twin_keep(d)
     assert w.traffic.of_device(twin).month.rx == 150, "явное слияние и финал сложили расход дважды"
+
+
+def _history(w) -> list[str]:
+    return [str(r[0]) for r in w.kernel.conn().execute(
+        "SELECT close_reason FROM device_quota_histories WHERE close_reason = 'deleted'")]
+
+
+def test_the_final_writes_no_limit_history_for_the_leaving_half(w):
+    """Предел пары остаётся у двойника: «снято» в истории предела по первой записи было бы ложью."""
+    _, d, twin = _pair(w, GB)
+    w.devices.twin_keep(d)
+    assert w.traffic.of_device(twin).limit == GB
+    assert _history(w) == [], "уход первой записи пары записан как снятие предела устройства"
+
+
+def test_a_removed_device_with_a_limit_still_writes_its_history(w):
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.traffic.limit_device_put(d, GB)
+    w.devices.remove(d)
+    assert _history(w) == ["deleted"]
+
+
+def test_an_exhausted_device_is_told_once_across_the_whole_move(w):
+    """Списки переходят на двойника (окно, затем финал) — об исчерпании в этом месяце сказано один раз."""
+    w.wires.window()
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.traffic.limit_device_put(d, GB)
+    w.use(d, GB)
+    w.traffic.limits_tick()
+    twin = w.devices.twin_add(d, NEXT)
+    w.traffic.limits_tick()
+    w.window.open()
+    w.traffic.limits_tick()
+    w.devices.twin_keep(d)
+    w.traffic.limits_tick()
+    assert "traffic_device" in w.reasons(twin)
+    told = [e for e in w.events("traffic").of("evt_traffic_quota_exceeded")]
+    assert len(told) == 1, "об исчерпании сказано повторно, когда списки перешли на двойника"

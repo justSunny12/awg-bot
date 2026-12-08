@@ -12,8 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from awgbot.proto.types import Addr4
-
 
 class Stale(Exception):
     """Поколение не новее принятого: список успели сдвинуть между чтением и записью."""
@@ -33,10 +31,6 @@ class Host(Protocol):
 
     def put(self, addrs: frozenset[str], gen: int) -> bool:
         """Отдать список поколением `gen`; ответ — изменился ли хост. Поколение не новее — `Stale`."""
-        ...
-
-    def live(self) -> frozenset[Addr4]:
-        """Что стоит в ядре сейчас."""
         ...
 
 

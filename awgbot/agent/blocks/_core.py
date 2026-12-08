@@ -23,7 +23,6 @@ from awgbot.agent.blocks.model import FROM_OWNER, HIDDEN, NO_DEVICE, NO_PROFILE,
 from awgbot.agent.blocks.store import Store
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
-from awgbot.agent.health import api as health_api
 from awgbot.agent.blocks.needs import Pauses
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.wiring import Bind
@@ -50,7 +49,6 @@ class Core:
     clock: Clock
     users: users_api.Api
     devices: devices_api.Api
-    health: health_api.Api
     access: access_api.Api
     host: Host
     gate: Gate

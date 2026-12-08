@@ -81,15 +81,14 @@ def sub(ctx: Ctx, profile: ProfileId, st: State | None,
 
 def _hidden(ctx: Ctx, profile: ProfileId, mode: PauseMode | None, admin: Callable[[], bool]) -> bool:
     """Приостановку администратора, поставленную вместе с тихой блокировкой, владелец и держатель не видят —
-    иначе она выдала бы молчащую блокировку. Правило показа — у модуля блокировок (`Closure.shown`): при
-    приостановке администратора `paused` скрыта, когда из ручных причин профиля стоит только `admin_silent`;
-    оно не зависит от того, кто спрашивает, — потому причины читаются без среза, а не публичным показом,
-    который спросил бы модуль прав второй раз. Своя пауза владельца не скрывается, и её показ причины не
-    спрашивает; «администратор ли» — только тут, когда без этого не решить."""
+    иначе она выдала бы молчащую блокировку. Правило одно — у модуля блокировок (`blocks.pause_shown`, оно же
+    `Closure.shown`): вид приостановки скрыт, когда причина `paused` владельцу не видна. Оно не зависит от
+    того, кто спрашивает, — потому не публичный показ, который спросил бы модуль прав второй раз. Своя пауза
+    владельца не скрывается, и её показ блокировки не спрашивает; «администратор ли» — только тут, когда без
+    этого не решить."""
     if mode is None or mode == "user" or admin():
         return False
-    reasons = ctx.blocks.profile_reasons(profile)
-    return "paused" not in reasons or ("admin_silent" in reasons and "admin_notified" not in reasons)
+    return not ctx.blocks.pause_shown(profile)
 
 
 def get(ctx: Ctx, profile: ProfileId, admin: Callable[[], bool]) -> Sub:

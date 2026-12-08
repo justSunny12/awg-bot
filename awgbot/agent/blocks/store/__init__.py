@@ -1,9 +1,7 @@
-"""store — хранилище модуля blocks: маски причин профиля и устройства, истории, отметка последней
-сверки ядра. Таблицы — `schema.py`.
+"""store — хранилище модуля blocks: маски причин профиля и устройства, истории. Таблицы — `schema.py`.
 
 Маска меняется одним оператором с побитовой операцией: чтение, правка и запись из двух потоков
-теряли бы бит, поставленный между ними. Отметка `blocks_boot` (номер загрузки хоста при последней
-сверке) — факт этого хоста: восстановление копии её сбрасывает.
+теряли бы бит, поставленный между ними.
 """
 from __future__ import annotations
 
@@ -12,11 +10,9 @@ from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State
 from awgbot.agent.kernel.wholedb import Ro
 
 MODULE: Final = "blocks"
-BOOT: Final = "blocks_boot"
 
 Row = sqlite3.Row
 
@@ -24,10 +20,9 @@ Row = sqlite3.Row
 _MINE: Final = ("block_profile", "block_device")
 
 class Store:
-    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
+    def __init__(self, kernel: Kernel) -> None:
         self._db: Final = storebase.Store(kernel, module=MODULE)
         self._kernel: Final = kernel
-        self._state: Final = State(kernel, "st_blocks", owner=MODULE, strict=strict)
 
     def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
         return self._db.tx(immediate=immediate)
@@ -96,14 +91,6 @@ class Store:
         self._q("INSERT INTO device_block_histories (device_id, client_id, reasons, archived_at, close_reason) "
                 "VALUES (?, ?, ?, ?, ?)", (device, owner, mask, at, reason))
 
-    # ── отметка сверки ───────────────────────────────────────────────────────
-
-    def boot(self) -> str | None:
-        return self._state.get(BOOT)
-
-    def boot_put(self, boot: str) -> None:
-        self._state.put(BOOT, boot, skip_same=True)
-
     # ── слияние восстанавливаемой копии: вторая база — только чтением ────────
 
     @staticmethod
@@ -131,4 +118,4 @@ class Store:
             self._q(f"DELETE FROM {table} WHERE {key} = ?", (target,))
 
 
-__all__ = ["BOOT", "MODULE", "Row", "Store"]
+__all__ = ["MODULE", "Row", "Store"]
