@@ -14,7 +14,10 @@
 прежнюю версию, перезагрузка), считает интерфейс поднятым. Интерфейс, который
 держит не юнит (поднят руками или юнит уже числится остановленным), после
 остановки всё ещё в ядре — его снимает `awg-quick down` по конфигу. Конфиг
-остаётся: он единственный след прежних параметров. Какой интерфейс у сервера
+остаётся: он единственный след прежних параметров. Модель интерфейса снимается тем же
+шагом под замком, когда оба шага удались: интерфейс больше не сервера, и старт службы хоста
+не пересоберёт оставшийся конфиг из неё (конфиг без модели служба хоста не трогает). Не
+удалось — модель остаётся: интерфейс может быть ещё поднят, повтор `retire` доберёт. Какой интерфейс у сервера
 основной, служба хоста не знает (это настройка агента) — стережёт то, что видно с
 хоста: интерфейс обязан иметь конфиг в каталоге AWG и не быть линком (слота или
 прежних выпусков) — те снимают свои скрипты, вместе с маршрутами и правилами.
@@ -27,13 +30,14 @@ import re
 from typing import Callable, Final
 
 from awgbot.common import timeouts
+from awgbot.core.iface import store
 from awgbot.core.iface._res import LINK_NAME, SCRIPT, UNIT, WORDS
 from awgbot.core.iface.model import DEFINE_S, Defined
 from awgbot.core.job.model import JobHow, JobId, Started
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Host, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Port
@@ -77,17 +81,20 @@ def server_name(iface: str) -> None:
 
 class Life:
     def __init__(self, host: Host, awg_dir: str, *, jobs: Jobs, scripts: str | None,
-                 accept: Callable[[str, bool], None], scale: float = 1.0) -> None:
+                 accept: Callable[[str, bool], None], models: store.Store | None = None,
+                 scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце; нет — `define`
         отказывает `unavailable{why: scripts}`), `jobs` — реестр заданий; `accept(iface, write)` —
         модель интерфейса сервера из конфига скрипта (её ещё нет — из файла) и, если `write`,
         файл из модели: конфиг, который уже был, задание не трогает. `scale` — множитель
-        ожидания замка интерфейса."""
+        ожидания замка интерфейса. `models` — модели интерфейсов сервера (`None` — шлюз): `retire`
+        снимает модель погашенного."""
         self._host: Final = host
         self._dir: Final = awg_dir.rstrip("/")
         self._jobs: Final = jobs
         self._scripts: Final = scripts
         self._accept: Final = accept
+        self._models: Final = models
         self._scale: Final = scale
 
     def define(self, iface: str, subnet_prefix: str, listen_port: int | None) -> Started:
@@ -153,6 +160,12 @@ class Life:
                 first = first or e
             if first is not None:
                 raise first
+            if self._models is not None:
+                try:
+                    self._models.drop(iface)             # модели нет — снимать нечего, не отказ
+                except OSError as e:
+                    # повтор `retire` доберёт: шаги выше повторяемы, а модель снимается только после них
+                    raise write_failed(self._models.path(iface), e) from None
             log.info("интерфейс %s: %s, снят с автозагрузки", iface, "опущен" if was_up else "в ядре его не было")
             return was_up
 

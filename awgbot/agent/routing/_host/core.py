@@ -51,6 +51,11 @@ class Core:
             return {}
         return {str(m.name): frozenset(str(a) for a in m.addrs) for m in self._route.members(tuple(names))}
 
+    def sizes(self, names: Sequence[str]) -> dict[str, int]:
+        if not names:
+            return {}
+        return {str(s.name): int(s.count) for s in self._route.sizes(tuple(names))}
+
     def rule_put(self, table: int, mark: int) -> PolicyResult:
         return self._route.rule_put(int(table), int(mark))
 

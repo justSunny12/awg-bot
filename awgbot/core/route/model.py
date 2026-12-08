@@ -58,10 +58,16 @@ class DomainList:
 
 @dataclass(frozen=True)
 class SetState:
-    """Набор таблицы транзита в ядре."""
+    """Набор таблицы транзита в ядре (без состава: он читается по случаю — `members`, `sizes`)."""
     name: SetName
-    count: int                                     # сколько в нём адресов
     learned: bool                                  # набор назначений: наполняет резолвер; иначе — набор устройств
+
+
+@dataclass(frozen=True)
+class SetSize:
+    """Сколько адресов в наборе таблицы транзита."""
+    name: SetName
+    count: int
 
 
 @dataclass(frozen=True)

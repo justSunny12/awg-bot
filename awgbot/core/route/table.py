@@ -207,25 +207,30 @@ def render_add(name: str, addrs: Sequence[str]) -> str:
 
 @dataclass(frozen=True)
 class View:
-    """Что стоит в таблице."""
-    sets: dict[str, tuple[str, ...]]               # набор → адреса
+    """Что стоит в таблице. `bare` — читалась без элементов (`nft -t`): наборы названы, их
+    состав не известен (пуст в `sets`), а не «наборы пусты»."""
+    sets: dict[str, tuple[str, ...]]               # набор → адреса (у вида без элементов — пусто)
     rules: int                                     # правил в цепочке маркировки
     hooks: tuple[str, ...]                         # подсети с переходом в маркировку
     clamps: tuple[str, ...]                        # линки с подрезкой MSS
     pairs: tuple[tuple[str, str], ...] = ()        # правила маркировки, которые удалось прочитать: (устройства, назначения)
+    bare: bool = False
 
     def differs(self, image: Image) -> bool:
         """Разошлось ли ядро с образом — по строению. Состав наборов
-        назначений не сверяется: его ведёт резолвер."""
-        if any(name not in self.sets for name in image.dst):
+        назначений не сверяется: его ведёт резолвер. Состав наборов устройств
+        сверяется, только когда элементы читались: у вида без них он неизвестен,
+        и сравнение с пустым переставляло бы таблицу каждым тактом."""
+        if any(name not in self.sets for name in (*image.dst, *image.src)):
             return True
-        if any(self.sets.get(name) != members for name, members in image.src.items()):
+        if not self.bare and any(self.sets.get(name) != members for name, members in image.src.items()):
             return True
         return (self.rules, self.hooks, self.clamps) != (len(image.rules), image.hooks, image.clamps)
 
 
-def parse(text: str) -> View:
-    """Разбор `nft -j list table inet awg_bot_route`. Ответ не по форме — `ValueError`."""
+def parse(text: str, *, bare: bool = False) -> View:
+    """Разбор `nft -j list table inet awg_bot_route` (`bare` — читалось с `-t`, без элементов).
+    Ответ не по форме — `ValueError`."""
     try:
         items = json.loads(text)["nftables"]
         sets: dict[str, tuple[str, ...]] = {}
@@ -235,8 +240,8 @@ def parse(text: str) -> View:
         pairs: list[tuple[str, str]] = []
         for item in items:
             if "set" in item:
-                elems = item["set"].get("elem", [])
-                sets[str(item["set"]["name"])] = _addrs([e for e in elems if isinstance(e, str)])
+                name, addrs = _set_of(item["set"])
+                sets[name] = () if bare else addrs
             elif "rule" in item:
                 chain = str(item["rule"]["chain"])
                 if chain == MARKING:
@@ -250,9 +255,26 @@ def parse(text: str) -> View:
                         hooks.append(found[1])
                     if chain == FORWARD and found is not None and found[0] == "oifname":
                         clamps.append(found[1])
-        return View(sets, rules, _nets(hooks), tuple(sorted(set(clamps))), tuple(pairs))
+        return View(sets, rules, _nets(hooks), tuple(sorted(set(clamps))), tuple(pairs), bare)
     except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"ответ nft не по форме: {type(e).__name__}") from None
+
+
+def parse_set(text: str) -> tuple[str, ...]:
+    """Разбор `nft -j list set inet awg_bot_route <имя>`: адреса набора. Не по форме — `ValueError`."""
+    try:
+        found = [_set_of(item["set"]) for item in json.loads(text)["nftables"] if "set" in item]
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ValueError(f"ответ nft не по форме: {type(e).__name__}") from None
+    if len(found) != 1:
+        raise ValueError("ответ nft не по форме: наборов не один")
+    return found[0][1]
+
+
+def _set_of(item: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
+    """Набор из ответа nft — имя и адреса (элементы не строкой — не адреса набора транзита)."""
+    elems = item.get("elem", [])
+    return str(item["name"]), _addrs([e for e in elems if isinstance(e, str)])
 
 
 def _set_ref(expr: object) -> tuple[str, str] | None:

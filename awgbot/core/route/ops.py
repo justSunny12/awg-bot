@@ -34,7 +34,7 @@ from awgbot.core.route.lanmap import Lanmap
 from awgbot.core.route.lists import Lists
 from awgbot.core.route.model import (SETS, DefaultRoute, DomainList, Facts, GwPolicy, HostParams, LanEntry, LanPrefix, Members,
                                      Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule, SetName,
-                                     SetState, State)
+                                     SetSize, SetState, State)
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.probe import Probes
 from awgbot.core.route.provision import Provision
@@ -53,6 +53,9 @@ LEARNED_MAX_AGE_S: Final = 7 * 86400.0          # снимок старше — 
 LEARNED_MAX: Final = 65536                      # адресов одного набора в снимке
 LEARNED_TOTAL: Final = 262144                   # адресов в снимке всего: больше — самые большие наборы урезаются
 LEARNED_BYTES: Final = 8 << 20                  # предел чтения снимка: с запасом над LEARNED_TOTAL адресов (≈4,5 МиБ)
+# названных наборов не больше — каждый читается своим `list set`; больше — одно чтение таблицы с элементами
+# (наборы назначений держат до LEARNED_MAX адресов, и таблица целиком — дорогое чтение)
+NAMED_READS: Final = 16
 
 
 class Route:
@@ -161,18 +164,18 @@ class Route:
         return self._gw.gw_policy_put(table, mark, uplink)
 
     def state(self) -> State:
-        view = self._view()
+        view = self._view(elems=False)
         if view is None:
             return State(False, (), 0, (), ())
         image = self._accepted()
-        sets = tuple(SetState(name, len(members), name not in image.src) for name, members in sorted(view.sets.items()))
+        sets = tuple(SetState(name, name not in image.src) for name in sorted(view.sets))
         return State(True, sets, view.rules, tuple(Net4(n) for n in view.hooks), tuple(IfName(c) for c in view.clamps))
 
     def members(self, names: tuple[SetName, ...]) -> tuple[Members, ...]:
-        view = self._view()
-        if view is None:
-            return ()
-        return tuple(Members(name, tuple(Addr4(a) for a in view.sets[name])) for name in names if name in view.sets)
+        return tuple(Members(name, tuple(Addr4(a) for a in addrs)) for name, addrs in self._named(names))
+
+    def sizes(self, names: tuple[SetName, ...]) -> tuple[SetSize, ...]:
+        return tuple(SetSize(name, len(addrs)) for name, addrs in self._named(names))
 
     def host_put(self, params: HostParams) -> bool:
         return self._hostenv.put(params)
@@ -195,7 +198,7 @@ class Route:
         with self._lock:
             image = self._accepted()
             if image != Image():                    # транзита на этом хосте нет — таблицу не ставим
-                self._apply(image, self._view())
+                self._apply(image, self._view(elems=False))
                 self._returned = self._warm(image.dst)
 
     def check(self) -> None:
@@ -212,7 +215,10 @@ class Route:
             image = self._accepted()
             if image == Image():
                 return
-            view = self._view()
+            # строение — каждым тактом, без элементов (наборы назначений велики); состав наборов
+            # устройств сверяется и наученное снимается — тактом снимка, одним чтением с элементами
+            due = self._clock() - self._saved_at >= LEARNED_EVERY_S
+            view = self._view(elems=due)
             if view is None or view.differs(image):
                 log.warning("таблица транзита в ядре разошлась с принятой — возвращаю")
                 self._apply(image, view)
@@ -222,14 +228,14 @@ class Route:
                 if self._warm(lost) and set(lost) == set(image.dst):
                     self._returned = True               # снимок целиком вернулся в наборы
                 return
-            if self._clock() - self._saved_at >= LEARNED_EVERY_S:
+            if due:
                 self._save(image, view)
 
     def stop(self) -> None:
         """Остановка службы хоста: наученные адреса — на диск."""
         with self._lock:
             image = self._accepted()
-            view = self._view() if image != Image() else None
+            view = self._view(elems=True) if image != Image() else None
             if view is not None:
                 self._save(image, view)
 
@@ -259,7 +265,7 @@ class Route:
             if len(after.dst) + len(after.src) > SETS and len(after.dst) + len(after.src) > len(before.dst) + len(before.src):
                 raise ApiError("limit", {"why": "sets", "max": SETS})   # образ, текст операции и ответ состояния растут с числом наборов
             held = self._desired.get(RESOURCE)
-            view = self._view()
+            view = self._view(elems=False)              # постановке нужны имена наборов, не их состав
             self._desired.put(RESOURCE, after.body(), (held.gen if held is not None else 0) + 1,
                               lambda _held: self._apply(after, view))
             self._image = after
@@ -272,14 +278,33 @@ class Route:
             return True
 
     # ── хост ─────────────────────────────────────────────────────────────────
-    def _view(self) -> View | None:
-        done = listed(self._host, ["-j", "list", "table", FAMILY, TABLE], timeout=READ_S)
+    def _view(self, *, elems: bool) -> View | None:
+        """Таблица из ядра; `elems` — с элементами наборов (иначе `-t`: вид `bare`)."""
+        args = ["-j", "list", "table", FAMILY, TABLE] if elems else ["-t", "-j", "list", "table", FAMILY, TABLE]
+        done = listed(self._host, args, timeout=READ_S)
         if done is None:
             return None                          # таблицы нет; иной отказ nft — «не прочитать», не «нет»
         try:
-            return table.parse(done.out)
+            return table.parse(done.out, bare=not elems)
         except ValueError:
             raise ApiError("failed", {"why": "output", "program": "nft"}) from None
+
+    def _named(self, names: Sequence[str]) -> list[tuple[str, tuple[str, ...]]]:
+        """Состав названных наборов, по порядку названного; набора нет — его нет в ответе."""
+        # имя не по форме набора транзита ушло бы в argv `nft` и могло бы прочитаться ключом — такие ищутся в таблице
+        if len(names) > NAMED_READS or not all(table.is_name(n) for n in names):
+            view = self._view(elems=True)
+            return [] if view is None else [(name, view.sets[name]) for name in names if name in view.sets]
+        out: list[tuple[str, tuple[str, ...]]] = []
+        for name in names:
+            done = listed(self._host, ["-j", "list", "set", FAMILY, TABLE, name], timeout=READ_S)
+            if done is None:
+                continue                         # набора (или таблицы) нет
+            try:
+                out.append((name, table.parse_set(done.out)))
+            except ValueError:
+                raise ApiError("failed", {"why": "output", "program": "nft"}) from None
+        return out
 
     def _apply(self, image: Image, view: View | None) -> None:
         text = table.render(image, have=view.sets if view is not None else ())

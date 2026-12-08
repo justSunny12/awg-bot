@@ -47,7 +47,7 @@ from awgbot.agent.slots.model import FeedsHeld, LinkState, Slot
 from awgbot.core.fw.model import AcctImage
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
-from awgbot.core.route.model import Facts, Members, PolicyResult, PolicyState, Probe, Provisioned, SetState, \
+from awgbot.core.route.model import Facts, Members, PolicyResult, PolicyState, Probe, Provisioned, SetSize, SetState, \
     SlotState, State, SubnetRoute
 from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Bytes, Moment
@@ -108,7 +108,7 @@ class RouteHost:
             "route.active_put": self._active_put, "route.slot_put": self._slot_put,
             "route.slot_drop": self._slot_drop,
             "route.probe": self._probe, "route.facts": self._facts, "route.policy_state": self._policy,
-            "route.state": self._state, "route.members": self._members,
+            "route.state": self._state, "route.members": self._members, "route.sizes": self._sizes,
             "route.host_put": self._host_put, "route.provision": lambda keepalive: Started(job=JOB), "route.provision_result": self._provisioned,
             "job.wait": self._wait, "fw.acct_get": lambda: self.acct,
             "job.running": lambda: tuple(Job(id=JOB, kind=k, ran=None) for k in self.running),  # type: ignore[arg-type]
@@ -214,9 +214,13 @@ class RouteHost:
                            slots=tuple(SlotState(slot=s, rule=True, route=link) for s, link in self.slot_routes.items()))
 
     def _state(self) -> State:
-        sets = tuple(SetState(name=n, count=len(a), learned=False) for n, a in self.src.items()) + \
-            tuple(SetState(name=n, count=self.dst_count.get(n, 0), learned=True) for n in sorted(self.dst))
+        sets = tuple(SetState(name=n, learned=False) for n in self.src) + \
+            tuple(SetState(name=n, learned=True) for n in sorted(self.dst))
         return State(table=True, sets=sets, rules=len(self.rules), hooks=self.hooks, clamps=tuple(sorted(self.clamps)))
+
+    def _sizes(self, names: tuple[str, ...]) -> tuple[SetSize, ...]:
+        return tuple(SetSize(name=n, count=len(self.src[n]) if n in self.src else self.dst_count.get(n, 0))
+                     for n in names if n in self.src or n in self.dst)
 
     def _members(self, names: tuple[str, ...]) -> tuple[Members, ...]:
         return tuple(Members(name=n, addrs=self.src[n]) for n in names if n in self.src)

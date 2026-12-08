@@ -48,7 +48,7 @@ class Iface:
         self._c: Final = Confs(host, awg_dir, models, watch_dir=watch_dir, clock=clock, scale=scale)
         self._edit: Final = Edit(self._c)
         self._life: Final = life.Life(host, awg_dir, jobs=jobs, scripts=scripts, accept=self._edit.adopt,
-                                      scale=scale)
+                                      models=models, scale=scale)
 
     # ── ядро ────────────────────────────────────────────────────────────────
     def names(self) -> tuple[IfName, ...]:

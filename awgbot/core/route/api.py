@@ -17,7 +17,7 @@ from awgbot.core.job.model import JobId, Started
 from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
                                      LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, HostParams,
                                      LanEntry, LanPrefix, LinkKeepalive, Mark, Members, Net6, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned, Rule,
-                                     SetName, Slot, State, Table)
+                                     SetName, SetSize, Slot, State, Table)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4
 
@@ -172,12 +172,17 @@ class Api(Protocol):
 
     @read
     def state(self) -> State:
-        """Что стоит в ядре: наборы и их размер, число правил, рубильник, подрезки. Классы
-        `agent`, `cli`."""
+        """Что стоит в ядре: наборы (имя и вид), число правил, рубильник, подрезки; состав и
+        размеры наборов не читаются. Классы `agent`, `cli`."""
 
     @read
     def members(self, names: Annotated[tuple[SetName, ...], Max(SETS)]) -> tuple[Members, ...]:
         """Состав названных наборов в ядре; набора нет — в ответе его нет."""
+
+    @read(time="apply")
+    def sizes(self, names: Annotated[tuple[SetName, ...], Max(SETS)]) -> tuple[SetSize, ...]:
+        """Сколько адресов в названных наборах; набора нет — в ответе его нет. Читает элементы
+        наборов: зовётся по случаю (диагностика), не тактом."""
 
     # ── развёртывание обвязки ────────────────────────────────────────────────
     @act(time="script")
@@ -215,5 +220,5 @@ class Api(Protocol):
 SERVED: Final = {"server": frozenset({"active_put", "clamp_add", "default_devs", "domains_put", "dst_ensure",
                                       "facts", "hooks_put", "host_put", "lanmap_present", "lanmap_put", "members",
                                       "ping", "policy_state", "probe", "provision", "provision_result", "rule_put",
-                                      "rules_put", "set_del", "slot_drop", "slot_put", "src_put", "state"}),
+                                      "rules_put", "set_del", "sizes", "slot_drop", "slot_put", "src_put", "state"}),
                  "gateway": frozenset({"default_route", "gw_policy", "gw_policy_put", "link_routes", "link_routes6"})}

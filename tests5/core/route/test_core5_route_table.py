@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core.route.model import Members, Rule
+from awgbot.core.route.model import Members, Rule, SetSize
 
 from tests5.core.route import _make
 from tests5.core.route._make import MARK
@@ -47,8 +47,8 @@ def test_a_destination_set_is_ensured_once_and_its_learned_addresses_stay(core_s
     assert agent.call("route.dst_ensure", name="vpn_base") is False
     assert k.changes() == before
     assert sorted(k.set_elems(key, "vpn_base")) == ["198.51.100.10", "198.51.100.11"], "накопленное стёрто"
-    s = _sets(core_as, "cli")["vpn_base"]
-    assert (s.learned, s.count) == (True, 2), s
+    assert _sets(core_as, "cli")["vpn_base"].learned is True
+    assert agent.call("route.sizes", names=("vpn_base",)) == (SetSize("vpn_base", 2),)
 
 
 def test_a_source_set_takes_its_whole_composition(core_system, core_as, k):
@@ -59,8 +59,8 @@ def test_a_source_set_takes_its_whole_composition(core_system, core_as, k):
     assert agent.call("route.src_put", name="u_7", addrs=(DEV2, DEV1)) is False, "тот же состав — другая правка"
     assert agent.call("route.src_put", name="u_7", addrs=(DEV2,)) is True
     assert k.set_elems(key, "u_7") == [DEV2]
-    s = _sets(core_as)["u_7"]
-    assert (s.learned, s.count) == (False, 1), s
+    assert _sets(core_as)["u_7"].learned is False
+    assert agent.call("route.sizes", names=("u_7",)) == (SetSize("u_7", 1),)
     assert agent.call("route.members", names=("u_7", "nope")) == (Members("u_7", (DEV2,)),)
 
 

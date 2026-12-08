@@ -163,13 +163,15 @@ def _sets(r: _Run) -> None:
     st = r.ask("hook", r.c.host.state)
     hook = bool(st.hooks)
     r.add(_check("hook", "ok" if hook else "warn", None if hook else "off"))
-    counts = {str(s.name): int(s.count) for s in st.sets}
-    if BASE_SET not in counts:
+    names = {str(s.name) for s in st.sets}
+    if BASE_SET not in names:
         r.add(_check("base_set", "warn", "missing", names=CheckNames(set=BASE_SET)))
-    learned = [BASE_SET] if BASE_SET in counts else []
-    learned += sorted(n for n in counts if n.startswith(USER_PREFIX) and n[len(USER_PREFIX):].isdigit())
+    learned = [BASE_SET] if BASE_SET in names else []
+    learned += sorted(n for n in names if n.startswith(USER_PREFIX) and n[len(USER_PREFIX):].isdigit())
+    # размеры читают элементы наборов — отдельным чтением и только названных; `state` их не несёт
+    counts: dict[str, int] = r.ask("set", lambda: r.c.host.sizes(learned)) if learned else {}
     for name in learned:
-        n = counts[name]
+        n = counts.get(name, 0)                    # набор пропал между чтениями — пуст для проверки
         r.add(_check("set", "ok" if n else "warn", None if n else "empty", nums=CheckNums(count=n),
                      names=CheckNames(set=name)))
 
