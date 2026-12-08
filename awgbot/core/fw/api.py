@@ -143,4 +143,4 @@ class Api(Protocol):
 SERVED: Final = {"server": frozenset({"acct_get", "acct_put", "drop_get", "drop_live", "drop_put", "host_accepted",
                                       "host_put", "host_render", "host_set", "host_state"}),
                  "gateway": frozenset({"gw_forward", "gw_lan_table", "gw_local", "gw_local_put", "gw_set_put",
-                                        "gw_table"})}
+                                       "gw_table"})}

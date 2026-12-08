@@ -10,18 +10,12 @@
 """
 from __future__ import annotations
 
-import importlib
 import os
 
 import pytest
 
 from tests5.kit.core import contract, outcome
 from tests5.kit.core.client import CoreCaller
-
-def _role(op: str) -> str:
-    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
-    module, _, name = op.partition(".")
-    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
 
 
 CLOSED = [(op, cls) for op in contract.all_ops() for cls in contract.closed_to(op)]
@@ -41,7 +35,7 @@ def _untouched(system):
 
 @pytest.mark.parametrize("op, cls", CLOSED, ids=[f"{op}-{cls}" for op, cls in CLOSED])
 def test_an_operation_closed_to_the_class_is_denied_and_touches_nothing(core_system, core_as, request, op, cls):
-    if _role(op) == "gateway":
+    if contract.role_of(op) == "gateway":
         request.getfixturevalue("core_gateway")
     opened: list[int] = []
     try:
@@ -63,7 +57,6 @@ def test_reads_open_to_the_terminal_reach_the_executor(core_system, core_as, op)
     core_system.program("systemctl", out="ActiveState=inactive\nUnitFileState=enabled\nResult=success\n")
     got = core_as("cli").call(op, **contract.sample_args(op))
     outcome.check_answer(op, got)
-
 
 
 @pytest.mark.parametrize("cls", ["guest", "bot", "root"])

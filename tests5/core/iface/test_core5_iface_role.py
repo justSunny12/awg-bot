@@ -32,7 +32,7 @@ def test_the_start_of_a_gateway_leaves_its_uplink_config_as_it_is(core_system, c
     assert not os.path.exists(core_system.path(f"{mk.CORE_STATE}/iface")), "у шлюза появилась модель интерфейса"
 
 
-def test_a_gateway_reads_its_uplink_from_the_file(core_system, core_gateway, core_as):
+def test_a_gateway_has_no_reads_of_the_uplink_config(core_system, core_gateway, core_as):
     _uplink(core_system)
     agent = core_as("agent")
     # чтения конфига интерфейса сервера у службы хоста шлюза нет вовсе: аплинк ведут скрипты `link`

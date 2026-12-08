@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import importlib
 
 import socket
 
@@ -21,14 +20,7 @@ from awgbot.core.route.model import DefaultRoute, GwPolicy, Probe, ProbeTarget, 
 
 from tests5.core.route import _make
 from tests5.core.route._make import DNSMASQ_NFTSET, MARK, T
-from tests5.kit.core import outcome
-
-
-def name_role(op: str) -> str:
-    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
-    module, _, name = op.partition(".")
-    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
-
+from tests5.kit.core import contract, outcome
 
 
 @pytest.fixture()
@@ -54,7 +46,7 @@ def test_no_default_route_is_absent(core_gateway, core_system, core_as, ip):
 
 @pytest.mark.parametrize("op", ["route.default_route", "route.default_devs", "route.link_routes6"])
 def test_a_kernel_that_does_not_answer_is_failed_not_empty(request, core_system, core_as, ip, op):
-    if name_role(op) == "gateway":
+    if contract.role_of(op) == "gateway":
         request.getfixturevalue("core_gateway")
     ip.fail("route", code=2, err="RTNETLINK answers: Permission denied\n")
     args = {"dev": "end0"} if op == "route.link_routes6" else {}

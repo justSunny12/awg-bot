@@ -25,7 +25,7 @@ MODULES = sorted(p.parent.name for p in (ROOT / "awgbot" / "core").glob("*/api.p
 # (`proto/owners.toml`); «без вызывающего» — роль по ресурсу, пока операция не снята
 UNCALLED: dict[str, dict[str, str]] = {
     "server": {
-        "fw.drop_live": "cli: запрет на закрытые устройства глазами сценария восстановления",
+        "fw.drop_live": "без вызывающего: открыта терминалу, но сценарий восстановления зовёт только drop_get и drop_put",
         "dns.intercept_present": "cli: готовность перехвата DNS пользователей",
         "dns.intercept_apply": "без вызывающего: перехват DNS — ресурс сервера",
         "route.ping": "без вызывающего: проба через туннель — ресурс сервера",

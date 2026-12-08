@@ -195,6 +195,13 @@ def returns_fd(op: str) -> bool:
     return typing.get_type_hints(op_fn(op), include_extras=True)["return"] is T.Fd
 
 
+def role_of(op: str) -> str:
+    """Роль хоста, у службы хоста которой операция есть, — по перечню `SERVED` договора модуля; у
+    обеих ролей — сервер (служба хоста по умолчанию у обвязки — сервера)."""
+    module, _, name = op.partition(".")
+    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
+
+
 def scratch_fd(data: bytes = b"DUMMY\n") -> int:
     """Дескриптор обычного файла с `data`, читаемого с начала (файл уже удалён с диска)."""
     import tempfile
@@ -209,4 +216,4 @@ def scratch_fd(data: bytes = b"DUMMY\n") -> int:
 
 __all__ = ["MODULES", "CLASSES", "PRIMARY", "api", "ops", "all_ops", "op_fn", "kind",
            "time_class", "secret", "registry_ops", "clients", "closed_to", "KEY", "sample", "params",
-           "sample_args", "fd_params", "returns_fd", "scratch_fd"]
+           "sample_args", "fd_params", "returns_fd", "role_of", "scratch_fd"]

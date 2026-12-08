@@ -50,15 +50,20 @@ def test_every_operation_is_the_agent_s_and_none_is_the_opening_process_s(op):
 
 
 @pytest.mark.parametrize("op", CLI_OPS, ids=CLI_OPS)
-def test_a_terminal_read_reaches_the_executor_not_a_class_refusal(core_system, core_as, op):
-    """Открытое терминалу доходит до исполнителя: ответ по договору или предметный отказ (у
-    модуля без тела — сбой исполнителя), но не `denied{why: class}`."""
+def test_a_terminal_read_reaches_the_executor_not_a_class_refusal(core_system, core_as, request, op):
+    """Открытое терминалу доходит до исполнителя службы хоста роли операции: ответ по договору или
+    предметный отказ (у модуля без тела — сбой исполнителя), но не `denied{why: class}` и не
+    «операции нет»."""
+    if contract.role_of(op) == "gateway":
+        request.getfixturevalue("core_gateway")
     core_system.install("nft")
     core_system.install("iptables")
     try:
         got = core_as("cli").call(op, **contract.sample_args(op))
     except Exception as e:       # noqa: BLE001 — отказ провода любого вида, кроме класса
+        assert getattr(e, "name", None) is not None, f"не отказ провода, а сбой стенда: {e!r}"
         assert (getattr(e, "name", None), getattr(e, "data", {}).get("why")) != ("denied", "class"), e
+        assert getattr(e, "name", None) != "unknown_op", f"{op}: операции нет у службы хоста своей роли — {e}"
     else:
         outcome.check_answer(op, got)
 

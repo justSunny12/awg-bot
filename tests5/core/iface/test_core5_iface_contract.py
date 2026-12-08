@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import importlib
 
 import os
 
@@ -33,13 +32,6 @@ TABLE = {
 }
 
 
-def name_role(op: str) -> str:
-    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
-    module, _, name = op.partition(".")
-    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
-
-
-
 def test_the_module_has_exactly_the_operations_of_the_table():
     """`open_text` и `postup_drop` сняты: текста конфига агент не получает, строки вне модели
     снимает пересборка."""
@@ -60,7 +52,7 @@ def test_every_operation_is_open_to_the_agent_only(name):
 
 @pytest.mark.parametrize("op, cls", [(f"iface.{n}", c) for n in OPS for c in ("cli",)])
 def test_a_closed_class_is_denied_before_anything_runs(request, core_system, core_as, op, cls):
-    if name_role(op) == "gateway":
+    if contract.role_of(op) == "gateway":
         request.getfixturevalue("core_gateway")
     opened: list[int] = []
 
@@ -79,13 +71,17 @@ def test_a_closed_class_is_denied_before_anything_runs(request, core_system, cor
 
 
 @pytest.mark.parametrize("name", OPS)
-def test_the_agent_reaches_the_executor(core_as, name):
-    """Класс `agent` проходит диспетчер: ответ, предметный отказ или (пока тела нет) сбой
-    исполнителя — но не отказ класса."""
+def test_the_agent_reaches_the_executor(core_as, request, name):
+    """Класс `agent` проходит диспетчер службы хоста роли операции: ответ, предметный отказ или (пока
+    тела нет) сбой исполнителя — но не отказ класса и не «операции нет»."""
     op = f"iface.{name}"
+    if contract.role_of(op) == "gateway":
+        request.getfixturevalue("core_gateway")
     try:
         got = core_as("agent").call(op, **contract.sample_args(op), within=30)
     except Exception as e:                          # noqa: BLE001 — нужен только не-классовый исход
+        assert getattr(e, "name", None) is not None, f"не отказ провода, а сбой стенда: {e!r}"
         assert (getattr(e, "name", None), getattr(e, "data", {}).get("why")) != ("denied", "class"), e
+        assert getattr(e, "name", None) != "unknown_op", f"{op}: операции нет у службы хоста своей роли — {e}"
     else:
         outcome.check_answer(op, got)

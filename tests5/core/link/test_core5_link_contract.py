@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import importlib
 
 import os
 
@@ -32,13 +31,6 @@ TABLE = {
 }
 
 
-def name_role(op: str) -> str:
-    """Роль хоста, у службы хоста которой операция есть (у обеих — сервер)."""
-    module, _, name = op.partition(".")
-    return "server" if name in importlib.import_module(f"awgbot.core.{module}.api").SERVED["server"] else "gateway"
-
-
-
 def test_the_module_has_exactly_the_operations_of_the_table():
     """Режимы строкой (`slot_run`, `pair_run`, `gw_rsv`) сняты: агент называет действие типом."""
     assert set(OPS) == set(TABLE), sorted(set(OPS) ^ set(TABLE))
@@ -58,7 +50,7 @@ def test_classes_are_the_agent_only(name):
 
 @pytest.mark.parametrize("op, cls", [(f"link.{n}", c) for n in OPS for c in contract.closed_to(f"link.{n}")])
 def test_a_closed_class_is_denied_and_nothing_runs(request, core_system, core_as, op, cls):
-    if name_role(op) == "gateway":
+    if contract.role_of(op) == "gateway":
         request.getfixturevalue("core_gateway")
     opened: list[int] = []
 
@@ -74,7 +66,6 @@ def test_a_closed_class_is_denied_and_nothing_runs(request, core_system, core_as
             os.close(f)
     outcome.assert_refusal(err, "denied", "class")
     assert core_system.calls() == []
-
 
 
 def test_the_limits_are_those_of_the_contract():

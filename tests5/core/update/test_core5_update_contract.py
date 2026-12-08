@@ -75,7 +75,9 @@ def test_the_busy_state_reaches_the_executor_for_the_agent_and_the_terminal(core
     try:
         got = core_as(cls).call("update.state")
     except Exception as e:                          # noqa: BLE001 — модуль без тела отвечает сбоем
+        assert getattr(e, "name", None) is not None, f"не отказ провода, а сбой стенда: {e!r}"
         assert (getattr(e, "name", None), getattr(e, "data", {}).get("why")) != ("denied", "class"), e
+        assert getattr(e, "name", None) != "unknown_op", e
     else:
         outcome.check_answer("update.state", got)
 
