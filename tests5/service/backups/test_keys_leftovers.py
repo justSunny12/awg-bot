@@ -294,15 +294,34 @@ def test_traces_refused_for_good_are_dropped_and_a_temporary_refusal_keeps_them(
     assert path.exists() is kept, "окончательный отказ оставил файл навсегда" if not kept else "временный отказ снял файл"
 
 
-def test_a_marker_told_but_not_removed_is_not_told_again(b):
+def test_a_marker_told_but_not_removed_is_not_told_again(b, monkeypatch):
     marker = b.marker("restore-failed", RestoreFailed(code="swap", detail="DUMMY"))
-    os.chmod(b.data, 0o500)                            # маркер не убрать: обрыв между фиксацией и снятием
-    try:
+    unlink = Path.unlink
+
+    def stuck(self: Path, *a: Any, **kw: Any) -> None:  # маркер не убрать: обрыв между фиксацией и снятием
+        if self.name == marker.name:
+            raise PermissionError("DUMMY")
+        unlink(self, *a, **kw)
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "unlink", stuck)
         run_step(b)
-    finally:
-        os.chmod(b.data, 0o700)
     assert marker.exists() and len(b.events.of("evt_backup_restore_failed")) == 1, \
         "событие о маркере не легло до его снятия"
     run_step(b)
     assert len(b.events.of("evt_backup_restore_failed")) == 1, "маркер, уже сказанный, сказан второй раз"
     assert not marker.exists()
+
+
+def test_the_prints_read_the_links_once_not_per_slot(b):
+    from awgbot.agent.backups import _prints
+    b.w.slots = [slot(1), slot(2)]
+    b.w.links[1] = link(1, keys="ab12 cd34")
+    per_slot: list[Any] = []
+
+    def one(slot_: Any) -> Any:
+        per_slot.append(slot_)
+        return link(int(slot_), keys="ab12 cd34")
+    b.w.slots_api.reset("link").answer_with("link", one)
+    got = _prints.current(b.api._ctx)
+    assert per_slot == [], "отпечатки читают линк по слоту, а не все одним чтением"
+    assert got["slots"]["1"]["link"] == "ab12 cd34" and got["slots"]["2"]["link"] == ""

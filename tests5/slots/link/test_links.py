@@ -129,6 +129,32 @@ def test_the_keys_print_reads_no_secret(w):
     assert w.slots.links()[0].keys_print != ""
 
 
+def _secret(who: str, name: str) -> bool:
+    """Операция журнала помечена `secret=True` в договоре: службы хоста (`core`) или модуля агента (`port`)."""
+    import importlib
+
+    from awgbot.proto.ops import secret_of
+    mod, _, op = name.partition(".")
+    try:
+        api = importlib.import_module(f"awgbot.{'core' if who == 'core' else 'agent'}.{mod}.api")
+    except ImportError:
+        return False
+    fn = getattr(getattr(api, "Api", None), op, None)
+    return fn is not None and secret_of(fn)
+
+
+def test_reading_the_links_makes_no_secret_read(w):
+    """Чтение линков (его зовёт осмотр копии) — ни одной операции с ответом-секретом, хоть стенд и ответил бы."""
+    _two(w)
+    live(w, 1, handshake=w.clock.now())
+    w.trail.clear()
+    got = w.slots.links()
+    assert got[0].keys_print != ""
+    secret = [(who, n) for who, n, _ in w.trail.calls if _secret(who, n)]
+    assert secret == [], f"чтение линков читает секреты: {secret}"
+    assert w.trail.calls, "журнал вызовов пуст — сторож ничего не видит"
+
+
 def test_an_unread_kernel_peer_is_unknown_not_down(w):
     """`peers.show` отказал — `ok`, `handshake_at`, `ext_ip` равны `None`, отказа нет (не узнать ≠ лежит)."""
     _two(w)

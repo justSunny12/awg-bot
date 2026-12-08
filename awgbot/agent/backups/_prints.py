@@ -25,12 +25,17 @@ Prints = dict[str, Any]
 WHY_MAX: Final = 16                        # событий в одной отметке
 
 
-def _slot(ctx: Ctx, s: Slot) -> dict[str, Any]:
-    link = token = keep = ""
+def _keys(ctx: Ctx) -> dict[str, str]:
+    """Отпечатки нынешних пар ключей всех линков одним чтением; не прочитаны — пусто (линк — тоже пусто)."""
     try:
-        link = str(ctx.slots.link(s.id).keys_print)       # нынешняя пара ключей; линк не прочитан — пусто
+        return {str(ln.iface): str(ln.keys_print) for ln in ctx.slots.links()}
     except ApiError:
-        pass
+        return {}
+
+
+def _slot(ctx: Ctx, s: Slot, keys: Mapping[str, str]) -> dict[str, Any]:
+    token = keep = ""
+    link = keys.get(str(s.link), "")                   # нынешняя пара ключей; линк не прочитан — пусто
     try:
         bot = ctx.slots.bot(s.id)
         token = f"{int(bot.token)}:{bot.token_print}"
@@ -45,7 +50,8 @@ def _slot(ctx: Ctx, s: Slot) -> dict[str, Any]:
 
 def current(ctx: Ctx) -> Prints:
     """Нынешние отпечатки."""
-    slots = {str(int(s.id)): _slot(ctx, s) for s in ctx.slots.list()}
+    keys = _keys(ctx)
+    slots = {str(int(s.id)): _slot(ctx, s, keys) for s in ctx.slots.list()}
     port = ctx.slots.channel_ports().port
     host = ctx.configs.server_host() if ctx.configs is not None else ""
     return {"slots": slots, "chport": int(port) if port is not None else None, "host": str(host)}

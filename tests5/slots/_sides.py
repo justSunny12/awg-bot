@@ -275,6 +275,7 @@ class Core:
             "link.slot_rollback": self._rollback,
             "link.slot_side": lambda **a: self._side(a["iface"]),
             "iface.params": lambda **a: self._params(a["iface"]),
+            "iface.psk": lambda **a: "DUMMY-psk",              # секретное чтение отвечает удачей: сторож видит сам вызов
             "link.slot_ping": lambda **a: SlotPing(ms=12),
             "update.state": lambda **a: UpdateState(busy=False),
             "route.lanmap_put": lambda **a: True,
