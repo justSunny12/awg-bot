@@ -519,7 +519,8 @@ prev_return_settle_first() {  # rollback и --forget: журнал лежит �
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
     prev_return_settle
     if [[ -f "$PREV_RETURN" ]]; then die "прерванный возврат не доведён — журнал $PREV_RETURN цел, снимок не тронут"; fi
-    [[ ! -d "$PREV_DATA" ]] || return 1
+    # снимок остался (данные легли не все) — дальше обычный путь, а он ждёт слова человека: не под замком
+    if [[ -d "$PREV_DATA" ]]; then update_unlock; return 1; fi
     rm -f "$UPDATE_RUNNING"
     return 0
 }
@@ -618,7 +619,12 @@ cmd_rollback() {  # rollback | rollback --forget
     # прежнего, окружение и снимок — исполнитель
     prev_return_begin rollback "$(tree_version "$INSTALL_DIR")" "$(tree_version "$code")" "$code" "$env" 1 none
     prev_return_run
-    if [[ "$PR_RC" -ne 0 ]]; then rc=1; fi
+    if [[ "$PR_RC" -eq 2 ]]; then
+        # прежний код не встал (строка о причине — выше): работает нынешний код, снимок цел
+        trap 'rm -f "$UPDATE_RUNNING"' EXIT
+        parts_start || true
+        die "откат на v$prev остановлен — прежняя версия не встала, снимок данных цел"
+    fi
     # о каждой части — одна строка (parts_check), итог — одна строка после
     local up=0
     parts_start --quiet || true

@@ -485,7 +485,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
             case "$n" in venv|.venvs|.prev-code|.hold-code|.prev-data|.release|.drop-code) continue ;; esac
             mv -f "$f" "$INSTALL_DIR/" 2>/dev/null || true
         done < <(find "$prev" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-        prev_return_step step code
+        prev_return_step step code || true          # без строки доводка перенесёт пустой остаток и запишет её сама
     fi
     if [[ "${PR_ON:-0}" != "1" ]]; then rm -rf "$drop" "$prev"; fi
     # сохранённый архив выпуска — версии, которую только что сняли: набору шлюза он не годится

@@ -15,6 +15,8 @@ import json
 import pytest
 
 from tests5.scripts.update.test_return_settle import _Net, _cut, _start
+from tests5.scripts.update.test_return_no_gaps import _left
+from tests5.scripts.update.test_rollback_host_files import _Host, _migrated
 from tests5.scripts.update.test_update_prev_data import _Cross
 
 pytestmark = pytest.mark.unit
@@ -118,3 +120,45 @@ def test_a_first_pass_whose_code_does_not_land_ends_its_path_with_a_partial_mark
     mark = host.data / "update-aborted"
     assert mark.exists() and json.loads(mark.read_text(encoding="utf-8")) == {"variant": "partial"}
     assert not _journal(host).exists() and not (host.rootdir / "update-post").exists()
+
+
+# ── rollback: исход первого прохода; снятие установки при живом журнале ─────
+
+def _step_fails(host, step: str) -> None:
+    _hook(host, f'prev_return_step() {{ if [[ "$*" == "{step}"* ]]; then return 1; fi; '
+                '[[ "${PR_ON:-0}" == 1 ]] || return 0; printf "%s\\n" "$*" >> "$PREV_RETURN"; }')
+
+
+def test_a_rollback_whose_old_code_did_not_land_says_so_and_fails(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    _step_fails(host, "step out")
+    r = host.run("rollback", typed="rollback")
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert host.whose() == "new" and host.snap.exists() and not _journal(host).exists()
+    assert not [ln for ln in r.stdout.splitlines() if "готово" in ln], r.stdout
+
+
+def test_a_data_step_line_that_does_not_land_does_not_fail_the_rollback(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    _step_fails(host, "step data")
+    r = host.run("rollback", typed="rollback")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.state()["db"] == host.before["db"] and not _journal(host).exists() and not host.snap.exists()
+
+
+def test_uninstall_settles_a_return_cut_between_two_renames_and_leaves_nothing_aside(tmp_path):
+    host = _Host(tmp_path).updated()
+    _migrated(host)
+    adm = host.d["ADMIN_DNS_DIR"]
+    (tmp_path / "kill-once").write_text("", encoding="utf-8")
+    _hook(host, f'mv() {{ if [[ "${{@: -1}}" == *.prev-data-out && -e "{tmp_path}/kill-once" ]]; then '
+                f'rm -f "{tmp_path}/kill-once"; command mv "$@"; kill -KILL $$; fi; command mv "$@"; }}')
+    host.rollback()
+    assert not adm.exists() and (adm.parent / f".{adm.name}.prev-data-out").is_dir(), "обрыв не там, где нужно"
+    # снятие установки: «да» — только на первый вопрос; хвост снятия идёт копией скрипта и частей рядом с ним
+    _hook(host, 'confirm() { [[ "$1" == "Точно снять awg-bot?" ]]; }; userdel() { :; }; install_gate() { update_lock -n; }')
+    (tmp_path / "install" / "lib").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "install" / "lib" / "DUMMY.sh").write_text(":\n", encoding="utf-8")
+    host.run("uninstall")
+    assert not _journal(host).exists() and _left(host) == [], _left(host)
+    assert adm.is_dir() and not (adm.parent / f".{adm.name}.prev-data-out").exists()

@@ -143,7 +143,7 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
     if [[ "$PR_WHO" == "guard" ]] && ! prev_return_has "step told"; then
         agent_mark_put "$UPDATE_ROLLED" "$(printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}' \
             "$(json_str "$PR_VERSION")" "$(json_str "$PR_PREV")" "$(json_str "$(date -Iseconds)")" "$PR_MIN")"$'\n' || true
-        prev_return_step step told
+        prev_return_step step told || true
     fi
     # 5. данные — в доводке раскладки этого процесса нет: заново из снимка
     if [[ "$PR_DATA" == "1" ]]; then
@@ -160,7 +160,7 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
             if [[ -z "$data" ]]; then
                 if prev_data_put "$PR_HOW"; then data=ok; else data=partial; fi
             fi
-            prev_return_step step data "${data/told/partial}"
+            prev_return_step step data "${data/told/partial}" || true
         fi
     fi
     # 6. конец: данные на диске раньше, чем уходит их единственная вторая копия; журнал — последним
