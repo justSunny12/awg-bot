@@ -8,9 +8,10 @@
   хоста — `fw.gw_local`, `fw.gw_local_put` (файл `firewall.env`), `fw.gw_set_put` (наборы с динамикой),
   `host.sshd_listening`,
   `sshd_effective`, `sshd_owner`, `port_busy`, `omv_firewall_rules`, `fw_rivals`, `sshd_port_put`,
-  `port_put_result` и `job.wait` (задание `sshdport`);
-- своего такта нет: `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение,
-  логическое имя `gw.sshaccess.port_told`).
+  `port_put_result`, `job.wait` и `job.running` (задание `sshdport`);
+- `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение, логическое имя
+  `gw.sshaccess.port_told`); свой такт — `gw.sshaccess.change` (доведение принятой смены порта, событие
+  `evt_gateway_ssh_port_change`).
 
 Сборка — по докстроке `gw/sshaccess/build.py`:
 - `build(base, *, host, gwhost, names, monotonic) -> (Built, Built, Built)`; `gwhost` — договор `gw.host.api.Api`;
@@ -47,7 +48,7 @@ from awgbot.core.host.model import PortHolder, PortPut, Rivals, SshdOwner
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
-from awgbot.proto.errors import ApiError, HostRefusal
+from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB = "0123456789abcdef"
@@ -107,6 +108,9 @@ class Scene:
         self.sets_absent = sets_absent                         # обвязка прежнего вида: наборов нет
         self.busy: dict[int, str | None] = {}
         self.job_end: tuple[str, str | None] = ("ok", None)
+        self.running = False                                   # `job.running` называет задание `sshdport`
+        self.wait_unknown = False                              # `job.wait`: номер задания службе хоста неизвестен
+        self.start_refusal: HostCode | None = None             # `host.sshd_port_put` отказывает этим кодом
         self.rivals = Rivals(ufw=False, firewalld=False)
         self.omv_rules = 0
         self.fail: dict[str, HostRefused] = {}
@@ -120,7 +124,7 @@ class Scene:
                        channel_port=8787)                                                                    # type: ignore[arg-type]
         self.link_host: str | None = SERVER                   # `Plumbing.link_host`: None — обход конфиг не прочитал
         h = self.host
-        for op, fn in {
+        answers: dict[str, Callable[..., Any]] = {
             "fw.gw_local": self._local,
             "fw.gw_local_put": self._local_put,
             "fw.gw_set_put": self._set_put,
@@ -131,11 +135,13 @@ class Scene:
             "host.omv_firewall_rules": lambda: self.omv_rules,
             "host.port_busy": self._busy,
             "host.fw_rivals": lambda: self.rivals,
-            "host.sshd_port_put": lambda port: Started(job=JOB),     # type: ignore[arg-type]
+            "host.sshd_port_put": self._start,
             "job.wait": self._wait,
-            "host.port_put_result": lambda job: PortPut(written=(), path="/etc/ssh/sshd_config", ports=(),   # type: ignore[arg-type]
+            "job.running": self._running,
+            "host.port_put_result": lambda job: PortPut(written=(), path="/etc/ssh/sshd_config", ports=(),
                                                         program=None),
-        }.items():
+        }
+        for op, fn in answers.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
         g = self.gw_host
@@ -208,7 +214,17 @@ class Scene:
             return PortHolder(proc="sshd")
         return None
 
+    def _start(self, port: int) -> Started:
+        if self.start_refusal is not None:
+            raise HostRefused(HostRefusal(op="host.sshd_port_put", code=self.start_refusal, why="", detail="DUMMY"))
+        return Started(job=JOB)
+
+    def _running(self) -> tuple[Job, ...]:
+        return (Job(id=JOB, kind="sshdport", ran=None),) if self.running else ()
+
     def _wait(self, id: str, seconds: int) -> Job:
+        if self.wait_unknown:
+            raise HostRefused(HostRefusal(op="job.wait", code="invalid", why="unknown", detail="DUMMY"))
         end, why = self.job_end
         ran = Ran(end=end, how="done" if end == "ok" else None, why=why)            # type: ignore[arg-type]
         if end == "ok":
@@ -270,7 +286,7 @@ def ports_of(ports: tuple[int, ...]) -> Any:
 def table(*, ports: tuple[int, ...] = (22,), ssh_filter: bool = False, chains: tuple[str, ...] = ("input", "tunnel_in"),
           present: bool = True, sets: tuple[str, ...] = DYN_SETS) -> Table:
     """Таблица обвязки, как её снял такт монитора (`gw.host.model.Table`); наборы с динамикой — пустыми."""
-    return Table(present=present, chains=chains, sets=tuple(NamedSet(name=s, items=()) for s in sets),  # type: ignore[arg-type]
+    return Table(present=present, chains=chains, sets=tuple(NamedSet(name=s, items=()) for s in sets),
                  masq_ifaces=(), router_masq=(), ssh_ports=ports_of(ports), ssh_filter=ssh_filter)
 
 
@@ -290,6 +306,18 @@ def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Nam
                host=_host_side("awgbot.agent.gw.sshaccess", scene.host, clock), gwhost=scene.gw_host, names=names,
                monotonic=clock.monotonic)
     return st, scene, names
+
+
+def restart(st: Stand, scene: Scene) -> Stand:
+    """Перезапуск процесса глазами модуля: новая сборка над той же базой, часами и хостом; память процесса — с нуля."""
+    from awgbot.agent.gw.sshaccess import build as gw_ssh_build
+    from tests5.kit.sched import ManualSched
+    made = gw_ssh_build.build(st.base, host=_host_side("awgbot.agent.gw.sshaccess", scene.host, st.clock),
+                              gwhost=scene.gw_host, names=Names(), monotonic=st.clock.monotonic)
+    sched = ManualSched(st.name, role="gateway", order=st.sched.order)
+    sched.add_all(made[0].jobs)
+    st.kernel.on_commit(sched.committed)
+    return Stand(made[0], tuple(made[1:]), st.base, st.kernel, st.clock, st.events, st.conf, sched, st.definition)
 
 
 NEW_CHAINS = ("input", "tunnel_in", "ssh_in")          # обвязка нового образца: есть цепочка фильтра снаружи
@@ -339,4 +367,4 @@ def nets(items: Any) -> set[Any]:
 
 __all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN6", "LINK_NET", "LOCAL6", "NEW_CHAINS", "Names",
            "OLD_CHAINS", "PEER_NET", "SERVER", "Scene", "TERMINAL", "check", "extra", "fw", "gw_ssh_stand", "nets",
-           "refusal", "ssh", "table", "walk", "watch_tx"]
+           "refusal", "restart", "ssh", "table", "walk", "watch_tx"]

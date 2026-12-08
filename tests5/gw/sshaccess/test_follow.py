@@ -11,7 +11,7 @@ import pytest
 from awgbot.agent.gw.host.model import Reasserted
 from awgbot.agent.gw.sshaccess.model import Followed
 
-from ._make import Scene, check, gw_ssh_stand, table
+from ._make import Scene, check, gw_ssh_stand, ssh, table
 
 EVT = "evt_gateway_ssh_port_followed"
 
@@ -183,3 +183,21 @@ def test_a_done_reassert_is_not_judged_by_the_older_snapshot(tmp_path):
     _, checks = st.api.follow(table(ports=(22,)))
     c = check(checks, "ssh_port")
     assert (c.ok, c.heal) == (None, True)
+
+
+@pytest.mark.parametrize("held", [2222, 22], ids=["table-ahead", "table-behind"])
+def test_while_a_change_runs_follow_writes_no_port_and_the_check_heals(tmp_path, held):
+    """Смена принята, задание идёт: файл на новом порту, sshd ещё на прежнем — шаг монитора за sshd не следует
+    (вернул бы таблицу посреди смены), проверка порта — «перевыставится сама», наборы — как обычно."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(22,)))
+    ssh(st).port_change(2222)
+    st.clock.shift(minutes=11)                   # и срок повтора перевыставления прошёл
+    scene.journal.clear()
+    followed, checks = st.api.follow(table(ports=(held,)))
+    assert followed is None
+    assert scene.local_puts() == [] and scene.reasserted() == [], "шаг монитора тронул порт посреди смены"
+    assert scene.file.get("ssh_port") == 2222
+    c = check(checks, "ssh_port")
+    assert (c.ok, c.heal) == (None, True)
+    assert scene.ops("fw.gw_set_put"), "наборы с динамикой не сверены"
+    assert st.events.kinds() == []

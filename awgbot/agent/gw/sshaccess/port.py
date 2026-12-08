@@ -2,51 +2,46 @@
 
 Порт на шлюзе — факт, а не настройка: конфигом sshd может владеть OMV, и порт задаёт он. Таблица обвязки держит
 порт, записанный в `firewall.env` (`SSH_PORT`), и следует за sshd тактом монитора (`follow`). Смена порта —
-только когда конфигом владеет агент: таблица (запись файла и перевыставление обвязки) → sshd → при отказе sshd
-возврат таблицы. Порядок тот же, что на сервере: к перезапуску sshd новый порт уже открыт из туннеля и локальной
-сети. Отказ до смены — ничего не записано.
+только когда конфигом владеет агент, и долгая: здесь проверки входа, приём и доведение — `change.py`. Порядок тот
+же, что на сервере: таблица (запись файла и перевыставление обвязки) → sshd → при отказе sshd возврат таблицы; к
+перезапуску sshd новый порт уже открыт из туннеля и локальной сети. Отказ до смены — ничего не записано.
 """
 from __future__ import annotations
 
 import logging
-from typing import Final, Mapping
+from typing import Final
 
-from awgbot.agent.gw.sshaccess.ctx import Ctx, held_port, owner_kind, reassert_refusal, table_port
+from awgbot.agent.gw.sshaccess.change import Change
+from awgbot.agent.gw.sshaccess.ctx import Ctx, held_port, owner_kind, table_port
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.sshaccess.model import (FOREIGN_OWNER, PORT_TAKEN, SAME, SSHD, SSHD_DOWN, Busy, PortFact,
-                                          PutHow, SshdOwner)
-from awgbot.core.fw.model import GwLocal
-from awgbot.core.model import Why
+from awgbot.agent.sshaccess.model import FOREIGN_OWNER, PORT_TAKEN, SAME, SSHD_DOWN, Busy, PortFact, SshdOwner
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Port, sys_text
+from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")
 
-# причина исполнителя задания `sshdport` → чем кончилась смена порта (без приставки `sshd_`)
-_HOW: Final[Mapping[Why, PutHow]] = {
-    "sshd_read": "read", "sshd_listen": "listen", "sshd_write": "write", "sshd_check": "check",
-    "sshd_effective": "effective", "sshd_restart": "restart", "sshd_silent": "silent", "sshd_slow": "slow",
-    "sshd_program": "program", "tool_missing": "program", "spawn": "program",
-}
-
 
 class PortOps:
-    def __init__(self, ctx: Ctx) -> None:
+    def __init__(self, ctx: Ctx, change: Change) -> None:
         self._ctx: Final = ctx
+        self._change: Final = change
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def port(self) -> PortFact:
-        local = self._ctx.host.local()
-        table = Port(table_port(local))
+        return self._fact(Port(table_port(self._ctx.host.local())))
+
+    def _fact(self, table: Port) -> PortFact:
+        change = self._change.current()
         try:
             ports = sorted({int(p) for p in self._ctx.host.listening()})
         except HostRefused as e:
             # не узнать — не «не запущен» и не «расхождения нет»
-            return PortFact(table=table, sshd="unknown", listening=[], why=e.refusal, drift=False)
+            return PortFact(table=table, sshd="unknown", listening=[], why=e.refusal, drift=False, change=change)
         if not ports:
-            return PortFact(table=table, sshd="stopped", listening=[], why=None, drift=False)
+            return PortFact(table=table, sshd="stopped", listening=[], why=None, drift=False, change=change)
+        # идущая смена — не расхождение: таблица впереди sshd по построению
         return PortFact(table=table, sshd="listening", listening=[Port(p) for p in ports], why=None,
-                        drift=int(table) not in ports)
+                        drift=change is None and int(table) not in ports, change=change)
 
     def owner(self) -> SshdOwner:
         got = self._ctx.host.owner()
@@ -63,6 +58,7 @@ class PortOps:
     def port_change(self, port: Port) -> PortFact:
         c = self._ctx
         with c.lock:
+            self._change.refuse_if_running()
             local = c.host.local()
             try:
                 listening = list(c.host.listening())
@@ -85,53 +81,13 @@ class PortOps:
             busy = self.port_busy(port)
             if busy is not None:
                 raise ApiError("failed", {"why": PORT_TAKEN, "port": int(port), "by": busy.by})
-            was = local.ssh_port
-            c.host.local_put(GwLocal(ssh_port=Port(int(port))))
-            try:
-                got = c.reassert("ssh_port")
-            except (HostRefused, ApiError):
-                self._file_back(old)
-                raise
-            if got.state != "done":
-                self._file_back(old)
-                raise reassert_refusal(got)
-            try:
-                ran, result = c.host.port_put(int(port))
-            except HostRefused:
-                self._back(old)
-                raise
-            if ran.end != "ok":
-                self._back(old)
-                how: PutHow = "slow" if ran.end == "timeout" else _HOW.get(ran.why or "unknown", "program")
-                raise ApiError("failed", {"why": SSHD, "how": how,
-                                          "path": None if result is None or result.path is None else result.path,
-                                          "detail": sys_text(ran.text) if ran.text else ""})
-            with c.store.tx():
-                c.store.port_seen_put(int(port))   # сменили сами — такт об этом не скажет
-            log.info("sshd шлюза: порт %s → %s", was if was is not None else old, int(port))
+            self._change.accept(old, int(port))
         try:
             return self.port()
         except HostRefused as e:
-            # порт сменён и sshd на нём (задание кончилось удачей): отказ чтения после — не отказ смены
-            log.warning("шлюз: порт после смены не перечитан: %s", e)
-            return PortFact(table=Port(int(port)), sshd="listening", listening=[Port(int(port))], why=None, drift=False)
-
-    def _file_back(self, old: int) -> None:
-        try:
-            self._ctx.host.local_put(GwLocal(ssh_port=Port(old)))
-        except HostRefused as e:
-            log.warning("шлюз: порт в firewall.env не возвращён на %s: %s", old, e)
-
-    def _back(self, old: int) -> None:
-        """sshd порт не принял — таблица к прежнему порту: файл и перевыставление; не встала — строка журнала,
-        её доведёт такт монитора (порт как факт)."""
-        self._file_back(old)
-        try:
-            got = self._ctx.reassert("ssh_port")
-            if got.state != "done":
-                log.warning("шлюз: таблица после отказа sshd не возвращена: %s %s", got.state, got.why)
-        except (HostRefused, ApiError) as e:
-            log.warning("шлюз: таблица после отказа sshd не возвращена: %s", e)
+            # смена принята (запись стоит, исход доведёт такт): отказ чтения файла после — не отказ приёма
+            log.warning("шлюз: порт после приёма смены не перечитан: %s", e)
+            return self._fact(Port(int(port)))
 
 
 __all__ = ["PortOps"]

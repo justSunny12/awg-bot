@@ -57,6 +57,12 @@ GW_WHO: dict[str, str] = {
 }
 
 
+def gateway_port_changed(old: object, new: object) -> str:
+    """Шлюз: смена порта удалась. Адрес шлюза в локальной сети событие не несёт — цель проброса «шлюз:порт»."""
+    return (f"✅ Порт SSH: {old} → {new}. Текущие сеансы не рвутся — проверь вход новым подключением "
+            f"на порт {new}; проброс порта на роутере (при наличии) поправь сам: снаружи &lt;любой порт&gt; → шлюз:{new}")
+
+
 def gateway_who(owner: object) -> str:
     return GW_WHO.get(str(owner), "") if owner is not None else ""
 
@@ -86,6 +92,17 @@ def _port_unchanged(s: Shown) -> str:
 @template(ev.evt_firewall_ssh_port_followed, variants=["server"])
 def _port_followed_server(s: Shown) -> str:
     return server_port_followed(num(s, "before"), num(s, "after"), text(s, "owner"))
+
+
+@template(ev.evt_gateway_ssh_port_change, variants=["done"])
+def _port_changed_gateway(s: Shown) -> str:
+    return gateway_port_changed(num(s, "before"), num(s, "after"))
+
+
+@template(ev.evt_gateway_ssh_port_change, variants=["failed"])
+def _port_unchanged_gateway(s: Shown) -> str:
+    line = os_line(s)
+    return server_port_unchanged(text(s, "reason")) + (f"\n{line}" if line else "")
 
 
 @template(ev.evt_gateway_ssh_port_followed, variants=["followed"])

@@ -55,11 +55,12 @@ def test_port_busy_names_the_process_and_a_free_port_is_none(tmp_path):
 def test_the_table_opens_the_new_port_before_sshd_moves(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(22,)))
     got = ssh(st).port_change(2222)
-    assert (got.table, got.change) == (2222, None), "ответ — не состояние после смены (шлюз кончает её в вызове)"
+    assert got.table == 2222 and got.change is not None, "ответ — не состояние принятой смены"
     assert scene.port_writes() == [("file", 2222), ("reassert", "ssh_port"), ("sshd", 2222)], \
         "sshd переведён раньше, чем таблица обвязки открыла новый порт"
+    st.tick("gw.sshaccess.change")
     got = ssh(st).port()
-    assert (got.table, got.sshd, got.listening, got.drift) == (2222, "listening", [2222], False)
+    assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
 
 
 def test_an_own_port_change_is_not_told_as_following_sshd(tmp_path):
@@ -73,9 +74,10 @@ def test_a_port_refused_by_sshd_returns_the_table(tmp_path):
     scene = Scene(file={"ssh_port": 22}, listening=(22,))
     scene.job_end = ("refused", "sshd_check")
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    with pytest.raises(ApiError) as e:
-        ssh(st).port_change(2222)
-    assert _why(e) == ("failed", "sshd") and e.value.data.get("how") == "check"
+    ssh(st).port_change(2222)
+    st.tick("gw.sshaccess.change")
+    assert [(k, v) for k, v in st.events.kinds()] == [("evt_gateway_ssh_port_change", "failed")]
+    assert st.events.of("evt_gateway_ssh_port_change")[0].fields["reason"] == "check"
     writes = scene.port_writes()
     assert writes[:3] == [("file", 2222), ("reassert", "ssh_port"), ("sshd", 2222)]
     assert writes[3:] == [("file", 22), ("reassert", "ssh_port")], "таблица не возвращена на прежний порт"
@@ -132,22 +134,23 @@ def test_an_unknown_owner_changes_nothing(tmp_path):
     assert scene.port_writes() == []
 
 
-def test_a_changed_port_whose_reread_is_refused_is_still_the_changed_port(tmp_path):
-    """Порт сменён (задание кончилось удачей); отказ чтения после — не отказ смены."""
+def test_an_accepted_change_whose_reread_is_refused_is_still_the_accepted_change(tmp_path):
+    """Смена принята (задание запущено, исход доведёт такт); отказ чтения файла после — не отказ приёма."""
     st, scene = _stand_for_reread(tmp_path)
     got = ssh(st).port_change(2222)
-    assert (got.table, got.change, got.listening) == (2222, None, [2222])
+    assert got.table == 2222 and got.change is not None and (got.change.before, got.change.after) == (22, 2222)
 
 
 def _stand_for_reread(tmp_path):
-    """Шлюз, у которого после удачного задания смены порта отказывает чтение `firewall.env`."""
+    """Шлюз, у которого после запуска задания смены порта отказывает чтение `firewall.env`."""
     scene = Scene(file={"ssh_port": 22}, listening=(22,))
-    wait = scene._wait
+    start = scene._start
 
-    def then_refuse(id: str, seconds: int):
-        got = wait(id, seconds)
+    def then_refuse(port: int):
+        got = start(port)
         scene.refuse("fw.gw_local")
         return got
-    scene.host.reset("job.wait").answer_with("job.wait", scene._logged("job.wait", then_refuse))
+    scene.host.reset("host.sshd_port_put").answer_with("host.sshd_port_put",
+                                                       scene._logged("host.sshd_port_put", then_refuse))
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
     return st, scene

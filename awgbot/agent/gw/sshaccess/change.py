@@ -1,0 +1,265 @@
+"""change.py — смена порта sshd шлюза: приём действием (`port.py`), доведение тактом `gw.sshaccess.change`.
+
+Задание sshd идёт до 400 с, вызов — не дольше класса «скрипт»: действие под замком модуля проверяет вход, пишет
+запись намерения (ключ `port_change`), записывает порт в `firewall.env` и перевыставляет обвязку, запускает задание
+и сразу отвечает состоянием. Исход доводит один владелец — такт: ждёт задание **без замка** (шаг монитора `follow`
+и действия из чата и терминала в это время не стоят), судит под замком: удача — отметка `port_seen` (своя смена —
+такт монитора о ней не скажет), запись снята и событие `done` одной транзакцией; отказ — файл и таблица к прежнему
+порту, запись снята и `failed`. Замок такт берёт без ожидания: занят (идёт приём, шаг монитора или иное действие) —
+ход позже. Так «запись → файл и таблица → запуск» приёма и «итог → возврат» такта не перемежаются: иначе возврат
+таблицы тактом и постановка её приёмом легли бы в обратном порядке (таблица на новом, sshd на прежнем).
+
+Запись пишется до файла и задания: перезапуск агента между запуском и записью оставил бы задание без владельца —
+таблицу на новом порту, sshd, может быть, на прежнем, и исход не прозвучал бы никогда.
+
+Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит факт:
+задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
+запущен) — отказ `interrupted`, файл и таблица назад. Порты не прочитаны — не трогается ничего, ход повторит
+планировщик: возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл. Отказ
+задания — тоже не «sshd на прежнем» (откатный перезапуск мог не встать): sshd слушает новый порт — смена состоялась,
+исход `done`, отказ задания — строкой журнала.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Callable, Final, Mapping
+
+from awgbot.agent.gw.sshaccess.ctx import Ctx, reassert_refusal
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.host import HostRefused, unsure
+from awgbot.agent.kernel.sched import Timer
+from awgbot.agent.sshaccess.model import KIND, PortChange, PutHow
+from awgbot.common.timeouts import JOB_START_GRACE
+from awgbot.core.fw.model import GwLocal
+from awgbot.core.model import Why
+from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import OS_TEXT_MAX, Moment, Port, sys_text
+
+log = logging.getLogger("awgbot.agent.gw.sshaccess")
+
+JOB: Final = "gw.sshaccess.change"
+RUNNING_RECHECK_S: Final = 5             # задание ещё идёт либо замок занят: следующий взгляд
+START_GRACE_S: Final = int(JOB_START_GRACE)   # запись без номера моложе этого не судится (`common.timeouts`)
+
+# причина исполнителя задания `sshdport` → чем кончилась смена порта (без приставки `sshd_`)
+HOW: Final[Mapping[Why, PutHow]] = {
+    "sshd_read": "read", "sshd_listen": "listen", "sshd_write": "write", "sshd_check": "check",
+    "sshd_effective": "effective", "sshd_restart": "restart", "sshd_silent": "silent", "sshd_slow": "slow",
+    "sshd_program": "program", "tool_missing": "program", "spawn": "program",
+}
+
+
+@dataclass(frozen=True)
+class _Rec:
+    raw: str
+    before: int
+    after: int
+    job: str
+    at: str
+
+
+def busy() -> ApiError:
+    return ApiError("busy", {"why": "job", "kind": KIND})
+
+
+class Change:
+    def __init__(self, ctx: Ctx, *, timer: Timer, clock: Clock) -> None:
+        self._ctx: Final = ctx
+        self._timer: Final = timer
+        self._clock: Final = clock
+
+    # ── запись ───────────────────────────────────────────────────────────────
+    def _record(self) -> _Rec | None:
+        raw = self._ctx.store.change()
+        if not raw:
+            return None
+        try:
+            d: Any = json.loads(raw)
+            return _Rec(raw, int(d["from"]), int(d["to"]), str(d.get("job") or ""), str(d.get("at") or ""))
+        except (ValueError, KeyError, TypeError):
+            return None                              # не по форме — судить нечем; снимает её такт (`tick`)
+
+    def current(self) -> PortChange | None:
+        rec = self._record()
+        if rec is None:
+            return None
+        return PortChange(before=Port(rec.before), after=Port(rec.after), since=Moment(rec.at))
+
+    def _swap(self, was: str, value: str) -> bool:
+        """Запись — в новое значение, только если она всё ещё та, что написана приёмом: иначе исход уже сказан."""
+        store = self._ctx.store
+        with store.tx(immediate=True):
+            if store.change() != was:
+                return False
+            store.change_put(value)
+        return True
+
+    @staticmethod
+    def _dump(before: int, after: int, job: str, at: str) -> str:
+        return json.dumps({"from": before, "to": after, "job": job, "at": at}, sort_keys=True)
+
+    # ── приём (под замком модуля — его держит действие) ──────────────────────
+    def refuse_if_running(self) -> None:
+        if self._record() is not None:
+            self._timer.wake(JOB)                    # ход такта мог потеряться — «уже идёт» его и будит
+            raise busy()
+
+    def accept(self, old: int, port: int) -> None:
+        """Записать намерение, файл и перевыставить обвязку, запустить задание. Отказ файла или перевыставления —
+        файл назад, запись снята, отказ наверх; задание не начато — файл и таблица назад, запись снята; ответ на
+        запуск не пришёл — запись стоит (рассудит такт по факту), отказ наверх."""
+        first = self._dump(old, port, "", self._clock.moment())
+        with self._ctx.store.tx(immediate=True):
+            self._ctx.store.change_put(first)
+        try:
+            try:
+                self._forward(old, port)
+            except BaseException:
+                self._drop(first)
+                raise
+            try:
+                job = self._ctx.host.port_start(port)
+            except HostRefused as e:
+                if not unsure(e.refusal):
+                    # не начато: sshd на прежнем — файл и таблицу назад, запись снять
+                    self._back(old)
+                    self._drop(first)
+                raise
+            self._swap(first, self._dump(old, port, job, self._clock.moment()))
+        finally:
+            # будит в любом исходе: своего расписания у такта нет, и запись без хода стояла бы до перезапуска агента
+            self._timer.wake(JOB)
+
+    def _forward(self, old: int, port: int) -> None:
+        """Таблица открывает новый порт до перезапуска sshd: файл, затем перевыставление; не прошло — файл назад."""
+        c = self._ctx
+        c.host.local_put(GwLocal(ssh_port=Port(port)))
+        try:
+            got = c.reassert("ssh_port")
+        except (HostRefused, ApiError):
+            self._file_back(old)
+            raise
+        if got.state != "done":
+            self._file_back(old)
+            raise reassert_refusal(got)
+
+    def _drop(self, was: str) -> None:
+        try:
+            self._swap(was, "")
+        except Exception as gone:                    # noqa: BLE001 — первичен отказ, который несём наверх
+            log.warning("шлюз: запись смены порта не снята после отказа: %s", gone)
+
+    def _file_back(self, old: int) -> None:
+        try:
+            self._ctx.host.local_put(GwLocal(ssh_port=Port(old)))
+        except HostRefused as e:
+            log.warning("шлюз: порт в firewall.env не возвращён на %s: %s", old, e)
+
+    def _back(self, old: int) -> None:
+        """sshd порт не принял — таблица к прежнему порту: файл и перевыставление; не встала — строка журнала,
+        её доведёт такт монитора (порт как факт)."""
+        self._file_back(old)
+        try:
+            got = self._ctx.reassert("ssh_port")
+            if got.state != "done":
+                log.warning("шлюз: таблица после отказа sshd не возвращена: %s %s", got.state, got.why)
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: таблица после отказа sshd не возвращена: %s", e)
+
+    # ── такт ─────────────────────────────────────────────────────────────────
+    def tick(self) -> Moment | None:
+        """Такт `gw.sshaccess.change`: довести принятую смену до одного исхода."""
+        rec = self._record()
+        if rec is None:
+            raw = self._ctx.store.change()
+            if raw and self._swap(raw, ""):
+                # пишет её только этот модуль: не по форме — судить нечем; снимается один раз, строкой журнала
+                log.warning("шлюз: запись смены порта не по форме — снята: %r", raw[:120])
+            return None
+        if not rec.job:
+            if self._young(rec):
+                return self._later()
+            return self._by_fact(rec)
+        try:
+            ran, result = self._ctx.host.port_wait(rec.job)      # без замка: ожидание до срока задания
+        except HostRefused as e:
+            r = e.refusal
+            if r.code == "invalid" and r.why == "unknown":
+                return self._by_fact(rec)
+            raise                                    # временно или исход не узнан — ход повторит планировщик
+        if ran.end == "ok":
+            return self._locked(rec, lambda: self._done(rec))
+        how: PutHow = "slow" if ran.end == "timeout" else HOW.get(ran.why or "unknown", "program")
+        path = None if result is None or result.path is None else str(result.path)
+        os_ = " ".join(x for x in (path, " ".join((ran.text or "").split())) if x)
+        return self._locked(rec, lambda: self._judge(rec, how, os_))
+
+    def _young(self, rec: _Rec) -> bool:
+        try:
+            at = datetime.fromisoformat(rec.at)
+        except ValueError:
+            return False
+        return (self._clock.now() - at).total_seconds() < START_GRACE_S
+
+    def _later(self) -> Moment:
+        return self._clock.moment(self._clock.now() + timedelta(seconds=RUNNING_RECHECK_S))
+
+    def _by_fact(self, rec: _Rec) -> Moment | None:
+        """Итог не узнан: задание вида идёт — ждать; иначе судит, где слушает sshd."""
+        if self._ctx.host.changing():
+            return self._later()
+        return self._locked(rec, lambda: self._judge(rec, "interrupted", ""))
+
+    def _locked(self, rec: _Rec, judge: Callable[[], None]) -> Moment | None:
+        """Суд — под замком модуля, взятым без ожидания: занят — ход позже. Запись уже не та — судить нечего."""
+        lock = self._ctx.lock
+        if not lock.acquire(blocking=False):
+            return self._later()
+        try:
+            if self._ctx.store.change() == rec.raw:
+                judge()
+        finally:
+            lock.release()
+        return None
+
+    def _judge(self, rec: _Rec, how: PutHow, os: str) -> None:
+        """Таблица — туда, где sshd слушает по факту; порты не прочитаны — отказ наверх, не трогается ничего."""
+        ports = {int(p) for p in self._ctx.host.listening()}
+        if rec.after in ports:
+            if how != "interrupted":
+                # факт: порт сменён — исход тот же, что у потерянного итога на новом порту
+                log.warning("sshd шлюза: задание смены порта кончилось отказом (%s %s), но sshd слушает новый "
+                            "порт %s — смена состоялась", how, os, rec.after)
+            self._done(rec)
+        else:
+            self._failed(rec, how, os)
+
+    def _done(self, rec: _Rec) -> None:
+        c = self._ctx
+        with c.store.tx(immediate=True):
+            if c.store.change() != rec.raw:
+                return
+            c.store.port_seen_put(rec.after)         # сменили сами — такт монитора об этом не скажет
+            c.store.change_put("")
+            c.events.emit(ev.evt_gateway_ssh_port_change, "done", {"before": rec.before, "after": rec.after})
+        log.info("sshd шлюза: порт %s → %s", rec.before, rec.after)
+
+    def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
+        self._back(rec.before)
+        fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
+        if os:
+            fields["os"] = sys_text(os, OS_TEXT_MAX)
+        c = self._ctx
+        with c.store.tx(immediate=True):
+            if c.store.change() != rec.raw:
+                return
+            c.store.change_put("")
+            c.events.emit(ev.evt_gateway_ssh_port_change, "failed", fields)
+        log.warning("sshd шлюза: порт %s не принят (%s), таблица на %s", rec.after, how, rec.before)
+
+
+__all__ = ["Change", "HOW", "JOB", "RUNNING_RECHECK_S", "START_GRACE_S", "busy"]

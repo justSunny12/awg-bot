@@ -7,8 +7,8 @@
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.sshd_listening`, `sshd_owner`,
-  `omv_firewall_rules`, `port_busy`, `sshd_port_put` с ожиданием задания до `core.host.model.PORT_PUT_S` и
-  `port_put_result`, `fw_rivals`; `fw.gw_local`, `gw_local_put`, `gw_set_put`; у `Core` есть `monotonic` — часы
+  `omv_firewall_rules`, `port_busy`, запуск `sshd_port_put`, ожидание задания до `core.host.model.PORT_PUT_S` и
+  `port_put_result`, `job.running`, `fw_rivals`; `fw.gw_local`, `gw_local_put`, `gw_set_put`; у `Core` есть `monotonic` — часы
   срока ожидания задания; тестам — по протоколу `_host.Host`);
 - `gwhost` — договор `gw.host`: `env()` (адреса администратора из документа, подсети других шлюзов, подсеть
   пользователей сервера), `link()` (свой адрес линка — его /30 входит в подсети туннеля), `link_peer()` (хост
@@ -27,13 +27,19 @@
 - `monotonic` — монотонные часы памяти ответов, памяти владельца конфига (`model.OWNER_CACHE_S`) и повтора
   перевыставления, пока таблица не на порту sshd (`follow.RETRY_S`, 10 мин).
 
-Своих тактов, задач и шагов старта нет: `follow` — шаг такта монитора (`gw.mon` зовёт его до сбора проверок и
+Свой такт — `gw.sshaccess.change` (`OnStart` и побудка приёма смены порта: доводит запись до одного исхода, в том
+числе после перезапуска агента; ждёт задание без замка модуля, судит под ним — замок берёт без ожидания, занят —
+ход позже). Задач и шагов старта нет. `follow` — шаг такта монитора (`gw.mon` зовёт его до сбора проверок и
 отдаёт таблицу, снятую своим обходом, — второго чтения нет; её цепочки модуль помнит в памяти процесса: «обвязка
 нового образца» для `always().current` и включения фильтра — по ним; до первого такта или при непрочитанной таблице —
 «не узнать»: отказ общей формы службы хоста с операцией `fw.gw_table`, а не `old_plumbing`); `forget_static` —
 «Статус» монитора сбрасывает память владельца конфига sshd. Логическое имя «уже сказано» —
-`gw.sshaccess.port_told`; ключ состояния — `st_gw_sshaccess` (`port_seen`). Все записи файла и таблицы — под одним
-замком модуля: такт и действия из чата и терминала друг друга не обгоняют.
+`gw.sshaccess.port_told`; ключи состояния — `st_gw_sshaccess` (`port_seen`, `port_change`). Все записи файла и
+таблицы — под одним замком модуля: такты и действия из чата и терминала друг друга не обгоняют.
+
+Исход смены порта — событие `evt_gateway_ssh_port_change`: `failed` несёт `reason` (`sshaccess.model.PutHow` по
+причине исполнителя задания; снято по сроку — `slow`; причина без своего слова — `program`; итог не узнан, а sshd на
+прежнем — `interrupted`) и `os` — файл, на котором задание остановилось, и хвост вывода одной строкой.
 
 Отказы сверх названных в договорах: перевыставление обвязки при смене порта, включении и выключении фильтра и
 `ssh_port_put` не прошло — файл возвращён (кроме срока у фильтра: `failed{why: timeout, on}`), отказ общей формы
@@ -50,6 +56,8 @@ from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.sshaccess._host import Host
 from awgbot.agent.gw.sshaccess.api import Api
+from awgbot.agent.gw.sshaccess.change import JOB as CHANGE_JOB
+from awgbot.agent.gw.sshaccess.change import Change
 from awgbot.agent.gw.sshaccess.ctx import Ctx
 from awgbot.agent.gw.sshaccess.entry import Entry
 from awgbot.agent.gw.sshaccess.events import ONCE
@@ -57,6 +65,7 @@ from awgbot.agent.gw.sshaccess.names import Names, Remembered
 from awgbot.agent.gw.sshaccess.ops import GwSsh
 from awgbot.agent.gw.sshaccess.port import PortOps
 from awgbot.agent.gw.sshaccess.store import MODULE, Store
+from awgbot.agent.kernel.sched import Job, OnStart
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.sshaccess import api as sshaccess_api
 
@@ -70,9 +79,11 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, names: Names,
           ) -> tuple[Built[Api], Built[sshaccess_api.Api], Built[firewall_api.Inbound]]:
     ctx = Ctx(host=host, gwhost=gwhost, store=Store(base.kernel, clock=base.clock, strict=base.strict),
               events=base.events, names=Remembered(names, monotonic=monotonic), monotonic=monotonic)
-    return (Built[Api](NAME, Api, GwSsh(ctx), once=ONCE),
-            Built[sshaccess_api.Api](SSHACCESS, sshaccess_api.Api, PortOps(ctx)),
+    change = Change(ctx, timer=base.timer, clock=base.clock)
+    return (Built[Api](NAME, Api, GwSsh(ctx), once=ONCE,
+                       jobs=(Job(CHANGE_JOB, OnStart(), change.tick, late="run", acts="host"),)),
+            Built[sshaccess_api.Api](SSHACCESS, sshaccess_api.Api, PortOps(ctx, change)),
             Built[firewall_api.Inbound](FIREWALL, firewall_api.Inbound, Entry(ctx)))
 
 
-__all__ = ["FIREWALL", "NAME", "SSHACCESS", "build"]
+__all__ = ["CHANGE_JOB", "FIREWALL", "NAME", "SSHACCESS", "build"]

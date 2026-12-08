@@ -654,7 +654,7 @@ data = ["server", "queue", "retry"]
 # ── gw.sshaccess ────────────────────────────────────────────────────────────
 [state.st_gw_sshaccess]
 owner = "agent.gw.sshaccess"
-keys = ["port_seen"]
+keys = ["port_seen", "port_change"]
 backup = "out"
 data = []
 

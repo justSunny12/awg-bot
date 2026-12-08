@@ -939,6 +939,27 @@ prev = "version"
 [evt_gateway_reverted.sample]
 prev = "5.0.0"
 
+# исход принятой смены порта шлюза (`sshaccess.port_change` → такт `gw.sshaccess.change`); у сервера — своя запись
+[evt_gateway_ssh_port_change]
+owner = "agent.gw.sshaccess"
+side = "gateway"
+variants = ["done", "failed"]
+audience = ["admin"]
+ttl = "24h"
+live = "sshport"
+live_end = true
+[evt_gateway_ssh_port_change.fields]
+before = "int"
+after = "int"
+reason = "reason_code?"                 # sshaccess.model.PutHow
+os = "os_text?"
+[evt_gateway_ssh_port_change.variant.done]
+urgency = "silent"
+[evt_gateway_ssh_port_change.sample]
+before = 22
+after = 2222
+reason = "check"
+
 # своя запись шлюза (у сервера — `evt_firewall_ssh_port_followed`)
 [evt_gateway_ssh_port_followed]
 owner = "agent.gw.sshaccess"

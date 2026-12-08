@@ -5,8 +5,8 @@
 
 Чтения отвечают, что на хосте по факту; отказ службы хоста — `kernel.host.HostRefused` как есть: «не узнать» —
 не «sshd не запущен», не «владельца нет», не «подсети нет». Смена порта sshd — задание службы хоста
-(`host.sshd_port_put` → ожидание итога → `host.port_put_result`). Исполнение — `core.Core` над клиентом службы
-хоста.
+(`host.sshd_port_put` → ожидание итога → `host.port_put_result`); запуск и ожидание разделены: запускает действие,
+ждёт такт `gw.sshaccess.change`. Исполнение — `core.Core` над клиентом службы хоста.
 """
 from __future__ import annotations
 
@@ -35,9 +35,17 @@ class Host(Protocol):
         """Кто слушает порт; `None` — свободен."""
         ...
 
-    def port_put(self, port: int) -> tuple[Ran[JobHow], PortPut | None]:
-        """Перевести sshd на порт заданием и дождаться итога; данные итога — когда задание не удалось
-        (`None` — их не прочитать)."""
+    def port_start(self, port: int) -> str:
+        """Запустить задание перевода sshd на порт (`host.sshd_port_put`); ответ — номер задания."""
+        ...
+
+    def port_wait(self, job: str) -> tuple[Ran[JobHow], PortPut | None]:
+        """Дождаться итога задания (до `PORT_PUT_S` с запасом); данные итога — когда задание не удалось (`None` —
+        их не прочитать). Номер службе хоста неизвестен — `invalid{why: unknown}` как есть."""
+        ...
+
+    def changing(self) -> bool:
+        """Идёт ли задание смены порта (`job.running` называет вид `sshdport`)."""
         ...
 
     def rivals(self) -> Rivals:

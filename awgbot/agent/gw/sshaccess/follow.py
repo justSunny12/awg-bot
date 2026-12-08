@@ -7,6 +7,10 @@ sshd слушает не тот порт, что в `firewall.env`, — порт
 установки: таблица и так на 22, перевыставление лишнее. Файл верный, а таблица держит другой порт (прошлое
 перевыставление не прошло) — повтор не чаще `RETRY_S`. Обвязки нет (юнит снят) — ничего не пишется.
 
+Идёт смена порта (запись `port_change` стоит; доводит её такт `gw.sshaccess.change`) — файл и таблица уже на
+новом порту, sshd ещё нет: порт не пишется и не перевыставляется (следовать за sshd значило бы вернуть таблицу
+посреди смены), проверка `ssh_port` — «перевыставится сама» (`heal`), наборы сверяются как обычно.
+
 Порт sshd не удалось узнать — ничего не пишется и не перевыставляется (ни файл, ни отметка, ни наборы), события
 нет, проверка `ssh_port` — `ok=None` с пояснением `unread`; «не узнать» — не «sshd не запущен».
 
@@ -50,6 +54,10 @@ def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check,
         port = held_port(listening, local) if listening else None
         if not ctx.gwhost.plumbing().installed:
             return None, _checks(local, table, port)
+        if ctx.store.change():
+            sets.sync(ctx, local, table)
+            # таблица впереди sshd по построению: фильтр судится по таблице, без порта sshd
+            return None, (Check("ssh_port", None, "ssh", heal=True),) + _filter_check(local, table, None)
         followed: Followed | None = None
         tried: bool | None = None                  # перевыставлял ли шаг обвязку: None — нет, иначе — удалось ли
         if port is not None:

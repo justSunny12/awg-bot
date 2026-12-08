@@ -1,0 +1,312 @@
+"""Смена порта SSH на шлюзе — долгая: вызов принимает её и отвечает состоянием, исход доводит такт
+`gw.sshaccess.change` ровно одним событием; ожидание задания не держит замок модуля, приём и суд не перемежаются.
+
+Цена ошибки: sshd перешёл, а таблицу обвязки вернули по незнанию — администратор заперт на шлюзе; шаг монитора стоит
+до 460 с за ожиданием задания; исход звучит дважды, ни разу или после перезапуска агента теряется; своя смена порта
+следом звучит как «порт sshd сменил кто-то другой».
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any, Callable
+
+import pytest
+
+from awgbot.agent.gw.sshaccess.change import HOW
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.gw.host.model import Reasserted
+from awgbot.proto.errors import ApiError
+from tests5.kit import FakeClock
+
+from ._make import Scene, check, gw_ssh_stand, restart, ssh, table
+
+TICK, EVT, FOLLOWED = "gw.sshaccess.change", "evt_gateway_ssh_port_change", "evt_gateway_ssh_port_followed"
+
+
+def _scene() -> Scene:
+    return Scene(file={"ssh_port": 22}, listening=(22,))
+
+
+def _accepted(tmp_path, scene: Scene | None = None, **kw: Any):
+    st, scene, _ = gw_ssh_stand(tmp_path, scene or _scene(), **kw)
+    got = ssh(st).port_change(2222)
+    return st, scene, got
+
+
+def _tick(st) -> Any:
+    try:
+        return st.tick(TICK)
+    except HostRefused:
+        return None                              # ход повторит планировщик
+
+
+def _aside(fn: Callable[[], Any]) -> tuple[bool, list[Any]]:
+    """Исполнить `fn` своим потоком (как такт или шаг монитора рядом с действием); ответ — кончил ли он, пока
+    вызывающий держит то, что держит, и что `fn` вернул."""
+    out: list[Any] = []
+    t = threading.Thread(target=lambda: out.append(fn()), daemon=True)
+    t.start()
+    t.join(timeout=10)
+    return not t.is_alive(), out
+
+
+def _hook(scene: Scene, op: str, before: Callable[[], None]) -> None:
+    """Перед ответом службы хоста на `op` (один раз) сделать `before`."""
+    scene.host.reset(op)
+    once = [True]
+    answers = {"fw.gw_local_put": scene._local_put, "job.wait": scene._wait}
+
+    def run(**args: Any) -> Any:
+        if once[0]:
+            once[0] = False
+            before()
+        return answers[op](**args)
+    scene.host.answer_with(op, scene._logged(op, run))
+
+
+# ── 1. приём ─────────────────────────────────────────────────────────────────
+
+def test_the_call_answers_with_the_running_change_and_waits_for_nothing(tmp_path):
+    st, scene, got = _accepted(tmp_path)
+    assert got.change is not None and (got.change.before, got.change.after) == (22, 2222)
+    assert (got.table, got.drift) == (2222, False), "идущая смена названа расхождением"
+    assert scene.port_writes() == [("file", 2222), ("reassert", "ssh_port"), ("sshd", 2222)]
+    assert "job.wait" not in scene.ops(), "вызов ждал исхода задания"
+    assert TICK in st.sched.woken(), "такт смены не разбужен"
+    assert st.events.kinds() == []
+
+
+def test_the_wait_for_the_job_does_not_hold_the_module_lock(tmp_path):
+    """Такт ждёт задание до 460 с — шаг монитора `follow` в это время не стоит."""
+    st, scene, _ = _accepted(tmp_path)
+    seen: list[tuple[bool, list[Any]]] = []
+    _hook(scene, "job.wait", lambda: seen.append(_aside(lambda: st.api.follow(table(ports=(2222,))))))
+    st.tick(TICK)
+    assert seen and seen[0][0], "шаг монитора ждал, пока такт ждёт задание"
+    followed, checks = seen[0][1][0]
+    assert followed is None and check(checks, "ssh_port").heal is True
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_the_tick_does_not_judge_in_the_middle_of_the_acceptance(tmp_path):
+    """Такт приходит посреди приёма (запись без номера старше срока): он не судит — замок занят, ход позже; иначе
+    вернул бы файл и таблицу до того, как приём запустит задание: sshd на новом порту за закрытой таблицей."""
+    clock = FakeClock()
+    st, scene, _ = gw_ssh_stand(tmp_path, _scene(), clock=clock)
+    asked: list[tuple[bool, list[Any]]] = []
+
+    def meanwhile() -> None:
+        clock.shift(seconds=200)
+        asked.append(_aside(lambda: st.tick(TICK)))
+    _hook(scene, "fw.gw_local_put", meanwhile)
+    got = ssh(st).port_change(2222)
+    assert asked and asked[0][0] and asked[0][1][0] is not None, "такт ждал замок или не назначил следующий взгляд"
+    assert st.events.kinds() == [], "такт рассудил смену посреди приёма"
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"] and got.change is not None
+    assert scene.file.get("ssh_port") == 2222
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_a_busy_lock_puts_the_judgement_off(tmp_path):
+    """Задание кончилось, а замок держит шаг монитора или действие — такт не ждёт его, а приходит позже."""
+    st, scene, _ = _accepted(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    real = scene._listening
+
+    def slow() -> tuple[int, ...]:
+        entered.set()                            # шаг монитора под замком модуля читает порты sshd и медлит
+        release.wait(10)
+        return real()
+    scene.host.reset("host.sshd_listening").answer_with("host.sshd_listening",
+                                                        scene._logged("host.sshd_listening", slow))
+    t = threading.Thread(target=lambda: st.api.follow(table(ports=(2222,))), daemon=True)
+    t.start()
+    assert entered.wait(10)
+    try:
+        assert st.tick(TICK) is not None, "следующий взгляд не назначен"
+        assert st.events.kinds() == [] and ssh(st).port().change is not None
+    finally:
+        release.set()
+        t.join(10)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+# ── 3. удача ─────────────────────────────────────────────────────────────────
+
+def test_a_job_that_ended_ok_says_done_once_and_drops_the_change(tmp_path):
+    st, scene, _ = _accepted(tmp_path)
+    st.tick(TICK)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "done")], "исход сказан не один раз"
+    assert dict(st.events.of(EVT)[0].fields) == {"before": 22, "after": 2222}
+    got = ssh(st).port()
+    assert (got.table, got.sshd, got.listening, got.drift, got.change) == (2222, "listening", [2222], False, None)
+    followed, checks = st.api.follow(table(ports=(2222,)))
+    assert followed is None and st.events.of(FOLLOWED) == [], "своя смена сказана как «таблица последовала за sshd»"
+    assert check(checks, "ssh_port").ok is True
+
+
+def test_after_done_the_own_port_is_marked_as_told(tmp_path):
+    """Файл после удачи вернули на прежний порт руками — шаг монитора поправит его молча: о порте 2222 сказано."""
+    st, scene, _ = _accepted(tmp_path)
+    st.tick(TICK)
+    scene.file["ssh_port"] = 22
+    followed, _ = st.api.follow(table(ports=(22,)))
+    assert scene.file.get("ssh_port") == 2222
+    assert followed is None and st.events.of(FOLLOWED) == [], "о своей смене порта сказано вторым словом"
+
+
+# ── 4. отказ sshd ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("why", "how"), sorted(HOW.items()))
+def test_every_refusal_of_the_job_returns_file_and_table_and_says_failed(tmp_path, why, how):
+    scene = _scene()
+    scene.job_end = ("refused", why)
+    st, scene, _ = _accepted(tmp_path, scene)
+    st.tick(TICK)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")]
+    f = dict(st.events.of(EVT)[0].fields)
+    assert (f["before"], f["after"], f["reason"]) == (22, 2222, how)
+    assert "/etc/ssh/sshd_config" in str(f.get("os")), "файл остановки не назван"
+    assert scene.port_writes()[3:] == [("file", 22), ("reassert", "ssh_port")], "таблица не возвращена"
+    assert scene.file.get("ssh_port") == 22 and ssh(st).port().change is None
+
+
+def test_a_job_out_of_time_is_slow(tmp_path):
+    scene = _scene()
+    scene.job_end = ("timeout", None)
+    st, scene, _ = _accepted(tmp_path, scene)
+    st.tick(TICK)
+    assert st.events.of(EVT)[0].fields["reason"] == "slow" and scene.file.get("ssh_port") == 22
+
+
+@pytest.mark.parametrize(("listening", "port", "variant"), [((22,), 22, "failed"), ((2222,), 2222, "done"),
+                                                             ((), 22, "failed")], ids=["old", "new", "stopped"])
+def test_a_refused_job_puts_the_table_where_sshd_listens(tmp_path, listening, port, variant):
+    """Отказ задания — не «sshd на прежнем»: откатный перезапуск мог не встать; sshd на новом — смена состоялась."""
+    scene = _scene()
+    scene.job_end = ("refused", "sshd_restart")
+    st, scene, _ = _accepted(tmp_path, scene)
+    scene.listening = listening
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, variant)] and scene.file.get("ssh_port") == port
+
+
+def test_a_refused_job_with_unknown_ports_touches_nothing(tmp_path):
+    scene = _scene()
+    scene.job_end = ("refused", "sshd_restart")
+    st, scene, _ = _accepted(tmp_path, scene)
+    scene.listening = None
+    scene.journal.clear()
+    _tick(st)
+    assert st.events.kinds() == [] and scene.port_writes() == [], "файл или таблица тронуты без чтения портов"
+    assert scene.file.get("ssh_port") == 2222
+
+
+# ── 5. потерянный итог и перезапуск ──────────────────────────────────────────
+
+@pytest.mark.parametrize(("listening", "variant", "port"), [((2222,), "done", 2222), ((22,), "failed", 22),
+                                                            ((), "failed", 22)], ids=["new", "old", "stopped"])
+def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, variant, port):
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown = True
+    scene.listening = listening
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, variant)] and scene.file.get("ssh_port") == port
+    if variant == "failed":
+        assert st.events.of(EVT)[0].fields["reason"] == "interrupted"
+
+
+def test_a_lost_result_with_unknown_ports_touches_nothing(tmp_path):
+    """Не узнать — не «не удалось»: файл и таблица на новом порту, запись стоит, события нет."""
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown = True
+    scene.listening = None
+    scene.journal.clear()
+    _tick(st)
+    assert st.events.kinds() == [] and scene.port_writes() == [], "таблица возвращена по незнанию"
+    scene.listening = (2222,)
+    _tick(st)
+    assert st.events.kinds() == [(EVT, "done")]
+
+
+def test_a_lost_result_while_a_job_of_the_kind_runs_waits(tmp_path):
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown, scene.running = True, True
+    assert st.tick(TICK) is not None, "следующий взгляд не назначен"
+    assert st.events.kinds() == [] and ssh(st).port().change is not None
+
+
+def test_a_change_without_a_job_number_is_finished_after_a_restart(tmp_path):
+    """Ответ на запуск задания не пришёл — запись стоит без номера; агент перезапущен — такт на старте судит факт и
+    говорит исход ровно один раз."""
+    clock = FakeClock()
+    scene = _scene()
+    scene.start_refusal = "timeout"
+    st, scene, _ = gw_ssh_stand(tmp_path, scene, clock=clock)
+    with pytest.raises((ApiError, HostRefused)):
+        ssh(st).port_change(2222)
+    assert st.tick(TICK) is not None and st.events.kinds() == [], "молодая запись без номера рассужена"
+    clock.shift(seconds=200)
+    scene.listening = (2222,)
+    again = restart(st, scene)
+    assert ssh(again).port().change is not None, "запись не пережила перезапуск"
+    again.tick(TICK)
+    again.tick(TICK)
+    assert again.events.kinds() == [(EVT, "done")]
+    assert ssh(again).port().change is None
+
+
+def test_a_malformed_record_is_dropped_once_with_a_journal_line(tmp_path, caplog):
+    from awgbot.agent.gw.sshaccess.store import Store
+    st, scene, _ = gw_ssh_stand(tmp_path, _scene())
+    store = Store(st.kernel, clock=st.clock.clock)
+    with store.tx():
+        store.change_put("{not json")
+    with caplog.at_level("WARNING", logger="awgbot.agent.gw.sshaccess"):
+        st.tick(TICK)
+        st.tick(TICK)
+    assert store.change() == "" and st.events.kinds() == []
+    assert sum("не по форме" in r.getMessage() for r in caplog.records) == 1
+
+
+# ── 6. второй вызов и отказ приёма ───────────────────────────────────────────
+
+def test_a_second_call_while_the_change_runs_is_busy_and_starts_nothing(tmp_path):
+    st, scene, _ = _accepted(tmp_path)
+    with pytest.raises(ApiError) as e:
+        ssh(st).port_change(2223)
+    assert (e.value.name, e.value.data) == ("busy", {"why": "job", "kind": "sshdport"})
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"], "второе задание запущено"
+    assert scene.file.get("ssh_port") == 2222
+
+
+@pytest.mark.parametrize("how", ["failed", "refused"])
+def test_a_reassert_that_did_not_take_returns_the_file_and_leaves_no_record(tmp_path, how):
+    scene = _scene()
+    if how == "failed":
+        scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
+    else:
+        scene.reassert_refusal = ("busy", {"why": "applying"})
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with pytest.raises((ApiError, HostRefused)):
+        ssh(st).port_change(2222)
+    assert scene.port_writes() == [("file", 2222), ("reassert", "ssh_port"), ("file", 22)]
+    assert scene.file.get("ssh_port") == 22 and ssh(st).port().change is None, "запись намерения осталась"
+    _tick(st)
+    assert st.events.kinds() == [] and "host.sshd_port_put" not in scene.ops()
+
+
+def test_a_job_that_did_not_start_returns_file_and_table_and_leaves_no_record(tmp_path):
+    scene = _scene()
+    scene.start_refusal = "failed"
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with pytest.raises((ApiError, HostRefused)):
+        ssh(st).port_change(2222)
+    assert scene.port_writes()[3:] == [("file", 22), ("reassert", "ssh_port")]
+    assert scene.file.get("ssh_port") == 22 and ssh(st).port().change is None
+    _tick(st)
+    assert st.events.kinds() == []
