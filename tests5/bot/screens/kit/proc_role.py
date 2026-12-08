@@ -114,14 +114,18 @@ class Role:
         _through(mp, gwchannel_build, transport=self.links, wait=_pause)
         _through(mp, gwupd_build, wait=_pause)
         mp.setattr(health_build, "build", functools.partial(health_build.build, hostname=lambda: job.name))
+        clock = RoleClock(job.clock_file)
         if "dial" in job.ports:
+            # срок пробы выхода наружу в простое — по часам мира и без случайного сдвига: счёт работы роли за
+            # шаги мира (расход в покое) не зависит от того, сколько настоящего времени шёл тест
             mp.setattr(mon_build, "build", functools.partial(mon_build.build, dial=proc_child.port("dial"),
-                                                             hostname=lambda: job.name))
+                                                             hostname=lambda: job.name, monotonic=clock.monotonic,
+                                                             spread=lambda base: base))
         self._host = HostClient.connect(job.host_sock)
         self._loop = Loop(f"agent-{job.name}")
         nets = {name: _Net(name) for name in job.nets}
         self.body = self._loop.run(lift(Path(job.tmp), mp, job.sockdir, role=job.role, host=self._host,
-                                        clock=RoleClock(job.clock_file), nets=nets or None, zone=job.zone,
+                                        clock=clock, nets=nets or None, zone=job.zone,
                                         unmodeled=job.unmodeled, codes=proc_child.port("code"),
                                         reopen=job.reopen))
 
