@@ -80,3 +80,26 @@ def test_a_waiting_recovery_is_taken_off_when_it_goes_silent_again(tmp_path):
     st.net.up.add(ADMIN_DEFAULT)
     st.tick(TICK)
     assert _words(st) == [BACK], "после ответа нет отбоя: «сказано» потеряно"
+
+
+def test_a_busy_write_on_the_withdrawal_keeps_the_edge_for_the_next_tick(tmp_path):
+    """Снятие на краю разовое: отказало (замок записи занят) — отметка края не записана, следующий такт снимает."""
+    from awgbot.agent.kernel.errors import WriteBusy
+    st = _stand(tmp_path)
+    st.tick(TICK)
+    st.tick(TICK)
+    st.events.clear()
+    st.net.up.add(ADMIN_DEFAULT)
+    real = st.events.withdraw
+
+    def busy(thread, to=None):
+        raise WriteBusy()
+    st.events.withdraw = busy
+    try:
+        st.tick(TICK)
+    except WriteBusy:
+        pass
+    st.events.withdraw = real
+    st.tick(TICK)
+    assert _gone(st) == 1, "после отказа снятия край потерян — ждущая тревога дойдёт при норме"
+    assert _words(st) == []

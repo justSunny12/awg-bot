@@ -71,13 +71,13 @@ def withdraw(ctx: Ctx, profile: ProfileId, *, expired: bool = False, paused: boo
     """Условие кончилось — ждущие слова о нём сняты у всех адресатов: `expired` — нить профиля («истекла»
     владельцу и администратору) и нити устройств держателей; `paused` — нити приостановки устройств держателей.
     Слово «вернулся» говорят не всем (владельцу — по `notify`, держателю — при устройстве, открытом совсем),
-    поэтому отбоем ждущее не снять. Устройства — все переданные: снятие нити, которой не выпускали, пусто."""
+    поэтому отбоем ждущее не снять. Устройства — все устройства профиля: ключ нити от держателя не зависит, и
+    слово бывшему держателю (устройство вернули владельцу) ждёт на той же нити; снятие нити, которой не
+    выпускали, пусто."""
     field = {"id": int(profile)}
     if expired:
         ctx.events.withdraw(events_load.thread_key(ev.evt_subscription_expired, "", {"profile": field}))
     for d in ctx.devices.of_profile(profile):
-        if d.holder is None:
-            continue
         fields = {"profile": field, "device": {"id": int(d.id)}}
         if expired:
             ctx.events.withdraw(events_load.thread_key(ev.evt_subscription_expired, "", fields))

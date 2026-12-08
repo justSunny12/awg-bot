@@ -61,3 +61,14 @@ def test_a_waiting_recovery_is_taken_off_when_the_trouble_comes_back(tmp_path, s
     tick(st, scene, m)
     tick(st, scene, m)
     assert [k for k, _ in _kinds(st, series)] == [clear], f"{series}: после нормы нет отбоя"
+
+
+def test_every_series_has_its_thread():
+    """Серия без нити дала бы отказ такта ровно на краю «устарело»."""
+    from typing import get_args
+
+    from awgbot.agent.gw.mon.model import Series
+    from awgbot.agent.gw.mon.series import _THREAD_OF
+    assert set(_THREAD_OF) == set(get_args(Series)), "нить названа не у каждой серии"
+    for kind in _THREAD_OF.values():
+        assert events_load.thread_key(kind), kind

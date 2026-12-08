@@ -61,3 +61,21 @@ def test_leaving_a_pause_takes_off_the_holders_paused_word_even_without_resumed(
     assert held in [t for t, to in log.withdrawn if to is None], "«приостановлено» держателя не снято"
     assert not [e for e in log.of(RESUMED) if any(t.role == "holder" for t in e.to)], \
         "держателю закрытого устройства сказано «снова активен»"
+
+
+def test_extend_takes_off_the_expiry_waiting_at_a_former_holder(w):
+    """Ключ нити от держателя не зависит: устройство вернули владельцу — ждущее «истекла» бывшего держателя
+    снимается продлением так же."""
+    p = subscribed(w, 700, "week")
+    d = w.dev(p)
+    w.hand(d, 700, 800)
+    w.clock.shift(days=7, minutes=1)
+    w.subscription.expiry_tick()
+    w.devices.rehome(d, p)
+    assert w.devices.get(d).holder is None
+    log = w.events("subscription")
+    log.clear()
+    with w.as_(1):
+        w.subscription.extend(p, "week", keep_remainder=False, notify=False)
+    _, held = _threads(p, d, EXPIRED)
+    assert held in [t for t, to in log.withdrawn if to is None], "«истекла» бывшего держателя не снято"

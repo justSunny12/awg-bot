@@ -121,23 +121,25 @@ class AdminDns:
             return
         addr = self.addr()
         alive = self._net.answers(addr)
-        with self._store.snapshot():
+        # отметка края, снятие и слово — одной транзакцией: снятие на краю разовое, и если оно отказало (замок
+        # записи занят), отметка не должна остаться записанной — иначе края больше нет и ждущее слово дойдёт
+        with self._store.tx():
             said, failed = self._store.admin_alert(), self._store.admin_failed()
-        if alive:
-            self._store.admin_failed_put(False)
-            if failed and not said:
-                self._withdraw()                     # ждущая тревога уже не правда
-        elif not failed:
-            self._store.admin_failed_put(True)
-            if said:
-                self._withdraw()                     # ждущий отбой уже не правда
-            else:
-                log.warning("резолвер администратора не ответил — проверю на следующем такте")
-                return                               # первый такт отказа — ждём второго
-        if alive and said:
-            self._events.emit(ev.evt_dns_admin_resolver_restored)
-        elif not alive and not said:
-            self._events.emit(ev.evt_dns_admin_resolver_down, "", {"address": str(addr)})
+            if alive:
+                self._store.admin_failed_put(False)
+                if failed and not said:
+                    self._withdraw()                 # ждущая тревога уже не правда
+            elif not failed:
+                self._store.admin_failed_put(True)
+                if said:
+                    self._withdraw()                 # ждущий отбой уже не правда
+                else:
+                    log.warning("резолвер администратора не ответил — проверю на следующем такте")
+                    return                           # первый такт отказа — ждём второго
+            if alive and said:
+                self._events.emit(ev.evt_dns_admin_resolver_restored)
+            elif not alive and not said:
+                self._events.emit(ev.evt_dns_admin_resolver_down, "", {"address": str(addr)})
 
     def _withdraw(self) -> None:
         self._events.withdraw(events_load.thread_key(ev.evt_dns_admin_resolver_down))
