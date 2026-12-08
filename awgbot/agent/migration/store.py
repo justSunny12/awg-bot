@@ -14,8 +14,10 @@
 доложена), `awg_restart_needed` (отметка «ждёт перезапуска» — имя интерфейса, ставшего основным на финале; что
 гасить после перезапуска — роль `old` у `peers`), `migration_restart_at` (когда перезапуск назначен),
 `migration_prepare_iface` (имя, под которым начат подъём второго интерфейса, с отметкой «гасить» — `имя:retire`;
-подсеть и порт не хранятся: их несёт сам конфиг). Занятое имя относится к диску этого хоста — копия с другого
-хоста его не приносит.
+подсеть и порт не хранятся: их несёт сам конфиг), `migration_generation_due` (`<поколение>:<идентификатор протокола>`,
+идентификатор может быть пуст — основной интерфейс после повышения сменой ядра уже этого поколения, а файл поколения
+хоста и настройка протокола ещё нет: запись доводится до успеха). Занятое имя, нужда перезапуска и недописанное
+поколение относятся к диску и службе AWG этого хоста — копия с другого хоста их не приносит.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ RESTART_AT: Final = "migration_restart_at"
 RUNNING: Final = "running"
 PREP_IFACE: Final = "migration_prepare_iface"
 _RETIRE: Final = ":retire"
+GEN_DUE: Final = "migration_generation_due"
 
 COHORT: Final = Table("migration_cohort", ("""
 CREATE TABLE migration_cohort (
@@ -95,6 +98,18 @@ class Store:
 
     def prep_put(self, iface: str, *, retire: bool = False) -> None:
         self._state.put(PREP_IFACE, iface + (_RETIRE if retire and iface else ""), skip_same=True)
+
+    def gen_due(self) -> tuple[int, str] | None:
+        """Недописанное поколение основного интерфейса и идентификатор протокола (пусто — поставка его не задаёт);
+        `None` — дописывать нечего."""
+        raw = self._state.get(GEN_DUE) or ""
+        if not raw:
+            return None
+        gen, _, protocol = raw.partition(":")
+        return int(gen), protocol
+
+    def gen_due_put(self, gen: int | None, protocol: str = "") -> None:
+        self._state.put(GEN_DUE, "" if gen is None else f"{int(gen)}:{protocol}", skip_same=True)
 
     # ── когорта и отметки ────────────────────────────────────────────────────
 

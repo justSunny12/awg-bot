@@ -10,7 +10,7 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices.model import Relocating
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.host.errors import host_part
-from awgbot.agent.migration import _auto, _exits, _promote, _report, _start, _state, _watch
+from awgbot.agent.migration import _auto, _exits, _gen, _promote, _report, _start, _state, _watch
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import failed, window, window_name
 from awgbot.agent.migration.jobs import PREPARE_JOB
@@ -93,16 +93,29 @@ class Migration:
 
     def _protocol_id(self, iface: IfName) -> str | None:
         """Пиры интерфейса окна — на идентификаторе протокола поставки (старые ссылки остаются со старым: он
-        вморожен в каждую выданную); интерфейс, ставший основным, до перезапуска — тоже."""
-        win = window_name(self._c)                      # сборке конфига нужно только имя окна
-        promoted = self._c.store.restart()
+        вморожен в каждую выданную); интерфейс, ставший основным, до перезапуска — тоже. Основной после
+        перезапуска, пока запись поколения не доведена, — идентификатор из её отметки: настройка установки ещё
+        прежняя; доведена этим процессом — записанный (настройка холодная, до следующего перезапуска она прежняя)."""
+        c = self._c
+        win = window_name(c)                            # сборке конфига нужно только имя окна
+        promoted = c.store.restart()
         if (win is not None and str(iface) == win) or (promoted and str(iface) == promoted):
-            return _state.supply(self._c).protocol_id or None
-        return None
+            return _state.supply(c).protocol_id or None
+        names = c.peers.iface_names()                   # основной первым — без службы хоста
+        if not names or str(names[0]) != str(iface):
+            return None
+        due = c.store.gen_due()
+        if due is not None and due[1]:
+            return due[1]
+        return c.tail.protocol or None
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────
     def _watch_tick(self) -> None:
-        _promote.retire_old(self._c)
+        # хвост завершения — только пока процесс помнит, что он есть: в покое такт базу ради него не читает
+        if self._c.tail.gen:
+            _gen.tail(self._c)
+        if self._c.tail.old:
+            _promote.retire_old(self._c)
         _watch.tick(self._c)
 
     def _restart_tick(self) -> None:

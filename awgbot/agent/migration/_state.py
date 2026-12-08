@@ -24,7 +24,8 @@ from typing import Final, cast
 
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.kernel.host.errors import host_part
-from awgbot.agent.migration._ctx import PREPARING, Ctx, busy
+from awgbot.agent.migration import _gen
+from awgbot.agent.migration._ctx import PREPARING, RESTART, Ctx, busy
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE, Blocker,
                                           Generation, MigrationState, Prepared, PreparePlan, Stage)
@@ -50,10 +51,14 @@ def supply(c: Ctx) -> version.Supply:
 def generation(c: Ctx) -> Generation:
     g = c.host.awg_gen()
     s = supply(c)
+    due = c.store.gen_due()
+    # запись поколения после повышения не доведена (`_gen`): основной интерфейс уже этого поколения, отстаёт файл
+    applied = due[0] if due is not None else int(g.applied)
     # цель окна — только пока окно заведено: залежалая цель без окна переезда не затевает
-    aim = driven_target(g) if window_name(c) is not None else None
-    return Generation(applied=int(g.applied), target=int(s.generation),
-                      pending=bool(s.generation) and int(s.generation) > int(g.applied), aim=aim)
+    aim = (int(g.target) if g.target is not None and int(g.target) > applied and window_name(c) is not None
+           else None)
+    return Generation(applied=applied, target=int(s.generation),
+                      pending=bool(s.generation) and int(s.generation) > applied, aim=aim)
 
 
 def driven_target(g: AwgGen) -> int | None:
@@ -76,7 +81,10 @@ def driven(c: Ctx) -> int | None:
 # ── состояние ────────────────────────────────────────────────────────────────
 
 def blocked(c: Ctx) -> tuple[Blocker | None, int | None]:
-    """Почему переезд по кнопке сейчас не затеять — кодом, и цель переезда сменой ядра."""
+    """Почему переезд по кнопке сейчас не затеять — кодом, и цель переезда сменой ядра. Ожидание перезапуска —
+    первым: до него процесс считает основным прежний интерфейс."""
+    if c.store.restart():
+        return "restart", None
     target = driven(c)
     if target is not None:
         return "generation", target
@@ -102,6 +110,8 @@ def state(c: Ctx) -> MigrationState:
 
 def refuse_blocked(c: Ctx) -> None:
     why, target = blocked(c)
+    if why == "restart":
+        raise busy(RESTART)                     # пройдёт само — подождать и повторить, а не решать
     if why == "generation":
         raise failed(BLOCKED, blocked=why, generation=target)
     if why is not None:
@@ -420,6 +430,8 @@ def _tried(c: Ctx, e: ApiError) -> ApiError:
 
 def _fresh(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
     refuse_blocked(c)
+    # цель нового окна считается от файла поколения: недописанный после повышения файл дал бы устаревшую
+    _gen.settle(c)
     got = settle(c)
     if got is not None:
         c.prep.why = ""                         # начатое разобрано этим вызовом: прежняя причина — уже не исход

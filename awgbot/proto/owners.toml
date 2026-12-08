@@ -342,10 +342,10 @@ backup = "current"
 [state.st_migration]
 owner = "agent.migration"
 keys = ["migration_state", "migration_ready_announced", "awg_restart_needed",
-        "migration_restart_at", "migration_prepare_iface"]
+        "migration_restart_at", "migration_prepare_iface", "migration_generation_due"]
 data = ["migration_state", "migration_ready_announced"]
-# интерфейс, поднятый переездом, и нужда перезапуска — о службе AWG этого хоста
-backup = { migration_prepare_iface = "current", awg_restart_needed = "current" }
+# интерфейс, поднятый переездом, нужда перезапуска и недописанное поколение — о службе AWG и файле этого хоста
+backup = { migration_prepare_iface = "current", awg_restart_needed = "current", migration_generation_due = "current" }
 
 # ── файлы каталога данных агента ────────────────────────────────────────────
 

@@ -10,6 +10,10 @@
 Подготовка второго интерфейса — тоже одна за раз: её зовут и кнопка, и такт `migration.prepare`, а два подъёма разом
 выбрали бы одно имя. Отметка «свежий подъём уже был», причина отказа и первое наблюдение «юнит поднимается» живут в
 памяти процесса: причины требуют человека, повтор — кнопкой или следующим стартом.
+
+Хвост завершения (запись поколения, гашение прежнего основного) доводится тактом наблюдения, но такт идёт каждые
+20 с всю жизнь процесса, а хвост бывает раз в переезд: есть ли что доводить, помнит процесс (`Tail`), взводят его
+повышение и шаг старта — в покое такт ради хвоста базу и `peers` не читает.
 """
 from __future__ import annotations
 
@@ -39,6 +43,9 @@ from awgbot.proto.errors import ApiError
 
 Doing = Literal["starting", "finishing", "cancelling"]
 PREPARING: Final = "preparing"                          # `busy{why}`: второй интерфейс как раз поднимается
+# `busy{why}`: переезд завершён, служба ждёт перезапуска — пройдёт само; до него процесс считает основным прежний
+# интерфейс, и новое окно или включение легли бы на него
+RESTART: Final = "restart"
 
 
 def busy(why: str) -> ApiError:
@@ -84,6 +91,15 @@ class Prep:
             self._lock.release()
 
 
+class Tail:
+    def __init__(self) -> None:
+        self.gen = False                        # отметка недописанного поколения может стоять
+        self.old = False                        # строка прежнего основного может стоять
+        # идентификатор протокола, дописанный этим процессом: настройка установки холодная и до перезапуска
+        # отвечает прежним, а новые устройства основного интерфейса должны рождаться с записанным
+        self.protocol = ""
+
+
 @dataclass(frozen=True)
 class Ctx:
     store: Store
@@ -104,6 +120,7 @@ class Ctx:
     listeners: sshaccess_api.Api | None = None   # кто слушает порт на хосте; нет — судим только по конфигам AWG
     lever: Lever = field(default_factory=Lever)
     prep: Prep = field(default_factory=Prep)
+    tail: Tail = field(default_factory=Tail)
 
 
-__all__ = ["PREPARING", "Ctx", "Doing", "Lever", "Prep", "busy"]
+__all__ = ["PREPARING", "RESTART", "Ctx", "Doing", "Lever", "Prep", "Tail", "busy"]

@@ -27,6 +27,8 @@ log = logging.getLogger("awgbot.agent.migration")
 
 
 def tick(c: Ctx) -> Moment | None:
+    if c.store.restart():
+        return None                             # до перезапуска основной для процесса — прежний: окно — после
     if c.prep.busy() or _state.running(c) or window(c) is not None:
         return None                             # поднимает кнопка: при отказе с занятым именем она разбудит такт
     try:
