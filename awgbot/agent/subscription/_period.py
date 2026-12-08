@@ -93,9 +93,10 @@ def expire(ctx: Ctx, profile: ProfileId, *, quiet: bool = False) -> None:
 
 
 def reactivate(ctx: Ctx, profile: ProfileId) -> None:
-    """Снять `expiry` — именно её, не «разблокировать всё»; держателю — «доступ вернулся», только если
-    устройство открыто совсем (на идущей приостановке — не вернулся)."""
+    """Снять `expiry` — именно её, не «разблокировать всё»; ждущие «истекла» сняты у всех; держателю — «доступ
+    вернулся», только если устройство открыто совсем (на идущей приостановке — не вернулся)."""
     _say.reason(ctx, profile, "expiry", False)
+    _say.withdraw(ctx, profile, expired=True)
     st = ctx.store.state(profile)
     variant = "forever" if st is None or not st.effective_end else "dated"
     for d, t in _say.holders(ctx, profile):

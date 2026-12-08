@@ -155,6 +155,7 @@ def leave(ctx: Ctx, profile: ProfileId, *, auto: bool, owner_only: bool = False)
                             mode=None)
         ctx.store.sub_set(profile, {"period_end": end})
         _say.reason(ctx, profile, "paused", False)
+        _say.withdraw(ctx, profile, paused=True)     # «приостановлено» держателю уже не правда
     return Resumed(profile=profile, days=actual, end=Moment(end) if end else None)
 
 

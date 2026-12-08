@@ -27,6 +27,7 @@ from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import (EGRESS_ALERT_STREAK, LINK_ALERT_LOUD, LINK_ALERT_STREAK, POWER_STREAK,
                                        TEMP_ALERT_C, Check, Series)
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
 from awgbot.proto.events import (evt_gateway_link_down, evt_gateway_link_up, evt_gateway_plumbing_broken,
                                  evt_gateway_plumbing_restored, evt_gateway_transit_broken,
@@ -36,6 +37,13 @@ from awgbot.proto.events import (evt_gateway_link_down, evt_gateway_link_up, evt
                                  evt_health_power_restored)
 
 log = logging.getLogger("awgbot.agent.gw.mon")
+
+# нить серии — по записи её отбоя (у тревоги и отбоя серии нить одна)
+_THREAD_OF: dict[Series, str] = {
+    "link": evt_gateway_link_up, "egress": evt_gateway_uplink_up, "plumbing": evt_gateway_plumbing_restored,
+    "lan": evt_gateway_transit_restored, "kernels": evt_health_kernel_module_restored,
+    "power": evt_health_power_restored, "temp": evt_health_overheat_cleared,
+}
 
 
 @dataclass(frozen=True)
@@ -52,11 +60,15 @@ class Seen:
 
 def _step(ctx: Ctx, s: Series, bad: bool | None, need: int) -> str | None:
     """Шаг серии: что пора сказать (`high`, `recovered`, `None`). Счётчики пишутся до выпуска: доставка при выпуске
-    перечитывает запись и ставит «взведено» поверх."""
+    перечитывает запись и ставит «взведено» поверх. Ждущее слово, которое на краю серии перестало быть правдой,
+    шаг снимает сам (нить серии) — сказать при этом нечего."""
     streak, armed = ctx.store.series(s)
     now, word = streak.step(bad, armed, max(1, need))
     if now != streak:
         ctx.store.series_put(s, now)
+    if word == "stale":
+        ctx.events.withdraw(events_load.thread_key(_THREAD_OF[s]))
+        return None
     return word
 
 

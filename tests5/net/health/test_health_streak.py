@@ -39,7 +39,7 @@ def test_recovered_comes_only_when_armed_and_after_the_streak_of_norm():
     s, w2 = s.step(False, armed=True, need=2)
     assert (w1, w2) == (None, "recovered"), "отбой не на второй норме подряд"
     _, w3 = Streak(lo=1).step(False, armed=False, need=2)
-    assert w3 is None, "отбой без взведённой тревоги"
+    assert w3 == "stale", "отбой без взведённой тревоги (на краю нормы — только снять ждущее)"
 
 
 def test_a_bad_reading_resets_the_norm_series_and_vice_versa():

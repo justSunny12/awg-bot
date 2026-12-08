@@ -22,7 +22,7 @@ KernelName = Annotated[str, Max(64)]                     # версия ядра
 HostName = Annotated[str, Min(1), Max(64)]               # имя машины: в Linux не длиннее 64 (`HOST_NAME_MAX`)
 KERNEL_NAMES: Final = 16                                 # имён ядер без модуля AWG в ответе (как у `core.host.Kernels`)
 Resource = Literal["cpu", "ram", "disk"]
-Word = Literal["high", "recovered"]                      # что пора сказать о ресурсе
+Word = Literal["high", "recovered", "stale"]             # что пора сказать о ресурсе (`stale` — снять ждущее)
 Smart = Literal["ok", "fail"]                            # вердикт SMART корневого носителя
 
 
@@ -97,15 +97,21 @@ class Streak:
 
     def step(self, bad: bool | None, armed: bool, need: int) -> tuple["Streak", Word | None]:
         """Следующие серии и слово: `high` — серия превышений дошла до `need`, а тревога не взведена;
-        `recovered` — серия нормы дошла до `need` при взведённой. `bad is None` — замера нет: всё как было.
-        Счётчики — с потолком `need`."""
+        `recovered` — серия нормы дошла до `need` при взведённой; `stale` — серия только что дошла до `need`
+        (на прошлом шаге была короче), а слова для человека нет: ждущее слово обратного смысла перестало быть
+        правдой, и владелец снимает его нить. `stale` — один раз на краю: в покое серия стоит на потолке и
+        слова нет. `bad is None` — замера нет: всё как было. Счётчики — с потолком `need`."""
         if bad is None:
             return self, None
         if bad:
             now = Streak(hi=min(self.hi + 1, need), lo=0)
-            return now, ("high" if now.hi >= need and not armed else None)
+            if now.hi >= need and not armed:
+                return now, "high"
+            return now, ("stale" if self.hi < need <= now.hi else None)
         now = Streak(hi=0, lo=min(self.lo + 1, need))
-        return now, ("recovered" if now.lo >= need and armed else None)
+        if now.lo >= need and armed:
+            return now, "recovered"
+        return now, ("stale" if self.lo < need <= now.lo else None)
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──

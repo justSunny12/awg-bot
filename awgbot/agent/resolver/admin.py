@@ -8,7 +8,9 @@
 Поставлен — обязан отвечать: от него DNS всех устройств администратора с конфигом, выданным после
 его установки. Тревога — обычным событием, не критическим (ломает DNS только администратору), со
 второго такта молчания подряд; «сказано» — по доставке (действия `resolver.admin_alert_armed` /
-`_disarmed`).
+`_disarmed`). Ждущее слово, переставшее быть правдой, снимается с нити на переходе: ответил при несказанной
+тревоге — ждущая тревога; перестал отвечать при сказанной — ждущий отбой. Отметка первого отказа ставится и при
+сказанной тревоге: по ней виден переход «отвечал → не ответил».
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ from awgbot.agent.resolver.model import (ADMIN_DEFAULT, ADMIN_DNS, NOT_INSTALLED
 from awgbot.agent.resolver.store import Store
 from awgbot.core.dns.model import SmbService
 from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Net4
 
@@ -122,14 +125,22 @@ class AdminDns:
             said, failed = self._store.admin_alert(), self._store.admin_failed()
         if alive:
             self._store.admin_failed_put(False)
-        elif not said and not failed:
-            self._store.admin_failed_put(True)       # первый такт отказа — ждём второго
-            log.warning("резолвер администратора не ответил — проверю на следующем такте")
-            return
+            if failed and not said:
+                self._withdraw()                     # ждущая тревога уже не правда
+        elif not failed:
+            self._store.admin_failed_put(True)
+            if said:
+                self._withdraw()                     # ждущий отбой уже не правда
+            else:
+                log.warning("резолвер администратора не ответил — проверю на следующем такте")
+                return                               # первый такт отказа — ждём второго
         if alive and said:
             self._events.emit(ev.evt_dns_admin_resolver_restored)
         elif not alive and not said:
             self._events.emit(ev.evt_dns_admin_resolver_down, "", {"address": str(addr)})
+
+    def _withdraw(self) -> None:
+        self._events.withdraw(events_load.thread_key(ev.evt_dns_admin_resolver_down))
 
 
 __all__ = ["AdminDns"]

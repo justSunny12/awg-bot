@@ -12,6 +12,8 @@ from awgbot.agent.access.model import ProfileId
 from awgbot.agent.blocks.model import Reason
 from awgbot.agent.devices.model import Device
 from awgbot.agent.subscription._ctx import Ctx
+from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.eventq import To
 
 
@@ -65,4 +67,22 @@ def reason(ctx: Ctx, profile: ProfileId, what: Reason, on: bool) -> None:
         ctx.blocks.device_put(d.id, what, on)
 
 
-__all__ = ["device_ref", "holders", "open_completely", "owner", "reason", "ref", "to"]
+def withdraw(ctx: Ctx, profile: ProfileId, *, expired: bool = False, paused: bool = False) -> None:
+    """Условие кончилось — ждущие слова о нём сняты у всех адресатов: `expired` — нить профиля («истекла»
+    владельцу и администратору) и нити устройств держателей; `paused` — нити приостановки устройств держателей.
+    Слово «вернулся» говорят не всем (владельцу — по `notify`, держателю — при устройстве, открытом совсем),
+    поэтому отбоем ждущее не снять. Устройства — все переданные: снятие нити, которой не выпускали, пусто."""
+    field = {"id": int(profile)}
+    if expired:
+        ctx.events.withdraw(events_load.thread_key(ev.evt_subscription_expired, "", {"profile": field}))
+    for d in ctx.devices.of_profile(profile):
+        if d.holder is None:
+            continue
+        fields = {"profile": field, "device": {"id": int(d.id)}}
+        if expired:
+            ctx.events.withdraw(events_load.thread_key(ev.evt_subscription_expired, "", fields))
+        if paused:
+            ctx.events.withdraw(events_load.thread_key(ev.evt_subscription_paused, "", fields))
+
+
+__all__ = ["device_ref", "holders", "open_completely", "owner", "reason", "ref", "to", "withdraw"]

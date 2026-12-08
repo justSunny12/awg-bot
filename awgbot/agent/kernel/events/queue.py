@@ -374,11 +374,14 @@ class Queue:
         return sum(1 for seq in seqs if self._settle_one(channel, seq, outcome))
 
     def _settle_one(self, channel: str, seq: int, outcome: str) -> bool:
+        """Приём исхода от канала не смотрит на положение интерфейса (`absent` решает выдачу, а не приём): строку,
+        выданную до выключения, канал уже отправил — отказ в приёме отдал бы её второй раз после включения.
+        Строка, чей срок вышел, не ждёт, даже если такт ядра её ещё не снял: исход ей не назначается."""
         now = str(self._clock.moment())
+        row = self._outbox.get(seq)
+        if row is None or row.state != "new" or (row.until and row.until <= now):
+            return False
         if outcome == FAILED_NETWORK:
-            row = self._outbox.get(seq)
-            if row is None or row.state != "new":
-                return False
             resolved = self._known(row)
             if resolved is not None and resolved.mail_now and row.to.role == ADMIN:
                 self._mail(seq)

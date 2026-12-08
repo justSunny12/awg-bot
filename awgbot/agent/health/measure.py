@@ -8,7 +8,9 @@
 
 Тревога ресурса считается сказанной по доставке (действие «после доставки» `health.resource_armed`
 / `_disarmed`), а у установки без своего канала к администратору — по выпуску (`Ack.eager`): слово
-повторяется каждым замером, пока его не назовут доставленным.
+повторяется каждым замером, пока его не назовут доставленным. Слово, которое ждало и перестало быть
+правдой (тревога не доставлена, а замеры уже в норме; отбой не доставлен, а беда вернулась), снимается с нити
+ресурса на краю серии: взведение по доставке не трогается.
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Role
 from awgbot.core.host.model import CpuTicks, Metrics
 from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.health")
@@ -125,8 +128,14 @@ class Meter:
             # с порогом сравнивается сам замер, а не число, которое покажут: 79,6 при пороге 80 — норма
             now, word = Streak(hi=hi, lo=lo).step(value.centi >= threshold * 100, armed, need)
             self._store.streak_put(resource, now.hi, now.lo)
-            if word is not None:
+            if word == "stale":
+                self._events.withdraw(self._thread(resource))
+            elif word is not None:
                 self._say(resource, word == "high", value.shown, threshold, need)
+
+    def _thread(self, resource: Resource) -> str:
+        kind = ev.evt_health_gateway_load_high if self._role == "gateway" else ev.evt_health_resource_high
+        return events_load.thread_key(kind, resource)
 
     def _say(self, resource: Resource, high: bool, value: int, threshold: int, streak: int) -> None:
         """Событие ресурса: вариант — сам ресурс. У шлюза — свои записи (слова шлюза: без порога)."""
