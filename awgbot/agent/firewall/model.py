@@ -21,7 +21,8 @@ from awgbot.proto.types import Addr4, Max, Min, Net4, Port
 
 Entry = Annotated[str, Min(1), Max(253)]                 # адрес, сеть или имя хоста
 Entries = Annotated[list[Entry], Max(64)]
-NetAny = Annotated[str, Max(49)]                         # сеть или адрес IPv4/IPv6 записью CIDR
+OPEN_PORTS: Final = 64                                   # портов в перечне (`core.fw.model.HOST_PORTS`)
+NetAny = Annotated[str, Max(49)]                         # сеть или адрес записью CIDR; в списке входа — только IPv4
 
 Synced = Literal["ok", "applied", "nat"]                 # таблица совпала / переставлена / стоит только NAT
 EntryShape = Literal["empty", "chars", "net", "host", "ipv6"]   # чем запись не адрес, не сеть и не имя
@@ -39,8 +40,9 @@ class Filter:
 
 @dataclass(frozen=True)
 class Resolved:
-    """Что из списка входа встаёт адресами: `allow4`, `allow6` — все адреса списка (вход снаружи при включённом
-    фильтре); `tunnel4` — те из `allow4`, что лежат целиком внутри подсетей пользователей (сеть, лишь содержащая
+    """Что из списка входа встаёт адресами: `allow4` — все адреса списка (вход снаружи при включённом фильтре);
+    `allow6` — всегда пусто: IPv6 в список не принимается, ответы AAAA отбрасываются, по IPv6 к SSH не пускается
+    никто; `tunnel4` — те из `allow4`, что лежат целиком внутри подсетей пользователей (сеть, лишь содержащая
     подсеть пользователей, туда не входит): им открыт вход из туннеля при любом положении фильтра; `unresolved` —
     имена, которые не разрешаются; `held` — из них стоят прежними адресами (из принятой таблицы); `open_to_all` —
     фильтр включён, а адресов нет: вход снаружи открыт всем (вход из туннеля — по постоянному правилу и тогда)."""
@@ -93,8 +95,10 @@ class Added:
 
 @dataclass(frozen=True)
 class Removed:
-    """Список после правки."""
+    """Список после правки; `applied` — таблица стоит по новому списку (нет — её доставит сверка; запись из
+    настроек уже убрана, повтор ответил бы «такой нет»)."""
     allow: list[Entry]
+    applied: bool
 
 
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`)
@@ -107,7 +111,10 @@ RemarkCode = Literal["filter_off", "open_unresolved", "open_empty", "unresolved"
 
 # ── причины отказов `failed{why}` ───────────────────────────────────────────
 NO_ADDRESS: Final = "no_address"                         # включить нельзя: список пуст
-LAST_ADDRESS: Final = "last_address"                     # убрать нельзя: последний адрес при включённом фильтре
+PORT_DRIFT: Final = "port_drift"                         # включить нельзя: sshd слушает не порт таблицы
+                                                         # (`data.table`, `data.listening`) — фильтр запер бы вход
+LAST_ADDRESS: Final = "last_address"                     # убрать нельзя: без записи фильтр открыл бы вход всем
+                                                         # (имя, не разрешавшееся ни разу, адресом не считается)
 ABSENT: Final = "absent"                                 # убирать нечего
 ENTRY: Final = "entry"                                   # запись не адрес, не сеть и не имя (`data.entry`, `data.shape`)
 PORT: Final = "port"                                     # не порт (`data.port`)
@@ -117,7 +124,8 @@ OLD_PLUMBING: Final = "old_plumbing"
 TIMEOUT: Final = "timeout"
 # отказ `busy{why}`: идёт применение обвязки шлюза (замок применения агента)
 APPLYING: Final = "applying"
-# отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
+# отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; порт sshd не узнан при
+# включении — `unavailable{why: sshd}`; идёт смена порта — `busy{why: job, kind: sshdport}`
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # файл — `agent/network.yaml`

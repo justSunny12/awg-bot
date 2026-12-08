@@ -117,9 +117,8 @@ def test_an_entry_out_of_shape_writes_nothing_and_is_named(tmp_path, entry):
     assert w.scene.puts() == []
 
 
-@pytest.mark.parametrize("entry", ["192.0.2.10", "198.51.100.0/24", "2001:db8::10", "2001:db8::/32",
-                                   "vpn.example.org", "-bad-.example.org"])
-def test_the_list_takes_an_address_a_net_v6_and_a_host_name(tmp_path, entry):
+@pytest.mark.parametrize("entry", ["192.0.2.10", "198.51.100.0/24", "vpn.example.org", "-bad-.example.org"])
+def test_the_list_takes_an_address_a_net_and_a_host_name(tmp_path, entry):
     st, _ = fw_stand(tmp_path, settings=off())
     st.act_as(CHAT)
     assert entry in st.api.allow_add([entry]).entries

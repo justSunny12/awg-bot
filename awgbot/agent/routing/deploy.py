@@ -25,6 +25,7 @@ from datetime import timedelta
 from typing import Any, Final, get_args
 
 from awgbot.agent.kernel.host import HostRefused, unsure
+from awgbot.common.timeouts import JOB_START_GRACE
 from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.model import Deploy, DeployEnd, DeployStep, DeployWhy, Engine, SelfcheckCode
@@ -40,9 +41,7 @@ JOB: Final = "routing.provision"
 KIND: Final = "routeprov"
 RUNNING_RECHECK_S: Final = 5             # задание вида ещё идёт, а номер его не узнан: следующий взгляд на факт
 UNDECIDED_S: Final = 60                  # факты обвязки не прочитаны: следующий взгляд — без трассы, это не поломка
-# запись без номера моложе этого — вызов запуска, возможно, ещё идёт (класс «скрипт» 120 с с запасом): задание
-# служба хоста могла ещё не завести, и суд по факту назвал бы идущее развёртывание прерванным
-START_GRACE_S: Final = 130
+START_GRACE_S: Final = int(JOB_START_GRACE)   # запись без номера моложе этого не судится (`common.timeouts`)
 KEEPALIVE_DEFAULT: Final = "25-35"
 _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 _CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")

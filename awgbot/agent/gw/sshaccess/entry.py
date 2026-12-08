@@ -33,6 +33,9 @@ def checked(entries: list[str]) -> list[str]:
         if got is not None:
             raise ApiError("failed", {"why": ENTRY, "entry": raw, "shape": got})
         val = nets.norm(raw)
+        if ":" in val:
+            # IPv6 к SSH не пускается никто: запись по форме, но не принята
+            raise ApiError("failed", {"why": ENTRY, "entry": raw, "shape": "ipv6"})
         if val not in out:
             out.append(val)
     return out
@@ -141,8 +144,8 @@ class Entry:
             if len(left) == len(cur):
                 raise ApiError("failed", {"why": ABSENT})
             c.host.local_put(GwLocal(ssh_allow=tuple(left)))
-            sets.sync(c, c.host.local())
-        return Removed(allow=left)
+            applied = sets.sync(c, c.host.local())
+        return Removed(allow=left, applied=applied)
 
     # ── порт таблицы ─────────────────────────────────────────────────────────
     def ssh_port_put(self, port: Port, settled: bool = False) -> Port:

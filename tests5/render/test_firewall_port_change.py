@@ -1,0 +1,35 @@
+"""Шаблон исхода смены порта SSH: удача с обоими портами, отказ с причиной и выводом системы.
+
+Цена ошибки: итог смены звучит без портов или словом `None`; отказ без причины; текст системы не экранирован.
+"""
+from __future__ import annotations
+
+from datetime import timedelta, timezone
+
+from awgbot.proto import events as ev
+from awgbot.proto.events_load import catalog
+from awgbot.render import events
+
+TZ = timezone(timedelta(hours=3))
+KIND = ev.evt_firewall_ssh_port_change
+
+
+def _shown(variant: str, fields: dict) -> str:
+    known = set(catalog()[KIND].resolved(variant).fields)
+    assert set(fields) <= known, sorted(set(fields) - known)
+    tmpl = events.find(KIND, variant, "admin")
+    assert tmpl is not None, variant
+    return tmpl.marked(fields, TZ)
+
+
+def test_both_outcomes_have_their_own_words_and_name_the_ports():
+    done = _shown("done", {"before": 22, "after": 2222})
+    failed = _shown("failed", {"before": 22, "after": 2222, "reason": "check"})
+    assert done != failed and "22" in done and "2222" in done
+    assert "None" not in done + failed and not done.endswith(".")
+
+
+def test_a_failure_names_its_reason_and_the_escaped_output():
+    got = _shown("failed", {"before": 22, "after": 2222, "reason": "interrupted", "os": "<sshd_config> line 3"})
+    assert "<code>interrupted</code>" in got
+    assert "&lt;sshd_config&gt;" in got and "<sshd_config>" not in got

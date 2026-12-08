@@ -15,8 +15,8 @@ import logging
 from typing import Final
 
 from awgbot.agent.firewall._core import Core, failed
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, PORT, Added, Entries, Filter,
-                                         HostTable, Off, Removed, Resolved, Rivals, Synced)
+from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, PORT, PORT_DRIFT, Added, Entries,
+                                         Filter, HostTable, Off, Removed, Resolved, Rivals, Synced)
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec.build import ports
 from awgbot.agent.kernel.host import HostRefused
@@ -34,6 +34,8 @@ def checked(entries: list[str]) -> list[str]:
     out: list[str] = []
     for raw in entries:
         got = spec_allow.shape(raw)
+        if got is None and ":" in str(raw):
+            got = "ipv6"                                 # IPv6 к SSH не пускается никто: запись по форме, но не принята
         if got is not None:
             raise failed(ENTRY, entry=raw, shape=got)
         if str(raw) not in out:
@@ -91,6 +93,7 @@ class Firewall:
         c = self._core
         if not c.allow():
             raise failed(NO_ADDRESS)
+        self._sshd_matches()
         c.put(enabled=True)
         try:
             self._put()
@@ -98,6 +101,20 @@ class Firewall:
             c.put(enabled=False)                         # таблица не встала — и настройки этого не говорят
             raise
         self._touch(moved=True)
+
+    def _sshd_matches(self) -> None:
+        """Фильтр пускает снаружи только на порт таблицы: sshd на другом порту — включение заперло бы вход. Порт sshd
+        не узнан — не включать: «не узнать» — не «расхождения нет». sshd не запущен — запирать нечего."""
+        sshd = self._core.sshd.get()
+        if sshd.changing():
+            raise ApiError("busy", {"why": "job", "kind": "sshdport"})
+        got = sshd.listening()
+        if got is None:
+            raise ApiError("unavailable", {"why": "sshd"})
+        ports = sorted({int(p) for p in got})
+        table = self._core.ssh_port()
+        if ports and table not in ports:
+            raise failed(PORT_DRIFT, table=table, listening=ports)
 
     def disable(self) -> Off:
         c = self._core
@@ -137,21 +154,24 @@ class Firewall:
         if not gone:
             raise failed(ABSENT)
         rest = [e for e in cur if e not in gone]
-        on = c.enabled()
-        if on and not rest:
-            raise failed(LAST_ADDRESS)                   # пустой список открыл бы вход всем
+        if c.enabled():
+            if not rest:
+                raise failed(LAST_ADDRESS)               # пустой список открыл бы вход всем
+            # таблица по оставшемуся списку — до записи: имя без адресов (не разрешалось ни разу) адресом не
+            # считается, и список из одних таких имён открыл бы вход всем. Факты не узнать — отказ, ничего не записано
+            if self._spec(rest).ssh_open:
+                raise failed(LAST_ADDRESS)
         c.put(allow=rest)
-        if on:
+        applied = True
+        try:
             self._put()
-        else:
-            # фильтр выключен: таблица несёт только записи из туннеля; не встала — доставит сверка, отказа человеку
-            # нет (запись из настроек уже убрана, повтор ответил бы «такой нет»)
-            try:
-                self._put()
-            except (HostRefused, ApiError) as e:
-                log.warning("файервол: таблица по новому списку не поставлена (доставит сверка): %s", e)
+        except (HostRefused, ApiError) as e:
+            # не встала — доставит сверка, отказа человеку нет (запись из настроек уже убрана, повтор ответил бы
+            # «такой нет»)
+            log.warning("файервол: таблица по новому списку не поставлена (доставит сверка): %s", e)
+            applied = False
         self._touch(moved=False)
-        return Removed(allow=rest)
+        return Removed(allow=rest, applied=applied)
 
     def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
         if not 1 <= int(port) <= 65535:

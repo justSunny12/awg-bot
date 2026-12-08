@@ -169,6 +169,8 @@ class World:
         self.slots.answer("smb_sync", False)
         self.sshd = fake(firewall_needs.Sshd)
         self.sshd.answer_with("listening", lambda: None if self.sshd_ports is None else list(self.sshd_ports))
+        self.sshd_changing = False              # идёт ли смена порта sshd (`sshaccess`)
+        self.sshd.answer_with("changing", lambda: self.sshd_changing)
 
     def _ifaces(self) -> list[Iface]:
         out = [Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)]

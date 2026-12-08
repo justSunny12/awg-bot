@@ -10,6 +10,9 @@
 подсетей (окно переезда) легла бы за пределы каждой, а такую запись служба хоста отвергает вместе со всей
 таблицей.
 
+IPv6 к SSH не пускается никто: запись IPv6 в списке (правленом руками) пропускается, у имён берутся только
+адреса IPv4 (ответы AAAA отбрасываются), набор `v6` всегда пуст.
+
 Имена спрашиваются одним вызовом за весь список (`Remembered.resolve_many`): порядок ответов — порядок
 списка, отказ — наверх.
 """
@@ -111,30 +114,28 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
         if kind == "4":
             v4.append(val)
         elif kind == "6":
-            v6.append(val)
+            log.warning("firewall.ssh_allow: %s — IPv6 не принимается, пропущено", val)
         else:
             ips = list(answers[val])
             if not ips:
                 bad.append(val)
                 continue
-            nets = _nets(ips)
+            nets = [n for n in _nets(ips) if ":" not in n]      # только A: AAAA отбрасывается
             if not nets:
+                bad.append(val)                                  # адресов IPv4 нет — имя не разрешилось
                 continue
-            # имя с адресами обоих семейств (A и AAAA): сети разных семейств между собой не сравниваются
             hosts[val] = sorted(set(nets), key=_order)
-            for net in nets:
-                (v4 if ":" not in net else v6).append(net)
+            v4.extend(nets)
     held: list[str] = []
     if bad:
         prev = held_hosts()
         for name in bad:
-            nets = list(prev.get(name) or ())
+            nets = [n for n in prev.get(name) or () if ":" not in str(n)]
             if not nets:
                 continue
             held.append(name)
             hosts[name] = nets
-            for net in nets:
-                (v4 if ":" not in net else v6).append(net)
+            v4.extend(nets)
     if held:
         log.warning("firewall.ssh_allow: не разрешаются %s — держу прежние адреса из принятой таблицы",
                     ", ".join(held))

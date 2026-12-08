@@ -129,15 +129,19 @@ def test_disable_out_of_time_keeps_the_file_and_says_off(tmp_path):
 
 def test_overlapping_entries_collapse_into_the_covering_net_within_a_family(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    added = fw(st).allow_add(["192.0.2.0/24", "192.0.2.5", "2001:db8::/32", "2001:db8:1::/48"])
-    assert nets(added.entries) == nets(["192.0.2.0/24", "2001:db8::/32"]), "пересекающиеся записи не схлопнуты"
-    assert nets(scene.file.get("ssh_allow") or ()) == nets(["192.0.2.0/24", "2001:db8::/32"])
+    added = fw(st).allow_add(["192.0.2.0/24", "192.0.2.5", "198.51.100.0/24", "198.51.100.0/25"])
+    assert nets(added.entries) == nets(["192.0.2.0/24", "198.51.100.0/24"]), "пересекающиеся записи не схлопнуты"
+    assert nets(scene.file.get("ssh_allow") or ()) == nets(["192.0.2.0/24", "198.51.100.0/24"])
 
 
-def test_an_ipv6_entry_is_accepted(tmp_path):
+@pytest.mark.parametrize("entry", ["2001:db8:5::7", "2001:db8::/32"])
+def test_an_ipv6_entry_is_refused_and_writes_nothing(tmp_path, entry):
+    """IPv6 к SSH не пускается никто — и на шлюзе."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
-    added = fw(st).allow_add(["2001:db8:5::7"])
-    assert nets(added.entries) == nets(["2001:db8:5::7"]), "адрес IPv6 отвергнут списком шлюза"
+    with pytest.raises(ApiError) as e:
+        fw(st).allow_add([entry])
+    assert (e.value.name, e.value.data.get("why"), e.value.data.get("shape")) == ("failed", "entry", "ipv6")
+    assert not scene.file.get("ssh_allow"), "запись IPv6 попала в файл"
 
 
 def test_a_names_entry_is_accepted(tmp_path):
@@ -186,3 +190,10 @@ def test_unknown_rivals_are_none_not_a_refusal(tmp_path):
     scene.refuse("host.fw_rivals")
     got = fw(st).rivals()
     assert (got.ufw, got.firewalld) == (None, None), "«не узнать» стало «вторых владельцев нет» или отказом"
+
+
+def test_a_removal_whose_sets_did_not_stand_answers_not_applied(tmp_path):
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_allow": ("192.0.2.10", "198.51.100.7")}))
+    scene.refuse("fw.gw_set_put")
+    got = fw(st).allow_remove(["198.51.100.7"])
+    assert (got.allow, got.applied) == (["192.0.2.10"], False), "набор не встал, а ответ — «применено»"

@@ -16,7 +16,7 @@ HOST_NOTES: Final = 256                      # имён вайтлиста со 
 DROP_MAX: Final = 4096                   # адресов в списке блокировок
 TABLE_TEXT: Final = 1 << 18              # знаков текста таблицы хоста в `host_render`
 SET_ELEMS: Final = 65536                 # элементов набора в ответе чтения
-NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4; для списков входа сервера и шлюза — и IPv6) записью CIDR; форму и вид проверяет служба хоста
+NetAny = Annotated[str, Max(49)]         # сеть или адрес IPv4 записью CIDR (списки входа — тоже); форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
 # наборы таблицы хоста, которые читаются по имени
 HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4"]
@@ -66,7 +66,7 @@ class HostSpec:
     `ssh_open`) — только в форме `filter` и только на `ssh_port`, после правила."""
     ssh_port: Port
     ssh_allow4: Nets = ()                              # вайтлист входа снаружи, IPv4
-    ssh_allow6: Nets = ()                              # и IPv6
+    ssh_allow6: Nets = ()                              # всегда пусто: по IPv6 к SSH не пускается никто
     ssh_open: bool = False                             # вайтлист пуст — вход открыт всем
     ssh_notes: Annotated[tuple[HostNote, ...], Max(HOST_NOTES)] = ()
     tunnel_nets4: Nets = ()                            # подсети туннеля

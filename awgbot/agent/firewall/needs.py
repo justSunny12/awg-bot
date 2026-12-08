@@ -15,3 +15,6 @@ class Sshd(Protocol):
 
     def listening(self) -> list[Port] | None:
         """Порты, которые слушает sshd: пусто — sshd не запущен; `None` — узнать не удалось."""
+
+    def changing(self) -> bool:
+        """Идёт ли смена порта: расхождение таблицы и sshd на это время — не расхождение."""

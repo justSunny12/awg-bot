@@ -29,12 +29,13 @@
 """
 from __future__ import annotations
 
-from typing import Final, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, TERMINAL, internal, rule
-from awgbot.agent.firewall.model import Added, Entries, Filter, HostTable, Off, Removed, Resolved, Rivals, Synced
+from awgbot.agent.firewall.model import (OPEN_PORTS, Added, Entries, Filter, HostTable, Off, Removed, Resolved, Rivals,
+                                         Synced)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Port
+from awgbot.proto.types import Max, Port
 
 # каналы действий — `access.model`: `ON_HOST` — чат и терминал хоста (на шлюзе — бот шлюза и его терминал) — у правки
 # списка и включения; `TERMINAL` — только терминал
@@ -69,8 +70,10 @@ class Inbound(Protocol):
     @act
     @rule(ADMINS, via=ON_HOST)
     def enable(self) -> None:
-        """Включить фильтр сразу. Список пуст — `failed{why: no_address}`. Служба хоста таблицу не
-        поставила — настройка возвращена, отказ общей формы."""
+        """Включить фильтр сразу. Список пуст — `failed{why: no_address}`; идёт смена порта —
+        `busy{why: job, kind: sshdport}`; порт sshd не узнан — `unavailable{why: sshd}`; sshd слушает, а порта
+        таблицы среди его портов нет — `failed{why: port_drift, table, listening}` (фильтр запер бы вход); sshd не
+        запущен — включать можно. Служба хоста таблицу не поставила — настройка возвращена, отказ общей формы."""
 
     @act
     @rule(ADMINS, via=ON_HOST)
@@ -82,13 +85,16 @@ class Inbound(Protocol):
     @rule(ADMINS, via=ON_HOST)
     def allow_add(self, entries: Entries) -> Added:
         """Добавить записи: добавление запереть не может — применяется сразу. При включённом фильтре таблица
-        ставится и тогда, когда добавлять нечего. Запись не по форме — `failed{why: entry, entry, shape}`."""
+        ставится и тогда, когда добавлять нечего. Запись не по форме — `failed{why: entry, entry, shape}`; адрес или
+        сеть IPv6 — тот же отказ с `shape: ipv6`."""
 
     @act
     @rule(ADMINS, via=ON_HOST)
     def allow_remove(self, entries: Entries) -> Removed:
-        """Убрать записи — сразу. Последний адрес при включённом фильтре — `failed{why: last_address}`; убирать
-        нечего — `failed{why: absent}`."""
+        """Убрать записи — сразу. При включённом фильтре таблица по оставшемуся списку собирается до записи: она
+        открыла бы вход всем (имя, не разрешавшееся ни разу, адресом не считается) — `failed{why: last_address}`;
+        факты не узнать — отказ службы хоста, ничего не записано. Убирать нечего — `failed{why: absent}`. Таблица
+        после записи не встала — `Removed.applied = False`, её доставит сверка."""
 
     @act
     @internal
@@ -120,7 +126,8 @@ class Table(Protocol):
 
     @act
     @rule(ADMINS, via=TERMINAL)
-    def open_ports_put(self, tcp: list[Port], udp: list[Port]) -> Synced:
+    def open_ports_put(self, tcp: Annotated[list[Port], Max(OPEN_PORTS)],
+                       udp: Annotated[list[Port], Max(OPEN_PORTS)]) -> Synced:
         """Прочие открытые порты хоста — оба списка целиком (свои настройки); таблица переставляется этим же
         вызовом."""
 

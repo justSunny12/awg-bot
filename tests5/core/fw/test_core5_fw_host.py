@@ -134,7 +134,7 @@ def test_a_kernel_refusal_of_the_first_put_leaves_no_load_file(core_system, core
 
 BAD = [("tunnel_ifs", ('awg"0',)), ("tunnel_ifs", ("awg0\nadd rule",)), ("wan_ifs", ("eth0}",)),
        ("ssh_allow4", ("10.0.0.0/33",)), ("ssh_allow4", ("2001:db8::/32",)), ("ssh_allow4", ("203.0.113.7 ",)),
-       ("ssh_allow6", ("10.0.0.0/8",)), ("ssh_allow6", ("fe80::1%eth0/128",)), ("tunnel_nets4", ("10.8.1.0/24; drop",)),
+       ("ssh_allow6", ("10.0.0.0/8",)), ("ssh_allow6", ("2001:db8::/32",)), ("ssh_allow6", ("fe80::1%eth0/128",)), ("tunnel_nets4", ("10.8.1.0/24; drop",)),
        ("tunnel_admin4", ("10.8.1.2/32",)), ("admin_dns4", "10.8.1.300"),
        ("ssh_notes", (HostNote("dyn.example.org\n# x", ("203.0.113.9/32",)),))]
 
@@ -260,12 +260,11 @@ def test_render_is_the_table_put_would_place_and_touches_nothing(core_system, co
 
 def test_render_of_a_text_above_the_limit_is_limit_text(core_system, core_as, nft):
     many4 = tuple(f"10.{i // 256}.{i % 256}.1/32" for i in range(4096))
-    many6 = tuple(f"2001:db8:{i + 1:x}::/48" for i in range(4096))     # запись канонична: «2001:db8:0::» — не по форме
     nets = tuple(f"10.{100 + i // 256}.{i % 256}.0/24" for i in range(4096))
     notes = tuple(HostNote(f"n{i}.example.org", tuple(f"10.{200 + i // 64}.{i % 64}.{j}/32" for j in range(64)))
                   for i in range(256))
     admins = tuple(f"10.{100 + i // 256}.{i % 256}.2" for i in range(4096))
-    spec = replace(SPEC, ssh_allow4=many4, ssh_allow6=many6, tunnel_nets4=nets, ssh_notes=notes, tunnel_admin4=admins)
+    spec = replace(SPEC, ssh_allow4=many4, tunnel_nets4=nets, ssh_notes=notes, tunnel_admin4=admins)
     err = core_as("agent").refused("fw.host_render", spec=spec)
     outcome.assert_refusal(err, "limit", "text")
 
@@ -288,3 +287,10 @@ def test_an_image_with_a_field_this_code_does_not_know_is_read(core_system, core
         assert agent.call("fw.host_accepted") == SPEC
     finally:
         lazy.close()
+
+
+def test_the_ipv6_allow_set_is_empty_and_ipv6_stays_closed(core_system, core_as, nft):
+    """IPv6 к SSH не пускается никто: набор IPv6 списка входа пуст, правило на нём (пустом) стоит — снаружи по IPv6
+    к порту SSH не пройти; адрес IPv6 в наборе служба хоста отвергает (выше, `BAD`)."""
+    text = core_as("agent").call("fw.host_render", spec=SPEC)
+    assert "ip6 saddr @ssh_allow6" in text and "2001:" not in text

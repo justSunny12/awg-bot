@@ -27,7 +27,6 @@
 from __future__ import annotations
 
 from awgbot.agent.firewall import api as firewall_api
-from awgbot.agent.firewall import needs as firewall_needs
 from awgbot.agent.kernel.sched import Job, OnStart, Period
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.sshaccess._host import Host

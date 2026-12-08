@@ -81,7 +81,7 @@ def check(spec: HostSpec) -> None:
         need(all(isinstance(i, str) and _IF.fullmatch(i) for i in getattr(spec, field)), field)
     for field in ("ssh_allow4", "tunnel_nets4", "tunnel_ssh4"):
         need(all(_net(n, 4) for n in getattr(spec, field)), field)
-    need(all(_net(n, 6) for n in spec.ssh_allow6), "ssh_allow6")
+    need(not spec.ssh_allow6, "ssh_allow6")       # IPv6 к SSH не пускается никто: набор есть и всегда пуст
     for field in ("tunnel_admin4", "link_peers4"):
         need(all(_addr4(a) for a in getattr(spec, field)), field)
     need(spec.admin_dns4 is None or _addr4(spec.admin_dns4), "admin_dns4")

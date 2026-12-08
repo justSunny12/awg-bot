@@ -50,7 +50,7 @@ _TAG: Final = re.compile(r"v[0-9]+(\.[0-9]+){2,3}")
 
 def _host_spec() -> HostSpec:
     return HostSpec(
-        ssh_port=Port(2222), ssh_allow4=("198.51.100.0/24",), ssh_allow6=("2001:db8::/32",), ssh_open=False,
+        ssh_port=Port(2222), ssh_allow4=("198.51.100.0/24",), ssh_allow6=(), ssh_open=False,
         ssh_notes=(HostNote(name="office.example.org", nets=("198.51.100.0/24",)),),
         tunnel_nets4=("192.0.2.0/25",), tunnel_admin4=(Addr4("192.0.2.10"),), tunnel_ssh4=("192.0.2.11/32",),
         tunnel_ssh_ports=(Port(2222), Port(22)), tunnel_ifs=(IfName("awg0"),), udp_ports=(Port(51820),),

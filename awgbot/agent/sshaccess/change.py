@@ -31,6 +31,7 @@ from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.sshaccess._host import Host
 from awgbot.agent.sshaccess.model import KIND, PortChange, PutHow
 from awgbot.agent.sshaccess.store import Store
+from awgbot.common.timeouts import JOB_START_GRACE
 from awgbot.core.model import Why
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -40,9 +41,7 @@ log = logging.getLogger("awgbot.agent.sshaccess")
 
 JOB: Final = "sshaccess.change"
 RUNNING_RECHECK_S: Final = 5             # задание вида ещё идёт, а номер его не узнан: следующий взгляд на факт
-# запись без номера моложе этого — вызов приёма, возможно, ещё идёт (класс «скрипт» 120 с с запасом): задание
-# служба хоста могла ещё не завести, и суд по факту назвал бы идущую смену прерванной
-START_GRACE_S: Final = 130
+START_GRACE_S: Final = int(JOB_START_GRACE)   # запись без номера моложе этого не судится (`common.timeouts`)
 
 # причина исполнителя задания `sshdport` → чем кончилась смена порта (без приставки `sshd_`)
 HOW: Final[Mapping[Why, PutHow]] = {
