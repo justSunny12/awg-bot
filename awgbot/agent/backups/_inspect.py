@@ -29,7 +29,7 @@ from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd
+from awgbot.proto.types import Fd, Fingerprint
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -93,9 +93,8 @@ def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> 
     # открытая база копии — в каталоге отложенных копий (0700) под уборкой такта `backups.sweep`, а не в общем
     # `/tmp`: процесс, убитый посреди осмотра, не оставит её там до чистки `/tmp`
     with tempfile.TemporaryDirectory(prefix=_restore.PLAN_DIR, dir=_restore.plan_dir(ctx)) as d:
-        # шаги схемы — те же, что у слияния; операторы свежей схемы (шагу, перестраивающему таблицы) знает только
-        # сборка ролей — без них такой шаг не пройдёт, и копия честно получит `db_unreadable`
-        copy_db = merging.stepped_db(db, Path(d), schema=())
+        # шаги схемы — те же, что у слияния: план судит базу копии такой, какой её сольют
+        copy_db = merging.stepped_db(db, Path(d), schema=ctx.schema)
         host_cur = ctx.configs.server_host() if ctx.configs is not None else ""
         host_copy = conf_host(member(plain, place(SERVER_HOST)[0])) or str(host_cur)
         prints = current_prints(ctx)
@@ -195,7 +194,7 @@ def inspect_locked(ctx: Ctx, raw: bytes, filename: str, *, phrase: str | None = 
     fp = fingerprint(raw)
     created_at = str(meta.get("created_at") or "")
     _restore.stash(ctx, fp, plain, p.to_dict(), created_at, since=since)
-    return Inspection(fp=fp, created_at=created_at[:40], plan=contract_plan(p))
+    return Inspection(fp=Fingerprint(fp), created_at=created_at[:40], plan=contract_plan(p))
 
 
 __all__ = ["TERMINAL", "conf_host", "contract_plan", "current_prints", "fingerprint", "from_chat", "inspect",

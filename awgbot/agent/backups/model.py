@@ -27,15 +27,15 @@ from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import Label, SlotId
 from awgbot.common import conflayout
 from awgbot.proto.types import Addr4, Hidden, Max, Min, Moment, SysText
+from awgbot.proto.types import Fingerprint as Fingerprint
 
 Count = Annotated[int, Min(0)]
 Name = Annotated[str, Max(64)]                           # имя шлюза, профиля, устройства — как в базе
 Version = Annotated[str, Max(24)]                        # выпуск, как его показывают; пусто — неизвестен
 Host = Annotated[str, Max(253)]                          # адрес сервера из настроек; пусто — не задан
 Text = Annotated[str, Max(40)]                           # момент из метки копии — как записан: файл чужой, формы не обещает
-# отпечаток присланного файла: начало sha256, 12 знаков hex в нижнем регистре; иная форма — «копии нет» (`no_file`):
-# из отпечатка строится имя файла отложенной копии
-Fingerprint = Annotated[str, Min(12), Max(12)]
+# отпечаток присланного файла (`Fingerprint` провода) — начало sha256, 12 знаков hex: из него строится имя файла
+# отложенной копии
 CopyName = Annotated[str, Min(1), Max(128)]              # имя файла копии в каталоге копий
 FileName = Annotated[str, Max(255)]                      # имя присланного файла, как его назвал человек
 Phrase = Annotated[str, Min(1), Hidden()]                # ключевая фраза — только на вход, ни в одном ответе её нет

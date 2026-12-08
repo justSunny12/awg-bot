@@ -274,7 +274,7 @@ def test_a_file_over_the_limit_is_refused_before_the_agent(capsys, tmp_path, mon
 
 
 @pytest.mark.parametrize("err", [ApiError("timeout", {}), ApiError("failed", {"why": "interrupted"}),
-                                 ApiError("failed", {"why": "launch", "code": "timeout"})],
+                                 ApiError("failed", {"why": "launch", "host": {"code": "timeout"}})],
                          ids=["timeout", "interrupted", "launch_timeout"])
 def test_no_answer_after_the_launch_was_sent_is_code_4_and_the_copy_stays(capsys, copy, err):
     bk = BkFail(err)
@@ -387,7 +387,7 @@ def test_an_explicit_refusal_of_the_launch_is_code_1_and_drops_the_copy(capsys, 
 
 
 @pytest.mark.parametrize("err", [ApiError("busy", {"retry": True, "why": "running"}), ApiError("unavailable", {"why": "DUMMY"}),
-                                 ApiError("failed", {"why": "launch", "code": "unavailable"}),
+                                 ApiError("failed", {"why": "launch", "host": {"code": "unavailable"}}),
                                  ApiError("failed", {"why": "DUMMY-unknown"})],
                          ids=["busy_retry", "unavailable", "launch_unavailable", "unnamed"])
 def test_no_clear_answer_to_the_launch_is_code_4_and_the_copy_stays(capsys, copy, err):

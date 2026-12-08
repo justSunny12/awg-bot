@@ -168,9 +168,9 @@ def test_slot_rows_and_busy_carry_numbers_not_names():
 
 
 def test_the_fingerprint_is_twelve_characters():
-    from awgbot.proto.types import Max, Min
-    meta = m.Fingerprint.__metadata__
-    assert Min(12) in meta and Max(12) in meta, "отпечаток присланной копии — не 12 знаков"
+    from awgbot.proto.types import SHAPES
+    assert SHAPES[m.Fingerprint]("0123456789ab") and not SHAPES[m.Fingerprint]("0123456789abc"), \
+        "отпечаток присланной копии — не 12 знаков"
 
 
 # ── настройки ────────────────────────────────────────────────────────────────

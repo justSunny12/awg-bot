@@ -36,7 +36,7 @@ def _no_answer(b, code: str) -> str:
     b.w.host.reset("update.restore").refuse("update.restore", code)  # type: ignore[arg-type]
     with pytest.raises(ApiError) as e:
         b.api.restore(fp)
-    assert why(e) == ("failed", "launch") and e.value.data.get("code") == code
+    assert why(e) == ("failed", "launch") and e.value.data["host"].get("code") == code
     b.w.host.reset("update.restore").answer_with("update.restore", b.w.launched)
     return fp
 

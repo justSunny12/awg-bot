@@ -162,7 +162,8 @@ def inspect_why(why: str, data: Mapping[str, Any] | None = None, *, terminal: bo
         return (f"резервная копия снята версией {version or 'новее установленной'}{here} — сначала обнови "
                 "сервер AWG, затем восстанови резервную копию")
     if why == "launch":
-        host = d.get("host") if isinstance(d.get("host"), Mapping) else {}
+        raw = d.get("host")
+        host: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
         if host.get("code") in ("timeout", "unavailable"):
             return UNKNOWN_LAUNCH
         cause = _LAUNCH_WHY.get(str(host.get("why") or ""), quote(str(host.get("why") or host.get("code") or WHY_UNNAMED)))

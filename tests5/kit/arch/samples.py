@@ -27,6 +27,7 @@ def _shaped_samples() -> dict[object, object]:
         t.IfName: "awg0",
         t.Actor: "cli:root",
         t.Fd: 0,
+        t.Fingerprint: "0123456789ab",
     }
 
 

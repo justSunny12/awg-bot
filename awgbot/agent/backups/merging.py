@@ -98,7 +98,7 @@ def stepped_db(db: bytes, folder: Path, schema: Sequence[str]) -> Path:
         f.write(db)
     kernel = Kernel(path)
     try:
-        migrate.run(kernel, schema=tuple(schema))
+        migrate.run(kernel, migrate.STEPS, schema=tuple(schema))
         kernel.conn().execute("PRAGMA journal_mode = DELETE")
     except Exception as e:                             # noqa: BLE001 — база копии не доводится: плана нет
         raise Refused("plan", type(e).__name__) from None

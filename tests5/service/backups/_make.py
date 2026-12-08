@@ -293,7 +293,14 @@ def deps(w: World, data: Path, clock: FakeClock) -> dict[str, Any]:
     conf_root.mkdir(parents=True, exist_ok=True)
     return dict(host=host_core(w.host), identity=w.identity, mail=w.mail, telegram=w.telegram, slots=w.slots_api, peers=w.peers,
                 updates=w.updates, configs=w.configs, words=w.words, data=data, copies=data / "backups", conf_root=conf_root,
-                monotonic=clock.monotonic)
+                monotonic=clock.monotonic, schema=_schema())
+
+
+def _schema() -> tuple[str, ...]:
+    """Операторы свежей схемы сервера — как их передаёт сборке роль."""
+    from awgbot.agent.kernel import schema
+    from awgbot.agent.roles import defs
+    return tuple(s for t in schema.collect(defs("server")) for s in t.statements)
 
 
 def build_backups(w: World, tmp: Path, data: Path, *, role: str = "server",

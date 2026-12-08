@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Callable, Final
+from typing import Callable, Final, Sequence
 
 from awgbot.agent.backups._ctx import Ctx, Paths
 from awgbot.agent.backups._host import Host
@@ -81,7 +81,8 @@ def build(base: Base, *, host: Host, identity: identity_api.Api,
           mail: mail_api.Api, telegram: telegram_api.Api, slots: slots_api.Api, peers: peers_api.Ifaces,
           updates: updates_api.Api, configs: configs_api.Api, words: Words,
           conf_root: str | Path | None, data: str | Path | None = None, copies: str | Path | None = None,
-          monotonic: Callable[[], float] = time.monotonic, routing: routing_api.Api | None = None) -> Built[Api]:
+          monotonic: Callable[[], float] = time.monotonic, routing: routing_api.Api | None = None,
+          schema: Sequence[str] = ()) -> Built[Api]:
     data_dir = Path(data) if data is not None else Path(base.kernel.path).parent
     paths = Paths(data=data_dir, copies=Path(copies) if copies is not None else data_dir / COPIES,
                   conf=Path(conf_root) if conf_root is not None else None)
@@ -89,7 +90,7 @@ def build(base: Base, *, host: Host, identity: identity_api.Api,
               events=base.events, timer=base.timer, host=host, identity=identity, mail=mail,
               telegram=telegram, slots=slots, peers=peers, updates=updates,
               configs=configs, words=words, paths=paths, monotonic=monotonic, actor=base.actor,
-              routing=routing)
+              routing=routing, schema=tuple(schema))
     ops = Backups(ctx)
 
     def acked(row: Row) -> None:

@@ -42,7 +42,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -72,7 +71,6 @@ JOB: Final = "job"                         # хост занят: идёт за�
 PLAN_DIR: Final = "plan-"                  # временный каталог плана осмотра в `restore/` (открытая база копии)
 # сироты с открытым содержимым в каталоге копий и в `restore/`: снимок базы для копии, недописанный файл
 _ORPHANS: Final = (".snap-*.db", ".tmp-*")
-_FP: Final = re.compile(r"[0-9a-f]{12}")   # отпечаток — имя файла отложенной копии: иное в путь не подставляется
 
 
 def failed(why: str, **data: Any) -> NoReturn:
@@ -107,10 +105,6 @@ def plan_dir(ctx: Ctx) -> Path:
     d = _dir(ctx)
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
     return d
-
-
-def fp_ok(fp: str) -> bool:
-    return _FP.fullmatch(fp) is not None
 
 
 def _paths(ctx: Ctx, fp: str) -> tuple[Path, Path]:
@@ -186,12 +180,12 @@ def _meta(ctx: Ctx, fp: str) -> dict[str, Any] | None:
 
 def present(ctx: Ctx, fp: str) -> bool:
     """Отложена ли копия под отпечатком — без чтения самой копии (кнопке хватает факта)."""
-    return fp_ok(fp) and _meta(ctx, fp) is not None and _paths(ctx, fp)[0].is_file()
+    return bool(fp) and _meta(ctx, fp) is not None and _paths(ctx, fp)[0].is_file()
 
 
 def stashed(ctx: Ctx, fp: str) -> Stashed | None:
-    """Отложенная копия по отпечатку; нет, срок вышел (тогда она убирается) или отпечаток не по форме — `None`."""
-    if not fp_ok(fp):
+    """Отложенная копия по отпечатку; нет или срок вышел (тогда она убирается) — `None`."""
+    if not fp:
         return None
     meta = _meta(ctx, fp)
     if meta is None:
@@ -208,8 +202,6 @@ def stashed(ctx: Ctx, fp: str) -> Stashed | None:
 
 
 def drop(ctx: Ctx, fp: str) -> None:
-    if not fp_ok(fp):
-        return
     for p in _paths(ctx, fp):
         _files.remove(p)
 
@@ -367,5 +359,5 @@ def _prepared_old(ctx: Ctx) -> bool:
         return (_files.age(pending, time.time()) or 0.0) > ORPHAN_S
 
 
-__all__ = ["PENDING", "PLAN", "PLAN_DIR", "PLAN_KEY", "STASH_TTL", "UNSURE", "Stashed", "begun", "drop", "failed", "fp_ok",
+__all__ = ["PENDING", "PLAN", "PLAN_DIR", "PLAN_KEY", "STASH_TTL", "UNSURE", "Stashed", "begun", "drop", "failed",
            "plan_dir", "present", "ready", "restore", "revoke", "stash", "stashed", "sweep"]

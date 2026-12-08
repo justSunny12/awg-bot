@@ -17,6 +17,7 @@ from awgbot.agent.firewall._host import core as firewall_core
 from awgbot.agent.health import build as health_build
 from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
+from awgbot.agent.kernel import schema as kschema
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.secretfile import PATH_IN_PART, EnvFile
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, Solo, Writes
@@ -151,7 +152,8 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     backups = backups_build.build(of("backups"), host=backups_core.Core(host), identity=identity.api, mail=mail.api,
                                   telegram=telegram.api, slots=slots.api, peers=peers.api, updates=updates.api,
                                   configs=configs.api, words=mail_words, data=data, copies=copies, conf_root=conf,
-                                  routing=routing.api)
+                                  routing=routing.api,
+                                  schema=tuple(s for t in kschema.collect(found) for s in t.statements))
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — `Solo` ──
     writes.put(Solo())

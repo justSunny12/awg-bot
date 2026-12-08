@@ -116,7 +116,7 @@ def test_an_unread_config_refuses_the_copy_and_names_the_file(ready):
     assert e.value.name == "failed" and e.value.data["why"] == "host", "отказ выгрузки — не код host"
     assert e.value.data["host"]["op"] == "files.export" and e.value.data["host"]["why"] == "read", \
         "отказ не несёт причины службы хоста вложенным host"
-    assert e.value.data["path"] == "/etc/amnezia/amneziawg/awg0.conf", "отказ не называет непрочитанный файл"
+    assert e.value.data["host"]["path"] == "/etc/amnezia/amneziawg/awg0.conf", "отказ не называет непрочитанный файл"
     assert ready.files() == before, "после отказа выгрузки на диске остался новый файл"
     assert ready.copy_bytes(first.names[0]), "прежняя копия пропала после отказа"
 
@@ -125,7 +125,7 @@ def test_an_unknown_interface_also_refuses_the_copy(ready):
     ready.w.host.reset("files.export").refuse("files.export", "invalid", why="unknown")
     with pytest.raises(ApiError) as e:
         ready.api.make()
-    assert why(e) == ("failed", "host") and e.value.data["code"] == "invalid"
+    assert why(e) == ("failed", "host") and e.value.data["host"]["code"] == "invalid"
 
 
 def test_after_the_host_heals_the_next_copy_is_made(ready):

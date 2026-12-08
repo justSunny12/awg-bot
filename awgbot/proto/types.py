@@ -44,7 +44,10 @@ IfName = NewType("IfName", str)      # имя сетевого интерфей�
 Actor = NewType("Actor", str)        # кто действует: «<поставщик>:<субъект>» — telegram:<id>, cli:root,
                                      # adapter:<имя>, system:<модуль>
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
+Fingerprint = NewType("Fingerprint", str)   # отпечаток файла: 12 знаков hex в нижнем регистре (из него строится
+                                           # имя файла у получателя — иная форма в путь не попадает)
 
+_FINGERPRINT = re.compile(r"[0-9a-f]{12}")
 _IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}")       # с буквы или цифры: имя уходит аргументом команды
 _ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|adapter:[a-z][a-z0-9_]{0,31}"
                     r"|system:[a-z][a-z0-9_.]{0,63}")
@@ -126,6 +129,7 @@ SHAPES: Final[dict[object, Callable[[object], bool]]] = {
     WgPriv: _wgkey,
     IfName: lambda v: isinstance(v, str) and _IFNAME.fullmatch(v) is not None,
     Actor: lambda v: isinstance(v, str) and _actor(v),
+    Fingerprint: lambda v: isinstance(v, str) and _FINGERPRINT.fullmatch(v) is not None,
 }
 
 # псевдонимы, чьё значение — секрет (см. шапку)

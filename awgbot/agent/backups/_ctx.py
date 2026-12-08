@@ -80,6 +80,7 @@ class Ctx:
     actor: Callable[[], str | None] = lambda: None     # актор текущего вызова (`kernel.actor.call_actor`)
     live: Live = field(default_factory=Live)
     routing: routing_api.Api | None = None             # обвязка доступа через шлюзы после восстановления
+    schema: tuple[str, ...] = ()                       # операторы свежей схемы — шагу, перестраивающему таблицы
 
 
 __all__ = ["Ctx", "Live", "Paths"]

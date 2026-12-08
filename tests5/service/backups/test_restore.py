@@ -160,9 +160,9 @@ def test_a_declined_launch_cleans_everything_up(ready, code, why_):
     with pytest.raises(ApiError) as e:
         ready.api.restore(fp)
     assert why(e) == ("failed", "launch"), f"отказ запуска — не код launch: {e.value.data!r}"
-    assert e.value.data.get("op") == "update.restore" and e.value.data.get("code") == code, \
+    assert e.value.data["host"].get("op") == "update.restore" and e.value.data["host"].get("code") == code, \
         "отказ запуска не несёт полей отказа службы хоста"
-    assert e.value.data.get("host_why") == why_, "причина службы хоста — не полем host_why"
+    assert e.value.data["host"].get("why") == why_, "причина службы хоста — не во вложенном host"
     assert ready.api.restore_ready(fp).file is False, "отложенная копия осталась после отказа запуска"
     assert ready.files() == copies, "после отказа запуска на диске остались отложенные или подготовленные файлы"
     assert ready.api.restore_ready(fp).running is False, "отказ запуска оставил признак «идёт»"
