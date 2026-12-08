@@ -29,6 +29,11 @@ from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.idem import MemoryIdem
 from awgbot.proto.transport.inproc import InProc
 
+from awgbot.agent.kernel.errors import WriteBusy
+from awgbot.core.model import Ran
+from awgbot.core.route.model import Provisioned
+from awgbot.proto.types import OS_TEXT_MAX
+
 from ._make import ON, JOB, slot, two, seen
 
 EVT = "evt_regionalRouting_provision"
@@ -165,8 +170,7 @@ def test_a_lost_result_with_unread_facts_decides_nothing(make):
     _accept(w)
     _lost(w)
     w.route.refuse("route.facts", "unavailable", "io")
-    with pytest.raises(Exception):
-        w.tick(TICK)
+    assert w.tick(TICK) is not None, "следующий взгляд на факт не назначен"
     assert seen(w, EVT) == [] and json.loads(w.rt._core.store.get(KEY))["state"] == "running"
 
 
@@ -364,3 +368,60 @@ def test_the_job_number_stays_inside_the_record(make):
     assert JOB not in json.dumps(got.__dict__, default=str)
     assert json.loads(w.rt._core.store.get(KEY))["job"] == JOB
 
+
+
+def test_a_long_tail_of_the_step_fits_the_event(make):
+    w = make(base_link=None)
+    w.route.host.reset("route.provision_result").answer_with(
+        "route.provision_result", lambda job: Provisioned(step="apt", ran=Ran(end="refused", why="exit", text="x" * 1000)))
+    _accept(w)
+    w.tick(TICK)
+    (e,) = seen(w, EVT)
+    assert e.variant == "failed" and len(e.fields["os"]) <= OS_TEXT_MAX
+    assert len(_engine(w).deploy.detail) > OS_TEXT_MAX, "в записи хвост не урезан до слова события"
+
+
+def test_a_busy_lock_on_the_job_number_still_wakes_the_tick_and_says_once(make):
+    w = make(base_link=None)
+    store = w.rt._core.store
+    put = store.put
+
+    def put_busy(key, value):
+        if key == KEY and JOB in value:
+            raise WriteBusy("DUMMY")
+        return put(key, value)
+    store.put = put_busy
+    w.layers["routing"].sched.requests.clear()
+    with w.as_(1), pytest.raises(Exception):
+        w.rt.provision()
+    store.put = put
+    assert ("wake", TICK, 0, 0) in w.layers["routing"].sched.requests
+    assert w.tick(TICK) is not None and seen(w, EVT) == [], "запись моложе вызова запуска судится"
+    w.clock.shift(seconds=200)
+    for _ in range(3):
+        w.tick(TICK)
+    assert _variants(w) == ["done"]
+
+
+def test_a_tick_between_the_accept_and_the_job_number_says_once(make):
+    w = make(base_link=None)
+    start = w.route.host
+
+    def start_and_tick(keepalive):
+        w.tick(TICK)                                 # ход такта, пока вызов запуска ещё идёт
+        return Started(job=JOB)
+    start.reset("route.provision").answer_with("route.provision", w.route._logged("route.provision", start_and_tick))
+    _accept(w)
+    assert seen(w, EVT) == []
+    w.tick(TICK)
+    w.tick(TICK)
+    assert _variants(w) == ["done"]
+
+
+def test_busy_wakes_the_tick(make):
+    w = make(base_link=None)
+    _accept(w)
+    w.layers["routing"].sched.requests.clear()
+    with w.as_(1), pytest.raises(ApiError):
+        w.rt.provision()
+    assert ("wake", TICK, 0, 0) in w.layers["routing"].sched.requests

@@ -52,3 +52,10 @@ def test_the_system_text_is_its_own_escaped_line():
     got = _shown("failed", {"reason": "base_link", "os": "DUMMY <x> & y"})
     assert "<code>DUMMY &lt;x&gt; &amp; y</code>" in got.split("\n")
     assert "<x>" not in got
+
+
+def test_the_package_hint_is_only_for_the_package_step():
+    apt = _shown("failed", {"reason": "script", "step": "apt", "cause": "pkg_install"})
+    host = _shown("failed", {"reason": "script", "step": "host", "cause": "exit"})
+    assert regional.PROVISION_APT in apt
+    assert regional.PROVISION_APT not in host and regional.PROVISION_TAIL in host

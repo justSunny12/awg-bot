@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 from collections.abc import Sequence
 from datetime import timedelta
 
@@ -59,6 +61,8 @@ async def routing(w: World, *, enabled: bool = True) -> None:
     хоста, как кнопкой «🚀 Развернуть»; выключенный — его же выключателем. Слотов нет: живость доступа не
     замерялась."""
     await w.wire(w.admin, routing_api.Api, "routing", "provision")
+    # «Развернуть» принимает развёртывание, исход доводит такт модуля — в своём потоке, как у планировщика
+    await asyncio.to_thread(w.agent.tick, "routing.provision")
     await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", enabled)
 
 

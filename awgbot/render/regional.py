@@ -231,8 +231,8 @@ def _err(s: Shown) -> str:
 # слова прежнего выпуска: хвост о перезапуске и кнопки после удачи — дело экрана по `Engine.awake`
 PROVISIONED: Final = "✅ РФ-доступ развёрнут на сервере, линк поднят"
 PROVISION_FAILED: Final = "⚠️ РФ-доступ не развёрнут"
-PROVISION_TAIL: Final = ("Ничего наполовину не осталось: следующий запуск начнёт с того же места. "
-                         "Частая причина — нет пакета dnsmasq в репозиториях образа")
+PROVISION_TAIL: Final = "Ничего наполовину не осталось: следующий запуск начнёт с того же места"
+PROVISION_APT: Final = "Частая причина — нет пакета dnsmasq в репозиториях образа"
 
 
 @template(ev.evt_regionalRouting_provision, variants=["done"])
@@ -250,7 +250,8 @@ def _provision_failed(s: Shown) -> str:
     if line:
         lines.append(line)
     if text(s, "reason") == "script":
-        lines += ["", PROVISION_TAIL]
+        # совет о пакете — только при отказе шага установки пакета: у прочих шагов он уводит в сторону
+        lines += ["", PROVISION_TAIL + (". " + PROVISION_APT if text(s, "step") == "apt" else "")]
     return "\n".join(lines).rstrip("\n")
 
 

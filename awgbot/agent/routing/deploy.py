@@ -8,7 +8,8 @@
 
 Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит
 факт: задание вида ещё идёт — ждать; не идёт — самопроверка обвязки: прошла — удача, не прошла — отказ
-`interrupted` со слоем; самопроверку не узнать — не решать ничего до следующего хода. Откат по незнанию был бы
+`interrupted` со слоем; самопроверку не узнать — не решать ничего до следующего хода. Запись без номера, пока
+вызов запуска может ещё идти, не судится вовсе. Откат по незнанию был бы
 ложной тревогой о слое, который на деле развёрнут.
 
 Последний отказ стоит в записи до следующего принятого развёртывания: обвязка не развёрнута, причина должна
@@ -31,20 +32,20 @@ from awgbot.agent.routing.store import DEPLOY
 from awgbot.core.route.model import LINK, Provisioned
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import IfName, Moment, sys_text
+from awgbot.proto.types import OS_TEXT_MAX, IfName, Moment, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
 
 JOB: Final = "routing.provision"
 KIND: Final = "routeprov"
 RUNNING_RECHECK_S: Final = 5             # задание вида ещё идёт, а номер его не узнан: следующий взгляд на факт
+UNDECIDED_S: Final = 60                  # факты обвязки не прочитаны: следующий взгляд — без трассы, это не поломка
+# запись без номера моложе этого — вызов запуска, возможно, ещё идёт (класс «скрипт» 120 с с запасом): задание
+# служба хоста могла ещё не завести, и суд по факту назвал бы идущее развёртывание прерванным
+START_GRACE_S: Final = 130
 KEEPALIVE_DEFAULT: Final = "25-35"
 _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
 _CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
-
-
-class Undecided(RuntimeError):
-    """Исход не узнан и факт не прочитан: ход ничего не решил, запись стоит — повтор по правилу сбоя такта."""
 
 
 @dataclass(frozen=True)
@@ -104,28 +105,45 @@ def _keepalive(c: Core) -> str:
     return keepalive if _KEEPALIVE.fullmatch(keepalive) else KEEPALIVE_DEFAULT
 
 
+def _swap(c: Core, was: str, value: str) -> bool:
+    """Запись — в новое значение, только если она всё ещё та, что написана приёмом: иначе исход уже сказан."""
+    with c.store.tx(immediate=True):
+        if c.store.get(DEPLOY) != was:
+            return False
+        c.store.put(DEPLOY, value)
+    return True
+
+
 def provision(c: Core) -> Engine:
     """Принять развёртывание: запись «идёт», задание запущено, ответ — состояние доступа."""
     if running(c):
+        c.timer.wake(JOB)                            # ход такта мог потеряться — «уже идёт» его и будит
         raise _busy()
     engine.host_put(c)
     keepalive = _keepalive(c)
     at = c.clock.moment()
+    first = json.dumps({"state": "running", "at": at, "job": ""}, sort_keys=True)
     with c.store.tx(immediate=True):
         if running(c):                               # второе нажатие успело между проверкой и записью
+            c.timer.wake(JOB)
             raise _busy()
-        c.store.put(DEPLOY, json.dumps({"state": "running", "at": at, "job": ""}, sort_keys=True))
+        c.store.put(DEPLOY, first)
     try:
-        job = c.host.provision_start(keepalive)
-    except HostRefused as e:
-        if unsure(e.refusal):
-            c.timer.wake(JOB)                        # задание могло начаться: судит такт по факту
-        else:
-            # не начато: запись снимается, прежний отказ не возвращается — он уже не последний
-            c.store.put(DEPLOY, "")
-        raise
-    c.store.put(DEPLOY, json.dumps({"state": "running", "at": at, "job": str(job)}, sort_keys=True))
-    c.timer.wake(JOB)
+        try:
+            job = c.host.provision_start(keepalive)
+        except HostRefused as e:
+            if not unsure(e.refusal):
+                # не начато: запись снимается, прежний отказ не возвращается — он уже не последний. Не снялась
+                # (замок записи) — её рассудит такт; клиенту — отказ службы хоста, а не замка
+                try:
+                    _swap(c, first, "")
+                except Exception as gone:          # noqa: BLE001 — первичен отказ службы хоста
+                    log.warning("routing: запись развёртывания не снята после отказа запуска: %s", gone)
+            raise
+        _swap(c, first, json.dumps({"state": "running", "at": at, "job": str(job)}, sort_keys=True))
+    finally:
+        # будит в любом исходе: своего расписания у такта нет, и запись без хода стояла бы до перезапуска агента
+        c.timer.wake(JOB)
     return engine.engine(c, deploy(c))
 
 
@@ -157,7 +175,7 @@ def _fail(c: Core, rec: _Rec, why: DeployWhy, *, step: str | None = None, end: s
     if cause and _CODE.fullmatch(cause):
         fields["cause"] = cause
     if detail:
-        fields["os"] = detail
+        fields["os"] = sys_text(detail, OS_TEXT_MAX)  # в записи — до SysText, в событии — до вида `os_text`
     if _settle(c, rec, value, "failed", fields):
         log.warning("routing: обвязка не развёрнута: %s %s %s", why, step or "", cause or "")
 
@@ -200,7 +218,8 @@ def _by_fact(c: Core, rec: _Rec) -> Moment | None:
         _done(c, rec)
         return None
     if layer == "unknown" or layer is None:
-        raise Undecided("routing: итог развёртывания не узнан, факты обвязки не прочитаны")
+        log.warning("routing: итог развёртывания не узнан, факты обвязки не прочитаны — следующий взгляд позже")
+        return _later(c, UNDECIDED_S)
     _fail(c, rec, "interrupted", layer=layer)
     return None
 
@@ -212,6 +231,12 @@ def tick(c: Core) -> Moment | None:
         return None
     job = str(rec.data.get("job") or "")
     if not job:
+        try:
+            young = c.elapsed(str(rec.data.get("at") or "")) < START_GRACE_S
+        except ValueError:
+            young = False
+        if young:
+            return _later(c, RUNNING_RECHECK_S)
         return _by_fact(c, rec)
     try:
         got = c.host.provision_wait(job)
@@ -224,4 +249,4 @@ def tick(c: Core) -> Moment | None:
     return None
 
 
-__all__ = ["JOB", "KIND", "Undecided", "deploy", "provision", "running", "tick"]
+__all__ = ["JOB", "KIND", "deploy", "provision", "running", "tick"]
