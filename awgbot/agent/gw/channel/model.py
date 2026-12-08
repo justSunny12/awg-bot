@@ -57,13 +57,25 @@ class Traffic:
 MSG_OVERHEAD: Final = 200
 
 
-# отказы `backup_relay`: failed{why}. offline — сессии нет; cut — связь оборвалась посреди передачи (ушло не всё);
-# no_answer — все части ушли, а ответа сервера нет (срок `RELAY_WAIT_S` вышел или сессия кончилась): сервер мог
-# успеть принять копию и задать вопрос в чате своего бота; big — больше предела передачи
-# `wire.gwchan.relay.MAX_BYTES`; empty — файл пуст; refused — сервер отказал (`data.code` — его код
-# `wire.gwchan.reasons.RstWhy`); foreign — не наш файл (бот молчит)
-RelayWhy = Literal["offline", "cut", "no_answer", "big", "empty", "refused", "foreign"]
+# отказы входа `backup_relay`: failed{why}. big — больше предела передачи `wire.gwchan.relay.MAX_BYTES`; empty — файл
+# пуст; foreign — не наш файл (бот молчит). Связи нет — `unavailable{why: offline}`: причина пройдёт сама
+RelayWhy = Literal["big", "empty", "foreign"]
+# исход принятой передачи — поле `reason` события `evt_gateway_copy_relay.failed`: cut — связь оборвалась посреди
+# передачи (ушло не всё); no_answer — все части ушли, а ответа сервера нет (срок `RELAY_WAIT_S` от последней части
+# вышел или сессия кончилась): сервер мог успеть принять копию и задать вопрос в чате своего бота; refused — сервер
+# отказал (поле `code` — его код `wire.gwchan.reasons.RstWhy`)
+RelayEnd = Literal["cut", "no_answer", "refused"]
 RELAY: Final = "relay"                           # busy{why}: одна передача за раз
+OFFLINE: Final = "offline"                       # unavailable{why}: сессии с сервером нет
+
+
+@dataclass(frozen=True)
+class Relay:
+    """Передача копии серверу идёт: части уходят (`sending`) либо все ушли и ждётся ответ сервера (`answer`);
+    `since` — момент приёма передачи."""
+    phase: Literal["sending", "answer"]
+    since: Moment
+
 
 # доставки сервера, которые можно просить повторить: свои списки и записи сервисов соседей (фиды VPN-транзита — нет:
 # слова, которым шлюз попросил бы их снова, в проводе нет; фиды доезжают со следующей сверкой сервера)
@@ -72,13 +84,13 @@ Delivery = Literal["own", "peer_svc"]
 # выставлена не целиком / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
 Broken = Literal["", "no_space", "read_only", "io", "old_plumbing", "no_helper"]
 
-RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию
+RELAY_WAIT_S: Final = 180                        # ответ сервера на переданную копию — от ухода последней части
 RETRY_AFTER_S: Final = 600                       # просить повтор доставки — отказ стоит дольше и с прошлой просьбы прошло
 QUEUE_PER_KIND: Final = 8                        # слов, которые обязаны дойти, — не больше на вид
 SESSION_PAUSES_S: Final = (5, 15, 45, 135, 300)  # паузы переподключения (со сдвигом ±40 %)
 LINK_GONE_S: Final = 600                         # конфиг линка пропал дольше — клиент гасится, пока конфиг не вернётся
 SETTINGS: Final = ()
 
-__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "QUEUE_PER_KIND", "RELAY",
-           "RELAY_WAIT_S", "RETRY_AFTER_S", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
+__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "QUEUE_PER_KIND", "RELAY",
+           "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
            "Version"]

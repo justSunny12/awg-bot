@@ -21,7 +21,9 @@
 котором открыта сессия, — сессия переподключается сразу на новый порт; конфиг линка пропал дольше `LINK_GONE_S` —
 клиент гасится, пока конфиг не вернётся: шлюз, подключённый снова командой, поднимает канал без перезапуска агента). Первое подписанное слово
 сервера в новой сессии (любой формы: подпись проверена) — `updates.alive(reason="channel")` (жизнь нового процесса
-после обновления). Событий не выпускает.
+после обновления). Такт `gw.channel.relay` (`OnStart` и побудка приёма передачи копии) доводит принятую передачу до
+одного исхода — события `evt_gateway_copy_relay` (`done` / `failed`, ключ сообщения `live = relay`); это единственное
+событие модуля.
 
 Начало обычной сессии — по порядку: `role` принят и записан → слова очереди (`queue`, по порядку постановки) →
 последний снимок от `gw.mon` целиком → `Part.opened(server)` частей по порядку сборки; слова, которые часть шлёт из
@@ -36,7 +38,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.gw.channel.model import Broken, Delivery, Server, State, Traffic
+from awgbot.agent.gw.channel.model import Broken, Delivery, Relay, Server, State, Traffic
 from awgbot.agent.wire.gwchan.kinds import Body, Json, Kind  # `Json` в `Body` ссылается на себя строкой — кодек ищет его здесь
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
@@ -99,15 +101,25 @@ class Api(Protocol):
         отказа (часть спрашивает, когда событие на шлюзе их сняло), не чаще `RETRY_AFTER_S`. В базу не пишет: момент
         прошлой просьбы — память процесса, после перезапуска первая просьба может прийти сразу. Мгновенная."""
 
-    @act(time="script")
+    @read
     @rule(ADMINS, via=ON_HOST)
-    def backup_relay(self, file: Fd, name: Annotated[str, Min(1), Max(128)]) -> None:
+    def relay(self) -> Relay | None:
+        """Идёт ли передача резервной копии серверу: части уходят или ждётся ответ сервера. `None` — передачи нет
+        (её исход уже сказан событием). Память процесса. Мгновенная."""
+
+    @act
+    @rule(ADMINS, via=ON_HOST)
+    def backup_relay(self, file: Fd, name: Annotated[str, Min(1), Max(128)]) -> Relay:
         """Файл из чата бота шлюза: вид файла узнаёт агент (по имени и началу). Резервная копия сервера AWG —
-        серверу частями `rst_part` (`wire/gwchan/relay.py`) с ожиданием его ответа `rst_done` (до `RELAY_WAIT_S`);
-        ответ без отказа — сервер принял, вопрос о восстановлении задаёт бот сервера. Файл — дескриптором, не
-        длиннее предела передачи `wire.gwchan.relay.MAX_BYTES`; на шлюзе не хранится. Отказы:
-        `failed{why: RelayWhy}` (`refused` — с кодом сервера; `cut` — ушло не всё; `no_answer` — ушло всё, ответа
-        нет), `busy{why: relay}`. Долгая."""
+        серверу частями `rst_part` (`wire/gwchan/relay.py`); ответ — сразу, состоянием передачи (`Relay{sending}`),
+        не дожидаясь сервера. Файл — дескриптором, не длиннее предела передачи `wire.gwchan.relay.MAX_BYTES`; на
+        шлюзе не хранится (в базе — только номер передачи и момент приёма). Порядок проверок: вид файла
+        (`failed{why: RelayWhy}`) → занятость (`busy{why: relay}`, не хранится) → связь (`unavailable{why:
+        offline}`). Исход доводит такт `gw.channel.relay` событием `evt_gateway_copy_relay`: ответ сервера без
+        отказа — `done` (вопрос о восстановлении задаёт бот сервера); `failed` с `reason` (`model.RelayEnd`):
+        `refused` с кодом сервера, `no_answer` — всё ушло, ответа нет `RELAY_WAIT_S` от последней части или сессия
+        кончилась, `cut` — ушло не всё либо агент перезапущен посреди передачи. Занятость снимается после
+        события."""
 
     @act
     @internal
@@ -128,6 +140,6 @@ class Api(Protocol):
         настроек). Мгновенная."""
 
 
-_ALL: Final = frozenset({"state", "server", "traffic", "send", "queue", "queue_drop", "snapshot_put", "retry_note",
-                         "retry_due", "backup_relay", "hold", "reconnect"})
+_ALL: Final = frozenset({"state", "server", "relay", "traffic", "send", "queue", "queue_drop", "snapshot_put",
+                         "retry_note", "retry_due", "backup_relay", "hold", "reconnect"})
 SERVED: Final = {"gateway": _ALL}

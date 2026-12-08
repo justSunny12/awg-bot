@@ -26,18 +26,22 @@
   (`model.LINK_GONE_S`); тестам — `FakeClock.monotonic`;
 - `wait` — ожидание с побудкой (`wait(event, timeout_s) -> bool`: `True` — событие поставлено, `False` — срок вышел);
   не назван — `event.wait(timeout_s)`. Через него идут пауза между попытками подключения (событие — побудка цикла)
-  и ожидание ответа сервера на переданную копию (`model.RELAY_WAIT_S`; событие — ответ или конец сессии). Тест
+  и ожидания такта передачи копии: «все части ушли или ответ» (срок — `relay.LOOK_S`, взгляд на жизнь сессии) и ответ
+сервера (`model.RELAY_WAIT_S`; событие — ответ или конец сессии). Тест
   подаёт своё: вернуть `False` сразу — «срок вышел», дождаться события — «разбудили»; запрошенные сроки — паузы
   `model.SESSION_PAUSES_S` со сдвигом;
 - `jitter` — сдвиг паузы: `jitter(0.6, 1.4)` → множитель паузы (не назван — `random.uniform`); тесту — постоянный.
 Из `base`: ядро (ключи состояния `st_gw_channel`: `server`, `queue`, `retry`), часы (момент `ts` конверта, `since`
-сессии, моменты отказов и просьб о повторе). Событий модуль не выпускает. Коммит модуля (транзакция под именем
+сессии, моменты отказов и просьб о повторе, момент приёма передачи копии), события (`evt_gateway_copy_relay` — исход
+передачи копии), просьбы планировщику (побудка такта `gw.channel.relay` приёмом передачи). Коммит модуля (транзакция под именем
 `gw.channel`) — при каждом открытии обычной сессии и каждой просьбе сервера о снимке (`ask`): такт модуля выше с
 `wake=("gw.channel",)` будится им (так `gw.mon` узнаёт, что пора положить свежий снимок).
 
 Модуль объявляет ядру: долгую задачу `gw.channel.session` (`Task.run(stop)` — цикл подключения в своём потоке;
-остановка — `stop.set()`: пауза будится, открытая сессия закрывается без дообработки прочитанного) и такт
-`gw.channel.watch` (`OnDemand`, `wake=("gw.host",)`; может вернуть момент — досчитать «конфига линка нет»).
+остановка — `stop.set()`: пауза будится, открытая сессия закрывается без дообработки прочитанного), такт
+`gw.channel.watch` (`OnDemand`, `wake=("gw.host",)`; может вернуть момент — досчитать «конфига линка нет») и такт
+`gw.channel.relay` (`OnStart` и побудка приёмом передачи копии: ждёт её исхода синхронно, через шов `wait`; агент
+останавливается — ход выходит, не решая, запись доведёт следующий старт).
 
 Порядок вызовов порта `Part` в жизни сессии (договор для частей и тестов):
 1. перед соединением — `port()` у частей по порядку (первый не `None` — порт этой сессии), затем `hello()` всех
@@ -76,12 +80,13 @@ from awgbot.agent.gw.channel.needs import Part
 from awgbot.agent.gw.channel.client import Client
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.ops import Channel
+from awgbot.agent.gw.channel.relay import JOB as RELAY_JOB
 from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.store import MODULE, Store
 from awgbot.agent.gw.channel.transport import Tcp, Transport
 from awgbot.agent.gw.channel.watch import Watch
 from awgbot.agent.gw.host import api as host_api
-from awgbot.agent.kernel.sched import Job, OnDemand, Task
+from awgbot.agent.kernel.sched import Job, OnDemand, OnStart, Task
 from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.updates import api as updates_api
 
@@ -98,15 +103,16 @@ def build(base: Base, *, host: host_api.Api, updates: updates_api.Api, parts: Bi
           transport: Transport | None = None,
           monotonic: Callable[[], float] = time.monotonic, wait: Wait | None = None,
           jitter: Callable[[float, float], float] = random.uniform) -> Built[Api]:
-    ctx = Ctx(clock=base.clock, store=Store(base.kernel, strict=base.strict, clock=base.clock), host=host,
-              updates=updates, parts=parts, transport=transport if transport is not None else Tcp(),
+    ctx = Ctx(clock=base.clock, store=Store(base.kernel, strict=base.strict, clock=base.clock),
+              events=base.events, timer=base.timer, host=host, updates=updates, parts=parts, transport=transport if transport is not None else Tcp(),
               monotonic=monotonic, wait=wait if wait is not None else _event_wait, jitter=jitter, live=Live())
     relay = Relay(ctx)
     client = Client(ctx, Inbound(ctx, relay))
     watch = Watch(ctx)
     return Built[Api](NAME, Api, Channel(ctx, relay),
-                      jobs=(Job(WATCH_JOB, OnDemand(), watch.tick, wake=("gw.host",)),),
+                      jobs=(Job(WATCH_JOB, OnDemand(), watch.tick, wake=("gw.host",)),
+                            Job(RELAY_JOB, OnStart(), relay.tick)),
                       tasks=(Task(SESSION_TASK, client.run),))
 
 
-__all__ = ["NAME", "SESSION_TASK", "WATCH_JOB", "build"]
+__all__ = ["NAME", "RELAY_JOB", "SESSION_TASK", "WATCH_JOB", "build"]

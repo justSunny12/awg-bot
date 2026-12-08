@@ -604,6 +604,25 @@ clears = true
 [evt_gateway_config_drift_cleared.fields]
 slot = "slot"
 
+# исход принятой передачи резервной копии серверу — правкой сообщения «передаю» (`live`); reason —
+# gw.channel.model.RelayEnd, code — код сервера wire.gwchan.reasons.RstWhy (при `refused`)
+[evt_gateway_copy_relay]
+owner = "agent.gw.channel"
+side = "gateway"
+variants = ["done", "failed"]
+audience = ["admin"]
+ttl = "1h"
+live = "relay"
+live_end = true
+[evt_gateway_copy_relay.fields]
+reason = "reason_code?"
+code = "reason_code?"
+[evt_gateway_copy_relay.variant.done]
+urgency = "silent"
+[evt_gateway_copy_relay.sample]
+reason = "refused"
+code = "rate"
+
 # следования вниз нет: обновление только вперёд; сервер, вернувшийся на прежнюю версию откатом по снимку, шлюзы
 # за собой не ведёт
 [evt_gateway_followed]

@@ -91,6 +91,7 @@ evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
 evt_gateway_cfg_rejected: Final = "evt_gateway_cfg_rejected"
 evt_gateway_config_drift: Final = "evt_gateway_config_drift"
 evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
+evt_gateway_copy_relay: Final = "evt_gateway_copy_relay"
 evt_gateway_followed: Final = "evt_gateway_followed"
 evt_gateway_installed: Final = "evt_gateway_installed"
 evt_gateway_join_failed: Final = "evt_gateway_join_failed"
@@ -246,6 +247,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_cfg_rejected: (),
     evt_gateway_config_drift: (),
     evt_gateway_config_drift_cleared: (),
+    evt_gateway_copy_relay: ("done", "failed"),
     evt_gateway_followed: ("up",),
     evt_gateway_installed: (),
     evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),

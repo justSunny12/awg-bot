@@ -8,7 +8,9 @@ from awgbot.agent.gw.channel import push, retry
 from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.inbound import link_alive
+from awgbot.agent.gw.channel import relay as relay_mod
 from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic, Version
+from awgbot.agent.gw.channel.model import Relay as RelayState
 from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.snap import to_wire
 from awgbot.agent.wire.gwchan import kinds
@@ -55,6 +57,11 @@ class Channel:
 
     def server(self) -> Server:
         return server_mod.of(self._ctx.store.server(), carries=link_alive(self._ctx))
+
+    def relay(self) -> RelayState | None:
+        live = self._ctx.live
+        with live.lock:
+            return relay_mod.state_of(live.relay)
 
     def traffic(self) -> Traffic:
         live = self._ctx.live
@@ -121,12 +128,18 @@ class Channel:
             live.kick.set()                               # цикл подключения: остановиться или подключиться сразу
 
     def reconnect(self) -> None:
+        # зовущий только что поставил линк или перевёл его на новые ключи: клиент, погашенный долгим отсутствием
+        # конфига, поднимается здесь, не дожидаясь такта `watch`; конфига всё же нет — `watch` погасит снова через
+        # `LINK_GONE_S`. Остановку (`hold`) не снимает
+        live = self._ctx.live
+        with live.lock:
+            live.retired, live.gone_since = False, None
         log.info("канал линка: переподключаюсь без паузы")
-        self._ctx.live.redial()
+        live.redial()
 
     # ── резервная копия сервера ──────────────────────────────────────────────
-    def backup_relay(self, file: Fd, name: str) -> None:
-        self._relay.send(file, name)
+    def backup_relay(self, file: Fd, name: str) -> RelayState:
+        return self._relay.send(file, name)
 
 
 __all__ = ["Channel", "JOIN_SEND", "checked"]

@@ -1,7 +1,8 @@
 """server.py — часть пакета gateway (см. __init__): сервер AWG о своих слотах —
 догон и следование шлюзов за выпуском набора, смена ключей линка, линк без I1,
 порт линка изменён руками, итоги документа канала (аплинк, токен бота шлюза),
-шлюз настроен, подключение командой не доведено.
+шлюз настроен, подключение командой не доведено; исход передачи резервной копии
+сервера из чата бота шлюза (слова прежнего `bot/texts/gateway/bundle.py`).
 
 Слова те же, что у прежних функций текста (`domain/notices/fleet`,
 `bot/texts/routing/access`, `bot/texts/routing/join`) и у строк на месте выпуска
@@ -347,3 +348,28 @@ for _section in AWAITED:
 def _notices_unread(s: Shown) -> str:
     count = s.get("count")
     return notices_unread(_link(s), int(count) if isinstance(count, int) else 0)
+
+
+# ── резервная копия сервера из чата бота шлюза ───────────────────────────────
+
+RELAY_DONE: Final = "✅ Резервная копия передана: продолжи в чате бота сервера AWG"
+RELAY_REFUSED: Final = "⚠️ Резервная копия не принята сервером AWG"
+RELAY_CUT: Final = ("⚠️ Передать резервную копию не удалось: связь с сервером AWG оборвалась — пришли файл снова (или "
+                    "напрямую в чат бота сервера AWG)")
+RELAY_NO_ANSWER: Final = ("⚠️ Связь с сервером AWG оборвалась после передачи — проверь чат бота сервера AWG: если "
+                          "диалога о восстановлении нет — пришли файл снова")
+
+
+@template(ev.evt_gateway_copy_relay, variants=["done"])
+def _relay_done(s: Shown) -> str:
+    return RELAY_DONE
+
+
+@template(ev.evt_gateway_copy_relay, variants=["failed"])
+def _relay_failed(s: Shown) -> str:
+    reason = text(s, "reason")
+    if reason == "refused":
+        code = text(s, "code")
+        return RELAY_REFUSED + (f": <code>{esc(code)}</code>" if code else "")
+    # ушло всё, ответа нет — сервер мог успеть принять копию: сначала смотреть в чат его бота
+    return RELAY_NO_ANSWER if reason == "no_answer" else RELAY_CUT

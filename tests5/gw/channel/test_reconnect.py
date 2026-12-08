@@ -1,7 +1,8 @@
 """Переподключение без паузы: операция `reconnect` (линк встал на новые ключи — фиксация ждёт новой сессии) и такт
 `watch`, заметивший новый порт канала в юните обвязки.
 
-Цена ошибки: после смены ключей шлюз сидит в старой сессии или ждёт паузу переподключения — сервер не получает
+Цена ошибки: шлюз, подключённый снова командой после долгого отсутствия конфига линка, молчит до такта `watch`
+(клиент погашен, а `reconnect` его не поднимает); после смены ключей шлюз сидит в старой сессии или ждёт паузу переподключения — сервер не получает
 приветствия новым ключом и через срок переключения возвращается на прежние ключи; `reconnect` снимает остановку
 подключений — шлюз, которому сервер отказал в сопряжении, снова стучится; после смены порта документом шлюз
 остаётся на прежнем порту, пока сервер его слушает, а потом теряет канал.
@@ -9,11 +10,11 @@
 from __future__ import annotations
 
 from awgbot.agent.gw.channel import api
-from awgbot.agent.gw.channel.model import SESSION_PAUSES_S
+from awgbot.agent.gw.channel.model import LINK_GONE_S, SESSION_PAUSES_S
 from awgbot.agent.wire.gwchan import link as wlink
 from awgbot.proto.errors import ApiError
 
-from ._make import wait
+from ._make import CONF, wait
 
 
 def test_reconnect_is_an_in_process_act_of_the_contract():
@@ -106,3 +107,40 @@ def test_an_unread_unit_does_not_move_the_session(ch):
     ch.st.tick("gw.channel.watch")
     ch.mark()
     assert not srv.peer.closed and ch.net.count() == 1
+
+
+def _retire(ch):
+    """Конфиг линка пропал дольше `LINK_GONE_S` — такт `watch` гасит клиента; затем конфиг снова есть, но такт
+    `watch` ещё не ходил."""
+    srv = ch.open()
+    ch.scene.conf = None
+    ch.st.tick("gw.channel.watch")
+    ch.advance(LINK_GONE_S + 1)
+    ch.st.tick("gw.channel.watch")
+    assert srv.peer.wait_closed() and wait(lambda: not ch.api.state().online), "клиент не погашен"
+    for _ in range(2):
+        ch.advance(SESSION_PAUSES_S[-1] * 1.5)
+    n = ch.net.count()
+    assert n == 1, "погашенный клиент стучится"
+    ch.scene.conf = CONF
+    return n
+
+
+def test_reconnect_raises_a_retired_client_without_the_watch(ch):
+    """Новая команда подключения поставила линк: попытка — сразу, не дожидаясь такта `watch`."""
+    n = _retire(ch)
+    ch.api.reconnect()
+    assert ch.net.wait_dials(n + 1), "погашенный клиент ждёт такта watch после reconnect"
+    ch.open()
+    assert ch.api.state().online
+
+
+def test_reconnect_keeps_a_held_and_retired_channel_held(ch):
+    n = _retire(ch)
+    ch.api.hold(True)
+    ch.api.reconnect()
+    for _ in range(3):
+        ch.advance(SESSION_PAUSES_S[-1] * 1.5)
+    assert ch.net.count() == n, "reconnect снял остановку подключений"
+    ch.api.hold(False)
+    assert ch.net.wait_dials(n + 1), "разрешённый канал не подключился"

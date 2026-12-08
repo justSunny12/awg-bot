@@ -7,7 +7,9 @@
 закрытого ключа линка и свой адрес линка из `Address` → адрес сервера `wire.gwchan.link.link_hosts`), `gw.host.link()`
 (свой адрес линка, когда в конфиге его нет; линк жив), `gw.host.plumbing()` (есть ли конфиг линка — штамп
 `contract` и отпечаток `link_print` последнего обхода), `updates.alive(reason="channel")`; хранилище
-`st_gw_channel` (`server`, `queue`, `retry`); событий нет.
+`st_gw_channel` (`server`, `queue`, `retry`, `relay`); событие одно — `evt_gateway_copy_relay` (исход передачи
+копии), его доводит такт `gw.channel.relay` (`OnStart` и побудка приёмом): стенд запускает такт сам (`Ch.relay_tick`)
+в своём потоке — такт ждёт исхода синхронно.
 
 Сборка — по докстроке `gw/channel/build.py`:
 1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
@@ -59,6 +61,7 @@ from ._srv import Srv
 NAME = "gw.channel"
 TASK = "gw.channel.session"
 WATCH = "gw.channel.watch"
+RELAY = "gw.channel.relay"
 MARK = "installed"                                   # слово-метка «всё, что ушло раньше, уже пришло»
 
 # закрытый ключ линка — заглушка, собранная в коде (base64 от 32 байт)
@@ -199,6 +202,11 @@ class Waiter:
         with self.cv:
             return len(self.asked)
 
+    def wait_term(self, term: float, n: int = 1, timeout: float = WAIT_S) -> bool:
+        """Тело запросило ожидание сроком `term` не меньше `n` раз и стоит в ожидании."""
+        with self.cv:
+            return self.cv.wait_for(lambda: self.asked.count(float(term)) >= n and self.waiting > 0, timeout)
+
 
 class Jitter:
     """Шов сдвига паузы (`build(jitter=…)`): границы каждого вызова — `calls`, ответ — `value` (по умолчанию 1)."""
@@ -304,11 +312,39 @@ class Ch:
         assert self.srv is not None
         return self.srv.drain(MARK)
 
+    # ── передача копии: такт исхода и его событие ────────────────────────────
+    def relay_tick(self) -> "Ticking":
+        """Ход такта `gw.channel.relay` в своём потоке (как ход вне расписания у ядра)."""
+        return Ticking(self.st, RELAY)
+
+    def relay_events(self) -> list[tuple[str, dict[str, Any]]]:
+        """Исходы передач по порядку: (вариант, поля)."""
+        return [(e.variant, dict(e.fields)) for e in self.st.events.of("evt_gateway_copy_relay")]
+
     def close(self) -> None:
         if self.runner is not None:
             self.runner.halt(2.0)
         for link in self.net.links:
             link.peer.close()
+
+
+class Ticking:
+    """Один ход такта модуля в потоке теста: `done()` — ход кончился, `error` — его исключение."""
+
+    def __init__(self, st: Stand, name: str) -> None:
+        self.error: list[BaseException] = []
+        self.thread = threading.Thread(target=self._run, args=(st, name), daemon=True)
+        self.thread.start()
+
+    def _run(self, st: Stand, name: str) -> None:
+        try:
+            st.tick(name)
+        except BaseException as e:                       # noqa: BLE001 — сбой хода — провал теста
+            self.error.append(e)
+
+    def done(self, timeout: float = WAIT_S) -> bool:
+        self.thread.join(timeout)
+        return not self.thread.is_alive()
 
 
 def snap(**fields: Any) -> snapshot.Snapshot:
@@ -323,5 +359,5 @@ def offline_state() -> State:
     return State(online=False, since=None, joining=False, need=None, need_here=False)
 
 
-__all__ = ["CONF", "Ch", "FACT_S", "Jitter", "STEP_S", "Waiter", "GW_ADDR", "LINK_ADDR", "MARK", "NAME", "PRIV", "Peer", "SERVER_ADDR", "Scene",
-           "Srv", "TASK", "WAIT_S", "WATCH", "offline_state", "snap", "wait"]
+__all__ = ["CONF", "Ch", "FACT_S", "Jitter", "STEP_S", "Waiter", "GW_ADDR", "LINK_ADDR", "MARK", "NAME", "PRIV", "Peer",
+           "RELAY", "SERVER_ADDR", "Scene", "Srv", "TASK", "Ticking", "WAIT_S", "WATCH", "offline_state", "snap", "wait"]

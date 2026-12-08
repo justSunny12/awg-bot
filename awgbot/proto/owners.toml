@@ -647,8 +647,9 @@ secret = ["uplink_txn"]
 # retry — поломки доставок и моменты просьб о повторе
 [state.st_gw_channel]
 owner = "agent.gw.channel"
-keys = ["server", "queue", "retry"]
+keys = ["server", "queue", "retry", "relay"]
 backup = "out"
+# запись намерения передачи копии — не данные: её запись не будит такт монитора
 data = ["server", "queue", "retry"]
 
 # ── gw.sshaccess ────────────────────────────────────────────────────────────
