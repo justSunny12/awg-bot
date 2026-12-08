@@ -274,6 +274,7 @@ class Core:
             "link.slot_reset": lambda **a: Ran(end="ok", how="done"),
             "link.slot_rollback": self._rollback,
             "link.slot_side": lambda **a: self._side(a["iface"]),
+            "iface.params": lambda **a: self._params(a["iface"]),
             "link.slot_ping": lambda **a: SlotPing(ms=12),
             "update.state": lambda **a: UpdateState(busy=False),
             "route.lanmap_put": lambda **a: True,
@@ -291,6 +292,18 @@ class Core:
             if link == iface:
                 return gw.side_conf(cidr, port)
         raise HostRefused(HostRefusal(op="link.slot_side", code="invalid", why="unknown"))
+
+    def _params(self, iface: str) -> Any:
+        """Открытое конфига линка сервера: его открытый ключ — тот, что шлюзовая сторона несёт пиром."""
+        from awgbot.core.iface.model import Params as CoreParams
+        from awgbot.proto.types import WgKey
+        for n, gw in self.gws.items():
+            link, port, cidr = self.links[n]
+            if link == iface:
+                side = gw.side_conf(cidr, port)
+                pub = next(ln.value for ln in side.lines if ln.section == "Peer" and ln.key == "PublicKey")
+                return CoreParams(pub=WgKey(pub), port=port, opts=())
+        raise HostRefused(HostRefusal(op="iface.params", code="invalid", why="unknown"))
 
     def _rec(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def call(**args: Any) -> Any:

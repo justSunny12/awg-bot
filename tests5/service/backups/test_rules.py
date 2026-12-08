@@ -258,7 +258,8 @@ def test_the_phrase_is_a_secret_and_kept_on_restore():
     assert st["backup"]["backup_prints"] == "out", "отпечатки живого сервера уходят в копию"
     assert st["backup"]["backup_waiting"] == "out", "запись ждущих копий приезжает из копии к пустой очереди"
     assert set(st["keys"]) == {"restore_wait", "backup_event_due", "backup_waiting", "backup_passphrase",
-                               "last_backup", "backup_nokey_noticed", "backup_prints", "restore_provision"}, \
+                               "last_backup", "backup_nokey_noticed", "backup_prints", "restore_provision",
+                               "restore_told"}, \
         "ключи состояния копий не те (отметка слитого эпизода вернулась?)"
 
 

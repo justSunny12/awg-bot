@@ -213,6 +213,7 @@ class World:
         self.slots_api.answer_with("get", self._slot)
         self.slots_api.answer_with("channel", lambda slot: self.channels.get(self._slot(slot).id) or channel(slot))
         self.slots_api.answer_with("link", lambda slot: self.links.get(self._slot(slot).id) or link(slot))
+        self.slots_api.answer_with("links", lambda: [self.links.get(s.id) or link(s.id) for s in self.slots])
         self.slots_api.answer_with("rekey_state",
                                    lambda slot: (self.links.get(self._slot(slot).id) or link(slot)).rekey)
         self.slots_api.answer_with("bot", lambda slot: self.bots.get(slot) or Bot(slot=slot, token=False,

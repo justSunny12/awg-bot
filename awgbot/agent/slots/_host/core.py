@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient
+from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.link import api as link_api
 from awgbot.core.link.model import (I1, PING_COUNT, Conf, JoinId, SlotJoinHow, SlotJoinStep, SlotLink, SlotPutHow,
@@ -18,6 +19,7 @@ from awgbot.proto.types import IfName, Net4
 class Core:
     def __init__(self, host: HostClient) -> None:
         self._link: Final = host.of("link", link_api.Api)
+        self._iface: Final = host.of("iface", iface_api.Api)
         self._route: Final = host.of("route", route_api.Api)
         self._update: Final = host.of("update", update_api.Api)
 
@@ -39,6 +41,9 @@ class Core:
 
     def slot_side(self, iface: str, stage: ConfStage = "live") -> Conf:
         return self._link.slot_side(IfName(iface), stage)
+
+    def link_pub(self, iface: str) -> str:
+        return str(self._iface.params(IfName(iface)).pub)
 
     def slot_ping(self, iface: str) -> int | None:
         return self._link.slot_ping(IfName(iface), count=PING_COUNT).ms

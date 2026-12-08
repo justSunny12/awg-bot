@@ -174,9 +174,9 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, prints: L
         if cur is None:
             cur_slots: dict[int, dict[str, Any]] = {}
             for n, g in copy_gws.items():
-                kp = prints.get(str(g.get("link_if") or ""), "")
-                if kp:
-                    cur_slots[n] = {**g, "link_print": kp}
+                link = str(g.get("link_if") or "")
+                if link in prints:                     # линк назван слотами; пустой отпечаток — «не прочитан»
+                    cur_slots[n] = {**g, "link_print": prints[link]}
             journal: list[dict[str, Any]] = []
         else:
             cur_slots = _slots(cur, prints)

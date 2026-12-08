@@ -89,6 +89,6 @@ def test_a_marker_that_does_not_go_away_is_not_told_twice(b, monkeypatch, where)
         m.setattr(pathlib.Path, "unlink", stuck)
         for _ in range(2):
             b.st.tick("backups.sweep") if where == "sweep" else start(b)
-        assert said(b) == [] and marker.exists(), "маркер, который не убрался, сказан"
+        assert said(b) == [FAILED] and marker.exists(), "маркер, который не убрался, не сказан или сказан дважды"
     b.st.tick("backups.sweep") if where == "sweep" else start(b)
     assert said(b) == [FAILED] and not marker.exists()

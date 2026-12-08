@@ -19,13 +19,16 @@
 Оба маркера сразу бывают, когда прежнее восстановление доведено по его журналу перед новым: они говорятся в
 порядке записи (время изменения файла), иначе отказ нового запуска встал бы перед итогом прежнего.
 
-Маркер убирается в той же транзакции, в которой легли событие о нём, просьба развернуть обвязку и ожидание шлюзов
-(чтения каналов слотов — до транзакции): обрыв процесса не теряет ни одно из них. Отказ записи события оставляет
+Событие о маркере, просьба развернуть обвязку и ожидание шлюзов ложатся одной транзакцией вместе с отметкой «этот
+маркер сказан» (ключ `restore_told`: имя маркера → его отпечаток по байтам и времени записи); маркер убирается после
+фиксации. Обрыв до фиксации — маркер скажется заново; обрыв между фиксацией и снятием — следующее чтение по отметке
+событие не повторит, только уберёт маркер и отметку. Чтения каналов слотов — до транзакции. Отказ записи события оставляет
 маркер следующему чтению, а не теряет итог; маркер, который не убрался, откатывает событие — иначе каждое
 следующее чтение сказало бы его ещё раз.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -35,7 +38,7 @@ from typing import Any, Callable, Final, Mapping, get_args
 from awgbot.agent.backups import _files, _wait
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups.model import LostDevice, RestoreCode, RestoreMerge, SlotPlan
-from awgbot.agent.backups.store import PROVISION
+from awgbot.agent.backups.store import PROVISION, TOLD
 from awgbot.agent.kernel.host import HostRefused, unsettled
 from awgbot.agent.kernel.wiring import Start
 from awgbot.proto import events as ev
@@ -51,10 +54,7 @@ ABORTED: Final = "aborted"
 _CODES: Final = frozenset(get_args(RestoreCode))
 _CASES: Final = frozenset(("same", "rekeyed", "device", "twin", "removed", "restored", "added", "unread"))
 _LINES: Final = frozenset(("same", "clean", "unreadable", "foreign"))
-
-
-class _Kept(Exception):
-    """Маркер не убрался — событие о нём откатывается вместе с транзакцией."""
+_FINAL: Final = frozenset(("limit", "invalid"))   # отказы канала следам, которые повтор не пройдёт
 
 
 def _parsed(raw: bytes) -> dict[str, Any] | None:
@@ -65,25 +65,36 @@ def _parsed(raw: bytes) -> dict[str, Any] | None:
     return got if isinstance(got, dict) else None
 
 
+def _mark(path: Path, raw: bytes) -> str:
+    """Отпечаток маркера: байты и время записи — тот же текст нового маркера отметкой прежнего не прикроется."""
+    return hashlib.sha256(raw + str(_written(path) or 0).encode()).hexdigest()[:16]
+
+
 def _take(ctx: Ctx, path: Path, say: Callable[[dict[str, Any] | None], None], raw: bytes | None = None) -> bool:
-    """Маркер — прочитать (`raw` — уже прочитан вызывающим), сказать (`say`, его записи — в транзакции) и убрать
-    одной фиксацией; не JSON-объект — `say(None)` и тоже прочь. Ответ — маркер убран и сказан; нет маркера или он
-    не убрался — `False`."""
+    """Маркер — прочитать (`raw` — уже прочитан вызывающим), сказать (`say`, его записи — в транзакции) вместе с
+    отметкой «сказан» и после фиксации убрать; не JSON-объект — `say(None)` и тоже прочь. Отметка уже стоит (обрыв
+    после фиксации) — не сказать снова, только убрать. Ответ — маркер убран; нет маркера или он не убрался — `False`."""
     if raw is None:
         try:
             raw = _files.read(path)
         except OSError:
             return False
-    try:
+    mark = _mark(path, raw)
+    if ctx.store.get_json(TOLD).get(path.name) != mark:
         with ctx.store.tx(immediate=True):
             say(_parsed(raw))
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as e:
-                raise _Kept(str(e)) from None
-    except _Kept as e:
-        log.warning("маркер восстановления %s не убран, скажу его при следующем чтении: %s", path.name, e)
+            told = ctx.store.get_json(TOLD)
+            told[path.name] = mark
+            ctx.store.put_json(TOLD, told)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        log.warning("маркер восстановления %s сказан, но не убран — уберу при следующем чтении: %s", path.name, e)
         return False
+    with ctx.store.tx(immediate=True):
+        told = ctx.store.get_json(TOLD)
+        told.pop(path.name, None)
+        ctx.store.put_json(TOLD, told or None)
     return True
 
 
@@ -242,8 +253,13 @@ class Steps:
         try:
             ctx.telegram.ui_put(Fd(fd))                 # дескриптор закрывает принявший
         except ApiError as e:
-            log.warning("следы интерфейса восстановленной копии не переданы: %s", e.data.get("why") or e.name)
-            return
+            if e.name not in _FINAL:
+                log.warning("следы интерфейса восстановленной копии не переданы, повтор на следующем старте: %s",
+                            e.data.get("why") or e.name)
+                return
+            # повтором не пройдёт (часть больше предела и т. п.): файл с данными копии не лежит бессрочно
+            log.warning("следы интерфейса восстановленной копии не приняты, файл убран: %s %s", e.name,
+                        e.data.get("why") or "")
         _files.remove(path)
 
 

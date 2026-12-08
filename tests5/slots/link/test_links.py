@@ -98,7 +98,8 @@ def test_a_link_without_a_handshake_is_not_ok(w):
 
 
 def test_the_keys_print_is_of_the_live_pair(w):
-    """Отпечаток нынешней пары: ключ шлюза — пир линка со слов ядра, ключ сервера — из шлюзовой стороны."""
+    """Отпечаток нынешней пары: ключ шлюза — пир линка со слов ядра, ключ сервера — открытый ключ конфига линка (тот
+    же, что шлюзовая сторона несёт пиром)."""
     _two(w)
     peer = live(w, 1, handshake=w.clock.now())
     side = w.core._side(link_of(1)[0])
@@ -112,11 +113,20 @@ def test_the_keys_print_is_empty_when_a_half_is_unread(w):
     _two(w)
     assert w.slots.link(2).keys_print == "", "пира нет, а отпечаток есть"
     live(w, 1, handshake=w.clock.now())
-    w.host_refuse("link.slot_side", "failed", why="read")
+    w.host_refuse("iface.params", "invalid", why="unknown")
     assert w.slots.link(1).keys_print == ""
-    w.host_heal("link.slot_side")
+    w.host_heal("iface.params")
     peers_fail(w, "show")
     assert w.slots.link(1).keys_print == ""
+
+
+def test_the_keys_print_reads_no_secret(w):
+    """Отпечаток открытых ключей не читает шлюзовую сторону с закрытым ключом шлюза (`link.slot_side` — секрет)."""
+    _two(w)
+    live(w, 1, handshake=w.clock.now())
+    w.host_refuse("link.slot_side", "failed", why="read")
+    assert w.slots.link(1).keys_print != "", "отпечаток открытых ключей взят из секретного чтения"
+    assert w.slots.links()[0].keys_print != ""
 
 
 def test_an_unread_kernel_peer_is_unknown_not_down(w):

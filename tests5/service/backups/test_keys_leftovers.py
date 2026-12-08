@@ -22,7 +22,7 @@ import pytest
 
 from awgbot.agent.backups import _restore, merging
 from awgbot.agent.backups import model as m
-from awgbot.agent.backups.model import RestoreMerge, RestoreReport, SlotPlan
+from awgbot.agent.backups.model import RestoreFailed, RestoreMerge, RestoreReport, SlotPlan
 from awgbot.agent.backups.store import WAIT
 from awgbot.agent.kernel import migrate
 from awgbot.agent.wire.gwchan.prints import key_fp
@@ -71,7 +71,7 @@ def _with_link(b) -> list[int]:
     return calls
 
 
-def _slot_case(tmp: Path, prints: dict[str, str]) -> str:
+def _slot_case(tmp: Path, prints: dict[str, str], *, unreadable: bool = False) -> str:
     """Случай слота 1 в плане: в копии и сейчас — тот же слот с тем же устройством; ключи линка копии — `GW`, `SRV`."""
     import sqlite3
     from datetime import datetime, timezone
@@ -92,7 +92,8 @@ def _slot_case(tmp: Path, prints: dict[str, str]) -> str:
     meta = {"created_at": "2026-01-10 09:00", "gateways": [
         {"slot": 1, "link_if": "awglink1", "name": "Gw1", "label": "", "device_pub": "DUMMY-device", "twin_pub": "",
          "link_gw_pub": GW, "link_vps_pub": SRV}]}
-    p = _plan.plan(meta, str(copy), str(cur), prints=prints, now=datetime(2026, 1, 11, tzinfo=timezone.utc))
+    p = _plan.plan(meta, str(copy), None if unreadable else str(cur), prints=prints,
+                   now=datetime(2026, 1, 11, tzinfo=timezone.utc))
     return next(s.case for s in p.slots if s.slot == 1)
 
 
@@ -109,6 +110,13 @@ def test_the_inspection_reads_link_keys_from_the_slots_without_the_private_set(r
     data = copy_of(ready)
     calls[0] = 0
     ready.w.links[1] = link(1, keys=keys)
+
+    per_slot: list[Any] = []
+
+    def one(slot_: Any) -> Any:
+        per_slot.append(slot_)
+        return link(1, keys=keys)
+    ready.w.slots_api.reset("link").answer_with("link", one)
     seen: list[dict[str, str]] = []
     from awgbot.agent.backups import plan as _plan
     orig = _plan.plan
@@ -120,6 +128,7 @@ def test_the_inspection_reads_link_keys_from_the_slots_without_the_private_set(r
     ready.api.inspect(ready.blob(data), "a")
     assert seen == [{"awglink1": keys}], "ключи линка взяты не чтением слотов"
     assert calls[0] == 0, "осмотр выгрузил набор с закрытыми ключами"
+    assert per_slot == [], "осмотр читает линк по слоту, а не все одним чтением"
 
 
 def test_a_link_the_slots_cannot_read_is_an_empty_print(ready, monkeypatch):
@@ -128,7 +137,7 @@ def test_a_link_the_slots_cannot_read_is_an_empty_print(ready, monkeypatch):
 
     def broken(_slot: Any) -> Any:
         raise ApiError("unavailable", {"via": "peers"})
-    ready.w.slots_api.answer_with("link", broken)
+    ready.w.slots_api.reset("links").answer_with("links", lambda: broken(None))
     got = ready.api.inspect(ready.blob(data), "a")
     assert got.fp, "отказ чтения линка сорвал осмотр"
 
@@ -167,7 +176,7 @@ def test_the_sweep_removes_old_orphans_with_open_content_and_keeps_fresh_ones(b)
     plan = stash / (_restore.PLAN_DIR + "DUMMY")
     plan.mkdir(parents=True)
     (plan / "bot.db").write_bytes(b"DUMMY")
-    for p in (b.dir / ".snap-0123abcd.db", b.dir / ".tmp-abc", stash / ".tmp-def"):
+    for p in (b.dir / ".snap-0123abcd.db", b.dir / ".snap-0123abcd.db-wal", b.dir / ".tmp-abc", stash / ".tmp-def"):
         p.write_bytes(b"DUMMY")
         _old(p)
     _old(plan)
@@ -175,7 +184,8 @@ def test_the_sweep_removes_old_orphans_with_open_content_and_keeps_fresh_ones(b)
     fresh.write_bytes(b"DUMMY")
     b.st.tick("backups.sweep")
     left = {p.name for p in b.dir.rglob("*")}
-    assert not left & {".snap-0123abcd.db", ".tmp-abc", ".tmp-def", plan.name}, f"сироты остались: {sorted(left)}"
+    assert not left & {".snap-0123abcd.db", ".snap-0123abcd.db-wal", ".tmp-abc", ".tmp-def", plan.name}, \
+        f"сироты остались: {sorted(left)}"
     assert fresh.exists(), "уборка сняла снимок идущей копии"
 
 
@@ -266,3 +276,33 @@ def test_a_host_refusal_of_the_copy_is_a_nested_host(ready):
         ready.api.make()
     assert why(e) == ("failed", "host") and set(e.value.data) == {"why", "host"}
     assert {"op", "code", "why", "detail"} <= set(e.value.data["host"])
+
+
+@pytest.mark.parametrize("prints, case", [({"awglink1": ""}, "unread"), ({"awglink1": "ffff 0000"}, "rekeyed"),
+                                          ({}, "removed")])
+def test_by_files_a_link_named_by_the_slots_is_present_even_unread(tmp_path, prints, case):
+    """База сервера не читается — план по файлам: линк, названный слотами, есть; отпечаток не прочитан — «не узнать»."""
+    assert _slot_case(tmp_path, prints, unreadable=True) == case
+
+
+@pytest.mark.parametrize("name, data, kept", [("limit", {"why": "size"}, False), ("failed", {"why": "no_adapter"}, True)])
+def test_traces_refused_for_good_are_dropped_and_a_temporary_refusal_keeps_them(b, name, data, kept):
+    path = b.data / "restore-ui.json"
+    path.write_bytes(UI_BYTES)
+    b.w.telegram.reset("ui_put").refuse("ui_put", name, data)
+    run_step(b)
+    assert path.exists() is kept, "окончательный отказ оставил файл навсегда" if not kept else "временный отказ снял файл"
+
+
+def test_a_marker_told_but_not_removed_is_not_told_again(b):
+    marker = b.marker("restore-failed", RestoreFailed(code="swap", detail="DUMMY"))
+    os.chmod(b.data, 0o500)                            # маркер не убрать: обрыв между фиксацией и снятием
+    try:
+        run_step(b)
+    finally:
+        os.chmod(b.data, 0o700)
+    assert marker.exists() and len(b.events.of("evt_backup_restore_failed")) == 1, \
+        "событие о маркере не легло до его снятия"
+    run_step(b)
+    assert len(b.events.of("evt_backup_restore_failed")) == 1, "маркер, уже сказанный, сказан второй раз"
+    assert not marker.exists()
