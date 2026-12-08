@@ -121,12 +121,13 @@ def test_moving_start_installs_the_resolver_when_it_is_not_there(tmp_path):
     assert host.calls_of("dns.users_install") == [{"addr": TWIN}]
 
 
-def test_moving_start_without_need_touches_neither_the_host_nor_the_settings(tmp_path):
+def test_moving_start_without_need_listens_on_the_window_address_and_writes_no_setting(tmp_path):
+    """Переезд без своего DNS, а резолвер стоит: адрес окна слушается (резолверу администратора после финала нужен
+    адрес на живом интерфейсе), двойникам он не выдаётся."""
     st = _make.resolver_stand(tmp_path, moving=True)
     assert st.api.moving_start(MOVING) is None
-    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == [], \
-        "без нужды резолвер трогали"
-    assert st.conf.get(resolver_model.MOVING_DNS) == ""
+    assert st.fakehost.calls_of("dns.users_listen_add") == [{"addr": TWIN}]
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес окна записан двойникам без нужды"
 
 
 def test_a_refused_moving_start_stops_the_twins_and_writes_no_address(tmp_path):
@@ -156,35 +157,31 @@ def test_moving_promote_switches_both_fields_drops_the_old_address_wipes_the_dec
     assert host.calls_of("dns.admin_ensure"), "резолвер администратора не подтянут к новому адресу"
 
 
-def test_moving_promote_without_an_address_for_twins_does_nothing(tmp_path):
-    st = _make.resolver_stand(tmp_path, moving=True)
-    assert st.api.moving_promote(MAIN) is None
-    assert st.conf.get(resolver_model.DNS1) == "1.1.1.1"
-    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == []
-
-
-def test_moving_cancel_drops_the_address_for_twins_and_keeps_the_decision(tmp_path):
+def test_a_repeated_moving_promote_drops_the_old_address_and_pulls_the_admin_without_touching_settings(tmp_path):
     host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
     _make.started(host, "dns.users_listen_drop")
     _make.job_done(host, "removed")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    assert st.api.moving_promote(MAIN) is None
+    assert st.conf.get(resolver_model.DNS1) == "1.1.1.1", "повтор переписал выдаваемые адреса"
+    assert host.calls_of("dns.users_listen_drop") == [{"addr": OWN}], "повтор не снял адрес прежнего"
+    assert host.calls_of("dns.admin_ensure"), "повтор не подтянул резолвер администратора"
+
+
+def test_the_admin_upstream_is_the_main_address_when_it_is_listened(tmp_path):
+    """Апстрим резолвера администратора — адрес в подсети основного, а не первый слушаемый: первый мог
+    умереть с прежним интерфейсом."""
+    host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(TWIN, OWN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
     st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
-    st.api.decision_put("pending")
-    st.api.moving_cancel()
-    assert host.calls_of("dns.users_listen_drop") == [{"addr": TWIN}]
-    assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес двойников остался после отмены"
-    assert st.api.users().decision == "pending", "отмена переезда стёрла решение"
+    st.api.moving_promote(MOVING)
+    got = host.calls_of("dns.admin_ensure")
+    assert got and list(got[-1].values())[0] == OWN, got
 
 
-def test_it_follows_the_window_from_start_to_cancel(tmp_path):
-    host = FakeHost().answer("dns.users_state", _make.users_dns())
-    _make.started(host, "dns.users_listen_add", "dns.users_listen_drop")
-    _make.job_done(host, "added")
-    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings=_make.private())
-    assert st.conf.get(resolver_model.MOVING_DNS) == ""
-    st.api.moving_start(MOVING)
-    assert st.conf.get(resolver_model.MOVING_DNS) == TWIN, "адрес, записанный началом окна, не виден чтению"
-    st.api.moving_cancel()
-    assert st.conf.get(resolver_model.MOVING_DNS) == "", "после отмены окна адрес двойников всё ещё записан"
 
 
 def test_moving_promote_clears_the_address_for_twins(tmp_path):

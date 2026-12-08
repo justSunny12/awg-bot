@@ -23,7 +23,7 @@ from awgbot.agent.devices.model import Device
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.host.errors import host_part
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration._view import failed, handshakes, live, migratable, pairs, window
+from awgbot.agent.migration._view import failed, handshakes, live, migratable, pairs, window, window_name
 from awgbot.agent.migration._state import driven_target, host_of, refused, supply
 from awgbot.agent.migration.model import NOT_PREPARED, RESOLVER, SUPPLY, Started, StartPlan
 from awgbot.agent.peers.model import Iface
@@ -56,9 +56,8 @@ def _counts(chosen: list[Device]) -> tuple[int, int, int]:
 def start_plan(c: Ctx) -> StartPlan:
     """Считается ровно так же, как состав заморозит включение, — иначе подтверждение обещало бы один
     знаменатель, а готовность показывала другой. Уже замороженный (повтор после сбоя) берётся как есть."""
-    win = window(c)
     p = pairs(c)
-    origins = migratable(c, p, win)
+    origins = migratable(c, p, window_name(c))
     frozen = c.store.cohort()
     chosen = [d for d in origins if int(d.id) in frozen] if frozen else _live_origins(c, origins)
     create = sum(1 for d in origins if int(d.id) not in p.twins)
@@ -103,7 +102,7 @@ def start(c: Ctx) -> Started:
 
 def _births(c: Ctx, win: Iface) -> Started:
     p = pairs(c)
-    origins = migratable(c, p, win)
+    origins = migratable(c, p, str(win.name))
     frozen = c.store.cohort()
     froze_now = not frozen
     if froze_now:

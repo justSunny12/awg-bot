@@ -98,5 +98,11 @@ def test_each_accepted_difference_of_the_keys_is_seen_in_the_corpus():
 def test_the_host_facts_of_the_corpus_are_current_in_the_registry():
     """Корпус проверяет факты хоста только потому, что они в описании: каждый — ключ реестра с правилом
     `current`."""
-    rules = {k: merging.rule(REG, t, k)[0] if (t := _table(k)) is not None else None for k in scenarios.HOST_FACTS}
+    rules = {k: merging.rule(REG, t, k)[0] if (t := _table(k)) is not None else None for k in scenarios.HOST_FACTS
+             if k not in GONE}
     assert all(r == "current" for r in rules.values()), rules
+    assert all(_table(k) is None for k in GONE), "ключ, которого в 5.0 нет, снова в реестре"
+
+
+# ключи 4.2.x, которых в 5.0 нет: что гасить после переезда, называет роль интерфейса у `peers`
+GONE = frozenset({"awg_promoted_iface"})

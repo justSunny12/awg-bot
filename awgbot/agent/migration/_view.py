@@ -55,6 +55,14 @@ def window_name(c: Ctx) -> str | None:
     return str(names[1]) if len(names) > 1 else None
 
 
+def on_former(c: Ctx, p: Pairs, name: str | None) -> list[Device]:
+    """Записи, которые останутся на прежнем основном и уйдут с ним: стоят не в окне, двойника не имеют и не
+    получат (карантин, служебный профиль, записи без закрытого ключа у сервера)."""
+    given = {int(d.id) for d in migratable(c, p, name)}
+    return [d for d in p.by_id.values()
+            if d.twin_of is None and d.iface != name and int(d.id) not in p.twins and int(d.id) not in given]
+
+
 def prefix_of(net: str) -> str:
     """Первые три октета подсети «10.8.1.0/24» → «10.8.1»."""
     return ".".join(net.split("/", 1)[0].split(".")[:3])
@@ -101,12 +109,11 @@ def live(c: Ctx, at: Moment | None) -> bool:
         return False
 
 
-def migratable(c: Ctx, p: Pairs, win: Iface | None) -> list[Device]:
+def migratable(c: Ctx, p: Pairs, name: str | None) -> list[Device]:
     """Устройства, которым положен двойник: все, кроме карантина и служебного профиля. Мёртвым двойники
     тоже нужны: переезд задуман бесшовным, и оживший пир должен найти себя на новом интерфейсе без
     отдельного вмешательства. Пир без закрытого ключа у сервера (карантин) не наш: конфиг ему не собрать."""
     service = int(c.users.service())
-    name = win.name if win is not None else None
     return [d for d in p.by_id.values()
             if int(d.profile) != service and d.twin_of is None and d.iface != name and d.keyed and not d.foreign]
 
@@ -132,5 +139,5 @@ def moved(p: Pairs, hs: dict[int, Moment | None], origin: int) -> bool:
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Pairs", "failed", "handshakes", "live", "main", "migratable",
-           "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "shown", "window",
+           "moved", "moved_people", "on_former", "pairs", "prefix_of", "raise_failed", "shown", "window",
            "window_name"]

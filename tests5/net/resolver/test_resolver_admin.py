@@ -102,7 +102,7 @@ WANT = {
     "decision_put": Want("act", ADMINS, CHAT),
     "dns_for": Want("read"), "for_moving": Want("read"), "admin": Want("read"), "admin_state": Want("read"),
     "admin_addr": Want("read"),
-    **{op: Want("act") for op in ("moving_start", "moving_promote", "moving_cancel",
+    **{op: Want("act") for op in ("moving_start", "moving_promote",
                                   "admin_records_put")},
 }
 

@@ -7,8 +7,9 @@
 
 Окно переезда: перед рождением двойников резолвер слушает адрес подсети нового интерфейса — адрес
 в настройку `app.awg.migration_dns` пишется только после того, как на нём слушают (конфиг двойника
-рождается с ним); не вышло — отказ наверх (рождать двойников с мёртвым DNS нельзя). На финале и при
-отмене отказ снятия прежнего адреса — строка журнала, шаг идёт дальше.
+рождается с ним); не вышло — отказ наверх (рождать двойников с мёртвым DNS нельзя). На финале отказ снятия
+прежнего адреса — строка журнала, шаг идёт дальше (повтор — перед гашением прежнего). Отмены у резолвера нет:
+двойники с людьми живут дальше, и адрес их DNS остаётся слушаться.
 
 Тревога — по факту, не по одной пробе: первый такт молчания только запоминается, второй подряд —
 тревога (одна неудачная проба людей без DNS не оставляет, а критичная тревога будит
@@ -122,6 +123,7 @@ class UsersDns:
 
     def moving_start(self, iface: IfName) -> Addr4 | None:
         if not self.for_moving():
+            self._window_listen(iface)
             return None
         found = _common.iface_of(self._peers, iface)
         if found is None:
@@ -136,27 +138,34 @@ class UsersDns:
         log.info("переезд: резолвер пользователей слушает %s", addr)
         return addr
 
+    def _window_listen(self, iface: IfName) -> None:
+        """Переезд без своего DNS, а резолвер стоит: адрес окна всё равно слушается (в настройку не пишется) —
+        иначе после финала он слушал бы только адрес погашенного интерфейса, и устройства администратора
+        остались бы без DNS. Не вышло — строка журнала: двойникам этот адрес не выдаётся."""
+        found = _common.iface_of(self._peers, iface)
+        if found is None:
+            return
+        try:
+            if self._host.users_state().installed:
+                _common.ran_ok(self._host.users_listen_add(_common.first_addr(found)))
+        except Exception as e:                              # noqa: BLE001 — включение идёт дальше
+            log.warning("переезд: резолвер не слушает адрес окна %s: %s", iface, e)
+
     def moving_promote(self, old: IfName) -> Addr4 | None:
+        """Повторяемая: настройки пишутся, пока есть адрес двойников; адрес подсети `old` снимается и при повторе
+        (`old` ищется среди интерфейсов `peers` — зовётся до гашения прежнего)."""
         addr = str(self._conf.get(MOVING_DNS) or "").strip()
-        if not addr:
-            return None
         prev = _common.iface_of(self._peers, old)
-        self._conf.put(DNS1, addr)
-        self._conf.put(DNS2, addr)
-        self._conf.put(MOVING_DNS, "")
-        self._store.decision_put("none")                 # решение исполнено
+        if addr:
+            self._conf.put(DNS1, addr)
+            self._conf.put(DNS2, addr)
+            self._conf.put(MOVING_DNS, "")
+            self._store.decision_put("none")             # решение исполнено
         if prev is not None:
             was = str(_common.first_addr(prev))
-            if was != addr:
+            if was not in {addr, *(str(a) for a in self.dns())}:
                 self._drop(was, "финал переезда")
-        return Addr4(addr)
-
-    def moving_cancel(self) -> None:
-        addr = str(self._conf.get(MOVING_DNS) or "").strip()
-        if not addr:
-            return
-        self._conf.put(MOVING_DNS, "")
-        self._drop(addr, "отмена переезда")
+        return Addr4(addr) if addr else None
 
     # ── такт, шаг старта, замечание ──────────────────────────────────────────
 

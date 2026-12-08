@@ -145,6 +145,7 @@ WANT = {
     "restart": Want("act", ADMINS, ON_HOST),
     **{op: Want("read") for op in ("ifaces", "iface_names", "iface", "occupied", "heads", "show", "live_addrs", "link_live")},
     "params": Want("read", secret=True),
+    "ifaces_strict": Want("read", ADMINS),
     **{op: Want("act") for op in ("iface_define", "iface_promote", "iface_retire", "put", "drop",
                                   "sweep")},
 }

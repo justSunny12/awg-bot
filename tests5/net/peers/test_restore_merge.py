@@ -94,9 +94,9 @@ def test_the_main_config_of_the_copy_on_awg0_goes_under_the_live_name_awg1(tmp_p
     assert [p.pub for p in core_conf.peers_of(blocks)] == [k for (k,) in want]
 
 
-def test_a_record_of_the_copy_on_its_main_awg0_is_a_peer_of_the_live_main_awg1(tmp_path):
-    """Записи копии несут имя её основного интерфейса: при другом живом имени они — пиры того же
-    основного конфига, а не пропавшие из него."""
+def test_a_record_of_a_420_style_copy_on_its_main_awg0_is_a_peer_of_the_live_main_awg1(tmp_path):
+    """Копия без строки `main` (вид баз 4.2.x): запись с именем основного копии по её настройке стоит на
+    основном — при другом живом имени она пир живого основного, а не пропавшая из него."""
     name, live_doc = _settings("awg1")
 
     def live(etc):
@@ -116,15 +116,16 @@ def test_a_record_of_the_copy_on_its_main_awg0_is_a_peer_of_the_live_main_awg1(t
 
 
 def test_the_main_of_the_copy_is_its_main_row_while_its_settings_lag(tmp_path):
-    """Копия снята между транзакцией финала переезда и записью настроек: настройка копии ещё называет прежний
-    «awg0», строка `main` — «awg5». Основной копии — по строке; записи, оставшиеся на прежнем, пирами
-    основного не становятся."""
+    """Копия 5.0 снята между транзакцией финала переезда и записью настроек: настройка копии ещё называет прежний
+    «awg0», строка `main` — «awg5». Основной копии — по строке; записи, оставшиеся на прежнем «awg0», пирами
+    живого основного «awg1» не становятся — только записи с пустым именем."""
     head5 = "[Interface]\nPrivateKey = DUMMY\nAddress = 10.8.5.1/24\n# promoted"
 
     def promoted(copy, live):
         C.write(copy, "INSERT INTO peer_iface VALUES ('awg5', 'main', '10.8.5', '2026-11-01')")
         C.write(copy, "INSERT INTO peer_iface VALUES ('awg0', 'old', '10.8.1', '2026-11-01')")
         C.write(copy, "UPDATE devices SET iface = 'awg0' WHERE id = 3")
+        C.write(copy, "UPDATE devices SET iface = '' WHERE id = 4")
     files = dict(FILES, **{"awg/awg5.conf": (head5 + "\n\n" + STALE).encode()})
     name, live_doc = _settings("awg1")
 
@@ -135,8 +136,10 @@ def test_the_main_of_the_copy_is_its_main_row_while_its_settings_lag(tmp_path):
     head, blocks = core_conf.split(got.m.files["awg/awg1.conf"].decode())
     assert head == head5, "основной копии взят по её отставшей настройке"
     left = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface = 'awg0'")
-    want = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface IN ('', 'awg5') ORDER BY id")
-    assert left and want and [p.pub for p in core_conf.peers_of(blocks)] == [k for (k,) in want]
+    want = C.rows(got.result, ("devices",), "SELECT public_key FROM devices WHERE iface = '' ORDER BY id")
+    peers = [p.pub for p in core_conf.peers_of(blocks)]
+    assert left and want, (left, want)
+    assert peers == [k for (k,) in want], "запись, оставшаяся на прежнем основном копии, стала пиром живого"
 
 
 def test_the_main_config_is_taken_by_the_name_in_the_settings_of_the_copy(tmp_path):

@@ -1,7 +1,9 @@
 """_exits.py — выходы переезда: отмена и завершение (смена основного интерфейса — `_promote`).
 
-Отмена безопасна в любой момент: это путь отката всей затеи и страховка первого включения, когда администратор
-проверяет переезд на себе, — но не поверх идущего включения или завершения (рычаг).
+Отмена безопасна в любой момент идущего переезда: это путь отката всей затеи и страховка первого включения, когда
+администратор проверяет переезд на себе, — но не поверх идущего включения или завершения (рычаг); переезд не идёт —
+`not_running`. Возврат кодов передачи, выключение и состав — одной транзакцией; резолвер не трогается: адрес DNS
+двойников остаётся слушаться (повторное включение поставит его же).
 Переезд, затеянный сменой ядра, не отменяется. Связь двойников отмена не роняет: люди на них сидят прямо сейчас,
 и рвать связь ради отката — ровно тот вред, которого отмена должна избежать. Двойники и их пиры остаются, выдача
 возвращается к старым записям (окно закрыто — `devices` показывает людям первую запись пары), невыбранный код
@@ -32,9 +34,9 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.migration import _promote, _state
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._start import birth
-from awgbot.agent.migration._view import Pairs, failed, handshakes, migratable, moved_people, pairs, window
+from awgbot.agent.migration._view import (Pairs, failed, handshakes, migratable, moved_people, on_former, pairs,
+                                          window, window_name)
 from awgbot.agent.migration.model import BLOCKED, NOT_RUNNING, Finished, FinishPlan
-from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, WgKey
 
@@ -42,24 +44,27 @@ log = logging.getLogger("awgbot.agent.migration")
 
 
 def cancel(c: Ctx) -> int:
+    if not _state.running(c):
+        raise failed(NOT_RUNNING)
     target = _state.driven(c)
     if target is not None:
         raise failed(BLOCKED, blocked="generation", generation=target)
     with c.lever("cancelling"):
         p = pairs(c)
         moved = len(moved_people(c, p))
-        for origin, twin in sorted(p.twins.items()):
-            # невыбранный код передачи при рождении перешёл к двойнику — теперь обратно: двойник прячется, и
-            # предъявление ссылки включило бы невидимую запись, а владелец видел бы устройство непереданным
-            c.identity.code_retarget("holder", twin, origin)
+        # одной транзакцией: отказ посреди не оставляет полуотменённого переезда. Резолвер не трогается —
+        # двойники с людьми живут дальше, и адрес их DNS должен отвечать
         with c.store.tx():
+            for origin, twin in sorted(p.twins.items()):
+                # невыбранный код передачи при рождении перешёл к двойнику — теперь обратно: двойник прячется, и
+                # предъявление ссылки включило бы невидимую запись, а владелец видел бы устройство непереданным
+                c.identity.code_retarget("holder", twin, origin)
             c.store.running_put(False)
-        c.store.cohort_drop()
-        c.resolver.moving_cancel()
+            c.store.cohort_drop()
         return moved
 
 
-def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Device]], list[int], list[Device]]:
+def _plan(c: Ctx, p: Pairs, win: str | None) -> tuple[list[tuple[Device, Device]], list[int], list[Device]]:
     """Пары к закрытию, кто из людей ещё не переехал (номерами двойников — после завершения это единственная
     запись устройства) и старые записи без двойника."""
     hs = handshakes(c, p.twins.values())
@@ -77,8 +82,10 @@ def _plan(c: Ctx, p: Pairs, win: Iface | None) -> tuple[list[tuple[Device, Devic
 
 
 def finish_plan(c: Ctx) -> FinishPlan:
-    closing, dropped, twinless = _plan(c, pairs(c), window(c))
-    return FinishPlan(pairs=len(closing), dropped=dropped, twinless=[int(d.id) for d in twinless])
+    p, name = pairs(c), window_name(c)
+    closing, dropped, twinless = _plan(c, p, name)
+    return FinishPlan(pairs=len(closing), dropped=dropped, twinless=[int(d.id) for d in twinless],
+                      stay=sorted(int(d.id) for d in on_former(c, p, name)))
 
 
 def _keys(c: Ctx) -> dict[int, WgKey]:
@@ -115,7 +122,7 @@ def finish(c: Ctx) -> Finished:
         win = window(c)
         assert win is not None                                # переезд идёт — окно есть
         left: list[int] = []
-        closing, dropped, twinless = _plan(c, pairs(c), win)
+        closing, dropped, twinless = _plan(c, pairs(c), str(win.name))
         for dev in twinless:
             try:
                 birth(c, int(dev.id), win)
@@ -123,7 +130,7 @@ def finish(c: Ctx) -> Finished:
                 log.warning("переезд: двойник устройства %s не создан, завершение без повышения: %s", dev.id, e)
                 left.append(int(dev.id))
         if twinless:
-            closing, dropped, _ = _plan(c, pairs(c), win)   # рождённые — тоже пары к закрытию
+            closing, dropped, _ = _plan(c, pairs(c), str(win.name))   # рождённые — тоже пары к закрытию
         keys = _keys(c)
         closed = 0
         for old, twin in closing:

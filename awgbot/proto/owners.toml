@@ -340,11 +340,11 @@ backup = "current"
 # окно переезда профилей; окно устройствам — портом `devices.Relocation` (чтения `reads` у записи больше нет)
 [state.st_migration]
 owner = "agent.migration"
-keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed",
+keys = ["migration_state", "migration_ready_announced", "awg_restart_needed",
         "migration_restart_at", "migration_prepare_iface"]
 data = ["migration_state", "migration_ready_announced"]
 # интерфейс, поднятый переездом, и нужда перезапуска — о службе AWG этого хоста
-backup = { migration_prepare_iface = "current", awg_promoted_iface = "current", awg_restart_needed = "current" }
+backup = { migration_prepare_iface = "current", awg_restart_needed = "current" }
 
 # ── файлы каталога данных агента ────────────────────────────────────────────
 

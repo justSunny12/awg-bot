@@ -25,7 +25,7 @@ def test_the_window_interface_appears_after_define_and_swaps_on_promote():
     assert [(i.name, i.role) for i in p.api.ifaces()] == [(MAIN, "main"), (NEXT, "moving")]
     assert [lane.name for lane in p.wires.lanes] == [MAIN, NEXT], "конфиг пиров не видит второй дорожки"
     p.api.iface_promote(NEXT)
-    assert [(i.name, i.role) for i in p.api.ifaces()] == [(NEXT, "main"), (MAIN, "moving")]
+    assert [(i.name, i.role) for i in p.api.ifaces()] == [(NEXT, "main"), (MAIN, "old")]
 
 
 def test_promote_of_a_non_window_and_retire_of_the_main_are_refused_like_peers():

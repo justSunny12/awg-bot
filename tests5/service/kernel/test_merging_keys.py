@@ -58,7 +58,7 @@ HOST_FACTS = {
     "st_routing": ("routing_link_ok", "routing_host_boot_id"),
     "st_sshaccess": ("ssh_port_drift_seen",),
     "st_firewall": ("ssh_open_unresolved_seen",),
-    "st_migration": ("awg_promoted_iface", "awg_restart_needed", "migration_prepare_iface"),
+    "st_migration": ("awg_restart_needed", "migration_prepare_iface"),
     "st_slots": ("gw_chport_cur", "gw_chport_prev", "smb_tunnel_applied"),
 }
 TABLE += [(k, (R, O, R)) for keys in HOST_FACTS.values() for k in keys if k not in dict(TABLE)]

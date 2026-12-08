@@ -40,8 +40,6 @@ class Resolver:
 
     def moving_promote(self, old: IfName) -> Addr4 | None:
         addr = self._users.moving_promote(old)
-        if addr is None:
-            return None
         # резолвер администратора отдаёт остальное резолверу пользователей — на новый адрес сразу, а не при
         # следующем старте (у устройств администратора иначе нет DNS); его отказ финал не отменяет
         try:
@@ -49,9 +47,6 @@ class Resolver:
         except Exception as e:                              # noqa: BLE001
             log.warning("финал переезда: резолвер администратора не подтянут: %s", e)
         return addr
-
-    def moving_cancel(self) -> None:
-        self._users.moving_cancel()
 
     # ── резолвер администратора ──────────────────────────────────────────────
 

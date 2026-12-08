@@ -43,7 +43,6 @@ def test_cancel_keeps_the_twins_alive_and_the_old_interface_main(w):
     assert len(w.wires.peers[NEXT]) == 2, "отмена сняла пиры двойников со второго интерфейса"
     assert w.devices.get(d1).visible and not w.devices.get(t1).visible, "после отмены людям видна не старая запись"
     assert w.peers.api.calls_of("iface_promote") == [] and w.peers.main == MAIN
-    assert len(w.resolver.calls_of("moving_cancel")) == 1
     assert w.migration.state().stage == "prepared"
 
 
@@ -217,11 +216,12 @@ def test_an_old_interface_that_did_not_go_down_is_retired_again(w):
     w.rebuild()
     w.start("migration")
     assert len(w.mig_events.of("evt_migration_promoted")) == 1
-    assert w.migration.state().stage != "off", "стенд: отказ гашения не оставил окна"
+    assert MAIN in w.peers.old, "стенд: отказ гашения погасил прежний"
+    assert w.migration.state().window is None, "непогашенный прежний основной числится окном переезда"
     w.peers.api.reset("iface_retire").answer_with("iface_retire", w.peers._retire)   # служба хоста снова гасит
     w.rebuild()
     w.start("migration")
-    assert w.migration.state().stage == "off", "прежний основной остался окном переезда после отказа гашения"
+    assert w.peers.old == [], "прежний основной не погашен повтором после отказа гашения"
     assert w.mig_events.of("evt_migration_promoted") == [], "«интерфейс стал основным» сказано второй раз"
 
 
@@ -234,7 +234,7 @@ def test_the_watch_tick_retires_the_old_interface_without_a_restart(w):
     w.start("migration")
     w.peers.api.reset("iface_retire").answer_with("iface_retire", w.peers._retire)
     w.tick("migration.watch")
-    assert w.migration.state().stage == "off", "такт наблюдения не повторил гашение прежнего интерфейса"
+    assert w.peers.old == [], "такт наблюдения не повторил гашение прежнего интерфейса"
 
 
 # ── порты нижних ─────────────────────────────────────────────────────────────

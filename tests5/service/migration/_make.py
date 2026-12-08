@@ -16,7 +16,7 @@
   интерфейса, по умолчанию нет; `HostGen` — файл поколения: читается то, что записано);
 - `peers` — `ifaces`, `heads` (конфиги каталога AWG: занятые порты и подсети), `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `traffic` — `handshakes`; `resolver` — `moving_start`, `moving_promote`,
-  `moving_cancel`, `users`;
+  `users`;
 - исполнения портов нижних (`migration/serves.py`): `Relocation(migration_api)` — порт `devices.Relocation`,
   `Window(migration_api)` — порт `peers.Window`, `Generation(migration_api)` — порт `configs.Generation`;
 - такты `migration.watch` (`Every(WATCH_S)`, сдвиг 30 %, `wake=("traffic",)`, `wake_counters`, `acts="decision"`) и
@@ -29,7 +29,8 @@
   стенда области заполняется им после сборки модуля); до сборки окно закрыто;
 - интерфейс окна — `awg1` (первое свободное имя после основного `awg0`); подставной `peers` после `iface_define`
   показывает его в `ifaces()` ролью `moving`, а конфиг пиров (`Peering.lanes` стенда `devices`) — второй дорожкой;
-  после `iface_promote` роли меняются местами, после `iface_retire` интерфейса окна нет;
+  после `iface_promote` окно — основной, прежний основной — роль `old` (как у настоящего: имена у записей правит
+  `devices.iface_promoted`), после `iface_retire` интерфейса нет;
 - рукопожатие двойника — `traffic.handshakes` с моментом у записи; «счётчики закоммичены» — коммит владельца
   `traffic` вида «счётчики» (`st.counters()`);
 - «перезапуск агента» — новая сборка модуля над той же базой, той же службой хоста и теми же соседями;
@@ -88,15 +89,17 @@ class Relocation:
 class Peers:
     """Интерфейсы сервера глазами `peers`: основной `awg0` и окно переезда после `iface_define`."""
 
-    def __init__(self, wires: Wires) -> None:
+    def __init__(self, wires: Wires, devices: Any = None) -> None:
         self.wires = wires
+        self.devices = devices                        # () -> devices.Api: повышение правит имена у записей
         self.main = MAIN
         self.window: str | None = None
+        self.old: list[str] = []                      # прежние основные до гашения (роль `old`)
         self.retired: list[str] = []
         self.confs: dict[str, Head] = {}              # конфиги каталога AWG без строки интерфейса (остаются и погашенными)
         self.api = fake(peers_api.Api, "peers.Api")
         self.api.answer_with("ifaces", self._ifaces)
-        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces()])
+        self.api.answer_with("iface_names", lambda: [i.name for i in self._ifaces() if i.role != "old"])
         self.api.answer_with("iface_define", self._define)
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)
@@ -113,7 +116,7 @@ class Peers:
         out = [self._iface(self.main, "main")]
         if self.window is not None:
             out.append(self._iface(self.window, "moving"))
-        return out
+        return out + [self._iface(n, "old") for n in self.old]
 
     def _heads(self) -> list[Head]:
         """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет)."""
@@ -137,7 +140,12 @@ class Peers:
     def _promote(self, iface: str) -> None:
         if iface != self.window:
             raise ApiError("failed", {"why": "no_iface"})
-        self.main, self.window = iface, self.main
+        # как настоящий: роли и имена у записей — вместе; прежний — `old`, не окно
+        if self.devices is not None:
+            self.devices().iface_promoted(self.main, iface)
+        self.old.append(self.main)
+        self.main, self.window = iface, None
+        self.wires.lanes = [type(self.wires.lanes[0])(name=iface)]
 
     def _retire(self, iface: str) -> bool:
         if iface == self.main:
@@ -145,6 +153,8 @@ class Peers:
         self.retired.append(iface)
         if iface == self.window:
             self.window = None
+        if iface in self.old:
+            self.old.remove(iface)
         return True
 
 
@@ -165,7 +175,6 @@ class Traffic:
 def resolver_fake() -> Any:
     r = fake(resolver_api.Api, "resolver.Api")
     r.answer("moving_start", DNS)
-    r.answer("moving_cancel", None)
     r.answer("moving_promote", DNS)
     # после повышения DNS пользователей — свой резолвер (адрес двойников): его называет «интерфейс стал основным»
     r.answer("users", Users(dns1=DNS, dns2=None, own=DNS, mode="private", decision="none", installed=True,
@@ -223,7 +232,7 @@ class Mig(People):
             self.lock.write_text(f"AWG_GENERATION={supply[0]}\nAWG_PROTOCOL_ID={supply[1]}\n")
         self.reloc = Relocation()
         self.wires = Wires()
-        self.peers = Peers(self.wires)
+        self.peers = Peers(self.wires, devices=lambda: self.devices)
         self.traffic = Traffic()
         self.resolver = resolver_fake()
         self.slots = slots_fake()

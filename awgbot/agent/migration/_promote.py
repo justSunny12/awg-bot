@@ -8,8 +8,8 @@
 перезапуска» держит выдачу устройств (`devices.Relocation`) и замер живости прежнего основного (`peers.Window`).
 
 Сборки модуля ядра прежних тегов убираются при повышении и только при смене поколения (как в выпуске 4.2.0). Первый
-старт после перезапуска снимает отметку, гасит прежний основной (его роль у `peers` — интерфейс окна: сменой ролей
-он стал таким при повышении) и говорит администратору, какой интерфейс стал основным. Любой старт процесса после
+старт после перезапуска снимает отметку, гасит прежний основной (его роль у `peers` — `old`: сменой ролей он стал
+таким при повышении; окном переезда он не считается) и говорит администратору, какой интерфейс стал основным. Любой старт процесса после
 завершения — и есть перезапуск: настройки перечитаны.
 """
 from __future__ import annotations
@@ -56,7 +56,6 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
     next_gen = _generation(c)
     at = c.clock.after(RESTART_AFTER_S)
     with c.store.tx():
-        c.store.promoted_put(new)
         c.store.restart_put(new, str(at))
     c.timer.after(RESTART_JOB, RESTART_AFTER_S)
     log.info("переезд: основным интерфейсом станет %s — перезапуск службы в %s", new, at)
@@ -125,27 +124,33 @@ def after_restart(c: Ctx) -> None:
             log.info("переезд: резолвер пользователей не прочитан: %s", e)
         with c.store.tx():
             c.store.restart_put("", "")
-            c.store.promoted_put(iface)
             c.events.emit(ev.evt_migration_promoted, "", fields)
     retire_old(c)
 
 
 def retire_old(c: Ctx) -> None:
-    """Прежний основной после повышения: погасить и снять отметку повышения. До перезапуска (отметка ожидания
-    стоит) не трогается — процесс ещё считает его основным."""
-    kept = c.store.promoted()
-    if not kept or c.store.restart():
+    """Прежний основной после повышения (роль `old` у `peers`): адрес резолвера его подсети — прочь ещё раз
+    (отказ снятия на финале иначе остался бы навсегда), интерфейс — погасить, записи, оставшиеся на нём, — снять
+    (`devices.forget`: пира нет — интерфейса нет). Не погас — записи остаются, повтор тактом. До перезапуска
+    (отметка ожидания стоит) не трогается — процесс ещё считает его основным."""
+    if c.store.restart():
         return
-    left = False
     for one in c.peers.ifaces():
-        if one.role == "moving" and str(one.name) != kept:
-            try:
-                c.peers.iface_retire(one.name)
-            except (ApiError, HostRefused) as e:
-                left = True
-                log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", one.name, e)
-    if not left:
-        c.store.promoted_put("")
+        if one.role != "old":
+            continue
+        try:
+            c.resolver.moving_promote(one.name)
+        except (ApiError, HostRefused) as e:
+            log.warning("переезд: адрес резолвера прежнего интерфейса %s не снят: %s", one.name, e)
+        try:
+            c.peers.iface_retire(one.name)
+        except (ApiError, HostRefused) as e:
+            log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", one.name, e)
+            continue
+        for d in c.devices.all():
+            if str(d.iface) == str(one.name):
+                c.devices.forget(d.id)
+                log.info("переезд: запись устройства %s ушла с прежним интерфейсом %s", d.id, one.name)
 
 
 def needed(c: Ctx) -> None:

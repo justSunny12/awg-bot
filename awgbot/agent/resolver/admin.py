@@ -94,7 +94,11 @@ class AdminDns:
         if not users.installed or not users.listen:
             return False
         before = self._installed()
-        _common.ran_ok(self._host.admin_ensure(str(users.listen[0]), self.addr()))
+        # апстрим — адрес в подсети основного, если его слушают: первый слушаемый мог умереть с прежним
+        main = _common.main_of(self._peers)
+        own = str(_common.first_addr(main)) if main is not None else ""
+        listen = [str(a) for a in users.listen]
+        _common.ran_ok(self._host.admin_ensure(own if own in listen else listen[0], self.addr()))
         if before is not True:
             self._store.admin_fresh()
         return True

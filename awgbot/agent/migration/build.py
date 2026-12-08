@@ -15,7 +15,7 @@
 - `peers` — `ifaces` (основной первым; окно переезда — роль `moving`), `heads`, `params`, `iface_define`,
   `iface_promote`, `iface_retire`; `devices` — `all`, `wire`, `of_profile`, `twin_add`, `twin_drop`,
   `twin_keep`; `users` — `service`, `person`; `traffic` — `handshakes`; `resolver` — `moving_start`,
-  `moving_promote`, `moving_cancel`, `users`; `configs` — `protocol_put` (финал переезда сменой ядра); `slots` —
+  `moving_promote`, `users`; `configs` — `protocol_put` (финал переезда сменой ядра); `slots` —
   `by_device`, `device_put`, `keep_device_moved`; `identity` — `code_retarget`;
 - `sshaccess` — `port_busy` (кто слушает названный порт на хосте: подготовка второго интерфейса занятый порт не
   берёт); без умолчания: забытый в сборке, он молча сузил бы проверку до портов конфигов AWG;

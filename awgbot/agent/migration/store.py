@@ -11,8 +11,8 @@
 пары (`greeted`). Старая запись вне когорты (устройство молчало при включении и ожило в окне, новое
 устройство окна) получает строку с `frozen = 0` только ради отметки. Ключи состояния — через шов ядра:
 `migration_state` («running» — переезд идёт, пусто — нет), `migration_ready_announced` («1» — готовность
-доложена), `awg_promoted_iface` и `awg_restart_needed` (интерфейс, ставший основным на финале, и отметка
-«ждёт перезапуска» — имя того же интерфейса), `migration_restart_at` (когда перезапуск назначен),
+доложена), `awg_restart_needed` (отметка «ждёт перезапуска» — имя интерфейса, ставшего основным на финале; что
+гасить после перезапуска — роль `old` у `peers`), `migration_restart_at` (когда перезапуск назначен),
 `migration_prepare_iface` (имя, под которым начат подъём второго интерфейса, с отметкой «гасить» — `имя:retire`;
 подсеть и порт не хранятся: их несёт сам конфиг). Занятое имя относится к диску этого хоста — копия с другого
 хоста его не приносит.
@@ -32,7 +32,6 @@ MODULE: Final = "migration"
 
 STATE: Final = "migration_state"
 READY: Final = "migration_ready_announced"
-PROMOTED: Final = "awg_promoted_iface"
 RESTART: Final = "awg_restart_needed"
 RESTART_AT: Final = "migration_restart_at"
 RUNNING: Final = "running"
@@ -76,12 +75,6 @@ class Store:
 
     def ready_put(self, told: bool) -> None:
         self._state.put(READY, "1" if told else "", skip_same=True)
-
-    def promoted(self) -> str:
-        return self._state.get(PROMOTED) or ""
-
-    def promoted_put(self, iface: str) -> None:
-        self._state.put(PROMOTED, iface, skip_same=True)
 
     def restart(self) -> str:
         return self._state.get(RESTART) or ""

@@ -31,6 +31,7 @@ from awgbot.agent.peers.model import (AWG_INTERFACE, NO_IFACE, SERVER_PORT, SUBN
 from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.subnet import user_subnet
 from awgbot.core.iface.model import Params as HostParams
+from awgbot.proto import errors
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
 
@@ -151,6 +152,19 @@ class Lanes:
         except ValueError:
             return Net4("0.0.0.0/32")
 
+    def _row(self, lane: Lane, port: Port | None, subnet: Net4) -> Iface:
+        return Iface(name=lane.name, role=lane.role, subnet=subnet, port=port,
+                     declared=self.declared() if lane.role == "main" else None)
+
+    def iface_strict(self, lane: Lane) -> Iface:
+        """Строка интерфейса со слов службы хоста: параметры или адреса не прочитаны — её отказ как есть,
+        подсети пользователей среди адресов нет — отказ `iface.addrs` вида `invalid`; ничего не подставляется."""
+        m = self._remembered(lane.name)
+        subnet = user_subnet(m.addrs)
+        if subnet is None:
+            raise HostRefused(errors.HostRefusal(op="iface.addrs", code="invalid", why="subnet"))
+        return self._row(lane, m.params.port, subnet)
+
     def iface(self, lane: Lane) -> Iface:
         port: Port | None = None
         subnet: Net4 | None = None
@@ -166,8 +180,7 @@ class Lanes:
                 self._unread.add(lane.name)
             if first:
                 log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
-        return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,
-                     declared=self.declared() if lane.role == "main" else None)
+        return self._row(lane, port, subnet or self._fallback_subnet(lane))
 
     def ifaces(self) -> list[Iface]:
         return [self.iface(x) for x in self.lanes()]
