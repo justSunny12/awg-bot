@@ -172,6 +172,17 @@ ph_stage_of() {  # ph_stage_of КАТАЛОГ ШАБЛОНЫ → где лежи
     fi
 }
 ph_old_of() { printf '%s/.%s.prev-data-out' "$(dirname "$1")" "$(basename "$1")"; }   # куда уходит нынешний каталог целиком
+ph_old_back() {  # ph_old_back КАТАЛОГ — остаток оборванной замены каталога целиком: каталога нет — на место, иначе прочь
+    # Обрыв между двумя переименованиями оставляет каталог только под именем «.prev-data-out» —
+    # это единственная копия нынешнего; лишний он, только когда на месте уже лежит другой
+    local old; old="$(ph_old_of "$1")"
+    [[ -d "$old" ]] || return 0
+    if [[ ! -e "$1" && ! -L "$1" ]]; then
+        mv "$old" "$1" || return 0
+    else
+        rm -rf "$old"
+    fi
+}
 
 prev_host_stages_gone() {  # каталоги «рядом» всех разделов перечня этой роли — прочь, разложены они или нет
     local key dir rest list
@@ -180,7 +191,7 @@ prev_host_stages_gone() {  # каталоги «рядом» всех разде
     [[ -n "$list" ]] || return 0
     while read -r key dir rest; do
         rm -rf "$(ph_stage_of "$dir" "$rest")"
-        if [[ "$rest" == "-" ]]; then rm -rf "$(ph_old_of "$dir")"; fi
+        if [[ "$rest" == "-" ]]; then ph_old_back "$dir"; fi
     done <<< "$list"
     return 0
 }
@@ -223,6 +234,7 @@ prev_host_put() {  # нынешние файлы перечня → снимко
         read -r -a pa <<< "$rest"
         stage="$(ph_stage_of "$dir" "$rest")"
         if [[ "$rest" == "-" ]]; then
+            ph_old_back "$dir"
             if [[ "$had" != "1" && ! -d "$dir" ]]; then continue; fi       # не было и нет
             if [[ "$had" == "1" && -d "$dir" && "$(ph_sums "$dir")" == "$(ph_sums "$stage")" ]]; then
                 rm -rf "$stage"; continue                                   # тот же

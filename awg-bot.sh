@@ -1544,6 +1544,8 @@ cmd_uninstall() {
     if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
         tmp_zone="$tmp_dir/reserve-zone-setup.sh"; cp "$INSTALL_DIR/install/reserve-zone-setup.sh" "$tmp_zone"
     fi
+    # снимок — своей функцией: копии базы, токена и ключей «рядом» лежат вне каталога установки
+    prev_data_gone
     rm -rf "$INSTALL_DIR"
     ok "сервис снят, код и команда удалены — хост чист для переустановки."
     # exec ловушку выхода не зовёт: своя отметка — прочь здесь (замок fd 9 хвост держит до конца)

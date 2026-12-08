@@ -107,7 +107,7 @@ def test_the_start_check_writes_the_mark_and_leaves_the_env_for_later(tmp_path):
     _age(host, 11)
     host.guard("--start", run_rc=1)
     assert (host.data / "update-rolled-back").exists() and host.venv() == host.env_old
-    assert host.env_new.is_dir(), "окружение удаляется из ExecStartPre (таймаут 90 с)"
+    assert host.env_new.is_dir(), "окружение удаляется из ExecStartPre (срок запуска службы хоста)"
 
 
 def test_pruning_keeps_the_old_env_of_an_armed_guard(tmp_path):

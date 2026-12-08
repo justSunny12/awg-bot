@@ -26,7 +26,7 @@ from tests5.kit.shell import ROOT, flat
 from tests5.scripts.update.test_core_unit_script import _Units
 from tests5.scripts.update.test_rollback_host_files import _Host, _migrated
 from tests5.scripts.update.test_update_guard import _exe
-from tests5.scripts.update.test_update_prev_data import _Cross, _next
+from tests5.scripts.update.test_update_prev_data import _Cross, _files, _next
 
 pytestmark = pytest.mark.unit
 
@@ -71,30 +71,29 @@ def _stale(host: _Host) -> dict[str, Path]:
 
 
 GAP = ('mv() { echo "mv-seen" >> "$CALLS"; '
-       'if [[ ! -f "$DATA_DIR/bot.db" || ! -f "$ETC_DIR/core/core.env" ]]; then echo "gap mv $*" >> "$CALLS"; fi; '
-       'command mv "$@"; }')
+       'if [[ ! -f "$DATA_DIR/bot.db" || ! -f "$ETC_DIR/core/core.env" || ! -f "$GW_SIDES_DIR/gw-awglink.conf" ]]; '
+       'then echo "gap mv $*" >> "$CALLS"; fi; command mv "$@"; }')
 
 
 # ── 1. пустых окон нет ──────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("path", ["guard", "rollback"])
-def test_every_move_of_the_return_sees_the_database_and_the_core_env(tmp_path, path):
-    host = _Cross(tmp_path)
+def test_every_move_of_the_return_sees_the_database_the_core_env_and_the_gateway_side(tmp_path, path):
+    host = _Host(tmp_path)
     if path == "guard":
         host.post_update(); host.live()
         _hook(host, GAP)
         host.guard()
-        assert (host.rootdir / "update-rolled").exists() or host.whose() == "old", _calls(host)
+        assert host.whose() == "old", _calls(host)
     else:
-        host.sealed()
+        host.updated(); host.live()
         _hook(host, GAP)
-        host.calls.write_text("", encoding="utf-8")
-        r = host.run("rollback", typed="rollback")
+        r = host.rollback()
         assert r.returncode == 0, r.stdout + r.stderr
     calls = _calls(host)
     assert "mv-seen" in calls, "подставной mv не вызывался — проверка ничего не видела"
     assert not [c for c in calls if c.startswith("gap ")], calls
-    assert host.state() == host.before
+    assert host.state()["db"] == host.before["db"] and host.state()["root"] == host.before["root"]
 
 
 # ── 2. настройки: лишнее прочь, режимы и владельцы — снимка ─────────────────
@@ -115,6 +114,18 @@ def test_settings_added_after_the_snapshot_go_and_directories_get_the_snapshot_m
     assert host.state()["etc"] == files and not (host.etc / "fresh").exists()
     assert {str(p.relative_to(host.etc)): p.stat().st_mode & 0o777 for p in sorted(host.etc.rglob("*"))} == modes
     assert f"chown {os.getuid()}:{os.getgid()} {host.etc / 'agent'}" in _calls(host), _calls(host)
+
+
+def test_a_link_to_a_directory_in_place_of_a_settings_file_is_replaced_not_entered(tmp_path):
+    host = _Cross(tmp_path).sealed()
+    snap = (host.snap / "etc" / "core" / "bot.env").read_bytes()
+    outside = tmp_path / "outside"; outside.mkdir()
+    env = host.etc / "core" / "bot.env"
+    env.unlink(); env.symlink_to(outside)
+    r = host.run("rollback", typed="rollback")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert list(outside.iterdir()) == [], "файл снимка ушёл внутрь чужого каталога"
+    assert not env.is_symlink() and env.read_bytes() == snap
 
 
 # ── 3–4. остатки прежнего прохода ───────────────────────────────────────────
@@ -180,6 +191,31 @@ def test_every_way_the_snapshot_goes_takes_the_leftovers_with_it(tmp_path, how):
         r = host.run("__post_update", "0")
         assert r.returncode == 0, r.stdout + r.stderr
     assert not host.snap.exists() and _left(host) == [], _left(host)
+
+
+def test_a_directory_cut_off_between_two_renames_comes_back_with_the_snapshot_going(tmp_path):
+    """Обрыв (SIGKILL) между уходом нынешнего каталога в «.prev-data-out» и приходом прежнего:
+    это единственная копия нынешнего — снятие снимка возвращает её на место, а не стирает."""
+    host = _Host(tmp_path).updated()
+    _migrated(host)
+    adm = host.d["ADMIN_DNS_DIR"]
+    now = _files(adm)
+    (tmp_path / "kill-once").write_text("", encoding="utf-8")
+    _hook(host, f'mv() {{ if [[ "${{@: -1}}" == *.prev-data-out && -e "{tmp_path}/kill-once" ]]; then '
+                f'rm -f "{tmp_path}/kill-once"; command mv "$@"; kill -KILL $$; fi; command mv "$@"; }}')
+    host.rollback()
+    assert not adm.exists() and (adm.parent / f".{adm.name}.prev-data-out").is_dir(), "обрыв не там, где нужно"
+    r = host.run("rollback", "--forget", typed="forget")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert adm.is_dir() and _files(adm) == now and _left(host) == [], _left(host)
+
+
+def test_uninstall_takes_the_snapshot_down_through_the_one_function():
+    """Снятие установки уносит каталог кода со снимком, а каталоги «рядом» лежат вне его."""
+    m = re.search(r"^cmd_uninstall\(\) \{.*?^\}$", flat(), re.S | re.M)
+    assert m
+    body = m.group(0)
+    assert "prev_data_gone" in body and body.index("prev_data_gone") < body.index('rm -rf "$INSTALL_DIR"')
 
 
 # ── 7. срок запуска службы хоста ────────────────────────────────────────────

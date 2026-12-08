@@ -681,7 +681,7 @@ def test_uninstall_disables_core_and_removes_both_unit_files(tmp_path):
         f'INSTALL_DIR="{inst}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp_path}"; DATA_DIR="{tmp_path / "data"}"',
         etc_globals(tmp_path, etc=tmp_path / "etc"),
         f'SERVICE=awg-bot; UNIT_PATH="{bot_unit}"; SELF_LINK="{tmp_path / "link"}"', globs,
-        "require_root() { :; }; confirm() { return 0; }; update_guard_disarm() { :; }",
+        "require_root() { :; }; confirm() { return 0; }; update_guard_disarm() { :; }; prev_data_gone() { :; }",
         f'userdel() {{ echo "userdel $*" >> "{log}"; }}',
         'warn() { :; }; ok() { :; }; log() { :; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
