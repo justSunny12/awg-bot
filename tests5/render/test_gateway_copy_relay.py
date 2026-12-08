@@ -37,6 +37,7 @@ def test_every_server_refusal_has_words_and_no_bare_code():
     for code in get_args(reasons.RstWhy):
         got = _shown("failed", {"reason": "refused", "code": code})
         assert got.startswith(server.RELAY_REFUSED + ": ") and "<code>" + code not in got, (code, got)
+        assert code not in server.RST_WHY or got.endswith(server.RST_WHY[code]), (code, got)
         seen.add(got)
     assert len(seen) >= len(get_args(reasons.RstWhy)) - 1, "у кодов отказа слова совпадают"
 
