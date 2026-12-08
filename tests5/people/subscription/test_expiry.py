@@ -16,7 +16,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
 from ..traffic._make import moment
-from ._make import subscribed
+from ._make import expire, subscribed
 
 EXPIRED, SOON, GRACE = "evt_subscription_expired", "evt_subscription_expires_soon", "evt_subscription_grace_taken"
 STEPS = {"subscription.notify_thresholds_minutes": [(4320, "DUMMY-3d"), (1440, "DUMMY-1d"), (60, "DUMMY-1h")]}
@@ -139,6 +139,30 @@ def test_recheck_marks_crossed_thresholds_silently_and_expires(make):
     w.subscription.recheck([a, b])
     assert w.subscription.get(a).status == "expired" and w.profile_reasons(a) == ["expiry"]
     assert w.events("subscription").of(EXPIRED) == [] and w.events("subscription").of(SOON) == []
+
+
+def test_recheck_puts_expiry_on_an_expired_profile_whose_reason_was_lost(w):
+    """Слияние копии другой линии: статус «истекла», а причины нет — устройство истёкшего профиля открыто."""
+    p = subscribed(w, 700, "month")
+    d = w.dev(p)
+    expire(w, p)
+    w.blocks.profile_put(p, "expiry", False)
+    w.blocks.device_put(d, "expiry", False)
+    w.subscription.expiry_tick()
+    assert w.reasons(d) == [], "обычный такт сверяет причину — тест не про то"
+    w.subscription.recheck([p])
+    assert w.profile_reasons(p) == ["expiry"] and w.reasons(d) == ["expiry"], "сверка не закрыла истёкший профиль"
+    assert w.events("subscription").of(EXPIRED) == []
+
+
+def test_recheck_takes_expiry_off_a_live_profile(w):
+    p = subscribed(w, 700, "month")
+    d = w.dev(p)
+    w.blocks.profile_put(p, "expiry", True)
+    w.blocks.device_put(d, "expiry", True)
+    w.subscription.recheck([p])
+    assert w.profile_reasons(p) == [] and w.reasons(d) == [], "сверка оставила истечение живому профилю"
+    assert w.subscription.get(p).status == "active"
 
 
 def test_expiring_lists_the_closest_first(w):

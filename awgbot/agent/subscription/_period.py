@@ -227,8 +227,13 @@ def _extend_paused(ctx: Ctx, st: State, kind: Kind, keep_remainder: bool,
 
 def dates_put(ctx: Ctx, profile: ProfileId, start: Moment, end: Moment | None, notify: bool,
               owner_words: bool = True) -> DatesSet:
-    """Даты как есть; `owner_words` — сказать ли владельцу (дни объявления говорит само объявление)."""
+    """Даты как есть; `owner_words` — сказать ли владельцу (дни объявления говорит само объявление).
+
+    Момент провода приходит с любым смещением, а база сравнивает моменты строками — даты приводятся к
+    поясу хранения до записи и до сравнения «изменилось ли»: тот же момент в другом поясе — не правка."""
     t = time(ctx)
+    start = Moment(t.moment(t.local(start)))
+    end = Moment(t.moment(t.local(end))) if end is not None else None
     with ctx.store.tx(immediate=True):
         prof = ctx.users.get(profile)
         if prof.service:

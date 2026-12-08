@@ -27,6 +27,8 @@ class _Conn:
     log: list[tuple[Any, ...]] = []
     fail_login: BaseException | None = None
     folders: dict[str, list[tuple[str, str]]] = {}
+    fail_select: dict[str, BaseException] = {}           # папка → сбой её выбора
+    fail_fetch: dict[tuple[str, int], BaseException] = {}  # (папка, номер письма) → сбой чтения заголовка
 
     def __init__(self, host: str, port: int, **kw: Any) -> None:
         self.log.append((type(self).__name__, port, "context" in kw or "ssl_context" in kw))
@@ -61,6 +63,8 @@ class _Conn:
 
     # IMAP: папки, поиск непрочитанного, заголовки, отметка прочитанного
     def select(self, folder: str) -> tuple[str, list[bytes]]:
+        if folder in self.fail_select:
+            raise self.fail_select[folder]
         if folder not in self.folders:
             raise imaplib.IMAP4.error(f"no folder {folder}")
         self.selected = folder
@@ -71,6 +75,8 @@ class _Conn:
         return "OK", [b" ".join(str(i).encode() for i in range(1, n + 1))]
 
     def fetch(self, num: bytes, what: str) -> tuple[str, list[Any]]:
+        if (self.selected, int(num)) in self.fail_fetch:
+            raise self.fail_fetch[(self.selected, int(num))]
         subject, sender = self.folders[self.selected][int(num) - 1]
         head = f"Subject: {subject}\r\nFrom: Someone <{sender}>\r\n\r\n".encode()
         return "OK", [(b"1 (BODY[HEADER] {%d}" % len(head), head)]
@@ -101,6 +107,8 @@ def log(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     _Conn.log = []
     _Conn.fail_login = None
     _Conn.folders = {}
+    _Conn.fail_select = {}
+    _Conn.fail_fetch = {}
     for cls in (SMTP4, SMTP_SSL4, IMAP44, IMAP4_SSL4):
         monkeypatch.setattr(net4, cls.__name__, cls)
     return _Conn.log
@@ -166,3 +174,36 @@ def test_unread_letters_stop_at_the_limit(log):
     _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")],
                      "Junk": [("CODE-DUMMY3", "c@example.org")]}
     assert _net.Smtp().unread(box(), 1) == [("CODE-DUMMY1", "a@example.org")]
+
+
+# ── сбой посреди обхода: снятое не теряется ──────────────────────────────────
+# Письмо помечается прочитанным, как только снято: отказ всего обхода терял бы его код навсегда — следующий
+# обход ищет только непрочитанные. Срок ответа сервера приходит голым `OSError` (`TimeoutError`).
+
+def test_a_timeout_on_a_later_folder_gives_the_letters_taken_before_it(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")], "Spam": [("CODE-DUMMY2", "b@example.org")]}
+    _Conn.fail_select = {"Junk": TimeoutError("timed out")}
+    got = _net.Smtp().unread(box(), 10)
+    assert got == [("CODE-DUMMY1", "a@example.org")], "снятое письмо пропало при сбое на следующей папке"
+    assert ("seen", "INBOX", 1) in log
+
+
+def test_a_failure_on_the_second_letter_gives_the_first(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]}
+    _Conn.fail_fetch = {("INBOX", 2): TimeoutError("timed out")}
+    assert _net.Smtp().unread(box(), 10) == [("CODE-DUMMY1", "a@example.org")]
+
+
+def test_a_failure_before_any_letter_is_taken_is_a_refusal(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")]}
+    _Conn.fail_fetch = {("INBOX", 1): TimeoutError("timed out")}
+    with pytest.raises(_net.NetError) as e:
+        _net.Smtp().unread(box(), 10)
+    assert e.value.why == "unreachable" and not [x for x in log if x[0] == "seen"]
+
+
+def test_the_limit_counts_over_all_folders(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")],
+                     "Junk": [("CODE-DUMMY2", "b@example.org"), ("CODE-DUMMY3", "c@example.org")]}
+    assert _net.Smtp().unread(box(), 2) == [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]
+    assert ("seen", "Junk", 2) not in log, "письмо сверх предела помечено прочитанным"

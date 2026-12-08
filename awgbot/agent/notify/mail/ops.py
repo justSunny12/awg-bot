@@ -69,20 +69,26 @@ class Mail:
                    smtp_host=found.smtp_host, smtp_port=found.smtp_port)
 
     def put(self, draft: Draft) -> Box:
-        # порядок прежний: учётная запись, серверы, адрес для кода, сброс отметки проверки —
-        # записанный ящик ещё не проверялся
+        # Серверы — файл настроек, учётная запись — база: одной фиксацией их не записать. Пароль снимается
+        # до серверов и встаёт после них: отказ записи настроек посередине оставляет ящик без пароля (не
+        # настроен), а не новый пароль при прежних серверах — следующее письмо понесло бы его прежнему
+        # провайдеру. Записанный ящик ещё не проверялся — отметка проверки сбрасывается.
         login = draft.login.strip()
         with self._store.tx():
-            self._store.creds_put(login, draft.password)
+            was = self._store.login()
+            self._store.creds_put(login, "")
         box = Box(login=login, imap_host=draft.imap_host.strip(), imap_port=Port(int(draft.imap_port)),
                   smtp_host=draft.smtp_host.strip(), smtp_port=Port(int(draft.smtp_port)))
         self._conf.put(IMAP_HOST, box.imap_host)
         self._conf.put(IMAP_PORT, int(box.imap_port))
         self._conf.put(SMTP_HOST, box.smtp_host)
         self._conf.put(SMTP_PORT, int(box.smtp_port))
-        if not self._conf.get(RESUME_ADDRESS).strip():
+        # адрес для кода, который шёл за прежним ящиком, идёт за новым; заданный отдельно — остаётся
+        address = str(self._conf.get(RESUME_ADDRESS) or "").strip()
+        if not address or address == was:
             self._conf.put(RESUME_ADDRESS, login)
         with self._store.tx():
+            self._store.creds_put(login, draft.password)
             self._store.check_drop()
         return box
 

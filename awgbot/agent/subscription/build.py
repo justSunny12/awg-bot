@@ -11,7 +11,8 @@
 - `users` — `get`, `owners`, `person`, `service` (служебный профиль — по номеру); `devices` — `of_profile`;
   `blocks` — `profile_put`, `device_put`, `profile_reasons` (причина `paused` — условию «можно
   приостановить»; ручные причины — скрыта ли приостановка администратора от владельца и держателя),
-  `profiles_with` (та же причина `paused` списку подписок — одним чтением на все профили), `device_reasons`
+  `profiles_with` (та же причина `paused` списку подписок — одним чтением на весь список и только если хоть
+  одному профилю без неё не решить, можно ли приостановить), `device_reasons`
   («устройство открыто совсем»);
   `traffic` — `period_reset`; `mail` — `resume_where`, `unread_take`, `reply`; `access` — `whoami`
   (кто действует: владелец снимает только свою приостановку; администратору о взятой им самим
@@ -22,8 +23,7 @@
 Исполнение порта нижнего (`serves.Dependents`) строится над `Built.api` этой сборки — над чужим
 объектом отказ сборки (`AssemblyError`).
 
-Из `base`: ядро (таблицы `store/schema.py`, состояние `st_subscription` — отметка начисления дней
-объявления), часы, пояс показа `base.conf.tz()` (дни приостановки, отсрочки и объявления и сдвиг
+Из `base`: ядро (таблицы `store/schema.py`), часы, пояс показа `base.conf.tz()` (дни приостановки, отсрочки и объявления и сдвиг
 периода на день, неделю, месяц и год — календарные, `_time.Time`), настройки `model.SETTINGS`, выпуск событий `events.EMITS`, актор
 вызова.
 
@@ -53,7 +53,7 @@ NAME = MODULE
 
 def build(base: Base, *, users: users_api.Api, devices: devices_api.Api, blocks: blocks_api.Api,
           traffic: traffic_api.Api, mail: mail_api.Api, access: access_api.Api, words: Words) -> Built[Api]:
-    ctx = Ctx(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, events=base.events,
+    ctx = Ctx(store=Store(base.kernel), clock=base.clock, conf=base.conf, events=base.events,
               actor=base.actor, users=users, devices=devices, blocks=blocks, traffic=traffic, mail=mail,
               access=access, words=words)
     ops = Subscription(ctx)

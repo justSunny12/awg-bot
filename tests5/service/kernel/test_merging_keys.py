@@ -65,9 +65,8 @@ HOST_FACTS = {
 TABLE += [(k, (R, O, R)) for keys in HOST_FACTS.values() for k in keys if k not in dict(TABLE)]
 # соседи тех же записей — решения и счётчики, а не факты: правило записи не задето
 TABLE += [("rf_month_tx", (R, R, R)), ("migration_state", (R, R, R))]
-# тревога о простое службы AWG сказана или нет — пара замера `service_down_since`; отметка начисления дней
-# объявления на той же линии остаётся живой
-TABLE += [("service_alert_sent", (R, O, R)), ("days_grant", (R, R, R))]
+# тревога о простое службы AWG сказана или нет — пара замера `service_down_since`
+TABLE += [("service_alert_sent", (R, O, R))]
 
 
 def test_each_fact_of_this_host_is_current_in_the_registry_of_its_owner():

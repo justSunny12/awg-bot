@@ -254,14 +254,6 @@ keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_
 backup = { traffic_boot_id = "current", rf_acct_gen = "current", rf_total_sample = "current", online_polled_at = "current" }
 data = []
 
-# отметка начисления дней объявления (профили, дни, момент, план)
-[state.st_subscription]
-owner = "agent.subscription"
-keys = ["days_grant"]
-# на той же линии остаётся живая отметка однократности: дни объявления, уже начисленные, второй раз не придут
-backup = "line"
-data = []
-
 # ── таблицы базы ────────────────────────────────────────────────────────────
 
 # когорта переезда: старые устройства, замороженные при включении; удалённое устройство выпадает каскадом

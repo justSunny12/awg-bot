@@ -91,6 +91,31 @@ def test_put_resets_the_check_mark(st, net):
     assert st.api.last_check().state == "none", "запись ящика не сбросила отметку проверки"
 
 
+def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st):
+    """Серверы — файл настроек, учётная запись — база: запись настроек отказала посередине — ящик без
+    пароля, а не новый пароль при прежних серверах (письмо понесло бы его прежнему провайдеру)."""
+    st.api.put(draft())
+    real = st.conf.put
+
+    def put(decl, value):
+        if decl is mail_model.SMTP_HOST:
+            raise OSError("DUMMY: settings file not written")
+        real(decl, value)
+    st.conf.put = put
+    with pytest.raises(OSError):
+        st.api.put(draft(password="DUMMY-new-5678", imap_host="imap.example.net", smtp_host="smtp.example.net"))
+    assert st.api.secret() is None, "новый пароль остался при прежних серверах"
+
+
+def test_the_code_address_follows_the_box_unless_set_apart(st):
+    st.api.put(draft())
+    st.api.put(draft(login="other@example.org"))
+    assert st.api.resume_where().address == "other@example.org", "адрес для кода остался за прежним ящиком"
+    st.conf.put(mail_model.RESUME_ADDRESS, "codes@example.org")
+    st.api.put(draft(login="third@example.org"))
+    assert st.api.resume_where().address == "codes@example.org", "заданный отдельно адрес для кода затёрт"
+
+
 def test_forget_removes_the_box_and_says_if_there_was_one(st):
     st.api.put(draft())
     assert st.api.forget() is True

@@ -1,5 +1,4 @@
-"""store — хранилище модуля subscription: срок, отсрочка, приостановка, их истории и отметка начисления
-дней объявления (`st_subscription`).
+"""store — хранилище модуля subscription: срок, отсрочка, приостановка, их истории.
 
 Истории — аудит: эпизод уходит в историю перед тем, как его строка меняется или уходит; моменты
 закрытия ставит вызывающий (часы модуля). Записи — в транзакции вызывающего (своя — если её нет).
@@ -12,13 +11,10 @@ from typing import ContextManager, Final, Mapping
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.state import State as StateKeys
 from awgbot.agent.kernel.wholedb import Ro, Row
-from awgbot.proto import owners
 
 OWNER: Final = "agent.subscription"
 MODULE: Final = "subscription"
-DAYS_GRANT: Final = "days_grant"
 
 _STATE: Final = (
     "SELECT s.client_id, s.period_start, s.period_end, s.period_kind, s.status, s.notified_thresholds, "
@@ -30,11 +26,6 @@ _STATE: Final = (
 
 # столбцы срока, которые модуль правит на месте
 _SUB_COLUMNS: Final = frozenset({"period_start", "period_end", "period_kind", "status"})
-
-
-def table_of(owner: str) -> str:
-    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
-    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 @dataclass(frozen=True)
@@ -95,10 +86,9 @@ _MINE: Final = ("client_subscription",)
 _SUB_COLS: Final = "period_start, period_end, period_kind, status, notified_thresholds"
 
 class Store:
-    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
+    def __init__(self, kernel: Kernel) -> None:
         self._db: Final = storebase.Store(kernel, module=MODULE)
         self._kernel: Final = kernel
-        self._keys: Final = StateKeys(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
     def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
         return self._db.tx(immediate=immediate)
@@ -108,14 +98,6 @@ class Store:
 
     def _q(self, sql: str, args: tuple[object, ...] = ()) -> sqlite3.Cursor:
         return self._db.conn().execute(sql, args)
-
-    # ── отметка начисления дней ──────────────────────────────────────────────
-
-    def grant(self) -> str:
-        return self._keys.get(DAYS_GRANT) or ""
-
-    def grant_put(self, value: str) -> None:
-        self._keys.put(DAYS_GRANT, value, skip_same=True)
 
     # ── чтение ───────────────────────────────────────────────────────────────
 
@@ -253,4 +235,4 @@ class Store:
                     (profile, *row))
 
 
-__all__ = ["DAYS_GRANT", "MODULE", "OWNER", "State", "Store", "table_of"]
+__all__ = ["MODULE", "OWNER", "State", "Store"]

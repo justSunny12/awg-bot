@@ -21,7 +21,7 @@ from awgbot.proto.ops import kind_of, ops_of
 from tests5.kit.events import shipped
 
 OPS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
-       "code_live", "extend", "dates_put", "days_add", "days_close", "grace_take", "pause", "resume_code", "resume",
+       "code_live", "extend", "dates_put", "days_add", "grace_take", "pause", "resume_code", "resume",
        "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck", "expiry_tick", "pause_tick"}
 READS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
          "code_live"}
@@ -32,7 +32,7 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"subscription": sub_api.Api}).items()}
 
 
-def test_the_contract_has_exactly_the_twenty_six_operations():
+def test_the_contract_has_exactly_the_twenty_five_operations():
     ops = ops_of(sub_api.Api, "subscription")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -73,9 +73,8 @@ def test_terms_are_changed_by_the_admin_from_the_chat(rules, op):
     assert rules[op] == Rule(roles=ADMINS, arg="profile", via=CHAT, target="profile")
 
 
-@pytest.mark.parametrize("op", ["days_add", "days_close"])
-def test_announcement_days_are_granted_by_the_admin_from_the_chat(rules, op):
-    assert rules[op] == Rule(roles=ADMINS, via=CHAT)
+def test_announcement_days_are_granted_by_the_admin_from_the_chat(rules):
+    assert rules["days_add"] == Rule(roles=ADMINS, via=CHAT)
 
 
 @pytest.mark.parametrize("op", ["grace_take", "pause", "resume_code", "resume"])

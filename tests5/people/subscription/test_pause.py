@@ -288,6 +288,31 @@ def test_the_mail_tick_lifts_by_the_letter_subject_and_replies(w):
     assert mail.api.calls_of("reply"), "принятому письму не ответили"
 
 
+def test_a_reply_that_breaks_does_not_lose_the_other_letters(w):
+    """Взятые письма уже помечены прочитанными: сбой ответа на первое не обрывает разбор второго."""
+    mail = mail_of(w)
+    mail.enabled = True
+    a, b = _year(w), _year(w, 701, "B")
+    codes = []
+    for tg, p in ((700, a), (701, b)):
+        with w.as_(tg):
+            w.subscription.pause(p, 5)
+            codes.append(w.subscription.resume_code(p))
+    for code in codes:
+        mail.letter(code)
+    replies: list[object] = []
+
+    def reply(letter, kind, subject, body):
+        replies.append(letter)
+        if len(replies) == 1:
+            raise OSError("DUMMY: mark not written")
+        return True
+    mail.api.reset("reply").answer_with("reply", reply)
+    assert w.subscription.mail_codes() == 2
+    assert w.subscription.get(a).pause is None and w.subscription.get(b).pause is None
+    assert len(replies) == 2, "второму письму не ответили после сбоя ответа первому"
+
+
 def test_the_mail_tick_reads_nothing_when_the_exit_by_mail_is_off_or_no_code_lives(w):
     mail = mail_of(w)
     p = _year(w)

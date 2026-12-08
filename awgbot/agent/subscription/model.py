@@ -123,10 +123,8 @@ class DaysPlan:
 
 @dataclass(frozen=True)
 class DaysAdded:
-    """`repeated` — те же профили и те же дни уже начислены незакрытым объявлением за последние
-    сутки: `plan` — начисленное тогда, этим вызовом ничего не добавлено."""
+    """`plan` — что начислено этим вызовом (повтор под тем же ключом идемпотентности — тот же исход)."""
     plan: list[DaysPlan]
-    repeated: bool
 
 
 @dataclass(frozen=True)

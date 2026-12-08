@@ -8,7 +8,9 @@ IMAP 143 — STARTTLS, прочие (993) — сразу (STARTTLS на 465 ви
 Непрочитанные письма: тело письма не читается вовсе (дешевле и меньше поверхность) — только тема и
 отправитель; письмо помечается прочитанным тем же проходом. Смотрятся «Входящие» и известные папки
 «спам»: письмо с кодом могло попасть под спам-фильтр провайдера (секрет — только код в теме, читать
-спам не опаснее входящих); папки, которой нет, — пропускается.
+спам не опаснее входящих); папки, которой нет, — пропускается. Сбой посреди обхода (срок ответа,
+обрыв) не теряет уже снятое: письмо помечено прочитанным, и следующий обход его не найдёт, — поэтому
+снятые до сбоя письма отдаются, отказ — только если не снято ни одного.
 
 Отказ сервера — исключение `NetError` с кодом причины (`CheckWhy`) и ответом сервера как есть:
 решает, отказ это или ответ, вызывающий.
@@ -18,6 +20,7 @@ from __future__ import annotations
 import email
 import email.utils
 import imaplib
+import logging
 import smtplib
 import ssl
 from email.header import decode_header
@@ -26,6 +29,8 @@ from typing import Any, Final, Protocol, Sequence
 
 from awgbot.agent.notify.mail.model import CheckWhy, Draft
 from awgbot.common import net4
+
+log = logging.getLogger("awgbot.agent.mail")
 
 TIMEOUT_S = 10.0                       # запрос к почтовому серверу — не дольше
 SMTPS_PORT: Final = 465
@@ -55,8 +60,8 @@ class Net(Protocol):
         """Письмо с ящика; не ушло — `NetError`."""
 
     def unread(self, box: Draft, limit: int) -> list[tuple[str, str]]:
-        """Непрочитанные письма — (тема, отправитель), каждое помечено прочитанным; ящик не
-        прочитан — `NetError`."""
+        """Непрочитанные письма — (тема, отправитель), каждое помечено прочитанным; сбой после
+        первого снятого письма — снятые до него; не снято ни одного — `NetError`."""
 
 
 def _said(e: BaseException) -> str:
@@ -183,24 +188,25 @@ class Smtp:
                 except imaplib.IMAP4.error:
                     continue                             # папки нет — пропускаем
                 if typ == "OK":
-                    out += _scan(conn, limit - len(out))
-        except NetError:
-            raise
+                    _scan(conn, limit, out)
         except Exception as e:                           # noqa: BLE001
-            raise NetError(_why(e), f"IMAP: {_said(e)}") from e
+            if not out:
+                raise NetError(_why(e), f"IMAP: {_said(e)}") from e
+            # снятое уже помечено прочитанным: отказ потерял бы письма с кодом навсегда
+            log.warning("ящик прочитан не до конца (%s): отданы письма, снятые до сбоя, — %d", _said(e), len(out))
         finally:
             _logout(conn)
         return out
 
 
-def _scan(conn: imaplib.IMAP4, limit: int) -> list[tuple[str, str]]:
-    """Непрочитанные письма уже выбранной папки: только заголовки (`BODY.PEEK[HEADER]` прочитанным
-    не помечает), отметка прочитанного — явно, каждому."""
+def _scan(conn: imaplib.IMAP4, limit: int, out: list[tuple[str, str]]) -> None:
+    """Непрочитанные письма уже выбранной папки — в общий список обхода `out`, пока в нём меньше
+    `limit`: только заголовки (`BODY.PEEK[HEADER]` прочитанным не помечает), отметка прочитанного —
+    явно, каждому. Список общий, а не свой у папки: снятое до сбоя на следующем письме не теряется."""
     typ, data = conn.search(None, "UNSEEN")
     if typ != "OK" or not data or not data[0]:
-        return []
-    out: list[tuple[str, str]] = []
-    for num in data[0].split()[:limit]:
+        return
+    for num in data[0].split()[:max(0, limit - len(out))]:
         typ, fetched = conn.fetch(num, "(BODY.PEEK[HEADER])")
         head: Any = fetched[0] if typ == "OK" and fetched else None
         if not isinstance(head, tuple) or len(head) < 2 or not isinstance(head[1], bytes):
@@ -210,7 +216,6 @@ def _scan(conn: imaplib.IMAP4, limit: int) -> list[tuple[str, str]]:
         sender = email.utils.parseaddr(str(hdr.get("From", "")))[1][:SENDER_MAX]
         conn.store(num, "+FLAGS", "\\Seen")              # обработано в любом случае
         out.append((subject, sender))
-    return out
 
 
 __all__ = ["MAILBOXES", "Net", "NetError", "Smtp", "imap_open", "smtp_open"]

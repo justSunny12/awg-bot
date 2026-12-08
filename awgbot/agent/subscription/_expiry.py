@@ -2,6 +2,11 @@
 
 Такт держит замок записи с первого чтения: продление, пришедшее между чтением сроков и записью
 «истекла», ждёт конца такта, а не затирается им.
+
+Тихий проход (сверка после восстановления) сверх перехода «жива → истекла» ставит и снимает причину
+`expiry` ровно по статусу: слияние копии другой линии даёт расхождения, которых обычный такт не видит
+(он пишет только переход) — истёкший профиль с открытым устройством или живой с закрытым навсегда.
+Операции блокировок идемпотентны: совпавшая причина не меняется.
 """
 from __future__ import annotations
 
@@ -76,7 +81,7 @@ def _label(thresholds: list[tuple[int, str]], minutes: int, threshold: int) -> s
 
 def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> list[ProfileId]:
     """Такт сроков (`profiles` — только эти). `quiet` — без слов: пересечённые пороги помечаются
-    сказанными молча."""
+    сказанными молча, причина `expiry` сверяется со статусом."""
     t = time(ctx)
     want = None if profiles is None else {int(p) for p in profiles}
     thresholds = _thresholds(ctx)
@@ -89,11 +94,16 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
             if want is not None and pid not in want:
                 continue
             st = states.get(pid)
-            if prof.state != "active" or st is None or not st.end:
+            if prof.state != "active":
+                continue
+            lapsed = st is not None and bool(st.end) and int(seconds(now, t.local(str(st.end)))) <= 0
+            if quiet:
+                _say.reason(ctx, pid, "expiry", st is not None and (st.status == "expired" or lapsed))
+            if st is None or not st.end:
                 continue
             end = t.local(st.end)
             secs = int(seconds(now, end))
-            if secs <= 0:
+            if lapsed:
                 if st.status != "expired":
                     ctx.store.sub_set(pid, {"status": "expired"})
                     if not quiet:                        # владельцу, администратору, затем держателям
@@ -103,7 +113,7 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
                                             to=[to], actions=["open:subscription"])
                         ctx.events.emit(ev.evt_subscription_expired, "", {"profile": _say.ref(ctx, pid)},
                                         actions=["do:extend"])
-                    expire(ctx, pid, quiet=quiet)
+                        expire(ctx, pid)                 # тихому причину уже поставила сверка выше
                     expired.append(prof.id)
                 continue
             # пороги приближения — строго меньше длины периода. Проспал несколько — говорится только о

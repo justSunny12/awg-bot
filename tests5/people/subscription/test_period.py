@@ -315,6 +315,21 @@ def test_dates_without_a_status_change_tell_the_period_changed(w):
     assert w.events("subscription").of(EXPIRED) == []
 
 
+def test_dates_in_another_offset_are_stored_in_the_store_zone_and_are_no_change(w):
+    """Провод допускает любое смещение, база сравнивает моменты строками: тот же момент в `+00:00` — не
+    правка, и в базе он в поясе хранения, как все."""
+    p = subscribed(w, 700, "month")
+    s = w.subscription.get(p)
+    start, end = _at(s.start), _at(s.end)
+    utc = ZoneInfo("UTC")
+    with w.as_(1):
+        got = w.subscription.dates_put(p, start.astimezone(utc).isoformat(), end.astimezone(utc).isoformat())
+    after = w.subscription.get(p)
+    assert (after.start, after.end) == (s.start, s.end), "момент записан в чужом поясе"
+    assert (got.start, got.end) == (s.start, s.end), "ответ — не приведённые даты"
+    assert w.events("subscription").of(CHANGED) == [], "владельцу сказано о правке, которой не было"
+
+
 def test_dates_keep_the_kind(w):
     p = subscribed(w, 700, "year")
     now = w.clock.now()
@@ -325,29 +340,36 @@ def test_dates_keep_the_kind(w):
 
 # ── дни объявления ───────────────────────────────────────────────────────────
 
-def test_days_add_moves_each_end_once_a_day_until_closed(w):
+def test_days_add_moves_each_end_and_every_call_is_a_new_grant(w):
+    """Однократность — ключом идемпотентности вызова у диспетчера: своей отметки «уже начислено» модуль
+    не держит, и намеренное такое же объявление в те же сутки начисляется."""
     a, b = subscribed(w, 700, "month", "A"), subscribed(w, 701, "month", "B")
     ends = {p: _at(w.subscription.get(p).end) for p in (a, b)}
     with w.as_(1):
         first = w.subscription.days_add([a, b], 3)
-        again = w.subscription.days_add([a, b], 3)
-    assert first.repeated is False and again.repeated is True, "повтор объявления начислил дни второй раз"
-    assert [x.profile for x in again.plan] == [x.profile for x in first.plan]
+    assert [(x.profile, _at(x.new_end)) for x in first.plan] == [(p, ends[p] + timedelta(days=3)) for p in (a, b)]
     for p in (a, b):
         assert _at(w.subscription.get(p).end) - ends[p] == timedelta(days=3)
     with w.as_(1):
-        w.subscription.days_close()
-        assert w.subscription.days_add([a, b], 3).repeated is False, "закрытое объявление не дало нового начисления"
-    assert _at(w.subscription.get(a).end) - ends[a] == timedelta(days=6)
+        w.subscription.days_add([a, b], 3)
+    assert _at(w.subscription.get(a).end) - ends[a] == timedelta(days=6), "второе объявление молча не начислено"
 
 
-def test_the_same_days_after_a_day_are_a_new_grant(w):
+def test_days_of_an_expired_profile_under_an_open_admin_pause_bring_access_back(w):
+    """Истёк → блокировка с открытой приостановкой → дни объявления: сохранённый конец в будущем, статус
+    «жива», `expiry` снята — после снятия блокировки доступ открыт."""
     p = subscribed(w, 700, "month")
+    d = w.dev(p)
+    expire(w, p)
+    w.subscription.pause_admin(p, 0)
     with w.as_(1):
-        w.subscription.days_add([p], 3)
-    w.clock.shift(hours=25)
-    with w.as_(1):
-        assert w.subscription.days_add([p], 3).repeated is False
+        got = w.subscription.days_add([p], 7)
+    assert got.plan[0].from_now is True
+    s = w.subscription.get(p)
+    assert (s.status, s.end_shown, s.pause.mode) == ("active", got.plan[0].new_end, "admin_open")
+    assert "expiry" not in w.profile_reasons(p) and "expiry" not in w.reasons(d), "дни объявления не сняли истечение"
+    w.subscription.resume_admin(p)
+    assert w.subscription.get(p).status == "active" and w.reasons(d) == [], "после снятия блокировки доступ закрыт"
 
 
 def test_days_of_an_expired_profile_count_from_today_and_unlimited_gets_nothing(w):
