@@ -25,7 +25,7 @@ from typing import Final, cast
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.kernel.host.errors import host_part
 from awgbot.agent.migration._ctx import PREPARING, Ctx, busy
-from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, side, window_name
+from awgbot.agent.migration._view import IF_CANDIDATES, failed, main, prefix_of, window_name
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, TIMEOUT, UNAVAILABLE, Blocker,
                                           Generation, MigrationState, Prepared, PreparePlan, Stage)
 from awgbot.agent.peers.model import DOWN, Defined, Head
@@ -50,8 +50,10 @@ def supply(c: Ctx) -> version.Supply:
 def generation(c: Ctx) -> Generation:
     g = c.host.awg_gen()
     s = supply(c)
+    # цель окна — только пока окно заведено: залежалая цель без окна переезда не затевает
+    aim = driven_target(g) if window_name(c) is not None else None
     return Generation(applied=int(g.applied), target=int(s.generation),
-                      pending=bool(s.generation) and int(s.generation) > int(g.applied))
+                      pending=bool(s.generation) and int(s.generation) > int(g.applied), aim=aim)
 
 
 def driven_target(g: AwgGen) -> int | None:
@@ -86,20 +88,15 @@ def blocked(c: Ctx) -> tuple[Blocker | None, int | None]:
 
 
 def state(c: Ctx) -> MigrationState:
-    """`preparing` — только пока этот процесс держит замок подготовки: занятое имя само ничего не блокирует, а
-    чтение службы хоста на каждый показ экрана отказывало бы при её молчании. Стороны — из памяти `peers`."""
+    """Только своё знание агента: таблица интерфейсов `peers` (имена), ключи состояния и замок подготовки — службу
+    хоста не спрашивает ни в одной стадии: состояние показывают на каждом экране, и молчащая служба хоста стоила бы
+    каждому из них срок чтения. `preparing` — только пока этот процесс держит замок подготовки: занятое имя само
+    ничего не блокирует."""
     win = window_name(c)
     on = c.store.running() and win is not None
-    rising = c.prep.busy()
-    stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if rising else "off"
-    why, target = blocked(c)
-    if why is None and rising:
-        why = PREPARING
+    stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if c.prep.busy() else "off"
     at, promoted = c.store.restart_at(), c.store.restart()
-    ifaces = c.peers.ifaces()
-    moving = next((i for i in ifaces if i.role == "moving"), None)
-    return MigrationState(stage=stage, blocked=why, main=side(next((i for i in ifaces if i.role == "main"), ifaces[0])),
-                          window=side(moving) if moving is not None else None, generation=target,
+    return MigrationState(stage=stage, window=IfName(win) if win else None,
                           restart=IfName(promoted) if promoted else None, restart_at=Moment(at) if at else None)
 
 
@@ -180,10 +177,11 @@ def prepare_plan(c: Ctx, port: int | None, subnet_prefix: str) -> PreparePlan:
     а экрану есть что предложить взамен."""
     heads = c.peers.heads()
     free = port is None or not _port_taken(c, heads, int(port))
-    prefix = _subnet(c, heads, subnet_prefix) or free_subnet(c, heads)
+    named = _subnet(c, heads, subnet_prefix)
+    prefix = named or free_subnet(c, heads)
     name = _free_name(c, heads)
     return PreparePlan(interface=IfName(name) if name else None, port=None if port is None else Port(int(port)),
-                       port_free=free, subnet_prefix=prefix or None)
+                       port_free=free, subnet_prefix=prefix or None, subnet_free=not subnet_prefix or bool(named))
 
 
 # ── цель поколения ───────────────────────────────────────────────────────────

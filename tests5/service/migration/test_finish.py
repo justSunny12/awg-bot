@@ -52,7 +52,7 @@ def test_cancel_leaves_the_window_interface_up(w):
     _admin(w, w.migration.cancel)
     assert w.peers.api.calls_of("iface_retire") == [], "отмена погасила второй интерфейс"
     st = w.migration.state()
-    assert (st.stage, st.window and st.window.interface, st.blocked) == ("prepared", NEXT, "prepared")
+    assert (st.stage, st.window) == ("prepared", NEXT)
 
 
 def test_a_moved_twin_after_cancel_is_an_orphan_with_its_peer(w):

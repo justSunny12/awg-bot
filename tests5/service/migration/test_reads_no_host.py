@@ -13,7 +13,9 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.dispatch import Session
 from awgbot.proto.errors import HostRefusal
 
-from ._make import Mig
+import pytest
+
+from ._make import NEXT, Mig
 
 
 @dataclass(frozen=True)
@@ -52,8 +54,46 @@ def test_the_state_names_the_window_as_the_full_read_does(tmp_path):
     w.prepared()
     win = next(i.name for i in w.peers.api.ifaces() if i.role == "moving")
     st = w.migration.state()
-    assert (st.stage, st.window and st.window.interface) == ("prepared", win)
+    assert (st.stage, st.window) == ("prepared", win)
     with w.admin_as():
         w.migration.start()
     st = w.migration.state()
-    assert (st.stage, st.window and st.window.interface) == ("running", win)
+    assert (st.stage, st.window) == ("running", win)
+
+
+def _silent(w) -> tuple[int, int]:
+    """Служба хоста молчит, и чтения `peers`, которые её зовут, отказывают; счётчики вызовов до проверки."""
+    w.host.refuse("host.awg_gen", "unavailable", why="connect")
+    for op in ("ifaces", "params", "iface"):
+        w.peers.api.reset(op).raises(op, HostRefused(HostRefusal(op="iface.params", code="timeout")))
+    return len(w.host.calls), len(w.peers.api.calls_of("ifaces"))
+
+
+def test_the_state_of_a_kernel_migration_never_asks_the_host(make):
+    w = make(supply=(2, "DUMMY-PROTO-2"))
+    w.dev(w.user(700))
+    w.started()
+    assert w.migration.generation().aim == 2, "переезд затеян не сменой ядра"
+    host, ifaces = _silent(w)
+    st = w.migration.state()
+    assert (st.stage, st.window) == ("running", NEXT)
+    assert (len(w.host.calls), len(w.peers.api.calls_of("ifaces"))) == (host, ifaces), "состояние спросило хост"
+
+
+@pytest.mark.parametrize("stage", ["off", "prepared", "running"])
+def test_the_reads_of_every_screen_never_ask_the_host(tmp_path, stage):
+    w = Mig(tmp_path)
+    w.admin()
+    p = w.user(700)
+    w.dev(p)
+    if stage == "prepared":
+        w.prepared()
+    if stage == "running":
+        w.started()
+    host, ifaces = _silent(w)
+    assert w.migration.state().stage == stage
+    w.migration.progress()
+    w.migration.progress(p)
+    w.migration.members()
+    w.migration.orphans()
+    assert (len(w.host.calls), len(w.peers.api.calls_of("ifaces"))) == (host, ifaces), "чтение экрана спросило хост"

@@ -80,7 +80,10 @@ def test_the_reasons_of_the_pair_are_gone():
 
 def test_the_state_names_the_window_interface_and_the_restart():
     f = migration_model.MigrationState.__dataclass_fields__
-    assert {"main", "window", "restart", "restart_at", "generation", "stage", "blocked"} == set(f)
+    assert {"stage", "window", "restart", "restart_at"} == set(f), "в состоянии — факт хоста или повтор стадии"
+    assert not hasattr(migration_model, "Side")
+    assert "subnet_free" in migration_model.PreparePlan.__dataclass_fields__
+    assert "aim" in migration_model.Generation.__dataclass_fields__
 
 
 def test_finished_carries_what_the_bot_did_itself_before():

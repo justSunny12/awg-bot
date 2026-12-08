@@ -22,8 +22,8 @@ from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import MigrationState, Progress, Side
-from awgbot.proto.types import IfName, Net4
+from awgbot.agent.migration.model import MigrationState, Progress
+from awgbot.proto.types import IfName
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive
 from awgbot.agent.routing import api as routing_api
@@ -83,7 +83,7 @@ class Stand:
         self.agent.module("updates", updates_api.Api).answer("state", UpdatesState(
             available="", target="", muted=False, checked=None, blocked=None, skipped=[])).answer("run", None)
         self.migration = self.agent.module("migration", migration_api.Api) \
-            .answer("state", MigrationState(stage="off", blocked=None, main=Side(interface=IfName("awg0"), port=None, subnet=Net4("10.8.1.0/24")))) \
+            .answer("state", MigrationState(stage="off")) \
             .answer("progress", Progress(profiles_done=0, profiles_total=0, devices_done=0, devices_total=0,
                                          gateways_done=0, gateways_total=0, moved=0, complete=False))
         self.routing = self.agent.module("routing", routing_api.Api)
@@ -212,7 +212,7 @@ def _online_line(text: str) -> str:
 
 async def test_the_move_line_carries_the_gateways_of_the_composition(sockdir):
     async with stand(sockdir) as s:
-        s.migration.reset("state").answer("state", MigrationState(stage="running", blocked="running", main=Side(interface=IfName("awg0"), port=None, subnet=Net4("10.8.1.0/24"))))
+        s.migration.reset("state").answer("state", MigrationState(stage="running", window=IfName("awg1")))
         s.migration.reset("progress").answer("progress", Progress(profiles_done=1, profiles_total=2, devices_done=1,
                                                                    devices_total=2, gateways_done=0,
                                                                    gateways_total=1, moved=0, complete=False))

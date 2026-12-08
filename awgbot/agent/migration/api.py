@@ -34,14 +34,14 @@ class Api(Protocol):
     @read
     @rule(ADMINS)
     def state(self) -> MigrationState:
-        """Идёт ли переезд, его стороны (основной и второй интерфейс), почему переезд сейчас не затеять и ждёт
-        ли служба перезапуска. Мгновенная."""
+        """Стадия переезда, имя второго интерфейса и ждёт ли служба перезапуска — только своё знание агента:
+        службу хоста не спрашивает ни в одной стадии. Мгновенная."""
 
     @read
     @rule(ADMINS)
     def generation(self) -> Generation:
-        """Поколение AmneziaWG хоста и поставки; не узнать — отказ службы хоста (чтение
-        `health.awg_module`)."""
+        """Поколение AmneziaWG хоста и поставки и цель окна (`aim`); файл поколения читается у службы хоста
+        на каждый вызов, не узнать — её отказ."""
 
     @read
     @rule(ADMINS)
@@ -65,7 +65,7 @@ class Api(Protocol):
     @rule(ADMINS)
     def prepare_plan(self, port: Port | None = None, subnet_prefix: SubnetPrefix | None = None) -> PreparePlan:
         """Что возьмёт подготовка с теми же аргументами: имя второго интерфейса, подсеть и свободен ли порт.
-        Занятость порта — порты конфигов AWG (`peers.heads`) и слушатели хоста (`sshaccess.port_busy`)."""
+        Занятость порта — порты конфигов AWG (`peers.heads`) и слушатели хоста (`sshaccess.port_busy`). `subnet_free` ложно — подготовка откажет `subnet`."""
 
     @read
     @rule(ADMINS)

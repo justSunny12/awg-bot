@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.migration.model import MigrationState
+from awgbot.agent.migration.model import Generation, MigrationState
 from awgbot.agent.updates.model import ReleaseRef
+from awgbot.proto.types import IfName
 from tests5.kit import refused
 
 from ._make import NEWER, OLDER, VERSION, accept_apply, archive_of, bare, host_state, sha_of
-from ._make import SIDE
 
 
 def _target(u, version: str = NEWER, **kw) -> ReleaseRef:
@@ -107,9 +107,26 @@ def test_another_installation_in_progress_is_the_host_refusal_as_is(u):
     assert (e.name, e.data["via"], e.data["code"], e.data["why"]) == ("unavailable", "core", "busy", "update")
 
 
+def _kernel_migration(u, aim: int | None = 2) -> None:
+    """Идёт переезд: окно заведено под поколение `aim` (`None` — затеян кнопкой), основной интерфейс — поколения 1."""
+    u.p.migration.reset("state").answer("state", MigrationState(stage="running", window=IfName("awg1")))
+    u.p.migration.reset("generation").answer("generation", Generation(applied=1, target=3, pending=True, aim=aim))
+
+
+@pytest.mark.parametrize("aim, ceiling", [(2, 2), (None, 1)], ids=["kernel", "button"])
+def test_the_ceiling_is_the_aim_of_the_window_else_the_applied_generation(u, aim, ceiling):
+    _kernel_migration(u, aim)
+    _target(u, gen=3)
+    states, gens = len(u.p.migration.calls_of("state")), len(u.p.migration.calls_of("generation"))
+    st = u.api.state()
+    assert st.blocked is not None and st.blocked.generation == ceiling
+    assert (len(u.p.migration.calls_of("generation")) - gens) == (len(u.p.migration.calls_of("state")) - states), \
+        "на потолок — не одно чтение поколения"
+
+
 def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
     """Как в 4.2.0: мешает только поколение дальше цели идущего переезда (ниже или то же — не мешает)."""
-    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="running", blocked="generation", generation=2))
+    _kernel_migration(u)
     t = _target(u, gen=3)
     st = u.api.state()
     assert st.blocked is not None and (st.blocked.why, st.blocked.generation, st.blocked.release_generation) == \
@@ -120,16 +137,18 @@ def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
 
 
 def test_a_kernel_not_beyond_the_migration_target_does_not_wait(u):
-    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="running", blocked="generation", generation=2))
+    _kernel_migration(u)
     _target(u, gen=1)
     assert u.api.state().blocked is None
 
 
 def test_a_second_interface_being_prepared_does_not_hold_the_update(u):
     """Подъём окна переезда — ещё не переезд: обновление его не ждёт (обрыв подъёма досверяется)."""
-    u.p.migration.reset("state").answer("state", MigrationState(main=SIDE, stage="preparing", blocked="preparing"))
+    u.p.migration.reset("state").answer("state", MigrationState(stage="preparing"))
     _target(u, gen=3)
+    asked = len(u.p.migration.calls_of("generation"))
     assert u.api.state().blocked is None
+    assert len(u.p.migration.calls_of("generation")) == asked, "без идущего переезда прочитано поколение"
 
 
 def test_a_refused_installation_leaves_no_files_behind(u, tmp_path):

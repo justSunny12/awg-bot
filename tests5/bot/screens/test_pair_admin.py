@@ -370,7 +370,7 @@ async def test_the_move_counts_a_twin_as_moved_only_after_the_poll_saw_its_hands
             unseen = await _progress(w)
             P.poll(w)
             seen = await _progress(w)
-    assert (state.stage, state.window and state.window.interface) == ("running", "awg1")
+    assert (state.stage, state.window) == ("running", "awg1")
     assert (adm.devices_done, adm.devices_total, adm.gateways_total) == (0, 1, 1), "устройство шлюза — в строке профиля"
     assert moved == unseen == (1, 2, 1, 2, 0, 1, False)
     assert seen == (2, 2, 2, 2, 0, 1, False)

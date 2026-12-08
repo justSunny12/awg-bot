@@ -156,7 +156,7 @@ def test_the_button_holding_the_lock_keeps_the_tick_aside(g2):
         return g2.peers._define(iface, subnet_prefix, port)
     g2.peers.api.reset("iface_define").answer_with("iface_define", define)
     _press(g2)
-    assert ran[0] is None and (ran[1].stage, ran[1].blocked) == ("preparing", "preparing")
+    assert ran[0] is None and ran[1].stage == "preparing"
     assert g2.tick(JOB) is None and len(_defines(g2)) == 1 and _needed(g2) == []
 
 
@@ -217,7 +217,7 @@ def test_row_6_a_conf_with_a_dead_unit_is_retired_and_the_name_burns(w, active):
     w.peers.api.reset("iface_define").answer_with("iface_define", define)
     got = _press(w)
     assert w.peers.retired == [NEXT] and _taken(w) == ("", False)
-    assert got.interface == AWG2 and w.migration.state().window.interface == AWG2, "имя не сгорело"
+    assert got.interface == AWG2 and w.migration.state().window == AWG2, "имя не сгорело"
 
 
 def test_an_activating_unit_is_like_a_running_job(w):

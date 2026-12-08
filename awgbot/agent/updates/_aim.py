@@ -27,10 +27,10 @@ def ceiling(c: Ctx) -> Optional[int]:
     интерфейсам, а переводить такое нечем); переезда нет или модуля переезда в роли нет — потолка нет."""
     if c.migration is None:
         return None
-    s = c.migration.state()
-    if s.stage != "running":
-        return None
-    return int(s.generation) if s.generation is not None else int(c.migration.generation().applied)
+    if c.migration.state().stage != "running":
+        return None                                  # поколение — чтение службы хоста: только при идущем переезде
+    g = c.migration.generation()
+    return int(g.aim) if g.aim is not None else int(g.applied)
 
 
 def releases(c: Ctx) -> Optional[list[Release]]:

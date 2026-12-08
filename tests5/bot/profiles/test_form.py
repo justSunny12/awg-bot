@@ -20,7 +20,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.migration import api as migration_api
-from awgbot.agent.migration.model import MigrationState, Progress, Side
+from awgbot.agent.migration.model import MigrationState, Progress
 from awgbot.agent.people import api as people_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.subscription import api as subscription_api
@@ -30,7 +30,7 @@ from awgbot.agent.users.model import Profile
 from awgbot.bot import routers
 from awgbot.bot.callbacks import ClientCB, Menu
 from awgbot.bot.handlers import home
-from awgbot.proto.types import IfName, Net4, Page
+from awgbot.proto.types import Page
 from awgbot.render.textfmt.atoms import Toast
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import entry
@@ -193,7 +193,6 @@ class _Link:
         return [self.answers[op] for op, _ in calls]
 
 
-_SIDE = Side(interface=IfName("awg0"), port=None, subnet=Net4("10.8.1.0/24"))
 # числа людей отличны от чисел профилей и шлюзов: строка из чужих полей не совпала бы
 _PROG = Progress(profiles_done=5, profiles_total=6, devices_done=1, devices_total=2, gateways_done=3, gateways_total=4,
                  moved=7, complete=False)
@@ -226,7 +225,7 @@ async def test_the_card_line_of_a_migration_is_the_progress_of_its_profile(monke
         "traffic.rf_state": SimpleNamespace(enabled=False), "blocks.profile": SimpleNamespace(reasons=[]),
         "blocks.devices": [], "routing.subject": SimpleNamespace(state="off", on=0, total=0),
         "routing.grant": SimpleNamespace(allowed=False, implied=False),
-        "migration.state": MigrationState(stage=stage, blocked=None, main=_SIDE), "migration.progress": progress})
+        "migration.state": MigrationState(stage=stage), "migration.progress": progress})
     await card.parts(link, None, _profile(3, "A"))  # type: ignore[arg-type]
     asked = [c for b in link.batches for c in b if c[0] == "migration.progress"]
     assert asked == ([("migration.progress", (3,))] if stage == "running" else []), "готовность не своего профиля"

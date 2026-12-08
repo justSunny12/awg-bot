@@ -32,7 +32,7 @@ def test_prepare_defines_the_window_interface_through_peers_and_needs_no_restart
         "второй интерфейс получил подсеть основного"
     assert got.interface == calls[0]["iface"]
     st = w.migration.state()
-    assert (st.stage, st.window and st.window.interface, st.restart) == ("prepared", got.interface, None)
+    assert (st.stage, st.window, st.restart) == ("prepared", got.interface, None)
     assert "unit.restart" not in w.host.ops(), "после подготовки служба перезапущена"
     assert w.layers["migration"].conf.puts == [], "модуль записал настройки второго интерфейса"
 
@@ -98,7 +98,7 @@ def test_start_freezes_the_composition_and_gives_each_device_a_twin(w):
         twin = w.twin(d)
         assert twin is not None and w.devices.get(twin).iface == NEXT, f"устройству {d} двойник не родился"
     st = w.migration.state()
-    assert st.stage == "running" and st.blocked == "running"
+    assert st.stage == "running"
     p = w.migration.progress()
     assert (p.devices_done, p.devices_total, p.profiles_done, p.profiles_total, p.complete) == (0, 3, 0, 2, False)
 
@@ -110,7 +110,7 @@ def test_the_window_resolver_is_up_before_the_twins(w):
                                                                                  "198.51.100.1")[1])
     w.started()
     assert seen == [1], "двойники родились раньше резолвера окна"
-    assert w.resolver.calls_of("moving_start")[0]["iface"] == w.migration.state().window.interface
+    assert w.resolver.calls_of("moving_start")[0]["iface"] == w.migration.state().window
     assert w.twin(d) is not None
 
 
@@ -191,11 +191,9 @@ def test_a_second_start_during_the_first_is_busy(w):
 def test_a_migration_started_by_a_kernel_change_cannot_be_started_by_hand_or_cancelled(make):
     from ._make import host_fake
     w = make(supply=(2, "DUMMY-PROTO-2"), host=host_fake(applied=1, target=2))
-    st = w.migration.state()
-    assert (st.generation, st.blocked) == (None, None), "цель поколения без идущего переезда — не переезд сменой ядра"
+    assert w.migration.generation().aim is None, "цель поколения без окна — не переезд сменой ядра"
     w.started()
-    st = w.migration.state()
-    assert (st.generation, st.blocked) == (2, "generation")
+    assert w.migration.generation().aim == 2
     e = refused(_admin, w, w.migration.prepare, None, "")
     assert (e.data["why"], e.data["blocked"]) == ("blocked", "generation")
     e = refused(_admin, w, w.migration.cancel)

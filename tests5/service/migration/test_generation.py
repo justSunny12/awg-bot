@@ -49,8 +49,7 @@ def test_a_window_prepared_under_a_newer_supply_drives_the_migration_and_cannot_
     w = make(supply=(2, PROTO))
     _moving(w)
     assert w.host.calls_of("host.awg_gen_put") == [{"applied": 1, "target": 2}], "цель поколения не записана"
-    st = w.migration.state()
-    assert (st.blocked, st.generation) == ("generation", 2)
+    assert w.migration.generation().aim == 2
     e = refused(_admin, w, w.migration.cancel)
     assert (e.data["why"], e.data["blocked"], e.data["generation"]) == ("blocked", "generation", 2)
     assert w.migration.generation().applied == 1
@@ -60,7 +59,7 @@ def test_a_start_under_the_same_generation_writes_no_target(make):
     w = make(supply=(1, PROTO))
     _moving(w)
     assert w.host.calls_of("host.awg_gen_put") == []
-    assert w.migration.state().blocked == "running"
+    assert w.migration.state().stage == "running"
 
 
 def test_the_finish_of_a_generation_migration_lifts_the_generation_and_the_protocol(make):
@@ -121,7 +120,7 @@ def test_the_prepare_aims_the_generation_before_the_interface_and_the_start_leav
     seen = _define_sees(w)
     w.prepared()
     assert seen == [{"applied": 1, "target": 2}], "интерфейс окна поднят раньше, чем записана цель"
-    assert w.migration.state().blocked == "prepared"
+    assert w.migration.state().stage == "prepared"
     p = w.user(700, "Ann")
     w.dev(p)
     with w.admin_as():
@@ -185,12 +184,13 @@ def test_a_window_prepared_before_an_update_is_not_retargeted(make):
     w = make(supply=(1, PROTO))
     assert w.prepared().interface == NEXT
     w.lock.write_text(f"AWG_GENERATION=2\nAWG_PROTOCOL_ID={PROTO}\n")
-    assert w.host.gen == {"applied": 1, "target": None}, "окну без цели обещана смена ядра"
+    assert w.host.gen == {"applied": 1, "target": None}
+    assert w.migration.generation().aim is None, "окну без цели обещана смена ядра"
     p = w.user(700, "Ann")
     w.dev(p)
     with w.admin_as():
         w.migration.start()
-    assert w.migration.state().blocked == "running"
+    assert w.migration.state().stage == "running" and w.migration.generation().aim is None
     got = _admin(w, w.migration.finish)
     assert got.generation_next is True, "ядро нового поколения не названо ждущим"
     assert w.host.gen == {"applied": 1, "target": None}, "поколение поднято окну прежней поставки"
@@ -207,7 +207,7 @@ def test_the_overview_of_a_button_window_under_a_newer_supply_names_no_generatio
     w.peers._define(NEXT, "203.0.113", None)            # окно без цели — как поднятое кнопкой прежней поставкой
     with w.admin_as():
         w.migration.start()
-    assert w.migration.state().generation is None
+    assert w.migration.generation().aim is None
 
 
 # ── «ядро ждёт переезда» ─────────────────────────────────────────────────────
@@ -249,8 +249,8 @@ def test_the_prepare_screen_tells_a_busy_port(w):
     assert (busy.port, busy.port_free) == (51820, False), "порт основного интерфейса показан свободным"
     free = w.migration.prepare_plan(51999)
     assert (free.port, free.port_free) == (51999, True)
-    main = w.migration.state().main
-    assert (free.interface, main.interface, main.port, main.subnet) == (NEXT, MAIN, 51820, "192.0.2.0/24")
+    main = next(i for i in w.peers.api.ifaces() if i.role == "main")
+    assert (free.interface, main.name, main.port, main.subnet) == (NEXT, MAIN, 51820, "192.0.2.0/24")
     assert free.subnet_prefix and free.subnet_prefix != "192.0.2"
     rnd = w.migration.prepare_plan(None)
     assert (rnd.port, rnd.port_free) == (None, True), "порт не назван — его выберет служба хоста, числа на экране нет"
@@ -297,7 +297,7 @@ def test_a_refused_promotion_ends_the_migration_and_a_new_round_promotes(w):
     got = _admin(w, w.migration.finish)
     assert (got.pairs, got.failed, got.promoted, got.restart_at) == (2, [], None, None)
     st = w.migration.state()
-    assert (st.stage, st.window and st.window.interface, st.restart) == ("prepared", NEXT, None)
+    assert (st.stage, st.window, st.restart) == ("prepared", NEXT, None)
     assert ("after", "migration.restart", 60, 0) not in w.sched("migration").requests
     w.peers.api.reset("iface_promote").answer_with("iface_promote", w.peers._promote)
     again = _admin(w, w.migration.start)
@@ -319,3 +319,18 @@ def test_a_move_is_seen_by_the_traffic_poll_alone(w):
     assert w.peers.api.calls_of("show") == [], "поздравление спрашивало интерфейс окна, а не опрос трафика"
     asked = {int(x) for c in w.traffic.api.calls_of("handshakes") for x in c["devices"]}
     assert int(w.twin(d)) in asked
+
+
+def test_the_aim_is_the_target_of_a_window_only(make):
+    """Цель в файле без окна — не переезд; окно, заведённое под новое поколение, несёт цель и до включения, и во время;
+    после завершения цели нет."""
+    w = make(supply=(2, PROTO), host=host_fake(applied=1, target=2))
+    assert w.migration.generation().aim is None, "залежалая цель без окна названа переездом сменой ядра"
+    w.prepared()
+    assert w.migration.generation().aim == 2, "до включения цель окна не видна"
+    w.dev(w.user(700, "Ann"))
+    with w.admin_as():
+        w.migration.start()
+    assert w.migration.generation().aim == 2
+    _admin(w, w.migration.finish)
+    assert w.migration.generation().aim is None

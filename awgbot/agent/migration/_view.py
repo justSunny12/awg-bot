@@ -16,7 +16,6 @@ from typing import Final, Iterable, NoReturn
 
 from awgbot.agent.devices.model import Device
 from awgbot.agent.migration._ctx import Ctx
-from awgbot.agent.migration.model import Side
 from awgbot.agent.peers.model import Iface
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -39,11 +38,6 @@ def raise_failed(why: str, **data: object) -> NoReturn:
 def main(c: Ctx) -> Iface:
     ifaces = c.peers.ifaces()
     return next((i for i in ifaces if i.role == "main"), ifaces[0])
-
-
-def side(i: Iface) -> Side:
-    """Интерфейс стороной переезда: порт конфига, а не прочитан — заявленный установкой."""
-    return Side(interface=i.name, port=i.port if i.port is not None else i.declared, subnet=i.subnet)
 
 
 def window(c: Ctx) -> Iface | None:
@@ -138,5 +132,5 @@ def moved(p: Pairs, hs: dict[int, Moment | None], origin: int) -> bool:
 
 
 __all__ = ["CHUNK", "IF_CANDIDATES", "LIVE_DAYS", "Pairs", "failed", "handshakes", "live", "main", "migratable",
-           "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "shown", "side", "window",
+           "moved", "moved_people", "pairs", "prefix_of", "raise_failed", "shown", "window",
            "window_name"]

@@ -19,7 +19,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import IfName, Min, Moment, Net4, Port
+from awgbot.proto.types import IfName, Min, Moment, Port
 
 Count = Annotated[int, Min(0)]
 
@@ -29,30 +29,20 @@ Stage = Literal["off", "preparing", "prepared", "running"]
 # почему переезд по кнопке сейчас не затеять: generation — идёт переезд на новое поколение ядра, он
 # начат сменой ядра и завершится первым; running — переезд уже идёт; prepared — второй интерфейс уже
 # поднят (начать или отменить); preparing — второй интерфейс как раз поднимается
+# Blocker — только данные отказа `failed{why: blocked}` (`data.blocked`); в состоянии его нет: без службы хоста он
+# повторял бы `stage`
 Blocker = Literal["generation", "running", "prepared", "preparing"]
 
 
 @dataclass(frozen=True)
-class Side:
-    """Сторона переезда — интерфейс: имя, порт приёма (порт конфига, а не прочитан — заявленный установкой; `None` —
-    не узнать) и подсеть пользователей."""
-    interface: IfName
-    port: Port | None
-    subnet: Net4
-
-
-@dataclass(frozen=True)
 class MigrationState:
-    """`main` — основной интерфейс, `window` — второй (`None` — не поднят): что меняет переезд — две его стороны;
-    `generation` — поколение ядра, на которое идёт переезд, затеянный сменой ядра (`None` — затеян кнопкой или не
-    идёт); `restart` — интерфейс, ставший основным при завершении и ждущий перезапуска службы (`None` — не ждёт);
-    `restart_at` — когда агент перезапустит службу сам. Второй интерфейс читают `peers` и `traffic` (перечень
-    интерфейсов обхода) — портом `peers.Window`, не этим чтением."""
+    """Что агент знает о переезде сам, без службы хоста. `stage` — стадия; `window` — имя второго интерфейса
+    (`None` — не заведён); `restart` — интерфейс, ставший основным при завершении и ждущий перезапуска службы
+    (`None` — не ждёт); `restart_at` — когда агент перезапустит службу сам. Фактов хоста здесь нет: поколение ядра
+    и цель окна — `generation`, порт и подсеть интерфейсов — `peers.ifaces_strict`. Затеять переезд кнопкой можно
+    при `stage == "off"`; почему нельзя — называет отказ `prepare` (`data.blocked`)."""
     stage: Stage
-    blocked: Blocker | None
-    main: Side
-    window: Side | None = None
-    generation: Count | None = None
+    window: IfName | None = None
     restart: IfName | None = None
     restart_at: Moment | None = None
 
@@ -95,11 +85,13 @@ class PreparePlan:
     (`None` — свободного нет); `port` — названный порт (`None` — не назван: случайный высокий выберет служба хоста);
     `port_free` — названный порт не занят ни конфигом AWG, ни другим слушателем хоста (не назван — истина; занятость
     слушателями не узнать — судится только по конфигам AWG); `subnet_prefix` — названная подсеть, если она годна и
-    свободна, иначе первая свободная (`None` — свободной нет)."""
+    свободна, иначе первая свободная (`None` — свободной нет); `subnet_free` — названная подсеть годна и свободна (не названа — истина);
+    ложно — `prepare` с теми же аргументами откажет `subnet`, а `subnet_prefix` называет первую свободную взамен."""
     interface: IfName | None
     port: Port | None
     port_free: bool
     subnet_prefix: SubnetPrefix | None
+    subnet_free: bool
 
 
 @dataclass(frozen=True)
@@ -169,10 +161,13 @@ class Generation:
     хоста `/etc/awg-bot/awg.state`, операция службы хоста `host.awg_gen` — сторона хоста этого
     модуля); `target` — поколение, которое несёт поставка; `pending` — ядро нового поколения
     ждёт переезда (второй интерфейс заводит подготовка, она же пишет цель). Цель модуль пишет
-    сам — при подготовке, `applied` — на финале (`host.awg_gen_put`)."""
+    сам — при подготовке, `applied` — на финале (`host.awg_gen_put`). `aim` — поколение, под которое заведено окно: цель
+    в файле поколения хоста, пока второй интерфейс заведён и цель новее `applied`; `None` — окна нет или оно затеяно
+    кнопкой. Переезд с `aim` затеян сменой ядра: его нельзя отменить (`cancel` → `blocked: generation`)."""
     applied: Count
     target: Count
     pending: bool
+    aim: Count | None = None
 
 
 RESTART_AFTER_S: Final = 60                              # перезапуск службы — через столько секунд после завершения

@@ -165,9 +165,12 @@ def test_the_start_plan_is_what_the_start_does(w):
 
 def test_the_prepare_plan_names_what_the_prepare_takes(w):
     plan = w.migration.prepare_plan()
-    assert (plan.interface, plan.port, plan.port_free) == (NEXT, None, True) and plan.subnet_prefix
+    assert (plan.interface, plan.port, plan.port_free, plan.subnet_free) == (NEXT, None, True, True)
+    assert plan.subnet_prefix
     named = w.migration.prepare_plan(51999, "203.0.113")
-    assert (named.port, named.port_free, named.subnet_prefix) == (51999, True, "203.0.113")
+    assert (named.port, named.port_free, named.subnet_prefix, named.subnet_free) == (51999, True, "203.0.113", True)
+    taken = w.migration.prepare_plan(None, "192.0.2")
+    assert taken.subnet_free is False, "занятая подсеть названа свободной"
     assert w.migration.prepare_plan(None, "192.0.2").subnet_prefix == plan.subnet_prefix, \
         "занятая подсеть названа как та, что возьмёт подготовка"
     with w.admin_as():
