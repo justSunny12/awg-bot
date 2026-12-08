@@ -2,7 +2,7 @@
 
 Что взято из договора: `firewall/api.py` — протоколы `Inbound` и `Table` (`Api` сервера — оба), порт у себя
 `Sshd` (`sshaccess`); нужды —
-`devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin()`, `slots.fw_links()`,
+`devices.admin_addresses()`, `peers.ifaces()`, `peers.heads()`, `resolver.admin_state()`, `slots.fw_links()`,
 `channel_ports()`, `lan_space()`, `channel_touch()`, `smb_sync()`; сторона хоста — `fw.host_put`,
 `host_state`, `host_set`, `host_accepted`, `host_render`, `route.default_devs`, `host.fw_rivals`; такт
 `firewall.sync` (период `monitor`); исполнения
@@ -33,7 +33,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Admin
+from awgbot.agent.resolver.model import AdminState
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import ChannelPorts, LinkFact
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
@@ -160,7 +160,7 @@ class World:
         self.peers.answer_with("ifaces", self._ifaces)
         self.peers.answer_with("heads", self._heads)
         self.resolver = fake(resolver_api.Api)
-        self.resolver.answer("admin", Admin(addr="10.8.0.53", installed=False, serving=None))
+        self.resolver.answer("admin_state", AdminState(addr="10.8.0.53", installed=False))
         self.slots = fake(slots_api.Api)
         self.slots.answer_with("fw_links", lambda: list(self.links))
         self.slots.answer("channel_ports", ChannelPorts(port=None, extra=[]))

@@ -95,7 +95,7 @@ class Gather:
         extra_ports = tuple(int(p) for p in chan.extra if int(p) and int(p) != channel) if link_ifs else ()
         skip = set(tunnel_ifs) | set(link_ifs)
         wan = tuple(d for d in dict.fromkeys(self._wan()) if d not in skip and _IFNAME.fullmatch(d))
-        admin = self._resolver.admin()
+        admin = self._resolver.admin_state()                # без пробы: сборке ответ резолвера не нужен
         if admin.installed is None:
             dns4 = None if accepted is None or accepted.admin_dns4 is None else str(accepted.admin_dns4)
         else:

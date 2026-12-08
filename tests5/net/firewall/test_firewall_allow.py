@@ -13,13 +13,25 @@ import threading
 import pytest
 
 from awgbot.agent.firewall.spec.allow import allowed
+from awgbot.agent.firewall.spec.resolve import Remembered
 
 MAIN, MOVING = "10.8.0.0/24", "10.8.1.0/24"
 WAIT_S = 5                                                  # предохранитель: без него сломанный тест висел бы
 
 
-def _none(name: str) -> list[str]:
-    return []
+def _none(names):
+    return {n: [] for n in names}
+
+
+class _Port:
+    """Порт имён `_net.Names` поверх функции теста."""
+
+    def __init__(self, fn) -> None:
+        self.resolve = fn
+
+
+def _many(fn):
+    return Remembered(_Port(fn), monotonic=lambda: 0.0).resolve_many
 
 
 def _held() -> dict[str, list[str]]:
@@ -49,7 +61,7 @@ def test_the_names_of_the_list_are_resolved_at_once():
             return []
         return [names[name]]
 
-    got = allowed(list(names), resolve, _held, [MAIN])
+    got = allowed(list(names), _many(resolve), _held, [MAIN])
     assert got.bad == []
     assert got.hosts == {n: [f"{a}/32"] for n, a in names.items()}
 
@@ -64,7 +76,8 @@ def test_answers_out_of_order_keep_the_order_of_the_list():
         later.set()
         return [] if name == "b.example.org" else ["192.0.2.9"]
 
-    got = allowed(["a.example.org", "c.example.org", "b.example.org", "a.example.org"], resolve, _held, [MAIN])
+    got = allowed(["a.example.org", "c.example.org", "b.example.org", "a.example.org"], _many(resolve), _held,
+                  [MAIN])
     assert got.bad == ["a.example.org", "b.example.org", "a.example.org"]
     assert list(got.hosts) == ["c.example.org"] and got.v4 == ["192.0.2.9/32"]
 
@@ -74,4 +87,4 @@ def test_a_refusal_of_the_resolver_goes_up_as_before():
         raise RuntimeError(name)
 
     with pytest.raises(RuntimeError):
-        allowed(["a.example.org", "b.example.org"], resolve, _held, [MAIN])
+        allowed(["a.example.org", "b.example.org"], _many(resolve), _held, [MAIN])

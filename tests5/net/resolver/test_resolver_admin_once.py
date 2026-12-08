@@ -2,7 +2,8 @@
 
 Цена ошибки: после первой постановки правило «:53 резолвера администратора — только его устройствам» встаёт лишь
 ближайшим тактом сверки — до него записи сервисов локальных сетей отвечают любому устройству туннеля; запись при
-каждой постановке будила бы сверку на каждом старте; «не узнать» принималось бы за «впервые»; негодная настройка
+каждой постановке будила бы сверку на каждом старте; при «не узнать» побудка пропускалась бы, хотя резолвер мог
+встать впервые; негодная настройка
 адреса даёт строку журнала на каждую сборку таблицы и каждый такт без конца.
 """
 from __future__ import annotations
@@ -47,8 +48,9 @@ def test_an_installed_resolver_commits_nothing(tmp_path):
     assert _owners_after_step(tmp_path, _host(installed=True)) == []
 
 
-def test_an_unknown_state_is_not_a_first_install(tmp_path):
-    assert _owners_after_step(tmp_path, _host(installed=None)) == []
+def test_an_unknown_state_wakes_the_sync_too(tmp_path):
+    seen = _owners_after_step(tmp_path, _host(installed=None))
+    assert any("resolver" in o for o in seen), "прежнее состояние не узнать — побудка пропущена"
 
 
 def _warnings(caplog) -> int:

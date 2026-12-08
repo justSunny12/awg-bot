@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, internal, rule
-from awgbot.agent.resolver.model import Admin, Decision, Digest, Dns, Records, Users
+from awgbot.agent.resolver.model import Admin, AdminState, Decision, Digest, Dns, Records, Users
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Net4
 
@@ -86,6 +86,13 @@ class Api(Protocol):
 
     @read
     @internal
+    def admin_state(self) -> AdminState:
+        """Адрес и поставлен ли — те же, что в `admin()`, без пробы: тем, кому ответ резолвера не нужен (сборка
+        таблицы файервола; проба молчащего резолвера длиннее потолка чтения). Ходит к службе хоста
+        (`dns.admin_state`); её отказ — `installed = None`."""
+
+    @read
+    @internal
     def admin_addr(self) -> Addr4:
         """Адрес резолвера администратора в туннеле — тот же, что в `admin()`, без похода к службе хоста и без
         пробы: тем, кому нужен только адрес (он занят в пространстве адресов туннеля). Мгновенная."""
@@ -99,6 +106,6 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
-                         "moving_promote", "moving_cancel", "admin", "admin_addr",
+                         "moving_promote", "moving_cancel", "admin", "admin_state", "admin_addr",
                          "admin_records_put"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

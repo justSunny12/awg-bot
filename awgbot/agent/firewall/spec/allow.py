@@ -10,15 +10,14 @@
 подсетей (окно переезда) легла бы за пределы каждой, а такую запись служба хоста отвергает вместе со всей
 таблицей.
 
-Имена спрашиваются разом, каждое в своём потоке: срок порта — на одно имя, и подряд N молчащих имён стоили
-бы N сроков — чтение списка и такт сверки упирались бы в свой потолок уже на двух.
+Имена спрашиваются одним вызовом за весь список (`Remembered.resolve_many`): порядок ответов — порядок
+списка, отказ — наверх.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
@@ -27,11 +26,8 @@ from awgbot.common.nets import classify, noverlap
 
 log = logging.getLogger("awgbot.agent.firewall")
 
-Resolve = Callable[[str], Sequence[str]]               # имя → его адреса; пусто — не разрешилось
+Resolve = Callable[[Sequence[str]], Mapping[str, Sequence[str]]]   # имена → их адреса; пусто — не разрешилось
 Held = Callable[[], Mapping[str, Sequence[str]]]       # имя → адреса, с которыми оно стоит в принятой таблице
-
-_WORKERS = 32                                          # потоков на разрешение имён одного списка
-
 
 def shape(entry: object) -> EntryShape | None:
     """Чем запись не адрес, не сеть и не имя; `None` — запись по форме."""
@@ -88,14 +84,6 @@ def _nets(raw: Iterable[str]) -> list[str]:
     return out
 
 
-def _resolve_all(names: Sequence[str], resolve: Resolve) -> dict[str, list[str]]:
-    """Адреса каждого имени; имена — разом. Отказ `resolve` — наверх, как и при вызове по одному."""
-    if len(names) < 2:
-        return {n: list(resolve(n)) for n in names}
-    with ThreadPoolExecutor(max_workers=min(len(names), _WORKERS), thread_name_prefix="awg-fw-allow") as pool:
-        return {n: list(got) for n, got in zip(names, pool.map(resolve, names))}
-
-
 def _tunnel(v4: Iterable[str], tunnel: Sequence[ipaddress.IPv4Network]) -> list[str]:
     inner: list[str] = []
     for t in tunnel:
@@ -118,14 +106,14 @@ def allowed(entries: Iterable[object], resolve: Resolve, held_hosts: Held, tunne
             items.append(classify(raw))
         except ValueError as e:
             log.warning("firewall.ssh_allow: %s — пропущено", e)
-    answers = _resolve_all(list(dict.fromkeys(val for kind, val in items if kind not in ("4", "6"))), resolve)
+    answers = resolve(list(dict.fromkeys(val for kind, val in items if kind not in ("4", "6"))))
     for kind, val in items:
         if kind == "4":
             v4.append(val)
         elif kind == "6":
             v6.append(val)
         else:
-            ips = answers[val]
+            ips = list(answers[val])
             if not ips:
                 bad.append(val)
                 continue

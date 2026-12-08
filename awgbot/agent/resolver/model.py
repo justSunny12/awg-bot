@@ -53,6 +53,13 @@ class Admin:
 
 
 @dataclass(frozen=True)
+class AdminState:
+    """Резолвер администратора без пробы: адрес в туннеле и поставлен ли (`None` — не узнать)."""
+    addr: Addr4
+    installed: bool | None
+
+
+@dataclass(frozen=True)
 class Record:
     """Сервис локальной сети шлюза для устройств администратора: имя сервиса, метка хоста, адрес и порт."""
     name: Annotated[str, Max(63)]

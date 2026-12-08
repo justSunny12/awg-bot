@@ -6,7 +6,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.resolver.admin import AdminDns
-from awgbot.agent.resolver.model import Admin, Decision, Digest, Dns, Records, Users
+from awgbot.agent.resolver.model import Admin, AdminState, Decision, Digest, Dns, Records, Users
 from awgbot.agent.resolver.users import UsersDns
 from awgbot.proto.types import Addr4, IfName, Net4
 
@@ -57,6 +57,9 @@ class Resolver:
 
     def admin(self) -> Admin:
         return self._admin.admin()
+
+    def admin_state(self) -> AdminState:
+        return self._admin.state()
 
     def admin_addr(self) -> Addr4:
         return self._admin.addr()

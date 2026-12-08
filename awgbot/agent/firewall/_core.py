@@ -79,7 +79,7 @@ class Core:
         """Список входа адресами — без прочих фактов таблицы: имена, удержанные адреса принятой, туннельные
         записи."""
         held = _held(self.host.accepted())
-        return spec_allow.allowed(self.allow(), self.names.resolve, lambda: held, self.gather.tunnel_nets())
+        return spec_allow.allowed(self.allow(), self.names.resolve_many, lambda: held, self.gather.tunnel_nets())
 
     def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None) -> spec_build.Spec:
         """Таблица по фактам и настройкам; `allow`, `filter` — вместо настроек. Факт не узнать —
@@ -88,7 +88,7 @@ class Core:
         f = self.gather.facts(accepted)
         held = _held(accepted)
         entries = list(allow) if allow is not None else self.allow()
-        a = spec_allow.allowed(entries, self.names.resolve, lambda: held, f.tunnel_nets4)
+        a = spec_allow.allowed(entries, self.names.resolve_many, lambda: held, f.tunnel_nets4)
         sshd = self.sshd.get().listening()
         return spec_build.build(f, a, filter=self.enabled() if filter is None else bool(filter),
                                 ssh_port=self.ssh_port(), open_tcp=self.open_tcp(), open_udp=self.open_udp(),

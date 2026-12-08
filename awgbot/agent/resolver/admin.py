@@ -23,7 +23,8 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import _common
 from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver._net import Net
-from awgbot.agent.resolver.model import ADMIN_DEFAULT, ADMIN_DNS, NOT_INSTALLED, RECORD, Admin, Digest, Record
+from awgbot.agent.resolver.model import (ADMIN_DEFAULT, ADMIN_DNS, NOT_INSTALLED, RECORD, Admin, AdminState, Digest,
+                                         Record)
 from awgbot.agent.resolver.store import Store
 from awgbot.core.dns.model import SmbService
 from awgbot.proto import events as ev
@@ -70,25 +71,28 @@ class AdminDns:
             log.info("резолвер администратора: состояние не прочитано: %s", e)
             return None
 
+    def state(self) -> AdminState:
+        return AdminState(addr=self.addr(), installed=self._installed())
+
     def admin(self) -> Admin:
-        addr = self.addr()
-        installed = self._installed()
+        st = self.state()
         serving: bool | None = None
-        if installed is not None:
-            serving = installed and self._net.answers(addr)
-        return Admin(addr=addr, installed=installed, serving=serving)
+        if st.installed is not None:
+            serving = st.installed and self._net.answers(st.addr)
+        return Admin(addr=st.addr, installed=st.installed, serving=serving)
 
     def ensure(self) -> bool:
         """Поставить или подтянуть к адресу резолвера пользователей (переезд меняет его), к адресу из
         настройки и к юниту из поставки; служба хоста трогает демон только при изменении конфига или
         юнита. Поставлен впервые — запись своей отметки: до сверки файервола «:53 из туннеля» пускало бы
-        к нему любое устройство."""
+        к нему любое устройство. Прежнее состояние не узнать — тоже запись: лишняя сверка дешевле
+        пропущенной."""
         users = self._host.users_state()
         if not users.installed or not users.listen:
             return False
         before = self._installed()
         _common.ran_ok(self._host.admin_ensure(str(users.listen[0]), self.addr()))
-        if before is False:                              # не узнать — не «впервые»
+        if before is not True:
             self._store.admin_fresh()
         return True
 
