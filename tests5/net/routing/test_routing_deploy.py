@@ -20,9 +20,14 @@ from awgbot.agent.routing.access.subject import working
 from awgbot.agent.routing.live import active as active_mod
 from awgbot.agent.routing.model import DeployStep
 from awgbot.agent.kernel.sched import OnStart
+from awgbot.agent.serve import ACTORS, CLASSES
+from awgbot.core.job.model import Started
 from awgbot.core.route.model import ProvStep
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.errors import ApiError
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.idem import MemoryIdem
+from awgbot.proto.transport.inproc import InProc
 
 from ._make import ON, JOB, slot, two, seen
 
@@ -275,6 +280,70 @@ def test_a_switch_under_a_held_lock_is_busy_switching_and_a_repeat_runs(make, mo
     with w.as_(1):
         w.rt.switch(2)
     assert w.rt.active().slot == 2
+
+
+def test_a_busy_switch_on_the_wire_runs_on_the_repeat_under_the_same_key(make, monkeypatch):
+    """`busy` под ключом действия не хранится: повтор тем же ключом исполняется, а не получает прежний отказ."""
+    w = two(make)
+    monkeypatch.setattr(active_mod, "SWITCH_WAIT_S", 0.01)
+    disp = Dispatcher(classes=CLASSES, primary=frozenset({"bot"}), actor_rules=ACTORS, idem=MemoryIdem())
+    disp.add("routing", routing_api.Api, w.rt, only=frozenset({"switch"}))
+    bot = InProc(disp, client="bot", part="bot", via="agent")
+    took, done = threading.Event(), threading.Event()
+
+    def hold():
+        with w.rt._core.switch:
+            took.set()
+            done.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    took.wait(5)
+    try:
+        with w.as_(1), pytest.raises(RemoteError) as e:
+            bot.call("routing.switch", {"slot": 2}, actor="telegram:1", idem="1:1")
+    finally:
+        done.set()
+        t.join(5)
+    assert (e.value.name, e.value.data.get("why")) == ("busy", "switching")
+    with w.as_(1):
+        bot.call("routing.switch", {"slot": 2}, actor="telegram:1", idem="1:1")
+    assert w.rt.active().slot == 2
+
+
+def test_a_busy_provision_touches_nothing_on_the_host(make):
+    """Ответ `busy` дан по записи до любого хода к службе хоста: значения хоста не переписываются вторым нажатием."""
+    w = make(base_link=None)
+    _accept(w)
+    n0 = len(w.route.journal)
+    with w.as_(1), pytest.raises(ApiError):
+        w.rt.provision()
+    assert w.route.journal[n0:] == []
+
+
+def test_the_record_stands_before_the_job_starts(make):
+    """Запись намерения — до запуска задания: перезапуск агента между ними оставил бы задание без владельца."""
+    w = make(base_link=None)
+    at_start: list[str] = []
+
+    def start(keepalive):
+        at_start.append(w.rt._core.store.get(KEY))
+        return Started(job=JOB)
+    w.route.host.reset("route.provision").answer_with("route.provision", w.route._logged("route.provision", start))
+    _accept(w)
+    assert at_start and json.loads(at_start[0])["state"] == "running"
+
+
+def test_a_failure_with_words_out_of_form_still_sounds_with_its_reason(make):
+    """Шаг и причина не по форме кода в событие не идут, но исход звучит — причиной `reason`."""
+    w = make(base_link=None)
+    w.route.provision_end = ("refused", "Not-A-Code", "Apt Step")
+    _accept(w)
+    w.tick(TICK)
+    (e,) = seen(w, EVT)
+    assert e.variant == "failed" and e.fields["reason"] == "script"
+    assert "step" not in e.fields and "cause" not in e.fields
+    d = _engine(w).deploy
+    assert d is not None and (d.state, d.why) == ("failed", "script")
 
 
 @pytest.mark.parametrize("op, args", [
