@@ -106,10 +106,25 @@ prev_data_expired() {  # 0 — зафиксированный снимок ст�
     [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || return 1
     (( $(prev_data_now) - done_at >= PREV_DATA_DAYS * 86400 ))
 }
+prev_data_stages_gone() {  # всё «рядом» оборванного прохода — прочь: база, настройки, конфиги AWG (каталог — из meta), стороны шлюзов, разделы хоста
+    local awg
+    awg="$(prev_data_get AWGDIR)"
+    prev_data_dir_ok "$awg" || awg=""
+    prev_data_stage_names "$awg" 1
+    prev_data_unstage_dirs
+    prev_host_stages_gone
+    PD_STAGED=0
+}
+prev_data_gone() {  # снимок прочь — каждое снятие снимка идёт здесь
+    # Копии базы, токена бота и закрытых ключей, оставленные «рядом» оборванным возвратом, не
+    # переживают снимок, из которого их разложили
+    prev_data_stages_gone
+    rm -rf "$PREV_DATA"
+}
 prev_data_drop() {  # prev_data_drop ПРИЧИНА — снимок прочь (с прежним кодом в нём; его окружение снимет venv_prune)
     [[ -d "${PREV_DATA:-}" ]] || return 0
     local prev; prev="$(prev_data_get PREV)"
-    rm -rf "$PREV_DATA"
+    prev_data_gone
     log "снимок данных v${prev:-?} убран: $1"
 }
 
@@ -211,7 +226,7 @@ prev_data_take() {  # снимок перед переходом через ве
         || die "снимок данных не снять: нет sha256sum — обновление отменено, возвращаю прежнюю версию"
     awg="$(prev_data_awg_dir)" \
         || die "снимок данных не снять: AWG_CORE_AWG_DIR в $CORE_ENV не по форме — обновление отменено, возвращаю прежнюю версию"
-    rm -rf "$PREV_DATA"
+    prev_data_gone
     # Место — до копирования: база бывает в сотни мегабайт, а раздел с кодом мал.
     # Первая половина (прежним скриптом) этого не проверяла — проверка здесь.
     need="$( { du -sk "$ETC_DIR" 2>/dev/null || true
@@ -231,7 +246,7 @@ prev_data_take() {  # снимок перед переходом через ве
         die "для снимка данных не хватает места в $INSTALL_DIR: нужно $(( (need + PREV_DATA_SPARE_KB + 1023) / 1024 )) МБ, свободно $(( avail / 1024 )) МБ — обновление отменено, возвращаю прежнюю версию"
     fi
     if ! prev_data_copy "$prev" "$new"; then
-        rm -rf "$PREV_DATA"
+        prev_data_gone
         die "снимок данных не снят (копирование отказало) — обновление отменено, возвращаю прежнюю версию"
     fi
     PREV_DATA_NEW=1
@@ -301,9 +316,7 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     ( umask 077; mkdir -p "$DATA_DIR" "$ETC_DIR" )
     # стадия базы — рядом с каталогом данных, а не в нём: каталог данных — агента, и подменить в нём
     # каталог стадии между созданием и копированием root он мог бы; рядом — каталог root, та же ФС
-    PD_STAGE_DB="$(dirname "$DATA_DIR")/.$(basename "$DATA_DIR").prev-data-in.$$"; PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
-    if [[ -n "$awg" ]]; then PD_STAGE_AWG="$(dirname "$awg")/.$(basename "$awg").prev-data-in.$$"; fi
-    if [[ "$sides" == "1" ]]; then PD_STAGE_GW="$GW_SIDES_DIR/.gw-prev-data-in.$$"; fi
+    prev_data_stage_names "$awg" "$sides"
     PD_AWG="$awg"
     prev_data_unstage_dirs
     if ! { mkdir -m 700 "$PD_STAGE_DB" && mkdir -m 700 "$PD_STAGE_ETC" \
@@ -322,6 +335,15 @@ prev_data_stage() {  # всё из снимка — РЯДОМ с местом, 
     PD_STAGED=1
     return 0
 }
+prev_data_stage_names() {  # prev_data_stage_names КАТАЛОГ_AWG СТОРОНЫ → PD_STAGE_*: где лежит «рядом»
+    # Имена без номера процесса: под замком установки проход один, и остаток оборванного прохода
+    # убирают по тем же именам следующая раскладка, ловушка `rollback` и снятие снимка
+    PD_STAGE_DB="$(dirname "$DATA_DIR")/.$(basename "$DATA_DIR").prev-data-in"
+    PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in"
+    PD_STAGE_AWG=""; PD_STAGE_GW=""
+    if [[ -n "$1" ]]; then PD_STAGE_AWG="$(dirname "$1")/.$(basename "$1").prev-data-in"; fi
+    if [[ "$2" == "1" ]]; then PD_STAGE_GW="$GW_SIDES_DIR/.gw-prev-data-in"; fi
+}
 prev_data_unstage_dirs() {  # каталоги «рядом» базы, настроек, конфигов AWG и сторон шлюзов — прочь
     rm -rf ${PD_STAGE_DB:+"$PD_STAGE_DB"} ${PD_STAGE_ETC:+"$PD_STAGE_ETC"} ${PD_STAGE_AWG:+"$PD_STAGE_AWG"} \
         ${PD_STAGE_GW:+"$PD_STAGE_GW"}
@@ -336,6 +358,39 @@ prev_data_stage_refused() {  # строка причины отказа раск
     printf '%s' "данные снимка не легли рядом с нынешними (копирование отказало — проверь свободное место в $DATA_DIR и $(dirname "$ETC_DIR"))"
 }
 
+pd_attrs() {  # pd_attrs ОБРАЗЕЦ КАТАЛОГ — режим и владелец каталога — как у образца
+    local mode own
+    mode="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null)" || return 1
+    own="$(stat -c %u:%g "$1" 2>/dev/null || stat -f %u:%g "$1" 2>/dev/null)" || return 1
+    chmod "$mode" "$2" && chown "$own" "$2"
+}
+prev_data_etc_over() {  # prev_data_etc_over СТАДИЯ — настройки из стадии поверх нынешних, затем лишнее прочь; 1 — легло не всё
+    local stage="$1" src rel dst rc=0
+    local -a list=()
+    # списки — целиком до переноса: обход каталога, из которого уносят файлы, пропускал бы их
+    while IFS= read -r -d '' src; do list+=("$src"); done < <(find "$stage" -mindepth 1 -print0 2>/dev/null)
+    # сверху вниз: каталог заводится или приводится к снимку раньше, чем в него ложатся файлы
+    for src in ${list[@]+"${list[@]}"}; do
+        rel="${src#"$stage"/}"; dst="$ETC_DIR/$rel"
+        if [[ -d "$src" && ! -L "$src" ]]; then
+            if [[ -L "$dst" || ( -e "$dst" && ! -d "$dst" ) ]]; then rm -f "$dst" || { rc=1; continue; }; fi
+            { [[ -d "$dst" ]] || mkdir "$dst"; } && pd_attrs "$src" "$dst" || rc=1
+            continue
+        fi
+        # каталог на месте принял бы файл внутрь себя: не снялся — файл не кладём
+        if { [[ -L "$dst" || ! -d "$dst" ]] || rm -rf "$dst"; } && mv -f "$src" "$dst"; then continue; fi
+        rc=1
+    done
+    # снизу вверх: прочь всё, чего в снимке нет (файлы и каталоги, заведённые новой версией)
+    list=()
+    while IFS= read -r -d '' dst; do list+=("$dst"); done < <(find "$ETC_DIR" -mindepth 1 -depth -print0 2>/dev/null)
+    for dst in ${list[@]+"${list[@]}"}; do
+        rel="${dst#"$ETC_DIR"/}"
+        if [[ ! -e "$PREV_DATA/etc/$rel" && ! -L "$PREV_DATA/etc/$rel" ]]; then rm -rf "$dst"; fi
+    done
+    return "$rc"
+}
+
 prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — после prev_data_stage: нынешнее прочь, разложенное на место, хост — к нему (службы стоят); 1 — легло не всё
     # КАК_С_ОБНОВЛЕНИЕМ — что возвращённая база знает об обновлении, с которого её сняли
     # (prev_data_updates_settle): пусто — как есть (ловушка второй половины: итог
@@ -344,7 +399,7 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
     # carry — ход набора нынешней базы (откат набора: итог — причина набора)
     local how="${1:-}"
     local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
-    local stage_gw="$PD_STAGE_GW" changed="" name dst
+    local stage_gw="$PD_STAGE_GW" changed="" name dst list
     PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
@@ -354,18 +409,30 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         iface_kernel_drop_extra "$awg"
         iface_fixed_halt "$awg" "$changed"           # обвязка шлюза: вернувшийся конфиг сама не возьмёт
     fi
-    # база: нынешние файлы прочь (хвост -wal новой версии поверх прежней базы её испортил бы)
-    prev_data_db_files | while IFS= read -r f; do rm -f "$f"; done || true
+    # База — поверх, без мига «базы нет»: прежний код над пустым каталогом завёл бы её заново. Сначала
+    # хвосты нынешней (-wal, -shm, -journal новой версии поверх прежней базы её испортили бы), затем
+    # файлы снимка переименованием поверх, затем файлы базы, которых в снимке нет (база, заведённая
+    # после шага схемы без базы). Между шагами на месте бывает база новой версии без хвоста — прежний
+    # код её не откроет (номер схемы) и пустой не заведёт
+    for f in "$DATA_DIR"/*.db-*; do
+        if [[ -f "$f" ]]; then rm -f "$f"; fi
+    done
     for f in "$stage_db"/* "$stage_db"/.[!.]*; do
         if [[ -e "$f" ]]; then mv -f "$f" "$DATA_DIR/" || rc=1; fi
     done
     if [[ -n "$stage_db" ]]; then rm -rf "$stage_db"; fi
-    # настройки — целиком: файлы, досеянные новой версией, прежней не нужны
-    find "$ETC_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-    for f in "$stage_etc"/* "$stage_etc"/.[!.]*; do
-        if [[ -e "$f" ]]; then mv -f "$f" "$ETC_DIR/" || rc=1; fi
-    done
-    if [[ -n "$stage_etc" ]]; then rm -rf "$stage_etc"; fi
+    list="$(prev_data_db_files)" || list=""
+    if [[ -n "$list" ]]; then
+        while IFS= read -r f; do
+            if [[ ! -e "$PREV_DATA/db/${f##*/}" ]]; then rm -f "$f"; fi
+        done <<< "$list"
+    fi
+    # Настройки — поверх, лишнее после: core/core.env не исчезает ни на миг — без него юнит службы
+    # хоста (EnvironmentFile=) не исполняет и ExecStartPre, которым возврат доводится
+    if [[ -n "$stage_etc" ]]; then
+        prev_data_etc_over "$stage_etc" || rc=1
+        rm -rf "$stage_etc"
+    fi
     # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком. Сначала
     # файлы снимка поверх, затем лишнее прочь: конфиг, который есть и в снимке, и на месте, не исчезает ни на
     # миг — юнит, который в этот момент запускается сам (у шлюза — обвязка при загрузке), читает его когда угодно
@@ -386,14 +453,15 @@ prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — пос
         done < <(find "$awg" -mindepth 1 -maxdepth 1 -print0 2>/dev/null || true)
     fi
     # выданные стороны шлюзов: ключи линка в них — пара к конфигам линков из снимка
+    # поверх, затем лишнее прочь: сторона, которая есть и в снимке, и на месте, не исчезает ни на миг
     if [[ -n "$stage_gw" ]]; then
-        for f in "$GW_SIDES_DIR"/gw-*.conf*; do
-            if [[ -f "$f" || -L "$f" ]]; then rm -f "$f"; fi
-        done
         for f in "$stage_gw"/gw-*.conf*; do
             if [[ -e "$f" ]]; then mv -f "$f" "$GW_SIDES_DIR/" || rc=1; fi
         done
         rm -rf "$stage_gw"
+        for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+            if [[ -f "$f" || -L "$f" ]] && [[ ! -e "$PREV_DATA/gw/${f##*/}" && ! -L "$PREV_DATA/gw/${f##*/}" ]]; then rm -f "$f"; fi
+        done
     fi
     # Снимок с хоста, где пользователей частей ещё не было: база и настройки в нём — root. Владельцы — до
     # шагов ниже: порт sshd и отметки обновления в них читает и пишет пользователь агента
@@ -419,7 +487,8 @@ prev_data_seal() {  # prev_data_seal КАТАЛОГ_КОДА [ОКРУЖЕНИЕ
     rm -rf "$PREV_DATA/code"
     if ! mv "$code" "$PREV_DATA/code"; then
         warn "прежний код не перенесён в снимок данных — снимок убран, awg-bot rollback недоступен"
-        rm -rf "$PREV_DATA" "$code"
+        prev_data_gone
+        rm -rf "$code"
         return 0
     fi
     ( umask 077; printf 'ENV=%s\nDONE=%s\n' "$env" "$(prev_data_now)" >> "$PREV_DATA/meta" )
@@ -474,7 +543,8 @@ cmd_rollback() {  # rollback | rollback --forget
     [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
     jobs_probe "ничего не изменилось; повтори позже" || { update_unlock; die "$JOBS_WHY"; }
-    trap 'rm -f "$UPDATE_RUNNING"' EXIT
+    # до останова служб возврат прерывать можно: разложенное «рядом» (копии базы, токена, ключей) — прочь
+    trap 'prev_data_stages_gone; rm -f "$UPDATE_RUNNING"' EXIT
     # под замком — заново: пока ждали слово, сторож или следующее обновление могли решить своё
     [[ -f "$PREV_DATA/meta" && "$(prev_data_get PREV)" == "$prev" ]] && prev_data_source \
         || die "снимок данных v$prev за это время убран — откат отменён, ничего не менялось"
@@ -503,7 +573,7 @@ cmd_rollback() {  # rollback | rollback --forget
     fi
     prev_data_put none || rc=1                       # намеренный возврат: в возвращённой базе обновления нет
     if [[ "$rc" -eq 0 ]]; then
-        rm -rf "$PREV_DATA"
+        prev_data_gone
     else
         warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
     fi
@@ -548,7 +618,7 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
        || { ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; }; then
         die "снимок данных за это время сменился — ничего не менялось"
     fi
-    rm -rf "$PREV_DATA"
+    prev_data_gone
     venv_prune                             # прежнее окружение держал только снимок
     rm -f "$UPDATE_RUNNING"
     ok "снимок данных v${prev:-?} убран — вернуться на v${prev:-?} больше нельзя"
@@ -568,7 +638,7 @@ cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; �
         return 0
     fi
     if ! update_lock -n; then echo "busy"; return 0; fi
-    rm -rf "$PREV_DATA"
+    prev_data_gone
     venv_prune
     rm -f "$UPDATE_RUNNING"
     echo "dropped ${prev:-?}"

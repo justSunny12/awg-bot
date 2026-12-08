@@ -161,13 +161,28 @@ ph_snapped() {  # «КЛЮЧ БЫЛ КАТАЛОГ ШАБЛОН…» по стр
     done < "$PREV_DATA/meta"
 }
 
+# Имена «рядом» — без номера процесса: под замком установки проход один, и остаток оборванного
+# прохода убирают по тем же именам следующая раскладка и снятие снимка (prev_host_stages_gone)
 ph_stage_of() {  # ph_stage_of КАТАЛОГ ШАБЛОНЫ → где лежит «рядом» этого раздела
     if [[ "$2" == "-" ]]; then
-        printf '%s/.%s.prev-data-in.%s' "$(dirname "$1")" "$(basename "$1")" "$$"
+        printf '%s/.%s.prev-data-in' "$(dirname "$1")" "$(basename "$1")"
     else
         # скрытый каталог внутри: службы читают из этих каталогов только файлы по маске
-        printf '%s/.awg-bot-prev-data-in.%s' "$1" "$$"
+        printf '%s/.awg-bot-prev-data-in' "$1"
     fi
+}
+ph_old_of() { printf '%s/.%s.prev-data-out' "$(dirname "$1")" "$(basename "$1")"; }   # куда уходит нынешний каталог целиком
+
+prev_host_stages_gone() {  # каталоги «рядом» всех разделов перечня этой роли — прочь, разложены они или нет
+    local key dir rest list
+    PH_STAGES=""
+    list="$(prev_host_files)"
+    [[ -n "$list" ]] || return 0
+    while read -r key dir rest; do
+        rm -rf "$(ph_stage_of "$dir" "$rest")"
+        if [[ "$rest" == "-" ]]; then rm -rf "$(ph_old_of "$dir")"; fi
+    done <<< "$list"
+    return 0
 }
 
 prev_host_unstage() {  # каталоги «рядом» — прочь
@@ -185,15 +200,16 @@ prev_host_stage() {  # файлы снимка — рядом с местом; 1
     [[ -n "$list" ]] || return 0
     while read -r key had dir rest; do
         stage="$(ph_stage_of "$dir" "$rest")"
+        # Остаток оборванного прохода — прочь до любого решения: имя постоянное, и стадию раздела,
+        # по которому класть нечего, prev_host_put иначе взял бы за свою и положил на место
+        rm -rf "$stage"
         if [[ "$rest" == "-" ]]; then
             [[ "$had" == "1" ]] || continue
-            rm -rf "$stage"
             PH_STAGES="$PH_STAGES$stage"$'\n'
             mkdir -p "$(dirname "$dir")" && cp -a "$PREV_DATA/host/$key" "$stage" || return 1
             continue
         fi
         [[ -n "$(ls -A "$PREV_DATA/host/$key" 2>/dev/null)" ]] || continue     # в снимке файлов нет — класть нечего
-        rm -rf "$stage"
         PH_STAGES="$PH_STAGES$stage"$'\n'
         mkdir -p "$dir" && mkdir -m 700 "$stage" && cp -a "$PREV_DATA/host/$key"/. "$stage"/ || return 1
     done <<< "$list"
@@ -213,7 +229,7 @@ prev_host_put() {  # нынешние файлы перечня → снимко
             fi
             PH_CHANGED="$PH_CHANGED$key "
             if [[ "$had" == "1" ]]; then
-                old="$(dirname "$dir")/.$(basename "$dir").prev-data-out.$$"
+                old="$(ph_old_of "$dir")"
                 rm -rf "$old"
                 if [[ -d "$dir" ]] && ! mv "$dir" "$old"; then rm -rf "$stage"; rc=1; continue; fi
                 mv "$stage" "$dir" || rc=1

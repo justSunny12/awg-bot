@@ -549,7 +549,7 @@ post_update_rescue() {  # ловушка второй половины обно�
     fi
     if [[ "$back" -eq 1 && "$data_back" -eq 1 ]]; then
         if prev_data_put; then
-            data=1; rm -rf "$PREV_DATA"
+            data=1; prev_data_gone
         else
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
@@ -644,7 +644,7 @@ update_post_return() {  # старт службы с отметкой второ
     fi
     warn "вторую половину обновления до v$ver прервала перезагрузка — возвращаю v$prev"
     # снимок без meta — недоснятый: снимком не считается, а секреты в нём лежат
-    if [[ -d "$PREV_DATA" && ! -f "$PREV_DATA/meta" ]]; then rm -rf "$PREV_DATA"; fi
+    if [[ -d "$PREV_DATA" && ! -f "$PREV_DATA/meta" ]]; then prev_data_gone; fi
     if prev_data_for "$prev" && ! prev_data_sealed; then
         with_data=1; units="nounits"
         if ! prev_data_verify; then
@@ -671,7 +671,7 @@ update_post_return() {  # старт службы с отметкой второ
     if [[ "$with_data" -eq 1 ]]; then
         if prev_data_put; then
             log "данные и юниты v$prev возвращены из снимка"
-            rm -rf "$PREV_DATA"
+            prev_data_gone
         else
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
@@ -940,8 +940,8 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         return 1
     fi
     venv_rollback
-    # Метка отката — сразу за кодом: из ExecStartPre (таймаут 90 с) до
-    # удаления окружения дело может не дойти, а прежнему процессу она нужна. Окно, за
+    # Метка отката — сразу за кодом: из ExecStartPre до удаления окружения дело может
+    # не дойти (обрыв питания, kill -9), а прежнему процессу она нужна. Окно, за
     # которое новая версия не вышла на связь, — в метке: уведомление пишет вернувшийся
     # код, и своё умолчание он назвал бы вместо настроенного окна
     agent_mark_put "$UPDATE_ROLLED" "$(printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}' "$(json_str "$ver")" \
@@ -950,7 +950,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         # исход называет метка отката: отметка ожидания итога в возвращённой базе — прочь
         if prev_data_put pending; then
             log "данные и юниты v$was возвращены из снимка"
-            rm -rf "$PREV_DATA"
+            prev_data_gone
         else
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
@@ -1210,7 +1210,7 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     if [[ "$data" -eq 1 ]]; then
         if prev_data_put carry; then
             log "данные и юниты v${prev:-?} возвращены из снимка"
-            rm -rf "$PREV_DATA"
+            prev_data_gone
         else
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
