@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 
+from awgbot.agent.gw.host.store import Store
 from awgbot.agent.health.model import ALERT_STREAK
 from tests5.bot.screens.kit import world_admin as WA
 from tests5.bot.screens.kit import world_pair as WP
@@ -25,6 +27,9 @@ LIMIT: dict[str, tuple[int, int]] = {"server": (40, 2), "gateway1": (345, 11)}
 # первые такты после сессий — ещё не покой: серии тревог шлюза (длина — `app.monitoring.alert_streak`) после смены
 # итога на последнем такте сессий добирают счёт до своей длины, и каждый их шаг — запись; тот такт — уже первый шаг
 WARM = ALERT_STREAK.default - 1
+# чтения службы хоста за один такт монитора шлюза в покое со всеми соседями роли: строки юнита и пир линка — один раз
+# (обход отдаёт их соседям), конфиги линка и аплинка — по разу (оба читает обход), прочее — не больше раза
+TICK_READS: dict[str, int] = {"link.gw_env": 1, "iface.show": 1, "link.gw_link_get": 2}
 
 
 async def _quiet(p: Pair, ticks: int) -> None:
@@ -63,3 +68,39 @@ async def test_an_idle_pair_calls_the_host_and_writes_its_base_no_more_than_the_
     spent = {name: (after[name][0] - before[name][0], after[name][1] - before[name][1]) for name in after}
     over = {name: got for name, got in spent.items() if got[0] > LIMIT[name][0] or got[1] > LIMIT[name][1]}
     assert not over, f"расход в покое за {TICKS} тактов сверх порога {LIMIT}: {spent}"
+
+
+async def test_an_idle_gateway_tick_reads_each_host_fact_once_with_all_its_neighbours(tmp_path, monkeypatch, sockdir):
+    """Сторож повторов: за такт монитора каждый вид чтения службы хоста — не больше `TICK_READS` (прочее — раз),
+    долг перевыставления из базы не читается вовсе (его нет)."""
+    owed = Store.owed
+    debt: list[int] = []
+
+    def spy(self: Store) -> bool:
+        debt.append(1)
+        return owed(self)
+    monkeypatch.setattr(Store, "owed", spy)
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            w = p.server.world
+            await WA.base(w)
+            await WA.routing(w)
+            await WP.join(p)
+            await WP.alive(p, uplink=True)
+        await _quiet(p, WARM)
+        host = p.gateway.agent.host
+        debt.clear()
+        over: list[dict[str, int]] = []
+        for i in range(3):
+            p.clock.shift(seconds=WP.BEAT_S + 1 + 7 * i)
+            for wires in p.wires.values():
+                wires.beat(p.now())
+            before = len(host.calls)
+            await asyncio.to_thread(p.gateway.agent.tick, "gw.mon.tick")
+            got = Counter(c.op for c in host.calls[before:])
+            extra = {op: n for op, n in got.items() if n > TICK_READS.get(op, 1)}
+            if extra:
+                over.append(extra)
+            await asyncio.to_thread(p.gateway.agent.tick, "gw.mon.push")
+    assert not over, f"такт монитора шлюза в покое перечитывает факты хоста: {over}"
+    assert debt == [], f"такт без долга читал долг перевыставления из базы {len(debt)} раз"

@@ -17,10 +17,10 @@ def _env_unread(scene: Scene) -> None:
 
 def test_an_unread_unit_keeps_the_last_transit_and_says_unread(tmp_path):
     st, scene, _ = lan_stand(tmp_path)
-    before, _ = st.api.observe(probe())
+    before, _ = st.api.observe(probe(scene))
     assert before is not None
     _env_unread(scene)
-    transit, checks = st.api.observe(probe())
+    transit, checks = st.api.observe(probe(scene))
     assert transit == before, "строки юнита не прочитаны — а транзит забыт (для экрана и монитора — «выключен»)"
     assert st.api.state() == before, "прочитанное прошлым тактом стёрто"
     (c,) = checks

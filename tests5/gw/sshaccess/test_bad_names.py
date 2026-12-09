@@ -46,7 +46,7 @@ def test_a_bad_name_in_the_list_is_an_unresolved_name_and_the_walk_goes_on(tmp_p
     names = CodecNames()
     names.answers["ok.example.org"] = ["198.51.100.11"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in")))
+    st.api.follow(scene.probe(table(ports=(22,), ssh_filter=True, chains=("input", "tunnel_in", "ssh_in"))))
     puts = scene.set_puts("ssh_allow4")
     assert puts, "замер сорвался — набор списка не поставлен"
     assert ipaddress.ip_network("198.51.100.11/32") in nets(puts[-1])
@@ -81,7 +81,7 @@ def test_without_a_live_peer_the_server_host_comes_from_the_walk_not_from_the_se
     _no_peer_addr(scene)
     scene.link_host = "198.51.100.77"
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert nets(scene.set_puts("server4")[-1]) == nets(["198.51.100.77"])
     assert scene.gw_host.calls_of("link_conf") == [], "хост сервера взят из секретного конфига линка"
 
@@ -93,7 +93,7 @@ def test_a_server_name_from_the_walk_is_resolved(tmp_path):
     names = Names()
     names.answers["vpn.example.org"] = ["198.51.100.78"]
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=names)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert nets(scene.set_puts("server4")[-1]) == nets(["198.51.100.78"])
 
 
@@ -102,7 +102,7 @@ def test_an_unread_walk_leaves_the_server_set_alone(tmp_path):
     _no_peer_addr(scene)
     scene.link_host = None
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert scene.set_puts("server4") == [], "непрочитанный хост сервера переписал набор"
 
 
@@ -110,5 +110,5 @@ def test_a_live_peer_still_wins(tmp_path):
     scene = Scene(file={"ssh_port": 22})
     scene.link_host = "198.51.100.79"
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    st.api.follow(table(ports=(22,)))
+    st.api.follow(scene.probe(table(ports=(22,))))
     assert nets(scene.set_puts("server4")[-1]) == nets([SERVER])

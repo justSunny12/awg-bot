@@ -1,6 +1,7 @@
 """ctx.py — общее исполнителей модуля gw.sshaccess: файл `firewall.env`, порт как факт, владелец конфига sshd с
 памятью, цепочки таблицы последнего обхода, разрешение имён списка с удержанием прежних адресов, подсети туннеля, хост
-сервера, перевыставление.
+сервера, перевыставление. Подсети туннеля, хост сервера и обвязку (`Around`) такт берёт из обхода `gw.host`
+(`around_of`), вне такта они читаются живьём (`Ctx.around`).
 
 Такт монитора и действия из чата и терминала идут в разных потоках — всё, что пишет файл или таблицу, идёт под
 одним замком модуля (`lock`); факт порта такт снимает под ним же: снятый до замка факт при смене порта из чата в
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.host.model import Reasserted, ReassertWhy, Table
+from awgbot.agent.gw.host.model import Link, LinkPeer, Plumbing, Probe, Reasserted, ReassertWhy, Table
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess._host import Host
 from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S
@@ -26,6 +27,7 @@ from awgbot.agent.sshaccess.model import OwnerKind
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.host.model import SshdOwner
 from awgbot.proto.errors import ApiError, HostCode, HostRefusal
+from awgbot.proto.types import IfAddr4, Net4
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")
 
@@ -159,26 +161,20 @@ class Ctx:
 
     # ── туннель и сервер ─────────────────────────────────────────────────────
     def tunnel_nets(self) -> list[str] | None:
-        """Подсети туннеля шлюза: подсеть пользователей сервера (юнит обвязки) и /30 линка. Не узнать — `None`
+        """Подсети туннеля шлюза живьём: подсеть пользователей сервера (юнит обвязки) и /30 линка. Не узнать — `None`
         (туннельные записи тогда не пересчитываются)."""
         try:
             env = self.gwhost.env()
-            addr = self.gwhost.link().addr
+            link = self.gwhost.link()
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: строки юнита обвязки не прочитаны: %s", e)
             return None
-        out: list[str] = []
-        if env.client_subnet:
-            out.append(str(env.client_subnet))
-        link = nets.net_of(str(addr)) if addr else None
-        if link and link not in out:
-            out.append(link)
-        return out or None
+        return tunnel_known(env.client_subnet, link)
 
     def server_host(self) -> str:
-        """Хост сервера снаружи: адрес второй стороны линка в ядре, запас — хост `Endpoint` стоящего конфига линка по
-        последнему обходу (`gw.host.plumbing().link_host`: несекретное поле, конфиг с ключами ради хоста не читается).
-        Адрес или имя; пусто — не узнать (обход конфиг не прочитал) или конфига, строки `Endpoint` нет."""
+        """Хост сервера снаружи живьём: адрес второй стороны линка в ядре, запас — хост `Endpoint` стоящего конфига
+        линка по последнему обходу (`gw.host.plumbing().link_host`: несекретное поле, конфиг с ключами ради хоста не
+        читается). Адрес или имя; пусто — не узнать (обход конфиг не прочитал) или конфига, строки `Endpoint` нет."""
         try:
             peer = self.gwhost.link_peer()
         except (HostRefused, ApiError):
@@ -190,14 +186,21 @@ class Ctx:
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: адрес сервера не прочитан: %s", e)
             return ""
-        if host is None:
-            log.warning("шлюз: адрес сервера не прочитан: конфиг линка последний обход не прочитал")
-            return ""
-        return str(host)
+        return server_of(None, host)
 
-    def server4(self) -> list[str] | None:
+    def around(self) -> Around:
+        """Факты вокруг модуля для наборов — живьём (включение и выключение фильтра, правка списка вне такта)."""
+        tunnel = self.tunnel_nets()
+        server = self.server_host()
+        try:
+            plumbing: Plumbing | None = self.gwhost.plumbing()
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: обвязка не прочитана: %s", e)
+            plumbing = None
+        return Around(tunnel=tunnel, server=server, plumbing=plumbing)
+
+    def server4(self, host: str) -> list[str] | None:
         """Адреса IPv4 сервера для набора `server4`; хост не узнать — `None` (набор не трогается)."""
-        host = self.server_host()
         if not host:
             return None
         if nets.is_literal(host):
@@ -213,6 +216,58 @@ class Ctx:
         return got
 
 
+@dataclass(frozen=True)
+class Around:
+    """Что наборам с динамикой нужно знать вне файла модуля: подсети туннеля (`None` — не узнать), хост сервера
+    (пусто — не узнать), обвязка — подсети локальной сети (`None` — не прочитана)."""
+    tunnel: list[str] | None
+    server: str
+    plumbing: Plumbing | None
+
+
+def tunnel_of(client_subnet: Net4 | None, addr: IfAddr4 | None) -> list[str] | None:
+    """Подсеть пользователей сервера и /30 линка; ни той, ни другой — `None`."""
+    out: list[str] = []
+    if client_subnet:
+        out.append(str(client_subnet))
+    link = nets.net_of(str(addr)) if addr else None
+    if link and link not in out:
+        out.append(link)
+    return out or None
+
+
+def tunnel_known(client_subnet: Net4 | None, link: Link) -> list[str] | None:
+    """`tunnel_of` по линку обхода: линк (`handshake == "unknown"`) или его адрес (`addr_unread`) не прочитан —
+    `None`, «не узнать», а не «/30 линка нет»: иначе набор туннеля потерял бы адреса /30 до следующего обхода."""
+    if link.handshake == "unknown" or link.addr_unread:
+        log.warning("шлюз: адрес линка обходом не прочитан")
+        return None
+    return tunnel_of(client_subnet, link.addr)
+
+
+def server_of(peer: LinkPeer | None, link_host: str | None) -> str:
+    """Адрес второй стороны линка, запас — хост `Endpoint` конфига линка; конфиг обход не прочитал — пусто."""
+    if peer is not None and peer.addr:
+        return str(peer.addr)
+    if link_host is None:
+        log.warning("шлюз: адрес сервера не прочитан: конфиг линка последний обход не прочитал")
+        return ""
+    return str(link_host)
+
+
+def around_of(probe: Probe) -> Around:
+    """Факты вокруг модуля для наборов — из обхода такта: строки юнита, линк, его пир и обвязка того же обхода, без
+    своих чтений. Строки юнита или адрес линка обход не прочитал — подсети туннеля «не узнать» (набор не трогается),
+    а не «нет»: без /30 линка набор потерял бы его адреса до следующего такта."""
+    env = probe.env
+    if env is None:
+        log.warning("шлюз: строки юнита обвязки обходом такта не прочитаны")
+        tunnel = None
+    else:
+        tunnel = tunnel_known(env.client_subnet, probe.link)
+    return Around(tunnel=tunnel, server=server_of(probe.peer, probe.plumbing.link_host), plumbing=probe.plumbing)
+
+
 def reassert_refusal(got: Reasserted) -> ApiError:
     """Перевыставление обвязки не прошло — отказ общей формы службы хоста (операция `link.gw_reassert`): причина —
     код обвязки, текст системы — отдельно."""
@@ -220,5 +275,5 @@ def reassert_refusal(got: Reasserted) -> ApiError:
     return api_error(HostRefusal(op="link.gw_reassert", code=code, why=got.why, detail=got.detail))
 
 
-__all__ = ["Ctx", "DEFAULT_PORT", "Resolution", "allow_of", "held_port", "owner_kind", "reassert_refusal",
-           "table_port"]
+__all__ = ["Around", "Ctx", "DEFAULT_PORT", "Resolution", "allow_of", "around_of", "held_port", "owner_kind",
+           "reassert_refusal", "server_of", "table_port", "tunnel_known", "tunnel_of"]

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Final
 
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check
-from awgbot.agent.gw.own import canon, status, tick
+from awgbot.agent.gw.own import canon, edits, status, tick
 from awgbot.agent.gw.own import edit as edit_step
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.model import Cmd, Domains, Edited, Item, Own
@@ -26,15 +27,15 @@ class OwnLists:
 
     def edit(self, cmd: Cmd, domains: Domains) -> Edited:
         done = edit_step.edit(self._ctx, cmd, domains)
-        own, _checks = status.status(self._ctx)
+        own, _checks = status.status(self._ctx, edits.lan_on(self._ctx))
         tick.remember(self._ctx, own)            # счётчики на панели — сразу, не с ближайшим тактом
         return done
 
-    def observe(self) -> tuple[Own, tuple[Check, ...]]:
-        return tick.observe(self._ctx)
+    def observe(self, probe: Probe) -> tuple[Own, tuple[Check, ...]]:
+        return tick.observe(self._ctx, probe.env)
 
-    def tick(self) -> None:
-        tick.tick(self._ctx)
+    def tick(self, lan_mode: bool | None) -> None:
+        tick.tick(self._ctx, lan_mode)
 
 
 __all__ = ["OwnLists"]

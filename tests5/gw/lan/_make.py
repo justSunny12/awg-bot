@@ -54,7 +54,7 @@ from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import ListsState
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
 JOB = "0123456789abcdef"
@@ -219,9 +219,19 @@ class Scene:
         return out
 
 
-def probe(*, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
+def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
     """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`;
-    итог прогона обвязки о локальной сети — `lan_if`, `lan_fail` (оба `None` — итог не прочитан)."""
+    итог прогона обвязки о локальной сети — `lan_if`, `lan_fail` (оба `None` — итог не прочитан); строки юнита — то,
+    что сейчас отвечает подставной `gw.host.env` сцены (отказ — обход их не прочитал, `None`), без сцены — сцены по
+    умолчанию (VPN-транзит включён)."""
+    env: Env | None
+    if scene is None:
+        env = Scene(FakeClock())._env()
+    else:
+        try:
+            env = scene.gw_host.env()
+        except (HostRefused, ApiError):
+            env = None
     link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
                 peer="203.0.113.10", month="2026-01", month_rx=0, month_tx=0,                          # type: ignore[arg-type]
                 at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")                                                  # type: ignore[arg-type]
@@ -230,7 +240,7 @@ def probe(*, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
     plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
                         router="192.168.50.1", installed=True, lan_if=lan_if,          # type: ignore[arg-type]
                         lan_fail=lan_fail)
-    return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale())
+    return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale(), env=env, peer=None)
 
 
 def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:

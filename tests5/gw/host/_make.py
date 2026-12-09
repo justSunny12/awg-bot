@@ -62,7 +62,7 @@ def make_probe(clock: FakeClock, *, up: bool = True, alive: bool = True, rx: int
         plumbing=Plumbing(unit=unit, enabled=True, mark="confirmed", lan_addr=LAN_ADDR, router=ROUTER,  # type: ignore[arg-type]
                           installed=True, lan_if=LAN_IF, lan_fail="", lan_nets=(LAN,),  # type: ignore[arg-type]
                           lan_nets6=(LAN6,), contract="1"),
-        checks=(), stale=stale or Stale())
+        checks=(), stale=stale or Stale(), env=None, peer=None)
 
 
 def moment_epoch(moment: str) -> int:

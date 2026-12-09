@@ -2,9 +2,10 @@
 
 Такт (`tick`) и «обновить сейчас» (`refresh`) идут подряд, под замком замера процесса, но без общей транзакции базы:
 обход обвязки (`gw.host.probe`) и факты такта (`gw.host.observed`) → SSH-доступ следует за портом
-(`gw.sshaccess.follow` по таблице того же обхода — второго чтения нет; до сбора проверок, чтобы замер не называл «не
-прошло» то, что ещё не пробовали) → VPN-транзит (`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки
-(`gw.own.observe`) → железо и выход наружу → запись монитора. Каждый сосед пишет свои
+(`gw.sshaccess.follow`; до сбора проверок, чтобы замер не называл «не прошло» то, что ещё не пробовали) → VPN-транзит
+(`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки (`gw.own.observe`) → железо и выход наружу → запись
+монитора. Соседи получают обход целиком (таблица, строки юнита, пир линка, обвязка) — своих чтений тех же фактов в
+такте у них нет; режим VPN-транзита обхода уходит шагу своих списков после такта (`Walk.lan_mode`). Каждый сосед пишет свои
 факты своей короткой транзакцией, и следующий шаг видит их уже записанными (SSH-доступ берёт подсети локальной сети
 из фактов этого же обхода). Общей транзакции нет намеренно: шаги ждут службу хоста и сеть — перевыставление обвязки
 до 90 с, задания помощников, разрешение имён, — и замок записи базы, взятый первой же записью, держался бы всё это
@@ -57,6 +58,7 @@ class Walk:
     """Что увидел обход этого замера, даже если замер потом сорвался: лечению обвязки после такта (`None` — обхода
     не было, лечить нечего)."""
     stale: Stale | None = None
+    lan_mode: bool | None = None        # режим VPN-транзита по строкам юнита обхода (`None` — не прочитаны)
 
 
 def _egress_check(ok: bool, ms: float | None, by: EgressBy) -> Check:
@@ -110,9 +112,10 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             probe: Probe = near.gwhost.probe()
             if walk is not None:
                 walk.stale = probe.stale
+                walk.lan_mode = None if probe.env is None else probe.env.lan_mode
             link = near.gwhost.observed(probe)
             try:
-                _followed, ssh = near.sshaccess.follow(probe.table)
+                _followed, ssh = near.sshaccess.follow(probe)
             except (HostRefused, ApiError) as e:
                 _step("SSH-доступ", e)
                 ssh = ()
@@ -127,12 +130,12 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
                 lan_read = False
             svc: tuple[Check, ...] = ()
             try:
-                _smb, svc = near.svc.observe()
+                _smb, svc = near.svc.observe(probe)
             except (HostRefused, ApiError) as e:
                 _step("сервисы соседних сетей", e)
             own: tuple[Check, ...] = ()
             try:
-                _own, own = near.own.observe()
+                _own, own = near.own.observe(probe)
             except (HostRefused, ApiError) as e:
                 _step("свои списки", e)
             got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())

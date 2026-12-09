@@ -25,8 +25,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
-from awgbot.common import srvaddr
-from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port, WgKey
+from awgbot.proto.types import Bytes, Max, Min, Moment, Port
 
 
 class GwHost:
@@ -90,17 +89,8 @@ class GwHost:
             if e.refusal.code == "failed":
                 return None                                # интерфейса линка в ядре нет
             raise                                          # не узнать — отказ общей формы, а не «интерфейса нет»
-        if len(peers) != 1:
-            return None
-        p = peers[0]
-        host, port = srvaddr.split(p.endpoint)
-        addr = srvaddr.unicast(host)
-        ts = int(p.handshake or 0)
         # «жив» — тем же порогом, что `Link.alive` такта: рукопожатие было и не старше настройки модуля
-        alive = bool(ts) and self._clock.now().timestamp() - ts <= self._prober.max_age()
-        return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
-                        port=Port(port) if addr and port else None,
-                        handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
+        return reads.peer_of(peers, self._clock, self._prober.max_age(), self._clock.now().timestamp())
 
     # ── такт монитора ───────────────────────────────────────────────────────
     def observed(self, probe: Probe) -> Link:

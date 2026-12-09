@@ -71,7 +71,7 @@ def test_a_filter_toggle_with_an_unknown_outcome_is_brought_to_the_setting_by_th
     scene = Scene(file={"ssh_port": 22, "ssh_filter": not on, "ssh_allow": ("192.0.2.10",)})
     scene.reasserts = [Reasserted(state="timeout", why="unsure"), Reasserted(state="done")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
-    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=not on))      # до переключения таблица — по настройке
+    st.api.follow(scene.probe(table(chains=NEW_CHAINS, ssh_filter=not on)))      # до переключения таблица — по настройке
     scene.journal.clear()
     with pytest.raises(ApiError) as e:
         if on:
@@ -79,9 +79,9 @@ def test_a_filter_toggle_with_an_unknown_outcome_is_brought_to_the_setting_by_th
         else:
             fw(st).disable()
     assert _why(e) == ("failed", "timeout") and scene.file.get("ssh_filter") is on
-    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=not on))
+    st.api.follow(scene.probe(table(chains=NEW_CHAINS, ssh_filter=not on)))
     assert scene.reasserted() == ["ssh_filter", "ssh_filter"], "такт не свёл таблицу к настройке фильтра"
-    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=on))
+    st.api.follow(scene.probe(table(chains=NEW_CHAINS, ssh_filter=on)))
     assert scene.reasserted() == ["ssh_filter", "ssh_filter"], "таблица сошлась, а такт перевыставляет"
 
 

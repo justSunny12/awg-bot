@@ -142,7 +142,9 @@ def _unread(ctx: Ctx, digest: str) -> Outcome:
     return Outcome(hash=digest, ok=False, failure=failure)
 
 
-def apply(ctx: Ctx, body: Body) -> Outcome:
+def apply(ctx: Ctx, body: Body, mode: bool | None = None) -> Outcome:
+    """Канон сервера. `mode` — режим VPN-транзита шага такта (отложенный канон: своего чтения нет); не дан — живое
+    чтение (слово сервера вне такта)."""
     digest = clean_hex(body.get("hash"))
     gen = str(body.get("gen") or "")[:32]
     ver = _int(body.get("ver"))
@@ -152,12 +154,12 @@ def apply(ctx: Ctx, body: Body) -> Outcome:
     with ctx.lock:
         with ctx.store.tx():
             _rejected_in(ctx, body.get("rej"))
-        on = edits.lan_on(ctx)
+        on = edits.lan_on(ctx) if mode is None else mode
         if on is None:
             return _unread(ctx, digest)
         if not on:
             return _store(ctx, digest, None, Failure("off"))
-        files = edits.local(ctx)
+        files = edits.local_on(ctx, on)
         if files is None:
             return _store(ctx, digest, None, Failure("no_files"))
         base = ctx.store.obj(BASE)
@@ -190,7 +192,7 @@ def apply(ctx: Ctx, body: Body) -> Outcome:
             if ran.why == "input_write":
                 return _store(ctx, digest, None, Failure("write", broken_of(ran.text), ran.text))
             return _store(ctx, digest, None, Failure("host", "", ran.text or str(ran.why or ran.end)))
-        written = edits.local(ctx)
+        written = edits.local_on(ctx, on)          # режим — тот же, что у сверки выше: одно чтение на применение
         rec["items"] = items if written is None else written
         got = _store(ctx, digest, rec, None)
     log.info("свои списки: применён канон сервера (%s)", got.n)
@@ -216,13 +218,13 @@ def _defer(ctx: Ctx, body: Body) -> Failure | None:
     return Failure("host", "old_plumbing")
 
 
-def retry_deferred(ctx: Ctx) -> Outcome | None:
+def retry_deferred(ctx: Ctx, on: bool | None) -> Outcome | None:
     """Отложенный канон: помощник обновился — применить; VPN-транзит выключили — отложенное теряет смысл (иначе
-    перевыставление без конца); повторять нечего — `None`."""
+    перевыставление без конца); повторять нечего — `None`. `on` — режим VPN-транзита шага после такта (`None` — не
+    узнать: ничего не трогаем)."""
     raw = ctx.store.obj(DEFERRED)
     if not raw:
         return None
-    on = edits.lan_on(ctx)
     if on is None:
         return None
     if not on:
@@ -243,7 +245,7 @@ def retry_deferred(ctx: Ctx) -> Outcome | None:
         ctx.store.put(DEFERRED, None)
     if not raw.get("gen"):
         return None
-    got = apply(ctx, cast(Body, raw))             # записан из тела слова: дерево JSON
+    got = apply(ctx, cast(Body, raw), on)         # записан из тела слова: дерево JSON
     return None if got.skipped else got
 
 

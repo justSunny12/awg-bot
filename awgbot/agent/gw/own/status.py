@@ -64,8 +64,9 @@ def _count(v: object) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
-def status(ctx: Ctx) -> tuple[Own, tuple[Check, ...]]:
-    on = edits.lan_on(ctx)
+def status(ctx: Ctx, on: bool | None) -> tuple[Own, tuple[Check, ...]]:
+    """Состояние и проверка при режиме VPN-транзита `on` (такт — по обходу, правка — живым чтением); не узнать —
+    прежнее состояние и «не прочитано», а не «выключено»."""
     if on is None:
         return own_of(ctx.store.obj(SEEN)), (Check("own_lists", None, "own", note=Note("unread")),)
     if not on:

@@ -26,14 +26,8 @@ awgbot/agent/gw/host/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/host/api.py → awgbot.core.dns.model
 awgbot/agent/gw/host/api.py → nacl
 awgbot/agent/gw/host/model.py → awgbot.agent.wire.*
-awgbot/agent/gw/host/model.py → awgbot.core.dns.model
-awgbot/agent/gw/host/model.py → nacl
 awgbot/agent/gw/lan/api.py → awgbot.agent.wire.*
-awgbot/agent/gw/lan/api.py → awgbot.core.dns.model
-awgbot/agent/gw/lan/api.py → nacl
 awgbot/agent/gw/mon/api.py → awgbot.agent.wire.*
-awgbot/agent/gw/mon/api.py → awgbot.core.dns.model
-awgbot/agent/gw/mon/api.py → nacl
 awgbot/agent/gw/own/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/own/api.py → awgbot.core.dns.model
 awgbot/agent/gw/own/api.py → awgbot.core.lan.model
@@ -41,8 +35,7 @@ awgbot/agent/gw/own/model.py → awgbot.agent.wire.*
 awgbot/agent/gw/own/model.py → awgbot.core.dns.model
 awgbot/agent/gw/own/model.py → awgbot.core.lan.model
 awgbot/agent/gw/sshaccess/api.py → awgbot.agent.wire.*
-awgbot/agent/gw/sshaccess/api.py → awgbot.core.dns.model
-awgbot/agent/gw/sshaccess/api.py → nacl
+awgbot/agent/gw/svc/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/upd/api.py → awgbot.agent.wire.*
 awgbot/agent/gw/upd/api.py → awgbot.core.dns.model
 awgbot/agent/gw/upd/api.py → nacl

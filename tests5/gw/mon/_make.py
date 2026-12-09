@@ -9,8 +9,8 @@
 - соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
-  `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)` / `forget_static()`,
-  `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
+  `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
+  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
@@ -237,6 +237,8 @@ class Scene:
         self.host.answer_with("host.awg_gen", lambda: AwgGen(applied=1, target=None,             # type: ignore[arg-type]
                                                              module_built=MODULE_TAG))
         self.link_unit = "active"                        # ответ `gw.host.unit()`
+        self.lan_mode = True                             # строки юнита: VPN-транзит включён
+        self.env_read = True                             # обход прочитал строки юнита
         self.monotonic: Callable[[], float] = clock.monotonic     # монотонные часы сборки
         self._fakes()
 
@@ -260,9 +262,15 @@ class Scene:
         return Plumbing(unit="active", enabled=True, mark=self.mark, lan_addr=self.lan_addr,             # type: ignore[arg-type]
                         router="192.168.50.1", installed=True, contract=self.contract)  # type: ignore[arg-type]
 
+    def env(self) -> Env:
+        return Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=("10.8.0.2",),          # type: ignore[arg-type]
+                   lan_mode=self.lan_mode, lan_subnets=("192.168.50.0/24",), peer_lan_nets=(),       # type: ignore[arg-type]
+                   resolver="10.8.0.1", channel_port=8787)                                           # type: ignore[arg-type]
+
     def probe(self) -> Probe:
+        """Обход такта: строки юнита — по обстановке (`env_read` ложь — обход их не прочитал)."""
         return Probe(link=self.link(), uplink=self.uplink(), table=self.table, plumbing=self.plumbing(),
-                     checks=self.checks, stale=self.stale)
+                     checks=self.checks, stale=self.stale, env=self.env() if self.env_read else None, peer=None)
 
     def hw(self, static: bool = True) -> HwRaw:
         if not static:                                    # носитель и ядра не читаются вовсе
@@ -305,10 +313,7 @@ class Scene:
         self._on("gw.host", g, "uplink", self.uplink)
         self._on("gw.host", g, "plumbing", self.plumbing)
         self._on("gw.host", g, "link_conf", lambda: LinkConf(conf=STAMP_LINE.format("99") + "[Interface]\n"))
-        self._on("gw.host", g, "env", lambda: Env(client_subnet="10.8.0.0/24", link_if="awg-gw",       # type: ignore[arg-type]
-                                                  admin_ips=("10.8.0.2",), lan_mode=True,            # type: ignore[arg-type]
-                                                  lan_subnets=("192.168.50.0/24",), peer_lan_nets=(),  # type: ignore[arg-type]
-                                                  resolver="10.8.0.1", channel_port=8787))          # type: ignore[arg-type]
+        self._on("gw.host", g, "env", self.env)
         c = self.channel = fake(channel_api.Api)
         self._on("gw.channel", c, "snapshot_put", lambda snapshot: self.put_answer)
         self._on("gw.channel", c, "state", self._state)
@@ -317,18 +322,18 @@ class Scene:
                                                            bot="", bot_name="", lan_virtual=()))
         self._on("gw.channel", c, "traffic", lambda: Traffic(rx=self.ch_rx, tx=self.ch_tx))   # type: ignore[arg-type]
         s = self.sshaccess = fake(gwssh_api.Api)
-        self._on("gw.sshaccess", s, "follow", lambda table: (None, self.ssh_checks))
+        self._on("gw.sshaccess", s, "follow", lambda probe: (None, self.ssh_checks))
         self._on("gw.sshaccess", s, "forget_static", lambda: None)
         ln = self.lan = fake(lan_api.Api)
         self._on("gw.lan", ln, "observe", lambda probe: (None, self.lan_checks))
         self._on("gw.lan", ln, "state", lambda: None)
         o = self.own = fake(own_api.Api)
         own = Own(vpn=0, ru=0, active=False, sync="off", pending=0, broken="", detail="", rejected=())
-        self._on("gw.own", o, "observe", lambda: (own, self.own_checks))
+        self._on("gw.own", o, "observe", lambda probe: (own, self.own_checks))
         self._on("gw.own", o, "state", lambda: own)
-        self._on("gw.own", o, "tick", lambda: None)
+        self._on("gw.own", o, "tick", lambda lan_mode: None)
         v = self.svc = fake(svc_api.Api)
-        self._on("gw.svc", v, "observe", lambda: (None, self.svc_checks))
+        self._on("gw.svc", v, "observe", lambda probe: (None, self.svc_checks))
         self._on("gw.svc", v, "scan", lambda: True)
         self._on("gw.svc", v, "state", lambda: None)
         f = self.cfg = fake(cfg_api.Api)

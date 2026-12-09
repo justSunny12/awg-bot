@@ -10,7 +10,7 @@ awgbot/agent/gw/cfg/model.py → awgbot.agent.wire.gwchan.doc
 awgbot/agent/gw/channel/api.py → awgbot.agent.wire.gwchan.kinds
 awgbot/agent/gw/channel/api.py → awgbot.agent.wire.gwchan.snapshot
 awgbot/agent/gw/host/api.py → awgbot.agent.wire.gwchan.doc
-awgbot/agent/gw/host/model.py → awgbot.agent.wire.gwchan.doc
+awgbot/agent/gw/host/model.py → awgbot.agent.wire.gwchan.vocab
 awgbot/agent/gw/own/model.py → awgbot.agent.wire.gwchan.ownlists
 awgbot/agent/gw/own/model.py → awgbot.core.lan.model
 awgbot/agent/gw/upd/model.py → awgbot.agent.wire.gwchan.reasons

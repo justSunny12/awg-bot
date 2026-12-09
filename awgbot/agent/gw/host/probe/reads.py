@@ -8,21 +8,22 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final
+from typing import Final, Sequence
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
-from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, Mark, NamedSet, Plumbing, SshPort, Table,
-                                        UnitState, Uplink)
+from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, LinkPeer, Mark, NamedSet, Plumbing, SshPort,
+                                        Table, UnitState, Uplink)
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import prints, wgconf
 from awgbot.common import nets, srvaddr
 from awgbot.core.fw.model import GwTable
+from awgbot.core.iface.model import PeerState
 from awgbot.core.link.model import Conf, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute
 from awgbot.core.unit.model import UnitState as CoreUnit
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import SHAPES, Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds
+from awgbot.proto.types import SHAPES, Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds, WgKey
 
 LINK_IF: Final = "awglink"             # интерфейс линка, пока юнит обвязки его не назвал (как у скрипта обвязки)
 RSV_IF: Final = "awgrsv"               # линк к резерву: аплинком не бывает
@@ -213,8 +214,26 @@ def uplink_conf(host: Rig) -> Conf | None:
         return None
 
 
-def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, int, int]) -> Link:
-    """Линк по `iface.show` одним вопросом (рукопожатия и счётчики в нём же), свой адрес — `iface.live_addrs`."""
+def peer_of(peers: Sequence[PeerState], clock: Clock, max_age: int, now: float) -> LinkPeer | None:
+    """Пир линка по ответу `iface.show` на момент `now`: пиров не один — `None`. «Жив» — тем же правилом, что
+    `Link.alive`: рукопожатие было и его возраст в целых секундах не больше настройки модуля (дробный возраст на
+    границе давал бы «линк жив, пир нет» в одном обходе)."""
+    if len(peers) != 1:
+        return None
+    p = peers[0]
+    host, port = srvaddr.split(p.endpoint)
+    addr = srvaddr.unicast(host)
+    ts = int(p.handshake or 0)
+    alive = bool(ts) and max(0, int(now - ts)) <= max_age
+    return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
+                    port=Port(port) if addr and port else None,
+                    handshake=moment_of(clock, ts) if ts else None, alive=alive)
+
+
+def link(host: Ifaces, name: str, clock: Clock, max_age: int,
+         month: tuple[str, int, int]) -> tuple[Link, LinkPeer | None]:
+    """Линк по `iface.show` одним вопросом (рукопожатия и счётчики в нём же), свой адрес — `iface.live_addrs`; пир
+    линка — из того же ответа (соседям такта: второго `iface.show` у них нет). Отказ чтения — пира нет."""
     now = clock.now().timestamp()
     at = clock.moment()
     mon, mrx, mtx = month
@@ -223,14 +242,15 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, 
     except HostRefused as e:
         hs: Handshake = "absent" if e.refusal.code == "failed" else "unknown"
         return Link(up=False, alive=False, handshake=hs, rx=Bytes(0), tx=Bytes(0), addr=None, peer=None,
-                    month=mon, month_rx=Bytes(mrx), month_tx=Bytes(mtx), at=at)
+                    month=mon, month_rx=Bytes(mrx), month_tx=Bytes(mtx), at=at), None
     ts = max((int(p.handshake or 0) for p in peers), default=0)
     age = Seconds(max(0, int(now - ts))) if ts else None
     hs = "never" if age is None else ("fresh" if age <= max_age else "stale")
+    unread = False
     try:
         addrs = host.live_addrs(name)
     except HostRefused:
-        addrs = ()
+        addrs, unread = (), True
     peer: Addr4 | None = None
     if len(peers) == 1:
         got = srvaddr.fresh_host(peers[0].endpoint, peers[0].handshake, now)
@@ -238,7 +258,9 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int, month: tuple[str, 
     return Link(up=True, alive=age is not None and age <= max_age, handshake=hs,
                 rx=Bytes(sum(int(p.rx) for p in peers)), tx=Bytes(sum(int(p.tx) for p in peers)),
                 addr=IfAddr4(addrs[0]) if addrs else None, peer=peer, month=mon, month_rx=Bytes(mrx),
-                month_tx=Bytes(mtx), at=at, handshake_at=moment_of(clock, ts) if ts else None)
+                month_tx=Bytes(mtx), at=at, handshake_at=moment_of(clock, ts) if ts else None,
+                addr_unread=unread), \
+        peer_of(peers, clock, max_age, now)
 
 
 def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
@@ -279,5 +301,5 @@ def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -
 
 __all__ = ["CHAINS", "LINK_IF", "LinkFacts", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE", "conf_endpoint",
            "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts", "link_if",
-           "moment_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink", "uplink_conf",
+           "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink", "uplink_conf",
            "uplink_if", "uplink_named"]

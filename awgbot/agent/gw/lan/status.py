@@ -128,10 +128,10 @@ def _counters(ctx: Ctx, table: GwLanTable) -> tuple[dict[str, object], list[Chec
 
 
 def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
-    try:
-        env = ctx.gwhost.env()
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: строки юнита обвязки не прочитаны: %s", e)
+    # строки юнита — из обхода того же такта: не прочитаны — «не узнать», а не «VPN-транзит выключен»
+    env = probe.env
+    if env is None:
+        log.warning("шлюз: строки юнита обвязки обходом такта не прочитаны")
         return ctx.store.seen(), (_check("transit", None, Note("unread")),)
     if not env.lan_mode:
         if ctx.store.seen() is not None:

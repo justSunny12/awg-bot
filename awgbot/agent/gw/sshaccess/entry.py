@@ -99,7 +99,7 @@ class Entry:
             if got.state != "done":
                 self._filter_back(False)
                 raise reassert_refusal(got)
-            sets.sync(c, c.host.local())
+            sets.sync(c, c.host.local(), c.around())
 
     def disable(self) -> Off:
         c = self._ctx
@@ -132,7 +132,7 @@ class Entry:
             cur = allow_of(c.host.local())
             cur = nets.merge(cur + [e for e in new if e not in cur])
             c.host.local_put(GwLocal(ssh_allow=tuple(cur)))
-            applied = sets.sync(c, c.host.local())
+            applied = sets.sync(c, c.host.local(), c.around())
         return Added(entries=cur, applied=applied)
 
     def allow_remove(self, entries: Entries) -> Removed:
@@ -144,7 +144,7 @@ class Entry:
             if len(left) == len(cur):
                 raise ApiError("failed", {"why": ABSENT})
             c.host.local_put(GwLocal(ssh_allow=tuple(left)))
-            applied = sets.sync(c, c.host.local())
+            applied = sets.sync(c, c.host.local(), c.around())
         return Removed(allow=left, applied=applied)
 
     # ── порт таблицы ─────────────────────────────────────────────────────────

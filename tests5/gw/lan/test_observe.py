@@ -47,8 +47,8 @@ def test_observe_gives_checks_of_its_group_and_remembers_the_state(tmp_path):
 
 
 def test_transit_off_is_none(tmp_path):
-    st, _, _ = lan_stand(tmp_path, Scene(FakeClock(), lan_mode=False))
-    transit, _ = st.api.observe(probe())
+    st, scene, _ = lan_stand(tmp_path, Scene(FakeClock(), lan_mode=False))
+    transit, _ = st.api.observe(probe(scene))
     assert transit is None and st.api.state() is None, "VPN-транзит выключен — а состояние есть"
 
 

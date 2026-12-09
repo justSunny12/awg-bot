@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+from awgbot.agent.gw.host.model import Probe
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.gw.svc import peers, scan, status
 from awgbot.agent.gw.svc.ctx import Ctx
@@ -39,10 +40,10 @@ class Services:
             log.warning("шлюз: строки юнита обвязки не прочитаны — состояние SMB прежнее: %s", e)
         return changed
 
-    def observe(self) -> tuple[Smb | None, tuple[Check, ...]]:
+    def observe(self, probe: Probe) -> tuple[Smb | None, tuple[Check, ...]]:
         c = self._ctx
         if self._online():
-            got = peers.retry(c)
+            got = peers.retry(c, probe.env)
             if got is not None:
                 peers.answer(c, got)
             else:
@@ -52,7 +53,7 @@ class Services:
                     due = False
                 if due:
                     scan.push(c)
-        smb, checks = status.status(c)
+        smb, checks = status.status(c, probe.env)
         if smb is not None:
             status.remember(c, smb)
         return smb, checks

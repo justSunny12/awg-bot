@@ -41,7 +41,7 @@ def test_a_canon_with_the_unit_unread_is_marked_for_a_retry_and_breaks_nothing_o
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     assert scene.notes() and scene.notes()[-1] != "", "повтор не отмечен — канон не попросят до новой сессии"
     scene.gw_host.reset("env").answer_with("env", scene.env)
-    own, checks = st.api.observe()
+    own, checks = st.api.observe(scene.probe())
     assert own.sync != "failed" and all(c.ok is not False for c in checks), "«не узнать» записано поломкой"
 
 
@@ -51,7 +51,7 @@ def test_the_retry_after_an_unread_unit_asks_for_the_canon_when_the_channel_says
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     scene.gw_host.reset("env").answer_with("env", scene.env)
     scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: delivery == "own")
-    st.api.tick()
+    st.api.tick(None)
     assert [b for b in scene.said("own_ev") if not b["ev"]], "канон после «не узнать» не попросили снова"
 
 
@@ -74,7 +74,7 @@ def test_an_old_helper_is_still_reasserted_and_the_canon_deferred(tmp_path):
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     assert _reasserts(scene) == ["own_lists"]
     scene.own_sync = True
-    st.api.tick()
+    st.api.tick(None)
     assert len(scene.calls("lan.domain_sync")) == 1, "отложенный канон не применён, когда помощник обновился"
 
 
@@ -84,12 +84,12 @@ def test_a_deferred_canon_with_the_helper_unread_waits_without_a_reassert(tmp_pa
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     before = len(_reasserts(scene))
     scene.refuse("lan.lists_state", "failed", "read")
-    st.api.tick()
+    st.api.tick(None)
     assert len(_reasserts(scene)) == before, "помощник не прочитан — а отложенный канон перевыставил обвязку"
     assert scene.calls("lan.domain_sync") == []
     scene.allow("lan.lists_state")
     scene.own_sync = True
-    st.api.tick()
+    st.api.tick(None)
     assert len(scene.calls("lan.domain_sync")) == 1, "отложенный канон потерян после «не узнать»"
 
 
@@ -98,10 +98,10 @@ def test_a_deferred_canon_with_the_helper_unread_waits_without_a_reassert(tmp_pa
 def test_unread_counts_are_none_not_zero(tmp_path):
     st, scene, part = own_stand(tmp_path, Scene(vpn=(), ru=()))
     synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru"})
-    own, _ = st.api.observe()
+    own, _ = st.api.observe(scene.probe())
     assert (own.vpn, own.ru) == (1, 1)
     scene.refuse("lan.lists_state", "failed", "read")
-    own, _ = st.api.observe()
+    own, _ = st.api.observe(scene.probe())
     assert (own.vpn, own.ru) == (None, None), "счётчики не прочитаны — а панель считает списки пустыми"
     assert st.api.state() == own, "непрочитанные счётчики записаны иначе, чем отданы"
 
@@ -134,10 +134,10 @@ def test_the_tick_step_only_reads_the_state_and_the_after_step_reconciles(tmp_pa
     scene.vpn.add("b.example.org")
     sent = len(scene.events())
     calls = len(scene.journal)
-    st.api.observe()
+    st.api.observe(scene.probe())
     assert scene.events()[sent:] == [], "шаг такта отправил правки"
     assert not {op for op, _ in scene.journal[calls:]} & {"lan.domain_print", "lan.domain_list", "lan.domain_sync"}
-    st.api.tick()
+    st.api.tick(None)
     assert ("b.example.org", "vpn") in [(d, k) for _, _, d, k in scene.events()[sent:]]
 
 
@@ -151,10 +151,10 @@ def test_the_host_is_called_outside_any_transaction(tmp_path):
     scene.own_sync = False                                       # помощник старого образца — канон откладывается
     handler(part, "own_set")(own_set({"a.example.org": "vpn", "c.example.org": "ru"}, ver=9, upto=("", 0)))
     scene.own_sync = True
-    st.api.tick()                                                # отложенный канон применяется
+    st.api.tick(None)                                                # отложенный канон применяется
     scene.vpn.add("b.example.org")                               # правка мимо агента
-    st.api.observe()
-    st.api.tick()
+    st.api.observe(scene.probe())
+    st.api.tick(None)
     st.api.edit("ru", ("d.example.org",))
     assert "lan.domain_sync" in scene.ops() and "gw.host.reassert" in scene.ops()
     assert scene.under_tx == [], f"служба хоста позвана внутри транзакции: {scene.under_tx}"
