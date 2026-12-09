@@ -176,6 +176,9 @@ def test_the_shipped_records_named_in_the_header_use_these_kinds():
 
 def test_an_optional_part_of_a_record_may_be_absent():
     assert events_types.fits("gw_doc_note", {"code": "uplink_recover_failed"}) is True
+    assert events_types.fits("gw_doc_note", {"code": "env_failed", "os": "DUMMY", "names": "lan_mode, link",
+                                             "reason": "link_down", "key": "no_handshake", "n": 90}) is True
+    assert events_types.fits("gw_doc_note", {"code": "env_failed", "n": "90"}) is False
     assert events_types.fits("binding", {"provider": "telegram", "subject": "1", "name": "x"}) is True
 
 

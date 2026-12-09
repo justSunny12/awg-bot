@@ -108,6 +108,11 @@ def os_line(s: Shown, name: str = "os") -> str:
     return f"<code>{html.escape(cut, quote=False)}</code>"
 
 
+def lines(*parts: str) -> str:
+    """Строки уведомления по порядку, пустые пропускаются (необязательная строка текста системы и т. п.)."""
+    return "\n".join(x for x in parts if x)
+
+
 def esc_blank(s: Any) -> str:
     """Подстановка в размеченный текст: пусто и отсутствующее — пусто, кавычки как есть."""
     return html.escape(str(s or ""), quote=False)

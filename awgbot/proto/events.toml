@@ -582,7 +582,9 @@ reason = "reason_code"                  # wire.gwchan.reasons.CfgWhy
 section = "reason_code"                 # раздел документа (`SectionName`), «join», «adapters»
 key = "str?"                            # о чём код: ключ раздела, подсеть, адрес — данные проверки
 
-# элементы расхождения кодами и значениями, имена аккаунтов подставляет показ
+# элементы расхождения кодами и значениями, имена аккаунтов подставляет показ; причина — отказ шлюза на текущий
+# документ (раздел `*`, иначе `env`, иначе `link`): код `wire.gwchan.reasons.CfgWhy`, о чём код (`Reason.k` —
+# ключ проверки или внутренний код применения шлюза), число при коде и текст системы; пустые части не называются
 [evt_gateway_config_drift]
 owner = "agent.slots"
 side = "server"
@@ -593,6 +595,14 @@ thread = "gateway_drift:{slot}"
 slot = "slot"
 items = "list<drift_item>"
 cut = "bool?"
+reason = "reason_code?"
+key = "str?"
+n = "int?"
+os = "os_text?"
+[evt_gateway_config_drift.sample]
+reason = "link_down"
+key = "no_handshake"
+n = 90
 
 [evt_gateway_config_drift_cleared]
 owner = "agent.slots"

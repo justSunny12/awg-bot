@@ -19,8 +19,9 @@ from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
 from awgbot.render.restore import inspect_why
 from awgbot.render.events import Shown, TemplateFn, ref, template
+from awgbot.render.gateway.why import cfg_why, rekey_why
 from awgbot.render.units import plural_ru
-from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, now, text, ver
+from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
 
 SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
 
@@ -54,16 +55,19 @@ def catchup_failed(gw: str, tag: str, reason: str, tries: int) -> str:
 
 # ── смена ключей линка ───────────────────────────────────────────────────────
 
-def rekey_not_raised(link: str, error: str) -> str:
-    return f"⚠️ {link}: шлюз не поднял новые ключи линка" + (f": {esc(error)}" if error else "") + " — вернул прежние"
+def rekey_not_raised(link: str, why: str, os: str = "") -> str:
+    """`why` — причина словами (разметка; пусто — слов нет), `os` — строка текста системы."""
+    return lines(f"⚠️ {link}: шлюз не поднял новые ключи линка" + (f": {why}" if why else "") + " — вернул прежние",
+                 os)
 
 
 def rekey_declined(link: str) -> str:
     return f"🔑 {link}: смену ключей линка отклонили на шлюзе"
 
 
-def rekey_refused(link: str, error: str) -> str:
-    return f"⚠️ {link}: шлюз не принял новые ключи линка: {esc(error)}"
+def rekey_refused(link: str, why: str, os: str = "") -> str:
+    """`why` — причина словами (разметка; пусто — слов нет), `os` — строка текста системы."""
+    return lines(f"⚠️ {link}: шлюз не принял новые ключи линка: {why or 'причина не названа'}", os)
 
 
 def rekey_commit_failed(link: str) -> str:
@@ -106,15 +110,11 @@ def uplink_declined(link: str) -> str:
     return f"🔐 {link}: новый конфиг аплинка отклонили на шлюзе"
 
 
-# причина отказа раздела `bot` документа шлюза — словами; кода в словах нет: незнакомый — общие слова
-TOKEN_WHY: Final = {"bot_refused": "Telegram не принял новый токен"}
-
-
-def token_apply_failed(link: str, reason: Any) -> str:
-    why = TOKEN_WHY.get(str(reason))
-    if why is None:
-        return f"⚠️ {link}: новый токен бота не применён на шлюзе"
-    return f"⚠️ {link}: новый токен бота не применён: {why}"
+def token_apply_failed(link: str, why: str, os: str = "") -> str:
+    """Отказ раздела `bot` документа шлюза: `why` — причина словами (разметка); слов нет — общие слова, кода в
+    них нет; `os` — строка текста системы."""
+    head = f"⚠️ {link}: новый токен бота не применён" + (f": {why}" if why else " на шлюзе")
+    return lines(head, os)
 
 
 def installed(display: str, bot: str = "") -> str:
@@ -240,12 +240,12 @@ def _catchup_final(s: Shown) -> str:
 
 @template(ev.evt_gateway_rekey_failed, variants=["not_raised"])
 def _rekey_not_raised(s: Shown) -> str:
-    return rekey_not_raised(_link(s), text(s, "reason"))
+    return rekey_not_raised(_link(s), rekey_why(text(s, "reason")), os_line(s))
 
 
 @template(ev.evt_gateway_rekey_failed, variants=["refused"])
 def _rekey_refused(s: Shown) -> str:
-    return rekey_refused(_link(s), text(s, "reason"))
+    return rekey_refused(_link(s), rekey_why(text(s, "reason")), os_line(s))
 
 
 @template(ev.evt_gateway_rekey_failed, variants=["commit_failed"])
@@ -300,7 +300,7 @@ def _uplink_declined(s: Shown) -> str:
 
 @template(ev.evt_gateway_token_apply_failed)
 def _token_apply_failed(s: Shown) -> str:
-    return token_apply_failed(_link(s), text(s, "reason"))
+    return token_apply_failed(_link(s), cfg_why(text(s, "reason")), os_line(s))
 
 
 @template(ev.evt_gateway_installed)

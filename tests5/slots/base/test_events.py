@@ -78,7 +78,9 @@ def test_the_i1_missing_is_once_by_the_slots_mark(cat):
 
 
 def test_the_drift_carries_items_not_lines(cat):
-    assert cat.fields("evt_gateway_config_drift") == {"slot": "slot", "items": "list<drift_item>", "cut": "bool?"}
+    assert cat.fields("evt_gateway_config_drift") == {"slot": "slot", "items": "list<drift_item>", "cut": "bool?",
+                                                       "reason": "reason_code?", "key": "str?", "n": "int?",
+                                                       "os": "os_text?"}
     assert _raw("evt_gateway_config_drift_cleared").get("clears") is True
 
 

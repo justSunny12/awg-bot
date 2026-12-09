@@ -74,8 +74,11 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     "gw_check": {"code": "reason_code", "note": "reason_code?", "names": "str?", "number": "int?"},
     # пояснение итога документа конфигурации (`gw.cfg.model.DocNote`), текст системы и о чём пояснение — имена
     # через запятую (данные, не слова): у `env_failed` — строки настроек обвязки, которые не применились, у
-    # `env_unreverted` — разделы `env`, `link`, чьё прежнее значение не вернулось
-    "gw_doc_note": {"code": "reason_code", "os": "os_text?", "names": "str?"},
+    # `env_unreverted` — разделы `env`, `link`, чьё прежнее значение не вернулось; причина пояснения — те же части,
+    # что у события расхождения: у `env_failed`, `env_unreverted`, `bot_failed` — код (`wire.gwchan.reasons.CfgWhy`),
+    # о чём код и число причины раздела из ответа, у `uplink_refused`, `uplink_revert_failed` — код причины обвязки
+    "gw_doc_note": {"code": "reason_code", "os": "os_text?", "names": "str?", "reason": "reason_code?", "key": "str?",
+                    "n": "int?"},
 }
 
 TYPES: Final = SCALARS + REFS + tuple(RECORDS)

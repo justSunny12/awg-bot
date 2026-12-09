@@ -1,7 +1,8 @@
 """doc.py — часть пакета gateway (см. __init__): шлюз о документе конфигурации с
 сервера AWG — что применено и что при этом случилось (одно сообщение: применённые
 разделы, отказ окружения, почта, отказ токена бота, итоги аплинка), документ не прошёл проверку; аплинк вне документа — отказ нового
-конфига, откат прерванной транзакции, применение без подтверждения.
+конфига, откат прерванной транзакции, применение без подтверждения. Причины отказа — словами по коду (`why`), текст
+системы — отдельной строкой.
 
 Событие несёт коды, а не слова: `sections` — разделы документа, а вместо раздела
 обвязки — сменившиеся её строки строчными именами ключей; `notes` — пояснения
@@ -16,7 +17,8 @@ from typing import Callable, Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, TemplateFn, template
-from awgbot.render.words import esc, esc_q, items, text
+from awgbot.render.gateway.why import cfg_why, uplink_why
+from awgbot.render.words import esc, esc_q, items, lines, os_line, text
 
 # ── документ конфигурации ────────────────────────────────────────────────────
 
@@ -59,10 +61,10 @@ def applied(sections: list[str], notes: Iterable[str]) -> str:
     return "\n".join([x for x in (first, *notes) if x])
 
 
-def rejected(reason: str) -> str:
-    """Документ не прошёл проверку целиком: шлюз не тронут."""
+def rejected(why: str) -> str:
+    """Документ не прошёл проверку целиком: шлюз не тронут. `why` — причина словами (разметка; пусто — слов нет)."""
     return (f"⚠️ Сервер AWG прислал конфигурацию шлюза, которая не прошла проверку: "
-            f"{esc(reason)}. Ничего не менял")
+            f"{why or 'причина не названа'}. Ничего не менял")
 
 
 def env_failed(sections: Iterable[str], error: str) -> str:
@@ -144,15 +146,25 @@ def emergency(same_device: bool) -> str:
     return f"⚠️ Аплинк молчал 10 мин — применил новый конфиг с сервера AWG без подтверждения: {tail}"
 
 
+def _uplink_refused_words(why: str) -> str:
+    """`why` — причина разметкой; пусто — без неё."""
+    return "⚠️ Новый конфиг аплинка не применён" + (f": {why}" if why else "")
+
+
+def _uplink_revert_failed_words(why: str) -> str:
+    return ("🔴 Новый конфиг аплинка не поднялся, прежний вернуть не удалось" + (f": {why}" if why else "") +
+            ". Загляни в «🩺 Здоровье»; связь с сервером AWG может пропасть")
+
+
 def uplink_refused(error: object) -> str:
-    why = html.escape(str(error or "ошибка"), quote=False)
-    return f"⚠️ Новый конфиг аплинка не применён: {why}"
+    """Пояснение итога: причина — текст системы как есть."""
+    return _uplink_refused_words(html.escape(str(error or "ошибка"), quote=False))
 
 
 def uplink_revert_failed(back_why: object, error: object = "") -> str:
-    bk = html.escape(str(back_why or error or "ошибка"), quote=False)
-    return (f"🔴 Новый конфиг аплинка не поднялся, прежний вернуть не удалось: {bk}. "
-            "Загляни в «🩺 Здоровье»; связь с сервером AWG может пропасть")
+    """Пояснение итога: причина — текст системы как есть."""
+    return _uplink_revert_failed_words(html.escape(str(back_why or error or "ошибка"), quote=False))
+
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
@@ -199,12 +211,12 @@ def _applied(s: Shown) -> str:
 
 @template(ev.evt_gateway_cfg_rejected)
 def _rejected(s: Shown) -> str:
-    return rejected(text(s, "reason"))
+    return rejected(cfg_why(text(s, "reason"), text(s, "key")))
 
 
 @template(ev.evt_gateway_uplink_apply_failed, variants=["refused"])
 def _uplink_refused(s: Shown) -> str:
-    return uplink_refused(text(s, "reason"))
+    return lines(_uplink_refused_words(uplink_why(text(s, "reason"))), os_line(s))
 
 
 @template(ev.evt_gateway_uplink_apply_failed, variants=["reverted"])
@@ -214,7 +226,10 @@ def _uplink_reverted(s: Shown) -> str:
 
 @template(ev.evt_gateway_uplink_apply_failed, variants=["revert_failed"])
 def _uplink_revert_failed(s: Shown) -> str:
-    return uplink_revert_failed(text(s, "back_why"), text(s, "reason"))
+    # почему не вернулся прежний важнее, чем почему не поднялся новый — как и прежде
+    back = text(s, "back_why")
+    return lines(_uplink_revert_failed_words(uplink_why(back or text(s, "reason"))), os_line(s),
+                 os_line(s, "back_os"))
 
 
 def _const(words: str) -> TemplateFn:

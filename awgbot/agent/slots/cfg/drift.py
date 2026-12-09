@@ -12,14 +12,16 @@
 Событие — только о том, что канал сам не закроет: документ уходит шлюзу при каждом подключении, поэтому пока
 шлюз не на связи — молчим (расхождение видно в карточке), а на связи ждём итога доставки; остаётся то, что шлюз
 отверг в ответе на текущий документ. Одно событие на набор (подпись набора — отметка `gw_drift_notified_N`
-одной записью с событием), сошлось после него — один отбой.
+одной записью с событием), сошлось после него — один отбой. Событие несёт и причину отказа — одну: отказ
+транзакции env + link один на оба раздела, документ, отвергнутый целиком, — свой; причины токена, почты и аплинка
+сюда не идут (у токена своё событие, прочее — карточка слота). На подпись набора причина не влияет.
 """
 from __future__ import annotations
 
 import hashlib
 import ipaddress
 import logging
-from typing import Collection, Final
+from typing import Collection, Final, Mapping
 
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
@@ -32,7 +34,7 @@ from awgbot.agent.wire.gwchan.doc import EnvKey
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4
+from awgbot.proto.types import Addr4, sys_text
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -95,15 +97,36 @@ def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
     return out
 
 
-def _failed(ctx: Ctx, slot: int) -> tuple[Collection[str], Collection[str], bool]:
-    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), те из них, чьё прежнее
-    значение он не вернул, и окончательный ли это ответ на текущий документ; иначе пусто и `False`."""
+def _failed(ctx: Ctx, slot: int) -> tuple[Mapping[str, object], Collection[str], bool]:
+    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), с причинами, те из них, чьё
+    прежнее значение он не вернул, и окончательный ли это ответ на текущий документ; иначе пусто и `False`."""
     was = cfg_doc.ack(ctx, slot)
     _gen, digest = cfg_doc.gen(ctx, slot)
     failed, back = was.get("failed"), was.get("unreverted")
     if not was or was.get("retry") or was.get("hash") != digest or not isinstance(failed, dict):
-        return (), (), False
-    return set(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set(), True
+        return {}, (), False
+    return dict(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set(), True
+
+
+# чья причина называется: документ отвергнут целиком, иначе отказ транзакции env + link (он один на оба раздела)
+WHY_FROM: Final = ("*", "env", "link")
+
+
+def _why(failed: Mapping[str, object]) -> dict[str, object]:
+    """Поля причины события (`reason`, `key`, `n`, `os`) из причины первого по `WHY_FROM` отвергнутого раздела;
+    пустые части не называются."""
+    got = next((failed[s] for s in WHY_FROM if s in failed), None)
+    if not isinstance(got, dict) or not isinstance(got.get("c"), str) or not got["c"]:
+        return {}
+    out: dict[str, object] = {"reason": got["c"]}
+    k, n, d = got.get("k"), got.get("n"), sys_text(str(got.get("d") or ""))
+    if isinstance(k, str) and k:
+        out["key"] = k
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        out["n"] = n
+    if d:
+        out["os"] = d
+    return out
 
 
 def _link(back: Collection[str]) -> DriftItem:
@@ -155,7 +178,7 @@ def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
     if snap is None or snap.bundle is None:
         return                                            # снимка нет — судить не по чему
     got, cut, full = items(ctx, row, snap, EVENT_CUT)
-    failed, back, final = _failed(ctx, slot) if live else ((), (), False)
+    failed, back, final = _failed(ctx, slot) if live else ({}, (), False)
     left = list(got) if "env" in failed or "*" in failed else []
     sig_src = [f"{k}={m}|{t}" for k, m, t in full] if left else []
     if "env" in back:
@@ -181,6 +204,7 @@ def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
     fields: dict[str, object] = {"slot": dict(ref), "items": [_wire(i) for i in left]}
     if cut:
         fields["cut"] = True
+    fields.update(_why(failed))
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return

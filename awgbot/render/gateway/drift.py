@@ -1,6 +1,7 @@
 """drift.py — часть пакета gateway (см. __init__): конфигурация шлюза разошлась
-с выданной сервером AWG — что разошлось именами, отказ шлюза второй строкой,
-устройства администратора группами, прочее — «у сервера …, на шлюзе …».
+с выданной сервером AWG — что разошлось именами, отказ шлюза словами второй строкой
+(текст системы — под ней), устройства администратора группами, прочее — «у сервера
+…, на шлюзе …».
 
 Слова те же, что у прежних функций текста (`domain/services/gwchannel`, модуль
 линка слотов агента): там они теперь берутся отсюда. Ссылки «весь список» и
@@ -14,7 +15,8 @@ from typing import Any, Callable, Final, Sequence
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.doc import unreverted_left
-from awgbot.render.words import entity, esc_blank as esc, items
+from awgbot.render.gateway.why import cfg_why
+from awgbot.render.words import entity, esc_blank as esc, items, num, os_line, text
 
 DRIFT_MAX_LINES: Final = 20                  # строк на группу устройств в уведомлении; дальше «…и ещё N»
 
@@ -78,32 +80,42 @@ def admin_group(addrs: Sequence[str], names: dict[str, str], words: tuple[str, s
 
 
 def drift_text(link: str, rows: Sequence[Any], why: str, admin: Sequence[str], whole: str,
-               unreverted: Sequence[str] = ()) -> str:
+               unreverted: Sequence[str] = (), os: str = "", refused: bool = False) -> str:
     """Конфигурация неактуальна: `rows` — (ключ, имя, у сервера, на шлюзе); `why` — отказ
-    шлюза; `admin` — строки устройств администратора (на месте их ключа); `whole` —
-    ссылка «весь список», когда значения в строках обрезаны (пусто — не обрезаны);
-    `unreverted` — разделы (`env`, `link`), которые шлюз не применил и не вернул прежними."""
+    шлюза словами (разметка, пусто — слов нет); `admin` — строки устройств администратора
+    (на месте их ключа); `whole` — ссылка «весь список», когда значения в строках обрезаны
+    (пусто — не обрезаны); `unreverted` — разделы (`env`, `link`), которые шлюз не применил
+    и не вернул прежними; `os` — строка текста системы (разметка); `refused` — шлюз назвал
+    причину, но слов для неё нет: тогда говорится общая фраза, а не код."""
     names = ", ".join(_html.escape(human, quote=False) for _k, human, _m, _t in rows)
-    lines = [f"🛰 {link}: конфигурация неактуальна — {names}"]
+    left = unreverted_left(unreverted)
+    # (строка, ставится ли точка в середине): текст системы — моноширинный, точка к нему не приписывается
+    block: list[tuple[str, bool]] = []
     if why:
-        lines.append(f"Шлюз не применил: {_html.escape(why, quote=False)}")
-    back = len(lines)
+        block += [(f"Шлюз не применил: {why}", True), (os, False)]
+        if left:
+            block.append((f"Вернуть прежнюю не удалось: на шлюзе {left}", True))
+    else:
+        if left:
+            block.append((f"Шлюз не применил конфигурацию и не вернул прежнюю: на нём {left}", True))
+        elif refused:
+            block.append(("Шлюз не применил конфигурацию", True))
+        block.append((os, False))
+    rest: list[str] = []
     for key, human, mine, theirs in rows:
         if key == "ADMIN_IPS":
-            lines += list(admin)
+            rest += list(admin)
         elif key in ("link", "env"):
             continue                                  # назван в заголовке, значений у него нет
         else:
-            lines.append(drift_lines([(key, human, mine, theirs)], html=True)[0])
+            rest.append(drift_lines([(key, human, mine, theirs)], html=True)[0])
     if whole:
         # значения обрезаны до 160 знаков — молча не режем: целиком на экране расхождения
-        lines.append("Значения целиком — " + whole)
-    left = unreverted_left(unreverted)
-    if left:
-        # середина многострочного уведомления — с точкой, последняя строка — без
-        tail = "." if len(lines) > back else ""
-        lines.insert(back, f"Шлюз не применил конфигурацию и не вернул прежнюю: на нём {left}{tail}")
-    return "\n".join(lines)
+        rest.append("Значения целиком — " + whole)
+    said = [(line, dot) for line, dot in block if line]
+    # середина многострочного уведомления — с точкой, последняя строка — без
+    mid = [line + ("." if dot and (i < len(said) - 1 or rest) else "") for i, (line, dot) in enumerate(said)]
+    return "\n".join([f"🛰 {link}: конфигурация неактуальна — {names}", *mid, *rest])
 
 
 # ── шаблон ───────────────────────────────────────────────────────────────────
@@ -138,5 +150,7 @@ def _drift(s: Shown) -> str:
         addrs = [str(i.get("mine") or i.get("theirs") or "") for i in found if i.get("kind") == group]
         admin += admin_group(addrs, {}, words, DRIFT_MAX_LINES, more)
     back = [UNREVERTED[str(i["kind"])][1] for i in found if i.get("kind") in UNREVERTED]
-    return drift_text(ref("slot", slot, esc(name)), _rows(found), "", admin,
-                      ref("drift", slot, "весь список") if s.get("cut") else "", back)
+    reason = text(s, "reason")
+    why = cfg_why(reason, text(s, "key"), num(s, "n")) if reason else ""
+    return drift_text(ref("slot", slot, esc(name)), _rows(found), why, admin,
+                      ref("drift", slot, "весь список") if s.get("cut") else "", back, os_line(s), bool(reason))
