@@ -27,7 +27,7 @@ AGENT = core_value("AGENT_SERVICE")
 LOGGED = ("require_root", "require_installed", "parts_users", "parts_dirs", "seed_conf", "core_env_seed",
           "configure_topology", "print_map", "cleanup_delivery", "release_first_keep")
 REAL = ("install_role", "is_gateway_role", "agent_up", "bot_step", "bot_step_why", "admin_first_code",
-        "core_first_up", "server_tail", "cmd_reconfigure")
+        "core_first_up", "server_tail", "tree_version", "cmd_reconfigure")
 
 
 class _Host:
@@ -161,3 +161,30 @@ def test_the_reconfigure_start_of_the_host_service_does_not_speak_for_the_agent(
     from tests5.scripts._parts import CLI, _func
     calls = [ln.strip() for ln in _func(CLI, "cmd_reconfigure").splitlines() if ln.strip().split()[:1] == ["core_first_up"]]
     assert calls == ["core_first_up", "core_first_up host"], calls
+
+
+def _settle_to(host: _Host, journal: Path, version: str) -> str:
+    """Доводка возврата кладёт в каталог кода версию `version`."""
+    return (f'PREV_RETURN="{journal}"; prev_return_settle() {{ echo prev_return_settle >> "{host.log}"; '
+            f"echo '__version__ = \"{version}\"' > \"{host.inst}/awgbot/__version__.py\"; }}")
+
+
+def test_a_return_settled_to_another_version_stops_the_reconfigure_before_any_step(tmp_path):
+    """Процесс исполняет код, разобранный до доводки: шаги легли бы кодом новой версии поверх прежней."""
+    host = _Host(tmp_path, token=True)
+    (host.inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.1"\n', encoding="utf-8")
+    journal = tmp_path / "prev-return"
+    journal.write_text("DUMMY\n", encoding="utf-8")
+    steps = host.reconfigure(extra=_settle_to(host, journal, "5.0.0"), rc=1)
+    assert steps[-1].startswith("DIE") and "reconfigure" in steps[-1], steps
+    assert "prev_return_settle" in steps and "parts_users" not in steps and "configure_topology" not in steps, steps
+
+
+def test_a_return_settled_to_the_same_version_goes_on(tmp_path):
+    host = _Host(tmp_path, token=True)
+    (host.inst / "awgbot" / "__version__.py").write_text('__version__ = "5.0.1"\n', encoding="utf-8")
+    journal = tmp_path / "prev-return"
+    journal.write_text("DUMMY\n", encoding="utf-8")
+    steps = host.reconfigure(extra=_settle_to(host, journal, "5.0.1"))
+    assert not [s for s in steps if s.startswith("DIE")], steps
+    _order(steps, ["prev_return_settle", "parts_users", "configure_topology"])

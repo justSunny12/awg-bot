@@ -113,3 +113,20 @@ def test_the_read_mode_without_a_config_refuses_and_creates_nothing(tmp_path):
     cp, kv = _run(tmp_path, None, mode="--read")
     assert cp.returncode != 0 and kv == {} and cp.stdout == "", cp.stdout + cp.stderr
     assert list((tmp_path / "amneziawg").iterdir()) == [], "чтение пошло веткой создания"
+
+
+def test_the_read_mode_without_a_config_calls_nothing_that_creates_a_server(tmp_path):
+    """Код отказа сам по себе ничего не доказывает: ветка создания тоже отказывает без root или без awg."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    journal = tmp_path / "calls.log"
+    for name in ("awg", "awg-quick", "modprobe", "sysctl", "systemctl"):
+        (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{journal}"\n', encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    quick = tmp_path / "amneziawg"
+    quick.mkdir()
+    cp = subprocess.run(["bash", str(SCRIPT), "--read"], capture_output=True, text=True, timeout=30,
+                        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "AWG_IF": "awg0", "AWG_QUICK_DIR": str(quick)})
+    assert cp.returncode != 0 and cp.stdout == "", cp.stdout + cp.stderr
+    assert not journal.exists(), journal.read_text(encoding="utf-8")
+    assert list(quick.iterdir()) == []

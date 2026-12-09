@@ -437,7 +437,7 @@ def test_a_relative_archive_path_is_checked_all_the_same(tmp_path, monkeypatch):
 
 def test_the_verb_passes_all_arguments_and_the_help_names_the_flag():
     sh = flat()
-    assert '    update)      cmd_update "$@" ;;' in sh
+    assert '    update)      then_join_hold; cmd_update "$@" ;;' in sh
     usage = _extract_func(sh, "usage")
     assert "update --unsigned <tgz>" in usage and "<tgz>.sig рядом с архивом" in usage
     assert "#   update [--unsigned] [<tgz>]" in sh

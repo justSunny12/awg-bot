@@ -5,14 +5,14 @@
 `OSError` (в том числе `TimeoutError`). Память ответов держит сама часть (`snapshot/srvep.py`, по монотонным часам
 сборки), не порт. Исполнение — `Dns`: у `getaddrinfo` своего срока нет (системный — по 5 с на каждый сервер
 `resolv.conf`), поэтому запрос идёт в отдельном потоке-демоне, а просроченный бросается: поток отвиснет сам и выход процесса
-не держит (`common/net4.bounded`).
+не держит (`common/deadline.bounded`).
 """
 from __future__ import annotations
 
 import socket
 from typing import Final, Protocol
 
-from awgbot.common.net4 import Late, bounded
+from awgbot.common.deadline import Late, bounded
 
 
 TIMEOUT: Final = 3.0                     # с на имя

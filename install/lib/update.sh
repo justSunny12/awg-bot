@@ -209,6 +209,11 @@ cmd_update() {
         rm -rf "$tmp"
         die "в архиве нет версии поставки (awgbot/__version__.py) — код НЕ подменён, сервис не трогали"
     fi
+    # линия стоящего кода не прочитана — не узнать, не уводит ли поставка ниже неё: отказ, а не пропуск проверки
+    if [[ -z "$floor" ]]; then
+        rm -rf "$tmp"
+        die "линия совместимости установленного кода не прочитана ($INSTALL_DIR/awgbot/core/compat.py) — код НЕ подменён, сервис не трогали"
+    fi
     if [[ -n "$floor" && -n "$newver" ]] && version_lt "$newver" "$floor"; then
         back="откат ниже $floor невозможен"
     elif declare -F schema_back_why >/dev/null 2>&1; then
@@ -294,7 +299,10 @@ cmd_update() {
     # exec, а не вызов: старому процессу после подмены кода делать нечего, а
     # продолжать читать с диска файл, который сменился под ним, — отдельный
     # способ получить мусор в разборе оставшегося хвоста.
-    exec "$INSTALL_DIR/awg-bot.sh" __post_update "$wipe"
+    #
+    # Токен подключения шлюза — второй половине только приставкой: вход update снял его с экспорта
+    # (then_join_hold), и pip, apt и сборка ядра первой половины его не получили
+    AWG_UPDATE_THEN_JOIN="${AWG_UPDATE_THEN_JOIN:-}" exec "$INSTALL_DIR/awg-bot.sh" __post_update "$wipe"
 }
 
 INSTALLED_DIGEST_FILE="$DATA_DIR/installed-digest"   # «<версия> <sha256>» архива из выпуска — бот перенесёт в базу
@@ -775,20 +783,28 @@ update_work_drop() {  # подпись рядом с архивом из /tmp �
 # убирает сам человек. Признак — содержимое, положенное создателем, а не имя пути из окружения.
 UPDATE_OWN_MARK=".awg-bot-installer-tmp"
 
+own_tmp_marked() {  # own_tmp_marked DIR — свой временный каталог установщика: не ссылка, наш, с отметкой (не ссылкой)
+    # в чужой каталог (mktemp -d — 0700, root) отметку положить некому, кроме root; каталог с битом sticky
+    # (/tmp, /var/tmp — root их владелец) общий, отметку в него кладёт любой
+    [[ ! -L "$1" && ! -k "$1" && -O "$1" && -f "$1/$UPDATE_OWN_MARK" && ! -L "$1/$UPDATE_OWN_MARK" ]]
+}
+
 update_cleanup_drop() {  # свой временный каталог установщика с архивом (AWG_UPDATE_CLEANUP) — прочь после обновления
     # Архив службы хоста (путь файла) здесь не трогается: он уходит вместе с её каталогом
     # (update_work_drop). Проверка «..» — та же, что у cleanup_delivery: путь пришёл окружением, а rm -rf
     local what="${AWG_UPDATE_CLEANUP:-}"
     case "$what" in
         */../*|*/..) log "каталог поставки оставлен (путь с «..»): $what"; return 0 ;;
-        /tmp/?*) ;;
-        *) return 0 ;;
     esac
+    # только прямой потомок /tmp, как у mktemp -d: «/tmp//» прошёл бы проверку владельца (/tmp — root), а
+    # отметку прямо в /tmp может положить любой
+    [[ "$what" =~ ^/tmp/[^/]+$ ]] || return 0
     [[ -d "$what" ]] || return 0
-    if [[ ! -L "$what" && -O "$what" && -f "$what/$UPDATE_OWN_MARK" && ! -L "$what/$UPDATE_OWN_MARK" ]]; then
+    if own_tmp_marked "$what"; then
         rm -rf "$what"
     else
-        log "каталог с архивом оставлен (его завёл не установщик): $what"
+        # без отметки — и каталог набора шлюза (его убирает сам набор), и каталог человека
+        log "каталог с архивом оставлен: $what"
     fi
     return 0
 }
@@ -990,6 +1006,13 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # базу и настройки.
     # Снимок проверяется ДО остановки сервиса: не сошёлся — новая версия остаётся.
     was="$(tree_version "$AWG_UPDATE_PREV")"
+    # версии у прежнего кода нет — он неполон: под него не судить ни снимок, ни линию совместимости, а
+    # доводка возврата засчитала бы удачей дерево неизвестной версии
+    if [[ -z "$was" ]]; then
+        warn "$silent, но у прежнего кода нет версии (awgbot/__version__.py) — откат невозможен, новая версия оставлена"
+        rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN"
+        return 1
+    fi
     if prev_data_for "$was" && ! prev_data_sealed; then
         with_data=1
         if ! prev_data_verify; then

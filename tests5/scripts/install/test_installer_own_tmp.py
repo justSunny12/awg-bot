@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -34,17 +35,71 @@ def test_the_archive_moved_out_of_the_delivery_lies_in_a_marked_directory(tmp_pa
     r = _bash(prog, tmp_path)
     assert r.returncode == 0, r.stderr
     tgz = Path(r.stdout.strip())
-    assert tgz.parent != src and tgz.is_file() and (tgz.parent / "awg-bot.tgz.sig").is_file(), r.stdout
-    assert (tgz.parent / MARK).is_file(), "каталог архива без отметки установщика"
+    try:
+        assert tgz.parent != src and tgz.is_file() and (tgz.parent / "awg-bot.tgz.sig").is_file(), r.stdout
+        assert (tgz.parent / MARK).is_file(), "каталог архива без отметки установщика"
+    finally:
+        shutil.rmtree(tgz.parent, ignore_errors=True)
 
 
 def test_the_own_directory_is_fresh_and_marked(tmp_path):
     prog = _func(INSTALLER, "own_tmp_dir") + "\nown_tmp_dir\n"
     first, second = (Path(_bash(prog, tmp_path).stdout.strip()) for _ in range(2))
-    assert first != second and first.is_dir()
-    assert sorted(p.name for p in first.iterdir()) == [MARK], "в своём каталоге лишнее или нет отметки"
+    try:
+        assert first != second and first.is_dir()
+        assert sorted(p.name for p in first.iterdir()) == [MARK], "в своём каталоге лишнее или нет отметки"
+    finally:
+        for d in (first, second):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def test_every_directory_made_for_the_archive_is_the_marked_one():
     assert "$(mktemp -d)/awg-bot.tgz" not in INSTALLER, "каталог под архив заведён без отметки"
-    assert INSTALLER.count("$(own_tmp_dir)/awg-bot.tgz") == 3, "мест, где заводится каталог под архив, не три"
+    assert INSTALLER.count('"$(own_tmp_dir)" || die "$OWN_TMP_WHY"') == 3, "мест, где заводится каталог под архив, не три"
+
+
+def _refused(tmp: Path, mktemp_body: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """`tgz_out_of_src` с подставным `mktemp`; `cp` — журнал: архив ушёл бы в каталог, которого нет."""
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    journal = tmp / "cp.log"
+    for name, body in (("mktemp", mktemp_body), ("cp", f'echo "cp $*" >> "{journal}"\n')):
+        (bin_dir / name).write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    src = tmp / "src"
+    src.mkdir()
+    (src / "awg-bot.tgz").write_bytes(b"DUMMY")
+    prog = "\n".join(["set -euo pipefail", 'die() { echo "DIE $*"; exit 1; }', 'OWN_TMP_WHY="DUMMY"',
+                      _func(INSTALLER, "own_tmp_dir"), _func(INSTALLER, "tgz_out_of_src"),
+                      f'TGZ="{src / "awg-bot.tgz"}"', "tgz_out_of_src", "echo AFTER"])
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=20,
+                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp)})
+    return r, journal
+
+
+def test_a_refused_mktemp_stops_the_installer_by_word_and_nothing_goes_to_the_root(tmp_path):
+    r, journal = _refused(tmp_path, "exit 1\n")
+    assert r.returncode == 1 and "DIE" in r.stdout and "AFTER" not in r.stdout, r.stdout + r.stderr
+    assert not journal.exists(), "архив копировался в каталог, которого нет"
+    assert MARK not in r.stderr, "отметку пытались положить в корень"
+
+
+def test_a_mark_that_cannot_be_written_refuses_too(tmp_path):
+    gone = tmp_path / "gone" / "x"                     # каталога нет — отметка не ляжет и у root
+    r, journal = _refused(tmp_path, f'echo "{gone}"\n')
+    assert r.returncode == 1 and "DIE" in r.stdout and "AFTER" not in r.stdout, r.stdout + r.stderr
+    assert not journal.exists()
+
+
+def test_the_own_directory_is_a_direct_child_of_tmp_whatever_tmpdir_says():
+    """Уборка после обновления берёт только прямого потомка /tmp: каталог по `TMPDIR=/var/tmp` остался бы навсегда."""
+    prog = "set -euo pipefail\n" + _func(INSTALLER, "own_tmp_dir") + "\nown_tmp_dir\n"
+    r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=20,
+                       env={"PATH": "/usr/bin:/bin", "TMPDIR": "/var/tmp"})
+    made = Path(r.stdout.strip())
+    try:
+        assert r.returncode == 0, r.stderr
+        assert made.parent == Path("/tmp") and (made / MARK).is_file(), made
+    finally:
+        if str(made).startswith(("/tmp/", "/var/tmp/")):
+            shutil.rmtree(made, ignore_errors=True)
