@@ -180,6 +180,21 @@ def exit_failed(program: str, done: Done, why: str = "exit") -> ApiError:
                                "detail": tail(done.err or done.out)})
 
 
+def run_unit(host: Host, argv: Sequence[str], *, timeout: float) -> Done:
+    """`systemctl stop | restart` над юнитом: код разбирает вызывающий. Снят по сроку —
+    `timeout{why: unit, program: systemctl, seconds}`, а не `failed{why: timeout}`: задание
+    systemd уже поставлено или идёт и может закончиться после ответа, исход не узнан.
+    Откатывать ли поверх — решает вызывающий: `unit.restart` и адаптеры не откатывают (юнит
+    ещё работает), записи резолвера и списки возвращают прежний файл и перезапускают ещё
+    раз — без этого у всех не было бы DNS."""
+    try:
+        return host.run(argv, timeout=timeout, ok=range(256))
+    except ApiError as e:
+        if e.name == "failed" and e.data.get("why") == "timeout":
+            raise ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": int(timeout)}) from None
+        raise
+
+
 class LinuxHost:
     """Настоящий хост."""
 
@@ -468,4 +483,5 @@ def _kill_group(proc: "subprocess.Popen[bytes]") -> None:
 # Проверки путей, дескрипторов, программ и окружения (fileops, programs) — и под именем модуля службы хоста:
 # тесты гоняют настоящую службу поверх подставного корня, своих проверок у подставного нет
 __all__ = ["Done", "Host", "LinuxHost", "READ_MAX", "Space", "absolute", "copy_fd", "regular_size", "program_of",
-           "checked_env", "errno_word", "scrub", "tail", "read_failed", "write_failed", "exit_failed", "TERM_GRACE_S"]
+           "checked_env", "errno_word", "scrub", "tail", "read_failed", "write_failed", "exit_failed",
+           "run_unit", "TERM_GRACE_S"]

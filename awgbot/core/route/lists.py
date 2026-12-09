@@ -31,7 +31,7 @@ from typing import Final, Sequence
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, exit_failed, read_failed, write_failed
+from awgbot.core.os.host import Host, exit_failed, read_failed, run_unit, write_failed
 from awgbot.core.route import table
 from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
@@ -192,7 +192,8 @@ class Lists:
             self._back(old)                          # прежний файл: следующая команда попробует заново целиком
             raise
         try:
-            done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
+            # срез по сроку — `timeout{why: unit}`: резолвер ещё перезапускается, исход не узнан
+            done = run_unit(self._host, ["systemctl", "restart", self._unit], timeout=RESTART_S)
             if done.code != 0:
                 raise exit_failed("systemctl", done, "restart")
         except ApiError:
@@ -200,7 +201,7 @@ class Lists:
             # и ещё один рестарт уже на нём (без этого DNS не было бы у всех до следующей команды)
             self._back(old)
             try:
-                self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
+                run_unit(self._host, ["systemctl", "restart", self._unit], timeout=RESTART_S)
             except ApiError as e:
                 log.error("резолвер на прежнем конфиге списков не перезапущен: %s %r", e.name, e.data)
             raise

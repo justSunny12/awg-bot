@@ -40,7 +40,7 @@ from awgbot.core.link.model import (JOIN_FINISH_S, UPLINK_WAIT_MAX, Conf, ConfKi
 from awgbot.core.model import Ran, Why
 from awgbot.core.os import scriptout
 from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.os.host import Done, Host, tail, write_failed
+from awgbot.core.os.host import Done, Host, run_unit, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
@@ -299,13 +299,7 @@ class GwLink:
         """Перезапуск юнита обвязки: он зовёт скрипт с окружением своих строк. Срок вышел, а юнит
         ещё работает — отказ `timeout{why: unit}`: откатывать поверх нельзя. Причина названа, чтобы
         агент отличал этот срез (задание systemd идёт) от срока своего вызова и обрыва."""
-        try:
-            done = self._host.run(["systemctl", "restart", GW_UNIT], timeout=RESTART_S, ok=range(256))
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                raise ApiError("timeout", {"why": "unit", "program": "systemctl",
-                                           "seconds": int(RESTART_S)}) from None
-            raise
+        done = run_unit(self._host, ["systemctl", "restart", GW_UNIT], timeout=RESTART_S)
         how: GwApplyHow = "done"
         if done.code == 0:
             return scriptout.ok(how, text=done.out)

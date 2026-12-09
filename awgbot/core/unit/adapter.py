@@ -41,7 +41,7 @@ from typing import Callable, Collection, Final, TypeVar
 from awgbot.core.os import gate
 from awgbot.core.os.fileops import copy_fd, regular_size
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, tail, write_failed
+from awgbot.core.os.host import Host, exit_failed, run_unit, write_failed
 from awgbot.core.unit._res import BOT_UNIT, ENV_NAME
 from awgbot.core.unit.model import SECRET_MAX, Adapter, AdapterPut, Settle
 from awgbot.proto.errors import ApiError, invalid
@@ -280,22 +280,17 @@ class Adapters:
     def _systemctl(self, verb: str, unit: str) -> None:
         done = self._host.run(["systemctl", verb, unit], timeout=SYSTEMCTL_S, ok=range(256))
         if done.code != 0:
-            raise _verb_failed(verb, done)
+            raise exit_failed("systemctl", done, verb)
 
     def _stop(self, unit: str) -> None:
         """Остановить и выключить юнит. Юнит из `no_wait` — приказом в очередь: в нём может
         жить сам вызывающий, и ответ должен уйти раньше, чем его остановят."""
         argv, limit = ((["systemctl", "--no-block", "stop", unit], self._queue_s) if unit in self._no_wait
                        else (["systemctl", "stop", unit], self._wait_s))
-        try:
-            done = self._host.run(argv, timeout=limit, ok=range(256))
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                # та же форма, что у перезапуска: юнит ещё останавливается, исход не узнан
-                raise ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": int(limit)}) from None
-            raise
+        # та же форма, что у перезапуска: юнит ещё останавливается, исход не узнан
+        done = run_unit(self._host, argv, timeout=limit)
         if done.code != 0:
-            raise _verb_failed("stop", done)
+            raise exit_failed("systemctl", done, "stop")
         self._systemctl("disable", unit)
 
     def _fs(self, step: Callable[[], T]) -> T:
@@ -312,9 +307,3 @@ def _unit(adapter: str) -> str:
     if unit is None:
         raise invalid("adapter", "unknown")
     return unit
-
-
-def _verb_failed(verb: str, done: Done) -> ApiError:
-    """`systemctl <verb>` ответил не нулём: `failed{why: <verb>}` с кодом и текстом системы."""
-    return ApiError("failed", {"why": verb, "program": "systemctl", "code": done.code,
-                               "detail": tail(done.err or done.out)})

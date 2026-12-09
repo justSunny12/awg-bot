@@ -16,7 +16,7 @@ import logging
 from typing import Final, cast, get_args
 
 from awgbot.common import timeouts
-from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.host import Host, exit_failed, run_unit
 from awgbot.core.unit._res import AGENT_UNIT, IFACE_UNIT
 from awgbot.core.unit.adapter import Adapters
 from awgbot.core.unit.model import (ActiveState, Adapter, AdapterPut, FileState, Restartable, Settle, UnitName,
@@ -94,20 +94,9 @@ class Units:
         queued = unit in NO_WAIT
         argv, limit = ((["systemctl", "--no-block", "restart", unit], QUEUE_S) if queued
                        else (["systemctl", "restart", unit], RESTART_S))
-        try:
-            done = self._host.run(argv, timeout=limit, ok=range(256))
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                # юнит ещё работает, а не отказал: вызывающий обязан ждать, а не откатывать поверх
-                raise ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": int(limit)}) from None
-            raise
+        # срез по сроку — юнит ещё работает, а не отказал: вызывающий обязан ждать, а не откатывать поверх
+        done = run_unit(self._host, argv, timeout=limit)
         if done.code != 0:
-            raise _restart_failed(done)
+            raise exit_failed("systemctl", done, "restart")
         if queued:
             log.info("юнит %s: перезапуск поставлен в очередь", unit)
-
-
-def _restart_failed(done: Done) -> ApiError:
-    """`systemctl restart` ответил не нулём: `failed{why: restart}` с кодом и текстом системы."""
-    return ApiError("failed", {"why": "restart", "program": "systemctl", "code": done.code,
-                               "detail": tail(done.err or done.out)})

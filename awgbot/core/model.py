@@ -139,7 +139,9 @@ UnavailableWhy = Literal[
 # у клиента — `HostRefusal.path`
 FailedWhy = Literal[
     "read", "write", "check", "test", "list", "show", "load", "reload", "output", "absent", "inactive",
-    "timeout",        # программа чтения не ответила в срок, в том числе срок операции чтения вышел между программами
+    # программа не ответила в срок и задания systemd над юнитом не ставила (чтение, проверка, ссылки юнита,
+    # `daemon-reload`, `awg-quick down`), в том числе срок операции чтения вышел между программами
+    "timeout",
     "exit",           # программа чтения отказала ненулевым кодом (`data.program`, `data.code`)
     "start", "stop", "restart", "enable", "disable", "down", "spawn", "link_del",
     "lock", "prev", "store", "dir", "user", "no_private_key",

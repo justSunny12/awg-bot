@@ -15,9 +15,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail._net import _said
 from awgbot.agent.settings import _parse
 from awgbot.agent.settings.ops import _invalid
-from awgbot.core.os.host import Done
-from awgbot.core.unit.adapter import _verb_failed
-from awgbot.core.unit.ops import _restart_failed
+from awgbot.core.os.host import Done, exit_failed
 from awgbot.proto.errors import ApiError, HostRefusal
 
 
@@ -28,8 +26,8 @@ def _form(e: ApiError) -> tuple[str, list[tuple[str, object]]]:
 def test_systemctl_refusals_keep_the_keys_of_exit_failed_with_their_own_code():
     done = Done(code=5, out="", err="Job for x.service failed\nsee journal\n")
     tail = [("program", "systemctl"), ("code", 5), ("detail", "Job for x.service failed see journal")]
-    assert _form(_verb_failed("start", done)) == ("failed", [("why", "start"), *tail])
-    assert _form(_restart_failed(done)) == ("failed", [("why", "restart"), *tail])
+    assert _form(exit_failed("systemctl", done, "start")) == ("failed", [("why", "start"), *tail])
+    assert _form(exit_failed("systemctl", done, "restart")) == ("failed", [("why", "restart"), *tail])
 
 
 def test_settings_refusals_carry_the_data_of_their_code_only():

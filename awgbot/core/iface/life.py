@@ -38,7 +38,7 @@ from awgbot.core.job.model import JobHow, JobId, Started
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, exit_failed, tail, write_failed
+from awgbot.core.os.host import Host, exit_failed, run_unit, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Port
@@ -181,9 +181,10 @@ class Life:
         # ложь, которую оставлял `awg-quick down` мимо systemd (его ExecStop тогда отказывает,
         # и юнит уходит в «не работает» — правду о нём говорит именно это)
         try:
-            stop = self._host.run(["systemctl", "stop", unit], timeout=STOP_S, ok=_ANY)
+            stop = run_unit(self._host, ["systemctl", "stop", unit], timeout=STOP_S)
         except ApiError as e:
-            # остановка ещё идёт у systemd: `awg-quick down` рядом с его ExecStop — гонка за интерфейс
+            # срез по сроку — `timeout{why: unit}`: остановка ещё идёт у systemd, и `awg-quick down`
+            # рядом с его ExecStop — гонка за интерфейс; прочий отказ — без хвоста вывода
             raise _bare(e) from None
         if not was:
             return False

@@ -255,3 +255,17 @@ def test_a_silent_host_service_leaves_everything_as_is(g2, silent):
     assert g2.tick(JOB) is not None and g2.tick(JOB) is not None
     assert _defines(g2) == [] and g2.peers.api.calls_of("iface_retire") == [] and _needed(g2) == []
     assert "host.awg_gen_put" not in g2.host.ops()
+
+
+# ── гашение, срезанное по сроку ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("code, why", [("failed", "timeout"), ("timeout", "unit")], ids=["refused", "unit-cut"])
+def test_a_retire_cut_by_the_unit_term_is_said_like_a_refused_retire_and_keeps_the_name(g2, code, why):
+    """Срез остановки юнита (`timeout{why: unit}`) — ответ службы хоста, а не её молчание: такт говорит
+    причину, как у отказавшего гашения, имя остаётся занятым до гашения сверкой."""
+    Store(g2.kernel).prep_put(NEXT, retire=True)
+    g2.peers.conf(NEXT)
+    g2.peers.api.reset("iface_retire").raises(
+        "iface_retire", HostRefused(HostRefusal(op="iface.retire", code=code, why=why)))  # type: ignore[arg-type]
+    assert g2.tick(JOB) is None
+    assert _needed(g2) == [("interface_pending", "script")] and _taken(g2) == (NEXT, True)

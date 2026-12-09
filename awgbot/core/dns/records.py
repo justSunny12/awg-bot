@@ -35,7 +35,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.dns._res import ADMIN_CONF, ADMIN_UNIT, RECORDS, RECORDS_DIR
 from awgbot.core.dns.model import SmbService, lines_ok, render_records, shaped, zones_of
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, exit_failed, read_failed
+from awgbot.core.os.host import Host, exit_failed, read_failed, run_unit
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Net4
 
@@ -201,7 +201,8 @@ class Records:
         # отказ этих двух шагов рестарт не держит — решает, поднялся ли экземпляр
         self._host.run(["systemctl", "daemon-reload"], timeout=RELOAD_S, ok=range(256))
         self._host.run(["systemctl", "enable", self._unit], timeout=ENABLE_S, ok=range(256))
-        done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
+        # срез по сроку — `timeout{why: unit}`: экземпляр ещё перезапускается, исход не узнан
+        done = run_unit(self._host, ["systemctl", "restart", self._unit], timeout=RESTART_S)
         if done.code != 0:
             raise exit_failed("systemctl", done, "restart")
         done = self._host.run(["systemctl", "is-active", "--quiet", self._unit], timeout=ACTIVE_S, ok=range(256))
