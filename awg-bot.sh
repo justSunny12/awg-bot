@@ -73,6 +73,11 @@
 #                          --advanced возвращает ВСЕ вопросы визарда (адрес, имя
 #                          сервера, порт, подсеть); шифрование бэкапов —
 #                          только в боте («💾 Бэкапы» → «🔐 Шифрование»).
+#                          Перенастройка сервера AWG без файла токена бота
+#                          (обновление с удалением данных, установка, оборванная
+#                          на шаге токена) доводит установку: служба хоста,
+#                          мастер, затем агент, токен бота, карта и код
+#                          администратора — как первая установка.
 #                          Шлюз — командой подключения из бота сервера AWG:
 #                          --first-run --join (токен — только окружением
 #                          AWG_JOIN_TOKEN, как зовёт установщик; значение
@@ -143,7 +148,9 @@
 #                          (exec `awg-bot.sh __join`, токен — в AWG_JOIN_TOKEN).
 #                          AWG_UPDATE_CLEANUP=<путь> (установщик и самообновление
 #                          из бота) — архив или каталог поставки убрать после
-#                          обновления; только из /tmp, чужое не трогается.
+#                          обновления; только из /tmp и только свой временный
+#                          каталог (с отметкой установщика): каталог, куда
+#                          архив положил человек, остаётся.
 #                          Поставка ниже версии совместимости установленного
 #                          кода (COMPAT_FLOOR, awgbot/core/compat.py) — отказ до
 #                          остановки сервиса и до вопроса об удалении данных
@@ -482,8 +489,15 @@ ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, к�
 # удаление данных; шлюзу после обновления — подключение командой
 AWG_UPDATE_KEEP="${AWG_UPDATE_KEEP:-0}"
 AWG_UPDATE_THEN_JOIN="${AWG_UPDATE_THEN_JOIN:-}"    # шлюз: после обновления — подключение командой (установщик --join)
+then_join_hold() {  # then_join_hold — токен подключения после обновления остаётся этому процессу, без экспорта
+    # Обновление зовёт pip, apt и сборку ядра: в их окружении (журналы, отчёты о сбоях) токену делать нечего.
+    # Имя то же — ветка подключения в конце обновления читает его и отдаёт __join приставкой
+    local t="$AWG_UPDATE_THEN_JOIN"
+    unset AWG_UPDATE_THEN_JOIN
+    AWG_UPDATE_THEN_JOIN="$t"
+}
 GW_JOIN=""                              # шлюз: команда подключения из reconfigure --join (окружением — AWG_JOIN_TOKEN)
-AWG_UPDATE_CLEANUP="${AWG_UPDATE_CLEANUP:-}"        # временный каталог с архивом — убрать после обновления
+AWG_UPDATE_CLEANUP="${AWG_UPDATE_CLEANUP:-}"        # каталог с архивом — убрать после обновления, если он свой (с отметкой установщика)
 # шаг набора (бот: apply_update(hold=<id>)): прежние код и окружение держатся до
 # фиксации набора (__update_commit) или его отката (__update_revert); значение —
 # id хода сервера или команды шлюза («0» или пусто — не шаг набора)
@@ -993,9 +1007,10 @@ configure_topology() {
     # интерфейса, затем вопрос. Спрашиваем ТОЛЬКО то, чего ни настройки, ни
     # конфиг не дали: после обновления с удалением данных настройки — шаблон с
     # пустым портом, а сервер стоит, и вопрос о порте живого сервера позволил бы
-    # записать в новые ссылки не тот. Чтение не удалось — как без конфига
-    local cur_port cur_prefix d_port="" d_prefix="" d_cidr="" live=""
-    live="$(awg_server_read)" || live=""
+    # записать в новые ссылки не тот. Чтение не удалось — как без конфига. Строки скрипта о готовом сервере посреди вопросов
+    # мастера не нужны — его stderr глушится
+    local cur_port cur_prefix d_port="" d_prefix="" d_cidr="" live="" at=""
+    if at="$(awg_server_conf)"; then live="$(awg_server_read "$at" 2>/dev/null)" || live=""; fi
     d_port="$(sed -nE 's/^LISTEN_PORT=([0-9]+)$/\1/p' <<<"$live")"
     d_prefix="$(sed -nE 's/^SUBNET_PREFIX=([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$live")"
     d_cidr="$(sed -nE 's/^SUBNET_CIDR=(.*)$/\1/p' <<<"$live")"
@@ -1071,10 +1086,12 @@ admin_first_code() {  # admin_first_code — код первого админи�
     cli_tool admin code || warn "код администратора не выпущен: sudo awg-bot admin code"
 }
 
-core_first_up() {  # core_first_up — запуск службы хоста установкой, у которой бота ещё нет; состояние для карты — в CORE_UP (active|failed)
+core_first_up() {  # core_first_up [host] — запуск службы хоста установкой, у которой бота ещё нет; состояние для карты — в CORE_UP (active|failed)
     # Без службы хоста на хосте не работает ничего (по ней судит итоговая карта); restart — повтор поверх
-    # стоящей берёт новое окружение. Зовётся под замком установки: это изменение на хосте
-    log "запускаю службу хоста и агента…"
+    # стоящей берёт новое окружение. Зовётся под замком установки: это изменение на хосте.
+    # host — у перенастройки: агента хвост запускает только после вопросов мастера, и строка о нём здесь
+    # обещала бы то, чего ещё нет; у первой установки агент идёт сразу следом
+    if [[ "${1:-}" == "host" ]]; then log "запускаю службу хоста…"; else log "запускаю службу хоста и агента…"; fi
     systemctl restart "$CORE_SERVICE" 2>/dev/null || true
     sleep 1
     CORE_UP="failed"
@@ -1240,6 +1257,9 @@ cmd_reconfigure() {
     # Шаг токена (--bot) хоста не меняет — вход установки ему не нужен: идёт обновление — агент остановлен,
     # и шаг откажет сам
     [[ "$bot_only" -eq 1 ]] || install_gate
+    # Прерванный возврат — сначала довести (под замком входа), как обновление и снятие: иначе перезапуск
+    # службы хоста ниже ждал бы этого же замка в её запуске, а мастер и части легли бы поверх смеси версий
+    [[ "$bot_only" -eq 1 || ! -f "${PREV_RETURN:-}" ]] || prev_return_settle
     # Замок отпускается до первого шага, который зовёт агента или спрашивает человека (update_unlock): дальше
     # перенастройка код, окружение и юниты не меняет, а агент по занятому замку отказал бы в сопряжении
     [[ -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "код не распакован в $INSTALL_DIR (запусти внешний установщик)"
@@ -1405,7 +1425,7 @@ cmd_reconfigure() {
         local finish=0
         [[ -f "$BOT_ENV" ]] || finish=1
         if [[ "$finish" -eq 1 ]]; then
-            core_first_up
+            core_first_up host
         # core.env сменился или заведён пользователь агента — работающая служба хоста живёт с прежними
         # окружением и группой сокета, пока её не перезапустят. Мастер core.env не трогает — перезапуск до него
         elif [[ "$CORE_ENV_CHANGED" == "1" || "${PARTS_AGENT_MADE:-0}" == "1" ]]; then
@@ -1785,9 +1805,12 @@ cmd_post_uninstall() {
                 # перехват :53 и dummy резолвера снимает скрипт обвязки (dummy, чей адрес вшит в конфиги
                 # пользователей, он оставляет); без скрипта или после его отказа — здесь: иначе перехват
                 # вёл бы пользователей на адрес, где резолвера уже нет
+                # Конфиг dnsmasq обвязки слушает адрес dummy (bind-interfaces): без dummy с ним dnsmasq не встал
+                # бы на перезапуске ниже — уходит вместе с dummy
                 if [[ -z "$host_rolled" ]]; then
                     nft delete table inet awg_bot_dns 2>/dev/null || true
                     ip link del awgdns0 2>/dev/null || true
+                    rm -f /etc/dnsmasq.d/awgbot-base.conf
                 fi
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка РФ-доступа снята"
@@ -2019,19 +2042,19 @@ awg_server_conf() {  # awg_server_conf → «КАТАЛОГ ИНТЕРФЕЙС»
     printf '%s %s' "$cur_dir" "$cur_if"
 }
 
-awg_server_read() {  # awg_server_read → KEY=VALUE живого сервера (вывод awg-server-init.sh); конфига нет — пусто; отказ скрипта — код 1
-    # Без конфига скрипт не зовётся вовсе: на этой ветке он создаёт сервер, а чтению создавать нечего.
-    # С конфигом его ветка «сервер уже есть» только печатает топологию и ничего не трогает
-    local at
-    at="$(awg_server_conf)" || return 0
-    AWG_IF="${at##* }" AWG_QUICK_DIR="${at% *}" bash "$INSTALL_DIR/install/awg-server-init.sh"
+awg_server_read() {  # awg_server_read "КАТАЛОГ ИНТЕРФЕЙС" (вывод awg_server_conf) → KEY=VALUE живого сервера (вывод awg-server-init.sh); отказ скрипта — код 1
+    # Конфиг проверил вызывающий (awg_server_conf), второй проверки нет. Скрипт — с --read: только его ветка
+    # «сервер уже есть», печатает топологию и ничего не трогает; конфиг исчез после проверки — отказ, а не
+    # ветка создания
+    local at="$1"
+    AWG_IF="${at##* }" AWG_QUICK_DIR="${at% *}" bash "$INSTALL_DIR/install/awg-server-init.sh" --read
 }
 
 ensure_awg_server() {  # роль основного бота: сервер с нуля или топология уже живого
     local app="$AGENT_CONF/network.yaml" out at cur_dir
     if at="$(awg_server_conf)"; then
         cur_dir="${at% *}"
-        out="$(awg_server_read)" || die "сервер AmneziaWG не создан"
+        out="$(awg_server_read "$at")" || die "сервер AmneziaWG не создан"
     else
         cur_dir="$AWG_CONF_DEFAULT"
         out="$(bash "$INSTALL_DIR/install/awg-server-init.sh")" || die "сервер AmneziaWG не создан"
@@ -2058,10 +2081,12 @@ ensure_awg_server() {  # роль основного бота: сервер с �
     [[ -n "$port" ]]   && yaml_set "$app" server_port "$port"
     [[ -n "$prefix" ]] && { yaml_set "$app" subnet_prefix "\"$prefix\""; yaml_set "$app" subnet_cidr "\"${prefix}.0/24\""; }
     awg_state_set AWG_GENERATION_APPLIED "$(lock_get AWG_GENERATION)"
+    # адреса IPv4 в конфиге готового сервера нет — подсети скрипт не называет, и строка не выдумывает её
+    local net="${prefix:+${prefix}.0/24 (сервер $srv_addr)}"; net="${net:-не определена}"
     if [[ "$created" == "1" ]]; then
-        ok "сервер AmneziaWG создан: $iface, порт $port, подсеть ${prefix}.0/24 (сервер $srv_addr)"
+        ok "сервер AmneziaWG создан: $iface, порт $port, подсеть $net"
     else
-        ok "сервер AmneziaWG уже был: $iface, порт $port, подсеть ${prefix}.0/24 (сервер $srv_addr)"
+        ok "сервер AmneziaWG уже был: $iface, порт $port, подсеть $net"
     fi
 }
 
@@ -2230,7 +2255,7 @@ case "$VERB" in
     reconfigure) cmd_reconfigure "$@" ;;
     update)      cmd_update "$@" ;;
     uninstall)   cmd_uninstall ;;
-    __post_update)    cmd_post_update "${1:-0}" ;;
+    __post_update)    then_join_hold; cmd_post_update "${1:-0}" ;;
     # pid в update-running — пока процесс под замком работает; дальше он ничего не значит
     # (снимает его только взявший замок: update_mark_clear — проверка --check и сторож без дела чужой pid не трогают)
     # ExecStartPre (--start): части, остановленные прерванным откатом, поднимаются в конце любого исхода

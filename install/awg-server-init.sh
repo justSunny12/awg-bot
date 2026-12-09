@@ -25,9 +25,12 @@
 # Диапазонные H и S3/S4 — дело переезда профилей, а не первой установки.
 #
 # ИДЕМПОТЕНТНО: конфиг есть — ничего не трогает, печатает его топологию.
+# Адреса IPv4 в конфиге нет — подсеть и адрес сервера пустые, а не умолчание:
+# подставленная подсеть ушла бы в настройки как подсеть живого сервера.
 #
 # Использование (root):
 #   awg-server-init.sh [--plan]           # создать, если нет; печатает KEY=VALUE
+#   awg-server-init.sh --read             # только прочитать готовый: конфига нет — код 1, ничего не создаёт
 # Окружение: AWG_IF (awg0), AWG_QUICK_DIR (каталог awg-quick, /etc/amnezia/amneziawg),
 #            SUBNET_PREFIX (10.8.1), LISTEN_PORT (случайный 20000-60000).
 set -euo pipefail
@@ -40,19 +43,23 @@ CONF="$AWG_QUICK_DIR/$AWG_IF.conf"
 PSK_FILE="$AWG_QUICK_DIR/wireguard_psk.key"
 SYSCTL_FILE="/etc/sysctl.d/99-awg-bot.conf"
 
-PLAN=0; [[ "${1:-}" == "--plan" ]] && PLAN=1
+# --read — чтение установщиком уже найденного конфига: исчезни он между проверкой и запуском, ветка
+# создания завела бы сервер там, где его только читали
+PLAN=0; READ=0
+case "${1:-}" in --plan) PLAN=1 ;; --read) READ=1 ;; esac
 [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0; }
 die() { printf '[awg-server:ОШИБКА] %s\n' "$*" >&2; exit 1; }
 say() { printf '[awg-server] %s\n' "$*" >&2; }
-[[ "$PLAN" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
+[[ "$PLAN" -eq 1 || "$READ" -eq 1 || "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
 [[ "$SUBNET_PREFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "SUBNET_PREFIX вида X.Y.Z, получено '$SUBNET_PREFIX'"
 
 SERVER_HOST_OCTET="1"      # адрес сервера в подсети; у прежней раскладки .0
 
-emit() {  # KEY=VALUE для установщика — на stdout, всё прочее на stderr
-    printf 'AWG_IF=%s\nCONF=%s\nLISTEN_PORT=%s\nSUBNET_PREFIX=%s\nSUBNET_CIDR=%s.0/24\nSERVER_ADDR=%s.%s\nCREATED=%s\n' \
-        "$AWG_IF" "$CONF" "$1" "$SUBNET_PREFIX" "$SUBNET_PREFIX" \
-        "$SUBNET_PREFIX" "$SERVER_HOST_OCTET" "$2"
+emit() {  # KEY=VALUE для установщика — на stdout, всё прочее на stderr; подсеть не узнать — пустые подсеть и адрес
+    local cidr="" srv=""
+    if [[ -n "$SUBNET_PREFIX" ]]; then cidr="$SUBNET_PREFIX.0/24"; srv="$SUBNET_PREFIX.$SERVER_HOST_OCTET"; fi
+    printf 'AWG_IF=%s\nCONF=%s\nLISTEN_PORT=%s\nSUBNET_PREFIX=%s\nSUBNET_CIDR=%s\nSERVER_ADDR=%s\nCREATED=%s\n' \
+        "$AWG_IF" "$CONF" "$1" "$SUBNET_PREFIX" "$cidr" "$srv" "$2"
 }
 
 if [[ -f "$CONF" ]]; then
@@ -61,7 +68,7 @@ if [[ -f "$CONF" ]]; then
     # адреса всех строк Address, в строке — через запятую (как util/probenet.iface_addrs);
     # первый не из блока пиров-зондов кворума резерва (169.254.88.0/24 — не подсеть пользователей)
     addrs="$(sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*//p' "$CONF" | sed 's/#.*//' | tr ',' '\n' \
-             | sed -nE 's/^[[:space:]]*([0-9.]+)\/.*/\1/p')"
+             | sed -nE 's/^[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(\/[0-9]+)?[[:space:]]*$/\1/p')"
     addr="$(printf '%s\n' "$addrs" | { grep -v '^169\.254\.88\.' || true; } | { grep . || true; })"; addr="${addr%%$'\n'*}"
     [[ -n "$addr" ]] || { addr="$(printf '%s\n' "$addrs" | { grep . || true; })"; addr="${addr%%$'\n'*}"; }
     if [[ -n "$addr" ]]; then
@@ -69,11 +76,16 @@ if [[ -f "$CONF" ]]; then
         # Адрес сервера берём КАК ЕСТЬ: у прежней раскладки он .0, и объявить
         # его .1 значило бы отдать первому устройству адрес самого сервера.
         SERVER_HOST_OCTET="${addr##*.}"
+    else
+        # адреса IPv4 нет (только IPv6 или строки Address нет вовсе): умолчание или --subnet
+        # выдали бы чужую подсеть за подсеть этого сервера — пусто, подсеть спросят или оставят настройки
+        SUBNET_PREFIX=""
     fi
     say "сервер уже есть: $CONF (порт ${port:-?}, адрес ${addr:-?}) — не трогаю"
     emit "${port:-}" 0
     exit 0
 fi
+[[ "$READ" -eq 0 ]] || die "конфига $CONF нет — читать нечего, сервер не создаю"
 
 for t in awg awg-quick; do
     command -v "$t" >/dev/null 2>&1 && continue

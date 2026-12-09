@@ -1,10 +1,13 @@
 """Снятие обвязки сервера мимо её скрипта (копии нет или она отказала): таблица перехвата DNS
 `inet awg_bot_dns` и dummy резолвера `awgdns0` снимаются так же, как прочие таблицы продукта, — и в
-`awg-bot uninstall`, и в сносе установщиком. Скрипт отработал — их судьбу решил он (dummy, чей адрес
-вшит в конфиги пользователей, он оставляет), запасной шаг их не трогает.
+`awg-bot uninstall`, и в сносе установщиком; с dummy уходит и конфиг dnsmasq обвязки, который слушает его
+адрес. Скрипт отработал — в `uninstall` их судьбу решил он (dummy, чей адрес вшит в конфиги пользователей,
+он оставляет), запасной шаг их не трогает; снос установщиком стирает и конфиги пользователей — dummy и конфиг
+dnsmasq при нём уходят без условия.
 
 Цена ошибки: перехват :53 пользователей вёл бы на адрес, где резолвера уже нет, — интерфейсы с
-пользователями по замыслу остаются, а DNS у них пропадает.
+пользователями по замыслу остаются, а DNS у них пропадает; конфиг dnsmasq, слушающий снятый адрес, не дал бы
+dnsmasq встать на перезапуске — с ним лёг бы и чужой DNS хоста.
 """
 from __future__ import annotations
 
@@ -16,7 +19,8 @@ from tests5.scripts.install.test_uninstall_units import UNIT_DIR, _post
 pytestmark = pytest.mark.unit
 
 SCRIPT = "/usr/local/sbin/routing-host-setup.sh"
-FALLBACK = ("nft delete table inet awg_bot_dns", "ip link del awgdns0")
+BASE_RM = "rm -f /etc/dnsmasq.d/awgbot-base.conf"
+FALLBACK = ("nft delete table inet awg_bot_dns", "ip link del awgdns0", BASE_RM)
 
 
 @pytest.mark.parametrize("script", [None, "exit 1\n"], ids=["no-script", "script-fails"])
@@ -58,9 +62,13 @@ def test_the_wiping_installer_without_the_script_takes_them_down_too(tmp_path, s
         assert call in h.calls(), h.calls()
 
 
-def test_the_wiping_installer_leaves_them_to_the_script_that_did_its_job(tmp_path):
+def test_the_wiping_installer_takes_the_dummy_down_even_after_the_script_did_its_job(tmp_path):
+    """Отработавший скрипт оставляет dummy и конфиг dnsmasq при нём, когда адреса DNS конфигов не узнать, —
+    а конфиги пользователей снос стирает следом: dummy остался бы на хосте насовсем. Перехват — дело скрипта."""
     h = _Host(tmp_path)
     h.put(SCRIPT, "exit 0\n", exe=True)
     r = _wipe(h)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert not [c for c in h.calls() if c in FALLBACK], h.calls()
+    calls = h.calls()
+    assert "ip link del awgdns0" in calls and BASE_RM in calls, calls
+    assert "nft delete table inet awg_bot_dns" not in calls, calls

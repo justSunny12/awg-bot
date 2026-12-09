@@ -25,6 +25,7 @@ pytestmark = pytest.mark.unit
 SRC = flat()
 REAL = ("part_owner", "part_run", "part_read", "yaml_get", "yaml_get_in", "yaml_set", "awg_server_conf",
         "awg_server_read", "configure_topology")
+SCRIPT_SAID = "DUMMY-SCRIPT-STDERR"
 LIVE = ("AWG_IF=awg0\nCONF=x\nLISTEN_PORT=40001\nSUBNET_PREFIX=10.9.1\nSUBNET_CIDR=10.9.1.0/24\n"
         "SERVER_ADDR=10.9.1.1\nCREATED=0\n")
 
@@ -53,7 +54,8 @@ def _run(tmp_path: Path, *, port: str = "", prefix: str = "10.9.1", live: bool =
     (inst / "install").mkdir(parents=True)
     calls = tmp_path / "init.log"
     (inst / "install" / "awg-server-init.sh").write_text(
-        f"#!/bin/bash\necho \"$AWG_IF $AWG_QUICK_DIR\" >> \"{calls}\"\nprintf '%s' '{LIVE}'\nexit {init_rc}\n",
+        f"#!/bin/bash\necho \"$AWG_IF $AWG_QUICK_DIR\" >> \"{calls}\"\necho \"$*\" >> \"{calls}.args\"\n"
+        f"echo {SCRIPT_SAID} >&2\nprintf '%s' '{LIVE}'\nexit {init_rc}\n",
         encoding="utf-8")
     log = tmp_path / "said.log"
     prog = "\n".join([
@@ -114,3 +116,21 @@ def test_a_failed_read_asks_as_without_a_config(tmp_path):
     r, said, app, calls = _run(tmp_path, init_rc=1)
     assert r.returncode == 0, r.stdout + r.stderr
     assert calls and "ASK port" in said and _value(app, "server_port") == "40000", said
+
+
+def test_the_read_runs_the_script_in_read_mode_and_keeps_its_lines_out_of_the_wizard(tmp_path):
+    r, said, _, calls = _run(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert calls, "скрипт сервера не позван"
+    assert (tmp_path / "init.log.args").read_text(encoding="utf-8").split() == ["--read"], \
+        "чтение позвало скрипт не в режиме чтения: исчезни конфиг, он создал бы сервер"
+    assert SCRIPT_SAID not in r.stdout + r.stderr, "строка скрипта о готовом сервере — посреди вопросов мастера"
+
+
+def test_the_config_is_checked_once_and_the_read_takes_what_was_found():
+    from tests5.scripts._parts import CLI, _func
+    read = _func(CLI, "awg_server_read")
+    code = [ln for ln in read.splitlines()[1:] if not ln.strip().startswith("#")]
+    assert not [ln for ln in code if "awg_server_conf" in ln], "чтение проверяет конфиг второй раз"
+    ensure = _func(CLI, "ensure_awg_server")
+    assert 'awg_server_read "$at"' in ensure, ensure

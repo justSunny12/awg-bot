@@ -259,7 +259,7 @@ def test_update_hands_off_to_the_new_script(script):
 def test_post_update_verb_is_dispatched(script):
     """Скрытый глагол без ветки в case → обновление обрывается на полпути:
     код уже подменён, сервис остановлен, а вторая половина не выполнится."""
-    assert re.search(r"^\s*__post_update\)\s+cmd_post_update", script, re.M)
+    assert re.search(r"^\s*__post_update\)\s+then_join_hold;\s+cmd_post_update", script, re.M)
 
 
 # ── поставка: скрипты обязаны быть исполняемыми ──────────────────────────────

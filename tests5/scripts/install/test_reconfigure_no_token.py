@@ -52,9 +52,9 @@ class _Host:
                 f'die() {{ echo "DIE $*" >> "{self.log}"; exit 1; }}; ok() {{ :; }}; log() {{ :; }}; sleep() {{ :; }}',
                 f'warn() {{ echo "WARN $*" >> "{self.log}"; }}']
 
-    def reconfigure(self, *, put_rc: int = 0, agent_rc: int = 0, rc: int = 0) -> list[str]:
+    def reconfigure(self, *, put_rc: int = 0, agent_rc: int = 0, rc: int = 0, extra: str = "") -> list[str]:
         """`put_rc` — исход инструмента токена (0 — принят: файл окружения бота лёг), `agent_rc` — работает ли
-        агент (`systemctl is-active`), `rc` — ожидаемый код прогона."""
+        агент (`systemctl is-active`), `rc` — ожидаемый код прогона; `extra` — замены поверх заглушек входа."""
         log = self.log
         steps = "".join(f'{n}() {{ echo "{n}" >> "{log}"; }}\n' for n in LOGGED)
         steps += f'agent_ready() {{ echo agent_ready >> "{log}"; }}\n'
@@ -63,7 +63,7 @@ class _Host:
         steps += (f'cli_tool() {{ echo "cli_tool $*" >> "{log}"; [[ "$1 ${{2-}}" == "adapter put" ]] || return 0; '
                   f'[[ {put_rc} -ne 0 ]] || echo BOT_TOKEN=DUMMY > "{self.bot_env}"; return {put_rc}; }}\n')
         prog = "\n".join([*self._head(), core_funcs(SRC), steps, *(sh_func(SRC, n) for n in REAL), GATE_OFF,
-                          "cmd_reconfigure"])
+                          extra, "cmd_reconfigure"])
         r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
         assert r.returncode == rc, r.stdout + r.stderr
         return [ln for ln in log.read_text(encoding="utf-8").splitlines()
@@ -123,3 +123,41 @@ def test_an_update_with_the_data_wiped_then_the_named_reconfigure_ends_with_an_a
     assert host.bot_env.exists(), "токен не принят"
     _order(steps, ["configure_topology", f"systemctl restart {AGENT}", "cli_tool adapter put", "cli_tool admin code"])
     assert not [s for s in steps if s.startswith("DIE")], steps
+
+
+def _gate_and_return(host: _Host, journal: Path) -> str:
+    return (f'PREV_RETURN="{journal}"; install_gate() {{ echo install_gate >> "{host.log}"; }}; '
+            f'prev_return_settle() {{ echo prev_return_settle >> "{host.log}"; }}')
+
+
+@pytest.mark.parametrize("token", [False, True], ids=["no-token", "token"])
+def test_an_interrupted_return_is_settled_under_the_gate_before_any_step(tmp_path, token):
+    """Иначе перезапуск службы хоста ждал бы того же замка в её запуске, а доводка в нём бы не прошла."""
+    host = _Host(tmp_path, token=token)
+    journal = tmp_path / "prev-return"
+    journal.write_text("DUMMY\n", encoding="utf-8")
+    steps = host.reconfigure(extra=_gate_and_return(host, journal))
+    assert steps.count("prev_return_settle") == 1, steps
+    _order(steps, ["install_gate", "prev_return_settle", "parts_users", "configure_topology"])
+    if not token:
+        _order(steps, ["prev_return_settle", f"systemctl restart {CORE}"])
+
+
+def test_without_a_return_journal_nothing_is_settled(tmp_path):
+    host = _Host(tmp_path, token=False)
+    steps = host.reconfigure(extra=_gate_and_return(host, tmp_path / "none"))
+    assert "install_gate" in steps and "prev_return_settle" not in steps, steps
+
+
+def test_the_reconfigure_start_of_the_host_service_does_not_speak_for_the_agent(tmp_path):
+    """У перенастройки агента запускает хвост после вопросов мастера: строка запуска службы хоста о нём
+    молчит; у первой установки — прежняя."""
+    def said(arg: str) -> str:
+        prog = "\n".join(['log() { echo "LOG $*"; }; ok() { :; }; warn() { :; }; systemctl() { :; }; sleep() { :; }',
+                          f'CORE_SERVICE="{CORE}"', sh_func(SRC, "core_first_up"), f"core_first_up {arg}"])
+        r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin"})
+        return r.stdout
+    assert said("host") != said(""), "строка одна и та же"
+    from tests5.scripts._parts import CLI, _func
+    calls = [ln.strip() for ln in _func(CLI, "cmd_reconfigure").splitlines() if ln.strip().split()[:1] == ["core_first_up"]]
+    assert calls == ["core_first_up", "core_first_up host"], calls

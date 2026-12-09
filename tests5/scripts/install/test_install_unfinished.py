@@ -57,3 +57,5 @@ def test_the_previous_line_is_known_by_its_code_and_an_unknown_version_is_not_ta
     assert r.returncode == 1 and r.stderr.startswith("[install:ОШИБКА]"), r.stdout + r.stderr
     assert host.snapshot() == before and host.changes() == [], host.calls()
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout
+    # версия не прочитана — отказ своими словами, а не номером из пустоты
+    assert ("awg-bot v " in r.stderr) is False and (f"v{version}" in r.stderr) is (version is not None), r.stderr

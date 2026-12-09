@@ -60,3 +60,26 @@ def test_the_delivery_cleanup_does_not_follow_a_path_with_dot_dot(tmp_path):
     r = _bash(prog, _dotted_tmp_path(victim))
     assert r.returncode == 0, r.stderr
     assert (victim / "keep").is_file(), "путь с «..» ушёл под rm -rf"
+
+
+def test_a_path_ending_in_dot_dot_is_left_with_a_line_and_never_removed(tmp_path):
+    """`/tmp/<каталог>/..` — это сам /tmp: шаблон временного каталога пропустил бы его под `rm -rf`."""
+    import shutil
+    import tempfile
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    journal = tmp_path / "rm.log"
+    (bin_dir / "rm").write_text(f'#!/bin/sh\necho "rm $*" >> "{journal}"\n', encoding="utf-8")
+    (bin_dir / "rm").chmod(0o755)
+    made = tempfile.mkdtemp(prefix="awg-bot-install.", dir="/tmp")
+    try:
+        path = f"/tmp/{os.path.basename(made)}/.."
+        prog = 'log() { echo "LOG $*"; }\n' + _func(CLI, "cleanup_delivery") + '\ncleanup_delivery "$1" ""\n'
+        r = subprocess.run(["bash", "-c", prog, "t", path], capture_output=True, text=True, timeout=20,
+                           env={"PATH": f"{bin_dir}:/usr/bin:/bin"})
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+    assert r.returncode == 0, r.stderr
+    rm_calls = journal.read_text(encoding="utf-8").splitlines() if journal.exists() else []
+    assert not [c for c in rm_calls if "-rf" in c.split()], rm_calls
+    assert [ln for ln in r.stdout.splitlines() if ln.startswith("LOG ") and ln.endswith(path)], r.stdout

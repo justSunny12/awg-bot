@@ -139,7 +139,7 @@ def test_every_agent_step_of_a_reconfigure_follows_the_unlock():
     tail = [line.strip() for line in _func(CLI, "server_tail").splitlines()]
     assert not any(line.startswith(("update_lock", "install_gate")) for line in tail), tail
     # запуск службы хоста установкой — под замком: раньше отпуска в своей ветке
-    ups = [i for i, line in enumerate(lines) if line == "core_first_up"]
+    ups = [i for i, line in enumerate(lines) if line.split()[:1] == ["core_first_up"]]
     assert len(ups) == 2, ups
     for i in ups:
         unlock = next(j for j in range(i + 1, len(lines)) if lines[j] == "update_unlock")

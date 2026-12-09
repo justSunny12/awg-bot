@@ -23,14 +23,17 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "install" / "awg-server-init.sh"
 
 
-def _run(tmp_path, conf: str | None):
-    """Прогон с --plan (root не нужен) на каталоге tmp_path; conf — текст awg0.conf."""
+def _run(tmp_path, conf: str | None, *, mode: str = "--plan", subnet: str = ""):
+    """Прогон с --plan или --read (root не нужен) на каталоге tmp_path; conf — текст awg0.conf; subnet —
+    SUBNET_PREFIX окружения (так его передаёт --subnet перенастройки)."""
     quick = tmp_path / "amneziawg"
-    quick.mkdir()
+    quick.mkdir(exist_ok=True)
     if conf is not None:
         (quick / "awg0.conf").write_text(conf, encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "AWG_IF": "awg0", "AWG_QUICK_DIR": str(quick)}
-    cp = subprocess.run(["bash", str(SCRIPT), "--plan"], env=env, capture_output=True, text=True, timeout=30)
+    if subnet:
+        env["SUBNET_PREFIX"] = subnet
+    cp = subprocess.run(["bash", str(SCRIPT), mode], env=env, capture_output=True, text=True, timeout=30)
     kv = dict(line.split("=", 1) for line in cp.stdout.splitlines() if "=" in line)
     return cp, kv
 
@@ -69,10 +72,44 @@ def test_a_server_whose_only_address_is_in_the_block_keeps_it(tmp_path):
 
 
 def test_a_conf_without_address_lines_still_reports_the_server(tmp_path):
-    """Конфиг без Address (ручная правка): grep без строк не валит скрипт,
-    топология — умолчание, конфиг не перезаписан."""
+    """Конфиг без Address (ручная правка): grep без строк не валит скрипт, подсеть
+    не узнать — пусто, а не умолчание; конфиг не перезаписан."""
     conf = "[Interface]\nListenPort = 43125\nPrivateKey = DUMMY\n"
     cp, kv = _run(tmp_path, conf)
     assert cp.returncode == 0, f"скрипт упал на конфиге без Address:\n{cp.stderr}"
-    assert kv.get("CREATED") == "0" and kv.get("SUBNET_PREFIX") == "10.8.1" and kv.get("LISTEN_PORT") == "43125"
+    assert kv.get("CREATED") == "0" and kv.get("SUBNET_PREFIX") == "" and kv.get("LISTEN_PORT") == "43125"
     assert (tmp_path / "amneziawg" / "awg0.conf").read_text(encoding="utf-8") == conf, "готовый конфиг тронут"
+
+
+@pytest.mark.parametrize("address", ["Address = 10.9.1.1", "Address = 10.9.1.1 # без маски",
+                                     "Address = fd00::1/64, 10.9.1.1"], ids=["bare", "comment", "after-ipv6"])
+def test_an_address_without_a_prefix_length_is_the_servers_own(tmp_path, address):
+    cp, kv = _run(tmp_path, _conf(address))
+    assert cp.returncode == 0, cp.stderr
+    assert (kv.get("SUBNET_PREFIX"), kv.get("SUBNET_CIDR"), kv.get("SERVER_ADDR")) == \
+        ("10.9.1", "10.9.1.0/24", "10.9.1.1"), cp.stdout
+
+
+@pytest.mark.parametrize("subnet", ["", "10.7.1"], ids=["default", "named-subnet"])
+def test_without_an_ipv4_address_the_subnet_is_empty_not_a_default(tmp_path, subnet):
+    """Только IPv6: подставленная подсеть (умолчание или --subnet) ушла бы в настройки как подсеть
+    живого сервера."""
+    cp, kv = _run(tmp_path, _conf("Address = fd00::1/64"), subnet=subnet)
+    assert cp.returncode == 0, cp.stderr
+    assert (kv.get("SUBNET_PREFIX"), kv.get("SUBNET_CIDR"), kv.get("SERVER_ADDR")) == ("", "", ""), cp.stdout
+    assert kv.get("CREATED") == "0" and kv.get("LISTEN_PORT") == "43125"
+
+
+def test_the_read_mode_reports_an_existing_server_as_the_plan_does(tmp_path):
+    conf = _conf("Address = 10.8.1.1/24")
+    _, plan = _run(tmp_path, conf)
+    cp, kv = _run(tmp_path, None, mode="--read")
+    assert cp.returncode == 0, cp.stderr
+    assert kv == plan and kv.get("CREATED") == "0", cp.stdout
+    assert (tmp_path / "amneziawg" / "awg0.conf").read_text(encoding="utf-8") == conf
+
+
+def test_the_read_mode_without_a_config_refuses_and_creates_nothing(tmp_path):
+    cp, kv = _run(tmp_path, None, mode="--read")
+    assert cp.returncode != 0 and kv == {} and cp.stdout == "", cp.stdout + cp.stderr
+    assert list((tmp_path / "amneziawg").iterdir()) == [], "чтение пошло веткой создания"

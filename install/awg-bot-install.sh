@@ -444,9 +444,17 @@ compat_floor_why() {   # compat_floor_why HAVE NEW — причина отказ
         printf 'установлена v%s, а поставка v%s обновляет установки не ниже v%s' "$1" "$2" "$floor"
     fi
 }
+own_tmp_dir() {   # own_tmp_dir — временный каталог под архив с отметкой установщика; путь — на stdout
+    # Уборка после обновления удаляет каталог архива, только если в нём отметка: каталог, где человек
+    # сам положил архив (в /tmp тоже), остаётся со всем, что в нём лежит
+    local d
+    d="$(mktemp -d)"
+    : > "$d/.awg-bot-installer-tmp"
+    printf '%s\n' "$d"
+}
 tgz_out_of_src() {   # архив из временного каталога поставки — в свой каталог (тот сейчас уберут); подпись выпуска, если есть, — рядом
     local sig="$TGZ.sig"
-    cp "$TGZ" "$(mktemp -d)/awg-bot.tgz"; TGZ="$_"
+    cp "$TGZ" "$(own_tmp_dir)/awg-bot.tgz"; TGZ="$_"
     if [[ -f "$sig" ]]; then cp "$sig" "$TGZ.sig"; fi
 }
 wipe_previous() {
@@ -521,8 +529,12 @@ wipe_previous() {
         # пользователей, он оставляет); без скрипта или после его отказа — здесь, как awg-bot uninstall
         if [[ -z "$host_rolled" ]]; then
             nft delete table inet awg_bot_dns 2>/dev/null || true
-            ip link del awgdns0 2>/dev/null || true
         fi
+        # dummy и конфиг dnsmasq при нём (слушает адрес dummy) — без условия: отработавший скрипт оставляет их,
+        # когда не узнать, вшит ли адрес в конфиги пользователей, а конфиги пользователей этот снос стирает
+        # следом; новая установка с резолвером бота dummy не поднимает, и он остался бы насовсем
+        ip link del awgdns0 2>/dev/null || true
+        rm -f /etc/dnsmasq.d/awgbot-base.conf
         systemctl daemon-reload 2>/dev/null || true
         # dnsmasq — как awg-bot uninstall: поставил его продукт (отметка) и чужих настроек
         # в нём нет — выключить (с умолчаниями он занял бы порт 53 на всех адресах или
@@ -607,7 +619,9 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
         INSTALLED=1
     else
         prev_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")" || prev_ver=""
-        if [[ -z "$prev_ver" ]] || ver_lt "$prev_ver" "5.0.0"; then
+        if [[ -z "$prev_ver" ]]; then
+            die "здесь стоит awg-bot, версию стоящего кода не прочитать — это не рабочая установка 5.x: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
+        elif ver_lt "$prev_ver" "5.0.0"; then
             die "здесь стоит awg-bot v$prev_ver прежней линии: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
         fi
     fi
@@ -652,7 +666,7 @@ if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     why="$(compat_floor_why "$have_ver" "$JOIN_VER")"
     [[ -z "$why" ]] || die "$why"
     if [[ -z "$TGZ" ]]; then
-        TGZ="$(mktemp -d)/awg-bot.tgz"
+        TGZ="$(own_tmp_dir)/awg-bot.tgz"
         tar czf "$TGZ" -C "$SRC_ROOT" .
     fi
     case "${SRC_ROOT:-}" in
@@ -721,7 +735,7 @@ if [[ "$INSTALLED" -eq 1 ]]; then
             [[ -z "$floor_why" ]] || die "$floor_why"
             if [[ -z "$TGZ" ]]; then
                 # поставка распакована, архива рядом нет — awg-bot update ждёт архив
-                TGZ="$(mktemp -d)/awg-bot.tgz"
+                TGZ="$(own_tmp_dir)/awg-bot.tgz"
                 tar czf "$TGZ" -C "$SRC_ROOT" .
             fi
             # временное — прочь: каталог распаковки из трубы и собранный архив
