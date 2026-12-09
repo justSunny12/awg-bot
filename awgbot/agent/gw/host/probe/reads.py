@@ -16,6 +16,7 @@ from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, LinkPee
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import prints, wgconf
+from awgbot.agent.wire.gwchan.doc import UplinkConf
 from awgbot.common import nets, srvaddr
 from awgbot.core.fw.model import GwTable
 from awgbot.core.iface.model import PeerState
@@ -68,11 +69,12 @@ def enabled_of(got: CoreUnit) -> bool:
 
 LinkFacts = tuple[str | None, str | None, str | None]     # (штамп договора, отпечаток раздела `link`, хост Endpoint)
 UNREAD: Final[LinkFacts] = (None, None, None)
+POLICY_KEYS: Final = ("PostUp", "PostDown")   # строки политики аплинка дописывает скрипт обвязки, сервер их не шлёт
 
 
 def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
              lan: tuple[tuple[Net4, ...] | None, tuple[str, ...] | None] = (None, None),
-             link: LinkFacts = UNREAD) -> Plumbing:
+             link: LinkFacts = UNREAD, uplink_print: str | None = None) -> Plumbing:
     mark: Mark = st.mark if st is not None and st.applied else "unknown"
     lan4, lan6 = lan
     contract_, print_, host_ = link
@@ -80,7 +82,8 @@ def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
                     router=st.router if st else None, installed=bool(st and st.installed),
                     lan_if=IfName(str(st.lan_if)) if st is not None and st.lan_if else None,
                     lan_fail=str(st.lan_fail) if st is not None else None,
-                    lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_)
+                    lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_,
+                    uplink_print=uplink_print)
 
 
 # ── подсети интерфейса маршрута по умолчанию, штамп договора линка ──────────
@@ -214,6 +217,39 @@ def uplink_conf(host: Rig) -> Conf | None:
         return None
 
 
+def uplink_read(host: Rig) -> tuple[Conf | None, bool]:
+    """Стоящий конфиг аплинка одним чтением: (конфиг или `None` — его нет, прочитан ли)."""
+    try:
+        return host.gw_link_get("uplink"), True
+    except HostRefused:
+        return None, False
+
+
+def uplink_of(conf: Conf, pubkey: str, prev_pubkey: str) -> UplinkConf:
+    """Стоящий аплинк в форме раздела документа: конфиг без строк политики и ключи признания."""
+    text = wgconf.render(wgconf.drop_keys(wgconf.parse(wgconf.from_lines(conf)), POLICY_KEYS), "uplink", conf.stamp)
+    return UplinkConf(conf=text, pubkey=pubkey, prev_pubkey=prev_pubkey)
+
+
+def uplink_print_of(conf: Conf | None, pubkey: str, prev_pubkey: str) -> str:
+    """Отпечаток раздела `uplink` тем же правилом, что у снимка: конфига нет — пусто. Одна функция и для обхода, и
+    для транзакций, правящих факты: разойдись они в правиле — отпечаток дребезжал бы между транзакцией и тактом."""
+    return "" if conf is None else prints.uplink_print(uplink_of(conf, pubkey, prev_pubkey))
+
+
+def uplink_print_seen(read: tuple[Conf | None, bool], env: GwEnv | None) -> str | None:
+    """Отпечаток аплинка обхода: конфиг не прочитан — «не узнать»; конфига нет — пусто (ключи признания тогда ни при
+    чём); строки юнита с ключами не прочитаны — «не узнать»."""
+    conf, ok = read
+    if not ok:
+        return None
+    if conf is None:
+        return ""
+    if env is None:
+        return None
+    return uplink_print_of(conf, str(env.gateway_pubkey or ""), str(env.gateway_prev_pubkey or ""))
+
+
 def peer_of(peers: Sequence[PeerState], clock: Clock, max_age: int, now: float) -> LinkPeer | None:
     """Пир линка по ответу `iface.show` на момент `now`: пиров не один — `None`. «Жив» — тем же правилом, что
     `Link.alive`: рукопожатие было и его возраст в целых секундах не больше настройки модуля (дробный возраст на
@@ -276,14 +312,15 @@ def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Han
     return ("fresh" if age <= fresh_s else "stale"), age
 
 
-def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -> Uplink:
-    """Аплинк: рукопожатие (свежее — не старше `UPLINK_STALE_S`), хост Endpoint из его конфига, отпечаток
-    открытого ключа устройства, политика «Telegram → аплинк» (`None` — не узнать)."""
+def uplink(conf: Conf | None, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -> Uplink:
+    """Аплинк: рукопожатие (свежее — не старше `UPLINK_STALE_S`), хост Endpoint из его конфига (прочитан обходом
+    один раз — `uplink_read`), отпечаток открытого ключа устройства, политика «Telegram → аплинк» (`None` — не
+    узнать)."""
     if not iface:
         return Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
                       rule=None, route=None)
     hs, _age = handshake(ifaces, iface, clock, UPLINK_STALE_S)
-    ep, _port = conf_endpoint(uplink_conf(rig))
+    ep, _port = conf_endpoint(conf)
     try:
         device = str(ifaces.params(iface).pub)[:8]
     except HostRefused:
@@ -299,7 +336,8 @@ def uplink(rig: Rig, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -
                   device=device, rule=rule, route=route)
 
 
-__all__ = ["CHAINS", "LINK_IF", "LinkFacts", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE", "conf_endpoint",
-           "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts", "link_if",
-           "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink", "uplink_conf",
-           "uplink_if", "uplink_named"]
+__all__ = ["CHAINS", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE",
+           "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts",
+           "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "token", "uplink",
+           "uplink_conf", "uplink_if", "uplink_named", "uplink_of", "uplink_print_of", "uplink_print_seen",
+           "uplink_read"]

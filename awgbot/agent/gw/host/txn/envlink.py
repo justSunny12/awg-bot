@@ -50,6 +50,11 @@
 прочитан запускающимся); после `timeout{UNSURE}` начат ли он, не узнано: ответ — `retry{still_applying}`, долг стоит,
 довыставят повтор документа или такт. Откат ставит отметку перевыставления до своего перезапуска — общее окно
 такта не перезапускает юнит сразу после отката.
+
+Отпечаток стоящего конфига линка в фактах такта транзакция правит сама (снимок берёт его оттуда): конфиг линка встал
+(`ok` или `retry{still_applying}` с линком в `changed`) — новый; исход не узнан (`retry{unknown}`, откат не вернул
+прежний линк, повтор по долгу ответил `ok` — конфиг мог лечь прошлым вызовом, чей ответ потерян) — «не узнать» до
+следующего обхода; служба хоста не запускала скрипт (`link_not_run`), линк не трогали или вернули — прежний.
 """
 from __future__ import annotations
 
@@ -59,6 +64,7 @@ from typing import Callable, Final, Literal, TypeVar
 
 from awgbot.agent.gw.host import lock as lk
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
+from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import (APPLYING, LINK_PROBE_S, REASSERT_WAIT_S, UNIT_WAIT_S, UNSURE, Applied,
                                         ApplyBack, ApplyHow, ApplyWhy, Reasserted)
@@ -88,6 +94,7 @@ _NOT_RUN: Final = frozenset({"invalid", "denied", "limit", "stale"})
 _NOT_RUN_FAILED: Final = frozenset({"read", "write", "spawn"})
 # `failed` записи строк юнита, при которых юнит не переписан: служба хоста не прочитала его до записи
 _ENV_UNWRITTEN: Final = frozenset({"read"})
+_LINK_LOST: Final = frozenset({"link_restore", "unit_link_restore"})     # откат не вернул прежний конфиг линка
 
 Changed = tuple[EnvKey | Literal["link"], ...]
 
@@ -95,6 +102,16 @@ Changed = tuple[EnvKey | Literal["link"], ...]
 def stamped(conf: Conf) -> Conf:
     """Конфиг со штампом контракта линка: второй рубеж скрипта принимает только его (прежний мог стоять без)."""
     return conf if conf.stamp else dataclasses.replace(conf, stamp=LINK_CONTRACT)
+
+
+def conf_print(text: str) -> str | None:
+    """Отпечаток раздела `link` конфига, каким его ставит транзакция (со штампом, строками службы хоста), — тем
+    же правилом, что обход считает по прочитанному с хоста: иначе отпечаток дребезжал бы между транзакцией и тактом.
+    Не разбирается — `None`."""
+    try:
+        return prints.link_print(wgconf.from_lines(stamped(wgconf.to_lines(text, "link"))))
+    except wgconf.WgConfError:
+        return None
 
 
 def why_of(r: HostRefusal) -> str:
@@ -117,8 +134,9 @@ def _put_unsure(r: HostRefusal) -> bool:
 
 class EnvLink:
     def __init__(self, *, rig: Rig, routes: Routes, ifaces: Ifaces, reasserter: Reasserter, prober: Prober,
-                 clock: Clock, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+                 facts: Facts, clock: Clock, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
         self._rig: Final = rig
+        self._facts: Final = facts
         self._routes: Final = routes
         self._ifaces: Final = ifaces
         self._clock: Final = clock
@@ -225,10 +243,25 @@ class EnvLink:
             tail: tuple[Literal["link"], ...] = ("link",) if link_new else ()
             changed: Changed = keys + tail
             if not changed:
-                return self._settle_owed() if self._rs.owed() else Applied("ok", (), "unchanged")
-            return self._apply_locked(put, link, keys, link_new, changed)
+                if not self._rs.owed():
+                    return Applied("ok", (), "unchanged")
+                got = self._settle_owed()
+                if got.state == "ok":                       # конфиг линка мог лечь прошлым вызовом без ответа
+                    self._facts.link_printed(None)
+                return got
+            got = self._apply_locked(put, link, keys, link_new, changed)
+            self._printed(got, link)
+            return got
         finally:
             self._rs.lock.release()
+
+    def _printed(self, got: Applied, link: LinkConf | None) -> None:
+        """Отпечаток конфига линка в фактах такта по исходу транзакции (см. шапку)."""
+        if (got.state == "retry" and got.why == "unknown") or (got.state == "failed" and got.back in _LINK_LOST):
+            self._facts.link_printed(None)
+        elif (link is not None and "link" in got.changed and got.how is not None
+              and (got.state == "ok" or got.why == "still_applying")):
+            self._facts.link_printed(conf_print(link.conf))
 
     def _unit_now(self) -> GwEnv:
         """Строки юнита для сравнения. Служба хоста не ответила — отказ операции общей формы: ничего не тронуто.
@@ -433,4 +466,5 @@ def _failed(changed: Changed, how: ApplyHow | None, why: ApplyWhy, detail: str, 
     return Applied("failed", changed, how, why, sys_text(detail), back)
 
 
-__all__ = ["EnvLink", "FRESH_S", "SETTLE_BEFORE_S", "UNIT_BACK_S", "known", "ran_text", "stamped", "why_of"]
+__all__ = ["EnvLink", "FRESH_S", "SETTLE_BEFORE_S", "UNIT_BACK_S", "conf_print", "known", "ran_text", "stamped",
+           "why_of"]

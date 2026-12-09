@@ -260,3 +260,26 @@ def test_an_unknown_state_of_the_channel_still_builds_the_snapshot(tmp_path):
     tick(st, scene)
     scene.state_error = ApiError("failed", {"why": "io"})
     assert _push(st, scene) is not None
+
+
+def test_the_snapshot_reads_the_unit_lines_once_and_hands_them_to_the_prints(tmp_path):
+    """Строки юнита — одно живое чтение на сборку: из него и `bundle`, и отпечаток раздела `env`."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    _push(st, scene)
+    reads = [c for c in scene.journal if c[:2] == ("gw.host", "env")]
+    asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
+    assert len(reads) == 1, f"снимок читает строки юнита {len(reads)} раз"
+    assert asked == [{"env": scene.env()}], asked
+
+
+def test_unread_unit_lines_reach_the_prints_as_unknown(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+
+    def refuse(_args: dict) -> None:
+        raise ApiError("unavailable", {"why": "host"})
+    scene.listeners[("gw.host", "env")] = refuse
+    _push(st, scene)
+    asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
+    assert asked == [{"env": None}], asked

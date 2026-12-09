@@ -13,6 +13,9 @@
 прежний на месте» (`failed`) — только когда это известно: скрипт отказал и вернул прежний (`link_refused`) либо служба
 хоста отказала до прогона скрипта (`link_not_run`: отвергла конфиг или скрипт не запускался) — вызывающему это
 разные причины: линк на новом конфиге не поднялся против «служба хоста не взялась».
+
+Отпечаток стоящего конфига линка в фактах такта постановка правит сама: встал отличающийся — новый, исход не узнан —
+«не узнать» до следующего обхода; «не встало» — прежний.
 """
 from __future__ import annotations
 
@@ -21,11 +24,12 @@ from typing import Final
 
 from awgbot.agent.gw.host import lock as lk
 from awgbot.agent.gw.host._host import Rig
+from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
-from awgbot.agent.gw.host.txn.envlink import EnvLink, known, ran_text, stamped, why_of
+from awgbot.agent.gw.host.txn.envlink import EnvLink, conf_print, known, ran_text, stamped, why_of
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
@@ -35,13 +39,22 @@ log = logging.getLogger("awgbot.gateway")
 
 
 class Switch:
-    def __init__(self, *, rig: Rig, reasserter: Reasserter, prober: Prober, envlink: EnvLink) -> None:
+    def __init__(self, *, rig: Rig, reasserter: Reasserter, prober: Prober, envlink: EnvLink, facts: Facts) -> None:
         self._rig: Final = rig
+        self._facts: Final = facts
         self._rs: Final = reasserter
         self._prober: Final = prober
         self._envlink: Final = envlink
 
     def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
+        got = self._switch(conf, joining)
+        if got.state == "retry":                        # только `unknown`: конфиг мог встать
+            self._facts.link_printed(None)
+        elif got.state == "ok" and got.changed:
+            self._facts.link_printed(conf_print(conf.conf))
+        return got
+
+    def _switch(self, conf: LinkConf, joining: bool) -> Applied:
         try:
             lines = stamped(wgconf.to_lines(conf.conf, "link"))
         except wgconf.WgConfError as e:

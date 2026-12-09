@@ -21,6 +21,12 @@
 службы хоста до предельного срока, а оставшийся журнал откатил бы рабочий аплинк): такой журнал помнится процессом
 и в нём не откатывается. Запись или уборка журнала в откате не прошла — откат считается отложенным: журнал (или его
 прежний вид) остаётся, откат повторит такт.
+
+Отпечаток стоящего аплинка в фактах такта транзакция правит сама (снимок берёт его оттуда): встал новый конфиг или
+новые ключи признания — новый; исход не узнан (откат не исполнен или не вернул прежнее, ключи могли записаться) или
+исполнен откат прерванной транзакции (прежний конфиг агенту не известен) — «не узнать» до следующего обхода; ничего
+не тронуто или прежнее вернулось — прежний. Откат, который такт снова отложил, отпечатка не трогает: служба хоста его
+не исполнила, а «не узнать» на каждом такте дёргало бы снимок.
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host import lock as lk
 from awgbot.agent.gw.host._host import Ifaces, Rig
+from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S, Recovered, UplinkPut, UplinkState
 from awgbot.agent.gw.host.probe import Prober, reads
@@ -87,9 +94,10 @@ def state_of(back: Back) -> UplinkState:
 
 
 class UplinkTxn:
-    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, reasserter: Reasserter, prober: Prober, clock: Clock,
-                 monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, store: Store, reasserter: Reasserter, prober: Prober, facts: Facts,
+                 clock: Clock, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
         self._rig: Final = rig
+        self._facts: Final = facts
         self._ifaces: Final = ifaces
         self._store: Final = store
         self._rs: Final = reasserter
@@ -159,6 +167,7 @@ class UplinkTxn:
         got = self.back(j.iface or self._prober.uplink_if(), j)
         if got == "later":
             raise Busy()                                   # журнал цел — следующим тактом
+        self._facts.uplink_printed(None)
         ok = got == "ok"
         log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if j.pending
                     else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")
@@ -198,11 +207,14 @@ class UplinkTxn:
             drop = tuple(n for n, v in parts if not v)
             self._rig.gw_env_put(GwEnv(gateway_pubkey=_key(up.pubkey), gateway_prev_pubkey=_key(up.prev_pubkey)),
                                   drop)
+            conf, read = reads.uplink_read(self._rig)
+            self._facts.uplink_printed(reads.uplink_print_of(conf, up.pubkey, up.prev_pubkey) if read else None)
         except Busy:
             raise lk.busy(APPLYING) from None
         except HostRefused as e:
             if later(e.refusal):
                 raise lk.busy(APPLYING) from None
+            self._facts.uplink_printed(None)               # ключи могли записаться
             return UplinkPut("refused", why=_code(e.refusal), detail=e.refusal.detail)
         finally:
             self._rs.lock.release()
@@ -283,6 +295,7 @@ class UplinkTxn:
             self._kept = j.at
         self._commit(iface)
         self._prober.forget()
+        self._facts.uplink_printed(reads.uplink_print_of(conf, up.pubkey, up.prev_pubkey))
         return UplinkPut("applied")
 
     def _commit(self, iface: str) -> None:
@@ -312,6 +325,8 @@ class UplinkTxn:
             self._sleep(PROBE_POLL_S)
 
     def _failed(self, state: UplinkState, why: str, detail: str) -> UplinkPut:
+        if state in ("revert_failed", "revert_pending"):
+            self._facts.uplink_printed(None)
         return UplinkPut(state, why=why[:32], detail=sys_text(detail), back_why=self._back_why[:32],
                          back_detail=sys_text(self._back_detail))
 

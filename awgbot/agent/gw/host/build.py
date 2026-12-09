@@ -79,13 +79,13 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
     rs = Reasserter(rig=host, store=store, monotonic=monotonic, sleep=sleep)
     prober = Prober(rig=host, routes=host, ifaces=host, store=store, month=month, conf=base.conf, clock=base.clock,
                     reasserter=rs, monotonic=monotonic)
-    envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, clock=base.clock,
+    envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, facts=facts, clock=base.clock,
                       monotonic=monotonic, sleep=sleep)
     follower = Follower(rig=host, ifaces=host, store=store, names=net, clock=base.clock, prober=prober)
     ops = GwHost(rig=host, ifaces=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
-                 uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, clock=base.clock,
-                                  monotonic=monotonic, sleep=sleep),
-                 switch=Switch(rig=host, reasserter=rs, prober=prober, envlink=envlink), follower=follower,
+                 uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, facts=facts,
+                                  clock=base.clock, monotonic=monotonic, sleep=sleep),
+                 switch=Switch(rig=host, reasserter=rs, prober=prober, envlink=envlink, facts=facts), follower=follower,
                  issued=Issued(rig=host, store=store, clock=base.clock),
                  month=month)
 

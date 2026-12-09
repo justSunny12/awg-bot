@@ -78,9 +78,7 @@ class GwHost:
             return None
         env = self._rig.gw_env()
         # PostUp/PostDown политики дописывает скрипт обвязки: в присланном сервером конфиге их нет
-        text = wgconf.render(wgconf.drop_keys(wgconf.parse(wgconf.from_lines(conf)), ("PostUp", "PostDown")),
-                             "uplink", conf.stamp)
-        return UplinkConf(conf=text, pubkey=str(env.gateway_pubkey or ""), prev_pubkey=str(env.gateway_prev_pubkey or ""))
+        return reads.uplink_of(conf, str(env.gateway_pubkey or ""), str(env.gateway_prev_pubkey or ""))
 
     def link_peer(self) -> LinkPeer | None:
         try:

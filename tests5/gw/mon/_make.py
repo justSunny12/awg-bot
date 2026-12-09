@@ -338,7 +338,7 @@ class Scene:
         self._on("gw.svc", v, "state", lambda: None)
         f = self.cfg = fake(cfg_api.Api)
         self._on("gw.cfg", f, "tick", lambda: None)
-        self._on("gw.cfg", f, "prints", lambda: self.prints)
+        self._on("gw.cfg", f, "prints", lambda env: self.prints)
         k = self.keep = fake(keep_api.Api)
         self._on("gw.keep", k, "tick", lambda: None)
         self.upd = fake(upd_api.Api)

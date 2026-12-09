@@ -6,17 +6,26 @@
 только по прочитанному: служба хоста молчала (`unknown`) — прежний итог остаётся, простой не начинается. Факты
 меняются каждым тактом (момент снятия): их запись будит сторожа канала и тогда, когда счётчики линка стоят —
 линк лёг или поднялся без трафика.
+
+Отпечатки стоящих конфигов линка и аплинка (`Plumbing.link_print`, `.uplink_print`) правит и транзакция, сменившая
+конфиг: снимок берёт их отсюда, и до следующего такта он вёз бы прежний отпечаток — сервер слал бы документ снова.
+Такта ещё не было — править нечего: до него отпечатки и так «не узнать». Запись не прошла в базу — строка журнала,
+исход транзакции тот же (на хосте всё уже сделано); прежний отпечаток поправит следующий такт.
 """
 from __future__ import annotations
 
 import dataclasses
-from typing import Final
+import logging
+from typing import Callable, Final
 
 from awgbot.agent.gw.host.model import Link, Plumbing, Probe, Uplink
 from awgbot.agent.gw.host.month import Month
-from awgbot.agent.gw.host.store import Alive, Seen, Store
+from awgbot.agent.gw.host.store import Alive, Seen, Store, WriteFailed
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.wire.gwchan.vocab import Print
 from awgbot.proto.types import Bytes, Moment
+
+log = logging.getLogger("awgbot.gateway")
 
 
 class Facts:
@@ -56,6 +65,20 @@ class Facts:
             self._store.seen_put(Seen(link=link, uplink=probe.uplink, plumbing=probe.plumbing))
             self._store.alive_put(Alive(ok=ok, at=at, down_since=down))
         return link
+
+    def link_printed(self, value: Print | None) -> None:
+        """Отпечаток стоящего конфига линка после транзакции; `None` — исход не узнан."""
+        self._printed(lambda p: dataclasses.replace(p, link_print=value))
+
+    def uplink_printed(self, value: Print | None) -> None:
+        """Отпечаток стоящего аплинка после транзакции; `None` — исход не узнан."""
+        self._printed(lambda p: dataclasses.replace(p, uplink_print=value))
+
+    def _printed(self, change: Callable[[Plumbing], Plumbing]) -> None:
+        try:
+            self._store.seen_change(lambda got: dataclasses.replace(got, plumbing=change(got.plumbing)))
+        except WriteFailed as e:
+            log.warning("gateway: отпечаток стоящего конфига в фактах такта не обновлён: %s", e)
 
     def alive_mark(self, ok: bool, at: Moment) -> None:
         """Замер живости вне такта: итог и момент; скачка и счёта простоя не ведёт."""

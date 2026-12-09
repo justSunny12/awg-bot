@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from typing import ContextManager, Final, Mapping
+from typing import Callable, ContextManager, Final, Mapping
 
 from awgbot.agent.gw.host.model import Link, Plumbing, Uplink
 from awgbot.agent.kernel.clock import Clock
@@ -117,6 +117,17 @@ class Store:
     def seen_put(self, seen: Seen) -> None:
         self._state.put(SEEN, json.dumps(codec.encode(Seen, seen), ensure_ascii=False, sort_keys=True),
                         skip_same=True)
+
+    def seen_change(self, change: Callable[[Seen], Seen]) -> None:
+        """Поправить факты последнего такта одной транзакцией (чтение и запись — без такта между ними); такта не
+        было — ничего. Не прошло в базу — `WriteFailed`."""
+        try:
+            with self.tx():
+                got = self.seen()
+                if got is not None:
+                    self.seen_put(change(got))
+        except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра
+            raise WriteFailed(str(e.__cause__ or e)) from e
 
     # ── живость линка ───────────────────────────────────────────────────────
     def alive(self) -> Alive:

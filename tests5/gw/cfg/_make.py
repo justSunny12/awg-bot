@@ -108,6 +108,7 @@ class Scene:
         self.fresh = False
         self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
         self.link_read = True                        # обход прочитал конфиг линка (`Plumbing.link_print`)
+        self.uplink_read = True                      # обход прочитал аплинк (`Plumbing.uplink_print`)
         # исходы действий
         self.applied = Applied(state="ok", changed=(), how="unchanged")
         self.up_put = UplinkPut(state="applied")
@@ -143,7 +144,8 @@ class Scene:
         g.answer_with("link_conf", lambda: doc.LinkConf(conf=self.link_text))
         g.answer_with("uplink_conf", lambda: self.up)
         g.answer_with("plumbing", lambda: plumbing_fact(
-            self.lan_nets, link_print=prints.link_print(self.link_text) if self.link_read else None))
+            self.lan_nets, link_print=prints.link_print(self.link_text) if self.link_read else None,
+            uplink_print=self._uplink_print()))
         self._on(g, "gwhost", "apply", self._apply)
         self._on(g, "gwhost", "uplink_put", self._uplink_put)
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
@@ -175,6 +177,12 @@ class Scene:
         self._on(t, "telegram", "probe", lambda token: BotIdentity(id=self._bot_id(token), username="gw_new_bot",
                                                                    name="New"))
         self._on(t, "telegram", "adapter_lay", self._adapter_lay)
+
+    def _uplink_print(self) -> str | None:
+        """Отпечаток аплинка в фактах обхода: транзакции аплинка правят его сами — он следует за стоящим."""
+        if not self.uplink_read:
+            return None
+        return prints.uplink_print(self.up) if self.up is not None else ""
 
     # ── исполнение действий соседей ──────────────────────────────────────────
     def _apply(self, env: Mapping[str, str], link: doc.LinkConf | None) -> Applied:
@@ -261,12 +269,13 @@ class Scene:
         return [n for n in self.journal if n in keep]
 
 
-def plumbing_fact(lan_nets: tuple[str, ...] | None, *, link_print: str | None = None) -> Plumbing:
-    """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`, отпечаток стоящего
-    конфига линка — `link_print` (`None` — обход его не прочитал)."""
+def plumbing_fact(lan_nets: tuple[str, ...] | None, *, link_print: str | None = None,
+                  uplink_print: str | None = None) -> Plumbing:
+    """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`, отпечатки стоящих
+    конфигов линка и аплинка — `link_print`, `uplink_print` (`None` — обход не прочитал)."""
     return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",   # type: ignore[arg-type]
                     router="192.168.50.1", installed=True, lan_nets=lan_nets,  # type: ignore[arg-type]
-                    link_print=link_print)
+                    link_print=link_print, uplink_print=uplink_print)
 
 
 def in_tx(kernel: Kernel) -> bool:
