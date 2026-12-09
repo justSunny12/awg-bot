@@ -19,7 +19,8 @@ systemd. После загрузки запуск обвязки стоит в �
 Состояние юнита читается вызовом службы хоста — отдельного процесса с отказами «занято», сроком вызова и своим
 перезапуском. «Не узнать» (`unknown`) — не «юнит закончил»: ожидание транзакции опрашивает дальше до срока, итог
 «не узнать» после срока — как «запускается» (своё не откатывать), перевыставление при непрочитанном юните — «занято»
-(`HOLD`). Иначе один отказ опроса посреди apt — перезапуск юнита поверх идущего прогона.
+(`HOLD`) своим кодом `unit_unread`, не «запускается». Иначе один отказ опроса посреди apt — перезапуск юнита поверх
+идущего прогона.
 """
 from __future__ import annotations
 
@@ -28,7 +29,8 @@ import threading
 from typing import Callable, Final, TypeVar
 
 from awgbot.agent.gw.host._host import Rig
-from awgbot.agent.gw.host.model import ACTIVATING, APPLYING, REASSERT_GAP_S, ReassertWhy, Reasserted, UnitState
+from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, UNIT_UNREAD, ReassertWhy, Reasserted,
+                                        UnitState)
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState as CoreUnit
@@ -57,6 +59,12 @@ def unit_state(got: CoreUnit | None) -> UnitState:
 def busy(why: str) -> ApiError:
     """«Ничего не тронуто»: идёт применение или юнит ещё запускается."""
     return ApiError("busy", {"why": why})
+
+
+def held(state: UnitState) -> ApiError:
+    """«Ничего не тронуто» при юните в `HOLD` — своим кодом на каждое слово: непрочитанный юнит — не «запускается»
+    (не узнать ≠ запущено)."""
+    return busy(UNIT_UNREAD if state == "unknown" else ACTIVATING)
 
 
 class Reasserter:
@@ -121,8 +129,9 @@ class Reasserter:
         if not self.lock.acquire(blocking=False):
             raise busy(APPLYING)
         try:
-            if self.unit_active() in HOLD:             # не прочитан — тоже «запускается»: поверх не перезапускать
-                raise busy(ACTIVATING)
+            state = self.unit_active()
+            if state in HOLD:                          # не прочитан — тоже не перезапускать: поверх идущего прогона
+                raise held(state)
             self.mark()
             got = self.run()
         finally:
@@ -143,4 +152,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "outcome", "unit_state"]
+__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]

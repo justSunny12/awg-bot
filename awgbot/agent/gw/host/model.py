@@ -196,7 +196,8 @@ class Reasserted:
 
 ApplyHow = Literal["unchanged", "syncconf", "restarted"]
 # внутренние коды применения; на провод (`cfg_ack.failed`) — кодами `wire.gwchan.reasons.CfgWhy`
-# `busy` — обвязка у службы хоста занята уже после записи строк юнита: строки возвращены, с `retry`
+# `busy` — обвязка у службы хоста занята или вызов линка до неё не дошёл (временный отказ) уже после записи строк
+# юнита: линк не тронут, строки возвращены, с `retry`
 # `unknown` — исход записи строк юнита или постановки конфига линка неизвестен, с `retry`, без отката
 ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert",
                    "busy", "unknown"]
@@ -211,11 +212,13 @@ ApplyBack = Literal["", "unit_restore", "link_restore", "unit_link_restore"]
 class Applied:
     """Итог транзакции env + link (и постановки конфига линка). `retry` — юнит ещё применяет или его состояние не
     узнать после срока ожидания (`still_applying`): доработает сам, сервер пришлёт документ снова; либо обвязка у
-    службы хоста оказалась занята уже после записи строк юнита (`busy`): строки возвращены, сервер пришлёт документ
-    снова; либо исход записи строк юнита или постановки конфига линка неизвестен (`unknown`: срок вызова вышел,
-    вызов оборвался, служба хоста не ответила по существу или скрипт снят по сроку — записанное могло встать):
-    отката нет, вызывающий сверяет живое или повторяет; `failed` — не встало, прежнее на месте (скрипт отказал и
-    вернул прежний либо служба хоста отвергла конфиг до прогона), в транзакции env + link — откат исполнен. `back` —
+    службы хоста оказалась занята или вызов линка до неё не дошёл уже после записи строк юнита (`busy`): линк не
+    тронут, строки возвращены, сервер пришлёт документ снова; либо исход записи строк юнита или постановки конфига
+    линка неизвестен (`unknown`: срок вызова вышел, вызов оборвался, служба хоста не ответила по существу —
+    записанное могло встать; в `link_switch` ещё и скрипт снят по сроку — что успел, осталось на хосте): отката нет,
+    вызывающий сверяет живое или повторяет; `failed` — не встало, прежнее на месте (скрипт отказал и вернул прежний,
+    служба хоста отвергла конфиг до прогона или скрипт не запускался), в транзакции env + link — откат исполнен (и
+    после скрипта, снятого по сроку: служба хоста его уже сняла, хост остался посередине). `back` —
     шаги отката, которые не удались (`unit_restore`, `link_restore`, `unit_link_restore`; `""` — откат целиком или
     его не было)."""
     state: Literal["ok", "retry", "failed"]
@@ -264,6 +267,7 @@ class Followed:
 # `busy{why}` — ничего не тронуто
 APPLYING: Final = "applying"                     # идёт применение (документ, транзакция аплинка, перевыставление)
 ACTIVATING: Final = "activating"                 # юнит обвязки ещё запускается
+UNIT_UNREAD: Final = "unit_unread"               # состояние юнита обвязки не прочитано (служба хоста не ответила)
 # `failed{why}`
 NOT_INSTALLED: Final = "not_installed"           # обвязки на хосте нет (юнит не стоит)
 NO_PEER: Final = "no_peer"                       # пира линка в ядре нет или их не один
@@ -291,5 +295,5 @@ __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyW
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
            "Mark", "NOT_INSTALLED", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
-           "Table", "UNIT_WAIT_S", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink",
+           "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink",
            "UplinkPut", "UplinkState"]

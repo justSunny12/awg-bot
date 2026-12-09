@@ -36,7 +36,7 @@ def test_an_unknown_outcome_of_the_unit_write_is_retry_unknown_without_rollback(
 
 
 # ── конфиг линка ─────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("code, why", [*UNSURE, ("failed", "write")])
+@pytest.mark.parametrize("code, why", [*UNSURE, ("failed", "output")])
 def test_an_unknown_outcome_of_the_link_step_is_retry_unknown_without_rollback(tmp_path, code, why):
     scene = Scene()
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))
@@ -47,17 +47,20 @@ def test_an_unknown_outcome_of_the_link_step_is_retry_unknown_without_rollback(t
     assert scene.env.admin_ips == (NEW_ADMIN,)
 
 
-def test_a_link_script_cut_by_its_term_is_an_unknown_outcome(tmp_path):
+def test_a_link_script_cut_by_its_term_is_failed_and_rolled_back(tmp_path):
+    """Служба хоста отвечает «срок», уже сняв скрипт: второго прогона поверх нет, а линк мог остаться опущенным."""
     scene = Scene()
     scene.link_runs.append(ran("timeout", text="DUMMY"))
     st, _ = host_stand(tmp_path, scene)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
-    assert (got.state, got.why) == ("retry", "unknown"), got
-    assert scene.writes() == ["link.gw_env_put", "link.gw_link_apply"]
+    assert (got.state, got.why, got.back) == ("failed", "link_refused", ""), got
+    assert scene.writes().count("link.gw_link_apply") == 2, "прежний конфиг линка не ставился"
+    assert scene.env.admin_ips == (ADMIN,) and scene.link_text == LINK_TEXT
+    assert scene.writes()[-1] == "link.gw_reassert"
 
 
 @pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("denied", "class"), ("unavailable", "scripts"),
-                                       ("unavailable", "connect")])
+                                       ("failed", "read"), ("failed", "write"), ("failed", "spawn")])
 def test_a_link_refused_before_the_script_ran_is_failed_and_rolled_back(tmp_path, code, why):
     scene = Scene()
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))

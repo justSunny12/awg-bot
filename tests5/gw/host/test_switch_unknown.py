@@ -12,7 +12,7 @@ from ._make import LINK_KA, LINK_TEXT, Scene, host_stand, link_conf, ran, refusa
 
 
 @pytest.mark.parametrize("code, why", [("timeout", ""), ("unavailable", "io"), ("unavailable", "closed"),
-                                       ("unavailable", "internal"), ("failed", "write")])
+                                       ("unavailable", "internal"), ("failed", "output")])
 def test_an_unknown_outcome_of_the_switch_is_retry_unknown_not_failed(tmp_path, code, why):
     scene = Scene()
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))
@@ -22,6 +22,7 @@ def test_an_unknown_outcome_of_the_switch_is_retry_unknown_not_failed(tmp_path, 
 
 
 def test_a_script_cut_by_its_term_is_an_unknown_outcome(tmp_path):
+    """Отката внутри постановки нет: служба хоста сняла скрипт, что он успел — осталось; живое сверяет вызывающий."""
     scene = Scene()
     scene.link_runs.append(ran("timeout", text="DUMMY"))
     st, _ = host_stand(tmp_path, scene)
@@ -30,7 +31,8 @@ def test_a_script_cut_by_its_term_is_an_unknown_outcome(tmp_path):
 
 
 @pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("invalid", "shape"), ("denied", "class"),
-                                       ("unavailable", "scripts")])
+                                       ("unavailable", "scripts"), ("failed", "read"), ("failed", "write"),
+                                       ("failed", "spawn")])
 def test_a_conf_refused_before_the_script_ran_is_failed_and_the_link_stays(tmp_path, code, why):
     scene = Scene()
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))
