@@ -208,6 +208,7 @@ LINK_CONTRACT="1"
 MODE="plan"
 REKEY=0
 JOIN=0
+CONF_WAS=""                     # прежний конфиг стороны сервера, снятый сменой ключей или сопряжением
 JOIN_ID="$(printf '%s' "${JOIN_ID:-}" | tr -cd '0-9a-f' | cut -c1-16)"
 case "${1:-}" in
     --apply)    MODE="apply" ;;
@@ -607,6 +608,7 @@ if [ "$JOIN" = "1" ]; then
     if [ -f "$CONF" ]; then
         _jport="$(awk '/^ListenPort/{print $3; exit}' "$CONF")"
         [ -n "$_jport" ] && LINK_PORT="$_jport"
+        CONF_WAS="$(cat "$CONF")"
         run_quiet awg-quick down "$LINK_IF"
         run rm -f "$CONF"
     fi
@@ -614,6 +616,7 @@ fi
 if [ "$REKEY" = "1" ] && [ -f "$CONF" ]; then
     step "0. Смена ключей линка"
     say "  прежний конфиг линка снимается, ключи генерируются заново"
+    CONF_WAS="$(cat "$CONF")"
     run_quiet awg-quick down "$LINK_IF"
     run rm -f "$CONF"
 fi
@@ -675,7 +678,21 @@ say "  Table = off — иначе AllowedIPs=0.0.0.0/0 у пира увёл бы
 say "  в шлюз вместе с этой SSH-сессией"
 mkdir -p "$AWG_CONF_DIR"
 write_vps_conf "$CONF"
-run awg-quick up "$LINK_IF"
+if ! run awg-quick up "$LINK_IF"; then
+    # Сторона сервера без поднятого линка и без стороны шлюза (её ключ был только в памяти) —
+    # половина линка: повтор --apply принял бы её за настроенный линк. Конфиг — к прежнему:
+    # не было — снят, был (смена ключей, сопряжение) — вернулся вместе с линком на нём.
+    run_quiet awg-quick down "$LINK_IF"
+    if [ -n "$CONF_WAS" ]; then
+        printf '%s\n' "$CONF_WAS" > "$CONF"
+        chmod 600 "$CONF"
+        run_quiet awg-quick up "$LINK_IF"
+    else
+        run rm -f "$CONF"
+    fi
+    say "ОШИБКА: линк $LINK_IF не поднялся — конфиг стороны сервера AWG возвращён к прежнему"
+    exit 1
+fi
 
 # ── 3. линк вне маскарада ────────────────────────────────────────────────────
 step "3. Исключение линка из маскарада"

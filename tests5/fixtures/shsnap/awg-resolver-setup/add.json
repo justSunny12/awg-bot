@@ -5,7 +5,7 @@
  "rc": 0,
  "stdout": [
   "[resolver] обновлён <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
-  "[resolver] добавлен 10.9.1.1; слушаем: 10.8.1.110.9.1.1",
+  "[resolver] добавлен 10.9.1.1; слушаем: 10.8.1.1 10.9.1.1",
   ""
  ],
  "stderr": [

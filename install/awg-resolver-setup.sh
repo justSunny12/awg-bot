@@ -327,7 +327,9 @@ case "$MODE" in
         write_dropin || true          # daemon-reload сделает restart_service
         restart_service
         verify "$ADDR"
-        log "добавлен $ADDR; слушаем: ${have% }$ADDR"
+        # shellcheck disable=SC2086 — список адресов через пробел намеренно (listen_addrs кончает его пробелом)
+        all="$(echo $have "$ADDR")"
+        log "добавлен $ADDR; слушаем: $all"
         ;;
     remove)
         valid_addr "$ADDR" || { echo "нужен адрес: $0 remove 10.8.1.1" >&2; exit 2; }

@@ -1145,6 +1145,8 @@ cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <ар�
     local what="${1:-}" tgz="${2:-}"
     if [[ -n "$what" && -d "$what" ]]; then
         case "$what" in
+            # «..» уводит из временного каталога куда угодно, а шаблон его пропустил бы
+            */../*|*/..) log "каталог поставки оставлен (путь с «..»): $what" ;;
             /tmp/*|/var/tmp/*|/private/tmp/*)
                 rm -rf "$what" && log "убрал каталог распаковки: $what" ;;
             *) log "каталог поставки оставлен (он не временный): $what" ;;
@@ -1217,14 +1219,17 @@ cmd_reconfigure() {
                          # Значение следом — отказ формы, и без него в строке: это мог быть сам токен
                          join_named=1; GW_JOIN="${AWG_JOIN_TOKEN:-}"; shift
                          [[ $# -eq 0 || "$1" == --* ]] || die "reconfigure --join: значения нет — команду подключения передаёт установщик" ;;
-            --role)      role="${2:-}"; shift 2 ;;
+            # без значений `shift N` под set -e вышел бы кодом 1 без единого слова
+            --role)      [[ $# -ge 2 ]] || die "reconfigure --role: server или gateway"
+                         role="${2:-}"; shift 2 ;;
             --port)      # порт awg для СОЗДАВАЕМОГО сервера — без advanced-режима
                          [[ "${2:-}" =~ ^[0-9]+$ && "$2" -ge 1 && "$2" -le 65535 ]] || die "--port: число 1..65535"
                          export LISTEN_PORT="$2"; shift 2 ;;
             --subnet)    # подсеть создаваемого сервера, первые три октета (X.Y.Z)
                          [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--subnet: три октета вида 10.8.1"
                          export SUBNET_PREFIX="$2"; shift 2 ;;
-            --cleanup)   cleanup_inst="${2:-}"; cleanup_tgz="${3:-}"; shift 3 ;;
+            --cleanup)   [[ $# -ge 3 ]] || die "reconfigure --cleanup: два значения — поставка и архив"
+                         cleanup_inst="${2:-}"; cleanup_tgz="${3:-}"; shift 3 ;;
             *) die "reconfigure: неизвестный аргумент '$1'" ;;
         esac
     done
@@ -1750,9 +1755,12 @@ cmd_post_uninstall() {
                     [[ -x /usr/local/sbin/routing-link-setup.sh ]] \
                         && LINK_IF="$name" sh /usr/local/sbin/routing-link-setup.sh --rollback >/dev/null 2>&1 || true
                 done
+                local host_rolled=""
                 # shellcheck disable=SC2086 # строки KEY=значение без пробелов (отобраны выше) — по слову на строку
-                [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
-                    && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
+                if [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
+                        && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1; then
+                    host_rolled=1
+                fi
                 rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
                 # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
                 # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту;
@@ -1774,6 +1782,13 @@ cmd_post_uninstall() {
                 rm -f /etc/systemd/system/awgbot-admin-dns.service
                 ip link del awgadmdns 2>/dev/null || true
                 rm -rf /etc/awgbot-admin-dns
+                # перехват :53 и dummy резолвера снимает скрипт обвязки (dummy, чей адрес вшит в конфиги
+                # пользователей, он оставляет); без скрипта или после его отказа — здесь: иначе перехват
+                # вёл бы пользователей на адрес, где резолвера уже нет
+                if [[ -z "$host_rolled" ]]; then
+                    nft delete table inet awg_bot_dns 2>/dev/null || true
+                    ip link del awgdns0 2>/dev/null || true
+                fi
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка РФ-доступа снята"
             else

@@ -291,3 +291,10 @@ def test_a_successful_adoption_is_not_undone(host):
     base.write_text("bind-interfaces\nlisten-address=10.255.53.1\n", encoding="utf-8")
     assert host.run("install", "10.9.1.1").returncode == 0
     assert "bind-interfaces" not in base.read_text(encoding="utf-8")
+
+
+def test_add_reports_the_listened_addresses_as_separate_words(host):
+    assert host.run("install", "10.8.1.1").returncode == 0
+    r = host.run("add", "10.9.1.1")
+    assert r.returncode == 0, r.stderr
+    assert "10.8.1.1 10.9.1.1" in r.stdout and "10.8.1.110.9.1.1" not in r.stdout, r.stdout

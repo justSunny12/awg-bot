@@ -64,7 +64,7 @@ def _existing(tmp_path, have: str, want: str, answer: str, role: str = "gateway"
     (подменён дескриптором 3); going и going_rc — ответ `__join --going`
     (номер идущего сопряжения и код)."""
     src = INSTALLER.read_text(encoding="utf-8")
-    start = 'if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then'
+    start = 'if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then'
     assert start in src, "ветка «агент уже стоит» сменилась — тест устарел"
     frag = start + src.split(start, 1)[1].split("\nfi\n", 1)[0] + "\nfi\n"
     frag = frag.replace("< /dev/tty", "<&3")
@@ -92,7 +92,7 @@ def _existing(tmp_path, have: str, want: str, answer: str, role: str = "gateway"
         "die() { printf '[install:ОШИБКА] %s\\n' \"$*\" >&2; exit 1; }\n"
         + "".join(_func(src, f) for f in ("ver_of", "ver_lt", "src_compat_floor", "compat_floor_why")) +
         f'JOIN_TOKEN="AWGJ1.DUMMY"; export AWG_JOIN_TOKEN="$JOIN_TOKEN"; JOIN_VER="{want}"; {where}\n'
-        f'JOIN_ID="{JOIN_ID}"; ASSUME_YES={int(yes)}\n'
+        f'JOIN_ID="{JOIN_ID}"; ASSUME_YES={int(yes)}; INSTALLED=1\n'     # рабочая установка 5.x: окружение и core.env
         + (f'exec 3<"{ans}"\n' if tty else "") + frag + "echo CONTINUE_INSTALL\n")
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env=tmp_env(tmp_path, path=path))     # архив для update — в каталоге теста

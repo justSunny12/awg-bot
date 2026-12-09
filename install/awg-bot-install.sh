@@ -300,7 +300,8 @@ ORIG_ARGS=("$@")               # что передать установщику 
 EXTRA=()                       # что уходит дальше в reconfigure --first-run
 while [[ "${1:-}" == --* ]]; do
     case "$1" in
-        --role)   ROLE="${2:-server}"; shift 2 ;;
+        # без значения `shift 2` под set -e вышел бы кодом 1 без единого слова
+        --role)   [[ $# -ge 2 ]] || die "--role: server или gateway"; ROLE="${2:-server}"; shift 2 ;;
         --port)   [[ "${2:-}" =~ ^[0-9]+$ ]] || die "--port: число"; EXTRA+=(--port "$2"); shift 2 ;;
         --subnet) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--subnet: три октета вида 10.8.1"; EXTRA+=(--subnet "$2"); shift 2 ;;
         --advanced) EXTRA+=(--advanced); shift ;;
@@ -503,9 +504,12 @@ wipe_previous() {
         # значения обвязки (файл пишет core) — скрипту отката: своих умолчаний у него нет
         local routing_env
         routing_env="$(grep -E '^[A-Z0-9_]+=[A-Za-z0-9./:_-]*$' /etc/awg-bot/core/routing.env 2>/dev/null || true)"
+        local host_rolled=""
         # shellcheck disable=SC2086 # строки KEY=значение без пробелов — по слову на строку
-        [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
-            && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
+        if [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
+                && env $routing_env sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1; then
+            host_rolled=1
+        fi
         rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
         rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
         # резолвер админа («SMB в туннеле») — второй dnsmasq со своим юнитом
@@ -513,6 +517,12 @@ wipe_previous() {
         rm -f /etc/systemd/system/awgbot-admin-dns.service
         ip link del awgadmdns 2>/dev/null || true
         rm -rf /etc/awgbot-admin-dns
+        # перехват :53 и dummy резолвера снимает скрипт обвязки (dummy, чей адрес вшит в конфиги
+        # пользователей, он оставляет); без скрипта или после его отказа — здесь, как awg-bot uninstall
+        if [[ -z "$host_rolled" ]]; then
+            nft delete table inet awg_bot_dns 2>/dev/null || true
+            ip link del awgdns0 2>/dev/null || true
+        fi
         systemctl daemon-reload 2>/dev/null || true
         # dnsmasq — как awg-bot uninstall: поставил его продукт (отметка) и чужих настроек
         # в нём нет — выключить (с умолчаниями он занял бы порт 53 на всех адресах или
@@ -584,13 +594,25 @@ if [[ -n "${JOIN_TOKEN:-}" ]]; then
         || die "поставка — v$src_ver, а команда подключения ставит агента v$JOIN_VER (версия сервера AWG) —
 шлюз встал бы не на неё. Поставка для шлюза годится, когда сервер AWG и шлюзы на одной версии"
 fi
-# Установка до 5.0 (код стоит, файла окружения службы хоста нет): её настройки и данные
-# этот установщик не читает, а снос без переноса оставил бы пользователей без доступа —
-# ни обновления, ни установки начисто, ничего не трогаем
-if [[ -x "$INSTALL_DIR/venv/bin/python" && ! -f "$ETC_DIR/core/core.env" ]]; then
-    die "здесь стоит awg-bot v$(ver_of "$INSTALL_DIR/awgbot/__version__.py") прежней линии: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
+# Установка до 5.0 (код стоит, файла окружения службы хоста нет) узнаётся по версии стоящего
+# кода: ниже 5.0.0 — прежняя линия; версию не прочитать — тоже она (не узнать — не «новая»).
+# Одно отсутствие core.env признаком не служит: его нет и у первой установки 5.x, оборванной
+# между сборкой окружения и записью роли (чужой пользователь части, отказ useradd), — её код
+# разложен целиком, версия читается; она идёт веткой остатка ниже, и повтор команды установки
+# её доводит. Прежнюю установку этот установщик не читает, а снос без переноса оставил бы
+# пользователей без доступа — ни обновления, ни установки начисто, ничего не трогаем
+INSTALLED=0                     # рабочая установка 5.x: окружение кода и файл окружения службы хоста
+if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
+    if [[ -f "$ETC_DIR/core/core.env" ]]; then
+        INSTALLED=1
+    else
+        prev_ver="$(ver_of "$INSTALL_DIR/awgbot/__version__.py")" || prev_ver=""
+        if [[ -z "$prev_ver" ]] || ver_lt "$prev_ver" "5.0.0"; then
+            die "здесь стоит awg-bot v$prev_ver прежней линии: с 4.2.x на эту версию — только переносом. Этот установщик её не обновляет и не сносит — ничего не изменено"
+        fi
+    fi
 fi
-if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
+if [[ -n "${JOIN_TOKEN:-}" && "$INSTALLED" -eq 1 ]]; then
     # Агент уже стоит — меню нет (повтор той же команды не ставит заново
     # то, что стоит): вопрос и сразу подключение; версия другая — сначала
     # обновление до выпуска токена, подключение — следом новым кодом
@@ -642,9 +664,12 @@ if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
     case "$TGZ" in /tmp/*) cleanup="$(dirname "$TGZ")" ;; esac
     log "→ обновление ${have_ver:-?} → v$JOIN_VER, затем подключение"
     trap - EXIT
+    # обновлению токен нужен только в конце (AWG_UPDATE_THEN_JOIN): вторая его копия в окружении
+    # досталась бы pip, apt, сборке ядра и процессам частей — так же, как его снимает reconfigure
+    unset AWG_JOIN_TOKEN
     AWG_UPDATE_KEEP=1 AWG_UPDATE_THEN_JOIN="$JOIN_TOKEN" AWG_UPDATE_CLEANUP="$cleanup" exec "$INSTALL_DIR/awg-bot.sh" update "$TGZ"
 fi
-if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
+if [[ "$INSTALLED" -eq 1 ]]; then
     # Рабочая установка уже есть — обеим ролям одно и то же меню из трёх
     # пунктов. Обновление — только вверх и с сохранением данных: вопрос
     # «удалить ли данные» здесь не задаётся (AWG_UPDATE_KEEP), для этого есть
@@ -750,13 +775,14 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
             exit 0 ;;
     esac
 fi
-# Полу-остаток (каталог есть, но рабочего venv нет) — прерванный uninstall/распаковка.
+# Полу-остаток (каталог есть, но рабочей установки нет) — прерванный uninstall/распаковка или
+# первая установка, оборванная до файла окружения службы хоста (её окружение кода собрано).
 # Не тупикуем: предлагаем дочистить и продолжить с нуля.
 # Рабочей установки здесь уже нет (меню выше её снесло; шлюз без команды подключения
 # оно до сноса не пускает): шлюз без команды — отказ до уборки остатка и до каталогов
 [[ "${ROLE:-}" != "gateway" || -n "${JOIN_TOKEN:-}" ]] || gw_join_missing
 if [[ -e "$INSTALL_DIR" ]]; then
-    printf '%s[install:!]%s найден остаток прошлой установки в %s (без рабочего venv).\n' "$c_err" "$c_off" "$INSTALL_DIR" >&2
+    printf '%s[install:!]%s найден остаток прошлой установки в %s (без рабочей установки).\n' "$c_err" "$c_off" "$INSTALL_DIR" >&2
     # Вопрос с ответом «да» по умолчанию, и данные он не трогает (каталоги настроек и данных
     # остаются): без терминала (повтор кита после прерванной установки) или с --yes — тот же «да»
     if [[ "$ASSUME_YES" == "1" ]]; then

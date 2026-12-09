@@ -93,3 +93,18 @@ def test_the_terminal_names_the_host_by_its_role_and_an_unknown_role_as_the_serv
     core_env.write_text("AWG_CORE_ROLE=gateway\n", encoding="utf-8")
     gateway = agentcli.where()
     assert gateway != server and unknown == server
+
+
+@pytest.mark.parametrize("error", [PermissionError, IsADirectoryError, UnicodeDecodeError],
+                         ids=["not-root", "directory", "not-utf8"])
+def test_a_file_that_cannot_be_read_gives_an_unknown_role(monkeypatch, error):
+    """Команда терминала не от root упирается в каталог core (0700): роль не узнать — пустая строка, а не
+    трассировка."""
+    class _Denied:
+        def read_text(self, encoding: str = "utf-8") -> str:
+            if error is UnicodeDecodeError:
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+            raise error("DUMMY")
+
+    monkeypatch.setattr(config, "CORE_ENV", _Denied())
+    assert config.role() == ""

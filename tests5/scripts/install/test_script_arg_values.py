@@ -1,0 +1,62 @@
+"""Ключи без значений и путь уборки поставки: `--role` без значения, `--cleanup` без двух значений
+(awg-bot.sh reconfigure, установщик) — отказ словом и кодом ≠ 0; уборка каталога распаковки не идёт
+по пути с «..».
+
+Цена ошибки: `shift N` под set -e выходил кодом 1 без единого слова — человек не узнаёт, что не так;
+«/tmp/../<что угодно>» проходил шаблон временного каталога и уходил под `rm -rf`.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests5.scripts._parts import CLI, INSTALLER, _func
+
+pytestmark = pytest.mark.unit
+
+_DIE = 'die() { echo "DIE $*" >&2; exit 1; }\n'
+
+
+def _bash(prog: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", "-c", prog, "t", *args], capture_output=True, text=True, timeout=20,
+                          env={"PATH": "/usr/bin:/bin"})
+
+
+@pytest.mark.parametrize("argv", [["--role"], ["--cleanup"], ["--cleanup", "/tmp/awg-bot-install.x"]],
+                         ids=["role", "cleanup-none", "cleanup-one"])
+def test_reconfigure_refuses_a_key_without_its_values_in_words(argv):
+    prog = "set -euo pipefail\n" + _DIE + _func(CLI, "cmd_reconfigure") + '\ncmd_reconfigure "$@"\n'
+    r = _bash(prog, *argv)
+    assert r.returncode != 0 and f"DIE reconfigure {argv[0]}:" in r.stderr, (r.returncode, r.stderr)
+
+
+def test_the_installer_refuses_a_role_without_a_value_in_words():
+    frag = INSTALLER[INSTALLER.index('ROLE="${AWG_BOT_ROLE:-server}"'):INSTALLER.index("PASS_ARGS=()")]
+    prog = "set -euo pipefail\n" + _DIE + 'JOIN_TOKEN=""; ASSUME_YES=0\n' + frag + 'echo "ROLE=$ROLE"\n'
+    r = _bash(prog, "--role")
+    assert r.returncode != 0 and "DIE --role:" in r.stderr, (r.returncode, r.stderr)
+    r = _bash(prog, "--role", "gateway")
+    assert r.returncode == 0 and "ROLE=gateway" in r.stdout, r.stderr
+
+
+def _dotted_tmp_path(target: Path) -> str:
+    """Путь к `target`, который начинается с /tmp/ и проходит через «..»."""
+    real = os.path.realpath(target)
+    tmp = os.path.realpath("/tmp")
+    rel = os.path.relpath(real, tmp)
+    path = "/tmp/" + rel if rel.startswith("..") else f"/tmp/../{os.path.basename(tmp)}/{rel}"
+    assert ".." in path.split("/") and os.path.realpath(path) == real, path
+    return path
+
+
+def test_the_delivery_cleanup_does_not_follow_a_path_with_dot_dot(tmp_path):
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep").write_text("DUMMY\n", encoding="utf-8")
+    prog = 'log() { echo "LOG $*"; }\n' + _func(CLI, "cleanup_delivery") + '\ncleanup_delivery "$1" ""\n'
+    r = _bash(prog, _dotted_tmp_path(victim))
+    assert r.returncode == 0, r.stderr
+    assert (victim / "keep").is_file(), "путь с «..» ушёл под rm -rf"

@@ -6,8 +6,9 @@
 никуда (на сервере) и стоит секунды на каждом запросе. Здесь — те же клиенты стандартной
 библиотеки, которые берут только A-записи.
 
-Сроки — правило проекта: соединение не дольше `CONNECT_S` (неудача соединения повторяется один
-раз по всем адресам), запрос целиком — не дольше `TIMEOUT_S`. Наследники классов стандартной
+Сроки — правило проекта: попытка соединения не дольше `CONNECT_S` (неудача повторяется один
+раз по всем адресам), соединение целиком, с разрешением имени, — не дольше `TIMEOUT_S` по
+монотонным часам, запрос целиком — не дольше `TIMEOUT_S`. Наследники классов стандартной
 библиотеки живут здесь, а не у потребителей: частям агента наследование чужих классов закрыто.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import imaplib
 import smtplib
 import socket
 import ssl
+import time
 import urllib.request
 from typing import Any
 
@@ -30,16 +32,32 @@ def getaddrinfo4(host: str, port: int) -> list[Any]:
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
 
 
+_clock = time.monotonic          # часы срока соединения: монотонные, перевод системных его не двигает
+
+
 def connect4(host: str, port: int, timeout: float | None = TIMEOUT_S, source_address: Any = None,
              connect_timeout: float = CONNECT_S) -> socket.socket:
-    """TCP-соединение по первому ответившему IPv4-адресу: на соединение — `connect_timeout`
-    (не дольше `timeout`), неудача — второй проход по адресам; дальше сокет живёт со сроком
-    `timeout`. Все отказали — последняя ошибка."""
+    """TCP-соединение по первому ответившему IPv4-адресу: на попытку — `connect_timeout`
+    (не дольше `timeout`), неудача — второй проход по адресам; всё соединение, с разрешением
+    имени, — не дольше `TIMEOUT_S` (и не дольше `timeout`); дальше сокет живёт со сроком
+    `timeout`. Все отказали — последняя ошибка; срок вышел раньше первой попытки — `TimeoutError`."""
+    total = TIMEOUT_S if timeout is None else min(TIMEOUT_S, timeout)
     if timeout is not None:
         connect_timeout = min(connect_timeout, timeout)
-    last: Exception = OSError(f"у {host} нет IPv4-адреса")
+    deadline = _clock() + total
+    # Имя — один раз: второй проход идёт по тем же адресам, а повторное разрешение стоило бы
+    # ещё одного срока резолвера. Его самого стандартная библиотека не ограничивает — время,
+    # ушедшее на него, вычитается из общего срока.
+    addrs = [ai[4] for ai in getaddrinfo4(host, port)]
+    last: Exception = OSError(f"у {host} нет IPv4-адреса") if not addrs else \
+        TimeoutError(f"срок соединения с {host} вышел")
     for _ in range(CONNECT_TRIES):
-        for _family, _type, _proto, _canon, sa in getaddrinfo4(host, port):
+        for sa in addrs:
+            left = deadline - _clock()
+            if left <= 0:
+                raise last
+            # остаток срока только убывает: урезанный предел попытки годится и всем следующим
+            connect_timeout = min(connect_timeout, left)
             try:
                 sock = socket.create_connection(sa, connect_timeout, source_address)
             except OSError as e:
