@@ -291,6 +291,7 @@ self = []
 
 [scripts."awg-server-init.sh".modes]
 "--plan" = "что сделал бы скрипт"
+"--read" = "только прочитать готовый интерфейс; конфига нет — отказ, ничего не создаёт"
 "-h" = "справка"
 "--help" = "справка"
 
@@ -551,7 +552,7 @@ env = []
 
 [shell."awg-bot.sh"."awg-server-init.sh"]
 who = "установщик: интерфейс AWG с нуля или по сохранённым настройкам"
-modes = [""]
+modes = ["", "--read"]
 dynamic = []
 env = ["AWG_IF", "AWG_QUICK_DIR"]
 

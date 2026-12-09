@@ -653,7 +653,25 @@ _stale="$(ip route show "$CLIENT_SUBNET" 2>/dev/null | grep -v " dev $AWG_IF" ||
 if [ -n "$_stale" ]; then
     say "  НАЙДЕН лишний маршрут мимо $AWG_IF:"
     say "    $_stale"
-    run_quiet ip route del "$CLIENT_SUBNET"
+    # Каждый лишний — по его же строке (тип, via, dev, proto, metric): голый `ip route del
+    # <подсеть>` снимает первый попавшийся маршрут подсети, и им мог оказаться connected через
+    # $AWG_IF, а лишний оставался.
+    printf '%s\n' "$_stale" | while read -r _r; do
+        [ -n "$_r" ] || continue
+        # shellcheck disable=SC2086 # строка вывода ip — по словам
+        set -- $_r
+        _t=""; _sel=""
+        case "$1" in unicast|local|broadcast|multicast|unreachable|blackhole|prohibit|throw) _t="$1"; shift ;; esac
+        [ $# -gt 0 ] && shift          # сам префикс — он и есть $CLIENT_SUBNET
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                via|dev|proto|metric) [ $# -ge 2 ] && { _sel="$_sel $1 $2"; shift; } ;;
+            esac
+            shift
+        done
+        # shellcheck disable=SC2086 # тип и пары селекторов — отдельными словами
+        run_quiet ip route del $_t "$CLIENT_SUBNET" $_sel
+    done
 else
     say "  лишних маршрутов нет"
 fi

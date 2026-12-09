@@ -23,7 +23,8 @@
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
-  `socket.create_connection` через маршрут по умолчанию (канал шлюза, не туннель), соединение сразу закрывается;
+  `_dial`: только IPv4 (`common/net4.resolve4`, разрешение имени — в пределах того же срока), по попытке
+  `socket.create_connection` на адрес через маршрут по умолчанию (канал шлюза, не туннель), соединение сразу закрывается;
 - `monotonic` — монотонные часы: срок ожидания обвязки первым тактом, мс пробы, срок следующего зонда в простое
   (улики, `wire/live/evidence`), срок кэша
   статики железа — модуль AWG, ядра, SMART (`hw.STATIC_TTL_S`); тестам — `FakeClock.monotonic`;
@@ -89,13 +90,23 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
+from awgbot.common import net4
 from awgbot.common.backoff import jitter
 
 NAME = MODULE
 
 
 def _dial(host: str, port: int, timeout: float) -> None:
-    socket.create_connection((host, port), timeout=timeout).close()
+    # Попытка на адрес — одна и со сроком пробы, как у прежнего `create_connection((host, port))`: повтор
+    # по адресам (`net4.connect4`) дал бы пробе второй коннект после быстрого отказа и сдвинул её замер.
+    last: OSError = OSError(f"у {host} нет IPv4-адреса")
+    for sa in net4.resolve4(host, port, timeout):
+        try:
+            socket.create_connection(sa, timeout=timeout).close()
+            return
+        except OSError as e:
+            last = e
+    raise last
 
 
 def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api,

@@ -378,7 +378,8 @@ def test_failed_reload_does_not_break_the_update(tmp_path):
 
 
 _BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_get_in",
-                "part_owner", "part_run", "part_read", "yaml_set", "lock_get", "install_role", "is_gateway_role")
+                "part_owner", "part_run", "part_read", "yaml_set", "lock_get", "install_role", "is_gateway_role",
+                "awg_server_conf", "awg_server_read")
 
 
 def _bot_func(script: str, name: str) -> str:

@@ -455,7 +455,8 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
                # первый прогон установки запускает core сам (бота без токена нет, а без core на хосте не
                # работает ничего; restart — повтор поверх стоящего берёт новое окружение) и по нему судит
                # итоговая карта; перенастройка, сменившая core.env, — try-restart работающего
-               "cmd_reconfigure": ["is-active", "restart", "try-restart"],
+               # (core_first_up — общий запуск первой установки и перенастройки установки без токена бота)
+               "core_first_up": ["is-active", "restart"], "cmd_reconfigure": ["try-restart"],
                # восстановление из резервной копии меняет файлы под службой хоста: стоит ли она после
                # core_stop, и в ловушке — поднята ли перед подъёмом частей
                "cmd_restore_yes": ["is-active"], "restore_settle_up": ["is-active"],

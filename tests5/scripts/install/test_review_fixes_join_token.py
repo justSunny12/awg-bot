@@ -92,11 +92,17 @@ def test_a_token_in_the_argv_of_the_first_run_is_refused_before_any_step_and_not
 
 @pytest.mark.parametrize("have", ["3.4.0", "3.3.1"], ids=["same-release", "other-release"])
 def test_the_installer_hands_the_token_to_the_verb_and_the_update_only_in_the_environment(tmp_path, have):
+    """Глаголу подключения токен — в AWG_JOIN_TOKEN; обновлению — только в AWG_UPDATE_THEN_JOIN (нужен ему
+    в конце): вторая копия в окружении досталась бы pip, apt и сборке ядра."""
     r, calls = installer_join._existing(tmp_path, have, "3.4.0", "y")
     assert r.returncode == 0 and len(calls) == 2, (r.stderr, calls)
     for c in calls:
         argv = c.split(" JOIN=", 1)[0]
-        assert "AWGJ1.DUMMY" not in argv and c.endswith(" TOK=AWGJ1.DUMMY"), c
+        assert "AWGJ1.DUMMY" not in argv, c
+        if c.startswith("awg-bot update "):
+            assert c.endswith(" JOIN=AWGJ1.DUMMY TOK="), c
+        else:
+            assert c.endswith(" TOK=AWGJ1.DUMMY"), c
 
 
 def test_the_update_hands_the_token_to_the_verb_only_in_the_environment(tmp_path):

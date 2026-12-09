@@ -6,8 +6,12 @@
 никуда (на сервере) и стоит секунды на каждом запросе. Здесь — те же клиенты стандартной
 библиотеки, которые берут только A-записи.
 
-Сроки — правило проекта: соединение не дольше `CONNECT_S` (неудача соединения повторяется один
-раз по всем адресам), запрос целиком — не дольше `TIMEOUT_S`. Наследники классов стандартной
+Сроки — правило проекта: попытка соединения не дольше `CONNECT_S` (неудача повторяется один
+раз по всем адресам), соединение целиком, с разрешением имени, — не дольше `TIMEOUT_S` по
+монотонным часам, запрос целиком — не дольше `TIMEOUT_S`. У резолвера системы своего срока нет
+(по 5 с на каждую попытку к каждому серверу `resolv.conf`), поэтому разрешение имени идёт в
+потоке-демоне со сроком (`bounded`, `resolve4`): не уложилось — `TimeoutError`, поток отвиснет
+сам и выход процесса не держит. Наследники классов стандартной
 библиотеки живут здесь, а не у потребителей: частям агента наследование чужих классов закрыто.
 """
 from __future__ import annotations
@@ -17,8 +21,12 @@ import imaplib
 import smtplib
 import socket
 import ssl
+import threading
+import time
 import urllib.request
-from typing import Any
+from typing import Any, Callable, TypeVar
+
+T = TypeVar("T")
 
 TIMEOUT_S = 10.0                # запрос наружу — не дольше
 CONNECT_S = 5.0                 # соединение — короче, и его неудача повторяется
@@ -30,16 +38,68 @@ def getaddrinfo4(host: str, port: int) -> list[Any]:
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
 
 
+class Late(TimeoutError):
+    """Вызов в потоке не уложился в срок (`bounded`)."""
+
+
+def bounded(fn: Callable[..., T], *args: Any, timeout: float, name: str) -> T:
+    """`fn(*args)` в потоке-демоне `name`; не кончился за `timeout` — `Late` (`TimeoutError`; поток
+    отвиснет сам, выход процесса его не ждёт). Отказ `fn` — как есть."""
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            box["out"] = fn(*args)
+        except BaseException as e:                       # noqa: BLE001 — отказ отдаётся спросившему как есть
+            box["error"] = e
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name=name, daemon=True).start()
+    if not done.wait(max(0.0, timeout)):
+        raise Late(name)
+    if "error" in box:
+        raise box["error"]
+    out: T = box["out"]
+    return out
+
+
+def resolve4(host: str, port: int, timeout: float) -> list[Any]:
+    """Адреса IPv4 хоста (TCP) — `getaddrinfo4`, но не дольше `timeout`: не уложилось — `TimeoutError`;
+    пусто — у хоста нет A-записи."""
+    try:
+        return [ai[4] for ai in bounded(getaddrinfo4, host, port, timeout=timeout, name="net4-resolve")]
+    except Late:
+        raise TimeoutError(f"{host}: DNS не ответил за {timeout:g} с") from None
+
+
+_clock = time.monotonic          # часы срока соединения: монотонные, перевод системных его не двигает
+
+
 def connect4(host: str, port: int, timeout: float | None = TIMEOUT_S, source_address: Any = None,
              connect_timeout: float = CONNECT_S) -> socket.socket:
-    """TCP-соединение по первому ответившему IPv4-адресу: на соединение — `connect_timeout`
-    (не дольше `timeout`), неудача — второй проход по адресам; дальше сокет живёт со сроком
-    `timeout`. Все отказали — последняя ошибка."""
+    """TCP-соединение по первому ответившему IPv4-адресу: на попытку — `connect_timeout`
+    (не дольше `timeout`), неудача — второй проход по адресам; всё соединение, с разрешением
+    имени, — не дольше `TIMEOUT_S` (и не дольше `timeout`); дальше сокет живёт со сроком
+    `timeout`. Все отказали — последняя ошибка; срок вышел раньше первой попытки — `TimeoutError`."""
+    total = TIMEOUT_S if timeout is None else min(TIMEOUT_S, timeout)
     if timeout is not None:
         connect_timeout = min(connect_timeout, timeout)
-    last: Exception = OSError(f"у {host} нет IPv4-адреса")
+    deadline = _clock() + total
+    # Имя — один раз: второй проход идёт по тем же адресам, а повторное разрешение стоило бы
+    # ещё одного срока резолвера. Само разрешение ограничено общим сроком, а ушедшее на него
+    # время вычитается из остатка попыток.
+    addrs = resolve4(host, port, deadline - _clock())
+    last: Exception = OSError(f"у {host} нет IPv4-адреса") if not addrs else \
+        TimeoutError(f"срок соединения с {host} вышел")
     for _ in range(CONNECT_TRIES):
-        for _family, _type, _proto, _canon, sa in getaddrinfo4(host, port):
+        for sa in addrs:
+            left = deadline - _clock()
+            if left <= 0:
+                raise last
+            # остаток срока только убывает: урезанный предел попытки годится и всем следующим
+            connect_timeout = min(connect_timeout, left)
             try:
                 sock = socket.create_connection(sa, connect_timeout, source_address)
             except OSError as e:
@@ -162,5 +222,5 @@ class SMTP_SSL4(smtplib.SMTP_SSL):
         return self.context.wrap_socket(sock, server_hostname=str(getattr(self, "_host", host)))
 
 
-__all__ = ["CONNECT_S", "IMAP44", "IMAP4_SSL4", "SMTP4", "SMTP_SSL4", "TIMEOUT_S", "connect4", "getaddrinfo4",
-           "urlopen"]
+__all__ = ["CONNECT_S", "IMAP44", "IMAP4_SSL4", "Late", "SMTP4", "SMTP_SSL4", "TIMEOUT_S", "bounded", "connect4",
+           "getaddrinfo4", "resolve4", "urlopen"]
