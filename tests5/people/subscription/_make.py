@@ -89,7 +89,7 @@ def subscribed(w: Any, tg: int, kind: str | None = "month", name: str = "Ann") -
 
 
 def expire(w: Any, profile: Any) -> None:
-    """Подписка истекла: конец периода — вчера (правка дат администратором), такт сроков прошёл."""
+    """Подписка истекла: конец периода — вчера (правка дат администратором), сверка сроков прошла молча."""
     from datetime import timedelta
 
     from ..traffic._make import moment
@@ -97,7 +97,7 @@ def expire(w: Any, profile: Any) -> None:
     with w.as_(1):
         w.subscription.dates_put(profile, moment(now - timedelta(days=40)), moment(now - timedelta(days=1)),
                                  notify=False)
-    w.subscription.expiry_tick(quiet=True)
+    w.subscription.recheck([profile])
 
 
 __all__ += ["expire", "subscribed"]

@@ -28,7 +28,8 @@ After = Callable[[World, int, list], Awaitable[None]]
 
 def vasya(devices: Sequence[str] = (), *, limit: int = 3, kind: str = "year", traffic: int = 0, rf: bool = False,
           rf_on: bool = True, lend: Sequence[int] = (), pending: Sequence[int] = (), holds: bool = False,
-          usage: Usage = (), down: bool = False, after: After | None = None) -> Callable[[World], Awaitable[None]]:
+          usage: Usage = (), bonus: bool = True, down: bool = False,
+          after: After | None = None) -> Callable[[World], Awaitable[None]]:
     """Владелец «Вася» (профиль 3, чат `PERSON`) — как `vasya` 4.2.0: устройства по порядку, переданные
     держателю «Артём», выписанные приглашения, «Телефон Пети» в держании, трафик месяца, доступ через шлюзы."""
     async def build(w: World) -> None:
@@ -44,6 +45,8 @@ def vasya(devices: Sequence[str] = (), *, limit: int = 3, kind: str = "year", tr
             await P.invite(w, PERSON, devs[i - 1])
         if holds:
             await P.hold(w, PERSON)
+        if not bonus:
+            await _bonus_off(w)
         if usage:
             P.poll(w)
             for i, rx, tx in usage:
@@ -83,11 +86,10 @@ async def _admin_silent(w: World, cid: int, devs: list) -> None:
     await P.block(w, cid, "admin_silent", 0)
 
 
-async def _traffic_blocked(w: World, cid: int, devs: list) -> None:
+async def _bonus_off(w: World) -> None:
     # добавка к пределу по умолчанию подняла бы его выше расхода; эталон 4.2.0 ставил блок мимо неё — мир
-    # выключает её тем, кто вправе, до такта
+    # выключает её тем, кто вправе, до опроса: такт опроса судит пределы тем же ходом, что пишет расход
     await w.wire(w.admin, settings_api.Api, "settings", "set", "limits.traffic_bonus_gb", "0")
-    P.limits_tick(w)
 
 
 async def stranger(w: World) -> None:
@@ -121,7 +123,7 @@ SHOTS = (
     Shot("cl.main.rf_down", "client", (start(""),), vasya(["Телефон"], rf=True), "главная: РФ-доступ не работает"),
     Shot("cl.main.expiring", "client", (start(""),), vasya(["Телефон"], after=_expiring), "главная: подписка истекает"),
     Shot("cl.main.traffic_blocked", "client", (start(""),),
-         vasya(["Телефон"], traffic=10 * G, usage=((1, 8 * G, 2 * G),), after=_traffic_blocked),
+         vasya(["Телефон"], traffic=10 * G, usage=((1, 8 * G, 2 * G),), bonus=False),
          "главная: доступ приостановлен лимитом трафика"),
     Shot("cl.main.lent_held", "client", (start(""),),
          vasya(["Телефон", "Ноутбук", "Планшет", "Часы"], limit=5, lend=(3,), pending=(4,), holds=True),

@@ -166,14 +166,13 @@ class Peers:
 
 
 class Traffic:
-    """Рукопожатия записей (`traffic.handshakes`) и слияния счётчиков (`traffic.merge`)."""
+    """Рукопожатия записей (`traffic.handshakes`)."""
 
     def __init__(self) -> None:
         self.seen: dict[int, Moment] = {}
         self.api = fake(traffic_api.Api, "traffic.Api")
         self.api.answer_with("handshakes", lambda devices: [Handshake(device=d, at=self.seen.get(int(d)))
                                                             for d in devices])
-        self.api.answer("merge", None)
 
     def online(self, device: Any, at: Any = None) -> None:
         self.seen[int(device)] = moment(at)

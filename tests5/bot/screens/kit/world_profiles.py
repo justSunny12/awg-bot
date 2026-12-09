@@ -236,7 +236,7 @@ def ks_traffic(limit_gb: int, *, out: bool = False, block: str = "") -> Callable
             await w.wire(w.admin, settings_api.Api, "settings", "set", "limits.traffic_bonus_gb", "0")
         await w.wire(w.admin, traffic_api.Api, "traffic", "limit_profile_put", KS, Bytes(limit_gb * P.G), False)
         if out:
-            P.limits_tick(w)
+            P.poll(w)
         if block:
             await P.block(w, KS, block, None)
     return build

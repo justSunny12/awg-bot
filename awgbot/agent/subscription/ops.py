@@ -25,7 +25,6 @@ _DaysPlans = list[DaysPlan]
 _Expirings = list[Expiring]
 _Kinds = list[Kind]
 _KindLabels = list[KindLabel]
-_ProfileIds = list[ProfileId]
 _Subs = list[Sub]
 
 
@@ -109,17 +108,8 @@ class Subscription:
     def resume_by_code(self, code: ResumeCode) -> Resumed | None:
         return _pause.by_code(self._ctx, code)
 
-    def mail_codes(self) -> int:
-        return _mail.tick(self._ctx, self.code_live, self.resume_by_code)
-
     def recheck(self, profiles: ProfileSet) -> None:
         _expiry.tick(self._ctx, True, profiles)
-
-    def expiry_tick(self, quiet: bool = False) -> _ProfileIds:
-        return _expiry.tick(self._ctx, quiet)
-
-    def pause_tick(self) -> _ProfileIds:
-        return _pause.tick(self._ctx)
 
     # ── закрытое: исполнения портов нижних и такты ───────────────────────────
     def _profile_leaving(self, profile: ProfileId, why: Leaving) -> None:
@@ -145,7 +135,11 @@ class Subscription:
         _pause.tick(self._ctx)
 
     def _mail_tick(self) -> None:
-        self.mail_codes()
+        """Такт писем с кодом выхода: пока есть приостановка с кодом и выход письмом включён — тема
+        непрочитанного письма — код → снятие приостановки → принятому — ответ. Ящик не прочитан (отказ
+        `notify.mail`) — приостановки целы, письма ждут следующего такта; ответ на письмо не ушёл —
+        приостановка всё равно снята; сбой ответа на одно письмо разбор прочих не обрывает."""
+        _mail.tick(self._ctx, self.code_live, self.resume_by_code)
 
 
 __all__ = ["Subscription"]

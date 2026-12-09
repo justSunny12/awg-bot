@@ -220,11 +220,10 @@ def by_code(ctx: Ctx, raw: str) -> Resumed | None:
     return got
 
 
-def tick(ctx: Ctx) -> list[ProfileId]:
+def tick(ctx: Ctx) -> None:
     """Срочные приостановки, чей резерв вышел, снимаются по сроку; открытую снимает только
     администратор."""
     t = time(ctx)
-    out: list[ProfileId] = []
     now = t.now()
     states = ctx.store.states()
     for prof in ctx.users.owners():
@@ -247,8 +246,6 @@ def tick(ctx: Ctx) -> list[ProfileId]:
                         fields["end"] = str(got.end)
                     # без «💳 Подписка»: кнопку несёт только «снята администратором»
                     ctx.events.emit(ev.evt_subscription_resumed, "auto", fields, to=[to], actions=[])
-        out.append(prof.id)
-    return out
 
 
 __all__ = ["How", "can_pause", "code", "enter", "enter_admin", "issue_code", "leave", "resume", "resume_admin", "said",

@@ -21,15 +21,14 @@ from awgbot.proto.errors import ApiError
 log = logging.getLogger("awgbot.agent.subscription")
 
 
-def tick(ctx: Ctx, live: Callable[[], bool], resume: Callable[[str], Resumed | None]) -> int:
+def tick(ctx: Ctx, live: Callable[[], bool], resume: Callable[[str], Resumed | None]) -> None:
     if not live() or not ctx.mail.resume_where().enabled:
-        return 0
+        return
     try:
         letters = ctx.mail.unread_take()
     except ApiError as e:
         log.warning("письма с кодом выхода: ящик не прочитан: %s %s", e.name, e.data.get("why", ""))
-        return 0
-    done = 0
+        return
     for letter in letters:
         try:
             got = resume(str(letter.subject).strip())
@@ -38,7 +37,6 @@ def tick(ctx: Ctx, live: Callable[[], bool], resume: Callable[[str], Resumed | N
             continue
         if got is None:
             continue
-        done += 1
         subject, body = ctx.words.resumed_letter()
         try:
             ctx.mail.reply(letter, "resumed", subject, body)
@@ -46,7 +44,6 @@ def tick(ctx: Ctx, live: Callable[[], bool], resume: Callable[[str], Resumed | N
             log.warning("письма с кодом выхода: ответ не ушёл: %s %s", e.name, e.data.get("why", ""))
         except Exception:                                # noqa: BLE001 — письма уже сняты: сбой ответа одному
             log.exception("письма с кодом выхода: ответ на письмо %d не ушёл", letter.n)  # не теряет прочие
-    return done
 
 
 __all__ = ["tick"]

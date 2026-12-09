@@ -10,7 +10,7 @@
 Нижним модулям модуль отвечает исполнением их портов (`traffic/serves.py`): `devices.Lifecycle`
 (`device_leaving` — предел устройства в историю, строки счётчиков и баз опроса прочь; уходит половина
 пары переезда (финал `devices.twin_keep` — первая запись, отмена `twin_drop` — двойник) — её расход
-месяца, периода и через шлюзы сначала переносится второй записи (`merge`), предел в историю не пишется — у
+месяца, периода и через шлюзы сначала переносится второй записи сложением, предел в историю не пишется — у
 второй записи он тот же; снятие устройства целиком в окне — одна строка истории предела по первой записи,
 двойник уходит половиной пары; у таблиц баз опроса и у строки
 счётчиков — каскад внешнего ключа: они уходят с записью;
@@ -24,7 +24,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
 from awgbot.agent.traffic.model import (Bonus, DeviceUsage, Handshake,
-                                        LimitSet, Online, ProfileMonth, RfOf, RfState, Total, Usage, Ym)
+                                        LimitSet, Online, ProfileMonth, RfOf, RfState, Total, Usage)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
@@ -129,54 +129,16 @@ class Api(Protocol):
 
     @act
     @internal
-    def merge(self, source: DeviceId, target: DeviceId) -> None:
-        """Счётчики записи `source` — в запись `target` сложением; у `source` после — нули (повтор той же
-        пары не сложит дважды). Снятие половины пары переезда переносит её расход само
-        (`devices.Lifecycle.device_leaving`); явный вызов перед ним безвреден."""
-
-    @act
-    @internal
-    def poll(self) -> None:
-        """Такт опроса: пиры всех интерфейсов устройств (`peers.ifaces`, `peers.show`; интерфейс,
-        который не прочитался, пропущен — его пиры ждут следующего такта) — в месяц и период (откат
-        счётчика, перезагрузка хоста по `health.boot()`, смена ключа пира — всё текущее значение
-        идёт в прирост; запись, у которой базы ещё нет, первым показанием только кладёт базу),
-        отметки связи, трафик через шлюзы, опорный момент «на связи». Одной
-        транзакцией; второй вызов ждёт конца первого. Ходит к службе хоста."""
-
-    @act
-    @internal
-    def limits_tick(self, quiet: bool = False) -> None:
-        """Такт пределов после опроса: исчерпания, предупреждения на пороге, добавка — каждое по
-        разу в месяц; события — `evt_traffic_*`. `quiet` — только постановка причин по счётчикам
-        и пределам (с добавкой, какая есть) и отметок исчерпания при них (`dev_over:<устройство>`,
-        `cli_over`) — без слов, без отметок предупреждений и без выдачи добавки (база собрана из
-        копии или слиянием: о том уже говорили); причины не снимает; отметка
-        месячного сброса (`last_monthly_reset`) не нынешний месяц — счётчики не этого месяца,
-        ничего не ставится."""
-
-    @act
-    @internal
-    def month_reset(self, month: Ym, force: bool = False) -> bool:
-        """Начало месяца `month`: архив закрытого, обнуление месячных счётчиков, добавки и
-        отметок, снятие причин по трафику; `evt_traffic_month_reset`: владельцу — если у профиля
-        есть предел или свои (не переданные) устройства с пределом (их и называет), держателю —
-        переданные ему устройства с пределом одним словом; без пределов слова нет. Месяц уже
-        сброшен (отметка `last_monthly_reset` не старше `month`) — `False`. `force` — без сверки с
-        отметкой (возврат пользователей без слияния)."""
-
-    @act
-    @internal
     def recheck(self, profiles: ProfileSet) -> None:
         """Сверить причины по трафику у профилей с их счётчиками и пределами и поставить отметки
-        исчерпания при них — без слов и без выдачи добавки; правило — `limits_tick(quiet=True)` по этим
-        профилям. Вызывающего нет; назначение —
-        переналожение после восстановления."""
+        исчерпания при них — без слов, без отметок предупреждений и без выдачи добавки (база собрана из
+        копии — о том уже говорили); причины не снимает; отметка месячного сброса (`last_monthly_reset`) не
+        нынешний месяц — счётчики не этого месяца, ничего не ставится. Зовёт программа восстановления —
+        переналожение после него."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "rf_by_profile", "rf_state", "bonus", "limit_device_put",
-                         "limit_profile_put", "limit_device_check", "period_reset", "merge", "poll", "limits_tick",
-                         "month_reset", "recheck"})
+                         "limit_profile_put", "limit_device_check", "period_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

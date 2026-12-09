@@ -79,13 +79,12 @@ def _label(thresholds: list[tuple[int, str]], minutes: int, threshold: int) -> s
     return ""
 
 
-def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> list[ProfileId]:
+def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> None:
     """Такт сроков (`profiles` — только эти). `quiet` — без слов: пересечённые пороги помечаются
     сказанными молча, причина `expiry` сверяется со статусом."""
     t = time(ctx)
     want = None if profiles is None else {int(p) for p in profiles}
     thresholds = _thresholds(ctx)
-    expired: list[ProfileId] = []
     with ctx.store.tx(immediate=True):
         now = t.now()
         states = ctx.store.states()
@@ -114,7 +113,6 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
                         ctx.events.emit(ev.evt_subscription_expired, "", {"profile": _say.ref(ctx, pid)},
                                         actions=["do:extend"])
                         expire(ctx, pid)                 # тихому причину уже поставила сверка выше
-                    expired.append(prof.id)
                 continue
             # пороги приближения — строго меньше длины периода. Проспал несколько — говорится только о
             # самом строгом, остальные молча помечаются: иначе пришла бы простыня «30 дней» + «14» +
@@ -142,7 +140,6 @@ def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> 
                     ctx.events.emit(ev.evt_subscription_expires_soon, "plain", fields, to=[to],
                                     actions=["open:subscription"])
             ctx.events.emit(ev.evt_subscription_expires_soon, "plain", fields, actions=["do:extend"])
-    return expired
 
 
 __all__ = ["MONTH_CUT_MINUTES", "expiring", "limit_days", "tick"]

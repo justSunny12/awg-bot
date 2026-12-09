@@ -22,7 +22,7 @@ from tests5.kit.events import shipped
 
 OPS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
        "code_live", "extend", "dates_put", "days_add", "grace_take", "pause", "resume_code", "resume",
-       "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes", "recheck", "expiry_tick", "pause_tick"}
+       "start", "pause_admin", "resume_admin", "resume_by_code", "recheck"}
 READS = {"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds", "rules",
          "code_live"}
 
@@ -32,7 +32,7 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"subscription": sub_api.Api}).items()}
 
 
-def test_the_contract_has_exactly_the_twenty_five_operations():
+def test_the_contract_has_exactly_the_twenty_two_operations():
     ops = ops_of(sub_api.Api, "subscription")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -83,8 +83,8 @@ def test_the_owner_acts_on_his_profile_from_the_chat(rules, op):
     assert rules[op] == Rule(roles=USERS, owning="profile", arg="profile", via=CHAT, target="profile")
 
 
-@pytest.mark.parametrize("op", ["code_live", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes",
-                                "recheck", "expiry_tick", "pause_tick"])
+@pytest.mark.parametrize("op", ["code_live", "start", "pause_admin", "resume_admin", "resume_by_code",
+                                "recheck"])
 def test_operations_for_modules_are_internal(rules, op):
     assert rules[op] == Rule(), f"subscription.{op} открыта с провода"
 

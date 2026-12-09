@@ -22,8 +22,9 @@ links)`; `links` — `Bind`; сторона хоста — `traffic/_host/core.p
   календарно в поясе показа (`Conf.tz()`); на стенде пояс показа — `ZONE` (UTC+5), не пояс хранения;
 - «перезагрузка хоста» — `health.boot()` отвечает новым номером загрузки; ядро после неё отдаёт
   счётчики пиров с нуля (тест задаёт их сам);
-- такты стенд сам не зовёт, в том числе те, что идут на старте (`at_start`): отметку месяца сброса
-  кладёт `w.tick("traffic.month_catchup")` или `month_reset`.
+- такты на старте (`at_start`) стенд сам не зовёт: отметку месяца сброса кладёт
+  `w.tick("traffic.month_catchup")` или `w.new_month()`; `w.poll()` и `w.use()` исполняют такт опроса целиком
+  (опрос, затем пределы), `w.new_month()` — такт месячного сброса.
 
 Сборки модулей выше — в `tests5/people/subscription/_make.py` и `tests5/people/people/_make.py`.
 """
@@ -279,7 +280,16 @@ class Area(People):
         self.wg.put(self.pub(device), rx, tx, hs)
 
     def poll(self) -> Any:
-        return self.traffic.poll()
+        """Такт опроса целиком — как в продукте: опрос, затем пределы."""
+        return self.tick("traffic.poll")
+
+    def new_month(self) -> None:
+        """Месяц сменился тактом сброса: первый запуск такта фиксирует нынешний месяц (если отметки ещё нет),
+        затем часы — на 1-е число следующего месяца, 01:00 пояса показа, и такт сбрасывает месяц."""
+        self.tick("traffic.month")
+        now = self.clock.now().astimezone(ZoneInfo(self.tz))
+        self.clock.set(datetime(now.year, now.month, 1, 1, 0, tzinfo=ZoneInfo(self.tz)) + relativedelta(months=1))
+        self.tick("traffic.month")
 
     def use(self, device: Any, total: int) -> None:
         """Расход месяца записи: счётчик её пира в ядре растёт на `total` байт между двумя опросами (пир,

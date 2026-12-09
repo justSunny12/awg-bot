@@ -4,7 +4,7 @@
 состав линков учёта — порт `Links`. Отказ хоста при чтении — не «нет»:
 интерфейс не прочитан — его пиры ждут следующего такта; таблица учёта не прочитана — базы её дельт не
 трогаются. Публичных методов вне `Api` нет; исполнения портов нижних (`serves.py`) зовут закрытые
-`_device_leaving`, `_profile_leaving`.
+`_device_leaving`, `_profile_leaving`, такты — `_poll_tick`, `_month_tick`, `_catchup_tick`.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (BONUS_SETTING, Bonus, DeviceUsage,
                                         Handshake, LimitSet, Online, ProfileMonth, RfOf, RfState, Total,
-                                        Usage, Ym)
+                                        Usage)
 from awgbot.agent.users.model import Leaving, ProfileSet
 from awgbot.proto.types import Bytes
 
@@ -75,22 +75,9 @@ class Traffic:
     def period_reset(self, profile: ProfileId) -> None:
         self._period_zero(profile)
 
-    def merge(self, source: DeviceId, target: DeviceId) -> None:
-        with self._ctx.store.tx():
-            self._merge(source, target)
-
     def _merge(self, source: DeviceId, target: DeviceId) -> None:
         with self._ctx.store.tx(counters=True):
             self._ctx.store.merge(source, target)
-
-    def poll(self) -> None:
-        _poll.poll(self._ctx)
-
-    def limits_tick(self, quiet: bool = False) -> None:
-        _limits.tick(self._ctx, quiet)
-
-    def month_reset(self, month: Ym, force: bool = False) -> bool:
-        return _reset.run(self._ctx, month, force=force, quiet=False)
 
     def recheck(self, profiles: ProfileSet) -> None:
         _limits.tick(self._ctx, True, profiles)
@@ -145,8 +132,7 @@ class Traffic:
         ctx.store.quota_drop(profile)
 
     def _poll_tick(self) -> None:
-        """Такт опроса: опрос, затем пределы. Под следованием запись причин пределов ядро отвергнет —
-        такт «пропущен», счётчики к этому моменту уже записаны."""
+        """Такт опроса: опрос, затем пределы."""
         _poll.poll(self._ctx)
         _limits.tick(self._ctx, False)
 

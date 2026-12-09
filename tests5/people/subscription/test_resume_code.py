@@ -26,7 +26,7 @@ def test_a_pause_without_the_issue_has_no_live_code_and_the_mailbox_is_not_read(
     with w.as_(700):
         w.subscription.pause(p, 5)
     assert w.subscription.code_live() is False
-    assert w.subscription.mail_codes() == 0
+    w.tick("subscription.mail_codes")
     assert mail.api.calls_of("unread_take") == [], "ящик читается без кода"
 
 

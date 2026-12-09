@@ -18,20 +18,18 @@ from awgbot.proto import events as ev
 LAST: str = "last_monthly_reset"
 
 
-def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool) -> bool:
+def run(ctx: Ctx, month: Ym) -> None:
     """`month` — начинающийся месяц; его отметка проверяется в той же транзакции, что сброс и запись
-    отметки: такт и догон, сойдясь, сбросят месяц один раз. `force` — без сверки с отметкой; `quiet` —
-    без слов."""
+    отметки: такт и догон, сойдясь, сбросят месяц один раз; месяц уже сброшен — ничего не делается."""
     store = ctx.store
     held: dict[ProfileId, list[Device]] = {}             # держатель → его устройства с пределом
     # одной транзакцией: и один fsync, и падение посередине не оставит половину профилей сброшенной;
     # замок записи с первого чтения — причина предела по счётчикам, прочитанным до сброса, не ляжет
     # после него
     with store.tx(immediate=True):
-        if not force:
-            last = store.state(LAST)
-            if last and last >= month:
-                return False
+        last = store.state(LAST)
+        if last and last >= month:
+            return
         closed = _time.closed_month(ctx.clock, ctx.conf)
         at = ctx.clock.moment()
         store.month_archive(closed, {int(d.id): int(d.profile) for d in ctx.devices.all()}, at)
@@ -61,7 +59,7 @@ def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool) -> bool:
                     held.setdefault(d.holder, []).append(d)
                 else:
                     own.append(d)
-            if quiet or not (quota.limit > 0 or own):
+            if not (quota.limit > 0 or own):
                 continue
             to = _say.to(ctx.users, pid, "user")
             if to is not None:
@@ -69,17 +67,15 @@ def run(ctx: Ctx, month: Ym, *, force: bool, quiet: bool) -> bool:
                     "profile": _say.ref(ctx.users, pid), "limit": quota.limit,
                     "devices": [_say.device_ref(d) for d in own],
                     "device_limits": [limits[int(d.id)].limit for d in own]}, to=[to])
-        if not quiet:
-            for holder, devices in held.items():
-                to = _say.to(ctx.users, holder, "holder")
-                if to is None:
-                    continue
-                rows = store.counters(int(d.id) for d in devices)
-                ctx.events.emit(ev.evt_traffic_month_reset, "", {
-                    "devices": [_say.device_ref(d) for d in devices],
-                    "device_limits": [rows[int(d.id)].limit if int(d.id) in rows else 0 for d in devices]},
-                    to=[to])
-    return True
+        for holder, devices in held.items():
+            to = _say.to(ctx.users, holder, "holder")
+            if to is None:
+                continue
+            rows = store.counters(int(d.id) for d in devices)
+            ctx.events.emit(ev.evt_traffic_month_reset, "", {
+                "devices": [_say.device_ref(d) for d in devices],
+                "device_limits": [rows[int(d.id)].limit if int(d.id) in rows else 0 for d in devices]},
+                to=[to])
 
 
 def job(ctx: Ctx, *, catchup: bool) -> None:
@@ -98,7 +94,7 @@ def job(ctx: Ctx, *, catchup: bool) -> None:
         with ctx.store.tx():
             ctx.store.state_put(LAST, month)
         return
-    run(ctx, month, force=False, quiet=False)
+    run(ctx, month)
 
 
 __all__ = ["LAST", "job", "run"]

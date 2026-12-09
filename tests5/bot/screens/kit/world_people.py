@@ -96,8 +96,9 @@ async def dates(w: World, profile: int, start: datetime, end: datetime | None) -
 
 
 def expiry_tick(w: World) -> None:
-    """Такт сроков (4.2.0: `check_expiry`): статус, причина `expiry`, отметка «предупреждали»."""
-    w.inner("subscription").expiry_tick()
+    """Такт сроков (4.2.0: `check_expiry`): статус, причина `expiry`, отметка «предупреждали»; затем
+    приостановки с вышедшим сроком."""
+    w.agent.tick("subscription.expiry")
 
 
 async def pause(w: World, uid: int, profile: int, days: int) -> None:
@@ -111,14 +112,10 @@ async def block(w: World, profile: int, reason: str, pause_days: int | None) -> 
 
 
 def poll(w: World) -> None:
-    """Опрос трафика (4.2.0: `add_traffic_bulk` — по приросту счётчиков пиров модели хоста)."""
-    w.inner("traffic").poll()
-
-
-def limits_tick(w: World) -> None:
-    """Такт пределов трафика (4.2.0: `_client_set_block(TRAFFIC_CLIENT)`)."""
-    w.inner("traffic").limits_tick()
+    """Такт опроса трафика: опрос (4.2.0: `add_traffic_bulk` — по приросту счётчиков пиров модели хоста), затем
+    пределы (4.2.0: `_client_set_block(TRAFFIC_CLIENT)`)."""
+    w.agent.tick("traffic.poll")
 
 
 __all__ = ["G", "GUEST", "LEAD", "NOW", "OTHER", "YEKT", "alive", "block", "dates", "device", "device_limit",
-           "expiry_tick", "hold", "invite", "lend", "limits_tick", "owner", "pause", "poll", "remove", "rf"]
+           "expiry_tick", "hold", "invite", "lend", "owner", "pause", "poll", "remove", "rf"]

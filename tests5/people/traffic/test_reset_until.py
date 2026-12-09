@@ -27,6 +27,6 @@ def test_until_is_the_next_planned_reset(make, day, hour, want):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     got, = w.events("traffic").of(EXCEEDED)
     assert w.clock.clock.parse(str(got.fields["until"])) == want, "назван не тот день открытия"

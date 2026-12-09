@@ -35,8 +35,9 @@ def test_an_ended_subscription_expires_once_and_closes_access(w):
     d = w.dev(p)
     w.clock.shift(days=7, minutes=1)
     assert w.subscription.get(p).status == "expired", "истёкшая по часам подписка читается живой до такта"
-    assert w.subscription.expiry_tick() == [p]
-    assert w.subscription.expiry_tick() == [], "истекла второй раз"
+    w.tick("subscription.expiry")
+    assert w.profile_reasons(p) == ["expiry"] and w.reasons(d) == ["expiry"]
+    w.tick("subscription.expiry")
     assert w.profile_reasons(p) == ["expiry"] and w.reasons(d) == ["expiry"]
     got = w.events("subscription").of(EXPIRED)
     assert To("user", w.participant_of(p)) in {t for e in got for t in e.to}
@@ -48,14 +49,14 @@ def test_the_expiry_reaches_the_holder_of_a_lent_device(w):
     d = w.dev(p)
     w.hand(d, 700, 800)
     w.clock.shift(days=7, minutes=1)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     assert "holder" in {t.role for e in w.events("subscription").of(EXPIRED) for t in e.to}
 
 
-def test_a_quiet_tick_expires_without_words(w):
+def test_recheck_expires_without_words(w):
     p = subscribed(w, 700, "week")
     w.clock.shift(days=8)
-    assert w.subscription.expiry_tick(quiet=True) == [p]
+    w.subscription.recheck([p])
     assert w.events("subscription").of(EXPIRED) == []
     assert w.profile_reasons(p) == ["expiry"]
 
@@ -63,14 +64,15 @@ def test_a_quiet_tick_expires_without_words(w):
 def test_an_unlimited_and_a_live_subscription_do_not_expire(w):
     u, live = subscribed(w, 700, None, "U"), subscribed(w, 701, "year", "L")
     w.clock.shift(days=30)
-    assert w.subscription.expiry_tick() == []
+    w.tick("subscription.expiry")
     assert w.profile_reasons(u) == [] and w.profile_reasons(live) == []
+    assert w.events("subscription").of(EXPIRED) == []
 
 
 def test_the_new_device_of_an_expired_profile_is_closed(w):
     p = subscribed(w, 700, "week")
     w.clock.shift(days=8)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     assert w.reasons(w.dev(p, "New")) == ["expiry"], "устройство, рождённое в истёкшем профиле, открыто"
 
 
@@ -80,9 +82,9 @@ def test_a_threshold_warns_once(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "month")
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=3))
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     w.clock.shift(minutes=10)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     got = w.events("subscription").of(SOON)
     assert [e.fields.get("label") for e in got if To("user", w.participant_of(p)) in e.to] == ["DUMMY-3d"]
     assert w.subscription.get(p).warned is True
@@ -93,7 +95,7 @@ def test_an_overslept_threshold_carries_the_remainder_not_its_label(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "month")
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=2, hours=12))
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     got = [e for e in w.events("subscription").of(SOON) if To("user", w.participant_of(p)) in e.to]
     assert [(e.fields.get("label"), e.fields["left"]) for e in got] == [("", (2 * 24 + 12) * 3600)]
 
@@ -102,8 +104,8 @@ def test_several_overslept_thresholds_tell_only_the_strictest(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "month")
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(minutes=30))
-    w.subscription.expiry_tick()
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
+    w.tick("subscription.expiry")
     owner = To("user", w.participant_of(p))
     told = [(e.fields.get("label"), e.fields["left"]) for e in w.events("subscription").of(SOON) if owner in e.to]
     assert told == [("", 30 * 60)], "о пропущенных порогах сказано не одним, самым строгим"
@@ -114,7 +116,7 @@ def test_thresholds_not_shorter_than_the_period_are_not_sent(make):
     w = make(settings={"subscription.notify_thresholds_minutes": [(43200, "DUMMY-30d")]})
     p = subscribed(w, 700, "month")
     w.clock.shift(days=1)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     assert w.events("subscription").of(SOON) == []
     assert w.subscription.get(p).warned is False
 
@@ -123,12 +125,12 @@ def test_the_warnings_start_over_after_extend(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "month")
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=2))
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     with w.as_(1):
         w.subscription.extend(p, "month", False, notify=False)
     assert w.subscription.get(p).warned is False, "отметки порогов прошлого периода пережили продление"
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=2))
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     assert len([e for e in w.events("subscription").of(SOON) if To("user", w.participant_of(p)) in e.to]) == 2
 
 
@@ -148,7 +150,7 @@ def test_recheck_puts_expiry_on_an_expired_profile_whose_reason_was_lost(w):
     expire(w, p)
     w.blocks.profile_put(p, "expiry", False)
     w.blocks.device_put(d, "expiry", False)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     assert w.reasons(d) == [], "обычный такт сверяет причину — тест не про то"
     w.subscription.recheck([p])
     assert w.profile_reasons(p) == ["expiry"] and w.reasons(d) == ["expiry"], "сверка не закрыла истёкший профиль"
@@ -246,7 +248,7 @@ def test_the_grace_offer_comes_with_the_warning_to_a_yearly_owner(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "year")
     w.clock.set(_at(w.subscription.get(p).end) - timedelta(hours=20))
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     variants = {e.variant for e in w.events("subscription").of(SOON) if To("user", w.participant_of(p)) in e.to}
     assert variants == {"grace_offer"}
 

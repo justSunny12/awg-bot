@@ -78,22 +78,14 @@ def test_the_period_reset_zeroes_the_period_and_keeps_the_month(w):
 
 # ── слияние, сверка ─────────────────────────────────────────────
 
-def test_merge_puts_the_source_counters_into_the_target(w):
-    p = w.user(700)
-    a, b = w.dev(p, "A"), w.dev(p, "B")
-    w.use(a, 300)
-    w.use(b, 200)
-    w.traffic.merge(a, b)
-    assert w.month(b) == (500, 0), "трафик двойника потерян при слиянии"
-
-
 def test_recheck_sets_the_reason_from_the_counters_without_words(w):
     w.tick("traffic.month_catchup")                       # как на старте: месяц счётчиков зафиксирован
     p = w.user(700)
     d = w.dev(p)
+    w.use(d, GB)                                          # расход до предела: такт опроса сказать не мог
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.use(d, GB)
+    assert w.reasons(d) == []
     w.traffic.recheck([p])
     assert w.reasons(d) == ["traffic_device"]
     assert w.events("traffic").of("evt_traffic_quota_exceeded") == []
@@ -105,8 +97,8 @@ def test_recheck_opens_a_device_whose_counters_fell_below_the_limit(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
-    w.traffic.month_reset("2026-02")
+    w.poll()
+    w.new_month()
     w.traffic.recheck([p])
     assert w.reasons(d) == []
 

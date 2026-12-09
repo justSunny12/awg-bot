@@ -236,7 +236,7 @@ def test_the_pause_tick_lifts_due_fixed_ones_and_leaves_the_open_and_the_young(w
     w.subscription.pause_admin(young, 5)
     w.subscription.pause_admin(opened, 0)
     w.clock.shift(days=1, minutes=1)
-    assert w.subscription.pause_tick() == [due]
+    w.tick("subscription.expiry")
     assert w.subscription.get(due).pause is None
     assert w.subscription.get(young).pause is not None and w.subscription.get(opened).pause is not None
     assert {e.variant for e in w.events("subscription").of(RESUMED)} <= {"auto"}
@@ -247,7 +247,8 @@ def test_a_due_owner_pause_ends_by_itself(w):
     with w.as_(700):
         w.subscription.pause(p, 1)
     w.clock.shift(days=1, minutes=1)
-    assert w.subscription.pause_tick() == [p]
+    w.tick("subscription.expiry")
+    assert w.subscription.get(p).pause is None
     assert [e.variant for e in w.events("subscription").of(RESUMED)] == ["auto"]
 
 
@@ -283,7 +284,7 @@ def test_the_mail_tick_lifts_by_the_letter_subject_and_replies(w):
         w.subscription.pause(p, 5)
         code = w.subscription.resume_code(p)
     mail.letter(code)
-    assert w.subscription.mail_codes() == 1
+    w.tick("subscription.mail_codes")
     assert w.subscription.get(p).pause is None
     assert mail.api.calls_of("reply"), "принятому письму не ответили"
 
@@ -308,7 +309,7 @@ def test_a_reply_that_breaks_does_not_lose_the_other_letters(w):
             raise OSError("DUMMY: mark not written")
         return True
     mail.api.reset("reply").answer_with("reply", reply)
-    assert w.subscription.mail_codes() == 2
+    w.tick("subscription.mail_codes")
     assert w.subscription.get(a).pause is None and w.subscription.get(b).pause is None
     assert len(replies) == 2, "второму письму не ответили после сбоя ответа первому"
 
@@ -316,11 +317,11 @@ def test_a_reply_that_breaks_does_not_lose_the_other_letters(w):
 def test_the_mail_tick_reads_nothing_when_the_exit_by_mail_is_off_or_no_code_lives(w):
     mail = mail_of(w)
     p = _year(w)
-    assert w.subscription.mail_codes() == 0                 # кода нет
+    w.tick("subscription.mail_codes")                     # кода нет
     with w.as_(700):
         w.subscription.pause(p, 5)
         w.subscription.resume_code(p)
-    assert w.subscription.mail_codes() == 0                 # выход письмом выключен
+    w.tick("subscription.mail_codes")                     # выход письмом выключен
     assert mail.api.calls_of("unread_take") == [], "ящик читается без нужды"
 
 
@@ -332,10 +333,7 @@ def test_an_unread_mailbox_is_not_a_failure_and_the_pause_stays(w):
         w.subscription.pause(p, 5)
         w.subscription.resume_code(p)
     mail.api.reset("unread_take").refuse("unread_take", "failed", {"why": "read", "check": "", "detail": "DUMMY"})
-    try:
-        w.subscription.mail_codes()
-    except ApiError:
-        pass                                              # отказ ящика — как есть либо ноль; приостановка цела
+    w.tick("subscription.mail_codes")                     # отказ ящика такт не срывает
     assert w.subscription.get(p).pause is not None
 
 

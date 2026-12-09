@@ -133,8 +133,8 @@ def test_an_exhausted_device_closes_once_and_is_told_once(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)                                          # ровно предел — исчерпан
-    w.traffic.limits_tick()
-    w.traffic.limits_tick()
+    w.poll()
+    w.poll()
     assert w.reasons(d) == ["traffic_device"], "исчерпанное устройство не закрыто"
     assert _ev(w, EXCEEDED) == [("device", d, {"user"})], "об исчерпании сказано не раз или не тому"
 
@@ -145,7 +145,7 @@ def test_a_device_below_its_limit_stays_open(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB - 1)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.reasons(d) == [] and _ev(w, EXCEEDED) == []
 
 
@@ -156,7 +156,7 @@ def test_a_lent_device_tells_the_owner_and_the_holder_each_their_variant(w):
         w.traffic.limit_device_put(d, GB)
     w.hand(d, 700, 800)
     w.use(d, 2 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert sorted(_ev(w, EXCEEDED), key=lambda x: x[0]) == [("device", d, {"holder"}), ("handed_device", d, {"user"})]
 
 
@@ -166,7 +166,7 @@ def test_the_admin_is_never_closed_by_traffic_only_told(w):
     with w.as_(1):
         w.traffic.limit_device_put(d, GB)
     w.use(d, 2 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.reasons(d) == [], "администратор закрыт пределом трафика"
     assert _ev(w, EXCEEDED) == [("admin_device", d, {"admin"})]
 
@@ -178,7 +178,7 @@ def test_a_gateway_slot_device_takes_no_part_in_the_limits(w):
         w.traffic.limit_device_put(d, GB)
     w.devices.gateway_put(d, True)
     w.use(d, 5 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.reasons(d) == [] and _ev(w, EXCEEDED) == []
 
 
@@ -189,47 +189,47 @@ def test_the_warning_comes_once_at_the_threshold(make):
     with w.as_(700):
         w.traffic.limit_device_put(d, 10 * GB)
     w.use(d, 5 * GB)
-    w.traffic.limits_tick()
-    w.traffic.limits_tick()
+    w.poll()
+    w.poll()
     got = w.events("traffic").of(WARNING)
     assert [(e.variant, e.fields["percent"]) for e in got] == [("device", 50)], "предупреждение не раз на пороге"
     assert w.reasons(d) == []
 
 
-def test_a_quiet_tick_sets_the_reasons_without_words(w):
+def test_recheck_sets_the_reasons_without_words(w):
     w.tick("traffic.month_catchup")                       # как на старте: месяц счётчиков зафиксирован
     p = w.user(700)
     d = w.dev(p)
+    w.use(d, 2 * GB)                                      # расход до предела: такт опроса сказать не мог
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.use(d, 2 * GB)
-    w.traffic.limits_tick(quiet=True)
+    w.traffic.recheck([p])
     assert w.reasons(d) == ["traffic_device"]
     assert _ev(w, EXCEEDED) == []
 
 
-def test_a_quiet_tick_does_not_judge_counters_of_an_unmarked_month(w):
+def test_recheck_does_not_judge_counters_of_an_unmarked_month(w):
     """Отметка месяца сброса не нынешний месяц — счётчики не этого месяца: судить по ним нечего."""
     p = w.user(700)
     d = w.dev(p)
+    w.use(d, 2 * GB)
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.use(d, 2 * GB)
-    w.traffic.limits_tick(quiet=True)
+    w.traffic.recheck([p])
     assert w.reasons(d) == []
 
 
-def test_after_a_quiet_tick_nothing_is_said_again(w):
-    """`quiet` ставит отметку исчерпания вместе с причиной — следующие обычные такты молчат."""
+def test_after_recheck_nothing_is_said_again(w):
+    """Пересчёт ставит отметку исчерпания вместе с причиной — следующие обычные такты молчат."""
     w.tick("traffic.month_catchup")
     p = w.user(700)
     d = w.dev(p)
+    w.use(d, 2 * GB)
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.use(d, 2 * GB)
-    w.traffic.limits_tick(quiet=True)
-    w.traffic.limits_tick()
-    w.traffic.limits_tick()
+    w.traffic.recheck([p])
+    w.poll()
+    w.poll()
     assert w.reasons(d) == ["traffic_device"] and _ev(w, EXCEEDED) == []
 
 
@@ -241,7 +241,7 @@ def test_a_raised_device_limit_opens_the_device(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     with w.as_(700):
         got = w.traffic.limit_device_put(d, 2 * GB)
     assert got.opened is True and w.reasons(d) == [], "поднятый предел не открыл устройство"
@@ -253,7 +253,7 @@ def test_a_device_limit_still_not_above_the_use_keeps_the_reason(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, 2 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     with w.as_(700):
         got = w.traffic.limit_device_put(d, 2 * GB)
     assert got.opened is False and w.reasons(d) == ["traffic_device"]
@@ -265,7 +265,7 @@ def test_a_lifted_device_limit_opens_the_device(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     with w.as_(700):
         assert w.traffic.limit_device_put(d, 0).opened is True
     assert w.reasons(d) == []
@@ -278,11 +278,11 @@ def test_a_reset_device_limit_lets_the_exhaustion_notice_come_again(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     with w.as_(700):
         w.traffic.limit_device_put(d, 2 * GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert len(_ev(w, EXCEEDED)) == 2 and w.reasons(d) == ["traffic_device"]
 
 
@@ -294,7 +294,7 @@ def test_a_device_limit_never_lifts_the_profile_closure(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert "traffic_profile" in w.reasons(d)
     with w.as_(700):
         w.traffic.limit_device_put(d, 0)
@@ -311,7 +311,7 @@ def test_with_the_bonus_off_an_exhausted_profile_closes_at_once(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(a, GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.profile_reasons(p) == ["traffic_profile"]
     assert w.reasons(a) == ["traffic_profile"] and w.reasons(b) == ["traffic_profile"], \
         "предел профиля закрыл не все его устройства"
@@ -329,7 +329,7 @@ def test_the_bonus_is_given_once_then_the_profile_closes(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, 10 * GB, notify=False)
     w.use(d, 10 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     u = w.traffic.month(p)
     assert (u.bonus, u.bonus_granted) == (5 * GB, True), "добавка не выдана"
     assert w.profile_reasons(p) == [] and w.reasons(d) == [], "профиль закрыт, хотя добавка выдана"
@@ -337,8 +337,8 @@ def test_the_bonus_is_given_once_then_the_profile_closes(make):
     assert {t.role for e in got for t in e.to} == {"user", "admin"}
     assert {(e.fields["amount"], e.fields["limit"]) for e in got} == {(5 * GB, 10 * GB)}
     w.use(d, 5 * GB)                                      # исчерпана и добавка
-    w.traffic.limits_tick()
-    w.traffic.limits_tick()
+    w.poll()
+    w.poll()
     assert w.reasons(d) == ["traffic_profile"]
     assert w.traffic.month(p).bonus == 5 * GB, "добавка выдана второй раз"
     assert len(w.events("traffic").of(BONUS)) == len(got), "о добавке сказано второй раз"
@@ -353,9 +353,9 @@ def test_a_bonus_turned_on_later_does_not_open_a_closed_profile(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     w.conf("traffic").change("limits.traffic_bonus_gb", 5)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.reasons(d) == ["traffic_profile"] and w.traffic.month(p).bonus == 0
 
 
@@ -369,7 +369,7 @@ def test_the_admin_is_not_told_what_he_switched_off(make, key, kind):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     got = w.events("traffic").of(kind)
     assert got, "владельцу не сказано"
     assert "admin" not in {t.role for e in got for t in e.to}, "администратору сказано вопреки настройке"
@@ -386,7 +386,7 @@ def test_a_raised_profile_limit_opens_the_profile_and_its_devices_not_a_device_r
         w.traffic.limit_profile_put(p, 2 * GB, notify=False)
     w.use(a, GB)
     w.use(b, GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert set(w.reasons(b)) == {"traffic_device", "traffic_profile"}
     with w.as_(1):
         got = w.traffic.limit_profile_put(p, 10 * GB, notify=False)
@@ -403,7 +403,7 @@ def test_a_profile_limit_still_not_above_the_use_keeps_it_closed(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(d, 3 * GB)
-    w.traffic.limits_tick()
+    w.poll()
     with w.as_(1):
         assert w.traffic.limit_profile_put(p, 2 * GB, notify=False).opened is False
     assert w.reasons(d) == ["traffic_profile"]
@@ -418,7 +418,7 @@ def test_a_new_device_of_a_closed_profile_is_closed_too(make):
     with w.as_(1):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.reasons(w.dev(p, "New")) == ["traffic_profile"]
 
 
@@ -432,7 +432,7 @@ def test_gateway_slot_devices_are_not_part_of_the_profile_use(make):
         w.traffic.limit_profile_put(p, GB, notify=False)
     w.use(gw, 5 * GB)
     w.use(d, 1)
-    w.traffic.limits_tick()
+    w.poll()
     assert w.profile_reasons(p) == [], "расход устройства в слоте шлюза засчитан профилю"
     assert w.traffic.month(p).month.rx == 1
 

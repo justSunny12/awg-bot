@@ -204,49 +204,20 @@ class Api(Protocol):
         приостановка не владельца — `None`. Владельцу — `evt_subscription_resumed.email_code`,
         держателям — тот же вариант; событие — в транзакции снятия."""
 
-    @act(time="script")
-    @internal
-    def mail_codes(self) -> int:
-        """Такт писем с кодом выхода: пока есть приостановка с кодом (`code_live`) и выход письмом
-        включён (`notify.mail.resume_where().enabled`) — `notify.mail.unread_take()` → тема
-        письма — код → `resume_by_code` → принятому — `notify.mail.reply`. Ответ — сколько
-        приостановок снято; ящик не прочитан (отказ `notify.mail`) — 0 без отказа, приостановки
-        целы, письма ждут следующего такта; ответ на письмо не ушёл — приостановка всё равно снята.
-        Сбой посреди чтения ящика после первого снятого письма — `notify.mail` отдаёт снятые (они
-        уже помечены прочитанными), такт их разбирает; сбой ответа на одно письмо разбор прочих не
-        обрывает. Период такта — `email.poll_interval_sec` (`model.MAIL_POLL_S`). Ходит в сеть (почта — модуль
-        `notify.mail`, он ниже)."""
-
     @act
     @internal
     def recheck(self, profiles: ProfileSet) -> None:
         """Сверить статус и причину `expiry` у профилей с их сроками — без слов: вышедший срок живой
         подписки — переход в «истекла»; затем причина `expiry` на профиле и его устройствах — ровно
         по статусу (истёкшей — ставится, прочим — снимается), какой бы она ни была до сверки. Пороги
-        «скоро истечёт», пересечённые к этому моменту, помечаются сказанными молча. Вызывающего нет;
-        назначение — переналожение после восстановления."""
-
-    @act
-    @internal
-    def expiry_tick(self, quiet: bool = False) -> builtins.list[ProfileId]:
-        """Такт сроков: истёкшим — статус и `expiry` на профиль и устройства; подходящим к концу
-        — предупреждение раз на порог (месячной — без дальних; пропущено несколько — говорится о
-        самом строгом). Поле `label` — подпись порога из настроек, только если такт пришёл ровно на
-        порог; порог проспан (осталось меньше) — пусто: слова по остатку `left` строит показ. Ответ
-        — истёкшие этим тактом. `quiet` — без слов (база из копии) и со сверкой причины `expiry` по
-        статусу, как у `recheck`."""
-
-    @act
-    @internal
-    def pause_tick(self) -> builtins.list[ProfileId]:
-        """Такт приостановок: срочные с вышедшим сроком снимаются
-        (`evt_subscription_resumed.auto`); открытую снимает только администратор."""
+        «скоро истечёт», пересечённые к этому моменту, помечаются сказанными молча. Зовёт программа
+        восстановления — переналожение после него."""
 
 
 _ALL: Final = frozenset({"get", "owner_terms", "list", "expiring", "days_plan", "credit_for", "extend_kinds", "kinds",
                          "rules", "code_live", "extend", "dates_put", "days_add", "grace_take", "pause",
-                         "resume_code", "resume", "start", "pause_admin", "resume_admin", "resume_by_code", "mail_codes",
-                         "recheck", "expiry_tick", "pause_tick"})
+                         "resume_code", "resume", "start", "pause_admin", "resume_admin", "resume_by_code",
+                         "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
 __all__ = ["Api", "SERVED"]

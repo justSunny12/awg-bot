@@ -28,7 +28,7 @@ def test_extend_takes_the_waiting_expiry_off_for_everyone(w, notify):
     d = w.dev(p)
     w.hand(d, 700, 800)
     w.clock.shift(days=7, minutes=1)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     log = w.events("subscription")
     roles = {t.role for e in log.of(EXPIRED) for t in e.to}
     assert {"user", "holder", "admin"} <= roles, roles
@@ -70,7 +70,7 @@ def test_extend_takes_off_the_expiry_waiting_at_a_former_holder(w):
     d = w.dev(p)
     w.hand(d, 700, 800)
     w.clock.shift(days=7, minutes=1)
-    w.subscription.expiry_tick()
+    w.tick("subscription.expiry")
     w.devices.rehome(d, p)
     assert w.devices.get(d).holder is None
     log = w.events("subscription")

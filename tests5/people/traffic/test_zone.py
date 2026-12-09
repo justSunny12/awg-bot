@@ -43,7 +43,7 @@ def _closed_device(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     w.tick("traffic.month")                               # первый запуск — фиксация месяца
     return d
 

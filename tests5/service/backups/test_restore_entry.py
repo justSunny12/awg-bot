@@ -235,6 +235,11 @@ class People:
     def api(self, name: str) -> Any:
         return self.role.of(name).api
 
+    def tick(self, name: str) -> None:
+        """Такт модуля роли руками, как его исполнит планировщик агента."""
+        job = next(j for j in self.role.of(name.split(".", 1)[0]).jobs if j.name == name)
+        job.run()
+
     def as_(self, who: str | None) -> None:
         self.actor[0] = who                        # type: ignore[call-overload]
 
@@ -266,6 +271,14 @@ class People:
         with store.tx(immediate=True):
             store.add([(device, used, 0)])
 
+    def month_mark(self, month: str) -> None:
+        """Отметка месяца последнего сброса счётчиков — записью владельца учёта: месяц раньше нынешнего такт
+        сброса сам не запишет (часы назад не идут)."""
+        from awgbot.agent.traffic.store import Store
+        store = Store(self.kernel)
+        with store.tx(immediate=True):
+            store.state_put("last_monthly_reset", month)
+
     def close(self) -> None:
         self.kernel.close()
 
@@ -276,7 +289,7 @@ def _seed(rig: Rig, monkeypatch: pytest.MonkeyPatch, *, month: str) -> dict[str,
     превышен; `month` — месяц последнего сброса счётчиков."""
     _steps_file(rig.etc, LIVE_STEPS)
     w = People(rig, monkeypatch, rig.live)
-    w.api("traffic").month_reset(month, force=True)
+    w.month_mark(month)
     a = w.profile(700, "Ann", "week")
     rig.clock.shift(days=3)
     b = w.profile(701, "Bob", "week")
@@ -318,7 +331,7 @@ def test_a_control_without_the_merge_would_speak_of_the_ended_and_the_soon(rig, 
     copy(rig.live, rig.tmp / "control.db")
     w = People(rig, monkeypatch, rig.tmp / "control.db")
     top = _top(rig.tmp / "control.db")
-    w.api("subscription").expiry_tick()
+    w.tick("subscription.expiry")
     w.close()
     kinds = _kinds(rig.tmp / "control.db", top)
     assert EXPIRED in kinds and SOON in kinds
@@ -337,7 +350,9 @@ def test_the_merge_closes_the_ended_silently_and_marks_the_crossed_step_of_the_l
     assert list(blocks.profile(seeded["a"]).reasons) == ["expiry"]
     assert [list(blocks.profile(seeded[k]).reasons) for k in "bc"] == [[], []]
     after = _top(result)
-    assert w.api("subscription").expiry_tick() == []
+    w.tick("subscription.expiry")
+    assert list(blocks.profile(seeded["a"]).reasons) == ["expiry"]
+    assert [list(blocks.profile(seeded[k]).reasons) for k in "bc"] == [[], []], "такт после слияния закрыл живых"
     w.close()
     assert _kinds(result, after) == [], "порог действующих настроек не помечен сказанным: такт повторил бы слово"
 

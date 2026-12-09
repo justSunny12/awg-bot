@@ -29,7 +29,7 @@ After = Callable[[World, int, Device], Awaitable[None]]
 
 
 def artyom(*, holder: int = P.GUEST, label: str = "Артём", traffic: int = 0, device_limit: int = 0,
-           usage: tuple[int, int] = (0, 0), gone: bool = False, after: After | None = None,
+           usage: tuple[int, int] = (0, 0), bonus: bool = True, gone: bool = False, after: After | None = None,
            offered: dict[str, str] | None = None) -> Callable[[World], Awaitable[None]]:
     """Владелец «Вася» (профиль 3) передал «Телефон Артёма» держателю (профиль 4) — как `_guest` 4.2.0: предел
     профиля владельца, предел устройства, расход месяца (байт от устройства, к устройству), снятое владельцем.
@@ -47,6 +47,8 @@ def artyom(*, holder: int = P.GUEST, label: str = "Артём", traffic: int = 0
             await P.device_limit(w, OWNER, dev, device_limit)
         if gone:
             await P.remove(w, OWNER, dev)
+        if not bonus:
+            await _bonus_off(w)
         if any(usage):
             P.poll(w)
             peer = w.agent.model.peer_of(dev.address)
@@ -81,11 +83,10 @@ async def _blocked(w: World, cid: int, dev: Device) -> None:
     await P.block(w, cid, "admin_notified", None)
 
 
-async def _traffic_blocked(w: World, cid: int, dev: Device) -> None:
+async def _bonus_off(w: World) -> None:
     # добавка к пределу по умолчанию подняла бы его выше расхода; эталон 4.2.0 ставил блок мимо неё — мир
-    # выключает её тем, кто вправе, до такта
+    # выключает её тем, кто вправе, до опроса: такт опроса судит пределы тем же ходом, что пишет расход
     await w.wire(w.admin, settings_api.Api, "settings", "set", "limits.traffic_bonus_gb", "0")
-    P.limits_tick(w)
 
 
 def _shot(sid: str, title: str, world: Callable[[World], Awaitable[None]]) -> Shot:
@@ -112,7 +113,7 @@ SHOTS = (
     _shot("gst.main.owner_admin_paused", "главная гостя: владельца поставил на паузу администратор",
           artyom(after=_admin_paused)),
     _shot("gst.main.owner_traffic_blocked", "главная гостя: у владельца исчерпан лимит трафика",
-          artyom(traffic=10 * G, usage=(8 * G, 2 * G), after=_traffic_blocked)),
+          artyom(traffic=10 * G, usage=(8 * G, 2 * G), bonus=False)),
     _shot("gst.main.owner_blocked", "главная гостя: владелец заблокирован администратором", artyom(after=_blocked)),
     _shot("gst.main.usage", "главная гостя: потребление", artyom(usage=(3 * G, G))),
     _shot("gst.main.owner_limit", "главная гостя: лимит профиля владельца, срок владельца не виден",

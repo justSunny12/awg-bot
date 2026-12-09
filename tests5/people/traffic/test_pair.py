@@ -51,7 +51,7 @@ def test_a_limit_put_in_the_window_lies_on_both_records(w):
 def test_the_pair_is_judged_by_its_sum_against_its_one_limit(w):
     _, d, twin = _pair(w, GB)
     _used(w, d, twin, 600 * 1024 ** 2, 600 * 1024 ** 2)
-    w.traffic.limits_tick()
+    w.poll()
     assert "traffic_device" in w.reasons(d), "сумма пары обошла предел устройства"
 
 
@@ -83,14 +83,6 @@ def test_the_cancel_keeps_the_usage_of_the_pair_on_the_first_record(w):
     w.devices.twin_drop(d)
     u = w.traffic.of_device(d)
     assert (u.month.rx, u.period.rx) == (150, 150), "отмена унесла расход двойника"
-
-
-def test_an_explicit_merge_before_the_final_does_not_count_twice(w):
-    _, d, twin = _pair(w)
-    _used(w, d, twin, 100, 50)
-    w.traffic.merge(d, twin)
-    w.devices.twin_keep(d)
-    assert w.traffic.of_device(twin).month.rx == 150, "явное слияние и финал сложили расход дважды"
 
 
 def _history(w) -> list[str]:
@@ -138,13 +130,13 @@ def test_an_exhausted_device_is_told_once_across_the_whole_move(w):
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
     w.use(d, GB)
-    w.traffic.limits_tick()
+    w.poll()
     twin = w.devices.twin_add(d, NEXT)
-    w.traffic.limits_tick()
+    w.poll()
     w.window.open()
-    w.traffic.limits_tick()
+    w.poll()
     w.devices.twin_keep(d)
-    w.traffic.limits_tick()
+    w.poll()
     assert "traffic_device" in w.reasons(twin)
     told = [e for e in w.events("traffic").of("evt_traffic_quota_exceeded")]
     assert len(told) == 1, "об исчерпании сказано повторно, когда списки перешли на двойника"

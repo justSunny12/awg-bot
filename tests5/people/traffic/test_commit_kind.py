@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
 
+from ._make import NEXT, traffic_lifecycle
+
 
 def test_a_poll_is_a_counters_commit(w):
     p = w.user(700)
@@ -20,8 +22,11 @@ def test_a_poll_is_a_counters_commit(w):
 
 
 def test_a_merge_inside_a_data_transaction_leaves_it_data(w):
+    """Уход половины пары переезда переносит её расход второй записи в транзакции ухода — данных."""
+    w.wires.window()
     p = w.user(700)
-    a, b = w.dev(p, "A"), w.dev(p, "B")
+    a = w.dev(p, "A")
+    w.devices.twin_add(a, NEXT)
     w.use(a, 300)
     got: list[Commit] = []
     w.kernel.on_commit(got.append)
@@ -29,5 +34,5 @@ def test_a_merge_inside_a_data_transaction_leaves_it_data(w):
     conn.execute("CREATE TEMP TABLE t(x)")
     with w.kernel.tx(immediate=True, owner="devices"):
         conn.execute("INSERT INTO temp.t VALUES (1)")          # запись ухода устройства — данные
-        w.traffic.merge(a, b)
+        traffic_lifecycle(w.traffic).device_leaving(a, True)
     assert [c.kind for c in got] == [DATA], "перенос расхода сделал транзакцию ухода счётчиками"
