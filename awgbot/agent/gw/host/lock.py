@@ -22,14 +22,25 @@ systemd. После загрузки запуск обвязки стоит в �
 (`HOLD`) своим кодом `unit_unread`, не «запускается». Иначе один отказ опроса посреди apt — перезапуск юнита поверх
 идущего прогона.
 
-Перезапуск, исход которого не узнан (вызов ушёл, ответа нет: `unsure`), — не «юнит закончил неудачей»: задание
-systemd переживает гибель клиента `systemctl`, и откат с новым перезапуском встал бы поверх идущего прогона. Поэтому
-сначала ждём юнит: запускается или не узнать — как «срок» (своё не откатывать); `failed` / `inactive` — отказ (юнит
-закончил, откат безопасен); `active` — неизвестно, был ли перезапуск: один повтор (перезапуск неработающего oneshot
-безопасен).
+Поздний `active` после перезапуска значит «прошёл по новым строкам», только если есть свидетельство, что перезапуск
+начат: служба хоста сама назвала срез своего вызова (`timeout{why: unit}` — она сняла `systemctl` по сроку, задание
+systemd идёт) либо юнит после вызова прочитан `activating` (прогон под замком обвязки идёт по строкам, стоящим в
+юните). Такой исход — `Reasserted("timeout")` без отметки: вызывающий может ждать юнит и судить по нему. Прочий
+`timeout` (срок вызова у агента, иной источник) и обрыв — исход не узнан (`unsure`): задание systemd переживает гибель
+клиента `systemctl`, и откат с новым перезапуском встал бы поверх идущего прогона. Поэтому сначала ждём юнит:
+запускается — `timeout`; не узнать до срока — `timeout` с отметкой `UNSURE` («начат ли — не узнано», поздний `active`
+по нему не повышается); `failed` / `inactive` — отказ (юнит закончил, откат безопасен); `active` — неизвестно, был ли
+перезапуск: один повтор (перезапуск неработающего oneshot безопасен), а после повтора — снова `UNSURE`: неузнанное
+отказом не называем.
 
-Долг перевыставления (`store.owed`) живёт здесь же: его снимает любой перевыставивший прогон (транзакция, откат,
-такт, «🚑»); снять не удалось (база занята) — одно лишнее перевыставление тактом.
+Вне транзакции («🚑», такт, соседи) юнит не ждём и не повторяем: одно чтение после неузнанного исхода. Повтор там —
+следующий такт (повод или долг стоят) либо человек; ожидание и повтор внутри вызова держали бы замок применения
+дольше срока вызывающего.
+
+Долг перевыставления (`store.owed`) живёт здесь же и держится в памяти поверх базы: пишет его только этот объект, а
+такт спрашивает о нём каждые несколько минут — база читается один раз за жизнь процесса. Снимает его любой
+перевыставивший прогон (транзакция, откат, такт, «🚑»); снять не удалось (база занята) — одно лишнее
+перевыставление тактом.
 """
 from __future__ import annotations
 
@@ -38,8 +49,8 @@ import threading
 from typing import Callable, Final, TypeVar
 
 from awgbot.agent.gw.host._host import Rig
-from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, UNIT_UNREAD, ReassertWhy, Reasserted,
-                                        UnitState)
+from awgbot.agent.gw.host.model import (ACTIVATING, APPLYING, REASSERT_GAP_S, UNIT_UNREAD, UNSURE, ReassertWhy,
+                                        Reasserted, UnitState)
 from awgbot.agent.gw.host.store import Store, WriteFailed
 from awgbot.agent.kernel.host import HostRefused, unsure
 from awgbot.core.model import Ran
@@ -51,7 +62,6 @@ log = logging.getLogger("awgbot.gateway")
 H = TypeVar("H")
 
 POLL_S: Final = 5                      # опрос юнита обвязки, пока обвязка запускается (`activating`)
-UNSURE_WAIT_S: Final = 120             # перевыставление вне транзакции, исход не узнан: юнит ждём столько
 _ACTIVE: Final[dict[str, UnitState]] = {"active": "active", "reloading": "active", "activating": "activating",
                                         "inactive": "inactive", "deactivating": "inactive", "failed": "failed"}
 # юнит запускается или его не узнать — перезапуск не идёт, ожидание не кончается
@@ -89,6 +99,7 @@ class Reasserter:
         self._sleep: Final = sleep
         self.lock: Final = threading.Lock()       # замок применения процесса
         self._last: float | None = None
+        self._owed: bool | None = None            # долг в памяти поверх базы; `None` — базу ещё не читали
 
     # ── отметка ─────────────────────────────────────────────────────────────
     def mark(self) -> None:
@@ -101,19 +112,26 @@ class Reasserter:
 
     # ── долг перевыставления ────────────────────────────────────────────────
     def owed(self) -> bool:
-        return self._store.owed()
+        """Стоит ли долг: база читается один раз, дальше — память (пишет долг только этот объект)."""
+        if self._owed is None:
+            self._owed = self._store.owed()
+        return self._owed
 
     def owe(self, at: Moment) -> None:
         """Поставить долг; не прошло в базу — `WriteFailed` (вызывающий хоста ещё не трогал)."""
         self._store.owed_put(at)
+        self._owed = True
 
     def paid(self) -> None:
         """Обвязка перевыставлена — долг снят; не снялся — одно лишнее перевыставление тактом."""
+        if not self.owed():
+            return
         try:
-            if self._store.owed():
-                self._store.owed_drop()
+            self._store.owed_drop()
         except WriteFailed as e:
             log.warning("gateway: долг перевыставления обвязки не снят: %s", e)
+            return
+        self._owed = False
 
     # ── юнит обвязки ────────────────────────────────────────────────────────
     def unit(self) -> CoreUnit | None:
@@ -141,23 +159,27 @@ class Reasserter:
 
     # ── перевыставление ─────────────────────────────────────────────────────
     def run(self, limit: float, *, again: bool = True) -> Reasserted:
-        """Перезапуск юнита обвязки без замка (его держит вызывающий). Юнит не уложился в срок вызова и ещё
-        работает — `timeout`: своё поверх не откатывать. Исход вызова не узнан — см. шапку: юнит ждём до `limit`
-        секунд, `active` — один повтор (`again`). Перевыставлено — долг снят."""
+        """Перезапуск юнита обвязки без замка (его держит вызывающий). Служба хоста сняла его по сроку своего
+        вызова (`timeout{why: unit}`) — `timeout`: юнит ещё работает, своё поверх не откатывать. Исход вызова не
+        узнан — см. шапку: юнит ждём до `limit` секунд (`0` — одно чтение); запускается — `timeout`, не узнать —
+        `timeout{UNSURE}`, закончил не `active` — `failed`, `active` — один повтор (`again`), без него —
+        `timeout{UNSURE}`. Перевыставлено — долг снят."""
         deadline = self._monotonic() + limit
         try:
             got = outcome(self._rig.gw_reassert())
         except HostRefused as e:
             r = e.refusal
-            if r.code == "timeout":
+            if r.code == "timeout" and r.why == "unit":
                 return Reasserted("timeout", detail=r.detail)
             failed = Reasserted("failed", why=(r.why or r.code)[:32], detail=r.detail)
             if not unsure(r):
                 return failed
             state = self.settled(max(0.0, deadline - self._monotonic()))
-            if state in HOLD:
+            if state == "activating":
                 return Reasserted("timeout", detail=r.detail)
-            if state != "active" or not again:
+            if state == "unknown" or (state == "active" and not again):
+                return Reasserted("timeout", why=UNSURE, detail=r.detail)
+            if state != "active":
                 return failed
             log.warning("gateway: исход перезапуска обвязки не узнан (%s), юнит стоит — перезапускаю ещё раз", r.why)
             return self.run(max(0.0, deadline - self._monotonic()), again=False)
@@ -175,7 +197,7 @@ class Reasserter:
             if state in HOLD:                          # не прочитан — тоже не перезапускать: поверх идущего прогона
                 raise held(state)
             self.mark()
-            got = self.run(UNSURE_WAIT_S)
+            got = self.run(0, again=False)
         finally:
             self.lock.release()
         if got.state in ("failed", "timeout"):
@@ -194,4 +216,4 @@ def outcome(got: Ran[H]) -> Reasserted:
     return Reasserted("failed", why=str(got.why or "unknown")[:32], detail=sys_text(got.text) if got.text else "")
 
 
-__all__ = ["HOLD", "POLL_S", "Reasserter", "UNSURE_WAIT_S", "busy", "held", "outcome", "unit_state"]
+__all__ = ["HOLD", "POLL_S", "Reasserter", "busy", "held", "outcome", "unit_state"]

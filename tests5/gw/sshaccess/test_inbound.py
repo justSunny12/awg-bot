@@ -11,7 +11,7 @@ import pytest
 from awgbot.agent.gw.host.model import Reasserted
 from awgbot.proto.errors import ApiError
 
-from ._make import OLD_CHAINS, TERMINAL, Scene, fw, gw_ssh_stand, nets, walk
+from ._make import NEW_CHAINS, OLD_CHAINS, TERMINAL, Scene, fw, gw_ssh_stand, nets, table, walk
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -63,6 +63,26 @@ def test_a_reassert_out_of_time_keeps_the_file_and_says_on(tmp_path):
         fw(st).enable()
     assert _why(e) == ("failed", "timeout") and e.value.data.get("on") is True
     assert scene.file.get("ssh_filter") is True, "файл откатили, хотя обвязка ещё дорабатывает"
+
+
+@pytest.mark.parametrize("on", [False, True], ids=["disable", "enable"])
+def test_a_filter_toggle_with_an_unknown_outcome_is_brought_to_the_setting_by_the_tick(tmp_path, on):
+    """Исход перевыставления не узнан — настройка остаётся (намерение человека), а таблицу к ней сводит такт."""
+    scene = Scene(file={"ssh_port": 22, "ssh_filter": not on, "ssh_allow": ("192.0.2.10",)})
+    scene.reasserts = [Reasserted(state="timeout", why="unsure"), Reasserted(state="done")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=not on))      # до переключения таблица — по настройке
+    scene.journal.clear()
+    with pytest.raises(ApiError) as e:
+        if on:
+            fw(st).enable()
+        else:
+            fw(st).disable()
+    assert _why(e) == ("failed", "timeout") and scene.file.get("ssh_filter") is on
+    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=not on))
+    assert scene.reasserted() == ["ssh_filter", "ssh_filter"], "такт не свёл таблицу к настройке фильтра"
+    st.api.follow(table(chains=NEW_CHAINS, ssh_filter=on))
+    assert scene.reasserted() == ["ssh_filter", "ssh_filter"], "таблица сошлась, а такт перевыставляет"
 
 
 def test_a_real_refusal_of_the_reassert_puts_the_setting_back(tmp_path):

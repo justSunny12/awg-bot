@@ -70,8 +70,9 @@ def test_terms_and_reason_codes_are_the_contract_ones():
                                                                       "no_peer")
     assert set(get_args(m.ReassertState)) == {"done", "throttled", "timeout", "failed"}
     assert set(get_args(m.UplinkState)) == {"applied", "refused", "reverted", "revert_failed", "revert_pending"}
-    assert set(get_args(m.ApplyWhy)) == {"", "still_applying", "unit_write", "link_write", "link_refused",
-                                         "no_handshake", "reassert", "busy", "unknown"}
+    assert set(get_args(m.ApplyWhy)) == {"", "still_applying", "unit_write", "store_write", "link_write",
+                                         "link_refused", "link_not_run", "no_handshake", "reassert", "busy",
+                                         "unknown"}
     assert set(get_args(m.ApplyBack)) == {"", "unit_restore", "link_restore", "unit_link_restore"}
     assert set(get_args(m.FollowState)) == {"fresh", "same", "set", "skip"}
     assert set(get_args(m.SkipWhy)) == {"", "no_uplink", "ip", "unresolved", "set_failed"}

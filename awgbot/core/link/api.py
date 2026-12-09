@@ -176,10 +176,10 @@ class Api(Protocol):
     @act(time="script")
     def gw_reassert(self) -> Ran[GwApplyHow]:
         """Полная обвязка заново по параметрам юнита (перезапуск юнита обвязки). Срок
-        вызова вышел, а юнит ещё работает — отказ `timeout`: откатывать поверх нельзя,
-        состояние читает `unit.state`. Отказы исполнителя — причины обвязки (`apply_wait`,
-        `no_bundle`, `iface_down`, `subnet_unknown`, `lan_*`, `pkg_install`,
-        `nft_rejected`, `dnsmasq_down`); предупреждения — `slot_foreign`, `uplink_unseen`."""
+        вызова вышел, а юнит ещё работает — отказ `timeout{why: unit, program, seconds}`:
+        перезапуск начат, откатывать поверх нельзя, состояние читает `unit.state`. Отказы
+        исполнителя — причины обвязки (`apply_wait`, `no_bundle`, `iface_down`, `subnet_unknown`, `lan_*`,
+        `pkg_install`, `nft_rejected`, `dnsmasq_down`); предупреждения — `slot_foreign`, `uplink_unseen`."""
 
 
 # Роли хоста, которым открыта каждая операция: операция есть у роли, чей агент её зовёт, а чтения

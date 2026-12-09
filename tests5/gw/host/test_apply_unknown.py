@@ -59,16 +59,20 @@ def test_a_link_script_cut_by_its_term_is_failed_and_rolled_back(tmp_path):
     assert scene.writes()[-1] == "link.gw_reassert"
 
 
-@pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("denied", "class"), ("unavailable", "scripts"),
-                                       ("failed", "read"), ("failed", "write"), ("failed", "spawn")])
-def test_a_link_refused_before_the_script_ran_is_failed_and_rolled_back(tmp_path, code, why):
+@pytest.mark.parametrize("code, why", [("invalid", "whitelist"), ("denied", "class"), ("limit", "text"),
+                                       ("stale", ""), ("unavailable", "scripts"), ("failed", "read"),
+                                       ("failed", "write"), ("failed", "spawn")])
+def test_a_link_refused_before_the_script_ran_brings_back_only_the_unit(tmp_path, code, why):
+    """Служба хоста не запустила скрипт линка — линк не тронут: прежний конфиг не ставится (тот же вызов отказал бы
+    так же, и ответ назвал бы невернувшийся линк), обвязка не перезапускается (строки вернулись байт в байт)."""
     scene = Scene()
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))
     st, _ = host_stand(tmp_path, scene)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
-    assert (got.state, got.why) == ("failed", "link_refused"), got
+    assert (got.state, got.why, got.back) == ("failed", "link_not_run", ""), got
     assert scene.env.admin_ips == (ADMIN,) and scene.link_text == LINK_TEXT
-    assert scene.writes()[-1] == "link.gw_reassert"
+    assert scene.writes().count("link.gw_link_apply") == 1, "прежний конфиг линка ставился поверх нетронутого"
+    assert "link.gw_reassert" not in scene.writes(), "перевыставление при нетронутом линке и прежних строках"
 
 
 # ── откат: прежний конфиг линка ──────────────────────────────────────────────

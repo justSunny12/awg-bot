@@ -204,5 +204,5 @@ class Store:
             raise WriteFailed(str(e.__cause__ or e)) from e
 
 
-__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen", "Store",
-           "UPLINK_TXN", "WriteFailed", "table_of"]
+__all__ = ["ALIVE", "Alive", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
+           "Store", "UPLINK_TXN", "WriteFailed", "table_of"]

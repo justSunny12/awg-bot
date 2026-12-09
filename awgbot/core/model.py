@@ -168,6 +168,10 @@ DeniedWhy = Literal[
 # limit — ответ или вход больше предела договора (`data.why` — что, `data.max` — предел)
 LimitWhy = Literal["confs", "counters", "domains", "file", "opt_value", "out", "sets", "text", "peers"]
 # stale — поколение не новее принятого при другом образе (`data.gen` — принятое); причины нет
+# timeout — служба хоста сняла свою программу по сроку; причина названа там, где вызывающему важно, чья это срезка
+TimeoutWhy = Literal[
+    "unit",       # `systemctl` снят по сроку, задание systemd над юнитом идёт (`link.gw_reassert`)
+]
 
 __all__ = ["WARNS", "End", "Why", "Warn", "H", "Ran", "BusyWhy", "UnavailableWhy", "FailedWhy", "InvalidWhy",
-           "DeniedWhy", "LimitWhy"]
+           "DeniedWhy", "LimitWhy", "TimeoutWhy"]

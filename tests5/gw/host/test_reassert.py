@@ -73,7 +73,7 @@ def test_an_unthrottled_reassert_ignores_the_gap(tmp_path):
 
 def test_a_unit_still_running_after_the_call_is_timeout_not_failure(tmp_path):
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     st, _ = host_stand(tmp_path, scene)
     assert st.api.reassert("repair").state == "timeout"
 

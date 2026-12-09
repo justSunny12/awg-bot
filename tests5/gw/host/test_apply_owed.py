@@ -36,7 +36,7 @@ def _written_then_lost(scene: Scene, error: BaseException) -> None:
 
 def _still_applying(scene: Scene) -> None:
     """Перезапуск юнита служба хоста отрезала по сроку вызова, юнит запускается дальше всех сроков ожидания."""
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     scene.on("link.gw_reassert", lambda **_: setattr(scene, "unit", "activating"))
 
 
@@ -113,7 +113,7 @@ def test_a_debt_that_did_not_reach_the_database_touches_nothing(tmp_path, monkey
 
     monkeypatch.setattr(State, "put", put)
     got = st.api.apply(env_put(ADMIN_IPS=admin), link_conf(LINK_KA))
-    assert (got.state, got.why) == ("failed", "unit_write"), got
+    assert (got.state, got.why) == ("failed", "store_write"), got
     assert scene.writes() == [], "хост тронут без записанного долга"
     assert scene.env.admin_ips == (ADMIN,) and scene.link_text == LINK_TEXT
 
@@ -166,4 +166,6 @@ def test_a_rollback_keeps_the_debt_only_if_its_reassert_did_not_go(tmp_path, wen
     st, _ = host_stand(tmp_path, scene)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
     assert (got.state, got.why) == ("failed", "no_handshake"), got
+    assert st.api.heal(Stale()).reasserted == (), "такт перезапустил юнит сразу после отката"
+    scene.clock.shift(seconds=REASSERT_GAP_S)
     assert st.api.heal(Stale()).reasserted == (() if went else ("repair",))

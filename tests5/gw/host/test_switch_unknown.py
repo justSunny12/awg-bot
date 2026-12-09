@@ -38,7 +38,7 @@ def test_a_conf_refused_before_the_script_ran_is_failed_and_the_link_stays(tmp_p
     scene.link_runs.append(refusal("link.gw_link_apply", code, why, ""))
     st, _ = host_stand(tmp_path, scene)
     got = st.api.link_switch(link_conf(LINK_KA))
-    assert (got.state, got.why) == ("failed", "link_refused"), got
+    assert (got.state, got.why) == ("failed", "link_not_run"), got
     assert scene.link_text == LINK_TEXT
 
 

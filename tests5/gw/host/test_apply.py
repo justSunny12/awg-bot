@@ -148,7 +148,7 @@ def test_a_busy_plumbing_at_the_first_write_is_busy_and_nothing_is_touched(tmp_p
 
 def test_a_unit_still_running_is_waited_for_and_then_the_apply_is_done(tmp_path):
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     scene.on("link.gw_reassert", lambda **_: scene.unit_seq.extend(["activating", "activating"]))
     st, _ = host_stand(tmp_path, scene)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), None)
@@ -158,7 +158,7 @@ def test_a_unit_still_running_is_waited_for_and_then_the_apply_is_done(tmp_path)
 def test_a_unit_not_done_within_its_wait_is_retry_and_nothing_is_rolled_back(tmp_path):
     """Юнит ещё применяет — своё не откатывать: доработает сам, сервер пришлёт документ снова."""
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     st, _ = host_stand(tmp_path, scene)
     scene.on("link.gw_reassert", lambda **_: setattr(scene, "unit", "activating"))
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))

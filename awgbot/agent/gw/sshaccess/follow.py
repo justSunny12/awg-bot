@@ -19,6 +19,11 @@ sshd слушает не тот порт, что в `firewall.env`, — порт
 пометкой «перевыставится сама» (`heal`), а не «не на порту» по снимку до перевыставления; правду покажет следующий
 такт. Перевыставление не прошло — таблица прежняя, и снимок судит как обычно. Наборы после любой попытки
 перевыставления сверяются без снимка (скрипт мог их переписать).
+
+Настройка фильтра — намерение человека, таблицу к ней сводит такт: фильтр выключен, а переход на `ssh_in` в таблице
+стоит, или включён, цепочка есть, а перехода нет (перевыставление при включении или выключении не дошло — исход не
+узнан, служба хоста упала посреди), — перевыставление поводом `ssh_filter` общим окном такта. Цепочки `ssh_in` нет
+(обвязка прежнего образца) — повода нет: перевыставление её не создаст.
 """
 from __future__ import annotations
 
@@ -68,6 +73,8 @@ def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check,
             elif table is not None and table_ports(table) and not _on(table, port) \
                     and ctx.monotonic() - ctx.last_reassert >= RETRY_S:
                 tried = _retry(ctx, table, port)
+        if tried is None and _filter_drift(local, table):
+            tried = _refilter(ctx)
         sets.sync(ctx, local, table if tried is None else None)
         return followed, _checks(local, table, port, reasserted=tried is True)
 
@@ -129,6 +136,29 @@ def _retry(ctx: Ctx, table: Table, port: int) -> bool:
         ctx.last_reassert = ctx.monotonic()
         log.warning("шлюз: таблица держит порт %s, sshd на %s — перевыставление не прошло: %s", _held(table), port, e)
         return False
+
+
+def _filter_drift(local: GwLocal, table: Table | None) -> bool:
+    """Таблица фильтрует не так, как велит настройка (по снимку такта, второго чтения нет)."""
+    if table is None or not table.present:
+        return False
+    on = bool(local.ssh_filter)
+    return table.ssh_filter != on and (not on or "ssh_in" in table.chains)
+
+
+def _refilter(ctx: Ctx) -> bool | None:
+    """Свести таблицу к настройке фильтра — общим окном такта. Ответ — исход (`None` — не перевыставляли: рано или
+    занято)."""
+    try:
+        got = ctx.reassert("ssh_filter", throttled=True)
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: фильтр SSH не сведён к настройке: %s", e)
+        return None
+    if got.state == "throttled":
+        return None
+    if got.state != "done":
+        log.warning("шлюз: фильтр SSH не сведён к настройке: %s %s", got.state, got.why)
+    return got.state == "done"
 
 
 def table_ports(table: Table) -> tuple[int, ...]:

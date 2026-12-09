@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.host.model import REASSERT_WAIT_S, UNIT_WAIT_S
+from awgbot.agent.gw.host.store import OWED
 from awgbot.agent.kernel.state import State
 
 from ._make import (ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, Scene, behind, env_put, host_stand, link_conf, overtaken, ran,
@@ -26,21 +27,28 @@ POLL_S = 5                                   # опрос юнита и повт
 UNIT_BACK_S = 120                            # откат строк юнита при занятой обвязке — по договору `apply` (120 с)
 
 
-def _db_full(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Любая запись ключей состояния отказывает, как при кончившемся месте на карте; ответ — какие ключи пробовали."""
-    tried: list[str] = []
-
+def _db_full(monkeypatch: pytest.MonkeyPatch, scene: Scene, tried: list[tuple[str, int]]) -> None:
+    """Любая запись ключей состояния отказывает, как при кончившемся месте на карте; в `tried` — пары (ключ, сколько
+    записей на хосте было к этой попытке)."""
     def put(self: State, key: str, value: str, *, skip_same: bool = False) -> bool:
-        tried.append(key)
+        tried.append((key, len(scene.writes())))
         raise sqlite3.OperationalError("database or disk is full")
 
     def delete(self: State, key: str) -> None:
-        tried.append(key)
+        tried.append((key, len(scene.writes())))
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(State, "put", put)
     monkeypatch.setattr(State, "delete", delete)
-    return tried
+
+
+def _only_the_debt_after_the_last_restart(scene: Scene, tried: list[tuple[str, int]]) -> None:
+    """Посреди изменений на хосте в базу не пишем: пробовали только снять долг и только после последнего перезапуска
+    юнита."""
+    writes = scene.writes()
+    last = len(writes) - writes[::-1].index("link.gw_reassert")
+    assert tried and {k for k, _ in tried} == {OWED}, tried
+    assert all(n >= last for _, n in tried), (tried, writes)
 
 
 def _activating_for(scene: Scene, seconds: int) -> None:
@@ -55,31 +63,35 @@ def _restarting(after: str = "fresh") -> Scene:
 
 
 # ── отказ записи в базу ──────────────────────────────────────────────────────
-def _db_full_from_the_first_host_write(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+def _db_full_from_the_first_host_write(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
     """База кончается сразу после записи долга перевыставления (он пишется до первой записи на хосте)."""
-    scene.on("link.gw_env_put", lambda **_: _db_full(monkeypatch))
+    tried: list[tuple[str, int]] = []
+    scene.on("link.gw_env_put", lambda **_: _db_full(monkeypatch, scene, tried))
+    return tried
 
 
 def test_a_full_database_does_not_break_an_apply_that_restarts_the_link(tmp_path, monkeypatch):
     st, scene = host_stand(tmp_path, _restarting("fresh"))
-    _db_full_from_the_first_host_write(scene, monkeypatch)
+    tried = _db_full_from_the_first_host_write(scene, monkeypatch)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
     assert (got.state, got.how) == ("ok", "restarted")
+    _only_the_debt_after_the_last_restart(scene, tried)
 
 
 def test_a_full_database_does_not_stop_the_rollback_of_a_link_without_a_handshake(tmp_path, monkeypatch):
     st, scene = host_stand(tmp_path, _restarting("none"))
-    _db_full_from_the_first_host_write(scene, monkeypatch)
+    tried = _db_full_from_the_first_host_write(scene, monkeypatch)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
     assert (got.state, got.why) == ("failed", "no_handshake")
     assert scene.link_text == LINK_TEXT and scene.env.admin_ips == (ADMIN,), "откат не дошёл до конца"
+    _only_the_debt_after_the_last_restart(scene, tried)
 
 
 # ── сроки ожидания юнита ─────────────────────────────────────────────────────
 def test_a_unit_running_past_the_short_term_is_waited_for_up_to_the_reassert_term(tmp_path):
     """Перезапуск юнита служба хоста отрезала по сроку вызова, юнит ставит пакеты ещё 11 минут — итог дождались."""
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     scene.on("link.gw_reassert", lambda **_: _activating_for(scene, 660))
     st, _ = host_stand(tmp_path, scene)
     start = scene.epoch()
@@ -91,7 +103,7 @@ def test_a_unit_running_past_the_short_term_is_waited_for_up_to_the_reassert_ter
 
 def test_a_unit_still_running_after_both_terms_is_retry_and_is_not_rolled_back(tmp_path):
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     st, _ = host_stand(tmp_path, scene)
     scene.on("link.gw_reassert", lambda **_: setattr(scene, "unit", "activating"))
     start = scene.epoch()
@@ -104,7 +116,7 @@ def test_a_unit_still_running_after_both_terms_is_retry_and_is_not_rolled_back(t
 
 def test_a_unit_that_failed_after_the_long_wait_is_rolled_back(tmp_path):
     scene = Scene()
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
     scene.on("link.gw_reassert", lambda **_: (_activating_for(scene, 400), setattr(scene, "unit", "failed")))
     st, _ = host_stand(tmp_path, scene)
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
@@ -115,7 +127,7 @@ def test_a_unit_that_failed_after_the_long_wait_is_rolled_back(tmp_path):
 def test_the_rollback_waits_for_a_unit_restart_cut_by_its_term(tmp_path):
     """Откат перезапускает юнит; служба хоста отрезала перезапуск по сроку — откат ждёт юнит, а не отвечает сразу."""
     scene = Scene()
-    scene.reasserts.extend([ran("refused", why="nft_rejected"), refusal("link.gw_reassert", "timeout", "")])
+    scene.reasserts.extend([ran("refused", why="nft_rejected"), refusal("link.gw_reassert", "timeout", "unit")])
 
     def first(**_: Any) -> None:
         scene.on("link.gw_reassert", lambda **_: _activating_for(scene, 400))
@@ -130,7 +142,7 @@ def test_the_rollback_waits_for_a_unit_restart_cut_by_its_term(tmp_path):
 
 def test_the_rollback_stops_waiting_for_the_unit_at_the_reassert_term(tmp_path):
     scene = Scene()
-    scene.reasserts.extend([ran("refused", why="nft_rejected"), refusal("link.gw_reassert", "timeout", "")])
+    scene.reasserts.extend([ran("refused", why="nft_rejected"), refusal("link.gw_reassert", "timeout", "unit")])
 
     def first(**_: Any) -> None:
         scene.on("link.gw_reassert", lambda **_: setattr(scene, "unit", "activating"))

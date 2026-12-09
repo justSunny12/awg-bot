@@ -186,9 +186,12 @@ class Healed:
 
 @dataclass(frozen=True)
 class Reasserted:
-    """Исход перевыставления обвязки. `timeout` — юнит ещё работает (своё не откатывать); `throttled` — рано (чаще
-    раза в 10 минут поводом такта не перевыставляем), ничего не тронуто; `failed` — скрипт отказал (`why` — код
-    причины обвязки из `Ran.why`, `detail` — текст системы)."""
+    """Исход перевыставления обвязки. `timeout` — перевыставлено не подтверждено, своё поверх не откатывать: без
+    `why` — перезапуск начат и юнит ещё работает (служба хоста сняла свой вызов по сроку либо юнит прочитан
+    запускающимся), с `why = UNSURE` — начат ли перезапуск, не узнано (поздний `active` — не довод, что он прошёл
+    по новым строкам); `throttled` — рано (чаще раза в 10 минут поводом такта не перевыставляем), ничего не тронуто;
+    `failed` — скрипт отказал или юнит закончил не `active` (`why` — код причины обвязки из `Ran.why` либо код
+    отказа службы хоста, `detail` — текст системы)."""
     state: ReassertState
     why: Annotated[str, Max(32)] = ""
     detail: SysText = ""
@@ -199,8 +202,12 @@ ApplyHow = Literal["unchanged", "syncconf", "restarted"]
 # `busy` — обвязка у службы хоста занята или вызов линка до неё не дошёл (временный отказ) уже после записи строк
 # юнита: линк не тронут, строки возвращены, с `retry`
 # `unknown` — исход записи строк юнита или постановки конфига линка неизвестен, с `retry`, без отката
-ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert",
-                   "busy", "unknown"]
+# `link_refused` — скрипт линка запускался и отказал (вернул прежний) либо снят по сроку; `link_not_run` — служба хоста
+# отказала в постановке конфига линка до прогона скрипта (`invalid`, `denied`, `limit`, `stale`, нет каталога
+# скриптов, `failed{read | write | spawn}`): конфиг линка не тронут, прежний на месте; только с `failed`
+# `store_write` — долг перевыставления не записан в базу (место кончилось): на хосте ничего не тронуто
+ApplyWhy = Literal["", "still_applying", "unit_write", "store_write", "link_write", "link_refused", "link_not_run",
+                   "no_handshake", "reassert", "busy", "unknown"]
 # шаги отката, которые не удались: `unit_restore` — строки юнита не возвращены (обвязка у службы хоста занята до
 # срока повтора или служба хоста отказала), а прежний конфиг линка и перевыставление всё равно шли;
 # `link_restore` — прежний конфиг линка не вернулся (служба хоста отказала или скрипт не ответил `ok`);
@@ -216,9 +223,11 @@ class Applied:
     тронут, строки возвращены, сервер пришлёт документ снова; либо исход записи строк юнита или постановки конфига
     линка неизвестен (`unknown`: срок вызова вышел, вызов оборвался, служба хоста не ответила по существу —
     записанное могло встать; в `link_switch` ещё и скрипт снят по сроку — что успел, осталось на хосте): отката нет,
-    вызывающий сверяет живое или повторяет; `failed` — не встало, прежнее на месте (скрипт отказал и вернул прежний,
-    служба хоста отвергла конфиг до прогона или скрипт не запускался), в транзакции env + link — откат исполнен (и
-    после скрипта, снятого по сроку: служба хоста его уже сняла, хост остался посередине). `back` —
+    вызывающий сверяет живое или повторяет; `failed` — не встало, прежнее на месте (скрипт отказал и вернул прежний —
+    `link_refused`; служба хоста отказала до прогона скрипта — `link_not_run`, конфиг линка не тронут), в транзакции
+    env + link — откат исполнен (и после скрипта, снятого по сроку: служба хоста его уже сняла, хост остался
+    посередине; при `link_not_run` возвращаются только строки юнита, без перевыставления). `failed` с пустым
+    `changed` — менять было нечего (повтор при долге): файлы стоят как в документе, не прошла обвязка. `back` —
     шаги отката, которые не удались (`unit_restore`, `link_restore`, `unit_link_restore`; `""` — откат целиком или
     его не было)."""
     state: Literal["ok", "retry", "failed"]
@@ -268,6 +277,8 @@ class Followed:
 APPLYING: Final = "applying"                     # идёт применение (документ, транзакция аплинка, перевыставление)
 ACTIVATING: Final = "activating"                 # юнит обвязки ещё запускается
 UNIT_UNREAD: Final = "unit_unread"               # состояние юнита обвязки не прочитано (служба хоста не ответила)
+# `Reasserted("timeout", why=UNSURE)` — исход перезапуска юнита обвязки не узнан, и начат ли он — тоже
+UNSURE: Final = "unsure"
 # `failed{why}`
 NOT_INSTALLED: Final = "not_installed"           # обвязки на хосте нет (юнит не стоит)
 NO_PEER: Final = "no_peer"                       # пира линка в ядре нет или их не один
@@ -295,5 +306,5 @@ __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyW
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
            "Mark", "NOT_INSTALLED", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
            "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
-           "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink",
-           "UplinkPut", "UplinkState"]
+           "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
+           "UnitState", "Uplink", "UplinkPut", "UplinkState"]

@@ -163,7 +163,8 @@ def test_a_silent_uplink_that_did_not_stand_waits_as_a_question_with_its_outcome
 
 
 @pytest.mark.parametrize("why,code", [("unit_write", "unit"), ("reassert", "unit"), ("link_write", "write"),
-                                      ("link_refused", "link_down"), ("no_handshake", "link_down")])
+                                      ("link_refused", "link_down"), ("no_handshake", "link_down"),
+                                      ("link_not_run", "host"), ("store_write", "write")])
 def test_a_failed_transaction_is_answered_with_the_wire_code_and_without_retry(rig, why, code):
     """Внутренние коды обвязки уходят серверу кодами провода (коды применения документа)."""
     rig.scene.applied = Applied(state="failed", changed=(), how=None, why=why, detail="DUMMY")   # type: ignore[arg-type]

@@ -79,7 +79,7 @@ def test_warnings_are_capped_and_the_text_is_system_text():
 
 # ── перечни ──────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("name", ["End", "Why", "Warn", "BusyWhy", "UnavailableWhy", "FailedWhy", "InvalidWhy",
-                                  "DeniedWhy", "LimitWhy"])
+                                  "DeniedWhy", "LimitWhy", "TimeoutWhy"])
 def test_every_list_has_no_repeated_code_and_codes_are_words(name):
     codes = get_args(getattr(M, name))
     assert len(codes) == len(set(codes)), [c for c in codes if codes.count(c) > 1]

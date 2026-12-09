@@ -482,9 +482,10 @@ def test_join_finish_refusal_is_the_job_outcome(scripts, core_as):
 
 
 def test_reassert_whose_unit_outlives_the_term_is_a_timeout_refusal(scripts, core_as, core_fast):
-    """Юнит ещё работает: откатывать поверх нельзя — отказ `timeout`, а не исход."""
+    """Юнит ещё работает: откатывать поверх нельзя — отказ `timeout{why: unit}`, а не исход; причина названа, чтобы
+    агент отличал срез службой хоста (задание systemd идёт) от срока своего вызова."""
     scripts.program("systemctl", hang=True, has=["restart"])
     err = core_as("agent").refused("link.gw_reassert")
-    assert err.name == "timeout", err
+    outcome.assert_refusal(err, "timeout", "unit", program="systemctl")
     hung = [c for c in scripts.calls("systemctl") if "restart" in c.args]
     assert hung and not any(alive(c.pid) for c in hung)

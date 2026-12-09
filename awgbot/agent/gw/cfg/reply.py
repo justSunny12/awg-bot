@@ -24,10 +24,11 @@ from awgbot.proto.types import sys_text
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
 # внутренние коды транзакции env + link → коды провода; `unknown` (исход записи неизвестен, с `retry`) — тем же
-# словом провода
+# словом провода; служба хоста не запустила скрипт линка — `host`, долг перевыставления не записан в базу — `write`
 _APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
-    "still_applying": "busy", "busy": "busy", "unit_write": "unit", "reassert": "unit", "link_write": "write",
-    "link_refused": "link_down", "no_handshake": "link_down", "unknown": "unknown"}
+    "still_applying": "busy", "busy": "busy", "unit_write": "unit", "store_write": "write", "reassert": "unit",
+    "link_write": "write", "link_refused": "link_down", "link_not_run": "host", "no_handshake": "link_down",
+    "unknown": "unknown"}
 # шаги отката, которые не удались, → разделы, чьё прежнее значение не вернулось (`cfg_ack.unreverted`)
 _BACK: Final[Mapping[ApplyBack, tuple[SectionName, ...]]] = {
     "": (), "unit_restore": ("env",), "link_restore": ("link",), "unit_link_restore": ("env", "link")}

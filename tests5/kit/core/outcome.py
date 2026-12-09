@@ -27,6 +27,7 @@ REASONS: Final[dict[str, frozenset[str]]] = {
     "invalid": frozenset(get_args(core_model.InvalidWhy)),
     "denied": frozenset(get_args(core_model.DeniedWhy)),
     "limit": frozenset(get_args(core_model.LimitWhy)),
+    "timeout": frozenset(get_args(core_model.TimeoutWhy)),
 }
 # причины `invalid`, которые называет сам разбор провода (кодек), до исполнителя
 CODEC_INVALID: Final = frozenset({"above_max", "below_min", "extra_arg", "extra_field", "fd", "key", "missing_arg",
@@ -108,8 +109,10 @@ def check_refusal(err: ApiError) -> None:
     assert isinstance(err, ApiError), f"ждали отказ ApiError, пришло {err!r}"
     data = err.data
     why = data.get("why")
-    if err.name in REASONS and err.name != "invalid":
+    if err.name in REASONS and err.name not in ("invalid", "timeout"):
         assert why in REASONS[err.name], f"причина {why!r} отказа {err.name} вне перечня договора: {err!r}"
+    if err.name == "timeout":     # причина у среза названа не везде: где названа — из перечня
+        assert why is None or why in REASONS["timeout"], f"причина {why!r} отказа timeout вне перечня: {err!r}"
     if err.name == "invalid":
         assert why in REASONS["invalid"] | CODEC_INVALID, f"причина invalid вне перечня: {err!r}"
     if err.name == "limit":

@@ -37,7 +37,7 @@ def _unread(scene: Scene, how: str) -> Scene:
 
 def _cut_reassert(scene: Scene) -> None:
     """Перезапуск юнита служба хоста отрезала по сроку вызова — юнит идёт дальше."""
-    scene.reasserts.append(refusal("link.gw_reassert", "timeout", ""))
+    scene.reasserts.append(refusal("link.gw_reassert", "timeout", "unit"))
 
 
 # ── ожидание юнита в транзакции ──────────────────────────────────────────────
