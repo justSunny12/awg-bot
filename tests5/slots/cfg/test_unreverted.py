@@ -42,18 +42,34 @@ def _kinds(w):
     return [i.kind for i in w.slots.drift(1).items]
 
 
-def _closes(w, family, slot):
-    return sum(1 for a in w.trail.of(f"rider.{family}.closed") if a["slot"] == slot)
+def _closes(w, family, slot, step="closed"):
+    return sum(1 for a in w.trail.of(f"rider.{family}.{step}") if a["slot"] == slot)
+
+
+def _families(w):
+    return {n.split(".")[1] for n in w.trail.names() if n.startswith("rider.") and n.endswith(".opened")}
 
 
 def _gone(w, s, slot=1):
     """Сессия слота закрыта и части канала её закрытие отработали: закрытие верхних модулей идёт после частей —
     ждём очередного (не любого) закрытия у каждого верхнего модуля этого слота."""
-    fams = {n.split(".")[1] for n in w.trail.names() if n.startswith("rider.") and n.endswith(".opened")}
+    fams = _families(w)
     before = {f: _closes(w, f, slot) for f in fams}
     s.close()
     assert fams and _pipe.wait(lambda: all(_closes(w, f, slot) > before[f] for f in fams)), \
         "закрытие сессии не отработано"
+
+
+def _back(w, slot=1):
+    """Новая сессия слота, и части канала её открытие отработали. Канал помечается живым раньше, чем части узнают
+    о сессии (`channel_alive` — до `Part.opened`), а открытие верхних модулей идёт после частей: ждём очередного
+    открытия у каждого верхнего модуля этого слота."""
+    fams = _families(w)
+    before = {f: _closes(w, f, slot, "opened") for f in fams}
+    sess = Sess(w, slot)
+    assert fams and _pipe.wait(lambda: all(_closes(w, f, slot, "opened") > before[f] for f in fams)), \
+        "открытие сессии не отработано"
+    return sess
 
 
 def _said(w):
@@ -174,7 +190,7 @@ def test_a_gateway_back_online_after_a_final_answer_gets_one_all_clear(w):
     _gone(w, s)
     w.tick("slots.drift")
     assert _said(w) == [(DRIFT, ["env"])], "отбой о шлюзе не на связи"
-    Sess(w, 1)
+    _back(w)
     w.tick("slots.drift")
     w.tick("slots.drift")
     assert _said(w) == [(DRIFT, ["env"]), (CLEARED, [])]
