@@ -14,11 +14,17 @@ import os
 
 import pytest
 
-from tests5.kit.core import contract
+from tests5.kit.core import contract, outcome
 from tests5.kit.core.system import alive
 
 TOKEN = "123456789:DUMMY_DUMMY_DUMMY_DUMMY_AAAA"
 ENV = "/etc/awg-bot/core/bot.env"              # файл адаптера части бота — в каталоге настроек службы хоста
+
+
+def _unit_cut(err):
+    """Срез `systemctl` над юнитом — одной формой во всех местах службы хоста (как у `link.gw_reassert`)."""
+    outcome.assert_refusal(err, "timeout", "unit", program="systemctl")
+    assert isinstance(err.data.get("seconds"), int) and err.data["seconds"] > 0, err
 
 
 def _killed(system):
@@ -33,7 +39,7 @@ def test_a_restart_that_outlives_its_term_is_timeout_not_failed(core_system, cor
     core_system.install("systemctl")
     core_system.program("systemctl", hang=True, has=has)
     err = core_as("agent").refused("unit.restart", name=unit)
-    assert err.name == "timeout", err
+    _unit_cut(err)
     _killed(core_system)
 
 
@@ -45,7 +51,7 @@ def test_a_put_whose_restart_outlives_its_term_keeps_the_files_for_the_verdict(c
         err = core_as("agent").refused("unit.adapter_put", adapter="telegram", secret=fd)
     finally:
         os.close(fd)
-    assert err.name == "timeout", err
+    _unit_cut(err)
     assert TOKEN not in repr(err.data)
     assert TOKEN in core_system.read(ENV).decode(), "новый файл убран по сроку — юнит ещё поднимается на нём"
     _killed(core_system)
@@ -59,7 +65,7 @@ def test_an_off_whose_stop_outlives_its_term_keeps_the_file(core_system, core_as
     core_system.file(ENV, f"BOT_TOKEN={TOKEN}\n", 0o600)
     core_system.program("systemctl", hang=True, has=["stop", "awg-bot.service"])
     err = core_as("agent").refused("unit.adapter_off", adapter="telegram")
-    assert err.name == "timeout", err
+    _unit_cut(err)
     assert core_system.exists(ENV), "файл адаптера убран, хотя юнит не остановился"
     _killed(core_system)
 

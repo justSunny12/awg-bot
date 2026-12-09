@@ -10,6 +10,14 @@
 нормально, а не подключается никто. Память сбрасывают правки интерфейса этим модулем (адреса,
 заведение, финал, снятие) и правка конфига руками.
 
+Отказ по сроку (`timeout`: служба хоста на сокете есть, а не отвечает) помнится тем же ключом не дольше срока
+одного чтения (`LOCAL_READ`) от момента, когда отказ пришёл: иначе каждое из десятков обращений шага ждало бы
+срок заново. Отдаётся тот же отказ — значения из него не получается. Дольше (`MEMO_S`) нельзя: ожившая служба
+хоста минутами давала бы «не узнать», а мягкий `iface` — подсеть из настроек. Прочие отказы не помнятся: `busy`
+пройдёт за миллисекунды; обрыв (`unavailable{io | closed}`) и пропавшую службу хоста пережидает транспорт —
+следующий вызов дождётся поднявшейся службы хоста, а память дала бы ложное «не узнать»; предметный ответ ждать
+не заставлял. Стирают отказ `forget` и удачное чтение.
+
 Подсеть пользователей интерфейса — первый адрес вне блока зондов (`subnet.user_subnet`)
 по строкам `Address`; адресов не узнать — по настройке подсети (у окна — по префиксу его строки).
 """
@@ -30,6 +38,7 @@ from awgbot.agent.peers.model import (AWG_INTERFACE, NO_IFACE, SERVER_PORT, SUBN
                                       IfaceRole, Opt, Params)
 from awgbot.agent.peers.store import Store
 from awgbot.agent.peers.subnet import user_subnet
+from awgbot.common import timeouts
 from awgbot.core.iface.model import Params as HostParams
 from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
@@ -44,6 +53,12 @@ class _Memo:
     params: HostParams
     psk: str
     addrs: tuple[IfAddr4, ...]
+    at: datetime
+
+
+@dataclass(frozen=True)
+class _Miss:
+    refusal: HostRefusal
     at: datetime
 
 
@@ -84,6 +99,7 @@ class Lanes:
         self._clock: Final = clock
         self._lock: Final = threading.Lock()
         self._memo: dict[str, _Memo] = {}
+        self._missed: dict[str, _Miss] = {}
         # интерфейсы, о которых «параметры не прочитаны» уже сказано: строка — одна до первого удачного
         # чтения, а не на каждое обращение (без службы хоста их десятки за шаг)
         self._unread: set[str] = set()
@@ -121,22 +137,36 @@ class Lanes:
         with self._lock:
             if iface is None:
                 self._memo.clear()
+                self._missed.clear()
             else:
                 self._memo.pop(iface, None)
+                self._missed.pop(iface, None)
 
     def _remembered(self, iface: str) -> _Memo:
         now = self._clock.now()
         with self._lock:
             got = self._memo.get(iface)
+            miss = self._missed.get(iface)
         if got is not None and timedelta(0) <= now - got.at < timedelta(seconds=MEMO_S):
             return got
-        params = self._host.params(iface)
-        # общий ключ — один на сервер: пиры заводит сервер, и ключ у них один
-        psk = self._host.psk()
-        addrs = if_addrs(self._host.addrs(iface))
+        if miss is not None and timedelta(0) <= now - miss.at < timedelta(seconds=timeouts.LOCAL_READ):
+            raise HostRefused(miss.refusal)
+        try:
+            params = self._host.params(iface)
+            # общий ключ — один на сервер: пиры заводит сервер, и ключ у них один
+            psk = self._host.psk()
+            addrs = if_addrs(self._host.addrs(iface))
+        except HostRefused as e:
+            if e.refusal.code == "timeout":
+                # отметка — когда отказ пришёл, а не когда вызов ушёл: вызов сам длился срок, и отметка «до
+                # вызова» истекла бы в миг возврата
+                with self._lock:
+                    self._missed[iface] = _Miss(e.refusal, self._clock.now())
+            raise
         fresh = _Memo(params=params, psk=psk, addrs=addrs, at=now)
         with self._lock:
             self._memo[iface] = fresh
+            self._missed.pop(iface, None)
         return fresh
 
     def params(self, iface: str) -> Params:

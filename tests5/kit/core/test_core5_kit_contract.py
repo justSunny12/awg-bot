@@ -126,7 +126,9 @@ def test_a_refusal_is_checked_against_the_list_of_its_name():
     outcome.check_refusal(ApiError("denied", {"why": "copy"}))
     outcome.check_refusal(ApiError("invalid", {"why": "not_listed", "path": "$.name"}))
     outcome.check_refusal(ApiError("stale", {"gen": 3}))
-    for bad in [ApiError("failed", {"why": "nope"}), ApiError("denied", {"why": "install_busy"}), ApiError("denied", {"why": "installing"}),
+    outcome.check_refusal(ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": 67}))
+    for bad in [ApiError("timeout", {"seconds": 4}), ApiError("timeout", {"why": "budget", "seconds": 4}),
+                ApiError("failed", {"why": "nope"}), ApiError("denied", {"why": "install_busy"}), ApiError("denied", {"why": "installing"}),
                 ApiError("limit", {"why": "confs"}), ApiError("stale", {"why": "x", "gen": 1}),
                 ApiError("failed", {"why": "read", "detail": "x" * 1001})]:
         with pytest.raises(AssertionError):
@@ -142,3 +144,8 @@ def test_assert_refusal_compares_name_why_and_named_data():
         outcome.assert_refusal(err, "failed", "program")
     with pytest.raises(AssertionError, match="вне перечня"):
         outcome.assert_refusal(err, "unavailable", "not_a_code")
+
+
+def test_the_cut_of_a_unit_is_the_only_cause_of_timeout():
+    """`timeout` службы хоста значит одно — срез `systemctl` над юнитом; срок чтения — `failed{why: timeout}`."""
+    assert outcome.REASONS["timeout"] == frozenset({"unit"})

@@ -139,7 +139,7 @@ UnavailableWhy = Literal[
 # у клиента — `HostRefusal.path`
 FailedWhy = Literal[
     "read", "write", "check", "test", "list", "show", "load", "reload", "output", "absent", "inactive",
-    "timeout",        # программа чтения не ответила в срок
+    "timeout",        # программа чтения не ответила в срок, в том числе срок операции чтения вышел между программами
     "exit",           # программа чтения отказала ненулевым кодом (`data.program`, `data.code`)
     "start", "stop", "restart", "enable", "disable", "down", "spawn", "link_del",
     "lock", "prev", "store", "dir", "user", "no_private_key",
@@ -168,9 +168,11 @@ DeniedWhy = Literal[
 # limit — ответ или вход больше предела договора (`data.why` — что, `data.max` — предел)
 LimitWhy = Literal["confs", "counters", "domains", "file", "opt_value", "out", "sets", "text", "peers"]
 # stale — поколение не новее принятого при другом образе (`data.gen` — принятое); причины нет
-# timeout — служба хоста сняла свою программу по сроку; причина названа там, где вызывающему важно, чья это срезка
+# timeout — `systemctl` над юнитом снят по сроку: задание systemd поставлено или идёт, исход не узнан — судить по
+# состоянию юнита; причина названа всегда (`data.program`, `data.seconds`). Срок чтения — не `timeout`, а
+# `failed{why: timeout}`: там ничего не начато
 TimeoutWhy = Literal[
-    "unit",       # `systemctl` снят по сроку, задание systemd над юнитом идёт (`link.gw_reassert`)
+    "unit",       # `systemctl` снят по сроку, задание systemd над юнитом поставлено или идёт
 ]
 
 __all__ = ["WARNS", "End", "Why", "Warn", "H", "Ran", "BusyWhy", "UnavailableWhy", "FailedWhy", "InvalidWhy",

@@ -18,8 +18,10 @@
 
 Команды `ip` короткие, но их много (таблица на слот): у постановки и у чтения
 общий бюджет времени — класс операции, и каждая команда получает не больше
-остатка. Бюджет вышел — остальное в `missed` (постановка) или отказ `timeout`
-(чтение); на живом хосте это миллисекунды.
+остатка. Бюджет вышел — остальное в `missed` (постановка) или отказ
+`failed{why: timeout, program: ip}` (чтение) — тот же, что у одной `ip`, снятой по
+сроку: беда для вызывающего одна, и исход известен — следующая программа не
+запускалась; на живом хосте это миллисекунды.
 """
 from __future__ import annotations
 
@@ -54,7 +56,6 @@ MISSED_MAX: Final = SLOT_MAX * 2 + 3           # частей образа в о
 
 class _Budget:
     def __init__(self, seconds: float, clock: Callable[[], float]) -> None:
-        self.seconds: Final = seconds
         self._until = clock() + seconds
         self._clock = clock
 
@@ -372,7 +373,8 @@ class PolicyOps:
     def _json(self, argv: list[str], budget: _Budget, *, ok: tuple[int, ...] = (0,)) -> list[Any]:
         timeout = budget.timeout()
         if timeout <= 0:
-            raise ApiError("timeout", {"seconds": int(budget.seconds)})
+            # программа не запускалась: не «исход не узнан» (`timeout`), а отказ чтения, как у `ip`, снятой по сроку
+            raise ApiError("failed", {"why": "timeout", "program": "ip"})
         done = self._host.run(["ip", "-j", *argv], timeout=timeout, ok=ok)
         if done.code != 0:
             return []

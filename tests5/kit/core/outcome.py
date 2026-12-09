@@ -109,10 +109,8 @@ def check_refusal(err: ApiError) -> None:
     assert isinstance(err, ApiError), f"ждали отказ ApiError, пришло {err!r}"
     data = err.data
     why = data.get("why")
-    if err.name in REASONS and err.name not in ("invalid", "timeout"):
+    if err.name in REASONS and err.name != "invalid":
         assert why in REASONS[err.name], f"причина {why!r} отказа {err.name} вне перечня договора: {err!r}"
-    if err.name == "timeout":     # причина у среза названа не везде: где названа — из перечня
-        assert why is None or why in REASONS["timeout"], f"причина {why!r} отказа timeout вне перечня: {err!r}"
     if err.name == "invalid":
         assert why in REASONS["invalid"] | CODEC_INVALID, f"причина invalid вне перечня: {err!r}"
     if err.name == "limit":

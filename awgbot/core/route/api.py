@@ -126,7 +126,8 @@ class Api(Protocol):
     @read
     def policy_state(self) -> PolicyState:
         """Политика со слов ядра: правило фичи, маршрут её таблицы, слоты, правило
-        линка пары. Образа нет — всё пусто."""
+        линка пары. Образа нет — всё пусто. Ядро не ответило или срок чтения вышел между
+        командами — `failed{why: timeout, program: ip}`."""
 
     @read
     def default_route(self) -> DefaultRoute:

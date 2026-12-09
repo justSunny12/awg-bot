@@ -99,7 +99,7 @@ class Units:
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
                 # юнит ещё работает, а не отказал: вызывающий обязан ждать, а не откатывать поверх
-                raise ApiError("timeout", {"seconds": int(limit)}) from None
+                raise ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": int(limit)}) from None
             raise
         if done.code != 0:
             raise _restart_failed(done)

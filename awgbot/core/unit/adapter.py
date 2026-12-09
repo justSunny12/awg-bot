@@ -291,7 +291,8 @@ class Adapters:
             done = self._host.run(argv, timeout=limit, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                raise ApiError("timeout", {"seconds": int(limit)}) from None
+                # та же форма, что у перезапуска: юнит ещё останавливается, исход не узнан
+                raise ApiError("timeout", {"why": "unit", "program": "systemctl", "seconds": int(limit)}) from None
             raise
         if done.code != 0:
             raise _verb_failed("stop", done)
