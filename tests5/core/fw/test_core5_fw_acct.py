@@ -131,3 +131,11 @@ def test_a_device_down_counter_without_its_up_pair_is_taken_away(core_system, co
     got = core_as("agent").call("fw.acct_get")
     assert "d7_dn" not in got.counters, got.counters
     assert {"d1_up", "d1_dn"} <= set(got.counters), got.counters
+
+
+@pytest.mark.parametrize("step", ["check", "load"])
+def test_a_refused_step_names_itself_the_program_and_its_errors(core_system, core_as, nft, step):
+    nft.fail(step, err="Error: Could not process rule: No such file or directory\n")
+    err = core_as("agent").refused("fw.acct_put", links=LINKS, subnets=SUBS, devices=(D1,))
+    outcome.assert_refusal(err, "failed", step, program="nft", code=1)
+    assert "Could not process rule" in err.data["detail"], err.data

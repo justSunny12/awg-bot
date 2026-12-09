@@ -28,7 +28,6 @@ LOCK_WAIT_S: Final = 5.0                 # замок своего скрипт�
 _ANY: Final = range(256)
 _HOST: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
 _KEEPALIVE: Final = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
-_OBF: Final = re.compile(r"[0-9]{1,10}(-[0-9]{1,10})?")
 _ID: Final = re.compile(r"[0-9a-f]{16}")
 _LINE: Final = re.compile(r"[\x20-\x7e]{1,8192}")
 
@@ -56,23 +55,8 @@ def host_name(path: str, value: str) -> str:
     return value
 
 
-def endpoint(path: str, value: str) -> str:
-    """`хост:порт` — хост по форме имени или адреса IPv4, порт 1–65535."""
-    name, sep, number = value.rpartition(":")
-    if not sep or _HOST.fullmatch(name) is None or not (number.isascii() and number.isdigit()) \
-            or not 0 < int(number) <= 65535 or number.startswith("0"):
-        raise invalid(path, "shape")
-    return value
-
-
 def keepalive(path: str, value: str) -> str:
     if _KEEPALIVE.fullmatch(value) is None:
-        raise invalid(path, "shape")
-    return value
-
-
-def obf(path: str, value: str) -> str:
-    if _OBF.fullmatch(value) is None:
         raise invalid(path, "shape")
     return value
 
@@ -121,5 +105,5 @@ def plain(done: Done | None, how: H, *, where: str) -> Ran[H]:
                              text=done.err.strip() or done.out)
 
 
-__all__ = ["LOCK_WAIT_S", "link_net", "host_name", "endpoint", "keepalive", "obf", "ident", "line", "run",
+__all__ = ["LOCK_WAIT_S", "link_net", "host_name", "keepalive", "ident", "line", "run",
            "outcome", "plain"]

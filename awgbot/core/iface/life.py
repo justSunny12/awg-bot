@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import logging
 import re
@@ -37,7 +38,7 @@ from awgbot.core.job.model import JobHow, JobId, Started
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, tail, write_failed
+from awgbot.core.os.host import Host, exit_failed, tail, write_failed
 from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Port
@@ -154,8 +155,7 @@ class Life:
             try:
                 done = self._host.run(["systemctl", "disable", unit], timeout=DISABLE_S, ok=_ANY)
                 if done.code != 0:
-                    raise ApiError("failed", {"why": "disable", "program": "systemctl", "code": done.code,
-                                              "detail": tail(done.err or done.out)})
+                    raise exit_failed("systemctl", done, "disable")
             except ApiError as e:
                 first = first or e
             if first is not None:
@@ -199,8 +199,8 @@ class Life:
             raise _bare(e) from None
         if done.code == 0 or not self._up(iface):
             return True
-        raise ApiError("failed", {"why": "down", "program": "awg-quick", "code": done.code,
-                                  "detail": tail(done.err)})
+        # обычный вывод (строки хуков конфига) в отказ не идёт — только вывод ошибок
+        raise exit_failed("awg-quick", dataclasses.replace(done, out=""), "down")
 
 
 def _bare(e: ApiError) -> ApiError:

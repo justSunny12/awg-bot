@@ -70,16 +70,6 @@ def redact(text: str) -> str:
     return _BOT_TOKEN.sub(lambda m: f"{m.group(1)}:{HIDDEN}", text)
 
 
-def url_origin(url: object) -> str:
-    """Адрес без пути и запроса — «https://203.0.113.12:80»: путь вебхука — его
-    секрет, и чужой адрес вебхука в журнал идёт без него."""
-    text = str(url or "")
-    head, sep, rest = text.partition("://")
-    if not sep:
-        return text.split("/", 1)[0][:120]
-    return f"{head}://{rest.split('/', 1)[0].split('?', 1)[0]}"[:120]
-
-
 class RedactingFormatter(logging.Formatter):
     """Форматтер журнала, который не выпускает секреты: готовая строка — с
     сообщением, аргументами и трассировкой — проходит `redact`."""

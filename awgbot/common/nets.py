@@ -1,13 +1,11 @@
 """
-nets.py — подсети: пересечение с учётом вложенности; проверка IP-литерала;
-род записи списка входа; наборы без пересечений.
+nets.py — проверка IP-литерала; род записи списка входа; элементы набора без
+пересечений с учётом вложенности (192.168.0.0/16 и 192.168.1.0/24 — тоже
+пересечение).
 
-Одна функция на сервис и тексты: «одинаковые» подсети — частный случай,
-192.168.0.0/16 против 192.168.1.0/24 тоже пересечение. Только стандартная
-библиотека и без сети: их читают сборка
-таблицы файервола у агента и её текст у службы хоста. Разрешение имени в IPv4
-с потолком ожидания остаётся в `awgbot/util/nets.py` — его пул и потолок тесты
-подменяют на том модуле.
+Только стандартная библиотека и без сети: их читают сборка таблицы файервола у
+агента и её текст у службы хоста, агент шлюза (адрес аплинка и его проба, список
+входа SSH).
 """
 from __future__ import annotations
 
@@ -31,45 +29,6 @@ def is_ipv4(tok: str) -> bool:
         return ipaddress.ip_address(str(tok)).version == 4
     except ValueError:
         return False
-
-
-def normalize(nets) -> list[str]:
-    """Подсети строками в каноне («10.9.1.0/24»), без повторов; мусор — мимо."""
-    out: list[str] = []
-    for n in parse(nets):
-        s = str(n)
-        if s not in out:
-            out.append(s)
-    return out
-
-
-def parse(nets) -> list[ipaddress.IPv4Network]:
-    """Подсети объектами; нечитаемые — мимо (strict=False: адрес хоста → сеть)."""
-    out = []
-    for n in nets or []:
-        try:
-            out.append(ipaddress.IPv4Network(str(n).strip(), strict=False))
-        except ValueError:
-            continue
-    return out
-
-
-def overlap(a: list[str], b: list[str]) -> list[str]:
-    """Подсети из a, пересекающиеся с какой-либо из b; мусор пропускается."""
-    out = []
-    for x in a:
-        try:
-            nx = ipaddress.ip_network(x, strict=False)
-        except ValueError:
-            continue
-        for y in b:
-            try:
-                if nx.overlaps(ipaddress.ip_network(y, strict=False)):
-                    out.append(x)
-                    break
-            except ValueError:
-                continue
-    return out
 
 
 def classify(entry: object) -> tuple[str, str]:

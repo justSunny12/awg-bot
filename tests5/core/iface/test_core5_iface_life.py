@@ -189,3 +189,22 @@ def test_retire_without_a_config_or_of_a_link_is_invalid_before_any_program(core
     err = core_as("agent").refused("iface.retire", iface=iface)
     assert err.name == "invalid", err
     assert core_system.calls("systemctl") == [] and k.quick() == []
+
+
+def test_a_refused_autostart_removal_names_the_step_the_program_and_its_errors(core_system, core_as):
+    k = _second(core_system)
+    k.fail("systemctl-disable", err="Failed to disable unit: Access denied\n")
+    err = core_as("agent").refused("iface.retire", iface="awg1")
+    outcome.assert_refusal(err, "failed", "disable", program="systemctl", code=1)
+    assert "Access denied" in err.data["detail"], err.data
+
+
+@pytest.mark.parametrize("err_text, said", [("awg-quick: device busy\n", "device busy"), ("", "")],
+                         ids=["errors", "no-errors"])
+def test_a_refused_take_down_carries_its_errors_and_never_the_hook_lines(core_system, core_as, err_text, said):
+    k = _second(core_system)
+    k.fail("systemctl-stop")
+    core_system.program("awg-quick", code=1, out="[#] PostDown hook line\n", err=err_text, has=["down"])
+    err = core_as("agent").refused("iface.retire", iface="awg1")
+    outcome.assert_refusal(err, "failed", "down", program="awg-quick", code=1)
+    assert said in err.data["detail"] and "hook" not in err.data["detail"], err.data

@@ -23,6 +23,7 @@ from typing import Any, Callable, Final, Sequence
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.job.model import JobId, Started
+from awgbot.core.os.base import each
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.os.nftread import listed
@@ -192,7 +193,7 @@ class Route:
         правила и маршруты политики — заново, адреса в туннеле — заново. Отказ одной части
         не отменяет остальные (политика встаёт и при отказе таблицы); первый поднимается,
         когда отработали все."""
-        _each(self._restore_table, self._policy.restore, self._lanmap.restore)
+        each(self._restore_table, self._policy.restore, self._lanmap.restore)()
 
     def _restore_table(self) -> None:
         with self._lock:
@@ -206,7 +207,7 @@ class Route:
         недостающее поставить; таблицу адресов в туннеле, файл списков резолвера и файл окружения
         обвязки — вернуть, если их сняли или правили. Отказ одной части не отменяет остальные;
         первый поднимается, когда отработали все."""
-        _each(self._check_table, self._policy.check, self._lanmap.check, self._lists.check, self._hostenv.check)
+        each(self._check_table, self._policy.check, self._lanmap.check, self._lists.check, self._hostenv.check)()
 
     def _check_table(self) -> None:
         with self._lock.idle() as free:
@@ -390,16 +391,3 @@ def _named(name: str) -> None:
     if not table.is_name(name):
         raise invalid("name", "shape")
 
-
-def _each(*steps: Callable[[], None]) -> None:
-    """Все части по очереди: отказ одной не отменяет остальные; первый отказ поднимается,
-    когда отработали все."""
-    first: Exception | None = None
-    for step in steps:
-        try:
-            step()
-        except Exception as e:                       # noqa: BLE001 — следующая часть обязана получить свой ход
-            if first is None:
-                first = e
-    if first is not None:
-        raise first

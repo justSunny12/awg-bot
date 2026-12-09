@@ -172,9 +172,11 @@ def write_failed(path: str, e: OSError) -> ApiError:
     return ApiError("failed", {"why": "write", "path": clip(path, 256), "detail": errno_word(e)})
 
 
-def exit_failed(program: str, done: Done) -> ApiError:
-    """Программа ответила кодом, который вызывающий не принял: `failed{why: exit}`."""
-    return ApiError("failed", {"why": "exit", "program": clip(program), "code": done.code,
+def exit_failed(program: str, done: Done, why: str = "exit") -> ApiError:
+    """Программа ответила кодом, который вызывающий не принял: `failed{why, program, code, detail}` —
+    `detail` хвостом вывода ошибок, а нет его — обычного вывода. `why` — шаг, на котором она
+    отказала (`test`, `restart`, `check`…), без шага — `exit`."""
+    return ApiError("failed", {"why": why, "program": clip(program), "code": done.code,
                                "detail": tail(done.err or done.out)})
 
 

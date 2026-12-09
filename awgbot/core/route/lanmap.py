@@ -103,7 +103,7 @@ def render(entries: Iterable[LanEntry], space: str, prefixes: dict[int, str]) ->
     out = [
         "#!/usr/sbin/nft -f",
         "# awg-bot: адреса в туннеле для локальных сетей шлюзов (таблица awg_lan_map).",
-        "# Текст собирает бот из БД и ставит сам — правки руками перезапишутся.",
+        "# Текст собирает и ставит служба хоста awg-bot — правки руками перезапишутся.",
         f"table {TABLE}",
         f"delete table {TABLE}",
         f"table {TABLE} {{",

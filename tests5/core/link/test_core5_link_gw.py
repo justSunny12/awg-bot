@@ -489,3 +489,11 @@ def test_reassert_whose_unit_outlives_the_term_is_a_timeout_refusal(scripts, cor
     outcome.assert_refusal(err, "timeout", "unit", program="systemctl")
     hung = [c for c in scripts.calls("systemctl") if "restart" in c.args]
     assert hung and not any(alive(c.pid) for c in hung)
+
+
+def test_gw_env_put_whose_reload_fails_names_the_step_the_program_and_its_errors(scripts, core_as):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.program("systemctl", code=1, out="noise\n", err="Failed to reload daemon\n", has=["daemon-reload"])
+    err = core_as("agent").refused("link.gw_env_put", patch=GwEnv(link_if="awglink2"))
+    outcome.assert_refusal(err, "failed", "reload", program="systemctl", code=1)
+    assert "Failed to reload" in err.data["detail"] and "noise" not in err.data["detail"], err.data

@@ -4,12 +4,9 @@
 # снимается, потолок в тесте опускается.
 awgbot/common/allowedips.py: agent
 awgbot/common/backoff.py: agent
-# codeform — ждёт бота: форма кода до агента
-awgbot/common/codeform.py: никто
 awgbot/common/conflayout.py: agent
 awgbot/common/dnsauth.py: agent
 awgbot/common/net4.py: agent
-awgbot/common/smbdns.py: core
 awgbot/common/srvaddr.py: agent
 # без потребителя или с одной частью
 awgbot/common/config.py: никто

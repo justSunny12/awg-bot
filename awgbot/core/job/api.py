@@ -5,7 +5,7 @@
 службы хоста в ядре агента (`agent/kernel/host/job.py::wait`) над `wait`; срок ожидания
 называет вызывающий по константе договора модуля-владельца (`*_S`).
 
-Классы: `wait` — `agent`, `open`; `running` — `agent`, `cli`.
+Классы: `wait` — `agent`; `running` — `agent`, `cli`.
 """
 from __future__ import annotations
 

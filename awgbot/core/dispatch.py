@@ -4,9 +4,10 @@
 конце сокета, `SO_PEERCRED`, а не по словам клиента):
 - `agent` — процесс агента (его пользователь, `AWG_CORE_AGENT_UID`): все операции, кроме
   закрытых ему реестром;
-- `cli` — root из терминала и скрипты установщика вне юнитов частей: чтения состояния хоста
-  (аварийный путь при остановленном агенте, занятость установки, готовность таблиц). Всё, что
-  меняет хост, терминал зовёт у агента.
+- `cli` — root из терминала и скрипты установщика вне юнитов частей: операции, открытые ему
+  записью реестра, — чтения состояния хоста (аварийный путь при остановленном агенте, занятость
+  установки, готовность таблиц) и запрет закрытых устройств при восстановлении из резервной
+  копии, пока агент стоит (`fw.drop_put`). Остальное, что меняет хост, терминал зовёт у агента.
 Часть бота класса не получает вовсе: её процессу на сокете службы хоста делать нечего
 (каталог сокета ей закрыт и юнитом — здесь второй рубеж).
 
@@ -32,7 +33,7 @@ import os
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Sequence
 
-from awgbot.core.os.base import ROLES, Built, Role, Step
+from awgbot.core.os.base import ROLES, Built, Role, Step, each
 from awgbot.core.os.fileops import sweep_staged, under
 from awgbot.proto import owners
 from awgbot.proto.dispatch import Dispatcher, Op, Session
@@ -98,8 +99,9 @@ def assemble(built: Sequence[Built], *, role: Role, registry: owners.Registry | 
     leftovers = _leftovers((*staged, *(d for b in built for d in b.staged)),
                            tuple(d for b in built for d in b.scratch),
                            tuple(pair for b in built for pair in b.owned))
-    return Core(out, _each(leftovers, *(b.restore for b in kept)), _each(*(b.check for b in kept)),
-                _each(*(b.stop for b in reversed(kept))), _each(*(b.settle for b in kept)))
+    # отказ шага одного модуля не отменяет шаги остальных
+    return Core(out, each(leftovers, *(b.restore for b in kept)), each(*(b.check for b in kept)),
+                each(*(b.stop for b in reversed(kept))), each(*(b.settle for b in kept)))
 
 
 def _served(one: Built, ops: frozenset[str], role: Role) -> frozenset[str]:
@@ -224,24 +226,6 @@ def _leftovers(staged: Sequence[str], scratch: Sequence[str],
             log.warning("старт: убраны остатки оборванных записей — %d", done)
         if left:
             log.warning("старт: не сняты остатки оборванных записей — %d", left)
-    return run
-
-
-def _each(*steps: Step | None) -> Step:
-    """Все шаги по очереди: отказ одного модуля не отменяет остальные; первый
-    отказ поднимается, когда отработали все."""
-    todo = tuple(s for s in steps if s is not None)
-
-    def run() -> None:
-        first: Exception | None = None
-        for step in todo:
-            try:
-                step()
-            except Exception as e:               # noqa: BLE001 — следующий модуль обязан получить свой ход
-                if first is None:
-                    first = e
-        if first is not None:
-            raise first
     return run
 
 

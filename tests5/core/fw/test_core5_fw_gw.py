@@ -405,3 +405,10 @@ def test_the_gateway_sets_sit_where_the_contract_puts_them(gw):
     assert walk(t, "input", Packet("10.9.1.50", 2222, "awg0")).verdict == "drop"
     gw.edit_set(GW_GUARD, "tunnel_ssh4", ["10.9.1.50"])
     assert walk(gw.table(GW_GUARD), "input", Packet("10.9.1.50", 2222, "awg0")).verdict == "accept"
+
+
+def test_a_kernel_refusal_of_a_set_names_the_step_the_program_and_its_errors(core_gateway, core_system, core_as, gw):
+    gw.fail("load", err="Error: Could not process rule: No buffer space available\n")
+    err = core_as("agent").refused("fw.gw_set_put", name="ssh_allow4", elems=("198.51.100.1",))
+    outcome.assert_refusal(err, "failed", "load", program="nft", code=1)
+    assert "No buffer space" in err.data["detail"], err.data

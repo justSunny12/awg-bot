@@ -3,14 +3,16 @@
 
 Формы записей сервисов соседних сетей (константы и чистые функции ниже) — договор: их
 проверяет и словарь канала конфигурации (`agent/wire/gwchan`), и служба хоста перед
-записью файла резолвера. Рендер файла резолвера — закрытое службы хоста.
+записью файла резолвера. Рендер файла записей и его построчный белый список — здесь же, один на
+обе стороны: файл резолвера администратора на сервере (`dns.records_put`) и входной файл помощника
+записей соседей на шлюзе (`lan.services_put`); две копии разошлись бы при первой правке одной.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
 from dataclasses import dataclass
-from typing import Annotated, Final, Iterable, Literal
+from typing import Annotated, Final, Iterable, Literal, Mapping, Sequence
 
 from awgbot.proto.types import Addr4, Max, Min, Net4, Port
 
@@ -76,6 +78,70 @@ def zones_of(nets: Iterable[str]) -> list[str]:
     return out
 
 
+_D: Final = BROWSE_DOMAIN.replace(".", r"\.")
+# Построчный белый список файла записей — те же шаблоны, что у помощника записей соседей на шлюзе
+# (`awg-lan-services.sh` из `routing-gw-setup.sh`, своим grep): последний рубеж против
+# server=/address=/conf-file= в конфиге резолвера, который работает от root.
+LINE_RES: Final = tuple(re.compile(p) for p in (
+    r"^#.*$",
+    r"^local=/" + _D + r"/$",
+    r"^ptr-record=l?b\._dns-sd\._udp\.([0-9]{1,3}\.){4}in-addr\.arpa," + _D + r"$",
+    r"^ptr-record=l?b\._dns-sd\._udp\." + _D + r"," + _D + r"$",
+    r"^ptr-record=_services\._dns-sd\._udp\." + _D + r",_smb\._tcp\." + _D + r"$",
+    r'^ptr-record=_smb\._tcp\.' + _D + r',"[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'"$',
+    r'^srv-host="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",[A-Za-z0-9-]{1,63}\.' + _D + r',[0-9]{1,5}$',
+    r'^txt-record="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",""$',
+    r"^host-record=[A-Za-z0-9-]{1,63}\." + _D + r",[0-9]{1,3}(\.[0-9]{1,3}){3}$",
+))
+
+
+def lines_ok(text: str) -> bool:
+    """Каждая непустая строка файла записей совпадает с одним из `LINE_RES`."""
+    for line in (text or "").splitlines():
+        if line and not any(p.fullmatch(line) for p in LINE_RES):
+            return False
+    return True
+
+
+def render_records(items: Sequence[Mapping[str, object]], zones: Sequence[str], owner: str, digest: str) -> str:
+    """Файл записей. `items` — записи `{"n": имя, "h": метка хоста, "a": адрес, "p": порт}` по
+    форме, в нужном порядке; пусто — пустая строка (файл снимается, а не пишется пустым).
+    `owner` — первая строка (комментарий), `digest` — отпечаток источника во второй. Метки
+    хостов и имена инстансов делаются уникальными: совпавшие у двух записей (`naspi5`,
+    `naspi5-2`; «NAS», «NAS 2» — регистр не в счёт, dnsmasq приводит к нижнему) иначе слились
+    бы в один сервер с двумя целями SRV."""
+    if not items:
+        return ""
+    d = BROWSE_DOMAIN
+    lines = [owner, f"# hash={digest}", f"local=/{d}/"]
+    for z in zones:
+        lines.append(f"ptr-record=b._dns-sd._udp.{z},{d}")
+        lines.append(f"ptr-record=lb._dns-sd._udp.{z},{d}")
+    lines.append(f"ptr-record=b._dns-sd._udp.{d},{d}")
+    lines.append(f"ptr-record=lb._dns-sd._udp.{d},{d}")
+    lines.append(f"ptr-record=_services._dns-sd._udp.{d},_smb._tcp.{d}")
+    used: set[str] = set()
+    used_names: set[str] = set()
+    for r in items:
+        base = str(r["h"])
+        host, k = base, 1
+        while host in used:
+            k += 1
+            host = f"{base[:60]}-{k}"
+        used.add(host)
+        name, k = str(r["n"]), 1
+        while name.lower() in used_names:
+            k += 1
+            name = f"{str(r['n'])[:60]} {k}"
+        used_names.add(name.lower())
+        inst = f'"{name}._smb._tcp.{d}"'
+        lines.append(f"ptr-record=_smb._tcp.{d},{inst}")
+        lines.append(f"srv-host={inst},{host}.{d},{r['p']}")
+        lines.append(f'txt-record={inst},""')
+        lines.append(f"host-record={host}.{d},{r['a']}")
+    return "\n".join(lines) + "\n"
+
+
 @dataclass(frozen=True)
 class UsersDns:
     """Резолвер пользователей со слов хоста."""
@@ -115,5 +181,5 @@ AdminHow = Literal["done"]
 
 __all__ = ["SERVICES", "NETS", "DIGEST", "QNAME", "ANSWERS", "ANSWER", "USERS_DNS_S", "LISTEN", "UPSTREAMS", "MDNS_FOUND",
            "BROWSE_DOMAIN", "SERVICE_TYPES", "MAX_PEER", "Qtype", "Qclass", "MdnsService", "Digest", "SmbService",
-           "shaped", "reverse_zone", "zones_of", "UsersDns", "AdminDns", "Upstream", "MdnsFound", "UsersHow",
+           "shaped", "reverse_zone", "zones_of", "LINE_RES", "lines_ok", "render_records", "UsersDns", "AdminDns", "Upstream", "MdnsFound", "UsersHow",
            "AdminHow", "Net4"]

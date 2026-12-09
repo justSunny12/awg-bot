@@ -22,7 +22,7 @@ from typing import Any, Final, cast
 from awgbot.core.link._res import GW_UNIT, UNIT_DIR
 from awgbot.core.link.model import GwEnv, GwEnvKey, GwEnvPut
 from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.os.host import Host, read_failed, tail, write_failed
+from awgbot.core.os.host import Host, exit_failed, read_failed, write_failed
 from awgbot.core.route.model import KERNEL_TABLES
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4, Port, WgKey
@@ -171,8 +171,7 @@ class GwEnvFile:
         try:
             done = self._host.run(["systemctl", "daemon-reload"], timeout=RELOAD_S, ok=_ANY)
             if done.code != 0:
-                raise ApiError("failed", {"why": "reload", "program": "systemctl", "code": done.code,
-                                          "detail": tail(done.err or done.out)})
+                raise exit_failed("systemctl", done, "reload")
         except ApiError:
             self._write(text)
             raise

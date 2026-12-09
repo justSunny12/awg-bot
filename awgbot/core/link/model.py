@@ -26,11 +26,9 @@ PING_COUNT_MAX: Final = 5
 PING_WAIT_S: Final = 2                   # с — ожидание ответа на один пинг
 
 HostName = Annotated[str, Min(1), Max(253)]      # имя или адрес IPv4 без порта; форму проверяет служба хоста
-Endpoint = Annotated[str, Min(3), Max(259)]      # «хост:порт»
 Keepalive = Annotated[str, Min(1), Max(11)]      # PersistentKeepalive: число или диапазон «25-35»
 JoinId = Annotated[str, Min(16), Max(16)]        # id сопряжения: 16 знаков hex
 I1 = Annotated[str, Min(1), Max(8192)]           # строка I1 интерфейса сервера: печатные знаки ASCII, одна строка
-ObfValue = Annotated[str, Min(1), Max(21)]       # параметр обфускации: число или диапазон «a-b»
 ConfValue = Annotated[str, Max(1024)]            # значение строки конфига; у ключей — секрет (журнал чистит)
 Stamp = Annotated[str, Max(32)]                  # номер контракта линка в первой строке конфига
 
@@ -64,23 +62,6 @@ def conf_check(conf: Conf) -> None:
     (≈ 25 строк над разобранным списком) лежит в этом файле."""
     from awgbot.core.link import allow             # при вызове: договор грузится без тела модуля
     allow.check(conf)
-
-
-# ── обфускация ───────────────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class Obf:
-    """Параметры обфускации линка — как их пишут в конфиг."""
-    jc: ObfValue
-    jmin: ObfValue
-    jmax: ObfValue
-    s1: ObfValue
-    s2: ObfValue
-    s3: ObfValue
-    s4: ObfValue
-    h1: ObfValue
-    h2: ObfValue
-    h3: ObfValue
-    h4: ObfValue
 
 
 # ── линк слота до шлюза (сервер) ─────────────────────────────────────────────
@@ -188,8 +169,8 @@ GwApplyHow = Literal["done"]
 
 __all__ = ["CONF_LINES", "NEIGHBOURS", "ADMIN_IPS", "IFACE_NETS", "SCRIPT_S", "GW_SCRIPT_S",
            "JOIN_FINISH_S", "UPLINK_WAIT_MAX", "PING_COUNT", "PING_COUNT_MAX", "PING_WAIT_S", "HostName",
-           "Endpoint", "Keepalive", "JoinId", "I1", "ObfValue", "ConfValue", "Stamp", "ConfKind", "ConfSection",
-           "ConfStage", "ALLOW_LIST", "ConfLine", "Conf", "conf_check", "Obf", "SlotLink", "SlotPing",
+           "Keepalive", "JoinId", "I1", "ConfValue", "Stamp", "ConfKind", "ConfSection",
+           "ConfStage", "ALLOW_LIST", "ConfLine", "Conf", "conf_check", "SlotLink", "SlotPing",
            "SlotPutStep", "SlotJoinStep", "SlotRekeyStep", "SlotPutHow", "SlotJoinHow", "SlotRekeyHow",
            "SlotResetHow", "SlotRollbackHow", "GwMark",
            "GwUplinkState", "LanFail", "GwEnvKey", "GwEnv", "GwEnvPut", "UplinkKeys", "GwState",

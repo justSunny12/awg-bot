@@ -37,7 +37,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Sequence
 
-from awgbot.core.link.model import Conf, ConfLine, Obf, SlotLink
+from awgbot.core.link.model import Conf, ConfLine, SlotLink
 
 from tests5.kit.core.system import SCRIPTS
 
@@ -65,7 +65,6 @@ PUB = keys(0x54)
 PEER_PUB = keys(0x55)
 SECRETS = (PRIV, PEER_PRIV, PSK)
 
-OBF = Obf(jc="4", jmin="40", jmax="70", s1="15", s2="30", s3="0", s4="0", h1="101", h2="202", h3="303", h4="404")
 
 
 def install(system: Any, *names: str) -> None:

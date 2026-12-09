@@ -3,8 +3,8 @@
 
 Приходят записи (имя сервиса, метка хоста, адрес, порт) и подсети, по обратным
 зонам которых устройство ищет домены обзора (`b._dns-sd._udp.<зона>`); служба хоста
-проверяет их форму, собирает текст здесь же, пишет файл в каталог записей
-экземпляра, проверяет конфиг экземпляра резолвером (`dnsmasq --test`) и
+проверяет их форму, собирает текст рендером договора (`model.py`, один с записями соседей
+на шлюзе), пишет файл в каталог записей экземпляра, проверяет конфиг экземпляра резолвером (`dnsmasq --test`) и
 перезапускает его — один рестарт на все записи; перед рестартом юниты перечитываются, а
 юнит экземпляра включается (выключенный руками после записи снова стартует с системой).
 Не принят или не поднялся — прежний файл возвращён (и ещё один рестарт на нём), `failed`.
@@ -28,22 +28,21 @@
 from __future__ import annotations
 
 import logging
-import re
-from typing import Any, Final, Mapping, Sequence
+from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.dns._res import ADMIN_CONF, ADMIN_UNIT, RECORDS, RECORDS_DIR
-from awgbot.core.dns.model import BROWSE_DOMAIN, SmbService, shaped, zones_of
+from awgbot.core.dns.model import SmbService, lines_ok, render_records, shaped, zones_of
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, read_failed, tail
+from awgbot.core.os.host import Host, exit_failed, read_failed
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Net4
 
 log = logging.getLogger("awgbot.core")
 
 RESOURCE: Final = "dns.records"
-OWNER: Final = "# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа."
+OWNER: Final = "# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств администратора."
 READ_MAX: Final = 1 << 20
 # самый длинный путь — ожидание замка, проверка, перечитка юнитов, включение, рестарт, is-active, возврат
 # прежнего и снова то же — строго меньше класса «скрипт»: 20 + 20 + 2 × (5 + 5 + 18 + 5) = 106 с
@@ -53,70 +52,6 @@ RESTART_S: Final = 18.0                             # рестарт экзем�
 RELOAD_S: Final = 5.0                               # `daemon-reload`
 ENABLE_S: Final = 5.0                               # `enable` — без перезапуска
 ACTIVE_S: Final = 5.0                               # `is-active` — мгновенный вопрос
-
-_D: Final = BROWSE_DOMAIN.replace(".", r"\.")
-# Построчный белый список файла записей — те же шаблоны, что у помощника записей соседей на
-# шлюзе: последний рубеж против server=/address=/conf-file= в конфиге резолвера, который
-# работает от root.
-LINE_RES: Final = tuple(re.compile(p) for p in (
-    r"^#.*$",
-    r"^local=/" + _D + r"/$",
-    r"^ptr-record=l?b\._dns-sd\._udp\.([0-9]{1,3}\.){4}in-addr\.arpa," + _D + r"$",
-    r"^ptr-record=l?b\._dns-sd\._udp\." + _D + r"," + _D + r"$",
-    r"^ptr-record=_services\._dns-sd\._udp\." + _D + r",_smb\._tcp\." + _D + r"$",
-    r'^ptr-record=_smb\._tcp\.' + _D + r',"[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'"$',
-    r'^srv-host="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",[A-Za-z0-9-]{1,63}\.' + _D + r',[0-9]{1,5}$',
-    r'^txt-record="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",""$',
-    r"^host-record=[A-Za-z0-9-]{1,63}\." + _D + r",[0-9]{1,3}(\.[0-9]{1,3}){3}$",
-))
-
-
-def lines_ok(text: str) -> bool:
-    """Каждая непустая строка файла записей совпадает с одним из `LINE_RES`."""
-    for line in (text or "").splitlines():
-        if line and not any(p.fullmatch(line) for p in LINE_RES):
-            return False
-    return True
-
-
-def render_records(items: Sequence[Mapping[str, object]], zones: Sequence[str], owner: str, digest: str) -> str:
-    """Файл записей. `items` — записи `{"n": имя, "h": метка хоста, "a": адрес, "p": порт}` по
-    форме, в нужном порядке; пусто — пустая строка (файл снимается, а не пишется пустым).
-    `owner` — первая строка (комментарий), `digest` — отпечаток источника во второй. Метки
-    хостов и имена инстансов делаются уникальными: совпавшие у двух записей (`naspi5`,
-    `naspi5-2`; «NAS», «NAS 2» — регистр не в счёт, dnsmasq приводит к нижнему) иначе слились
-    бы в один сервер с двумя целями SRV."""
-    if not items:
-        return ""
-    d = BROWSE_DOMAIN
-    lines = [owner, f"# hash={digest}", f"local=/{d}/"]
-    for z in zones:
-        lines.append(f"ptr-record=b._dns-sd._udp.{z},{d}")
-        lines.append(f"ptr-record=lb._dns-sd._udp.{z},{d}")
-    lines.append(f"ptr-record=b._dns-sd._udp.{d},{d}")
-    lines.append(f"ptr-record=lb._dns-sd._udp.{d},{d}")
-    lines.append(f"ptr-record=_services._dns-sd._udp.{d},_smb._tcp.{d}")
-    used: set[str] = set()
-    used_names: set[str] = set()
-    for r in items:
-        base = str(r["h"])
-        host, k = base, 1
-        while host in used:
-            k += 1
-            host = f"{base[:60]}-{k}"
-        used.add(host)
-        name, k = str(r["n"]), 1
-        while name.lower() in used_names:
-            k += 1
-            name = f"{str(r['n'])[:60]} {k}"
-        used_names.add(name.lower())
-        inst = f'"{name}._smb._tcp.{d}"'
-        lines.append(f"ptr-record=_smb._tcp.{d},{inst}")
-        lines.append(f"srv-host={inst},{host}.{d},{r['p']}")
-        lines.append(f'txt-record={inst},""')
-        lines.append(f"host-record={host}.{d},{r['a']}")
-    return "\n".join(lines) + "\n"
-
 
 def body_of(services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> dict[str, Any]:
     """Образ: записи по форме и в порядке (адрес, порт), подсети, отпечаток.
@@ -231,7 +166,7 @@ class Records:
         try:
             done = self._host.run(["dnsmasq", "--test", "--conf-file=" + self._conf], timeout=TEST_S, ok=range(256))
             if done.code != 0:
-                raise _failed("test", "dnsmasq", done)
+                raise exit_failed("dnsmasq", done, "test")
         except ApiError:
             if self._back(old):
                 self._unmark()                       # прежний файл на месте, экземпляр нового не читал
@@ -268,7 +203,7 @@ class Records:
         self._host.run(["systemctl", "enable", self._unit], timeout=ENABLE_S, ok=range(256))
         done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
         if done.code != 0:
-            raise _failed("restart", "systemctl", done)
+            raise exit_failed("systemctl", done, "restart")
         done = self._host.run(["systemctl", "is-active", "--quiet", self._unit], timeout=ACTIVE_S, ok=range(256))
         if done.code != 0:
             raise ApiError("failed", {"why": "inactive", "program": "systemctl", "code": done.code})
@@ -284,7 +219,3 @@ class Records:
             log.error("прежний файл записей резолвера администратора не возвращён: %s", e)
             return False
 
-
-def _failed(why: str, program: str, done: Done) -> ApiError:
-    """Программа отказала: `failed{why, program, code, detail}` — `detail` хвостом её вывода."""
-    return ApiError("failed", {"why": why, "program": program, "code": done.code, "detail": tail(done.err or done.out)})

@@ -309,7 +309,7 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     except Exception:                                            # noqa: BLE001 — служба хоста нужна и без них: такт вернёт
         log.exception("принятое состояние на хост не встало — вернёт такт")
     if conf.agent_uid is None:
-        log.warning("пользователя агента %s нет: операции открыты только терминалу и процессу открытия", AGENT_USER)
+        log.warning("пользователя агента %s нет: операции открыты только терминалу", AGENT_USER)
     unit = functools.partial(dispatch.unit_of, root=conf.root)
     listener = UnixServer(under(conf.root, conf.sock), core.dispatcher, part="core",
                           classify=dispatch.classify(conf.agent_uid, unit=unit), shares=dispatch.SHARES,

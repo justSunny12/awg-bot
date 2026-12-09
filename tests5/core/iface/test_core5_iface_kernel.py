@@ -221,3 +221,25 @@ def test_the_same_endpoint_twice_is_harmless(core_gateway, core_system, core_as)
         core_as("agent").call("iface.peer_endpoint_live", iface="awglink1", pub=mk.key(6),
                               endpoint="203.0.113.7:51820")
     assert k.peers("awglink1")[mk.key(6)]["endpoint"] == "203.0.113.7:51820"
+
+
+@pytest.mark.parametrize("err_text, said", [("awg: device busy\n", "device busy"), ("", "")], ids=["errors", "no-errors"])
+def test_a_refusal_of_a_program_with_keys_carries_its_errors_and_never_its_ordinary_output(core_system, core_as,
+                                                                                                err_text, said):
+    k = mk.Kernel(core_system)
+    k.up("awg0", peers={mk.key(1): {"allowed": ["192.0.2.2/32"]}})
+    core_system.program("awg", code=1, out="peer line from stdout\n", err=err_text, has=["dump"])
+    err = core_as("agent").refused("iface.show", iface="awg0")
+    outcome.assert_refusal(err, "failed", "exit", program="awg", code=1)
+    assert said in err.data["detail"] and "stdout" not in err.data["detail"], err.data
+    if not said:
+        assert err.data["detail"] == "", err.data
+
+
+def test_a_refused_handshake_read_names_the_program_and_its_errors(core_gateway, core_system, core_as):
+    k = mk.Kernel(core_system)
+    k.up("awglink1", peers={mk.key(1): {"hs": 1700000100}})
+    core_system.program("awg", code=1, out="noise\n", err="awg: temporary failure\n", has=["latest-handshakes"])
+    err = core_as("agent").refused("iface.handshake", iface="awglink1")
+    outcome.assert_refusal(err, "failed", "exit", program="awg", code=1)
+    assert "temporary failure" in err.data["detail"] and "noise" not in err.data["detail"], err.data

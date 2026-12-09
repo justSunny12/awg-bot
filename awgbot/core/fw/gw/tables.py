@@ -27,7 +27,7 @@ from awgbot.core.fw.model import (Forward, ForwardAccept, GwCount, GwDynSet, GwL
                                   GwTable)
 from awgbot.core.fw.nftjson import elem_str, listing
 from awgbot.core.os import xtables
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Host, exit_failed
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName
 
@@ -194,8 +194,7 @@ class GwTables:
             text += f"add element {FAMILY} {TABLE} {name} {{ {', '.join(sorted(want))} }}\n"
         done = self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"), ok=range(256))
         if done.code != 0:
-            raise ApiError("failed", {"why": "load", "program": "nft", "code": done.code,
-                                      "detail": tail(done.err or done.out)})
+            raise exit_failed("nft", done, "load")
         log.info("файервол шлюза: набор %s — %d элементов", name, len(want))
         return True
 

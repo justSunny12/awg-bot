@@ -27,7 +27,7 @@ from awgbot.core.iface.model import (CONFS, LINE_VALUE, LINKS, OPT_VALUE, ConfCh
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.os import awgdump as dump
 from awgbot.core.os.halt import Halt
-from awgbot.core.os.host import Host, read_failed, tail
+from awgbot.core.os.host import Host, exit_failed, read_failed
 from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Port, WgKey, WgPriv
@@ -73,8 +73,7 @@ class Iface:
         if done.code != 0:
             if self._c.host.run(["ip", "link", "show", "dev", iface], timeout=READ_S, ok=_ANY).code != 0:
                 return Handshake(False, None)
-            raise ApiError("failed", {"why": "exit", "program": "awg", "code": done.code,
-                                      "detail": tail(done.err or done.out)})
+            raise exit_failed("awg", done)
         best = 0
         for line in done.out.splitlines():
             parts = line.split()

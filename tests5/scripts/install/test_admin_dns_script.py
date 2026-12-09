@@ -78,7 +78,7 @@ def _put_records(host, text: str) -> None:
     host.records_path.write_text(text, encoding="utf-8")
 
 
-REC = ("# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа.\n"
+REC = ("# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств администратора.\n"
        "local=/awg.internal/\nhost-record=naspi5.awg.internal,192.168.1.10\n")
 
 

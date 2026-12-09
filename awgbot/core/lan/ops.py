@@ -13,7 +13,6 @@ import json
 import re
 from typing import Any, Final, Mapping, cast
 
-from awgbot.common import smbdns
 from awgbot.core.dns import model as dns
 from awgbot.core.job.model import JobHow, JobId, Started
 from awgbot.core.lan import result
@@ -156,7 +155,7 @@ class Lan:
             return Started(self._jobs.start(JOB_SERVICES, lambda: self._services([LAN_SERVICES], None)))
         items.sort(key=lambda r: (str(r["a"]), int(str(r["p"]))))
         digest = hashlib.sha256(json.dumps(items, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        text = smbdns.render(items, dns.zones_of(str(n) for n in nets), SERVICES_OWNER, digest)
+        text = dns.render_records(items, dns.zones_of(str(n) for n in nets), SERVICES_OWNER, digest)
         return Started(self._jobs.start(JOB_SERVICES, lambda: self._services([LAN_SERVICES, SERVICES_NEW],
                                                                              (SERVICES_NEW, text))))
 

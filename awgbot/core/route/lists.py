@@ -31,7 +31,7 @@ from typing import Final, Sequence
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
+from awgbot.core.os.host import Host, exit_failed, read_failed, write_failed
 from awgbot.core.route import table
 from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
@@ -187,14 +187,14 @@ class Lists:
             done = self._host.run(["dnsmasq", "--test", CONF_DIR_ARG if in_dir else "--conf-file=" + self._conf],
                                   timeout=TEST_S, ok=range(256))
             if done.code != 0:
-                raise _failed("test", "dnsmasq", done)
+                raise exit_failed("dnsmasq", done, "test")
         except ApiError:
             self._back(old)                          # прежний файл: следующая команда попробует заново целиком
             raise
         try:
             done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
             if done.code != 0:
-                raise _failed("restart", "systemctl", done)
+                raise exit_failed("systemctl", done, "restart")
         except ApiError:
             # резолвер с новым файлом не поднялся и сейчас, скорее всего, лежит: прежний файл —
             # и ещё один рестарт уже на нём (без этого DNS не было бы у всех до следующей команды)
@@ -213,8 +213,3 @@ class Lists:
                 self._host.write(self._conf, old.encode("utf-8"), mode=0o644)
         except (ApiError, OSError) as e:
             log.error("прежний конфиг списков резолвера не возвращён: %s", e)
-
-
-def _failed(why: str, program: str, done: Done) -> ApiError:
-    """Программа отказала: `failed{why, program, code, detail}` — `detail` хвостом её вывода."""
-    return ApiError("failed", {"why": why, "program": program, "code": done.code, "detail": tail(done.err or done.out)})

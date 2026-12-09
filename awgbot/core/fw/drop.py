@@ -26,7 +26,6 @@ from awgbot.core.fw.model import DropImage
 from awgbot.core.fw.nftjson import output_failed
 from awgbot.core.os.host import Host
 from awgbot.core.os.nftread import listed
-from awgbot.proto.errors import invalid
 from awgbot.proto.types import Addr4, Applied
 
 log = logging.getLogger("awgbot.core")

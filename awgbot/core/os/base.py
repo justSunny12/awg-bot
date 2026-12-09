@@ -27,6 +27,26 @@ from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import AWG_BOT
 
 Step = Callable[[], None]
+
+
+def each(*steps: Step | None) -> Step:
+    """Шаги по очереди одним шагом: отказ одного не отменяет следующие; первый отказ поднимается,
+    когда отработали все. Так идут шаги жизни модулей у сборки и части модуля в его шаге."""
+    todo = tuple(s for s in steps if s is not None)
+
+    def run() -> None:
+        first: Exception | None = None
+        for step in todo:
+            try:
+                step()
+            except Exception as e:               # noqa: BLE001 — следующий шаг обязан получить свой ход
+                if first is None:
+                    first = e
+        if first is not None:
+            raise first
+    return run
+
+
 # Роль хоста — настройка установки (`AWG_CORE_ROLE`): сервер AWG или шлюз. По одному каталогу
 # конфигов роль не узнать — у шлюза в нём лежит аплинк, и его имя ничем не отличается от
 # имени интерфейса сервера; модуль, чьё поведение зависит от роли, берёт её отсюда
@@ -122,4 +142,4 @@ class Built:
     owned: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
-__all__ = ["Step", "Role", "ROLES", "Paths", "Base", "Built"]
+__all__ = ["Step", "each", "Role", "ROLES", "Paths", "Base", "Built"]

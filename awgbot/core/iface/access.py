@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
@@ -36,7 +37,7 @@ from awgbot.core.iface.revs import Revs
 from awgbot.core.iface.strip import strip_quick
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.halt import Halt
-from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
+from awgbot.core.os.host import Done, Host, exit_failed, read_failed, write_failed
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
@@ -258,7 +259,7 @@ class Confs:
             # обрезан он где придётся — хоть посреди ключа, а кусок ключа уже не узнать. Отказ — без хвоста
             raise ApiError(e.name, {k: v for k, v in e.data.items() if k != "detail"}) from None
         if done.code != 0:
-            raise ApiError("failed", {"why": "exit", "program": argv[0], "code": done.code, "detail": tail(done.err)})
+            raise exit_failed(argv[0], dataclasses.replace(done, out=""))    # обычный вывод в отказ не идёт
         return done
 
 

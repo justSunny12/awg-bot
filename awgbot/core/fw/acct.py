@@ -40,9 +40,10 @@ from awgbot.common import timeouts
 from awgbot.core.fw._res import ACCT as TABLE_NAME
 from awgbot.core.fw._res import FAMILY
 from awgbot.core.fw.model import ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_UP, AcctDevice, AcctImage
+from awgbot.core.fw.host.parts import ifs
 from awgbot.core.fw.nftjson import ABSENT, elem_str, listing, output_failed
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.host import Host, exit_failed
 from awgbot.proto.errors import ApiError
 
 TABLE: Final = f"{FAMILY} {TABLE_NAME}"
@@ -77,11 +78,6 @@ def rules_in(static: str) -> int:
 
 def counter_names(device_id: int) -> tuple[str, str]:
     return f"d{int(device_id)}_up", f"d{int(device_id)}_dn"
-
-
-def ifs(names: Sequence[str]) -> str:
-    """Список имён интерфейсов литералом набора: { "awg0", "awglink" }."""
-    return "{ " + ", ".join(f'"{n}"' for n in names) + " }"
 
 
 def render_static(links: Sequence[str], subnets: Sequence[str]) -> str:
@@ -220,7 +216,7 @@ class Acct:
         if done.code != 0:
             if done.code == ABSENT and not self._listed():
                 return None
-            raise _failed("list", done)
+            raise exit_failed("nft", done, "list")
         try:
             image = parse(json.loads(done.out or "{}"))
         except (ValueError, TypeError, AttributeError):
@@ -272,9 +268,4 @@ class Acct:
     def _nft(self, args: list[str], script: str, why: str) -> None:
         done = self._host.run(["nft", *args], timeout=APPLY_S, stdin=script.encode("ascii"), ok=range(256))
         if done.code != 0:
-            raise _failed(why, done)
-
-
-def _failed(why: str, done: Done) -> ApiError:
-    """nft отказал: `failed{why, program, code, detail}` — `detail` хвостом его вывода."""
-    return ApiError("failed", {"why": why, "program": "nft", "code": done.code, "detail": tail(done.err or done.out)})
+            raise exit_failed("nft", done, why)
