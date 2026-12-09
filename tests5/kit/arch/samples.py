@@ -28,6 +28,7 @@ def _shaped_samples() -> dict[object, object]:
         t.Actor: "cli:root",
         t.Fd: 0,
         t.Fingerprint: "0123456789ab",
+        t.UiPrint: "0123456789abcdef" * 2,
     }
 
 

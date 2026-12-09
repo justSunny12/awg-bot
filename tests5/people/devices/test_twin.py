@@ -182,7 +182,7 @@ def test_iface_promoted_empties_the_window_names_and_names_the_rest_by_the_forme
 
 def test_a_promotion_between_the_lane_read_and_the_birth_refuses_the_add(w):
     """Повышение встало между чтением полос (`add`, до замка) и рождением: полоса уже не основная — выдача
-    отказывает `restart_pending`, записи нет (на уходящем интерфейсе устройство не работало бы)."""
+    отвечает `busy{why: restart}`, записи нет (на уходящем интерфейсе устройство не работало бы)."""
     real = w.wires.port
 
     def prefix(iface):
@@ -192,7 +192,7 @@ def test_a_promotion_between_the_lane_read_and_the_birth_refuses_the_add(w):
     p = w.user(700)
     with pytest.raises(ApiError) as e:
         w.dev(p)
-    assert e.value.data.get("why") == "restart_pending", e.value
+    assert (e.value.name, e.value.data) == ("busy", {"why": "restart"}), e.value
     assert w.devices.wire() == [] and w.wires.peers[MAIN] == {}, "запись легла на прежний основной"
 
 

@@ -1,21 +1,14 @@
 """model.py — типы договора модуля channels.telegram.
 
-Типы обратного направления (агент зовёт бота: `AdapterInfo`, `BotIdentity`, `UiLoaded`, `Token`)
+Типы обратного направления (агент зовёт бота: `AdapterInfo`, `BotIdentity`, `UiLoaded`)
 объявлены здесь, а не в `bot/api.py`: агент части бота не импортирует, бот договор модуля — вправе.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import Hidden, Max, Min
-
-# отпечаток ждущей части интерфейса: первые 32 знака hex от sha256 содержимого — ровно такой выдаёт агент. Длину
-# держит кодек; знаки сверяет тело (`PRINT_FORM`): словарь провода не знает формы по образцу у строки с пределами,
-# а отпечаток становится именем файла в каталоге агента — `..` и `/` в нём не должны дойти до пути
-Print = Annotated[str, Min(32), Max(32)]
-PRINT_FORM: Final = re.compile(r"[0-9a-f]{32}")
+from awgbot.proto.types import Max, Min, UiPrint
 
 
 # ── адаптер и интерфейс ──────────────────────────────────────────────────────
@@ -26,13 +19,6 @@ class BotIdentity:
     username: Annotated[str, Max(64)]
     name: Annotated[str, Max(128)]
 
-
-# форма токена бота: номер бота (5–20 цифр ASCII), двоеточие, тело — одна у агента и команды установки, та же,
-# что у службы хоста (`core/unit/adapter.py`): токен, который пропустил агент, служба хоста не отвергнет формой
-TOKEN_FORM: Final = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,}")
-
-# токен бота — секрет на входе: в журнал действий, данные отказа и хранилище идемпотентности не идёт
-Token = Annotated[str, Min(20), Max(128), Hidden()]
 
 
 # что бот последним сказал о Telegram (`Adapter.heard`): ok — `getMe` или опрос прошли; refused — Telegram ответил и
@@ -87,8 +73,8 @@ class AdapterInfo:
 # (`awg-bot-ui/2`): агент его не читает и не разбирает, только держит дескриптором, кладёт в копию и отдаёт обратно
 @dataclass(frozen=True)
 class UiPart:
-    """Часть интерфейса ждёт бота: её отпечаток (им бот подтверждает приём)."""
-    print: Print
+    """Часть интерфейса ждёт бота: её отпечаток (им бот подтверждает приём; форму держит словарь провода)."""
+    print: UiPrint
 
 
 @dataclass(frozen=True)

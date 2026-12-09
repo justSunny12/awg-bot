@@ -22,9 +22,10 @@ from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.model import Keep, KeepBlock, Print, SlotId
+from awgbot.agent.slots.model import Keep, KeepBlock, SlotId
 from awgbot.agent.wire.gwchan import keep as wkeep
 from awgbot.agent.wire.gwchan import link as wlink
+from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.proto.types import Moment
 

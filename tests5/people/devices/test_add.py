@@ -93,7 +93,7 @@ def test_a_finished_migration_waiting_for_restart_refuses_new_devices(w):
     w.window.restart_pending()
     with w.as_(700), pytest.raises(ApiError) as e:
         w.devices.add(p, "Phone")
-    assert why(e) == ("failed", "restart_pending")
+    assert e.value.name == "busy" and e.value.data == {"why": "restart"}
     assert w.wires.peers[MAIN] == {}
 
 

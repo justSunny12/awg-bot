@@ -18,7 +18,7 @@ from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
 from awgbot.proto import release as own_release
 from awgbot.proto.events_types import fits
-from awgbot.proto.types import OS_TEXT_MAX, sys_text
+from awgbot.proto.types import OS_TEXT_MAX, VERSION_MAX, sys_text
 
 ACK_STATES: Final[tuple[AckState, ...]] = ("accepted", "done", "refused", "failed", "rolled_back", "reverted",
                                            "revert_failed")
@@ -147,8 +147,8 @@ def view(cmd: Rec) -> Upd:
     gens = _generations(cmd) if code == "generation" else None
     rel_gen, gen = gens if gens is not None else (0, 0)
     tries = cmd.get("tries")
-    return Upd(state=state, target=plain(cmd.get("target"))[:24], prev=plain(cmd.get("prev"))[:24],
-               why=why if why is not None else "", need=need[:24], generation=gen, release_generation=rel_gen,
+    return Upd(state=state, target=plain(cmd.get("target"))[:VERSION_MAX], prev=plain(cmd.get("prev"))[:VERSION_MAX],
+               why=why if why is not None else "", need=need[:VERSION_MAX], generation=gen, release_generation=rel_gen,
                cause=cause_of(cmd),
                tries=tries if isinstance(tries, int) and tries >= 0 else 0, detail=str(cmd.get("detail") or "")[:300])
 

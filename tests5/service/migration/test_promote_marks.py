@@ -78,7 +78,7 @@ def test_the_marks_stand_when_the_promotion_is_called_and_new_devices_wait(make)
     w.peers.api.reset("iface_promote").answer_with("iface_promote", promote)
     got = _admin(w, w.migration.finish)
     assert got.promoted == NEXT
-    assert seen == [(NEXT, 2, "failed", "restart_pending")], \
+    assert seen == [(NEXT, 2, "busy", "restart")], \
         "в миг повышения отметки ожидания и поколения не стояли или выдача устройств не держалась"
 
 

@@ -14,14 +14,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Final, Literal
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.peers.model import SubnetPrefix
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.proto.types import IfName, Min, Moment, Port
+from awgbot.proto.types import IfName, Moment, Port
+from awgbot.proto.types import Count
 
-Count = Annotated[int, Min(0)]
 
 # off — второго интерфейса нет; preparing — этот процесс его как раз поднимает (кнопкой или сам, когда ядро ждёт
 # переезда); prepared — он поднят, переезд не включён; running — переезд идёт

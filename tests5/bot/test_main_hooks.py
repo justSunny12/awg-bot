@@ -32,12 +32,12 @@ def _info(username: str) -> AdapterInfo:
 
 
 def test_links_keep_the_last_known_bot_name():
-    class Port:
+    class UiPort:
         info = _info("awg_DUMMY_bot")
 
         def identity(self) -> AdapterInfo:
             return self.info
-    port = Port()
+    port = UiPort()
     name = bot_main._last_name(port)
     assert name() == "awg_DUMMY_bot"
     port.info = _info("")                                # Telegram перестал отвечать

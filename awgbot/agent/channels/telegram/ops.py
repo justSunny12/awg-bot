@@ -9,8 +9,8 @@ from typing import Final
 
 from awgbot.agent.channels.telegram._adapter import Adapters
 from awgbot.agent.channels.telegram._ui import Parts
-from awgbot.agent.channels.telegram.model import Adapter, BotIdentity, Print, Token, UiLoaded, UiPart
-from awgbot.proto.types import Fd
+from awgbot.agent.channels.telegram.model import Adapter, BotIdentity, UiLoaded, UiPart
+from awgbot.proto.types import BotToken, Fd, UiPrint
 
 
 class Telegram:
@@ -26,13 +26,13 @@ class Telegram:
     def adapter(self) -> Adapter:
         return self._adapters.adapter()
 
-    def probe(self, token: Token) -> BotIdentity:
+    def probe(self, token: BotToken) -> BotIdentity:
         return self._adapters.probe(token)
 
-    def adapter_put(self, token: Token) -> Adapter:
+    def adapter_put(self, token: BotToken) -> Adapter:
         return self._adapters.adapter_put(token)
 
-    def adapter_lay(self, token: Token) -> Adapter:
+    def adapter_lay(self, token: BotToken) -> Adapter:
         return self._adapters.adapter_lay(token)
 
     def adapter_on(self) -> Adapter:
@@ -46,10 +46,10 @@ class Telegram:
     def ui_pending(self) -> UiPart | None:
         return self._parts.pending()
 
-    def ui_take(self, print: Print) -> Fd:
+    def ui_take(self, print: UiPrint) -> Fd:
         return self._parts.take(print)
 
-    def ui_taken(self, print: Print, loaded: UiLoaded) -> None:
+    def ui_taken(self, print: UiPrint, loaded: UiLoaded) -> None:
         self._parts.taken(print, loaded)
 
     def ui_put(self, part: Fd) -> UiPart:

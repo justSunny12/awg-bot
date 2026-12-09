@@ -29,10 +29,10 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, rule
-from awgbot.agent.backups.model import (BackupsState, CopyName, FileName, Fingerprint, Inspection, Made, Phrase,
+from awgbot.agent.backups.model import (BackupsState, CopyName, FileName, Inspection, Made, Phrase,
                                         RestoreReady, RestoreUnit)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd, Moment
+from awgbot.proto.types import Fd, Fingerprint, Moment
 
 
 class Api(Protocol):

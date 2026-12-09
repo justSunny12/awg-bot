@@ -19,7 +19,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, ON_HOST, TERMINAL, internal, rule
 from awgbot.agent.identity.model import Adapter
-from awgbot.agent.notify.eventq.model import Area, Batch, Channel, Count, Event, Entry, Kind, Outcome, Seq, To, Waiting
+from awgbot.agent.notify.eventq.model import Area, Batch, Channel, Event, Entry, Kind, Last, Outcome, Seq, To, Waiting
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min
 
@@ -80,7 +80,7 @@ class Api(Protocol):
     # ── терминал ─────────────────────────────────────────────────────────────
     @read
     @rule(ADMINS, via=TERMINAL)
-    def recent(self, last: Count = 20, area: Area = "", before: Annotated[int, Min(0)] = 0) -> list[Entry]:
+    def recent(self, last: Last = 20, area: Area = "", before: Annotated[int, Min(0)] = 0) -> list[Entry]:
         """Последние `last` событий людям по порядку выпуска, с исходами доставки; `area` —
         только этой области каталога (нет такой — `failed{why: area}`); `before` — только с
         номером меньше. Мгновенная."""

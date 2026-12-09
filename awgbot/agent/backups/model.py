@@ -26,12 +26,9 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import Label, SlotId
 from awgbot.common import conflayout
-from awgbot.proto.types import Addr4, Hidden, Max, Min, Moment, SysText
-from awgbot.proto.types import Fingerprint as Fingerprint
+from awgbot.proto.types import Addr4, Count, Fingerprint, Hidden, Max, Min, Moment, SysText, Version
 
-Count = Annotated[int, Min(0)]
 Name = Annotated[str, Max(64)]                           # имя шлюза, профиля, устройства — как в базе
-Version = Annotated[str, Max(24)]                        # выпуск, как его показывают; пусто — неизвестен
 Host = Annotated[str, Max(253)]                          # адрес сервера из настроек; пусто — не задан
 Text = Annotated[str, Max(40)]                           # момент из метки копии — как записан: файл чужой, формы не обещает
 # отпечаток присланного файла (`Fingerprint` провода) — начало sha256, 12 знаков hex: из него строится имя файла
@@ -119,7 +116,7 @@ class Offline:
 @dataclass(frozen=True)
 class EventWhy:
     """Событие, по которому снята копия; `gateway` — `None`, когда событие не о
-    шлюзе (адрес сервера, порт канала, пара)."""
+    шлюзе (адрес сервера, порт канала)."""
     kind: EventKind
     gateway: GatewayRef | None
 

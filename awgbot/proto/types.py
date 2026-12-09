@@ -20,6 +20,11 @@
 Секреты. Значение типа `WgPriv` и значение с пометой `Hidden()` не идут в журнал
 действий, в данные отказа и в хранилище идемпотентности; ответ-секрет помечает
 операция (`@read(secret=True)`, `@act(secret=True)` — `proto/ops.py`).
+
+Форма по образцу, которую сверяет тело, а не кодек, — функцией рядом с псевдонимом
+(`bot_token` у `BotToken`): отказ формы у такого значения предметный, его называет
+договор операции, а не кодек; ту же функцию берут те, к кому значение приходит не
+по проводу (служба хоста — дескриптором, проверка раздела документа шлюза).
 """
 from __future__ import annotations
 
@@ -46,8 +51,11 @@ Actor = NewType("Actor", str)        # кто действует: «<поста�
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
 Fingerprint = NewType("Fingerprint", str)   # отпечаток файла: 12 знаков hex в нижнем регистре (из него строится
                                            # имя файла у получателя — иная форма в путь не попадает)
+UiPrint = NewType("UiPrint", str)          # отпечаток части интерфейса, ждущей бота: первые 32 знака hex sha256
+                                           # содержимого, нижний регистр (имя файла в каталоге агента — то же правило)
 
 _FINGERPRINT = re.compile(r"[0-9a-f]{12}")
+_UI_PRINT = re.compile(r"[0-9a-f]{32}")
 _IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}")       # с буквы или цифры: имя уходит аргументом команды
 _ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|adapter:[a-z][a-z0-9_]{0,31}"
                     r"|system:[a-z][a-z0-9_.]{0,63}")
@@ -130,6 +138,7 @@ SHAPES: Final[dict[object, Callable[[object], bool]]] = {
     IfName: lambda v: isinstance(v, str) and _IFNAME.fullmatch(v) is not None,
     Actor: lambda v: isinstance(v, str) and _actor(v),
     Fingerprint: lambda v: isinstance(v, str) and _FINGERPRINT.fullmatch(v) is not None,
+    UiPrint: lambda v: isinstance(v, str) and _UI_PRINT.fullmatch(v) is not None,
 }
 
 # псевдонимы, чьё значение — секрет (см. шапку)
@@ -163,6 +172,29 @@ OS_TEXT_MAX: Final = 500                # в поле события (вид `os
 SysText = Annotated[str, Max(SYS_TEXT_MAX)]
 
 _BREAKS: Final = re.compile(r"[\r\n\t\x00-\x1f\x7f]+")
+
+# ── общие формы договоров агента ─────────────────────────────────────────────
+# Одно понятие — один тип: договоры обеих ролей берут их отсюда, а не держат свои копии с разными пределами.
+VERSION_MAX: Final = 24
+Version = Annotated[str, Max(VERSION_MAX)]   # выпуск, как его показывают («5.0.0», «5.0.0.1»); пусто — неизвестен. Значение
+                                             # приходит и со шлюза (обрезается до предела), поэтому формой не сверяется
+Count = Annotated[int, Min(0)]          # счётчик: сколько чего-то есть или сделано
+KEY_PRINT_MAX: Final = 9
+KeyPrint = Annotated[str, Max(KEY_PRINT_MAX)]   # отпечаток пары ключей для сверки глазами: «ab12 cd34»
+                                                # (`wire.gwchan.prints.key_fp`); пусто — нет
+
+# Токен бота: номер бота (5–20 цифр ASCII; Telegram выдаёт номер до 19 цифр), двоеточие, тело. Пределы длины держит
+# кодек, форму — `bot_token` у тех, кто токен принимает: агент (после `strip` — токен вставляют из буфера с переводом
+# строки), команда установки, служба хоста (в строку файла окружения не попадёт ни перевод строки, ни кавычка, ни
+# пробел), проверка раздела `bot` документа шлюза. Секрет на входе — пометой `Hidden()`, а не в `SECRETS`: опечатка
+# человека — предметный отказ операции, а не отказ кодека.
+BotToken = Annotated[str, Min(20), Max(128), Hidden()]
+_BOT_TOKEN = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,}")
+
+
+def bot_token(text: str) -> bool:
+    """Строка — токен бота по форме, целиком (без пробельных по краям)."""
+    return isinstance(text, str) and _BOT_TOKEN.fullmatch(text) is not None
 
 
 def sys_text(raw: object, limit: int = SYS_TEXT_MAX) -> str:

@@ -17,13 +17,13 @@ import pytest
 
 from awgbot.agent.access.model import rule_of
 from awgbot.agent.backups import api as backups_api
-from awgbot.agent.backups.model import (FileName, Fingerprint, Inspection, Phrase, RestorePlan, RestoreReady, RestoreUnit,
+from awgbot.agent.backups.model import (FileName, Inspection, Phrase, RestorePlan, RestoreReady, RestoreUnit,
                                         SlotPlan)
 from awgbot.agent.serve import ACTORS, CLASSES, CLOSING, VIA_CLASSES
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
-from awgbot.proto.types import Fd
+from awgbot.proto.types import Fd, Fingerprint
 from tools import agentcli
 from tools import restore as cli
 

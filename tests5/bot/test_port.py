@@ -18,7 +18,7 @@ import pytest
 from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, UiLoaded
 from awgbot.bot import api as bot_api
 from awgbot.bot.agent import Link
-from awgbot.bot.api import GETME_S, UNNAMED, Port, ask
+from awgbot.bot.api import GETME_S, UNNAMED, UiPort, ask
 from awgbot.bot.store import KIND, nav, open_store, part
 from awgbot.bot.uipart import fd_of, read
 from awgbot.common import timeouts
@@ -41,8 +41,8 @@ def _store(tmp_path):
     db.close()
 
 
-def _port(tg: Tg, bot: int | None = 4242) -> Port:
-    return Port(asyncio.get_running_loop(), db=_stores[-1], bot=bot, sessions=lambda: tg)
+def _port(tg: Tg, bot: int | None = 4242) -> UiPort:
+    return UiPort(asyncio.get_running_loop(), db=_stores[-1], bot=bot, sessions=lambda: tg)
 
 
 async def test_identity_is_the_memory_and_starts_as_unnamed():

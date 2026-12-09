@@ -6,8 +6,8 @@ from typing import Annotated, Literal
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.slots.model._base import (BotIdent, JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
-                                            SlotId, Version)
-from awgbot.proto.types import Addr4, Max, Min, Moment, SysText
+                                            SlotId)
+from awgbot.proto.types import Addr4, Max, Min, Moment, SysText, Version
 
 
 # ── бот шлюза ────────────────────────────────────────────────────────────────

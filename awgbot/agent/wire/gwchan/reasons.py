@@ -14,7 +14,8 @@ from typing import Final, Literal, Mapping, get_args
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.ownlists import RejectWhy
 
-SYS_TEXT_MAX: Final = 300                        # текст системы на проводе — не длиннее (тип показа — proto.types.SysText)
+D_MAX: Final = 300                               # поле `d` (текст системы) на проводе шлюза — не длиннее;
+                                                 # тип показа — proto.types.SysText, у него свой предел
 K_MAX: Final = 64
 UNKNOWN: Final = "unknown"
 
@@ -68,7 +69,7 @@ REJECT_CODES: Final[tuple[str, ...]] = get_args(RejectWhy)
 class Reason:
     """`c` — код семейства; `k` — о чём код (ключ раздела, подсеть, адрес; ≤ `K_MAX`, пусто — нет) — данные к
     словам, не текст; `n` — число при коде (срок, предел; 0 — нет); `d` — текст системы как есть (обрезан до
-    `SYS_TEXT_MAX`; пусто — нет)."""
+    `D_MAX`; пусто — нет)."""
     c: str
     k: str = ""
     n: int = 0
@@ -85,7 +86,7 @@ def pack_reason(family: ReasonFamily, r: Reason) -> dict[str, Json]:
     if r.n:
         out["n"] = int(r.n)
     if r.d:
-        out["d"] = _line(r.d, SYS_TEXT_MAX)
+        out["d"] = _line(r.d, D_MAX)
     return out
 
 
@@ -95,10 +96,10 @@ def parse_reason(family: ReasonFamily, raw: Json) -> Reason:
     if not isinstance(raw, dict):
         return Reason(UNKNOWN)
     c, k, n, d = raw.get("c"), raw.get("k"), raw.get("n"), raw.get("d")
-    text = _line(d, SYS_TEXT_MAX) if isinstance(d, str) else ""
+    text = _line(d, D_MAX) if isinstance(d, str) else ""
     if not isinstance(c, str) or c not in CODES[family]:
-        sent = _line(c, SYS_TEXT_MAX) if isinstance(c, str) else ""
-        return Reason(UNKNOWN, d=_line(" ".join(x for x in (sent, text) if x), SYS_TEXT_MAX))
+        sent = _line(c, D_MAX) if isinstance(c, str) else ""
+        return Reason(UNKNOWN, d=_line(" ".join(x for x in (sent, text) if x), D_MAX))
     num = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 2 ** 31 else 0
     return Reason(c, k=_line(k, K_MAX) if isinstance(k, str) else "", n=num, d=text)
 

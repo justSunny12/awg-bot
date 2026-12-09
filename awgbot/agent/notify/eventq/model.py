@@ -22,7 +22,7 @@ Seq = Annotated[int, Min(1)]
 Kind = Annotated[str, Min(5), Max(48)]            # имя записи каталога (`evt_…` или `sig_…`)
 Variant = Annotated[str, Max(48)]
 Area = Annotated[str, Max(32)]
-Count = Annotated[int, Min(1), Max(PAGE)]
+Last = Annotated[int, Min(1), Max(PAGE)]           # сколько последних записей отдать (страница — не больше PAGE)
 Text = Annotated[str, Max(TEXT_MAX)]
 # поля события: JSON-объект по схеме каталога (виды — `proto/events_types.py`); разбирает шаблон по виду
 FieldsJson = Annotated[str, Max(FIELDS_MAX)]          # тот же предел проверяет выпуск события
@@ -146,6 +146,6 @@ QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 
 QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, settable=True, keep=True)
 SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
 
-__all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Count", "Digest", "Entry", "Event", "FieldsJson",
-           "FlawCode", "Group", "Kind", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
+__all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Digest", "Entry", "Event", "FieldsJson",
+           "FlawCode", "Group", "Kind", "Last", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
            "Seq", "Signal", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant", "Waiting"]

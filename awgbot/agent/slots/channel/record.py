@@ -17,7 +17,7 @@ from typing import Callable, Final, Iterable, get_args
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import ChannelFault, Fault
 from awgbot.agent.wire.gwchan.kinds import Json
-from awgbot.proto.types import Moment
+from awgbot.proto.types import VERSION_MAX, Moment
 
 _FAULTS: Final[dict[str, ChannelFault]] = {c: c for c in get_args(ChannelFault)}
 
@@ -31,7 +31,7 @@ def opened(ctx: Ctx, slot: int, agent: str, line: str, back: Callable[[], None] 
             return False
         if back is not None:
             back()
-        ctx.store.state.put_json("gwlink_session", {"since": now, "agent": agent[:24], "line": line[:24]}, int(slot))
+        ctx.store.state.put_json("gwlink_session", {"since": now, "agent": agent[:VERSION_MAX], "line": line[:VERSION_MAX]}, int(slot))
         ctx.store.state.put("gwlink_seen", now, int(slot))
         ctx.store.state.drop("gwlink_error", int(slot))
     return True

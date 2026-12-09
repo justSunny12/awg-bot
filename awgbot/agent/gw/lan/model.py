@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Final, Literal
 
-from awgbot.proto.types import Addr4, IfName, Min, Moment, Net4, SysText
+from awgbot.proto.types import Addr4, IfName, Moment, Net4, SysText
+from awgbot.proto.types import Count
 
-Count = Annotated[int, Min(0)]
 
 
 @dataclass(frozen=True)
@@ -38,14 +38,14 @@ class Router:
 # channel — фиды возит канал, своя задача никуда не ходила (кнопка качает всегда — операция этого кода сейчас не
 # отдаёт); busy — задание списков уже идёт; no_helper — помощника
 # списков нет; failed — помощник отказал (`detail`)
-ListsWhy = Literal["", "channel", "busy", "no_helper", "failed"]
+RefreshWhy = Literal["", "channel", "busy", "no_helper", "failed"]
 
 
 @dataclass(frozen=True)
 class Lists:
     """Итог обновления списков."""
     ok: bool
-    why: ListsWhy = ""
+    why: RefreshWhy = ""
     detail: SysText = ""
 
 
@@ -55,5 +55,5 @@ FAILS_TO_TELL: Final = 2                         # провалов подряд
 ROUTER_SILENT_S: Final = 24 * 3600               # счётчики с роутера не растут дольше — проверка красная
 SETTINGS: Final = ()
 
-__all__ = ["Count", "FAILS_TO_TELL", "FEEDS_FRESH_S", "LISTS_EVERY_S", "Lists", "ListsWhy", "ROUTER_SILENT_S",
+__all__ = ["FAILS_TO_TELL", "FEEDS_FRESH_S", "LISTS_EVERY_S", "Lists", "ROUTER_SILENT_S", "RefreshWhy",
            "Router", "SETTINGS", "Transit"]

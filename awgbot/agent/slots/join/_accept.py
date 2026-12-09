@@ -13,7 +13,7 @@
 
 Отказ после заведения устройства «Шлюз N» (транзакция принятия не прошла, устройство уже в строке другого слота)
 снимает это устройство: иначе каждый повтор кода заводил бы ещё одно, а возврат заявки о нём не знает. Отказ
-заведения (`no_seat`, `pool_full`, `restart_pending`) — `failed{device}` с этим кодом.
+заведения (`no_seat`, `pool_full`) — `failed{device}` с этим кодом; занятость нижнего (`busy{restart}`) — как есть.
 """
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
     log.info("slots: сопряжение слота %s — код верный (%s)", slot, kind)
 
 
-_ADD_REFUSED = frozenset({"no_seat", "pool_full", "restart_pending"})
+_ADD_REFUSED = frozenset({"no_seat", "pool_full"})
 
 
 def _add(ctx: Ctx, profile: ProfileId, name: str) -> int:

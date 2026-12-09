@@ -114,11 +114,6 @@ class Store:
         return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.holder_client_id = ? AND {_visible(show_new)} "
                             "ORDER BY d.created_at, d.id", (holder,)))
 
-    def held_records(self, holder: int) -> list[Row]:
-        """Все записи, которые держит профиль, обе записи пары тоже."""
-        return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.holder_client_id = ? ORDER BY d.id",
-                            (holder,)))
-
     def lent(self, profile: int, show_new: bool) -> list[Row]:
         """Свои записи профиля, переданные держателям, — по одной на устройство."""
         return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.client_id = ? AND d.holder_client_id IS NOT NULL "

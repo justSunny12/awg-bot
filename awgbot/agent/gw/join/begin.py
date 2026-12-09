@@ -28,7 +28,7 @@ from awgbot.agent.wire.token import TokenError
 from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment, Port
+from awgbot.proto.types import VERSION_MAX, Moment, Port
 
 WHYS: Final[tuple[JoinWhy, ...]] = ("", "expired", "refused", "version", "link", "plumbing")
 GOING: Final[tuple[Phase, ...]] = (*OPEN, "done")      # ход идёт — повтор той же команды линк не трогает
@@ -135,7 +135,7 @@ def progress(ctx: Ctx) -> Progress | None:
             why = "expired"
     return Progress(phase=ph, code=code, tries_left=live.left if ph == "pairing" else None,
                     until=until_of(ctx, st), id=str(st.get("id") or "")[:16], why=why,
-                    refused_why=str(st.get("refused_why") or "")[:16], need=need[:24], detail=detail[:300])
+                    refused_why=str(st.get("refused_why") or "")[:16], need=need[:VERSION_MAX], detail=detail[:300])
 
 
 __all__ = ["GOING", "WHYS", "begin", "progress", "until_of"]

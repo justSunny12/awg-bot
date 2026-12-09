@@ -22,7 +22,7 @@ from awgbot.agent.kernel.wiring import Halt
 from awgbot.agent.notify.eventq import _text
 from awgbot.agent.notify.eventq._held import Held
 from awgbot.agent.notify.eventq._quiet import Hours, quiet
-from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Count, Entry, Event, Kind,
+from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Entry, Event, Kind, Last,
                                               Outcome, Seq, State, To, Variant, Waiting)
 from awgbot.proto.errors import ApiError
 from awgbot.proto.events import AREAS
@@ -112,7 +112,7 @@ class EventQ:
 
     # ── терминал ─────────────────────────────────────────────────────────────
 
-    def recent(self, last: Count = 20, area: Area = "", before: int = 0) -> list[Entry]:
+    def recent(self, last: Last = 20, area: Area = "", before: int = 0) -> list[Entry]:
         _prefix(area)
         now = self._clock.moment()
         return [self._entry(r, now) for r in self._queue.recent(min(int(last), PAGE), area, int(before))]

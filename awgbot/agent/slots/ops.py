@@ -19,14 +19,14 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.slots import _numbers, _remove, _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotPut, BotToken, CanAdd, Candidate, Cfg,
+from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotPut, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
                                       JoinClosed, JoinId, JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label,
                                       Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists, PeerNets,
                                       Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
-from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, BotToken, IfName, Max, Moment, Net4, WgKey
 
 
 class Slots:

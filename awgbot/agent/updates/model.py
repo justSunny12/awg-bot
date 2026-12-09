@@ -28,15 +28,16 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.types import Max, Min, Moment, SysText
+from awgbot.proto.types import Count
 
-Tag = Annotated[str, Max(32)]                            # тег выпуска или версия, как записаны («v4.2.0»); пусто — нет
+Tag = Annotated[str, Max(32)]                            # тег выпуска или версия, как записаны («v4.2.0»); пусто — нет;
+                                                         # предел свой, не `Version`: тег GitHub с «v» и шире показа
 Changes = Annotated[str, Max(125_000)]                   # тело выпуска на GitHub (его предел — 125 000 знаков)
 Sha256 = Annotated[str, Min(64), Max(64)]                # sha256 строчными hex
 Digest = Annotated[str, Max(71)]                         # «sha256:<hex>» как в метке и в команде шлюзу; пусто — нет
 Url = Annotated[str, Max(2048)]
 SigText = Annotated[str, Max(1024)]                      # текст файла подписи выпуска; пусто — подписи у выпуска нет
 RunId = Annotated[str, Max(16)]                          # номер хода набора или команды шлюзу
-Count = Annotated[int, Min(0)]
 GuardMinutes = Annotated[int, Min(2), Max(60)]           # окно сторожа обновления
 # кто подтвердил жизнь нового процесса: telegram — первый ответ Telegram интерфейсу; channel — первое подписанное
 # слово сервера (шлюз); agent — служба агента поднялась и открыла сокет, а адаптера Telegram у установки нет

@@ -3,7 +3,7 @@
 Что взято из договора (`gw/lan/{api,model}.py`):
 - четыре операции (`state`, `router`, `lists_refresh`, `observe`); такт `gw.lan.lists` (раз в `LISTS_EVERY_S`, сдвиг
   40 %, ходит в сеть); пока фиды возит канал (сессия жива, фиды приходили не раньше `FEEDS_FRESH_S`), такт никуда
-  не ходит; `FAILS_TO_TELL` провалов подряд — `evt_gateway_transit_lists_failed` (`reason` — код `ListsWhy`, `os`);
+  не ходит; `FAILS_TO_TELL` провалов подряд — `evt_gateway_transit_lists_failed` (`reason` — код `RefreshWhy`, `os`);
 - часть канала (`gw.channel.Part`): слова `lists`, `lists_part`, `lists_ok`, ответ `lists_ack` (причина —
   `wire.gwchan.reasons.ListsWhy`), поле `hello.lists_hash`; фиды кладёт служба хоста (`lan.feed_put`) после сверки
   отпечатка (`wire.gwchan.link.feeds_hash`) и потолков размера;

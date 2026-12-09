@@ -9,7 +9,7 @@ from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.inbound import link_alive
 from awgbot.agent.gw.channel import relay as relay_mod
-from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic, Version
+from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic
 from awgbot.agent.gw.channel.model import Relay as RelayState
 from awgbot.agent.gw.channel.relay import Relay
 from awgbot.agent.gw.channel.snap import to_wire
@@ -17,7 +17,7 @@ from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Body, Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, Fd
+from awgbot.proto.types import Bytes, Fd, Version
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 

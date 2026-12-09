@@ -59,7 +59,7 @@ def test_an_unknown_code_from_a_later_release_is_unknown_with_what_came():
     got = reasons.parse_reason("cfg", {"c": "brand_new_code", "k": "env"})
     assert got.c == "unknown", "код более нового выпуска стал своим кодом или успехом"
     assert "brand_new_code" in got.d, "присланный код потерялся"
-    assert len(got.d) <= reasons.SYS_TEXT_MAX
+    assert len(got.d) <= reasons.D_MAX
 
 
 @pytest.mark.parametrize("raw", [None, "busy", 5, ["busy"], {"x": 1}])
@@ -72,7 +72,7 @@ def test_not_a_reason_is_unknown(raw):
 
 def test_system_text_and_key_are_limited():
     got = reasons.parse_reason("cfg", {"c": "write", "d": "x" * 1000, "k": "k" * 200})
-    assert got.c == "write" and len(got.d) <= reasons.SYS_TEXT_MAX and len(got.k) <= reasons.K_MAX
+    assert got.c == "write" and len(got.d) <= reasons.D_MAX and len(got.k) <= reasons.K_MAX
 
 
 # ── формы ────────────────────────────────────────────────────────────────────

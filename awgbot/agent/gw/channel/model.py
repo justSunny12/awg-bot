@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import Bytes, Max, Moment, Net4
+from awgbot.proto.types import Version
 
 Role = Literal["active", "standby"]
-Version = Annotated[str, Max(24)]                # X.Y.Z[.P]
 
 
 @dataclass(frozen=True)
@@ -102,4 +102,4 @@ SETTINGS: Final = ()
 
 __all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "OFFLINE", "QUEUE_PER_KIND", "RELAY",
            "RELAY_WAIT_S", "RETRY_AFTER_S", "Relay", "RelayEnd", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
-           "Version", "broken_of"]
+           "broken_of"]

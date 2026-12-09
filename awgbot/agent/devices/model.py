@@ -170,7 +170,7 @@ class Relocating:
 
 Moving = Literal["moved", "rehomed"]                     # перевод администратором / держатель стал владельцем
 
-Failed = Literal["no_device", "no_profile", "no_seat", "gateway", "no_key", "held", "no_handover", "restart_pending",
+Failed = Literal["no_device", "no_profile", "no_seat", "gateway", "no_key", "held", "no_handover",
                  "address_busy", "pool_full", "holder", "own_device", "other_donor", "admin", "target_gone", "issued"]
 NO_DEVICE: Final = "no_device"
 NO_PROFILE: Final = "no_profile"
@@ -179,7 +179,6 @@ GATEWAY: Final = "gateway"                               # устройство 
 NO_KEY: Final = "no_key"
 HELD: Final = "held"
 NO_HANDOVER: Final = "no_handover"
-RESTART_PENDING: Final = "restart_pending"
 ADDRESS_BUSY: Final = "address_busy"
 POOL_FULL: Final = "pool_full"                           # свободных адресов нет
 HOLDER: Final = "holder"                                 # цель перевода — профиль-держатель
@@ -188,6 +187,9 @@ OTHER_DONOR: Final = "other_donor"                       # данные — `Don
 ADMIN: Final = "admin"
 TARGET_GONE: Final = "target_gone"                       # код `identity` (достройка кода передачи: устройства нет)
 ISSUED: Final = "issued"                                 # первое устройство администратора уже выдано
+# `busy{why}`: переезд завершён, служба ждёт перезапуска — пройдёт само (то же слово, что у переезда); до него
+# настройки — от уходящего интерфейса, и устройство родилось бы на нём
+RESTART: Final = "restart"
 # место под устройство добавляет только администратор: владельцу — `denied{why: role}` (код модуля прав)
 # пир не встал или не снялся — отказ службы хоста общей формы `unavailable{via: "core", op, code, why, detail}`
 # (`proto.errors.HostRefusal`): его поднимает порт `Peering`, модуль откатывает своё и пропускает отказ как есть
@@ -211,5 +213,5 @@ SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
 __all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "Device", "Donor", "Failed", "GATEWAY", "HELD", "HOLDER", "Held",
            "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE", "NO_HANDOVER", "NO_KEY",
            "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners", "POOL_FULL", "PageLimit",
-           "Parties", "Party", "RESTART_PENDING", "Relocating", "Removed", "SETTINGS", "Seat", "Secret", "TARGET_GONE",
+           "Parties", "Party", "RESTART", "Relocating", "Removed", "SETTINGS", "Seat", "Secret", "TARGET_GONE",
            "Target", "Wire"]

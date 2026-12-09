@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Callable, Collection, Final, TypeVar
 
 from awgbot.core.os import gate
@@ -46,6 +45,7 @@ from awgbot.core.unit._res import BOT_UNIT, ENV_NAME
 from awgbot.core.unit.model import SECRET_MAX, Adapter, AdapterPut, Settle
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
+from awgbot.proto.types import bot_token
 
 log = logging.getLogger("awgbot.core")
 T = TypeVar("T")
@@ -55,15 +55,13 @@ PREV: Final = ENV_NAME + ".prev"          # прежний файл до ито�
 NONE: Final = ENV_NAME + ".none"          # отметка «прежнего не было» до итога
 OFF: Final = ENV_NAME + ".off"            # отметка «юнит был выключен до включения» до итога
 ADAPTER_UNITS: Final[dict[str, str]] = {"telegram": BOT_UNIT}   # адаптер → юнит части бота
-# та же форма, что у токена на сервере (номер бота, двоеточие, тело), но цифры — только ASCII:
-# в строку файла окружения не попадёт ни перевод строки, ни кавычка, ни пробел
-TOKEN: Final = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{20,}")
 SYSTEMCTL_S: Final = 20.0                 # включить или выключить юнит: только ссылки юнита, работы службы не ждёт
 
 
 def read_token(fd: int) -> str:
     """Токен из дескриптора соседа: обычный файл не длиннее `SECRET_MAX`, ASCII, без
-    пробельных по краям — по форме `TOKEN`; иное — `invalid{path: secret, why: shape}`:
+    пробельных по краям — по форме `proto.types.bot_token` (та же, что у агента: в строку
+    файла окружения не попадёт ни перевод строки, ни кавычка, ни пробел); иное — `invalid{path: secret, why: shape}`:
     у токена один отказ формы, будь то вид дескриптора, длина или знаки."""
     buf = bytearray()
     try:
@@ -75,7 +73,7 @@ def read_token(fd: int) -> str:
         text = bytes(buf).decode("ascii").strip()
     except UnicodeDecodeError:
         raise invalid("secret", "shape") from None
-    if TOKEN.fullmatch(text) is None:
+    if not bot_token(text):
         raise invalid("secret", "shape")
     return text
 
@@ -229,7 +227,7 @@ class Adapters:
         except (OSError, ApiError, UnicodeDecodeError):
             return False
         key, sep, token = text.removesuffix("\n").partition("=")
-        return key == ENV_KEY and bool(sep) and TOKEN.fullmatch(token) is not None
+        return key == ENV_KEY and bool(sep) and bot_token(token)
 
     def _aside(self) -> bool:
         """Прежний файл — в сторону до итога; не было — отметка об этом. Ответ — был ли прежний."""

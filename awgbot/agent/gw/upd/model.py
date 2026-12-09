@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.wire.gwchan.reasons import UpdWhy
-from awgbot.proto.types import Max, Min, SysText
+from awgbot.proto.types import Min, SysText
+from awgbot.proto.types import Version
 
-Version = Annotated[str, Max(24)]
 # состояние команды на шлюзе
 State = Literal["idle", "checking", "accepted", "applying", "reverting", "done", "failed", "rolled_back", "refused",
                 "reverted", "revert_failed"]
@@ -54,4 +54,4 @@ RETRY_STEPS: Final = 3                           # повторов догона
 SETTINGS: Final = ()
 
 __all__ = ["AckState", "BUSY_POLL_S", "Cause", "RETRY_STEPS", "SETTINGS", "START_DELAY_S", "State",
-           "Upd", "Version"]
+           "Upd"]

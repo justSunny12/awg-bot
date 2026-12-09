@@ -29,9 +29,10 @@ from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.bot import identity as ident
 from awgbot.agent.slots.bot import token as tok
-from awgbot.agent.slots.model import JOINED, SLOTS_MAX, Bot as BotView, BotPut, BotToken, SlotId
+from awgbot.agent.slots.model import JOINED, SLOTS_MAX, Bot as BotView, BotPut, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import BotToken
 
 log = logging.getLogger("awgbot.agent.slots")
 

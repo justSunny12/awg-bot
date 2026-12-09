@@ -32,7 +32,7 @@ from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._remove import discard
 from awgbot.agent.devices._say import ref
 from awgbot.agent.devices.model import (ADDRESS_BUSY, HOLDER, IP_HOST_END, IP_HOST_START, ISSUED, NO_PROFILE,
-                                        NO_SEAT, POOL_FULL, RESTART_PENDING, Device, Lane)
+                                        NO_SEAT, POOL_FULL, RESTART, Device, Lane)
 from awgbot.agent.kernel import wgkeys
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
@@ -40,6 +40,11 @@ from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 log = logging.getLogger("awgbot.agent")
 
 _FIRST: Final = 2                                        # `.1` — у сервера: адреса выдаются не раньше `.2`
+
+
+def busy(why: str) -> ApiError:
+    """Занятость, которая пройдёт сама: повтор под тем же ключом исполнится заново."""
+    return ApiError("busy", {"why": why})
 
 
 def free(core: Core, lane: Lane, prefix: str) -> Addr4:
@@ -70,7 +75,7 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
     """Запись и пир на интерфейсе `lane` в подсети `prefix`, прочитанной до замка; имя интерфейса в базе —
     `stored_name` в той же транзакции. `bootstrap` — отметка первого устройства администратора ложится той же
     транзакцией и уходит с откатом. `main_only` — полоса взята как основная: перестала ею быть (повышение встало
-    между чтением полос и рождением) — `failed{why: restart_pending}`, записи нет."""
+    между чтением полос и рождением) — `busy{why: restart}`, записи нет."""
     peering = core.peering.get()
     with core.lock:
         address = free(core, lane, prefix)
@@ -80,7 +85,7 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, prefix: str,
             stored = stored_name(core, lane.name)
             if main_only and stored:
                 # до перезапуска настройки — от уходящего интерфейса: устройство на нём не работало бы
-                raise failed(RESTART_PENDING)
+                raise busy(RESTART)
             device = core.store.insert(profile=profile, name=name, private_key=private, public_key=public,
                                        preshared_key=psk, address=address, iface=stored,
                                        at=core.clock.moment(),
@@ -138,7 +143,7 @@ def add(core: Core, profile: ProfileId, name: str, add_slot: bool) -> Device:
     if state.restart_pending:
         # до перезапуска настройки — от погашенного интерфейса: устройство родилось бы на нём и не
         # работало бы ни секунды
-        raise failed(RESTART_PENDING)
+        raise busy(RESTART)
     limit = 0 if prof.service else int(prof.device_limit)
     if not add_slot and limit != 0 and core.store.count(profile, state.show_new) >= limit:
         raise failed(NO_SEAT)

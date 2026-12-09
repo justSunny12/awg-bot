@@ -1,6 +1,6 @@
 """api.py — исполнение ботом порта интерфейса агента (`agent/channels/telegram/api.py` `Ui`).
 
-Не договор: договор порта — у агента, здесь его исполнитель (`Port`). Агент зовёт его по соединению бота
+Не договор: договор порта — у агента, здесь его исполнитель (`UiPort`). Агент зовёт его по соединению бота
 (`bot.<операция>`); методы синхронные — их зовут потоки исполнителя соединения, а сеть идёт в цикле событий
 процесса.
 
@@ -32,13 +32,13 @@ from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramNotFound, TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError
 
-from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, Token, UiLoaded
+from awgbot.agent.channels.telegram.model import TOKEN, AdapterInfo, AdapterWhy, BotIdentity, UiLoaded
 from awgbot.bot import uipart
 from awgbot.bot.agent import SERVED
 from awgbot.bot.store import Db, part as ui_part
 from awgbot.bot.tg import session as tg_session
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd
+from awgbot.proto.types import BotToken, Fd
 
 log = logging.getLogger("awgbot.bot.api")
 
@@ -68,7 +68,7 @@ def _unnamed(why: AdapterWhy) -> AdapterInfo:
 
 
 async def ask(bot: Bot) -> AdapterInfo:
-    """`getMe` своего токена — итог для `Port.named`. Токен не принят — `why=refused`, не ответил —
+    """`getMe` своего токена — итог для `UiPort.named`. Токен не принят — `why=refused`, не ответил —
     `why=unreachable`; одна строка журнала без текста ответа. Ответ aiogram запоминает в боте (`me()`): опрос
     на старте берёт его оттуда, а не вторым `getMe`."""
     try:
@@ -83,7 +83,7 @@ async def ask(bot: Bot) -> AdapterInfo:
                        name=_cut(me.first_name, 128), ok=True)
 
 
-class Port:
+class UiPort:
     """Исполнитель порта `Ui` в процессе бота. `loop` — цикл событий процесса (в нём ходит сеть), `sessions` —
     откуда брать сессию Bot API временному боту пробы, `db` — своя база (часть интерфейса копии), `bot` — номер
     своего бота из токена (`None` — токен не по форме). До первого `named` бот «не назвал себя»: `ok` ложь,
@@ -106,7 +106,7 @@ class Port:
     def identity(self) -> AdapterInfo:
         return self._info
 
-    def getme(self, token: Token) -> BotIdentity | None:
+    def getme(self, token: BotToken) -> BotIdentity | None:
         future = asyncio.run_coroutine_threadsafe(self._probe(token), self._loop)
         try:
             return future.result(self._ceiling + SPARE_S)
@@ -151,4 +151,4 @@ class Port:
         return BotIdentity(id=me.id, username=_cut(me.username, 64), name=_cut(me.first_name, 128))
 
 
-__all__ = ["GETME_S", "Port", "SERVED", "Sessions", "UNNAMED", "ask"]
+__all__ = ["GETME_S", "UiPort", "SERVED", "Sessions", "UNNAMED", "ask"]

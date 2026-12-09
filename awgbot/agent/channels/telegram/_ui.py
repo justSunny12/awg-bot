@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Final
 
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, PRINT_FORM, Print, UiLoaded, UiPart
+from awgbot.agent.channels.telegram.model import NO_ADAPTER, NO_PART, UiLoaded, UiPart
 from awgbot.agent.channels.telegram.store import UI, Store
 from awgbot.agent.kernel.wiring import Plug
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd
+from awgbot.proto.types import SHAPES, Fd, UiPrint
 
 log = logging.getLogger("awgbot.agent.telegram")
 
@@ -60,7 +60,7 @@ class Parts:
         raw = self._store.get(UI).get("parts")
         for one in raw if isinstance(raw, list) else []:
             if isinstance(one, dict) and isinstance(one.get("print"), str):
-                out.append(UiPart(print=Print(str(one["print"]))))
+                out.append(UiPart(print=UiPrint(str(one["print"]))))
         return out
 
     def _keep(self, parts: list[UiPart]) -> None:
@@ -68,8 +68,9 @@ class Parts:
 
     def _path(self, print: str) -> Path | None:
         # отпечаток — имя файла в каталоге агента: не по форме — пути нет вовсе, иначе `../bot.db` или абсолютный путь
-        # вывели бы операцию за пределы каталога ждущих частей
-        if self._root is None or PRINT_FORM.fullmatch(print) is None:
+        # вывели бы операцию за пределы каталога ждущих частей. Форма — словаря провода: с провода её уже сверил кодек,
+        # но сюда приходят и отпечатки из своей записи, которых кодек не видел
+        if self._root is None or not SHAPES[UiPrint](print):
             return None
         return self._root / print
 
@@ -82,13 +83,13 @@ class Parts:
                 return part
         return None
 
-    def take(self, print: Print) -> Fd:
+    def take(self, print: UiPrint) -> Fd:
         path = self._path(print)
         if path is None or print not in {p.print for p in self._parts()} or not path.is_file():
             raise ApiError("failed", {"why": NO_PART})
         return fd_of(path.read_bytes())
 
-    def taken(self, print: Print, loaded: UiLoaded) -> None:
+    def taken(self, print: UiPrint, loaded: UiLoaded) -> None:
         # убирается только часть из перечня ждущих: отпечаток приходит от бота, а файл удаляется правами агента;
         # чужой или уже убранный — ничего не трогать (повтор приёма той же части — не ошибка)
         if print not in {p.print for p in self._parts()}:
@@ -99,7 +100,7 @@ class Parts:
 
     def put(self, part: Fd) -> UiPart:
         data = read_fd(part)
-        print = Print(hashlib.sha256(data).hexdigest()[:PRINT_LEN])
+        print = UiPrint(hashlib.sha256(data).hexdigest()[:PRINT_LEN])
         got = UiPart(print=print)
         if self._import(data):
             # бот взял часть сразу: прежние ждущие части сняты — иначе после перезапуска бот накатил бы более старую

@@ -119,7 +119,7 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("RekeyStage", {"", "staged", "asked", "going", "switched", "declined"}),
     ("RekeyAuto", {"", "i1", "join"}),
     ("BotBad", {"form", "server", "taken", "refused"}),
-    ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full", "restart_pending"}),
+    ("DeviceBad", {"foreign", "busy", "twin", "no_key", "no_seat", "pool_full"}),
     ("DeliveryState", {"none", "sent", "ok", "failed"}),
     ("Unbuilt", {"conf", "wide_net", "admin", "host"}),
     ("DriftKind", {"env", "contract", "admin_missing", "admin_alien", "admin_gone", "link_unreverted",
@@ -205,7 +205,7 @@ def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
     # у заявки и у бота шлюза выбора «без бота» нет: без токена шлюз подключается и ждёт токен
     assert _fields(m.Join) == {"slot", "id", "kind", "state", "name", "row", "version", "kit", "expires_at", "hosts",
                                "left", "bot_token", "bot_me"}
-    assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut", "BotToken"}
+    assert {n for n in m.__all__ if n.startswith("Bot")} == {"Bot", "BotBad", "BotIdent", "BotPut"}
     assert _fields(m.OldUplink) == {"slot", "no_bot"}
 
 

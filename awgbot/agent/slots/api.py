@@ -36,7 +36,7 @@ from typing import Annotated, Final, Mapping, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.channels.telegram.model import BotIdentity
-from awgbot.agent.slots.model import (Bot, BotPut, BotToken, CanAdd, Candidate, Cfg, Channel,
+from awgbot.agent.slots.model import (Bot, BotPut, CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Label, Lan,
                                       FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
@@ -44,7 +44,7 @@ from awgbot.agent.slots.model import (Bot, BotPut, BotToken, CanAdd, Candidate, 
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, BotToken, IfName, Max, Moment, Net4, WgKey
 
 
 class Api(Protocol):
@@ -377,8 +377,9 @@ class Api(Protocol):
         новые ключи, строка слота записана, устройство стало шлюзом; три неверных кода и вышедший срок
         закрывают заявку (шлюзу — отказ, линк — назад; не вернулся — `revert.ok = False`, такт повторит). Отказ
         после кода — `failed{why: device}` (`data.device`: `foreign` — устройства заявки нет, `busy` — оно уже в
-        строке другого слота; отказ заведения нового устройства — `no_seat`, `pool_full`, `restart_pending`) либо
-        `unavailable`; файл секретов не читается — `failed{why: bot}` (`data.bot = refused`). При любом отказе код
+        строке другого слота; отказ заведения нового устройства — `no_seat`, `pool_full`) либо `unavailable`;
+        адрес или ключ нового устройства уже у другой записи — `failed{address_busy}` (как у `devices.add`);
+        переезд ждёт перезапуска — `busy{why: restart}` (как у `devices.add`, ничего не тронуто); файл секретов не читается — `failed{why: bot}` (`data.bot = refused`). При любом отказе код
         не принят, попытка не потрачена, устройство, заведённое этим кодом, снято. События
         `evt_gateway_join_progress`."""
 

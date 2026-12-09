@@ -61,28 +61,20 @@ import time
 from typing import Callable, Final, get_args
 
 from awgbot.agent.channels.telegram._host import Host, Refused
+from awgbot.agent.channels.telegram._token import as_int, bot_of, heard_of, no_adapter, shown, token_refused
 from awgbot.agent.channels.telegram._unit import Sense
 from awgbot.agent.channels.telegram.api import Ui
-from awgbot.agent.channels.telegram.model import (NO_ADAPTER, NO_FILE, TOKEN, TOKEN_FORM, Adapter, AdapterInfo,
-                                                  BotIdentity, Heard, TokenCheck)
+from awgbot.agent.channels.telegram.model import NO_FILE, Adapter, AdapterInfo, BotIdentity, Heard
 from awgbot.agent.channels.telegram.store import BOT, LINK, Store
 from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import bot_token
 
 log = logging.getLogger("awgbot.agent.telegram")
 
-# форма токена бота: номер бота, двоеточие, не меньше 20 знаков (та же, что у службы хоста)
 NAME_WAIT_S: Final = 60                 # сколько ждать, что бот на новом токене назовёт себя
 _HEARD: Final[dict[str, Heard]] = {h: h for h in get_args(Heard)}      # перечень — один, из типа договора
 _WAITS: Final = "адаптер Telegram: итог положенного токена не принят службой хоста (%s) — ждёт"
-
-
-def _token(check: TokenCheck) -> ApiError:
-    return ApiError("failed", {"why": TOKEN, "check": check})
-
-
-def _no_adapter() -> ApiError:
-    return ApiError("failed", {"why": NO_ADAPTER})
 
 
 class Adapters:
@@ -117,7 +109,7 @@ class Adapters:
         wait, refused = self._link()
         if not got.get("on"):
             return Adapter(on=False, refused=refused)
-        return Adapter(on=True, number=max(0, _int(got.get("number"))), handle=str(got.get("handle") or "")[:64],
+        return Adapter(on=True, number=max(0, as_int(got.get("number"))), handle=str(got.get("handle") or "")[:64],
                        name=str(got.get("name") or "")[:128], waiting=bool(wait), refused=refused,
                        heard=self._heard())
 
@@ -179,7 +171,7 @@ class Adapters:
                          "не записан")
                 return
             self._floor = asked
-            self._hear(None if info is None else _heard_of(info))
+            self._hear(None if info is None else heard_of(info))
             if info is None:
                 return
             if info.ok and info.bot_id is not None:
@@ -200,16 +192,9 @@ class Adapters:
     # ── чей токен ────────────────────────────────────────────────────────────
 
     def probe(self, token: str) -> BotIdentity:
-        if TOKEN_FORM.fullmatch(token.strip()) is None:
-            raise _token("shape")
-        try:
-            got = self._ui.get().getme(token.strip())
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == TOKEN:
-                raise _token("shape" if e.data.get("check") == "shape" else "refused") from None
-            raise _no_adapter() from None
+        got = shown(self._ui, token.strip())
         if got is None:
-            raise _no_adapter()
+            raise no_adapter()
         return got
 
     def _laid_outcome(self) -> None:
@@ -229,7 +214,7 @@ class Adapters:
                 log.info("адаптер Telegram: бот не назвал себя (%s) — итог положенного токена ждёт", e.name)
                 self._hear_now(None)
                 return
-            self._hear_now(_heard_of(info))
+            self._hear_now(heard_of(info))
             if info.ok and info.bot_id == wait:
                 self._accept_laid(info)
                 return
@@ -329,9 +314,9 @@ class Adapters:
         """Положить токен без ожидания слова бота: ожидание пишется до службы хоста — бот на новом токене может
         поздороваться раньше, чем она ответит, и его привет тогда ждёт замка постановки, а не теряется."""
         token = token.strip()
-        if TOKEN_FORM.fullmatch(token) is None:
-            raise _token("shape")
-        number = _bot_of(token)
+        if not bot_token(token):
+            raise token_refused("shape")
+        number = bot_of(token)
         with self._put_lock:
             before, was, waited = self.adapter(), self._store.get(LINK), self._link()[0]
             laid_before = self._laid_ui
@@ -353,7 +338,7 @@ class Adapters:
                         self._store.put(LINK, was if was else {})
                     self._laid_ui = laid_before
                     if e.code == "invalid":
-                        raise _token("shape") from None
+                        raise token_refused("shape") from None
                     raise e.error from None
             same = before.on and before.number == number
             with self._rec:
@@ -367,21 +352,23 @@ class Adapters:
         token = token.strip()
         with self._put_lock:
             self._unlink()                             # смена с ожиданием снимает итог постановки без ожидания
-            self._shown(token)
+            # токен не по форме или Telegram его не принял — отказ до записи; бота нет или Telegram не ответил —
+            # итог скажет бот на новом токене
+            shown(self._ui, token)
             start = self._asked()
             deadline = self._mono() + self._wait_s
             try:
                 self._host.adapter_put(token)
             except Refused as e:
                 if e.code == "invalid":
-                    raise _token("shape") from None
+                    raise token_refused("shape") from None
                 if e.code != "timeout":                # перезапуск не уложился в срок: итог всё равно скажет бот
                     raise e.error from None
-            named = self._named_since(start, deadline, _bot_of(token))
+            named = self._named_since(start, deadline, bot_of(token))
             accepted = named is not None and named.ok and bool(named.bot_id)
             self._settle(accepted, "смена токена")
             if not accepted:
-                raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
+                raise token_refused("refused" if named is not None and named.why == "refused" else "unreachable")
             return self.adapter()
 
     def adapter_on(self) -> Adapter:
@@ -400,24 +387,13 @@ class Adapters:
             accepted = named is not None and named.ok and bool(named.bot_id)
             self._settle(accepted, "включение по лежащему токену", lenient=True)
             if not accepted:
-                raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
+                raise token_refused("refused" if named is not None and named.why == "refused" else "unreachable")
             return self.adapter()
 
     def _asked(self) -> int:
         """Номер последнего заданного вопроса «кто ты»: итог ожидания — ответ на вопрос после него."""
         with self._rec:
             return self._seq
-
-    def _shown(self, token: str) -> None:
-        """Токен не по форме — отказ; бот на связи и Telegram токен не принял — отказ до записи."""
-        if TOKEN_FORM.fullmatch(token) is None:
-            raise _token("shape")
-        try:
-            self._ui.get().getme(token)
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == TOKEN:
-                raise _token("shape" if e.data.get("check") == "shape" else "refused") from None
-            # бота нет или Telegram не ответил — итог скажет бот на новом токене
 
     def _named_since(self, start: int, deadline: float, bot: int | None) -> AdapterInfo | None:
         """Ждать, что бот на новом токене ответит, кто он (записанный ответ на вопрос после `start`), — до
@@ -476,25 +452,6 @@ class Adapters:
             self._raise()
             if self._store.get(LINK):
                 self._store.put(LINK, {})
-
-
-def _heard_of(info: AdapterInfo) -> Heard:
-    """Слово бота о Telegram по ответу «кто ты»: `ok` ложь без причины — Telegram не ответил (как в `AdapterInfo`)."""
-    if info.ok:
-        return "ok"
-    return "refused" if info.why == "refused" else "unreachable"
-
-
-def _bot_of(token: str) -> int:
-    """Номер бота токена — его часть до двоеточия (форма уже проверена)."""
-    return _int(token.partition(":")[0])
-
-
-def _int(value: object) -> int:
-    try:
-        return int(str(value))
-    except (TypeError, ValueError):
-        return 0
 
 
 __all__ = ["Adapters", "NAME_WAIT_S"]

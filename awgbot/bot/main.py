@@ -332,7 +332,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         bot = _bot(token, make)
         info = await _or_halt(api.ask(bot), halt) if bot is not None else AdapterInfo(
             provider="telegram", bot_id=None, username="", name="", ok=False, why="refused")
-        port = api.Port(loop, db=db, bot=bot.id if bot is not None else None, sessions=make)
+        port = api.UiPort(loop, db=db, bot=bot.id if bot is not None else None, sessions=make)
         port.named(info)
         ui: Any = port
         link = Link(ui, path=sock, pause=pause, ride=ride)

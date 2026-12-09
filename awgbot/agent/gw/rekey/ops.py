@@ -7,6 +7,7 @@ from awgbot.agent.gw.rekey import search
 from awgbot.agent.gw.rekey.ctx import Ctx
 from awgbot.agent.gw.rekey.model import Auto, Phase, Rekey
 from awgbot.agent.gw.rekey.store import Rec
+from awgbot.proto.types import KEY_PRINT_MAX
 
 PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined")
 BUSY: Final = ("ready", "switched", "back")      # обновляться нельзя: `link_go` может прийти посреди установки
@@ -17,7 +18,7 @@ def view(st: Rec) -> Rekey | None:
     phase, auto = st.get("phase"), str(st.get("auto") or "")
     if phase not in PHASES:
         return None
-    return Rekey(phase=next(p for p in PHASES if p == phase), key_print=str(st.get("fp") or "")[:16],
+    return Rekey(phase=next(p for p in PHASES if p == phase), key_print=str(st.get("fp") or "")[:KEY_PRINT_MAX],
                  auto=next((a for a in AUTOS if a == auto), ""))
 
 

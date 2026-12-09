@@ -25,7 +25,7 @@ from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.eventq.model import Batch, Digest, Event, Signal
 from awgbot.bot.agent import Link
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.events.loop import Loop
 from awgbot.bot.store import open_store
 from awgbot.bot.store import sent as journal
@@ -206,7 +206,7 @@ class Rig:
             self.identity.answer("admin", admin(77))         # по умолчанию — администратор с одним чатом
         await self.agent.start()
         self.db = open_store(self.where)
-        port = Port(asyncio.get_running_loop(), db=self.db, bot=INFO.bot_id, sessions=lambda: Tg())
+        port = UiPort(asyncio.get_running_loop(), db=self.db, bot=INFO.bot_id, sessions=lambda: Tg())
         port.named(INFO)
         self.link = Link(port, path=self.path, pause=(0.01, 0.05), ride=0.3)
         await self.link.start()

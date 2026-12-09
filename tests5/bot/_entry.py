@@ -27,7 +27,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.identity import api as identity_api
 from awgbot.bot.agent import Link
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import open_store
 from tests5.bot._agent import Agent
@@ -75,7 +75,7 @@ class Stand:
             .on("deleteMessage", ok(True)).on("sendMessage", ok(_bot_message(7, 900)))
         self.bot = Bot(f"{token_id}:" + "DUMMY" * 5, session=self.tg)
         self.db = open_store(Path(sockdir) / "ui")
-        self.port = Port(asyncio.get_running_loop(), db=self.db, bot=token_id, sessions=Tg)
+        self.port = UiPort(asyncio.get_running_loop(), db=self.db, bot=token_id, sessions=Tg)
         if named is not None:
             self.port.named(AdapterInfo(provider="telegram", bot_id=named, username="alpha_bot", name="Alpha", ok=True))
         self.link = Link(self.port, path=self.agent.path, pause=(0.01, 0.05), ride=RIDE)

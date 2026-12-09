@@ -19,7 +19,7 @@ from aiogram.exceptions import ClientDecodeError, TelegramNetworkError, Telegram
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import Link
-from awgbot.bot.api import Port, ask
+from awgbot.bot.api import UiPort, ask
 from awgbot.bot.store import open_store
 from awgbot.bot.tg.alive import UNREACHABLE_STREAK, Alive
 from awgbot.bot.tg.poll import Poller
@@ -35,7 +35,7 @@ class Stand:
         self.agent = Agent(os.path.join(sockdir, "agent.sock"), caps=("server", "updates"))
         self.updates = self.agent.module("updates", updates_api.Api)
         self.tg = tg
-        port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=4242, sessions=Tg)
+        port = UiPort(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=4242, sessions=Tg)
         port.named(start or OK)
         self.link = Link(port, path=self.agent.path, pause=(0.01, 0.05), ride=0.3)
         self.port = port
@@ -130,7 +130,7 @@ async def test_a_repeated_refusal_is_said_once_per_reason(sockdir, caplog):
 class Words:
     """Порт, считающий слова о Telegram (`named`)."""
 
-    def __init__(self, port: Port) -> None:
+    def __init__(self, port: UiPort) -> None:
         self.said: list[str] = []
         real = port.named
 

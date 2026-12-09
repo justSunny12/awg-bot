@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from typing import Literal, Mapping, Protocol, Sequence
 
-from awgbot.agent.slots.model import JoinRelease, SlotId, SlotRoute, Version
+from awgbot.agent.slots.model import JoinRelease, SlotId, SlotRoute
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.proto.types import Version
 
 
 class Traffic(Protocol):

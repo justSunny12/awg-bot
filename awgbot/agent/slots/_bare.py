@@ -13,9 +13,9 @@
 from __future__ import annotations
 
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import LINE, OtherLine, Version
+from awgbot.agent.slots.model import LINE, OtherLine
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment
+from awgbot.proto.types import VERSION_MAX, Moment, Version
 
 
 def other(ctx: Ctx, slot: int) -> OtherLine | None:
@@ -23,8 +23,8 @@ def other(ctx: Ctx, slot: int) -> OtherLine | None:
     rec = ctx.store.state.line(int(slot))
     if rec is None:
         return None
-    return OtherLine(version=None if rec.version is None else Version(rec.version[:24]),
-                     line=None if rec.line is None else Version(rec.line[:24]), need=Version(rec.need[:24]),
+    return OtherLine(version=None if rec.version is None else Version(rec.version[:VERSION_MAX]),
+                     line=None if rec.line is None else Version(rec.line[:VERSION_MAX]), need=Version(rec.need[:VERSION_MAX]),
                      gateway=rec.gateway, since=Moment(rec.since))
 
 

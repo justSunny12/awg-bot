@@ -30,7 +30,7 @@ from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd, Fingerprint
+from awgbot.proto.types import VERSION_MAX, Fd, Fingerprint
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -84,7 +84,7 @@ def contract_plan(p: Plan) -> RestorePlan:
     return RestorePlan(line=cast(PlanLine, p.line), empty=bool(p.empty), slots=slots,
                        replaced_profiles=int(profiles), replaced_devices=int(devices), expired_now=int(p.expired_now),
                        host_copy=p.host_copy[:253], host_cur=p.host_cur[:253], first_slot_back=bool(p.first_slot_back),
-                       version=p.version[:24], created_at=p.created_at[:40])
+                       version=p.version[:VERSION_MAX], created_at=p.created_at[:40])
 
 
 def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> Plan:

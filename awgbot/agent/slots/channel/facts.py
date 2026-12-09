@@ -24,13 +24,13 @@ from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.session import Sess
-from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
+from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan.snapshot import Heard, Snapshot
 from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
-from awgbot.proto.types import Addr4, IfName, Moment, Seconds
+from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Seconds, Version
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -138,7 +138,7 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         slot=SlotId(slot), online=sess is not None and fresh is not False, link_fresh=fresh,
         since=Moment(since) if isinstance(since, str) and since else None, seen_at=seen,
         ever=bool(seen or snap is not None), has_snap=snap is not None,
-        snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:24]),
+        snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:VERSION_MAX]),
         awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,
         clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
         lan_addr=_addr(snap.lan_addr if snap is not None else None), bot=bot, no_bot=no_bot,

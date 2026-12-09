@@ -11,12 +11,12 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.keep import KeepGroup
 from awgbot.proto.types import Max, Min, Moment, SysText
+from awgbot.proto.types import KeyPrint
 
 # раздел вопроса: ключи линка, аплинк, администратор, почта, копия настроек (с прежнего устройства слота / с этой
 # же машины) — в этом порядке очереди
 Section = Literal["link", "uplink", "admin", "mail", "keep_dev", "keep_same"]
 ORDER: Final[tuple[Section, ...]] = ("link", "uplink", "admin", "mail", "keep_dev", "keep_same")
-KeyPrint = Annotated[str, Max(16)]               # «ab12 cd34» — `wire.gwchan.prints.key_fp`
 Subject = Annotated[str, Min(1), Max(20)]
 MailPart = Literal["box", "servers"]
 
@@ -108,5 +108,5 @@ NotApplied = Literal["bound_elsewhere", "admin_not_replaced", "not_written", "up
 
 SETTINGS: Final = ()
 
-__all__ = ["APPLYING", "AdminQ", "Answered", "Binding", "CloseHow", "KeepQ", "KeyPrint", "LinkQ", "MailPart",
+__all__ = ["APPLYING", "AdminQ", "Answered", "Binding", "CloseHow", "KeepQ", "LinkQ", "MailPart",
            "MailQ", "NotApplied", "ORDER", "Question", "SETTINGS", "STALE", "Section", "Subject", "UplinkQ", "Warn"]

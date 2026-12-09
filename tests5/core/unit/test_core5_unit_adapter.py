@@ -266,6 +266,24 @@ def test_on_without_a_usable_file_is_refused_and_runs_nothing(core_system, core_
     _no_token(err)
 
 
+BODY = "DUMMY_DUMMY_DUMMY_DU"                   # 20 знаков тела — нижняя граница
+
+
+@pytest.mark.parametrize("token, ok", [("1" * 20 + ":" + BODY, True), ("1" * 21 + ":" + BODY, False),
+                                       ("1234:" + BODY, False), ("12345:" + BODY[:-1], False)])
+def test_a_lying_file_is_usable_by_the_one_form_of_the_token(core_system, core_as, token, ok):
+    """Годен ли лежащий файл — та же форма токена, что при постановке (`proto.types.bot_token`)."""
+    core_system.install("systemctl")
+    core_system.dir(CORE_CONF, mode=0o700)
+    core_system.file(ENV, f"BOT_TOKEN={token}\n", mode=0o600)
+    caller = core_as("agent")
+    if ok:
+        assert _on(caller) is None
+        return
+    caller.hello()
+    outcome.assert_refusal(caller.refused("unit.adapter_on", adapter="telegram"), "failed", "absent")
+
+
 def test_on_while_a_put_waits_for_its_verdict_is_refused(core_system, core_as):
     """Не принятый ещё токен — не «лежащий»: включение без смены его не поднимает."""
     core_system.install("systemctl")

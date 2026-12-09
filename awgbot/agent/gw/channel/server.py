@@ -15,15 +15,14 @@ import ipaddress
 import re
 from typing import Final, Mapping, cast
 
-from awgbot.agent.gw.channel.model import Role, Server, Version
+from awgbot.agent.gw.channel.model import Role, Server
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.agent.wire.gwchan.wgconf import split_list
 from awgbot.common.version import numbers
 from awgbot.proto import release as own_release
-from awgbot.proto.types import Net4
+from awgbot.proto.types import VERSION_MAX, Net4, Version
 
-VERSION_MAX: Final = 24
 NETS_MAX: Final = 64
 SLOT_NAME_MAX: Final = 64
 BOT_MAX: Final = 32

@@ -27,10 +27,11 @@ from awgbot.agent.slots.channel import record
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess
 from awgbot.agent.slots.channel.transport import TooLong
-from awgbot.agent.slots.model import SlotId, Version
+from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Json, Message
+from awgbot.proto.types import VERSION_MAX, Version
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -156,7 +157,7 @@ def _open(ctx: Ctx, sess: Sess, hello: Message, parts: Sequence[tuple[str, Words
     if not (emit(ctx, sess, held) and sess.alive):
         return False
     for up in ups:
-        if not (emit(ctx, sess, up.opened(slot, Version(sess.agent[:24]))) and sess.alive):
+        if not (emit(ctx, sess, up.opened(slot, Version(sess.agent[:VERSION_MAX]))) and sess.alive):
             return False
     return True
 

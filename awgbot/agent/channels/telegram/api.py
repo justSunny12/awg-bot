@@ -11,9 +11,9 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, TERMINAL, internal, rule
-from awgbot.agent.channels.telegram.model import Adapter, AdapterInfo, BotIdentity, Print, Token, UiLoaded, UiPart
+from awgbot.agent.channels.telegram.model import Adapter, AdapterInfo, BotIdentity, UiLoaded, UiPart
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd
+from awgbot.proto.types import BotToken, Fd, UiPrint
 
 
 class Ui(Protocol):
@@ -27,7 +27,7 @@ class Ui(Protocol):
         """Кто бот установки и прошёл ли `getMe` текущего токена."""
 
     @read
-    def getme(self, token: Token) -> BotIdentity | None:
+    def getme(self, token: BotToken) -> BotIdentity | None:
         """Чей это токен — `getMe` сессией бота, ≤ 10 с. `None` — Telegram не ответил; токен не
         принят — `failed{why: token}`."""
 
@@ -68,14 +68,14 @@ class Api(Protocol):
 
     @read(time="apply")
     @internal
-    def probe(self, token: Token) -> BotIdentity:
+    def probe(self, token: BotToken) -> BotIdentity:
         """Чей это токен: номер и имя бота (`Ui.getme` — у бота установки, его сессией). Отказы:
         `failed{why: token, check: shape | refused}`; бота нет или он не ответил —
         `failed{why: no_adapter}` (вызывающий ставит токен без пробы — итог скажет `adapter_put`)."""
 
     @act(time="script")
     @rule(ADMINS, via=TERMINAL, unclaimed=True)
-    def adapter_put(self, token: Token) -> Adapter:
+    def adapter_put(self, token: BotToken) -> Adapter:
         """Включить адаптер или сменить его токен с ожиданием итога (без ожидания — только
         `adapter_lay`): служба хоста пишет файл части бота и
         перезапускает её (агент не перезапускается), бот называет себя у Telegram — это и есть
@@ -91,7 +91,7 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def adapter_lay(self, token: Token) -> Adapter:
+    def adapter_lay(self, token: BotToken) -> Adapter:
         """Положить токен бота установки и включить адаптер без ожидания его слова — шлюз: раздел `bot`
         документа (`gw.cfg`). Служба хоста пишет файл и перезапускает часть бота, прежний файл отложен до
         итога; итог — по слову бота, когда бы оно ни пришло (`adapter_up`): назвал себя этим номером — токен
@@ -128,12 +128,12 @@ class Api(Protocol):
 
     @read
     @rule(ADAPTERS, via=CHAT)
-    def ui_take(self, print: Print) -> Fd:
+    def ui_take(self, print: UiPrint) -> Fd:
         """Сама ждущая часть — дескриптором. Отпечаток не тот — `failed{why: no_part}`."""
 
     @act
     @rule(ADAPTERS, via=CHAT)
-    def ui_taken(self, print: Print, loaded: UiLoaded) -> None:
+    def ui_taken(self, print: UiPrint, loaded: UiLoaded) -> None:
         """Бот принял часть (или отверг: `loaded.why`): файл части убирается. Мгновенная."""
 
     @act

@@ -24,10 +24,11 @@ import sys
 from typing import Any, Final, Protocol, TextIO, cast
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import NO_FILE, TOKEN, TOKEN_FORM, Adapter
+from awgbot.agent.channels.telegram.model import NO_FILE, TOKEN, Adapter
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
+from awgbot.proto.types import bot_token
 from tools import agentcli
 
 USAGE: Final = "usage: awg-bot reconfigure --bot"
@@ -152,7 +153,7 @@ def _put(tg: telegram_api.Api, tty: Tty, link: Caller) -> int:
             if not token:
                 agentcli.say(EMPTY)
                 continue
-            if TOKEN_FORM.fullmatch(token) is None:   # не по форме — без «проверяю токен» и вызова
+            if not bot_token(token):   # не по форме — без «проверяю токен» и вызова
                 agentcli.say(SHAPE)
                 token = ""
                 continue

@@ -15,11 +15,11 @@ from typing import Final
 from awgbot.agent.backups import _archive, _copy, _crypto, _inspect, _mail, _restore, _slots, _wait
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._relay import Relay
-from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, FileName, Fingerprint,
+from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState, CopyName, FileName,
                                         Inspection, Made, Phrase, RestoreReady, RestoreUnit)
 from awgbot.agent.backups.store import EVENT, MONTH, PHRASE
 from awgbot.agent.kernel.events import Row
-from awgbot.proto.types import Fd, Moment
+from awgbot.proto.types import Fd, Fingerprint, Moment
 
 log = logging.getLogger("awgbot.agent.backups")
 

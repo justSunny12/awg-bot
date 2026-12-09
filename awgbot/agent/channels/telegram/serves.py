@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Final, NoReturn
 
 from awgbot.agent.channels.telegram.api import Api
-from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, Token, UiLoaded
+from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, UiLoaded
 from awgbot.agent.identity.model import Adapter as Seen
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd
+from awgbot.proto.types import BotToken, Fd
 
 BOT: Final = "bot"
 
@@ -27,7 +27,7 @@ class NoUi:
     def identity(self) -> AdapterInfo:
         _absent()
 
-    def getme(self, token: Token) -> BotIdentity | None:
+    def getme(self, token: BotToken) -> BotIdentity | None:
         _absent()
 
     def ui_export(self) -> Fd:

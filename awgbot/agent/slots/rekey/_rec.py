@@ -16,11 +16,11 @@ from typing import Final, Mapping
 
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.model import KeyPrint, Rekey, RekeyAuto, RekeyStage, SlotId, SlotRoute
+from awgbot.agent.slots.model import Rekey, RekeyAuto, RekeyStage, SlotId, SlotRoute
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
-from awgbot.proto.types import IfName, Moment
+from awgbot.proto.types import KEY_PRINT_MAX, IfName, KeyPrint, Moment
 
 ASK_HOURS: Final = 24          # без решения человека дольше — смена снимается (`link_cancel`), как в 4.2.0
 SWITCH_S: Final = 180          # после `link_go` — столько ждём `hello` новым ключом, иначе прежние ключи (4.2.0)
@@ -65,7 +65,7 @@ def view(ctx: Ctx, slot: int) -> Rekey:
         stage = _STAGE.get(state, "")
     since = rec.get("go_at") if state == "switched" else rec.get("at")
     return Rekey(stage=stage, since=Moment(str(since)) if stage and since else None,
-                 print=KeyPrint(str(rec.get("fp") or "")[:9]) if stage else KeyPrint(""),
+                 print=KeyPrint(str(rec.get("fp") or "")[:KEY_PRINT_MAX]) if stage else KeyPrint(""),
                  auto=auto_of(rec) if stage else "", busy=state in BUSY)
 
 

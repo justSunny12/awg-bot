@@ -36,7 +36,7 @@ from awgbot.agent.traffic.model import Flow, Online, RfState, Total
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import UpdatesState
 from awgbot.bot.agent import Link, acting
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.handlers.admin import panel
 from awgbot.bot.store import open_store
 from awgbot.proto.errors import RemoteError
@@ -89,7 +89,7 @@ class Stand:
         self.routing = self.agent.module("routing", routing_api.Api)
         self.slots = self.agent.module("slots", _narrow(slots_api.Api, "list"))
         self.db = open_store(Path(sockdir) / "ui")
-        self.port = Port(asyncio.get_running_loop(), db=self.db, bot=BOT_ID, sessions=Tg)
+        self.port = UiPort(asyncio.get_running_loop(), db=self.db, bot=BOT_ID, sessions=Tg)
         self.port.named(AdapterInfo(provider="telegram", bot_id=BOT_ID, username=USER, name="Alpha", ok=True))
         self.link = Link(self.port, path=self.agent.path, pause=(0.01, 0.05), ride=0.3)
 

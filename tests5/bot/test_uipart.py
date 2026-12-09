@@ -15,17 +15,18 @@ import sqlite3
 import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import Print, UiLoaded, UiPart
+from awgbot.agent.channels.telegram.model import UiLoaded, UiPart
+from awgbot.proto.types import UiPrint
 from awgbot.bot import uipart
 from awgbot.bot.agent import SELF, Link
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.store import nav, open_store, part
 from awgbot.proto.errors import ApiError
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._live import INFO
 from tests5.kit.tg import Tg
 
-PRINT = Print("ab" * 16)
+PRINT = UiPrint("ab" * 16)
 BOT = 4242
 assert INFO.bot_id == BOT
 
@@ -55,7 +56,7 @@ class Rig:
         self.tg.answer_with("ui_take", self._take)
         self.tg.answer_with("ui_taken", lambda print, loaded: None)
         self.db = open_store(Path(sockdir) / "ui")
-        self.port = Port(asyncio.get_running_loop(), db=self.db, bot=BOT, sessions=Tg)
+        self.port = UiPort(asyncio.get_running_loop(), db=self.db, bot=BOT, sessions=Tg)
         self.port.named(INFO)
         self.link = Link(self.port, path=self.path, pause=(0.01, 0.05))
 

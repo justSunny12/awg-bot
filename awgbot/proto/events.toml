@@ -1050,7 +1050,7 @@ side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_transit_lists_failed.fields]
-reason = "reason_code"                  # gw.lan.model.ListsWhy
+reason = "reason_code"                  # gw.lan.model.RefreshWhy
 os = "os_text?"
 
 [evt_gateway_transit_restored]
@@ -1633,7 +1633,7 @@ owner = "agent.backups"
 audience = ["admin"]
 ttl = "24h"
 [evt_backup_refused.fields]
-reason = "reason_code"                  # host | no_phrase
+reason = "reason_code"                  # host
 os = "os_text?"
 
 # восстановление выпуск не меняет. Выпуск — шаг старта `backups.restore_done` по маркеру итога восстановления

@@ -15,17 +15,14 @@
 """
 from __future__ import annotations
 
-import re
-from typing import Final, Mapping
+from typing import Mapping
 
 from awgbot.agent.slots import _tails
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import BOT, BotBad, SLOTS_MAX
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.check import TOKEN_RE
 from awgbot.proto.errors import ApiError
-
-_FORM: Final = re.compile(TOKEN_RE + r"\Z")
+from awgbot.proto.types import bot_token
 
 
 def bad(why: BotBad) -> ApiError:
@@ -38,7 +35,7 @@ def in_range(slot: int) -> bool:
 
 
 def form_ok(token: str) -> bool:
-    return _FORM.match(token) is not None
+    return bot_token(token)
 
 
 def head(token: str) -> str:

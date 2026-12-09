@@ -27,7 +27,7 @@ from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Zone
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import SELF, Link, acting, pressed, written
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.store import KIND, open_store
 from awgbot.bot.uipart import read
 from awgbot.common import timeouts
@@ -53,7 +53,7 @@ def _agent(sockdir: str, caps: tuple[str, ...] = ("server", "access")) -> Agent:
 
 
 def _link(sockdir: str, tg: Tg | None = None, *, ride: float = timeouts.LOCAL_RIDE) -> Link:
-    port = Port(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=INFO.bot_id,
+    port = UiPort(asyncio.get_running_loop(), db=open_store(Path(sockdir) / "ui"), bot=INFO.bot_id,
                 sessions=lambda: tg if tg is not None else Tg())
     port.named(INFO)
     return Link(port, path=_path(sockdir), pause=(0.01, 0.05), ride=ride)

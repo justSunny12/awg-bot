@@ -24,7 +24,7 @@ from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Port
+from awgbot.proto.types import KEY_PRINT_MAX, Port
 
 
 def _ctx(api: Api) -> Ctx:
@@ -77,7 +77,7 @@ class Asker:
         if st.get("phase") != "asked":
             return []
         fp = str(st.get("fp") or "")[:16]
-        return [Question(section="link", server_print=fp, link=LinkQ(key_print=fp, carries=self._carries()))]
+        return [Question(section="link", server_print=fp, link=LinkQ(key_print=fp[:KEY_PRINT_MAX], carries=self._carries()))]
 
     def answer(self, section: Section, server_print: Print, accept: bool) -> Answered:
         if section != "link":

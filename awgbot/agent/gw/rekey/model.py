@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import Max
+from awgbot.proto.types import KeyPrint
 
 Phase = Literal["asked", "ready", "switched", "back", "declined"]
 Auto = Literal["", "i1", "join"]
-KeyPrint = Annotated[str, Max(16)]               # `wire.gwchan.prints.key_fp`
 Box = Annotated[str, Max(65_536)]                # ящик `link_next.box` в сессии сопряжения (`wire.sas.seal`, hex)
 
 
@@ -39,5 +39,5 @@ DECLINED_KEEP_S: Final = 24 * 3600               # метка отказа: по
 TICK_S: Final = 10
 SETTINGS: Final = ()                             # порог «линк мёртв» — у `gw.host` (`LinkPeer.alive`)
 
-__all__ = ["ASKED_KEEP_S", "Auto", "Box", "DEAD_STEP_S", "DECLINED_KEEP_S", "KeyPrint", "Phase",
+__all__ = ["ASKED_KEEP_S", "Auto", "Box", "DEAD_STEP_S", "DECLINED_KEEP_S", "Phase",
            "Rekey", "SEARCH_S", "SEARCH_STEP_S", "SETTINGS", "SWITCH_S", "TICK_S"]

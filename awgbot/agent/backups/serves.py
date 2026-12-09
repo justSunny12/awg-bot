@@ -14,9 +14,10 @@ from awgbot.agent.backups.api import Api
 from awgbot.agent.backups.ops import Backups
 from awgbot.agent.backups.store import PROVISION
 from awgbot.agent.kernel.wiring import AssemblyError
-from awgbot.agent.slots.model import SlotId, Version
+from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.proto.types import Version
 
 
 def _own(api: Api) -> Backups:

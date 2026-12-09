@@ -12,20 +12,17 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.agent.wire.gwchan.doc import SectionName
+from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
 from awgbot.agent.wire.gwchan.snapshot import Heard
-from awgbot.proto.types import Addr4, Bytes, Hidden, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
+from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Net4, Port, Seconds, SysText
+from awgbot.proto.types import KeyPrint, Version
 
 # ── идентификаторы и слова ───────────────────────────────────────────────────
 SlotId = Annotated[int, Min(1), Max(64)]
 Label = Annotated[str, Max(32)]                          # подпись места; пусто — нет
 Name = Annotated[str, Max(64)]                           # имя устройства слота, как его назвал администратор
 JoinId = Annotated[str, Min(16), Max(16)]                # номер заявки сопряжения: 8 случайных байт, hex
-BotToken = Annotated[str, Min(20), Max(128), Hidden()]   # секрет на входе: не в журнал, отказы и идемпотентность
-Version = Annotated[str, Max(24)]                        # «5.0.0» или «5.0.0.1»
-Print = Annotated[str, Max(16)]                          # отпечаток раздела: 16 hex; пусто — заглушка
-KeyPrint = Annotated[str, Max(9)]                        # отпечаток пары ключей для сверки глазами: «ab12 cd34»
 Value = Annotated[str, Max(512)]                         # значение настройки обвязки (адреса, подсети, «0»/«1»)
 LanText = Annotated[str, Max(4096)]                      # подсети одним сообщением; пусто или «—» — убрать все
 Code = Annotated[str, Min(1), Max(16)]                   # код с экрана шлюза, как его ввёл человек
@@ -47,8 +44,8 @@ RekeyAuto = Literal["", "i1", "join"]                    # смена без в�
 RekeyFail = Literal["not_raised", "commit_failed", "timeout", "restart", "refused"]
 BotBad = Literal["form", "server", "taken", "refused"]   # чем токен не годится
 # устройство не годится слоту: чужое, занято слотом или открытой заявкой другого номера, двойник, без ключа;
-# последние три — отказ заведения нового устройства верным кодом (`devices.add`)
-DeviceBad = Literal["foreign", "busy", "twin", "no_key", "no_seat", "pool_full", "restart_pending"]
+# последние два — отказ заведения нового устройства верным кодом (`devices.add`)
+DeviceBad = Literal["foreign", "busy", "twin", "no_key", "no_seat", "pool_full"]
 # envelope.Broken + сессия: нет hello за срок, ключ не того слота, вытеснена второй сессией, ввод-вывод
 ChannelFault = Literal["too_long", "not_message", "damaged", "signature", "no_kind", "replay", "nonce",
                        "hello_timeout", "wrong_slot", "displaced", "io"]

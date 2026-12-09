@@ -97,7 +97,7 @@ def pressed(callback: str) -> str:
 
 def written(bot: int, chat: int, message: int) -> str:
     """Префикс ключей сообщения: `msg:<бот>:<чат>:<номер>`; `bot` — номер бота из своего `getMe`
-    (`Port.identity().bot_id`)."""
+    (`UiPort.identity().bot_id`)."""
     return f"msg:{bot}:{chat}:{message}"
 
 
@@ -181,7 +181,7 @@ class _Wire:
 
 
 class Link:
-    """Соединение бота с агентом. `port` — исполнитель порта интерфейса (`bot/api.py` `Port`); `pause` — отступ
+    """Соединение бота с агентом. `port` — исполнитель порта интерфейса (`bot/api.py` `UiPort`); `pause` — отступ
     переподключения (первый, последний); `ride` — сколько вызов ждёт поднятия соединения, считая от разрыва."""
 
     def __init__(self, port: telegram_api.Ui, *, path: str = AGENT_SOCK,

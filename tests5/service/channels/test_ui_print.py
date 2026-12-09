@@ -10,9 +10,11 @@ import os
 import pytest
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import PRINT_FORM, UiLoaded
+from awgbot.agent.channels.telegram.model import UiLoaded
+from awgbot.agent.channels.telegram.store import UI, Store
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import SHAPES, UiPrint
 
 from . import _make
 
@@ -76,7 +78,7 @@ def test_take_by_a_path_like_print_gives_no_part(tmp_path):
 def test_the_regular_take_and_taken_path_is_unchanged_and_a_repeat_is_quiet(tmp_path):
     st = _make.stand_tg(tmp_path)
     part = st.api.ui_put(_part(tmp_path))
-    assert PRINT_FORM.fullmatch(part.print), "агент выдал отпечаток не той формы, что требует договор"
+    assert SHAPES[UiPrint](part.print), "агент выдал отпечаток не той формы, что требует договор"
     assert os.read(st.api.ui_take(part.print), 100) == b"DUMMY-ui-part"
     st.api.ui_taken(part.print, UiLoaded(why=""))
     assert st.api.ui_pending() is None
@@ -101,9 +103,28 @@ def test_the_codec_passes_a_print_of_the_agents_form(method):
 
 @pytest.mark.parametrize("bad", ["../" * 10 + "db", "/" + "a" * 31, "A" * 32, "g" * 32, "a" * 30 + ".."])
 def test_a_print_of_the_right_length_but_not_hex_is_not_a_path(tmp_path, bad):
-    assert len(bad) == 32 and PRINT_FORM.fullmatch(bad) is None
+    assert len(bad) == 32 and not SHAPES[UiPrint](bad)
     st = _make.stand_tg(tmp_path)
     st.api.ui_put(_part(tmp_path))
     with pytest.raises(ApiError) as e:
         st.api.ui_take(bad)
     assert e.value.data.get("why") == "no_part"
+
+
+@pytest.mark.parametrize("method", ["ui_take", "ui_taken"])
+@pytest.mark.parametrize("bad", ["A" * 32, "ABCDEF0123456789" * 2, "g" * 32])
+def test_a_print_of_the_right_length_but_not_lower_hex_is_a_shape_refusal_of_the_codec(method, bad):
+    with pytest.raises(ApiError) as e:
+        _codec(method).decode_params(_wire(method, bad))
+    assert (e.value.name, e.value.data.get("why")) == ("invalid", "shape"), e.value
+
+
+def test_a_print_planted_in_the_own_record_is_no_path(tmp_path):
+    """Отпечаток из своей записи кодек не видел: не по форме — части нет, вне каталога ничего не тронуто."""
+    st = _make.stand_tg(tmp_path)
+    bait = _bait(tmp_path, "bot.db")
+    store = Store(st.kernel)
+    store.put(UI, {"parts": [{"print": "../bot.db"}, {"print": str(bait)}]})
+    assert st.api.ui_pending() is None, "отпечаток из записи стал путём вне каталога частей"
+    st.api.ui_put(_part(tmp_path))                     # новая часть снимает прежние — их файлы не трогаются
+    assert bait.read_bytes() == b"DUMMY-bait", "файл вне каталога частей удалён по отпечатку из записи"

@@ -251,6 +251,31 @@ def test_probe_without_a_bot_says_no_adapter(tmp_path):
     assert (err.name, err.data.get("why")) == ("failed", "no_adapter")
 
 
+def _refusing_bot(check: str) -> object:
+    """Бот на связи, которому Telegram токен не принял (`getme` — `failed{token}`)."""
+    ui = fake(telegram_api.Ui)
+
+    def refuse(token: str) -> BotIdentity:
+        raise ApiError("failed", {"why": "token", "check": check})
+    ui.answer_with("getme", refuse)
+    return ui
+
+
+@pytest.mark.parametrize("check", ["refused", "shape"])
+def test_probe_of_a_token_telegram_refused_is_a_token_refusal(tmp_path, check):
+    st = _make.stand_tg(tmp_path, ui=_refusing_bot(check))
+    err = _refusal(st.api.probe, TOKEN)
+    assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", check)
+
+
+def test_adapter_put_of_a_token_telegram_refused_writes_nothing(tmp_path, host):
+    st = _make.stand_tg(tmp_path, host=host, ui=_refusing_bot("refused"))
+    err = _refusal(st.api.adapter_put, TOKEN)
+    assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", "refused")
+    assert host.ops() == [] and host.secrets == [], "не принятый Telegram токен ушёл службе хоста"
+    assert st.api.adapter().on is False
+
+
 # ── порт очереди «диалог открыт» ─────────────────────────────────────────────
 
 def test_the_dialog_port_names_the_current_bot_and_none_without_it(tmp_path):

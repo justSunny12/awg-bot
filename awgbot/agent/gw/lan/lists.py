@@ -14,7 +14,7 @@ import logging
 
 from awgbot.agent.gw.lan import feeds
 from awgbot.agent.gw.lan.ctx import Ctx
-from awgbot.agent.gw.lan.model import FAILS_TO_TELL, Lists, ListsWhy
+from awgbot.agent.gw.lan.model import FAILS_TO_TELL, Lists, RefreshWhy
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -35,7 +35,7 @@ def lan_on(ctx: Ctx) -> bool | None:
 def refresh(ctx: Ctx, *, tell: bool = False) -> Lists:
     """Обновить списки сейчас (кнопка и такт); `tell` — такт: его провал, ставший `FAILS_TO_TELL`-м подряд, —
     событие."""
-    why: ListsWhy = ""
+    why: RefreshWhy = ""
     detail = ""
     with ctx.lists_lock:
         try:

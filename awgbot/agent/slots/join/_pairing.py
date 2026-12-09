@@ -28,7 +28,7 @@ from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, IfName, Net4
+from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Net4
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -177,8 +177,8 @@ class Pairing:
             if not rec.get("id"):
                 return
             with c.store.tx():
-                _rec.progress(c, "refused_release", rec, version=version[:24],
-                              need=need[:24])
+                _rec.progress(c, "refused_release", rec, version=version[:VERSION_MAX],
+                              need=need[:VERSION_MAX])
 
 
 __all__ = ["Pairing"]

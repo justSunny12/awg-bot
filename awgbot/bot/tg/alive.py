@@ -8,7 +8,7 @@
 она в пути, вторая не идёт. Агент не принял вызов — повтор на следующем ответе опроса, строка журнала — раз на
 причину (отказ на каждом ответе раз в 50 с иначе затопил бы журнал); принял — больше не зовётся до конца процесса.
 
-Связь с Telegram. Агент спрашивает бота «кто ты» (`Port.identity`) при привете и тактом монитора шлюза; ответ —
+Связь с Telegram. Агент спрашивает бота «кто ты» (`UiPort.identity`) при привете и тактом монитора шлюза; ответ —
 последнее, что бот знает о Telegram, а знает он это по запросам своего токена. Здесь — только смены: Telegram не
 принял токен (401, 404 на любой запрос, в том числе на `getMe`, которым диспетчер поднимает опрос) — `refused`;
 `UNREACHABLE_STREAK` сетевых неудач опроса подряд (сеть, срок, ответ 5xx, ответ фронта не JSON) — `unreachable`.
@@ -35,7 +35,7 @@ from aiogram.types import BotFullInfo
 from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot.agent import SELF, Link, acting
-from awgbot.bot.api import Port, ask
+from awgbot.bot.api import UiPort, ask
 from awgbot.proto.errors import RemoteError
 
 if TYPE_CHECKING:
@@ -76,7 +76,7 @@ class Alive(BaseRequestMiddleware):
     """Посредник запросов сессии бота: первый удачный ответ на `getUpdates` — отметка жизни агенту; смены связи с
     Telegram — порту интерфейса (`port.named`)."""
 
-    def __init__(self, link: Link, port: Port) -> None:
+    def __init__(self, link: Link, port: UiPort) -> None:
         self._updates: Final[Any] = link.of(updates_api.Api, "updates")
         self._port: Final = port
         self.done = False

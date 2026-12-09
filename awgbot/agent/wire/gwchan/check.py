@@ -16,10 +16,10 @@ from awgbot.agent.wire.gwchan.forms import PRIVATE_RANGES
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.ident import Entry, IdWireError, check_descriptor
+from awgbot.proto.types import bot_token
 
 ADMIN_IPS_MAX: Final = 64
 SUBNETS_MAX: Final = 64
-TOKEN_RE: Final = r"[0-9]{5,}:[A-Za-z0-9_-]{20,}"
 NAME_RE: Final = r"[A-Za-z0-9._-]{1,64}"
 HANDLE_RE: Final = r"[A-Za-z0-9_]{1,32}"
 _ABOUT: Final = ("key", "net", "value", "field", "why", "kind")      # поля данных «о чём» по старшинству
@@ -132,7 +132,7 @@ def check_bot(raw: Json) -> BotSec:
     if set(raw) != {"p", "token"}:
         raise CfgRefused("bot", "extra_key")
     token = raw.get("token")
-    if not isinstance(token, str) or _TOKEN.fullmatch(token) is None:
+    if not isinstance(token, str) or not bot_token(token):
         raise CfgRefused("bot", "bot_token")
     return BotSec(p=BOT_PROVIDER, token=token)
 
@@ -202,7 +202,6 @@ def check_join_box(raw: Json) -> Mapping[str, Json]:
 
 # ── общие проверки значений (их же берёт check_conf) ─────────────────────────
 HOST_RE: Final = re.compile(r"^[A-Za-z0-9.-]{1,253}\Z")      # `\Z`, а не `$`: тот пропускает перевод строки
-_TOKEN: Final = re.compile(TOKEN_RE + r"\Z")
 _NAME: Final = re.compile(NAME_RE + r"\Z")
 _HANDLE: Final = re.compile(HANDLE_RE + r"\Z")
 _LABEL_MAX: Final = 64

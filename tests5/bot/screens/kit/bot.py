@@ -32,7 +32,7 @@ from awgbot.agent.settings import api as settings_api
 from awgbot.bot import main as process, routers
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import loop as events_loop
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.handlers import home
 from awgbot.bot.middleware import Gate
 from awgbot.bot.store import Db, open_store
@@ -58,7 +58,7 @@ async def _no_sleep(_s: float) -> None:
 class StandBot:
     tg: Tg
     bot: Bot
-    port: Port
+    port: UiPort
     link: Link
     db: Db
     gate: Gate
@@ -137,7 +137,7 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
     assert bot is not None, "токен стенда не по форме"
     tg.bot = bot
     db = open_store(Path(folder) / "ui")
-    port = Port(asyncio.get_running_loop(), db=db, bot=bot.id, sessions=Tg)
+    port = UiPort(asyncio.get_running_loop(), db=db, bot=bot.id, sessions=Tg)
     port.named(AdapterInfo(provider="telegram", bot_id=bot.id, username=BOT_USERNAME, name="Test", ok=True))
     ui: Any = port                                       # порт исполняется частью, как у процесса (`main.py`)
     link = Link(ui, path=path, pause=PAUSE, ride=RIDE)

@@ -18,12 +18,13 @@ from dataclasses import replace
 from typing import Final, Literal, Mapping, Sequence
 
 from awgbot.agent.kernel.wiring import AssemblyError
-from awgbot.agent.slots.model import JoinRelease, SlotId, Version
+from awgbot.agent.slots.model import JoinRelease, SlotId
 from awgbot.agent.updates.api import Api
 from awgbot.agent.updates.model import REPO
 from awgbot.agent.updates.ops import Updates
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.proto.types import Version
 
 
 def _own(api: Api) -> Updates:

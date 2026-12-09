@@ -14,11 +14,11 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.types import Max, Min, Moment, Net4, Seconds, SysText
+from awgbot.proto.types import Count
 
 Domain = Annotated[str, Min(1), Max(253)]
 Entry = Annotated[str, Min(1), Max(253)]                 # запись личного списка, как ввёл человек (до разбора)
 SourceUrl = Annotated[str, Min(1), Max(2048)]
-Count = Annotated[int, Min(0)]
 
 Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
 Standing = Literal["alive", "unavailable", "dead", "unknown"]

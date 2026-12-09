@@ -16,7 +16,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
 from awgbot.agent.notify.eventq.model import Event
 from awgbot.bot.agent import Link
-from awgbot.bot.api import Port
+from awgbot.bot.api import UiPort
 from awgbot.bot.store import open_store
 from awgbot.bot.tg.pace import Pace
 from tests5.bot._agent import Agent
@@ -87,7 +87,7 @@ class Rig:
 
     async def __aenter__(self) -> "Rig":
         await self.agent.start()
-        port = Port(asyncio.get_running_loop(), db=open_store(Path(self.path).parent / "ui"), bot=INFO.bot_id,
+        port = UiPort(asyncio.get_running_loop(), db=open_store(Path(self.path).parent / "ui"), bot=INFO.bot_id,
                     sessions=lambda: Tg())
         port.named(INFO)
         self.link = Link(port, path=self.path, pause=(0.01, 0.05))

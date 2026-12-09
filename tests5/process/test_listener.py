@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.agent import serve
 from awgbot.agent.channels.telegram import api as telegram_api, serves as telegram_serves
-from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, Token, UiLoaded
+from awgbot.agent.channels.telegram.model import AdapterInfo, BotIdentity, UiLoaded
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.proto.dispatch import Dispatcher
@@ -28,7 +28,7 @@ from awgbot.proto.transport.bridge import Bridge
 from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.local import UnixServer, connect_unix
 from awgbot.proto.transport.peer import Peer
-from awgbot.proto.types import Fd
+from awgbot.proto.types import BotToken, Fd
 from tests5.roles._make import LIMIT_S, Rig
 
 
@@ -49,7 +49,7 @@ class FakeUi(telegram_api.Ui):
         return AdapterInfo(provider="telegram", bot_id=self.number, username=self.name.lower(), name=self.name,
                            ok=True)
 
-    def getme(self, token: Token) -> BotIdentity | None:
+    def getme(self, token: BotToken) -> BotIdentity | None:
         return None
 
     def ui_export(self) -> Fd:

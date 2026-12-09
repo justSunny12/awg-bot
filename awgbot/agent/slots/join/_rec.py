@@ -24,7 +24,7 @@ from awgbot.agent.slots.model import (JOIN_TRIES, SLOTS_MAX, BotIdent, Join, Joi
 from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto import events as ev
-from awgbot.proto.types import Addr4, Moment
+from awgbot.proto.types import VERSION_MAX, Addr4, Moment
 
 JOIN_TTL: Final = 3600              # с — команда живёт час: чтобы выполнить её сейчас, а не хранить (4.2.0)
 MAX_SESSIONS: Final = 10            # сессий сопряжения на заявку (4.2.0)
@@ -132,7 +132,7 @@ def view(ctx: Ctx, rec: Mapping[str, Json]) -> Join | None:
     jstate: JoinState = "waiting" if state == "waiting" else "connected" if state == "connected" else \
         "accepted" if state == "accepted" else "linked" if state == "linked" else "closing"
     return Join(slot=SlotId(slot), id=str(rec["id"]), kind=jkind, state=jstate, name=str(rec.get("name") or "")[:64],
-                row=ctx.store.rows.get(slot) is not None, version=str(rec.get("version") or "")[:24],
+                row=ctx.store.rows.get(slot) is not None, version=str(rec.get("version") or "")[:VERSION_MAX],
                 kit=bool(rec.get("kit")), expires_at=Moment(str(rec.get("expires") or "")), hosts=hosts(rec),
                 left=left(rec), bot_token=bool(rec.get("bot_at")), bot_me=_bot_me(rec))
 
