@@ -6,7 +6,8 @@
 нет; сервер сказал, что других шлюзов нет, — тоже (сверка и отправка при этом идут: канон хранит сервер и раздаст
 его шлюзу, который подключат позже); иначе — уйдёт сейчас (`online`) или при связи (`offline`). Правка прошла, а
 построчный итог помощника не прочитан — `Edited.unread`: исходы годных доменов не выдумываются, но и молча не
-пропадают.
+пропадают. Списки записаны, а набор адресов сразу не наполнен (`fill_skipped`) — `Edited.unfilled`: правка не
+отказ (файлы применены, серверу уходит), но и не молчаливое «добавлен».
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
             go.append(d)
     got: dict[str, DomainOutcome] = {}
     unread = False
+    unfilled = False
     with ctx.lock:
         if go:
             try:
@@ -56,6 +58,9 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
                     raise ApiError("busy", {"why": JOB})
                 broken = broken_of(ran.text) if ran.why in ("input_write", "write_reverted", "untouched") else ""
                 raise ApiError("failed", {"why": NOT_WRITTEN, "broken": broken, "detail": ran.text})
+            # списки записаны, а набор остался прежним: домен, перенесённый в туннель, ещё в наборе «напрямую», и его
+            # правило стоит раньше — без признака администратор видит обычное «добавлен» при трафике мимо VPN
+            unfilled = "fill_skipped" in ran.warns
             if result is not None:
                 got = {str(i.domain): i.outcome for i in result.items}
             else:
@@ -75,7 +80,7 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
     tail: Tail = ""
     if changed and standby is not False:          # сверка без VPN-транзита правок не находит
         tail = "online" if online else "offline"
-    return Edited(results=results, tail=tail, unread=unread)
+    return Edited(results=results, tail=tail, unread=unread, unfilled=unfilled)
 
 
 __all__ = ["edit"]

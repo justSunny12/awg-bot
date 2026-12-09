@@ -191,3 +191,36 @@ def test_the_canon_from_the_server_also_skips_non_domains(tmp_path):
     handler(part, "own_set")(body)
     for call in scene.calls("lan.domain_sync"):
         assert "https://b.example.org/x" not in (*call["vpn"], *call["ru"]), "не-домен канона ушёл помощнику"
+
+
+# ── набор адресов сразу не наполнен ──────────────────────────────────────────
+
+def test_a_skipped_fill_is_a_written_edit_with_the_unfilled_mark(tmp_path):
+    """Помощник записал списки, а набор не перестроил (`fill_skipped`): исходы по доменам и отправка серверу — как у
+    обычной правки, но признак `unfilled` стоит — иначе домен, перенесённый в туннель, молча идёт мимо VPN."""
+    scene = Scene(ru=("a.example.org",))
+    scene.warns["landomain"] = ("fill_skipped",)
+    st, scene, part = own_stand(tmp_path, scene)
+    synced(st, scene, part, {"a.example.org": "ru"})
+    before = len(scene.events())
+    edited = st.api.edit("add", ("a.example.org",))
+    assert edited.unfilled, "набор не наполнен — а итог как у обычной правки"
+    assert _outcomes(edited) == {"a.example.org": "added"} and edited.tail == "online"
+    assert [(d, k) for _, _, d, k in scene.events()[before:]] == [("a.example.org", "vpn")], \
+        "записанная правка не ушла серверу"
+
+
+@pytest.mark.parametrize("warns", [(), ("uplink_unseen",)], ids=["none", "other"])
+def test_no_unfilled_mark_without_the_skipped_fill(tmp_path, warns):
+    scene = Scene()
+    scene.warns["landomain"] = warns
+    st, _, _ = own_stand(tmp_path, scene)
+    assert st.api.edit("add", ("a.example.org",)).unfilled is False
+
+
+def test_only_non_domains_carry_no_unfilled_mark(tmp_path):
+    scene = Scene()
+    scene.warns["landomain"] = ("fill_skipped",)
+    st, scene, _ = own_stand(tmp_path, scene)
+    assert st.api.edit("add", ("bad domain!",)).unfilled is False
+    assert scene.calls("lan.domain_edit") == []

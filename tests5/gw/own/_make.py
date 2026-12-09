@@ -84,6 +84,7 @@ class Scene:
         self.own_sync = True                    # ложь — помощник старого образца: полного списка не умеет
         self.absent: set[str] = set()           # каких из двух файлов нет («vpn», «ru»): помощник видит остальные
         self.ends: dict[str, tuple[str, str | None]] = {}   # вид задания → (end, why)
+        self.warns: dict[str, tuple[str, ...]] = {}         # вид задания → предупреждения удачного исхода
         self.last: DomainEdit | None = None
         self.started: dict[str, str] = {}       # номер задания → вид
         self.fail: dict[str, HostRefused] = {}
@@ -212,7 +213,8 @@ class Scene:
         kind = self.started.get(id, "landomain")
         end, why = self.ends.get(kind, ("ok", None))
         how = ("done" if kind == "lanfill" else "done") if end == "ok" else None
-        ran = Ran(end=end, how=how, why=why, text="" if end == "ok" else "DUMMY")   # type: ignore[arg-type]
+        ran = Ran(end=end, how=how, why=why, text="" if end == "ok" else "DUMMY",   # type: ignore[arg-type]
+                  warns=self.warns.get(kind, ()) if end == "ok" else ())            # type: ignore[arg-type]
         return Job(id=id, kind=kind, ran=ran)                                       # type: ignore[arg-type]
 
     # ── журнал ───────────────────────────────────────────────────────────────
