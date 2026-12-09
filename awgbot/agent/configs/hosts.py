@@ -34,16 +34,20 @@ def own_host(self_host: str, server_host: str) -> str:
 
 
 def server_host_check(word: str) -> object:
-    """IP или доменное имя. «10.8.1.300» — опечатка в адресе, а не имя: цифры и точки проходят проверку
-    имени, и ссылка ушла бы в никуда."""
+    """IPv4 или доменное имя. «10.8.1.300» — опечатка в адресе, а не имя: цифры и точки проходят проверку
+    имени, и ссылка ушла бы в никуда. IPv6 — отказ: продукт выдаёт и слушает только IPv4, и адрес IPv6 в
+    ссылке дал бы конфигурацию, которая не подключится."""
     text = word
     if not text:
         raise invalid("$.value", EMPTY)
     try:
-        ipaddress.ip_address(text)
-        return text
+        ip = ipaddress.ip_address(text)
     except ValueError:
-        pass
+        ip = None
+    if ip is not None:
+        if ip.version == 4:
+            return text
+        raise invalid("$.value", HOST)
     if re.fullmatch(r"[0-9.]+", text):
         raise invalid("$.value", IP_TYPO)
     if _HOSTNAME.fullmatch(text):

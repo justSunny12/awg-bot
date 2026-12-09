@@ -942,13 +942,44 @@ seed_conf() {  # seed_conf [server|gateway] — шаблоны поставки 
     [[ "$copied" -eq 1 ]] && log "шаблоны настроек скопированы в $AGENT_CONF и $BOT_CONF" \
                           || log "настройки в $AGENT_CONF и $BOT_CONF уже есть — существующие файлы не трогаю"
 }
+host_ask() {  # host_ask VAR ПО_УМОЛЧАНИЮ — адрес сервера для пользователей с терминала; не по форме настройки — вопрос снова
+    # Проверка — та же, что у настройки (tools/host_word.py), а не разрешение имени: DNS может ещё не
+    # смотреть на хост. Проверку не удалось выполнить — ответ принимается как есть, как раньше принимал мастер
+    local _ha_v="$1" _ha_d="$2" _ha_a _ha_said _ha_rc
+    while :; do
+        ask _ha_a "Адрес сервера для подключения — IP или доменное имя" "$_ha_d"
+        _ha_rc=0; _ha_said="$(bot_tool tools.host_word "$_ha_a" 2>/dev/null)" || _ha_rc=$?
+        [[ "$_ha_rc" -eq 0 ]] && break
+        # Отказ формы — код 1 с причиной; код 1 без причины — упавший интерпретатор, а не ответ проверки
+        if [[ "$_ha_rc" -ne 1 || -z "$_ha_said" ]]; then
+            # пустой ответ не записывается и без проверки: прежний мастер его не принимал
+            if [[ -n "$_ha_a" ]]; then warn "адрес не проверен — записываю как введён"; break; fi
+            warn "адрес обязателен — повтори"; continue
+        fi
+        warn "$_ha_said — повтори"
+    done
+    printf -v "$_ha_v" '%s' "$_ha_a"
+}
 configure_topology_auto() {
-    # Свежая установка без вопросов: адрес хоста определяем сами, имя сервера
-    # берём дефолтное, порт с подсетью уже записал ensure_awg_server. Всё это
-    # правится потом в боте (Настройки → Сервер) и командой reconfigure —
-    # спрашивать об этом в первую минуту знакомства незачем.
-    local app="$AGENT_CONF/network.yaml" host name
+    # Свежая установка: адрес хоста определяем сами, имя сервера берём
+    # дефолтное, порт с подсетью уже записал ensure_awg_server. Спрашивается
+    # одно — адрес для пользователей, с определённым как ответом по Enter: за
+    # NAT определённый адрес чужой, а работающему по имени конфигурации нужны по
+    # имени с первой минуты — клиенты за сменой IP за именем не следуют. Без
+    # терминала и при записанном адресе (установка поверх прежних настроек) —
+    # без вопроса. Остальное правится в боте (Настройки → Сервер) и командой
+    # reconfigure.
+    local app="$AGENT_CONF/network.yaml" host name _said _rc=0
     host="$(yaml_get "$app" server_host)"
+    # Записанный адрес не по форме (IPv6, правка руками) агент отвергнет, и
+    # конфигурации останутся без адреса — с терминалом спрашиваем заново.
+    # Без терминала или без исполнимой проверки адрес остаётся, как прежде.
+    if [[ -n "$host" ]] && tty_here; then
+        _said="$(bot_tool tools.host_word "$host" 2>/dev/null)" || _rc=$?
+        if [[ "$_rc" -eq 1 && -n "$_said" ]]; then
+            warn "адрес сервера в настройках ($host): $_said — спрошу заново"; host=""
+        fi
+    fi
     if [[ -z "$host" ]]; then
         host="$(ip route get 1.1.1.1 2>/dev/null | grep -oP 'src \K[0-9.]+' || true)"
         # За 1:1 NAT (AWS, GCP, Oracle, Azure) локальный адрес приватный, а в
@@ -966,6 +997,7 @@ configure_topology_auto() {
         esac
         [[ -n "$host" ]] || host="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
         [[ -n "$host" ]] || { warn "внешний адрес не определился — спрошу"; configure_topology; return; }
+        if tty_here; then host_ask host "$host"; fi
         yaml_set "$app" server_host "\"$host\""
     fi
     name="$(yaml_get "$app" server_name)"
@@ -983,16 +1015,14 @@ configure_topology() {
     # адрес, с которого хост выходит в интернет (ip route get) — как подсказку.
     # Юзер подтверждает Enter'ом, правит (хост за NAT) или вводит доменное имя:
     # в ссылку идёт как есть (hostName), WireGuard резолвит DNS при коннекте.
+    # Ответ — по форме настройки (host_ask), как у свежей установки.
     # Приоритет дефолта: текущее значение из конфига (reconfigure не должен молча
     # затирать заданный домен/IP на автодетект) → автодетект IP (первичная установка).
     local detected host port cur_host
     cur_host="$(yaml_get "$app" server_host)"
     detected="$(ip route get 1.1.1.1 2>/dev/null | grep -oP 'src \K[0-9.]+' || true)"
     [[ -n "$cur_host" ]] && detected="$cur_host"
-    while :; do
-        ask host "Внешний IP ИЛИ доменное имя этого сервера (server_host)" "${detected}"
-        [[ -n "$host" ]] && break; warn "обязателен"
-    done
+    host_ask host "${detected}"
     yaml_set "$app" server_host "\"$host\""
 
     # Имя сервера — это description в vpn:// (видно в приложении Amnezia у пользователя).

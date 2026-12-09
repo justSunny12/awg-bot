@@ -54,15 +54,19 @@ def key_ok(key: str) -> bool:
 # ── формы слова ──────────────────────────────────────────────────────────────
 
 def _host(text: str) -> None:
-    """IP или доменное имя. «10.8.1.300» — опечатка в адресе, а не имя: цифры и точки проходят
-    проверку имени, и ссылка ушла бы в никуда."""
+    """IPv4 или доменное имя. «10.8.1.300» — опечатка в адресе, а не имя: цифры и точки проходят
+    проверку имени, и ссылка ушла бы в никуда. IPv6 — отказ: продукт выдаёт и слушает только IPv4.
+    Тот же приговор у проверки адреса сервера модулем конфигураций — их сверяет общая таблица тестов."""
     if not text:
         raise Bad(EMPTY)
     try:
-        ipaddress.ip_address(text)
-        return
+        ip = ipaddress.ip_address(text)
     except ValueError:
-        pass
+        ip = None
+    if ip is not None:
+        if ip.version == 4:
+            return
+        raise Bad(HOST)
     if re.fullmatch(r"[0-9.]+", text):
         raise Bad(IP_TYPO)
     if not _HOSTNAME.fullmatch(text):

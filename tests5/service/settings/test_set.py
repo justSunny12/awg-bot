@@ -62,6 +62,8 @@ def test_after_the_write_the_owner_reacts_and_the_interfaces_get_a_signal(st):
     (_make.TARGET, "10.8.1.300", "ip_typo"),
     (_make.PEER, "10.8.1.300", "address"),
     (_make.TARGET, "не адрес!", "host"),
+    (_make.TARGET, "2001:db8::1", "host"),
+    (_make.TARGET, "fe80::1%eth0", "host"),
     (mail_model.RESUME_ADDRESS, "not-a-mail", "address"),
 ])
 def test_a_value_out_of_the_declaration_is_refused_and_nothing_changes(st, decl, text, why):

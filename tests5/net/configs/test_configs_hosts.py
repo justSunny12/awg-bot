@@ -13,6 +13,7 @@ import pytest
 from awgbot.agent.access.model import HANDS
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.configs import model as configs_model
+from awgbot.proto.errors import ApiError
 from tests5.net._rules import Want, problems
 
 from . import _make
@@ -90,3 +91,16 @@ def test_the_server_serves_every_operation_and_the_gateway_none():
     assert configs_api.SERVED == {
         "server": frozenset(WANT), "gateway": frozenset(),
     }
+
+
+@pytest.mark.parametrize("word", ["2001:db8::1", "::1", "fe80::1%eth0", "::ffff:192.0.2.1"])
+def test_the_address_setting_refuses_ipv6(tmp_path, word):
+    check = _st(tmp_path).built.setting_checks["app.network.server_host"]
+    with pytest.raises(ApiError) as e:
+        check(word)
+    assert (e.value.name, e.value.data.get("why")) == ("invalid", "host")
+
+
+@pytest.mark.parametrize("word", ["203.0.113.7", "vpn.example.org"])
+def test_the_address_setting_takes_ipv4_and_a_name(tmp_path, word):
+    assert _st(tmp_path).built.setting_checks["app.network.server_host"](word) == word
