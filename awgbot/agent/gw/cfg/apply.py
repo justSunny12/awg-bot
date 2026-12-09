@@ -19,7 +19,7 @@ import ipaddress
 import logging
 from typing import Final, Mapping, Sequence
 
-from awgbot.agent.gw.cfg import reply, sections, uplink
+from awgbot.agent.gw.cfg import owed, reply, sections, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SectionState
 from awgbot.agent.gw.cfg.reply import Outcome
@@ -44,13 +44,16 @@ _FIXED: Final = (("Interface", "PrivateKey"), ("Peer", "PublicKey"), ("Peer", "P
 
 
 def apply(ctx: Ctx, body: Body) -> None:
-    """Слово `cfg`: применить и поставить ответ в очередь канала."""
-    out = run(ctx, body)
-    reply.queue(ctx, out.ack())
+    """Слово `cfg`: применить и поставить ответ в очередь канала. Досказ такта за прежний документ (`owed.py`) не
+    встаёт между: замок порядка ответов — на всё применение."""
+    with ctx.memory.answering:
+        out = run(ctx, body)
+        reply.queue(ctx, out.ack())
 
 
 def run(ctx: Ctx, body: Body) -> Outcome:
     raw = doc.parse(body)
+    owed.drop_other(ctx, str(raw.hash))
     out = Outcome(gen=raw.gen, digest=raw.hash)
     try:
         bare = ctx.join.phase() in BARE
@@ -75,6 +78,7 @@ def run(ctx: Ctx, body: Body) -> Outcome:
                                    allowed=_allowed(raw.env, cidr, _iface_nets(ctx)))
     except check.CfgRefused as e:
         _rejected(ctx, out, e)
+        owed.drop_same(ctx, str(raw.hash))                # окончательный ответ без долга
         return out
     env = got.env
     assert env is not None                                # проверка документа без раздела env не пропускает
@@ -82,7 +86,8 @@ def run(ctx: Ctx, body: Body) -> Outcome:
     name = sections.server(ctx, out, got.server.name if got.server is not None else None)
     if not sections.env_link(ctx, out, env, got.link):
         # временный отказ: в ответе — только он, остальное сервер пришлёт тем же документом
-        return Outcome(gen=out.gen, digest=out.digest, failed=dict(out.failed), retry=True)
+        owed.pending(ctx, out, got.link is not None)
+        return Outcome(gen=out.gen, digest=out.digest, failed=dict(out.failed), retry=True, owed=out.owed)
     sections.mail(ctx, out, got.mail)
     sections.admin(ctx, out, got.admin)
     late = got.bot is not None and got.uplink is not None and _no_uplink(ctx) and ctx.join.fresh_uplink()
@@ -146,11 +151,10 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         rec["sections"] = [[s, st] for s, st in states]
         if out.bot_memo is not None:
             rec["bot"] = dict(out.bot_memo)
+        owed.decided(rec, out, got.link is not None)
         ctx.store.doc_put(rec)
         if (changed or out.notes) and not quiet:
-            notes: list[dict[str, str]] = [{"code": n.code, **({"os": n.detail} if n.detail else {}),
-                                            **({"names": ", ".join(n.names)} if n.names else {})}
-                                           for n in out.notes]
+            notes = [reply.note_fields(n) for n in out.notes]
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": changed, "notes": notes})
 
 

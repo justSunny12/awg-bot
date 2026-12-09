@@ -132,6 +132,7 @@ evt_gateway_uplink_down: Final = "evt_gateway_uplink_down"
 evt_gateway_uplink_emergency_applied: Final = "evt_gateway_uplink_emergency_applied"
 evt_gateway_uplink_rollback_failed: Final = "evt_gateway_uplink_rollback_failed"
 evt_gateway_uplink_rolled_back: Final = "evt_gateway_uplink_rolled_back"
+evt_gateway_uplink_unreverted: Final = "evt_gateway_uplink_unreverted"
 evt_gateway_uplink_up: Final = "evt_gateway_uplink_up"
 
 # ── regionalRouting ───────────────────────────────────────────────────────────
@@ -288,6 +289,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_uplink_emergency_applied: (),
     evt_gateway_uplink_rollback_failed: ("interrupted", "deferred"),
     evt_gateway_uplink_rolled_back: ("interrupted", "deferred"),
+    evt_gateway_uplink_unreverted: (),
     evt_gateway_uplink_up: (),
     evt_regionalRouting_access_granted: (),
     evt_regionalRouting_access_revoked: (),

@@ -117,6 +117,13 @@ def token_apply_failed(link: str, why: str, os: str = "") -> str:
     return lines(head, os)
 
 
+def uplink_unreverted(link: str, os: str = "") -> str:
+    """Аплинк после «Применить» на шлюзе не поднялся, и прежний не вернулся: бот шлюза молчит не по своей воле;
+    `os` — строка текста системы."""
+    return lines(f"🔴 {link}: новый конфиг аплинка не поднялся, а прежний не вернулся — у шлюза может не быть выхода "
+                 "в интернет, его бот может молчать. Проверь шлюз: <code>sudo awg-bot status</code>", os)
+
+
 def installed(display: str, bot: str = "") -> str:
     """Шлюз вышел на связь: агент стоит, канал поднят; `bot` — строка «Бот шлюза»
     разметкой (ссылка на его чат), пусто — без неё."""
@@ -301,6 +308,11 @@ def _uplink_declined(s: Shown) -> str:
 @template(ev.evt_gateway_token_apply_failed)
 def _token_apply_failed(s: Shown) -> str:
     return token_apply_failed(_link(s), cfg_why(text(s, "reason")), os_line(s))
+
+
+@template(ev.evt_gateway_uplink_unreverted)
+def _uplink_unreverted(s: Shown) -> str:
+    return uplink_unreverted(_link(s), os_line(s))
 
 
 @template(ev.evt_gateway_installed)

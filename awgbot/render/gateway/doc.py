@@ -18,7 +18,7 @@ from typing import Callable, Final, Iterable, Mapping
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, TemplateFn, template
 from awgbot.render.gateway.why import cfg_why, uplink_why
-from awgbot.render.words import esc, esc_q, items, lines, os_line, text
+from awgbot.render.words import OS_SHOWN, esc, esc_q, items, lines, os_line, text
 
 # ── документ конфигурации ────────────────────────────────────────────────────
 
@@ -69,8 +69,13 @@ def rejected(why: str) -> str:
 
 def env_failed(sections: Iterable[str], error: str) -> str:
     """Окружение и линк одной транзакцией не применились — вернул прежнюю."""
+    return _env_failed(sections, esc(error))
+
+
+def _env_failed(sections: Iterable[str], why: str) -> str:
+    """`why` — причина разметкой."""
     return (f"⚠️ Сервер AWG прислал конфигурацию шлюза ({names(sections)}), "
-            f"но она не применилась: {esc(error)}. Вернул прежнюю")
+            f"но она не применилась: {why}. Вернул прежнюю")
 
 
 def unreverted_left(sections: Iterable[str]) -> str:
@@ -88,10 +93,14 @@ def unreverted_left(sections: Iterable[str]) -> str:
 def env_unreverted(sections: Iterable[str], error: str) -> str:
     """Окружение и линк не применились, и прежнее не вернулось: «вернул прежнюю» было бы неправдой. Хвост про
     связь — только когда не вернулся линк: по нему идёт канал к серверу."""
+    return _env_unreverted(sections, esc(error))
+
+
+def _env_unreverted(sections: Iterable[str], why: str) -> str:
     got = list(sections)
     left = unreverted_left(got)
     tail = "Загляни в «🩺 Здоровье»" + ("; связь с сервером AWG может пропасть" if "link" in got else "")
-    return (f"🔴 Сервер AWG прислал конфигурацию шлюза, но она не применилась: {esc(error)}. "
+    return (f"🔴 Сервер AWG прислал конфигурацию шлюза, но она не применилась: {why}. "
             f"Вернуть прежнюю не удалось" + (f" — на шлюзе {left}" if left else "") + f". {tail}")
 
 
@@ -117,7 +126,15 @@ def mail_failed(why: str, tail: str) -> str:
 
 def token_failed(error: str) -> str:
     """Бот на прежнем токене может быть жив (токен другого бота) — сказать."""
-    return f"⚠️ Токен бота с сервера AWG не применён: {esc(error)}"
+    return _token_failed(esc(error))
+
+
+def _token_failed(why: str) -> str:
+    return f"⚠️ Токен бота с сервера AWG не применён: {why}"
+
+
+# итог, ждавший долга перевыставления обвязки, сложился: такт перевыставил обвязку, отказ выше закрыт
+ENV_SETTLED: Final = "✅ Конфигурация шлюза с сервера AWG применена: обвязка перевыставлена"
 
 
 
@@ -173,12 +190,13 @@ def _keys(listed: str) -> list[str]:
     return [k for k in listed.split(", ") if k]
 
 
-# Пояснение итога по коду: (текст системы, о чём — имена строчными) → строка. Причину
-# шлюз вставлял прямо в строку — так и остаётся; пустая причина — общее «ошибка», как у
-# отказа аплинка и почты.
+# Пояснение итога по коду: (текст системы, о чём — имена строчными) → строка. Причины словами
+# нет — текст системы прямо в строке, как прежде; пустой — общее «ошибка», как у отказа
+# аплинка и почты.
 _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
     "env_failed": lambda why, keys: env_failed(keys, why or "ошибка"),
     "env_unreverted": lambda why, keys: env_unreverted(keys, why or "ошибка"),
+    "env_settled": lambda why, keys: ENV_SETTLED,
     "mail_ok": lambda why, keys: MAIL_OK,
     "mail_check_failed": lambda why, keys: mail_failed(mail_why(why), MAIL_FIX_TAIL),
     "bot_failed": lambda why, keys: token_failed(why or "ошибка"),
@@ -194,14 +212,43 @@ _NOTES: Final[dict[str, Callable[[str, list[str]], str]]] = {
 }
 
 
+# Пояснение с причиной (`reason`, `key`, `n`): (причина разметкой, о чём — имена) → строка; слова причины — по
+# своему перечню кодов (документ — `cfg_why`, обвязка аплинка — `uplink_why`)
+_CAUSED: Final[dict[str, tuple[Callable[[str, str, int], str], Callable[[str, list[str]], str]]]] = {
+    "env_failed": (cfg_why, lambda why, keys: _env_failed(keys, why)),
+    "env_unreverted": (cfg_why, lambda why, keys: _env_unreverted(keys, why)),
+    "bot_failed": (cfg_why, lambda why, keys: _token_failed(why)),
+    "uplink_refused": (lambda c, k, n: uplink_why(c), lambda why, keys: _uplink_refused_words(why)),
+    "uplink_revert_failed": (lambda c, k, n: uplink_why(c), lambda why, keys: _uplink_revert_failed_words(why)),
+}
+
+
+def _cause(words: str, os_text: str) -> str:
+    """Причина словами и текст системы следом в скобках моноширинно: пояснение — одна строка итога."""
+    if not os_text:
+        return words
+    cut = os_text if len(os_text) <= OS_SHOWN else os_text[:OS_SHOWN - 1] + "…"
+    return f"{words} (<code>{html.escape(cut, quote=False)}</code>)"
+
+
 def note_line(note: object) -> str:
-    """Строка пояснения `{code, os?, names?}`; незнакомый код или не запись — пусто."""
+    """Строка пояснения `{code, os?, names?, reason?, key?, n?}`; незнакомый код или не запись — пусто. Причина
+    названа и слова у неё есть — словами; иначе — как прежде, текстом системы."""
     if not isinstance(note, Mapping):
         return ""
-    words = _NOTES.get(str(note.get("code") or ""))
-    if words is None:
+    code = str(note.get("code") or "")
+    os_text, keys = str(note.get("os") or "").strip(), _keys(str(note.get("names") or ""))
+    caused = _CAUSED.get(code)
+    reason = str(note.get("reason") or "")
+    if caused is not None and reason:
+        n = note.get("n")
+        words = caused[0](reason, str(note.get("key") or ""), n if isinstance(n, int) and not isinstance(n, bool) else 0)
+        if words:
+            return caused[1](_cause(words, os_text), keys)
+    plain = _NOTES.get(code)
+    if plain is None:
         return ""
-    return words(str(note.get("os") or "").strip(), _keys(str(note.get("names") or "")))
+    return plain(os_text, keys)
 
 
 @template(ev.evt_gateway_cfg_applied)

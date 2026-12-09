@@ -25,6 +25,7 @@ from awgbot.agent.gw.host.model import Recovered, UplinkPut
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import prints
 from awgbot.agent.wire.gwchan.doc import Print, UplinkConf
+from awgbot.agent.wire.gwchan.reasons import Reason
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
@@ -81,10 +82,56 @@ def verdict(ctx: Ctx, have: UplinkConf | None, want: UplinkConf) -> tuple[Uplink
     return "ask", server
 
 
-def recover_note(ctx: Ctx, out: Outcome) -> None:
+def recover_note(ctx: Ctx, out: Outcome) -> Recovered | None:
     got = _recover(ctx)
     if got is not None:
+        _settled(ctx)
         out.note("uplink_recovered" if got.ok else "uplink_recover_failed", got.back_detail)
+    return got
+
+
+def rolled(ctx: Ctx) -> None:
+    """Первый шаг такта — до снятия потерявших смысл вопросов: прерванная или отложенная транзакция аплинка назад
+    (исход событием), после неё вопрос — о стоящем теперь; отпечаток, ждущий перечитывания (`decide.BACK`), —
+    перечитать."""
+    got = _recover(ctx)
+    if got is None:
+        w = ctx.store.wait().get("uplink")
+        if w is not None and w.get(decide.BACK):
+            _settled(ctx)
+        return
+    _settled(ctx)
+    variant = "interrupted" if got.interrupted else "deferred"
+    ctx.events.emit(ev.evt_gateway_uplink_rolled_back if got.ok else ev.evt_gateway_uplink_rollback_failed, variant)
+
+
+def _settled(ctx: Ctx) -> None:
+    """Откат исполнен: вопрос (если висит) — о том, что стоит теперь; прежний не вернулся — человек решает заново."""
+    decide.uplink_after(ctx, _standing_print(ctx))
+
+
+def after(ctx: Ctx, was: bool, state: str = "", server: Print = "") -> None:
+    """Вопрос об аплинке после `uplink_put`, не вставшего (`state` — исход; пусто — отказ исключением). `was` —
+    журнал отката стоял до вызова (`decide.uplink_pending`, прочитанный перед ним).
+
+    Прежний не вернулся (`revert_failed`) — вопрос о том, что стоит теперь (иначе ближайшее сравнение сняло бы его
+    как правку руками, а сервер, ждущий ответа, документ не повторил бы). Любой другой исход: транзакция сама доводит
+    стоявший журнал, и прежний мог не вернуться, а свой исход она говорит о новом конфиге (`reverted`, `refused`,
+    занятость) — журнал стоял и его больше нет, значит вопрос о стоящем теперь. Журнала не было — транзакция
+    отката не доводила и стоящее не тронула: ни чтений хоста, ни базы. Журнал стоит (откат отложен) — ничего: пока
+    он стоит, сравнения нет (`decide.stale`), доведёт такт."""
+    if state == "revert_failed":
+        decide.uplink_after(ctx, _standing_print(ctx), server)
+    elif was and not decide.uplink_pending(ctx):
+        _settled(ctx)
+
+
+def _standing_print(ctx: Ctx) -> Print | None:
+    try:
+        return standing.mine(ctx, "uplink")
+    except (HostRefused, ApiError) as e:
+        log.info("шлюз: стоящий аплинк после отката не прочитан: %s", e)
+        return None
 
 
 def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
@@ -92,7 +139,9 @@ def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
     if want is None:
         decide.release(ctx, "uplink", "server")
         return
-    recover_note(ctx, out)
+    if recover_note(ctx, out) is None and decide.uplink_pending(ctx):
+        _undone(ctx, out, want)
+        return
     try:
         have = standing.uplink(ctx)
     except (HostRefused, ApiError) as e:
@@ -114,6 +163,24 @@ def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
     else:
         decide.hold(ctx, "uplink", decide.uplink_value(want), mine, server, out.gen, out.digest)
         out.wait["uplink"] = server
+
+
+def _undone(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
+    """Журнал отката стоит и сейчас (замки службы хоста заняты): на диске может быть ещё новый конфиг, и сравнение
+    сказало бы «то же» о том, что откат вот-вот уберёт. Вопрос висит — раздел ждёт: вопрос о присланном значении с
+    отпечатком стоящего при вопросе, сравнит такт после отката. Вопроса нет — сравнивать не с чем: обвязка занята,
+    сервер повторит. Откат успел исполниться между чтениями — вопрос о стоящем теперь (такт мог перевесить его раньше
+    этой записи)."""
+    w, _raw = decide.held(ctx, "uplink")
+    if w is None:
+        out.failed["uplink"] = reply.reason("busy", k="applying")
+        out.retry = True
+        return
+    server = prints.uplink_print(want)
+    decide.hold(ctx, "uplink", decide.uplink_value(want), str(w.get("mine") or ""), server, out.gen, out.digest)
+    out.wait["uplink"] = server
+    if not decide.uplink_pending(ctx):
+        _settled(ctx)
 
 
 def _keys(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
@@ -142,15 +209,22 @@ def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf, how:
     поднят, DNS, откат отложен — раздел ждёт как вопрос (заданный заново), исход — пояснением итога; аварийную
     попытку повторит такт. Пауза аварийных попыток отсчитывается, только если транзакция шла."""
     same = same_device(have, want)
+    # журнал мог встать после проверки раздела — читаем перед самым вызовом. До замка транзакции остаются
+    # миллисекунды (имя интерфейса аплинка: строки юнита, состояние, опрос интерфейсов); чужая транзакция, целиком
+    # прошедшая в них, не видна, но оставить журнал она может, только отложив свой откат, — это несколько отказов
+    # подряд
+    was = decide.uplink_pending(ctx)
     try:
         put = ctx.host.uplink_put(want, fresh=how == "fresh")
     except ApiError as e:
         log.info("шлюз: конфиг аплинка с сервера не поставлен — ждёт как вопрос: %s", e)
         _wait(ctx, out, want, mine, server, "uplink_busy" if e.name == "busy" else "uplink_refused")
+        after(ctx, was)
         return
     except HostRefused as e:
         log.info("шлюз: конфиг аплинка с сервера не поставлен — ждёт как вопрос: %s", e)
         _wait(ctx, out, want, mine, server, "uplink_refused", e.refusal.detail)
+        after(ctx, was)
         return
     if how == "emergency":
         ctx.memory.emergency_at = ctx.monotonic()
@@ -163,7 +237,10 @@ def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf, how:
             _first_uplink(ctx)
         return
     _wait(ctx, out, want, mine, server, _NOT_UP[put.state],
-          put.detail if put.state in ("refused", "reverted") else put.back_detail or put.detail)
+          put.detail if put.state in ("refused", "reverted") else put.back_detail or put.detail,
+          _code(put.why) if put.state == "refused" else
+          (_code(put.back_why) or _code(put.why)) if put.state == "revert_failed" else "")
+    after(ctx, was, put.state, server)
 
 
 _NOT_UP: Final[Mapping[str, DocNote]] = {"refused": "uplink_refused", "reverted": "uplink_reverted",
@@ -172,8 +249,9 @@ _NOT_UP: Final[Mapping[str, DocNote]] = {"refused": "uplink_refused", "reverted"
 
 
 def _wait(ctx: Ctx, out: Outcome, want: UplinkConf, mine: Print, server: Print, code: DocNote,
-          detail: str = "") -> None:
-    out.note(code, detail)
+          detail: str = "", why: str = "") -> None:
+    """`why` — код причины обвязки (у невернувшегося — почему не вернулся прежний); пусто — не назван."""
+    out.note(code, detail, why=Reason(c=why) if why else None)
     decide.hold(ctx, "uplink", decide.uplink_value(want), mine, server, out.gen, out.digest, force=True)
     out.wait["uplink"] = server
 
@@ -221,13 +299,9 @@ def _say_failed(ctx: Ctx, put: UplinkPut) -> None:
 
 
 def tick(ctx: Ctx) -> None:
-    """Такт: прерванная транзакция — назад (исход событием); вопрос об аплинке висит, а аплинк мёртв по своему
-    наблюдению — аварийно (не чаще `EMERGENCY_GAP_S`, не при памятке «оставить своё»), ответ серверу — в очередь."""
-    got = _recover(ctx)
-    if got is not None:
-        variant = "interrupted" if got.interrupted else "deferred"
-        ctx.events.emit(ev.evt_gateway_uplink_rolled_back if got.ok else ev.evt_gateway_uplink_rollback_failed,
-                        variant)
+    """Такт после отката (`rolled`) и снятия потерявших смысл вопросов: вопрос об аплинке висит, а аплинк мёртв по
+    своему наблюдению — аварийно (не чаще `EMERGENCY_GAP_S`, не при памятке «оставить своё»), ответ серверу — в
+    очередь."""
     dead = observe(ctx)
     wait, raw = decide.held(ctx, "uplink")
     want = decide.uplink_of(raw)
@@ -244,14 +318,17 @@ def tick(ctx: Ctx) -> None:
     except (HostRefused, ApiError):
         have = None
     same = same_device(have, want)
+    was = decide.uplink_pending(ctx)
     try:
         put = ctx.host.uplink_put(want, wait=0)           # такт замка обвязки не ждёт
     except (HostRefused, ApiError) as e:
         log.info("шлюз: аварийная постановка аплинка — не сейчас: %s", e)
+        after(ctx, was)
         return
     ctx.memory.emergency_at = ctx.monotonic()
     if put.state != "applied":
         _say_failed(ctx, put)
+        after(ctx, was, put.state, server)
         return                                            # вопрос висит, попытка повторится
     with ctx.store.tx():
         # пока ставили, вопрос мог смениться: другой документ с другим аплинком — его вопрос не снимаем и «применено»
@@ -273,4 +350,5 @@ def tick(ctx: Ctx) -> None:
     reply.one(ctx, gen if isinstance(gen, int) else 0, str(digest or ""), "uplink", applied=True)
 
 
-__all__ = ["UplinkVerdict", "observe", "recover_note", "same_device", "section", "tick", "verdict"]
+__all__ = ["UplinkVerdict", "after", "observe", "recover_note", "rolled", "same_device", "section", "tick",
+           "verdict"]

@@ -52,6 +52,20 @@ class Api(Protocol):
 
     @read
     @internal
+    def owed(self) -> bool:
+        """Стоит ли долг перевыставления обвязки: память процесса поверх базы — база читается один раз за жизнь
+        процесса, хост не читается. Зовёт `gw.cfg` тактом (ответ, ждавший долга). Мгновенная."""
+
+    @read
+    @internal
+    def uplink_pending(self) -> bool:
+        """Стоит ли журнал транзакции аплинка, которую ещё откатывать (прервана перезапуском, откат отложен или
+        транзакция идёт сейчас): на диске тогда может стоять новый конфиг, и сравнивать стоящее с прежним нельзя.
+        Журнал зафиксированной транзакции, который не убрался, — не в счёт. Только база, хост не читается. Зовёт
+        `gw.cfg` (вопрос об аплинке и раздел документа). Мгновенная."""
+
+    @read
+    @internal
     def issued(self) -> Moment | None:
         """Метка выпуска применённого: старшая из своего ключа и метки хоста (`link.gw_issued`). Хост."""
 
@@ -245,8 +259,8 @@ class Api(Protocol):
         перенесено ли. Зовёт `gw.keep`. Мгновенная."""
 
 
-_ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "unit", "env", "link_conf", "uplink_conf",
-                         "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
+_ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "owed", "uplink_pending", "probe", "unit", "env", "link_conf",
+                         "uplink_conf", "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
                          "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})
 SERVED: Final = {"gateway": _ALL}

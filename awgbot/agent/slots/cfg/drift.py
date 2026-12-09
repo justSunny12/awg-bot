@@ -98,14 +98,19 @@ def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
 
 
 def _failed(ctx: Ctx, slot: int) -> tuple[Mapping[str, object], Collection[str], bool]:
-    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), с причинами, те из них, чьё
-    прежнее значение он не вернул, и окончательный ли это ответ на текущий документ; иначе пусто и `False`."""
+    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ), с причинами, те из них
+    (`env`, `link`), чьё прежнее значение он не вернул, и окончательный ли это ответ на текущий документ; иначе пусто
+    и `False`. Невернувшийся аплинк сюда не идёт: о нём своё событие (`ack.py`), а здесь он держал бы отбой
+    расхождения обвязки."""
     was = cfg_doc.ack(ctx, slot)
     _gen, digest = cfg_doc.gen(ctx, slot)
     failed, back = was.get("failed"), was.get("unreverted")
     if not was or was.get("retry") or was.get("hash") != digest or not isinstance(failed, dict):
         return {}, (), False
-    return dict(failed), {str(s) for s in back if s in failed} if isinstance(back, list) else set(), True
+    return dict(failed), {str(s) for s in back if s in failed and s in _BACK} if isinstance(back, list) else set(), True
+
+
+_BACK: Final = ("env", "link")                           # чьё невернувшееся — дело расхождения
 
 
 # чья причина называется: документ отвергнут целиком, иначе отказ транзакции env + link (он один на оба раздела)

@@ -13,7 +13,7 @@ from typing import Final, Mapping, NoReturn
 
 from awgbot.agent.gw.ask.model import (APPLYING, STALE, AdminQ, Answered, Binding, MailPart, MailQ, NotApplied,
                                        Question, UplinkQ)
-from awgbot.agent.gw.cfg import decide, reply, sections, standing
+from awgbot.agent.gw.cfg import decide, reply, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import Asked
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, BindingRef
@@ -127,18 +127,24 @@ def _uplink(ctx: Ctx, raw: object, gen: int, digest: str) -> Answered:
     up = decide.uplink_of(raw)
     if up is None:
         _stale()
+    was = decide.uplink_pending(ctx)
     try:
         put = ctx.host.uplink_put(up)
     except ApiError as e:
+        uplink.after(ctx, was)
         if e.name == "busy":                              # обвязка занята — ничего не тронуто, вопрос остаётся
             raise ApiError("busy", {"why": APPLYING}) from None
         raise
     if put.state == "applied":
         _done(ctx, "uplink", gen, digest)
         return Answered(section="uplink", accepted=True)
-    # прежний на месте или новый стоит — вопрос отслужил; серверу — отказ с причиной
-    decide.release(ctx, "uplink", "answered")
-    reply.one(ctx, gen, digest, "uplink", failed=reply.uplink_why(put))
+    if put.state != "revert_pending":
+        # прежний на месте или новый стоит — вопрос отслужил; серверу — отказ с причиной, а не вернулся прежний —
+        # и признаком: бот шлюза без аплинка до человека не дотянется, сказать может только сервер
+        decide.release(ctx, "uplink", "answered")
+        reply.one(ctx, gen, digest, "uplink", failed=reply.uplink_why(put), unreverted=put.state == "revert_failed")
+    # откат отложен (доведёт такт): вернулся ли прежний, ещё не факт — вопрос остаётся (пока журнал отката стоит,
+    # стоящее с ним не сравнивается), серверу ничего (у него `wait`)
     raise ApiError("failed", {"why": _NOT_APPLIED.get(put.state, "uplink_refused"), "detail": sys_text(put.detail),
                               "back_detail": sys_text(put.back_detail)})
 

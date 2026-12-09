@@ -64,6 +64,12 @@ class GwHost:
     def issued(self) -> Moment | None:
         return self._issued.issued()
 
+    def owed(self) -> bool:
+        return self._rs.owed()
+
+    def uplink_pending(self) -> bool:
+        return self._uplink.pending()
+
     # ── чтения живьём ───────────────────────────────────────────────────────
     def probe(self) -> Probe:
         self._walk.mark = self._rs.lock.mark()

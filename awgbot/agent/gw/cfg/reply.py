@@ -13,7 +13,7 @@ from typing import Final, Literal, Mapping
 
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import DocNote, Note
-from awgbot.agent.gw.host.model import UPLINK_PROBE_S, ApplyBack, Applied, UplinkPut
+from awgbot.agent.gw.host.model import LINK_PROBE_S, UPLINK_PROBE_S, ApplyBack, Applied, UplinkPut
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import doc
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
@@ -41,7 +41,10 @@ class Outcome:
     `switched` — бот сменён (итог документа слал бы ещё прежний бот); `bot_memo` — памятка раздела `bot` после
     применения, `None` — не трогать (`tell` в ней — новый бот скажет о себе событием после итога);
     `finished` — документ довёл сопряжение; `unreverted` — разделы из `failed`, чьё прежнее значение не вернулось
-    (серверу — только с окончательным отказом: при `retry` состояние переходное, документ придёт снова)."""
+    (серверу — только с окончательным отказом: при `retry` состояние переходное, документ придёт снова);
+    `owed` — итог env + link остался за долгом перевыставления: файлы стоят как в документе, обвязка по ним не
+    подтверждена (отказ перевыставления при пустом `changed` или `retry{still_applying}`) — окончательное «применено»
+    доскажет такт, когда долг снят (`gw/cfg/owed.py`)."""
     gen: int
     digest: Print
     applied: list[SectionName] = field(default_factory=list)
@@ -55,6 +58,7 @@ class Outcome:
     bot_memo: dict[str, object] | None = None
     finished: bool = False
     unreverted: list[SectionName] = field(default_factory=list)
+    owed: bool = False
 
     def ok(self, section: SectionName, changed: bool = False) -> None:
         if section not in self.applied:
@@ -67,13 +71,31 @@ class Outcome:
         if what not in self.changed:
             self.changed.append(what)
 
-    def note(self, code: DocNote, detail: str = "", names: tuple[str, ...] = ()) -> None:
-        self.notes.append(Note(code=code, detail=sys_text(detail), names=tuple(names)))
+    def note(self, code: DocNote, detail: str = "", names: tuple[str, ...] = (), why: Reason | None = None) -> None:
+        self.notes.append(note(code, detail, names, why))
 
     def ack(self) -> doc.Ack:
         return doc.Ack(gen=self.gen, hash=self.digest, applied=tuple(self.applied), wait=dict(self.wait),
                        declined=dict(self.declined), failed=dict(self.failed), retry=self.retry,
                        unreverted=() if self.retry else tuple(self.unreverted))
+
+
+def note(code: DocNote, detail: str = "", names: tuple[str, ...] = (), why: Reason | None = None) -> Note:
+    """Пояснение итога с причиной `why` (код, о чём, число; текст системы — `detail`)."""
+    if why is None:
+        return Note(code=code, detail=sys_text(detail), names=tuple(names))
+    return Note(code=code, detail=sys_text(detail), names=tuple(names), reason=why.c, key=why.k, n=int(why.n))
+
+
+def note_fields(n: Note) -> dict[str, object]:
+    """Пояснение строкой события `evt_gateway_cfg_applied.notes`: пустые части не называются."""
+    out: dict[str, object] = {"code": n.code}
+    for name, val in (("os", n.detail), ("names", ", ".join(n.names)), ("reason", n.reason), ("key", n.key)):
+        if val:
+            out[name] = val
+    if n.n > 0:
+        out["n"] = n.n
+    return out
 
 
 def reason(code: CfgWhy, *, k: str = "", n: int = 0, d: str = "") -> Reason:
@@ -88,7 +110,9 @@ def refused(e: HostRefused | ApiError) -> Reason:
 
 
 def applied_why(got: Applied) -> Reason:
-    return reason(_APPLY_WHY.get(got.why, "unknown"), k=got.why, d=got.detail)
+    """Код провода по внутреннему; линк не поднялся по рукопожатию — со сроком пробы (`n`), как у аплинка."""
+    return reason(_APPLY_WHY.get(got.why, "unknown"), k=got.why, n=LINK_PROBE_S if got.why == "no_handshake" else 0,
+                  d=got.detail)
 
 
 def unreverted(got: Applied) -> tuple[SectionName, ...]:
@@ -97,27 +121,36 @@ def unreverted(got: Applied) -> tuple[SectionName, ...]:
 
 
 def uplink_why(put: UplinkPut) -> Reason:
-    """Аплинк не встал: скрипт не принял — `host` (код обвязки — `k`); не поднялся или откат — `uplink_down`."""
+    """Аплинк не встал: скрипт не принял — `host` (код обвязки — `k`); не поднялся или откат — `uplink_down`.
+    Прежний не вернулся, и названо почему — причина и текст системы отката: сервер говорит именно о невернувшемся
+    прежнем (срок пробы — по-прежнему о новом)."""
     if put.state == "refused":
         return reason("host", k=put.why, d=put.detail)
-    return reason("uplink_down", k=put.why, n=UPLINK_PROBE_S if put.why == "no_handshake" else 0,
-                  d=put.detail or put.back_detail)
+    n = UPLINK_PROBE_S if put.why == "no_handshake" else 0
+    if put.state == "revert_failed" and put.back_why:
+        return reason("uplink_down", k=put.back_why, n=n, d=put.back_detail)
+    return reason("uplink_down", k=put.why, n=n, d=put.detail or put.back_detail)
 
 
-def queue(ctx: Ctx, ack: doc.Ack) -> None:
-    """Ответ — в очередь канала: обязан дойти, по порядку."""
+def queue(ctx: Ctx, ack: doc.Ack) -> bool:
+    """Ответ — в очередь канала: обязан дойти, по порядку. Ответ — поставлен ли (прочие отказы базы — наверх)."""
     try:
         ctx.channel.queue("cfg_ack", doc.ack_build(ack))
     except (HostRefused, ApiError, ValueError) as e:
         log.warning("шлюз: ответ серверу на документ №%s не поставлен в очередь: %s", ack.gen, e)
+        return False
+    return True
 
 
 def one(ctx: Ctx, gen: int, digest: str, section: SectionName, *, applied: bool = False, declined: Print = "",
-        failed: Reason | None = None) -> None:
-    """Ответ по одному разделу документа, который спросил (решение человека, аварийная постановка)."""
+        failed: Reason | None = None, unreverted: bool = False) -> None:
+    """Ответ по одному разделу документа, который спросил (решение человека, аварийная постановка); `unreverted` —
+    раздел не встал, и прежнее значение не вернулось (только с отказом)."""
     queue(ctx, doc.Ack(gen=int(gen), hash=str(digest), applied=(section,) if applied else (),
                        wait={}, declined={section: declined} if declined else {},
-                       failed={section: failed} if failed is not None else {}))
+                       failed={section: failed} if failed is not None else {},
+                       unreverted=(section,) if unreverted and failed is not None else ()))
 
 
-__all__ = ["Outcome", "applied_why", "one", "queue", "reason", "refused", "unreverted", "uplink_why"]
+__all__ = ["Outcome", "applied_why", "note", "note_fields", "one", "queue", "reason", "refused", "unreverted",
+           "uplink_why"]

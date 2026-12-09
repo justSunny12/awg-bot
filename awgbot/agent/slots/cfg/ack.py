@@ -8,7 +8,10 @@
 - токен бота не применился (не временный отказ) — один раз на отпечаток документа (`gwcfg_token_failed_told_N`):
   новый токен — новый документ, и отказ говорится снова;
 - раздел ждёт решения человека на шлюзе без бота — одно событие на раздел и отпечаток ожидания, ушёл из ожидания —
-  ждущее снято (`gwcfg_wait_told_N` — раздел → отпечаток); у шлюза с ботом вопрос задаёт его бот, событий нет.
+  ждущее снято (`gwcfg_wait_told_N` — раздел → отпечаток); у шлюза с ботом вопрос задаёт его бот, событий нет;
+- аплинк после «Применить» на шлюзе не поднялся, и прежний не вернулся (`uplink` в `unreverted`) — один раз на
+  появление признака в записи ответа на документ: до слияния его не было, после — есть (памятью служит сама запись;
+  бот шлюза без аплинка до человека не дотянется). Расхождения аплинк не касается.
 Временный отказ («повтори») об ожидании ничего не говорит — его ответ не трогает ни отметку, ни нити.
 """
 from __future__ import annotations
@@ -100,12 +103,14 @@ def take(ctx: Ctx, row: SlotRow, body: Mapping[str, Json]) -> Taken:
     with ctx.store.tx(immediate=True):
         if ctx.store.rows.get(slot) is None:
             return Taken(hash=str(a.hash), retry=bool(a.retry), env=False)
-        rec = _merge(cfg_doc.ack(ctx, slot), got)
+        old = cfg_doc.ack(ctx, slot)
+        rec = _merge(old, got)
         if not a.retry or rec.get("retry"):               # иначе окончательная запись осталась как была
             rec["at"] = str(ctx.clock.moment())
             ctx.store.state.put_json("gwcfg_ack", rec, slot)
             _declined(ctx, slot, rec, ref)
             _token(ctx, slot, rec, ref)
+            _uplink_back(ctx, old, rec, ref)
             if not rec.get("retry"):
                 _awaited(ctx, slot, rec, ref, speak, up_fp)
     failed = rec.get("failed")
@@ -138,6 +143,19 @@ def _token(ctx: Ctx, slot: int, rec: Mapping[str, Json], ref: Mapping[str, objec
     if os_text:
         fields["os"] = os_text
     ctx.events.emit(ev.evt_gateway_token_apply_failed, "", fields)
+
+
+def _uplink_back(ctx: Ctx, old: Mapping[str, Json], rec: Mapping[str, Json], ref: Mapping[str, object]) -> None:
+    before = old.get("hash") == rec.get("hash") and "uplink" in _names(old.get("unreverted"))
+    if before or rec.get("retry") or "uplink" not in _names(rec.get("unreverted")):
+        return
+    fields: dict[str, object] = {"slot": dict(ref)}
+    failed = rec.get("failed")
+    why = failed.get("uplink") if isinstance(failed, dict) else None
+    os_text = sys_text(str(why.get("d") or "")) if isinstance(why, dict) else ""
+    if os_text:
+        fields["os"] = os_text
+    ctx.events.emit(ev.evt_gateway_uplink_unreverted, "", fields)
 
 
 def _awaited(ctx: Ctx, slot: int, rec: Mapping[str, Json], ref: Mapping[str, object], speak: bool,

@@ -24,8 +24,9 @@ SectionState = Literal["applied", "waiting", "declined", "failed"]
 # документ ставил молча (первый аплинк, аварийно), и не встал — исходом транзакции: скрипт не принял / не поднялся,
 # прежний на месте / прежний не вернулся / откат отложен (доведёт такт) / обвязка занята, ничего не тронуто.
 # Транзакция env + link не встала, и откат не вернул прежнее (`env_unreverted` вместо `env_failed`): на шлюзе стоит
-# не то, что было, — человеку нельзя говорить «вернул прежнюю».
-DocNote = Literal["env_failed", "env_unreverted", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
+# не то, что было, — человеку нельзя говорить «вернул прежнюю». `env_settled` — итог, который ждал долга перевыставления
+# обвязки (памятка документа `owed`), сложился: такт снял долг, на шлюзе всё как в документе.
+DocNote = Literal["env_failed", "env_unreverted", "env_settled", "mail_ok", "mail_check_failed", "bot_failed", "uplink_recovered",
                   "uplink_recover_failed", "uplink_emergency", "uplink_emergency_same", "uplink_refused",
                   "uplink_reverted", "uplink_revert_failed", "uplink_revert_pending", "uplink_busy"]
 
@@ -34,10 +35,15 @@ DocNote = Literal["env_failed", "env_unreverted", "mail_ok", "mail_check_failed"
 class Note:
     """Пояснение итога документа: код, текст системы (пусто — нет) и о чём оно — имена строчными (`env_failed`:
     строки настроек обвязки, которые прислал сервер и которые не применились; `env_unreverted`: разделы `env`,
-    `link`, чьё прежнее значение не вернулось)."""
+    `link`, чьё прежнее значение не вернулось). Причина пояснения (пусто — не названа): у `env_failed`,
+    `env_unreverted`, `bot_failed` — код, о чём он и число причины раздела из ответа серверу (`Reason.c`, `k`, `n`); у
+    `uplink_refused`, `uplink_revert_failed` — код причины обвязки (`UplinkPut.why`, у невернувшегося — `back_why`)."""
     code: DocNote
     detail: SysText = ""
     names: tuple[str, ...] = ()
+    reason: Annotated[str, Max(32)] = ""             # код провода (`CfgWhy`) или код обвязки (`UplinkPut.why`)
+    key: Annotated[str, Max(64)] = ""                # `Reason.k` (≤ `wire.gwchan.reasons.K_MAX`)
+    n: Annotated[int, Min(0)] = 0
 
 
 @dataclass(frozen=True)

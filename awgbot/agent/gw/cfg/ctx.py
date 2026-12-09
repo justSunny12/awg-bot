@@ -3,10 +3,12 @@
 Память процесса (не переживает перезапуск): с какого замера аплинк без свежего рукопожатия (окно «аплинк мёртв»
 начинается заново после перезапуска агента — правило только по своему наблюдению) и момент последней аварийной
 постановки аплинка — обе по монотонным часам сборки. Объект один на модуль: применение документа (поток канала)
-и такт (поток монитора) видят одно наблюдение.
+и такт (поток монитора) видят одно наблюдение. Замок `answering` — порядок ответов серверу: применение документа
+целиком и досказ «применено» тактом (`owed.py`) не перемежаются.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -28,6 +30,7 @@ from awgbot.agent.notify.mail import api as mail_api
 class Memory:
     dead_since: float | None = None              # монотонные часы: с какого замера аплинк без свежего рукопожатия
     emergency_at: float | None = None            # монотонные часы: последняя аварийная постановка аплинка
+    answering: threading.Lock = field(default_factory=threading.Lock)
 
 
 @dataclass

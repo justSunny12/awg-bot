@@ -1159,6 +1159,18 @@ variants = ["interrupted", "deferred"]
 audience = ["admin"]
 ttl = "24h"
 
+# аплинк после «Применить» на шлюзе не поднялся, и прежний не вернулся (`cfg_ack.unreverted` с `uplink`): бот шлюза
+# без аплинка до человека не дотянется — говорит сервер, один раз на появление признака в ответе на документ; без
+# нити и отбоя; текст системы — из причины отказа раздела
+[evt_gateway_uplink_unreverted]
+owner = "agent.slots"
+side = "server"
+audience = ["admin"]
+ttl = "none"
+[evt_gateway_uplink_unreverted.fields]
+slot = "slot"
+os = "os_text?"
+
 [evt_gateway_uplink_up]
 owner = "agent.gw.mon"
 side = "gateway"

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from typing import Literal, Mapping
+from typing import Final, Literal, Mapping
 
 from awgbot.agent.gw.ask.model import CloseHow
 from awgbot.agent.gw.cfg import standing
@@ -32,6 +32,10 @@ log = logging.getLogger("awgbot.agent.gw.cfg")
 
 Verdict = Literal["apply", "same", "declined", "ask"]
 ASKED: tuple[Asked, ...] = ("uplink", "admin", "mail")
+# отметка вопроса об аплинке «стоящее перечитать»: откат исполнен (или прежний не вернулся), а стоящее тогда не
+# прочиталось — отпечаток при вопросе уже не тот, с чем сравнивать; перечитывает такт. Откат, который ещё впереди,
+# отметкой не держится — это факт `gw.host.uplink_pending()`
+BACK: Final = "back"
 
 
 def verdict(ctx: Ctx, section: Asked, mine: Print, server: Print) -> Verdict:
@@ -90,9 +94,10 @@ def held(ctx: Ctx, section: Asked) -> tuple[dict[str, object] | None, object]:
 
 def hold(ctx: Ctx, section: Asked, value: Json, mine: Print, server: Print, gen: int, digest: str, *,
          force: bool = False) -> bool:
-    """Вопрос повис: значение — в `pending`, отпечатки и документ — в `wait`; новое серверное значение заменяет
-    прежний вопрос. Событие «вопрос ждёт» — тем же шагом, когда вопрос новый (или отпечаток сервера другой) либо
-    `force`. Ответ — выпущено ли событие."""
+    """Вопрос повис: значение — в `pending`, отпечатки и документ — в `wait` (отметка `BACK` прежнего вопроса —
+    прочь: отпечаток стоящего прочитан заново); новое серверное значение заменяет прежний вопрос. Событие «вопрос
+    ждёт» — тем же шагом, когда вопрос новый (или отпечаток сервера другой) либо `force`. Ответ — выпущено ли
+    событие."""
     with ctx.store.tx():
         pend, wait = ctx.store.pending(), ctx.store.wait()
         was = wait.get(section)
@@ -139,8 +144,11 @@ def remember(ctx: Ctx, section: Asked, server: Print) -> None:
 
 def stale(ctx: Ctx, section: Asked, wait: Mapping[str, object] | None) -> bool:
     """Стоящее поменяли руками, пока вопрос висел: отпечаток стоящего не тот, что при вопросе. Стоящее не
-    прочиталось — «не знаю»: вопрос не снимается."""
-    if not wait:
+    прочиталось, у аплинка журнал отката стоит (на диске может быть ещё новый конфиг; факт не узнан — так же) или
+    отпечаток ждёт перечитывания (`BACK`) — «не знаю»: вопрос не снимается."""
+    if not wait or wait.get(BACK):
+        return False
+    if section == "uplink" and uplink_pending(ctx):
         return False
     try:
         mine = standing.mine(ctx, section)
@@ -148,6 +156,35 @@ def stale(ctx: Ctx, section: Asked, wait: Mapping[str, object] | None) -> bool:
         log.debug("шлюз: стоящее раздела %s не прочитано: %s", section, e)
         return False
     return mine != str(wait.get("mine") or "")
+
+
+def uplink_pending(ctx: Ctx) -> bool:
+    """Журнал отката аплинка стоит (`gw.host.uplink_pending()`); не узнать — «стоит»: сравнивать стоящее нельзя."""
+    try:
+        return ctx.host.uplink_pending()
+    except (HostRefused, ApiError) as e:
+        log.debug("шлюз: журнал транзакции аплинка не прочитан: %s", e)
+        return True
+
+
+def uplink_after(ctx: Ctx, mine: Print | None, server: Print = "") -> None:
+    """Вопрос об аплинке после исполненного отката или транзакции, не вернувшей прежний: `mine` — отпечаток
+    стоящего теперь (человек решает заново о нём, отметка прочь); `None` — стоящее не прочиталось — отметка `BACK`
+    («перечитать»). `server` — только вопрос о том же значении сервера (пусто — любой). Вопроса нет — ничего не
+    пишется; событий нет: вопрос тот же."""
+    with ctx.store.tx():
+        wait = ctx.store.wait()
+        w = wait.get("uplink")
+        if w is None or (server and str(w.get("server") or "") != server):
+            return
+        w = dict(w)
+        if mine is None:
+            w[BACK] = "reread"
+        else:
+            w["mine"] = mine
+            w.pop(BACK, None)
+        wait["uplink"] = w
+        ctx.store.wait_put(wait)
 
 
 def drop_stale(ctx: Ctx) -> list[Asked]:
@@ -159,5 +196,5 @@ def drop_stale(ctx: Ctx) -> list[Asked]:
     return out
 
 
-__all__ = ["ASKED", "Verdict", "admin_of", "admin_value", "drop_stale", "held", "hold", "mail_of", "mail_value",
-           "release", "remember", "stale", "uplink_of", "uplink_value", "verdict"]
+__all__ = ["ASKED", "BACK", "Verdict", "admin_of", "admin_value", "drop_stale", "held", "hold", "mail_of", "mail_value",
+           "release", "remember", "stale", "uplink_after", "uplink_of", "uplink_pending", "uplink_value", "verdict"]

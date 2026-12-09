@@ -20,7 +20,9 @@
 тронуто. Уборка журнала после удачной пробы не мешает итогу `commit` (иначе замок обвязки оставался бы у
 службы хоста до предельного срока, а оставшийся журнал откатил бы рабочий аплинк): такой журнал помнится процессом
 и в нём не откатывается. Запись или уборка журнала в откате не прошла — откат считается отложенным: журнал (или его
-прежний вид) остаётся, откат повторит такт.
+прежний вид) остаётся, откат повторит такт. Есть ли журнал, процесс помнит поверх базы: пишет и убирает его только
+эта транзакция, поэтому база читается один раз — при сборке, до запуска потоков (первое чтение посреди работы
+могло бы затереть память, записанную транзакцией другого потока), а такт без журнала её не читает.
 
 Отпечаток стоящего аплинка в фактах такта транзакция правит сама (снимок берёт его оттуда): встал новый конфиг или
 новые ключи признания — новый; исход не узнан (откат не исполнен или не вернул прежнее, ключи могли записаться) или
@@ -112,8 +114,27 @@ class UplinkTxn:
         self._back_detail = ""
         self._back_unsure = False               # `later` отката: вызов дошёл — откат мог исполниться
         self._kept: str | None = None          # `at` журнала зафиксированной транзакции, который не убрался
+        self._has: bool = store.journal() is not None   # журнал в базе есть; пишут `_put` и `_drop` под замком
 
     # ── журнал ──────────────────────────────────────────────────────────────
+    def pending(self) -> bool:
+        """Журнал транзакции, которую ещё откатывать, есть. Журнал зафиксированной, который не убрался, — нет."""
+        if not self._present():
+            return False
+        if self._kept is None:
+            return True
+        j = self._store.journal()
+        return j is not None and j.at != self._kept
+
+    def _present(self) -> bool:
+        """Есть ли журнал: память, прочитанная из базы в конструкторе (пишут её `_put` и `_drop`)."""
+        return self._has
+
+    def _put(self, j: Journal) -> None:
+        """Записать журнал; не прошло в базу — `WriteFailed`, память не трогается: прежний вид в базе цел."""
+        self._store.journal_put(j)
+        self._has = True
+
     def _drop(self) -> bool:
         """Убрать журнал; не прошло в базу — строка журнала процесса. Ответ — убран ли."""
         try:
@@ -121,6 +142,7 @@ class UplinkTxn:
         except WriteFailed as e:
             log.warning("gateway: журнал транзакции аплинка не убран: %s", e)
             return False
+        self._has = False
         return True
 
     # ── откат ───────────────────────────────────────────────────────────────
@@ -143,7 +165,7 @@ class UplinkTxn:
                 self._back_unsure = not later(e.refusal)
                 if j is not None and not j.pending:
                     try:
-                        self._store.journal_put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
+                        self._put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
                     except WriteFailed as w:
                         log.warning("gateway: отметка отложенного отката аплинка не записана: %s", w)
                 log.warning("gateway: откат конфига аплинка отложен: %s", e)
@@ -164,8 +186,11 @@ class UplinkTxn:
 
     def _recover_locked(self) -> Recovered | None:
         """Под замками: журнал есть — транзакция прервана перезапуском или откат отложен; прежнее назад."""
+        if not self._present():
+            return None
         j = self._store.journal()
         if j is None:
+            self._has = False
             return None
         if self._kept is not None and j.at == self._kept:
             # журнал зафиксированной транзакции, который не убрался: откатывать нечего, только убрать
@@ -186,7 +211,7 @@ class UplinkTxn:
     def recover(self) -> Recovered | None:
         """Журнал есть, а замок применения свободен — откат. Замки заняты (транзакция идёт, обвязка занята) или
         журнала нет — `None`."""
-        if self._store.journal() is None:
+        if not self._present():
             return None
         if not self._rs.lock.acquire(blocking=False):
             return None
@@ -266,7 +291,7 @@ class UplinkTxn:
                     prev_pub=str(now.gateway_prev_pubkey) if now.gateway_prev_pubkey else None,
                     at=str(self._clock.moment()))
         try:
-            self._store.journal_put(j)
+            self._put(j)
         except WriteFailed as e:
             # до любых изменений на хосте: без журнала транзакцию не начинаем (перезапуск посреди было бы нечем
             # откатить) — конфиг не применён, прежний на месте

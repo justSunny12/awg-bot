@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Final, get_args
 
-from awgbot.agent.gw.cfg import decide, sections, standing, uplink
+from awgbot.agent.gw.cfg import decide, owed, sections, standing, uplink
 from awgbot.agent.gw.cfg.ctx import Ctx
 from awgbot.agent.gw.cfg.model import SERVER_NAME, Asked, Document, SectionDone, SectionState
 from awgbot.agent.gw.host.model import Env, Plumbing
@@ -50,11 +50,16 @@ class Cfg:
         decide.remember(self._ctx, section, server_print)
 
     def tick(self) -> None:
-        try:
+        try:                                              # откат аплинка — до сравнения стоящего с вопросами
+            uplink.rolled(self._ctx)
             decide.drop_stale(self._ctx)
             uplink.tick(self._ctx)
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: такт документа: %s", e)
+        try:                                              # после лечения такта монитора: снятый им долг — досказ сейчас
+            owed.tick(self._ctx)
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: такт документа, досказ ответа: %s", e)
         try:                                              # своим шагом: адаптер не прочитан — аплинк не ждёт
             sections.told(self._ctx)
         except (HostRefused, ApiError) as e:

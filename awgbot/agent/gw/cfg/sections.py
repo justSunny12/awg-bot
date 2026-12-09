@@ -50,7 +50,7 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
         out.failed["env"] = reply.refused(e)
         if link is not None:
             out.failed["link"] = reply.refused(e)
-        out.note("env_failed")
+        out.note("env_failed", why=out.failed["env"])
         return True
     except HostRefused as e:
         out.failed["env"] = reply.refused(e)
@@ -59,17 +59,25 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
     if got.state == "retry":
         out.failed["env"] = reply.applied_why(got)
         out.retry = True
+        if got.why == "still_applying":
+            # файлы записаны, обвязка ещё работает, долг стоит: документ может и не прийти снова (отпечатки уже
+            # равны желаемым) — окончательный ответ доскажет такт, когда долг снят
+            out.owed = True
+            _marks(out, got.changed)
+            if link is not None and "link" in got.changed:
+                out.mark("link")
         return False
     if got.state == "ok":
         out.ok("env")
-        for key in ENV_KEYS:                             # человеку — какие строки юнита сменились, а не «env»
-            if key in got.changed:
-                out.mark(key.lower())
+        _marks(out, got.changed)
         if link is not None:
             out.ok("link", changed="link" in got.changed)
         return True
     why = reply.applied_why(got)
     out.failed["env"] = why
+    # менять было нечего (повтор при долге): файлы стоят как в документе, не прошла обвязка — её перевыставит такт
+    # или «🚑 Восстановить», и тогда «применено» доскажет такт
+    out.owed = not got.changed
     if link is not None and not got.changed:
         out.ok("link")                                   # менять было нечего: линк стоит как в документе
     elif link is not None:
@@ -77,11 +85,17 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
     out.unreverted = [s for s in reply.unreverted(got) if s in out.failed]
     if out.unreverted:
         # откат не вернул прежнее: «вернул прежнюю» было бы неправдой — человеку и серверу названо, что осталось новым
-        out.note("env_unreverted", got.detail, tuple(out.unreverted))
+        out.note("env_unreverted", got.detail, tuple(out.unreverted), why)
         return True
     # человеку — что именно сервер прислал и что не применилось (как прежде), а не «окружение»
-    out.note("env_failed", got.detail, tuple(str(k).lower() for k in (*ENV_KEYS, "link") if k in got.changed))
+    out.note("env_failed", got.detail, tuple(str(k).lower() for k in (*ENV_KEYS, "link") if k in got.changed), why)
     return True
+
+
+def _marks(out: Outcome, changed: tuple[str, ...]) -> None:
+    for key in ENV_KEYS:                                 # человеку — какие строки юнита сменились, а не «env»
+        if key in changed:
+            out.mark(key.lower())
 
 
 # ── почта ────────────────────────────────────────────────────────────────────
@@ -167,7 +181,7 @@ def bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     _bot(ctx, out, sec, joining)
     why = out.failed.get("bot")
     if why is not None:
-        out.note("bot_failed", why.d)
+        out.note("bot_failed", why.d, why=why)
 
 
 def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:

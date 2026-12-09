@@ -6,7 +6,7 @@
 - часть канала (`gw/cfg/serves.py::Part`): входящее `cfg`, ответ `cfg_ack` — в очередь канала (`gw.channel.queue`),
   полей `hello` нет; порт вопросов `gw.ask.Asker` (`gw/cfg/serves.py`) для разделов `uplink`, `admin`, `mail`;
 - нужды: `gw.host` (`apply`, `uplink_put`, `uplink_keys_put`, `uplink_recover`, `uplink`, `uplink_conf`, `link_conf`,
-  `env`, `reassert("first_uplink")`), `gw.join` (`phase`,
+  `env`, `reassert("first_uplink")`, `owed`), `gw.join` (`phase`,
   `fresh_uplink`, `doc_applied`), `gw.ask`, `gw.channel` (`queue`, `server`), `identity` (`admin`, `admin_put`),
   `notify.mail` (`secret`, `put`, `check`), `channels.telegram` (`probe`, `adapter_lay`, `adapter`);
   провод — `wire/gwchan/{doc,check,check_conf,prints}.py`.
@@ -116,6 +116,8 @@ class Scene:
         self.recovered: Any = None
         self.checked = Checked(ok=True, why="", said="")
         self.probe_id: int | None = None             # номер, который назовёт проба; не задан — номер из токена
+        self.owed = False                            # долг перевыставления обвязки (`gw.host.owed()`)
+        self.txn_open = False                        # журнал отката аплинка стоит (`gw.host.uplink_pending()`)
         self.build_fakes()
 
     # ── обвязка журнала ──────────────────────────────────────────────────────
@@ -151,6 +153,8 @@ class Scene:
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
         self._on(g, "gwhost", "uplink_recover", lambda: self.recovered)
         self._on(g, "gwhost", "reassert", lambda why, throttled=False: Reasserted(state="done"))
+        self._on(g, "gwhost", "owed", lambda: self.owed)
+        g.answer_with("uplink_pending", lambda: self.txn_open)
         j = self.join = fake(join_api.Api)
         j.answer_with("phase", lambda: self.phase)
         j.answer_with("fresh_uplink", lambda: self.fresh)

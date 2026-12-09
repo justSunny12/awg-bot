@@ -15,6 +15,7 @@ EMITS: Final = frozenset({
     "evt_gateway_line_other", "evt_gateway_link_i1_missing", "evt_gateway_link_port_changed_outside",
     "evt_gateway_notices_unread", "evt_gateway_rekey_declined", "evt_gateway_rekey_done", "evt_gateway_rekey_expired",
     "evt_gateway_rekey_failed", "evt_gateway_token_apply_failed", "evt_gateway_uplink_declined",
+    "evt_gateway_uplink_unreverted",
 })
 ACKS: Final = frozenset[str]()
 ONCE: Final = frozenset({"slots.i1_none_told"})
