@@ -231,8 +231,12 @@ if [[ "$MODE" == "prune" ]]; then
     # «1.0.0» с хостов, которые собирали руками.
     for v in $(dkms status -m "$MODULE" 2>/dev/null | sed -nE "s/^$MODULE[/, ]+([^,: ]+).*/\1/p" | sort -u); do
         [[ "$v" == "$keep" ]] && continue
-        run dkms remove -m "$MODULE" -v "$v" --all || warn dkms_remove "dkms remove $v не прошёл"
-        removed=$((removed + 1))
+        # неудавшееся снятие — не «убрано»: иначе итог «pruned», когда не ушло ничего
+        if run dkms remove -m "$MODULE" -v "$v" --all; then
+            removed=$((removed + 1))
+        else
+            warn dkms_remove "dkms remove $v не прошёл"
+        fi
     done
     for d in "$DKMS_SRC_ROOT/$MODULE"-*; do
         [[ -d "$d" ]] || continue

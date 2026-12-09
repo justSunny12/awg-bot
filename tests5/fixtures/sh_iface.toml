@@ -403,7 +403,6 @@ dispatch = '"$cmd"'
 style = "word"
 units = []
 self = []
-exit_vars = ["set_rc"]
 
 [scripts."awg-lan-domain.sh".modes]
 add = "в туннель"

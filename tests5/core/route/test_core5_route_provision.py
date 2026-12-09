@@ -92,7 +92,7 @@ def test_a_failed_package_stops_everything_and_is_named(core_system, core_as, sc
 
 @pytest.mark.parametrize("step, prog, args, why", [
     ("host", HOST_SCRIPT, ["--apply"], "nft_rejected"),
-    ("pin", HOST_SCRIPT, ["--install-unit"], "write"),
+    ("pin", HOST_SCRIPT, ["--install-unit"], "arg_missing"),
     ("link", LINK_SCRIPT, ["--apply"], "link_down"),
 ])
 def test_a_failed_step_stops_the_rest_and_carries_its_code(core_system, core_as, scripts, step, prog, args, why):

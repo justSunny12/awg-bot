@@ -70,6 +70,33 @@ def test_a_failed_dkms_remove_in_prune_reaches_the_host_service_as_a_dkms_remove
 
 
 
+def _prune_with(tmp_path, monkeypatch, dkms: str, *, tarball: bool) -> scriptout.Ran:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_cmd(bin_dir / "dkms", dkms)
+    fake_cmd(bin_dir / "depmod", "#!/bin/sh\nexit 0\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("DKMS_SRC_ROOT", str(tmp_path / "usr_src"))
+    if tarball:
+        cache = tmp_path / "awg-src"
+        cache.mkdir(exist_ok=True)
+        (cache / "amneziawg-linux-kernel-module-1.0.0.tar.gz").write_bytes(b"DUMMY")
+    return _prune(tmp_path)
+
+
+def test_prune_of_only_cached_tarballs_of_previous_tags_is_pruned(tmp_path, monkeypatch):
+    ran = _prune_with(tmp_path, monkeypatch, "#!/bin/sh\nexit 0\n", tarball=True)
+    assert (ran.end, ran.how, ran.warns) == ("ok", "pruned", ()), ran
+    assert not (tmp_path / "awg-src" / "amneziawg-linux-kernel-module-1.0.0.tar.gz").exists()
+
+
+def test_a_failed_dkms_remove_with_nothing_else_to_prune_is_nothing_with_a_warning(tmp_path, monkeypatch):
+    dkms = ('#!/bin/sh\nif [ "$1" = status ]; then echo "amneziawg/1.0.0, 5.15.0, x86_64: installed"; '
+            'exit 0; fi\n[ "$1" = remove ] && exit 1\nexit 0\n')
+    ran = _prune_with(tmp_path, monkeypatch, dkms, tarball=False)
+    assert (ran.end, ran.how, ran.warns) == ("ok", "nothing", ("dkms_remove",)), ran
+
+
 @pytest.mark.parametrize("dkms_status, how", [
     ("amneziawg/1.0.0, 5.15.0, x86_64: installed", "pruned"),
     ("", "nothing"),

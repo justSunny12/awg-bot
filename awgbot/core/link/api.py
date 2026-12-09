@@ -153,9 +153,12 @@ class Api(Protocol):
         итога). Замок остаётся у службы хоста до `gw_uplink_end` или до предельного срока
         удержания. Имя аплинка — имя линка (по умолчанию или из юнита, если прочитан) —
         `invalid{path: uplink_if, why: link}` до замка; юнит не прочитан — `failed{why: read}`
-        под замком. Отказы исполнителя: `conf_rejected`, `uplink_no_table_off`,
-        `uplink_backup`, `uplink_write`, `uplink_down_reverted` (аплинк на новом конфиге не
-        поднялся — возвращён прежний), `uplink_prev_lost` (и прежний не вернулся).
+        под замком. Отказы исполнителя до установки (прежний конфиг на месте): `usage`,
+        `uplink_unnamed`, `conf_rejected`, `uplink_no_table_off`, `uplink_backup`,
+        `uplink_write`, `wan_unknown` (нет маршрута по умолчанию — интерфейс выхода не
+        определён), `arg_shape` (окружение юнита не по форме); после установки:
+        `uplink_down_reverted` (аплинк на новом конфиге не поднялся — возвращён прежний),
+        `uplink_prev_lost` (и прежний не вернулся).
         Замок обвязки не дождались — `busy{why: script}`; юнита аплинка нет —
         `invalid{why: absent}`; поле конфига вне белого списка — `invalid{why: whitelist}`."""
 

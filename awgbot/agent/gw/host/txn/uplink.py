@@ -60,9 +60,10 @@ PROBE_POLL_S: Final = 3
 COMMIT_TRIES: Final = 3                # итог «принято» при ответе «позже» зовём столько раз
 COMMIT_RETRY_S: Final = 2.0            # с паузой
 FRESH_IF: Final = "awg0"               # первый аплинк шлюза, подключённого командой (как у скрипта обвязки)
-# отказы скрипта до установки: на диске ничего не менялось (замок у службы хоста — итог его отпускает)
+# отказы скрипта до установки: на диске ничего не менялось (замок у службы хоста — итог его отпускает);
+# интерфейс выхода (`wan_unknown`, `arg_shape`) скрипт определяет до установки аплинка
 BEFORE_INSTALL: Final = frozenset({"conf_rejected", "uplink_no_table_off", "uplink_backup", "uplink_write",
-                                   "arg_missing", "usage", "uplink_unnamed"})
+                                   "usage", "uplink_unnamed", "wan_unknown", "arg_shape"})
 _BROKEN: Final = frozenset({"io", "closed", "write"})     # `unavailable`: вызов оборвался — исход неизвестен
 JOURNAL_WRITE: Final = "write"         # журнал не записан в базу агента до начала — общий код «не записано»
 

@@ -264,8 +264,8 @@ def test_a_refusal_of_the_own_lists_helper_is_its_code(helpers, core_as, why):
 
 
 def test_an_unfilled_set_is_a_warning_of_an_applied_edit(helpers, core_as):
-    mk.answer(helpers, mk.DOMAIN, out="example.org: добавлен\nсвои списки: 1 в туннель, 0 напрямую\n",
-              err="ВНИМАНИЕ[fill_skipped]: набор не тронут; списки применены\n")
+    mk.answer(helpers, mk.DOMAIN, out="example.org: добавлен\n",
+              err="ВНИМАНИЕ[fill_skipped]: набор не тронут; списки применены\n", code=0)
     agent = core_as("agent")
     job = agent.call("lan.domain_edit", cmd="add", domains=("example.org",)).job
     outcome.assert_ran(mk.wait_job(agent, job, "landomain", DOMAIN_S), "ok", warns=("fill_skipped",))

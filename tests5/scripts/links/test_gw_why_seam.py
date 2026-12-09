@@ -32,7 +32,8 @@ from tests5.gw.own._make import own_stand
 from tests5.kit import shkit
 from tests5.kit.shcases.gw import HOST, UIN, UNIT_ENV, UP
 from tests5.kit.shcases.gw import uplink_conf as script_uplink
-from tests5.kit.shcases.lan import DOM, LISTS
+from tests5.kit.shcases.gw import CASES as GW_CASES
+from tests5.kit.shcases.lan import DIGS, DOM, IN, LISTS, SNAPSET, SYNC_IN
 from tests5.kit.shkit import Case, rule, run_case
 
 pytestmark = pytest.mark.unit
@@ -134,6 +135,59 @@ def test_a_new_uplink_that_did_not_come_up_and_was_reverted_by_the_script_is_rev
     put, _ = _agent(tmp_path, ran)
     assert (put.state, put.why) == ("reverted", "uplink_down_reverted")
     assert [v for v, _ in _said(tmp_path, put)] == ["reverted"]
+
+
+# Интерфейс выхода скрипт определяет до установки: потерянная аренда DHCP (нет маршрута по умолчанию) или
+# имя выхода не по форме — аплинк не тронут, агент говорит «не применён», а не «вернул прежний».
+@pytest.mark.parametrize("why, env, rules", [
+    ("wan_unknown", NAMED, (rule("ip route show default", out=""),)),
+    ("arg_shape", {**NAMED, "WAN_IF": "eth 0"}, ()),
+])
+def test_an_uplink_refused_while_finding_the_way_out_is_refused_not_reverted(tmp_path, why, env, rules):
+    ran, snap, on_disk = _uplink(tmp_path, env=env, rules=rules)
+    assert (ran.end, ran.why) == ("refused", why), snap
+    assert on_disk == PRIOR
+    put, scene = _agent(tmp_path, ran)
+    assert (put.state, put.why) == ("refused", why)
+    assert scene.uplink == UPLINK_TEXT
+
+
+# Набор не наполнился (`nft -f` отказал), а списки записаны и dnsmasq с ними поднялся: правка удалась с
+# предупреждением, а не отказ с неизвестной причиной.
+@pytest.mark.parametrize("argv, seed, edit", [
+    (("ru", "shop.example.ru"), LISTS, True),
+    (("sync", IN), {IN: SYNC_IN, **LISTS}, False),
+])
+def test_an_unfilled_set_of_an_applied_own_lists_edit_is_ok_with_a_warning(tmp_path, argv, seed, edit):
+    case = Case(DOM[0], "seam", argv, helper=DOM[1], seed=seed, rules=(*DIGS, SNAPSET, rule("nft -f *", rc=1)))
+    snap = run_case(case, tmp_path / "sh")
+    assert snap["rc"] == 0, snap
+    ran = lan_result.domain_ran(_done(snap), lan_result.SAME_LISTS, where="awg-lan-domain.sh", edit=edit)
+    assert (ran.end, ran.how, ran.warns) == ("ok", "done", ("fill_skipped",)), snap
+
+
+# Файл итога не записан после отказа VPN-транзита: причина — запись итога, а не отказ транзита, который
+# скрипт уже пережил (последняя строка `ОШИБКА` до записи — его).
+def test_a_status_file_not_written_after_a_failed_transit_is_state_write(tmp_path, monkeypatch):
+    status = Path(os.path.realpath(tmp_path)) / "sh" / "fs" / "etc" / "awg-gw" / "gateway.status"
+    tools = shkit.Run.tools
+
+    def patched(self: shkit.Run, absent: tuple[str, ...]) -> None:
+        tools(self, absent)
+        link = self.util / "mkdir"                 # зовётся между записями итога; первая уже легла
+        real = os.path.realpath(link)
+        link.unlink()
+        # файл итога становится каталогом: запись в него отказывает, а снимок стенда его прочтёт
+        link.write_text(f'#!/bin/sh\n[ -f "{status}" ] && rm -f "{status}" && "{real}" "{status}"\n'
+                        f'exec "{real}" "$@"\n', encoding="utf-8")
+        link.chmod(0o755)
+
+    monkeypatch.setattr(shkit.Run, "tools", patched)
+    case = next(c for c in GW_CASES if c.name == "apply.lan-port53-busy")
+    snap = run_case(case, tmp_path / "sh")
+    assert any("ОШИБКА[lan_port53]" in s for s in snap["stdout"] + snap["stderr"]), snap
+    ran = _script.plain(_done(snap), "applied", where=GW_SCRIPT)
+    assert (ran.end, ran.why) == ("refused", "state_write"), snap
 
 
 def test_own_lists_held_by_another_run_reach_the_agent_as_busy_job(tmp_path):
